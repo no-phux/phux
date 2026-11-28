@@ -10,11 +10,10 @@
 //! one canvas, then the garages' boards, name pills, the cars' press targets
 //! and the readout. The camera stays put: a car laps too fast to follow.
 
-use crate::ui::Paint;
-use rune::{Cx, El, canvas, el, row, text};
+use rune::{Cx, El, canvas, row, text};
 
 use super::Tokens;
-use super::playground::hud::{self, Picked, Readout};
+use super::playground::hud::{FleetHud, Picked, hit_target};
 use super::playground::labels;
 use super::playground::pen::{Pen, rgba};
 use crate::creature;
@@ -27,34 +26,17 @@ mod ground;
 
 const PILL_H: f32 = 19.0;
 
-pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
-    let t = p;
-    desk.pitlane
-        .night
-        .set(p.roles.layer.ground.paint().luminance() < 0.5);
-    desk.pitlane.still.set(cx.is_reduced_motion());
+pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
     let r = &desk.pitlane.scene;
-    let count = |m: Mood| r.cars.iter().filter(|c| c.who.mood == m).count();
-    let waiting = count(Mood::Waiting);
-    let summary = format!(
-        "Pit Lane with {} agents on {} hosts: {} working, {waiting} need you, {} done, {} idle",
-        r.cars.len(),
+    let hud = FleetHud::new(
+        "pitlane",
+        "Pit Lane",
         r.garages.len(),
-        count(Mood::Working),
-        count(Mood::Done),
-        count(Mood::Idle),
+        r.cars.iter().map(|c| c.who.mood),
     );
-    let root = el()
-        .key("pitlane")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .fill(p.roles.layer.ground.paint())
-        .modal(false, Desk::close_pitlane)
-        .label(summary)
-        .on_layout(|desk: &mut Desk, rect| desk.pitlane_laid_out(rect[2], rect[3]));
+    let root = hud.root(&desk.pitlane, t, cx);
     if r.trk.is_empty() {
-        return root.child(foot(r, waiting, t));
+        return root.child(foot(r, &hud, t));
     }
     let (day, night) = grounds(desk, r);
 
@@ -80,15 +62,13 @@ pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
     let targets = order.iter().map(|c| {
         let rad = c.r(r.k).max(10.0) + 8.0;
         let host = r.garages.get(r.host_of(c)).map_or("", |g| g.host.as_str());
-        let (press, hover) = (c.who.id.clone(), c.who.id.clone());
-        el().key(format!("pitlane-car-{:?}", c.who.id))
-            .absolute(c.x - rad, c.y - rad)
-            .size(2.0 * rad, 2.0 * rad)
-            .radius(rad)
-            .cursor(rune::Cursor::Pointer)
-            .label(format!("{}, {}, {host}", c.who.name, c.who.mood.word()))
-            .on_press(move |desk: &mut Desk| desk.pitlane_press(press.clone()))
-            .on_hover_change(move |desk: &mut Desk, on, _| desk.pitlane_hover(hover.clone(), on))
+        hit_target::<PitLane>(
+            &c.who.id,
+            format!("pitlane-car-{:?}", c.who.id),
+            [c.x, c.y],
+            rad,
+            format!("{}, {}, {host}", c.who.name, c.who.mood.word()),
+        )
     });
 
     let full =
@@ -102,11 +82,11 @@ pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
                 night
             }
         }))
-        .child(full(pen.into_shape(), "pitlane-cars").on_press(Desk::pitlane_deselect))
+        .child(full(pen.into_shape(), "pitlane-cars").on_press(Desk::scene_deselect::<PitLane>))
         .children(r.garages.iter().enumerate().map(|(i, _)| board(r, i, t)))
         .children(pills(r, t))
         .children(targets)
-        .child(foot(r, waiting, t))
+        .child(foot(r, &hud, t))
 }
 
 /// The grounds by day and by night, redrawn only when the layout changes.
@@ -208,10 +188,7 @@ fn stack(pills: &[(Pt, f32)], view_w: f32) -> Vec<Pt> {
 }
 
 /// The readout's counts and the picked car's card.
-fn foot(r: &PitLane, waiting: usize, t: &Tokens) -> El {
-    let working = (r.cars.iter())
-        .filter(|c| c.who.mood == Mood::Working)
-        .count();
+fn foot(r: &PitLane, hud: &FleetHud, t: &Tokens) -> El {
     let picked = r.selected_car().map(|c| Picked {
         name: c.who.name.clone(),
         mood: c.who.mood,
@@ -224,22 +201,8 @@ fn foot(r: &PitLane, waiting: usize, t: &Tokens) -> El {
                 creature::work_line(&w)
             )
         }),
-        open: Desk::open_car,
     });
-    hud::readout(
-        t,
-        Readout {
-            key: "pitlane",
-            h: r.h,
-            hosts: r.garages.len(),
-            agents: r.cars.len(),
-            working,
-            waiting,
-            next: Desk::pitlane_next_waiting,
-            close: Desk::close_pitlane,
-            picked,
-        },
-    )
+    hud.readout::<PitLane>(t, r.h, picked)
 }
 
 #[cfg(test)]

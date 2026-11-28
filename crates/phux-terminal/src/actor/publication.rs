@@ -3,7 +3,8 @@
 //! lends the canonical terminal only while producing a cut; no engine hop is
 //! inserted and all references remain on its libghostty owner thread.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque, btree_map};
+use std::time::Duration;
 
 use phux_protocol::ClientId;
 use tokio_util::sync::CancellationToken;
@@ -17,6 +18,9 @@ use futures_util::StreamExt;
 
 pub(super) struct PublicationOwner {
     pub(super) consumers: HashMap<ClientId, ConsumerSyncState>,
+    // One vote per registered generation, including unsampled consumers.
+    // ACKs refresh a vote without scanning every consumer for the minimum.
+    tick_intervals: BTreeMap<Duration, usize>,
     cancellations: futures_util::stream::FuturesUnordered<sync::ConsumerCancellation>,
     pub(super) force_tick: bool,
     pub(super) native_cursor_owners: HashMap<NativeCursorKey, NativeCursorOwner>,
@@ -34,6 +38,7 @@ impl Default for PublicationOwner {
     fn default() -> Self {
         Self {
             consumers: HashMap::new(),
+            tick_intervals: BTreeMap::new(),
             cancellations: futures_util::stream::FuturesUnordered::new(),
             force_tick: false,
             native_cursor_owners: HashMap::new(),
@@ -67,8 +72,10 @@ impl PublicationOwner {
                 state.sync.bootstrap_id,
             )),
         ));
+        self.add_tick_interval(state.sync.rtt.desired_tick_interval());
         let prior = self.consumers.insert(client, state);
         if let Some(prior) = &prior {
+            self.remove_tick_interval(prior.sync.rtt.desired_tick_interval());
             prior.cancellation.cancel();
         }
         Ok(prior)
@@ -90,8 +97,25 @@ impl PublicationOwner {
             return None;
         }
         let state = self.consumers.remove(&client)?;
+        self.remove_tick_interval(state.sync.rtt.desired_tick_interval());
         state.cancellation.cancel();
         Some(state)
+    }
+
+    fn add_tick_interval(&mut self, interval: Duration) {
+        *self.tick_intervals.entry(interval).or_default() += 1;
+    }
+
+    fn remove_tick_interval(&mut self, interval: Duration) {
+        let btree_map::Entry::Occupied(mut entry) = self.tick_intervals.entry(interval) else {
+            debug_assert!(false, "registered consumer has no tick interval");
+            return;
+        };
+        if *entry.get() == 1 {
+            entry.remove();
+        } else {
+            *entry.get_mut() -= 1;
+        }
     }
 
     #[allow(

@@ -38,12 +38,13 @@ export interface Train {
   readonly bumped: string;
 }
 
-/** The newest published `<prefix>X.Y.Z` version, or undefined. */
-function newest(releases: readonly Release[], prefix: string): string | undefined {
-  const pattern = new RegExp(`^${prefix}\\d+\\.\\d+\\.\\d+$`);
+/** The newest published CLI version, or undefined. */
+function newest(releases: readonly Release[]): string | undefined {
   return releases
-    .filter((release) => !release.draft && !release.prerelease && pattern.test(release.tag))
-    .map((release) => release.tag.slice(prefix.length))
+    .filter(
+      (release) => !release.draft && !release.prerelease && /^v\d+\.\d+\.\d+$/.test(release.tag),
+    )
+    .map((release) => release.tag.slice(1))
     .sort((left, right) => left.localeCompare(right, undefined, { numeric: true }))
     .at(-1);
 }
@@ -82,14 +83,12 @@ export function problems(state: Snapshot, graceMs: number, now = Date.now()): st
   if (typeof state.stable === "string") {
     return [...found, `channels/stable.json is unreadable: ${state.stable}`];
   }
-  for (const [product, prefix] of Object.entries({ phux: "v" })) {
-    const listed = str(table(table(state.stable["products"])[product])["version"]);
-    const latest = newest(releases, prefix);
-    if (listed !== latest) {
-      found.push(
-        `channels/stable.json names ${product} ${String(listed)}, but ${prefix}${String(latest)} is published. Rebuild it: gh workflow run release.yml --repo ${repo}`,
-      );
-    }
+  const listed = str(table(table(state.stable["products"])["phux"])["version"]);
+  const latest = newest(releases);
+  if (listed !== latest) {
+    found.push(
+      `channels/stable.json names phux ${String(listed)}, but v${String(latest)} is published. Rebuild it: gh workflow run release.yml --repo ${repo}`,
+    );
   }
   return found;
 }

@@ -1,6 +1,5 @@
-//! Slot tabs end to end (`docs/organization.md#slot-tabs`): three terminals
-//! made one slot with `phux slot`, its default moved, and the slot as the
-//! server stores it read back before and after a cold restart.
+//! Slot tabs end to end (`docs/organization.md#slot-tabs`): placement by a
+//! hidden tab, and a stored tab strip before and after a cold restart.
 
 #![allow(clippy::expect_used, reason = "tests")]
 #![allow(clippy::unwrap_used, reason = "tests")]
@@ -9,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use crate::hermetic::{NO_ENV, await_success, json_doc, prepare_dirs, start_server};
+use crate::hermetic::{NO_ENV, await_success, json_doc, phux, prepare_dirs, start_server, text};
 
 /// The org store a server on `dir/s.sock` keeps.
 fn store(dir: &Path) -> PathBuf {
@@ -30,6 +29,17 @@ fn store(dir: &Path) -> PathBuf {
     found.pop().expect("an org store")
 }
 
+fn stored_arrangements(dir: &Path) -> Vec<serde_json::Value> {
+    let db = rusqlite::Connection::open(store(dir)).expect("open the store");
+    let mut rows = db
+        .prepare("SELECT record FROM arrangements ORDER BY record")
+        .unwrap();
+    rows.query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .map(|record| serde_json::from_str(&record.unwrap()).unwrap())
+        .collect()
+}
+
 /// Every stored slot with tabs, as (tab count, `shown_at`).
 fn stored_slots(dir: &Path) -> Vec<(usize, u64)> {
     fn collect(node: &serde_json::Value, out: &mut Vec<(usize, u64)>) {
@@ -42,16 +52,8 @@ fn stored_slots(dir: &Path) -> Vec<(usize, u64)> {
             collect(&split["right"], out);
         }
     }
-    let db = rusqlite::Connection::open(store(dir)).expect("open the store");
-    let mut rows = db.prepare("SELECT record FROM arrangements").unwrap();
-    let records: Vec<String> = rows
-        .query_map([], |row| row.get(0))
-        .unwrap()
-        .map(Result::unwrap)
-        .collect();
     let mut slots = Vec::new();
-    for record in records {
-        let arrangement: serde_json::Value = serde_json::from_str(&record).unwrap();
+    for arrangement in stored_arrangements(dir) {
         for group in arrangement["groups"].as_array().unwrap() {
             collect(&group["tree"], &mut slots);
         }
@@ -67,6 +69,32 @@ fn on<'a>(socket: &'a str, args: &[&'a str]) -> Vec<&'a str> {
 fn terminal(dir: &Path, args: &[&str]) -> String {
     let id = json_doc(&await_success(dir, args, NO_ENV))["terminal_id"].clone();
     format!("@{id}")
+}
+
+fn spawn(dir: &Path, socket: &str, target: &str) -> String {
+    terminal(
+        dir,
+        &on(
+            socket,
+            &[
+                "spawn",
+                "--json",
+                "--target",
+                target,
+                "--",
+                "sh",
+                "-c",
+                "sleep 600",
+            ],
+        ),
+    )
+}
+
+fn stored_split(arrangements: &[serde_json::Value]) -> &serde_json::Value {
+    arrangements
+        .iter()
+        .find_map(|record| record["groups"][0]["tree"].get("split"))
+        .expect("the session has a split")
 }
 
 #[test]
@@ -86,38 +114,8 @@ fn a_three_tab_slot_survives_a_server_restart() {
             &["new", "--json", "-s", "work", "--", "sh", "-c", "sleep 600"],
         ),
     );
-    let b = terminal(
-        dir,
-        &on(
-            socket,
-            &[
-                "spawn",
-                "--json",
-                "--target",
-                &a,
-                "--",
-                "sh",
-                "-c",
-                "sleep 600",
-            ],
-        ),
-    );
-    let c = terminal(
-        dir,
-        &on(
-            socket,
-            &[
-                "spawn",
-                "--json",
-                "--target",
-                &a,
-                "--",
-                "sh",
-                "-c",
-                "sleep 600",
-            ],
-        ),
-    );
+    let b = spawn(dir, socket, &a);
+    let c = spawn(dir, socket, &a);
     await_success(dir, &on(socket, &["slot", "add", &b, "--to", &a]), NO_ENV);
     let added = json_doc(&await_success(
         dir,
@@ -133,4 +131,59 @@ fn a_three_tab_slot_survives_a_server_restart() {
     let _server = start_server(dir, &[], &[]);
     await_success(dir, &on(socket, &["ls"]), NO_ENV);
     assert_eq!(stored_slots(dir), [(2, 1)], "the slot survives the restart");
+}
+
+#[test]
+#[ignore = "spawns a real server; runs in the e2e lane"]
+fn swapping_a_hidden_tab_moves_its_whole_slot() {
+    let dir = TempDir::new().expect("tempdir");
+    let dir = dir.path();
+    prepare_dirs(dir);
+    let socket = dir.join("s.sock");
+    let socket = socket.to_str().expect("utf-8 path");
+    let _server = start_server(dir, &[], &[]);
+
+    let shown = terminal(
+        dir,
+        &on(
+            socket,
+            &["new", "--json", "-s", "work", "--", "sh", "-c", "sleep 600"],
+        ),
+    );
+    let hidden = spawn(dir, socket, &shown);
+    let other = spawn(dir, socket, &shown);
+    await_success(
+        dir,
+        &on(socket, &["slot", "add", &hidden, "--to", &shown]),
+        NO_ENV,
+    );
+    let before = stored_arrangements(dir);
+    let split = stored_split(&before);
+    assert_eq!(split["left"]["leaf"]["tabs"].as_array().unwrap().len(), 1);
+    assert!(split["right"].get("leaf").is_some());
+
+    let swapped = phux(dir, &on(socket, &["swap-pane", &hidden, &other]));
+    assert!(swapped.status.success(), "{}", text(&swapped.stderr));
+    let after = stored_arrangements(dir);
+    let swapped_split = stored_split(&after);
+    assert_eq!(swapped_split["left"], split["right"]);
+    assert_eq!(swapped_split["right"], split["left"]);
+    assert_eq!(swapped_split["ratio"], split["ratio"]);
+    assert_eq!(swapped_split["dir"], split["dir"]);
+
+    for command in ["swap-pane", "mv"] {
+        let refused = phux(dir, &on(socket, &[command, "--json", &shown, &hidden]));
+        assert_eq!(refused.status.code(), Some(2), "{}", text(&refused.stderr));
+        let error: serde_json::Value = serde_json::from_slice(&refused.stderr).unwrap();
+        assert_eq!(
+            error["error"]["code"],
+            phux_client::contract::codes::SAME_PANE,
+            "{command} targeted the same slot",
+        );
+    }
+    assert_eq!(
+        stored_arrangements(dir),
+        after,
+        "refusal leaves storage unchanged"
+    );
 }

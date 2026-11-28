@@ -5,6 +5,7 @@
 
 use super::Desk;
 use super::input::Modal;
+use super::scene_host::FleetScene;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Playground {
@@ -31,6 +32,20 @@ pub struct Scene {
     tick: fn(&mut Desk, &mut rune::Tx) -> bool,
 }
 
+impl Scene {
+    const fn fleet<S: FleetScene>(modal: Modal) -> Self {
+        Self {
+            playground: S::PLAYGROUND,
+            modal,
+            toggle: Desk::toggle_scene::<S>,
+            close: Desk::close_scene::<S>,
+            escape: Desk::scene_escape::<S>,
+            enter: Desk::open_scene_pick::<S>,
+            tick: Desk::tick_scene::<S>,
+        }
+    }
+}
+
 impl Playground {
     /// Every playground view, in the enum's order. A new view is one more row.
     pub const ALL: [Scene; 6] = [
@@ -43,51 +58,11 @@ impl Playground {
             enter: Desk::open_picked,
             tick: Desk::tick_galaxy,
         },
-        Scene {
-            playground: Self::Reef,
-            modal: Modal::Reef,
-            toggle: Desk::toggle_reef,
-            close: Desk::close_reef,
-            escape: Desk::reef_escape,
-            enter: Desk::open_fish,
-            tick: Desk::tick_scene::<crate::reef::Reef>,
-        },
-        Scene {
-            playground: Self::Pitch,
-            modal: Modal::Pitch,
-            toggle: Desk::toggle_pitch,
-            close: Desk::close_pitch,
-            escape: Desk::pitch_escape,
-            enter: Desk::open_player,
-            tick: Desk::tick_scene::<crate::pitch::Pitch>,
-        },
-        Scene {
-            playground: Self::Kitchen,
-            modal: Modal::Kitchen,
-            toggle: Desk::toggle_kitchen,
-            close: Desk::close_kitchen,
-            escape: Desk::kitchen_escape,
-            enter: Desk::open_chef,
-            tick: Desk::tick_scene::<crate::kitchen::Kitchen>,
-        },
-        Scene {
-            playground: Self::PitLane,
-            modal: Modal::PitLane,
-            toggle: Desk::toggle_pitlane,
-            close: Desk::close_pitlane,
-            escape: Desk::pitlane_escape,
-            enter: Desk::open_car,
-            tick: Desk::tick_scene::<crate::pitlane::PitLane>,
-        },
-        Scene {
-            playground: Self::Hive,
-            modal: Modal::Hive,
-            toggle: Desk::toggle_hive,
-            close: Desk::close_hive,
-            escape: Desk::hive_escape,
-            enter: Desk::open_bee,
-            tick: Desk::tick_scene::<crate::hive::Hive>,
-        },
+        Scene::fleet::<crate::reef::Reef>(Modal::Reef),
+        Scene::fleet::<crate::pitch::Pitch>(Modal::Pitch),
+        Scene::fleet::<crate::kitchen::Kitchen>(Modal::Kitchen),
+        Scene::fleet::<crate::pitlane::PitLane>(Modal::PitLane),
+        Scene::fleet::<crate::hive::Hive>(Modal::Hive),
     ];
 
     /// This view's row.
