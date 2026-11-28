@@ -125,14 +125,16 @@ pub(super) fn other_machines(desk: &Desk, t: &Tokens) -> El {
         .gap(s.s0_5)
         .px(s.s2)
         .pt(s.s3)
-        .children(other_hosts.peek().is_some().then(|| {
-            text("Other machines")
-                .font(t.ty.caption.semibold())
-                .color(t.roles.text.dim.paint())
-                .pl(s.s1 + s.s6 + s.s2)
-                .pb(s.s0_5)
-                .role("heading")
-        }));
+        .children(
+            (!desk.sidebar_compact() && other_hosts.peek().is_some()).then(|| {
+                text("Other machines")
+                    .font(t.ty.caption.semibold())
+                    .color(t.roles.text.dim.paint())
+                    .pl(s.s1 + s.s6 + s.s2)
+                    .pb(s.s0_5)
+                    .role("heading")
+            }),
+        );
     for (host, label, dial) in other_hosts {
         let open = machines.expanded.contains(&host);
         let listed = machines.glances.get(&host);

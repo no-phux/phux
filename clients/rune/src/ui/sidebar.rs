@@ -365,7 +365,11 @@ fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize) -> 
                 .key("sidebar-titlebar")
                 .w_full()
                 .h(if native { t.space.s8 } else { inset })
-                .mb(t.space.s1)
+                .mb(if desk.sidebar_compact() {
+                    0.0
+                } else {
+                    t.space.s1
+                })
                 .px(t.space.s2)
                 .gap(t.space.s1)
                 .items_center()
@@ -398,7 +402,7 @@ pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
-                .pb(s.s2)
+                .pb(if desk.sidebar_compact() { s.s1 } else { s.s2 })
                 .scroll(rune::ScrollSpec {
                     stick_bottom: false,
                 })
@@ -410,7 +414,11 @@ pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 .key("sidebar-footer")
                 .w_full()
                 .px(s.s2)
-                .py(s.s2)
+                .py(if desk.sidebar_compact() {
+                    s.icon_gap
+                } else {
+                    s.s2
+                })
                 .gap(s.s1)
                 .child(rule(t))
                 .child(foot(

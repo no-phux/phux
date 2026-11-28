@@ -119,6 +119,7 @@ impl Row<'_> {
     fn context(&self, quiet: Color, disabled: bool, t: &Tokens) -> Option<El> {
         let f = face(self.mark, t);
         if self.mark.needs_you()
+            && self.mark != Mark::Done
             && !disabled
             && let Some(word) = f.word
         {

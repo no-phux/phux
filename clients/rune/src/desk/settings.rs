@@ -337,6 +337,10 @@ impl Desk {
         crate::ui::tokens::layout::sidebar_width(self.window_w)
     }
 
+    pub(crate) fn sidebar_compact(&self) -> bool {
+        self.window_h > 0.0 && self.window_h <= phux_design::tokens::LAYOUT.breakpoint.desktop_min_h
+    }
+
     /// The window is one surface: a desk with its sidebar away and one pane
     /// on screen. The pane loses its card and runs edge to edge, the
     /// window's controls sitting on its ground, as a terminal window's do.
@@ -355,6 +359,7 @@ impl Desk {
     pub fn window_laid_out(&mut self, [width, height]: [f32; 2]) {
         let was = self.sidebar_narrow();
         let previous_sidebar = self.sidebar_width();
+        let was_compact = self.sidebar_compact();
         let resized = self.window_w > 0.0 && [width, height] != [self.window_w, self.window_h];
         self.window_w = width;
         self.window_h = height;
@@ -366,7 +371,7 @@ impl Desk {
             self.glance_resize();
         }
         let sidebar_changed = (self.sidebar_width() - previous_sidebar).abs() > f32::EPSILON;
-        if (crossed || resized || sidebar_changed)
+        if (crossed || resized || sidebar_changed || self.sidebar_compact() != was_compact)
             && let Some(waker) = &self.waker
         {
             waker();
