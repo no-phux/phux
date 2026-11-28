@@ -150,17 +150,39 @@ class ServerSampleTests(unittest.TestCase):
                 lane.cleanup()
             lane.server_sampler.finish.assert_called_once_with()
 
+    def test_sampling_finishes_before_normal_server_shutdown(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            lane = qualify.Qualification(root, root, root, root)
+            sequence = []
+            lane.server_sampler = Mock()
+            lane.server_sampler.finish.side_effect = lambda: sequence.append("sample")
+            lane.stop_server = Mock(side_effect=lambda: sequence.append("server"))
+            lane.cleanup()
+            self.assertEqual(sequence, ["sample", "server"])
+
+    def test_finalization_uses_only_the_remaining_spawn_bound(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            sample, _ = self.start(root)
+            (root / "server.sample.txt").write_text("Analysis (pid 1234)\n  5 Thread_1\n")
+            with patch.object(self.module.time, "monotonic", return_value=sample.started + 175):
+                sample.finish()
+            self.recorder.wait.assert_called_once_with(timeout=5)
+
     def test_sampler_failure_does_not_skip_owned_simulator_deletion(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             lane = qualify.Qualification(root, root, root, root)
             lane.server_sampler = Mock()
             lane.server_sampler.finish.side_effect = ValueError("server sample failed")
+            lane.stop_server = Mock()
             lane.udid = "EXACT-OWNED"
             lane.cleanup_simulator = Mock(return_value=[])
             with self.assertRaisesRegex(ValueError, "server sample"):
                 lane.cleanup()
             lane.cleanup_simulator.assert_called_once_with()
+            lane.stop_server.assert_called_once_with()
 
     def test_capture_cleanup_failure_never_replaces_the_original_native_failure(self):
         with tempfile.TemporaryDirectory() as temporary:

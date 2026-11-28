@@ -27,6 +27,7 @@ class ServerSample:
             "schema": 1, "target_pid": pid, "recorder_pid": None,
             "started_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
             "duration_seconds": 150, "interval_ms": 100,
+            "recorder_deadline_seconds": 180,
             "exit": None, "retained": False,
         }
         report = out / "server.sample.txt"
@@ -51,11 +52,13 @@ class ServerSample:
         (self.out / "server-sample.json").write_text(json.dumps(self.receipt, indent=2) + "\n")
 
     def finish(self):
-        # Called after stop_server: sample normally retains its partial report
-        # and exits when that exact target exits. A recorder that hangs owns
-        # only its Popen PID; never signal the target or find a PID by name.
+        # Keep the target alive until the recorder naturally finishes. Early
+        # target shutdown can leave symbols but no actual samples on CI.
+        # Initialization/finalization share one 180s bound from spawn, not a
+        # fresh budget at cleanup. A hung recorder owns only its Popen PID.
+        remaining = max(0.0, self.started + 180 - time.monotonic())
         try:
-            code = self.process.wait(timeout=10)
+            code = self.process.wait(timeout=remaining)
         except subprocess.TimeoutExpired:
             self.process.kill()
             code = self.process.wait(timeout=10)

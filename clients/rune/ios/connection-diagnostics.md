@@ -194,9 +194,14 @@ paths; they are not the payload-free phase-event format above. The explicit serv
 command contains no pairing document, ticket or key material. This is private
 qualification evidence, never an app/IPA or public release asset.
 
-Cleanup first stops the exact owned server, which normally ends the sampler and
-retains a partial report. It then reaps the exact recorder, killing only that
-recorder if it fails to exit within ten seconds. Missing/empty/failed samples
+Cleanup first lets the recorder finish naturally while the owned server remains
+alive. It waits against a 180-second recorder deadline measured from spawn, never
+a fresh budget. This is not an independent watchdog while qualification runs;
+late cleanup gets no additional normal wait. A hung recorder is killed by its
+own Popen handle and reaped within ten seconds. Normal server shutdown still runs
+after a recorder failure. Early target shutdown previously produced exit-zero,
+symbol-only reports on CI despite a successful native exchange; keeping it alive
+avoids that premature finalization boundary. Missing/empty/failed samples
 invalidate an otherwise successful opted-in run; a native failure stays primary,
 and simulator deletion still runs. Normal local runs do not start a recorder.
 
