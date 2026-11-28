@@ -1,0 +1,39 @@
+# Temporary diagnostic branch only. Never a release or native qualification.
+name: rune-sampler-probe
+on:
+  push:
+    branches: [diagnose/rune-sampler-host]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Toolchains
+        run: |
+          bash dev/setup-rust.sh core
+          bash dev/install-zig.sh "$RUNNER_TEMP/phux-toolchains" >> "$GITHUB_PATH"
+          printf '#!/bin/sh\nGIT_DIR=/nonexistent exec zig "$@"\n' > "$RUNNER_TEMP/zig-no-git"
+          chmod +x "$RUNNER_TEMP/zig-no-git"
+          echo "ZIG=$RUNNER_TEMP/zig-no-git" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: |
+            clients/rune -> target
+            . -> target
+          shared-key: rune-ios-native
+          save-if: "false"
+      - name: Build only the host server, no simulator or app
+        run: cargo build --locked -p phux
+      - name: Record owned-process compatibility controls
+        run: python3 -B dev/rune-sampler-probe.py --binary "$PWD/target/debug/phux" --out "$RUNNER_TEMP/sampler-probe"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: sampler-probe
+          path: ${{ runner.temp }}/sampler-probe
+          if-no-files-found: error
