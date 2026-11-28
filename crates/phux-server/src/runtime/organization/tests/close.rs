@@ -23,7 +23,7 @@ struct Engine {
     parent: Option<usize>,
 }
 
-/// Two Terminal roots and one AgentSession per listed parent. The actual
+/// Two terminal roots and one `AgentSession` per listed parent. The actual
 /// close path needs registered handles and cancellation tokens, not PTYs.
 fn forest(state: &SharedState, parents: &[usize]) -> (SessionKey, Vec<Engine>) {
     state.with_mut(|s| {
