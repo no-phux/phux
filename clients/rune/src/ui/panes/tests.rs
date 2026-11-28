@@ -78,3 +78,48 @@ fn forced_focus_reads_when_a_program_uses_the_system_text_colour_as_background()
         assert!(red_at(5).abs_diff(red_at(20)) > 127, "{dark}");
     }
 }
+
+#[test]
+fn find_stays_clickable_when_a_real_split_is_too_narrow_to_hold_it() {
+    use crate::test_support::server::settle;
+    let replica = crate::test_support::terminal::Replica::new(120, 40, 4);
+    let mut desk = crate::test_support::window();
+    desk.connection.client = Some(std::sync::Arc::clone(&replica.client));
+    desk.connection
+        .seed_view_sources(vec![1; 16], &replica.sources);
+    for (id, view) in (2..=4).zip(replica.views.iter().skip(1)) {
+        desk.connection
+            .others
+            .insert(ResourceId::local(id), Some(*view));
+    }
+    let across = |a, b| split(SplitDir::Horizontal, a, b);
+    desk.connection.layout = Some(across(across(leaf(1), leaf(2)), across(leaf(3), leaf(4))));
+    desk.connection.shown = Some(crate::desk::Shown {
+        resource: replica.terminal.clone(),
+        view: Some(replica.views[0]),
+    });
+    let mut rt = crate::test_support::runtime(
+        desk,
+        crate::ui::view,
+        (640.0, 360.0),
+        rune::Env::new(true, 2.0),
+    );
+    settle(&mut rt);
+    let [width, _] = rt.state.pane_area(&replica.terminal).unwrap();
+    assert!(width < crate::ui::tokens::layout::OVERLAY.find_min_w);
+    rt.update(|d, _| {
+        d.open_find();
+        d.connection.find_query.replace_text("no such words");
+        d.connection.find_query.focused = true;
+    });
+    settle(&mut rt);
+    let query = crate::ui::element(&rt, "find-query");
+    let close = crate::ui::element(&rt, "find-close");
+    assert_eq!(query.rect, query.visible);
+    assert_eq!(close.rect, close.visible);
+    assert!(query.focused);
+    let (x, y) = rt.find("find-close").unwrap();
+    assert!(rt.element_at(x, y).unwrap().path().contains("find-close"));
+    assert!(rt.accessibility_action("find-close", rune::accesskit::Action::Click, None));
+    assert!(rt.state.connection.find.is_none());
+}

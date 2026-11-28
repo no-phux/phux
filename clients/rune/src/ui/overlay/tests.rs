@@ -218,6 +218,26 @@ fn the_light_palette_has_a_visible_border() {
 }
 
 #[test]
+fn settings_rim_remains_visible_over_its_detail_background() {
+    let gpu = rune::render::Gpu::headless();
+    for dark in [true, false] {
+        let mut rt = window(dark, None, true);
+        rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
+        rt.update(|d, _| d.settings_open = true);
+        let theme = if dark { "dark" } else { "light" };
+        let pixels = paint(&gpu, &mut rt, &format!("settings-forced-rim-{theme}"));
+        let [x, y, w, h] = crate::ui::element(&rt, "settings").rect;
+        let mid = y + h / 2.0;
+        let edge = at(&pixels, x + w - 0.5 / SCALE, mid);
+        let inside = at(&pixels, x + w - 6.0, mid);
+        assert!(
+            distance(edge, inside) > 384,
+            "dark={dark}: {edge:?} {inside:?}"
+        );
+    }
+}
+
+#[test]
 fn find_keeps_a_usable_editor_and_close_button_in_a_narrow_split() {
     let mut desk = window(true, None, true).state;
     desk.open_find();

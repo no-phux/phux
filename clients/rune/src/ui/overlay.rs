@@ -217,7 +217,7 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         ))
         .children(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground)))
         .child(notice_words(notice, t));
-    let toast = t.elevate_framed(toast, Tier::Floating);
+    let toast = t.elevate_framed(toast, Tier::Floating, t.radius.md);
     let target = |button: El| {
         if phone {
             button.min_w(s.touch_min).min_h(s.touch_min)
@@ -251,15 +251,41 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
 /// The find bar, top right of the pane find belongs to: a field, the
 /// match count, case and the steps. A query that matches nothing is the
 /// field's invalid state. A phone docks its own above the key bar.
-pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Option<El> {
-    let t = p;
+pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], t: &Tokens) -> Option<El> {
+    if find_needs_stage(area, t) {
+        return None;
+    }
+    let s = &t.space;
+    let width = EXTENTS.find_w.min(area[0] - s.s2);
+    let pad = terminal_padding(desk);
+    let left = pad + area[0] - width - s.s1;
+    Some(find_panel(desk, id, width, t)?.absolute(left, pad + s.s1))
+}
+
+fn find_needs_stage([w, h]: [f32; 2], t: &Tokens) -> bool {
+    w < EXTENTS.find_min_w + t.space.s2 || h < t.space.s16
+}
+
+/// Keep the editor and controls reachable when a split is too small to
+/// contain even the stacked layout. The search still belongs to its pane.
+pub(super) fn stage_find(desk: &Desk, t: &Tokens) -> Option<El> {
+    let id = &desk.connection.find.as_ref()?.terminal;
+    if !find_needs_stage(desk.pane_area(id)?, t) {
+        return None;
+    }
+    let inset = t.space.s2;
+    Some(
+        find_panel(desk, id, EXTENTS.find_inline_w, t)?
+            .pin(None, Some(inset), Some(inset), None)
+            .paint_order(1),
+    )
+}
+
+fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El> {
     let s = &t.space;
     let r = &t.roles;
     let find =
         (desk.connection.find.as_ref()).filter(|f| &f.terminal == id && desk.phone.is_none())?;
-    let width = EXTENTS.find_w.min(area[0] - s.s2).max(EXTENTS.find_min_w);
-    let pad = terminal_padding(desk);
-    let left = (pad + area[0] - width - s.s1).max(0.0);
     let query = &desk.connection.find_query.text;
     let miss = find.index.is_none() && !query.is_empty();
     let case = SegmentedControl::new(&["Aa"], find.case_sensitive.then_some(0))
@@ -305,7 +331,6 @@ pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Opt
     };
     let bar = body
         .key("find-bar")
-        .absolute(left, pad + s.s1)
         .w(width)
         .on_drag(keep_from_pane)
         // Keyboard help makes the toolbar's buttons a natural stop. Escape
@@ -320,7 +345,7 @@ pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Opt
         .radius(t.radius.md)
         .transition(pop(t));
     let bar = glass(bar, t, r.layer.overlay, Glass::Floating, false);
-    Some(t.elevate_framed(bar, Tier::Floating))
+    Some(t.elevate_framed(bar, Tier::Floating, t.radius.md))
 }
 
 fn find_tools(case: El, t: &Tokens) -> El {
@@ -444,7 +469,11 @@ pub fn history(
         .pin(None, None, Some(pad + s.s2), Some(pad + s.s2))
         .transition(pop(t));
     let pill = if unread == 0 {
-        t.elevate_framed(pill.fill(t.roles.layer.overlay.paint()), Tier::Floating)
+        t.elevate_framed(
+            pill.fill(t.roles.layer.overlay.paint()),
+            Tier::Floating,
+            t.kit.radius.md,
+        )
     } else {
         t.elevate(pill, Tier::Floating)
     };

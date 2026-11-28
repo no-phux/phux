@@ -59,6 +59,7 @@ pub fn view(desk: &Desk, ink: &Tokens, cx: &mut Cx<Desk>) -> El {
     let several = matches!(tree, LayoutNode::Split { .. });
     let floor = pane_floor(desk, &tree);
     area.child(node(desk, &tree, &mut Vec::new(), several, floor, ink))
+        .children(overlay::stage_find(desk, t))
         .children(perf::hud(t))
 }
 

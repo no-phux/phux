@@ -544,7 +544,7 @@ pub fn view(desk: &Desk, p: &Tokens) -> El {
     let drawer = if phone {
         t.elevate(drawer, Tier::Overlay)
     } else {
-        t.elevate_framed(drawer, Tier::Overlay)
+        t.elevate_framed(drawer, Tier::Overlay, 0.0)
     };
     let drawer = super::phone::swipeable(desk, drawer, Away::Inbox, t);
     let place = |row: El| row.w_full().h_full().child(el().grow(1.0)).child(drawer);

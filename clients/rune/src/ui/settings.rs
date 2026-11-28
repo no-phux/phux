@@ -521,7 +521,7 @@ fn desktop(desk: &Desk, t: &Tokens) -> El {
         t,
     )
     .modal_tx(true, Desk::settings_escape)
-    .child(t.elevate_framed(panel, Tier::Overlay))
+    .child(t.elevate_framed(panel, Tier::Overlay, t.radius.lg))
 }
 
 pub fn view(desk: &Desk, p: &Tokens) -> El {

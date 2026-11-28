@@ -440,14 +440,21 @@ impl Tokens {
 
     /// An elevated panel with an inside rim rather than an outside shadow
     /// ring. The rim also works for clipped panels and in forced colours.
-    pub(crate) fn elevate_framed(&self, e: El, tier: Tier) -> El {
-        let rim = e.border(self.space.hairline, self.roles.border.base.paint());
+    pub(crate) fn elevate_framed(&self, e: El, tier: Tier, radius: f32) -> El {
+        use super::Cover;
+        let rim = rune::el()
+            .cover()
+            .radius(radius)
+            .border(self.space.hairline, self.roles.border.base.paint())
+            .paint_order(1)
+            .inert()
+            .a11y_hidden();
         self.tiers
             .of(tier)
             .iter()
             .rev()
             .filter(|shadow| shadow.blur > 0.0)
-            .fold(rim, |e, s| e.box_shadow(*s))
+            .fold(e.child(rim), |e, s| e.box_shadow(*s))
     }
 
     /// The kit a switch, checkbox or progress bar builds with: control

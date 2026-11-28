@@ -464,6 +464,7 @@ pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let panel = t.elevate_framed(
         glass(panel, t, r.layer.overlay, Glass::Overlay, false),
         Tier::Overlay,
+        t.radius.lg,
     );
     // Paths open where they'll land.
     if mode == Mode::Paths

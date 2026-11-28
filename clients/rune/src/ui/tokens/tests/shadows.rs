@@ -50,7 +50,7 @@ fn forced_colors_drop_shadows_from_every_tier() {
         });
         for tier in TIERS {
             assert!(presented(t.elevate(rune::el(), tier)).is_empty());
-            assert!(presented(t.elevate_framed(rune::el(), tier)).is_empty());
+            assert!(presented(t.elevate_framed(rune::el(), tier, t.radius.md)).is_empty());
         }
     }
 }
