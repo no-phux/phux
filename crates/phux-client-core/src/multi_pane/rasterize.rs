@@ -4,6 +4,9 @@ use phux_protocol::ResourceId;
 
 use crate::layout::{LayoutNode, NodePath, NodeStep, Rect, SplitDir};
 
+#[cfg(test)]
+mod tests;
+
 /// One cell of the divider grid, with its resolved box-drawing glyph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DividerCell {
@@ -49,8 +52,8 @@ pub(super) struct DividerSegment {
 }
 
 /// Recursively split `bounds` by the tree, recording one divider segment
-/// per split and a rect for every leaf (possibly empty), in viewport
-/// coordinates.
+/// per nonempty split and a rect for every leaf (possibly empty), in
+/// viewport coordinates.
 ///
 /// Leaf rects plus divider cells tile `bounds` exactly. Each cut is
 /// clamped so both sides keep their aggregate minimums ([`MIN_LEAF_COLS`]
@@ -112,11 +115,13 @@ fn walk_layout_at(
                 };
                 let right_w = content_w - left_w;
                 let divider_x = bounds.x + left_w;
-                if has_divider {
+                // An inclusive segment needs at least one cell along its
+                // long axis, even when the split reserves a column.
+                if has_divider && bounds.h > 0 {
                     segments.push(DividerSegment {
                         split: SplitDir::Horizontal,
                         a0: bounds.y,
-                        a1: bounds.y + bounds.h.saturating_sub(1),
+                        a1: bounds.y + (bounds.h - 1),
                         cross: divider_x,
                         node_path: path.clone(),
                     });
@@ -162,11 +167,11 @@ fn walk_layout_at(
                 };
                 let bot_h = content_h - top_h;
                 let divider_y = bounds.y + top_h;
-                if has_divider {
+                if has_divider && bounds.w > 0 {
                     segments.push(DividerSegment {
                         split: SplitDir::Vertical,
                         a0: bounds.x,
-                        a1: bounds.x + bounds.w.saturating_sub(1),
+                        a1: bounds.x + (bounds.w - 1),
                         cross: divider_y,
                         node_path: path.clone(),
                     });

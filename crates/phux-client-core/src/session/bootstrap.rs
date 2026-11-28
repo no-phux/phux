@@ -84,7 +84,7 @@ impl<R> TerminalState<R> {
     }
 
     /// Drop the staging generation after its engine failed and ask for a recut.
-    fn retire_staging_codec_failure(
+    pub(super) fn retire_staging_codec_failure(
         &mut self,
         terminal_id: &phux_protocol::ResourceId,
         generation: super::GenerationId,
