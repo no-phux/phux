@@ -1075,3 +1075,6 @@ mod tests {
         assert_eq!(cache.remaining_anchor_capacity(), 1);
     }
 }
+
+#[cfg(test)]
+mod properties;
