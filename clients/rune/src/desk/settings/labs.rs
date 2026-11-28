@@ -50,6 +50,7 @@ impl Desk {
     /// Labs is listed only in developer mode; with it off, Developer is open.
     fn leave_hidden_labs(&mut self) {
         if !self.developer_mode && self.settings_ui.category == Some(Category::Labs) {
+            self.retire_phone_dismissal();
             self.settings_ui.category = Some(Category::Developer);
         }
     }

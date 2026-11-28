@@ -29,6 +29,7 @@ filters = {
     "settings_theme_visual_review_frames": "RUNE_SETTINGS_SNAP",
     "mobile_appearance_and_real_theme_palette_render_accept_and_cancel": "RUNE_SETTINGS_SNAP",
     "session_browser_renders_realistic_dark_light_and_search_states": "RUNE_NAVIGATION_SNAP",
+    "phone_native_inventory_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "phone_session_canvas_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "phone_session_search_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "retina_navigation_renders_in_native_safe_area_and_desktop_phone_viewports": "RUNE_NAVIGATION_SNAP",
@@ -41,10 +42,14 @@ filters = {
     "phone_accessory_resize_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "phone_pane_motion_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "batched_swipe_visual_review_frames": "RUNE_NAVIGATION_SNAP",
+    "dismiss_motion_visual_review_frames": "RUNE_NAVIGATION_SNAP",
+    "page_motion_visual_review_frames": "RUNE_NAVIGATION_SNAP",
+    "switcher_swipe_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "phone_pane_picker_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "attention_contrast_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "sidebar_focus_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "sidebar_hierarchy_visual_review_frames": "RUNE_NAVIGATION_SNAP",
+    "palette_visual_review_frames": "RUNE_PALETTE_SNAP",
     "native_png_headless_renderer_smoke": "RUNE_RESOURCE_SNAP",
 }
 filter = sys.argv[5]
@@ -65,7 +70,7 @@ for relative, (width, height, scale) in review.required_inventory().items():
         "scenario": "exported fixture", "theme": "dark",
         "elements": [{"path": "root"}], "accessibility": {},
     }
-    if path.stem.startswith(("pane-motion-", "accessory-resize-", "batched-swipe-")):
+    if path.stem.startswith(review.MOTION_STEMS):
         frames = review.motion_frames(path.stem)
         stage = next(stage for stage in frames if path.stem.endswith(f"-{stage}"))
         scenario = path.stem[:-(len(stage) + 1)]

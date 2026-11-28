@@ -237,6 +237,7 @@ pub unsafe extern "C" fn phux_rune_ios_frame(pointer: *mut c_void) -> *mut c_cha
             return string(json!({"drew":false,"animating":false,"wake_after_secs":null}));
         }
         host.poisoned = true;
+        mobile::before_frame(host.layer.runtime_mut());
         let frame = host.layer.frame();
         host.poisoned = false;
         if frame.drew {
@@ -328,9 +329,14 @@ pub unsafe extern "C" fn phux_rune_ios_touch(
             .as_ref()
             .is_some_and(|n| n.active)
         {
-            host.layer
-                .runtime_mut()
-                .touch(identity, phase, x as f32, y as f32, seconds);
+            mobile::touch(
+                host.layer.runtime_mut(),
+                identity,
+                phase,
+                x as f32,
+                y as f32,
+                seconds,
+            );
         }
         Ok(())
     });

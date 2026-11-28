@@ -5,6 +5,27 @@ use serde_json::{Value, json};
 
 use super::State;
 
+/// Retired host touches must leave Rune before a frame can fire their
+/// long-press timer against a reopened page. Call before `LayerHost::frame`.
+pub fn before_frame(rt: &mut rune::Runtime<State>) {
+    let clock = rt.clock;
+    crate::desk::phone::dismiss::flush_cancelled(rt, clock);
+}
+
+/// One of the host's touches. A page a swipe can take away sees it first,
+/// as a system gesture recogniser does; everything else is Rune's
+/// (`desk/phone/dismiss.rs`).
+pub fn touch(
+    rt: &mut rune::Runtime<State>,
+    id: u64,
+    phase: rune::TouchPhase,
+    x: f32,
+    y: f32,
+    seconds: f64,
+) {
+    crate::desk::phone::dismiss::touch(rt, id, phase, x, y, seconds);
+}
+
 /// Called before a changed native viewport reaches Rune. Restart the grid's
 /// wait before poll can send an old proposal ahead of the new layout.
 pub fn viewport_changed(rt: &mut rune::Runtime<State>) {

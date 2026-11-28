@@ -48,14 +48,19 @@ impl News {
 
 impl Desk {
     pub fn toggle_news(&mut self) {
-        self.news.open = !self.news.open;
         if self.news.open {
-            self.news.unread = false;
-            let _ = self.prefs.set(SEEN, &latest());
+            self.close_news();
+            return;
         }
+        self.news.open = true;
+        self.news.unread = false;
+        let _ = self.prefs.set(SEEN, &latest());
     }
 
     pub fn close_news(&mut self) {
+        if self.news.open {
+            self.retire_phone_dismissal();
+        }
         self.news.open = false;
     }
 }

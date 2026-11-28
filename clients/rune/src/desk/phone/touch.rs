@@ -348,6 +348,9 @@ impl Desk {
     /// End whatever the finger was doing, as a cancelled release would: the
     /// app left the foreground with it down, or its release was lost.
     pub(crate) fn phone_interrupted(&mut self) {
+        if let Some(phone) = &mut self.phone {
+            phone.dismiss.interrupt();
+        }
         if self.native.is_some() {
             self.close_phone_menu();
         }

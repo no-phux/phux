@@ -83,7 +83,7 @@ impl Desk {
             return;
         }
         self.close_inbox();
-        self.settings_open = false;
+        self.close_settings();
         self.playground = Some(S::PLAYGROUND);
         let host = S::host(self);
         host.last = None;
