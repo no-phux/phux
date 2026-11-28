@@ -17,7 +17,7 @@ mod badge;
 mod chief;
 mod controls;
 pub(crate) use controls::{
-    Cover, Sheet, button, icon_press, keep_from_pane, keycap, lifted, pressable, reveal, scrim,
+    Cover, Sheet, icon_press, keep_from_pane, keycap, lifted, pressable, reveal, scrim,
     sheet_header, tip,
 };
 mod documents;

@@ -210,8 +210,8 @@ theme id: Omarchy swaps palettes under one id.
   vector mark and word. `ui::badge::{mark, tone_badge}` draw it.
 - Elevation stacks stay in CSS front-to-back order; Kit and OWN painters
   reverse them when appending shadows. Resting rows use fill for selection,
-  while floating surfaces get one rim and a shadow. `t.elevated_edge()`
-  supplies an explicit rim in forced colours, where shadows drop.
+  while floating surfaces get one rim and a shadow. `t.elevate_framed(…)`
+  paints the rim inside the panel so it remains visible when shadows drop.
   Attention keeps its mark and word, and keyboard focus keeps its own ring.
 - phux's own rows are `ui::rows::Row`, with a forced `State` for the
   gallery; kit components take `&t.kit`.

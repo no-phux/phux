@@ -40,7 +40,7 @@ fn own_and_kit_present_css_stacks_back_to_front() {
 }
 
 #[test]
-fn forced_colors_use_a_visible_rim_without_shadows() {
+fn forced_colors_drop_shadows_from_every_tier() {
     for dark in [false, true] {
         let t = Tokens::resolve(&Inputs {
             forced: Some(forced::Forced::from(
@@ -48,9 +48,9 @@ fn forced_colors_use_a_visible_rim_without_shadows() {
             )),
             ..Inputs::system(dark)
         });
-        assert_eq!(t.elevated_edge(), t.roles.border.base.paint());
         for tier in TIERS {
             assert!(presented(t.elevate(rune::el(), tier)).is_empty());
+            assert!(presented(t.elevate_framed(rune::el(), tier)).is_empty());
         }
     }
 }

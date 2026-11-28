@@ -44,7 +44,6 @@ impl Sheet {
             .radius(t.radius.lg)
             .clip_rounded(t.radius.lg)
             .fill(t.roles.layer.overlay.paint())
-            .border(s.hairline, t.elevated_edge())
             .transition(t.enter())
             .child(header)
             .child(line().key("sheet-header-rule"))
@@ -67,7 +66,7 @@ impl Sheet {
                     .child(line().key("sheet-footer-rule"))
                     .child(el().w_full().px(s.sheet_pad).py(s.s2).child(foot))
             }));
-        let panel = t.elevate(panel, Tier::Overlay);
+        let panel = t.elevate_framed(panel, Tier::Overlay);
         scrim(
             col()
                 .key(format!("{}-scrim", self.key))
@@ -225,19 +224,6 @@ pub(crate) fn keycap(key: impl Into<String>, p: &Tokens) -> El {
 pub(crate) fn tip(el: El, words: impl Into<String>, action: crate::keys::Shortcut) -> El {
     let keys = crate::keys::command(action).map_or_else(Vec::new, |command| command.keycaps());
     el.help(words).help_keys(keys)
-}
-
-/// A secondary action in a row of them: kit `Button`, outlined, with the
-/// kit's press scale on `spring.press`, in the Tab order.
-pub(crate) fn button(
-    label: &'static str,
-    key: &'static str,
-    p: &Tokens,
-    press: fn(&mut Desk),
-) -> El {
-    super::settings::kit_button(key, label, rune_kit::ButtonVariant::Outline, p)
-        .grow(1.0)
-        .on_press(press)
 }
 
 /// `on_drag` for a surface floating over panes. Taking the press stops it,

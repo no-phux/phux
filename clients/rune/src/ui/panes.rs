@@ -197,7 +197,15 @@ pub(super) fn card(content: El, ground: Color, lit: Lit, t: &Tokens) -> El {
         Lit::Focused => (t.space.focus_ring.width, b.control.paint()),
         Lit::Flush => return card_base(content, ground, r),
     };
-    card_base(content, ground, r).child(rim(r).border(width, ink))
+    let frame = card_base(content, ground, r);
+    // A program can choose a background equal to CanvasText. Back the
+    // thicker forced-colour focus rim with Canvas so one edge still reads.
+    let frame = if lit == Lit::Focused && t.forced {
+        frame.child(rim(r).border(width + t.space.hairline, t.roles.layer.ground.paint()))
+    } else {
+        frame
+    };
+    frame.child(rim(r).border(width, ink))
 }
 
 fn card_base(content: El, ground: Color, r: f32) -> El {

@@ -435,7 +435,6 @@ pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .min_h(0.0)
         .radius(t.radius.lg)
         .clip_rounded(t.radius.lg)
-        .border(s.hairline, t.elevated_edge())
         .transition(pop(t))
         .child(desktop_header(desk, t, &g, found))
         .child(el().w_full().px(g.lead()).child(
@@ -462,7 +461,7 @@ pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
                 .children((!hits.is_empty()).then(|| key_hint("↩", verb, t)))
                 .child(key_hint("esc", "close", t)),
         );
-    let panel = t.elevate(
+    let panel = t.elevate_framed(
         glass(panel, t, r.layer.overlay, Glass::Overlay, false),
         Tier::Overlay,
     );

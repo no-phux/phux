@@ -67,7 +67,6 @@ pub fn view(desk: &Desk, t: &Tokens) -> Option<El> {
         .min_h(0.0)
         .radius(t.radius.lg)
         .fill(r.layer.overlay.paint())
-        .border(s.hairline, t.elevated_edge())
         .transition(pop(t))
         .child(header)
         .child(
@@ -77,7 +76,7 @@ pub fn view(desk: &Desk, t: &Tokens) -> Option<El> {
                 .child(body)
                 .children(status::question_bar(desk, p)),
         );
-    let panel = t.elevate(panel, Tier::Overlay);
+    let panel = t.elevate_framed(panel, Tier::Overlay);
     let margin = || el().grow((1.0 - share) / 2.0);
     Some(
         // Escape is the command's: only the button and the chord close.

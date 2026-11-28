@@ -210,7 +210,6 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         .radius(t.radius.md)
         .continuous_corners()
         .fill(ground)
-        .border(s.hairline, t.elevated_edge())
         .transition(Transition::asymmetric(
             Transition::move_edge(if phone { Edge::Top } else { Edge::Bottom })
                 .springs(t.motion.pop),
@@ -218,7 +217,7 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         ))
         .children(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground)))
         .child(notice_words(notice, t));
-    let toast = t.elevate(toast, Tier::Floating);
+    let toast = t.elevate_framed(toast, Tier::Floating);
     let target = |button: El| {
         if phone {
             button.min_w(s.touch_min).min_h(s.touch_min)
@@ -275,7 +274,36 @@ pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Opt
     } else {
         (t.ty.readout, r.text.dim)
     };
-    let bar = row()
+    // Let the status shrink before the editor, even when a split is narrow.
+    let search = row()
+        .min_w(0.0)
+        .gap(s.s1)
+        .items_center()
+        .child(find_input(desk, miss, t).min_w(s.s16))
+        .children((!status.is_empty()).then(|| {
+            text(status)
+                .font(font)
+                .color(ink.paint())
+                .shrink()
+                .min_w(0.0)
+                .truncate()
+        }));
+    let tools = find_tools(case, t);
+    let body = if width < EXTENTS.find_inline_w {
+        col()
+            .py(s.s1)
+            .gap(s.s1)
+            .child(search.w_full())
+            .child(tools.w_full().justify_end())
+    } else {
+        row()
+            .min_h(s.row_h + s.s2)
+            .gap(s.s1)
+            .items_center()
+            .child(search.grow(1.0))
+            .child(tools)
+    };
+    let bar = body
         .key("find-bar")
         .absolute(left, pad + s.s1)
         .w(width)
@@ -288,33 +316,26 @@ pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Opt
             }
             d.find_key(event, tx)
         })
-        .min_h(s.row_h + s.s2)
         .px(s.s1)
-        .gap(s.s1)
-        .items_center()
         .radius(t.radius.md)
-        .border(s.hairline, t.elevated_edge())
-        .transition(pop(t))
-        .child(find_input(desk, miss, t))
-        // A count ("3 of 12") changes in place, so it is a readout; the
-        // miss is words, in the caption's own face.
-        .children((!status.is_empty()).then(|| {
-            text(status)
-                .font(font)
-                .color(ink.paint())
-                .shrink()
-                .min_w(0.0)
-                .truncate()
-        }))
+        .transition(pop(t));
+    let bar = glass(bar, t, r.layer.overlay, Glass::Floating, false);
+    Some(t.elevate_framed(bar, Tier::Floating))
+}
+
+fn find_tools(case: El, t: &Tokens) -> El {
+    row()
+        .gap(t.space.s1)
+        .items_center()
         .child(case)
         .child(
-            icon_press(&icons::ARROW_UP, "Older match", "find-older", p, |d| {
+            icon_press(&icons::ARROW_UP, "Older match", "find-older", t, |d| {
                 d.step_find(-1)
             })
             .help("Older match"),
         )
         .child(
-            icon_press(&icons::ARROW_DOWN, "Newer match", "find-newer", p, |d| {
+            icon_press(&icons::ARROW_DOWN, "Newer match", "find-newer", t, |d| {
                 d.step_find(1)
             })
             .help("Newer match"),
@@ -324,13 +345,11 @@ pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Opt
                 &icons::CLOSE,
                 "Close find",
                 "find-close",
-                p,
+                t,
                 Desk::close_find,
             )
             .help("Close find"),
-        );
-    let bar = glass(bar, t, r.layer.overlay, Glass::Floating, false);
-    Some(t.elevate(bar, Tier::Floating))
+        )
 }
 
 fn find_input(desk: &Desk, miss: bool, t: &Tokens) -> El {
@@ -425,17 +444,16 @@ pub fn history(
         .pin(None, None, Some(pad + s.s2), Some(pad + s.s2))
         .transition(pop(t));
     let pill = if unread == 0 {
-        pill.fill(t.roles.layer.overlay.paint())
-            .border(s.hairline, t.elevated_edge())
+        t.elevate_framed(pill.fill(t.roles.layer.overlay.paint()), Tier::Floating)
     } else {
-        pill
+        t.elevate(pill, Tier::Floating)
     };
     let pill = if desk.phone.is_some() {
         pill.min_h(s.touch_min).min_w(s.touch_min)
     } else {
         pill
     };
-    vec![rail, t.elevate(pill, Tier::Floating)]
+    vec![rail, pill]
 }
 
 /// A column of words a surface shows in place of content.

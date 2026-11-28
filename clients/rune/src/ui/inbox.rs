@@ -485,13 +485,6 @@ pub fn view(desk: &Desk, p: &Tokens) -> El {
         .w_full()
         .max_w(EXTENTS.drawer_w)
         .h_full();
-    // A phone's sheet wears every phone sheet's chrome: no ring, and no
-    // rule between its header and its questions.
-    let drawer = if phone {
-        drawer
-    } else {
-        drawer.border(s.hairline, r.border.base.paint())
-    };
     let drawer = drawer
         // A phone's Inbox is a sheet: it rises and lowers again, by its
         // Close as by a swipe. A desktop's slides in from its edge.
@@ -504,6 +497,7 @@ pub fn view(desk: &Desk, p: &Tokens) -> El {
             )
         })
         .child(title(desk, items.len(), t))
+        .children((!phone).then(|| rule("inbox-header-rule".to_owned(), s.s4)))
         .child(if centred {
             el().key("inbox-scroll")
                 .w_full()
@@ -546,16 +540,12 @@ pub fn view(desk: &Desk, p: &Tokens) -> El {
             desk.swipes(Away::Inbox)
                 .then(|| super::phone::sheet::grabber(0.0, t)),
         );
-    let drawer = t.elevate(
-        glass(
-            drawer,
-            t,
-            r.layer.raised,
-            Glass::Overlay,
-            desk.phone.is_some(),
-        ),
-        Tier::Overlay,
-    );
+    let drawer = glass(drawer, t, r.layer.raised, Glass::Overlay, phone);
+    let drawer = if phone {
+        t.elevate(drawer, Tier::Overlay)
+    } else {
+        t.elevate_framed(drawer, Tier::Overlay)
+    };
     let drawer = super::phone::swipeable(desk, drawer, Away::Inbox, t);
     let place = |row: El| row.w_full().h_full().child(el().grow(1.0)).child(drawer);
     // A phone's sheet rises whole over a scrim that fades in under it.

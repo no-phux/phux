@@ -256,7 +256,7 @@ fn name(
                                 .font(t.ty.caption)
                                 .color(quiet)
                                 .max_w(t.space.s16)
-                                .truncate_middle()
+                                .truncate()
                                 .a11y_hidden()
                         })),
                 )
@@ -345,6 +345,14 @@ fn render_row(pane: &Row, session: Option<&super::Header>, t: &Tokens) -> El {
         .child(pane.identity(sidebar, t).self_start().mt(t.space.s0_5))
         .child(name(pane, name_ink, quiet, disabled, session, t))
         .children(selected.then(|| host_color::stripe(host, t)));
+    // An outward ring can be clipped by the scroll viewport or visually
+    // merge with a selection rail. In forced colours keep it inside.
+    let row = if t.forced {
+        let width = t.space.focus_ring.width;
+        row.focus_ring(width, -width, t.roles.border.focus.paint())
+    } else {
+        row
+    };
     row_actions(row, pane)
 }
 

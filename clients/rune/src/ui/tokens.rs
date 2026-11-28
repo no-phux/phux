@@ -438,14 +438,16 @@ impl Tokens {
             .fold(e, |e, s| e.box_shadow(*s))
     }
 
-    /// Floating surfaces get a single rim. Forced colours drop the shadow
-    /// stack, so the same boundary is painted as a border there.
-    pub(crate) fn elevated_edge(&self) -> Color {
-        if self.forced {
-            self.roles.border.base.paint()
-        } else {
-            Color::TRANSPARENT
-        }
+    /// An elevated panel with an inside rim rather than an outside shadow
+    /// ring. The rim also works for clipped panels and in forced colours.
+    pub(crate) fn elevate_framed(&self, e: El, tier: Tier) -> El {
+        let rim = e.border(self.space.hairline, self.roles.border.base.paint());
+        self.tiers
+            .of(tier)
+            .iter()
+            .rev()
+            .filter(|shadow| shadow.blur > 0.0)
+            .fold(rim, |e, s| e.box_shadow(*s))
     }
 
     /// The kit a switch, checkbox or progress bar builds with: control

@@ -211,6 +211,10 @@ fn categories(desk: &Desk, t: &Tokens) -> El {
         }))
 }
 
+fn large_phone_text(desk: &Desk, t: &Tokens) -> bool {
+    desk.phone.is_some() && t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale
+}
+
 fn detail(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let searching = !desk.settings_ui.query.text.trim().is_empty();
@@ -222,6 +226,9 @@ fn detail(desk: &Desk, t: &Tokens) -> El {
     if groups.is_empty() {
         return no_results(desk, t);
     }
+    // At accessibility sizes the keyboard and editor can leave only one
+    // line for results. Put the first setting there when it's the only group.
+    let show_group = !searching || !large_phone_text(desk, t) || groups.len() > 1;
     for (category, entries) in groups {
         let rows = entries
             .into_iter()
@@ -230,8 +237,10 @@ fn detail(desk: &Desk, t: &Tokens) -> El {
         body = body.child(
             col()
                 .w_full()
-                .gap(s.s2)
-                .child(category_heading(category, searching, desk, t).px(s.s4))
+                .gap(s.s1)
+                .children(
+                    show_group.then(|| category_heading(category, searching, desk, t).px(s.s4)),
+                )
                 .child(controls::rows(rows, t)),
         );
         if category == Category::Appearance && !searching {
@@ -250,7 +259,7 @@ fn category_heading(category: Category, searching: bool, desk: &Desk, t: &Tokens
             .font(if desk.phone.is_some() {
                 t.ty.body.medium()
             } else {
-                t.ty.title.medium()
+                t.ty.lead.medium()
             })
             .color(t.roles.text.text.paint())
     }
@@ -410,6 +419,11 @@ fn content(desk: &Desk, t: &Tokens) -> El {
 /// it replaces fades where it stood.
 fn phone(desk: &Desk, t: &Tokens) -> El {
     let ground = t.roles.layer.raised.paint();
+    let search_inset = if large_phone_text(desk, t) {
+        t.space.s2
+    } else {
+        t.space.s3
+    };
     col()
         .key("settings-scrim")
         // Over the stage and up over the top bar's slot, which holds the
@@ -443,7 +457,7 @@ fn phone(desk: &Desk, t: &Tokens) -> El {
                 .child(
                     el().w_full()
                         .px(t.space.s4)
-                        .py(t.space.s3)
+                        .py(search_inset)
                         .child(search(desk, t)),
                 ),
             crate::desk::phone::dismiss::Away::Settings,
@@ -479,7 +493,6 @@ fn desktop(desk: &Desk, t: &Tokens) -> El {
         .radius(t.radius.lg)
         .clip_rounded(t.radius.lg)
         .fill(t.roles.layer.sidebar.paint())
-        .border(s.hairline, t.elevated_edge())
         .transition(t.enter())
         .child(heading(desk, t))
         .child(rune::rule(s.hairline, rule).w_full())
@@ -508,7 +521,7 @@ fn desktop(desk: &Desk, t: &Tokens) -> El {
         t,
     )
     .modal_tx(true, Desk::settings_escape)
-    .child(t.elevate(panel, Tier::Overlay))
+    .child(t.elevate_framed(panel, Tier::Overlay))
 }
 
 pub fn view(desk: &Desk, p: &Tokens) -> El {

@@ -35,6 +35,8 @@ pub(crate) struct Overlay {
     pub(crate) ask_min_w: f32,
     pub(crate) find_w: f32,
     pub(crate) find_min_w: f32,
+    /// Below this width the query gets a line of its own.
+    pub(crate) find_inline_w: f32,
     pub(crate) toast_w: f32,
     /// The share of the window the popup takes, each way.
     pub(crate) popup_share: f32,
@@ -60,6 +62,7 @@ pub(crate) const OVERLAY: Overlay = Overlay {
     ask_min_w: 160.0,
     find_w: 340.0,
     find_min_w: 160.0,
+    find_inline_w: 240.0,
     toast_w: 420.0,
     popup_share: 0.8,
     news_w: 440.0,

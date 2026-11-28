@@ -409,7 +409,6 @@ pub fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
         .continuous_corners()
         .items_center()
         .fill(fill)
-        .border(s.hairline, t.elevated_edge())
         .child(crate::host_color::dot(machine, s.s2, fill))
         .child(
             col()
@@ -437,7 +436,7 @@ pub fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
             .px(s.s3)
             .items_center()
             .transition(rune::Transition::opacity())
-            .child(t.elevate(surface, Tier::Raised)),
+            .child(t.elevate_framed(surface, Tier::Raised)),
     )
 }
 
