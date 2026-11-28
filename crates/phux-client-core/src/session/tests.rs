@@ -26,6 +26,7 @@ use crate::history::HistoryLoadState;
 use super::test_rig::*;
 
 mod deadlines;
+mod history;
 
 /// The session rig over the synthesized [`FakeAdapter`].
 type Rig<E = FakeAdapter> = super::test_rig::Rig<E>;
@@ -1015,20 +1016,6 @@ fn retained_history_limit_and_prefetch_threshold_are_explicit() {
     let status = rig.k.history_cache(&limited.id).unwrap().status();
     assert_eq!(status.state, HistoryLoadState::Complete);
     assert_eq!(status.materialized_rows, 0);
-}
-
-#[test]
-fn busy_history_retries_are_automatic_and_bounded() {
-    let g = gen_of(37, 137, 237);
-    let mut rig = Rig::new(ReadyMode::ChunkFirst);
-    rig.publish_with_history(&g, 50, b"busy-cursor");
-
-    for retry in 0..=64 {
-        rig.fx.clear();
-        rig.ok(g.rejected(b"busy-cursor", HistoryRejectionReason::Busy, 1, 1));
-        assert_eq!(requests_history(&rig.fx, b"busy-cursor"), retry < 64);
-    }
-    assert_eq!(rig.history_state(&g.id), HistoryLoadState::Tombstoned);
 }
 
 #[test]

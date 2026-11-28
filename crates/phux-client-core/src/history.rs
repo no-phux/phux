@@ -153,7 +153,7 @@ pub struct HistoryStatus {
     pub state: HistoryLoadState,
     /// Retained immutable pages.
     pub loaded_pages: usize,
-    /// Retained opaque bytes.
+    /// Retained opaque bytes plus replay fingerprint accounting.
     pub loaded_bytes: usize,
     /// Adapter-reported materialized projection rows.
     pub materialized_rows: usize,
@@ -213,7 +213,7 @@ pub enum HistoryCacheError {
         /// Configured maximum rows.
         budget: usize,
     },
-    /// Pinned opaque pages leave insufficient space for this response.
+    /// Legacy error from when anchors could pin opaque cache pages.
     #[error("pinned history requires {required} bytes, budget is {budget}")]
     PinnedBudget {
         /// Bytes required while preserving pinned pages.
@@ -221,7 +221,7 @@ pub enum HistoryCacheError {
         /// Configured maximum bytes.
         budget: usize,
     },
-    /// Pinned projections leave insufficient rows for this response.
+    /// Legacy error from when anchors could pin cached projections.
     #[error("pinned history projection requires {required} rows, budget is {budget}")]
     PinnedProjectionBudget {
         /// Rows required while preserving pinned projections.
@@ -229,7 +229,7 @@ pub enum HistoryCacheError {
         /// Configured maximum rows.
         budget: usize,
     },
-    /// The page was evicted or never loaded.
+    /// Legacy error from registering an anchor for an unavailable cache page.
     #[error("history page is not loaded")]
     PageUnavailable,
     /// The requested engine anchor is invalidated or unknown.
@@ -243,7 +243,6 @@ struct CachedPage {
     declared_rows: usize,
     payload: Arc<[u8]>,
     materialized_rows: usize,
-    pin_count: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -261,10 +260,9 @@ pub struct HistoryCache {
     config: HistoryCacheConfig,
     pages: HashMap<HistoryPageId, CachedPage>,
     page_order: VecDeque<HistoryPageId>,
-    evictable: VecDeque<HistoryPageId>,
     consumed: VecDeque<ConsumedPage>,
     consumed_bytes: usize,
-    anchor_pages: HashMap<DocumentAnchorId, HashSet<HistoryPageId>>,
+    anchors: HashSet<DocumentAnchorId>,
     next_cursor: Option<HistoryCursor>,
     next_page_seq: Option<u64>,
     request_max_bytes: u32,
@@ -272,8 +270,6 @@ pub struct HistoryCache {
     state: HistoryLoadState,
     loaded_bytes: usize,
     materialized_rows: usize,
-    pinned_bytes: usize,
-    pinned_materialized_rows: usize,
     viewport: ViewportAnchor,
     unread_rows: u64,
     busy_retries: u8,
@@ -294,10 +290,9 @@ impl HistoryCache {
             config,
             pages: HashMap::new(),
             page_order: VecDeque::new(),
-            evictable: VecDeque::new(),
             consumed: VecDeque::new(),
             consumed_bytes: 0,
-            anchor_pages: HashMap::new(),
+            anchors: HashSet::new(),
             next_cursor: newest_cursor,
             next_page_seq,
             request_max_bytes: 0,
@@ -305,8 +300,6 @@ impl HistoryCache {
             state,
             loaded_bytes: 0,
             materialized_rows: 0,
-            pinned_bytes: 0,
-            pinned_materialized_rows: 0,
             viewport: ViewportAnchor::Tail,
             unread_rows: 0,
             busy_retries: 0,
@@ -359,34 +352,33 @@ impl HistoryCache {
         Some(cursor)
     }
 
-    /// Cancel the exact in-flight request without advancing its cursor.
-    pub(crate) fn cancel_fetch(&mut self, cursor: &HistoryCursor) -> bool {
+    /// Cancel the exact in-flight request and return its limits.
+    pub(crate) fn cancel_fetch(&mut self, cursor: &HistoryCursor) -> Option<(u32, u32)> {
         if self.state != HistoryLoadState::Loading || self.next_cursor.as_ref() != Some(cursor) {
-            return false;
+            return None;
         }
         self.state = HistoryLoadState::Idle;
-        self.request_max_bytes = 0;
-        self.request_max_rows = 0;
-        true
+        Some((
+            std::mem::take(&mut self.request_max_bytes),
+            std::mem::take(&mut self.request_max_rows),
+        ))
     }
 
     pub(crate) fn retry_limits(
         &self,
+        (max_bytes, max_rows): (u32, u32),
         required_bytes: u32,
         required_rows: u32,
     ) -> Option<(u32, u32)> {
         if required_bytes == 0
             || required_rows == 0
-            || (required_bytes <= self.request_max_bytes && required_rows <= self.request_max_rows)
+            || (required_bytes <= max_bytes && required_rows <= max_rows)
             || required_bytes > u32::try_from(self.config.max_bytes).unwrap_or(u32::MAX)
             || required_rows > MAX_HISTORY_PAGE_ROWS
         {
             return None;
         }
-        Some((
-            self.request_max_bytes.max(required_bytes),
-            self.request_max_rows.max(required_rows),
-        ))
+        Some((max_bytes.max(required_bytes), max_rows.max(required_rows)))
     }
 
     pub(crate) fn should_auto_continue(&self) -> bool {
@@ -397,18 +389,11 @@ impl HistoryCache {
     }
 
     pub(crate) const fn allow_busy_retry(&mut self) -> bool {
-        let Some(next) = self.busy_retries.checked_add(1) else {
-            return false;
-        };
-        if next > MAX_HISTORY_BUSY_RETRIES {
+        if self.busy_retries >= MAX_HISTORY_BUSY_RETRIES {
             return false;
         }
-        self.busy_retries = next;
+        self.busy_retries += 1;
         true
-    }
-
-    pub(crate) const fn request_limits(&self) -> (u32, u32) {
-        (self.request_max_bytes, self.request_max_rows)
     }
 
     /// Validate ordering and duplicate identity without mutating the cache.
@@ -487,7 +472,7 @@ impl HistoryCache {
         Ok(())
     }
 
-    /// Does the page fit the per-page limits and the pinned budgets?
+    /// Does the page fit the per-page limits?
     fn check_page_budgets(
         &self,
         declared_rows: u32,
@@ -507,13 +492,6 @@ impl HistoryCache {
             return Err(HistoryCacheError::ProjectionTooLarge {
                 required: declared_rows as usize,
                 budget: self.request_max_rows as usize,
-            });
-        }
-        let required_bytes = self.pinned_bytes.saturating_add(payload.len());
-        if required_bytes > self.config.max_bytes {
-            return Err(HistoryCacheError::PinnedBudget {
-                required: required_bytes,
-                budget: self.config.max_bytes,
             });
         }
         Ok(())
@@ -603,9 +581,18 @@ impl HistoryCache {
             cursor: cursor.clone(),
             page_seq,
         };
+        self.evict_to_fit(payload.len());
+        // The incoming page is the oldest history. Preserve all its projected
+        // rows only if they fit alongside the newer pages still in the cache.
         let materialized_rows = materialized_rows
             .min(declared_rows as usize)
             .min(self.config.max_materialized_rows);
+        let remaining_rows = self.config.max_materialized_rows - self.materialized_rows;
+        let materialized_rows = if materialized_rows <= remaining_rows {
+            materialized_rows
+        } else {
+            0
+        };
         self.loaded_bytes += payload.len();
         self.materialized_rows += materialized_rows;
         self.pages.insert(
@@ -615,11 +602,9 @@ impl HistoryCache {
                 declared_rows: declared_rows as usize,
                 payload: Arc::from(payload),
                 materialized_rows,
-                pin_count: 0,
             },
         );
         self.page_order.push_back(id.clone());
-        self.evictable.push_back(id.clone());
         let digest = payload_digest(payload);
         let accounted_bytes = 32usize
             .saturating_add(id.cursor.as_bytes().len())
@@ -655,7 +640,6 @@ impl HistoryCache {
             HistoryLoadState::Complete
         };
         self.busy_retries = 0;
-        self.evict_to_budget();
         id
     }
 
@@ -665,7 +649,7 @@ impl HistoryCache {
     pub fn remaining_anchor_capacity(&self) -> usize {
         self.config
             .max_materialized_rows
-            .saturating_sub(self.anchor_pages.len())
+            .saturating_sub(self.anchors.len())
     }
 
     /// Reject an operation before creating more engine-owned tracked anchors.
@@ -675,50 +659,32 @@ impl HistoryCache {
     ) -> Result<(), HistoryCacheError> {
         if additional > self.remaining_anchor_capacity() {
             return Err(HistoryCacheError::ProjectionTooLarge {
-                required: self.anchor_pages.len().saturating_add(additional),
+                required: self.anchors.len().saturating_add(additional),
                 budget: self.config.max_materialized_rows,
             });
         }
         Ok(())
     }
 
-    /// Associate an engine-owned anchor with every loaded page it protects.
-    pub(crate) fn register_anchor_pages(
+    /// Track an engine-owned anchor independently of opaque replay pages.
+    pub(crate) fn register_anchor(
         &mut self,
         anchor: DocumentAnchorId,
-        pages: impl IntoIterator<Item = HistoryPageId>,
     ) -> Result<(), HistoryCacheError> {
-        if !self.anchor_pages.contains_key(&anchor) {
+        if self.remaining_anchor_capacity() == 0 && !self.anchors.contains(&anchor) {
             self.ensure_anchor_capacity(1)?;
         }
-        let pages: HashSet<_> = pages.into_iter().collect();
-        if pages.iter().any(|page| !self.pages.contains_key(page)) {
-            return Err(HistoryCacheError::PageUnavailable);
-        }
-        if let Some(old) = self.anchor_pages.remove(&anchor) {
-            for page in old {
-                self.unpin(&page);
-            }
-        }
-        for page in &pages {
-            self.pin(page);
-        }
-        self.anchor_pages.insert(anchor, pages);
+        self.anchors.insert(anchor);
         Ok(())
     }
 
-    /// Drop one adapter anchor and its cache pins.
+    /// Drop one adapter anchor.
     pub(crate) fn remove_anchor(&mut self, anchor: DocumentAnchorId) {
-        if let Some(pages) = self.anchor_pages.remove(&anchor) {
-            for page in pages {
-                self.unpin(&page);
-            }
-        }
+        self.anchors.remove(&anchor);
         if self.viewport == ViewportAnchor::Pinned(anchor) {
             self.viewport = ViewportAnchor::Tail;
             self.unread_rows = 0;
         }
-        self.evict_to_budget();
     }
 
     /// Pin the viewport to an existing engine-owned tracked anchor.
@@ -726,7 +692,7 @@ impl HistoryCache {
         &mut self,
         anchor: DocumentAnchorId,
     ) -> Result<(), HistoryCacheError> {
-        if !self.anchor_pages.contains_key(&anchor) {
+        if !self.anchors.contains(&anchor) {
             return Err(HistoryCacheError::AnchorUnavailable);
         }
         self.viewport = ViewportAnchor::Pinned(anchor);
@@ -786,81 +752,26 @@ impl HistoryCache {
         self.invalidate(HistoryLoadState::Tombstoned);
     }
 
-    fn pin(&mut self, id: &HistoryPageId) {
-        if let Some(page) = self.pages.get_mut(id) {
-            if page.pin_count == 0 {
-                self.pinned_bytes = self.pinned_bytes.saturating_add(page.payload.len());
-                self.pinned_materialized_rows = self
-                    .pinned_materialized_rows
-                    .saturating_add(page.materialized_rows);
-            }
-            page.pin_count = page.pin_count.saturating_add(1);
-        }
-    }
-
-    fn unpin(&mut self, id: &HistoryPageId) {
-        if let Some(page) = self.pages.get_mut(id) {
-            if page.pin_count == 1 {
-                self.pinned_bytes = self.pinned_bytes.saturating_sub(page.payload.len());
-                self.pinned_materialized_rows = self
-                    .pinned_materialized_rows
-                    .saturating_sub(page.materialized_rows);
-                self.evictable.push_back(id.clone());
-            }
-            page.pin_count = page.pin_count.saturating_sub(1);
-        }
-    }
-
-    fn evict_to_budget(&mut self) {
-        while self.loaded_bytes > self.config.max_bytes {
-            let Some(id) = self.evictable.pop_front() else {
+    fn evict_to_fit(&mut self, incoming_bytes: usize) {
+        // Admission guarantees the new page fits by itself. The deque contains
+        // each retained page once, in the order it was received.
+        let retained_budget = self.config.max_bytes - incoming_bytes;
+        while self.loaded_bytes > retained_budget {
+            let Some(id) = self.page_order.pop_front() else {
                 break;
             };
-            let removable = self.pages.get(&id).is_some_and(|page| page.pin_count == 0);
-            if !removable {
-                continue;
-            }
-            let Some(removed) = self.pages.remove(&id) else {
-                continue;
-            };
-            self.loaded_bytes = self.loaded_bytes.saturating_sub(removed.payload.len());
-            self.materialized_rows = self
-                .materialized_rows
-                .saturating_sub(removed.materialized_rows);
-            for pages in self.anchor_pages.values_mut() {
-                pages.remove(&id);
+            if let Some(page) = self.pages.remove(&id) {
+                self.loaded_bytes -= page.payload.len();
+                self.materialized_rows -= page.materialized_rows;
             }
         }
-        if self.page_order.len() > self.pages.len().saturating_mul(2).saturating_add(64) {
-            self.page_order.retain(|id| self.pages.contains_key(id));
-        }
-        self.evict_materializations();
-    }
-
-    fn evict_materializations(&mut self) {
-        while self.materialized_rows > self.config.max_materialized_rows {
-            let Some(id) = self.page_order.iter().rev().find(|id| {
-                self.pages
-                    .get(*id)
-                    .is_some_and(|page| page.pin_count == 0 && page.materialized_rows > 0)
-            }) else {
-                break;
-            };
-            let Some(page) = self.pages.get_mut(id) else {
-                continue;
-            };
-            self.materialized_rows = self
-                .materialized_rows
-                .saturating_sub(page.materialized_rows);
-            page.materialized_rows = 0;
-        }
+        debug_assert!(self.loaded_bytes <= retained_budget);
     }
 
     fn invalidate(&mut self, state: HistoryLoadState) {
         self.pages.clear();
         self.page_order.clear();
-        self.evictable.clear();
-        self.anchor_pages.clear();
+        self.anchors.clear();
         self.next_cursor = None;
         self.next_page_seq = None;
         self.consumed.clear();
@@ -869,8 +780,6 @@ impl HistoryCache {
         self.request_max_rows = 0;
         self.loaded_bytes = 0;
         self.materialized_rows = 0;
-        self.pinned_bytes = 0;
-        self.pinned_materialized_rows = 0;
         self.viewport = ViewportAnchor::Tail;
         self.unread_rows = 0;
         self.state = state;
@@ -910,7 +819,7 @@ mod tests {
     /// With a one-anchor budget already spent, a second registration is refused.
     fn assert_second_anchor_refused(cache: &mut HistoryCache) {
         assert_eq!(
-            cache.register_anchor_pages(DocumentAnchorId::from_raw(2), std::iter::empty()),
+            cache.register_anchor(DocumentAnchorId::from_raw(2)),
             Err(HistoryCacheError::ProjectionTooLarge {
                 required: 2,
                 budget: 1,
@@ -1000,7 +909,7 @@ mod tests {
             .accept_page(&cursor(1), 1, Some(cursor(1)), 0, 0, b"aaaa")
             .unwrap();
         cache
-            .register_anchor_pages(DocumentAnchorId::from_raw(1), std::iter::empty())
+            .register_anchor(DocumentAnchorId::from_raw(1))
             .unwrap();
         assert_eq!(cache.begin_fetch(), Some(cursor(1)));
         cache
@@ -1032,12 +941,16 @@ mod tests {
 
     #[test]
     fn retry_requires_growth_within_hard_caps() {
-        let cache = fetching(128, 8);
-        assert_eq!(cache.retry_limits(64, 8), None);
-        assert_eq!(cache.retry_limits(80, 8), Some((80, 64)));
-        assert_eq!(cache.retry_limits(129, 8), None);
-        assert_eq!(cache.retry_limits(80, 9), Some((80, 64)));
-        assert_eq!(cache.retry_limits(80, MAX_HISTORY_PAGE_ROWS + 1), None);
+        let mut cache = fetching(128, 8);
+        let limits = cache.cancel_fetch(&cursor(1)).unwrap();
+        assert_eq!(cache.retry_limits(limits, 64, 8), None);
+        assert_eq!(cache.retry_limits(limits, 80, 8), Some((80, 64)));
+        assert_eq!(cache.retry_limits(limits, 129, 8), None);
+        assert_eq!(cache.retry_limits(limits, 80, 9), Some((80, 64)));
+        assert_eq!(
+            cache.retry_limits(limits, 80, MAX_HISTORY_PAGE_ROWS + 1),
+            None
+        );
     }
 
     #[test]
@@ -1057,7 +970,7 @@ mod tests {
                 .unwrap();
         }
         assert_eq!(cache.pages.len(), 1);
-        assert!(cache.page_order.len() <= cache.pages.len() * 2 + 64);
+        assert_eq!(cache.page_order.len(), cache.pages.len());
         assert_eq!(cache.consumed.len(), 64);
     }
 
@@ -1065,9 +978,7 @@ mod tests {
     fn pruned_anchor_falls_back_to_tail_and_releases_registration() {
         let mut cache = HistoryCache::new(config(64, 1), None);
         let anchor = DocumentAnchorId::from_raw(1);
-        cache
-            .register_anchor_pages(anchor, std::iter::empty())
-            .unwrap();
+        cache.register_anchor(anchor).unwrap();
         cache.pin_viewport(anchor).unwrap();
         cache.mark_pruned();
         assert_eq!(cache.viewport_anchor(), ViewportAnchor::Tail);
