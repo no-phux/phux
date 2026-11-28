@@ -134,6 +134,8 @@ fn find_stays_clickable_when_a_real_split_is_too_narrow_to_hold_it() {
     assert_eq!(rt.state.connection.find_query.text, "no such words");
     let (x, y) = rt.find("find-close").unwrap();
     assert!(rt.element_at(x, y).unwrap().path().contains("find-close"));
-    assert!(rt.accessibility_action("find-close", rune::accesskit::Action::Click, None));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    settle(&mut rt);
     assert!(rt.state.connection.find.is_none());
 }

@@ -502,6 +502,9 @@ fn desktop(desk: &Desk, t: &Tokens) -> El {
                     .grow(1.0)
                     .min_w(0.0)
                     .h_full()
+                    // Leave the panel's inside rim clear of the detail fill.
+                    .mr(s.hairline)
+                    .mb(s.hairline)
                     .fill(t.roles.layer.raised.paint())
                     .child(
                         el().w_full()
@@ -521,7 +524,7 @@ fn desktop(desk: &Desk, t: &Tokens) -> El {
         t,
     )
     .modal_tx(true, Desk::settings_escape)
-    .child(t.elevate_outlined(panel, Tier::Overlay))
+    .child(t.elevate_framed(panel, Tier::Overlay))
 }
 
 pub fn view(desk: &Desk, p: &Tokens) -> El {
