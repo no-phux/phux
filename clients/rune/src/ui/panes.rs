@@ -58,9 +58,12 @@ pub fn view(desk: &Desk, ink: &Tokens, cx: &mut Cx<Desk>) -> El {
     }
     let several = matches!(tree, LayoutNode::Split { .. });
     let floor = pane_floor(desk, &tree);
-    area.child(node(desk, &tree, &mut Vec::new(), several, floor, ink))
-        .children(overlay::stage_find(desk, t))
-        .children(perf::hud(t))
+    area.on_layout(|d: &mut Desk, [x, y, _, _]| {
+        d.connection.pane_stage_origin = [x, y];
+    })
+    .child(node(desk, &tree, &mut Vec::new(), several, floor, ink))
+    .children(overlay::stage_find(desk, t))
+    .children(perf::hud(t))
 }
 
 /// The fewest cells a pane is squeezed to while its window has room: a
@@ -339,7 +342,6 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
     let host = terminal_input(host.fill(ground), desk, id)
         .child(grid_layer)
         .children(overlay::history(desk, id, &frame, area, ink))
-        .children(overlay::find_bar(desk, id, area, ink))
         .children(question.map(|card| card.content))
         .children(tab_badge(desk, id, t))
         .children(super::pane_marks::marks(desk, id, t));

@@ -250,7 +250,7 @@ fn find_keeps_a_usable_editor_and_close_button_in_a_narrow_split() {
             rune::el()
                 .w_full()
                 .h_full()
-                .child(super::find_bar(desk, terminal, [168.0, 300.0], &t).unwrap())
+                .child(super::find_panel(desk, terminal, super::EXTENTS.find_min_w, &t).unwrap())
         },
         (188.0, 300.0),
         Env::new(true, SCALE),

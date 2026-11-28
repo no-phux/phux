@@ -248,39 +248,33 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
     ))
 }
 
-/// The find bar, top right of the pane find belongs to: a field, the
-/// match count, case and the steps. A query that matches nothing is the
-/// field's invalid state. A phone docks its own above the key bar.
-pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], t: &Tokens) -> Option<El> {
-    if find_needs_stage(area, t) {
-        return None;
-    }
-    let s = &t.space;
-    let width = EXTENTS.find_w.min(area[0] - s.s2);
-    let pad = terminal_padding(desk);
-    let left = pad + area[0] - width - s.s1;
-    Some(find_panel(desk, id, width, t)?.absolute(left, pad + s.s1))
-}
-
-fn find_needs_stage([w, h]: [f32; 2], t: &Tokens) -> bool {
-    w < EXTENTS.find_min_w + t.space.s2 || h < t.space.s16
-}
-
-/// Keep the editor and controls reachable when a split is too small to
-/// contain even the stacked layout. The search still belongs to its pane.
+/// Find is keyed under the stage so a live resize can move it without
+/// remounting its editor. Prefer the pane's corner; a tiny pane uses the
+/// stage's corner so every control still fits.
 pub(super) fn stage_find(desk: &Desk, t: &Tokens) -> Option<El> {
     let id = &desk.connection.find.as_ref()?.terminal;
-    if !find_needs_stage(desk.pane_area(id)?, t) {
-        return None;
+    // The field can take focus on the first frame, before layout publishes
+    // its pane's bounds. Keep the same node mounted when those bounds arrive.
+    let [w, h] = desk.pane_area(id).unwrap_or_default();
+    let s = &t.space;
+    if w < EXTENTS.find_min_w + s.s2 || h < s.s16 {
+        return Some(find_panel(desk, id, EXTENTS.find_inline_w, t)?.pin(
+            None,
+            Some(s.s2),
+            Some(s.s2),
+            None,
+        ));
     }
-    let inset = t.space.s2;
-    Some(
-        find_panel(desk, id, EXTENTS.find_inline_w, t)?
-            .pin(None, Some(inset), Some(inset), None)
-            .paint_order(1),
-    )
+    let [x, y] = *desk.connection.origins.get(id)?;
+    let [stage_x, stage_y] = desk.connection.pane_stage_origin;
+    let width = EXTENTS.find_w.min(w - s.s2);
+    let left = x - stage_x + w - width - s.s1;
+    let top = y - stage_y + s.s1;
+    Some(find_panel(desk, id, width, t)?.absolute(left, top))
 }
 
+/// A field, match count, case toggle and traversal buttons. A query that
+/// matches nothing is the field's invalid state. Phones dock their own.
 fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El> {
     let s = &t.space;
     let r = &t.roles;
