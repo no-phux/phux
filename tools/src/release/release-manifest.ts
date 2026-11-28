@@ -1,7 +1,7 @@
 // Build and publish the channel manifests (ADR-0176) from git and GitHub.
 //
 // `stable` derives channels/stable.json from the newest published releases.
-// `next` publishes one product's build onto the moving `next` prerelease and
+// `next` publishes a CLI build onto the moving `next` prerelease and
 // records it in channels/next.json. `lts` points channels/lts.json at one
 // promoted stable release that is signed and passed the soak gate.
 // Every published manifest gets a `.minisig` from the release key.
@@ -22,17 +22,14 @@ import {
   DIGEST,
   entry,
   fixtures,
-  isProduct,
   manifest,
   now,
-  PRODUCTS,
   render,
   SHA,
-  targets,
+  TARGETS,
   valid,
   VERSION,
   type Channel,
-  type Product,
 } from "./manifest.ts";
 import { compareVersions, parseTag, type Version } from "./publish-plan.ts";
 
@@ -64,10 +61,10 @@ function protocolAt(ref: string): string {
   return `${Number(match[1])}.${Number(match[2])}`;
 }
 
-function versionAt(ref: string, product: Product): string {
+function versionAt(ref: string): string {
   const cargo = table(Bun.TOML.parse(showAt(ref, "Cargo.toml")));
   const version = table(table(cargo["workspace"])["package"])["version"];
-  return valid(VERSION, version, `${product} version at ${ref}`);
+  return valid(VERSION, version, `phux version at ${ref}`);
 }
 
 // --- GitHub ------------------------------------------------------------------
@@ -89,7 +86,6 @@ const assetsOf = (release: Table | undefined): Table[] => list(release?.["assets
 /** `{target: hex}` from the SHA-256 GitHub records for each of a build's assets. */
 export function assetDigests(
   assets: readonly unknown[],
-  product: Product,
   channel: Channel,
   id: string,
 ): Record<string, string> {
@@ -101,7 +97,7 @@ export function assetDigests(
     return valid(DIGEST, value.slice("sha256:".length), `${name} sha256`);
   };
   return Object.fromEntries(
-    targets(product).map((target) => [target, digest(assetName(product, channel, id, target))]),
+    TARGETS.map((target) => [target, digest(assetName(channel, id, target))]),
   );
 }
 
@@ -167,26 +163,26 @@ function publishManifest(document: Table, current: Table | undefined): void {
 
 // --- stable ------------------------------------------------------------------
 
-/** The newest published `vX.Y.Z` release row per product. */
-export function newestStable(rows: Iterable<unknown>): Partial<Record<Product, Table>> {
-  const newest: Partial<Record<Product, { version: Version; row: Table }>> = {};
-  for (const row of [...rows].map(table)) {
+/** The newest published CLI release row. */
+export function newestStable(rows: Iterable<unknown>): Table | undefined {
+  let newest: { version: Version; row: Table } | undefined;
+  for (const value of rows) {
+    const row = table(value);
     const identity = parseTag(str(row["tag_name"]) ?? "");
-    if (row["draft"] || row["prerelease"] || !identity || !isProduct(identity.component)) continue;
-    const best = newest[identity.component];
-    if (best === undefined || compareVersions(identity.version, best.version) > 0) {
-      newest[identity.component] = { version: identity.version, row };
+    if (row["draft"] || row["prerelease"] || identity?.component !== "phux") continue;
+    if (newest === undefined || compareVersions(identity.version, newest.version) > 0) {
+      newest = { version: identity.version, row };
     }
   }
-  return Object.fromEntries(PRODUCTS.flatMap((p) => (newest[p] ? [[p, newest[p].row]] : [])));
+  return newest?.row;
 }
 
-function stableEntry(product: Product, row: Table): Table {
+function stableEntry(row: Table): Table {
   const tag = str(row["tag_name"]) ?? "";
   const version = parseTag(tag)?.version.join(".") ?? "";
   const sha = tagCommit(tag);
-  const digests = assetDigests(list(row["assets"]), product, "stable", version);
-  return entry(product, "stable", version, sha, protocolAt(sha), digests);
+  const digests = assetDigests(list(row["assets"]), "stable", version);
+  return entry("stable", version, sha, protocolAt(sha), digests);
 }
 
 function stable(out: string, publish: boolean): number {
@@ -198,21 +194,23 @@ function stable(out: string, publish: boolean): number {
     ".[] | {tag_name, draft, prerelease, assets: [.assets[] | {name, digest}]}",
   ]);
   const current = publishedManifest("stable");
-  const products: Table = {};
+  const row = newestStable(listing);
+  if (row === undefined) throw new Failure("nothing is published on stable");
+  let phux: Table;
   let failed = false;
-  for (const [product, row] of Object.entries(newestStable(listing)) as [Product, Table][]) {
-    try {
-      products[product] = stableEntry(product, row);
-    } catch (error) {
-      // Keep what clients see now; the red job says the lane needs a look.
-      status("error", `stable ${product}: ${describe(error)}`);
-      failed = true;
-      const previous = table(current?.["products"])[product];
-      if (isTable(previous) && Object.keys(previous).length > 0) products[product] = previous;
+  try {
+    phux = stableEntry(row);
+  } catch (error) {
+    // Keep what clients see now; the red job says the lane needs a look.
+    status("error", `stable phux: ${describe(error)}`);
+    const previous = manifestEntry(current);
+    if (!isTable(previous) || Object.keys(previous).length === 0) {
+      throw new Failure("nothing is published on stable");
     }
+    phux = previous;
+    failed = true;
   }
-  if (Object.keys(products).length === 0) throw new Failure("nothing is published on stable");
-  const document = manifest("stable", products, now());
+  const document = manifest("stable", phux, now());
   writeFileSync(out, render(document));
   console.log(`wrote ${out}`);
   if (publish) publishManifest(document, current);
@@ -233,8 +231,8 @@ export function ltsRefusal(tag: string, row: Table | undefined): string | undefi
   if (row["draft"] || row["prerelease"]) return `${tag} is not a published stable release`;
   const names = new Set(assetsOf(row).map((asset) => asset["name"]));
   const version = identity.version.join(".");
-  for (const target of targets("phux")) {
-    const name = assetName("phux", "lts", version, target);
+  for (const target of TARGETS) {
+    const name = assetName("lts", version, target);
     for (const file of [name, `${name}.sha256`, `${name}.sha256.minisig`]) {
       if (!names.has(file)) return `${tag} is missing ${file}`;
     }
@@ -267,9 +265,9 @@ function lts(tag: string, out: string, publish: boolean): number {
     );
   }
   const version = parseTag(tag)?.version.join(".") ?? "";
-  const digests = assetDigests(list(row["assets"]), "phux", "lts", version);
-  const phux = entry("phux", "lts", version, sha, protocolAt(sha), digests);
-  const document = manifest("lts", { phux }, now());
+  const digests = assetDigests(list(row["assets"]), "lts", version);
+  const phux = entry("lts", version, sha, protocolAt(sha), digests);
+  const document = manifest("lts", phux, now());
   writeFileSync(out, render(document));
   console.log(`wrote ${out}`);
   if (publish) publishManifest(document, publishedManifest("lts"));
@@ -282,10 +280,10 @@ function lts(tag: string, out: string, publish: boolean): number {
  * `{target: digest}` for each built asset whose sidecar matches it and
  * carries a signature (ADR-0178).
  */
-export function verifiedDist(product: Product, sha: string, dist: string): Record<string, string> {
+export function verifiedDist(sha: string, dist: string): Record<string, string> {
   const verified: Record<string, string> = {};
-  for (const target of targets(product)) {
-    const name = assetName(product, "next", sha, target);
+  for (const target of TARGETS) {
+    const name = assetName("next", sha, target);
     const path = join(dist, name);
     const digest = new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
     const sidecar = readFileSync(`${path}.sha256`, "utf8").trim().split(/\s+/);
@@ -302,11 +300,11 @@ export function verifiedDist(product: Product, sha: string, dist: string): Recor
 }
 
 /**
- * Drop `product`'s next assets except the commits in `keep`, so a client
+ * Drop CLI next assets except the commits in `keep`, so a client
  * still downloading the previous build does not 404.
  */
-function pruneNext(product: Product, keep: readonly string[]): void {
-  const family = `${product}-next.`;
+function pruneNext(keep: readonly string[]): void {
+  const family = "phux-next.";
   const next = release("next");
   if (next === undefined) throw new Failure("the next release is missing");
   for (const name of assetsOf(next).map((asset) => str(asset["name"]) ?? "")) {
@@ -317,52 +315,47 @@ function pruneNext(product: Product, keep: readonly string[]): void {
   }
 }
 
-export function nextSha(product: Product): string {
-  return str(table(table(publishedManifest("next")?.["products"])[product])["sha"]) ?? "";
+function manifestEntry(document: Table | undefined): unknown {
+  return table(document?.["products"])["phux"];
 }
 
-/**
- * Publish `product` built at `sha` to the next channel.
- *
- * next.yml runs one at a time, so replacing this product's entry in
- * the published next.json cannot lose the other product's update.
- */
-function publishNext(product: Product, sha: string, dist: string): void {
+export function nextSha(): string {
+  return str(table(manifestEntry(publishedManifest("next")))["sha"]) ?? "";
+}
+
+/** Publish the CLI built at `sha` to the next channel. */
+function publishNext(sha: string, dist: string): void {
   valid(SHA, sha, "sha");
-  const built = verifiedDist(product, sha, dist);
-  const [version, protocol] = [versionAt(sha, product), protocolAt(sha)];
+  const built = verifiedDist(sha, dist);
+  const [version, protocol] = [versionAt(sha), protocolAt(sha)];
   const current = publishedManifest("next");
 
   ensurePrerelease("next", "Moving next channel (green main). Not a stable release.", sha);
-  const paths = targets(product).map((target) =>
-    join(dist, assetName(product, "next", sha, target)),
-  );
+  const paths = TARGETS.map((target) => join(dist, assetName("next", sha, target)));
   const files = paths.flatMap((path) => [path, `${path}.sha256`, `${path}.sha256.minisig`]);
   ghRelease("upload", "next", ...files, "--clobber");
-  const digests = assetDigests(assetsOf(release("next")), product, "next", sha);
-  if (targets(product).some((target) => digests[target] !== built[target])) {
+  const digests = assetDigests(assetsOf(release("next")), "next", sha);
+  if (TARGETS.some((target) => digests[target] !== built[target])) {
     throw new Failure("the uploaded bytes do not match the build");
   }
 
-  const products: Table = { ...table(current?.["products"]) };
-  const previousSha = str(table(products[product])["sha"]);
-  products[product] = entry(product, "next", version, sha, protocol, digests);
-  publishManifest(manifest("next", products, now()), current);
+  const previousSha = str(table(manifestEntry(current))["sha"]);
+  const phux = entry("next", version, sha, protocol, digests);
+  publishManifest(manifest("next", phux, now()), current);
 
-  const [name, text] = bridgeRecord(product, sha, version);
+  const [name, text] = bridgeRecord(sha, version);
   uploadFiles("next", { [name]: text });
 
-  if (previousSha) pruneNext(product, [sha, previousSha]);
-  console.log(`published ${product} ${version} at ${sha} on next`);
+  if (previousSha) pruneNext([sha, previousSha]);
+  console.log(`published phux ${version} at ${sha} on next`);
 }
 
 // --- CLI ---------------------------------------------------------------------
 
-function product(value: string | undefined): Product {
-  if (value === undefined || !isProduct(value)) {
-    throw new UsageError(`product must be one of ${PRODUCTS.join(", ")}, got ${String(value)}`);
+function requirePhux(value: string | undefined): void {
+  if (value !== "phux") {
+    throw new UsageError(`product must be one of phux, got ${String(value)}`);
   }
-  return value;
 }
 
 export const releaseManifest: Command = {
@@ -374,7 +367,7 @@ export const releaseManifest: Command = {
   next-sha PRODUCT                         print the commit next.json names for a product
   fixtures [--check]                       rewrite or check the golden fixtures
 
-PRODUCT is one of: ${PRODUCTS.join(", ")}`,
+PRODUCT is one of: phux`,
   run(args) {
     const flag = { type: "string" } as const;
     const options = { out: flag, product: flag, sha: flag, dist: flag, tag: flag };
@@ -399,13 +392,13 @@ PRODUCT is one of: ${PRODUCTS.join(", ")}`,
           required(values.out, "--out"),
           values.publish === true,
         );
-      case "next": {
-        const which = product(required(values.product, "--product"));
-        publishNext(which, required(values.sha, "--sha"), required(values.dist, "--dist"));
+      case "next":
+        requirePhux(required(values.product, "--product"));
+        publishNext(required(values.sha, "--sha"), required(values.dist, "--dist"));
         return 0;
-      }
       case "next-sha":
-        console.log(nextSha(product(rest[0])));
+        requirePhux(rest[0]);
+        console.log(nextSha());
         return 0;
       case "fixtures":
         return fixtures(values.check === true);
