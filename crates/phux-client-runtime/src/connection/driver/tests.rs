@@ -288,6 +288,7 @@ async fn stale_probe_traffic_extends_the_deadline_without_answering() {
 
     let timeout = ConnectOptions::default().probe_timeout;
     let tick = Duration::from_millis(1);
+    let before_deadline = timeout.checked_sub(tick).unwrap();
     // Enumerate every ordering of up to three non-answering frames.
     for length in 0..=3 {
         for pattern in 0..(1 << length) {
@@ -297,7 +298,7 @@ async fn stale_probe_traffic_extends_the_deadline_without_answering() {
                     _ => WrongPong,
                 })
                 .collect();
-            for gap in [tick, timeout / 2, timeout - tick] {
+            for gap in [tick, timeout / 2, before_deadline] {
                 check_probe(timeout, gap, &backlog, false).await;
                 check_probe(timeout, gap, &backlog, true).await;
             }
@@ -343,7 +344,7 @@ async fn check_probe(timeout: Duration, gap: Duration, backlog: &[StaleFrame], a
 
     let tick = Duration::from_millis(1);
     // Let Tokio process due timers before checking the pump at the boundary.
-    tokio::time::sleep(timeout - tick).await;
+    tokio::time::sleep(timeout.checked_sub(tick).unwrap()).await;
     assert!(
         running.as_mut().now_or_never().is_none(),
         "probe should wait until a full timeout after the last frame: {case}"
