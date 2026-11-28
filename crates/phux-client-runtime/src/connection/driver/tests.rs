@@ -4,6 +4,7 @@ use bytes::BytesMut;
 use futures_util::FutureExt;
 use phux_protocol::wire::frame::{FrameKind, TYPE_PING};
 use phux_protocol::wire::framing::LENGTH_PREFIX_LEN;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::{Notify, watch};
 
 use super::*;
@@ -35,6 +36,8 @@ struct WriteFixture {
     shared: Shared,
     signals: Signals,
     close: watch::Sender<bool>,
+    nudge: watch::Sender<u64>,
+    resync: watch::Sender<u64>,
     rebind: watch::Sender<u64>,
 }
 
@@ -43,6 +46,8 @@ impl WriteFixture {
         let (stream, peer) = tokio::io::duplex(capacity);
         let (reader, writer) = tokio::io::split(stream);
         let (close, close_rx) = watch::channel(false);
+        let (nudge, nudge_rx) = watch::channel(0);
+        let (resync, resync_rx) = watch::channel(0);
         let (rebind, rebind_rx) = watch::channel(0);
         Self {
             io: Io::stream(Box::new(reader), Box::new(writer)),
@@ -54,12 +59,14 @@ impl WriteFixture {
             signals: Signals {
                 trace: Arc::new(Mutex::new(None)),
                 outbound: Arc::new(Notify::new()),
-                resync: watch::channel(0).1,
-                nudge: watch::channel(0).1,
+                resync: resync_rx,
+                nudge: nudge_rx,
                 rebind: rebind_rx,
                 close: close_rx,
             },
             close,
+            nudge,
+            resync,
             rebind,
         }
     }
@@ -84,38 +91,67 @@ macro_rules! start_pump {
     };
 }
 
-/// The frame type bytes written to `peer` so far, without waiting.
-fn written_types(mut peer: tokio::io::DuplexStream) -> Vec<u8> {
-    use tokio::io::AsyncReadExt as _;
+/// The complete frames written to `peer` so far, without waiting.
+fn written_frames(peer: &mut tokio::io::DuplexStream) -> impl Iterator<Item = BytesMut> {
     let mut written = BytesMut::with_capacity(4096);
     while let Some(Ok(read)) = peer.read_buf(&mut written).now_or_never() {
         if read == 0 {
             break;
         }
     }
-    let mut types = Vec::new();
-    while let Ok(Some(frame)) = phux_protocol::wire::framing::split_frame(&mut written) {
-        types.push(frame[LENGTH_PREFIX_LEN]);
-    }
-    types
+    std::iter::from_fn(move || phux_protocol::wire::framing::split_frame(&mut written).unwrap())
 }
 
-/// Between dials there is no socket to migrate, so a path change ends
-/// the backoff wait the way a nudge does instead of being dropped.
+/// Between dials, a fresh path or recovery request should redial as soon
+/// as it arrives, independently of how much of the backoff remains.
 #[tokio::test(start_paused = true)]
-async fn a_path_change_cuts_a_backoff_wait_short() {
+async fn redial_signals_interrupt_backoff_at_any_age() {
+    for backoff_ms in [17, 1_000, 60_000] {
+        for age_ms in [0, 1, backoff_ms / 2, backoff_ms - 1] {
+            for event in [Redial::Nudge, Redial::Resync, Redial::Rebind] {
+                check_redial(
+                    Duration::from_millis(backoff_ms),
+                    Duration::from_millis(age_ms),
+                    event,
+                )
+                .await;
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+enum Redial {
+    Nudge,
+    Resync,
+    Rebind,
+}
+
+async fn check_redial(backoff: Duration, age: Duration, event: Redial) {
     let mut fixture = WriteFixture::new(1024);
+    let sender = match event {
+        Redial::Nudge => &fixture.nudge,
+        Redial::Resync => &fixture.resync,
+        Redial::Rebind => &fixture.rebind,
+    };
     let wake: Wake = Arc::new(|| {});
-    let waiting = wait_to_retry(
-        Duration::from_secs(60),
-        &fixture.shared,
-        &mut fixture.signals,
-        &wake,
-    );
+    let waiting = wait_to_retry(backoff, &fixture.shared, &mut fixture.signals, &wake);
     tokio::pin!(waiting);
     assert!(waiting.as_mut().now_or_never().is_none());
-    fixture.rebind.send_modify(|n| *n += 1);
-    assert!(!waiting.await, "a path change redials; it never closes");
+    tokio::time::advance(age).await;
+    assert!(
+        waiting.as_mut().now_or_never().is_none(),
+        "an unsignaled backoff of {backoff:?} finished after {age:?}"
+    );
+
+    // Poll instead of awaiting: with time paused Tokio would auto-advance
+    // an awaited timer, hiding a signal that failed to interrupt it.
+    sender.send_modify(|n| *n += 1);
+    assert_eq!(
+        waiting.as_mut().now_or_never(),
+        Some(false),
+        "{event:?} after {age:?} should cut a {backoff:?} backoff short"
+    );
 }
 
 /// A refused token ends even an attached window; a lost link redials.
@@ -211,7 +247,9 @@ async fn a_quiet_attached_session_probes() {
     tokio::time::advance(QUIET_PROBE).await;
     assert!(running.as_mut().now_or_never().is_none());
 
-    let types = written_types(fixture.peer);
+    let types: Vec<_> = written_frames(&mut fixture.peer)
+        .map(|frame| frame[LENGTH_PREFIX_LEN])
+        .collect();
     assert!(
         types.contains(&TYPE_PING),
         "a quiet attached session must probe; wrote {types:?}"
@@ -222,7 +260,6 @@ async fn a_quiet_attached_session_probes() {
 /// probe went out. A new connection forgets the last one.
 #[tokio::test(start_paused = true)]
 async fn an_answered_probe_publishes_its_round_trip() {
-    use tokio::io::AsyncWriteExt as _;
     let mut fixture = WriteFixture::new(64 * 1024);
     start_pump!(running, fixture, "round-trip");
     fixture.rebind.send_modify(|n| *n += 1);
@@ -243,25 +280,97 @@ async fn an_answered_probe_publishes_its_round_trip() {
     assert_eq!(lock(&fixture.shared).round_trip(), None);
 }
 
-/// A frame the peer sent before the probe can still land after it on a link
-/// that just died; it must not answer the probe (phux-kjoap). It only pushes
-/// the deadline out, so the dead link still drops one probe timeout later.
+/// A backlog of stale traffic can keep a probe pending, even past its
+/// original deadline, but only the matching PONG proves stream liveness.
 #[tokio::test(start_paused = true)]
-async fn traffic_from_before_the_probe_does_not_answer_it() {
-    use tokio::io::AsyncWriteExt as _;
+async fn stale_probe_traffic_extends_the_deadline_without_answering() {
+    use StaleFrame::{Ping, WrongPong};
+
+    let timeout = ConnectOptions::default().probe_timeout;
+    let tick = Duration::from_millis(1);
+    // Enumerate every ordering of up to three non-answering frames.
+    for length in 0..=3 {
+        for pattern in 0..(1 << length) {
+            let backlog: Vec<_> = (0..length)
+                .map(|index| match (pattern >> index) & 1 {
+                    0 => Ping,
+                    _ => WrongPong,
+                })
+                .collect();
+            for gap in [tick, timeout / 2, timeout - tick] {
+                check_probe(timeout, gap, &backlog, false).await;
+                check_probe(timeout, gap, &backlog, true).await;
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+enum StaleFrame {
+    Ping,
+    WrongPong,
+}
+
+async fn check_probe(timeout: Duration, gap: Duration, backlog: &[StaleFrame], answer: bool) {
     let mut fixture = WriteFixture::new(64 * 1024);
     start_pump!(running, fixture, "stale");
+    lock(&fixture.shared).set_status_for_test(Status::Attached);
     fixture.rebind.send_modify(|n| *n += 1);
     assert!(running.as_mut().now_or_never().is_none());
+    let sent = Instant::now();
+    let nonce = written_frames(&mut fixture.peer)
+        .find_map(|frame| match FrameKind::decode(&frame) {
+            Ok((FrameKind::Ping { nonce }, [])) => Some(nonce),
+            _ => None,
+        })
+        .expect("the rebind sends a probe");
+    let case = format!("{backlog:?}, gap={gap:?}, answer={answer}");
 
-    let mut peer = fixture.peer;
-    peer.write_all(&encode(&FrameKind::Ping { nonce: 7 }))
-        .await
-        .unwrap();
-    assert!(running.as_mut().now_or_never().is_none());
-    tokio::time::advance(ConnectOptions::default().probe_timeout).await;
-    match running.as_mut().now_or_never() {
-        Some(ConnectionEnd::Dropped(Some(message))) if message == "liveness probe timed out" => {}
-        other => panic!("only the probe's pong answers it, got {other:?}"),
+    for stale in backlog {
+        tokio::time::advance(gap).await;
+        let frame = match stale {
+            StaleFrame::Ping => FrameKind::Ping { nonce },
+            StaleFrame::WrongPong => FrameKind::Pong { nonce: nonce ^ 1 },
+        };
+        fixture.peer.write_all(&encode(&frame)).await.unwrap();
+        assert!(running.as_mut().now_or_never().is_none(), "{case}");
+        assert_eq!(
+            lock(&fixture.shared).round_trip(),
+            None,
+            "{stale:?} should not publish RTT: {case}"
+        );
+    }
+
+    let tick = Duration::from_millis(1);
+    // Let Tokio process due timers before checking the pump at the boundary.
+    tokio::time::sleep(timeout - tick).await;
+    assert!(
+        running.as_mut().now_or_never().is_none(),
+        "probe should wait until a full timeout after the last frame: {case}"
+    );
+
+    if answer {
+        // Put a matching PONG behind a non-answer in one inbound batch.
+        let mut bytes = encode(&FrameKind::Pong { nonce: nonce ^ 1 });
+        bytes.extend(encode(&FrameKind::Pong { nonce }));
+        fixture.peer.write_all(&bytes).await.unwrap();
+        assert!(running.as_mut().now_or_never().is_none(), "{case}");
+        assert_eq!(
+            lock(&fixture.shared).round_trip(),
+            Some(sent.elapsed()),
+            "RTT begins when the probe was sent: {case}"
+        );
+        tokio::time::sleep(timeout).await;
+        assert!(
+            running.as_mut().now_or_never().is_none(),
+            "the matching PONG should disarm the probe: {case}"
+        );
+    } else {
+        tokio::time::sleep(tick).await;
+        match running.as_mut().now_or_never() {
+            Some(ConnectionEnd::Dropped(Some(message)))
+                if message == "liveness probe timed out" => {}
+            other => panic!("expected liveness timeout, got {other:?}: {case}"),
+        }
     }
 }
