@@ -22,6 +22,8 @@ use super::super::Incoming as _;
 use super::QuicListener;
 use crate::workload::{ReloadingWorkloadRegistry, WorkloadPaths, tickets};
 
+mod diagnostics;
+
 struct Paired {
     _dir: tempfile::TempDir,
     paths: WorkloadPaths,

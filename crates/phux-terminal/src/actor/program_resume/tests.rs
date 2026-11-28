@@ -2,6 +2,14 @@ use super::*;
 
 const NOW: u64 = 1_795_543_200;
 
+#[cfg(target_os = "macos")]
+#[test]
+fn native_parent_and_uid_match_the_current_process() {
+    let pid = i32::try_from(std::process::id()).unwrap();
+    let found = platform_parent_uid(pid).unwrap();
+    assert_eq!(found, unsafe { (libc::getppid(), libc::geteuid()) });
+}
+
 fn outcome(body: &str) -> Outcome {
     classify(
         body.as_bytes(),

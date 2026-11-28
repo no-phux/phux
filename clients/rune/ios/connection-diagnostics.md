@@ -143,12 +143,36 @@ events are off in normal info-level server logging and contain no identities
 or payloads.
 
 The same isolated fixture explicitly enables `phux_server::enrollment_diagnostics`.
-Field-free root events carry only a local enrollment number, monotonic elapsed
-milliseconds and a closed phase enum: request received, work queued/started,
-issued/refused inside the blocking worker, async work joined/task failed, then
-delivery acknowledged/peer stopped/failed/deadline. The worker-completion and
-join boundaries distinguish work duration from delayed runtime resumption.
-Delivery acknowledgement is not proof the phone validated or saved the chain.
-These debug events change neither the enrollment exchange nor its budgets.
+Field-free root events carry a local trace number, monotonic elapsed milliseconds
+and a closed phase enum. `Incoming` is recorded when the listener receives a
+connection, before its admission future is polled. `HandshakeStarted` and its
+complete/failed/deadline outcome distinguish admission scheduling from the server
+handshake. These early phases cover all incoming QUIC connections before ALPN is
+known; they do not claim enrollment or client-side handshake completion.
+
+For the enrollment ALPN, the same number continues through stream waiting/
+accepted, request reading/received/failed/deadline, work queued/started,
+issued/refused and async work joined/task failed. The existing request admission
+budget covers both stream acceptance and request reception. The worker-completion
+and join boundaries distinguish work duration from delayed runtime resumption.
+
+Delivery records its start, write completion, FIN queued, and final acknowledged/
+peer-stopped/failed/deadline outcome. Write completion means Quinn accepted the
+bytes, not that the peer received them. FIN queued precedes waiting for stream
+acknowledgment. Acknowledgment does not prove the phone validated or saved the chain.
+
+Server handshake completion and delivery start/write completion/final outcome
+include only fixed numeric snapshots: UDP sent/received datagrams, sent stream
+frames, received ACK frames, lost packets, congestion events/window and RTT in
+microseconds. Request failure/deadline also retains a snapshot before close.
+Quinn's connection lock is released before logging. Pending handshakes expose no
+connection statistics; no 0-RTT behavior is introduced to obtain them. Counter
+deltas describe observed transport progress, not a proven network or scheduler cause.
+
+These sparse debug events are off in normal INFO logging. They record no addresses,
+credentials, raw errors or payloads. Logging is synchronous and can itself affect
+scheduling; elapsed intervals are not pure CPU or network timings. The existing
+10-second server handshake/request, five-second reply and 15-second client
+exchange budgets, protocol behavior and qualification assertions are unchanged.
 
 See [Build and qualify](./README.md#build-and-qualify) for the owned fixture.

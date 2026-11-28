@@ -6,10 +6,47 @@ use super::{
     enroll, negotiated_alpn, read_exact_quic, warn, workload_credential,
 };
 
+/// Keep the receive timestamp with its handshake before admission is polled.
+pub(super) struct PendingHandshake {
+    incoming: quinn::Incoming,
+    trace: enroll::Trace,
+}
+
+impl PendingHandshake {
+    pub(super) fn new(incoming: quinn::Incoming) -> Self {
+        let trace = enroll::Trace::new();
+        trace.record(enroll::Phase::Incoming);
+        Self { incoming, trace }
+    }
+
+    async fn accept(self) -> Option<(quinn::Connection, enroll::Trace)> {
+        let remote = self.incoming.remote_address();
+        let handshake = async {
+            self.trace.record(enroll::Phase::HandshakeStarted);
+            self.incoming.await
+        };
+        let conn = match tokio::time::timeout(ADMISSION_DEADLINE, handshake).await {
+            Ok(Ok(conn)) => conn,
+            Ok(Err(err)) => {
+                self.trace.record(enroll::Phase::HandshakeFailed);
+                debug!(%remote, error = %err, "quic handshake failed");
+                return None;
+            }
+            Err(_) => {
+                self.trace.record(enroll::Phase::HandshakeDeadline);
+                debug!(%remote, "quic handshake timed out");
+                return None;
+            }
+        };
+        self.trace.snapshot(enroll::Phase::HandshakeComplete, &conn);
+        Some((conn, self.trace))
+    }
+}
+
 /// Handshake, first stream, preamble, then workload certificate, each
 /// bounded by [`ADMISSION_DEADLINE`]. `None` means refused or failed.
 pub(super) async fn admit_connection(
-    incoming: quinn::Incoming,
+    pending: PendingHandshake,
     admission: QuicAdmission,
     workload_registry: Option<Arc<crate::workload::ReloadingWorkloadRegistry>>,
     enrollment: Option<Arc<crate::workload::WorkloadPaths>>,
@@ -17,19 +54,16 @@ pub(super) async fn admit_connection(
     satellites: Option<(crate::hub::adopt::SatelliteAdopter, quinn::Endpoint)>,
     tailnet_owner: Option<std::net::IpAddr>,
 ) -> Option<QuicAccepted> {
-    let remote = incoming.remote_address();
-    let conn = match tokio::time::timeout(ADMISSION_DEADLINE, incoming).await {
-        Ok(Ok(conn)) => conn,
-        Ok(Err(err)) => {
-            debug!(%remote, error = %err, "quic handshake failed");
-            return None;
-        }
-        Err(_) => {
-            debug!(%remote, "quic handshake timed out");
-            return None;
-        }
-    };
-    let conn = serve_other_alpn(conn, enrollment, workload_registry.as_ref(), satellites).await?;
+    let remote = pending.incoming.remote_address();
+    let (conn, trace) = pending.accept().await?;
+    let conn = serve_other_alpn(
+        conn,
+        enrollment,
+        workload_registry.as_ref(),
+        satellites,
+        trace,
+    )
+    .await?;
 
     // One refusal for every workload failure; the peer learns only that it
     // was refused (`docs/remote.md#managing-credentials`). The handshake asked for, but did
@@ -152,12 +186,13 @@ async fn serve_other_alpn(
     enrollment: Option<Arc<crate::workload::WorkloadPaths>>,
     workload_registry: Option<&Arc<crate::workload::ReloadingWorkloadRegistry>>,
     satellites: Option<(crate::hub::adopt::SatelliteAdopter, quinn::Endpoint)>,
+    trace: enroll::Trace,
 ) -> Option<quinn::Connection> {
     use phux_protocol::policy::{COORD_ALPN, ENROLL_ALPN, SATELLITE_ALPN};
     let alpn = negotiated_alpn(&conn);
     match (alpn.as_deref(), enrollment, satellites) {
         // Never a phux connection: one exchange, then closed.
-        (Some(ENROLL_ALPN), Some(paths), _) => enroll::serve(&conn, &paths).await,
+        (Some(ENROLL_ALPN), Some(paths), _) => enroll::serve(&conn, &paths, trace).await,
         // Never a consumer: a satellite's mail and claims, answered by a hub.
         (Some(COORD_ALPN), _, Some((adopter, _))) => {
             crate::hub::adopt::coord::admit(conn, workload_registry, adopter.work_store());

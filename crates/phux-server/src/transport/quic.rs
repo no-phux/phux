@@ -368,8 +368,9 @@ impl Incoming for QuicListener {
                 let incoming = self.endpoint.accept().await.ok_or_else(|| {
                     io::Error::new(io::ErrorKind::NotConnected, "quic endpoint closed")
                 })?;
+                let pending = admission::PendingHandshake::new(incoming);
                 let admission = admit_connection(
-                    incoming,
+                    pending,
                     self.admission.clone(),
                     self.workload_registry.clone(),
                     self.enrollment.clone(),
