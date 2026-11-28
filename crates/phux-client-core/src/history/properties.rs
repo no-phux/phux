@@ -88,6 +88,12 @@ proptest! {
             Ok(cache.accept_page(&cursor, seq, Some(cursor.clone()), declared_rows, 1, &payload)?)
         };
         let first = accept(&mut cache, 1)?;
+        let retained = cache.status();
+        prop_assert_eq!(
+            cache.accept_page(&cursor, 1, Some(cursor.clone()), declared_rows, 16, &payload),
+            Ok(first.clone()),
+        );
+        prop_assert_eq!(cache.status(), retained);
         let second = accept(&mut cache, 2)?;
         for seq in 3..=64 {
             accept(&mut cache, seq)?;
