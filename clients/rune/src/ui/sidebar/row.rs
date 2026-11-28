@@ -284,6 +284,7 @@ fn name(
         members = members.child(member(item, pane.session, disabled, t));
     }
     base.child(members)
+        .children(pane.context(quiet, disabled, t))
 }
 
 pub(super) fn pane_row(pane: &Row, t: &Tokens) -> El {

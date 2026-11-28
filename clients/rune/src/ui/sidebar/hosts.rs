@@ -87,7 +87,7 @@ fn glance_row(host: Option<String>, label: &str, glance: &Glance, dial: bool, t:
         .build(&t.kit)
         .key(format!("glance-{label}-{}", glance.name))
         .description(terminals)
-        .pl(t.space.s3)
+        .pl(t.space.s6)
         .radius(t.radius.sm);
     if dial {
         row.cursor(rune::Cursor::Pointer)
@@ -149,12 +149,17 @@ pub(super) fn other_machines(desk: &Desk, t: &Tokens) -> El {
             continue;
         }
         let note = |words: String| {
-            el().w_full().px(s.s6).py(s.s0_5).child(
-                text(words)
-                    .font(t.ty.caption)
-                    .color(t.roles.text.dim.paint())
-                    .truncate(),
-            )
+            el().w_full()
+                // Same text start as a remote session's mark, gap and title.
+                .pl(s.s6 + t.icon.grid + s.icon_gap)
+                .pr(s.s2)
+                .py(s.s0_5)
+                .child(
+                    text(words)
+                        .font(t.ty.caption)
+                        .color(t.roles.text.dim.paint())
+                        .truncate(),
+                )
         };
         list = match listed {
             Some(Ok(sessions)) if sessions.is_empty() => list.child(note("No sessions".to_owned())),
