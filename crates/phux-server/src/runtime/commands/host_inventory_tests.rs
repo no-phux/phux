@@ -173,3 +173,80 @@ fn reported_recent_input_wins_over_the_legacy_window() {
         Some(ResourceId::satellite(host, 101))
     );
 }
+
+#[test]
+fn duplicate_windows_join_once_per_owner_and_keep_resource_order() {
+    let host = SatelliteHost::from("edge");
+    let mut sat = satellite_snapshot();
+    let build = SessionId::new(1);
+    let logs = SessionId::new(2);
+    let window = WindowId::new(10);
+    sat.sessions[0].active_window = Some(window);
+    // No matching active window: use the first row belonging to logs.
+    sat.sessions[1].active_window = Some(WindowId::new(91));
+    // The same window id can contribute to each distinct owning session.
+    // Active lookup by id takes the first row; fallback by session uses
+    // that session's first row, even with a non-unique window id.
+    sat.windows.insert(
+        1,
+        WindowInfo::new(window, logs, "legacy logs")
+            .with_active_resource(Some(ResourceId::local(101))),
+    );
+    sat.windows.push(
+        WindowInfo::new(window, build, "duplicate build")
+            .with_active_resource(Some(ResourceId::local(102))),
+    );
+    sat.windows
+        .push(WindowInfo::new(window, logs, "duplicate logs"));
+
+    // A Terminal's explicit session is ignored.
+    sat.resources[0].session = Some(logs);
+    let mut legacy = ResourceInfo::resource(ResourceId::local(105), ResourceKind::Document);
+    legacy.window_id = window;
+    sat.resources.insert(1, legacy);
+    let mut explicit = ResourceInfo::resource(ResourceId::local(106), ResourceKind::Document)
+        .with_session(Some(logs));
+    explicit.window_id = window;
+    sat.resources.insert(2, explicit);
+    sat.resources.push(
+        ResourceInfo::resource(ResourceId::local(107), ResourceKind::Document)
+            .with_session(Some(logs)),
+    );
+    sat.resources.push(ResourceInfo::new(
+        ResourceId::satellite("chained", 108),
+        window,
+        80,
+        24,
+    ));
+    // An explicit session that is not reported does not fall back to its window.
+    let mut unlisted = ResourceInfo::resource(ResourceId::local(109), ResourceKind::Document)
+        .with_session(Some(SessionId::new(99)));
+    unlisted.window_id = window;
+    sat.resources.push(unlisted);
+
+    let row = satellite_host_inventory(&host, &sat);
+    let (build, logs) = (&row.sessions[0], &row.sessions[1]);
+    let tagged = |id| ResourceId::satellite(host.clone(), id);
+    assert_eq!(build.members, [100, 105, 101, 102].map(tagged));
+    assert_eq!(logs.members, [100, 105, 106, 101, 200, 107].map(tagged));
+    assert_eq!((build.pane_count, logs.pane_count), (3, 3));
+    assert_eq!(build.active_resource, Some(tagged(100)));
+    assert_eq!(logs.active_resource, Some(tagged(101)));
+}
+
+#[test]
+fn a_chained_recent_or_first_terminal_does_not_fall_through() {
+    let host = SatelliteHost::from("edge");
+    let mut sat = satellite_snapshot();
+    let chained = ResourceId::satellite("chained", 420);
+    // Build has a valid active window; recent still wins and is dropped.
+    sat.sessions[0].recent_input = Some(chained.clone());
+    // Logs has no reported active resource, and its first matching
+    // Terminal predates the local one in the resource list.
+    sat.resources
+        .insert(0, ResourceInfo::new(chained, WindowId::new(20), 80, 24));
+    let row = satellite_host_inventory(&host, &sat);
+    assert_eq!(row.sessions[0].active_resource, None);
+    assert_eq!(row.sessions[1].active_resource, None);
+    assert_eq!(row.sessions[1].members, [ResourceId::satellite(host, 200)]);
+}
