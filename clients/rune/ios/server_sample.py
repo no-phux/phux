@@ -36,7 +36,7 @@ class ServerSample:
         self.write_receipt()
         with (out / "server-sample.log").open("w") as log:
             self.process = subprocess.Popen(
-                ["/usr/bin/sample", str(pid), "150", "100", "-mayDie", "-file", str(report)],
+                ["/usr/bin/sample", str(pid), "150", "100", "-file", str(report)],
                 stdout=log, stderr=subprocess.STDOUT,
             )
         self.receipt["recorder_pid"] = self.process.pid
@@ -77,6 +77,6 @@ def has_stacks(report, pid):
     if not report.is_file():
         return False
     text = report.read_text()
-    # -mayDie can return exit 0 and image symbols but no samples when the
-    # target exits during symbol loading. That is not a usable stack capture.
+    # The tool has returned exit 0 and image symbols but no actual samples.
+    # Neither a successful exit nor an image list is a usable stack capture.
     return f"(pid {pid})" in text and re.search(r"(?m)^\s+[1-9][0-9]* Thread_", text) is not None

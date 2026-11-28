@@ -35,8 +35,9 @@ class ServerSampleTests(unittest.TestCase):
             root = Path(temporary)
             sample, spawn = self.start(root)
             self.assertEqual(spawn.call_args.args[0], [
-                "/usr/bin/sample", "1234", "150", "100", "-mayDie",
+                "/usr/bin/sample", "1234", "150", "100",
                 "-file", str(root / "server.sample.txt")])
+            self.assertNotIn("-mayDie", spawn.call_args.args[0])
             self.assertNotIn("shell", spawn.call_args.kwargs)
             (root / "server.sample.txt").write_text("Analysis (pid 1234)\n  5 Thread_1\n")
             sample.finish()

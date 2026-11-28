@@ -180,9 +180,12 @@ exchange budgets, protocol behavior and qualification assertions are unchanged.
 CI opts into `RUNE_QUALIFICATION_SAMPLE_SERVER=1`. Immediately before the initial
 `simctl launch` (after install and container lookup), the collector starts
 `/usr/bin/sample` against **only its own server's Popen PID**. It samples at
-100-millisecond intervals for at most 150 seconds. `-mayDie` reads symbols up
-front so normal owned-server shutdown does not discard symbolication. It neither samples the user's
-server nor reads packet contents or process memory. Native qualification continues
+100-millisecond intervals for at most 150 seconds. Symbol processing is deferred:
+cleanup keeps the target alive until sampling finishes, so the eager `-mayDie`
+protection is unnecessary on that normal path. Unexpected target crashes can
+still lose diagnostic symbols; this does not promise crash-survival. It neither
+samples the user's server nor reads packet contents or process memory.
+Native qualification continues
 concurrently; no application deadline, assertion, retry or input gate changes.
 
 `server.sample.txt`, `server-sample.log` and `server-sample.json` retain the native
