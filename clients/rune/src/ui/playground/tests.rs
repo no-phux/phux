@@ -7,23 +7,21 @@
 use rune::{Env, Runtime};
 
 use crate::desk::Desk;
+use crate::desk::surfaces::Playground;
 use crate::test_support::server::{self, agent, pane, session, settle};
 
 /// Pixels per point: a Retina window.
 const SCALE: f32 = 2.0;
 const SIZE: (f32, f32) = (1280.0, 800.0);
 
-/// A view: its key prefix, how it opens and how it picks the next agent
-/// that needs you.
-type Scene = (&'static str, fn(&mut Desk), fn(&mut Desk));
-
-const SCENES: [Scene; 6] = [
-    ("galaxy", Desk::toggle_galaxy, Desk::next_waiting),
-    ("reef", Desk::toggle_reef, Desk::reef_next_waiting),
-    ("pitch", Desk::toggle_pitch, Desk::pitch_next_waiting),
-    ("kitchen", Desk::toggle_kitchen, Desk::kitchen_next_waiting),
-    ("pitlane", Desk::toggle_pitlane, Desk::pitlane_next_waiting),
-    ("hive", Desk::toggle_hive, Desk::hive_next_waiting),
+/// Every view and the expected prefix of its elements' keys.
+const SCENES: [(Playground, &str); 6] = [
+    (Playground::Galaxy, "galaxy"),
+    (Playground::Reef, "reef"),
+    (Playground::Pitch, "pitch"),
+    (Playground::Kitchen, "kitchen"),
+    (Playground::PitLane, "pitlane"),
+    (Playground::Hive, "hive"),
 ];
 
 /// A window on a server with agents in every state, `open` showing.
@@ -73,26 +71,31 @@ fn has(rt: &Runtime<Desk>, key: &str) -> bool {
 #[test]
 fn every_playground_paints_its_hud() {
     let gpu = rune::render::Gpu::headless();
-    for (scene, open, next) in SCENES {
+    for (scene, key) in SCENES {
         for (dark, more, tag) in [
             (true, false, "dark"),
             (false, false, "light"),
             (true, true, "contrast-more-dark"),
             (false, true, "contrast-more-light"),
         ] {
-            let mut rt = window(dark, open);
+            let mut rt = window(dark, scene.scene().toggle);
             if more {
                 rt.set_system_increased_contrast(true);
             }
             settle(&mut rt);
-            assert!(has(&rt, "playground-esc"), "{scene}: the way out");
-            assert!(has(&rt, &format!("{scene}-close")), "{scene}: close");
-            assert!(
-                has(&rt, &format!("{scene}-next-waiting")),
-                "{scene}: one agent needs you"
-            );
-            rt.update(move |d, _| next(d));
-            paint(&gpu, &mut rt, &format!("{scene}-{tag}"));
+            assert!(has(&rt, "playground-esc"), "{key}: the way out");
+            assert!(has(&rt, &format!("{key}-close")), "{key}: close");
+            let (x, y) = rt
+                .find(&format!("{key}-next-waiting"))
+                .unwrap_or_else(|| panic!("{key}: one agent needs you"));
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            paint(&gpu, &mut rt, &format!("{key}-{tag}"));
+            if scene == Playground::Galaxy {
+                assert!(rt.state.galaxy.picked.is_some(), "{key}: picked an agent");
+            } else {
+                assert!(has(&rt, &format!("{key}-open")), "{key}: picked an agent");
+            }
         }
     }
 }

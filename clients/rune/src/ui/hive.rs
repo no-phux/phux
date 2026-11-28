@@ -11,14 +11,13 @@
 //! the vignette; then the selection ring, name pills, the bees' press
 //! targets and the readout.
 
-use crate::ui::Paint;
 use std::f32::consts::TAU;
 
 use rune::{Cx, El, TextStyle, canvas, el, row, text};
 
 use super::Tokens;
 use super::playground::edges::edges;
-use super::playground::hud::{self, Picked, Readout};
+use super::playground::hud::{FleetHud, Picked, hit_target};
 use super::playground::labels;
 use super::playground::pen::{Pen, clip_convex, rgba};
 use crate::creature;
@@ -70,35 +69,17 @@ fn hgrad(pen: &mut Pen, x: f32, y: f32, w: f32, h: f32, n: usize, at: impl Fn(f3
     }
 }
 
-pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
-    let t = p;
-    desk.hive
-        .night
-        .set(p.roles.layer.ground.paint().luminance() < 0.5);
-    desk.hive.still.set(cx.is_reduced_motion());
+pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
     let h = &desk.hive.scene;
-    let count = |m: Mood| h.bees.iter().filter(|b| b.who.mood == m).count();
-    let waiting = count(Mood::Waiting);
-    let summary = format!(
-        "Hive with {} agents on {} hosts: {} working, {waiting} need you, {} done, {} idle",
-        h.bees.len(),
+    let hud = FleetHud::new(
+        "hive",
+        "Hive",
         h.frames.len(),
-        count(Mood::Working),
-        count(Mood::Done),
-        count(Mood::Idle),
+        h.bees.iter().map(|b| b.who.mood),
     );
-    let root = el()
-        .key("hive")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .fill(p.roles.layer.ground.paint())
-        .clip_rounded(0.0)
-        .modal(false, Desk::close_hive)
-        .label(summary)
-        .on_layout(|desk: &mut Desk, rect| desk.hive_laid_out(rect[2], rect[3]));
+    let root = hud.root(&desk.hive, t, cx).clip_rounded(0.0);
     if h.frames.is_empty() {
-        return root.child(foot(h, waiting, t));
+        return root.child(foot(h, &hud, t));
     }
     let (z, o) = h.view();
     let backdrop = {
@@ -163,15 +144,13 @@ pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
         let at = h.to_screen([b.x, b.y]);
         let rad = (b.len(h.s) * 0.6 * z).max(10.0) + 8.0;
         let host = &h.frame_of(b).host;
-        let (press, hover) = (b.who.id.clone(), b.who.id.clone());
-        el().key(format!("hive-bee-{:?}", b.who.id))
-            .absolute(at[0] - rad, at[1] - rad)
-            .size(2.0 * rad, 2.0 * rad)
-            .radius(rad)
-            .cursor(rune::Cursor::Pointer)
-            .label(format!("{}, {}, {host}", b.who.name, b.who.mood.word()))
-            .on_press(move |desk: &mut Desk| desk.hive_press(press.clone()))
-            .on_hover_change(move |desk: &mut Desk, on, _| desk.hive_hover(hover.clone(), on))
+        hit_target::<Hive>(
+            &b.who.id,
+            format!("hive-bee-{:?}", b.who.id),
+            at,
+            rad,
+            format!("{}, {}, {host}", b.who.name, b.who.mood.word()),
+        )
     });
 
     root.children(backdrop)
@@ -189,11 +168,11 @@ pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
                 .absolute(0.0, 0.0)
                 .w_full()
                 .h_full()
-                .on_press(Desk::hive_deselect),
+                .on_press(Desk::scene_deselect::<Hive>),
         )
         .children(pills(h, t))
         .children(targets)
-        .child(foot(h, waiting, t))
+        .child(foot(h, &hud, t))
 }
 
 /// The shell's selection ring: white dashes turning round the bee, in
@@ -309,10 +288,7 @@ fn pills(h: &Hive, t: &Tokens) -> Vec<El> {
 }
 
 /// The readout's counts and the picked bee's card.
-fn foot(h: &Hive, waiting: usize, t: &Tokens) -> El {
-    let working = (h.bees.iter())
-        .filter(|b| b.who.mood == Mood::Working)
-        .count();
+fn foot(h: &Hive, hud: &FleetHud, t: &Tokens) -> El {
     let picked = h.selected_bee().map(|b| Picked {
         name: b.who.name.clone(),
         mood: b.who.mood,
@@ -322,20 +298,6 @@ fn foot(h: &Hive, waiting: usize, t: &Tokens) -> El {
             let rank = RANKS[b.who.tier.min(4)];
             format!("Rank: {rank} · Work: {}", creature::work_line(&w))
         }),
-        open: Desk::open_bee,
     });
-    hud::readout(
-        t,
-        Readout {
-            key: "hive",
-            h: h.h,
-            hosts: h.frames.len(),
-            agents: h.bees.len(),
-            working,
-            waiting,
-            next: Desk::hive_next_waiting,
-            close: Desk::close_hive,
-            picked,
-        },
-    )
+    hud.readout::<Hive>(t, h.h, picked)
 }

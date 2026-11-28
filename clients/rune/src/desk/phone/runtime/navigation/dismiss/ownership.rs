@@ -1,5 +1,6 @@
 //! Host touch ownership survives editing, multiple fingers and interruptions.
 use super::*;
+use crate::desk::surfaces::Playground;
 use phux_protocol::native_agent::{NativeCapabilities, NativeQuestion, NativeView};
 
 fn host(rt: &mut Runtime<Desk>, id: u64, phase: rune::TouchPhase, at: [f32; 2], time: f64) {
@@ -307,7 +308,8 @@ fn a_new_settings_level_cannot_inherit_the_previous_levels_back_swipe() {
 
 #[test]
 fn a_settings_scene_excursion_retires_the_old_visits_back_swipe() {
-    for open in [Desk::toggle_galaxy as fn(&mut Desk), Desk::toggle_hive] {
+    for scene in [Playground::Galaxy, Playground::Hive] {
+        let open = scene.scene().toggle;
         let (client, mut rt) = fixture();
         rt.set_system_reduced_motion(true);
         rt.update(|d, tx| {

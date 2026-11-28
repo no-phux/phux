@@ -114,45 +114,6 @@ impl FleetScene for reef::Reef {
     }
 }
 
-impl Desk {
-    pub fn toggle_reef(&mut self) {
-        self.toggle_scene::<reef::Reef>();
-    }
-
-    pub fn close_reef(&mut self) {
-        self.close_scene::<reef::Reef>();
-    }
-
-    pub fn reef_laid_out(&mut self, w: f32, h: f32) {
-        self.scene_laid_out::<reef::Reef>(w, h);
-    }
-
-    pub fn reef_press(&mut self, id: ResourceId) {
-        self.scene_press::<reef::Reef>(id);
-    }
-
-    pub fn reef_deselect(&mut self) {
-        self.scene_deselect::<reef::Reef>();
-    }
-
-    pub fn reef_hover(&mut self, id: ResourceId, on: bool) {
-        self.scene_hover::<reef::Reef>(id, on);
-    }
-
-    pub fn reef_next_waiting(&mut self) {
-        self.scene_next_waiting::<reef::Reef>();
-    }
-
-    pub fn reef_escape(&mut self) {
-        self.scene_escape::<reef::Reef>();
-    }
-
-    /// Close the reef on the selected fish's terminal.
-    pub fn open_fish(&mut self) {
-        self.open_scene_pick::<reef::Reef>();
-    }
-}
-
 /// A school per connected group of `pairs` over `n` agents.
 fn schools(n: usize, pairs: &[(usize, usize)]) -> Vec<usize> {
     let mut root: Vec<usize> = (0..n).collect();

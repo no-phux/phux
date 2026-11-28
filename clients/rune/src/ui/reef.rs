@@ -9,16 +9,14 @@
 //! in one canvas, the caustics as a scrolling tile, the rest in another,
 //! then labels, the fish's press targets and the readout.
 
-use crate::ui::Paint;
 use rune::{Cx, El, canvas, el};
 
 use super::Tokens;
-use super::playground::hud::{self, Picked, Readout};
+use super::playground::hud::{FleetHud, Picked, hit_target};
 use super::playground::labels::{Label, pill};
 use super::playground::pen::Pen;
 use crate::creature;
 use crate::desk::Desk;
-use crate::playground::Mood;
 use crate::reef::{Reef, TILE};
 
 mod drift;
@@ -34,34 +32,17 @@ impl Pen {
     }
 }
 
-pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
-    let t = p;
-    desk.reef
-        .night
-        .set(p.roles.layer.ground.paint().luminance() < 0.5);
-    desk.reef.still.set(cx.is_reduced_motion());
+pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
     let r = &desk.reef.scene;
-    let count = |m: Mood| r.fish.iter().filter(|f| f.who.mood == m).count();
-    let waiting = count(Mood::Waiting);
-    let summary = format!(
-        "Reef with {} agents on {} hosts: {} working, {waiting} need you, {} done, {} idle",
-        r.fish.len(),
+    let hud = FleetHud::new(
+        "reef",
+        "Reef",
         r.zones.len(),
-        count(Mood::Working),
-        count(Mood::Done),
-        count(Mood::Idle),
+        r.fish.iter().map(|f| f.who.mood),
     );
-    let root = el()
-        .key("reef")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .fill(p.roles.layer.ground.paint())
-        .modal(false, Desk::close_reef)
-        .label(summary)
-        .on_layout(|desk: &mut Desk, rect| desk.reef_laid_out(rect[2], rect[3]));
+    let root = hud.root(&desk.reef, t, cx);
     if r.zones.is_empty() {
-        return root.child(foot(r, waiting, t));
+        return root.child(foot(r, &hud, t));
     }
     let pal = r.pal();
 
@@ -111,15 +92,13 @@ pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
         let at = to([f.x, f.y]);
         let rad = (f.len(r.s) * 0.75 + 6.0) * r.cam.z;
         let host = &r.zone_of(f).host;
-        let (press, hover) = (f.who.id.clone(), f.who.id.clone());
-        el().key(format!("reef-fish-{:?}", f.who.id))
-            .absolute(at[0] - rad, at[1] - rad)
-            .size(2.0 * rad, 2.0 * rad)
-            .radius(rad)
-            .cursor(rune::Cursor::Pointer)
-            .label(format!("{}, {}, {host}", f.who.name, f.who.mood.word()))
-            .on_press(move |desk: &mut Desk| desk.reef_press(press.clone()))
-            .on_hover_change(move |desk: &mut Desk, on, _| desk.reef_hover(hover.clone(), on))
+        hit_target::<Reef>(
+            &f.who.id,
+            format!("reef-fish-{:?}", f.who.id),
+            at,
+            rad,
+            format!("{}, {}, {host}", f.who.name, f.who.mood.word()),
+        )
     });
 
     root.child(
@@ -136,11 +115,11 @@ pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
-            .on_press(Desk::reef_deselect),
+            .on_press(Desk::scene_deselect::<Reef>),
     )
     .children(labels.iter().map(|l| pill(t, l, to(l.at), r.w)))
     .children(targets)
-    .child(foot(r, waiting, t))
+    .child(foot(r, &hud, t))
 }
 
 /// The prototype's two scrolling layers of caustic light on the sand, cut
@@ -183,10 +162,7 @@ fn caustics(desk: &Desk, r: &Reef) -> Vec<El> {
 }
 
 /// The readout's counts and the picked fish's card.
-fn foot(r: &Reef, waiting: usize, t: &Tokens) -> El {
-    let working = (r.fish.iter())
-        .filter(|f| f.who.mood == Mood::Working)
-        .count();
+fn foot(r: &Reef, hud: &FleetHud, t: &Tokens) -> El {
     let picked = r.selected_fish().map(|f| Picked {
         name: f.who.name.clone(),
         mood: f.who.mood,
@@ -196,20 +172,6 @@ fn foot(r: &Reef, waiting: usize, t: &Tokens) -> El {
             let form = creature::form_name(f.tier, f.who.species.form);
             format!("Form: {form} · Work: {}", creature::work_line(&w))
         }),
-        open: Desk::open_fish,
     });
-    hud::readout(
-        t,
-        Readout {
-            key: "reef",
-            h: r.h,
-            hosts: r.zones.len(),
-            agents: r.fish.len(),
-            working,
-            waiting,
-            next: Desk::reef_next_waiting,
-            close: Desk::close_reef,
-            picked,
-        },
-    )
+    hud.readout::<Reef>(t, r.h, picked)
 }
