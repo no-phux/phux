@@ -33,7 +33,6 @@ pub(in crate::ui) fn face(mark: Mark, t: &Tokens) -> Face {
             ink: t.status.tone(Tone::Bell).ink,
             icon: &icons::BELL,
             word: phux_design::word("bell"),
-            bold: false,
         };
     }
     let s = t.status.state(state_of(mark));
