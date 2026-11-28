@@ -816,129 +816,6 @@ mod tests {
         cache
     }
 
-    /// With a one-anchor budget already spent, a second registration is refused.
-    fn assert_second_anchor_refused(cache: &mut HistoryCache) {
-        assert_eq!(
-            cache.register_anchor(DocumentAnchorId::from_raw(2)),
-            Err(HistoryCacheError::ProjectionTooLarge {
-                required: 2,
-                budget: 1,
-            })
-        );
-    }
-
-    #[test]
-    fn duplicate_pages_are_idempotent_and_gaps_are_explicit() {
-        let mut cache = fetching(32, 32);
-        let page = cache
-            .accept_page(&cursor(1), 1, Some(cursor(2)), 0, 0, b"opaque-newest")
-            .unwrap();
-        assert_eq!(
-            cache.accept_page(&cursor(1), 1, Some(cursor(2)), 0, 0, b"opaque-newest"),
-            Ok(page)
-        );
-        assert_eq!(cache.status().loaded_pages, 1);
-        assert_eq!(
-            cache.accept_page(&cursor(9), 1, None, 0, 0, b"opaque-gap"),
-            Err(HistoryCacheError::Gap)
-        );
-    }
-
-    #[test]
-    fn same_cursor_pages_require_strict_nonzero_sequence() {
-        let mut cache = fetching(128, 8);
-        let first = cache
-            .accept_page(&cursor(1), 1, Some(cursor(1)), 1, 1, b"one")
-            .unwrap();
-        assert_eq!(cache.begin_fetch(), Some(cursor(1)));
-        assert_eq!(
-            cache.check_page(&cursor(1), 3, Some(&cursor(1)), 1, b"two"),
-            Err(HistoryCacheError::SequenceGap {
-                expected: 2,
-                actual: 3,
-            })
-        );
-        assert_eq!(
-            cache.check_page(&cursor(1), 0, None, 1, b"two"),
-            Err(HistoryCacheError::SequenceGap {
-                expected: 2,
-                actual: 0,
-            })
-        );
-        cache
-            .accept_page(&cursor(1), 2, None, 1, 1, b"two")
-            .unwrap();
-        assert!(cache.pages.contains_key(&first));
-        assert_eq!(cache.status().next_page_seq, None);
-    }
-
-    #[test]
-    fn declared_page_rows_are_bounded_by_requested_authentication_limit() {
-        let cache = fetching(128, 8);
-        assert_eq!(
-            cache.check_page(&cursor(1), 1, None, 65, b"opaque"),
-            Err(HistoryCacheError::ProjectionTooLarge {
-                required: 65,
-                budget: 64,
-            })
-        );
-        assert_eq!(cache.status().next_cursor, Some(cursor(1)));
-        assert_eq!(cache.status().state, HistoryLoadState::Loading);
-    }
-
-    #[test]
-    fn oversized_page_is_rejected_without_advancing_cursor() {
-        let cache = fetching(128, 8);
-        assert_eq!(
-            cache.check_page(&cursor(1), 1, None, 0, &[0; 65]),
-            Err(HistoryCacheError::PageTooLarge {
-                required: 65,
-                budget: 64,
-            })
-        );
-        let status = cache.status();
-        assert_eq!(status.state, HistoryLoadState::Loading);
-        assert_eq!(status.loaded_pages, 0);
-        assert_eq!(status.next_cursor, Some(cursor(1)));
-    }
-
-    #[test]
-    fn empty_anchor_registration_survives_page_eviction() {
-        let mut cache = fetching(4, 1);
-        cache
-            .accept_page(&cursor(1), 1, Some(cursor(1)), 0, 0, b"aaaa")
-            .unwrap();
-        cache
-            .register_anchor(DocumentAnchorId::from_raw(1))
-            .unwrap();
-        assert_eq!(cache.begin_fetch(), Some(cursor(1)));
-        cache
-            .accept_page(&cursor(1), 2, None, 0, 0, b"bbbb")
-            .unwrap();
-        assert_second_anchor_refused(&mut cache);
-    }
-
-    #[test]
-    fn consumed_digest_survives_raw_page_eviction() {
-        let mut cache = fetching(4, 4);
-        let first = cache
-            .accept_page(&cursor(1), 1, Some(cursor(1)), 1, 1, b"aaaa")
-            .unwrap();
-        assert_eq!(cache.begin_fetch(), Some(cursor(1)));
-        cache
-            .accept_page(&cursor(1), 2, None, 1, 1, b"bbbb")
-            .unwrap();
-        assert!(!cache.pages.contains_key(&first));
-        assert_eq!(
-            cache.check_page(&cursor(1), 1, Some(&cursor(1)), 1, b"aaaa"),
-            Ok(HistoryPageCheck::Duplicate(first))
-        );
-        assert_eq!(
-            cache.check_page(&cursor(1), 1, Some(&cursor(1)), 1, b"changed"),
-            Err(HistoryCacheError::DuplicateConflict)
-        );
-    }
-
     #[test]
     fn retry_requires_growth_within_hard_caps() {
         let mut cache = fetching(128, 8);
@@ -986,3 +863,6 @@ mod tests {
         assert_eq!(cache.remaining_anchor_capacity(), 1);
     }
 }
+
+#[cfg(test)]
+mod properties;
