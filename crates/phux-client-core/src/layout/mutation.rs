@@ -9,6 +9,9 @@ use super::{
 };
 
 /// One pure mutation of a decoded [`ArrangementDoc`].
+///
+/// Split anchors and move/swap operands address a slot through any of its
+/// tabs. Close and slot edits act on the named tab.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LayoutMutation {
     /// Insert `new_pane` beside `target`.
@@ -97,7 +100,7 @@ pub enum MutationError {
     /// A split tried to insert an id already present in the workspace.
     #[error("pane is already in this session layout: {0:?}")]
     DuplicatePane(ResourceId),
-    /// A two-target operation named the same pane twice.
+    /// A two-target operation named the same pane or slot twice.
     #[error("layout operation requires two distinct panes")]
     SamePane,
     /// Closing the final pane would produce an unencodable empty workspace.
@@ -169,7 +172,9 @@ fn window_tree<'a>(
 
 /// The index of the window holding `target`, or [`MutationError::ForeignTarget`].
 fn require_window(workspace: &ArrangementDoc, target: &ResourceId) -> Result<usize, MutationError> {
-    find_window(workspace, target).ok_or_else(|| MutationError::ForeignTarget(target.clone()))
+    workspace
+        .group_of(target)
+        .ok_or_else(|| MutationError::ForeignTarget(target.clone()))
 }
 
 /// Split `target` to make room for `new_pane`, moving focus to the new pane
@@ -182,11 +187,12 @@ fn apply_split(
     ratio: f32,
     focus_new_pane: bool,
 ) -> Result<(), MutationError> {
-    if find_window(workspace, new_pane).is_some() {
+    if workspace.group_of(new_pane).is_some() {
         return Err(MutationError::DuplicatePane(new_pane.clone()));
     }
     let index = require_window(workspace, target)?;
     let tree = window_tree(workspace, index, target)?;
+    let target = workspace.shown_leaf(target);
     workspace.groups[index].state.tree = Some(split_at(tree, target, new_pane, dir, ratio)?);
     if focus_new_pane {
         workspace.groups[index].state.focus = Some(new_pane.clone());
@@ -201,17 +207,25 @@ fn apply_swap(
     first: &ResourceId,
     second: &ResourceId,
 ) -> Result<(), MutationError> {
+    let first = workspace.shown_leaf(first).clone();
+    let second = workspace.shown_leaf(second).clone();
     if first == second {
         return Err(MutationError::SamePane);
     }
-    require_window(workspace, first)?;
-    require_window(workspace, second)?;
-    for window in &mut workspace.groups {
-        if let Some(tree) = window.state.tree.as_ref() {
-            window.state.tree = Some(swap_leaves(tree, first, second));
+    let first_group = require_window(workspace, &first)?;
+    let second_group = require_window(workspace, &second)?;
+    let mut swap_in_group = |index: usize| {
+        let state = &mut workspace.groups[index].state;
+        if let Some(tree) = state.tree.as_ref() {
+            state.tree = Some(swap_leaves(tree, &first, &second));
         }
+        // Keep each group's focused terminal when it remains in that group.
+        repair_focus(state);
+    };
+    swap_in_group(first_group);
+    if first_group != second_group {
+        swap_in_group(second_group);
     }
-    // Focus follows Terminal identity, not physical leaf position.
     Ok(())
 }
 
@@ -231,24 +245,26 @@ fn apply_move(
     dir: SplitDir,
     ratio: f32,
 ) -> Result<(), MutationError> {
+    let source = workspace.shown_leaf(source).clone();
+    let target = workspace.shown_leaf(target).clone();
     if source == target {
         return Err(MutationError::SamePane);
     }
-    let source_index = require_window(workspace, source)?;
-    let target_index = require_window(workspace, target)?;
+    let source_index = require_window(workspace, &source)?;
+    let target_index = require_window(workspace, &target)?;
     // Validate the destination and ratio before collapsing the source so the
     // public pure helper is transactional on ordinary validation errors.
-    let target_tree = window_tree(workspace, target_index, target)?;
-    let _ = split_at(target_tree, target, source, dir, ratio)?;
+    let target_tree = window_tree(workspace, target_index, &target)?;
+    let _ = split_at(target_tree, &target, &source, dir, ratio)?;
 
     if source_index == target_index {
-        move_within_window(workspace, source_index, source, target, dir, ratio)
+        move_within_window(workspace, source_index, &source, &target, dir, ratio)
     } else {
         move_across_windows(
             workspace,
             (source_index, target_index),
-            source,
-            target,
+            &source,
+            &target,
             dir,
             ratio,
         )
@@ -307,7 +323,7 @@ pub fn adopt_unarranged_groups(workspace: &mut ArrangementDoc, fallback: &Arrang
         };
         if leaves(tree)
             .iter()
-            .all(|pane| find_window(workspace, pane).is_none())
+            .all(|pane| workspace.group_of(pane).is_none())
         {
             workspace.groups.push(group.clone());
         }
@@ -317,19 +333,6 @@ pub fn adopt_unarranged_groups(workspace: &mut ArrangementDoc, fallback: &Arrang
             .active
             .min(workspace.groups.len().saturating_sub(1));
     }
-}
-
-fn find_window(workspace: &ArrangementDoc, target: &ResourceId) -> Option<usize> {
-    if workspace.slot_of(target).is_some() {
-        return workspace.group_of(target);
-    }
-    workspace.groups.iter().position(|window| {
-        window
-            .state
-            .tree
-            .as_ref()
-            .is_some_and(|tree| leaves(tree).contains(target))
-    })
 }
 
 pub(super) fn swap_leaves(

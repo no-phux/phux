@@ -98,6 +98,40 @@ fn inserted_after(
     out
 }
 
+#[derive(Debug, Clone, Copy)]
+enum SpatialEdit {
+    Split,
+    SplitPreservingFocus,
+    Move,
+    Swap,
+}
+
+impl SpatialEdit {
+    fn mutation(self, first: ResourceId, second: ResourceId) -> LayoutMutation {
+        match self {
+            Self::Split => LayoutMutation::Split {
+                target: first,
+                new_pane: t(5),
+                dir: SplitDir::Vertical,
+                ratio: 0.3,
+            },
+            Self::SplitPreservingFocus => LayoutMutation::SplitPreservingFocus {
+                target: first,
+                new_pane: t(5),
+                dir: SplitDir::Vertical,
+                ratio: 0.3,
+            },
+            Self::Move => LayoutMutation::Move {
+                source: first,
+                target: second,
+                dir: SplitDir::Vertical,
+                ratio: 0.3,
+            },
+            Self::Swap => LayoutMutation::Swap { first, second },
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 64, ..ProptestConfig::default() })]
 
@@ -185,5 +219,46 @@ proptest! {
         let bytes = ws.encode_cbor().expect("encode");
         let decoded = ArrangementDoc::decode_cbor(&bytes).expect("decode");
         prop_assert_eq!(decoded, ws);
+    }
+
+    #[test]
+    fn spatial_edits_address_the_same_leaf_through_any_tab(
+        across_groups in any::<bool>(),
+        shown in prop::array::uniform2(0..2_usize),
+        selected in prop::array::uniform2(0..2_usize),
+        edit in prop_oneof![
+            Just(SpatialEdit::Split),
+            Just(SpatialEdit::SplitPreservingFocus),
+            Just(SpatialEdit::Move),
+            Just(SpatialEdit::Swap),
+        ],
+    ) {
+        let mut actual = if across_groups {
+            let mut doc = ArrangementDoc::single(t(1));
+            doc.add_group("2".into(), t(2));
+            doc
+        } else {
+            ws_split(1, 2, 2)
+        };
+        actual.add_tab(&t(3), &t(1)).unwrap();
+        actual.add_tab(&t(4), &t(2)).unwrap();
+        let first = [t(1), t(3)];
+        let second = [t(2), t(4)];
+        prop_assert!(actual.show_tab(&first[shown[0]]));
+        prop_assert!(actual.show_tab(&second[shown[1]]));
+        let slots = actual.slots.clone();
+        let mut expected = actual.clone();
+
+        let selected_edit = edit.mutation(first[selected[0]].clone(), second[selected[1]].clone());
+        let shown_edit = edit.mutation(first[shown[0]].clone(), second[shown[1]].clone());
+        prop_assert_eq!(apply_mutation(&mut actual, &selected_edit), Ok(()));
+        prop_assert_eq!(apply_mutation(&mut expected, &shown_edit), Ok(()));
+        prop_assert_eq!(&actual, &expected);
+        prop_assert_eq!(&actual.slots, &slots);
+        for group in &actual.groups {
+            let state = &group.state;
+            let tree = state.tree.as_ref().unwrap();
+            prop_assert!(state.focus.as_ref().is_some_and(|focus| tree.contains(focus)));
+        }
     }
 }
