@@ -114,49 +114,41 @@ impl Row<'_> {
         (!words.is_empty()).then_some((words, tinted))
     }
 
-    /// The trailing words: what asks for you, in its tone; else, quietly,
-    /// where a twin is and how many panes a split holds.
-    fn trailing(&self, quiet: Color, disabled: bool, context: bool, t: &Tokens) -> Option<El> {
+    /// Attention earns a word on the context line. The leading glyph
+    /// already shows routine states, and every state is named in the row.
+    fn context(&self, quiet: Color, disabled: bool, t: &Tokens) -> Option<El> {
         let f = face(self.mark, t);
-        let label = if self.mark != Mark::None && f.bold && !disabled {
-            f.word.map(|word| {
+        if self.mark.needs_you()
+            && !disabled
+            && let Some(word) = f.word
+        {
+            return Some(
                 text(word)
                     .font(t.ty.caption.medium())
                     .color(f.ink)
-                    .a11y_hidden()
-            })
-        } else {
-            (!context)
-                .then_some(self.place.as_ref())
-                .flatten()
-                .map(|place| {
-                    text(place.clone())
-                        .font(t.ty.caption)
-                        .color(quiet)
-                        .max_w(t.space.s16)
-                        .min_w(0.0)
-                        .truncate_middle()
-                        .a11y_hidden()
-                })
-        };
-        let count = (self.panes > 1).then(|| {
+                    .a11y_hidden(),
+            );
+        }
+        self.place.as_ref().map(|place| {
+            text(place.clone())
+                .font(t.ty.caption)
+                .color(quiet)
+                .truncate_middle()
+                .min_w(0.0)
+                .a11y_hidden()
+        })
+    }
+
+    /// Pane count is the sole trailing item on the title line.
+    fn count(&self, quiet: Color, t: &Tokens) -> Option<El> {
+        (self.panes > 1).then(|| {
             text(self.panes.to_string())
                 .font(t.ty.caption.figures())
                 .color(quiet)
+                .min_w(t.space.s4)
+                .align(rune::Align::End)
                 .a11y_hidden()
-        });
-        if label.is_none() && count.is_none() {
-            return None;
-        }
-        // The exact count is independent of elided detail, including MIME and
-        // read-only mirror labels. A narrow row must never truncate it away.
-        Some(
-            row()
-                .gap(t.space.s1)
-                .items_center()
-                .children(label)
-                .children(count),
-        )
+        })
     }
 }
 
@@ -165,8 +157,13 @@ impl Row<'_> {
 fn member(member: &Member, session: &str, disabled: bool, t: &Tokens) -> El {
     let (id, session) = (member.id.clone(), session.to_owned());
     let word = face(member.mark, t).word.unwrap_or_default();
+    let font = if member.selected {
+        t.ty.caption.medium()
+    } else {
+        t.ty.caption
+    };
     let base = super::super::pressable(format!("sidebar-member-{}", member.id), t)
-        .min_h(t.space.s4)
+        .min_h(t.space.s5)
         // One very long caption must share the line with its neighbours.
         .max_w(t.space.s16)
         .shrink()
@@ -175,7 +172,7 @@ fn member(member: &Member, session: &str, disabled: bool, t: &Tokens) -> El {
         .help(format!("Open {}", member.name))
         .child(
             text(member.caption.clone())
-                .font(t.ty.caption)
+                .font(font)
                 .color(
                     if member.selected {
                         t.roles.text.text
@@ -219,8 +216,14 @@ fn name(
     session: Option<&super::Header>,
     t: &Tokens,
 ) -> El {
+    let title_font = t.ty.body.lh(t.ty.label.line_px());
     let title = text(pane.name.clone())
-        .font(t.ty.label)
+        .key("sidebar-resource-title")
+        .font(if pane.selected {
+            title_font.medium()
+        } else {
+            title_font
+        })
         .color(ink)
         .truncate()
         .a11y_hidden();
@@ -230,7 +233,7 @@ fn name(
         .gap(t.space.icon_gap)
         .items_center()
         .child(title.grow(1.0).min_w(0.0))
-        .children(pane.trailing(quiet, disabled, session.is_some(), t));
+        .children(pane.count(quiet, t));
     let base = col().grow(1.0).min_w(0.0).child(top);
     if let Some(session) = session {
         return base.child(
@@ -251,13 +254,8 @@ fn name(
                                 .min_w(t.space.pointer_min)
                                 .h(t.space.pointer_min),
                         )
-                        .children(pane.place.as_ref().map(|place| {
-                            text(format!("· {place}"))
-                                .font(t.ty.caption)
-                                .color(quiet)
-                                .max_w(t.space.s16)
-                                .truncate()
-                                .a11y_hidden()
+                        .children(pane.context(quiet, disabled, t).map(|words| {
+                            words.max_w(t.space.s16 + t.space.s2).truncate()
                         })),
                 )
                 // Closing belongs to the session line, not a blank column
@@ -271,7 +269,7 @@ fn name(
         );
     }
     if pane.members.is_empty() {
-        return base;
+        return base.children(pane.context(quiet, disabled, t));
     }
     let mut members = row().w_full().min_w(0.0).gap(t.space.s0_5).items_center();
     for (index, item) in pane.members.iter().enumerate() {
@@ -328,11 +326,11 @@ fn render_row(pane: &Row, session: Option<&super::Header>, t: &Tokens) -> El {
     };
     let row = base
         .w_full()
-        .min_h(t.space.row_h)
+        .min_h(t.space.s8)
         .py(t.space.s0_5)
         .pl(t.space.s1)
         .pr(t.space.s2)
-        .gap(t.space.icon_gap)
+        .gap(t.space.s2)
         .radius(t.radius.sm)
         .items_center()
         .hover_group()

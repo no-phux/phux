@@ -436,7 +436,7 @@ pub fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
             .px(s.s3)
             .items_center()
             .transition(rune::Transition::opacity())
-            .child(t.elevate_framed(surface, Tier::Raised, t.radius.md)),
+            .child(t.elevate_framed(surface, Tier::Raised)),
     )
 }
 

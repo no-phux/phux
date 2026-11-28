@@ -32,10 +32,13 @@ that reads like a log line.
 
 ## Sidebar
 
-- Rows share one quiet radius and inset; singles stay flat and compact,
-  while real multi-member tabs fit their inline member names naturally.
+- The rail narrows in tight windows and grows on wide ones. One word column
+  aligns machine names, headings and rows; status and path detail give the
+  title line room. Real multi-member tabs keep their inline pane controls.
 - A flat fill marks the selected row; hover is lighter. A leading mark
   carries machine identity or the selection cue in increased contrast.
+- The opaque rail has a subtle matte tone. Its one inset footer rule
+  separates creation from navigation; colour carries identity and state.
 - One list of work: each row is a tab or screen-addressable resource no tab holds,
   led by its identity and named after its task.
 - Declared program/config glyphs take precedence, then declared tool logos,

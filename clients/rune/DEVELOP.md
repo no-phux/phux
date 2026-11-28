@@ -211,7 +211,8 @@ theme id: Omarchy swaps palettes under one id.
 - Elevation stacks stay in CSS front-to-back order; Kit and OWN painters
   reverse them when appending shadows. Resting rows use fill for selection,
   while floating surfaces get one rim and a shadow. `t.elevate_framed(…)`
-  paints the rim inside the panel so it remains visible when shadows drop.
+  paints an inside rim. `t.elevate_outlined(…)` keeps it outside for
+  full-bleed content that would cover the inside edge.
   Attention keeps its mark and word, and keyboard focus keeps its own ring.
 - phux's own rows are `ui::rows::Row`, with a forced `State` for the
   gallery; kit components take `&t.kit`.

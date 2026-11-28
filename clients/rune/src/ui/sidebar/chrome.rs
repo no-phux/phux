@@ -11,9 +11,8 @@ use crate::keys::Shortcut;
 /// A divider in the existing section padding, outside the hit areas.
 pub(super) fn rule(t: &Tokens) -> El {
     let s = &t.space;
-    el().pin(Some(s.s3), Some(0.0), Some(s.s3), None)
-        .h(s.hairline)
-        .fill(t.roles.border.muted.paint())
+    rune::rule(s.hairline / 2.0, t.roles.border.muted.paint())
+        .pin(Some(s.s3), Some(0.0), Some(s.s3), None)
         .inert()
         .a11y_hidden()
 }

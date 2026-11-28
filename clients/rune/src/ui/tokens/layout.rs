@@ -6,6 +6,17 @@
 
 use phux_design::tokens::{LAYOUT, SPACE};
 
+/// Keep the rail compact in a short window, and give readable names more
+/// room in a wide one. Round to the same four-point grid as its insets.
+pub(crate) fn sidebar_width(window: f32) -> f32 {
+    if window <= 0.0 {
+        return SPACE.sidebar_w;
+    }
+    let grid = SPACE.s1;
+    let width = (window * 0.24 / grid).round() * grid;
+    width.clamp(208.0, 264.0)
+}
+
 /// How large the overlays are.
 pub(crate) struct Overlay {
     /// The command palette; the phone column's measure.

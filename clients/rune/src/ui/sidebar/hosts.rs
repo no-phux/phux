@@ -6,11 +6,11 @@ use rune::{El, col, el, text};
 use rune_kit::SidebarRow;
 
 use super::super::{Paint, Tokens, pressable};
-use super::chrome::rule;
 use super::dot_size;
 use crate::desk::Desk;
 use crate::host_color;
 use crate::machines::{Glance, LOCAL};
+use crate::ui::tokens::Voice;
 
 /// A machine's line: open or folded, and how many sessions it holds once known.
 pub(super) fn host_header(
@@ -25,8 +25,9 @@ pub(super) fn host_header(
     pressable(format!("host-{label}"), t)
         .w_full()
         .h(s.row_h)
-        .px(s.s1)
-        .gap(s.icon_gap)
+        .pl(s.s1)
+        .pr(s.s2)
+        .gap(s.s2)
         .radius(t.radius.sm)
         .items_center()
         .focusable(true)
@@ -39,11 +40,11 @@ pub(super) fn host_header(
         } else {
             "Show sessions"
         })
-        .child(host_color::dot(
+        .child(el().w(s.s6).center().child(host_color::dot(
             label,
             dot_size(t),
             t.roles.layer.sidebar.paint(),
-        ))
+        )))
         .child(
             text(label.to_owned())
                 .font(t.ty.label)
@@ -51,7 +52,7 @@ pub(super) fn host_header(
                 .truncate()
                 .grow(1.0),
         )
-        .children(count.map(|count| text(count).font(t.ty.caption).color(dim)))
+        .children(count.map(|count| text(count).font(t.ty.caption.figures()).color(dim)))
 }
 
 /// A session on another machine (kit `SidebarRow`). Pressing it moves the
@@ -124,7 +125,14 @@ pub(super) fn other_machines(desk: &Desk, t: &Tokens) -> El {
         .gap(s.s0_5)
         .px(s.s2)
         .pt(s.s3)
-        .children(other_hosts.peek().is_some().then(|| rule(t)));
+        .children(other_hosts.peek().is_some().then(|| {
+            text("Other machines")
+                .font(t.ty.caption.semibold())
+                .color(t.roles.text.dim.paint())
+                .pl(s.s1 + s.s6 + s.s2)
+                .pb(s.s0_5)
+                .role("heading")
+        }));
     for (host, label, dial) in other_hosts {
         let open = machines.expanded.contains(&host);
         let listed = machines.glances.get(&host);

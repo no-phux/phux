@@ -440,21 +440,44 @@ impl Tokens {
 
     /// An elevated panel with an inside rim rather than an outside shadow
     /// ring. The rim also works for clipped panels and in forced colours.
-    pub(crate) fn elevate_framed(&self, e: El, tier: Tier, radius: f32) -> El {
-        use super::Cover;
-        let rim = rune::el()
-            .cover()
-            .radius(radius)
-            .border(self.space.hairline, self.roles.border.base.paint())
-            .paint_order(1)
-            .inert()
-            .a11y_hidden();
+    pub(crate) fn elevate_framed(&self, e: El, tier: Tier) -> El {
+        self.elevate_panel(
+            e.border(self.space.hairline, self.roles.border.base.paint()),
+            tier,
+        )
+    }
+
+    /// Full-bleed content reaches the panel's inside edge. An outside
+    /// outline stays visible without putting an element over the controls.
+    pub(crate) fn elevate_outlined(&self, e: El, tier: Tier) -> El {
+        self.elevate_panel(
+            e.outline(self.space.hairline, 0.0, self.roles.border.base.paint()),
+            tier,
+        )
+    }
+
+    /// A slight tonal change down the opaque navigator, mixed from the
+    /// current theme. Contrast modes keep the full-strength solid surface.
+    pub(crate) fn sidebar_material(&self, e: El, glass: f32) -> El {
+        if self.glass_tint_alpha(glass) < 1.0 {
+            return e;
+        }
+        let layer = self.roles.layer;
+        let top = layer.sidebar.paint();
+        if self.increased_contrast {
+            return e.fill(top);
+        }
+        let foot = phux_design::solve::mix(layer.sidebar.rgb(), layer.ground.rgb(), 0.38).paint();
+        e.gradient(top, foot)
+    }
+
+    fn elevate_panel(&self, e: El, tier: Tier) -> El {
         self.tiers
             .of(tier)
             .iter()
             .rev()
             .filter(|shadow| shadow.blur > 0.0)
-            .fold(e.child(rim), |e, s| e.box_shadow(*s))
+            .fold(e, |e, s| e.box_shadow(*s))
     }
 
     /// The kit a switch, checkbox or progress bar builds with: control

@@ -66,7 +66,7 @@ impl Sheet {
                     .child(line().key("sheet-footer-rule"))
                     .child(el().w_full().px(s.sheet_pad).py(s.s2).child(foot))
             }));
-        let panel = t.elevate_framed(panel, Tier::Overlay, t.radius.lg);
+        let panel = t.elevate_framed(panel, Tier::Overlay);
         scrim(
             col()
                 .key(format!("{}-scrim", self.key))

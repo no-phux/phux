@@ -168,7 +168,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .h_full()
         .child(
             el().key("sidebar-host")
-                .w(if desk.sidebar_shown() { s.sidebar_w } else { 0.0 })
+                .w(if desk.sidebar_shown() { desk.sidebar_width() } else { 0.0 })
                 .h_full()
                 .clip_rounded(0.0)
                 // The drawer spring; Rune holds it still under reduced motion.

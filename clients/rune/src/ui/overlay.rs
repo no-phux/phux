@@ -217,7 +217,7 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         ))
         .children(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground)))
         .child(notice_words(notice, t));
-    let toast = t.elevate_framed(toast, Tier::Floating, t.radius.md);
+    let toast = t.elevate_framed(toast, Tier::Floating);
     let target = |button: El| {
         if phone {
             button.min_w(s.touch_min).min_h(s.touch_min)
@@ -339,7 +339,7 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
         .radius(t.radius.md)
         .transition(pop(t));
     let bar = glass(bar, t, r.layer.overlay, Glass::Floating, false);
-    Some(t.elevate_framed(bar, Tier::Floating, t.radius.md))
+    Some(t.elevate_framed(bar, Tier::Floating))
 }
 
 fn find_tools(case: El, t: &Tokens) -> El {
@@ -463,11 +463,7 @@ pub fn history(
         .pin(None, None, Some(pad + s.s2), Some(pad + s.s2))
         .transition(pop(t));
     let pill = if unread == 0 {
-        t.elevate_framed(
-            pill.fill(t.roles.layer.overlay.paint()),
-            Tier::Floating,
-            t.kit.radius.md,
-        )
+        t.elevate_framed(pill.fill(t.roles.layer.overlay.paint()), Tier::Floating)
     } else {
         t.elevate(pill, Tier::Floating)
     };

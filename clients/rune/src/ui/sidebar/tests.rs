@@ -439,6 +439,28 @@ fn a_split_count_cannot_be_truncated_by_long_resource_detail() {
 }
 
 #[test]
+fn a_waiting_resource_keeps_its_title_width_and_aligns_its_status_below() {
+    let rt = listed(true);
+    let row = crate::ui::element(&rt, "pane-@2");
+    let elements = rt.elements();
+    let path = format!("{}/", row.path);
+    let in_row = |e: &&rune::ElementInfo| e.path.starts_with(&path);
+    let title = elements
+        .iter()
+        .filter(in_row)
+        .find(|e| e.key.as_deref() == Some("sidebar-resource-title"))
+        .expect("resource title");
+    let status = elements
+        .iter()
+        .filter(in_row)
+        .find(|e| e.text.as_deref() == Some("needs you"))
+        .expect("waiting status");
+    assert!(title.rect[2] >= row.rect[2] * 0.8, "{:?}", title.rect);
+    assert!((title.rect[0] - status.rect[0]).abs() < 0.5);
+    assert!(title.rect[1] + title.rect[3] <= status.rect[1]);
+}
+
+#[test]
 fn long_split_captions_leave_room_to_hit_a_short_neighbour() {
     let mut rt = listed(true);
     let panes = &rt.state.connection.topology.as_ref().unwrap().panes;

@@ -228,7 +228,7 @@ fn settings_rim_remains_visible_over_its_detail_background() {
         let pixels = paint(&gpu, &mut rt, &format!("settings-forced-rim-{theme}"));
         let [x, y, w, h] = crate::ui::element(&rt, "settings").rect;
         let mid = y + h / 2.0;
-        let edge = at(&pixels, x + w - 0.5 / SCALE, mid);
+        let edge = at(&pixels, x + w + 0.5 / SCALE, mid);
         let inside = at(&pixels, x + w - 6.0, mid);
         assert!(
             distance(edge, inside) > 384,

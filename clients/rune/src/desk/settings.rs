@@ -333,6 +333,10 @@ impl Desk {
         }
     }
 
+    pub(crate) fn sidebar_width(&self) -> f32 {
+        crate::ui::tokens::layout::sidebar_width(self.window_w)
+    }
+
     /// The window is one surface: a desk with its sidebar away and one pane
     /// on screen. The pane loses its card and runs edge to edge, the
     /// window's controls sitting on its ground, as a terminal window's do.
@@ -350,6 +354,7 @@ impl Desk {
     /// runs after poll.
     pub fn window_laid_out(&mut self, [width, height]: [f32; 2]) {
         let was = self.sidebar_narrow();
+        let previous_sidebar = self.sidebar_width();
         let resized = self.window_w > 0.0 && [width, height] != [self.window_w, self.window_h];
         self.window_w = width;
         self.window_h = height;
@@ -360,7 +365,8 @@ impl Desk {
         if resized {
             self.glance_resize();
         }
-        if (crossed || resized)
+        let sidebar_changed = (self.sidebar_width() - previous_sidebar).abs() > f32::EPSILON;
+        if (crossed || resized || sidebar_changed)
             && let Some(waker) = &self.waker
         {
             waker();

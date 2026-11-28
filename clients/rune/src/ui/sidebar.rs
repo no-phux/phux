@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 use phux_client_runtime::control::{SessionDescriptor, Topology};
 use phux_protocol::ids::SessionKey;
-use rune::{Color, El, Key, col, el, memo, row, text};
+use rune::{El, Key, col, el, memo, row, text};
 
 use super::controls::return_to_terminal_on_click;
 use super::rows::State as Forced;
@@ -82,22 +82,39 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
     } else {
         t.ty.caption.semibold()
     };
+    let leading = [
+        session
+            .host
+            .map(|(host, _)| host_color::dot(host, dot_size(t), sidebar)),
+        session
+            .color
+            .map(|rgb| host_color::mark(rgb, dot_size(t), sidebar)),
+        session.branch.then(|| branch_mark(t)),
+    ];
     let heading = row()
         .key(format!("select-session-{}", session.id))
         .min_w(0.0)
         .h(t.space.row_h)
-        .gap(t.space.icon_gap)
+        .gap(if inline { t.space.s1 } else { t.space.s2 })
         .radius(t.radius.sm)
-        .items_center()
-        .children((session.host).map(|(host, _)| host_color::dot(host, dot_size(t), sidebar)))
-        .children((session.color).map(|rgb| host_color::mark(rgb, dot_size(t), sidebar)))
-        .children(session.branch.then(|| branch_mark(t)))
-        .child(
-            text(session.name.to_owned())
-                .font(font)
-                .color(ink.paint())
-                .truncate_middle(),
-        );
+        .items_center();
+    let heading = if inline {
+        heading.children(leading.into_iter().flatten())
+    } else {
+        heading.child(
+            row()
+                .w(t.space.s6)
+                .gap(t.space.s0_5)
+                .center()
+                .children(leading.into_iter().flatten()),
+        )
+    };
+    let name_line = text(session.name.to_owned()).font(font).color(ink.paint());
+    let heading = heading.child(if session.branch {
+        name_line.truncate_middle()
+    } else {
+        name_line.truncate()
+    });
     match key {
         Some(key) => {
             t.kit
@@ -128,7 +145,8 @@ fn session_header(session: &Header, t: &Tokens) -> El {
         .w_full()
         .min_h(t.space.pointer_min)
         .mt(t.space.s1)
-        .px(t.space.s1)
+        .pl(t.space.s1)
+        .pr(t.space.s2)
         .gap(t.space.icon_gap)
         .radius(t.radius.sm)
         .items_center()
@@ -346,7 +364,8 @@ fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize) -> 
             row()
                 .key("sidebar-titlebar")
                 .w_full()
-                .h(if native { t.space.row_h } else { inset })
+                .h(if native { t.space.s8 } else { inset })
+                .mb(t.space.s1)
                 .px(t.space.s2)
                 .gap(t.space.s1)
                 .items_center()
@@ -370,35 +389,29 @@ pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
             .children((!top.satellite_sessions.is_empty()).then(|| satellite_list(desk, top, t)))
     });
     let waiting = desk.inbox.approvals.len() + counts.values().map(|c| c.waiting()).sum::<usize>();
-    col()
-        .w(s.sidebar_w)
-        .h_full()
-        // With glass on, the window's tinted glass shows through instead.
-        .fill(if t.glass_tint_alpha(desk.glass()) < 1.0 {
-            Color::TRANSPARENT
-        } else {
-            t.roles.layer.sidebar.paint()
-        })
+    let rail = col().key("sidebar-body").w(desk.sidebar_width()).h_full();
+    t.sidebar_material(rail, desk.glass())
         .child(header(desk, t, inset, leading, waiting))
-        .child(
-            drag::region(col()
+        .child(drag::region(
+            col()
                 .key("sidebar-scroll")
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
+                .pb(s.s2)
                 .scroll(rune::ScrollSpec {
                     stick_bottom: false,
                 })
                 .child(list)
-                .child(other_machines(desk, t))),
-        )
+                .child(other_machines(desk, t)),
+        ))
         .child(
             row()
                 .key("sidebar-footer")
                 .w_full()
                 .px(s.s2)
-                .py(s.icon_gap)
-                .gap(s.s0_5)
+                .py(s.s2)
+                .gap(s.s1)
                 .child(rule(t))
                 .child(foot(
                     "Terminal",
