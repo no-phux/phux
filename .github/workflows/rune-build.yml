@@ -166,6 +166,10 @@ jobs:
             --sdk "$(xcrun --sdk macosx --show-sdk-path)" --triple arm64-apple-macosx26.0 \
             --jobs 8
       - name: Qualify native rendering and input against the same-source dev server
+        env:
+          # Orthogonal evidence for enrollment stalls: read only the exact
+          # disposable server's stacks, without extending any native budget.
+          RUNE_QUALIFICATION_SAMPLE_SERVER: "1"
         run: |
           cargo build --locked -p phux
           python3 clients/rune/ios/qualify.py --app "$RUNNER_TEMP/ios-simulator/Phux Rune.app" \

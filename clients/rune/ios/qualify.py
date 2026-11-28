@@ -41,6 +41,7 @@ _trace = _sibling("rune_connection_diagnostics", "connection_diagnostics")
 _failure = _sibling("rune_failure_evidence", "failure_evidence")
 _glass = _sibling("rune_liquid_glass", "liquid_glass")
 _input = _sibling("rune_qualify_input", "qualify_input")
+_sampler = _sibling("rune_server_sample", "server_sample")
 INPUT_GATE = _input.INPUT_GATE
 input_gate_reason = _input.input_gate_reason
 print_input_order_lines = _input.print_input_order_lines
@@ -80,6 +81,7 @@ class Qualification:
         self.app, self.phux, self.out, self.scratch = app, phux, out.resolve(), scratch
         self.udid = None
         self.server = None
+        self.server_sampler = None
         self.env = {k: v for k, v in os.environ.items()
                     if not k.startswith(("PHUX_", "SIMCTL_CHILD_"))}
         # xcrun must use the real selected Xcode, not a Nix SDK.
@@ -214,6 +216,9 @@ class Qualification:
             json.dump(self.configuration, handle)
         self.configuration = None
         self.diagnostic_prefixes.append("")
+        # Install and container lookup must not consume the stack window.
+        # The recorder observes only our server, never the user's process.
+        self.server_sampler = _sampler.start(self.server, self.out)
         result = self.simctl(
             # This is a new simulator and freshly installed app: there cannot
             # be an old process to terminate. Asking SpringBoard to terminate

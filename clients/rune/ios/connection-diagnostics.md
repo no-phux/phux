@@ -175,4 +175,36 @@ scheduling; elapsed intervals are not pure CPU or network timings. The existing
 10-second server handshake/request, five-second reply and 15-second client
 exchange budgets, protocol behavior and qualification assertions are unchanged.
 
+## Owned-server stack window
+
+CI opts into `RUNE_QUALIFICATION_SAMPLE_SERVER=1`. Immediately before the initial
+`simctl launch` (after install and container lookup), the collector starts
+`/usr/bin/sample` against **only its own server's Popen PID**. It samples at
+100-millisecond intervals for at most 150 seconds. `-mayDie` reads symbols up
+front so normal owned-server shutdown does not discard symbolication. It neither samples the user's
+server nor reads packet contents or process memory. Native qualification continues
+concurrently; no application deadline, assertion, retry or input gate changes.
+
+`server.sample.txt`, `server-sample.log` and `server-sample.json` retain the native
+call graph, tool result and recorder/target PIDs, requested bounds, UTC window and
+collector elapsed time. Exit zero plus image symbols without any positive
+thread sample is rejected, as is a report identifying a different target PID.
+These stacks include code addresses, symbols and image
+paths; they are not the payload-free phase-event format above. The explicit server
+command contains no pairing document, ticket or key material. This is private
+qualification evidence, never an app/IPA or public release asset.
+
+Cleanup first stops the exact owned server, which normally ends the sampler and
+retains a partial report. It then reaps the exact recorder, killing only that
+recorder if it fails to exit within ten seconds. Missing/empty/failed samples
+invalidate an otherwise successful opted-in run; a native failure stays primary,
+and simulator deletion still runs. Normal local runs do not start a recorder.
+
+Check the report's actual sampling window and sample counts before interpreting
+it: a stall outside the window is not covered. An aggregate writer or lock stack
+can identify a blocking boundary, but has no exact phase timestamps. Runnable
+stacks alone do not prove CPU starvation, per-thread CPU use or OS scheduling
+policy. Sampling adds observer overhead and is a diagnostic experiment, not an
+enrollment reliability fix.
+
 See [Build and qualify](./README.md#build-and-qualify) for the owned fixture.
