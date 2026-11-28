@@ -119,7 +119,7 @@ def main():
              ("phux-maydie", binary, 1 if args.quick else 3, True, True)]
     if not args.quick:
         cases.extend([("phux-maydie-15s", binary, 15, True, True),
-                      ("phux-maydie-150s", binary, 150, True, True)])
+                      ("phux-no-maydie-150s", binary, 150, False, True)])
     for case in cases:
         metadata["cases"][case[0]] = recorded_case(out, case)
         (out / "results.json").write_text(json.dumps(metadata, indent=2) + "\n")
