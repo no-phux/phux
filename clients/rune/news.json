@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-11-28",
+    "title": "One-thumb phone navigation, sessions grid and palette makeover",
+    "body": "In Rune 0.1.66."
+  },
+  {
+    "date": "2026-11-28",
     "title": "Reclaim single-resource sidebar title width",
     "body": "In Rune 0.1.65."
   },
