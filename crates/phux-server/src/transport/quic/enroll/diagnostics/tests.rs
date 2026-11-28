@@ -83,8 +83,61 @@ fn normal_info_logging_emits_no_extra_enrollment_events() {
         .with_max_level(tracing::Level::INFO)
         .with_writer(move || writer.clone())
         .finish();
-    tracing::subscriber::with_default(subscriber, || Trace::new().record(Phase::WorkQueued));
+    tracing::subscriber::with_default(subscriber, || {
+        let trace = Trace::new();
+        trace.record(Phase::WorkQueued);
+        trace.record_stats(Phase::DeliveryStarted, &quinn::ConnectionStats::default());
+    });
     assert!(output.lock().unwrap().is_empty());
+}
+
+#[test]
+fn connection_snapshots_are_fixed_numeric_fields_without_inherited_secrets() {
+    let writer = Writer::default();
+    let output = writer.0.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_env_filter("off,phux_server::enrollment_diagnostics=debug")
+        .json()
+        .without_time()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        let _sensitive = tracing::info_span!(
+            target: "phux_server::enrollment_diagnostics",
+            "private-context-sentinel", ticket = "private-ticket-sentinel",
+            endpoint = "private-endpoint-sentinel"
+        )
+        .entered();
+        let mut stats = quinn::ConnectionStats::default();
+        stats.udp_tx.datagrams = 7;
+        stats.udp_rx.datagrams = 5;
+        stats.path.rtt = std::time::Duration::from_millis(12);
+        Trace::new().record_stats(Phase::DeliveryStarted, &stats);
+    });
+    let text = String::from_utf8(output.lock().unwrap().clone()).unwrap();
+    assert!(!text.contains("private-"));
+    let row: serde_json::Value = serde_json::from_str(text.trim()).unwrap();
+    let fields = row["fields"].as_object().unwrap();
+    assert_eq!(fields.len(), 11);
+    assert_eq!(fields["phase"], "DeliveryStarted");
+    for name in [
+        "enrollment",
+        "elapsed_ms",
+        "udp_tx",
+        "udp_rx",
+        "stream_tx",
+        "ack_rx",
+        "lost_packets",
+        "congestion_events",
+        "cwnd",
+        "rtt_us",
+    ] {
+        assert!(fields[name].is_u64(), "{name}: {fields:?}");
+    }
+    assert_eq!(fields["udp_tx"], 7);
+    assert_eq!(fields["udp_rx"], 5);
+    assert_eq!(fields["rtt_us"], 12_000);
 }
 
 #[tokio::test(start_paused = true)]

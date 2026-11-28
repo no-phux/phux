@@ -9,24 +9,15 @@ use super::{ADMISSION_DEADLINE, AUTH_FAILED_CODE};
 use crate::workload::WorkloadPaths;
 
 mod diagnostics;
-use diagnostics::{Phase, Trace};
+pub(super) use diagnostics::{Phase, Trace};
 
 /// How long the reply may take to reach the device before the connection
 /// closes anyway.
 const REPLY_DEADLINE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Serve one enrollment exchange on `conn`, then close it.
-pub(super) async fn serve(conn: &quinn::Connection, paths: &WorkloadPaths) {
-    let trace = Trace::new();
-    let remote = conn.remote_address();
-    let exchange = async {
-        let (send, mut recv) = conn.accept_bi().await.ok()?;
-        let bytes = recv.read_to_end(MAX_REQUEST).await.ok()?;
-        Some((send, bytes))
-    };
-    let Ok(Some((mut send, bytes))) = tokio::time::timeout(ADMISSION_DEADLINE, exchange).await
-    else {
-        debug!(%remote, "enrollment request missing, oversized, or late");
+pub(super) async fn serve(conn: &quinn::Connection, paths: &WorkloadPaths, trace: Trace) {
+    let Some((mut send, bytes)) = request(conn, trace).await else {
         conn.close(AUTH_FAILED_CODE.into(), b"unauthorized");
         return;
     };
@@ -34,24 +25,60 @@ pub(super) async fn serve(conn: &quinn::Connection, paths: &WorkloadPaths) {
     let reply = match Request::decode(&bytes) {
         Ok(request) => issue(paths.clone(), request, trace).await,
         Err(error) => {
-            debug!(%remote, %error, "enrollment request malformed");
+            debug!(remote = %conn.remote_address(), %error, "enrollment request malformed");
             Reply::Refused
         }
     };
     let refused = matches!(reply, Reply::Refused);
-    let delivered = async {
-        send.write_all(&reply.encode()).await.map_err(|_| ())?;
-        send.finish().map_err(|_| ())?;
-        send.stopped().await.map_err(|_| ())
-    };
-    trace.record(diagnostics::delivery_phase(
-        &tokio::time::timeout(REPLY_DEADLINE, delivered).await,
-    ));
+    deliver(conn, &mut send, &reply, trace).await;
     if refused {
         conn.close(AUTH_FAILED_CODE.into(), b"unauthorized");
     } else {
         conn.close(0_u32.into(), b"enrolled");
     }
+}
+
+async fn request(conn: &quinn::Connection, trace: Trace) -> Option<(quinn::SendStream, Vec<u8>)> {
+    let exchange = async {
+        trace.record(Phase::StreamWaiting);
+        let (send, mut recv) = conn.accept_bi().await.ok()?;
+        trace.record(Phase::StreamAccepted);
+        trace.record(Phase::RequestReading);
+        let bytes = recv.read_to_end(MAX_REQUEST).await.ok()?;
+        Some((send, bytes))
+    };
+    let received = tokio::time::timeout(ADMISSION_DEADLINE, exchange).await;
+    let Ok(Some(pair)) = received else {
+        let phase = if received.is_err() {
+            Phase::RequestDeadline
+        } else {
+            Phase::RequestFailed
+        };
+        trace.snapshot(phase, conn);
+        debug!(remote = %conn.remote_address(), "enrollment request missing, oversized, or late");
+        return None;
+    };
+    Some(pair)
+}
+
+async fn deliver(
+    conn: &quinn::Connection,
+    send: &mut quinn::SendStream,
+    reply: &Reply,
+    trace: Trace,
+) {
+    let delivered = async {
+        trace.snapshot(Phase::DeliveryStarted, conn);
+        send.write_all(&reply.encode()).await.map_err(|_| ())?;
+        trace.snapshot(Phase::WriteComplete, conn);
+        send.finish().map_err(|_| ())?;
+        trace.record(Phase::FinQueued);
+        send.stopped().await.map_err(|_| ())
+    };
+    trace.snapshot(
+        diagnostics::delivery_phase(&tokio::time::timeout(REPLY_DEADLINE, delivered).await),
+        conn,
+    );
 }
 
 /// Redeem, sign, and record off the runtime thread: file locks, fsyncs, and

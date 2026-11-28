@@ -536,8 +536,7 @@ fn platform_parent_uid(pid: i32) -> Option<(i32, u32)> {
         return None;
     }
     let parent = i32::try_from(info.pbi_ppid).ok()?;
-    let uid = u32::try_from(info.pbi_uid).ok()?;
-    Some((parent, uid))
+    Some((parent, info.pbi_uid))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
