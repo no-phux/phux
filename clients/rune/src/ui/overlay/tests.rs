@@ -222,15 +222,15 @@ fn find_keeps_a_usable_editor_and_close_button_in_a_narrow_split() {
     let mut desk = window(true, None, true).state;
     desk.open_find();
     desk.connection.find_query.replace_text("no such words");
-    let terminal = desk.connection.shown.as_ref().unwrap().resource.clone();
     let mut rt = crate::test_support::runtime(
         desk,
-        move |desk, cx| {
+        |desk, cx| {
             let t = crate::ui::Tokens::for_window(desk, cx);
+            let terminal = &desk.connection.shown.as_ref().unwrap().resource;
             rune::el()
                 .w_full()
                 .h_full()
-                .child(super::find_bar(desk, &terminal, [168.0, 300.0], &t).unwrap())
+                .child(super::find_bar(desk, terminal, [168.0, 300.0], &t).unwrap())
         },
         (188.0, 300.0),
         Env::new(true, SCALE),
