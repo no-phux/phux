@@ -71,23 +71,20 @@ fn strip(
         )
         .on_press(move |d: &mut Desk| d.toggle_latch(latch))
     };
-    let strip = surface(
-        row()
-            .key("phone-strip")
-            .w_full()
-            .min_w(0.0)
-            .min_h(p.round())
-            .radius(p.radius.full)
-            .items_center()
-            .scroll_x()
-            .description("Swipe sideways for more keys")
-            // Keys past the edge fade out instead of being cut in half.
-            .scroll_edge_fade(p.space.s5),
-        p,
-    )
-    .children(enter)
-    .child(send("esc", "Escape", Key::Escape))
-    .child(send("⇥", "Tab", Key::Tab));
+    let strip = row()
+        .key("phone-strip")
+        .w_full()
+        .min_w(0.0)
+        .min_h(p.round())
+        .radius(p.radius.full)
+        .items_center()
+        .scroll_x()
+        .description("Swipe sideways for more keys")
+        // Keys past the edge fade out instead of being cut in half.
+        .scroll_edge_fade(p.space.s5)
+        .children(enter)
+        .child(send("esc", "Escape", Key::Escape))
+        .child(send("⇥", "Tab", Key::Tab));
     // A field being edited by the system keyboard takes neither chords nor
     // terminal keys.
     if native_field {
@@ -130,7 +127,7 @@ fn key_rail(strip: El, p: &Look) -> El {
     let thumb = Live::new([0.0; 4]);
     let shown = Live::new(0.0);
     let (at_track, at_thumb, at_shown) = (track.clone(), thumb.clone(), shown.clone());
-    // Inset past the capsule's rounded ends, which the cue now sits inside.
+    // Inset from the scrolling strip's ends.
     let (inset, height, track_height, slot, minimum) = (
         p.space.s5,
         p.space.s1,
@@ -151,8 +148,7 @@ fn key_rail(strip: El, p: &Look) -> El {
         at_thumb.set([inset + (width - length) * fraction, y, length, height]);
         at_shown.set(if at.max[0] > 0.5 { 1.0 } else { 0.0 });
     });
-    // Pinned along the strip's own bottom edge, inside its capsule: the
-    // cue costs the bar no height.
+    // Pinned along the strip's own bottom edge: the cue costs no height.
     let cue = el()
         .key("phone-strip-cue")
         .pin(Some(0.0), None, Some(0.0), Some(0.0))
@@ -227,13 +223,12 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
     } else {
         (None, enter)
     };
-    let pair = surface(
-        row().key("phone-pair").radius(p.radius.full).items_center(),
-        p,
-    )
-    .children(pair_pad)
-    .child(keyboard_control(desk, native_field, p))
-    .children(pair_enter);
+    let pair = row()
+        .key("phone-pair")
+        .items_center()
+        .children(pair_pad)
+        .child(keyboard_control(desk, native_field, p))
+        .children(pair_enter);
     let command = touchable(
         el().key("phone-command")
             .min_w(p.round())
@@ -255,22 +250,17 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
             .color(ink),
     )
     .on_press_tx(Desk::phone_commands);
-    let leading = surface(
-        row()
-            .radius(p.radius.full)
-            .items_center()
-            .child(command)
-            .children(can_compose.then(|| super::composer::toggle(desk, composing, p))),
-        p,
-    );
-    row()
-        .key("phone-accessory")
-        .preserve_focus_on_press(true)
+    let leading = row()
+        .items_center()
+        .child(command)
+        .children(can_compose.then(|| super::composer::toggle(desk, composing, p)));
+    // The pinned tools and the scroller share one backing. Their spacing
+    // and widths (including the room reserved for large Done) stay intact.
+    let keys = row()
         .w_full()
-        .px(s.s2)
         .gap(s.s2)
         .items_center()
-        .pb(s.s1)
+        .radius(p.radius.full)
         .child(leading)
         .child(strip(
             phone,
@@ -280,7 +270,15 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
             strip_enter,
             p,
         ))
-        .child(pair)
+        .child(pair);
+    row()
+        .key("phone-accessory")
+        .preserve_focus_on_press(true)
+        .w_full()
+        .px(s.s2)
+        .items_center()
+        .pb(s.s1)
+        .child(surface(keys, p))
 }
 
 /// Return, pinned under the right thumb where a keyboard's return sits,

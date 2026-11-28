@@ -1,13 +1,13 @@
 //! One screen-addressable resource: identity, useful detail and its state
 //! as the status ladder draws it (colour, mark and word together).
-use rune::{El, col, text};
+use rune::{El, col, el, text};
 
 use super::{Desk, Look, control, grid};
 use crate::activity::Mark;
 use crate::addressable::Addressable;
 use crate::desk::phone::navigation::Held;
 use crate::ui::icons;
-use crate::ui::tokens::Paint;
+use crate::ui::tokens::{Paint, Voice};
 
 /// Where a pane row is listed. Outside its session's card (Needs you,
 /// another machine) the detail names its session, and a row listed twice
@@ -67,13 +67,20 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
         if current { " · current pane" } else { "" }
     );
     let line = p.ty.body.line_px();
-    // Location has the one native cue: an accent check at the trailing
-    // edge, a shape as well as a colour. No resting slab, no bar.
+    // The check gets its own quiet face while the pane rests on the
+    // group's surface. The shape still reads when washes are removed.
     let check = current.then(|| {
-        rune::icon(&icons::CHECK, grid::trail_mark(p))
-            .key(format!("{}-current-{}", place.current_key(), resource.id))
-            .color(p.roles.accent.accent_text.paint())
-            .inert()
+        let diameter = grid::trail_w(p);
+        el().size(diameter, diameter)
+            .radius(p.radius.full)
+            .fill(p.roles.wash.current.paint())
+            .center()
+            .child(
+                rune::icon(&icons::CHECK, grid::trail_mark(p))
+                    .key(format!("{}-current-{}", place.current_key(), resource.id))
+                    .color(p.roles.accent.accent_text.paint())
+                    .inert(),
+            )
     });
     let identity = crate::ui::tile::mark(
         &presentation.identity,
@@ -83,6 +90,11 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
         p,
     )
     .key(format!("{}-glyph-{}", place.key(), resource.id));
+    let title = if current {
+        p.ty.body.semibold()
+    } else {
+        p.ty.body
+    };
     let row = control(&row_key, &label, p, move |d, _| {
         d.close_phone_sessions_picked();
         d.show(id.clone(), &session);
@@ -107,7 +119,7 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
             .child(
                 text(presentation.name)
                     .key(format!("{}-title-{}", place.key(), resource.id))
-                    .font(p.ty.body)
+                    .font(title)
                     .color(p.roles.text.text.paint())
                     .truncate()
                     .a11y_hidden(),

@@ -26,15 +26,16 @@ that reads like a log line.
   sidebar folded, the session's tabs take the title's place, each led by
   the same tile its sidebar row has.
 - The terminal's text starts on the same left edge as the title above it.
-- Splits are cards on the window ground. The focused one is raised with a
-  stronger edge, with no extra colour, and the rest stay fully legible.
+- Splits sit on the window ground. A wider neutral edge marks the focused
+  pane, even when forced colours give both edges the same ink. Every pane
+  stays fully legible.
 
 ## Sidebar
 
 - Rows share one quiet radius and inset; singles stay flat and compact,
   while real multi-member tabs fit their inline member names naturally.
-- The selected row is a filled pill; hover is a lighter fill; there are no
-  borders on unselected rows.
+- A flat fill marks the selected row; hover is lighter. A leading mark
+  carries machine identity or the selection cue in increased contrast.
 - One list of work: each row is a tab or screen-addressable resource no tab holds,
   led by its identity and named after its task.
 - Declared program/config glyphs take precedence, then declared tool logos,
@@ -57,24 +58,25 @@ that reads like a log line.
 
 - One radius family: the inner row radius is the popover's radius minus its
   padding, so corners nest.
-- A filter field sits at the top as a filled capsule; the selected row is a
-  filled pill; actions sit below a hairline with their shortcut right-aligned
-  in the dim colour.
+- The filter aligns with result titles, with scope and count out of the
+  typing lane. A flat fill marks the keyboard pick and a check marks the
+  item already in use. Shortcuts read as quiet text.
 - Width fits the longest title and its shortcut, never truncating a word.
 
 ## Settings
 
-- Grouped cards on the window ground: no outline, one radius, one inner
-  padding.
-- Section headers sit outside their card, bold, aligned to card content.
+- Related settings share a reading surface. Space and headings group the
+  rows; inset rules separate neighbors without boxing in each group.
+- Section headings align with row text. Values and descriptions have
+  less weight than headings.
 - Row separators are inset to the text, never full-bleed.
 - Every control in a column ends on the same right edge.
 - Destructive actions are tinted text on a faint tint, not a solid red block.
 
 ## Motion
 
-- Everything that appears is caused by input, and it moves on a token spring:
-  drawers slide, popovers scale from their anchor, toasts rise and fade.
+- Frequent actions such as switching tabs or splits respond immediately.
+  Drawers slide, popovers scale from their anchor, and toasts rise and fade.
 - Related things move on one spring, so no edge overshoots its neighbour.
 - Nothing lands more than one frame late, and Reduce Motion lands at once.
 

@@ -11,7 +11,7 @@ use rune::{Edge, El, Transition, col, el, row, text, text_input};
 use rune_kit::toast_stack::{ToastEntry, VISIBLE};
 use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, ToastRegion};
 
-use super::tokens::{Paint, Tier, Tokens};
+use super::tokens::{Paint, Tier, Tokens, Voice};
 use super::{badge, icon_press, icons, keep_from_pane, terminal_padding};
 use crate::desk::notice::ToastInput;
 use crate::desk::{Desk, Notice, NoticeKind};
@@ -61,13 +61,20 @@ pub fn link_underline(desk: &Desk, id: &ResourceId, m: &Metrics, p: &Tokens) -> 
         .collect()
 }
 
+/// A shortcut next to its command or answer, in quiet, unboxed type.
+pub(super) fn shortcut_text(key: impl Into<String>, t: &Tokens) -> El {
+    text(key.into())
+        .font(t.ty.caption.medium())
+        .color(t.roles.text.dim.paint())
+        .a11y_hidden()
+}
+
 /// A key and what it does, as a sheet's footer lists them.
-pub(crate) fn key_hint(key: &'static str, what: &'static str, p: &Tokens) -> El {
-    let t = p;
+pub(crate) fn key_hint(key: &'static str, what: &'static str, t: &Tokens) -> El {
     row()
         .gap(t.space.s1)
         .items_center()
-        .child(super::keycap(key, p))
+        .child(shortcut_text(key, t))
         .child(
             text(what)
                 .font(t.ty.caption)
@@ -84,12 +91,10 @@ fn named_machine<'a>(desk: &'a Desk, text: &str) -> Option<&'a str> {
 /// A notice's words, wrapping; read when it comes, an error at once. An
 /// error carries the failed mark beside its words, never colour alone.
 pub(super) fn notice_words(notice: &Notice, t: &Tokens) -> El {
-    // The message reads in text ink; the failed tone stays on the mark and
-    // the toast's edge, so the words keep their full contrast.
-    let ink = t.roles.text.text;
-    let role = match notice.kind {
-        NoticeKind::Info | NoticeKind::Tip => "status",
-        NoticeKind::Error => "alert",
+    let r = &t.roles;
+    let (role, ink) = match notice.kind {
+        NoticeKind::Info | NoticeKind::Tip => ("status", r.text.dim),
+        NoticeKind::Error => ("alert", r.text.text),
     };
     let words = text(notice.text.clone())
         .role(role)
@@ -189,10 +194,6 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
             format!("{base}-{id}")
         }
     };
-    let edge = match notice.kind {
-        NoticeKind::Info | NoticeKind::Tip => t.roles.border.base,
-        NoticeKind::Error => t.roles.status.failed_edge,
-    };
     let phone = desk.phone.is_some();
     let ground = t.roles.layer.overlay.paint();
     let toast = row()
@@ -209,7 +210,7 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         .radius(t.radius.md)
         .continuous_corners()
         .fill(ground)
-        .border(s.hairline, edge.paint())
+        .border(s.hairline, t.elevated_edge())
         .transition(Transition::asymmetric(
             Transition::move_edge(if phone { Edge::Top } else { Edge::Bottom })
                 .springs(t.motion.pop),
@@ -218,29 +219,34 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         .children(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground)))
         .child(notice_words(notice, t));
     let toast = t.elevate(toast, Tier::Floating);
+    let target = |button: El| {
+        if phone {
+            button.min_w(s.touch_min).min_h(s.touch_min)
+        } else {
+            button
+        }
+    };
     let toast = match notice.action {
-        Some((label, _)) => toast.child(
+        Some((label, _)) => toast.child(target(
             Button::new(label)
-                .variant(ButtonVariant::Neutral)
+                .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
                 .on_press(move |d: &mut Desk| d.take_offer_of(id))
                 .build(&t.kit)
                 .key(key("toast-offer")),
-        ),
+        )),
         None => toast,
     };
-    // A button with its own wash at rest, so its cross never reads as a
-    // second failed mark beside an error's.
-    toast.child(
+    toast.child(target(
         rune_kit::IconButton::new(&icons::CLOSE)
-            .variant(rune_kit::IconButtonVariant::Neutral)
+            .variant(rune_kit::IconButtonVariant::Ghost)
             .control_size(ControlSize::Small)
             .label("Dismiss")
             .on_press(move |d: &mut Desk| d.dismiss_toast(id))
             .build(&t.kit)
             .key(key("toast-close"))
             .help("Dismiss"),
-    )
+    ))
 }
 
 /// The find bar, top right of the pane find belongs to: a field, the
@@ -255,31 +261,19 @@ pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Opt
     let width = EXTENTS.find_w.min(area[0] - s.s2).max(EXTENTS.find_min_w);
     let pad = terminal_padding(desk);
     let left = (pad + area[0] - width - s.s1).max(0.0);
-    let query = &desk.connection.find_query;
-    let miss = find.index.is_none() && !query.text.is_empty();
-    let field = text_input(query, t.ty.body)
-        .key("find-query")
-        .label("Find in terminal")
-        .single_line()
-        .grow(1.0)
-        .min_w(0.0)
-        .color(r.text.text.paint())
-        .placeholder("Find", r.text.faint.paint())
-        .invalid(miss)
-        .on_edit(|d: &mut Desk| &mut d.connection.find_query)
-        .on_input_key(|d: &mut Desk, event, tx| d.find_key(event, tx))
-        .on_input_change(|d: &mut Desk, _| d.run_search());
+    let query = &desk.connection.find_query.text;
+    let miss = find.index.is_none() && !query.is_empty();
     let case = SegmentedControl::new(&["Aa"], find.case_sensitive.then_some(0))
         .label("Match case")
         .fit()
         .on_pick(|d: &mut Desk, _, _| d.toggle_find_case())
         .build(&t.kit)
         .key("find-case");
-    let status = find.status(&query.text);
-    let (edge, count) = if miss {
-        (r.status.failed, r.status.failed)
+    let status = find.status(query);
+    let (font, ink) = if miss {
+        (t.ty.caption, r.status.failed)
     } else {
-        (r.border.base, r.text.dim)
+        (t.ty.readout, r.text.dim)
     };
     let bar = row()
         .key("find-bar")
@@ -295,25 +289,23 @@ pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Opt
             d.find_key(event, tx)
         })
         .min_h(s.row_h + s.s2)
-        .pl(s.s3)
-        .pr(s.s1)
+        .px(s.s1)
         .gap(s.s1)
         .items_center()
         .radius(t.radius.md)
-        .border(s.hairline, edge.paint())
+        .border(s.hairline, t.elevated_edge())
         .transition(pop(t))
-        .child(field)
+        .child(find_input(desk, miss, t))
         // A count ("3 of 12") changes in place, so it is a readout; the
         // miss is words, in the caption's own face.
-        .child(
+        .children((!status.is_empty()).then(|| {
             text(status)
-                .font(if miss {
-                    t.ty.caption
-                } else {
-                    t.ty.readout
-                })
-                .color(count.paint()),
-        )
+                .font(font)
+                .color(ink.paint())
+                .shrink()
+                .min_w(0.0)
+                .truncate()
+        }))
         .child(case)
         .child(
             icon_press(&icons::ARROW_UP, "Older match", "find-older", p, |d| {
@@ -337,14 +329,35 @@ pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Opt
             )
             .help("Close find"),
         );
-    let bar = glass(
-        bar,
-        t,
-        r.layer.overlay,
-        Glass::Floating,
-        desk.phone.is_some(),
-    );
+    let bar = glass(bar, t, r.layer.overlay, Glass::Floating, false);
     Some(t.elevate(bar, Tier::Floating))
+}
+
+fn find_input(desk: &Desk, miss: bool, t: &Tokens) -> El {
+    let s = &t.space;
+    let r = &t.roles;
+    let field = text_input(&desk.connection.find_query, t.ty.body)
+        .key("find-query")
+        .label("Find in terminal")
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .px(s.s2)
+        .py(s.s1)
+        .radius(t.radius.sm)
+        .fill(r.layer.ground.paint())
+        .focus_visible_within_ring(s.hairline, -s.hairline, r.border.focus.paint())
+        .color(r.text.text.paint())
+        .placeholder("Find", r.text.faint.paint())
+        .invalid(miss)
+        .on_edit(|d: &mut Desk| &mut d.connection.find_query)
+        .on_input_key(|d: &mut Desk, event, tx| d.find_key(event, tx))
+        .on_input_change(|d: &mut Desk, _| d.run_search());
+    if t.increased_contrast {
+        field.border(s.hairline, r.border.control.paint())
+    } else {
+        field
+    }
 }
 
 /// The pill's words: how much arrived while you were back in history.
@@ -401,7 +414,7 @@ pub fn history(
     let variant = if unread > 0 {
         ButtonVariant::Submit
     } else {
-        ButtonVariant::Neutral
+        ButtonVariant::GhostMuted
     };
     let pill = Button::new(live_words(unread))
         .variant(variant)
@@ -411,6 +424,17 @@ pub fn history(
         .key(format!("live-{id}"))
         .pin(None, None, Some(pad + s.s2), Some(pad + s.s2))
         .transition(pop(t));
+    let pill = if unread == 0 {
+        pill.fill(t.roles.layer.overlay.paint())
+            .border(s.hairline, t.elevated_edge())
+    } else {
+        pill
+    };
+    let pill = if desk.phone.is_some() {
+        pill.min_h(s.touch_min).min_w(s.touch_min)
+    } else {
+        pill
+    };
     vec![rail, t.elevate(pill, Tier::Floating)]
 }
 

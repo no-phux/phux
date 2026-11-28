@@ -6,13 +6,13 @@ use super::{Paint, Tokens};
 use crate::desk::{Desk, SplitPath};
 use crate::ui::Cover;
 
-/// A divider: the clear gutter between two cards, with a grip in
-/// `border.strong` that turns to the machine's colour under the pointer.
+/// A divider: the clear gutter between two cards, with a neutral grip that
+/// gains contrast under the pointer.
 /// Drag it to move it, live, and the new ratio is written on release; or
 /// focus it and step it with the arrows along its axis.
 pub(super) fn divider(path: SplitPath, horizontal: bool, ratio: f32, t: &Tokens) -> El {
     let s = &t.space;
-    let (across, along) = (s.s1, s.s10);
+    let (across, along) = (s.s0_5, s.s8);
     let grip = || {
         let grip = if horizontal {
             el().size(across, along)
@@ -67,12 +67,10 @@ pub(super) fn divider(path: SplitPath, horizontal: bool, ratio: f32, t: &Tokens)
             );
         })
         .child(grip().fill(t.roles.border.strong.paint()))
-        .child(
-            el().cover()
-                .center()
-                .inert()
-                .child(crate::ui::reveal(grip().fill(t.host), true)),
-        )
+        .child(el().cover().center().inert().child(crate::ui::reveal(
+            grip().fill(t.roles.border.control.paint()),
+            true,
+        )))
 }
 
 /// How far one arrow press moves a divider, as a share of its split, and

@@ -257,9 +257,8 @@ pub fn settings(desk: &Desk, t: &Tokens) -> El {
 }
 
 /// Failures and compatibility warnings stay in view even when search hides
-/// the About & Updates category. Informational update details stay there.
-/// The invalid treatment: a `status.failed` edge, the words in
-/// `text`.
+/// the About & Updates category. A status mark calls attention to plain
+/// readable text; the surrounding Settings cards keep the same geometry.
 pub(super) fn warnings(desk: &Desk, t: &Tokens) -> Option<El> {
     let s = &t.space;
     let updater = &desk.updater;
@@ -272,25 +271,31 @@ pub(super) fn warnings(desk: &Desk, t: &Tokens) -> Option<El> {
     if messages.is_empty() {
         return None;
     }
-    let failed = t.status.tone(phux_design::Tone::Failed);
     Some(
-        col()
+        row()
             .key("settings-update-warning")
             .w_full()
             .padding(s.s4)
-            .gap(s.s1)
+            .gap(s.s2)
+            .items_start()
             .radius(t.radius.md)
-            .fill(t.roles.layer.raised.paint())
-            .border(s.hairline, failed.ink)
+            .fill(t.roles.wash.hover.paint())
             .role("alert")
             .label(messages.join(" "))
-            .children(messages.into_iter().map(|message| {
-                text(message)
-                    .font(secondary(desk, t))
-                    .color(t.roles.text.text.paint())
-                    .wrap()
-                    .a11y_hidden()
-            })),
+            .child(super::badge::mark(t, phux_design::State::Failed, t.icon.size.md).a11y_hidden())
+            .child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .gap(s.s1)
+                    .children(messages.into_iter().map(|message| {
+                        text(message)
+                            .font(secondary(desk, t))
+                            .color(t.roles.text.text.paint())
+                            .wrap()
+                            .a11y_hidden()
+                    })),
+            ),
     )
 }
 

@@ -16,15 +16,15 @@ fn card(key: &'static str, glyph: &'static rune::Icon, title: &'static str, t: &
         .radius(t.radius.lg)
         .continuous_corners()
         .fill(t.roles.layer.raised.paint())
-        .border(s.hairline, t.roles.border.base.paint())
         .child(tile(glyph, GEOMETRY.card_tile, t))
         .child(
             text(title)
-                .font(t.ty.lead.semibold())
+                .font(t.ty.lead.medium())
                 .color(t.roles.text.text.paint())
                 .align(Align::Center)
                 .role("heading")
-                .level(2),
+                .level(2)
+                .wrap(),
         )
 }
 
@@ -71,7 +71,7 @@ fn skill_card(desk: &Desk, t: &Tokens) -> El {
             .gap(t.space.icon_gap)
             .child(
                 text(words::agent_name(&skill.agent))
-                    .font(t.ty.label.semibold())
+                    .font(t.ty.label)
                     .color(t.roles.text.text.paint()),
             )
             .child(el().grow(1.0))
@@ -85,9 +85,7 @@ fn skill_card(desk: &Desk, t: &Tokens) -> El {
     if all {
         card.child(good("Installed", t))
     } else {
-        card.child(
-            action("onboarding-install", "Install".into(), true, t).on_press(Desk::install_skill),
-        )
+        card.child(quiet("onboarding-install", "Install skill", t).on_press(Desk::install_skill))
     }
 }
 
@@ -144,7 +142,10 @@ fn permissions_card(desk: &Desk, t: &Tokens) -> El {
         Probe::Unsupported | Probe::Failed(_) => card,
     };
     let card = card
-        .child(note("Some agent work needs macOS to say yes first.", t))
+        .child(note(
+            "Grant access for the tasks you want agents to perform.",
+            t,
+        ))
         .child(el().grow(1.0));
     match &desk.onboarding.permissions {
         Probe::Unsupported => card.child(note(UPDATE, t)),
@@ -187,11 +188,7 @@ pub(super) fn grant_sheet(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
     let perms = desk.onboarding.permissions.ready();
-    let mut rows = col()
-        .w_full()
-        .radius(t.radius.md)
-        .fill(r.layer.ground.paint())
-        .border(s.hairline, r.border.base.paint());
+    let mut rows = col().w_full();
     for (at, service) in Service::ALL.into_iter().enumerate() {
         if at > 0 {
             rows = rows.child(el().w_full().h(s.hairline).fill(r.border.base.paint()));
@@ -211,8 +208,9 @@ pub(super) fn grant_sheet(desk: &Desk, t: &Tokens) -> El {
                         .gap(s.s0_5)
                         .child(
                             text(service.title())
-                                .font(t.ty.label.semibold())
-                                .color(r.text.text.paint()),
+                                .font(t.ty.body)
+                                .color(r.text.text.paint())
+                                .wrap(),
                         )
                         .child(
                             text(service.why())

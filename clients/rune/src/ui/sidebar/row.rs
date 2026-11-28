@@ -114,14 +114,14 @@ impl Row<'_> {
         (!words.is_empty()).then_some((words, tinted))
     }
 
-    /// The trailing words: what asks for you, bold in its tone; else, faint,
+    /// The trailing words: what asks for you, in its tone; else, quietly,
     /// where a twin is and how many panes a split holds.
     fn trailing(&self, quiet: Color, disabled: bool, context: bool, t: &Tokens) -> Option<El> {
         let f = face(self.mark, t);
         let label = if self.mark != Mark::None && f.bold && !disabled {
             f.word.map(|word| {
                 text(word)
-                    .font(t.ty.caption.semibold())
+                    .font(t.ty.caption.medium())
                     .color(f.ink)
                     .a11y_hidden()
             })
@@ -135,13 +135,13 @@ impl Row<'_> {
                         .color(quiet)
                         .max_w(t.space.s16)
                         .min_w(0.0)
-                        .truncate()
+                        .truncate_middle()
                         .a11y_hidden()
                 })
         };
         let count = (self.panes > 1).then(|| {
             text(self.panes.to_string())
-                .font(t.ty.caption)
+                .font(t.ty.caption.figures())
                 .color(quiet)
                 .a11y_hidden()
         });
@@ -167,7 +167,8 @@ fn member(member: &Member, session: &str, disabled: bool, t: &Tokens) -> El {
     let word = face(member.mark, t).word.unwrap_or_default();
     let base = super::super::pressable(format!("sidebar-member-{}", member.id), t)
         .min_h(t.space.s4)
-        .min_w(0.0)
+        // One very long caption must share the line with its neighbours.
+        .max_w(t.space.s16)
         .shrink()
         .focusable(false)
         .label(format!("{} · {word}", member.name))
@@ -183,7 +184,8 @@ fn member(member: &Member, session: &str, disabled: bool, t: &Tokens) -> El {
                     }
                     .paint(),
                 )
-                .truncate(),
+                // A duplicate caption ends with the pane id.
+                .truncate_middle(),
         );
     // Forced colours can give current and neighbouring captions identical ink.
     // Mark the actual shown member without changing its pitch or hit bounds.
@@ -218,7 +220,7 @@ fn name(
     t: &Tokens,
 ) -> El {
     let title = text(pane.name.clone())
-        .font(t.ty.label.medium())
+        .font(t.ty.label)
         .color(ink)
         .truncate()
         .a11y_hidden();
@@ -244,7 +246,7 @@ fn name(
                         .gap(t.space.s1)
                         .items_center()
                         .child(
-                            super::session_heading(session, t)
+                            super::session_heading(session, true, t)
                                 .shrink()
                                 .min_w(t.space.pointer_min)
                                 .h(t.space.pointer_min),
@@ -253,8 +255,8 @@ fn name(
                             text(format!("· {place}"))
                                 .font(t.ty.caption)
                                 .color(quiet)
-                                .truncate()
-                                .min_w(0.0)
+                                .max_w(t.space.s16)
+                                .truncate_middle()
                                 .a11y_hidden()
                         })),
                 )
@@ -331,8 +333,7 @@ fn render_row(pane: &Row, session: Option<&super::Header>, t: &Tokens) -> El {
         .pl(t.space.s1)
         .pr(t.space.s2)
         .gap(t.space.icon_gap)
-        .radius(t.radius.md)
-        .continuous_corners()
+        .radius(t.radius.sm)
         .items_center()
         .hover_group()
         .focusable(!disabled)
@@ -341,7 +342,7 @@ fn render_row(pane: &Row, session: Option<&super::Header>, t: &Tokens) -> El {
         .label(format!("{} in session {}", pane.name, pane.session))
         .description(said)
         .help(tip)
-        .child(pane.identity(sidebar, t))
+        .child(pane.identity(sidebar, t).self_start().mt(t.space.s0_5))
         .child(name(pane, name_ink, quiet, disabled, session, t))
         .children(selected.then(|| host_color::stripe(host, t)));
     row_actions(row, pane)

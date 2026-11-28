@@ -5,9 +5,9 @@
 
 use rune::{Color, El, text};
 
-use super::{Desk, Look, control, grid};
-use crate::ui::icons;
+use super::{Desk, Look, control};
 use crate::ui::tokens::{Paint, Voice};
+use crate::ui::{icons, phone};
 
 /// One dock action: what it says and shows, and what it does.
 struct Dock {
@@ -20,6 +20,7 @@ struct Dock {
     /// The SF Symbol the native glass control draws.
     symbol: &'static str,
     enabled: bool,
+    primary: bool,
 }
 
 /// New session, or Open or create `name` while a search names one; inert
@@ -38,6 +39,7 @@ pub(super) fn footer(desk: &Desk, name: &str, ink: Color, large_text: bool, p: &
         symbol: "plus",
         // Nothing can run it until a connection can.
         enabled: desk.connection.client.is_some(),
+        primary: true,
     };
     capsule(desk, dock, ink, large_text, p, |d, _| {
         d.phone_create_session()
@@ -55,6 +57,7 @@ pub(super) fn close(desk: &Desk, p: &Look) -> El {
         icon: &icons::CHEVRON,
         symbol: "chevron.down",
         enabled: true,
+        primary: false,
     };
     let large_text = p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale;
     let ink = p.roles.text.text.paint();
@@ -81,11 +84,7 @@ fn capsule(
     let capsule = control(dock.key, &dock.label, p, action)
         .w_full()
         .radius(p.radius.full);
-    let capsule = if large_text {
-        labelled(capsule, &dock, words, p)
-            .radius(p.radius.lg)
-            .fill(grid::card_fill(p))
-    } else if super::super::native_glass(desk, p) {
+    let capsule = if !large_text && phone::native_glass(desk, p) {
         let control = crate::mobile::Control {
             key: dock.key.to_owned(),
             label: dock.label.clone(),
@@ -99,11 +98,19 @@ fn capsule(
             badge: None,
             painted: false,
         };
-        super::super::hosted(desk, capsule, control)
+        phone::hosted(desk, capsule, control)
     } else {
-        labelled(capsule, &dock, words, p)
-            .continuous_corners()
-            .fill(grid::card_fill(p))
+        let radius = if large_text {
+            p.radius.lg
+        } else {
+            p.radius.full
+        };
+        let face = phone::surface(labelled(capsule, &dock, words, p).radius(radius), p);
+        if dock.primary && dock.enabled {
+            face.fill(p.stack(p.roles.wash.current, p.roles.layer.raised))
+        } else {
+            face
+        }
     };
     if dock.enabled {
         capsule

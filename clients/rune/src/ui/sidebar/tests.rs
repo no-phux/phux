@@ -437,3 +437,47 @@ fn a_split_count_cannot_be_truncated_by_long_resource_detail() {
     assert!(count.visible[2] > 0.0);
     assert!((count.visible[2] - count.rect[2]).abs() < 0.01);
 }
+
+#[test]
+fn long_split_captions_leave_room_to_hit_a_short_neighbour() {
+    let mut rt = listed(true);
+    let panes = &rt.state.connection.topology.as_ref().unwrap().panes;
+    let resources: Vec<_> = panes[..3]
+        .iter()
+        .map(|pane| pane.terminal_id.clone())
+        .collect();
+    let row_key = format!("pane-{}", resources[0]);
+    let short_key = format!("sidebar-member-{}", resources[2]);
+    let session = panes[0].session_id;
+    rt.update(move |d, _| {
+        d.activities = crate::activity::Activities::default();
+        let panes = &mut d.connection.topology.as_mut().unwrap().panes;
+        for pane in &mut panes[..2] {
+            pane.name = Some("Long split member name ".repeat(12));
+        }
+        panes[2].name = Some("Terminal".to_owned());
+        d.connection.tabs.by_session.insert(
+            session,
+            vec![crate::desk::Tab {
+                id: [1; 16],
+                name: "Build".to_owned(),
+                resources,
+                active: true,
+                locked: false,
+            }],
+        );
+    });
+    rt.frame(3.0);
+    let row = crate::ui::element(&rt, &row_key);
+    let short = crate::ui::element(&rt, &short_key);
+    assert!(short.visible[2] >= phux_design::tokens::SPACE.pointer_min);
+    assert!(short.rect[0] + short.rect[2] <= row.rect[0] + row.rect[2]);
+    let (x, y) = rt.find(&short_key).unwrap();
+    assert!(
+        rt.element_at(x, y)
+            .unwrap()
+            .path()
+            .split('/')
+            .any(|part| part == short_key)
+    );
+}

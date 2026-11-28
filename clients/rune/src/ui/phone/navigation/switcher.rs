@@ -3,7 +3,9 @@ use rune::{El, col, el, row, text};
 
 use super::{Desk, Look, Paint, Voice, icons};
 use crate::ui::Cover;
-use crate::ui::phone::{close_button, floating_round, glyph, hosted, sheet, touchable};
+use crate::ui::phone::{
+    close_button, floating_round, glyph, hosted, round_target, sheet, surface, touchable,
+};
 
 pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
     let s = &p.space;
@@ -84,17 +86,16 @@ fn card(desk: &Desk, p: &Look, current: bool) -> El {
         .padding(s.s4)
         .radius(radius)
         .clip_rounded(radius)
-        .continuous_corners()
-        .fill(r.layer.raised.paint())
-        .border(
-            s.hairline,
-            if current { r.text.dim } else { r.border.base }.paint(),
-        )
         // Follows a finger one to one, and settles on the page spring.
         .live_offset(page.slide.shift.smooth(p.motion.page.enter))
         .label("Open previewed session")
         .on_press(Desk::confirm_phone_switcher)
         .on_drag(|d: &mut Desk, drag, tx| d.switcher_drag(drag, tx));
+    let card = if current {
+        card.description("Current session")
+    } else {
+        card
+    };
     let ink = if preview { r.text.text } else { r.text.dim };
     col()
         .w_full()
@@ -102,7 +103,7 @@ fn card(desk: &Desk, p: &Look, current: bool) -> El {
         .min_h(0.0)
         .gap(s.s2)
         .child(
-            touchable(card, p).child(
+            touchable(surface(card, p), p).child(
                 text(content.to_owned())
                     .min_w(0.0)
                     .w_full()
@@ -128,7 +129,13 @@ fn card(desk: &Desk, p: &Look, current: bool) -> El {
                         .color(p.roles.text.dim.paint())
                         .grow(1.0)
                         .min_w(0.0),
-                ),
+                )
+                // Where you are belongs with the caption, not on a bright
+                // outline around the whole terminal preview.
+                .children(current.then(|| {
+                    glyph(&icons::CHECK, p.icon.size.md, r.accent.accent_text.paint())
+                        .a11y_hidden()
+                })),
         )
 }
 
@@ -197,15 +204,17 @@ fn pager(desk: &Desk, name: &str, index: usize, count: usize, p: &Look) -> El {
         .gap(s.s2)
         .items_center()
         .child(super::super::bars::computer(desk, p))
-        .child(
+        .child(surface(
             row()
                 .w_full()
                 .gap(s.s2)
                 .items_center()
+                .radius(p.radius.full)
                 .child(previous)
                 .child(open)
                 .child(next),
-        )
+            p,
+        ))
         .child(dots.a11y_hidden())
 }
 
@@ -223,7 +232,8 @@ fn step(
     } else {
         p.roles.text.faint
     };
-    let button = super::super::round(key, label, glyph(icon, p.icon.size.lg, ink.paint()), p)
+    let button = round_target(key, label, p)
+        .child(glyph(icon, p.icon.size.lg, ink.paint()))
         .disabled(!enabled)
         .on_press(move |d: &mut Desk| d.step_phone_switcher(direction));
     hosted(

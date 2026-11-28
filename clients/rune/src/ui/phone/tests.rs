@@ -98,6 +98,23 @@ fn a_phone_takes_its_sheets_from_the_theme_or_the_ground_never_the_system() {
         sheets.roles.layer.ground.paint(),
         "an opaque drawer is the navigation page's theme"
     );
+    desk.settings_open = true;
+    assert_eq!(
+        edge_color(&desk),
+        sheets.roles.layer.raised.paint(),
+        "the phone Settings surface reaches its safe areas"
+    );
+}
+
+#[test]
+fn native_switcher_continues_its_opaque_ground_outside_the_safe_area() {
+    let mut desk = phone_desk(1);
+    desk.native = Some(crate::mobile::Platform::test());
+    desk.settings.theme = crate::theme::find("phux-light");
+    desk.phone.as_mut().unwrap().page = Some(Page::Switcher);
+    let look = page_look(&desk);
+    assert_ne!(look.glass_tint_layer(), look.roles.layer.ground);
+    assert_eq!(edge_color(&desk), look.roles.layer.ground.paint());
 }
 
 #[test]

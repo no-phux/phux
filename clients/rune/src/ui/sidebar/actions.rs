@@ -1,4 +1,4 @@
-//! Always-visible session actions, separate from the header's select/drag hit.
+//! Session actions in a stable slot, separate from the header's select/drag hit.
 
 use phux_protocol::ids::SessionKey;
 use rune::{El, el};
@@ -22,14 +22,14 @@ pub(super) fn session_controls(key: Option<SessionKey>, name: &str, t: &Tokens) 
         .on_press(move |d: &mut Desk| d.close_session_key(key))
         .build(&t.kit)
         .key(format!("session-close-{key}"))
-    .size(t.space.pointer_min, t.space.pointer_min)
-    .radius(t.radius.sm)
-    // Pointer only: the list's arrows press what they reach, so a Tab stop
-    // here would ask to end the session as focus passed. The palette and
-    // the session's menu close it from the keyboard.
-    .focusable(false)
-    .label(label.clone())
-    .help(label)
+        .size(t.space.pointer_min, t.space.pointer_min)
+        .radius(t.radius.sm)
+        // Pointer only: the list's arrows press what they reach, so a Tab stop
+        // here would ask to end the session as focus passed. The palette and
+        // the session's menu close it from the keyboard.
+        .focusable(false)
+        .label(label.clone())
+        .help(label)
 }
 
 #[cfg(test)]

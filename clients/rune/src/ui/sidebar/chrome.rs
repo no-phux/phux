@@ -1,24 +1,48 @@
 //! Search, inbox and creation controls around the session navigator.
 
 use phux_design::Tone;
-use rune::{El, el};
-use rune_kit::{Button, ButtonVariant};
+use rune::{El, Icon, el};
+use rune_kit::{Button, ButtonVariant, IconButton, IconButtonVariant};
 
-use super::super::{Tokens, icon_press, icons, tip};
+use super::super::{Paint, Tokens, icons, tip};
 use crate::desk::Desk;
 use crate::keys::Shortcut;
+
+/// A divider in the existing section padding, outside the hit areas.
+pub(super) fn rule(t: &Tokens) -> El {
+    let s = &t.space;
+    el().pin(Some(s.s3), Some(0.0), Some(s.s3), None)
+        .h(s.hairline)
+        .fill(t.roles.border.muted.paint())
+        .inert()
+        .a11y_hidden()
+}
+
+fn action(
+    glyph: &'static Icon,
+    label: &'static str,
+    key: &'static str,
+    t: &Tokens,
+    press: impl Fn(&mut Desk) + 'static,
+) -> El {
+    IconButton::new(glyph)
+        .variant(IconButtonVariant::GhostMuted)
+        .label(label)
+        .on_press(press)
+        .build(&t.kit)
+        .key(key)
+        .radius(t.radius.sm)
+}
 
 /// The way to the palette: an icon beside the inbox, its chord waiting in
 /// the tooltip, so the list starts right under the window's top edge.
 pub(super) fn search(t: &Tokens) -> El {
-    let button = icon_press(
+    let button = action(
         &icons::SEARCH,
         "Jump to…",
         "sidebar-search",
         t,
-        |d: &mut Desk| {
-            d.toggle_palette();
-        },
+        Desk::toggle_palette,
     );
     tip(button, "Jump to…", Shortcut::Palette)
 }
@@ -32,7 +56,7 @@ pub(super) fn awake_button(desk: &Desk, t: &Tokens) -> Option<El> {
         .as_ref()
         .filter(|a| a.holding())?;
     let words = awake.words();
-    let button = icon_press(
+    let button = action(
         &icons::AWAKE,
         "Keep awake",
         "keep-awake",
@@ -45,27 +69,28 @@ pub(super) fn awake_button(desk: &Desk, t: &Tokens) -> Option<El> {
     Some(button.label(words.clone()).help(words))
 }
 
-/// The way into the inbox, loud only when something waits: a dot in the
-/// needs-you tone, its glow the one coloured shadow it may cast.
+/// The way into the inbox, with a dot in the needs-you tone when work waits.
 pub(super) fn inbox_button(waiting: usize, t: &Tokens) -> El {
     let needs = t.status.tone(Tone::NeedsYou);
     let words = phux_design::plural("count.needs_you", u64::try_from(waiting).unwrap_or(0))
         .unwrap_or_else(|| waiting.to_string());
-    icon_press(&icons::INBOX, "Inbox", "inbox-button", t, |d: &mut Desk| {
-        d.toggle_inbox()
-    })
+    action(
+        &icons::INBOX,
+        "Inbox",
+        "inbox-button",
+        t,
+        Desk::toggle_inbox,
+    )
     .label(format!("Inbox, {waiting} waiting"))
     .help(format!("Inbox, {words}"))
     .children((waiting > 0).then(|| {
         let size = super::dot_size(t);
-        let dot = el()
-            .pin(None, Some(t.space.s1), Some(t.space.s1), None)
+        el().pin(None, Some(t.space.s1), Some(t.space.s1), None)
             .size(size, size)
             .radius(t.radius.full)
             .fill(needs.ink)
             .inert()
-            .a11y_hidden();
-        t.elevate_glowing(dot, super::super::tokens::Tier::Flat, needs.glow)
+            .a11y_hidden()
     }))
 }
 
@@ -80,7 +105,7 @@ pub(super) fn foot(
     press: fn(&mut Desk),
 ) -> El {
     let button = Button::new(label)
-        .variant(ButtonVariant::Ghost)
+        .variant(ButtonVariant::GhostMuted)
         .icon(&icons::PLUS)
         .on_press_tx(move |d: &mut Desk, tx| {
             press(d);
@@ -88,6 +113,7 @@ pub(super) fn foot(
         })
         .build(&t.kit)
         .key(key)
+        .radius(t.radius.sm)
         .grow(1.0)
         .min_w(0.0)
         .label(format!("New {label}"));

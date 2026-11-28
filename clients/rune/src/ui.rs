@@ -10,6 +10,7 @@ use crate::desk::Desk;
 use crate::desk::surfaces::Surface;
 use crate::features::changes;
 use phux_config_core::rune::TabBar;
+use phux_design::tokens::Space;
 
 mod archived_relaunch;
 mod badge;
@@ -82,6 +83,14 @@ fn terminal_padding(desk: &Desk) -> f32 {
     if desk.phone.is_some() { 0.0 } else { PAD }
 }
 
+/// The desktop stage's side gutters. Chrome uses these same edges to line
+/// up with the grid, one terminal inset further in.
+fn stage_gutters(desk: &Desk, s: &Space) -> [f32; 2] {
+    let right = if desk.flush() { 0.0 } else { s.card_gap };
+    let left = if desk.sidebar_shown() { 0.0 } else { right };
+    [left, right]
+}
+
 /// The tokens for a theme, or the system appearance with none, as a
 /// window with no machine, glass or accessibility setting has them.
 #[cfg(test)]
@@ -152,6 +161,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         return bare(desk, p, lights.max(insets.height), band, cx);
     }
     let flush = desk.flush();
+    let [left, right] = stage_gutters(desk, s);
     let main = row()
         .key("main")
         .w_full()
@@ -190,13 +200,9 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                         .w_full()
                         .min_w(0.0)
                         .min_h(0.0)
-                        .pl(if desk.sidebar_shown() || flush {
-                            0.0
-                        } else {
-                            s.card_gap
-                        })
-                        .pr(if flush { 0.0 } else { s.card_gap })
-                        .pb(if flush { 0.0 } else { s.card_gap })
+                        .pl(left)
+                        .pr(right)
+                        .pb(right)
                         .child(
                             // What floats here never takes rows from a terminal.
                             col()
@@ -330,11 +336,13 @@ fn bare(desk: &Desk, p: &Tokens, lights: f32, band_h: f32, cx: &mut Cx<Desk>) ->
         .children(status::confirm_bar(desk, p))
         .children(overlay::toast(desk, p));
     let main = col().key("main").w_full().h_full().child(band).child(stage);
-    let root = el()
-        .w_full()
-        .h_full()
-        .fill(p.roles.layer.ground.paint())
-        .child(main);
+    let fill = panes::bare_ground(desk, p);
+    if fill != p.roles.layer.ground.paint() {
+        // On platforms where Rune draws the caption buttons, keep them
+        // readable even if the terminal program overrides the theme.
+        cx.caption_color(crate::theme::on_fill(fill));
+    }
+    let root = el().w_full().h_full().fill(fill).child(main);
     floating(root, desk, p, band_h, cx)
 }
 

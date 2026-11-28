@@ -4,7 +4,7 @@
 
 use rune::{Cursor, El, el, row, text};
 
-use super::tokens::{Paint, Tokens};
+use super::tokens::{Paint, Tokens, Voice};
 use crate::desk::Desk;
 
 /// A forced interaction state. `Rest` is the live row: it shows
@@ -141,6 +141,11 @@ impl Row {
         // Faint never sits on a wash: a washed row promotes it to dim.
         let detail_ink = if washed { r.text.dim } else { r.text.faint };
         let font = if self.mono { t.ty.mono } else { t.ty.label };
+        let font = if self.selected || self.current {
+            font.medium()
+        } else {
+            font.regular()
+        };
         let mut e = row()
             .key(self.key)
             .w_full()
@@ -233,10 +238,10 @@ pub(crate) fn forced_face(e: El, base: Base, state: State, t: &Tokens) -> El {
         (Some(one), None) | (None, Some(one)) => e.fill(one.paint()),
         (None, None) => e,
     };
-    let e = match (state, base) {
-        (State::Invalid, _) => e.border(t.space.hairline, r.status.failed.paint()),
-        (_, Base::Selected) => lit_edge(e, t),
-        _ => e,
+    let e = if state == State::Invalid {
+        e.border(t.space.hairline, r.status.failed.paint())
+    } else {
+        e
     };
     let e = if base == Base::Selected {
         contrast_cue(e, t)
@@ -250,25 +255,14 @@ pub(crate) fn forced_face(e: El, base: Base, state: State, t: &Tokens) -> El {
     }
 }
 
-/// The selected treatment: the selected wash, a lit edge from
-/// `border.strong` to `border.muted`, and under increased contrast a
-/// leading accent bar, so selection never rests on a wash alone.
+/// A flat fill distinguishes selection from hover. Increased contrast also
+/// draws a leading mark, which remains visible when forced colours drop fills.
 pub(crate) fn lifted(e: El, t: &Tokens) -> El {
-    contrast_cue(lit_edge(e.fill(t.roles.wash.selected.paint()), t), t)
-}
-
-/// The selected element's lit edge.
-fn lit_edge(e: El, t: &Tokens) -> El {
-    let r = &t.roles;
-    e.border_gradient(
-        t.space.hairline,
-        r.border.strong.paint(),
-        r.border.muted.paint(),
-    )
+    contrast_cue(e.fill(t.roles.wash.selected.paint()), t)
 }
 
 /// Under increased contrast, selection's ≥ 3:1 cue: a leading accent bar.
-fn contrast_cue(e: El, t: &Tokens) -> El {
+pub(in crate::ui) fn contrast_cue(e: El, t: &Tokens) -> El {
     let r = &t.roles;
     if !t.increased_contrast {
         return e;

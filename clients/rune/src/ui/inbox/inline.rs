@@ -56,7 +56,7 @@ pub fn ask_card(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Opt
         .gap(s.s2)
         .radius(t.radius.md)
         .fill(r.layer.overlay.paint())
-        .border(s.hairline, r.status.needs_you_edge.paint())
+        .border(s.hairline, r.border.base.paint())
         .transition(pop(t))
         .child(header(
             Mark::Blocked,

@@ -304,8 +304,7 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
     for (index, tab) in desk.connection.tabs.list.iter().enumerate() {
         pills = pills.child(tab_pill(desk, index, tab, p));
     }
-    // New tab is a chip the tabs' size, not a round button twice their
-    // weight: a 32-point disc inside its 44-point touch target.
+    // New tab sits with the labels; the active tab owns the strip's fill.
     let new = touchable(
         el().key("phone-tab-new")
             .size(s.touch_min, s.touch_min)
@@ -313,13 +312,11 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
             .center()
             .label("New tab")
             .on_press(Desk::new_tab)
-            .child(
-                surface(el().size(s.s8, s.s8).radius(p.radius.full).center(), p).child(glyph(
-                    &icons::PLUS,
-                    p.icon.size.md,
-                    p.roles.text.text.paint(),
-                )),
-            ),
+            .child(glyph(
+                &icons::PLUS,
+                p.icon.size.md,
+                p.roles.text.text.paint(),
+            )),
         p,
     );
     // One touch target tall: the strip spends no rows the terminal could.
@@ -347,10 +344,10 @@ fn tab_pill(desk: &Desk, index: usize, tab: &crate::desk::Tab, p: &Look) -> El {
         .resources
         .iter()
         .any(|id| desk.activities.mark(id).needs_you());
-    let ink = if tab.active {
-        p.roles.text.text
+    let (ink, title) = if tab.active {
+        (p.roles.text.text, p.ty.label.semibold())
     } else {
-        p.roles.text.dim
+        (p.roles.text.dim, p.ty.label.medium())
     };
     let name = if waiting {
         format!(
@@ -378,14 +375,14 @@ fn tab_pill(desk: &Desk, index: usize, tab: &crate::desk::Tab, p: &Look) -> El {
         }))
         .child(
             text(desk.tab_label(tab))
-                .font(p.ty.label.medium())
+                .font(title)
                 .color(ink.paint())
                 .truncate(),
         );
-    let chip = if tab.active {
-        crate::ui::lifted(surface(chip, p), p)
-    } else {
-        chip
+    let chip = match (tab.active, p.increased_contrast || p.forced) {
+        (true, true) => crate::ui::lifted(surface(chip, p), p),
+        (true, false) => surface(chip, p),
+        (false, _) => chip,
     };
     let pill = el()
         .key(format!("phone-tab-{index}"))

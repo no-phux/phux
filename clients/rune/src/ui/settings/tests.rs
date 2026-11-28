@@ -140,6 +140,41 @@ fn phone_typography_and_wrapping_fit_long_labels_and_values_without_shrinking() 
 }
 
 #[test]
+fn ax5_phone_settings_stack_category_values_and_fit_the_search_line() {
+    let mut desk = crate::test_support::settings_window().with_phone(true);
+    desk.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
+    desk.settings.theme = crate::theme::find("catppuccin-macchiato");
+    let mut rt =
+        crate::test_support::runtime(desk, crate::ui::view, (320.0, 568.0), Env::new(true, 2.0));
+    rt.frame(1.0);
+    rt.frame(1.0);
+    let category = crate::ui::element(&rt, "settings-appearance");
+    let elements = rt.elements();
+    let copy = |words: &str| {
+        elements
+            .iter()
+            .find(|e| {
+                e.path.starts_with(&format!("{}/", category.path))
+                    && e.text.as_deref() == Some(words)
+            })
+            .unwrap()
+            .rect
+    };
+    let title = copy("Appearance");
+    let value = copy("Catppuccin Macchiato");
+    assert!((title[0] - value[0]).abs() < 0.5);
+    assert!(title[1] + title[3] <= value[1]);
+
+    let tokens = Tokens::for_phone(
+        &rt.state,
+        true,
+        rt.state.settings.theme,
+        super::super::tokens::phone::Scale::Free,
+    );
+    assert!(rect(&rt, "settings-query")[3] >= tokens.ty.lead.line_px() - 0.5);
+}
+
+#[test]
 fn native_search_editing_and_tab_do_not_change_preferences() {
     let mut rt = runtime((1100.0, 720.0), false);
     let before = rt.state.settings;

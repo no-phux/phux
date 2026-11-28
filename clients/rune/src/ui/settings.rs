@@ -1,8 +1,7 @@
 //! Settings has its own quiet surface and navigation, not a second palette.
 //!
-//! The desktop form is the OWN sheet at 840×600 with a category rail; the
-//! phone form is full bleed at `radius.xl`. Everything is drawn
-//! from the window's [`Tokens`].
+//! Desktop pairs a category rail with a continuous reading surface. The
+//! phone gives each level its own full-bleed page. Both use the window's [`Tokens`].
 
 use super::tokens::layout::SETTINGS as GEOMETRY;
 use crate::ui::tokens::Voice;
@@ -49,41 +48,37 @@ pub(super) fn heading_type(desk: &Desk, t: &Tokens) -> TextStyle {
     base.semibold()
 }
 
-/// The ground Settings' cards sit on: content lifted off the sheet.
-fn surface(t: &Tokens) -> rune::Color {
-    t.roles.layer.raised.paint()
-}
-
 /// The search field, styled like a kit `TextInput` (control outline,
 /// `radius.sm`) around Rune's native editor, which keeps the app-owned
 /// history and the 44 pt target the phone needs.
 fn search(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let style = primary(desk, t);
+    let height = s.touch_min.max(style.line_px());
     let field = text_input(&desk.settings_ui.query, style)
         .key("settings-query")
         .label("Search settings")
         .single_line()
-        .min_h(s.touch_min)
+        .min_h(height)
         // Native input lays out from its top inset, not the row's alignment.
         // Center the line in the full target.
-        .py((s.touch_min - style.line_px()) / 2.0)
+        .py((height - style.line_px()) / 2.0)
         .grow(1.0)
         .min_w(0.0)
         .color(t.roles.text.text.paint())
-        .placeholder("Search settings", t.roles.text.faint.paint())
+        .placeholder("Search", t.roles.text.dim.paint())
         .on_edit(|d: &mut Desk| &mut d.settings_ui.query)
         .on_input_key(Desk::settings_field_key)
         .on_input_change(|d: &mut Desk, tx| d.settings_search_edited(tx));
     row()
         .w_full()
-        .min_h(s.touch_min)
-        .pl(s.s3)
+        .min_h(height)
+        .pl(s.s4)
         .pr(s.s1)
         .gap(s.s2)
         .items_center()
         .radius(t.radius.sm)
-        .fill(surface(t))
+        .fill(t.roles.layer.sidebar.paint())
         .border(s.hairline, t.roles.border.control.paint())
         .child(
             rune::icon(&icons::SEARCH, t.icon.grid)
@@ -104,8 +99,6 @@ fn search(desk: &Desk, t: &Tokens) -> El {
         }))
 }
 
-/// A category's identifier: a neutral tile (`wash.current`) with the icon
-/// in `text.dim`. Colour means state or identity, never decoration (D8).
 fn category_icon(category: Category, t: &Tokens) -> El {
     let glyph = match category {
         Category::Appearance => &icons::SIDEBAR,
@@ -116,12 +109,8 @@ fn category_icon(category: Category, t: &Tokens) -> El {
         Category::Labs => &icons::BOLT,
         Category::About => &icons::MORE,
     };
-    let side = t.icon.button.md;
-    el().size(side, side)
-        .radius(t.radius.sm)
-        .fill(t.roles.wash.current.paint())
-        .center()
-        .child(rune::icon(glyph, t.icon.grid).color(t.roles.text.dim.paint()))
+    rune::icon(glyph, t.icon.grid)
+        .color(t.roles.text.dim.paint())
         .a11y_hidden()
 }
 
@@ -132,7 +121,7 @@ fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El 
         .w_full()
         .min_h(if phone { s.s12 + s.s2 } else { s.s12 })
         .py(if phone { s.s2 } else { 0.0 })
-        .px(s.s3)
+        .px(if phone { s.s4 } else { s.s3 })
         .gap(s.s3)
         .items_center()
         .radius(t.radius.sm)
@@ -159,9 +148,23 @@ fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El 
 fn category_copy(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El {
     let title = text(category.name())
         .font(primary(desk, t))
-        .color(t.roles.text.text.paint());
+        .color(t.roles.text.text.paint())
+        .wrap();
     if !phone {
-        return title.grow(1.0).a11y_hidden();
+        return title.grow(1.0).min_w(0.0).a11y_hidden();
+    }
+    let value = text(entries::category_value(category, desk))
+        .font(secondary(desk, t))
+        .color(t.roles.text.dim.paint())
+        .wrap_anywhere();
+    if t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale {
+        return col()
+            .grow(1.0)
+            .min_w(0.0)
+            .gap(t.space.s1)
+            .child(title)
+            .child(value)
+            .a11y_hidden();
     }
     row()
         .grow(1.0)
@@ -173,16 +176,9 @@ fn category_copy(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El
             title
                 .w(GEOMETRY.phone_title_min)
                 .min_w(GEOMETRY.phone_title_min)
-                .grow(1.0)
-                .wrap(),
+                .grow(1.0),
         )
-        .child(
-            text(entries::category_value(category, desk))
-                .font(secondary(desk, t))
-                .color(t.roles.text.dim.paint())
-                .max_w(GEOMETRY.phone_value_max)
-                .wrap_anywhere(),
-        )
+        .child(value.max_w(GEOMETRY.phone_value_max))
         .a11y_hidden()
 }
 
@@ -205,7 +201,7 @@ fn categories(desk: &Desk, t: &Tokens) -> El {
         .w_full()
         .gap(t.space.section)
         .children(groups.into_iter().map(|group| {
-            controls::card(
+            controls::rows(
                 group
                     .iter()
                     .map(|c| category_row(*c, desk, t, true))
@@ -217,31 +213,14 @@ fn categories(desk: &Desk, t: &Tokens) -> El {
 
 fn detail(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
-    let query = desk.settings_ui.query.text.trim();
-    if query.is_empty() && desk.phone.is_some() && desk.settings_ui.category.is_none() {
+    let searching = !desk.settings_ui.query.text.trim().is_empty();
+    if !searching && desk.phone.is_some() && desk.settings_ui.category.is_none() {
         return categories(desk, t);
     }
     let groups = entries::matching(desk);
     let mut body = col().w_full().gap(s.section);
     if groups.is_empty() {
-        body = body.child(
-            col()
-                .key("settings-no-results")
-                .w_full()
-                .py(s.s8)
-                .gap(s.s2)
-                .child(
-                    text("No settings found")
-                        .font(primary(desk, t))
-                        .color(t.roles.text.text.paint()),
-                )
-                .child(
-                    text("Try a name, category or current value.")
-                        .font(secondary(desk, t))
-                        .color(t.roles.text.dim.paint())
-                        .wrap(),
-                ),
-        );
+        return no_results(desk, t);
     }
     for (category, entries) in groups {
         let rows = entries
@@ -252,18 +231,53 @@ fn detail(desk: &Desk, t: &Tokens) -> El {
             col()
                 .w_full()
                 .gap(s.s2)
-                .child(
-                    section(category.name(), t)
-                        .font(heading_type(desk, t))
-                        .px(s.s4),
-                )
-                .child(controls::card(rows, t)),
+                .child(category_heading(category, searching, desk, t).px(s.s4))
+                .child(controls::rows(rows, t)),
         );
-        if category == Category::Appearance && query.is_empty() {
+        if category == Category::Appearance && !searching {
             body = body.child(controls::preview(desk, t));
         }
     }
     body
+}
+
+fn category_heading(category: Category, searching: bool, desk: &Desk, t: &Tokens) -> El {
+    let heading = section(category.name(), t).wrap();
+    if searching {
+        heading.font(heading_type(desk, t))
+    } else {
+        heading
+            .font(if desk.phone.is_some() {
+                t.ty.body.medium()
+            } else {
+                t.ty.title.medium()
+            })
+            .color(t.roles.text.text.paint())
+    }
+}
+
+fn no_results(desk: &Desk, t: &Tokens) -> El {
+    let s = &t.space;
+    col()
+        .key("settings-no-results")
+        .w_full()
+        .px(s.s4)
+        .py(s.s6)
+        .gap(s.s2)
+        .child(
+            text("No matching settings")
+                .font(primary(desk, t).medium())
+                .color(t.roles.text.text.paint())
+                .role("heading")
+                .level(2)
+                .wrap(),
+        )
+        .child(
+            text("Try a setting name or value, such as “theme” or “100%”.")
+                .font(secondary(desk, t))
+                .color(t.roles.text.dim.paint())
+                .wrap(),
+        )
 }
 
 /// The sheet's close: kit `IconButton`, ghost, as every sheet's is; no
@@ -301,7 +315,7 @@ fn heading(desk: &Desk, t: &Tokens) -> El {
         .py(s.s1)
         .gap(s.s3)
         .items_center()
-        .child(title(t))
+        .child(title(t).font(t.ty.lead.medium()))
         .child(el().grow(1.0))
         .child(close(t))
 }
@@ -360,7 +374,7 @@ fn scroller(desk: &Desk, t: &Tokens) -> El {
     if deeper {
         // A level is a page of its own: opaque, and over the list it
         // covers as it comes in and as it goes back out.
-        return content.fill(t.roles.layer.sidebar.paint()).paint_order(1);
+        return content.fill(t.roles.layer.raised.paint()).paint_order(1);
     }
     content
         .on_scroll_offset(desk.settings_ui.list_scroll.follow())
@@ -395,7 +409,7 @@ fn content(desk: &Desk, t: &Tokens) -> El {
 /// the stage under it lands in place ([`Desk::settings_settling`]) and what
 /// it replaces fades where it stood.
 fn phone(desk: &Desk, t: &Tokens) -> El {
-    let ground = t.roles.layer.sidebar.paint();
+    let ground = t.roles.layer.raised.paint();
     col()
         .key("settings-scrim")
         // Over the stage and up over the top bar's slot, which holds the
@@ -426,7 +440,12 @@ fn phone(desk: &Desk, t: &Tokens) -> El {
                 .transition(super::phone::motion::level(true, t))
                 .child(heading(desk, t))
                 .child(scroller(desk, t))
-                .child(el().w_full().padding(t.space.s3).child(search(desk, t))),
+                .child(
+                    el().w_full()
+                        .px(t.space.s4)
+                        .py(t.space.s3)
+                        .child(search(desk, t)),
+                ),
             crate::desk::phone::dismiss::Away::Settings,
             t,
         ))
@@ -460,31 +479,26 @@ fn desktop(desk: &Desk, t: &Tokens) -> El {
         .radius(t.radius.lg)
         .clip_rounded(t.radius.lg)
         .fill(t.roles.layer.sidebar.paint())
-        .border(s.hairline, rule)
+        .border(s.hairline, t.elevated_edge())
         .transition(t.enter())
         .child(heading(desk, t))
         .child(rune::rule(s.hairline, rule).w_full())
         .child(
-            row()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .child(rail)
-                .child(el().w(s.hairline).h_full().fill(rule))
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .h_full()
-                        .child(
-                            el().w_full()
-                                .px(s.s4)
-                                .pt(s.s3)
-                                .pb(s.s2)
-                                .child(search(desk, t)),
-                        )
-                        .child(scroller(desk, t)),
-                ),
+            row().w_full().grow(1.0).min_h(0.0).child(rail).child(
+                col()
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .h_full()
+                    .fill(t.roles.layer.raised.paint())
+                    .child(
+                        el().w_full()
+                            .px(s.s4)
+                            .pt(s.s3)
+                            .pb(s.s2)
+                            .child(search(desk, t)),
+                    )
+                    .child(scroller(desk, t)),
+            ),
         );
     // Clearing a search moves its results, so the dismissal needs the Tx.
     super::scrim(

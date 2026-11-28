@@ -10,7 +10,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Progress};
 use super::Tokens;
 
 use super::tokens::{MONO, Tier};
-use super::{Paint, badge, button, icons, keep_from_pane, tabs, tip};
+use super::{Paint, badge, icons, keep_from_pane, settings::kit_button, tabs, tip};
 use crate::desk::link::{Banner, Standing};
 use crate::desk::{Desk, Pending};
 use crate::keys::Shortcut;
@@ -151,20 +151,14 @@ fn install_line(t: &Tokens) -> El {
         )
 }
 
-/// One of the window's own actions: the shared outlined button, sized to
-/// its words, a Tab stop.
-fn action(label: &'static str, key: &'static str, p: &Tokens, press: fn(&mut Desk)) -> El {
-    button(label, key, p, press).grow(0.0).label(label)
-}
-
 /// Something the window offers to do about where it stands, before it is
-/// drawn: a desktop's outlined button, or a phone's full-width one.
+/// drawn: a compact desktop button, or a phone's full-width one.
 #[derive(Clone, Copy)]
 struct Act {
     label: &'static str,
     key: &'static str,
     press: fn(&mut Desk),
-    /// The remedy itself, not a way elsewhere: a phone leads with it.
+    /// The remedy itself, not a way elsewhere.
     primary: bool,
 }
 
@@ -185,8 +179,25 @@ impl Act {
         }
     }
 
-    fn button(self, p: &Tokens) -> El {
-        action(self.label, self.key, p, self.press)
+    /// Give the first remedy visual priority on both surfaces.
+    fn prioritized(acts: &[Self]) -> impl Iterator<Item = Self> + '_ {
+        let primary = acts.iter().position(|act| act.primary);
+        acts.iter().enumerate().map(move |(at, act)| Self {
+            primary: Some(at) == primary,
+            ..*act
+        })
+    }
+
+    fn button(self, t: &Tokens) -> El {
+        let variant = if self.primary {
+            ButtonVariant::Submit
+        } else {
+            ButtonVariant::Outline
+        };
+        kit_button(self.key, self.label, variant, t)
+            .grow(0.0)
+            .label(self.label)
+            .on_press(self.press)
     }
 }
 
@@ -318,7 +329,7 @@ pub fn placeholder(desk: &Desk, p: &Tokens) -> El {
         .center()
         .gap(s.s2)
         .pt(s.icon_gap)
-        .children(acts.into_iter().map(|act| act.button(p)));
+        .children(Act::prioritized(&acts).map(|act| act.button(t)));
     // Inset from the pane's edge whatever its width, heading and body both
     // centred on one measure.
     col()
@@ -381,7 +392,7 @@ pub fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
     if desk.phone.is_some() {
         return Some(phone::banner(desk, lost, why, &actions, p));
     }
-    let raised = t.roles.layer.raised.paint();
+    let fill = t.roles.layer.overlay.paint();
     let surface = row()
         .key("reconnect-banner")
         .on_drag(keep_from_pane)
@@ -397,9 +408,9 @@ pub fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
         .radius(t.radius.md)
         .continuous_corners()
         .items_center()
-        .fill(raised)
-        .border(s.hairline, t.roles.border.base.paint())
-        .child(crate::host_color::dot(machine, s.s2, raised))
+        .fill(fill)
+        .border(s.hairline, t.elevated_edge())
+        .child(crate::host_color::dot(machine, s.s2, fill))
         .child(
             col()
                 .gap(s.s0_5)
@@ -418,7 +429,7 @@ pub fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
                         .wrap(),
                 ),
         )
-        .children(actions.into_iter().map(|act| act.button(p)));
+        .children(Act::prioritized(&actions).map(|act| act.button(t)));
     Some(
         col()
             .absolute(0.0, phone::banner_top(desk))

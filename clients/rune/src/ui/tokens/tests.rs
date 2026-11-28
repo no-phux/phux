@@ -49,29 +49,18 @@ fn a_theme_derives_its_roles() {
 }
 
 #[test]
-fn every_tier_springs_whole_and_glow_replaces_the_second_drop() {
-    let t = system(true);
-    for tier in [Tier::Raised, Tier::Floating, Tier::Overlay] {
-        let layers = t.tiers.of(tier);
-        assert!(layers.len() <= 4, "{tier:?}");
-        let glowing = t
-            .tiers
-            .glowing(tier, t.status.tone(phux_design::Tone::NeedsYou).ink);
-        assert!(glowing.len() <= 4, "{tier:?}");
-        assert!(
-            glowing
-                .iter()
-                .any(|s| s.blur > 0.0 && s.color.r > s.color.b),
-            "a warm glow"
-        );
+fn matte_elevation_has_one_rim_and_no_inset_highlights() {
+    for dark in [false, true] {
+        let t = system(dark);
+        for (tier, count) in [(Tier::Raised, 2), (Tier::Floating, 3), (Tier::Overlay, 3)] {
+            let layers = t.tiers.of(tier);
+            assert_eq!(layers.len(), count, "{tier:?}");
+            let (ring, drops) = layers.split_first().unwrap();
+            assert_eq!(ring.color, t.roles.border.base.paint());
+            assert!(ring.blur == 0.0 && ring.spread > 0.0 && !ring.inset);
+            assert!(drops.iter().all(|s| s.blur > 0.0 && !s.inset));
+        }
     }
-    assert!(t.tiers.of(Tier::Flat).is_empty());
-    let ring = t
-        .tiers
-        .raised
-        .iter()
-        .find(|s| s.spread > 0.0 && s.blur == 0.0);
-    assert_eq!(ring.map(|s| s.color), Some(t.roles.border.base.paint()));
 }
 
 #[test]

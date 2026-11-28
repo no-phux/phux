@@ -28,7 +28,7 @@ impl Sheet {
     pub(crate) fn build(self, aside: Option<El>, body: El, foot: Option<El>, p: &Tokens) -> El {
         let t = p;
         let s = &t.space;
-        let line = || rune::rule(s.hairline, t.roles.border.base.paint()).w_full();
+        let line = || rune::rule(s.hairline, t.roles.border.muted.paint()).w_full();
         let header = sheet_header(self.title, self.key, aside, self.close, p)
             .h(s.row_h + s.s4)
             .pl(s.sheet_pad)
@@ -43,9 +43,8 @@ impl Sheet {
             .min_h(0.0)
             .radius(t.radius.lg)
             .clip_rounded(t.radius.lg)
-            // The one modal surface: raised, edged in `border.base`.
-            .fill(t.roles.layer.raised.paint())
-            .border(s.hairline, t.roles.border.base.paint())
+            .fill(t.roles.layer.overlay.paint())
+            .border(s.hairline, t.elevated_edge())
             .transition(t.enter())
             .child(header)
             .child(line().key("sheet-header-rule"))
@@ -66,7 +65,7 @@ impl Sheet {
                 col()
                     .w_full()
                     .child(line().key("sheet-footer-rule"))
-                    .child(el().w_full().px(s.card_inset).py(s.s2).child(foot))
+                    .child(el().w_full().px(s.sheet_pad).py(s.s2).child(foot))
             }));
         let panel = t.elevate(panel, Tier::Overlay);
         scrim(

@@ -3,8 +3,8 @@
 
 use rune::{El, col};
 
+use super::Grid;
 use super::header::phone_header;
-use super::{Grid, rule};
 use crate::desk::Desk;
 use crate::desk::phone::dismiss::Away;
 use crate::ui::phone;
@@ -22,7 +22,6 @@ pub(super) fn view(desk: &Desk, t: &Tokens, g: &Grid, results: El, top: f32) -> 
         .transition(phone::motion::sheet(t))
         .child(phone::sheet::grabber(top, t))
         .child(phone_header(desk, t, g))
-        .child(rule("palette-header-rule", t))
         .child(phone::swipe_list(desk, results, Away::Palette));
     // A swipe down, from its top, lowers it as Cancel does, clipped above
     // the key bar that ends the holder.

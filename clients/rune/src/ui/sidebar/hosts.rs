@@ -2,11 +2,11 @@
 //! folded under its own, each opening to a glance at its sessions. A dot in
 //! the machine's colour leads each line.
 
-use crate::ui::tokens::Voice;
 use rune::{El, col, el, text};
 use rune_kit::SidebarRow;
 
 use super::super::{Paint, Tokens, pressable};
+use super::chrome::rule;
 use super::dot_size;
 use crate::desk::Desk;
 use crate::host_color;
@@ -39,14 +39,18 @@ pub(super) fn host_header(
         } else {
             "Show sessions"
         })
-        .child(host_color::dot(label, s.s2, t.roles.layer.sidebar.paint()))
+        .child(host_color::dot(
+            label,
+            dot_size(t),
+            t.roles.layer.sidebar.paint(),
+        ))
         .child(
             text(label.to_owned())
-                .font(t.ty.label.semibold())
+                .font(t.ty.label)
                 .color(t.roles.text.text.paint())
-                .truncate(),
+                .truncate()
+                .grow(1.0),
         )
-        .child(el().grow(1.0))
         .children(count.map(|count| text(count).font(t.ty.caption).color(dim)))
 }
 
@@ -65,21 +69,31 @@ fn glance_row(host: Option<String>, label: &str, glance: &Glance, dial: bool, t:
     let row = SidebarRow::new(glance.name.clone())
         .avatar(mark)
         .title_style(t.ty.label)
-        .subtitle_color(t.roles.text.dim.paint())
-        .detail(terminals)
+        .trailing(
+            text(terminals.clone())
+                .font(t.ty.caption)
+                .color(t.roles.text.dim.paint())
+                .a11y_hidden(),
+        )
         .height(t.space.row_h);
-    if !dial {
-        // Reached only by ssh: nothing to press, so no Tab stop either.
-        return row
-            .build(&t.kit)
-            .key(format!("glance-{label}-{}", glance.name))
-            .focusable(false);
-    }
-    let session = glance.name.clone();
-    row.on_select(move |d: &mut Desk, _| d.open_on(host.clone(), session.clone()))
+    let row = if dial {
+        let session = glance.name.clone();
+        row.on_select(move |d: &mut Desk, _| d.open_on(host.clone(), session.clone()))
+    } else {
+        row
+    };
+    let row = row
         .build(&t.kit)
         .key(format!("glance-{label}-{}", glance.name))
-        .cursor(rune::Cursor::Pointer)
+        .description(terminals)
+        .pl(t.space.s3)
+        .radius(t.radius.sm);
+    if dial {
+        row.cursor(rune::Cursor::Pointer)
+    } else {
+        // Reached only by ssh: nothing to press, so no Tab stop either.
+        row.focusable(false)
+    }
 }
 
 /// Every machine but this window's, folded until pressed. Its own list,
@@ -99,6 +113,7 @@ pub(super) fn other_machines(desk: &Desk, t: &Tokens) -> El {
                 !host.ssh_only && !host.paused,
             )
         });
+    let mut other_hosts = local.into_iter().chain(remotes).peekable();
     let s = &t.space;
     let mut list = col()
         .key("sidebar-machines")
@@ -108,8 +123,9 @@ pub(super) fn other_machines(desk: &Desk, t: &Tokens) -> El {
         .w_full()
         .gap(s.s0_5)
         .px(s.s2)
-        .pt(s.s3);
-    for (host, label, dial) in local.into_iter().chain(remotes) {
+        .pt(s.s3)
+        .children(other_hosts.peek().is_some().then(|| rule(t)));
+    for (host, label, dial) in other_hosts {
         let open = machines.expanded.contains(&host);
         let listed = machines.glances.get(&host);
         let count = match listed {

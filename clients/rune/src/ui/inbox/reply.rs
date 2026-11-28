@@ -26,7 +26,10 @@ pub(super) fn reply(desk: &Desk, t: &Tokens) -> El {
         .on_edit(|d: &mut Desk| &mut d.inbox.reply)
         .on_input_key(|d: &mut Desk, event, tx| d.inbox_key(event, tx))
         .on_submit(|d: &mut Desk, tx| d.submit_picked(tx));
-    let field = field_shell(touch_input(input, font, phone, t), t, true);
+    let s = &t.space;
+    let field = field_shell(touch_input(input, font, phone, t), t, true)
+        .fill(r.layer.ground.paint())
+        .focus_visible_within_ring(s.hairline, -s.hairline, r.border.focus.paint());
     if !phone {
         return field;
     }

@@ -6,7 +6,7 @@ use crate::ui::tokens::layout::RECORDER as GEOMETRY;
 use rune::{El, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, Switch};
 
-use super::{primary, secondary, surface};
+use super::{primary, secondary};
 use crate::desk::Desk;
 use crate::desk::INTERFACE_SIZES;
 use crate::grid::{MAX_FONT_SIZE, MIN_FONT_SIZE};
@@ -46,20 +46,14 @@ pub(in crate::ui) fn section(title: &'static str, t: &Tokens) -> El {
         .level(2)
 }
 
-/// A list of rows on a raised card (`radius.md`, `border.base`), hairline
-/// rules between them inset to the row's text.
-pub(super) fn card(rows: Vec<El>, t: &Tokens) -> El {
+/// Rows share the page surface, with inset rules between neighbors.
+pub(super) fn rows(rows: Vec<El>, t: &Tokens) -> El {
     let s = &t.space;
     let rule = t.roles.border.base.paint();
-    let mut card = col()
-        .w_full()
-        .radius(t.radius.md)
-        .clip_rounded(t.radius.md)
-        .fill(surface(t))
-        .border(s.hairline, rule);
+    let mut group = col().w_full();
     for (index, item) in rows.into_iter().enumerate() {
         if index > 0 {
-            card = card.child(
+            group = group.child(
                 el().h(s.hairline)
                     .w_full()
                     .px(s.s4)
@@ -67,9 +61,9 @@ pub(super) fn card(rows: Vec<El>, t: &Tokens) -> El {
                     .a11y_hidden(),
             );
         }
-        card = card.child(item);
+        group = group.child(item);
     }
-    card
+    group
 }
 
 /// A row's title over its detail, as a screen reader never hears them twice.
@@ -80,7 +74,7 @@ fn copy(desk: &Desk, title: &'static str, detail: &'static str, t: &Tokens) -> E
         .gap(t.space.s0_5)
         .child(
             text(title)
-                .font(primary(desk, t).medium())
+                .font(primary(desk, t))
                 .color(t.roles.text.text.paint())
                 .wrap(),
         )
@@ -267,11 +261,11 @@ fn stepper(desk: &Desk, t: &Tokens, spec: Stepper) -> El {
     let lower = spec.title.to_lowercase();
     let (step, limit) = (spec.step, spec.limit);
     let title = text(spec.title)
-        .font(primary(desk, t).medium())
+        .font(primary(desk, t))
         .color(t.roles.text.text.paint())
         .a11y_hidden();
     // Keep the requested text size. A wide label moves the whole stepper
-    // below it rather than pushing the plus action outside the card.
+    // below it rather than pushing the plus action outside the row.
     let title = if phone {
         // `grow` uses a zero flex basis. The phone needs its preferred
         // label width to participate in wrapping, not collapse beside it.
@@ -362,31 +356,32 @@ pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
         .child(
             col()
                 .w_full()
-                .padding(s.s5)
+                .padding(s.s4)
                 .gap(s.s2)
                 .radius(t.radius.md)
                 .fill(bg)
-                .border(s.hairline, r.border.base.paint())
                 .label("Terminal preview")
                 .child(
                     text("~/workspace  ·  main")
                         .font(secondary(desk, t).machine())
-                        .color(fg),
+                        .color(fg)
+                        .wrap(),
                 )
                 .child(
                     text("❯ phux attach")
-                        .font(primary(desk, t).medium().machine())
-                        .color(r.accent.accent_text.paint()),
+                        .font(primary(desk, t).machine())
+                        .color(r.accent.accent_text.paint())
+                        .wrap(),
                 )
                 .child(
-                    text("Your sessions, right where you left them.")
+                    text("Attached to workspace")
                         .font(secondary(desk, t).machine())
                         .color(fg)
                         .wrap(),
                 ),
         )
         .child(
-            text("One theme for the interface and terminals. Programs can set their own colours.")
+            text("Your theme applies to the interface and terminal. Programs can use their own colours.")
                 .font(secondary(desk, t))
                 .color(r.text.dim.paint())
                 .wrap()

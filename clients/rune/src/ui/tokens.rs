@@ -315,7 +315,7 @@ impl Tokens {
         let forced = inputs.forced.is_some();
         // Forced colours drop every shadow.
         let tiers = if forced {
-            Tiers::none(&roles)
+            Tiers::default()
         } else {
             Tiers::new(&roles)
         };
@@ -438,18 +438,14 @@ impl Tokens {
             .fold(e, |e, s| e.box_shadow(*s))
     }
 
-    /// `tier` with the glow layer in `color` in place of its second drop
-    ///: the focused card in its host colour, the waiting dot.
-    pub(crate) fn elevate_glowing(&self, e: El, tier: Tier, color: Color) -> El {
-        // A cleared role must not regain alpha from the normal glow metadata.
-        if self.forced || color.a <= 0.0 {
-            return self.elevate(e, tier);
+    /// Floating surfaces get a single rim. Forced colours drop the shadow
+    /// stack, so the same boundary is painted as a border there.
+    pub(crate) fn elevated_edge(&self) -> Color {
+        if self.forced {
+            self.roles.border.base.paint()
+        } else {
+            Color::TRANSPARENT
         }
-        self.tiers
-            .glowing(tier, color)
-            .into_iter()
-            .rev()
-            .fold(e, El::box_shadow)
     }
 
     /// The kit a switch, checkbox or progress bar builds with: control

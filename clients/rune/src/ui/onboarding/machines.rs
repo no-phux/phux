@@ -8,7 +8,8 @@ use crate::ui::tokens::Voice;
 /// A host name in the chrome's mono face.
 fn host(name: String, t: &Tokens) -> El {
     text(name)
-        .font(t.ty.label.semibold().machine())
+        .font(t.ty.label.machine())
+        .wrap_anywhere()
         .color(t.roles.text.text.paint())
 }
 
@@ -80,15 +81,15 @@ pub(super) fn machines(desk: &Desk, t: &Tokens) -> El {
     let head = heading(
         &icons::MACHINES,
         "Add your other machines",
-        "Tick the ones you use. phux installs itself on each over ssh and starts \
-         there, and their sessions show in the sidebar.",
+        "Choose machines to set up over SSH. Their sessions will appear in the sidebar.",
         t,
     );
     let offered = list.offered();
+    let empty = offered.is_empty();
     let mut panel = panel(t).max_w(GEOMETRY.machines_max).gap(t.space.s1);
-    if offered.is_empty() {
+    if empty {
         panel = panel.child(note(
-            "No machines in your ssh config or on your tailnet. Add one any time from \
+            "No other machines found in your SSH config or tailnet. Add one later from \
              Settings → Remote hosts.",
             t,
         ));
@@ -114,8 +115,5 @@ pub(super) fn machines(desk: &Desk, t: &Tokens) -> El {
         .gap(t.space.s5)
         .child(head)
         .child(panel.children(set_up))
-        .child(note(
-            "Uses your ssh access. Machines keep setting up if you continue.",
-            t,
-        ))
+        .children((!empty).then(|| note("Setup continues in the background if you move on.", t)))
 }

@@ -4,7 +4,7 @@
 use rune::{El, row, text};
 
 use crate::desk::{Desk, NoticeKind};
-use crate::ui::tokens::{Paint, Tokens};
+use crate::ui::tokens::{Paint, Tokens, Voice};
 
 /// The drawer's title and count. A phone has no Escape key, so it also
 /// shows Close, a full touch target that dismisses as Escape does.
@@ -15,14 +15,13 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
     let font = if desk.phone.is_some() {
         crate::ui::phone::sheet::title_type(t)
     } else {
-        t.ty.title
+        t.ty.lead.semibold()
     };
     let heading = crate::ui::questions::retirement_target(
         text("Inbox").font(font).color(r.text.text.paint()),
         crate::ui::questions::INBOX_FOCUS,
     );
-    // A phone's empty drawer says so in its body; a zero here is noise.
-    let count = (desk.phone.is_none() || count > 0).then(|| {
+    let count = (count > 0).then(|| {
         text(count.to_string())
             .font(t.ty.readout)
             .color(r.text.dim.paint())
@@ -33,7 +32,7 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
             .h(s.s12)
             .px(s.s4)
             .items_center()
-            .justify_between()
+            .gap(s.s2)
             .child(heading)
             .children(count);
     }
@@ -56,7 +55,7 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
                 .key("inbox-receipt-status")
                 .role("status")
                 .font(t.ty.caption)
-                .color(r.text.text.paint())
+                .color(r.text.dim.paint())
                 .grow(1.0)
                 .min_w(0.0)
                 .truncate()

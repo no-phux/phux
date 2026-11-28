@@ -35,7 +35,7 @@ use items::{Item, given_name, items};
 mod row;
 use row::{Member, Row, pane_row};
 mod chrome;
-use chrome::{awake_button, foot, inbox_button, search};
+use chrome::{awake_button, foot, inbox_button, rule, search};
 mod drag;
 mod hosts;
 use hosts::other_machines;
@@ -67,32 +67,36 @@ struct Header<'a> {
     target: bool,
 }
 
-fn session_heading(session: &Header, t: &Tokens) -> El {
+fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
     let key = session.key;
     let label = session.name.to_owned();
     let name = label.clone();
     let sidebar = t.roles.layer.sidebar.paint();
-    let ink = if session.current {
+    let ink = if session.current && !inline {
         t.roles.text.text
     } else {
         t.roles.text.dim
+    };
+    let font = if inline {
+        t.ty.caption
+    } else {
+        t.ty.caption.semibold()
     };
     let heading = row()
         .key(format!("select-session-{}", session.id))
         .min_w(0.0)
         .h(t.space.row_h)
         .gap(t.space.icon_gap)
-        .radius(t.radius.md)
+        .radius(t.radius.sm)
         .items_center()
         .children((session.host).map(|(host, _)| host_color::dot(host, dot_size(t), sidebar)))
         .children((session.color).map(|rgb| host_color::mark(rgb, dot_size(t), sidebar)))
         .children(session.branch.then(|| branch_mark(t)))
         .child(
-            // A group's name, a step quieter than the rows it holds.
             text(session.name.to_owned())
-                .font(t.ty.caption.semibold())
+                .font(font)
                 .color(ink.paint())
-                .truncate(),
+                .truncate_middle(),
         );
     match key {
         Some(key) => {
@@ -126,13 +130,13 @@ fn session_header(session: &Header, t: &Tokens) -> El {
         .mt(t.space.s1)
         .px(t.space.s1)
         .gap(t.space.icon_gap)
-        .radius(t.radius.md)
+        .radius(t.radius.sm)
         .items_center()
         .hover_group()
-        .child(session_heading(session, t).grow(1.0))
+        .child(session_heading(session, false, t).grow(1.0))
         .children((session.count == 0).then(|| {
             text(session.count.to_string())
-                .font(t.ty.caption)
+                .font(t.ty.caption.figures())
                 .color(t.roles.text.faint.paint())
                 .a11y_hidden()
         }))
@@ -395,6 +399,7 @@ pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 .px(s.s2)
                 .py(s.icon_gap)
                 .gap(s.s0_5)
+                .child(rule(t))
                 .child(foot(
                     "Terminal",
                     "new-terminal",

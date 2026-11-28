@@ -8,10 +8,11 @@
 use phux_protocol::ids::{ResourceId, ResourceKind};
 use rune::{Cursor, El, Span, col, el, rich, row, text};
 
+use super::super::icons;
+use super::super::overlay::shortcut_text;
 use super::super::sidebar::face;
 use super::super::tile::{tells, tile};
 use super::super::tokens::{Paint, Tokens};
-use super::super::{icons, keycap};
 use super::Grid;
 use super::marks::{glyph, swatch};
 use crate::activity::Mark;
@@ -27,9 +28,9 @@ pub(super) struct Rows<'a> {
     pub grid: Grid,
     /// The keyboard's row: the one Return runs.
     pub picked: usize,
-    /// Whether the picked row is washed. A phone's touch list shows none
-    /// until a query makes its first row the one Return runs.
-    pub wash: bool,
+    /// A phone's untouched list has no selection until the keyboard
+    /// gives Return a row to run.
+    pub show_pick: bool,
     /// The fill under the rows: a status badge is ringed in it.
     pub ground: rune::Color,
     /// Theme rows drop their `Theme:` prefix under a Themes heading or in
@@ -49,8 +50,8 @@ impl Rows<'_> {
     pub(super) fn row(&self, hit: &Hit, index: usize) -> El {
         let (s, r) = (&self.t.space, &self.t.roles);
         let g = &self.grid;
-        let picked = self.picked == index;
-        let washed = picked && self.wash;
+        let picked = self.picked == index && self.show_pick;
+        let focus = s.focus_ring.width;
         let base = row()
             .key(format!("palette-row-{index}"))
             .role("option")
@@ -65,6 +66,7 @@ impl Rows<'_> {
             .radius(g.row_radius(self.t))
             .items_center()
             .focusable(true)
+            .focus_ring(focus, -focus, r.border.focus.paint())
             .focus_selected(picked);
         // A tab's terminals sit under its heading: their marks in its
         // title's column.
@@ -73,8 +75,8 @@ impl Rows<'_> {
         } else {
             base
         };
-        let base = if washed {
-            base.fill(r.wash.current.paint())
+        let base = if picked {
+            super::super::lifted(base, self.t)
         } else {
             base
         };
@@ -85,25 +87,25 @@ impl Rows<'_> {
             .interactive(base)
             .cursor(Cursor::Pointer)
             .on_press_tx(move |d: &mut Desk, tx| d.palette_run_target(target.clone(), tx))
-            .child(g.mark_cell(format!("palette-mark-{index}"), self.mark(hit, washed)));
+            .child(g.mark_cell(format!("palette-mark-{index}"), self.mark(hit, picked)));
         if g.phone {
             return base
-                .child(self.lines(hit, index))
+                .child(self.lines(hit, index, picked))
                 .children(self.check_slot(&hit.item, index));
         }
-        base.child(self.title(hit, index))
+        base.child(self.title(hit, index, picked))
             .child(el().grow(1.0))
-            .child(self.trailing(hit, index, washed))
+            .child(self.trailing(hit, index))
     }
 
     /// The title, then on a phone what a desktop puts on the trailing
     /// edge, as a second line in the Sessions page's grammar.
-    fn lines(&self, hit: &Hit, index: usize) -> El {
+    fn lines(&self, hit: &Hit, index: usize, picked: bool) -> El {
         col()
             .grow(1.0)
             .min_w(0.0)
             .gap(self.t.space.s0_5)
-            .child(self.title(hit, index))
+            .child(self.title(hit, index, picked))
             .children(self.subtitle(&hit.item))
     }
 
@@ -134,10 +136,11 @@ impl Rows<'_> {
         )
     }
 
-    fn title(&self, hit: &Hit, index: usize) -> El {
+    fn title(&self, hit: &Hit, index: usize, picked: bool) -> El {
         let r = &self.t.roles;
         let (title, matched) = self.shown_title(hit);
-        let heavy = self.grid.ty.body.semibold().weight;
+        let body = self.grid.ty.body;
+        let heavy = body.semibold().weight;
         // A grey accent (the house look's, or one that fell back to body
         // text, `Roles::emphasis`) cannot mark a match by its colour: an
         // underline does, beside the heavier weight.
@@ -155,7 +158,7 @@ impl Rows<'_> {
             .collect();
         let title = rich(title, spans)
             .key(format!("palette-title-{index}"))
-            .font(self.grid.ty.body)
+            .font(if picked { body.medium() } else { body })
             .color(r.text.text.paint())
             .min_w(0.0)
             .shrink()
@@ -186,14 +189,9 @@ impl Rows<'_> {
 
     /// Where the row is (keys for a command), what it is up to, then the
     /// check's slot.
-    fn trailing(&self, hit: &Hit, index: usize, washed: bool) -> El {
+    fn trailing(&self, hit: &Hit, index: usize) -> El {
         let s = &self.t.space;
-        // Faint never sits on a wash: the picked row's detail reads dim.
-        let ink = if washed {
-            self.t.roles.text.dim
-        } else {
-            self.t.roles.text.faint
-        };
+        let ink = self.t.roles.text.dim.paint();
         let host = match &hit.item.target {
             Target::Screen(host, _) => Some(host.as_deref().unwrap_or(crate::machines::LOCAL)),
             _ => None,
@@ -210,10 +208,8 @@ impl Rows<'_> {
                     crate::host_color::dot(host, s.s2, self.t.roles.layer.overlay.paint())
                 }),
             )
-            .children((!detail.is_empty()).then(|| self.detail(&hit.item, ink.paint())))
-            .children(
-                (status.is_some() && !detail.is_empty()).then(|| self.words("·", ink.paint())),
-            )
+            .children((!detail.is_empty()).then(|| self.detail(&hit.item, ink)))
+            .children((status.is_some() && !detail.is_empty()).then(|| self.words("·", ink)))
             .children(status.map(|(word, ink)| {
                 text(word)
                     .font(self.grid.ty.caption.medium())
@@ -232,7 +228,7 @@ impl Rows<'_> {
             return Some(
                 slot.child(
                     rune::icon(&icons::CHECK, size)
-                        .color(self.t.roles.accent.accent_text.paint())
+                        .color(self.t.roles.text.dim.paint())
                         .a11y_hidden(),
                 ),
             );
@@ -247,17 +243,19 @@ impl Rows<'_> {
             .a11y_hidden()
     }
 
-    /// A command's keys as a key cap (`⇧⌘P`), like every shortcut Rune
-    /// shows; any other detail (a session, a pane id, what the row does)
-    /// as words.
+    /// A command's chord (`⇧⌘P`) in the shortcut voice; other detail (a
+    /// session, a pane id, what the row does) in the appropriate text voice.
     fn detail(&self, item: &Item, ink: rune::Color) -> El {
         if details_keys(item) {
-            return keycap(item.detail.clone(), self.t);
+            return shortcut_text(item.detail.clone(), self.t)
+                .truncate()
+                .shrink()
+                .min_w(0.0);
         }
         detail_text(&item.detail, ink, &self.grid.ty)
     }
 
-    /// A terminal's state worth telling, as its word in its tone's ink.
+    /// The status mark carries its tone. Only attention also tints the word.
     fn status(&self, item: &Item) -> Option<(&'static str, rune::Color)> {
         let id = terminal_id(item)?;
         let mark = self.desk.activities.mark(id);
@@ -266,7 +264,12 @@ impl Rows<'_> {
         }
         let f = face(mark, self.t);
         let word = f.word.unwrap_or_else(|| mark.word());
-        (!word.is_empty()).then_some((word, f.ink))
+        let ink = if mark.needs_you() {
+            f.ink
+        } else {
+            self.t.roles.text.dim.paint()
+        };
+        (!word.is_empty()).then_some((word, ink))
     }
 
     /// The detail a screen reader hears, in the order it is drawn.
@@ -293,10 +296,10 @@ impl Rows<'_> {
 
     /// What a row is: a terminal's identity and state, a theme's swatch,
     /// or the glyph for what it does.
-    fn mark(&self, hit: &Hit, washed: bool) -> El {
+    fn mark(&self, hit: &Hit, picked: bool) -> El {
         let t = self.t;
         let size = self.mark_size();
-        let ink = if washed {
+        let ink = if picked {
             t.roles.text.text
         } else {
             t.roles.text.dim

@@ -43,10 +43,11 @@ pub fn view(desk: &Desk, t: &Tokens) -> Option<El> {
         .items_center()
         .child(
             text(command.to_owned())
-                .font(t.ty.mono.semibold())
+                .font(t.ty.mono.regular())
                 .color(r.text.text.paint())
                 .grow(1.0)
-                .min_w(0.0),
+                .min_w(0.0)
+                .truncate(),
         )
         .child(
             icon_press(
@@ -65,8 +66,8 @@ pub fn view(desk: &Desk, t: &Tokens) -> Option<El> {
         .grow(share)
         .min_h(0.0)
         .radius(t.radius.lg)
-        .fill(r.layer.raised.paint())
-        .border(s.hairline, r.border.base.paint())
+        .fill(r.layer.overlay.paint())
+        .border(s.hairline, t.elevated_edge())
         .transition(pop(t))
         .child(header)
         .child(

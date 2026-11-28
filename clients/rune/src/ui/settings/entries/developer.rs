@@ -7,7 +7,7 @@ use super::super::super::pressable;
 use super::super::controls;
 use super::{Entry, chevron};
 use crate::desk::Desk;
-use crate::ui::tokens::{Paint, Tokens, Voice};
+use crate::ui::tokens::{Paint, Tokens};
 
 /// A lab's switch: on as the file or the lab's default has it. Saving
 /// writes `[labs]`, which every part of phux reads.
@@ -31,7 +31,8 @@ pub(super) fn diagnostics(desk: &Desk, t: &Tokens) -> El {
     pressable("copy-diagnostics", t)
         .w_full()
         .min_h(s.touch_min)
-        .padding(s.s4)
+        .px(s.s4)
+        .py(s.s3)
         .focusable(true)
         .label("Copy diagnostics")
         .description(Entry::Diagnostics.detail())
@@ -52,8 +53,9 @@ pub(super) fn diagnostics(desk: &Desk, t: &Tokens) -> El {
                             } else {
                                 "Copy diagnostics"
                             })
-                            .font(super::super::primary(desk, t).medium())
-                            .color(t.roles.text.text.paint()),
+                            .font(super::super::primary(desk, t))
+                            .color(t.roles.text.text.paint())
+                            .wrap(),
                         )
                         .child(
                             text(Entry::Diagnostics.detail())

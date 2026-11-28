@@ -37,9 +37,6 @@ fn palette(r: &Roles, tiers: &Tiers) -> Palette {
         r.accent.on_accent.rgb().with_alpha_byte(r.wash.hover.a),
         accent.rgb(),
     );
-    let lit = (tiers.of(Tier::Raised).iter())
-        .find(|s| s.inset)
-        .map_or(Color::TRANSPARENT, |s| s.color);
     Palette {
         page: p(r.layer.ground),
         bg_base: p(r.layer.ground),
@@ -84,7 +81,7 @@ fn palette(r: &Roles, tiers: &Tiers) -> Palette {
             ..inverse
         },
         scrim: p(r.layer.scrim),
-        depth_top: lit,
+        depth_top: Color::TRANSPARENT,
         depth_bottom: tiers.drop_color(Tier::Raised),
         white: Color::WHITE,
         black: Color::BLACK,
@@ -227,8 +224,7 @@ pub(super) fn build(roles: &Roles, tiers: &Tiers, motion: &MotionPairs, scale: f
         disclosure: motion.list.enter,
     };
     kit.glyph = GLYPHS;
-    // Rings are coloured when the tiers are built; a ring hook would also
-    // repaint the lit edge, which has no blur either.
+    // Rings already use the theme's border colour.
     kit.ring = None;
     kit.blend_over = None;
     kit.invalid_text = false;

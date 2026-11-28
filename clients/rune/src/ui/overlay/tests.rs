@@ -217,6 +217,36 @@ fn the_light_palette_has_a_visible_border() {
     );
 }
 
+#[test]
+fn the_forced_colour_palette_marks_the_keyboard_pick_while_the_query_keeps_focus() {
+    let gpu = rune::render::Gpu::headless();
+    for dark in [true, false] {
+        let mut rt = window(dark, None, true);
+        rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
+        rt.update(|d, _| d.toggle_palette());
+        settle(&mut rt);
+        press(&mut rt, Key::Down);
+        let pixels = paint(
+            &gpu,
+            &mut rt,
+            if dark {
+                "palette-forced-dark"
+            } else {
+                "palette-forced-light"
+            },
+        );
+        let picked = crate::ui::element(&rt, "palette-row-1");
+        let previous = crate::ui::element(&rt, "palette-row-0");
+        assert!(picked.item_selected && !previous.item_selected);
+        assert!(crate::ui::element(&rt, "palette-query").focused);
+        let leading = |rect: [f32; 4]| {
+            let [x, y, _, h] = rect;
+            at(&pixels, x + 1.0, y + h / 2.0)
+        };
+        assert_ne!(leading(picked.rect), leading(previous.rect));
+    }
+}
+
 /// The kit menu walked from the keyboard: it opens on its first item,
 /// the arrows move through the items, Escape closes it and gives the
 /// keyboard back to what had it.
@@ -412,6 +442,25 @@ fn the_toast_is_a_region_and_an_error_carries_its_mark() {
     let words = crate::ui::element(&rt, "toast");
     let toast = rt.presented("toast").unwrap().0;
     assert!(toast[2] > 0.0 && words.rect[3] > 0.0);
+}
+
+#[test]
+fn phone_toast_actions_are_separate_full_touch_targets() {
+    let mut rt = window(true, None, false);
+    rt.set_viewport((320.0, 568.0), 2.0);
+    rt.update(|d, _| {
+        d.phone = Some(crate::desk::phone::Phone::default());
+        d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
+        d.offer("A new phux is ready to install.", "Show me", |_| {});
+    });
+    settle(&mut rt);
+    let offer = crate::ui::element(&rt, "toast-offer").visible;
+    let dismiss = crate::ui::element(&rt, "toast-close").visible;
+    for [_, _, width, height] in [offer, dismiss] {
+        assert!(width >= 44.0 && height >= 44.0);
+    }
+    assert!(offer[0] + offer[2] <= dismiss[0]);
+    assert!(dismiss[0] + dismiss[2] <= rt.viewport.0);
 }
 
 /// The motion gate over the menu, the drawer and the toast: each opens and

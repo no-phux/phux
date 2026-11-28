@@ -110,7 +110,7 @@ pub(in crate::ui) fn histogram(counts: Counts, t: &Tokens) -> El {
                         )
                         .child(
                             rune::text(n.to_string())
-                                .font(t.ty.caption.semibold())
+                                .font(t.ty.caption.figures())
                                 .color(rung.tone.ink)
                                 .a11y_hidden(),
                         )

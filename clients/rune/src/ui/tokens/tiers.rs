@@ -1,5 +1,5 @@
-//! Elevation: four tiers of at most four shadow layers, rings
-//! coloured `border.base` when the stack is built, glow the only colour.
+//! Elevation in Rune is matte: a fine edge, a contact shadow and a softer
+//! shadow where a surface actually floats over other content.
 
 use std::hash::{Hash, Hasher};
 
@@ -12,23 +12,20 @@ use super::Paint;
 /// Where a surface sits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Tier {
-    /// Sidebar, tab strip, rows: no shadow.
-    Flat,
-    /// Terminal cards at rest, banners, the active tab.
+    /// Low surfaces such as banners and neutral buttons.
     Raised,
-    /// Find bar, toasts, the ask card, the focused card's lift.
+    /// Find bar, toasts and the ask card.
     Floating,
     /// Menus, popovers, the palette, sheets, the inbox.
     Overlay,
 }
 
 /// The shadow stacks for one mode, ready to paint.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Tiers {
     pub(crate) raised: Vec<Shadow>,
     pub(crate) floating: Vec<Shadow>,
     pub(crate) overlay: Vec<Shadow>,
-    glow: tok::Glow,
 }
 
 fn layer(s: &tok::Shadow, ring: Color) -> Shadow {
@@ -45,8 +42,7 @@ fn layer(s: &tok::Shadow, ring: Color) -> Shadow {
         blur: s.blur,
         spread: s.spread,
         color,
-        // The lit edge is the top highlight inside the box.
-        inset: s.kind == "lit",
+        inset: false,
     }
 }
 
@@ -58,60 +54,26 @@ impl Tiers {
             tok::ELEVATION.light
         };
         let ring = roles.border.base.paint();
-        let stack = |t: &[tok::Shadow]| t.iter().map(|s| layer(s, ring)).collect();
+        let stack = |t: &[tok::Shadow], max| {
+            t.iter()
+                .filter(|s| s.kind != "lit")
+                .take(max)
+                .map(|s| layer(s, ring))
+                .collect()
+        };
         Self {
-            raised: stack(e.raised),
-            floating: stack(e.floating),
-            overlay: stack(e.overlay),
-            glow: e.glow,
-        }
-    }
-
-    /// No shadows at all: forced colours drop them.
-    pub(crate) fn none(roles: &Roles) -> Self {
-        Self {
-            raised: Vec::new(),
-            floating: Vec::new(),
-            overlay: Vec::new(),
-            ..Self::new(roles)
+            raised: stack(e.raised, 2),
+            floating: stack(e.floating, 3),
+            overlay: stack(e.overlay, 3),
         }
     }
 
     pub(crate) fn of(&self, tier: Tier) -> &[Shadow] {
         match tier {
-            Tier::Flat => &[],
             Tier::Raised => &self.raised,
             Tier::Floating => &self.floating,
             Tier::Overlay => &self.overlay,
         }
-    }
-
-    /// `tier` with a glow in `color` replacing its second drop shadow, so
-    /// the stack stays within the four layers Rune springs.
-    pub(crate) fn glowing(&self, tier: Tier, color: Color) -> Vec<Shadow> {
-        let g = self.glow;
-        let glow = Shadow {
-            x: g.x,
-            y: g.y,
-            blur: g.blur,
-            spread: g.spread,
-            color: Color {
-                a: g.alpha,
-                ..color
-            },
-            inset: false,
-        };
-        let mut layers = self.of(tier).to_vec();
-        let drops: Vec<usize> = (layers.iter().enumerate())
-            .filter(|(_, s)| !s.inset && s.blur > 0.0)
-            .map(|(i, _)| i)
-            .collect();
-        match drops.get(1) {
-            Some(&second) => layers[second] = glow,
-            None => layers.push(glow),
-        }
-        layers.truncate(4);
-        layers
     }
 
     /// The first drop's colour: what a legacy `shade` was.
@@ -129,6 +91,5 @@ impl Tiers {
             }
             stack.len().hash(h);
         }
-        [self.glow.blur, self.glow.alpha].map(f32::to_bits).hash(h);
     }
 }

@@ -1,10 +1,8 @@
 //! The tab strip, shown once a session has more than one tab, and the
 //! rename dialog. Each tab leads with the tile its sidebar row has.
 //!
-//! Tabs are phux's own (OWN), on tokens: kit `TabStrip` draws the
-//! active tab as a pressed overlay with no lifted edge or elevation, sits
-//! at a fixed 28 points, colours busy dots with the accent and keys its
-//! tabs itself, where phux keeps `tab-N`, `Grab::Tab` and the menus.
+//! Tabs are phux's own (OWN), on tokens: phux keeps `tab-N`, `Grab::Tab`,
+//! the menus and identity marks instead of kit `TabStrip`'s keys and busy dots.
 
 use crate::addressable::Addressable;
 use crate::ui::tokens::Voice;
@@ -18,7 +16,6 @@ use std::collections::HashMap;
 use super::controls::{return_to_terminal_on_click, terminal_icon_press};
 use super::rows::{Base, State as Forced, forced_face};
 use super::sidebar::face;
-use super::tokens::Tier;
 use super::{Cover, Paint, Tokens, icons, reveal, tip};
 use crate::activity::Mark;
 use crate::desk::{Desk, Grab, Renaming, Tab};
@@ -228,7 +225,11 @@ fn tab_name(label: &str, active: bool, state: Forced, t: &Tokens) -> El {
         _ => t.roles.text.dim,
     };
     let name = text(label.to_owned())
-        .font(t.ty.label.medium())
+        .font(if active {
+            t.ty.label.semibold()
+        } else {
+            t.ty.label
+        })
         .color(ink.paint())
         // A long name fades out, as a browser's does: no ellipsis taking
         // letters from a narrow tab.
@@ -262,11 +263,11 @@ fn tab(
         .key(format!("tab-{index}"))
         .cursor(rune::Cursor::Pointer);
     let base = face_for(base, tab.active, state, t)
-        .h(s.row_h)
-        .pl(if roomy { s.s2 + s.s0_5 } else { s.icon_gap })
-        .pr(if roomy || tab.active { s.icon_gap } else { s.s1 })
-        .gap(s.icon_gap)
-        .radius(t.radius.sm)
+        .h(s.pointer_min)
+        .pl(if roomy { s.s2 } else { s.s1 })
+        .pr(s.s1)
+        .gap(s.s1)
+        .radius(t.radius.xs)
         .continuous_corners()
         .items_center()
         .hover_group()
@@ -274,20 +275,15 @@ fn tab(
         .label(label.clone())
         .description(word.unwrap_or_default())
         .focusable(state != Forced::Disabled)
-        .focus_selected(tab.active)
-        // The selection moves between tabs on the select spring.
-        .token_motion(t.motion.select.enter);
+        .focus_selected(tab.active);
     let base = if state == Forced::Disabled {
         base
     } else {
         handled(base, index, grab)
     };
     let base = if tab.active {
-        // The one you are on never gives up its name to a crowd. It is
-        // The selected treatment (`face_for`), lifted onto the raised
-        // tier.
-        t.elevate(base, Tier::Raised)
-            .max_w(width.max(FIT.active_least))
+        // The one you are on gets first claim on the label's room.
+        base.max_w(width.max(FIT.active_least))
     } else {
         // `shrink` clears the floor, so the floor is set after it.
         base.max_w(width).shrink().min_w(FIT.narrowest.min(width))
@@ -312,10 +308,10 @@ fn tab(
 /// The hairline between two resting tabs. Beside the active tab it keeps its
 /// room and draws nothing, so the row never shifts as the tab moves.
 fn divider(shown: bool, t: &Tokens) -> El {
-    let line = rune::el().w(t.space.hairline).h(t.space.s3);
+    let line = rune::el().w(t.space.hairline).h(t.space.s2);
     rune::el()
         .w(FIT.between)
-        .h(t.space.row_h)
+        .h(t.space.pointer_min)
         .center()
         .a11y_hidden()
         .child(if shown {
