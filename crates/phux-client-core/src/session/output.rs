@@ -9,6 +9,9 @@ use super::{
     ViewportAnchor, drain_engine_effects, generation_of, mismatch_error,
 };
 
+#[cfg(test)]
+mod tests;
+
 impl<R> TerminalState<R> {
     pub(super) fn publish<E: EngineAdapter<Replica = R>>(
         &mut self,
@@ -17,19 +20,26 @@ impl<R> TerminalState<R> {
     ) -> Result<(), KernelError<E::Error>> {
         let terminal_id = cx.resource_id;
         let history_config = cx.history_config;
-        {
-            let staging = self
-                .staging
-                .as_mut()
-                .ok_or_else(|| KernelError::MissingStaging(terminal_id.clone()))?;
-            debug_assert!(staging.engine_ready && staging.protocol_ready);
-            cx.adapter
-                .configure_history_budget(
-                    &mut staging.engine,
-                    history_config.max_bytes,
-                    history_config.max_materialized_rows,
-                )
-                .map_err(KernelError::Engine)?;
+        let staging = self
+            .staging
+            .as_mut()
+            .ok_or_else(|| KernelError::MissingStaging(terminal_id.clone()))?;
+        debug_assert!(staging.engine_ready && staging.protocol_ready);
+        if let Err(error) = cx.adapter.configure_history_budget(
+            &mut staging.engine,
+            history_config.max_bytes,
+            history_config.max_materialized_rows,
+        ) {
+            let generation = generation_of(&staging.key);
+            let last_valid_seq = staging.base_seq;
+            self.retire_staging_codec_failure(
+                terminal_id,
+                generation,
+                last_valid_seq,
+                cx.engine_effects,
+                effects,
+            );
+            return Err(KernelError::Engine(error));
         }
         let mut staging = self
             .staging
