@@ -239,11 +239,6 @@ def cleanup(self):
         self.finish_connection_diagnostics()
     except (ValueError, OSError, subprocess.SubprocessError):
         errors.append("diagnostic finalization failed; see command and capture receipts")
-    if self.server_sampler is not None:
-        try:
-            self.server_sampler.finish()
-        except (ValueError, OSError, subprocess.SubprocessError) as error:
-            errors.append(f"server sample: {error}")
     try:
         self.stop_server()
     except (OSError, subprocess.SubprocessError) as error:
