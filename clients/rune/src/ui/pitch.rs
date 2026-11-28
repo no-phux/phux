@@ -10,11 +10,10 @@
 //! players and balls by depth, confetti, and the shell's overlays: shirt
 //! numbers, the selection ring, name pills, press targets and the readout.
 
-use crate::ui::Paint;
 use rune::{Cx, El, TextStyle, canvas, el, row, text};
 
 use super::Tokens;
-use super::playground::hud::{self, Picked, Readout};
+use super::playground::hud::{FleetHud, Picked, hit_target};
 use super::playground::labels;
 use super::playground::pen::{Pen, rgba};
 use crate::creature;
@@ -28,34 +27,17 @@ use players::Spot;
 const BOARD: TextStyle = TextStyle::new(10.5, 600.0).mono();
 const BENCH: TextStyle = TextStyle::new(9.5, 500.0).mono();
 
-pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
-    let t = p;
-    desk.pitch
-        .night
-        .set(p.roles.layer.ground.paint().luminance() < 0.5);
-    desk.pitch.still.set(cx.is_reduced_motion());
+pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
     let r = &desk.pitch.scene;
-    let count = |m: Mood| r.players.iter().filter(|q| q.who.mood == m).count();
-    let waiting = count(Mood::Waiting);
-    let summary = format!(
-        "Pitch with {} agents on {} hosts: {} working, {waiting} need you, {} done, {} idle",
-        r.players.len(),
+    let hud = FleetHud::new(
+        "pitch",
+        "Pitch",
         r.zones.len(),
-        count(Mood::Working),
-        count(Mood::Done),
-        count(Mood::Idle),
+        r.players.iter().map(|q| q.who.mood),
     );
-    let root = el()
-        .key("pitch")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .fill(p.roles.layer.ground.paint())
-        .modal(false, Desk::close_pitch)
-        .label(summary)
-        .on_layout(|desk: &mut Desk, rect| desk.pitch_laid_out(rect[2], rect[3]));
+    let root = hud.root(&desk.pitch, t, cx);
     if r.zones.is_empty() {
-        return root.child(foot(r, waiting, t));
+        return root.child(foot(r, &hud, t));
     }
     let full = |e: El| e.absolute(0.0, 0.0).w_full().h_full();
     let ground = [(r.nt < 0.99, 1.0), (r.nt > 0.01, r.nt)]
@@ -141,15 +123,13 @@ pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
     let targets = spots.iter().map(|(q, s)| {
         let rad = s.r.max(10.0) + 8.0;
         let host = &r.zone_of(q).host;
-        let (press, hover) = (q.who.id.clone(), q.who.id.clone());
-        el().key(format!("pitch-player-{:?}", q.who.id))
-            .absolute(s.at[0] - rad, s.at[1] - rad)
-            .size(2.0 * rad, 2.0 * rad)
-            .radius(rad)
-            .cursor(rune::Cursor::Pointer)
-            .label(format!("{}, {}, {host}", q.who.name, q.who.mood.word()))
-            .on_press(move |desk: &mut Desk| desk.pitch_press(press.clone()))
-            .on_hover_change(move |desk: &mut Desk, on, _| desk.pitch_hover(hover.clone(), on))
+        hit_target::<Pitch>(
+            &q.who.id,
+            format!("pitch-player-{:?}", q.who.id),
+            s.at,
+            rad,
+            format!("{}, {}, {host}", q.who.name, q.who.mood.word()),
+        )
     });
     let pills = pills(r, &spots, t);
 
@@ -158,13 +138,16 @@ pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
         .child(full(canvas(air.into_shape()).key("pitch-air")))
         .children(r.zones.iter().enumerate().map(|(i, _)| board(r, i, t)))
         .children((0..r.zones.len()).filter_map(|i| bench(r, i)))
-        .child(full(canvas(play.into_shape()).key("pitch-play")).on_press(Desk::pitch_deselect))
+        .child(
+            full(canvas(play.into_shape()).key("pitch-play"))
+                .on_press(Desk::scene_deselect::<Pitch>),
+        )
         .children(numbers)
         .children(ring)
         .children(dozing(r, &spots))
         .children(pills)
         .children(targets)
-        .child(foot(r, waiting, t))
+        .child(foot(r, &hud, t))
 }
 
 /// Name pills over players that need you, are selected or hovered: the
@@ -331,10 +314,7 @@ fn dozing<'a>(
 }
 
 /// The readout's counts and the picked player's card.
-fn foot(r: &Pitch, waiting: usize, t: &Tokens) -> El {
-    let working = (r.players.iter())
-        .filter(|q| q.who.mood == Mood::Working)
-        .count();
+fn foot(r: &Pitch, hud: &FleetHud, t: &Tokens) -> El {
     let picked = r.selected_player().map(|q| Picked {
         name: q.who.name.clone(),
         mood: q.who.mood,
@@ -347,20 +327,6 @@ fn foot(r: &Pitch, waiting: usize, t: &Tokens) -> El {
                 creature::work_line(&w)
             )
         }),
-        open: Desk::open_player,
     });
-    hud::readout(
-        t,
-        Readout {
-            key: "pitch",
-            h: r.h,
-            hosts: r.zones.len(),
-            agents: r.players.len(),
-            working,
-            waiting,
-            next: Desk::pitch_next_waiting,
-            close: Desk::close_pitch,
-            picked,
-        },
-    )
+    hud.readout::<Pitch>(t, r.h, picked)
 }
