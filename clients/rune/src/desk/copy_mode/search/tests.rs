@@ -33,7 +33,9 @@ fn fixture() -> (
 ) {
     let (client, mut rt) =
         crate::test_support::input_fixture_showing("\r\nalpha beta\r\nbeta.delta\r\nlast beta");
-    rt.frame(0.0);
+    // The sidebar learns its width on the first layout. Let that resize
+    // settle before the test drains outbound messages and checks routing.
+    crate::test_support::server::settle(&mut rt);
     (client, rt)
 }
 
