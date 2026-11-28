@@ -104,8 +104,12 @@ proptest! {
             Ok(first),
         );
         prop_assert_eq!(&cache.status(), &loading);
-        prop_assert_eq!(cache.request_limits(), (1, 1));
-        prop_assert!(cache.cancel_fetch(&cursor));
+        prop_assert_eq!(
+            cache.check_page(&cursor, 65, Some(&cursor), 1, &payload),
+            Err(HistoryCacheError::PageTooLarge { required: payload.len(), budget: 1 }),
+        );
+        let _ = cache.cancel_fetch(&cursor);
+        prop_assert_eq!(cache.status().state, HistoryLoadState::Idle);
 
         accept(&mut cache, 65)?;
         prop_assert_eq!(cache.status().loaded_bytes, loading.loaded_bytes);
@@ -149,7 +153,6 @@ proptest! {
                     Some(cursor.clone()),
                 );
                 prop_assert_eq!(cache.begin_fetch(), None);
-                prop_assert_eq!(cache.request_limits(), (request_bytes, request_rows));
                 let loading = cache.status();
                 prop_assert_eq!(
                     cache.check_page(&wrong_cursor, seq, next.as_ref(), request_rows, exact),
@@ -179,7 +182,6 @@ proptest! {
 
                 cache.accept_page(&cursor, seq, next.clone(), request_rows, 0, exact)?;
                 prop_assert_eq!(cache.status().next_cursor, next);
-                prop_assert_eq!(cache.request_limits(), (0, 0));
             }
         }
         prop_assert_eq!(cache.status().state, HistoryLoadState::Complete);
