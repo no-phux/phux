@@ -12,6 +12,8 @@ use super::{Locale, settle, window_on};
 use crate::desk::Desk;
 use crate::keys::Shortcut;
 
+mod native_review;
+
 const SCALE: f32 = 2.0;
 
 /// Each window: its size and whether it is the phone form.
@@ -123,6 +125,7 @@ fn palette_visual_review_frames() {
             }
         }
     }
+    native_review::frames(&gpu);
 }
 
 /// Within half a point.

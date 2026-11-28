@@ -493,6 +493,7 @@ impl Desk {
     }
 
     fn open_rename(&mut self, target: Renaming, current: String) {
+        self.retire_phone_dismissal();
         self.connection.tabs.renaming = Some(target);
         let end = current.len();
         self.connection.tabs.rename_from.clone_from(&current);
@@ -502,6 +503,9 @@ impl Desk {
     }
 
     pub fn cancel_rename(&mut self) {
+        if self.connection.tabs.renaming.is_some() {
+            self.retire_phone_dismissal();
+        }
         self.connection.tabs.renaming = None;
         self.connection.tabs.rename_field.focused = false;
     }

@@ -6,6 +6,7 @@ use crate::desk::phone::navigation::Held;
 use rune::TouchPhase::{Cancelled, Ended, Moved, Started};
 
 mod bottom;
+mod ownership;
 
 /// The host's touch: what the native bridge calls for every finger.
 fn finger(rt: &mut Runtime<Desk>, phase: rune::TouchPhase, [x, y]: [f32; 2], at: f64) {

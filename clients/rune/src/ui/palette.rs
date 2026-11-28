@@ -122,21 +122,19 @@ impl Grid {
 }
 
 /// A section's heading on the marks' column, never a row the arrows land
-/// on. A desktop's is a quiet caption over its flat rows; a phone's is set
-/// as the Sessions page sets a section's name over its card. Needs you
-/// counts its rows in its tone, with its mark, as that page's heading does.
+/// on. These are quiet captions, subordinate to the results on either form.
+/// Needs you counts its rows in its tone, with its mark, as Sessions does.
 fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El {
     let s = &t.space;
     let at = rows.start;
     let count = (title == crate::palette::sections::NEEDS_YOU).then(|| rows.len());
     let label = count.map_or_else(|| title.to_owned(), |n| format!("{title}, {n}"));
     let needs = t.status.state(phux_design::State::NeedsYou);
-    let (font, ink) = if g.phone {
-        (g.ty.lead.semibold(), t.roles.text.text.paint())
-    } else {
-        (g.ty.caption.semibold(), t.roles.text.dim.paint())
-    };
-    let name = text(title).font(font).color(ink).grow(1.0).min_w(0.0);
+    let name = text(title)
+        .font(g.ty.caption.semibold())
+        .color(t.roles.text.dim.paint())
+        .grow(1.0)
+        .min_w(0.0);
     // Whole, wrapped, at the accessibility sizes, as the Sessions page
     // sets a section's name; one line otherwise.
     let name = if g.phone && t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale {
@@ -249,12 +247,10 @@ fn list(rows: &Rows<'_>, hits: &[Hit], headings: &[(usize, &'static str)]) -> El
     results = if g.phone {
         let margin = super::tokens::phone::page_margin();
         // An unsectioned list (Themes) keeps a heading's room above it.
-        let top = if headings.is_empty() {
-            t.space.s4
-        } else {
-            t.space.s1
-        };
-        results.px(margin).pt(top).pb(t.space.s4).gap(t.space.s1)
+        let top = if headings.is_empty() { t.space.s4 } else { 0.0 };
+        // Headings carry their own spacing; do not add it twice between
+        // every heading and card in a short keyboard viewport.
+        results.px(margin).pt(top).pb(t.space.s4)
     } else {
         results.padding(g.inset)
     };
@@ -343,7 +339,9 @@ fn scroller(content: El, g: &Grid, cap: f32, t: &Tokens) -> El {
         })
         .child(content);
     if g.phone {
-        list.grow(1.0).scroll_edge_fade(t.space.s8)
+        list.grow(1.0)
+            .scroll_edge_fade(t.space.s4)
+            .scroll_margin(t.space.s4)
     } else {
         // The fade spans the half row the cap leaves, so it reads as a
         // row going on, not a smudge.
@@ -388,11 +386,10 @@ fn half_row_cap(
 
 /// The room over a section's heading: less over the list's first.
 fn heading_top(at: usize, g: &Grid, t: &Tokens) -> f32 {
-    if g.phone || at > 0 {
-        t.space.s3
-    } else {
-        t.space.s1
+    if g.phone {
+        return if at == 0 { t.space.s1 } else { t.space.s2 };
     }
+    if at > 0 { t.space.s3 } else { t.space.s1 }
 }
 
 /// A hairline across the palette, keyed `key`.

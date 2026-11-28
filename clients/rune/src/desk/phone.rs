@@ -151,7 +151,9 @@ impl Phone {
     /// from the previous connection's screen. The caller also retires the
     /// terminal touch through Desk's selection/capture cleanup.
     pub(super) fn forget_gesture(&mut self) -> bool {
-        let moving = self.navigation.is_some()
+        let dismissing = self.dismiss.interrupt();
+        let moving = dismissing
+            || self.navigation.is_some()
             || self.touch.is_some()
             || self.fling.is_some()
             || self.refit.is_some()

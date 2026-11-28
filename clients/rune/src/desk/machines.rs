@@ -267,7 +267,7 @@ impl Desk {
             return;
         }
         if self.machines.open {
-            self.machines.open = false;
+            self.close_machines();
         } else {
             self.show_machines();
             self.machines.field.clear();
@@ -323,6 +323,9 @@ impl Desk {
     }
 
     pub fn close_machines(&mut self) {
+        if self.machines.open {
+            self.retire_phone_dismissal();
+        }
         self.machines.open = false;
         self.machines.field.focused = false;
     }

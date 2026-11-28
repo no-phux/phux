@@ -57,8 +57,16 @@ fn label(hit: &Hit, typed: bool, urgent: &impl Fn(&Item) -> bool) -> &'static st
 /// in the order their first row came. With a query the best match stays
 /// first, alone, as the top hit. `urgent` says whether a terminal needs
 /// you.
-pub fn arrange(hits: Vec<Hit>, query: &str, urgent: impl Fn(&Item) -> bool) -> Vec<Hit> {
+pub fn arrange(mut hits: Vec<Hit>, query: &str, urgent: impl Fn(&Item) -> bool) -> Vec<Hit> {
     let typed = !query.trim().is_empty();
+    // Choose the visible candidate set by rank, before grouping it. Keep
+    // overflow for the result count, never in place of a stronger match.
+    // An empty query still brings every urgent item to the front.
+    let overflow = if typed {
+        hits.split_off(hits.len().min(super::ROWS))
+    } else {
+        Vec::new()
+    };
     let lead = usize::from(leads(&hits, typed));
     let mut order: Vec<&'static str> = vec![NEEDS_YOU];
     for hit in &hits[lead..] {
@@ -71,12 +79,12 @@ pub fn arrange(hits: Vec<Hit>, query: &str, urgent: impl Fn(&Item) -> bool) -> V
         let at = label(hit, typed, &urgent);
         order.iter().position(|o| *o == at).unwrap_or(order.len())
     };
-    let mut hits = hits;
     let rest = hits.split_off(lead);
     let mut rest: Vec<_> = rest.into_iter().map(|hit| (rank(&hit), hit)).collect();
     // Stable: each group keeps its rows in their ranked order.
     rest.sort_by_key(|(rank, _)| *rank);
     hits.extend(rest.into_iter().map(|(_, hit)| hit));
+    hits.extend(overflow);
     hits
 }
 
@@ -226,5 +234,31 @@ mod tests {
         assert_eq!(section(&suggested.item), SUGGESTED);
         let new = hit("New", "action", Target::NewSession("x".into()));
         assert_eq!(section(&new.item), CREATE);
+    }
+
+    #[test]
+    fn grouping_cannot_evict_a_stronger_match_past_the_visible_row_cap() {
+        let mut hits = vec![terminal("top", 1), terminal("second", 2), command("strong")];
+        hits.extend((3..=70).map(|id| terminal(&format!("weak {id}"), id)));
+        for (index, hit) in hits.iter_mut().enumerate() {
+            hit.score = 1000 - i32::try_from(index).unwrap();
+        }
+        let mut expected: Vec<_> = hits[..super::super::ROWS]
+            .iter()
+            .map(|h| h.item.title.clone())
+            .collect();
+        let total = hits.len();
+        let arranged = arrange(hits, "query", |_| false);
+        assert_eq!(arranged.len(), total, "the result count includes overflow");
+        let mut visible: Vec<_> = arranged[..super::super::ROWS]
+            .iter()
+            .map(|h| h.item.title.clone())
+            .collect();
+        expected.sort();
+        visible.sort();
+        assert_eq!(
+            visible, expected,
+            "grouping only presents the best-ranked candidate set"
+        );
     }
 }

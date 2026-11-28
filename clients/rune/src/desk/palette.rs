@@ -140,6 +140,9 @@ impl Desk {
     }
 
     pub fn close_palette(&mut self) {
+        if self.palette_open {
+            self.retire_phone_dismissal();
+        }
         self.palette_open = false;
         self.palette_mode = Mode::All;
         self.palette_query.clear();

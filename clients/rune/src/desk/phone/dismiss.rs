@@ -29,6 +29,10 @@ use super::swipe::{Across, EDGE, FLICK_MIN, PULL_COMMIT, rubber, tick};
 use super::touch::Feedback;
 use crate::desk::input::Modal;
 
+mod ownership;
+pub(crate) use ownership::flush_cancelled;
+use ownership::{admit, on_textbox};
+
 /// Points a finger travels before it picks an axis: Rune's own touch slop,
 /// so the swipe decides before Rune pans or drags anything.
 const SLOP: f32 = 8.0;
@@ -179,18 +183,6 @@ impl Away {
             Self::Bottom(Bottom::Rename) => 10.0,
         }
     }
-
-    /// The text fields a swipe never starts on: editing owns their drags.
-    const fn fields(self) -> &'static [&'static str] {
-        match self {
-            Self::Sessions => &["phone-session-search"],
-            Self::Inbox => &["inbox-reply"],
-            Self::Palette => &["palette-search"],
-            Self::Settings => &["settings-query"],
-            Self::Bottom(sheet) => sheet.field(),
-            Self::Sheet(_) => &[],
-        }
-    }
 }
 
 /// Where a finger has the page, as live values the page binds, and the
@@ -205,7 +197,11 @@ pub struct Dismiss {
     /// How far a page's list is scrolled, as its scroller reports it,
     /// and which page's: `[offset, tag]`.
     list_top: Live<[f32; 2]>,
+    /// The primary host stream, including touches passed to an editor.
+    primary: Option<u64>,
     finger: Option<Finger>,
+    /// Retire Rune's matching press before the next host event too.
+    cancelled: Option<u64>,
 }
 
 impl Default for Dismiss {
@@ -214,7 +210,9 @@ impl Default for Dismiss {
             shift: Live::new([0.0; 2]),
             shown: Live::new(1.0),
             list_top: Live::new([0.0; 2]),
+            primary: None,
             finger: None,
+            cancelled: None,
         }
     }
 }
@@ -248,6 +246,24 @@ impl Dismiss {
     /// Whether a finger is swiping the page away now.
     pub fn swiping(&self) -> bool {
         self.finger.is_some_and(|f| f.claim == Claim::Swiping)
+    }
+
+    /// A connection or foreground interruption invalidates the whole touch,
+    /// even before the dismissal claimed it. Repeated cleanup is harmless.
+    pub(super) fn interrupt(&mut self) -> bool {
+        let moving = self.retire();
+        self.shift.snap([0.0; 2]);
+        self.shown.snap(1.0);
+        moving
+    }
+
+    fn retire(&mut self) -> bool {
+        let finger = self.finger.take();
+        let id = self.primary.take().or(finger.map(|f| f.id));
+        if let Some(id) = id {
+            self.cancelled = Some(id);
+        }
+        id.is_some()
     }
 
     /// Fresh values for the next page. A page leaving keeps the old ones,
@@ -285,6 +301,15 @@ struct Finger {
 }
 
 impl Desk {
+    /// A modal visit ended or changed levels. Its old layer keeps its live
+    /// values for the exit; a reopened visit gets fresh, neutral values.
+    pub(in crate::desk) fn retire_phone_dismissal(&mut self) {
+        if let Some(phone) = &mut self.phone {
+            phone.dismiss.retire();
+            phone.dismiss.renew();
+        }
+    }
+
     /// The page on top a swipe can take away, if any.
     pub fn swipe_away(&self) -> Option<Away> {
         let phone = self.phone.as_ref()?;
@@ -346,6 +371,13 @@ impl Desk {
 
 /// One host touch, seen before Rune sees it: the phone's only touch path.
 pub fn touch(rt: &mut Runtime<Desk>, id: u64, phase: TouchPhase, x: f32, y: f32, time: f64) {
+    flush_cancelled(rt, time);
+    // Rune keeps ownership of passthrough/editor touches. After claiming a
+    // swipe we keep it instead: cancelling Rune's press must not admit a
+    // second finger to press a row while the first still moves its page.
+    if !admit(rt, id, phase) {
+        return;
+    }
     let at = [x, y];
     let claimed = match phase {
         TouchPhase::Started => {
@@ -372,6 +404,19 @@ fn set_finger(rt: &mut Runtime<Desk>, finger: Option<Finger>) {
     }
 }
 
+/// A replaced surface, or a newly edited draft, cannot inherit a gesture.
+fn current_finger(rt: &mut Runtime<Desk>, id: u64, time: f64) -> Option<Finger> {
+    let f = finger(rt).filter(|f| f.id == id)?;
+    if rt.state.swipes(f.away) {
+        return Some(f);
+    }
+    if let Some(phone) = rt.state.phone.as_mut() {
+        phone.dismiss.interrupt();
+    }
+    flush_cancelled(rt, time);
+    None
+}
+
 /// A finger lands: note it if the page on top can be swiped away from here.
 fn land(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64) {
     // Rune follows one finger; so does the swipe.
@@ -382,9 +427,8 @@ fn land(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64) {
         return;
     };
     let [x, y] = at;
-    let on_field = away.fields().iter().any(|key| rt.contains(key, x, y));
     let from_edge = away.way() != Way::Back || x <= EDGE;
-    if on_field || !from_edge {
+    if !from_edge || on_textbox(rt, x, y) {
         return;
     }
     // The phone's whole surface: a drawer crosses its width, a sheet its
@@ -423,7 +467,7 @@ fn land(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64) {
 
 /// A finger moves: true when the swipe has it, and Rune must not.
 fn moved(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64) -> bool {
-    let Some(mut f) = finger(rt).filter(|f| f.id == id) else {
+    let Some(mut f) = current_finger(rt, id, time) else {
         return false;
     };
     let travel = [at[0] - f.origin[0], at[1] - f.origin[1]];
@@ -483,7 +527,7 @@ fn follow(rt: &mut Runtime<Desk>, mut f: Finger, along: f32, time: f64) {
 /// A finger lifts: a swipe past its point (or flicked) takes the page;
 /// short of it the page springs home. True when the swipe had the finger.
 fn lifted(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64, cancelled: bool) -> bool {
-    let Some(f) = finger(rt).filter(|f| f.id == id) else {
+    let Some(f) = current_finger(rt, id, time) else {
         return false;
     };
     set_finger(rt, None);
@@ -509,9 +553,6 @@ fn lifted(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64, cancelled: b
                 tx.animated();
             }
             d.swiped_away(f.away, tx);
-            if let Some(phone) = d.phone.as_mut() {
-                phone.dismiss.renew();
-            }
         });
     } else {
         spring_home(rt);

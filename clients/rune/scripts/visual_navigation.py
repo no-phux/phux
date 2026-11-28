@@ -79,6 +79,12 @@ def navigation_inventory(themes=("dark", "light")):
             ((1100, 720), (640, 360)))
     })
     cases.update(sidebar_hierarchy_inventory(themes))
+    cases.update({
+        f"navigation/native-{text}-{theme}-{state}-{width * scale}.png": (width, height, scale)
+        for text, theme, state, (width, height, scale) in product(
+            ("L", "XXL"), themes, ("sessions", "sessions-bottom", "actions"),
+            ((402, 781, 3), (320, 478, 2)))
+    })
     return cases
 
 
@@ -164,6 +170,7 @@ def connections_inventory(themes):
 
 def navigation_exporter(stem):
     for prefix, exporter in (
+        ("native-", "phone_native_inventory_visual_review_frames"),
         ("batched-swipe-", "batched_swipe_visual_review_frames"),
         ("dismiss-", "dismiss_motion_visual_review_frames"),
         ("motion-", "page_motion_visual_review_frames"),

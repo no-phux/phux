@@ -425,6 +425,7 @@ pub fn set_active(rt: &mut rune::Runtime<State>, active: bool) {
         }
         tx.instant();
     });
+    before_frame(rt);
 }
 
 /// Qualification log: the probe observed `input_ready` and is about to type.
@@ -480,8 +481,8 @@ pub fn report(rt: &rune::Runtime<State>, frames: u64, marker: &str) -> Value {
 mod host;
 mod invite;
 pub use host::{
-    attach, controls, dictate, edge_srgb, open_link, paste, path_changed, press, set_accessibility,
-    set_live, take_requests, touch, viewport_changed, zoom,
+    attach, before_frame, controls, dictate, edge_srgb, open_link, paste, path_changed, press,
+    set_accessibility, set_live, take_requests, touch, viewport_changed, zoom,
 };
 pub use invite::parse_pairing_invite;
 

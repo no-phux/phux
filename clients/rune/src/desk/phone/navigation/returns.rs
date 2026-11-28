@@ -98,7 +98,9 @@ impl Desk {
     fn child_open(&self, child: Child) -> bool {
         match child {
             Child::Inbox => self.inbox.open,
-            Child::Settings => self.settings_open,
+            // Themes temporarily replaces Settings, then reopens it on
+            // accept or cancel. It remains part of that same visit.
+            Child::Settings => self.settings_open || self.settings_ui.return_from_themes,
             Child::Machines => self.machines.open,
             Child::News => self.news.open,
         }

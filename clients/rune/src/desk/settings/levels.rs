@@ -23,6 +23,7 @@ impl Desk {
 
     pub fn close_settings(&mut self) {
         if self.settings_open {
+            self.retire_phone_dismissal();
             self.settings_ui.closed_at = Some(self.clock);
         }
         self.settings_open = false;
@@ -55,6 +56,9 @@ impl Desk {
     }
 
     pub fn settings_category(&mut self, category: Category) {
+        if self.settings_ui.category != Some(category) {
+            self.retire_phone_dismissal();
+        }
         if category == Category::RemoteHosts && self.phone.is_none() {
             self.list_devices();
         }
@@ -64,6 +68,7 @@ impl Desk {
     }
 
     pub fn settings_back(&mut self) {
+        self.retire_phone_dismissal();
         if self.phone.is_some() && self.settings_ui.category.is_some() {
             self.settings_ui.restore_list = Some(self.settings_ui.list_scroll.get());
         }

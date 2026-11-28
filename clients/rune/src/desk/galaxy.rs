@@ -43,7 +43,7 @@ impl Desk {
             return;
         }
         self.close_inbox();
-        self.settings_open = false;
+        self.close_settings();
         self.playground = Some(super::surfaces::Playground::Galaxy);
         self.galaxy.placed = false;
         self.galaxy.picked = None;

@@ -142,6 +142,13 @@ terminal's keyboard preference, selected pane and server arrangement.
 
 ## Review behavior as well as pixels
 
+Palette cases retain desktop/minimum and both phone widths in light/dark at
+true 2×, plus native-sized full and keyboard-reduced phone viewports at standard
+and AX5 text. Compare typed results, quiet section labels, bottom scroll and
+actual accessibility focus on a result. Keep the requested text size; do not
+trade touch targets or field ownership for density. The native-sized Runtime
+fixture is not UIKit keyboard or physical-device proof.
+
 Sidebar keyboard cases start in a non-leading split pane. Compare idle,
 Focus Sidebar, Shift+Tab to Inbox and Space activation at both desktop sizes,
 light/dark, forced colours and 140% interface zoom, at true 2×. The keyboard ring

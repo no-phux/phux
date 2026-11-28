@@ -164,6 +164,9 @@ impl Desk {
     /// Close the page. Sessions keeps its filter and place for the next
     /// visit; only picking a row is done with them.
     pub fn close_phone_navigation(&mut self) {
+        if self.phone_page().is_some() {
+            self.retire_phone_dismissal();
+        }
         self.close_phone_menu();
         if let Some(phone) = &mut self.phone {
             phone.page = None;

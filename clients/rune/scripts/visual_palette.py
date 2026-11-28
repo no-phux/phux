@@ -18,4 +18,8 @@ def palette_inventory():
     for (form, width, height), state, variant, theme in product(
             PALETTE_WINDOWS[2:], ("empty", "typed"), ("keyboard", "largest"), THEMES):
         cases[f"palette/{form}-{width}x{height}-{state}-{variant}-{theme}.png"] = (width, height, 2)
+    for (width, height), state, text, theme in product(
+            ((393, 759), (320, 478), (393, 480), (320, 340)),
+            ("empty", "typed", "bottom", "focused"), ("standard", "ax5"), THEMES):
+        cases[f"palette/native-{width}x{height}-{state}-{text}-{theme}.png"] = (width, height, 2)
     return cases

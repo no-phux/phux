@@ -132,7 +132,7 @@ impl Desk {
             self.close_inbox();
             return;
         }
-        self.settings_open = false;
+        self.close_settings();
         self.inbox.open = true;
         self.inbox.picked = None;
         self.keep_pick(&self.inbox_items());
@@ -142,6 +142,9 @@ impl Desk {
     }
 
     pub fn close_inbox(&mut self) {
+        if self.inbox.open {
+            self.retire_phone_dismissal();
+        }
         self.inbox.open = false;
         self.inbox.clear_reply();
         self.inbox.reply.focused = false;
@@ -523,29 +526,4 @@ fn decision_notice(outcome: &DecisionOutcome) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    mod delivery;
-
-    #[test]
-    fn a_decision_takes_the_platforms_exact_chord() {
-        let cmd = Mods {
-            cmd: true,
-            ..Mods::default()
-        };
-        let cmd_shift = Mods { shift: true, ..cmd };
-        let alt = Mods {
-            alt: true,
-            ..cmd_shift
-        };
-        assert!(decision_chord(&cmd, true));
-        assert!(!decision_chord(&cmd_shift, true));
-        assert!(decision_chord(&cmd_shift, false));
-        assert!(!decision_chord(&cmd, false));
-        for macos in [true, false] {
-            assert!(!decision_chord(&Mods::default(), macos));
-            assert!(!decision_chord(&alt, macos));
-        }
-    }
-}
+mod tests;
