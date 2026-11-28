@@ -262,27 +262,24 @@ impl<E: EngineAdapter> SessionKernel<E> {
         required_bytes: u32,
         required_rows: u32,
     ) -> Result<Option<(HistoryCursor, u32, u32)>, HistoryCacheError> {
-        let retry_limits = (reason == HistoryRejectionReason::TooSmall)
-            .then(|| replica.history.retry_limits(required_bytes, required_rows))
-            .flatten();
-        let retry_busy = (reason == HistoryRejectionReason::Busy
-            && replica.history.allow_busy_retry())
-        .then(|| replica.history.request_limits());
-        if !replica.history.cancel_fetch(cursor) {
-            return Err(HistoryCacheError::Gap);
-        }
-        if let Some((max_bytes, max_rows)) = retry_limits {
-            return Ok(replica
+        let limits = replica
+            .history
+            .cancel_fetch(cursor)
+            .ok_or(HistoryCacheError::Gap)?;
+        let retry_limits = match reason {
+            HistoryRejectionReason::TooSmall => {
+                replica
+                    .history
+                    .retry_limits(limits, required_bytes, required_rows)
+            }
+            HistoryRejectionReason::Busy if replica.history.allow_busy_retry() => Some(limits),
+            _ => None,
+        };
+        Ok(retry_limits.and_then(|(max_bytes, max_rows)| {
+            replica
                 .history
                 .begin_fetch_with_limits(max_bytes, max_rows)
-                .map(|cursor| (cursor, max_bytes, max_rows)));
-        }
-        let Some((max_bytes, max_rows)) = retry_busy else {
-            return Ok(None);
-        };
-        Ok(replica
-            .history
-            .begin_fetch_with_limits(max_bytes, max_rows)
-            .map(|cursor| (cursor, max_bytes, max_rows)))
+                .map(|cursor| (cursor, max_bytes, max_rows))
+        }))
     }
 }
