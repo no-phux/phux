@@ -82,4 +82,5 @@ mod create;
 mod evidence;
 mod launch_kinds;
 mod paging;
+mod restart_properties;
 mod session;
