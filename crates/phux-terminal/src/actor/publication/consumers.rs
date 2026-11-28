@@ -60,6 +60,7 @@ impl PublicationOwner {
             );
             return false;
         }
+        let prior_rtt = consumer.sync.rtt;
         let sample = match consumer.sync.ack(seq) {
             Ok(sample) => sample,
             Err(rejection) => {
@@ -68,8 +69,13 @@ impl PublicationOwner {
             }
         };
         if let Some(sample) = sample {
+            let rtt = consumer.sync.rtt;
             crate::perf::CONSUMER_ACK_RTT.record_duration(sample);
-            trace_rtt_sample(client_id, seq, sample, consumer.sync.rtt.smoothed());
+            trace_rtt_sample(client_id, seq, sample, rtt.smoothed());
+            self.refresh_tick_interval(
+                prior_rtt.desired_tick_interval(),
+                rtt.desired_tick_interval(),
+            );
         }
         trace!(
             ?client_id,
@@ -82,11 +88,16 @@ impl PublicationOwner {
     /// consumers, so the fastest peer sets the cadence (slower peers just see
     /// more empty diffs). [`DEFAULT_TICK_INTERVAL`] with no samples.
     pub(in crate::actor) fn adaptive_tick_interval(&self) -> std::time::Duration {
-        self.consumers
-            .values()
-            .map(|s| s.sync.rtt.desired_tick_interval())
-            .min()
-            .unwrap_or(DEFAULT_TICK_INTERVAL)
+        self.tick_intervals
+            .first_key_value()
+            .map_or(DEFAULT_TICK_INTERVAL, |(&interval, _)| interval)
+    }
+
+    fn refresh_tick_interval(&mut self, prior: std::time::Duration, current: std::time::Duration) {
+        if prior != current {
+            self.add_tick_interval(current);
+            self.remove_tick_interval(prior);
+        }
     }
 }
 

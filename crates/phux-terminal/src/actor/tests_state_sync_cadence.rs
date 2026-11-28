@@ -76,3 +76,50 @@ async fn actor_cadence_backs_off_on_high_rtt_and_floors_on_low() {
         "no consumers left -> cold-start default",
     );
 }
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn cadence_keeps_tied_peers_and_replaces_only_the_matching_generation() {
+    use phux_protocol::ids::{BootstrapId, StreamId};
+
+    let mut actor = TerminalActor::new(20, 5).expect("actor").actor;
+    let [fast, tied, slow] = [ClientId(1), ClientId(2), ClientId(3)];
+    let _outputs = [fast, tied, slow].map(|client| {
+        let (outbound, output) = dummy_outbound();
+        actor.register_consumer(client, outbound, 1, true).unwrap();
+        output
+    });
+    actor.vt_write_for_test(b"new output");
+    actor.tick_emit();
+    assert!(actor.on_frame_ack(fast, 1));
+    assert!(actor.on_frame_ack(tied, 1));
+    tokio::time::advance(std::time::Duration::from_millis(400)).await;
+    assert!(actor.on_frame_ack(slow, 1));
+
+    actor.unregister_consumer(fast);
+    assert_eq!(actor.adaptive_tick_interval(), MIN_TICK_INTERVAL);
+
+    let replaced = &actor.consumer_state(tied).unwrap().sync;
+    let (old_stream, old_bootstrap) = (replaced.stream_id, replaced.bootstrap_id);
+    let stream = StreamId::new(99).unwrap();
+    let bootstrap = BootstrapId::new(1).unwrap();
+    let (outbound, _output) = dummy_outbound();
+    let (_gate, live) = watch::channel(true);
+    actor
+        .register_consumer_generation(
+            tied,
+            outbound,
+            1,
+            stream,
+            bootstrap,
+            true,
+            live,
+            1,
+            CancellationToken::new(),
+        )
+        .unwrap();
+    actor.unregister_consumer_generation(tied, old_stream, old_bootstrap);
+    assert_eq!(actor.adaptive_tick_interval(), DEFAULT_TICK_INTERVAL);
+
+    actor.unregister_consumer_generation(tied, stream, bootstrap);
+    assert_eq!(actor.adaptive_tick_interval(), MAX_TICK_INTERVAL);
+}

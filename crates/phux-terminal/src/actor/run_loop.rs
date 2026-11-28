@@ -37,6 +37,10 @@ mod tests;
 #[path = "tests_run_loop_service.rs"]
 mod tests_service;
 
+#[cfg(all(test, feature = "stress"))]
+#[path = "tests_run_loop_ack_perf.rs"]
+mod ack_perf;
+
 #[cfg(test)]
 #[path = "tests_consumer_cancellation.rs"]
 mod tests_consumer_cancellation;
