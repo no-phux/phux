@@ -2,6 +2,8 @@
 //! language binding, implemented once (ADR-0133).
 //!
 //! - [`agent_forward`]: serve the local ssh-agent to a server's panes.
+//! - [`local_forward`]: listen here and carry connections to a port on the
+//!   server's machine (`phux forward -L`, loopback links from remote panes).
 //! - [`approvals`]: the server-held approval record and decision
 //!   (ADR-0128), shared by the one-shot verbs and the control plane.
 //! - [`target`]: resolve `[USER@]HOST[:PORT]` against the `[[remote]]`
@@ -52,6 +54,7 @@ pub mod engine;
 pub mod enroll;
 pub mod handshake;
 pub mod hardware_key;
+pub mod local_forward;
 pub mod organize;
 pub mod pairing;
 pub mod perf;

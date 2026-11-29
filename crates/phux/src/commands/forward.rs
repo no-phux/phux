@@ -1,13 +1,13 @@
 //! `phux forward -L`: listen here, carry each connection to a port on the
-//! server's loopback (`docs/ssh.md#forwarding-a-port`). Runs until Ctrl-C.
+//! server's loopback (`docs/ssh.md#forwarding-a-port`) through the shared
+//! [`LocalForwards`]. Runs until Ctrl-C.
 //! `phux forward --agent` is in [`super::forward_agent`].
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use phux_client_runtime::control::forward::{self, ForwardError};
 use phux_client_runtime::control::{ControlOptions, Event, Status};
+use phux_client_runtime::local_forward::{Failure, LocalForwards, Remote, Stage};
 use phux_client_runtime::runtime::{Client, ClientOptions, Listener, Runtime};
-use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 
 /// One `-L` argument: where to listen here and what to reach there.
@@ -20,9 +20,10 @@ struct Spec {
 }
 
 /// Parse `[bind_addr:]local_port:remote_host:remote_port`, with an IPv6
-/// address in brackets as ssh spells it.
+/// address in brackets as ssh spells it, or a lone `port`, which is
+/// `port:localhost:port`.
 fn parse(spec: &str) -> Result<Spec, String> {
-    const USAGE: &str = "expected [BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT";
+    const USAGE: &str = "expected PORT or [BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT";
     let mut parts = Vec::new();
     let mut rest = spec;
     while !rest.is_empty() {
@@ -45,6 +46,7 @@ fn parse(spec: &str) -> Result<Spec, String> {
             .map_err(|_| format!("{text:?} is not a port; {USAGE}"))
     };
     let (bind, local_port, host, remote_port) = match parts[..] {
+        [both] => ("127.0.0.1", both, "localhost", both),
         [local, host, remote] => ("127.0.0.1", local, host, remote),
         [bind, local, host, remote] => (bind, local, host, remote),
         _ => return Err(USAGE.to_owned()),
@@ -151,29 +153,37 @@ async fn serve(client: &Arc<Client>, activity: &Activity, specs: &[Spec]) -> Exi
         );
         return ExitCode::FAILURE;
     }
-    // Every listener before any is served: one that is taken fails the run.
-    let mut listeners = Vec::new();
+    let forwards = match LocalForwards::new(Client::clone(client), Arc::new(report)) {
+        Ok(forwards) => forwards,
+        Err(err) => {
+            error!("cannot start forwarding: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // One that is taken fails the run; dropping `forwards` stops the rest.
     for spec in specs {
-        match TcpListener::bind((spec.bind.as_str(), spec.local_port)).await {
-            Ok(listener) => listeners.push(listener),
-            Err(err) => {
-                error!("cannot listen on {}:{}: {err}", spec.bind, spec.local_port);
-                return ExitCode::FAILURE;
-            }
+        let remote = Remote {
+            host: spec.host.clone(),
+            port: spec.port,
+        };
+        if let Err(err) = forwards.listen((spec.bind.as_str(), spec.local_port), remote) {
+            error!("cannot listen on {}:{}: {err}", spec.bind, spec.local_port);
+            return ExitCode::FAILURE;
         }
     }
-    let mut accepting = tokio::task::JoinSet::new();
-    for (listener, spec) in listeners.into_iter().zip(specs) {
-        let here = listener
-            .local_addr()
-            .map_or_else(|_| spec.bind.clone(), |addr| addr.to_string());
+    for forward in forwards.list() {
         outln!(
-            "Forwarding {here} to {}:{} on the server; Ctrl-C stops",
-            spec.host,
-            spec.port
+            "Forwarding {} to {} on the server; Ctrl-C stops",
+            forward.local,
+            forward.remote
         );
-        accepting.spawn(accept(Arc::clone(client), listener, spec.clone(), here));
     }
+    until_stopped(client, activity).await
+}
+
+/// Report the phux connection's outages until Ctrl-C, or until it is gone
+/// for good.
+async fn until_stopped(client: &Client, activity: &Activity) -> ExitCode {
     let mut lost = false;
     loop {
         tokio::select! {
@@ -201,15 +211,18 @@ async fn serve(client: &Arc<Client>, activity: &Activity, specs: &[Spec]) -> Exi
     }
 }
 
-/// Carry every connection to one `-L`, until the forward ends.
-async fn accept(client: Arc<Client>, listener: TcpListener, spec: Spec, here: String) {
-    loop {
-        match listener.accept().await {
-            Ok((local, _)) => {
-                tokio::spawn(carry(Arc::clone(&client), spec.clone(), local));
-            }
-            Err(err) => warn!("accept on {here}: {err}"),
-        }
+/// Say why a connection was not carried; a lost phux connection is said
+/// once, by [`serve`].
+fn report(failure: Failure) {
+    let Failure {
+        remote,
+        stage,
+        error,
+    } = failure;
+    match stage {
+        Stage::Accept => warn!("accepting a connection for {remote}: {error}"),
+        Stage::Open => warn!("{remote} refused: {error}"),
+        Stage::Relay => warn!("{remote}: {error}"),
     }
 }
 
@@ -217,29 +230,6 @@ pub(super) fn unreachable_server(client: &Client) -> ExitCode {
     let why = client.last_error().unwrap_or_else(|| "closed".to_owned());
     error!("cannot reach the phux server: {why}");
     ExitCode::FAILURE
-}
-
-/// One accepted connection: dial the target, then pump both ways.
-async fn carry(client: Arc<Client>, spec: Spec, local: TcpStream) {
-    let target = if spec.host.contains(':') {
-        format!("[{}]:{}", spec.host, spec.port)
-    } else {
-        format!("{}:{}", spec.host, spec.port)
-    };
-    match forward::open(&client, &spec.host, spec.port).await {
-        Ok(id) => match forward::relay(&client, id, local).await {
-            // A lost connection is reported once, by the accept loop.
-            Ok(())
-            | Err(
-                ForwardError::Disconnected | ForwardError::NotConnected | ForwardError::Local(_),
-            ) => {}
-            Err(err) => warn!("{target}: {err}"),
-        },
-        Err(err) => {
-            warn!("{target} refused: {err}");
-            let _ = local.set_zero_linger();
-        }
-    }
 }
 
 #[cfg(test)]
@@ -270,9 +260,15 @@ mod tests {
             parse("[::1]:3000:db.internal:5432"),
             Ok(spec("::1", 3000, "db.internal", 5432))
         );
+        assert_eq!(
+            parse("5173"),
+            Ok(spec("127.0.0.1", 5173, "localhost", 5173))
+        );
         for bad in [
             "",
-            "3000",
+            "x",
+            "65536",
+            "[::1]",
             "3000:localhost",
             "3000:localhost:",
             "3000::80",

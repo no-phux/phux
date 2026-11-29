@@ -3,7 +3,7 @@
 //! again by the client before it shows one.
 
 use phux_protocol::open_url::MAX_OPEN_URL_BYTES;
-use url::{Host, Url};
+use url::Url;
 
 /// An absolute `http` or `https` link with a host and no user name or
 /// password.
@@ -55,21 +55,6 @@ impl WebLink {
     #[must_use]
     pub fn host(&self) -> &str {
         self.0.host_str().unwrap_or_default()
-    }
-
-    /// The port of the loopback address a sign-in comes back to: the first
-    /// query value that is itself a link to this machine with a port.
-    #[must_use]
-    pub fn callback_port(&self) -> Option<u16> {
-        self.0.query_pairs().find_map(|(_, value)| {
-            let back = Url::parse(&value).ok()?;
-            let loopback = match back.host()? {
-                Host::Domain(name) => name == "localhost",
-                Host::Ipv4(ip) => ip.is_loopback(),
-                Host::Ipv6(ip) => ip.is_loopback(),
-            };
-            back.port().filter(|_| loopback)
-        })
     }
 }
 
@@ -133,20 +118,5 @@ mod tests {
             assert_eq!((link.as_str(), link.host()), (shown, host), "{raw:?}");
             assert_eq!(WebLink::parse(shown), Ok(link), "{shown:?} reads the same");
         }
-    }
-
-    #[test]
-    fn a_sign_in_that_comes_back_to_loopback_names_its_port() {
-        let port = |raw| WebLink::parse(raw).expect("parses").callback_port();
-        let back = "https://id.example/auth?client=x&redirect_uri=http%3A%2F%2Flocalhost%3A8085%2F";
-        assert_eq!(port(back), Some(8085));
-        assert_eq!(
-            port("https://id.example/?r=http://127.0.0.1:1455/cb"),
-            Some(1455)
-        );
-        assert_eq!(port("https://id.example/?r=http://[::1]:9/cb"), Some(9));
-        assert_eq!(port("https://id.example/?r=https://a.example:8085/"), None);
-        assert_eq!(port("https://id.example/?r=http://localhost/"), None);
-        assert_eq!(port("http://localhost:3000/"), None);
     }
 }

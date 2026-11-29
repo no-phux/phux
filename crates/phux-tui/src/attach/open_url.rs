@@ -11,6 +11,7 @@ use std::process::{Command, Stdio};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use phux_client::local_forward::LoopbackLink;
 use phux_config::open_url::WebLink;
 use phux_protocol::ResourceId;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
@@ -155,13 +156,7 @@ impl OpenUrlOverlay {
         let who = plain(&format!(
             "{pane} in {session} on {host} asks to open this link here:"
         ));
-        let note = link.callback_port().zip(remote).map(|(port, remote)| {
-            [
-                format!("It comes back to port {port} on this machine. To pass that on:"),
-                format!("phux forward -L {port}:localhost:{port} --remote {remote}"),
-            ]
-            .map(|line| plain(&line))
-        });
+        let note = remote.and_then(|remote| forward_note(&link, remote));
         Self {
             terminal,
             id,
@@ -330,6 +325,22 @@ impl RenderOverlay for OpenUrlOverlay {
     fn handle_paste(&mut self, _text: &str) {
         self.quiet.set(self.quiet.get().map(|_| Instant::now()));
     }
+}
+
+/// What reaching `link` from here takes when it names a port on this
+/// machine, which another machine's pane means as its own: the
+/// `phux forward` command that carries that port from `remote`.
+fn forward_note(link: &WebLink, remote: &str) -> Option<[String; 2]> {
+    let (port, why) = if let Some(back) = LoopbackLink::callback_in(link.as_str()) {
+        (back.port(), "It comes back to port")
+    } else {
+        (LoopbackLink::parse(link.as_str())?.port(), "It opens port")
+    };
+    let lines = [
+        format!("{why} {port} on this machine. To pass that on:"),
+        format!("phux forward -L {port} --remote {remote}"),
+    ];
+    Some(lines.map(|line| plain(&line)))
 }
 
 /// `text` without what could hide or reorder it: names come from the server.
