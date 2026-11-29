@@ -38,15 +38,10 @@ while [[ $# -gt 0 ]]; do
     shift
 done
 
-case "$OUT" in /*) ;; *) OUT="$INVOKE_CWD/$OUT" ;; esac
-OUT_PARENT="$(dirname -- "$OUT")"
-OUT_NAME="$(basename -- "$OUT")"
-mkdir -p "$OUT_PARENT"
-OUT_PARENT="$(CDPATH='' cd -- "$OUT_PARENT" && pwd)"
-DEST="$OUT_PARENT/$OUT_NAME"
-STAGE="$(mktemp -d "$OUT_PARENT/.${OUT_NAME}.staging.XXXXXX")"
-PREVIOUS=""
-OUT="$STAGE"
+# shellcheck source=packaging/build-mobile-ffi-common.sh
+source "$ROOT/packaging/build-mobile-ffi-common.sh"
+stage_artifacts
+trap cleanup_artifacts EXIT
 
 CRATE=phux-client-ffi
 FEATURES=uniffi
@@ -55,17 +50,6 @@ FEATURES=uniffi
 SO=libphux_client_ffi.so
 KT_REL="dev/phux/mobile/ffi/phux_client_ffi.kt"
 
-cleanup() {
-    [[ -z "$STAGE" ]] || rm -rf "$STAGE"
-    if [[ -n "$PREVIOUS" && ! -e "$DEST" ]]; then
-        mv "$PREVIOUS" "$DEST"
-    fi
-}
-trap cleanup EXIT
-
-die() { phux_error "$*"; exit 1; }
-step() { phux_info "$*"; }
-
 command -v zig >/dev/null || die "zig is required"
 command -v rustup >/dev/null || die "rustup is required"
 command -v cargo-ndk >/dev/null || die "cargo-ndk is required"
@@ -73,9 +57,7 @@ command -v jq >/dev/null || die "jq is required"
 command -v bun >/dev/null || die "bun is required"
 : "${ANDROID_NDK_HOME:?ANDROID_NDK_HOME is required}"
 
-METADATA="$(cargo metadata --locked --format-version 1)"
-TARGET_DIR="$(jq -r .target_directory <<<"$METADATA")"
-[[ -n "$TARGET_DIR" && "$TARGET_DIR" != null ]] || die "cargo metadata reported no target directory"
+TARGET_DIR="$(cargo_target_dir)"
 
 case "$(uname -s)" in
 Darwin) HOST_LIB="$TARGET_DIR/debug/libphux_client_ffi.dylib" ;;
@@ -114,9 +96,7 @@ for abi in arm64-v8a x86_64; do
     [[ -s "$OUT/jniLibs/$abi/$SO" ]] || die "missing $abi cdylib"
 done
 
-step "writing the design exports"
-bun tools/main.ts design-gen --check --mobile-out "$OUT/design"
-[[ -s "$OUT/design/manifest.json" ]] || die "design-gen wrote no design/manifest.json"
+write_design_exports
 
 step "writing provenance"
 phux_rev="$(git rev-parse HEAD)"
@@ -141,16 +121,7 @@ ndk_ver="$(basename "$ANDROID_NDK_HOME")"
     echo "archive_x86_64_sha256=$(shasum -a 256 "$OUT/jniLibs/x86_64/$SO" | awk '{print $1}')"
 } > "$OUT/provenance"
 
-if [[ -e "$DEST" ]]; then
-    PREVIOUS="${DEST}.previous.$$"
-    rm -rf "$PREVIOUS"
-    mv "$DEST" "$PREVIOUS"
-fi
-mv "$STAGE" "$DEST"
-STAGE=""
-rm -rf "$PREVIOUS"
-PREVIOUS=""
-OUT="$DEST"
+publish_artifacts
 
 phux_ok "build-mobile-ffi-android: wrote $OUT"
 phux_info "kotlin:     $OUT/kotlin/$KT_REL"
