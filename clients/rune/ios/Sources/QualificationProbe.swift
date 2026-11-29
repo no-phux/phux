@@ -15,8 +15,7 @@ private final class GlassSignalBox: @unchecked Sendable {
 // from launch arguments or connect to an arbitrary host filesystem socket.
 @MainActor
 final class QualificationProbe {
-    private enum ComposerStep: String { case open, edit, receipt }
-    private var composerStep = ComposerStep.open
+    private var composerStep = QualificationComposerStep.open
     private let composerMarker = QualificationEvidence.composerMarker
     weak var surface: RuneView?
     private let glassBox = GlassSignalBox()
@@ -230,11 +229,15 @@ final class QualificationProbe {
             recordProbe(report, input: input, afterAction: true)
             return
         }
-        guard try bridge.report(marker: composerMarker)["marker_seen"] as? Bool == false else {
+        let observation = try bridge.report(marker: composerMarker)
+        guard observation["marker_seen"] as? Bool == false else {
             failure("A terminal draft was delivered before Send."); return
         }
-        if queueControl("phone-compose-send", input: input, report: report) {
-            composerStep = .receipt
+        let next = composerStep.afterSend(inputReady: observation["input_ready"] as? Bool == true) {
+            queueControl("phone-compose-send", input: input, report: report)
+        }
+        if next != composerStep {
+            composerStep = next
             recordProbe(report, input: input, afterAction: true)
         }
     }
