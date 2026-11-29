@@ -132,6 +132,12 @@ impl AgentDetector {
         }
     }
 
+    /// Whether any manifest is loaded, so an agent can be identified at all
+    /// (`PHUX_AGENT_DETECT=0` loads none).
+    pub(crate) fn identifies_agents(&self) -> bool {
+        !self.rules.is_empty()
+    }
+
     /// The agent kind currently running, if any.
     pub(super) fn identified_kind(&self) -> Option<&str> {
         self.identified.as_ref().map(|agent| agent.kind.as_str())

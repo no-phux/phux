@@ -55,6 +55,7 @@ pub fn pane(
         icon: None,
         parent: None,
         unseen: None,
+        ports: None,
     }
 }
 

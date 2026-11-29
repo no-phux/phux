@@ -45,8 +45,9 @@ pub(super) struct RosterRecovery {
     /// the inventory while any pane's title animates.
     relabels: HashMap<ResourceId, Relabel>,
     /// Terminals whose `phux.ports/v1` a consumer asked to follow
-    /// ([`ControlPlane::follow_ports`]).
-    followed_ports: HashSet<ResourceId>,
+    /// ([`ControlPlane::follow_ports`]), each with whether an inventory has
+    /// listed it yet.
+    followed_ports: HashMap<ResourceId, bool>,
 }
 
 impl RosterRecovery {
@@ -56,7 +57,7 @@ impl RosterRecovery {
         if !terminal_id.is_local() && !key.federates() {
             return false;
         }
-        key != RosterKey::Ports || self.followed_ports.contains(terminal_id)
+        key != RosterKey::Ports || self.followed_ports.contains_key(terminal_id)
     }
 }
 
@@ -182,6 +183,14 @@ impl ControlPlane {
         // There is no unsubscribe frame. The server tears these down on detach;
         // keep only live inventory locally and tolerate an idempotent resubscribe.
         self.roster.subscribed.retain(|id| terminals.contains(id));
+        // A followed pane an inventory listed and no longer lists left without
+        // a close (a server restart), and its id may name another pane later.
+        // One not listed yet (followed straight after its spawn) is kept.
+        self.roster.followed_ports.retain(|id, listed| {
+            let present = terminals.contains(id);
+            *listed |= present;
+            present || !*listed
+        });
         for terminal_id in terminals {
             if self.roster.denied.contains(&terminal_id) {
                 continue;
@@ -213,16 +222,21 @@ impl ControlPlane {
 
     /// Start following `terminal_id`'s listening ports (`phux.ports/v1`):
     /// [`ControlPlane::listening_ports`] and [`Event::PortsChanged`] answer
-    /// for it from the next read on, across reconnects, until it closes.
+    /// for it from the next read on, across reconnects, until it closes or
+    /// an inventory that listed it stops listing it.
     ///
     /// Opt-in because each followed pane holds one more of the connection's
     /// bounded metadata subscriptions; follow the panes a consumer shows or
     /// forwards, not the whole fleet. A satellite pane's ports stay on its
     /// own server and are never followed through a hub.
     pub fn follow_ports(&mut self, terminal_id: &ResourceId) {
-        if !self.roster.followed_ports.insert(terminal_id.clone()) {
+        if self.roster.followed_ports.contains_key(terminal_id) {
             return;
         }
+        let listed = self.roster.subscribed.contains(terminal_id);
+        self.roster
+            .followed_ports
+            .insert(terminal_id.clone(), listed);
         // An inventoried terminal is already past its subscription pass.
         if self.roster.subscribed.contains(terminal_id)
             && self.roster.observes(terminal_id, RosterKey::Ports)

@@ -130,3 +130,24 @@ fn the_listening_ports_follow_the_record_and_survive_a_refresh() {
     metadata_changed(&mut plane, RESOURCE_PORTS_KEY, Some(br#"{"ports":[]}"#));
     assert_eq!(port(&plane), Some(Vec::new()), "listening on nothing");
 }
+
+/// A followed pane that leaves the inventory without a close (a server
+/// restart) is forgotten: the id coming back names another pane.
+#[test]
+fn a_followed_pane_that_leaves_the_inventory_is_forgotten() {
+    use phux_protocol::wire::frame::RESOURCE_PORTS_KEY;
+    let mut plane = settled();
+    plane.follow_ports(&terminal());
+    let _ = outbound(&mut plane);
+    let mut emptied = snapshot();
+    emptied.resources.clear();
+    let _ = refresh_after_settling(&mut plane, emptied);
+    let frames = refresh_after_settling(&mut plane, snapshot());
+    assert!(
+        !frames.iter().any(|frame| matches!(
+            frame,
+            FrameKind::SubscribeMetadata { key, .. } if key == RESOURCE_PORTS_KEY
+        )),
+        "{frames:?}"
+    );
+}
