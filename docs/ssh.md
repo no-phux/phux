@@ -239,7 +239,15 @@ as before), or a refusal to show. `list_forwards`, `stop_forward`, and
 `stop_all_forwards` manage the running ones, `take_forward_failures` drains
 what they could not carry after each wake, and `stop_connection` stops them
 all. Which links forward, which port they take, and every message are
-`phux_client_runtime::local_forward::open`'s, shared with Rune.
+`phux_client_runtime::local_forward::open`'s, shared with Rune. A forward
+lives in the app's process, so the app keeps itself running while one is in
+use (on Android, a foreground service): a browser that covers it lets the
+system freeze it, and the forward with it.
+
+A forward listens on this machine's loopback, so any program here can
+connect to it and reach that port on the server's machine as you, as with
+`ssh -L`. On a phone that includes every other app, past the sandbox that
+keeps apps apart. Stop forwards you no longer need.
 
 A forward needs a server with `[forward] tcp`, and each connection needs
 `input@global` there. Nothing is dialed until the page connects (a sign-in's

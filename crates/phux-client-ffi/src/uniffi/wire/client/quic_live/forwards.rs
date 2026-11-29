@@ -1,12 +1,14 @@
 //! A tapped `localhost` link over the phone's own QUIC connection: forwarded,
 //! reachable on this device at the link `open_link` returns, reused, listed,
-//! reported when nothing listens there, and stopped.
+//! reported when nothing listens there, and stopped, also by a listener
+//! from inside the wake that reported a failure.
 
 #![allow(clippy::unwrap_used, reason = "test assertions")]
 
 use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{OnceLock, Weak};
 
 use super::super::forwards::{WireForward, WireLinkOpening};
 use super::servers::QuicServer;
@@ -43,6 +45,52 @@ fn port_of(opening: &WireLinkOpening) -> u16 {
     authority.rsplit_once(':').unwrap().1.parse().unwrap()
 }
 
+/// A forward to a dev server that stopped after its link was forwarded: its
+/// local port, and the port it reaches. (It was serving here when tapped, so
+/// the forward took another port; on its own number the forward would reach
+/// itself through this machine's server.)
+fn stopped_dev_server(remote: &RemoteClient) -> (u16, u16) {
+    let stopped = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let silent = stopped.local_addr().unwrap().port();
+    let link = format!("http://127.0.0.1:{silent}/");
+    let quiet = port_of(&remote.open_link("local:1".into(), link));
+    assert_ne!(quiet, silent);
+    drop(stopped);
+    (quiet, silent)
+}
+
+/// A connection through `local` that the far end refuses.
+fn refused_through(local: u16) {
+    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, local)).unwrap();
+    stream.set_read_timeout(Some(DEADLINE)).unwrap();
+    let _ = stream.read(&mut [0; 1]);
+}
+
+fn held(remote: &RemoteClient) -> usize {
+    remote.forwarding.held()
+}
+
+fn eventually(what: &str, done: impl Fn() -> bool) {
+    let deadline = Instant::now() + DEADLINE;
+    while !done() {
+        assert!(Instant::now() < deadline, "timed out: {what}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A phone attached over QUIC, naming its server `mini`, with `listener`.
+fn attached(listener: Arc<dyn WireListener>) -> (QuicServer, Arc<RemoteClient>) {
+    let server = QuicServer::start();
+    let leaf = phux_server::transport::tls::cert_fingerprint(&server.cert()).expect("leaf");
+    let remote = RemoteClient::new(format!("quic://{}", server.addr), 80, 24, Some(leaf), None);
+    remote.set_machine_name(Some("mini".into()));
+    remote.set_listener(listener);
+    remote.connect().expect("connect");
+    remote.attach_session(SESSION.to_owned());
+    wait_for(&remote, |remote| remote.status() == WireStatus::Attached);
+    (server, remote)
+}
+
 struct Wakes(AtomicUsize);
 
 impl WireListener for Wakes {
@@ -53,15 +101,8 @@ impl WireListener for Wakes {
 
 #[test]
 fn a_tapped_localhost_link_is_forwarded_reused_reported_and_stopped() {
-    let server = QuicServer::start();
-    let leaf = phux_server::transport::tls::cert_fingerprint(&server.cert()).expect("leaf");
-    let remote = RemoteClient::new(format!("quic://{}", server.addr), 80, 24, Some(leaf), None);
-    remote.set_machine_name(Some("mini".into()));
     let wakes = Arc::new(Wakes(AtomicUsize::new(0)));
-    remote.set_listener(wakes.clone());
-    remote.connect().expect("connect");
-    remote.attach_session(SESSION.to_owned());
-    wait_for(&remote, |remote| remote.status() == WireStatus::Attached);
+    let (_server, remote) = attached(wakes.clone());
 
     // The server shares this machine, so the dev server's own port is taken
     // here: a page forwards on another one, and a sign-in, which must come
@@ -96,31 +137,19 @@ fn a_tapped_localhost_link_is_forwarded_reused_reported_and_stopped() {
     );
     assert_eq!(remote.list_forwards().len(), 1, "nothing started for it");
 
-    // A dev server that stopped after its link was forwarded: the first
-    // connection through says so, once, and wakes the app to drain it. (It
-    // was serving here when tapped, so the forward took another port; on
-    // its own number the forward would reach itself through this machine's
-    // server.)
-    let stopped = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let silent = stopped.local_addr().unwrap().port();
-    let quiet = port_of(&remote.open_link("local:1".into(), format!("http://127.0.0.1:{silent}/")));
-    assert_ne!(quiet, silent);
-    drop(stopped);
-    // A drain re-arms the wake, as the app's own does on each one.
-    let _ = remote.take_publication();
+    // The first connection to a stopped dev server says so, once. A wake
+    // still pending when it lands cannot announce it, so the app's next
+    // drain wakes it again, whichever it drains first.
+    let (quiet, silent) = stopped_dev_server(&remote);
+    remote.runtime_client().unwrap().wake();
+    refused_through(quiet);
+    eventually("a held failure", || held(&remote) == 1);
     let before = wakes.0.load(Ordering::SeqCst);
-    let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, quiet)).unwrap();
-    stream.set_read_timeout(Some(DEADLINE)).unwrap();
-    let _ = stream.read(&mut [0; 1]);
-    let deadline = Instant::now() + DEADLINE;
-    let failures = loop {
-        let failures = remote.take_forward_failures();
-        if !failures.is_empty() {
-            break failures;
-        }
-        assert!(Instant::now() < deadline, "no failure reported");
-        thread::sleep(Duration::from_millis(20));
-    };
+    let _ = remote.take_publication();
+    eventually("a wake for the held failure", || {
+        wakes.0.load(Ordering::SeqCst) > before
+    });
+    let failures = remote.take_forward_failures();
     assert_eq!(failures.len(), 1, "{failures:?}");
     assert_eq!(failures[0].remote_port, silent);
     assert!(
@@ -129,10 +158,7 @@ fn a_tapped_localhost_link_is_forwarded_reused_reported_and_stopped() {
             .starts_with(&format!("Couldn't reach localhost:{silent} on mini")),
         "{failures:?}"
     );
-    assert!(
-        wakes.0.load(Ordering::SeqCst) > before,
-        "the failure woke the app"
-    );
+    assert!(remote.take_forward_failures().is_empty(), "drained");
 
     assert!(remote.stop_forward(quiet));
     assert!(!remote.stop_forward(quiet), "already stopped");
@@ -144,8 +170,77 @@ fn a_tapped_localhost_link_is_forwarded_reused_reported_and_stopped() {
         "its port is closed"
     );
 
-    // A new tap starts again; closing the connection stops it.
+    // Stopping forgets what the stopped forwards could not carry.
+    let (quiet, _) = stopped_dev_server(&remote);
+    refused_through(quiet);
+    eventually("a held failure", || held(&remote) == 1);
+    remote.stop_all_forwards();
+    assert!(remote.take_forward_failures().is_empty());
+
+    // A new tap starts again; closing the connection stops it for good.
     port_of(&remote.open_link("local:1".into(), format!("http://localhost:{port}/")));
     remote.stop_connection();
     assert!(remote.list_forwards().is_empty());
+    let WireLinkOpening::Refused { message } =
+        remote.open_link("local:1".into(), format!("http://localhost:{port}/"))
+    else {
+        panic!("a closed client forwarded");
+    };
+    assert!(message.starts_with("Not connected to mini"), "{message}");
+    assert!(
+        remote.list_forwards().is_empty(),
+        "nothing started after close"
+    );
+}
+
+/// An app's listener: each wake drains, and the one a failure delivers
+/// closes the connection, as an app might when told a forward broke. Says
+/// which thread woke it.
+#[derive(Default)]
+struct Closer {
+    remote: OnceLock<Weak<RemoteClient>>,
+    woken_on: Mutex<Vec<String>>,
+    /// Closing wakes the listener again on this thread; close once.
+    closed: std::sync::atomic::AtomicBool,
+}
+
+impl WireListener for Closer {
+    fn on_wire_activity(&self) {
+        let here = thread::current().name().unwrap_or_default().to_owned();
+        let notice = here == "phux-forward-notice";
+        self.woken_on.lock().unwrap().push(here);
+        let Some(remote) = self.remote.get().and_then(Weak::upgrade) else {
+            return;
+        };
+        let _ = remote.take_publication();
+        if notice && !self.closed.swap(true, Ordering::SeqCst) {
+            remote.stop_connection();
+        }
+    }
+}
+
+#[test]
+fn a_listener_that_stops_forwards_from_a_failures_wake_does_not_wait_for_itself() {
+    let closer = Arc::new(Closer::default());
+    let (_server, remote) = attached(closer.clone());
+    closer.remote.set(Arc::downgrade(&remote)).unwrap();
+    let (quiet, _) = stopped_dev_server(&remote);
+    let _ = remote.take_publication();
+    refused_through(quiet);
+    eventually("the wake closed the connection", || {
+        remote.list_forwards().is_empty()
+    });
+    let woken_on = closer.woken_on.lock().unwrap().clone();
+    assert!(
+        woken_on.iter().all(|name| name != "phux-local-forward"),
+        "the host was called on the forwards' thread: {woken_on:?}"
+    );
+    assert!(
+        woken_on.iter().any(|name| name == "phux-forward-notice"),
+        "{woken_on:?}"
+    );
+    assert!(matches!(
+        remote.open_link("local:1".into(), "http://localhost:5173/".into()),
+        WireLinkOpening::Refused { .. }
+    ));
 }

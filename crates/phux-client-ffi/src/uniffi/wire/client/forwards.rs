@@ -6,8 +6,14 @@
 //! makes: which links forward, which port they take, what opens, and every
 //! refusal's words. This layer owns the forwards' lifetime and lowers their
 //! reports.
+//!
+//! The host is never called on the forwards' own thread: a failure crosses
+//! to a notice thread that queues it and wakes the listener, so a listener
+//! that stops the forwards never waits for the thread it runs on.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 
 use phux_client_runtime::control::forward::ForwardError;
 use phux_client_runtime::local_forward::open::{broken, out_of_reach, refusal};
@@ -21,9 +27,12 @@ const FAILURES_HELD: usize = 32;
 /// What to do with a tapped link.
 #[derive(uniffi::Enum, Clone, Debug, PartialEq, Eq)]
 pub enum WireLinkOpening {
-    /// Its port is forwarded: open `url`, on this device, in the app's own
-    /// browser (a system browser that covers the app suspends it, and the
-    /// forward with it).
+    /// Its port is forwarded: open `url`, on this device, in a browser
+    /// inside the app. The forward lives in this process, so the app must
+    /// stay running while the page is in use: a browser that covers the app
+    /// (Android Custom Tabs, another app) lets the system freeze or end it,
+    /// and the forward with it. On Android hold a foreground service while
+    /// forwards run.
     Open { url: String },
     /// Not a link to the server's machine: open it as any other link.
     NotLoopback,
@@ -52,23 +61,73 @@ pub struct WireForwardFailure {
     pub message: String,
 }
 
+/// Failures a notice thread queued, oldest first.
+type Failures = Arc<Mutex<VecDeque<Failure>>>;
+
 /// This client's forwards and what they could not carry.
 #[derive(Default)]
 pub(super) struct Forwarding {
-    /// Started by the first forwarded link, stopped by `stop_connection`
-    /// and by dropping the client.
-    running: Mutex<Option<LocalForwards>>,
-    /// Shared with the forwards' thread, which reports into it.
-    failures: Arc<Mutex<VecDeque<Failure>>>,
+    /// Started by the first forwarded link, stopped by `stop_all_forwards`,
+    /// `stop_connection`, and dropping the client.
+    running: Mutex<Option<Running>>,
     /// What notices call the server's machine; unset, the endpoint's host.
     machine: Mutex<Option<String>>,
+    /// Set by `stop_connection`: no forward starts after it.
+    closed: AtomicBool,
+}
+
+/// The forwards and the failures reported from them; dropped together, so a
+/// stop forgets what the stopped forwards could not carry.
+struct Running {
+    forwards: LocalForwards,
+    failures: Failures,
+    /// The notice thread's queue.
+    notices: mpsc::Sender<Notice>,
+}
+
+/// What the notice thread is told.
+enum Notice {
+    /// A forward could not carry a connection: queue it and wake.
+    Failed(Failure),
+    /// A drain re-armed the wake while failures are still held: wake.
+    Rewake,
 }
 
 impl Forwarding {
-    /// Stop every forward, closing what each carries.
+    /// Stop every forward, closing what each carries, and forget their
+    /// failures.
     pub(super) fn stop(&self) {
         let stopped = self.running.lock().unwrap().take();
         drop(stopped);
+    }
+
+    /// Stop every forward for good: the connection is closing.
+    pub(super) fn close(&self) {
+        self.closed.store(true, Ordering::Release);
+        self.stop();
+    }
+
+    /// Failures queued and not yet drained.
+    #[cfg(test)]
+    pub(super) fn held(&self) -> usize {
+        let running = self.running.lock().unwrap();
+        running
+            .as_ref()
+            .map_or(0, |running| running.failures.lock().unwrap().len())
+    }
+
+    /// Wake again, from the notice thread, for failures still held after a
+    /// drain re-armed the wake: one queued while an earlier wake was
+    /// pending could not announce itself. Never on the caller's thread,
+    /// which is the host's own, draining.
+    pub(super) fn rewake(&self) {
+        let running = self.running.lock().unwrap();
+        let Some(running) = running.as_ref() else {
+            return;
+        };
+        if !running.failures.lock().unwrap().is_empty() {
+            let _ = running.notices.send(Notice::Rewake);
+        }
     }
 }
 
@@ -81,6 +140,10 @@ impl RemoteClient {
     /// does a sign-in whose `redirect_uri` comes back to a `localhost` port,
     /// on exactly that number. The next tap reuses the forward. Blocks only
     /// to bind a local port.
+    ///
+    /// A forward listens on this device's loopback: any app here can connect
+    /// to it and reach that port on the server's machine as this user, past
+    /// the sandbox between apps. Stop forwards that are no longer needed.
     pub fn open_link(&self, terminal_id: String, url: String) -> WireLinkOpening {
         let Some(open) = Open::asked(&url) else {
             return WireLinkOpening::NotLoopback;
@@ -97,10 +160,11 @@ impl RemoteClient {
     /// Every running forward, oldest first.
     pub fn list_forwards(&self) -> Vec<WireForward> {
         let running = self.forwarding.running.lock().unwrap();
-        let Some(forwards) = running.as_ref() else {
+        let Some(running) = running.as_ref() else {
             return Vec::new();
         };
-        forwards
+        running
+            .forwards
             .list()
             .into_iter()
             .map(|forward| WireForward {
@@ -115,7 +179,7 @@ impl RemoteClient {
     /// there.
     pub fn stop_forward(&self, local_port: u16) -> bool {
         let running = self.forwarding.running.lock().unwrap();
-        let Some(forwards) = running.as_ref() else {
+        let Some(forwards) = running.as_ref().map(|running| &running.forwards) else {
             return false;
         };
         let local = forwards
@@ -125,18 +189,25 @@ impl RemoteClient {
         local.is_some_and(|forward| forwards.close(forward.local))
     }
 
-    /// Stop every forward. `stop_connection` does too.
+    /// Stop every forward, and forget what they could not carry.
+    /// `stop_connection` does too. Any app on this device can connect to a
+    /// forward's local port, so stop forwards that are no longer needed.
     pub fn stop_all_forwards(&self) {
         self.forwarding.stop();
     }
 
     /// Drain what running forwards could not carry since the last call,
     /// oldest first. A failure wakes the listener like any other activity,
-    /// so drain this beside `take_publication` on each wake. The same
+    /// never on the forwards' own thread, so drain this beside
+    /// `take_publication` on each wake, in either order: a failure that
+    /// lands while a wake is pending wakes again after the next
+    /// `take_publication` or `take_events`. The same
     /// failure again is reported once until a connection gets through. A
     /// lost phux connection is not one: the status says so.
     pub fn take_forward_failures(&self) -> Vec<WireForwardFailure> {
-        let failures: Vec<Failure> = self.forwarding.failures.lock().unwrap().drain(..).collect();
+        let failures: Vec<Failure> = (self.forwarding.running.lock().unwrap().as_ref())
+            .map(|running| running.failures.lock().unwrap().drain(..).collect())
+            .unwrap_or_default();
         let machine = self.machine_name();
         failures
             .iter()
@@ -164,34 +235,37 @@ impl RemoteClient {
             return Err(why);
         }
         let mut running = self.forwarding.running.lock().unwrap();
-        let forwards = match running.take() {
-            Some(forwards) => forwards,
+        if self.forwarding.closed.load(Ordering::Acquire) {
+            let closed = EnsureError::Forward(ForwardError::NotConnected);
+            return Err(refusal(&machine, open.port(), &closed));
+        }
+        let started = match running.take() {
+            Some(started) => started,
             None => self.start_forwards(&machine, open)?,
         };
-        open.forward(running.insert(forwards), &machine)
+        open.forward(&running.insert(started).forwards, &machine)
     }
 
-    /// The forwards over this client's connection, reporting into
-    /// [`Forwarding::failures`] and waking the listener.
-    fn start_forwards(&self, machine: &str, open: &Open) -> Result<LocalForwards, String> {
+    /// The forwards over this client's connection, with a notice thread
+    /// that queues their failures and wakes the listener.
+    fn start_forwards(&self, machine: &str, open: &Open) -> Result<Running, String> {
         let not_connected = EnsureError::Forward(ForwardError::NotConnected);
         let client = self
             .runtime_client()
             .ok_or_else(|| refusal(machine, open.port(), &not_connected))?;
-        let failures = Arc::clone(&self.forwarding.failures);
-        let waker = client.clone();
+        let failures = Failures::default();
+        let cannot = |error: std::io::Error| format!("Couldn't start forwarding ports: {error}");
+        let notices = notice_thread(&client, &failures).map_err(cannot)?;
+        let reports = notices.clone();
         let report: Report = Arc::new(move |failure| {
-            {
-                let mut failures = failures.lock().unwrap();
-                if failures.len() == FAILURES_HELD {
-                    failures.pop_front();
-                }
-                failures.push_back(failure);
-            }
-            waker.wake();
+            let _ = reports.send(Notice::Failed(failure));
         });
-        LocalForwards::new(client, report)
-            .map_err(|error| format!("Couldn't start forwarding ports: {error}"))
+        let forwards = LocalForwards::new(client, report).map_err(cannot)?;
+        Ok(Running {
+            forwards,
+            failures,
+            notices,
+        })
     }
 
     fn machine_name(&self) -> String {
@@ -205,6 +279,35 @@ impl RemoteClient {
             .or_else(|| endpoint_host(&self.url))
             .unwrap_or_else(|| self.url.clone())
     }
+}
+
+/// Start the thread that queues each failure in `failures` and wakes
+/// `client`'s listener, so the host is never called on the forwards' own
+/// thread. It ends once every sender, the forwards' report and [`Running`]'s,
+/// is gone.
+fn notice_thread(client: &Client, failures: &Failures) -> std::io::Result<mpsc::Sender<Notice>> {
+    let (send, received) = mpsc::channel::<Notice>();
+    let (client, failures) = (client.clone(), Arc::clone(failures));
+    std::thread::Builder::new()
+        .name("phux-forward-notice".to_owned())
+        .spawn(move || {
+            for notice in received {
+                if let Notice::Failed(failure) = notice {
+                    hold(&failures, failure);
+                }
+                client.wake();
+            }
+        })?;
+    Ok(send)
+}
+
+/// Queue `failure`, dropping the oldest past [`FAILURES_HELD`].
+fn hold(failures: &Failures, failure: Failure) {
+    let mut failures = failures.lock().unwrap();
+    if failures.len() == FAILURES_HELD {
+        failures.pop_front();
+    }
+    failures.push_back(failure);
 }
 
 /// The host `endpoint` dials, as written: never its token or path.

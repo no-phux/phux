@@ -188,7 +188,7 @@ impl RemoteClient {
 
     /// Close the connection and stop every forward over it.
     pub fn stop_connection(&self) {
-        self.forwarding.stop();
+        self.forwarding.close();
         if let Some(client) = self.runtime_client() {
             client.close();
         }
@@ -242,7 +242,7 @@ impl RemoteClient {
 }
 impl Drop for RemoteClient {
     fn drop(&mut self) {
-        self.forwarding.stop();
+        self.forwarding.close();
         if let Some(client) = self.client.get_mut().unwrap().take() {
             client.close();
         }
