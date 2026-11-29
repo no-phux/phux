@@ -302,8 +302,9 @@ pub const RESOURCE_CONTROLLER_KEY: &str = "phux.controller/v1";
 /// one entry per bound `(family, address, port)`, sorted by port and capped
 /// at 64. Sampled with the pane's foreground process (at most every few
 /// seconds), rewritten only when the list changes, and `[]` once the pane's
-/// process exits. Absent until the first sample, and on a platform the
-/// server cannot ask. Clients must not set or delete it.
+/// process exits. Absent until the first sample, on a platform the server
+/// cannot ask, and once the pane's processes stop being readable. Clients
+/// must not set or delete it.
 pub const RESOURCE_PORTS_KEY: &str = "phux.ports/v1";
 
 /// Server-owned global index of OSC 7577 program-resume records.

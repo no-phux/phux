@@ -377,6 +377,24 @@ impl Client {
         self.inner.with(|control| control.set_terminal_theme(theme));
     }
 
+    /// Follow the terminal's listening ports; see
+    /// [`crate::control::ControlPlane::follow_ports`].
+    pub fn follow_ports(&self, terminal_id: &ResourceId) {
+        self.inner.with(|control| control.follow_ports(terminal_id));
+    }
+
+    /// The followed terminal's listening ports; see
+    /// [`crate::control::ControlPlane::listening_ports`].
+    #[must_use]
+    pub fn listening_ports(
+        &self,
+        terminal_id: &ResourceId,
+    ) -> Option<Vec<crate::control::ListeningPort>> {
+        lock(&self.inner.control)
+            .listening_ports(terminal_id)
+            .map(<[_]>::to_vec)
+    }
+
     /// Release the terminal's input lease; see
     /// [`crate::control::ControlPlane::release_input`].
     #[must_use]

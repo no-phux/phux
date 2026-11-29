@@ -76,6 +76,8 @@ fn identify_recheck() -> Duration {
 /// gone, so briefly handing the terminal to a pager or build does not
 /// withdraw its badge.
 const VACANT_CONFIRMATIONS: u8 = 2;
+/// Consecutive unanswered port samples before the list is withdrawn.
+const PORTS_UNANSWERED_CONFIRMATIONS: u8 = 2;
 /// A freshly spawned pane is polled harder for this long.
 const IDENTIFY_ACQUIRE_WINDOW: Duration = Duration::from_millis(1500);
 /// How long a hook that beat the first identity poll stays applicable.
@@ -188,8 +190,11 @@ pub(crate) struct AgentDetector {
     /// The pane-occupant record, edge-filtered on its own.
     pub(crate) occupant: Edge<identify::PaneOccupant>,
     /// The ports the pane's process tree listens on, sampled with each
-    /// full identity recheck and edge-filtered on their own.
-    pub(crate) ports: Edge<phux_core::process::PortsRecord>,
+    /// full identity recheck and edge-filtered on their own. `None` is a
+    /// confirmed "cannot tell", which clears a list that would go stale.
+    pub(crate) ports: Edge<Option<phux_core::process::PortsRecord>>,
+    /// Consecutive port samples with no answer; see [`Self::observe_ports`].
+    ports_unanswered: u8,
     /// Latest hook edge received just before process identity resolved.
     pending_hook: Option<(DetectedState, Instant)>,
     /// Which evidence rung wrote [`Self::published`]. Only the hook and

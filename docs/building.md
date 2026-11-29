@@ -187,17 +187,28 @@ One entry per bound `(family, address, port)`, sorted by port, at most 64:
 `[::]:3000` and `0.0.0.0:3000` are two entries, and workers sharing one
 socket are one, naming the lowest `pid`. `address` tells loopback only
 (`127.0.0.1`, `::1`) from every interface (`0.0.0.0`, `::`). `[]` is a tree
-listening on nothing; `null` is no answer yet, an older server, or a server
-on a platform other than Linux and macOS. The server samples with the
-pane's foreground process, so a new listener shows within about five
+listening on nothing. `null` is no answer: not sampled yet, an older
+server, a platform other than Linux and macOS, or a pane whose processes
+the server can no longer read (an `exec sudo`). The server samples with
+the pane's foreground process, so a new listener shows within about five
 seconds; the list is `[]` once the pane's process exits.
+
+The list can be up to five seconds old, so `pid` names a process that may
+have exited since, and its number may already belong to another. Use it
+to tell entries apart, never to signal a process.
 
 `phux watch` emits `ports_changed` with the whole list
 (`{"event":"ports_changed","terminal":"@3","ports":[...]}`) each time it
 changes. Like `controller_changed` it is a level, not a journaled event, so
-`--after` does not replay it: read `resource show` for the current list. The
-record is the server-owned `phux.ports/v1` Terminal key; client runtimes
-keep it as `PaneDescriptor::ports` (`ControlPlane::listening_ports`).
+`--after` does not replay it: read `resource show` for the current list.
+A server-wide watch holds three metadata subscriptions per pane (agent,
+controller, ports) of the connection's 512.
+
+The record is the server-owned `phux.ports/v1` Terminal key. A client
+runtime follows it only for the panes it asks about
+(`ControlPlane::follow_ports`, then `listening_ports` and
+`PaneDescriptor::ports`), since each followed pane holds one of those
+subscriptions.
 
 ## Host checklist
 

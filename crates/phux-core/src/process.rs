@@ -185,8 +185,10 @@ pub struct ListeningPort {
     /// The socket's family. A v4-mapped address on an IPv6 socket keeps
     /// `ipv6`, so this is not always the address's own family.
     pub family: PortFamily,
-    /// A process in the tree that holds the socket (the lowest pid when
-    /// several share it).
+    /// A process in the tree that held the socket when sampled (the lowest
+    /// pid when several share it). The sample may be seconds old, so the
+    /// pid may have exited or been reused: tell entries apart with it,
+    /// never signal it.
     pub pid: i32,
 }
 

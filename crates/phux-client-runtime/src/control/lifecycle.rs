@@ -163,7 +163,8 @@ impl ControlPlane {
     }
 
     /// The TCP ports `terminal_id`'s process tree listens on, kept current
-    /// by its `phux.ports/v1` subscription ([`Topology::listening_ports`]).
+    /// by its `phux.ports/v1` subscription ([`Topology::listening_ports`]);
+    /// `None` until [`Self::follow_ports`] asked for it and the read landed.
     #[must_use]
     pub fn listening_ports(
         &self,

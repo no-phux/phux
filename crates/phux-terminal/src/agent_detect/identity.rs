@@ -8,8 +8,8 @@ use tracing::trace;
 
 use super::rules::RuleSet;
 use super::{
-    AgentDetector, DetectOutcome, IDENTIFY_ACQUIRE_POLL, IDENTIFY_ACQUIRE_WINDOW, identify,
-    identify_recheck,
+    AgentDetector, DetectOutcome, IDENTIFY_ACQUIRE_POLL, IDENTIFY_ACQUIRE_WINDOW,
+    PORTS_UNANSWERED_CONFIRMATIONS, identify, identify_recheck,
 };
 #[cfg(doc)]
 use super::{STARTUP_GRACE, VACANT_CONFIRMATIONS};
@@ -94,10 +94,25 @@ impl AgentDetector {
             self.occupant.observe(occupant);
         }
         // The ports ride the same cadence: a full recheck, never a tick.
-        if let Some(ports) = self.identity.listening_ports(pane_child_pid) {
-            self.ports.observe(ports);
-        }
+        let ports = self.identity.listening_ports(pane_child_pid);
+        self.observe_ports(ports);
         self.apply_identity(now, found)
+    }
+
+    /// Offer a port sample. A failed query is held once (a root caught
+    /// mid-`exec`), and a second in a row is published as "cannot tell",
+    /// so a root that turned unreadable (an `exec sudo`) never leaves its
+    /// last list standing.
+    fn observe_ports(&mut self, answer: Option<PortsRecord>) {
+        if answer.is_some() {
+            self.ports_unanswered = 0;
+        } else {
+            self.ports_unanswered = self.ports_unanswered.saturating_add(1);
+            if self.ports_unanswered < PORTS_UNANSWERED_CONFIRMATIONS {
+                return;
+            }
+        }
+        self.ports.observe(answer);
     }
 
     /// The manifest's name for `kind`, or the slug itself.

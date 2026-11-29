@@ -398,7 +398,7 @@ async fn the_icon_rides_the_occupant_record() {
 }
 
 /// The detector's port samples become the `phux.ports/v1` record, an empty
-/// list included.
+/// list included, and "cannot tell" deletes it.
 #[tokio::test(flavor = "current_thread")]
 async fn port_samples_become_the_ports_record() {
     use phux_core::process::{ListeningPort, PortFamily, PortsRecord};
@@ -426,15 +426,17 @@ async fn port_samples_become_the_ports_record() {
             family: PortFamily::Ipv4,
             pid: 42,
         }]);
-        send(AgentDetectEvent::Ports(dev_server)).await;
+        send(AgentDetectEvent::Ports(Some(dev_server))).await;
         assert_eq!(
             record(),
             Some(serde_json::json!({"ports": [
                 {"port": 5173, "address": "127.0.0.1", "family": "ipv4", "pid": 42}
             ]}))
         );
-        send(AgentDetectEvent::Ports(PortsRecord::default())).await;
+        send(AgentDetectEvent::Ports(Some(PortsRecord::default()))).await;
         assert_eq!(record(), Some(serde_json::json!({"ports": []})));
+        send(AgentDetectEvent::Ports(None)).await;
+        assert_eq!(record(), None, "no answer withdraws the list");
     })
     .await;
 }

@@ -30,8 +30,9 @@ pub enum AgentDetectEvent {
     Retract,
     /// The icon a program set over OSC 1337 `phux_icon`; `None` clears it.
     Icon(Option<String>),
-    /// The TCP ports the pane's process tree listens on changed.
-    Ports(phux_core::process::PortsRecord),
+    /// The TCP ports the pane's process tree listens on changed; `None`
+    /// once they can no longer be read.
+    Ports(Option<phux_core::process::PortsRecord>),
 }
 /// A desktop notification a program asked for (OSC 9 or OSC 777), as lossy
 /// UTF-8. The server decides whether it becomes the pane's note.

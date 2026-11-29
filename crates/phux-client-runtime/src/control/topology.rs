@@ -99,7 +99,8 @@ pub struct PaneDescriptor {
     /// marks.
     pub unseen: Option<phux_protocol::wire::frame::PaneUnseen>,
     /// The TCP ports its process tree listens on (`phux.ports/v1`); `None`
-    /// until read, when the server has no answer, and for a satellite pane.
+    /// unless followed (`ControlPlane::follow_ports`), until read, when the
+    /// server has no answer, and for a satellite pane.
     pub ports: Option<Vec<phux_core::process::ListeningPort>>,
 }
 
@@ -337,8 +338,9 @@ impl Topology {
 
     /// The TCP ports `terminal_id`'s process tree listens on, sorted by
     /// port: what `phux forward` and a client's link handling look up.
-    /// `None` for an unknown pane, before the record is read, and when the
-    /// server has no answer; an empty slice is a tree listening on nothing.
+    /// `None` for an unknown or unfollowed pane (`ControlPlane::follow_ports`),
+    /// before the record is read, and when the server has no answer; an
+    /// empty slice is a tree listening on nothing.
     #[must_use]
     pub fn listening_ports(
         &self,

@@ -59,8 +59,14 @@ pub(crate) fn spawn_agent_state_drain(
                         publish_occupant(s, &scope, occupant.as_ref(), icon.as_ref());
                         None
                     }
-                    AgentDetectEvent::Ports(ports) => {
+                    AgentDetectEvent::Ports(Some(ports)) => {
                         publish_ports(s, &scope, &ports);
+                        None
+                    }
+                    // No answer any more: withdraw the list, never keep
+                    // one that may be stale.
+                    AgentDetectEvent::Ports(None) => {
+                        s.metadata_delete(&scope, phux_protocol::wire::frame::RESOURCE_PORTS_KEY);
                         None
                     }
                     AgentDetectEvent::Retract => {

@@ -387,8 +387,8 @@ pub(crate) enum ResourceAction {
     /// the route it connected by, and whether that route is remote. It is
     /// `null` when nobody has typed or that connection has closed. `ports`
     /// lists the TCP ports the pane's processes listen on (`port`,
-    /// `address`, `family`, `pid`); it is `null` before the server has
-    /// sampled them.
+    /// `address`, `family`, `pid`); it is `null` when the server cannot
+    /// tell. Its `pid` may be seconds stale: never signal it.
     Show {
         #[usage(flatten)]
         json: JsonOpt,

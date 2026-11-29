@@ -85,6 +85,7 @@ impl AgentDetector {
             current: None,
             occupant: Edge::default(),
             ports: Edge::default(),
+            ports_unanswered: 0,
             pending_hook: None,
             published_source: phux_agent_session::state::EvidenceSource::Screen,
             live_session: None,

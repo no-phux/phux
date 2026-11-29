@@ -276,8 +276,10 @@ pub enum Event {
         running: bool,
     },
     /// The TCP ports the terminal's process tree listens on, from the
-    /// server-owned `phux.ports/v1` record, read once subscribed and again
-    /// on every change. Also kept on [`crate::control::PaneDescriptor::ports`].
+    /// server-owned `phux.ports/v1` record, for a terminal followed with
+    /// [`crate::control::ControlPlane::follow_ports`]: read once subscribed
+    /// and again on every change. Also kept on
+    /// [`crate::control::PaneDescriptor::ports`].
     PortsChanged {
         /// The terminal.
         terminal_id: ResourceId,

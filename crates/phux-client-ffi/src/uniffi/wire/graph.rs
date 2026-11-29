@@ -141,7 +141,8 @@ pub struct PaneDescriptor {
     #[uniffi(default)]
     pub label: String,
     /// The TCP ports its process tree listens on, sorted by port; `None`
-    /// until read, when the server has no answer, and for a satellite pane.
+    /// unless followed (`follow_ports`), until read, when the server has no
+    /// answer, and for a satellite pane.
     #[uniffi(default)]
     pub ports: Option<Vec<ListeningPortDescriptor>>,
 }

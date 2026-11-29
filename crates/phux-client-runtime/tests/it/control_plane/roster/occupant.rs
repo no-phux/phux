@@ -79,12 +79,36 @@ fn the_unseen_mark_survives_a_refresh() {
     assert_eq!(unseen(&plane), Some(PaneUnseen::Seen));
 }
 
-/// `phux.ports/v1` is the pane's listening ports: kept on its descriptor
-/// through a refresh, announced, and readable through the accessor.
+/// `phux.ports/v1` is the pane's listening ports, once a consumer follows
+/// them: kept on its descriptor through a refresh, announced, and readable
+/// through the accessor.
 #[test]
 fn the_listening_ports_follow_the_record_and_survive_a_refresh() {
     use phux_protocol::wire::frame::RESOURCE_PORTS_KEY;
     let mut plane = settled();
+    assert!(
+        !refresh_after_settling(&mut plane, with_second_pane())
+            .iter()
+            .any(|frame| matches!(
+                frame,
+                FrameKind::SubscribeMetadata { key, .. } if key == RESOURCE_PORTS_KEY
+            )),
+        "nobody asked: a new pane's ports cost no subscription"
+    );
+    plane.follow_ports(&terminal());
+    let frames = outbound(&mut plane);
+    assert!(
+        matches!(
+            frames.as_slice(),
+            [
+                FrameKind::SubscribeMetadata { key: subscribed, .. },
+                FrameKind::GetMetadata { key: read, .. },
+            ] if subscribed == RESOURCE_PORTS_KEY && read == RESOURCE_PORTS_KEY
+        ),
+        "following an inventoried pane subscribes and reads it now: {frames:?}"
+    );
+    plane.follow_ports(&terminal());
+    assert!(outbound(&mut plane).is_empty(), "following twice is once");
     assert_eq!(plane.listening_ports(&terminal()), None, "not read yet");
     let record = br#"{"ports":[{"port":5173,"address":"127.0.0.1","family":"ipv4","pid":9}]}"#;
     metadata_changed(&mut plane, RESOURCE_PORTS_KEY, Some(record));

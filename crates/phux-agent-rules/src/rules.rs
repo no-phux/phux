@@ -35,7 +35,8 @@ const BUILTIN_MANIFESTS: [(&str, &str); 12] = [
     ("aider", include_str!("../rules/aider.toml")),
 ];
 
-/// `PHUX_AGENT_DETECT=0` disables the detector (an empty rule set).
+/// `PHUX_AGENT_DETECT=0` turns agent identification off (an empty rule set);
+/// the pane's foreground and ports are still sampled.
 const ENV_DETECT: &str = "PHUX_AGENT_DETECT";
 
 /// Directory of `*.toml` manifests overriding or extending the built-ins.

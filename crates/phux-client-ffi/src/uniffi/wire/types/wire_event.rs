@@ -179,7 +179,7 @@ pub enum WireEvent {
     /// the pane, so the pane's `PaneDescriptor.label` may have moved too.
     BackgroundWork { terminal_id: String, running: bool },
     /// The TCP ports the pane's process tree listens on: the server-owned
-    /// `phux.ports/v1` record, read on attach and followed live. `None` is
+    /// `phux.ports/v1` record, for a pane followed with `follow_ports`. `None` is
     /// no answer (no sample yet, a platform the server cannot ask, an older
     /// server); the pane's `PaneDescriptor.ports` holds the same list.
     PortsChanged {

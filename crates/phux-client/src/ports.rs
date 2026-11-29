@@ -11,6 +11,7 @@ use phux_protocol::wire::frame::Scope;
 
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
+use crate::state::Degradation;
 
 /// The listening sockets in a `phux.ports/v1` value; `None` when it does
 /// not parse.
@@ -25,7 +26,8 @@ pub fn parse_ports(bytes: &[u8]) -> Option<Vec<ListeningPort>> {
 ///
 /// `None` when the server has no answer: no sample yet, a platform it
 /// cannot ask, an older server, or a refused read. `Some(vec![])` is a
-/// tree that listens on nothing.
+/// tree that listens on nothing. A refusal, and any degradation the server
+/// pushed meanwhile, is added to `notices`.
 ///
 /// # Errors
 ///
@@ -34,8 +36,9 @@ pub async fn read_ports_on(
     conn: &mut Connection,
     terminal: &ResourceId,
     request_id: u32,
+    notices: &mut Vec<String>,
 ) -> Result<Option<Vec<ListeningPort>>, AttachError> {
-    let (answer, _interleaved) = conn
+    let (answer, interleaved) = conn
         .request_metadata(
             request_id,
             Scope::Resource(terminal.clone()),
@@ -43,7 +46,24 @@ pub async fn read_ports_on(
         )
         .await?
         .into_parts();
-    Ok(answer.ok().flatten().as_deref().and_then(parse_ports))
+    notices.extend_from_slice(Degradation::from_interleaved(&interleaved).notices());
+    match answer {
+        Ok(value) => Ok(value.as_deref().and_then(parse_ports)),
+        Err(refusal) => {
+            notices.push(format!("ports: {refusal}"));
+            Ok(None)
+        }
+    }
+}
+
+/// One terminal's ports read on its own connection, with what the read
+/// could not see.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortsRead {
+    /// As [`read_ports_on`] answers.
+    pub ports: Option<Vec<ListeningPort>>,
+    /// Degradation and refusal notices.
+    pub unreachable: Vec<String>,
 }
 
 /// Read `terminal`'s ports over a fresh connection to `socket`, as
@@ -52,12 +72,11 @@ pub async fn read_ports_on(
 /// # Errors
 ///
 /// [`AttachError`] on a connect or transport failure.
-pub async fn read_ports(
-    socket: &Path,
-    terminal: &ResourceId,
-) -> Result<Option<Vec<ListeningPort>>, AttachError> {
+pub async fn read_ports(socket: &Path, terminal: &ResourceId) -> Result<PortsRead, AttachError> {
     let mut conn = Connection::connect(socket).await?;
-    read_ports_on(&mut conn, terminal, 1).await
+    let mut unreachable = Vec::new();
+    let ports = read_ports_on(&mut conn, terminal, 1, &mut unreachable).await?;
+    Ok(PortsRead { ports, unreachable })
 }
 
 #[cfg(test)]
@@ -94,15 +113,38 @@ mod tests {
                 (key == RESOURCE_PORTS_KEY).then(|| value.clone()).flatten()
             });
             let (socket, server) = serve_one(dir.path(), spec);
-            let ports = read_ports(&socket, &ResourceId::local(7))
+            let read = read_ports(&socket, &ResourceId::local(7))
                 .await
                 .expect("read");
             server.await.expect("scripted server");
             assert_eq!(
-                ports.map(|ports| ports[0].port),
+                read.ports.map(|ports| ports[0].port),
                 expected,
                 "a present record's first port, or no answer"
             );
+            assert!(read.unreachable.is_empty(), "{:?}", read.unreachable);
         }
+    }
+
+    #[tokio::test]
+    async fn a_refused_read_is_no_answer_with_a_notice() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let spec = ScriptSpec::new().refuse_metadata(
+            phux_protocol::wire::frame::ErrorCode::PermissionDenied,
+            "not yours",
+        );
+        let (socket, server) = serve_one(dir.path(), spec);
+        let read = read_ports(&socket, &ResourceId::local(7))
+            .await
+            .expect("read");
+        server.await.expect("scripted server");
+        assert_eq!(read.ports, None);
+        assert!(
+            read.unreachable
+                .iter()
+                .any(|notice| notice.starts_with("ports: ") && notice.contains("not yours")),
+            "{:?}",
+            read.unreachable
+        );
     }
 }

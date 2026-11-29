@@ -6984,8 +6984,8 @@ never attaches or resizes. `controller` is the connection that last typed into a
 pane: its client id, the name it gave itself, the route it connected by, and
 whether that route is remote. It is `null` when nobody has typed or that
 connection has closed. `ports` lists the TCP ports the pane's processes listen
-on (`port`, `address`, `family`, `pid`); it is `null` before the server has
-sampled them.
+on (`port`, `address`, `family`, `pid`); it is `null` when the server cannot
+tell. Its `pid` may be seconds stale: never signal it.
 
 Usage: phux resource show [--json] [TARGET]
 

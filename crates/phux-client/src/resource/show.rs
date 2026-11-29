@@ -143,7 +143,7 @@ pub async fn show(socket: &Path, resource: &ResourceId) -> Result<ResourceDetail
         (None, None)
     };
     let ports = if is_terminal {
-        crate::ports::read_ports_on(&mut conn, resource, 7).await?
+        crate::ports::read_ports_on(&mut conn, resource, 7, &mut unreachable).await?
     } else {
         None
     };
