@@ -101,7 +101,7 @@ function mobileFfiPaths(root: string): string[] {
     ...[
       ...pathClosure([{ dir: "crates/phux-client-ffi", dev: false, features: ["uniffi"] }], root),
     ].map((dir) => `${dir}/**`),
-    "packaging/build-mobile-ffi-{xcframework,android}.sh",
+    "packaging/build-mobile-ffi-{xcframework,android,common}.sh",
     // The generator writes the archives' design/ directory.
     "tools/src/design/**",
     ".github/workflows/ffi-{android,xcframework}.yml",

@@ -52,15 +52,9 @@ done
 case "$PROFILE" in ffi-release | ffi-dev) ;; *)
     phux_error "profile must be ffi-release or ffi-dev"; exit 2 ;;
 esac
-case "$OUT" in /*) ;; *) OUT="$INVOKE_CWD/$OUT" ;; esac
-OUT_PARENT="$(dirname -- "$OUT")"
-OUT_NAME="$(basename -- "$OUT")"
-mkdir -p "$OUT_PARENT"
-OUT_PARENT="$(CDPATH='' cd -- "$OUT_PARENT" && pwd)"
-DEST="$OUT_PARENT/$OUT_NAME"
-STAGE="$(mktemp -d "$OUT_PARENT/.${OUT_NAME}.staging.XXXXXX")"
-PREVIOUS=""
-OUT="$STAGE"
+# shellcheck source=packaging/build-mobile-ffi-common.sh
+source "$ROOT/packaging/build-mobile-ffi-common.sh"
+stage_artifacts
 
 DEVICE_TARGET=aarch64-apple-ios
 SIM_TARGET=aarch64-apple-ios-sim
@@ -82,15 +76,9 @@ SMOKE_DIR=""
 cleanup() {
     [[ -z "$HEADERS" ]] || rm -rf "$HEADERS"
     [[ -z "$SMOKE_DIR" ]] || rm -rf "$SMOKE_DIR"
-    [[ -z "$STAGE" ]] || rm -rf "$STAGE"
-    if [[ -n "$PREVIOUS" && ! -e "$DEST" ]]; then
-        mv "$PREVIOUS" "$DEST"
-    fi
+    cleanup_artifacts
 }
 trap cleanup EXIT
-
-die() { phux_error "$*"; exit 1; }
-step() { phux_info "$*"; }
 
 # shellcheck source=dev/lib/apple-toolchain-env.sh
 source "$ROOT/dev/lib/apple-toolchain-env.sh"
@@ -108,9 +96,7 @@ command -v xcodebuild >/dev/null || die "full Xcode is required"
 command -v jq >/dev/null || die "jq is required"
 command -v bun >/dev/null || die "bun is required"
 
-METADATA="$(cargo metadata --locked --format-version 1)"
-TARGET_DIR="$(jq -r .target_directory <<<"$METADATA")"
-[[ -n "$TARGET_DIR" && "$TARGET_DIR" != null ]] || die "cargo metadata reported no target directory"
+TARGET_DIR="$(cargo_target_dir)"
 
 slice_archive() { printf '%s/%s/%s/%s\n' "$TARGET_DIR" "$1" "$PROFILE" "$LIB"; }
 slice_dylib() { printf '%s/%s/%s/libphux_client_ffi.dylib\n' "$TARGET_DIR" "$1" "$PROFILE"; }
@@ -167,9 +153,7 @@ for target in "${TARGETS[@]}"; do
     [[ "$(lipo -archs "$archive")" == arm64 ]] || die "$identifier is not arm64-only"
 done
 
-step "writing the design exports"
-bun tools/main.ts design-gen --check --mobile-out "$OUT/design"
-[[ -s "$OUT/design/manifest.json" ]] || die "design-gen wrote no design/manifest.json"
+write_design_exports
 
 step "writing provenance"
 phux_rev="$(git rev-parse HEAD)"
@@ -226,16 +210,7 @@ EOF
 fi
 
 step "publishing the completed artifact set"
-if [[ -e "$DEST" ]]; then
-    PREVIOUS="${DEST}.previous.$$"
-    rm -rf "$PREVIOUS"
-    mv "$DEST" "$PREVIOUS"
-fi
-mv "$STAGE" "$DEST"
-STAGE=""
-rm -rf "$PREVIOUS"
-PREVIOUS=""
-OUT="$DEST"
+publish_artifacts
 GENERATED="$OUT/Generated"
 
 step "mobile xcframework complete"

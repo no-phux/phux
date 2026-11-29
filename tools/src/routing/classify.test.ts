@@ -362,6 +362,7 @@ test("the mobile FFI artifacts rebuild on their crate closure only", () => {
     [["crates/phux-config-core/src/lib.rs"], true],
     [["crates/quictun/src/lib.rs"], true],
     [["packaging/build-mobile-ffi-android.sh"], true],
+    [["packaging/build-mobile-ffi-common.sh"], true],
     [[".github/workflows/ffi-xcframework.yml"], true],
     // The design tokens: the solver crate and the generator of design/.
     [["crates/phux-design/tokens/src/house.json"], true],
