@@ -2,6 +2,7 @@
 import uuid
 
 SESSION = "rune-ios-native"
+COMPOSER_MARKER = "RUNE_IOS_COMPOSER_OK"
 INPUT_CONTRACTS = ("field-editing", "rejected-edit", "composition-revision", "raw-composition",
                    "raw-replacement", "hardware-routing", "directional-selection", "dismissal",
                    "pairing-import", "pairing-confirmation", "pairing-save-retry", "pairing-cancelled-identity",
@@ -92,3 +93,5 @@ def validate_tree(tree, report, marker, session=SESSION):
         raise ValueError("native view tree does not identify the selected terminal grid")
     if not _grid_has_marker(grids[0], marker):
         raise ValueError("native selected terminal grid does not show the qualification marker")
+    if report.get("composer_through_native") is True and not _grid_has_marker(grids[0], COMPOSER_MARKER):
+        raise ValueError("native selected terminal grid does not show the composer output marker")

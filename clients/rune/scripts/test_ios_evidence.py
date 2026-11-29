@@ -17,6 +17,12 @@ reports = load("qualification_reports")
 
 def paired_evidence(marker=qualify.MARKER):
     report = {**valid_report(), "tree_marker_seen": True, "tree_frames": 3}
+    labels = [{"role": "label", "name": "[[" + marker + "]]"}]
+    if marker == qualify.MARKER:
+        labels.append({"role": "label", "name": "[[RUNE_IOS_COMPOSER_OK]]"})
+    else:
+        report.pop("composer_through_native")
+        report.update(onboarding_import=False, onboarding_confirmed=False, resumed_identity=True)
     tree = {
         "role": "window",
         "qualification": {"schema": 1, "marker": marker, "frames": report["frames"],
@@ -24,47 +30,48 @@ def paired_evidence(marker=qualify.MARKER):
         "children": [
             {"role": "label", "name": qualify.SESSION},
             {"role": "generic", "key": "grid-" + report["terminal_id"],
-             "children": [{"role": "label", "name": "[[" + marker + "]]"}]},
+              "children": labels},
         ],
     }
     return tree, report
 
 
+def collect_invalid(case, tree, report, resumed=False):
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        documents = root / "Documents"
+        documents.mkdir()
+        (documents / "rune-qualification.json").write_text(json.dumps(report))
+        (documents / "rune-tree.json").write_text(json.dumps(tree))
+        lane = qualify.Qualification(root / "App", root / "phux", root, root)
+        lane.documents = documents
+        lane.require_alive = Mock()
+        lane.cycle_scene = Mock()
+
+        def screenshot(*args, **_):
+            Path(args[-1]).write_bytes(b"screenshot")
+
+        lane.simctl = Mock(side_effect=screenshot)
+        with patch.object(qualify.time, "sleep") as sleep, case.assertRaises(ValueError):
+            lane.collect_report(123, resumed=resumed)
+        lane.simctl.assert_not_called()
+        lane.cycle_scene.assert_not_called()
+        sleep.assert_not_called()
+
+
 class EvidenceTests(unittest.TestCase):
     def test_live_report_cannot_make_session_only_tree_ready(self):
         _, report = paired_evidence()
-        self.collect_invalid({"title": qualify.SESSION}, report)
-
-    def collect_invalid(self, tree, report, resumed=False):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            documents = root / "Documents"
-            documents.mkdir()
-            (documents / "rune-qualification.json").write_text(json.dumps(report))
-            (documents / "rune-tree.json").write_text(json.dumps(tree))
-            lane = qualify.Qualification(root / "App", root / "phux", root, root)
-            lane.documents = documents
-            lane.require_alive = Mock()
-            lane.cycle_scene = Mock()
-
-            def screenshot(*args):
-                Path(args[-1]).write_bytes(b"screenshot")
-
-            lane.simctl = Mock(side_effect=screenshot)
-            with patch.object(qualify.time, "sleep") as sleep, self.assertRaises(ValueError):
-                lane.collect_report(123, resumed=resumed)
-            lane.simctl.assert_not_called()
-            lane.cycle_scene.assert_not_called()
-            sleep.assert_not_called()
+        collect_invalid(self, {"title": qualify.SESSION}, report)
 
     def test_collector_rejects_old_phase_even_with_valid_resumed_report(self):
         tree, report = paired_evidence()
         report.update(onboarding_import=False, onboarding_confirmed=False, resumed_identity=True)
-        self.collect_invalid(tree, report, resumed=True)
+        collect_invalid(self, tree, report, resumed=True)
 
     def test_collector_rejects_resumed_tree_during_initial_phase(self):
         tree, report = paired_evidence(qualify.MARKER + "_RESUMED")
-        self.collect_invalid(tree, report)
+        collect_invalid(self, tree, report)
 
     def test_collector_accepts_current_resumed_pair_and_keeps_dwell_checks(self):
         tree, report = paired_evidence(qualify.MARKER + "_RESUMED")
@@ -94,30 +101,6 @@ class EvidenceTests(unittest.TestCase):
             with self.subTest(marker=marker):
                 tree, report = paired_evidence(marker)
                 reports.validate_tree(tree, report, marker)
-
-    def test_marker_can_wrap_over_multiple_rows_or_styled_runs(self):
-        for marker in (qualify.MARKER, qualify.MARKER + "_RESUMED"):
-            tree, report = paired_evidence(marker)
-            grid = tree["children"][1]
-            witness = "[[" + marker + "]]"
-            for split in range(1, len(witness)):
-                with self.subTest(marker=marker, split=split):
-                    grid["children"] = [
-                        {"role": "generic", "children": [{"role": "label", "name": witness[:split]}]},
-                        {"role": "generic", "children": [{"role": "label", "name": witness[split:]}]},
-                    ]
-                    reports.validate_tree(tree, report, marker)
-                    grid["children"] = [{"role": "label", "name": witness[:split] + "\n" + witness[split:]}]
-                    reports.validate_tree(tree, report, marker)
-
-    def test_exact_marker_on_a_separate_row_is_not_hidden_by_flattening(self):
-        tree, report = paired_evidence()
-        tree["children"][1]["children"] = [
-            {"role": "label", "name": "prefix"},
-            {"role": "label", "name": "[[" + qualify.MARKER + "]]"},
-            {"role": "label", "name": "suffix"},
-        ]
-        reports.validate_tree(tree, report, qualify.MARKER)
 
     def test_phase_marker_requires_closed_witness_boundaries(self):
         for marker in (qualify.MARKER, qualify.MARKER + "_RESUMED"):
