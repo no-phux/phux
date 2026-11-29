@@ -1,5 +1,7 @@
 use super::*;
 
+mod offers;
+
 #[test]
 fn phone_composer_visual_review_frames() {
     let Some(out) = std::env::var_os("RUNE_NAVIGATION_SNAP") else {
@@ -57,6 +59,41 @@ fn phone_composer_visual_review_frames() {
                 });
                 settle(&mut rt);
                 capture(&gpu, &mut renderer, &mut rt, &out, light, large, "unknown");
+                rt.update(|_, tx| tx.scroll_to_instant("toast-words", 0.0, 100_000.0));
+                settle(&mut rt);
+                capture(
+                    &gpu,
+                    &mut renderer,
+                    &mut rt,
+                    &out,
+                    light,
+                    large,
+                    "unknown-bottom",
+                );
+                rt.update(|_, tx| tx.focus("toast-close", false));
+                rt.key(rune::KeyEvent {
+                    key: rune::Key::Tab,
+                    mods: rune::Mods {
+                        shift: true,
+                        ..rune::Mods::default()
+                    },
+                });
+                rt.key(crate::keys::plain(rune::Key::Tab));
+                settle(&mut rt);
+                capture(
+                    &gpu,
+                    &mut renderer,
+                    &mut rt,
+                    &out,
+                    light,
+                    large,
+                    "unknown-focused",
+                );
+                rt.update(|_, tx| {
+                    tx.scroll_to_instant("toast-words", 0.0, 0.0);
+                    tx.focus(crate::desk::phone::composer::FIELD, true);
+                });
+                settle(&mut rt);
                 press_host_button(&mut rt, "phone-compose-send");
                 let delivery = rt
                     .state

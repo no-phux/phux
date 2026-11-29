@@ -68,7 +68,7 @@ def navigation_inventory(themes=("dark", "light")):
             (width, height, 2)
         for theme, text, state, (width, height) in product(
             themes, ("standard", "ax5"),
-            ("empty", "draft", "sending", "unknown", "delivered"),
+            ("empty", "draft", "sending", "unknown", "unknown-bottom", "unknown-focused", "delivered"),
             ((393, 852), (320, 568), (393, 480), (320, 340)))
     })
     cases.update({

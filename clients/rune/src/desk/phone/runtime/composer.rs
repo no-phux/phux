@@ -5,6 +5,7 @@ use phux_client_runtime::control::DeliveryOutcome;
 use phux_protocol::input::{InputEvent, paste::PasteTrust};
 use phux_protocol::wire::frame::Command;
 
+mod toasts;
 mod visual;
 
 fn phone(size: (f32, f32), light: bool) -> (std::sync::Arc<Client>, Runtime<Desk>) {
