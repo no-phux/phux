@@ -103,15 +103,7 @@ fn window_with_replica(
     rt.on_key = Some(Desk::key);
     rt.poll = Some(|d, _, tx| d.return_keyboard(tx));
     rt.set_system_reduced_motion(true);
-    // The actual app positions macOS controls at (14,14), on Rune's 23pt pitch.
-    rt.set_titlebar_inset(
-        rune::Chrome {
-            full_size_content: true,
-            traffic_lights: Some((14.0, 14.0)),
-            drag_regions: true,
-        }
-        .titlebar_inset(),
-    );
+    rt.set_titlebar_inset(crate::DESKTOP_CHROME.titlebar_inset());
     if mode == "forced" {
         rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
     }

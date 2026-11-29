@@ -5,7 +5,7 @@ use rune::{Color, El, Key, col, el, row, text};
 
 use super::super::rows::{Base, State as Forced, forced_face};
 use super::super::{Paint, Tokens, tile};
-use super::{drag, face, return_to_terminal_on_click};
+use super::{drag, face, return_from_sidebar};
 use crate::activity::Mark;
 use crate::addressable::Identity;
 use crate::desk::Desk;
@@ -220,7 +220,7 @@ fn member(member: &Member, session: &str, disabled: bool, t: &Tokens) -> El {
     } else {
         base.on_press_tx(move |d: &mut Desk, tx| {
             d.show(id.clone(), &session);
-            return_to_terminal_on_click(tx);
+            return_from_sidebar(d, tx);
         })
     }
 }
@@ -376,7 +376,7 @@ fn row_actions(row: El, pane: &Row) -> El {
     let (target, session) = (pane.target.clone(), pane.session.to_owned());
     let row = row.on_press_tx(move |d: &mut Desk, tx| {
         d.show(target.clone(), &session);
-        return_to_terminal_on_click(tx);
+        return_from_sidebar(d, tx);
     });
     let members: Vec<_> = pane
         .members

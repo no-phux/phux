@@ -328,6 +328,19 @@ fn split_keyboard_navigation_keeps_the_row_without_terminal_input() {
 }
 
 #[test]
+fn selecting_a_split_member_in_a_peek_returns_to_the_unchanged_stage() {
+    let mut rt = window((640, 360), true, "large");
+    assert!(rt.state.sidebar_narrow() && rt.state.sidebar_shown());
+    state(&mut rt, "split");
+    let stage = crate::ui::element(&rt, "stage").rect;
+    press(&mut rt, "sidebar-member-@2");
+    assert!(wanted_or_shown(&rt, 2));
+    assert!(!rt.state.sidebar_shown());
+    assert_eq!(crate::ui::element(&rt, "stage").rect, stage);
+    no_terminal_input(&rt);
+}
+
+#[test]
 fn machine_header_keeps_native_clearance_and_room_for_every_action() {
     for size in [(1100, 720), (640, 360)] {
         for mode in ["normal", "large", "forced"] {
