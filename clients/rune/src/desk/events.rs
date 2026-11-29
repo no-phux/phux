@@ -180,6 +180,7 @@ impl Desk {
             } if !self.inbox.muted.contains_key(&terminal_id) => {
                 self.note_posted(&terminal_id, &note)
             }
+            Event::PortsChanged { terminal_id, .. } => self.ports_changed(&terminal_id),
             Event::NotifyMode { terminal_id, mode } => {
                 if mode.alerts() {
                     self.inbox.muted.remove(&terminal_id).is_some()

@@ -49,6 +49,8 @@ pub enum Target {
     StopForward(std::net::SocketAddr),
     /// Stop every forward.
     StopForwards,
+    /// Forward this port from the pane's machine, for a page that calls it.
+    ForwardPort(ResourceId, u16),
 }
 
 /// What the palette lists.

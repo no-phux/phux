@@ -23,6 +23,14 @@ fn bootstrap(client: &Client, terminal_id: ResourceId, bytes: &[u8]) {
 /// A `RemoteClient` over a sans-IO runtime client attached to `panes`, each
 /// bootstrapped with its bytes. No socket: frames are fed directly.
 pub(super) fn remote_with(panes: &[(u32, Vec<u8>)]) -> Arc<RemoteClient> {
+    remote_greeted(panes, phux_protocol::caps::ServerFeatureExtSet::default())
+}
+
+/// [`remote_with`] on a server that also serves `features_ext`.
+pub(super) fn remote_greeted(
+    panes: &[(u32, Vec<u8>)],
+    features_ext: phux_protocol::caps::ServerFeatureExtSet,
+) -> Arc<RemoteClient> {
     let client = Runtime::embedded(ControlOptions {
         attach: Some(AttachTarget::ByName("main".into())),
         viewport: (COLS, ROWS),
@@ -36,6 +44,7 @@ pub(super) fn remote_with(panes: &[(u32, Vec<u8>)]) -> Arc<RemoteClient> {
                 .features(phux_protocol::caps::ServerFeatureSet::with(&[
                     phux_protocol::caps::ServerFeature::AcknowledgedInput,
                 ]))
+                .features_ext(features_ext)
                 .build(),
         )
         .expect("HELLO_OK");
