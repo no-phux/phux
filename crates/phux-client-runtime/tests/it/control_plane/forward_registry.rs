@@ -5,10 +5,10 @@ use super::*;
 
 use phux_client_runtime::control::forward::{ForwardError, ListenerEvent, listener_event};
 use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
-use phux_protocol::wire::frame::AgentEvent;
 use phux_protocol::forward::{
     ForwardDirection, ForwardListener, ForwardOp, ForwardSpec, MAX_FORWARD_ADDR_BYTES,
 };
+use phux_protocol::wire::frame::AgentEvent;
 
 /// A plane whose server advertises TCP forwarding, and the registry when
 /// `registry`.
