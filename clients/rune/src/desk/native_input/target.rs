@@ -1,4 +1,5 @@
 //! Finite app-owned editing targets. Unknown or inert fields fail closed.
+use rune::edit::EditOutcome;
 use rune::{Key, KeyEvent, Runtime, TextEdit, Tx};
 
 use super::super::phone::composer;
@@ -6,7 +7,7 @@ use super::super::questions::Owner;
 use super::super::{Desk, input::Modal};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Field {
+pub(in crate::desk) enum Field {
     Palette,
     Find,
     Settings,
@@ -31,13 +32,12 @@ pub(super) enum Target {
 
 impl Field {
     pub(super) fn resolve(d: &Desk, key: &str) -> Option<(Self, String)> {
-        if key == "phone-session-query"
-            && d.modal() == Some(Modal::PhoneNavigation)
-            && d.phone_page() == Some(super::super::phone::navigation::Page::Sessions)
-        {
-            return Some((Self::PhoneSessions, "phone-sessions".into()));
-        }
         let found = match (key, d.modal()) {
+            ("phone-session-query", Some(Modal::PhoneNavigation))
+                if d.phone_page() == Some(super::super::phone::navigation::Page::Sessions) =>
+            {
+                (Self::PhoneSessions, "phone-sessions".into())
+            }
             (composer::FIELD, None) => {
                 let owner = d.active_composer()?.clone();
                 let identity = format!("{owner:?}");
@@ -61,7 +61,7 @@ impl Field {
             }
             ("inbox-reply", Some(Modal::Inbox)) => (Self::Inbox, inbox_owner(d)?),
             ("machine-field", Some(Modal::Machines)) => (Self::Machine, "machine".into()),
-            _ if matches!(d.modal(), None | Some(Modal::Inbox)) => return Self::question(d, key),
+            (_, None | Some(Modal::Inbox)) => return Self::question(d, key),
             _ => return None,
         };
         Some(found)
@@ -153,12 +153,17 @@ impl Field {
         if event.key == Key::Enter && !self.multiline() {
             return self.submit(d, tx);
         }
-        self.edit_key(d, event, tx);
+        if self.edit_key(d, event, tx).blur {
+            if let Some(edit) = self.edit_mut(d) {
+                edit.focused = false;
+            }
+            tx.blur();
+        }
     }
 
     fn navigation_key(&self, d: &mut Desk, event: &KeyEvent, tx: &mut Tx) -> bool {
         match self {
-            Self::Palette => d.palette_key(event, tx),
+            Self::Palette => event.key != Key::Enter && d.palette_key(event, tx),
             Self::Find => d.find_key(event, tx),
             Self::Settings => d.settings_field_key(event, tx),
             Self::Rename => d.rename_key(event, tx),
@@ -169,26 +174,28 @@ impl Field {
                 d.close_composer(tx);
                 true
             }
-            Self::Composer(_) => false,
-            Self::Question { .. } => false,
+            Self::Composer(_) | Self::Question { .. } => false,
         }
     }
 
-    fn edit_key(&self, d: &mut Desk, event: &KeyEvent, tx: &mut Tx) {
-        if let Some(edit) = self.edit_mut(d) {
-            let before = edit.text.clone();
-            let outcome = edit.key(event, None);
-            if outcome.submit && self.multiline() {
-                edit.insert("\n");
-            }
-            if outcome.blur {
-                edit.focused = false;
-                tx.blur();
-            }
-            if edit.text != before {
-                self.changed(d, tx);
-            }
+    pub(in crate::desk) fn edit_key(
+        &self,
+        d: &mut Desk,
+        event: &KeyEvent,
+        tx: &mut Tx,
+    ) -> EditOutcome {
+        let Some(edit) = self.edit_mut(d) else {
+            return EditOutcome::default();
+        };
+        let before = edit.text.clone();
+        let outcome = edit.key(event, None);
+        if outcome.submit && self.multiline() {
+            edit.insert("\n");
         }
+        if edit.text != before {
+            self.changed(d, tx);
+        }
+        outcome
     }
 
     fn submit(&self, d: &mut Desk, tx: &mut Tx) {

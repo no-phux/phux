@@ -2,7 +2,7 @@
 //! with an accessory bar and a drawn keyboard standing in for the system's
 //! until Rune has one on a phone (clients/rune/MOBILE.md).
 
-use rune::{Key, KeyEvent, Mods, Phase, Tx};
+use rune::{Key, Mods, Phase, Tx};
 
 use super::Desk;
 use super::input::Modal;
@@ -225,16 +225,6 @@ impl Phone {
     }
 }
 
-/// What a drawn key types into while something else has the keyboard.
-#[derive(Debug, Clone, Copy)]
-enum Field {
-    Settings,
-    Palette,
-    Find,
-    Confirm,
-    PanePicker,
-}
-
 /// How many whole steps `travel` has crossed, toward its sign.
 fn steps(travel: f32) -> i32 {
     (travel / PAD_STEP).trunc() as i32
@@ -251,79 +241,8 @@ impl Desk {
     /// synchronous, so closing a field cannot redirect a queued key behind it.
     pub fn soft(&mut self, soft: Soft, tx: &mut Tx) {
         self.stop_coast();
-        if self.modal() == Some(Modal::PhoneNavigation) {
-            self.phone_navigation_soft(soft, tx);
-            return;
-        }
-        if self.native.is_some() && super::native_input::accessory(self, &soft, tx) {
-            return;
-        }
-        let field = match self.modal() {
-            None => return self.soft_to_terminal(&soft),
-            Some(Modal::Palette) => Field::Palette,
-            Some(Modal::FindField) => Field::Find,
-            Some(Modal::Confirm) => Field::Confirm,
-            Some(Modal::PhonePicker) => Field::PanePicker,
-            Some(Modal::Settings) => Field::Settings,
-            Some(Modal::Rename | Modal::Machines | Modal::Inbox) => {
-                super::native_input::accessory(self, &soft, tx);
-                return;
-            }
-            Some(Modal::News) => {
-                if matches!(soft, Soft::Key(Key::Escape)) {
-                    self.close_news();
-                }
-                return;
-            }
-            Some(_) => return,
-        };
-        let Some(phone) = self.phone.as_mut() else {
-            return;
-        };
-        let event = crate::keys::plain(phone.for_field(soft));
-        self.soft_to_field(field, &event, tx);
-    }
-
-    /// `event` as the field's own keys take it first, then as typing.
-    /// Keep this synchronous: `Tx::send_key` routes next frame, when the
-    /// field may have closed and its key would reach the terminal instead.
-    fn soft_to_field(&mut self, field: Field, event: &KeyEvent, tx: &mut Tx) {
-        let taken = match field {
-            Field::Settings => {
-                self.settings_soft(event, tx);
-                return;
-            }
-            Field::PanePicker => {
-                self.phone_picker_key(event);
-                return;
-            }
-            Field::Confirm => {
-                self.confirm_key(event);
-                return;
-            }
-            Field::Find => self.find_key(event, tx),
-            Field::Palette if event.key == Key::Enter => {
-                self.palette_run(None, tx);
-                true
-            }
-            Field::Palette => self.palette_key(event, tx),
-        };
-        if taken {
-            return;
-        }
-        let edit = match field {
-            Field::Find => &mut self.connection.find_query,
-            _ => &mut self.palette_query,
-        };
-        let before = edit.text.clone();
-        edit.key(event, None);
-        // Only a changed query searches again, as the desktop field does.
-        if edit.text == before {
-            return;
-        }
-        match field {
-            Field::Find => self.run_search(),
-            _ => self.palette_edited(),
+        if !super::native_input::accessory(self, &soft, tx) {
+            self.soft_to_terminal(&soft);
         }
     }
 

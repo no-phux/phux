@@ -128,31 +128,18 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
 /// Done closes the page: a glass checkmark like the top bar's buttons on
 /// the native host, inset as they are; Rune's accent word elsewhere.
 fn done(desk: &Desk, p: &Look) -> El {
-    let done = control("phone-navigation-close", "Done", p, |d, _| {
-        d.close_phone_navigation()
-    })
-    .radius(p.radius.full);
+    let key = "phone-navigation-close";
+    let ink = p.roles.accent.accent_text.paint();
+    let done = control(key, "Done", p, |d, _| d.close_phone_navigation()).radius(p.radius.full);
     if !super::native_glass(desk, p) {
         return done.child(
             text("Done")
                 .font(p.ty.label.medium())
-                .color(p.roles.accent.accent_text.paint())
+                .color(ink)
                 .a11y_hidden(),
         );
     }
-    let control = crate::mobile::Control {
-        key: "phone-navigation-close".to_owned(),
-        label: "Done".to_owned(),
-        title: None,
-        subtitle: None,
-        leading: false,
-        symbol: "checkmark",
-        enabled: true,
-        dark: p.dark(),
-        ink: p.roles.accent.accent_text.paint(),
-        badge: None,
-        painted: false,
-    };
+    let control = crate::mobile::Control::glass(key, "Done", "checkmark", p.dark(), ink);
     super::hosted(desk, done.size(p.round(), p.round()).px(0.0), control)
 }
 

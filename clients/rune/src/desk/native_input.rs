@@ -10,6 +10,7 @@ mod accessory;
 mod target;
 pub(in crate::desk) use accessory::soft as accessory;
 pub(crate) use accessory::{done, editing};
+pub(super) use target::Field;
 #[cfg(test)]
 mod tests;
 mod unicode;
@@ -186,19 +187,15 @@ impl Bridge {
             self.retire();
             return Ok(true);
         }
-        let accepted = match target {
-            Target::Field(field, _) => self.field(rt, &field, operation.action)?,
-            Target::Terminal(_) => self.terminal(rt, operation.action)?,
-            Target::Control(_) => self.control(rt, operation.action)?,
-        };
+        let accepted = self.dispatch(rt, &target, operation.action)?;
         self.snapshot(rt);
         Ok(accepted)
     }
 
-    fn field(
+    fn dispatch(
         &self,
         rt: &mut Runtime<Desk>,
-        field: &target::Field,
+        target: &Target,
         action: Action,
     ) -> Result<bool, String> {
         if let Action::Key {
@@ -210,12 +207,31 @@ impl Bridge {
         } = action
         {
             let event = event(&name, ctrl, alt, shift, command)?;
-            rt.update(|d, tx| {
-                field.key(d, &event, tx);
-                tx.instant();
+            rt.update(|d, tx| match target {
+                Target::Field(field, _) => {
+                    field.key(d, &event, tx);
+                    tx.instant();
+                }
+                Target::Terminal(_) => accessory::key(d, event, tx),
+                Target::Control(_) => {
+                    d.key(&event, tx);
+                }
             });
             return Ok(true);
         }
+        match target {
+            Target::Field(field, _) => self.field(rt, field, action),
+            Target::Terminal(_) => self.terminal(rt, action),
+            Target::Control(_) => Ok(false),
+        }
+    }
+
+    fn field(
+        &self,
+        rt: &mut Runtime<Desk>,
+        field: &target::Field,
+        action: Action,
+    ) -> Result<bool, String> {
         let Some(original) = field.edit(&rt.state) else {
             return Ok(false);
         };
@@ -255,38 +271,8 @@ impl Bridge {
                     d.paste(&id, &text);
                 }
             }),
-            Action::Key {
-                name,
-                ctrl,
-                alt,
-                shift,
-                command,
-            } => {
-                let event = event(&name, ctrl, alt, shift, command)?;
-                rt.update(|d, tx| {
-                    accessory::key(d, event, tx);
-                });
-            }
             _ => return Ok(false),
         }
-        Ok(true)
-    }
-
-    fn control(&self, rt: &mut Runtime<Desk>, action: Action) -> Result<bool, String> {
-        let Action::Key {
-            name,
-            ctrl,
-            alt,
-            shift,
-            command,
-        } = action
-        else {
-            return Ok(false);
-        };
-        let event = event(&name, ctrl, alt, shift, command)?;
-        rt.update(|d, tx| {
-            d.key(&event, tx);
-        });
         Ok(true)
     }
 }

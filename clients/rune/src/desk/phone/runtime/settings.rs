@@ -71,7 +71,7 @@ fn native_find_focuses_settings_search_instead_of_the_terminal() {
         }
         settle(&mut rt);
         tap(&mut rt, "settings-terminal", 0.1);
-        rt.key(KeyEvent {
+        rt.key(rune::KeyEvent {
             key: Key::Command('f'),
             mods: Mods {
                 cmd: cfg!(target_os = "macos"),

@@ -6,6 +6,7 @@
 use rune::{Color, El, text};
 
 use super::{Desk, Look, control};
+use crate::mobile::Control;
 use crate::ui::tokens::{Paint, Voice};
 use crate::ui::{icons, phone};
 
@@ -85,18 +86,10 @@ fn capsule(
         .w_full()
         .radius(p.radius.full);
     let capsule = if !large_text && phone::native_glass(desk, p) {
-        let control = crate::mobile::Control {
-            key: dock.key.to_owned(),
-            label: dock.label.clone(),
+        let control = Control {
             title: Some(dock.title.to_owned()),
-            subtitle: None,
-            leading: false,
-            symbol: dock.symbol,
             enabled: dock.enabled,
-            dark: p.dark(),
-            ink,
-            badge: None,
-            painted: false,
+            ..Control::glass(dock.key, &dock.label, dock.symbol, p.dark(), ink)
         };
         phone::hosted(desk, capsule, control)
     } else {

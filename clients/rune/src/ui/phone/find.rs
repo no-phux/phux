@@ -3,10 +3,11 @@
 //! the older and newer matches and Done are whole touch targets beside it.
 //! It rises from behind the key bar as a sheet does and leaves the same
 //! way. The desktop's toolbar keeps its place over the pane.
-use rune::{El, row, text, text_input};
+use rune::{El, row, text};
 
 use super::{Look, glyph, icons, round_target, surface, touchable};
 use crate::desk::Desk;
+use crate::ui::overlay::find_editor;
 use crate::ui::tokens::{Paint, Voice};
 
 pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
@@ -18,20 +19,9 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
     let miss = find.index.is_none() && !query.text.is_empty();
     let font = p.ty.lead;
     let line = font.line_px();
-    let field = text_input(query, font)
-        .key("find-query")
-        .label("Find in terminal")
-        .single_line()
-        .grow(1.0)
-        .min_w(0.0)
+    let field = find_editor(desk, miss, font, p)
         // The field centres its line by its padding, as the palette's does.
-        .py(((s.touch_min - line) / 2.0).max(s.s2))
-        .color(r.text.text.paint())
-        .placeholder("Find", r.text.faint.paint())
-        .invalid(miss)
-        .on_edit(|d: &mut Desk| &mut d.connection.find_query)
-        .on_input_key(|d: &mut Desk, event, tx| d.find_key(event, tx))
-        .on_input_change(|d: &mut Desk, _| d.run_search());
+        .py(((s.touch_min - line) / 2.0).max(s.s2));
     let count = if miss { r.status.failed } else { r.text.dim };
     let field_face = row()
         .key("phone-find-field")

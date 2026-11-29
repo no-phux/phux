@@ -4,9 +4,10 @@ use phux_client_runtime::control::SpawnRequest;
 use phux_protocol::ids::ResourceId;
 use rune::{Key, KeyEvent, Tx};
 
+use super::Desk;
 use super::touch::Feedback;
-use super::{Desk, Soft};
 use crate::desk::Pending;
+use crate::desk::native_input::Field;
 
 pub(crate) mod native;
 mod returns;
@@ -236,23 +237,14 @@ impl Desk {
         false
     }
 
-    pub(super) fn phone_navigation_soft(&mut self, soft: Soft, tx: &mut Tx) {
-        let Some(phone) = &mut self.phone else { return };
-        let event = crate::keys::plain(phone.for_field(soft));
-        if self.phone_navigation_key(&event) {
+    pub(in crate::desk) fn phone_navigation_soft(&mut self, event: &KeyEvent, tx: &mut Tx) {
+        if self.phone_navigation_key(event) || !self.phone.as_ref().is_some_and(|p| p.query.focused)
+        {
             return;
         }
-        if let Some(phone) = &mut self.phone
-            && phone.query.focused
-        {
-            let before = phone.query.text.clone();
-            let outcome = phone.query.key(&event, None);
-            if phone.query.text != before {
-                self.phone_search_edited(tx);
-            }
-            if outcome.submit || outcome.blur {
-                self.blur_phone_search(tx);
-            }
+        let outcome = Field::PhoneSessions.edit_key(self, event, tx);
+        if outcome.submit || outcome.blur {
+            self.blur_phone_search(tx);
         }
     }
 
