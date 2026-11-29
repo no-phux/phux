@@ -45,6 +45,7 @@ pub mod link;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod link_handlers;
 mod links;
+pub(crate) mod local_forward;
 pub mod machines;
 pub mod mouse;
 pub(crate) mod native_input;
@@ -430,6 +431,7 @@ impl Desk {
             | self.tick_fleet()
             | self.pump_link()
             | self.pump_links()
+            | self.pump_forwards(tx)
             | self.finish_screenshot()
             | self.pump_raw_relaunch()
             | self.pump_settings(tx)

@@ -16,8 +16,8 @@ use phux_client_runtime::{Client, ViewId};
 use phux_protocol::ids::{ArrangementKey, OperationId, ResourceId, SessionKey};
 
 use super::{
-    Fitted, Painted, Placement, Shown, SplitPath, agent_forward, copy_mode, events, find, mouse,
-    palette, popup, quick, reorder, resources, screenshot, splits, tabs,
+    Fitted, Painted, Placement, Shown, SplitPath, agent_forward, copy_mode, events, find,
+    local_forward, mouse, palette, popup, quick, reorder, resources, screenshot, splits, tabs,
 };
 
 pub struct Connection {
@@ -53,6 +53,9 @@ pub struct Connection {
     pub(super) fleet_handoff: Option<super::fleet::Handoff>,
     /// The ssh-agent this client serves to its server's panes.
     pub(super) agent: agent_forward::AgentForward,
+    /// The ports forwarded from this client's server for the links it
+    /// opened; they stop when this connection is replaced.
+    pub(super) forwards: local_forward::Forwards,
     /// The connection incarnation the shown view belongs to.
     pub(super) epoch: u64,
     /// A path search on the focused pane's host.
@@ -149,6 +152,7 @@ impl Default for Connection {
             reveal: None,
             fleet_handoff: None,
             agent: agent_forward::AgentForward::default(),
+            forwards: local_forward::Forwards::default(),
             epoch: 0,
             paths: None,
             origins: HashMap::new(),

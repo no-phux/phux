@@ -45,6 +45,10 @@ pub enum Target {
     KeepAwake(phux_config::KeepAwake),
     /// Claim (`true`) or release the view size lock.
     SizeLock(bool),
+    /// Stop the forward listening here at this address.
+    StopForward(std::net::SocketAddr),
+    /// Stop every forward.
+    StopForwards,
 }
 
 /// What the palette lists.

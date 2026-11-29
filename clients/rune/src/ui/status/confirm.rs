@@ -3,6 +3,7 @@
 use phux_protocol::ids::ResourceId;
 use rune_kit::{Button, ButtonVariant};
 
+use crate::desk::local_forward::Open;
 use crate::ui::tokens::layout::OVERLAY;
 
 use super::*;
@@ -111,12 +112,17 @@ fn called(desk: &Desk, id: &ResourceId) -> String {
 /// back to.
 fn link(asked: &crate::desk::open_url::Asked, t: &Tokens) -> El {
     let ink = t.roles.text.text.paint();
-    let note = asked.link.callback_port().zip(asked.remote.as_ref());
-    let note = note.map(|(port, machine)| {
-        format!(
-            "It comes back to port {port} on this machine. To pass that on: \
-             phux forward -L {port}:localhost:{port} --remote {machine}"
-        )
+    let note = asked.forwards().map(|open| {
+        let (port, machine) = (open.port(), &asked.machine);
+        match open {
+            Open::Link(_) => {
+                format!("It is on port {port} of {machine}: opening it forwards that port here.")
+            }
+            Open::SignIn { .. } => format!(
+                "It comes back to port {port} on this machine: opening it forwards that \
+                 port from {machine} first."
+            ),
+        }
     });
     let words = |words: String, font| text(words).font(font).color(ink);
     col()

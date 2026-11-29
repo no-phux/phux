@@ -1,6 +1,7 @@
 import UIKit
 import QuartzCore
 import Network
+import SafariServices
 
 @MainActor
 private final class DisplayTick: NSObject {
@@ -277,6 +278,11 @@ final class RuneView: UIView {
             else { continue }
             UIApplication.shared.open(url)
         }
+        for link in requests["open_in_app"] as? [String] ?? [] {
+            guard let url = URL(string: link), ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+            else { continue }
+            browse(url)
+        }
         switch requests["feedback"] as? String {
         case "hold": UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         case "copied": UINotificationFeedbackGenerator().notificationOccurred(.success)
@@ -287,6 +293,17 @@ final class RuneView: UIView {
         attached = requests["attached"] as? Bool ?? false
         if qualification == nil { AgentCard.shared.update(requests["presence"]) }
         if requests["connection"] as? Bool == true { connectionRequested?() }
+    }
+
+    /// A link Rune forwarded from the computer, in the app's own browser:
+    /// the system one would background the app, and iOS would then suspend
+    /// the forward serving the page.
+    private func browse(_ url: URL) {
+        guard var top = window?.rootViewController else { return }
+        while let next = top.presentedViewController { top = next }
+        let browser = SFSafariViewController(url: url)
+        browser.dismissButtonStyle = .done
+        top.present(browser, animated: true)
     }
 
     /// The pasteboard's text, or its image as an attachment to `request`.

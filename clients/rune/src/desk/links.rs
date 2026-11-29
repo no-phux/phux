@@ -1,9 +1,11 @@
 //! ⌘-click (Ctrl-click elsewhere) opens a link; holding ⌘ over one
 //! underlines it and shows where it goes. A phone has no ⌘: there a tap that
-//! lifts where it landed opens the link (`phone/touch.rs`).
+//! lifts where it landed opens the link (`phone/touch.rs`). A `localhost`
+//! link in another machine's pane is forwarded first (`local_forward.rs`).
 
 use std::sync::{Arc, Mutex};
 
+use phux_client_runtime::local_forward::LoopbackLink;
 use phux_client_runtime::publication::GridFrame;
 use phux_protocol::ids::ResourceId;
 use rune::{Mods, Phase, PointerPress, Tx};
@@ -233,6 +235,11 @@ impl Desk {
             self.say(NoticeKind::Error, why);
             return;
         }
+        // `localhost` in another machine's pane is that machine.
+        if let Some(link) = LoopbackLink::parse(url).filter(|_| self.remote(terminal)) {
+            self.forward_link(terminal, link);
+            return;
+        }
         let opened = match tx.open_url(url) {
             Err(rune::OpenUrlError::UnsupportedScheme(_)) => {
                 self.open_other(url).map_err(|error| error.to_string())
@@ -333,6 +340,44 @@ mod tests {
         assert!(links::refusal(file, desk.remote(&satellite)).is_some());
         desk.machines.current = Some("mini".to_owned());
         assert!(links::refusal(file, desk.remote(&local)).is_some());
+    }
+
+    /// What clicking `url` in pane 1 opens, and the notice it leaves, with
+    /// the window on `machine`.
+    fn click(machine: Option<&str>, url: &str) -> (Vec<String>, Option<String>) {
+        let replica = crate::test_support::terminal::Replica::new(20, 4, 1);
+        let mut desk = desk();
+        desk.connection.client = Some(replica.client);
+        desk.machines.current = machine.map(str::to_owned);
+        let env = rune::Env::new(true, 1.0);
+        let mut rt = crate::test_support::runtime(desk, crate::ui::view, (800.0, 600.0), env);
+        rt.update(|d, tx| {
+            d.open_link(&ResourceId::local(1), url, tx);
+            if d.machines.current.is_some() && LoopbackLink::parse(url).is_some() {
+                d.settle_next_forward(tx);
+            }
+        });
+        let notice = rt.state.notice.as_ref().map(|notice| notice.text.clone());
+        (rt.take_url_requests(), notice)
+    }
+
+    #[test]
+    fn localhost_in_another_machines_pane_is_forwarded_not_opened_here() {
+        let dev = "http://localhost:5173/";
+        assert_eq!(click(None, dev), (vec![dev.to_owned()], None));
+        assert_eq!(
+            click(Some("mini"), "https://phux.sh/"),
+            (vec!["https://phux.sh/".to_owned()], None)
+        );
+        // The test server does not forward, so nothing opens, and it says why.
+        let (opened, notice) = click(Some("mini"), dev);
+        assert!(opened.is_empty(), "{opened:?}");
+        assert!(
+            notice
+                .as_deref()
+                .is_some_and(|text| text.contains("localhost:5173 on mini")),
+            "{notice:?}"
+        );
     }
 
     #[test]

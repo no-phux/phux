@@ -2,7 +2,8 @@
 //! (`docs/ssh.md#opening-links`): held as a question, one at a time, and
 //! declining is the default. Opening takes O or the button, and only after
 //! [`QUIET`] with no key pressed, so what was being typed into the pane never
-//! opens anything.
+//! opens anything. A link to another machine's `localhost`, or a sign-in that
+//! comes back to one, forwards that port before it opens.
 
 use std::time::{Duration, Instant};
 
@@ -11,6 +12,7 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::open_url::OPEN_URL_SECS;
 use rune::Tx;
 
+use super::local_forward::Open;
 use super::{Desk, Pending};
 
 /// How long the question must be up with no key pressed before it can be
@@ -34,6 +36,16 @@ pub struct Asked {
     since: Instant,
     /// Since when no key was pressed.
     quiet: Instant,
+}
+
+impl Asked {
+    /// What opening it forwards first: a `localhost` link, or a sign-in
+    /// that comes back to one, from another machine's pane. Nobody is asked
+    /// for a linked machine's pane, which no forward reaches.
+    pub(crate) fn forwards(&self) -> Option<Open> {
+        let elsewhere = self.remote.is_some() && self.terminal.host().is_none();
+        elsewhere.then(|| Open::asked(self.link.as_str())).flatten()
+    }
 }
 
 impl Desk {
@@ -89,6 +101,10 @@ impl Desk {
         else {
             return;
         };
+        if let Some(open) = asked.forwards() {
+            self.forward_then(open, Some((asked.terminal, asked.id)));
+            return;
+        }
         let opened = tx.open_url(asked.link.as_str()).is_ok();
         self.answer_open_url(&asked.terminal, asked.id, opened);
     }
@@ -156,6 +172,8 @@ mod tests {
     use crate::test_support::terminal::Replica;
 
     const LINK: &str = "https://id.example/auth?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2F";
+    /// A link that needs nothing forwarded.
+    const PLAIN: &str = "https://id.example/auth?client=x";
 
     /// A window on `mini`, its pane asking to open `url`.
     fn window(url: &str) -> Runtime<Desk> {
@@ -204,7 +222,7 @@ mod tests {
 
     #[test]
     fn opening_takes_o_after_a_quiet_second_and_nothing_typed_gets_there() {
-        let mut rt = window(LINK);
+        let mut rt = window(PLAIN);
         rt.update(|d, tx| {
             for text in ["o", "O", "n", "y", "g"] {
                 let key = plain(Key::Text(text.into()));
@@ -226,7 +244,54 @@ mod tests {
             assert_eq!(d.pending, None);
             assert_eq!(answers(d), [true]);
         });
-        assert_eq!(rt.take_url_requests(), [LINK]);
+        assert_eq!(rt.take_url_requests(), [PLAIN]);
+    }
+
+    #[test]
+    fn a_link_to_the_panes_machine_forwards_before_it_opens() {
+        let asked = |url: &str, remote: Option<&str>, terminal: ResourceId| Asked {
+            terminal,
+            id: 1,
+            link: WebLink::parse(url).expect("a link"),
+            machine: "mini".to_owned(),
+            remote: remote.map(str::to_owned),
+            since: Instant::now(),
+            quiet: Instant::now(),
+        };
+        let port = |a: &Asked| a.forwards().map(|open| open.port());
+        assert_eq!(port(&asked(LINK, Some("mini"), id())), Some(8085));
+        let dev = "http://app.localhost:5173/";
+        assert_eq!(port(&asked(dev, Some("mini"), id())), Some(5173));
+        assert_eq!(port(&asked(PLAIN, Some("mini"), id())), None);
+        // This machine's own server, and a linked machine's pane, open as
+        // asked.
+        assert_eq!(port(&asked(LINK, None, id())), None);
+        let satellite = ResourceId::satellite("box:2222", 1);
+        assert_eq!(port(&asked(LINK, Some("mini"), satellite)), None);
+    }
+
+    #[test]
+    fn a_server_that_does_not_forward_declines_with_a_reason() {
+        let mut rt = window(LINK);
+        rt.update(|d, tx| {
+            settle(d);
+            assert_eq!(
+                d.open_url_key(&plain(Key::Text("o".into())), tx),
+                Some(true)
+            );
+            assert_eq!(d.pending, None);
+            assert!(answers(d).is_empty(), "the forward answers");
+            d.settle_next_forward(tx);
+            assert_eq!(answers(d), [false]);
+            let notice = d.notice.as_ref().map(|notice| notice.text.clone());
+            assert!(
+                notice
+                    .as_deref()
+                    .is_some_and(|text| text.contains("localhost:8085 on mini")),
+                "{notice:?}"
+            );
+        });
+        assert!(rt.take_url_requests().is_empty());
     }
 
     #[test]
