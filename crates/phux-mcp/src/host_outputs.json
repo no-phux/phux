@@ -2,9 +2,7 @@
   "phux_status": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "running": {
         "type": "boolean"
       },
@@ -38,10 +36,7 @@
       "remedy": {
         "type": "string"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "running"
@@ -50,9 +45,7 @@
   "phux_doctor": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "ok": {
         "type": "boolean"
       },
@@ -65,10 +58,7 @@
       "failed": {
         "type": "integer"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "ok",
@@ -78,9 +68,7 @@
   "phux_whoami": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "principal": {
         "type": [
           "string",
@@ -117,18 +105,13 @@
           "null"
         ]
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     }
   },
   "phux_resource_show": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "resource": {
         "type": "string"
       },
@@ -184,10 +167,7 @@
           "type": "string"
         }
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "resource",
@@ -198,9 +178,7 @@
   "phux_resource_wait": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "resource": {
         "type": "string"
       },
@@ -228,10 +206,7 @@
       "evidence_lost": {
         "type": "boolean"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "resource",
@@ -242,9 +217,7 @@
   "phux_resource_methods": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "resource": {
         "type": "string"
       },
@@ -257,28 +230,20 @@
           "type": "object"
         }
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     }
   },
   "phux_approvals": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "approvals": {
         "type": "array",
         "items": {
           "type": "object"
         }
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "approvals"
@@ -287,19 +252,14 @@
   "phux_approve": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "id": {
         "type": "string"
       },
       "decision": {
         "type": "string"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "id",
@@ -309,9 +269,7 @@
   "phux_perf": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "role": {
         "type": "string"
       },
@@ -360,10 +318,7 @@
         "type": "object"
       },
       "stream_diagnostics": {},
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     }
   },
   "phux_perf_trace": {
@@ -381,10 +336,7 @@
       "duration_ms": {
         "type": "number"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "path"
@@ -393,44 +345,10 @@
   "phux_documents": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "documents": {
         "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "accessibility_tree",
-                "pixel_surface"
-              ]
-            },
-            "parent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "name": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "id",
-            "kind",
-            "parent",
-            "name"
-          ]
-        }
+        "items": { "$reuse": "listed_document" }
       },
       "unreachable": {
         "type": "array",
@@ -448,9 +366,7 @@
   "phux_tree_snapshot": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "seq": {
         "type": "integer"
       },
@@ -467,9 +383,7 @@
   "phux_tree_wait": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "outcome": {
         "type": "string",
         "enum": [
@@ -493,9 +407,7 @@
   "phux_surface_snapshot": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "seq": {
         "type": "integer"
       },
@@ -535,92 +447,15 @@
       "height"
     ]
   },
-  "phux_document_navigate": {
-    "type": "object",
-    "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
-      "sent": {
-        "type": "string",
-        "description": "The document the intent was sent to."
-      }
-    },
-    "required": [
-      "schema_version",
-      "sent"
-    ]
-  },
-  "phux_document_click": {
-    "type": "object",
-    "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
-      "sent": {
-        "type": "string",
-        "description": "The document the intent was sent to."
-      }
-    },
-    "required": [
-      "schema_version",
-      "sent"
-    ]
-  },
-  "phux_document_type": {
-    "type": "object",
-    "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
-      "sent": {
-        "type": "string",
-        "description": "The document the intent was sent to."
-      }
-    },
-    "required": [
-      "schema_version",
-      "sent"
-    ]
-  },
-  "phux_document_key": {
-    "type": "object",
-    "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
-      "sent": {
-        "type": "string",
-        "description": "The document the intent was sent to."
-      }
-    },
-    "required": [
-      "schema_version",
-      "sent"
-    ]
-  },
-  "phux_document_scroll": {
-    "type": "object",
-    "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
-      "sent": {
-        "type": "string",
-        "description": "The document the intent was sent to."
-      }
-    },
-    "required": [
-      "schema_version",
-      "sent"
-    ]
-  },
+  "phux_document_navigate": { "$reuse": "document_input_result" },
+  "phux_document_click": { "$reuse": "document_input_result" },
+  "phux_document_type": { "$reuse": "document_input_result" },
+  "phux_document_key": { "$reuse": "document_input_result" },
+  "phux_document_scroll": { "$reuse": "document_input_result" },
   "phux_click_element": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "node": {
         "type": "string",
         "description": "The id of the node clicked."
@@ -662,9 +497,7 @@
   "phux_app_open": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "terminal_id": {
         "type": [
           "integer",
@@ -686,39 +519,7 @@
       },
       "documents": {
         "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "kind": {
-              "type": "string",
-              "enum": [
-                "accessibility_tree",
-                "pixel_surface"
-              ]
-            },
-            "parent": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "name": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "id",
-            "kind",
-            "parent",
-            "name"
-          ]
-        },
+        "items": { "$reuse": "listed_document" },
         "description": "The documents the app's helper opened under the pane within the wait; fewer than two when a producer failed or was slow, so list again with phux_documents."
       }
     },
@@ -729,25 +530,5 @@
       "documents"
     ]
   },
-  "phux_app_close": {
-    "type": "object",
-    "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
-      "killed": {
-        "type": "boolean"
-      },
-      "target": {
-        "type": "string"
-      },
-      "report": {
-        "type": "object"
-      },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
-    }
-  }
+  "phux_app_close": { "$reuse": "closed_resource" }
 }
