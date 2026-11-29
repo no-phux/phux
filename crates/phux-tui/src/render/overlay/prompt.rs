@@ -1,4 +1,4 @@
-//! Prompt overlay: a ratcn [`Input`] in a [`Dialog`], committing
+//! Prompt overlay: a ratcn [`Input`] in a [`Dialog`](ratcn::Dialog), committing
 //! `action { arg_key: <text> }`.
 //!
 //! Enter in the field (or on the verb button) commits. A blank field keeps
@@ -10,23 +10,22 @@
 //! `C-u` kills to the start, and Ctrl+Backspace (the legacy BS byte) is a
 //! Backspace. Pastes and multi-character key text insert literally.
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::input::mouse::MouseEvent;
-use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Line;
-use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState, Ratcn};
+use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState};
 use ratcn::text_edit::Editor;
-use ratcn::{Button, Dialog, Input, InputState};
+use ratcn::{Button, Input, InputState};
 
-use super::widgets::{centered_panel, dialog_actions, stack_dialog_actions};
+use super::dialog::{DialogSurface, center_dialog, dialog, dialog_lifecycle, dialog_width};
+use super::widgets::{dialog_actions, stack_dialog_actions};
 use super::{OverlayCommand, RenderOverlay};
-use crate::render::kit::{self, Surface};
-use crate::render::{ChromeBreakpoints, Theme, clip_text};
+use crate::render::kit;
+use crate::render::{Theme, clip_text};
 
 const DIALOG: &str = "prompt";
 const INPUT: &str = "input";
@@ -68,14 +67,8 @@ pub struct PromptOverlay {
     placeholder: &'static str,
     /// The arg key the typed text is bound to (e.g. `"name"`).
     arg_key: String,
-    /// Color slots snapshotted from the active [`Theme`].
-    theme: Theme,
-    /// `[chrome]` thresholds, stamped by `OverlayState::push`.
-    breakpoints: ChromeBreakpoints,
     model: Model,
-    ui: Surface<Model, Msg>,
-    /// The viewport of the last paint, which input is laid out against.
-    outer: Cell<Rect>,
+    ui: DialogSurface<Model, Msg>,
 }
 
 /// `initial` as the field's text, all selected when there is any: typing
@@ -96,22 +89,18 @@ impl PromptOverlay {
     /// `initial`.
     #[must_use]
     pub fn new(title: &str, action: &str, arg_key: &str, initial: &str, theme: &Theme) -> Self {
-        let runtime = Ratcn::new().focus(|m: &Model| &m.focus, Msg::Focus);
         Self {
             title: title.to_owned(),
             action: action.to_owned(),
             verb: "OK",
             placeholder: "",
             arg_key: arg_key.to_owned(),
-            theme: *theme,
-            breakpoints: ChromeBreakpoints::default(),
             model: Model {
                 focus: FocusState::intent([DIALOG, INPUT]),
                 input: selected(initial),
                 submitted: false,
             },
-            ui: Surface::new(runtime),
-            outer: Cell::new(Rect::new(0, 0, 80, 24)),
+            ui: DialogSurface::new(theme, |m: &Model| &m.focus, Msg::Focus),
         }
     }
 
@@ -197,11 +186,9 @@ impl PromptOverlay {
     }
 
     fn modal_area(&self, outer: Rect) -> Rect {
-        let wide = centered_panel(outer, 5, 40, PROMPT_ROWS, self.breakpoints);
-        let stacked = stack_dialog_actions(wide.width, CANCEL_LABEL, self.verb);
-        let h = (PROMPT_ROWS + u16::from(stacked)).min(outer.height);
-        let y = outer.y + (outer.height.saturating_sub(h)) / 2;
-        Rect::new(wide.x, y, wide.width, h)
+        let width = dialog_width(outer, 40, self.ui.breakpoints);
+        let stacked = stack_dialog_actions(width, CANCEL_LABEL, self.verb);
+        center_dialog(outer, width, PROMPT_ROWS + u16::from(stacked))
     }
 
     /// Declare the dialog filling `area` (the modal rect).
@@ -211,12 +198,9 @@ impl PromptOverlay {
         let verb = self.verb;
         let stacked = stack_dialog_actions(area.width, CANCEL_LABEL, verb);
         let error = self.validation_message();
-        let error_style = Style::default().fg(self.theme.error);
+        let error_style = Style::default().fg(self.ui.theme.error);
         move |ctx| {
-            let dialog = Dialog::new()
-                .title(title.clone())
-                .outer_width(area.width)
-                .outer_height(area.height)
+            let dialog = dialog(title.clone(), area)
                 .on_dismiss(|| Msg::Cancel)
                 .content(2, move |ctx| {
                     let row = ctx.area();
@@ -247,10 +231,9 @@ impl PromptOverlay {
 
     /// Route one ratcn event and fold its message into a command.
     fn route(&mut self, event: Event) -> OverlayCommand {
-        let area = self.modal_area(self.outer.get());
+        let area = self.modal_area(self.ui.viewport());
         let declare = self.declare(area);
-        let theme = kit::theme(&self.theme);
-        match self.ui.route(event, &self.model, &theme, declare) {
+        match self.ui.route(event, &self.model, declare) {
             EventResult::Emit(Msg::Focus(focus)) => {
                 self.model.focus = focus;
                 OverlayCommand::Stay
@@ -327,30 +310,7 @@ fn is_typed_text(key: &KeyEvent) -> bool {
 }
 
 impl RenderOverlay for PromptOverlay {
-    fn render(&self, area: Rect, buf: &mut Buffer) {
-        self.outer.set(area);
-        let modal = self.modal_area(area);
-        let theme = kit::theme(&self.theme);
-        self.ui
-            .paint(buf, modal, &self.model, &theme, self.declare(modal));
-    }
-
-    fn bounds(&self, area: Rect) -> Option<Rect> {
-        Some(self.modal_area(area))
-    }
-
-    fn set_breakpoints(&mut self, bp: ChromeBreakpoints) {
-        self.breakpoints = bp;
-        self.ui.invalidate();
-    }
-
-    fn set_theme(&mut self, theme: &Theme) {
-        self.theme = *theme;
-    }
-
-    fn on_viewport_resize(&mut self, _pane_cols: u16, _pane_rows: u16) {
-        self.ui.invalidate();
-    }
+    dialog_lifecycle!(ui, model, modal_area, declare);
 
     fn handle_paste(&mut self, text: &str) {
         self.model.input = insert_literal(&self.model.input, text);

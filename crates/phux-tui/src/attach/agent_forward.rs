@@ -5,7 +5,6 @@
 //! offers once, answers each request off the loop, and hands the loop what
 //! it owes ([`Due`]): a question to ask, or a reply to send.
 
-use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -18,16 +17,17 @@ use phux_protocol::forward::ForwardOp;
 use phux_protocol::input::key::{KeyAction, KeyEvent, PhysicalKey};
 use phux_protocol::input::mouse::MouseEvent;
 use phux_protocol::wire::frame::{Command, CommandResult, FrameKind};
-use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState, Ratcn};
-use ratcn::{Button, Dialog};
+use ratcn::Button;
+use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState};
 use tokio::sync::mpsc;
 
-use crate::render::kit::{self, Surface};
-use crate::render::overlay::confirm::dialog_area;
+use crate::render::Theme;
+use crate::render::kit;
+use crate::render::overlay::dialog::{
+    CHROME_ROWS, DialogSurface, dialog, dialog_lifecycle, dialog_width, fit_description,
+};
 use crate::render::overlay::{OverlayCommand, RenderOverlay};
-use crate::render::{ChromeBreakpoints, Theme};
 
 /// `notice`, unless this process has already said it: a reconnect meets the
 /// same refusal again.
@@ -232,18 +232,13 @@ const DIALOG: &str = "agent-sign";
 const SIGN: &str = "sign";
 const REFUSE: &str = "refuse";
 
-#[derive(Debug)]
-struct Model {
-    focus: FocusState,
-}
-
 #[derive(Debug, Clone)]
 enum Msg {
     Focus(FocusState),
     Answer(bool),
 }
 
-/// The question of one signature, a ratcn [`Dialog`]. Focus starts on
+/// The question of one signature, a ratcn [`Dialog`](ratcn::Dialog). Focus starts on
 /// `Refuse`, the right-hand button. Only Left then Enter, or a click, signs,
 /// and only while the keyboard has been quiet for [`QUESTION_ARMING`]: a
 /// line being typed, a completion or suggestion it accepts, and its Enter
@@ -253,12 +248,8 @@ pub(in crate::attach) struct AgentSignOverlay {
     message: String,
     /// The last key that was not an answer; at first, when it was shown.
     last_key: Instant,
-    theme: Theme,
-    breakpoints: ChromeBreakpoints,
-    model: Model,
-    ui: Surface<Model, Msg>,
-    /// The viewport of the last paint, which input is laid out against.
-    outer: Cell<Rect>,
+    focus: FocusState,
+    ui: DialogSurface<FocusState, Msg>,
 }
 
 impl AgentSignOverlay {
@@ -273,13 +264,8 @@ impl AgentSignOverlay {
             question,
             message,
             last_key: Instant::now(),
-            theme: *theme,
-            breakpoints: ChromeBreakpoints::default(),
-            model: Model {
-                focus: FocusState::intent([DIALOG, REFUSE]),
-            },
-            ui: Surface::new(Ratcn::new().focus(|m: &Model| &m.focus, Msg::Focus)),
-            outer: Cell::new(Rect::new(0, 0, 80, 24)),
+            focus: FocusState::intent([DIALOG, REFUSE]),
+            ui: DialogSurface::new(theme, |focus| focus, Msg::Focus),
         }
     }
 
@@ -288,18 +274,16 @@ impl AgentSignOverlay {
     }
 
     fn modal_area(&self, outer: Rect) -> Rect {
-        dialog_area(outer, &self.message, self.breakpoints)
+        let width = dialog_width(outer, 40, self.ui.breakpoints);
+        fit_description(outer, width, &self.message, CHROME_ROWS)
     }
 
     /// Declare the dialog filling `area` (the modal rect).
-    fn declare(&self, area: Rect) -> impl FnMut(&mut DeclareCtx<'_, Model, Msg>) + use<> {
+    fn declare(&self, area: Rect) -> impl FnMut(&mut DeclareCtx<'_, FocusState, Msg>) + use<> {
         let message = self.message.clone();
         move |ctx| {
-            let dialog = Dialog::new()
-                .title("Use your ssh key?")
+            let dialog = dialog("Use your ssh key?", area)
                 .description(message.clone())
-                .outer_width(area.width)
-                .outer_height(area.height)
                 .on_dismiss(|| Msg::Answer(false))
                 .action(
                     SIGN,
@@ -317,12 +301,11 @@ impl AgentSignOverlay {
 
     /// Route one ratcn event and fold its message into a command.
     fn route(&mut self, event: Event) -> OverlayCommand {
-        let area = self.modal_area(self.outer.get());
+        let area = self.modal_area(self.ui.viewport());
         let declare = self.declare(area);
-        let theme = kit::theme(&self.theme);
-        match self.ui.route(event, &self.model, &theme, declare) {
+        match self.ui.route(event, &self.focus, declare) {
             EventResult::Emit(Msg::Focus(focus)) => {
-                self.model.focus = focus;
+                self.focus = focus;
                 OverlayCommand::Stay
             }
             EventResult::Emit(Msg::Answer(yes)) => self.answer(yes),
@@ -341,30 +324,7 @@ impl AgentSignOverlay {
 }
 
 impl RenderOverlay for AgentSignOverlay {
-    fn render(&self, area: Rect, buf: &mut Buffer) {
-        self.outer.set(area);
-        let modal = self.modal_area(area);
-        let theme = kit::theme(&self.theme);
-        self.ui
-            .paint(buf, modal, &self.model, &theme, self.declare(modal));
-    }
-
-    fn bounds(&self, area: Rect) -> Option<Rect> {
-        Some(self.modal_area(area))
-    }
-
-    fn set_breakpoints(&mut self, bp: ChromeBreakpoints) {
-        self.breakpoints = bp;
-        self.ui.invalidate();
-    }
-
-    fn set_theme(&mut self, theme: &Theme) {
-        self.theme = *theme;
-    }
-
-    fn on_viewport_resize(&mut self, _pane_cols: u16, _pane_rows: u16) {
-        self.ui.invalidate();
-    }
+    dialog_lifecycle!(ui, focus, modal_area, declare);
 
     fn expired(&self) -> bool {
         Instant::now() >= self.question.expires
@@ -384,7 +344,7 @@ impl RenderOverlay for AgentSignOverlay {
         if key.mods.is_empty() && self.armed() {
             match key.key {
                 PhysicalKey::ArrowLeft => {
-                    self.model.focus = FocusState::intent([DIALOG, SIGN]);
+                    self.focus = FocusState::intent([DIALOG, SIGN]);
                     return OverlayCommand::Stay;
                 }
                 PhysicalKey::Enter => {
@@ -395,7 +355,7 @@ impl RenderOverlay for AgentSignOverlay {
         }
         // Typing: back to the default, and quiet again before any answer.
         self.last_key = Instant::now();
-        self.model.focus = FocusState::intent([DIALOG, REFUSE]);
+        self.focus = FocusState::intent([DIALOG, REFUSE]);
         OverlayCommand::Stay
     }
 

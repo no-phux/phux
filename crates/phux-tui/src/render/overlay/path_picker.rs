@@ -1,6 +1,6 @@
 //! Server-backed host path browse/search, distinct from the spawn-only
 //! directory picker: a ratcn [`Input`] over a ratcn [`List`] in a
-//! [`Dialog`].
+//! [`Dialog`](ratcn::Dialog).
 //!
 //! The field is the query; nonempty, it asks the host for a recursive fuzzy
 //! search, empty, it browses one directory level. The rows are the host's
@@ -16,19 +16,19 @@ use phux_config::keybind::ResolvedAction;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 use phux_protocol::wire::frame::PathQueryResult;
-use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState, Ratcn};
-use ratcn::{Dialog, Input, InputState, List, ListItem, ListItemState, ListStyle};
+use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState};
+use ratcn::{Input, InputState, List, ListItem, ListItemState, ListStyle};
 
 use self::rows::{Row, rows};
+use super::dialog::{DialogSurface, dialog, dialog_lifecycle, list_panel};
 use super::prompt::{field_key, insert_literal};
-use super::widgets::{centered_panel, scroll_into_view};
+use super::widgets::scroll_into_view;
 use super::{OverlayCommand, RenderOverlay};
-use crate::render::kit::{self, Surface};
-use crate::render::{ChromeBreakpoints, Theme, clip_left, clip_text, display_width, home_to_tilde};
+use crate::render::kit;
+use crate::render::{Theme, clip_left, clip_text, display_width, home_to_tilde};
 
 const DIALOG: &str = "path-picker";
 const QUERY: &str = "query";
@@ -73,12 +73,8 @@ pub struct PathPicker {
     root: String,
     /// The root as the footer shows it (`~` for home).
     status: String,
-    theme: Theme,
-    breakpoints: ChromeBreakpoints,
     model: Model,
-    ui: Surface<Model, Msg>,
-    /// The viewport of the last paint, which input is laid out against.
-    outer: Cell<Rect>,
+    ui: DialogSurface<Model, Msg>,
     /// The tallest box painted so far: a refresh that brings fewer rows (a
     /// search between keystrokes) leaves the frame still.
     tallest: Cell<u16>,
@@ -90,12 +86,9 @@ impl PathPicker {
     pub fn new(root: String, theme: &Theme) -> Self {
         let home = std::env::var("HOME").ok();
         let status = home_to_tilde(&root, home.as_deref());
-        let runtime = Ratcn::new().focus(|m: &Model| &m.focus, Msg::Focus);
         Self {
             root,
             status,
-            theme: *theme,
-            breakpoints: ChromeBreakpoints::default(),
             model: Model {
                 focus: FocusState::intent([DIALOG, QUERY]),
                 query: InputState::default(),
@@ -103,40 +96,30 @@ impl PathPicker {
                 current: None,
                 scroll: 0,
             },
-            ui: Surface::new(runtime),
-            outer: Cell::new(Rect::new(0, 0, 80, 24)),
+            ui: DialogSurface::new(theme, |m: &Model| &m.focus, Msg::Focus),
             tallest: Cell::new(0),
         }
     }
 
-    /// The modal rect: a box just tall enough for every row, up to half the
-    /// viewport (min 30 wide), with a fixed query row; a row-starved
-    /// viewport takes the full height. The box never shrinks below the
-    /// tallest one painted.
     fn modal_area(&self, outer: Rect) -> Rect {
-        let bp = self.breakpoints;
-        let roomy = centered_panel(outer, 5, 30, CHROME_ROWS + 3, bp);
-        if bp.is_row_starved(outer.height) {
-            return roomy;
-        }
-        let rows = u16::try_from(self.model.rows.len().max(1)).unwrap_or(u16::MAX);
-        let fit = rows
-            .saturating_add(CHROME_ROWS)
-            .max(self.tallest.get())
-            .min(roomy.height);
-        self.tallest.set(fit);
-        Rect::new(roomy.x, roomy.y, roomy.width, fit)
+        list_panel(
+            outer,
+            self.ui.breakpoints,
+            self.model.rows.len(),
+            CHROME_ROWS,
+            &self.tallest,
+        )
     }
 
     /// Rows the list shows in the box laid out over the last viewport.
     fn list_height(&self) -> usize {
-        let modal = self.modal_area(self.outer.get());
+        let modal = self.modal_area(self.ui.viewport());
         usize::from(modal.height.saturating_sub(CHROME_ROWS))
     }
 
     /// Declare the dialog filling `area` (the modal rect).
     fn declare(&self, area: Rect) -> impl FnMut(&mut DeclareCtx<'_, Model, Msg>) + use<> {
-        let theme = self.theme;
+        let theme = self.ui.theme;
         let inner = area.width.saturating_sub(4);
         let footer = footer_line(
             &self.status,
@@ -147,10 +130,7 @@ impl PathPicker {
         move |ctx| {
             let footer = footer.clone();
             let list_rows = area.height.saturating_sub(CHROME_ROWS);
-            let dialog = Dialog::new()
-                .title("Insert path")
-                .outer_width(area.width)
-                .outer_height(area.height)
+            let dialog = dialog("Insert path", area)
                 .on_dismiss(|| Msg::Dismiss)
                 .content(1 + list_rows, move |ctx| {
                     let strip = ctx.area();
@@ -179,10 +159,9 @@ impl PathPicker {
 
     /// Route one ratcn event and fold its message into a command.
     fn route(&mut self, event: Event) -> OverlayCommand {
-        let area = self.modal_area(self.outer.get());
+        let area = self.modal_area(self.ui.viewport());
         let declare = self.declare(area);
-        let theme = kit::theme(&self.theme);
-        match self.ui.route(event, &self.model, &theme, declare) {
+        match self.ui.route(event, &self.model, declare) {
             EventResult::Emit(Msg::Focus(focus)) => self.model.focus = focus,
             EventResult::Emit(Msg::Query(query)) => self.set_query(query),
             EventResult::Emit(Msg::Pick(index)) => return self.commit(Some(index)),
@@ -359,30 +338,7 @@ fn footer_line(root: &str, can_select: bool, width: u16, theme: &Theme) -> Line<
 }
 
 impl RenderOverlay for PathPicker {
-    fn render(&self, area: Rect, buf: &mut Buffer) {
-        self.outer.set(area);
-        let modal = self.modal_area(area);
-        let theme = kit::theme(&self.theme);
-        self.ui
-            .paint(buf, modal, &self.model, &theme, self.declare(modal));
-    }
-
-    fn bounds(&self, area: Rect) -> Option<Rect> {
-        Some(self.modal_area(area))
-    }
-
-    fn set_breakpoints(&mut self, bp: ChromeBreakpoints) {
-        self.breakpoints = bp;
-        self.ui.invalidate();
-    }
-
-    fn set_theme(&mut self, theme: &Theme) {
-        self.theme = *theme;
-    }
-
-    fn on_viewport_resize(&mut self, _pane_cols: u16, _pane_rows: u16) {
-        self.ui.invalidate();
-    }
+    dialog_lifecycle!(ui, model, modal_area, declare);
 
     fn handle_key(&mut self, key: &KeyEvent) -> OverlayCommand {
         if key.action != KeyAction::Press {

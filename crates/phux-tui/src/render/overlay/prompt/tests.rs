@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_util::{key_event, press_text as press, rendered};
 use phux_protocol::input::mouse::{MouseAction, MouseButton};
+use ratatui::buffer::Buffer;
 
 fn typ(p: &mut PromptOverlay, ch: char) -> OverlayCommand {
     // PhysicalKey is irrelevant for text input; the buffer reads `text`.
