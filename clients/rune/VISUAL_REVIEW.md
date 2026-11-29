@@ -140,6 +140,8 @@ keeps replacement typing in the editor. A stale native edit cannot restore the
 old query; a covering modal and cancelled press cannot clear it. Preserve the
 terminal's keyboard preference, selected pane and server arrangement.
 
+Native-sized composer cases follow the [composer review matrix](./VISUAL_REVIEW_COMPOSER.md).
+
 ## Review behavior as well as pixels
 
 Palette cases retain desktop/minimum and both phone widths in light/dark at

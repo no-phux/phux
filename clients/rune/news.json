@@ -1,8 +1,28 @@
 [
   {
     "date": "2026-11-28",
+    "title": "Show when the phone composer is sending",
+    "body": "In Rune 0.1.66: a progress indicator marks pending delivery without hiding your draft or shrinking Send. Unconfirmed and refused deliveries keep the draft."
+  },
+  {
+    "date": "2026-11-28",
     "title": "One-thumb phone navigation, sessions grid and palette makeover",
     "body": "In Rune 0.1.66."
+  },
+  {
+    "date": "2026-11-28",
+    "title": "Keep hidden-tab pane edits in their existing slots",
+    "body": "In Rune 0.1.66: pane edits retain their layout slots, and empty split dividers stay out of terminal chrome."
+  },
+  {
+    "date": "2026-11-28",
+    "title": "Discard partial history staging after failed setup",
+    "body": "In Rune 0.1.66: failed bootstrap and history setup retire partial staging instead of leaving it behind."
+  },
+  {
+    "date": "2026-11-28",
+    "title": "Reduce overhead in busy shared sessions",
+    "body": "In Rune 0.1.66: less state-sync and history bookkeeping when sessions have many viewers or a busy terminal."
   },
   {
     "date": "2026-11-28",

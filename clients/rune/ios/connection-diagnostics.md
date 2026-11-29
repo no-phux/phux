@@ -87,11 +87,27 @@ receipts and final seal acknowledgement; it does not retry any of those steps.
 
 The fixed allowlist is `rune-qualification.json`, `rune-tree.json`,
 `rune-input-gate.json`, `rune-glass.json`, `rune-background.json`,
-`rune-lifecycle.json`, and the active connection capture's `.status.json` and
+`rune-lifecycle.json`, `rune-probe-state.json`, and the active connection capture's `.status.json` and
 `.status.pending`. Native files use the active process's initial or `resume-`
 prefix in the forensic directory. Scene files can predate the failed step;
 their presence alone does not bind them to that step. Pairing configuration,
 preferences, keys and arbitrary container files are never collected.
+
+`rune-probe-state.json` is the simulator probe's latest atomic, best-effort
+snapshot, written only when its fixed state changes. It contains closed composer
+steps, booleans and numeric frame/uptime observations, never draft contents,
+identities, endpoints or raw errors. UIKit dispatch is separate from Rune's
+queue acceptance; a dispatched-but-rejected control fails once, without retry.
+Queued is not executed or delivered. Composer presence is explicit: absent does
+not mean a draft cleared. Pending false with a retained draft cannot distinguish
+never submitted, refused and unknown delivery.
+
+An action-result snapshot's `report_before_action: true` means its report fields
+were read **before** that action; editor flags describe the current UIKit editor.
+Only a later frame observation (`report_before_action: false`) can witness the
+resulting composer state. Counters do not cause per-frame writes. This file
+changes no readiness validator, deadline or acceptance requirement; missing,
+failed or later snapshots never replace an original qualification outcome.
 
 Failure cleanup's seal handshake replaces `rune-background.json`. Before that
 handshake, the collector moves an existing acknowledgement into an exclusive

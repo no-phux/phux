@@ -64,6 +64,14 @@ def navigation_inventory(themes=("dark", "light")):
     cases.update(accessory_inventory(themes))
     cases.update(accessory_resize_inventory(themes))
     cases.update({
+        f"navigation/composer-{theme}-{text}-{state}-{width}x{height}-2x.png":
+            (width, height, 2)
+        for theme, text, state, (width, height) in product(
+            themes, ("standard", "ax5"),
+            ("empty", "draft", "sending", "unknown", "delivered"),
+            ((393, 852), (320, 568), (393, 480), (320, 340)))
+    })
+    cases.update({
         f"navigation/attention-{theme}-{mode}-{state}-{width}x{height}-2x.png":
             (width, height, 2)
         for theme, mode, state, (width, height) in product(
@@ -187,6 +195,7 @@ def navigation_exporter(stem):
         ("connections-", "phone_connections_visual_review_frames"),
         ("pane-motion-", "phone_pane_motion_visual_review_frames"),
         ("pane-picker-", "phone_pane_picker_visual_review_frames"),
+        ("composer-", "phone_composer_visual_review_frames"),
         ("header-", "phone_header_visual_review_frames"),
         ("states-", "phone_states_visual_review_frames"),
         ("retina-", "retina_navigation_renders_in_native_safe_area_and_desktop_phone_viewports"),
