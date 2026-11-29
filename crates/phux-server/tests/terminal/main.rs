@@ -16,4 +16,5 @@ mod input;
 mod kip_roundtrip;
 mod lagged_consumer_resync;
 mod live_output;
+mod ports;
 mod process_facet;

@@ -295,6 +295,17 @@ pub const RESOURCE_PANE_OCCUPANT_KEY: &str = "phux.pane-occupant/v1";
 /// Clients must not set or delete it.
 pub const RESOURCE_CONTROLLER_KEY: &str = "phux.controller/v1";
 
+/// Server-owned Terminal-scoped record of the TCP ports the pane's process
+/// tree listens on (`docs/building.md#which-ports-a-pane-listens-on`).
+///
+/// Value: UTF-8 JSON `{ "ports": [{ "port", "address", "family", "pid" }] }`,
+/// one entry per bound `(family, address, port)`, sorted by port and capped
+/// at 64. Sampled with the pane's foreground process (at most every few
+/// seconds), rewritten only when the list changes, and `[]` once the pane's
+/// process exits. Absent until the first sample, and on a platform the
+/// server cannot ask. Clients must not set or delete it.
+pub const RESOURCE_PORTS_KEY: &str = "phux.ports/v1";
+
 /// Server-owned global index of OSC 7577 program-resume records.
 ///
 /// JSON object keyed by the resource key's text form. Each value is

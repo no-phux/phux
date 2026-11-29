@@ -7,7 +7,7 @@ use super::rules::RuleSet;
 
 use super::identity::KernelIdentity;
 use super::{
-    AgentDetector, AgentReport, Cadence, DetectedState, TICK_CONFIRMING, TICK_IDENTIFIED,
+    AgentDetector, AgentReport, Cadence, DetectedState, Edge, TICK_CONFIRMING, TICK_IDENTIFIED,
     TICK_UNIDENTIFIED,
 };
 
@@ -83,8 +83,8 @@ impl AgentDetector {
             published: None,
             pending_idle: None,
             current: None,
-            published_occupant: None,
-            pending_occupant: None,
+            occupant: Edge::default(),
+            ports: Edge::default(),
             pending_hook: None,
             published_source: phux_agent_session::state::EvidenceSource::Screen,
             live_session: None,

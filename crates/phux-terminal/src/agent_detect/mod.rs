@@ -30,6 +30,7 @@ pub(crate) mod identify;
 pub use phux_agent_session::agent_record as record;
 
 mod detector;
+mod edge;
 mod identity;
 mod publish;
 mod tick;
@@ -42,6 +43,7 @@ pub use phux_agent_rules::rules;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+pub(crate) use edge::Edge;
 use identity::IdentitySource;
 use rules::RuleSet;
 
@@ -183,10 +185,11 @@ pub(crate) struct AgentDetector {
     pending_idle: Option<PendingIdle>,
     /// The last state we derived (used when a scan is skipped).
     current: Option<DetectedState>,
-    /// Last pane-occupant record emitted, for independent edge filtering.
-    published_occupant: Option<identify::PaneOccupant>,
-    /// New occupant observation waiting for the actor to drain it.
-    pending_occupant: Option<identify::PaneOccupant>,
+    /// The pane-occupant record, edge-filtered on its own.
+    pub(crate) occupant: Edge<identify::PaneOccupant>,
+    /// The ports the pane's process tree listens on, sampled with each
+    /// full identity recheck and edge-filtered on their own.
+    pub(crate) ports: Edge<phux_core::process::PortsRecord>,
     /// Latest hook edge received just before process identity resolved.
     pending_hook: Option<(DetectedState, Instant)>,
     /// Which evidence rung wrote [`Self::published`]. Only the hook and

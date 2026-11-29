@@ -11,7 +11,7 @@ use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 use crate::state::get_state_on_with_interleaved;
 
-use super::metadata::{agent_update, controller_update, subscribe_records};
+use super::metadata::{agent_update, server_record_item, subscribe_records};
 use super::{WatchEvent, WatchItem};
 
 /// A server-wide event subscription plus one agent-record subscription per
@@ -78,8 +78,8 @@ impl FleetSubscription {
                 Ok(FrameKind::MetadataChanged {
                     scope, key, value, ..
                 }) => {
-                    if let Some(update) = controller_update(&scope, &key, value.as_deref()) {
-                        return Ok(Some(WatchItem::Controller(update)));
+                    if let Some(item) = server_record_item(&scope, &key, value.as_deref()) {
+                        return Ok(Some(item));
                     }
                     let tracked = |id: &ResourceId| self.terminals.contains(id);
                     if let Some(update) =

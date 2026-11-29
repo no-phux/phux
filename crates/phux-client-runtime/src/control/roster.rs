@@ -9,7 +9,8 @@
 //! and the server-owned `phux.pane-occupant/v1` record's background flag
 //! ([`Event::BackgroundWork`]) and foreground name, which names the pane
 //! (`PaneDescriptor::label`). `phux.parent/v1` sets `PaneDescriptor::parent`,
-//! and `phux.unseen/v1` `PaneDescriptor::unseen`.
+//! and `phux.unseen/v1` `PaneDescriptor::unseen`. `phux.ports/v1` sets
+//! `PaneDescriptor::ports` and announces [`Event::PortsChanged`].
 //! `AgentAsked` only announces a question; the flag is the level that says
 //! whether one is still pending, so it is what retracts a question after a
 //! gap or a reconnect instead of leaving it to resurrect.
@@ -17,8 +18,8 @@
 use phux_protocol::caps::Layer;
 use phux_protocol::wire::frame::{
     PaneNotify, PaneUnseen, RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, RESOURCE_NOTE_KEY,
-    RESOURCE_NOTIFY_KEY, RESOURCE_PANE_OCCUPANT_KEY, RESOURCE_PARENT_KEY, RESOURCE_UNSEEN_KEY,
-    Scope, decode_pane_parent,
+    RESOURCE_NOTIFY_KEY, RESOURCE_PANE_OCCUPANT_KEY, RESOURCE_PARENT_KEY, RESOURCE_PORTS_KEY,
+    RESOURCE_UNSEEN_KEY, Scope, decode_pane_parent,
 };
 
 use super::{
@@ -77,10 +78,12 @@ enum RosterKey {
     Parent,
     /// `phux.unseen/v1`: what happened since anyone last looked.
     Unseen,
+    /// `phux.ports/v1`: the TCP ports its process tree listens on.
+    Ports,
 }
 
 impl RosterKey {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 8] = [
         Self::Agent,
         Self::Asked,
         Self::Occupant,
@@ -88,6 +91,7 @@ impl RosterKey {
         Self::Notify,
         Self::Parent,
         Self::Unseen,
+        Self::Ports,
     ];
 
     const fn wire(self) -> &'static str {
@@ -99,6 +103,7 @@ impl RosterKey {
             Self::Notify => RESOURCE_NOTIFY_KEY,
             Self::Parent => RESOURCE_PARENT_KEY,
             Self::Unseen => RESOURCE_UNSEEN_KEY,
+            Self::Ports => RESOURCE_PORTS_KEY,
         }
     }
 
@@ -112,7 +117,7 @@ impl RosterKey {
         // when its own server is attached.
         !matches!(
             self,
-            Self::Occupant | Self::Note | Self::Notify | Self::Parent | Self::Unseen
+            Self::Occupant | Self::Note | Self::Notify | Self::Parent | Self::Unseen | Self::Ports
         )
     }
 
@@ -311,6 +316,19 @@ impl ControlPlane {
                 };
                 pane.unseen = value.as_deref().and_then(PaneUnseen::decode);
                 Event::TopologyChanged
+            }
+            RosterKey::Ports => {
+                let ports = value
+                    .and_then(|bytes| {
+                        serde_json::from_slice::<phux_core::process::PortsRecord>(&bytes).ok()
+                    })
+                    .map(|record| record.ports);
+                if let Some(pane) =
+                    (self.topology.as_mut()).and_then(|topology| topology.pane_mut(&terminal_id))
+                {
+                    pane.ports.clone_from(&ports);
+                }
+                Event::PortsChanged { terminal_id, ports }
             }
             RosterKey::Note => Event::Note {
                 terminal_id,

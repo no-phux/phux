@@ -78,3 +78,31 @@ fn the_unseen_mark_survives_a_refresh() {
     metadata_changed(&mut plane, RESOURCE_UNSEEN_KEY, Some(b"seen"));
     assert_eq!(unseen(&plane), Some(PaneUnseen::Seen));
 }
+
+/// `phux.ports/v1` is the pane's listening ports: kept on its descriptor
+/// through a refresh, announced, and readable through the accessor.
+#[test]
+fn the_listening_ports_follow_the_record_and_survive_a_refresh() {
+    use phux_protocol::wire::frame::RESOURCE_PORTS_KEY;
+    let mut plane = settled();
+    assert_eq!(plane.listening_ports(&terminal()), None, "not read yet");
+    let record = br#"{"ports":[{"port":5173,"address":"127.0.0.1","family":"ipv4","pid":9}]}"#;
+    metadata_changed(&mut plane, RESOURCE_PORTS_KEY, Some(record));
+    let port = |plane: &ControlPlane| {
+        plane
+            .listening_ports(&terminal())
+            .map(|ports| ports.iter().map(|entry| entry.port).collect::<Vec<_>>())
+    };
+    assert_eq!(port(&plane), Some(vec![5173]));
+    assert!(
+        plane.take_events().iter().any(|event| matches!(
+            event,
+            Event::PortsChanged { ports: Some(ports), .. } if ports[0].is_loopback()
+        )),
+        "the change is announced"
+    );
+    let _ = refresh_after_settling(&mut plane, snapshot());
+    assert_eq!(port(&plane), Some(vec![5173]), "a refresh keeps it");
+    metadata_changed(&mut plane, RESOURCE_PORTS_KEY, Some(br#"{"ports":[]}"#));
+    assert_eq!(port(&plane), Some(Vec::new()), "listening on nothing");
+}

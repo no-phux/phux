@@ -162,6 +162,16 @@ impl ControlPlane {
         self.topology.as_ref()
     }
 
+    /// The TCP ports `terminal_id`'s process tree listens on, kept current
+    /// by its `phux.ports/v1` subscription ([`Topology::listening_ports`]).
+    #[must_use]
+    pub fn listening_ports(
+        &self,
+        terminal_id: &ResourceId,
+    ) -> Option<&[phux_core::process::ListeningPort]> {
+        self.topology.as_ref()?.listening_ports(terminal_id)
+    }
+
     /// The home session whose pumps the active connection-level attach opened.
     #[must_use]
     pub const fn attached_session(&self) -> Option<u32> {

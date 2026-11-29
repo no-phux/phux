@@ -67,6 +67,7 @@ pub mod org;
 pub mod organize;
 pub mod pane_move;
 pub mod perf;
+pub mod ports;
 pub mod privacy;
 pub mod recovery;
 // Complete-intention terminal creation and connected-server API discovery.

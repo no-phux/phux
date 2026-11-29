@@ -173,6 +173,32 @@ once that connection closes; through a hub it names the hub. `phux watch`
 emits `controller_changed`. Use it to pick a prompt, never to grant
 anything.
 
+## Which ports a pane listens on
+
+`phux resource show --json` carries, as `ports`, the TCP sockets in
+`LISTEN` state held by any process in the pane's tree (the dev server
+`npm run dev` started, not only the foreground program):
+
+```json
+[{ "port": 5173, "address": "127.0.0.1", "family": "ipv4", "pid": 4242 }]
+```
+
+One entry per bound `(family, address, port)`, sorted by port, at most 64:
+`[::]:3000` and `0.0.0.0:3000` are two entries, and workers sharing one
+socket are one, naming the lowest `pid`. `address` tells loopback only
+(`127.0.0.1`, `::1`) from every interface (`0.0.0.0`, `::`). `[]` is a tree
+listening on nothing; `null` is no answer yet, an older server, or a server
+on a platform other than Linux and macOS. The server samples with the
+pane's foreground process, so a new listener shows within about five
+seconds; the list is `[]` once the pane's process exits.
+
+`phux watch` emits `ports_changed` with the whole list
+(`{"event":"ports_changed","terminal":"@3","ports":[...]}`) each time it
+changes. Like `controller_changed` it is a level, not a journaled event, so
+`--after` does not replay it: read `resource show` for the current list. The
+record is the server-owned `phux.ports/v1` Terminal key; client runtimes
+keep it as `PaneDescriptor::ports` (`ControlPlane::listening_ports`).
+
 ## Host checklist
 
 `phux doctor --json` ends with a `checklist`, which clients also get by

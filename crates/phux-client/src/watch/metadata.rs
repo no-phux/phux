@@ -1,16 +1,18 @@
-//! The per-Terminal metadata a watch follows: the `phux.agent/v1` record and
-//! the `phux.controller/v1` record (`docs/building.md#who-is-typing`).
+//! The per-Terminal metadata a watch follows: the `phux.agent/v1` record, the
+//! `phux.controller/v1` record (`docs/building.md#who-is-typing`), and the
+//! `phux.ports/v1` record (`docs/building.md#which-ports-a-pane-listens-on`).
 
 use std::collections::HashMap;
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{FrameKind, RESOURCE_CONTROLLER_KEY, Scope};
+use phux_protocol::wire::frame::{FrameKind, RESOURCE_CONTROLLER_KEY, RESOURCE_PORTS_KEY, Scope};
 use serde_json::{Value, json};
 
-use super::AgentStateUpdate;
+use super::{AgentStateUpdate, WatchItem};
 use crate::agent_meta::{AgentRecord, RESOURCE_AGENT_KEY, parse_agent_record};
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
+use crate::ports::{ListeningPort, parse_ports};
 use crate::selector::format_terminal_id;
 
 /// The `event` name of a [`ControllerUpdate`] line.
@@ -39,12 +41,42 @@ impl ControllerUpdate {
     }
 }
 
+/// The `event` name of a [`PortsUpdate`] line.
+pub const PORTS_EVENT: &str = "ports_changed";
+
+/// One observed change to the TCP ports a Terminal's process tree listens
+/// on (its `phux.ports/v1` record).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PortsUpdate {
+    /// The Terminal whose ports changed.
+    pub terminal: ResourceId,
+    /// The full list now, or `None` when the record went away or does not
+    /// parse.
+    pub ports: Option<Vec<ListeningPort>>,
+}
+
+impl PortsUpdate {
+    /// The `ports_changed` line, shared by the CLI and MCP.
+    #[must_use]
+    pub fn to_json(&self) -> Value {
+        json!({
+            "event": PORTS_EVENT,
+            "terminal": format_terminal_id(&self.terminal),
+            "ports": self.ports,
+        })
+    }
+}
+
 /// Subscribe `conn` to the records a watch follows for `terminal`.
 pub(super) async fn subscribe_records(
     conn: &mut Connection,
     terminal: &ResourceId,
 ) -> Result<(), AttachError> {
-    for key in [RESOURCE_AGENT_KEY, RESOURCE_CONTROLLER_KEY] {
+    for key in [
+        RESOURCE_AGENT_KEY,
+        RESOURCE_CONTROLLER_KEY,
+        RESOURCE_PORTS_KEY,
+    ] {
         conn.send(&FrameKind::SubscribeMetadata {
             scope: Scope::Resource(terminal.clone()),
             key: key.to_owned(),
@@ -54,13 +86,33 @@ pub(super) async fn subscribe_records(
     Ok(())
 }
 
-/// Fold one `METADATA_CHANGED` into a [`ControllerUpdate`] when it is a
-/// Terminal-scoped `phux.controller/v1` record.
-pub(super) fn controller_update(
+/// Fold one `METADATA_CHANGED` into the item for a server-owned Terminal
+/// record a watch follows: the controller or the ports.
+pub(super) fn server_record_item(
     scope: &Scope,
     key: &str,
     value: Option<&[u8]>,
-) -> Option<ControllerUpdate> {
+) -> Option<WatchItem> {
+    controller_update(scope, key, value)
+        .map(WatchItem::Controller)
+        .or_else(|| ports_update(scope, key, value).map(WatchItem::Ports))
+}
+
+/// Fold one `METADATA_CHANGED` into a [`PortsUpdate`] when it is a
+/// Terminal-scoped `phux.ports/v1` record.
+fn ports_update(scope: &Scope, key: &str, value: Option<&[u8]>) -> Option<PortsUpdate> {
+    let Scope::Resource(id) = scope else {
+        return None;
+    };
+    (key == RESOURCE_PORTS_KEY).then(|| PortsUpdate {
+        terminal: id.clone(),
+        ports: value.and_then(parse_ports),
+    })
+}
+
+/// Fold one `METADATA_CHANGED` into a [`ControllerUpdate`] when it is a
+/// Terminal-scoped `phux.controller/v1` record.
+fn controller_update(scope: &Scope, key: &str, value: Option<&[u8]>) -> Option<ControllerUpdate> {
     let Scope::Resource(id) = scope else {
         return None;
     };
@@ -124,6 +176,34 @@ mod tests {
         );
         assert_eq!(
             controller_update(&Scope::Global, RESOURCE_CONTROLLER_KEY, None),
+            None
+        );
+    }
+
+    #[test]
+    fn a_ports_record_folds_into_its_line_and_a_delete_into_null() {
+        let scope = Scope::Resource(ResourceId::local(3));
+        let record = br#"{"ports":[{"port":5173,"address":"127.0.0.1","family":"ipv4","pid":9}]}"#;
+        let Some(WatchItem::Ports(update)) =
+            server_record_item(&scope, RESOURCE_PORTS_KEY, Some(record))
+        else {
+            panic!("a ports record is a ports item");
+        };
+        assert_eq!(
+            update.to_json(),
+            json!({
+                "event": "ports_changed",
+                "terminal": "@3",
+                "ports": [{"port": 5173, "address": "127.0.0.1", "family": "ipv4", "pid": 9}],
+            })
+        );
+        let Some(WatchItem::Ports(cleared)) = server_record_item(&scope, RESOURCE_PORTS_KEY, None)
+        else {
+            panic!("a delete is a ports item");
+        };
+        assert!(cleared.to_json()["ports"].is_null());
+        assert_eq!(
+            server_record_item(&Scope::Global, RESOURCE_PORTS_KEY, None),
             None
         );
     }

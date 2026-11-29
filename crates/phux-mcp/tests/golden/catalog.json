@@ -9435,6 +9435,39 @@
                 "null"
               ]
             },
+            "ports": {
+              "items": {
+                "properties": {
+                  "address": {
+                    "type": "string"
+                  },
+                  "family": {
+                    "enum": [
+                      "ipv4",
+                      "ipv6"
+                    ],
+                    "type": "string"
+                  },
+                  "pid": {
+                    "type": "integer"
+                  },
+                  "port": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "port",
+                  "address",
+                  "family",
+                  "pid"
+                ],
+                "type": "object"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "process": {
               "type": [
                 "object",

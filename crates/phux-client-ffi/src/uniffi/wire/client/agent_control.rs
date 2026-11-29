@@ -28,6 +28,10 @@ pub(super) fn project_agent_control(event: Event, projected: &mut Vec<WireEvent>
             terminal_id: id::encode(&terminal_id),
             running,
         },
+        Event::PortsChanged { terminal_id, ports } => WireEvent::PortsChanged {
+            terminal_id: id::encode(&terminal_id),
+            ports: ports.as_deref().map(super::super::graph::listening_ports),
+        },
         Event::NativeAgentResult {
             agent_session_id,
             operation_id,
