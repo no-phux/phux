@@ -1,5 +1,6 @@
-import { Type } from "@earendil-works/pi-ai";
+import { Type, type Static } from "@earendil-works/pi-ai";
 import type { AgentToolResult, ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { agentPromptOptions, snapshotOptions, waitOptions } from "@phux/integration-runtime/tools";
 
 import { PhuxCli } from "./adapter.js";
 import { registerPhuxDocumentTools, registerPhuxListTool } from "./resource-tools.js";
@@ -9,6 +10,7 @@ import {
   boundedResult,
   callText,
   execution,
+  operationExecution,
   renderSummary,
   sanitizeRenderText,
   toolResult,
@@ -250,13 +252,7 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       const options = params.wait === false ? execution(params, signal) : operationExecution(params, signal);
       const target = await resolveActionTarget(params.target, store, signal);
       guardWrite(target);
-      const result = await cli.agentPrompt(target, params.text, {
-        ...options,
-        wait: params.wait ?? true,
-        ...(params.until === undefined ? {} : { until: params.until }),
-        ...(params.expect_agent === undefined ? {} : { expectAgent: params.expect_agent }),
-        ...(params.expect_kind === undefined ? {} : { expectKind: params.expect_kind }),
-      });
+      const result = await cli.agentPrompt(target, params.text, agentPromptOptions(params, { ...options, wait: true }));
       return recordResult("agent_prompt", result, target);
     },
     renderCall: (args, theme) => callText(theme, `prompt agent ${args.target ?? "selected target"}`),
@@ -362,14 +358,7 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
     parameters: PhuxSnapshotParams,
     async execute(_id, params, signal) {
       const target = await resolveActionTarget(params.target, store, signal);
-      const screen = await cli.snapshot({
-        target,
-        ...(params.scrollback === undefined ? {} : { scrollback: params.scrollback }),
-        ...(params.cells === undefined ? {} : { cells: params.cells }),
-        ...(params.tail === undefined ? {} : { tail: params.tail }),
-        ...(params.unwrap === undefined ? {} : { unwrap: params.unwrap }),
-        ...execution(params, signal),
-      });
+      const screen = await cli.snapshot(snapshotOptions(target, params, execution(params, signal)));
       return screenResult("snapshot", target, screen, undefined, undefined, params.cells);
     },
     renderCall: (args, theme) => callText(theme, `snapshot ${args.target ?? "selected target"}`),
@@ -436,15 +425,7 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       }
       const options = operationExecution(params, signal);
       const target = await resolveActionTarget(params.target, store, signal);
-      const result = await cli.wait({
-        target,
-        ...(params.until === undefined ? {} : { until: params.until }),
-        ...(params.regex === undefined ? {} : { regex: params.regex }),
-        ...(params.output_only === undefined ? {} : { outputOnly: params.output_only }),
-        ...(params.tail === undefined ? {} : { tail: params.tail }),
-        ...(params.idle_ms === undefined ? {} : { idleMs: params.idle_ms }),
-        ...options,
-      });
+      const result = await cli.wait(waitOptions(target, params, options));
       return screenResult("wait", target, result.screen, result.outcome, result.warning);
     },
     renderCall: (args, theme) => callText(theme, `wait on ${args.target ?? "selected target"}`),
@@ -484,32 +465,20 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
     parameters: PhuxSpawnParams,
     async execute(_id, params, signal) {
       const requestedTarget = "target" in params ? params.target : undefined;
-      const placementTarget = requestedTarget === undefined
-        ? undefined
-        : await resolvePlacementTarget(requestedTarget, store, signal);
+      const placementTarget = requestedTarget === undefined ? undefined : await resolvePlacementTarget(requestedTarget, store, signal);
       const satellite = "satellite" in params ? params.satellite : undefined;
-      const split = "split" in params ? params.split : undefined;
-      const ratio = "ratio" in params ? params.ratio : undefined;
-      validateToolPlacement(placementTarget, split, ratio, satellite);
       const spawned = await cli.spawn({
         ...(satellite === undefined ? {} : { satellite }),
-        ...(placementTarget === undefined ? {} : { target: placementTarget }),
-        ...(split === undefined ? {} : { split }),
-        ...(ratio === undefined ? {} : { ratio }),
+        ...toolPlacementOptions(params, placementTarget, satellite),
         ...(params.cwd === undefined ? {} : { cwd: params.cwd }),
         ...(params.command === undefined ? {} : { command: params.command }),
         ...(params.retain_seconds === undefined ? {} : { retainSeconds: params.retain_seconds }),
         ...execution(params, signal),
       });
       const target = spawned.satellite === null ? `@${String(spawned.terminal_id)}` : `${spawned.satellite}/@${String(spawned.terminal_id)}`;
-      const aliasWarning = params.alias === undefined
-        ? null
-        : await tryBindSpawnedAlias(store, params.alias, target, signal);
-      const aliasStatus = params.alias === undefined ? "" : aliasWarning === null
-        ? ` as alias:${params.alias}`
-        : `; alias:${params.alias} was not saved: ${aliasWarning}`;
-      return toolResult(`Spawned ${target}${aliasStatus}.`, {
-        operation: "spawn", summary: `spawned ${target}${aliasWarning === null ? "" : " (alias not saved)"}`, target,
+      const alias = params.alias === undefined ? NO_ALIAS : await bindCreatedAlias(store, params.alias, target, signal);
+      return toolResult(`Spawned ${target}${alias.text}.`, {
+        operation: "spawn", summary: `spawned ${target}${alias.summary}`, target,
       });
     },
     renderCall: (args, theme) => callText(theme, `spawn${"target" in args ? ` beside ${args.target}` : " pane"}${args.alias === undefined ? "" : ` alias:${args.alias}`}`),
@@ -524,30 +493,18 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
     parameters: PhuxLaunchParams,
     async execute(_id, params, signal) {
       const requestedTarget = "target" in params ? params.target : undefined;
-      const placementTarget = requestedTarget === undefined
-        ? undefined
-        : await resolvePlacementTarget(requestedTarget, store, signal);
-      const split = "split" in params ? params.split : undefined;
-      const ratio = "ratio" in params ? params.ratio : undefined;
-      validateToolPlacement(placementTarget, split, ratio);
+      const placementTarget = requestedTarget === undefined ? undefined : await resolvePlacementTarget(requestedTarget, store, signal);
       const launched = await cli.launch(params.integration, {
-        ...(placementTarget === undefined ? {} : { target: placementTarget }),
-        ...(split === undefined ? {} : { split }),
-        ...(ratio === undefined ? {} : { ratio }),
+        ...toolPlacementOptions(params, placementTarget),
         ...(params.cwd === undefined ? {} : { cwd: params.cwd }),
         ...(params.extra === undefined ? {} : { extra: params.extra }),
         ...execution(params, signal),
       });
       if (launched.integration !== params.integration) throw new Error("phux launch returned a different integration id");
       const target = `@${String(launched.terminal_id)}`;
-      const aliasWarning = params.alias === undefined
-        ? null
-        : await tryBindSpawnedAlias(store, params.alias, target, signal);
-      const aliasStatus = params.alias === undefined ? "" : aliasWarning === null
-        ? ` as alias:${params.alias}`
-        : `; alias:${params.alias} was not saved: ${aliasWarning}`;
-      return toolResult(`Launched ${launched.integration} from plugin ${launched.plugin} at ${target}${aliasStatus}.`, {
-        operation: "launch", summary: `launched ${launched.integration} at ${target}${aliasWarning === null ? "" : " (alias not saved)"}`, target,
+      const alias = params.alias === undefined ? NO_ALIAS : await bindCreatedAlias(store, params.alias, target, signal);
+      return toolResult(`Launched ${launched.integration} from plugin ${launched.plugin} at ${target}${alias.text}.`, {
+        operation: "launch", summary: `launched ${launched.integration} at ${target}${alias.summary}`, target,
       });
     },
     renderCall: (args, theme) => callText(theme, `launch ${args.integration}${"target" in args ? ` beside ${args.target}` : ""}`),
@@ -784,12 +741,6 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
 }
 
 
-function operationExecution(params: { readonly local_timeout_ms?: number; readonly timeout_seconds?: number }, signal: AbortSignal | undefined) {
-  const phuxTimeoutSeconds = operationTimeout(params.timeout_seconds);
-  const deadline = phuxTimeoutSeconds * 1000 + 5000;
-  return { ...execution(params, signal, deadline), phuxTimeoutSeconds };
-}
-
 export function resolveTarget(explicit: string | undefined, store: PhuxTargetStore): string {
   if (explicit?.startsWith("group:") === true) {
     throw new Error("A target group cannot be used for a single-pane operation.");
@@ -827,6 +778,26 @@ async function resolvePlacementTarget(
   return target;
 }
 
+function toolPlacementOptions(
+  params: Static<typeof PhuxSpawnParams> | Static<typeof PhuxLaunchParams>,
+  target: string | undefined,
+  satellite?: string,
+) {
+  const split = "split" in params ? params.split : undefined;
+  const ratio = "ratio" in params ? params.ratio : undefined;
+  if (target === undefined && (split !== undefined || ratio !== undefined)) {
+    throw new Error("target is required when split or ratio is provided");
+  }
+  if (target !== undefined && satellite !== undefined) {
+    throw new Error("satellite and target placement cannot be combined");
+  }
+  return {
+    ...(target === undefined ? {} : { target }),
+    ...(split === undefined ? {} : { split }),
+    ...(ratio === undefined ? {} : { ratio }),
+  };
+}
+
 async function resolveSpatialPair(
   first: string,
   second: string,
@@ -845,20 +816,6 @@ async function resolveSpatialPair(
     throw new Error("spatial actions require two distinct pane targets");
   }
   return [resolvedFirst, resolvedSecond];
-}
-
-function validateToolPlacement(
-  target: string | undefined,
-  split: "horizontal" | "vertical" | undefined,
-  ratio: number | undefined,
-  satellite?: string,
-): void {
-  if (target === undefined && (split !== undefined || ratio !== undefined)) {
-    throw new Error("target is required when split or ratio is provided");
-  }
-  if (target !== undefined && satellite !== undefined) {
-    throw new Error("satellite and target placement cannot be combined");
-  }
 }
 
 async function resolveActionTarget(
@@ -889,20 +846,25 @@ async function refreshNamedTargets(store: PhuxTargetStore, signal: AbortSignal |
   }
 }
 
-async function tryBindSpawnedAlias(
+const NO_ALIAS = { text: "", summary: "" } as const;
+
+async function bindCreatedAlias(
   store: PhuxTargetStore,
   alias: string,
   target: string,
   signal: AbortSignal | undefined,
-): Promise<string | null> {
+) {
   const snapshot = await store.refresh(signal);
-  if (snapshot.availability === "unavailable") {
-    return snapshot.reason ?? "could not validate spawned pane ownership";
+  const unavailable = snapshot.availability === "unavailable";
+  const selection = unavailable ? null : store.selectionFor(target);
+  if (selection !== null) {
+    store.bindAlias(alias, selection);
+    return { text: ` as alias:${alias}`, summary: "" };
   }
-  const selection = store.selectionFor(target);
-  if (selection === null) return `spawned pane ${target} was not present in the canonical pane inventory`;
-  store.bindAlias(alias, selection);
-  return null;
+  const warning = unavailable
+    ? snapshot.reason ?? "could not validate spawned pane ownership"
+    : `spawned pane ${target} was not present in the canonical pane inventory`;
+  return { text: `; alias:${alias} was not saved: ${warning}`, summary: " (alias not saved)" };
 }
 
 function spatialResult(
@@ -947,14 +909,6 @@ function screenResult(
     modelOutputTruncated: output.truncated,
     phuxOutputTruncated: screen.truncated ?? false,
   });
-}
-
-function operationTimeout(value: number | undefined): number {
-  const timeout = value ?? 30;
-  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 86_400) {
-    throw new RangeError("timeout_seconds must be an integer from 1 through 86400; unbounded waits are not supported");
-  }
-  return timeout;
 }
 
 function recordResult(
