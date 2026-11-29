@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use phux_client::attach::AttachError;
 use phux_client::watch::{
-    CONTROLLER_EVENT, WatchEvent, WatchOutcome, event_name, watch_live_async,
+    CONTROLLER_EVENT, PORTS_EVENT, WatchEvent, WatchOutcome, event_name, watch_live_async,
 };
 use phux_config::socket::default_socket_path;
 use phux_protocol::{
@@ -27,7 +27,7 @@ const HANDLER_TIMEOUT: Duration = Duration::from_secs(30);
 const GAPS: [&str; 2] = ["journal_gap", "source_gap"];
 
 fn dispatchable(name: &str) -> bool {
-    !GAPS.contains(&name) && ![AGENT_STATE_EVENT, CONTROLLER_EVENT].contains(&name)
+    !GAPS.contains(&name) && ![AGENT_STATE_EVENT, CONTROLLER_EVENT, PORTS_EVENT].contains(&name)
 }
 
 pub(crate) fn run(args: &OnArgs, socket: Option<PathBuf>) -> ExitCode {

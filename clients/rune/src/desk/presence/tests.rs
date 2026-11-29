@@ -23,6 +23,7 @@ fn pane(n: u32) -> PaneDescriptor {
         icon: None,
         parent: None,
         unseen: None,
+        ports: None,
     }
 }
 

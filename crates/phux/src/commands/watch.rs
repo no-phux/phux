@@ -58,6 +58,7 @@ pub(crate) const WATCH_EVENT_NAMES: &[&str] = &[
     "journal_gap",
     "pane_closed",
     "pane_spawned",
+    "ports_changed",
     "source_gap",
     "terminal_control",
     "title_changed",

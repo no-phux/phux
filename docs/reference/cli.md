@@ -6985,7 +6985,9 @@ Prints `key: value` lines, or with `--json` the stable document. Read-only:
 never attaches or resizes. `controller` is the connection that last typed into a
 pane: its client id, the name it gave itself, the route it connected by, and
 whether that route is remote. It is `null` when nobody has typed or that
-connection has closed.
+connection has closed. `ports` lists the TCP ports the pane's processes listen
+on (`port`, `address`, `family`, `pid`); it is `null` when the server cannot
+tell. Its `pid` may be seconds stale: never signal it.
 
 Usage: phux resource show [--json] [TARGET]
 
@@ -8728,12 +8730,12 @@ Flags:
                         `asked`, `bell`, `command_finished`, `command_started`,
                         `controller_changed`, `cwd_changed`, `dirty`, `idle`,
                         `journal_gap`, `pane_closed`, `pane_spawned`,
-                        `source_gap`, `terminal_control`, `title_changed`,
-                        `unknown`. `unknown` also matches `cwd_changed`,
-                        `terminal_control`, `journal_gap`, and `source_gap`,
-                        which printed as `unknown` before they had names, so an
-                        existing `--until unknown` keeps working. An
-                        unrecognized name is a usage error (exit 2) reported
+                        `ports_changed`, `source_gap`, `terminal_control`,
+                        `title_changed`, `unknown`. `unknown` also matches
+                        `cwd_changed`, `terminal_control`, `journal_gap`, and
+                        `source_gap`, which printed as `unknown` before they had
+                        names, so an existing `--until unknown` keeps working.
+                        An unrecognized name is a usage error (exit 2) reported
                         before the watch starts, never a watch that quietly
                         never matches.
       --timeout <SECS>  Give up after this many seconds (exit 124). Applies with

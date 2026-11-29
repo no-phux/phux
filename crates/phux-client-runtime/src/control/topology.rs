@@ -98,6 +98,10 @@ pub struct PaneDescriptor {
     /// `None` until read, for a satellite pane, and on a server that keeps no
     /// marks.
     pub unseen: Option<phux_protocol::wire::frame::PaneUnseen>,
+    /// The TCP ports its process tree listens on (`phux.ports/v1`); `None`
+    /// unless followed (`ControlPlane::follow_ports`), until read, when the
+    /// server has no answer, and for a satellite pane.
+    pub ports: Option<Vec<phux_core::process::ListeningPort>>,
 }
 
 /// One `AgentSession` resource: a record stream bound to a Terminal.
@@ -238,6 +242,7 @@ impl Topology {
                     icon: None,
                     parent: None,
                     unseen: None,
+                    ports: None,
                 }
             })
             .collect();
@@ -329,6 +334,19 @@ impl Topology {
         self.panes
             .iter()
             .find(|pane| &pane.terminal_id == terminal_id)
+    }
+
+    /// The TCP ports `terminal_id`'s process tree listens on, sorted by
+    /// port: what `phux forward` and a client's link handling look up.
+    /// `None` for an unknown or unfollowed pane (`ControlPlane::follow_ports`),
+    /// before the record is read, and when the server has no answer; an
+    /// empty slice is a tree listening on nothing.
+    #[must_use]
+    pub fn listening_ports(
+        &self,
+        terminal_id: &ResourceId,
+    ) -> Option<&[phux_core::process::ListeningPort]> {
+        self.pane(terminal_id)?.ports.as_deref()
     }
 
     pub(super) fn pane_mut(&mut self, terminal_id: &ResourceId) -> Option<&mut PaneDescriptor> {

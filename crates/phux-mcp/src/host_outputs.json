@@ -161,6 +161,22 @@
         ]
       },
       "program_status": {},
+      "ports": {
+        "type": [
+          "array",
+          "null"
+        ],
+        "items": {
+          "type": "object",
+          "properties": {
+            "port": { "type": "integer" },
+            "address": { "type": "string" },
+            "family": { "type": "string", "enum": ["ipv4", "ipv6"] },
+            "pid": { "type": "integer" }
+          },
+          "required": ["port", "address", "family", "pid"]
+        }
+      },
       "unreachable": {
         "type": "array",
         "items": {

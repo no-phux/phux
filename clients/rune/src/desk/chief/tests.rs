@@ -24,6 +24,7 @@ fn pane(n: u32, session: &str) -> PaneDescriptor {
         icon: None,
         parent: None,
         unseen: None,
+        ports: None,
     }
 }
 

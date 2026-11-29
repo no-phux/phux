@@ -178,6 +178,14 @@ pub enum WireEvent {
     /// that omits it reads as `false`. The same record's foreground names
     /// the pane, so the pane's `PaneDescriptor.label` may have moved too.
     BackgroundWork { terminal_id: String, running: bool },
+    /// The TCP ports the pane's process tree listens on: the server-owned
+    /// `phux.ports/v1` record, for a pane followed with `follow_ports`. `None` is
+    /// no answer (no sample yet, a platform the server cannot ask, an older
+    /// server); the pane's `PaneDescriptor.ports` holds the same list.
+    PortsChanged {
+        terminal_id: String,
+        ports: Option<Vec<ListeningPortDescriptor>>,
+    },
     /// An exact SDK intent's outcome. Queued is submission, not provider
     /// consumption; Unknown requires reconciliation and must not be replayed.
     NativeAgentResult {
@@ -338,6 +346,7 @@ impl core::fmt::Debug for WireEvent {
             AgentAsked { terminal_id, question_id, text, suggestions, waiting_seconds },
             AgentAskedState { terminal_id, asked },
             BackgroundWork { terminal_id, running },
+            PortsChanged { terminal_id, ports },
             NativeAgentResult { agent_session_id, operation_id, disposition, detail },
             AgentStateChanged {
                 terminal_id, name, kind, session, state, attention,

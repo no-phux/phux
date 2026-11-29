@@ -55,6 +55,7 @@ fn pane(id: u32, session: u32, cwd: Option<&str>) -> PaneDescriptor {
         icon: None,
         parent: None,
         unseen: None,
+        ports: None,
     }
 }
 

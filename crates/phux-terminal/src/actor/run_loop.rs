@@ -449,11 +449,13 @@ impl TerminalActor {
     }
 
     /// Install the agent detector (ADR-0046) at run start, so the grace
-    /// anchors when the child begins painting. Only PTY-backed actors with a
-    /// sink and a non-empty rule set get one.
+    /// anchors when the child begins painting. Every PTY-backed actor with a
+    /// sink gets one: it also samples the foreground process and the ports
+    /// the pane listens on, so an empty rule set (`PHUX_AGENT_DETECT=0`)
+    /// only means no program is ever identified as an agent.
     fn install_agent_detector(&mut self) {
         let rules = crate::agent_detect::rules::global();
-        if self.process.pty.is_some() && self.agent_state_sink.is_some() && !rules.is_empty() {
+        if self.process.pty.is_some() && self.agent_state_sink.is_some() {
             let mut detector = AgentDetector::new(rules, std::time::Instant::now());
             // ADR-0103 §5: only the spawn path can ask about a live
             // `AgentSession` child; without a probe the answer is "no".

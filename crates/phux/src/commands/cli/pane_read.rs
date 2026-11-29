@@ -249,8 +249,8 @@ pub(crate) struct WatchArgs {
     /// this stream prints: `agent_state`, `asked`, `bell`,
     /// `command_finished`, `command_started`, `controller_changed`,
     /// `cwd_changed`, `dirty`, `idle`, `journal_gap`, `pane_closed`,
-    /// `pane_spawned`, `source_gap`, `terminal_control`, `title_changed`,
-    /// `unknown`.
+    /// `pane_spawned`, `ports_changed`, `source_gap`, `terminal_control`,
+    /// `title_changed`, `unknown`.
     /// `unknown` also matches `cwd_changed`, `terminal_control`,
     /// `journal_gap`, and `source_gap`, which printed as `unknown` before
     /// they had names, so an existing `--until unknown` keeps working. An

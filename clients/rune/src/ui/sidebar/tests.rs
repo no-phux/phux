@@ -131,6 +131,7 @@ fn listed_with(dark: bool, parents: &[(u32, u32)]) -> rune::Runtime<Desk> {
             foreground: None,
             icon: None,
             unseen: None,
+            ports: None,
             parent: (parents.iter())
                 .find(|(child, _)| *child == id)
                 .map(|(_, parent)| ResourceId::local(*parent)),
