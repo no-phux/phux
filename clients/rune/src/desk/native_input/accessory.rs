@@ -3,7 +3,7 @@
 use super::super::questions::Owner;
 use super::super::{Desk, input::Modal, phone::Soft};
 use super::target::Field;
-use rune::{KeyEvent, Runtime, Tx};
+use rune::{Key, KeyEvent, Runtime, Tx};
 use std::collections::HashSet;
 
 pub(crate) fn editing(d: &Desk) -> bool {
@@ -63,46 +63,71 @@ pub(crate) fn done(d: &mut Desk, tx: &mut Tx) {
 
 pub(in crate::desk) fn soft(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
     let field = match d.modal() {
-        Some(Modal::Rename) => Some(Field::Rename),
-        Some(Modal::Machines) => Some(Field::Machine),
-        Some(Modal::Inbox)
-            if d.inbox.reply.focused && Field::resolve(d, "inbox-reply").is_some() =>
-        {
-            Some(Field::Inbox)
-        }
+        Some(Modal::Palette) => Field::Palette,
+        Some(Modal::FindField) => Field::Find,
+        Some(Modal::Rename) => Field::Rename,
+        Some(Modal::Machines) => Field::Machine,
         Some(Modal::Inbox) => return inbox(d, soft, tx),
-        None => match d.active_composer() {
-            Some(owner) => Some(Field::Composer(owner.clone())),
+        Some(modal) => {
+            modal_soft(d, modal, soft, tx);
+            return true;
+        }
+        None if d.native.is_some() => match d.active_composer() {
+            Some(owner) => Field::Composer(owner.clone()),
             None => return question(d, soft, tx),
         },
-        _ => return false, // existing Settings/Palette/Find/confirm routes
+        None => return false,
     };
-    if let Some(field) = field {
-        send(d, field, soft, tx);
-    }
+    send(d, field, soft, tx);
     true
 }
 
+fn modal_soft(d: &mut Desk, modal: Modal, soft: &Soft, tx: &mut Tx) {
+    let handle: fn(&mut Desk, &KeyEvent, &mut Tx) = match modal {
+        Modal::PhoneNavigation => Desk::phone_navigation_soft,
+        Modal::Settings => Desk::settings_soft,
+        Modal::PhonePicker => |d, event, _| {
+            d.phone_picker_key(event);
+        },
+        Modal::Confirm => |d, event, _| {
+            d.confirm_key(event);
+        },
+        Modal::News if matches!(soft, Soft::Key(Key::Escape)) => return d.close_news(),
+        _ => return,
+    };
+    if let Some(event) = field_event(d, soft) {
+        handle(d, &event, tx);
+    }
+}
+
+fn field_event(d: &mut Desk, soft: &Soft) -> Option<KeyEvent> {
+    Some(crate::keys::plain(
+        d.phone.as_mut()?.for_field(soft.clone()),
+    ))
+}
+
 fn inbox(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
+    if d.inbox.reply.focused && Field::resolve(d, "inbox-reply").is_some() {
+        send(d, Field::Inbox, soft, tx);
+        return true;
+    }
     // Only the native bridge retires unmounted ACP focus. A retained draft
     // flag alone must not enable a hidden ACP editor in the drawn preview.
     if d.native.is_some() && question(d, soft, tx) {
         return true;
     }
-    let Some(phone) = &mut d.phone else {
-        return true;
-    };
-    let event = crate::keys::plain(phone.for_field(soft.clone()));
     // Navigation/close still works without a mounted reply editor. Other
     // keys are consumed, never inserted into a hidden draft or terminal.
-    d.inbox_key(&event, tx);
+    if let Some(event) = field_event(d, soft) {
+        d.inbox_key(&event, tx);
+    }
     true
 }
 
 fn send(d: &mut Desk, field: Field, soft: &Soft, tx: &mut Tx) {
-    let Some(phone) = &mut d.phone else { return };
-    let event = crate::keys::plain(phone.for_field(soft.clone()));
-    field.key(d, &event, tx);
+    if let Some(event) = field_event(d, soft) {
+        field.key(d, &event, tx);
+    }
 }
 
 fn question(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {

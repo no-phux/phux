@@ -7,7 +7,7 @@ pub(super) use super::tokens::layout::OVERLAY as EXTENTS;
 use phux_client_runtime::publication::GridFrame;
 use phux_design::{Rgba8, State};
 use phux_protocol::ids::ResourceId;
-use rune::{Edge, El, Transition, col, el, row, text, text_input};
+use rune::{Edge, El, TextStyle, Transition, col, el, row, text, text_input};
 use rune_kit::toast_stack::{ToastEntry, VISIBLE};
 use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, ToastRegion};
 
@@ -354,26 +354,32 @@ fn find_tools(case: El, t: &Tokens) -> El {
         )
 }
 
-fn find_input(desk: &Desk, miss: bool, t: &Tokens) -> El {
-    let s = &t.space;
+/// The same editor and search callbacks in the desktop toolbar and phone dock.
+pub(super) fn find_editor(desk: &Desk, miss: bool, font: TextStyle, t: &Tokens) -> El {
     let r = &t.roles;
-    let field = text_input(&desk.connection.find_query, t.ty.body)
+    text_input(&desk.connection.find_query, font)
         .key("find-query")
         .label("Find in terminal")
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .px(s.s2)
-        .py(s.s1)
-        .radius(t.radius.sm)
-        .fill(r.layer.ground.paint())
-        .focus_visible_within_ring(s.hairline, -s.hairline, r.border.focus.paint())
         .color(r.text.text.paint())
         .placeholder("Find", r.text.faint.paint())
         .invalid(miss)
         .on_edit(|d: &mut Desk| &mut d.connection.find_query)
         .on_input_key(|d: &mut Desk, event, tx| d.find_key(event, tx))
-        .on_input_change(|d: &mut Desk, _| d.run_search());
+        .on_input_change(|d: &mut Desk, _| d.run_search())
+}
+
+fn find_input(desk: &Desk, miss: bool, t: &Tokens) -> El {
+    let s = &t.space;
+    let r = &t.roles;
+    let field = find_editor(desk, miss, t.ty.body, t)
+        .px(s.s2)
+        .py(s.s1)
+        .radius(t.radius.sm)
+        .fill(r.layer.ground.paint())
+        .focus_visible_within_ring(s.hairline, -s.hairline, r.border.focus.paint());
     if t.increased_contrast {
         field.border(s.hairline, r.border.control.paint())
     } else {

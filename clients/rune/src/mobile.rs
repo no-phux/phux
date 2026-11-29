@@ -80,6 +80,23 @@ pub(crate) struct Control {
 }
 
 impl Control {
+    /// The shared hit target with a face supplied by UIKit.
+    pub(crate) fn glass(
+        key: &str,
+        label: &str,
+        symbol: &'static str,
+        dark: bool,
+        ink: rune::Color,
+    ) -> Self {
+        Self {
+            symbol,
+            dark,
+            ink,
+            painted: false,
+            ..Self::painted(key, label, true)
+        }
+    }
+
     pub(crate) fn painted(key: &str, label: &str, enabled: bool) -> Self {
         Self {
             key: key.to_owned(),
@@ -98,11 +115,9 @@ impl Control {
 }
 
 impl Platform {
-    /// A foreground phone app that has asked for nothing.
-    #[cfg(test)]
-    pub fn test() -> Platform {
-        Platform {
-            target: phux_client_runtime::Target::uds("/tmp/not-used"),
+    fn new(target: Target) -> Self {
+        Self {
+            target,
             app: None,
             active: true,
             connection_requested: false,
@@ -116,6 +131,12 @@ impl Platform {
             away_since: None,
             controls: RefCell::default(),
         }
+    }
+
+    /// A foreground phone app that has asked for nothing.
+    #[cfg(test)]
+    pub fn test() -> Self {
+        Self::new(Target::uds("/tmp/not-used"))
     }
 
     /// Note a lifecycle edge at `now`. Coming back, how long the app was
@@ -391,21 +412,7 @@ pub fn state_with_identity(
 fn with_target(target: Target, session: Option<String>) -> State {
     let mut state = State::new(&crate::launch::Resolved::embedded(session)).with_phone(true);
     state.machines.current = Some(target.name.clone());
-    state.native = Some(Platform {
-        target,
-        app: None,
-        connection_requested: false,
-        paste_requested: false,
-        attach_requested: false,
-        attaching: VecDeque::new(),
-        attachments: 0,
-        held_menu: None,
-        presence: None,
-        live: None,
-        active: true,
-        away_since: None,
-        controls: RefCell::default(),
-    });
+    state.native = Some(Platform::new(target));
     state
 }
 

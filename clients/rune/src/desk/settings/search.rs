@@ -4,6 +4,7 @@
 use rune::{Key, KeyEvent, Tx};
 
 use super::super::Desk;
+use crate::desk::native_input::Field;
 
 impl Desk {
     pub fn clear_settings_search(&mut self, tx: &mut Tx) {
@@ -36,10 +37,7 @@ impl Desk {
     /// Native fields keep editing, selection, clipboard and Tab with Rune.
     pub fn settings_field_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         match event.key {
-            Key::Escape if !self.settings_ui.query.text.is_empty() => {
-                self.clear_settings_search(tx);
-            }
-            Key::Escape => self.settings_dismiss(),
+            Key::Escape => self.settings_escape(tx),
             Key::Enter => self.blur_settings_search(tx),
             _ => return false,
         }
@@ -75,11 +73,7 @@ impl Desk {
             self.blur_settings_search(tx);
             return;
         }
-        let before = self.settings_ui.query.text.clone();
-        self.settings_ui.query.key(event, None);
-        if self.settings_ui.query.text != before {
-            self.settings_search_edited(tx);
-        }
+        Field::Settings.edit_key(self, event, tx);
     }
 
     /// Unhandled arrows never mutate preferences. Escape backs out of the

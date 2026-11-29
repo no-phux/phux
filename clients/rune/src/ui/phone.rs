@@ -20,6 +20,7 @@ use crate::activity::Mark;
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
 use crate::desk::phone::navigation::Page;
+use crate::mobile::Control;
 
 mod accessory;
 mod bars;
@@ -402,19 +403,9 @@ fn floating_round(
         .size(p.space.touch_min, p.space.touch_min)
         .radius(p.radius.full)
         .label(name.to_owned());
-    let control = crate::mobile::Control {
-        key: key.to_owned(),
-        label: name.to_owned(),
-        title: None,
-        symbol,
-        subtitle: None,
-        leading: false,
-
-        enabled: true,
-        dark: p.dark(),
-        ink,
+    let control = Control {
         badge,
-        painted: false,
+        ..Control::glass(key, name, symbol, p.dark(), ink)
     };
     hosted(desk, placeholder, control)
 }
