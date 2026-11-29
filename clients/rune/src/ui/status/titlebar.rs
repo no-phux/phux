@@ -208,16 +208,19 @@ fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
     });
     // Everything between the sidebar's button and the window's own words:
     // its width is the room the tabs are cut from.
+    let lane_gap = s.icon_gap;
     let lane = row()
         .key("titlebar-lane")
         .grow(1.0)
         .min_w(0.0)
         .h_full()
-        .gap(s.icon_gap)
+        .gap(lane_gap)
         .items_center()
-        .on_layout(|d: &mut Desk, rect| {
+        .on_layout(move |d: &mut Desk, rect| {
             if d.tab_bar() == TabBar::Top {
-                d.connection.tabs.room = rect[2];
+                // The link preview occupies a sibling lane and its gap,
+                // even when it has no text. Budget that gap before sizing tabs.
+                d.connection.tabs.room = (rect[2] - lane_gap).max(0.0);
             }
         })
         .children(
