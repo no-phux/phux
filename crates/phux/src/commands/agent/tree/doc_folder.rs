@@ -10,8 +10,7 @@ use std::time::{Duration, SystemTime};
 use phux_client::tree::DocumentInput;
 
 use super::doc_producer::Producer;
-use super::report;
-use crate::commands::cli_runtime;
+use super::{report, run_command};
 use crate::exit_codes::EXIT_FAILURE;
 
 /// The most entries one document lists.
@@ -45,39 +44,37 @@ pub(super) fn run(
     let name = name.unwrap_or(&label).to_owned();
     // ponytail: polls; inotify/FSEvents only if a 2 s lag matters.
     let interval = Duration::from_secs(interval.unwrap_or(2).max(1));
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let verb = "agent doc folder";
-        let opened = Producer::open(socket, pane, "text/markdown", Some(&name), verb).await;
-        let mut producer = match opened {
-            Ok(producer) => producer,
-            Err(code) => return code,
-        };
+    run_command(async {
+        let mut producer = Producer::open(
+            socket,
+            pane,
+            "text/markdown",
+            Some(&name),
+            "agent doc folder",
+        )
+        .await?;
         let mut dir = root.clone();
         let mut shown = None;
         let mut tick = tokio::time::interval(interval);
         loop {
             let doc = render(&root, &dir, &list(&dir));
             if shown.as_ref() != Some(&doc) {
-                if let Err(err) = producer.publish(doc.clone().into_bytes()).await {
-                    return report(false, &err);
-                }
+                producer
+                    .publish(doc.clone().into_bytes())
+                    .await
+                    .map_err(|err| report(false, &err))?;
                 shown = Some(doc);
             }
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => return ExitCode::SUCCESS,
+                _ = tokio::signal::ctrl_c() => return Ok(ExitCode::SUCCESS),
                 _ = tick.tick() => {}
-                woke = producer.recv() => match producer.settle(woke).await {
-                    Ok(Some(DocumentInput::Navigate { url })) => {
-                        if let Some(next) = navigate(&root, &dir, &url) {
-                            dir = next;
-                        }
+                woke = producer.recv() => {
+                    let input = producer.settle(woke).await.map_err(|err| report(false, &err))?;
+                    if let Some(DocumentInput::Navigate { url }) = input
+                        && let Some(next) = navigate(&root, &dir, &url)
+                    {
+                        dir = next;
                     }
-                    Ok(_) => {}
-                    Err(err) => return report(false, &err),
                 },
             }
         }

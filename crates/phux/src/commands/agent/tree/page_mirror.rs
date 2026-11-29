@@ -23,9 +23,10 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::page_input::{Incoming, Viewport, backend_node, cdp_calls, classify, mouse_click};
+use super::redial::Publisher;
 use super::surface::Frames;
-use super::{dial, report, resolve};
-use crate::commands::{cli_runtime, json_err};
+use super::{report, resolve, run_command};
+use crate::commands::json_err;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 /// How the mirror was asked to run.
@@ -147,28 +148,17 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
         json,
         socket,
     } = args;
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let socket_path = socket.unwrap_or_else(default_socket_path);
-        let pane = match mirror_parent(&socket_path, pane, json).await {
-            Ok(pane) => pane,
-            Err(code) => return code,
-        };
-        let found = match list_pages(port).await.and_then(|listing| pick_page(page, &listing)) {
-            Ok(found) => found,
-            Err(message) => return usage(json, &message),
-        };
-        let mut conn = match dial(&socket_path, json).await {
-            Ok(conn) => conn,
-            Err(code) => return code,
-        };
-        let (tree_res, surface) = match open_page_resources(&mut conn, &pane, &found).await {
-            Ok(resources) => resources,
-            Err(err) => return report(json, &err),
-        };
+    run_command(async {
+        let socket = socket.unwrap_or_else(default_socket_path);
+        let pane = mirror_parent(&socket, pane, json).await?;
+        let found = list_pages(port)
+            .await
+            .and_then(|listing| pick_page(page, &listing))
+            .map_err(|message| usage(json, &message))?;
+        let mut publisher = Publisher::connect(socket, json).await?;
+        let (tree_res, surface) = open_page_resources(&mut publisher.conn, &pane, &found)
+            .await
+            .map_err(|err| report(json, &err))?;
         let (tree_id, surface_id) = (
             phux_client::selector::format_terminal_id(&tree_res),
             phux_client::selector::format_terminal_id(&surface),
@@ -183,10 +173,10 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
         }
         let interval = Duration::from_millis(interval_ms.max(100));
         let ends = (&tree_res, &surface, found.ws.as_str());
-        match mirror(&mut conn, &socket_path, ends, screencast(frames), interval).await {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(Failure::Tree(err)) => report(json, &err),
-            Err(Failure::Browser(message)) => json_err::emit(
+        match mirror(&mut publisher, ends, screencast(frames), interval).await {
+            Ok(()) => Ok(ExitCode::SUCCESS),
+            Err(Failure::Tree(err)) => Err(report(json, &err)),
+            Err(Failure::Browser(message)) => Err(json_err::emit(
                 json,
                 &json_err::CliError::new(
                     json_err::codes::WORKLOAD,
@@ -194,7 +184,7 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
                     "start the browser with `--remote-debugging-port` and keep the page open",
                 ),
                 EXIT_FAILURE,
-            ),
+            )),
         }
     })
 }
@@ -280,12 +270,12 @@ impl Cdp {
     /// clipboard, not the page. Returns the last activation's box request.
     async fn act_all(
         &mut self,
-        conn: &mut Connection,
+        publisher: &mut Publisher,
         clipboard: &super::clipboard::Clipboard,
-        intents: &mut Vec<tree::Intent>,
         (view, last_tree): (Viewport, Option<&[u8]>),
     ) -> Result<Option<u64>, Failure> {
         let mut box_request = None;
+        let Publisher { conn, intents, .. } = publisher;
         for intent in std::mem::take(intents) {
             if !clipboard.answered(conn, &intent, intents).await {
                 box_request = self.act(&intent, view, last_tree).await?.or(box_request);
@@ -344,8 +334,7 @@ impl Cdp {
     reason = "the CLI runtime is single-threaded; the connection is not shared"
 )]
 async fn mirror(
-    conn: &mut Connection,
-    socket: &std::path::Path,
+    publisher: &mut Publisher,
     (tree_res, surface, ws_url): (&ResourceId, &ResourceId, &str),
     screencast: serde_json::Value,
     interval: Duration,
@@ -360,14 +349,13 @@ async fn mirror(
     let mut last_frame: Option<Vec<u8>> = None;
     let mut tick = tokio::time::interval(interval);
     let mut view = Viewport::IDENTITY;
-    let mut intents: Vec<tree::Intent> = Vec::new();
     let clipboard = super::clipboard::Clipboard::host(false);
     let mut box_request = None;
     loop {
-        if !intents.is_empty() {
+        if !publisher.intents.is_empty() {
             let at = (view, last_tree.as_deref());
             box_request = cdp
-                .act_all(conn, &clipboard, &mut intents, at)
+                .act_all(publisher, &clipboard, at)
                 .await?
                 .or(box_request);
             tree_request = cdp.read_tree().await?;
@@ -378,15 +366,9 @@ async fn mirror(
                 tree_request = cdp.read_tree().await?;
                 continue;
             }
-            frame = conn.recv() => {
-                match frame {
-                    Ok(frame) => intents.extend(tree::intent(&frame)),
-                    Err(err) if err.is_transport_loss() => {
-                        let last = [(surface, &last_frame), (tree_res, &last_tree)];
-                        readopt(conn, socket, err, last, &mut intents).await?;
-                    }
-                    Err(err) => return Err(Failure::Tree(err.into())),
-                }
+            frame = publisher.conn.recv() => {
+                let last = [(surface, last_frame.as_deref()), (tree_res, last_tree.as_deref())];
+                receive(publisher, frame, last).await?;
                 continue;
             }
             message = cdp.ws.next() => message,
@@ -406,7 +388,7 @@ async fn mirror(
                 if let (Ok((_, width, height)), Some(css)) = (tree::image_size(&image), css) {
                     view = Viewport::of((width, height), css);
                 }
-                super::redial::publish(conn, socket, surface, &image, &mut intents).await?;
+                publisher.publish(surface, &image).await?;
                 last_frame = Some(image);
                 cdp.call(
                     "Page.screencastFrameAck",
@@ -416,7 +398,7 @@ async fn mirror(
             }
             Incoming::Tree(bytes) => {
                 if last_tree.as_deref() != Some(bytes.as_slice()) {
-                    super::redial::publish(conn, socket, tree_res, &bytes, &mut intents).await?;
+                    publisher.publish(tree_res, &bytes).await?;
                     last_tree = Some(bytes);
                 }
             }
@@ -429,25 +411,19 @@ async fn mirror(
     }
 }
 
-/// Redial after `error` and publish each resource's last document again,
-/// which re-adopts it (`redial`).
-#[allow(
-    clippy::future_not_send,
-    reason = "the CLI runtime is single-threaded; the connection is not shared"
-)]
-async fn readopt(
-    conn: &mut Connection,
-    socket: &std::path::Path,
-    error: phux_client::attach::AttachError,
-    last: [(&ResourceId, &Option<Vec<u8>>); 2],
-    intents: &mut Vec<tree::Intent>,
-) -> Result<(), Failure> {
-    *conn = super::redial::redial(socket)
-        .await
-        .ok_or_else(|| Failure::Tree(error.into()))?;
+/// Collect the frame, or re-adopt the surface and tree after a redial.
+#[allow(clippy::future_not_send, reason = "the CLI runtime is single-threaded")]
+async fn receive(
+    publisher: &mut Publisher,
+    frame: Result<phux_protocol::wire::frame::FrameKind, phux_client::attach::AttachError>,
+    last: [(&ResourceId, Option<&[u8]>); 2],
+) -> Result<(), tree::TreeError> {
+    if publisher.receive(frame).await?.is_some() {
+        return Ok(());
+    }
     for (resource, bytes) in last {
         if let Some(bytes) = bytes {
-            super::redial::publish(conn, socket, resource, bytes, intents).await?;
+            publisher.publish(resource, bytes).await?;
         }
     }
     Ok(())

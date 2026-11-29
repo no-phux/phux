@@ -343,6 +343,14 @@ async fn fetch_snapshot(
         .inspect_err(|err| tracing::debug!(error = %err, verb, "session state read failed"))
 }
 
+/// Run an agent resource command to an exit status. A setup failure or a
+/// refusal that the command already reported carries its own status.
+fn run_command(command: impl std::future::Future<Output = Result<ExitCode, ExitCode>>) -> ExitCode {
+    cli_runtime()
+        .and_then(|rt| rt.block_on(command))
+        .unwrap_or_else(|code| code)
+}
+
 fn print_agent_states(states: &[AgentStateReport], json: bool, view: AgentView) -> ExitCode {
     if json {
         return match serde_json::to_string_pretty(&agents_document(states)) {

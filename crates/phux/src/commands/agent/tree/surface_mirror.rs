@@ -19,6 +19,9 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use super::redial::Publisher;
+
 /// How the mirror was asked to run.
 #[cfg_attr(
     not(any(target_os = "macos", target_os = "linux")),
@@ -88,8 +91,8 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use phux_config::socket::default_socket_path;
     use std::time::Duration;
 
-    use crate::commands::agent::tree::{dial, mirror_pane, report};
-    use crate::commands::{cli_runtime, json_err};
+    use super::{mirror_pane, report, run_command};
+    use crate::commands::json_err;
     use crate::exit_codes::EXIT_USAGE;
 
     let MirrorArgs {
@@ -116,16 +119,9 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
             );
         }
     };
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let socket_path = socket.unwrap_or_else(default_socket_path);
-        let pane = match mirror_pane(&socket_path, pane, "agent surface mirror", json).await {
-            Ok(pane) => pane,
-            Err(code) => return code,
-        };
+    run_command(async {
+        let socket = socket.unwrap_or_else(default_socket_path);
+        let pane = mirror_pane(&socket, pane, "agent surface mirror", json).await?;
         let label = format!("{target:?}");
         #[cfg(target_os = "macos")]
         let mut injector = super::surface_input::Injector::new(
@@ -152,19 +148,12 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
             other => other,
         };
         // A refused capture must not leave an empty surface behind.
-        let first = match capture() {
-            Ok(bytes) => bytes,
-            Err(message) => return refused(json, &message),
-        };
-        let mut conn = match dial(&socket_path, json).await {
-            Ok(conn) => conn,
-            Err(code) => return code,
-        };
+        let first = capture().map_err(|message| refused(json, &message))?;
+        let mut publisher = Publisher::connect(socket, json).await?;
         let control = Some(control_class(window, window_id));
-        let opened = match tree::open_kind(&mut conn, Kind::Surface, &pane, window, control).await {
-            Ok(opened) => opened,
-            Err(err) => return report(json, &err),
-        };
+        let opened = tree::open_kind(&mut publisher.conn, Kind::Surface, &pane, window, control)
+            .await
+            .map_err(|err| report(json, &err))?;
         let resource = phux_client::selector::format_terminal_id(&opened.resource);
         if json {
             outln!(
@@ -178,15 +167,15 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
         let indicator = super::surface_indicator::Indicator::new(display, dry_run_input);
         let clipboard = super::clipboard::Clipboard::host(dry_run_input);
         publish_until_gone(
-            &mut conn,
-            &socket_path,
+            &mut publisher,
             &opened.resource,
             (capture, act, indicator, &clipboard),
             first,
             Duration::from_millis(interval_ms.max(100)),
-            json,
         )
         .await
+        .map_err(|err| report(json, &err))?;
+        Ok(ExitCode::SUCCESS)
     })
 }
 
@@ -237,8 +226,7 @@ fn capturer(
     reason = "the CLI runtime is single-threaded; the connection is not shared"
 )]
 async fn publish_until_gone(
-    conn: &mut phux_client::attach::connection::Connection,
-    socket: &std::path::Path,
+    publisher: &mut Publisher,
     resource: &phux_protocol::ids::ResourceId,
     (mut capture, mut act, mut indicator, clipboard): (
         impl FnMut() -> Result<Vec<u8>, String>,
@@ -248,18 +236,12 @@ async fn publish_until_gone(
     ),
     first: Vec<u8>,
     interval: std::time::Duration,
-    json: bool,
-) -> ExitCode {
-    use super::redial;
-    use crate::commands::agent::tree::report;
+) -> Result<(), phux_client::tree::TreeError> {
     use phux_client::tree;
 
     let size = |image: &[u8]| tree::image_size(image).map_or((0, 0), |(_, w, h)| (w, h));
-    let mut intents = Vec::new();
     let mut frame = size(&first);
-    if let Err(err) = redial::publish(conn, socket, resource, &first, &mut intents).await {
-        return report(json, &err);
-    }
+    publisher.publish(resource, &first).await?;
     let mut last = first;
     let mut misses: u32 = 0;
     let mut input = None;
@@ -273,11 +255,7 @@ async fn publish_until_gone(
                 misses = 0;
                 frame = size(&bytes);
                 if last != bytes {
-                    if let Err(err) =
-                        redial::publish(conn, socket, resource, &bytes, &mut intents).await
-                    {
-                        return report(json, &err);
-                    }
+                    publisher.publish(resource, &bytes).await?;
                     last = bytes;
                 }
             }
@@ -291,12 +269,17 @@ async fn publish_until_gone(
         let captured = std::time::Instant::now();
         let idle = super::surface_cadence::backoff(interval, misses);
         loop {
-            for intent in std::mem::take(&mut intents) {
+            for intent in std::mem::take(&mut publisher.intents) {
                 if intent.resource != *resource {
                     continue;
                 }
                 clipboard
-                    .carry_out(conn, &intent, &mut intents, |input| act(input, frame))
+                    .carry_out(
+                        &mut publisher.conn,
+                        &intent,
+                        &mut publisher.intents,
+                        |input| act(input, frame),
+                    )
                     .await;
                 input = Some(std::time::Instant::now());
                 indicator.input(&origin).await;
@@ -304,27 +287,15 @@ async fn publish_until_gone(
             indicator.tick().await;
             let next = super::surface_cadence::next_capture(captured, input, idle);
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => return ExitCode::SUCCESS,
+                _ = tokio::signal::ctrl_c() => return Ok(()),
                 () = tokio::time::sleep_until(next.into()) => break,
-                received = conn.recv() => match received {
-                    Ok(received) => {
+                received = publisher.conn.recv() => match publisher.receive(received).await? {
+                    Some(received) => {
                         if let Some(by) = tree::activity(&received, resource) {
                             origin = by.to_owned();
                         }
-                        intents.extend(tree::intent(&received));
                     }
-                    Err(err) if err.is_transport_loss() => {
-                        let Some(redialed) = redial::redial(socket).await else {
-                            return report(json, &err.into());
-                        };
-                        *conn = redialed;
-                        if let Err(err) =
-                            redial::publish(conn, socket, resource, &last, &mut intents).await
-                        {
-                            return report(json, &err);
-                        }
-                    }
-                    Err(err) => return report(json, &err.into()),
+                    None => publisher.publish(resource, &last).await?,
                 },
             }
         }

@@ -76,7 +76,7 @@ pub(super) fn run(
     use zbus::{Connection, MessageStream, OwnedVariant};
 
     use super::doc_producer::Producer;
-    use super::report;
+    use super::{report, run_command};
 
     type Notify = (
         String,
@@ -89,11 +89,7 @@ pub(super) fn run(
         i32,
     );
     let keep = keep.unwrap_or(50).max(1);
-    let rt = match crate::commands::cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
+    run_command(async {
         let bus = async {
             let bus = Connection::session().await?;
             let rule =
@@ -108,37 +104,35 @@ pub(super) fn run(
             .await?;
             zbus::Result::Ok(MessageStream::from(bus))
         };
-        let mut calls = match bus.await {
-            Ok(calls) => calls,
-            Err(err) => {
-                eprintln!("phux agent doc notifications: cannot monitor the session bus: {err}");
-                return ExitCode::from(crate::exit_codes::EXIT_FAILURE);
-            }
-        };
+        let mut calls = bus.await.map_err(|err| {
+            eprintln!("phux agent doc notifications: cannot monitor the session bus: {err}");
+            ExitCode::from(crate::exit_codes::EXIT_FAILURE)
+        })?;
         let name = name.unwrap_or("notifications");
-        let verb = "agent doc notifications";
-        let opened = Producer::open(socket, pane, "text/markdown", Some(name), verb).await;
-        let mut producer = match opened {
-            Ok(producer) => producer,
-            Err(code) => return code,
-        };
+        let mut producer = Producer::open(
+            socket,
+            pane,
+            "text/markdown",
+            Some(name),
+            "agent doc notifications",
+        )
+        .await?;
         let mut notices: Vec<Notice> = Vec::new();
         loop {
-            if let Err(err) = producer.publish(render(&notices).into_bytes()).await {
-                return report(false, &err);
-            }
+            producer
+                .publish(render(&notices).into_bytes())
+                .await
+                .map_err(|err| report(false, &err))?;
             loop {
                 tokio::select! {
-                    _ = tokio::signal::ctrl_c() => return ExitCode::SUCCESS,
+                    _ = tokio::signal::ctrl_c() => return Ok(ExitCode::SUCCESS),
                     woke = producer.recv() => {
-                        if let Err(err) = producer.settle(woke).await {
-                            return report(false, &err);
-                        }
+                        producer.settle(woke).await.map_err(|err| report(false, &err))?;
                     }
                     message = calls.next() => {
                         let Some(Ok(message)) = message else {
                             eprintln!("phux agent doc notifications: the session bus closed");
-                            return ExitCode::from(crate::exit_codes::EXIT_FAILURE);
+                            return Err(ExitCode::from(crate::exit_codes::EXIT_FAILURE));
                         };
                         let Ok((app, _, _, summary, body, ..)) =
                             message.body().deserialize::<Notify>()

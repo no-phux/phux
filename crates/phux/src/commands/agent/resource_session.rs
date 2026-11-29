@@ -33,7 +33,8 @@ use phux_config::socket::default_socket_path;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::info::SessionSnapshot;
 
-use crate::commands::{cli_runtime, json_err, parse_selector, partial, report_agent_resolve_error};
+use super::run_command;
+use crate::commands::{json_err, parse_selector, partial, report_agent_resolve_error};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 /// Version of the `session open`, `emit`, and `log` documents.
@@ -103,28 +104,8 @@ pub(super) fn run_session_open(
             EXIT_USAGE,
         );
     }
-    let selector = match parse_selector(Some(target)) {
-        Ok(selector) => selector,
-        Err(code) => return code,
-    };
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let verb = "agent session open";
-        let mut scope = match Scope::connect(&socket_path, verb, json).await {
-            Ok(scope) => scope,
-            Err(code) => return code,
-        };
-        let parent = match scope
-            .resolve_parent(&socket_path, &selector, target, verb, json)
-            .await
-        {
-            Ok(parent) => parent,
-            Err(code) => return code,
-        };
+    let verb = "agent session open";
+    let open = async |mut scope: Scope, parent: ResourceId, socket_path: &Path| {
         let outcome = agent_session::open(&mut scope.conn, &parent, provider, native_id).await;
         drop(scope);
         match outcome {
@@ -144,42 +125,16 @@ pub(super) fn run_session_open(
                     ExitCode::SUCCESS
                 }
             }
-            Err(err) => report_session_error(json, &err, &socket_path, verb),
+            Err(err) => report_session_error(json, &err, socket_path, verb),
         }
-    })
+    };
+    with_scope(target, verb, Bind::Parent, json, socket, open)
 }
 
 /// `phux agent session close TARGET`.
 pub(super) fn run_session_close(target: &str, socket: Option<PathBuf>) -> ExitCode {
-    let selector = match parse_selector(Some(target)) {
-        Ok(selector) => selector,
-        Err(code) => return code,
-    };
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let verb = "agent session close";
-        let mut scope = match Scope::connect(&socket_path, verb, false).await {
-            Ok(scope) => scope,
-            Err(code) => return code,
-        };
-        let session = match scope
-            .resolve_session(
-                &socket_path,
-                &selector,
-                target,
-                verb,
-                false,
-                MissStatus::Partial,
-            )
-            .await
-        {
-            Ok(session) => session,
-            Err(code) => return code,
-        };
+    let verb = "agent session close";
+    let close = async |mut scope: Scope, session: ResourceId, socket_path: &Path| {
         let outcome = agent_session::close(&mut scope.conn, &session).await;
         drop(scope);
         match outcome {
@@ -190,9 +145,10 @@ pub(super) fn run_session_close(target: &str, socket: Option<PathBuf>) -> ExitCo
                 );
                 ExitCode::SUCCESS
             }
-            Err(err) => report_session_error(false, &err, &socket_path, verb),
+            Err(err) => report_session_error(false, &err, socket_path, verb),
         }
-    })
+    };
+    with_scope(target, verb, Bind::Session, false, socket, close)
 }
 
 /// `phux agent emit TARGET --type T [--data JSON | -] [--json]`.
@@ -207,35 +163,8 @@ pub(super) fn run_emit(
         Ok(record) => record,
         Err(err) => return report_session_error(json, &err, Path::new(""), "agent emit"),
     };
-    let selector = match parse_selector(Some(target)) {
-        Ok(selector) => selector,
-        Err(code) => return code,
-    };
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let verb = "agent emit";
-        let mut scope = match Scope::connect(&socket_path, verb, json).await {
-            Ok(scope) => scope,
-            Err(code) => return code,
-        };
-        let session = match scope
-            .resolve_session(
-                &socket_path,
-                &selector,
-                target,
-                verb,
-                json,
-                MissStatus::Keep,
-            )
-            .await
-        {
-            Ok(session) => session,
-            Err(code) => return code,
-        };
+    let verb = "agent emit";
+    let emit = async |mut scope: Scope, session: ResourceId, socket_path: &Path| {
         let outcome =
             agent_session::emit(&mut scope.conn, &session, std::slice::from_ref(&record)).await;
         drop(scope);
@@ -254,9 +183,10 @@ pub(super) fn run_emit(
                     ExitCode::SUCCESS
                 }
             }
-            Err(err) => report_session_error(json, &err, &socket_path, verb),
+            Err(err) => report_session_error(json, &err, socket_path, verb),
         }
-    })
+    };
+    with_scope(target, verb, Bind::SessionKeepingStatus, json, socket, emit)
 }
 
 /// `phux agent log TARGET [--follow] [--tail N] [--json]`.
@@ -267,35 +197,8 @@ pub(super) fn run_log(
     json: bool,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    let selector = match parse_selector(Some(target)) {
-        Ok(selector) => selector,
-        Err(code) => return code,
-    };
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let verb = "agent log";
-        let mut scope = match Scope::connect(&socket_path, verb, json).await {
-            Ok(scope) => scope,
-            Err(code) => return code,
-        };
-        let session = match scope
-            .resolve_session(
-                &socket_path,
-                &selector,
-                target,
-                verb,
-                json,
-                MissStatus::Keep,
-            )
-            .await
-        {
-            Ok(session) => session,
-            Err(code) => return code,
-        };
+    let verb = "agent log";
+    let log = async |mut scope: Scope, session: ResourceId, socket_path: &Path| {
         let info = resource::find(&scope.snapshot, &session).cloned();
         let options = LogOptions { follow, tail };
 
@@ -331,7 +234,7 @@ pub(super) fn run_log(
         };
         let outcome = match outcome {
             Ok(outcome) => outcome,
-            Err(err) => return report_session_error(json, &err, &socket_path, verb),
+            Err(err) => return report_session_error(json, &err, socket_path, verb),
         };
         drop(scope);
         if json && !follow {
@@ -367,15 +270,39 @@ pub(super) fn run_log(
                 ExitCode::from(EXIT_FAILURE)
             }
         }
-    })
+    };
+    with_scope(target, verb, Bind::SessionKeepingStatus, json, socket, log)
 }
 
-/// How a selector miss exits: `3` for the verbs that address one pane the
-/// way `set`/`clear` do, `1` where the status is kept.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MissStatus {
-    Partial,
-    Keep,
+/// `open` binds a parent Terminal; the other verbs bind an `AgentSession`.
+#[derive(Clone, Copy)]
+enum Bind {
+    Parent,
+    Session,
+    /// `emit` and `log` retain exit 1 even when the fleet view is partial.
+    SessionKeepingStatus,
+}
+
+fn with_scope(
+    target: &str,
+    verb: &str,
+    bind: Bind,
+    json: bool,
+    socket: Option<PathBuf>,
+    action: impl AsyncFnOnce(Scope, ResourceId, &Path) -> ExitCode,
+) -> ExitCode {
+    let selector = match parse_selector(Some(target)) {
+        Ok(selector) => selector,
+        Err(code) => return code,
+    };
+    let socket = socket.unwrap_or_else(default_socket_path);
+    run_command(async {
+        let scope = Scope::connect(&socket, verb, json).await?;
+        let id = scope
+            .resolve(&socket, &selector, target, verb, json, bind)
+            .await?;
+        Ok(action(scope, id, &socket).await)
+    })
 }
 
 /// One connection, gated, plus the snapshot every session verb resolves
@@ -412,80 +339,54 @@ impl Scope {
         phux_client::selector::pick_target_pane(&candidates, &self.snapshot.focused_resource)
     }
 
-    /// The parent Terminal `open` binds to.
-    async fn resolve_parent(
+    async fn resolve(
         &self,
         socket_path: &Path,
         selector: &Selector,
         target: &str,
         verb: &str,
         json: bool,
+        bind: Bind,
     ) -> Result<ResourceId, ExitCode> {
-        let picked = match selector {
-            Selector::Agent(name) => {
-                phux_client::state::resolve_agent_target(socket_path, name, &self.snapshot, false)
-                    .await
-                    .map_err(|err| report_agent_resolve_error(json, &err, false))?
-                    .terminal
-            }
-            _ => self.pick(socket_path, selector).await.ok_or_else(|| {
-                partial::report_target_miss_for(json, Some(target), &self.degradation)
-            })?,
-        };
-        partial::warn_partial_view(verb, &self.degradation);
-        match resource::find(&self.snapshot, &picked) {
-            Some(info) if !resource::is_terminal(info) => Err(report_session_error(
-                json,
-                &AgentSessionError::WrongKind {
-                    resource: picked,
-                    expected: resource::TERMINAL,
-                    actual: resource::kind_name(info.kind).to_owned(),
-                },
-                socket_path,
-                verb,
-            )),
-            _ => Ok(picked),
-        }
-    }
-
-    /// The `AgentSession` a session verb acts on.
-    async fn resolve_session(
-        &self,
-        socket_path: &Path,
-        selector: &Selector,
-        target: &str,
-        verb: &str,
-        json: bool,
-        miss: MissStatus,
-    ) -> Result<ResourceId, ExitCode> {
-        let session = if let Selector::Agent(name) = selector {
+        let keep_status = matches!(bind, Bind::SessionKeepingStatus);
+        let bound = if let Selector::Agent(name) = selector {
             let resolved =
                 phux_client::state::resolve_agent_target(socket_path, name, &self.snapshot, false)
                     .await
-                    .map_err(|err| {
-                        report_agent_resolve_error(json, &err, miss == MissStatus::Keep)
-                    })?;
-            resolved.session.ok_or(AgentSessionError::NoSession {
-                terminal: resolved.terminal,
-            })
+                    .map_err(|err| report_agent_resolve_error(json, &err, keep_status))?;
+            match bind {
+                Bind::Parent => self.parent(resolved.terminal),
+                _ => resolved.session.ok_or(AgentSessionError::NoSession {
+                    terminal: resolved.terminal,
+                }),
+            }
         } else {
-            let picked = self
-                .pick(socket_path, selector)
-                .await
-                .ok_or_else(|| match miss {
-                    MissStatus::Partial => {
-                        partial::report_target_miss_for(json, Some(target), &self.degradation)
-                    }
-                    MissStatus::Keep => partial::report_target_miss_keeping_status_for(
-                        json,
-                        Some(target),
-                        &self.degradation,
-                    ),
-                })?;
-            resource::agent_session_of(&self.snapshot, &picked)
+            let picked = self.pick(socket_path, selector).await.ok_or_else(|| {
+                let degraded_status = if keep_status {
+                    EXIT_FAILURE
+                } else {
+                    partial::EXIT_PARTIAL_VIEW
+                };
+                partial::target_miss(Some(target), &self.degradation, degraded_status).emit(json)
+            })?;
+            match bind {
+                Bind::Parent => self.parent(picked),
+                _ => resource::agent_session_of(&self.snapshot, &picked),
+            }
         };
         partial::warn_partial_view(verb, &self.degradation);
-        session.map_err(|err| report_session_error(json, &err, socket_path, verb))
+        bound.map_err(|err| report_session_error(json, &err, socket_path, verb))
+    }
+
+    fn parent(&self, picked: ResourceId) -> Result<ResourceId, AgentSessionError> {
+        match resource::find(&self.snapshot, &picked) {
+            Some(info) if !resource::is_terminal(info) => Err(AgentSessionError::WrongKind {
+                resource: picked,
+                expected: resource::TERMINAL,
+                actual: resource::kind_name(info.kind).to_owned(),
+            }),
+            _ => Ok(picked),
+        }
     }
 }
 

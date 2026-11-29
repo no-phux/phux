@@ -3,12 +3,14 @@
 //! same id with no producer. The mirror redials and publishes again, which
 //! makes it the document's producer once more.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
-use phux_client::attach::connection::Connection;
+use phux_client::attach::{AttachError, connection::Connection};
 use phux_client::tree::{self, Intent, TreeError};
 use phux_protocol::ids::ResourceId;
+use phux_protocol::wire::frame::FrameKind;
 
 /// The first redial's delay; each failure doubles it up to [`MAX_DELAY`].
 const FIRST_DELAY: Duration = Duration::from_millis(250);
@@ -17,14 +19,14 @@ const MAX_DELAY: Duration = Duration::from_secs(5);
 const GIVE_UP_AFTER: Duration = Duration::from_secs(60);
 
 /// Whether `err` lost the connection, so a redial may cure it.
-pub(super) const fn lost(err: &TreeError) -> bool {
+const fn lost(err: &TreeError) -> bool {
     matches!(err, TreeError::Protocol(attach) if attach.is_transport_loss())
 }
 
 /// Dial `socket` until the server answers, backing off; `None` after
 /// [`GIVE_UP_AFTER`] or on Ctrl-C.
 #[allow(clippy::future_not_send, reason = "the CLI runtime is single-threaded")]
-pub(super) async fn redial(socket: &Path) -> Option<Connection> {
+async fn redial(socket: &Path) -> Option<Connection> {
     eprintln!("the server closed the connection; redialing");
     let give_up = Instant::now() + GIVE_UP_AFTER;
     let mut delay = FIRST_DELAY;
@@ -41,24 +43,61 @@ pub(super) async fn redial(socket: &Path) -> Option<Connection> {
     None
 }
 
-/// Publish `bytes`, redialing and publishing again whenever the connection
-/// is lost; the first publish on a new connection re-adopts the document.
-///
-/// # Errors
-///
-/// A refusal, or the loss when the server does not come back.
+/// A producer's connection and the intents collected from it.
+pub(super) struct Publisher {
+    pub(super) conn: Connection,
+    pub(super) intents: Vec<Intent>,
+    socket: PathBuf,
+}
+
 #[allow(clippy::future_not_send, reason = "the CLI runtime is single-threaded")]
-pub(super) async fn publish(
-    conn: &mut Connection,
-    socket: &Path,
-    resource: &ResourceId,
-    bytes: &[u8],
-    intents: &mut Vec<Intent>,
-) -> Result<(), TreeError> {
-    loop {
-        match tree::publish_collecting(conn, resource, bytes.to_vec(), intents).await {
-            Err(err) if lost(&err) => *conn = redial(socket).await.ok_or(err)?,
-            other => return other.map(drop),
+impl Publisher {
+    pub(super) async fn connect(socket: PathBuf, json: bool) -> Result<Self, ExitCode> {
+        let conn = super::dial(&socket, json).await?;
+        Ok(Self {
+            conn,
+            intents: Vec::new(),
+            socket,
+        })
+    }
+
+    /// Retry a publish after a transport loss; this re-adopts the document.
+    pub(super) async fn publish(
+        &mut self,
+        resource: &ResourceId,
+        bytes: &[u8],
+    ) -> Result<(), TreeError> {
+        loop {
+            match tree::publish_collecting(
+                &mut self.conn,
+                resource,
+                bytes.to_vec(),
+                &mut self.intents,
+            )
+            .await
+            {
+                Err(err) if lost(&err) => self.conn = redial(&self.socket).await.ok_or(err)?,
+                other => return other.map(drop),
+            }
+        }
+    }
+
+    /// Collect the next intent. `None` means the connection was replaced,
+    /// so the caller may need to publish its last document again.
+    pub(super) async fn receive(
+        &mut self,
+        frame: Result<FrameKind, AttachError>,
+    ) -> Result<Option<FrameKind>, TreeError> {
+        match frame {
+            Ok(frame) => {
+                self.intents.extend(tree::intent(&frame));
+                Ok(Some(frame))
+            }
+            Err(err) if err.is_transport_loss() => {
+                self.conn = redial(&self.socket).await.ok_or(err)?;
+                Ok(None)
+            }
+            Err(err) => Err(err.into()),
         }
     }
 }

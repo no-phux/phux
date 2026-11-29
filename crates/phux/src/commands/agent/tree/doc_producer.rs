@@ -8,19 +8,18 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_client::attach::AttachError;
-use phux_client::attach::connection::Connection;
 use phux_client::tree::{self, DocumentInput, TreeError};
 use phux_config::socket::default_socket_path;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::FrameKind;
 use serde_json::{Value, json};
 
-use super::{SCHEMA_VERSION, dial, mirror_pane, redial, report};
+use super::redial::Publisher;
+use super::{SCHEMA_VERSION, mirror_pane, report};
 
 /// One typed document this process produces.
 pub(super) struct Producer {
-    conn: Connection,
-    socket: PathBuf,
+    publisher: Publisher,
     resource: ResourceId,
     /// The newest document, published again after a redial.
     last: Option<Vec<u8>>,
@@ -40,8 +39,8 @@ impl Producer {
     ) -> Result<Self, ExitCode> {
         let socket = socket.unwrap_or_else(default_socket_path);
         let parent = mirror_pane(&socket, pane, verb, false).await?;
-        let mut conn = dial(&socket, false).await?;
-        let opened = tree::open_document(&mut conn, &parent, content_type, name)
+        let mut publisher = Publisher::connect(socket, false).await?;
+        let opened = tree::open_document(&mut publisher.conn, &parent, content_type, name)
             .await
             .map_err(|err| report(false, &err))?;
         outln!(
@@ -56,8 +55,7 @@ impl Producer {
             })
         );
         Ok(Self {
-            conn,
-            socket,
+            publisher,
             resource: opened.resource,
             last: None,
             queued: VecDeque::new(),
@@ -67,16 +65,8 @@ impl Producer {
     /// Replace the document, redialing (and so re-adopting it) when the
     /// connection is lost.
     pub(super) async fn publish(&mut self, bytes: Vec<u8>) -> Result<(), TreeError> {
-        let mut intents = Vec::new();
-        let sent = redial::publish(
-            &mut self.conn,
-            &self.socket,
-            &self.resource,
-            &bytes,
-            &mut intents,
-        )
-        .await;
-        self.queue(intents);
+        let sent = self.publisher.publish(&self.resource, &bytes).await;
+        self.queue_intents();
         sent?;
         self.last = Some(bytes);
         Ok(())
@@ -88,7 +78,7 @@ impl Producer {
         if !self.queued.is_empty() {
             return Ok(None);
         }
-        self.conn.recv().await.map(Some)
+        self.publisher.conn.recv().await.map(Some)
     }
 
     /// The next intent, after acting on what [`Self::recv`] woke for: a
@@ -98,32 +88,38 @@ impl Producer {
         &mut self,
         woke: Result<Option<FrameKind>, AttachError>,
     ) -> Result<Option<DocumentInput>, TreeError> {
-        match woke {
-            Ok(frame) => self.queue(frame.as_ref().and_then(tree::intent)),
-            Err(err) if err.is_transport_loss() => {
-                self.conn = redial::redial(&self.socket).await.ok_or(err)?;
-                if let Some(last) = self.last.take() {
-                    self.publish(last).await?;
-                }
+        if let Some(frame) = woke.transpose() {
+            if self.publisher.receive(frame).await?.is_none()
+                && let Some(last) = self.last.take()
+            {
+                self.publish(last).await?;
             }
-            Err(err) => return Err(err.into()),
+            self.queue_intents();
         }
         match self.queued.pop_front() {
             Some(DocumentInput::CopyClipboard { reply }) => {
                 let refusal = Err("this document has no clipboard".to_owned());
-                let mut intents = Vec::new();
-                let sent =
-                    tree::answer_copy(&mut self.conn, &self.resource, reply, refusal, &mut intents)
-                        .await;
-                self.queue(intents);
+                let sent = tree::answer_copy(
+                    &mut self.publisher.conn,
+                    &self.resource,
+                    reply,
+                    refusal,
+                    &mut self.publisher.intents,
+                )
+                .await;
+                self.queue_intents();
                 sent.map(|()| None)
             }
             next => Ok(next),
         }
     }
 
-    fn queue(&mut self, intents: impl IntoIterator<Item = tree::Intent>) {
-        let mine = intents.into_iter().filter(|i| i.resource == self.resource);
+    fn queue_intents(&mut self) {
+        let mine = self
+            .publisher
+            .intents
+            .drain(..)
+            .filter(|i| i.resource == self.resource);
         self.queued.extend(mine.map(|i| i.input));
     }
 }
