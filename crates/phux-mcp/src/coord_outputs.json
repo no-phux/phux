@@ -6,52 +6,7 @@
         "type": "string",
         "const": "phux.coord/v1"
       },
-      "mail": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "thread": {
-            "type": "string"
-          },
-          "from": {
-            "type": "string"
-          },
-          "to": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "body": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string"
-          },
-          "read_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "acked_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "thread",
-          "from",
-          "to",
-          "body",
-          "created_at"
-        ]
-      },
+      "mail": { "$reuse": "mail_entry" },
       "operation_id": {
         "type": "string",
         "pattern": "^[0-9a-f]{32}$",
@@ -93,52 +48,7 @@
       },
       "mail": {
         "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "id": {
-              "type": "string"
-            },
-            "thread": {
-              "type": "string"
-            },
-            "from": {
-              "type": "string"
-            },
-            "to": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "body": {
-              "type": "string"
-            },
-            "created_at": {
-              "type": "string"
-            },
-            "read_at": {
-              "type": [
-                "string",
-                "null"
-              ]
-            },
-            "acked_at": {
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "id",
-            "thread",
-            "from",
-            "to",
-            "body",
-            "created_at"
-          ]
-        }
+        "items": { "$reuse": "mail_entry" }
       }
     },
     "required": [
@@ -154,52 +64,7 @@
         "type": "string",
         "const": "phux.coord/v1"
       },
-      "mail": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "thread": {
-            "type": "string"
-          },
-          "from": {
-            "type": "string"
-          },
-          "to": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "body": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string"
-          },
-          "read_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "acked_at": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "id",
-          "thread",
-          "from",
-          "to",
-          "body",
-          "created_at"
-        ]
-      }
+      "mail": { "$reuse": "mail_entry" }
     },
     "required": [
       "schema",
@@ -228,36 +93,7 @@
           },
           "claims": {
             "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "path": {
-                  "type": "string"
-                },
-                "holder": {
-                  "type": "string"
-                },
-                "exclusive": {
-                  "type": "boolean"
-                },
-                "fence": {
-                  "type": "integer"
-                },
-                "note": {
-                  "type": "string"
-                },
-                "expires_at": {
-                  "type": "integer"
-                }
-              },
-              "required": [
-                "path",
-                "holder",
-                "exclusive",
-                "fence",
-                "expires_at"
-              ]
-            }
+            "items": { "$reuse": "claim_entry" }
           }
         },
         "required": [
@@ -281,36 +117,7 @@
       },
       "claims": {
         "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "path": {
-              "type": "string"
-            },
-            "holder": {
-              "type": "string"
-            },
-            "exclusive": {
-              "type": "boolean"
-            },
-            "fence": {
-              "type": "integer"
-            },
-            "note": {
-              "type": "string"
-            },
-            "expires_at": {
-              "type": "integer"
-            }
-          },
-          "required": [
-            "path",
-            "holder",
-            "exclusive",
-            "fence",
-            "expires_at"
-          ]
-        }
+        "items": { "$reuse": "claim_entry" }
       },
       "holder": {
         "type": "string"
@@ -351,36 +158,7 @@
       },
       "claims": {
         "type": "array",
-        "items": {
-          "type": "object",
-          "properties": {
-            "path": {
-              "type": "string"
-            },
-            "holder": {
-              "type": "string"
-            },
-            "exclusive": {
-              "type": "boolean"
-            },
-            "fence": {
-              "type": "integer"
-            },
-            "note": {
-              "type": "string"
-            },
-            "expires_at": {
-              "type": "integer"
-            }
-          },
-          "required": [
-            "path",
-            "holder",
-            "exclusive",
-            "fence",
-            "expires_at"
-          ]
-        }
+        "items": { "$reuse": "claim_entry" }
       }
     },
     "required": [

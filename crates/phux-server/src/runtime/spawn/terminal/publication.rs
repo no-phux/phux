@@ -56,16 +56,14 @@ impl SpawnPublication<'_> {
         &self,
     ) -> Option<phux_terminal_api::actor::NativeBootstrapReply> {
         let captured = past_invalidation(|| {
-            request_native_checkpoint(&self.terminal, |reply| {
-                phux_terminal_api::actor::NativeBootstrapRequest::full_budget(
-                    self.client_id.0,
-                    self.wire_terminal_id.clone(),
-                    self.stream_id,
-                    initial_bootstrap_id(),
-                    self.limits,
-                    reply,
-                )
-            })
+            request_full_native_checkpoint(
+                &self.terminal,
+                self.client_id,
+                &self.wire_terminal_id,
+                self.stream_id,
+                initial_bootstrap_id(),
+                self.limits,
+            )
         })
         .await;
         if let Err(NativeRequestFailure::Refused(error)) = &captured {
@@ -120,29 +118,21 @@ impl SpawnPublication<'_> {
             }
             return;
         }
-        let output_rx = self.handle.output.subscribe();
-        let Some(gate_tx) = spawn_terminal_output_pump(
-            OutputPumpContext {
-                out_tx: self.out_tx.clone(),
-                resize: self.terminal.resize.clone(),
-                wire_terminal_id: self.wire_terminal_id.clone(),
-                stream_id: self.stream_id,
-                initial_bootstrap_id: initial_bootstrap_id(),
-                client_id: self.client_id,
-                client_caps: self.client_caps,
-                profile: self.profile,
-                limits: self.limits,
-                lag_label: "SPAWN_RESOURCE output pump",
-                stale_skip: true,
-                cancel: Some(lease.cancellation.clone()),
-                drain: Some(CancellationToken::new()),
-                snapshot: Some(self.terminal.snapshot.clone()),
-                last_seq: Some(std::sync::Arc::clone(&lease.last_seq)),
-                terminal: self.terminal.clone(),
-            },
-            output_rx,
+        let stream = TerminalStream {
+            terminal: &self.terminal,
+            wire: &self.wire_terminal_id,
+            out_tx: self.out_tx,
+            client: self.client_id,
+            stream: self.stream_id,
+            caps: self.client_caps,
+            profile: self.profile,
+            limits: self.limits,
+        };
+        let Some(gate_tx) = stream.park(
             &lease,
-            output_pumps,
+            OutputPumpSource::Spawn,
+            self.handle.output.subscribe(),
+            Some(output_pumps),
         ) else {
             return;
         };
@@ -152,20 +142,16 @@ impl SpawnPublication<'_> {
     /// Capture the pane's first synthesized snapshot and the actor cut it was
     /// taken at. `None` once the actor is gone or refuses.
     async fn capture_snapshot(&self) -> Option<(phux_terminal_api::grid::SnapshotBytes, u64)> {
-        let (snapshot_tx, snapshot_rx) = oneshot::channel();
-        self.terminal
-            .snapshot
-            .send(SnapshotRequest {
-                scrollback: None,
-                image_protocols: self.client_caps.image_protocols,
-                max_bytes: usize::MAX,
-                max_frames: usize::MAX,
-                chunk_bytes: 1,
-                reply: snapshot_tx,
-            })
-            .await
-            .ok()?;
-        snapshot_rx.await.ok()?.ok()
+        SnapshotOptions {
+            scrollback: None,
+            image_protocols: self.client_caps.image_protocols,
+            max_bytes: usize::MAX,
+            max_frames: usize::MAX,
+            chunk_bytes: 1,
+        }
+        .request(&self.terminal.snapshot)
+        .await
+        .ok()
     }
 
     /// Capture and frame the first generation for the negotiated profile.
@@ -248,25 +234,14 @@ impl SpawnPublication<'_> {
             }
         }
         crate::runtime::session_attach::publication_phase("spawn_bootstrap_queue", "queued");
-        let mut start = OutputPumpStart {
-            superseded: false,
-            published_cut: generation.cut,
-            replay: Vec::new(),
-            live: None,
-            interest: None,
-        };
+        let mut start = OutputPumpStart::at_cut(generation.cut);
         if let Some(capture) = generation.capture {
             let Ok(publication) = activate_native_publication(&self.terminal, capture).await else {
                 return false;
             };
             start.adopt_native_publication(publication);
         }
-        reservation.published(|| {
-            lease
-                .last_seq
-                .store(start.published_cut, std::sync::atomic::Ordering::Release);
-            gate_tx.send(start).is_ok()
-        })
+        reservation.published_at(start.published_cut, || gate_tx.send(start).is_ok())
     }
 }
 

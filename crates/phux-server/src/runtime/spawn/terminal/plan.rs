@@ -246,24 +246,3 @@ pub(super) fn subscribe_spawning_client(
             .map(|h| (wire_terminal_id, h, client_caps))
     })
 }
-
-/// Spawn the `SPAWN_RESOURCE` output pump and hand back its publication gate.
-/// This pump owns its pane, so a lost generation reaps it.
-pub(super) fn spawn_terminal_output_pump(
-    ctx: OutputPumpContext,
-    output_rx: tokio::sync::broadcast::Receiver<ResourceOutput>,
-    lease: &crate::runtime::apps::StreamLease,
-    output_pumps: &mut JoinSet<()>,
-) -> Option<oneshot::Sender<OutputPumpStart>> {
-    let owner = lease.clone();
-    let (gate_tx, gate_rx) = oneshot::channel::<OutputPumpStart>();
-    if !lease.spawn(Some(output_pumps), ctx.drain.clone(), async move {
-        let Some(fault) = run_output_pump(&ctx, gate_rx, output_rx).await else {
-            return;
-        };
-        owner.retire_spawn_fault(fault);
-    }) {
-        return None;
-    }
-    Some(gate_tx)
-}

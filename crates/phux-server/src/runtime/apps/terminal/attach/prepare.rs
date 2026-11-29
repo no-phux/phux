@@ -109,17 +109,3 @@ impl Default for AttachStaging {
 
 /// Why one pane's capture did not stage a bootstrap.
 pub(crate) use crate::runtime::session_attach::staging::CaptureFailure;
-
-/// Outcome of the ADR-0018 per-consumer state-sync registration for one pane.
-#[derive(Debug, Default)]
-pub(super) struct ConsumerRegistration {
-    /// The actor accepted the registration.
-    pub(super) registered: bool,
-    /// The actor's tick is this consumer's sole live emitter: no pump.
-    pub(super) tick_managed: bool,
-    /// Atomic synthesized bootstrap captured in the same actor turn.
-    pub(super) state_sync_bootstrap: Option<phux_terminal_api::actor::StateSyncBootstrap>,
-    /// The actor was gone: its mailbox was closed or it dropped the reply.
-    pub(super) actor_gone: bool,
-    pub(super) guard: Option<phux_terminal_api::actor::ConsumerRegistrationGuard>,
-}

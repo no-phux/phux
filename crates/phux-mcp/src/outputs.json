@@ -2,9 +2,7 @@
   "phux_ls": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "sessions": {
         "type": "array",
         "items": {
@@ -32,10 +30,7 @@
       "hosts_complete": {
         "type": "boolean"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "sessions",
@@ -46,9 +41,7 @@
   "phux_snapshot": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "pane": {
         "type": "integer"
       },
@@ -91,10 +84,7 @@
       "truncated": {
         "type": "boolean"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "pane",
@@ -105,19 +95,14 @@
   "phux_send_keys": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "sent": {
         "type": "boolean"
       },
       "pane": {
         "type": "string"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "sent",
@@ -127,16 +112,11 @@
   "phux_upload": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "receipt": {
         "type": "object"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "receipt"
@@ -145,9 +125,7 @@
   "phux_paste": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "sent": {
         "type": "boolean"
       },
@@ -157,10 +135,7 @@
       "untrusted": {
         "type": "boolean"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "sent",
@@ -171,9 +146,7 @@
   "phux_run": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "exit_code": {
         "type": "integer"
       },
@@ -192,10 +165,7 @@
       "truncated": {
         "type": "boolean"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "command",
@@ -208,19 +178,14 @@
   "phux_wait": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "outcome": {
         "type": "string"
       },
       "polls": {
         "type": "integer"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "outcome",
@@ -230,9 +195,7 @@
   "phux_new": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "session": {
         "type": "string"
       },
@@ -251,39 +214,14 @@
       "lifetime": {
         "type": "string"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     }
   },
-  "phux_kill": {
-    "type": "object",
-    "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
-      "killed": {
-        "type": "boolean"
-      },
-      "target": {
-        "type": "string"
-      },
-      "report": {
-        "type": "object"
-      },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
-    }
-  },
+  "phux_kill": { "$reuse": "closed_resource" },
   "phux_detach": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "detached": {
         "type": "integer"
       },
@@ -293,10 +231,7 @@
           "null"
         ]
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "detached",
@@ -306,9 +241,7 @@
   "phux_watch": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "events": {
         "type": "array",
         "items": {
@@ -318,10 +251,7 @@
       "count": {
         "type": "integer"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "events",
@@ -331,9 +261,7 @@
   "phux_ask": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "event": {
         "type": "string"
       },
@@ -358,10 +286,7 @@
           "null"
         ]
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "event",
@@ -374,9 +299,7 @@
   "phux_launch": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "terminal_id": {
         "type": [
           "integer",
@@ -392,18 +315,13 @@
           "type": "object"
         }
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     }
   },
   "phux_spawn": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "terminal_id": {
         "type": [
           "integer",
@@ -419,10 +337,7 @@
       "replayed": {
         "type": "boolean"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "terminal_id"
@@ -431,9 +346,7 @@
   "phux_signal": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "signaled": {
         "type": "boolean"
       },
@@ -443,10 +356,7 @@
       "signal": {
         "type": "string"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "signaled",
@@ -457,9 +367,7 @@
   "phux_tag": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "action": {
         "type": "string"
       },
@@ -469,10 +377,7 @@
           "type": "object"
         }
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "action",
@@ -482,16 +387,11 @@
   "phux_rename": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "renamed": {
         "type": "object"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "renamed"
@@ -500,9 +400,7 @@
   "phux_insert_pane": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "operation": {
         "type": "string"
       },
@@ -521,10 +419,7 @@
       "ratio": {
         "type": "number"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "operation",
@@ -536,9 +431,7 @@
   "phux_move_pane": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "operation": {
         "type": "string"
       },
@@ -557,10 +450,7 @@
       "ratio": {
         "type": "number"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "operation",
@@ -571,9 +461,7 @@
   "phux_swap_pane": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "operation": {
         "type": "string"
       },
@@ -586,10 +474,7 @@
       "second_terminal_id": {
         "type": "integer"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "operation",
@@ -601,19 +486,14 @@
   "phux_archive": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "sessions": {
         "type": "array",
         "items": {
           "type": "object"
         }
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      },
+      "resource_id": { "$reuse": "resource_id" },
       "restored": {
         "type": "array",
         "items": {
@@ -643,19 +523,14 @@
   "phux_project_inspect": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "worktrees": {
         "type": "array",
         "items": {
           "type": "object"
         }
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      },
+      "resource_id": { "$reuse": "resource_id" },
       "repo": {
         "type": "object",
         "required": [
@@ -695,9 +570,7 @@
   "phux_plugin_action": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "plugin_id": {
         "type": "string"
       },
@@ -719,10 +592,7 @@
       "stderr": {
         "type": "string"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "plugin_id",
@@ -733,9 +603,7 @@
   "phux_plugin_profile": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "profiles": {
         "type": "array",
         "items": {
@@ -745,10 +613,7 @@
       "count": {
         "type": "integer"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "profiles",
@@ -758,9 +623,7 @@
   "phux_rm": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "verb": {
         "type": "string"
       },
@@ -773,10 +636,7 @@
       "revision": {
         "type": "integer"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "verb",
@@ -786,9 +646,7 @@
   "phux_relaunch": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "verb": {
         "type": "string"
       },
@@ -804,10 +662,7 @@
       "revision": {
         "type": "integer"
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     },
     "required": [
       "verb",
@@ -817,9 +672,7 @@
   "phux_organize": {
     "type": "object",
     "properties": {
-      "schema_version": {
-        "type": "integer"
-      },
+      "schema_version": { "$reuse": "schema_version" },
       "dry_run": {
         "type": "boolean"
       },
@@ -838,10 +691,7 @@
           "null"
         ]
       },
-      "resource_id": {
-        "type": "string",
-        "description": "Exact reusable resource ID, when this result identifies one resource."
-      }
+      "resource_id": { "$reuse": "resource_id" }
     }
   }
 }

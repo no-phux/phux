@@ -119,6 +119,16 @@ impl StreamReservation {
         true
     }
 
+    /// Set the delivered cut before opening the emitter's publication gate,
+    /// under the same current-generation check.
+    pub(crate) fn published_at(self, cut: u64, handoff: impl FnOnce() -> bool) -> bool {
+        let last_seq = Arc::clone(&self.lease.last_seq);
+        self.published(|| {
+            last_seq.store(cut, std::sync::atomic::Ordering::Release);
+            handoff()
+        })
+    }
+
     /// Give up a reservation that will never publish. A later stream then
     /// tombstones the retired predecessor the client saw, never this unseen
     /// generation. A newer source is never its target.

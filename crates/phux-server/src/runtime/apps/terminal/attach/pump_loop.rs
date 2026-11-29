@@ -6,6 +6,127 @@
 
 use super::*;
 
+/// Where a raw subscription comes from. Only a spawner owns its pane;
+/// either attach path can retire just its own subscription.
+#[derive(Clone, Copy)]
+pub(crate) enum OutputPumpSource {
+    SessionAttach,
+    ResourceAttach,
+    Spawn,
+}
+
+/// The pane and the negotiated stream shared by the three raw pump entry points.
+pub(crate) struct TerminalStream<'a> {
+    pub(crate) terminal: &'a phux_terminal_api::actor::TerminalHandle,
+    pub(crate) wire: &'a phux_protocol::ids::ResourceId,
+    pub(crate) out_tx: &'a tokio::sync::mpsc::Sender<Outbound>,
+    pub(crate) client: ClientId,
+    pub(crate) stream: StreamId,
+    pub(crate) caps: ClientCapabilities,
+    pub(crate) profile: BootstrapStreamProfile,
+    pub(crate) limits: BootstrapLimits,
+}
+
+impl TerminalStream<'_> {
+    pub(crate) const fn wants_state_sync(&self) -> bool {
+        matches!(
+            self.caps.output_mode,
+            phux_protocol::caps::OutputMode::StateSync
+        )
+    }
+
+    /// Register exact actor interest before capturing or publishing a stream.
+    pub(crate) async fn register_consumer(
+        &self,
+        wire_terminal_id: u32,
+        bootstrap_id: BootstrapId,
+        live_gate: tokio::sync::watch::Receiver<bool>,
+        registration: &phux_terminal_api::actor::ConsumerRegistrationGuard,
+        snapshot: SnapshotOptions,
+    ) -> Result<
+        phux_terminal_api::actor::ConsumerAttachOutcome,
+        ActorRequestFailure<phux_terminal_api::actor::ConsumerAttachError>,
+    > {
+        request_actor(&self.terminal.consumer_attach, |reply| {
+            ConsumerAttachRequest {
+                client_id: crate::runtime::wire_client(self.client),
+                outbound: self.out_tx.clone(),
+                wire_terminal_id,
+                stream_id: self.stream,
+                bootstrap_id,
+                cancellation: registration.cancellation(),
+                wants_state_sync: self.wants_state_sync(),
+                state_sync_scrollback: snapshot.scrollback,
+                image_protocols: snapshot.image_protocols,
+                bootstrap_max_bytes: snapshot.max_bytes,
+                bootstrap_max_frames: snapshot.max_frames,
+                bootstrap_chunk_bytes: snapshot.chunk_bytes,
+                live_gate,
+                // Both attach paths use a reliable, ordered transport.
+                loss_tolerant: false,
+                reply,
+            }
+        })
+        .await
+    }
+
+    /// Start behind a one-shot publication gate. The caller subscribes
+    /// before its capture or predecessor fence, whichever comes first.
+    pub(crate) fn park(
+        self,
+        lease: &crate::runtime::apps::StreamLease,
+        source: OutputPumpSource,
+        live: tokio::sync::broadcast::Receiver<ResourceOutput>,
+        tasks: Option<&mut JoinSet<()>>,
+    ) -> Option<oneshot::Sender<OutputPumpStart>> {
+        let resource_attach = matches!(source, OutputPumpSource::ResourceAttach);
+        let ctx = OutputPumpContext {
+            out_tx: self.out_tx.clone(),
+            resize: self.terminal.resize.clone(),
+            wire_terminal_id: self.wire.clone(),
+            stream_id: self.stream,
+            initial_bootstrap_id: lease.bootstrap,
+            client_id: self.client,
+            client_caps: self.caps,
+            profile: self.profile,
+            limits: self.limits,
+            lag_label: match source {
+                OutputPumpSource::SessionAttach => "ResourceOutput pump",
+                OutputPumpSource::ResourceAttach => "ATTACH_RESOURCE output pump",
+                OutputPumpSource::Spawn => "SPAWN_RESOURCE output pump",
+            },
+            stale_skip: !resource_attach,
+            cancel: Some(lease.cancellation.clone()),
+            drain: Some(CancellationToken::new()),
+            snapshot: Some(self.terminal.snapshot.clone()),
+            last_seq: Some(std::sync::Arc::clone(&lease.last_seq)),
+            terminal: self.terminal.clone(),
+        };
+        let owner = lease.clone();
+        let (gate, published) = oneshot::channel();
+        lease
+            .spawn(tasks, ctx.drain.clone(), async move {
+                let fault = if resource_attach {
+                    // An explicit attach gives cancellation priority at the
+                    // publication handoff itself as well as at task entry.
+                    let Some(Ok(start)) = owner.run(published).await else {
+                        return;
+                    };
+                    run_started_output_pump(&ctx, start, live).await
+                } else {
+                    run_output_pump(&ctx, published, live).await
+                };
+                if let Some(fault) = fault {
+                    match source {
+                        OutputPumpSource::Spawn => owner.retire_spawn_fault(fault),
+                        _ => owner.retire_terminal_fault(fault),
+                    }
+                }
+            })
+            .then_some(gate)
+    }
+}
+
 /// Why a pump gave up on its generation and asked for a resync.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum GapCause {
