@@ -17,7 +17,7 @@ private final class GlassSignalBox: @unchecked Sendable {
 final class QualificationProbe {
     private enum ComposerStep: String { case open, edit, receipt }
     private var composerStep = ComposerStep.open
-    private let composerMarker = "RUNE_IOS_COMPOSER_OK"
+    private let composerMarker = QualificationEvidence.composerMarker
     weak var surface: RuneView?
     private let glassBox = GlassSignalBox()
     /// The terminal's glass controls when the runner asked, until the tapped

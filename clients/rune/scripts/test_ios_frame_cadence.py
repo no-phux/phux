@@ -87,6 +87,73 @@ let wrapped: [String: Any] = ["role": "group", "key": "grid-@1", "children": [
 ]]
 let wrappedSaved = try publish(wrapped)
 precondition(wrappedSaved.count == 2, "soft-wrapped marker remains valid")
+
+// A live composer receipt can precede its output in the presented tree.
+// Only that same selected grid may close the initial composer claim.
+let composerMarker = "RUNE_IOS_COMPOSER_OK"
+let composerWitness = "[[" + composerMarker + "]]"
+let composerReport = report.merging(["composer_through_native": true]) { _, new in new }
+for text in [witness, witness + composerMarker, witness + "[RUNE_IOS_COMPOSER_OK]",
+             witness + "[[RUNE_IOS_COMPOSER_OK", witness + "[[RUNE_IOS_COMPOSER_OK_OLD]]",
+             witness + #"printf '\\133\\133RUNE_IOS_COMPOSER_OK\\135\\135'"#] {
+    let early = try publish(tree(text), source: composerReport)
+    precondition(early.isEmpty, "a receipt or encoded command cannot replace presented composer output")
+}
+var otherComposer = tree(witness)
+otherComposer["children"] = (otherComposer["children"] as! [[String: Any]]) + [
+    ["role": "group", "key": "grid-other", "children": [["role": "label", "name": composerWitness]]]
+]
+let otherComposerWrites = try publish(otherComposer, source: composerReport)
+precondition(otherComposerWrites.isEmpty,
+    "another grid cannot supply composer output")
+for role in ["group", "button", "text-input"] {
+    let spoofed: [String: Any] = ["role": "group", "key": "grid-@1", "name": composerWitness,
+        "qualification": ["composer": composerWitness], "children": [
+            ["role": "label", "name": witness], ["role": role, "name": composerWitness]
+        ]]
+    let spoofedWrites = try publish(spoofed, source: composerReport)
+    precondition(spoofedWrites.isEmpty, "metadata and non-label names cannot supply composer output")
+}
+var composerProgress = QualificationProgress()
+precondition(composerProgress.claimInput(when: true))
+var composerWrites: [(String, [String: Any])] = []
+try composerProgress.publish {
+    try QualificationEvidence.publish(report: composerReport, tree: tree(witness),
+        session: session, marker: marker, didPresent: true,
+        write: { value, name in composerWrites.append((name, value)) })
+}
+precondition(!composerProgress.finished && composerWrites.isEmpty,
+    "a stale presented tree must wait without publishing readiness")
+let nextComposerReport = composerReport.merging(["frames": UInt64(8)]) { _, new in new }
+let composerTree: [String: Any] = ["role": "group", "key": "grid-@1", "children": [
+    ["role": "label", "name": witness],
+    ["role": "label", "name": "[[RUNE_IOS_\\n"],
+    ["role": "label", "name": "COMPOSER_OK]]"]
+]]
+try composerProgress.publish {
+    try QualificationEvidence.publish(report: nextComposerReport, tree: composerTree,
+        session: session, marker: marker, didPresent: true,
+        write: { value, name in composerWrites.append((name, value)) })
+}
+precondition(composerProgress.finished && composerWrites.map { $0.0 } == ["rune-tree.json", "rune-qualification.json"])
+precondition(composerWrites[1].1["tree_frames"] as? UInt64 == 8,
+    "readiness must describe the later frame containing both output witnesses")
+composerProgress.publish {
+    preconditionFailure("the finished composer proof must not write again")
+}
+let resumedMarker = marker + "_RESUMED"
+let resumedReport = report.merging(["resumed_identity": true]) { _, new in new }
+var resumedWrites: [String] = []
+let resumedReady = try QualificationEvidence.publish(report: resumedReport,
+    tree: tree("[[" + resumedMarker + "]]"), session: session, marker: resumedMarker,
+    didPresent: true, write: { _, name in resumedWrites.append(name) })
+precondition(resumedReady && resumedWrites == ["rune-tree.json", "rune-qualification.json"],
+    "an identity-only resume does not claim another composer send")
+let resumedClaim = resumedReport.merging(["composer_through_native": true]) { _, new in new }
+let claimedResumeReady = try QualificationEvidence.publish(report: resumedClaim,
+    tree: tree("[[" + resumedMarker + "]]"), session: session, marker: resumedMarker,
+    didPresent: true, write: { _, _ in preconditionFailure("a composer claim still requires its own witness") })
+precondition(!claimedResumeReady)
 enum WriteFailure: Error { case tree }
 var names: [String] = []
 do {

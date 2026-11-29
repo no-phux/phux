@@ -45,6 +45,8 @@ struct QualificationProgress {
 
 /// Qualification's readiness file must describe the frame whose tree was saved.
 enum QualificationEvidence {
+    static let composerMarker = "RUNE_IOS_COMPOSER_OK"
+
     /// A pre-consumer failure report also acknowledges that synchronous seal
     /// cleanup returned. It is never rendered-input or lifecycle evidence.
     static func preparationFailure(seal: () -> Void, publish: () -> Void) {
@@ -58,9 +60,13 @@ enum QualificationEvidence {
               report["marker_seen"] as? Bool == true,
               let frames = report["frames"] as? UInt64, frames > 0,
               let terminal = report["terminal_id"] as? String, !terminal.isEmpty,
-              let grid = grid(tree, key: "grid-\(terminal)"),
-              contains(marker, in: (grid["children"] as? [[String: Any]] ?? [])
-                  .flatMap { labels($0) }.joined()) else { return false }
+              let grid = grid(tree, key: "grid-\(terminal)") else { return false }
+        let words = (grid["children"] as? [[String: Any]] ?? []).flatMap { labels($0) }.joined()
+        guard contains(marker, in: words) else { return false }
+        // The live receipt may lead the presented tree. Every composer claim
+        // needs its closed output in this same selected-grid snapshot.
+        if report["composer_through_native"] as? Bool == true,
+           !contains(composerMarker, in: words) { return false }
         var capturedTree = tree
         capturedTree["qualification"] = [
             "schema": 1, "marker": marker, "frames": frames, "terminal_id": terminal
