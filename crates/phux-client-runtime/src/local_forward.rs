@@ -16,6 +16,7 @@
 
 mod bind;
 pub mod link;
+pub mod open;
 
 use std::fmt;
 use std::io;
@@ -32,6 +33,7 @@ use self::bind::bind_loopback;
 #[cfg(test)]
 use self::bind::{Reuse, bind_both};
 pub use self::link::LoopbackLink;
+pub use self::open::Open;
 use crate::control::Status;
 use crate::control::forward::{self, ForwardError};
 use crate::runtime::Client;

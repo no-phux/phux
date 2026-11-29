@@ -18,6 +18,7 @@ use agent_control::project_agent_control;
 mod agent_records;
 mod document_input;
 mod endpoint;
+mod forwards;
 use endpoint::classify_remote_endpoint;
 mod input;
 mod lifetime;
@@ -154,6 +155,8 @@ pub struct RemoteClient {
     /// The last id `kill_session` returned.
     last_kill: std::sync::atomic::AtomicU64,
     document_input: Mutex<document_input::DocumentInputState>,
+    /// The ports forwarded for tapped `localhost` links, and their reports.
+    forwarding: forwards::Forwarding,
 }
 
 #[uniffi::export]
@@ -177,8 +180,11 @@ impl RemoteClient {
         let Some(client) = self.runtime_client() else {
             return Vec::new();
         };
+        let events = client.take_events();
+        // The drain re-armed the wake: failures it missed wake it again.
+        self.forwarding.rewake();
         let mut projected = Vec::new();
-        for event in client.take_events() {
+        for event in events {
             self.project_event(Some(&client), event, &mut projected);
         }
         projected
@@ -199,7 +205,10 @@ impl RemoteClient {
                 topology: None,
             };
         };
-        self.publication(Some(&client), client.take_observation())
+        let observation = client.take_observation();
+        // The drain re-armed the wake: failures it missed wake it again.
+        self.forwarding.rewake();
+        self.publication(Some(&client), observation)
     }
 
     pub fn take_input_deliveries(&self) -> Vec<WireInputDelivery> {
