@@ -1,3 +1,4 @@
+import { AGENT_ATTENTION, AGENT_STATES, type AgentAttention, type AgentState } from "./agent-record.js";
 import {
   boolean,
   integer,
@@ -10,6 +11,7 @@ import {
   string,
   strings,
 } from "./validate.js";
+export { ownsAgentDeclaration, parseAgentRecord, type AgentAttention, type AgentRecord, type AgentState } from "./agent-record.js";
 export { SchemaValidationError } from "./validate.js";
 export * from "./resources.js";
 export * from "./session-inventory.js";
@@ -160,9 +162,6 @@ export interface AgentSessionIdentity {
   readonly provider: string;
   readonly native_id: string | null;
 }
-export type AgentState = "unknown" | "idle" | "working" | "blocked" | "done";
-export type AgentAttention = "none" | "low" | "normal" | "high";
-
 export interface AgentIdentity {
   readonly id: string;
   readonly label: string;
@@ -196,22 +195,6 @@ export interface AgentPane {
 export interface AgentStateList {
   readonly schema_version: 1;
   readonly agents: readonly AgentPane[];
-}
-
-/**
- * The declared `phux.agent/v1` record written by `phux agent set`.
- *
- * `state` and `attention` are OPTIONAL, per `docs/spec/L3.md` §3.7 where only
- * `name` is required. Declaring a `state` outranks the server's derivation for
- * the record's whole lifetime (ADR-0046 point 8), so an integration that can
- * let the server derive should omit it and write identity alone.
- */
-export interface AgentRecord {
-  readonly name: string;
-  readonly kind: string;
-  readonly state?: AgentState;
-  readonly attention?: AgentAttention;
-  readonly session: string;
 }
 
 /** Closed `AgentEventsJsonlV1` record types (`docs/spec/L1.md`). */
@@ -544,33 +527,7 @@ export function parseRunResult(value: unknown): RunResult {
 }
 
 const AGENT_KINDS = ["codex", "claude", "open_code", "pi", "omp", "grok", "amp", "cursor_agent", "gemini", "goose", "aider", "plugin", "declared", "unknown"] as const;
-const AGENT_STATES = ["unknown", "idle", "working", "blocked", "done"] as const;
-const AGENT_ATTENTION = ["none", "low", "normal", "high"] as const;
 const PANE_SELECTOR = /^(?:[^/\s]+\/)?@\d+$/;
-
-export function parseAgentRecord(value: unknown, path = "$ (phux.agent/v1 record)"): AgentRecord {
-  const root = record(value, path);
-  const name = string(root.name, `${path}.name`);
-  if (name.trim().length === 0) throw new SchemaValidationError(`${path}.name`, "non-empty");
-  const kind = string(root.kind, `${path}.kind`);
-  if (kind.trim().length === 0) throw new SchemaValidationError(`${path}.kind`, "non-empty");
-  const session = string(root.session, `${path}.session`);
-  if (session.trim().length === 0) throw new SchemaValidationError(`${path}.session`, "non-empty");
-  // Absent `state` / `attention` are legal (L3.md 3.7: only `name` is
-  // required), so tolerate their absence rather than failing the parse. A
-  // present-but-unrecognized value is still an error, as before.
-  return {
-    name,
-    kind,
-    ...(root.state === undefined
-      ? {}
-      : { state: oneOf(root.state, `${path}.state`, AGENT_STATES) }),
-    ...(root.attention === undefined
-      ? {}
-      : { attention: oneOf(root.attention, `${path}.attention`, AGENT_ATTENTION) }),
-    session,
-  };
-}
 
 export function parseAgentStateList(value: unknown): AgentStateList {
   const root = record(value, "$ (phux agent list --json CLI shape)");

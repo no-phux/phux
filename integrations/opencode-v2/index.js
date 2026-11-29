@@ -230,6 +230,44 @@ function strings(value, path) {
     throw new SchemaValidationError(path, "an array of strings");
   return value.map((item, index) => string(item, `${path}[${index}]`));
 }
+
+// ../runtime/src/agent-record.ts
+var AGENT_STATES = ["unknown", "idle", "working", "blocked", "done"];
+var AGENT_ATTENTION = ["none", "low", "normal", "high"];
+function parseAgentRecord(value, path = "$ (phux.agent/v1 record)") {
+  const root = record(value, path);
+  const name = string(root.name, `${path}.name`);
+  if (name.trim().length === 0)
+    throw new SchemaValidationError(`${path}.name`, "non-empty");
+  const kind = string(root.kind, `${path}.kind`);
+  if (kind.trim().length === 0)
+    throw new SchemaValidationError(`${path}.kind`, "non-empty");
+  const session = string(root.session, `${path}.session`);
+  if (session.trim().length === 0)
+    throw new SchemaValidationError(`${path}.session`, "non-empty");
+  return {
+    name,
+    kind,
+    ...root.state === undefined ? {} : { state: oneOf(root.state, `${path}.state`, AGENT_STATES) },
+    ...root.attention === undefined ? {} : { attention: oneOf(root.attention, `${path}.attention`, AGENT_ATTENTION) },
+    session
+  };
+}
+function ownsAgentDeclaration(observed, kind, owner) {
+  if (observed === undefined)
+    return false;
+  try {
+    const row = record(JSON.parse(observed), "$");
+    if (row.kind !== kind || row.session !== owner)
+      return false;
+    const name = row.name;
+    if (typeof name !== "string")
+      return false;
+    return name === kind || name.startsWith(`${kind}-`) && /^\d+$/.test(name.slice(kind.length + 1));
+  } catch {
+    return false;
+  }
+}
 // ../runtime/src/resources.ts
 var RESOURCE_KINDS = ["terminal", "agent_session", "accessibility_tree", "pixel_surface", "document", "unknown"];
 var DOCUMENT_KINDS = ["accessibility_tree", "pixel_surface", "document"];
@@ -664,28 +702,7 @@ function parseRunResult(value) {
   };
 }
 var AGENT_KINDS = ["codex", "claude", "open_code", "pi", "omp", "grok", "amp", "cursor_agent", "gemini", "goose", "aider", "plugin", "declared", "unknown"];
-var AGENT_STATES = ["unknown", "idle", "working", "blocked", "done"];
-var AGENT_ATTENTION = ["none", "low", "normal", "high"];
 var PANE_SELECTOR = /^(?:[^/\s]+\/)?@\d+$/;
-function parseAgentRecord(value, path = "$ (phux.agent/v1 record)") {
-  const root = record(value, path);
-  const name = string(root.name, `${path}.name`);
-  if (name.trim().length === 0)
-    throw new SchemaValidationError(`${path}.name`, "non-empty");
-  const kind = string(root.kind, `${path}.kind`);
-  if (kind.trim().length === 0)
-    throw new SchemaValidationError(`${path}.kind`, "non-empty");
-  const session = string(root.session, `${path}.session`);
-  if (session.trim().length === 0)
-    throw new SchemaValidationError(`${path}.session`, "non-empty");
-  return {
-    name,
-    kind,
-    ...root.state === undefined ? {} : { state: oneOf(root.state, `${path}.state`, AGENT_STATES) },
-    ...root.attention === undefined ? {} : { attention: oneOf(root.attention, `${path}.attention`, AGENT_ATTENTION) },
-    session
-  };
-}
 function parseAgentStateList(value) {
   const root = record(value, "$ (phux agent list --json CLI shape)");
   if (root.schema_version !== 1) {
@@ -2438,12 +2455,7 @@ class OpenCodeLifecycle {
   }
   async clearOwned(binding) {
     const projection = await this.cli.agentShow({ target: binding.target, ...this.execution() });
-    const pane = projection.agents.find((candidate) => candidate.sources.some((source) => {
-      if (source.kind !== "agent_record")
-        return false;
-      const owner = parseOwner(source.observed);
-      return /^opencode(-\d+)?$/.test(owner?.name ?? "") && owner?.kind === "opencode" && owner.session === binding.owner;
-    }));
+    const pane = projection.agents.find((candidate) => candidate.sources.some((source) => source.kind === "agent_record" && ownsAgentDeclaration(source.observed, "opencode", binding.owner)));
     if (pane === undefined)
       return;
     await this.cli.agentClear(pane.terminal, this.execution());
@@ -2497,21 +2509,6 @@ class OpenCodeLifecycle {
 }
 function lifecycleRecord(owner) {
   return { name: "opencode", kind: "opencode", session: owner };
-}
-function parseOwner(observed) {
-  try {
-    const value = JSON.parse(observed);
-    if (value === null || typeof value !== "object" || Array.isArray(value))
-      return null;
-    const row = value;
-    return {
-      ...typeof row.name === "string" ? { name: row.name } : {},
-      ...typeof row.kind === "string" ? { kind: row.kind } : {},
-      ...typeof row.session === "string" ? { session: row.session } : {}
-    };
-  } catch {
-    return null;
-  }
 }
 
 // ../runtime/src/resource-tools.ts

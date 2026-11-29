@@ -8,13 +8,14 @@ import {
   hasAgentSessionCli,
   PhuxCli,
 } from "../../runtime/src/adapter.js";
-import type {
-  AgentEmitResult,
-  AgentEventType,
-  AgentRecord,
-  AgentSessionCloseResult,
-  AgentSessionOpenResult,
-  AgentStateList,
+import {
+  ownsAgentDeclaration,
+  type AgentEmitResult,
+  type AgentEventType,
+  type AgentRecord,
+  type AgentSessionCloseResult,
+  type AgentSessionOpenResult,
+  type AgentStateList,
 } from "../../runtime/src/schemas.js";
 
 export type OpenCodeLifecycleState = "idle" | "working";
@@ -185,13 +186,8 @@ export class OpenCodeLifecycle {
 
   private async clearOwned(binding: OwnedBinding): Promise<void> {
     const projection = await this.cli.agentShow({ target: binding.target, ...this.execution() });
-    const pane = projection.agents.find((candidate) => candidate.sources.some((source) => {
-      if (source.kind !== "agent_record") return false;
-      const owner = parseOwner(source.observed);
-      // phux stores a second pane's name as `opencode-2`.
-      return /^opencode(-\d+)?$/.test(owner?.name ?? "") && owner?.kind === "opencode"
-        && owner.session === binding.owner;
-    }));
+    const pane = projection.agents.find((candidate) => candidate.sources.some((source) =>
+      source.kind === "agent_record" && ownsAgentDeclaration(source.observed, "opencode", binding.owner)));
     if (pane === undefined) return;
     // Clear the canonical pane selector `agent show` resolved.
     await this.cli.agentClear(pane.terminal, this.execution());
@@ -254,25 +250,4 @@ export class OpenCodeLifecycle {
  */
 function lifecycleRecord(owner: string): AgentRecord {
   return { name: "opencode", kind: "opencode", session: owner };
-}
-
-interface OwnerFields {
-  readonly name?: string;
-  readonly kind?: string;
-  readonly session?: string;
-}
-
-function parseOwner(observed: string): OwnerFields | null {
-  try {
-    const value: unknown = JSON.parse(observed);
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
-    const row = value as Record<string, unknown>;
-    return {
-      ...(typeof row.name === "string" ? { name: row.name } : {}),
-      ...(typeof row.kind === "string" ? { kind: row.kind } : {}),
-      ...(typeof row.session === "string" ? { session: row.session } : {}),
-    };
-  } catch {
-    return null;
-  }
 }

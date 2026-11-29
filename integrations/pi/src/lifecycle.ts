@@ -21,6 +21,7 @@ import {
   type ExecutionOptions,
 } from "./adapter.js";
 import {
+  ownsAgentDeclaration,
   type AgentEmitResult,
   type AgentEventType,
   type AgentRecord,
@@ -328,10 +329,7 @@ export class PhuxLifecycle {
         candidate.session === binding.target.session &&
         candidate.window === binding.target.window);
       const source = pane?.sources.find((candidate) => candidate.kind === "agent_record");
-      if (source === undefined) return true;
-      if (!ownsDeclaration(source.observed, binding.owner)) {
-        return true;
-      }
+      if (!ownsAgentDeclaration(source?.observed, "pi", binding.owner)) return true;
       await this.runCommand((options) => this.cli.agentClear(binding.target.selector, options));
       return true;
     } catch (error) {
@@ -450,7 +448,7 @@ function reloadBinding(
     throw new Error("Cannot verify Pi hosting identity on reload; leaving metadata and sessions untouched");
   }
   const source = pane.sources.find((candidate) => candidate.kind === "agent_record");
-  const ownsRecord = ownsDeclaration(source?.observed, binding.owner);
+  const ownsRecord = ownsAgentDeclaration(source?.observed, "pi", binding.owner);
   if (source !== undefined && !ownsRecord) {
     throw new Error("Pi hosting declaration belongs to another owner; refusing reload adoption");
   }
@@ -459,34 +457,6 @@ function reloadBinding(
     throw new Error("Pi hosting AgentSession belongs to another owner; refusing reload adoption");
   }
   return { ownsRecord, session };
-}
-
-function ownsDeclaration(observed: string | undefined, owner: string): boolean {
-  if (observed === undefined) return false;
-  const record = parseOwnership(observed);
-  // phux stores a second pane's name as `pi-2`.
-  return /^pi(-\d+)?$/.test(record?.name ?? "") && record?.kind === "pi" && record.session === owner;
-}
-
-interface OwnershipFields {
-  readonly name?: string;
-  readonly kind?: string;
-  readonly session?: string;
-}
-
-function parseOwnership(observed: string): OwnershipFields | null {
-  try {
-    const value: unknown = JSON.parse(observed);
-    if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
-    const row = value as Record<string, unknown>;
-    return {
-      ...(typeof row.name === "string" ? { name: row.name } : {}),
-      ...(typeof row.kind === "string" ? { kind: row.kind } : {}),
-      ...(typeof row.session === "string" ? { session: row.session } : {}),
-    };
-  } catch {
-    return null;
-  }
 }
 
 function lifecycleRecord(binding: Binding): AgentRecord {

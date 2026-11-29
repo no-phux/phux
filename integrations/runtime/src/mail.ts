@@ -134,6 +134,56 @@ export interface MailInboxOptions {
   readonly retryDelayMs?: number;
 }
 
+/** Custom message type for mail in a Pi or OMP conversation. */
+export const PHUX_MAIL_CUSTOM_TYPE = "phux.mail";
+
+export interface ConversationMailOptions extends Partial<Pick<MailInboxOptions, "wait" | "release" | "onError">> {
+  readonly env: NodeJS.ProcessEnv;
+}
+
+interface ConversationMailHost<SettledEvent extends string> {
+  on(event: "session_start", handler: () => void): void;
+  on(event: SettledEvent, handler: () => void): void;
+  on(event: "session_shutdown", handler: () => void): void;
+  sendMessage(
+    message: { customType: string; content: string; display: boolean; details: { ids: readonly string[] } },
+    options: { triggerTurn: true; deliverAs: "followUp" },
+  ): void;
+}
+
+/**
+ * Admit addressed mail as a follow-up that can start an idle turn. An explicit
+ * chat record selects the inbox through the CLI without changing its claim identity.
+ */
+export function registerConversationMail<SettledEvent extends string>(
+  host: ConversationMailHost<SettledEvent>,
+  settledEvent: SettledEvent,
+  options: ConversationMailOptions,
+  executable?: string,
+): MailInbox | null {
+  const { env } = options;
+  const addressed = [env.PHUX_TERMINAL_ID, env.PHUX_AGENT_ADDRESS, env.PHUX_CHAT_RECORD]
+    .some((value) => value !== undefined && value.trim() !== "");
+  const cli = { env, ...(executable === undefined ? {} : { executable }) };
+  const inbox = addressed ? new MailInbox({
+    wait: options.wait ?? ((signal) => waitForMail(cli, signal)),
+    release: options.release ?? ((delivery) => releaseMail(cli, delivery.ids)),
+    deliver: (delivery) => {
+      host.sendMessage(
+        { customType: PHUX_MAIL_CUSTOM_TYPE, content: delivery.text, display: true, details: { ids: delivery.ids } },
+        { triggerTurn: true, deliverAs: "followUp" },
+      );
+    },
+    ...(options.onError === undefined ? {} : { onError: options.onError }),
+  }) : null;
+  const start = () => inbox?.start();
+  host.on("session_start", start);
+  // Re-arm an inbox that stopped on repeated failures.
+  host.on(settledEvent, start);
+  host.on("session_shutdown", () => inbox?.stop());
+  return inbox;
+}
+
 /**
  * One agent's mail loop: wait, deliver, repeat. Mail that cannot be
  * delivered is released, never dropped. A failed wait is retried once after
