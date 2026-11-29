@@ -154,11 +154,14 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let s = &t.space;
     // `titlebar_inset` is the traffic lights' width; zero when the system
     // draws its own titlebar.
-    let insets = cx.chrome_insets();
-    let lights = cx.titlebar_inset().max(insets.leading);
-    let band = if lights > 0.0 { s.titlebar_h } else { s.s3 };
+    let chrome = desktop_chrome(desk, cx);
+    let band = if chrome.height > 0.0 {
+        s.titlebar_h.max(chrome.height)
+    } else {
+        s.s3
+    };
     if desk.bare.is_some() || desk.quick.is_some() {
-        return bare(desk, p, lights.max(insets.height), band, cx);
+        return bare(desk, p, chrome.height > 0.0, band, cx);
     }
     let flush = desk.flush();
     let [left, right] = stage_gutters(desk, s);
@@ -166,7 +169,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .key("main")
         .w_full()
         .h_full()
-        .child(sidebar_host(desk, p, lights))
+        .child(sidebar_host(desk, p, chrome))
         .child(
             col()
                 .grow(1.0)
@@ -185,7 +188,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                 // the drawer, the gutters and the panes as one, so the
                 // pane's far edge never runs past the window or short of it.
                 .token_motion(t.motion.drawer.enter)
-                .children(status::top(desk, p, lights, insets.trailing))
+                 .children(status::top(desk, p, chrome))
                 .child(
                     col()
                         .grow(1.0)
@@ -209,7 +212,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
                         ),
                 )
                 .children(status::tab_row(desk, p, TabBar::Bottom))
-                .children(status::hover_toolbar(desk, p, lights, insets.trailing)),
+                 .children(status::hover_toolbar(desk, p, chrome)),
         );
     // No root paste hook: it would read the clipboard before anything here
     // saw the key. ⌘V and Edit ▸ Paste come to `Desk::key` instead, which
@@ -220,8 +223,22 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     floating(root, desk, p, band, cx)
 }
 
-fn sidebar_host(desk: &Desk, t: &Tokens, lights: f32) -> El {
+fn desktop_chrome(desk: &Desk, cx: &Cx<Desk>) -> rune::ChromeInsets {
+    // Rune reports the insets in view points at the current zoom. AppKit's
+    // traffic lights sit at a fixed window position, even with no custom band.
+    let mut chrome = cx.chrome_insets();
+    let lights = cx.titlebar_inset();
+    chrome.leading = chrome.leading.max(lights);
+    if lights > 0.0 {
+        let bottom = crate::TRAFFIC_LIGHT_TOP + rune::Chrome::TRAFFIC_LIGHT;
+        chrome.height = chrome.height.max(bottom / desk.ui_zoom());
+    }
+    chrome
+}
+
+fn sidebar_host(desk: &Desk, t: &Tokens, chrome: rune::ChromeInsets) -> El {
     let s = &t.space;
+    let band = s.titlebar_h.max(chrome.height);
     let host = el()
         .key("sidebar-host")
         .w(if desk.sidebar_shown() {
@@ -230,7 +247,15 @@ fn sidebar_host(desk: &Desk, t: &Tokens, lights: f32) -> El {
             0.0
         })
         .clip_rounded(0.0)
-        .motion(t.motion.drawer.enter);
+        .motion(t.motion.drawer.enter)
+        .on_key(|d: &mut Desk, event, tx| {
+            if event.key != rune::Key::Escape {
+                return false;
+            }
+            d.sidebar_peek = false;
+            tx.blur();
+            true
+        });
     // A zero-width host must leave neither keyboard nor mouse targets.
     let host = if desk.sidebar_shown() {
         host
@@ -240,15 +265,21 @@ fn sidebar_host(desk: &Desk, t: &Tokens, lights: f32) -> El {
     if !desk.sidebar_narrow() {
         return host
             .h_full()
-            .child(sidebar::view(desk, t, s.titlebar_h, lights));
+            .child(sidebar::view(desk, t, band, chrome.leading));
     }
     // Keep the toolbar and window controls uncovered. The rail owns its
     // background so a press there cannot land on a terminal underneath.
-    host.pin(Some(0.0), Some(s.titlebar_h), None, Some(0.0))
+    host.pin(Some(0.0), Some(band), None, Some(0.0))
         .paint_order(1)
         .fill(t.roles.layer.sidebar.paint())
         .on_background_press(|_: &mut Desk| {})
         .child(sidebar::view(desk, t, s.titlebar_h, 0.0))
+        .child(
+            el().pin(None, Some(0.0), Some(0.0), Some(0.0))
+                .w(s.hairline)
+                .fill(t.roles.border.base.paint())
+                .inert(),
+        )
 }
 
 /// The window's ground: the sidebar layer, or at `glass` above 0 the
@@ -339,15 +370,11 @@ fn surface_view(
 
 /// The bare window: the pane edge to edge under a band the traffic lights
 /// and a drag can use, with the same sheets over it.
-fn bare(desk: &Desk, p: &Tokens, lights: f32, band_h: f32, cx: &mut Cx<Desk>) -> El {
+fn bare(desk: &Desk, p: &Tokens, native_band: bool, band_h: f32, cx: &mut Cx<Desk>) -> El {
     let band = el()
         .key("titlebar")
         .w_full()
-        .h(if lights > 0.0 {
-            p.space.titlebar_h
-        } else {
-            0.0
-        })
+        .h(if native_band { band_h } else { 0.0 })
         .window_drag();
     let stage = col()
         .key("stage")
