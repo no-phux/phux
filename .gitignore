@@ -57,6 +57,9 @@ graphify-out/
 __pycache__/
 *.pyc
 
+# Runs of the retired benchmark can still leave raw agent logs here.
+/agent-verify-results/
+
 # Plugin-local archives and integration records are user data, not source.
 /plugins/*/state/
 /examples/plugins/*/state/
