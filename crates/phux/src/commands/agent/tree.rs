@@ -10,15 +10,18 @@
 //! - `click` activates one node (`click`).
 
 use std::io::Read as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_client::attach::connection::Connection;
 use phux_client::tree::{self, Document, FollowEnd, Kind, TreeError, image_size};
 use phux_config::socket::default_socket_path;
+use phux_protocol::ids::ResourceId;
+use phux_protocol::wire::frame::ControlClass;
 
-use crate::commands::{cli_runtime, json_err, parse_selector, resolve_target};
+use super::run_command;
+use crate::commands::{json_err, parse_selector, resolve_target};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 const SCHEMA_VERSION: u8 = 1;
@@ -252,16 +255,21 @@ async fn connect_socket(
 }
 
 /// Resolve `target` and connect, or report why not.
-pub(super) async fn connect(
+fn run_on_target(
     target: &str,
     verb: &str,
     json: bool,
     socket: Option<PathBuf>,
-) -> Result<(Connection, phux_protocol::ids::ResourceId), ExitCode> {
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    let resource = resolve(&socket_path, target, verb, json).await?;
-    let conn = dial(&socket_path, json).await?;
-    Ok((conn, resource))
+    action: impl AsyncFnOnce(&mut Connection, &ResourceId) -> Result<ExitCode, TreeError>,
+) -> ExitCode {
+    run_command(async {
+        let socket = socket.unwrap_or_else(default_socket_path);
+        let resource = resolve(&socket, target, verb, json).await?;
+        let mut conn = dial(&socket, json).await?;
+        action(&mut conn, &resource)
+            .await
+            .map_err(|err| report(json, &err))
+    })
 }
 
 pub(crate) fn report(json: bool, err: &TreeError) -> ExitCode {
@@ -307,11 +315,11 @@ pub(super) struct Sink<'a> {
     pub(super) out: Option<&'a std::path::Path>,
 }
 
-pub(super) fn run_open(
+fn run_open(
     kind: Kind,
     target: &str,
     app: &str,
-    control: Option<phux_protocol::wire::frame::ControlClass>,
+    control: Option<ControlClass>,
     json: bool,
     socket: Option<PathBuf>,
 ) -> ExitCode {
@@ -326,36 +334,25 @@ pub(super) fn run_open(
             EXIT_USAGE,
         );
     }
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let (mut conn, parent) = match connect(target, "agent tree open", json, socket).await {
-            Ok(pair) => pair,
-            Err(code) => return code,
-        };
-        match tree::open_kind(&mut conn, kind, &parent, app, control).await {
-            Ok(opened) => {
-                let resource = phux_client::selector::format_terminal_id(&opened.resource);
-                if json {
-                    outln!(
-                        "{}",
-                        serde_json::json!({
-                            "schema_version": SCHEMA_VERSION,
-                            "resource": resource,
-                            "parent": phux_client::selector::format_terminal_id(&opened.parent),
-                            "app": app,
-                            "control": control.map(phux_protocol::wire::frame::ControlClass::name),
-                        })
-                    );
-                } else {
-                    outln!("{resource}");
-                }
-                ExitCode::SUCCESS
-            }
-            Err(err) => report(json, &err),
+    let verb = "agent tree open";
+    run_on_target(target, verb, json, socket, async |conn, parent| {
+        let opened = tree::open_kind(conn, kind, parent, app, control).await?;
+        let resource = phux_client::selector::format_terminal_id(&opened.resource);
+        if json {
+            outln!(
+                "{}",
+                serde_json::json!({
+                    "schema_version": SCHEMA_VERSION,
+                    "resource": resource,
+                    "parent": phux_client::selector::format_terminal_id(&opened.parent),
+                    "app": app,
+                    "control": control.map(ControlClass::name),
+                })
+            );
+        } else {
+            outln!("{resource}");
         }
+        Ok(ExitCode::SUCCESS)
     })
 }
 
@@ -401,55 +398,34 @@ pub(super) fn run_publish(
             EXIT_USAGE,
         );
     }
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let (mut conn, resource) = match connect(target, "agent tree publish", json, socket).await {
-            Ok(pair) => pair,
-            Err(code) => return code,
-        };
-        match tree::publish(&mut conn, &resource, bytes).await {
-            Ok(published) => {
-                if json {
-                    outln!(
-                        "{}",
-                        serde_json::json!({
-                            "schema_version": SCHEMA_VERSION,
-                            "seq": published.seq,
-                            "ts_ms": published.ts_ms,
-                        })
-                    );
-                }
-                ExitCode::SUCCESS
-            }
-            Err(err) => report(json, &err),
+    let verb = "agent tree publish";
+    run_on_target(target, verb, json, socket, async move |conn, resource| {
+        let published = tree::publish(conn, resource, bytes).await?;
+        if json {
+            outln!(
+                "{}",
+                serde_json::json!({
+                    "schema_version": SCHEMA_VERSION,
+                    "seq": published.seq,
+                    "ts_ms": published.ts_ms,
+                })
+            );
         }
+        Ok(ExitCode::SUCCESS)
     })
 }
 
 pub(super) fn run_snapshot(
     kind: Kind,
     target: &str,
-    out: Option<&std::path::Path>,
+    out: Option<&Path>,
     json: bool,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let (mut conn, resource) = match connect(target, "agent tree snapshot", json, socket).await
-        {
-            Ok(pair) => pair,
-            Err(code) => return code,
-        };
-        match tree::snapshot(&mut conn, &resource).await {
-            Ok(document) => print_document(kind, json, out, &document),
-            Err(err) => report(json, &err),
-        }
+    let verb = "agent tree snapshot";
+    run_on_target(target, verb, json, socket, async |conn, resource| {
+        let document = tree::snapshot(conn, resource).await?;
+        Ok(print_document(kind, json, out, &document))
     })
 }
 
@@ -462,64 +438,45 @@ pub(super) fn run_follow(
     socket: Option<PathBuf>,
 ) -> ExitCode {
     let Sink { until, out } = sink;
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let (mut conn, resource) = match connect(target, "agent tree follow", json, socket).await {
-            Ok(pair) => pair,
-            Err(code) => return code,
-        };
-        let mut matched = false;
-        let sink = |document: Document| {
+    let verb = "agent tree follow";
+    run_on_target(target, verb, json, socket, async |conn, resource| {
+        let follow = tree::follow(conn, resource, |document: Document| {
             let hit =
                 until.is_some_and(|text| String::from_utf8_lossy(&document.bytes).contains(text));
             if until.is_none() || hit {
                 print_document(kind, json, out, &document);
             }
-            matched = hit;
             !hit
-        };
-        let followed = match timeout {
-            Some(secs) => {
-                match tokio::time::timeout(
-                    Duration::from_secs(secs),
-                    tree::follow(&mut conn, &resource, sink),
-                )
-                .await
-                {
-                    Ok(outcome) => outcome,
-                    Err(_) => {
-                        return json_err::emit(
-                            json,
-                            &json_err::CliError::new(
-                                json_err::codes::WORKLOAD,
-                                format!("no document matched within {secs}s"),
-                                "raise `--timeout` or loosen `--until`",
-                            ),
-                            EXIT_FAILURE,
-                        );
-                    }
+        });
+        let end = if let Some(secs) = timeout {
+            match tokio::time::timeout(Duration::from_secs(secs), follow).await {
+                Ok(outcome) => outcome?,
+                Err(_) => {
+                    return Ok(json_err::emit(
+                        json,
+                        &json_err::CliError::new(
+                            json_err::codes::WORKLOAD,
+                            format!("no document matched within {secs}s"),
+                            "raise `--timeout` or loosen `--until`",
+                        ),
+                        EXIT_FAILURE,
+                    ));
                 }
             }
-            None => tree::follow(&mut conn, &resource, sink).await,
+        } else {
+            follow.await?
         };
-        match followed {
-            Ok(FollowEnd::Stopped) => ExitCode::SUCCESS,
-            Ok(FollowEnd::Closed | FollowEnd::Disconnected) if until.is_none() || matched => {
-                ExitCode::SUCCESS
-            }
-            Ok(end) => json_err::emit(
-                json,
-                &json_err::CliError::new(
-                    json_err::codes::WORKLOAD,
-                    format!("the tree ended ({end:?}) before a document matched"),
-                    "the producer closed or the connection dropped",
-                ),
-                EXIT_FAILURE,
-            ),
-            Err(err) => report(json, &err),
+        if end == FollowEnd::Stopped || until.is_none() {
+            return Ok(ExitCode::SUCCESS);
         }
+        Ok(json_err::emit(
+            json,
+            &json_err::CliError::new(
+                json_err::codes::WORKLOAD,
+                format!("the tree ended ({end:?}) before a document matched"),
+                "the producer closed or the connection dropped",
+            ),
+            EXIT_FAILURE,
+        ))
     })
 }

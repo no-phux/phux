@@ -10,8 +10,9 @@ use std::process::ExitCode;
 use phux_client::tree::{self, Kind, TreeError};
 
 use super::doc_producer::{Producer, intent_json};
-use super::{SCHEMA_VERSION, Sink, connect, report, run_follow, run_publish, run_snapshot};
-use crate::commands::cli_runtime;
+use super::{
+    SCHEMA_VERSION, Sink, report, run_command, run_follow, run_on_target, run_publish, run_snapshot,
+};
 
 /// `phux agent doc open|publish|snapshot|follow`.
 #[derive(Debug, usage::Subcommands)]
@@ -167,36 +168,25 @@ fn run_open(
     json: bool,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let (mut conn, parent) = match connect(target, "agent doc open", json, socket).await {
-            Ok(pair) => pair,
-            Err(code) => return code,
-        };
-        match tree::open_document(&mut conn, &parent, content_type, name).await {
-            Ok(opened) => {
-                let resource = phux_client::selector::format_terminal_id(&opened.resource);
-                if json {
-                    outln!(
-                        "{}",
-                        serde_json::json!({
-                            "schema_version": SCHEMA_VERSION,
-                            "resource": resource,
-                            "parent": phux_client::selector::format_terminal_id(&opened.parent),
-                            "content_type": content_type,
-                            "name": name,
-                        })
-                    );
-                } else {
-                    outln!("{resource}");
-                }
-                ExitCode::SUCCESS
-            }
-            Err(err) => report(json, &err),
+    let verb = "agent doc open";
+    run_on_target(target, verb, json, socket, async |conn, parent| {
+        let opened = tree::open_document(conn, parent, content_type, name).await?;
+        let resource = phux_client::selector::format_terminal_id(&opened.resource);
+        if json {
+            outln!(
+                "{}",
+                serde_json::json!({
+                    "schema_version": SCHEMA_VERSION,
+                    "resource": resource,
+                    "parent": phux_client::selector::format_terminal_id(&opened.parent),
+                    "content_type": content_type,
+                    "name": name,
+                })
+            );
+        } else {
+            outln!("{resource}");
         }
+        Ok(ExitCode::SUCCESS)
     })
 }
 
@@ -206,16 +196,9 @@ fn run_serve(
     pane: Option<&str>,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let verb = "agent doc serve";
-        let mut producer = match Producer::open(socket, pane, content_type, name, verb).await {
-            Ok(producer) => producer,
-            Err(code) => return code,
-        };
+    run_command(async {
+        let mut producer =
+            Producer::open(socket, pane, content_type, name, "agent doc serve").await?;
         // A plain thread reads stdin: a blocked read on the runtime's pool
         // would hold the process open after the loop returns.
         let (tx, mut lines) = tokio::sync::mpsc::unbounded_channel();
@@ -228,17 +211,15 @@ fn run_serve(
         });
         loop {
             tokio::select! {
-                _ = tokio::signal::ctrl_c() => return ExitCode::SUCCESS,
-                woke = producer.recv() => match producer.settle(woke).await {
-                    Ok(input) => {
-                        if let Some(line) = input.as_ref().and_then(intent_json) {
-                            outln!("{line}");
-                        }
+                _ = tokio::signal::ctrl_c() => return Ok(ExitCode::SUCCESS),
+                woke = producer.recv() => {
+                    let input = producer.settle(woke).await.map_err(|err| report(false, &err))?;
+                    if let Some(line) = input.as_ref().and_then(intent_json) {
+                        outln!("{line}");
                     }
-                    Err(err) => return report(false, &err),
                 },
                 line = lines.recv() => {
-                    let Some(line) = line else { return ExitCode::SUCCESS };
+                    let Some(line) = line else { return Ok(ExitCode::SUCCESS) };
                     let bytes = match serve_line(&line) {
                         Ok(Some(bytes)) => bytes,
                         Ok(None) => continue,
@@ -252,7 +233,7 @@ fn run_serve(
                         Err(err @ TreeError::Invalid(_)) => {
                             eprintln!("phux agent doc serve: refused: {err}");
                         }
-                        Err(err) => return report(false, &err),
+                        Err(err) => return Err(report(false, &err)),
                     }
                 }
             }

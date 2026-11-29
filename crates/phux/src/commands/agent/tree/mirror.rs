@@ -91,6 +91,8 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
 
 #[cfg(target_os = "linux")]
 use super::mirror_atspi::App;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+use super::redial::Publisher;
 #[cfg(target_os = "macos")]
 use macos::App;
 
@@ -100,8 +102,7 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use phux_config::socket::default_socket_path;
     use std::time::Duration;
 
-    use crate::commands::agent::tree::{dial, mirror_pane, report};
-    use crate::commands::cli_runtime;
+    use super::{mirror_pane, report, run_command};
 
     let MirrorArgs {
         app,
@@ -112,30 +113,16 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
         json,
         socket,
     } = args;
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let socket_path = socket.unwrap_or_else(default_socket_path);
-        let pane = match mirror_pane(&socket_path, pane, "agent tree mirror", json).await {
-            Ok(pane) => pane,
-            Err(code) => return code,
-        };
+    run_command(async {
+        let socket = socket.unwrap_or_else(default_socket_path);
+        let pane = mirror_pane(&socket, pane, "agent tree mirror", json).await?;
         // An application that cannot be read must not leave an empty tree.
-        let source = match App::find(app, pid, json).await {
-            Ok(source) => source,
-            Err(code) => return code,
-        };
-        let mut conn = match dial(&socket_path, json).await {
-            Ok(conn) => conn,
-            Err(code) => return code,
-        };
+        let source = App::find(app, pid, json).await?;
+        let mut publisher = Publisher::connect(socket, json).await?;
         let window = Some(phux_protocol::wire::frame::ControlClass::Window);
-        let opened = match tree::open_kind(&mut conn, tree::Kind::Tree, &pane, app, window).await {
-            Ok(opened) => opened,
-            Err(err) => return report(json, &err),
-        };
+        let opened = tree::open_kind(&mut publisher.conn, tree::Kind::Tree, &pane, app, window)
+            .await
+            .map_err(|err| report(json, &err))?;
         let resource = phux_client::selector::format_terminal_id(&opened.resource);
         let pid = source.pid();
         if json {
@@ -148,11 +135,17 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
         }
         let interval = Duration::from_millis(interval_ms.max(50));
         let label = format!("{app} (pid {pid})");
-        let to = (&mut conn, socket_path.as_path(), &opened.resource);
-        match publish_until_gone(&source, depth, interval, &label, to).await {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(err) => report(json, &err),
-        }
+        publish_until_gone(
+            &source,
+            depth,
+            interval,
+            &label,
+            &mut publisher,
+            &opened.resource,
+        )
+        .await
+        .map_err(|err| report(json, &err))?;
+        Ok(ExitCode::SUCCESS)
     })
 }
 
@@ -168,18 +161,14 @@ async fn publish_until_gone(
     depth: usize,
     interval: std::time::Duration,
     label: &str,
-    (conn, socket, resource): (
-        &mut phux_client::attach::connection::Connection,
-        &std::path::Path,
-        &phux_protocol::ids::ResourceId,
-    ),
+    publisher: &mut Publisher,
+    resource: &phux_protocol::ids::ResourceId,
 ) -> Result<(), phux_client::tree::TreeError> {
     use phux_client::tree::DocumentInput;
     let mut last: Option<Vec<u8>> = None;
     let mut misses = 0;
-    let mut intents: Vec<phux_client::tree::Intent> = Vec::new();
     loop {
-        for intent in std::mem::take(&mut intents) {
+        for intent in publisher.intents.drain(..) {
             if let DocumentInput::Activate { node } = &intent.input
                 && intent.resource == *resource
             {
@@ -198,7 +187,7 @@ async fn publish_until_gone(
             let bytes = serde_json::to_vec(&document).unwrap_or_default();
             if last.as_deref() != Some(bytes.as_slice()) {
                 // A lost connection (a server upgrade) is redialed.
-                super::redial::publish(conn, socket, resource, &bytes, &mut intents).await?;
+                publisher.publish(resource, &bytes).await?;
                 last = Some(bytes);
             }
         }
@@ -206,14 +195,11 @@ async fn publish_until_gone(
         tokio::select! {
             _ = tokio::signal::ctrl_c() => return Ok(()),
             () = tokio::time::sleep(interval) => {}
-            received = conn.recv() => match received {
-                Ok(received) => intents.extend(phux_client::tree::intent(&received)),
-                Err(err) if err.is_transport_loss() => {
-                    *conn = super::redial::redial(socket).await.ok_or(err)?;
+            received = publisher.conn.recv() => {
+                if publisher.receive(received).await?.is_none() {
                     // The next publish re-adopts the document.
                     last = None;
                 }
-                Err(err) => return Err(err.into()),
             },
         }
     }

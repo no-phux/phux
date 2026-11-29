@@ -8,8 +8,8 @@ use std::process::ExitCode;
 
 use phux_client::tree::{self, DocumentInput, DocumentKey};
 
-use super::{SCHEMA_VERSION, connect, report};
-use crate::commands::{cli_runtime, json_err};
+use super::{SCHEMA_VERSION, run_on_target};
+use crate::commands::json_err;
 use crate::exit_codes::EXIT_USAGE;
 
 /// The key `name` names, or a usage error listing the keys.
@@ -35,59 +35,37 @@ pub(super) fn run_send(
     json: bool,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let (mut conn, resource) = match connect(target, "agent page input", json, socket).await {
-            Ok(pair) => pair,
-            Err(code) => return code,
-        };
-        match tree::send_input(&mut conn, &resource, input).await {
-            Ok(()) => {
-                if json {
-                    outln!(
-                        "{}",
-                        serde_json::json!({
-                            "schema_version": SCHEMA_VERSION,
-                            "sent": phux_client::selector::format_terminal_id(&resource),
-                        })
-                    );
-                }
-                ExitCode::SUCCESS
-            }
-            Err(err) => report(json, &err),
+    let verb = "agent page input";
+    run_on_target(target, verb, json, socket, async move |conn, resource| {
+        tree::send_input(conn, resource, input).await?;
+        if json {
+            outln!(
+                "{}",
+                serde_json::json!({
+                    "schema_version": SCHEMA_VERSION,
+                    "sent": phux_client::selector::format_terminal_id(resource),
+                })
+            );
         }
+        Ok(ExitCode::SUCCESS)
     })
 }
 
 /// Print the host clipboard's text from the producer of the page `target`
 /// names.
 pub(super) fn run_copy(target: &str, json: bool, socket: Option<PathBuf>) -> ExitCode {
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
-        let (mut conn, resource) = match connect(target, "agent page copy", json, socket).await {
-            Ok(pair) => pair,
-            Err(code) => return code,
-        };
-        match tree::copy_clipboard(&mut conn, &resource).await {
-            Ok(text) if json => {
-                outln!(
-                    "{}",
-                    serde_json::json!({ "schema_version": SCHEMA_VERSION, "text": text })
-                );
-                ExitCode::SUCCESS
-            }
-            Ok(text) => {
-                outln!("{text}");
-                ExitCode::SUCCESS
-            }
-            Err(err) => report(json, &err),
+    let verb = "agent page copy";
+    run_on_target(target, verb, json, socket, async |conn, resource| {
+        let text = tree::copy_clipboard(conn, resource).await?;
+        if json {
+            outln!(
+                "{}",
+                serde_json::json!({ "schema_version": SCHEMA_VERSION, "text": text })
+            );
+        } else {
+            outln!("{text}");
         }
+        Ok(ExitCode::SUCCESS)
     })
 }
 
