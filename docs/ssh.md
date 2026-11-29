@@ -232,6 +232,15 @@ connections while the forward runs; stop the forward in the palette. The iOS
 app opens a forwarded page in its own browser, because iOS suspends an app
 that the system browser covers, and the forward with it.
 
+The phone apps get the same decision from `phux-client-ffi`: `open_link`
+on `RemoteClient` takes the tapped link and its pane and answers with the
+local link to open in the app's browser, "not a `localhost` link" (open it
+as before), or a refusal to show. `list_forwards`, `stop_forward`, and
+`stop_all_forwards` manage the running ones, `take_forward_failures` drains
+what they could not carry after each wake, and `stop_connection` stops them
+all. Which links forward, which port they take, and every message are
+`phux_client_runtime::local_forward::open`'s, shared with Rune.
+
 A forward needs a server with `[forward] tcp`, and each connection needs
 `input@global` there. Nothing is dialed until the page connects (a sign-in's
 callback server answers once), so a refusal, or nothing listening there, is

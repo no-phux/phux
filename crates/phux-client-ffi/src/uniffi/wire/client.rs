@@ -18,6 +18,7 @@ use agent_control::project_agent_control;
 mod agent_records;
 mod document_input;
 mod endpoint;
+mod forwards;
 use endpoint::classify_remote_endpoint;
 mod input;
 mod lifetime;
@@ -154,6 +155,8 @@ pub struct RemoteClient {
     /// The last id `kill_session` returned.
     last_kill: std::sync::atomic::AtomicU64,
     document_input: Mutex<document_input::DocumentInputState>,
+    /// The ports forwarded for tapped `localhost` links, and their reports.
+    forwarding: forwards::Forwarding,
 }
 
 #[uniffi::export]

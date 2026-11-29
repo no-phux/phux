@@ -47,6 +47,8 @@ phux-protocol.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 thiserror.workspace = true
+# A tapped link's machine name defaults to the endpoint's host.
+url = "2"
 uniffi = "0.32"
 
 [dev-dependencies]

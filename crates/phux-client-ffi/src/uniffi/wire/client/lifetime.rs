@@ -186,7 +186,9 @@ impl RemoteClient {
         }
     }
 
+    /// Close the connection and stop every forward over it.
     pub fn stop_connection(&self) {
+        self.forwarding.stop();
         if let Some(client) = self.runtime_client() {
             client.close();
         }
@@ -234,11 +236,13 @@ impl RemoteClient {
             kills: Mutex::new(HashMap::new()),
             last_kill: std::sync::atomic::AtomicU64::new(0),
             document_input: Mutex::default(),
+            forwarding: forwards::Forwarding::default(),
         })
     }
 }
 impl Drop for RemoteClient {
     fn drop(&mut self) {
+        self.forwarding.stop();
         if let Some(client) = self.client.get_mut().unwrap().take() {
             client.close();
         }

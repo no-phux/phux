@@ -12,64 +12,14 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use phux_client_runtime::control::forward::ForwardError;
-use phux_client_runtime::local_forward::{
-    EnsureError, Failure, LocalForwards, LoopbackLink, Port, Report, Stage,
-};
+pub(crate) use phux_client_runtime::local_forward::Open;
+use phux_client_runtime::local_forward::open::{broken, out_of_reach};
+use phux_client_runtime::local_forward::{LocalForwards, Report};
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::ErrorCode;
 use rune::Tx;
 
 use super::{Desk, NoticeKind};
 use crate::palette::{Item, Target};
-
-/// What opens once a port is forwarded.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Open {
-    /// The link itself, at the port it got here.
-    Link(LoopbackLink),
-    /// A sign-in elsewhere that comes back to `back` on this machine: opened
-    /// as it is, once `back` here reaches the pane's machine.
-    SignIn { url: String, back: u16 },
-}
-
-impl Open {
-    /// What a link needs forwarded, if anything: the link's own port, or
-    /// the one its sign-in comes back to.
-    pub(crate) fn asked(url: &str) -> Option<Self> {
-        if let Some(link) = LoopbackLink::parse(url) {
-            return Some(Self::Link(link));
-        }
-        let back = LoopbackLink::callback_in(url)?.port();
-        Some(Self::SignIn {
-            url: url.to_owned(),
-            back,
-        })
-    }
-
-    pub(crate) const fn port(&self) -> u16 {
-        match self {
-            Self::Link(link) => link.port(),
-            Self::SignIn { back, .. } => *back,
-        }
-    }
-
-    /// A sign-in comes back to exactly its port; a page opens at any.
-    const fn wanted(&self) -> Port {
-        match self {
-            Self::Link(_) => Port::Prefer,
-            Self::SignIn { .. } => Port::Same,
-        }
-    }
-
-    /// The link to open once the port listens here on `local`.
-    fn at(&self, local: u16) -> String {
-        match self {
-            Self::Link(link) => link.opened_at(local),
-            Self::SignIn { url, .. } => url.clone(),
-        }
-    }
-}
 
 /// This connection's forwards; replaced with it, which stops them all.
 pub struct Forwards {
@@ -92,23 +42,16 @@ impl Desk {
     /// True when it opened. A pane on a linked machine behind the server is
     /// out of reach: forwards stop at the server.
     pub(super) fn forward_then(&mut self, terminal: &ResourceId, open: &Open, tx: &mut Tx) -> bool {
-        if let Some(host) = terminal.host() {
-            let words = format!(
-                "That link is on {host}, a machine linked behind {}: its ports can't be \
-                 forwarded here, so it wasn't opened.",
-                self.machines.label()
-            );
-            self.say(NoticeKind::Error, words);
+        let machine = self.machines.label().to_owned();
+        if let Some(why) = out_of_reach(terminal, &machine) {
+            self.say(NoticeKind::Error, why);
             return false;
         }
-        let machine = self.machines.label().to_owned();
-        let ensured = self.local_forwards().and_then(|forwards| {
-            forwards
-                .ensure(open.port(), open.wanted())
-                .map_err(|error| refusal(&machine, open.port(), &error))
-        });
-        match ensured {
-            Ok(local) => self.open_forwarded(&open.at(local.port()), tx),
+        let forwarded = self
+            .local_forwards()
+            .and_then(|forwards| open.forward(forwards, &machine));
+        match forwarded {
+            Ok(url) => self.open_forwarded(&url, tx),
             Err(why) => {
                 self.say(NoticeKind::Error, why);
                 false
@@ -223,105 +166,5 @@ impl Desk {
             }
         };
         self.say(NoticeKind::Info, words);
-    }
-}
-
-/// Why a forward of `port` from `machine` did not start, in words.
-fn refusal(machine: &str, port: u16, error: &EnsureError) -> String {
-    let target = format!("localhost:{port} on {machine}");
-    match error {
-        EnsureError::Forward(ForwardError::Unsupported) => format!(
-            "{machine} doesn't forward ports, so {target} wasn't opened here: upgrade phux \
-             there, or set [forward] tcp = true in its config."
-        ),
-        EnsureError::Forward(ForwardError::NotConnected | ForwardError::Disconnected) => {
-            format!("Not connected to {machine}, so {target} wasn't opened here.")
-        }
-        EnsureError::Forward(error) => format!("Couldn't forward {target}: {error}"),
-        EnsureError::PortTaken(port) => format!(
-            "Port {port} is in use on this machine, so the sign-in can't come back to it \
-             from {machine}. Free it and try again."
-        ),
-        EnsureError::Listen(why) => format!("Couldn't forward {target}: {why}"),
-    }
-}
-
-/// Why a connection through a running forward failed, in words.
-fn broken(machine: &str, failure: &Failure) -> String {
-    let target = format!("localhost:{} on {machine}", failure.remote.port);
-    let error = &failure.error;
-    match (failure.stage, error) {
-        (
-            Stage::Open,
-            ForwardError::Refused {
-                code: ErrorCode::PermissionDenied,
-                ..
-            },
-        ) => format!(
-            "{machine} doesn't let this connection forward ports (that needs input), so \
-             {target} can't be reached from here."
-        ),
-        (Stage::Open, _) => format!("Couldn't reach {target}: {error}"),
-        (Stage::Accept, _) => {
-            format!("The forward to {target} couldn't take a connection: {error}")
-        }
-        (Stage::Relay, _) => format!("A connection to {target} broke: {error}"),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use phux_client_runtime::local_forward::Remote;
-
-    use super::*;
-
-    #[test]
-    fn a_link_or_the_sign_in_it_comes_back_from_names_the_port_to_forward() {
-        let link = Open::asked("http://localhost:5173/app?x#y").expect("forwards");
-        assert_eq!((link.port(), link.wanted()), (5173, Port::Prefer));
-        assert_eq!(link.at(5173), "http://localhost:5173/app?x#y");
-        assert_eq!(link.at(50000), "http://localhost:50000/app?x#y");
-
-        let sign_in = "https://id.example/auth?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2F";
-        let back = Open::asked(sign_in).expect("forwards");
-        assert_eq!((back.port(), back.wanted()), (8085, Port::Same));
-        assert_eq!(back.at(8085), sign_in);
-
-        assert_eq!(Open::asked("https://phux.sh/"), None);
-        assert_eq!(
-            Open::asked("https://search.example/?q=http://localhost:6379"),
-            None
-        );
-        assert_eq!(Open::asked("http://me@localhost:3000/"), None);
-    }
-
-    #[test]
-    fn a_refusal_says_what_would_let_it_through() {
-        let says = |error| refusal("mini", 5173, &error);
-        assert!(says(EnsureError::Forward(ForwardError::Unsupported)).contains("[forward] tcp"));
-        assert!(
-            says(EnsureError::Forward(ForwardError::NotConnected)).starts_with("Not connected")
-        );
-        assert!(says(EnsureError::PortTaken(8085)).starts_with("Port 8085 is in use"));
-        let denied = Failure {
-            remote: Remote::loopback(5173),
-            stage: Stage::Open,
-            error: ForwardError::Refused {
-                code: ErrorCode::PermissionDenied,
-                message: "no".to_owned(),
-            },
-        };
-        assert!(broken("mini", &denied).contains("doesn't let this connection"));
-        let nothing = Failure {
-            error: ForwardError::Refused {
-                code: ErrorCode::Unavailable,
-                message: "could not connect to localhost:5173: refused".to_owned(),
-            },
-            ..denied
-        };
-        assert_eq!(
-            broken("mini", &nothing),
-            "Couldn't reach localhost:5173 on mini: could not connect to localhost:5173: refused"
-        );
     }
 }
