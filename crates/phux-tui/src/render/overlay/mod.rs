@@ -19,6 +19,7 @@ use emit::{emit_buffer, emit_buffer_clipped};
 mod command;
 pub mod confirm;
 pub mod copy_mode;
+pub(crate) mod dialog;
 mod dismiss;
 mod emit;
 pub mod line_edit;

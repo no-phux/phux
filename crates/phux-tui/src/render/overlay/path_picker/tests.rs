@@ -2,6 +2,7 @@ use super::rows::relative;
 use super::*;
 use crate::test_util::press_text;
 use phux_protocol::wire::frame::{PathKind, PathResults, PathRow, PathStatus};
+use ratatui::buffer::Buffer;
 
 fn painted(picker: &PathPicker, area: Rect) -> Vec<String> {
     let mut buf = Buffer::empty(area);

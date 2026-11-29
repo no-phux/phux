@@ -4,7 +4,7 @@
 //! host's answer goes back as `CLIPBOARD_REPLY` only if that pane still has
 //! focus.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -16,15 +16,16 @@ use phux_protocol::ResourceId;
 use phux_protocol::input::key::{KeyAction, KeyEvent, PhysicalKey};
 use phux_protocol::input::mouse::MouseEvent;
 use phux_protocol::wire::frame::MAX_CLIPBOARD_TEXT;
-use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState, Ratcn};
-use ratcn::{Button, Dialog};
+use ratcn::Button;
+use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState};
 
-use crate::render::kit::{self, Surface};
-use crate::render::overlay::widgets::centered_panel;
+use crate::render::Theme;
+use crate::render::kit;
+use crate::render::overlay::dialog::{
+    CHROME_ROWS, DialogSurface, dialog, dialog_lifecycle, dialog_width, fit_description,
+};
 use crate::render::overlay::{OverlayCommand, RenderOverlay};
-use crate::render::{ChromeBreakpoints, Theme};
 
 /// The shortest time between two prompts from one pane.
 pub(in crate::attach) const PROMPT_COOLDOWN: Duration = Duration::from_secs(3);
@@ -226,7 +227,7 @@ impl ClipboardReads {
 /// or an Enter already on its way can't answer a read the person never saw.
 pub(in crate::attach) const PROMPT_ARMING: Duration = Duration::from_millis(500);
 
-/// The `ask` prompt, a ratcn [`Dialog`] with three buttons. Enter presses
+/// The `ask` prompt, a ratcn [`Dialog`](ratcn::Dialog) with three buttons. Enter presses
 /// the focused one (focus starts on `Allow once`), `y` allows once, `a`
 /// allows this pane for the rest of the attach, Esc or `n` denies. Allowing,
 /// by key or by click, waits out [`PROMPT_ARMING`].
@@ -236,19 +237,8 @@ pub(in crate::attach) struct ClipboardReadOverlay {
     selection: ClipboardSelection,
     reads: SharedClipboardReads,
     message: String,
-    theme: Theme,
-    breakpoints: ChromeBreakpoints,
-    model: Model,
-    ui: Surface<Model, Msg>,
-    /// The viewport of the last paint, which input is laid out against.
-    outer: Cell<Rect>,
-}
-
-/// What the prompt's ratcn surface tracks between frames: which button has
-/// focus.
-#[derive(Debug)]
-struct Model {
     focus: FocusState,
+    ui: DialogSurface<FocusState, Msg>,
 }
 
 /// What the dialog's buttons and focus traversal ask for.
@@ -262,10 +252,6 @@ const DIALOG: &str = "clipboard-read";
 const DENY: &str = "deny";
 const PANE: &str = "pane";
 const ONCE: &str = "once";
-
-/// Rows the dialog adds around its message: border and padding above and
-/// below, the gap row, and the button row.
-const DIALOG_CHROME_ROWS: u16 = 2 + 2 + 1 + 1;
 
 /// The narrowest dialog that fits all three buttons on one row: `Deny`,
 /// `Allow pane`, `Allow once` (label plus four cells each, two apart),
@@ -284,38 +270,26 @@ impl ClipboardReadOverlay {
             ClipboardSelection::Clipboard => "clipboard",
             ClipboardSelection::Primary => "primary selection",
         };
-        let runtime = Ratcn::new().focus(|m: &Model| &m.focus, Msg::Focus);
         Self {
             pane,
             shown: Instant::now(),
             selection,
             reads,
             message: format!("{label} wants to read your {what}"),
-            theme: *theme,
-            breakpoints: ChromeBreakpoints::default(),
-            model: Model {
-                focus: FocusState::intent([DIALOG, ONCE]),
-            },
-            ui: Surface::new(runtime),
-            outer: Cell::new(Rect::new(0, 0, 80, 24)),
+            focus: FocusState::intent([DIALOG, ONCE]),
+            ui: DialogSurface::new(theme, |focus| focus, Msg::Focus),
         }
     }
 
     /// A half-width dialog (at least [`MIN_WIDTH`]) exactly tall enough for
     /// the message wrapped to its inner width, centered.
     fn modal_area(&self, outer: Rect) -> Rect {
-        let min_h = DIALOG_CHROME_ROWS + 1;
-        let wide = centered_panel(outer, 5, MIN_WIDTH, min_h, self.breakpoints);
-        let inner = wide.width.saturating_sub(4);
-        let rows = ratcn::geometry::wrapped_height(&self.message, inner)
-            .saturating_add(DIALOG_CHROME_ROWS);
-        let h = rows.min(outer.height);
-        let y = outer.y + (outer.height.saturating_sub(h)) / 2;
-        Rect::new(wide.x, y, wide.width, h)
+        let width = dialog_width(outer, MIN_WIDTH, self.ui.breakpoints);
+        fit_description(outer, width, &self.message, CHROME_ROWS)
     }
 
     /// Declare the dialog filling `area` (the modal rect).
-    fn declare(&self, area: Rect) -> impl FnMut(&mut DeclareCtx<'_, Model, Msg>) + use<> {
+    fn declare(&self, area: Rect) -> impl FnMut(&mut DeclareCtx<'_, FocusState, Msg>) + use<> {
         let message = self.message.clone();
         move |ctx| {
             let answer = |choice| move || Msg::Answer(choice);
@@ -326,11 +300,8 @@ impl ClipboardReadOverlay {
                 .secondary()
                 .on_press(answer(Choice::AllowPane));
             let once = Button::new("Allow once").on_press(answer(Choice::AllowOnce));
-            let dialog = Dialog::new()
-                .title("Clipboard read?")
+            let dialog = dialog("Clipboard read?", area)
                 .description(message.clone())
-                .outer_width(area.width)
-                .outer_height(area.height)
                 .on_dismiss(answer(Choice::Deny))
                 .action(DENY, deny)
                 .action(PANE, pane)
@@ -341,12 +312,11 @@ impl ClipboardReadOverlay {
 
     /// Route one ratcn event and fold its message into a command.
     fn route(&mut self, event: Event) -> OverlayCommand {
-        let area = self.modal_area(self.outer.get());
+        let area = self.modal_area(self.ui.viewport());
         let declare = self.declare(area);
-        let theme = kit::theme(&self.theme);
-        match self.ui.route(event, &self.model, &theme, declare) {
+        match self.ui.route(event, &self.focus, declare) {
             EventResult::Emit(Msg::Focus(focus)) => {
-                self.model.focus = focus;
+                self.focus = focus;
                 OverlayCommand::Stay
             }
             EventResult::Emit(Msg::Answer(choice)) => self.answer(choice),
@@ -368,30 +338,7 @@ impl ClipboardReadOverlay {
 }
 
 impl RenderOverlay for ClipboardReadOverlay {
-    fn render(&self, area: Rect, buf: &mut Buffer) {
-        self.outer.set(area);
-        let modal = self.modal_area(area);
-        let theme = kit::theme(&self.theme);
-        self.ui
-            .paint(buf, modal, &self.model, &theme, self.declare(modal));
-    }
-
-    fn bounds(&self, area: Rect) -> Option<Rect> {
-        Some(self.modal_area(area))
-    }
-
-    fn set_breakpoints(&mut self, bp: ChromeBreakpoints) {
-        self.breakpoints = bp;
-        self.ui.invalidate();
-    }
-
-    fn set_theme(&mut self, theme: &Theme) {
-        self.theme = *theme;
-    }
-
-    fn on_viewport_resize(&mut self, _pane_cols: u16, _pane_rows: u16) {
-        self.ui.invalidate();
-    }
+    dialog_lifecycle!(ui, focus, modal_area, declare);
 
     fn asks(&self) -> bool {
         true

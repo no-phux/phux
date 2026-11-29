@@ -1,4 +1,4 @@
-//! Yes/no confirmation modals on ratcn's [`Dialog`].
+//! Yes/no confirmation modals on ratcn's [`Dialog`](ratcn::Dialog).
 //!
 //! Enter presses the focused button, initially Cancel or Deny. Tab or the
 //! mouse selects an action; `y` explicitly confirms, while Esc or `n`
@@ -10,7 +10,6 @@
 //!   also shown elsewhere, so closing a view is never mistaken for killing;
 //!   the commit kills the exact set shown.
 
-use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use phux_client_core::engine::ClipboardText;
@@ -19,15 +18,17 @@ use phux_protocol::ResourceId;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet};
 use phux_protocol::input::mouse::MouseEvent;
 use phux_protocol::input::paste::PasteEvent;
-use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState, KeyCode, Ratcn};
-use ratcn::{Button, Dialog};
+use ratcn::Button;
+use ratcn::runtime::{DeclareCtx, Event, EventResult, FocusState, KeyCode};
 
-use super::widgets::{centered_panel, dialog_actions, stack_dialog_actions};
+use super::dialog::{
+    CHROME_ROWS, DialogSurface, dialog, dialog_lifecycle, dialog_width, fit_description,
+};
+use super::widgets::{dialog_actions, stack_dialog_actions};
 use super::{OverlayCommand, RenderOverlay};
-use crate::render::kit::{self, Surface};
-use crate::render::{ChromeBreakpoints, Theme};
+use crate::render::Theme;
+use crate::render::kit;
 
 /// The arg `kill-window` and `kill-pane` carry once confirmed: the selectors
 /// of exactly the terminals the confirm named.
@@ -45,12 +46,9 @@ pub struct SharedTarget {
     pub elsewhere: Vec<String>,
 }
 
-/// What a confirm's ratcn surface tracks between frames: which button has
-/// focus.
-#[derive(Debug)]
-struct Model {
-    focus: FocusState,
-}
+const DIALOG: &str = "confirm";
+const YES: &str = "yes";
+const NO: &str = "no";
 
 /// What the dialog's buttons and focus traversal ask for.
 #[derive(Debug, Clone)]
@@ -59,10 +57,6 @@ enum Msg {
     Yes,
     No,
 }
-
-const DIALOG: &str = "confirm";
-const YES: &str = "yes";
-const NO: &str = "no";
 
 /// The two buttons: confirming label, declining label, and whether
 /// confirming destroys something (the button paints destructive).
@@ -79,12 +73,8 @@ pub struct ConfirmOverlay {
     lines: Vec<String>,
     buttons: Buttons,
     on_yes: OverlayCommand,
-    theme: Theme,
-    breakpoints: ChromeBreakpoints,
-    model: Model,
-    ui: Surface<Model, Msg>,
-    /// The viewport of the last paint, which input is laid out against.
-    outer: Cell<Rect>,
+    focus: FocusState,
+    ui: DialogSurface<FocusState, Msg>,
 }
 
 impl std::fmt::Debug for ConfirmOverlay {
@@ -107,9 +97,9 @@ impl Clone for ConfirmOverlay {
             self.lines.clone(),
             self.buttons,
             self.on_yes.clone(),
-            &self.theme,
+            &self.ui.theme,
         );
-        out.breakpoints = self.breakpoints;
+        out.ui.breakpoints = self.ui.breakpoints;
         out
     }
 }
@@ -122,19 +112,13 @@ impl ConfirmOverlay {
         on_yes: OverlayCommand,
         theme: &Theme,
     ) -> Self {
-        let runtime = Ratcn::new().focus(|m: &Model| &m.focus, Msg::Focus);
         Self {
             title,
             lines,
             buttons,
             on_yes,
-            theme: *theme,
-            breakpoints: ChromeBreakpoints::default(),
-            model: Model {
-                focus: FocusState::intent([DIALOG, NO]),
-            },
-            ui: Surface::new(runtime),
-            outer: Cell::new(Rect::new(0, 0, 80, 24)),
+            focus: FocusState::intent([DIALOG, NO]),
+            ui: DialogSurface::new(theme, |focus| focus, Msg::Focus),
         }
     }
 
@@ -268,18 +252,18 @@ impl ConfirmOverlay {
     }
 
     fn modal_area(&self, outer: Rect) -> Rect {
-        let wide = dialog_width(outer, self.breakpoints);
-        let chrome_rows = DIALOG_CHROME_ROWS
+        let wide = dialog_width(outer, 40, self.ui.breakpoints);
+        let chrome_rows = CHROME_ROWS
             + u16::from(stack_dialog_actions(
                 wide,
                 self.buttons.no,
                 self.buttons.yes,
             ));
-        fit_dialog(outer, wide, &self.lines.join("\n"), chrome_rows)
+        fit_description(outer, wide, &self.lines.join("\n"), chrome_rows)
     }
 
     /// Declare the dialog filling `area` (the modal rect).
-    fn declare(&self, area: Rect) -> impl FnMut(&mut DeclareCtx<'_, Model, Msg>) + use<> {
+    fn declare(&self, area: Rect) -> impl FnMut(&mut DeclareCtx<'_, FocusState, Msg>) + use<> {
         let title = self.title;
         let description = self.lines.join("\n");
         let Buttons {
@@ -296,11 +280,8 @@ impl ConfirmOverlay {
                 confirm
             };
             let cancel = Button::new(no).secondary().on_press(|| Msg::No);
-            let dialog = Dialog::new()
-                .title(title)
+            let dialog = dialog(title, area)
                 .description(description.clone())
-                .outer_width(area.width)
-                .outer_height(area.height)
                 .on_dismiss(|| Msg::No);
             let dialog = dialog_actions(dialog, (NO, cancel), (YES, confirm), stacked);
             ctx.component(DIALOG, dialog, area);
@@ -309,12 +290,11 @@ impl ConfirmOverlay {
 
     /// Route one ratcn event and fold its message into a command.
     fn route(&mut self, event: Event) -> OverlayCommand {
-        let area = self.modal_area(self.outer.get());
+        let area = self.modal_area(self.ui.viewport());
         let declare = self.declare(area);
-        let theme = kit::theme(&self.theme);
-        match self.ui.route(event, &self.model, &theme, declare) {
+        match self.ui.route(event, &self.focus, declare) {
             EventResult::Emit(Msg::Focus(focus)) => {
-                self.model.focus = focus;
+                self.focus = focus;
                 OverlayCommand::Stay
             }
             EventResult::Emit(Msg::Yes) => self.on_yes.clone(),
@@ -322,34 +302,6 @@ impl ConfirmOverlay {
             EventResult::Consumed | EventResult::Ignored => OverlayCommand::Stay,
         }
     }
-}
-
-/// Rows a ratcn dialog adds around its description: border and padding
-/// above and below, the gap row, and the one-row action buttons.
-const DIALOG_CHROME_ROWS: u16 = 2 + 2 + 1 + 1;
-
-/// A half-width ratcn dialog exactly tall enough for `description` wrapped
-/// to its inner width, centered.
-pub(crate) fn dialog_area(outer: Rect, description: &str, bp: ChromeBreakpoints) -> Rect {
-    fit_dialog(
-        outer,
-        dialog_width(outer, bp),
-        description,
-        DIALOG_CHROME_ROWS,
-    )
-}
-
-fn dialog_width(outer: Rect, bp: ChromeBreakpoints) -> u16 {
-    centered_panel(outer, 5, 40, DIALOG_CHROME_ROWS + 1, bp).width
-}
-
-fn fit_dialog(outer: Rect, width: u16, description: &str, chrome_rows: u16) -> Rect {
-    let rows = ratcn::geometry::wrapped_height(description, width.saturating_sub(4))
-        .saturating_add(chrome_rows);
-    let h = rows.min(outer.height);
-    let x = outer.x + (outer.width.saturating_sub(width)) / 2;
-    let y = outer.y + (outer.height.saturating_sub(h)) / 2;
-    Rect::new(x, y, width, h)
 }
 
 /// The canonical selector of `id`: `@N`, or `host/@N` for a satellite.
@@ -361,30 +313,7 @@ pub(crate) fn selector(id: &ResourceId) -> String {
 }
 
 impl RenderOverlay for ConfirmOverlay {
-    fn render(&self, area: Rect, buf: &mut Buffer) {
-        self.outer.set(area);
-        let modal = self.modal_area(area);
-        let theme = kit::theme(&self.theme);
-        self.ui
-            .paint(buf, modal, &self.model, &theme, self.declare(modal));
-    }
-
-    fn bounds(&self, area: Rect) -> Option<Rect> {
-        Some(self.modal_area(area))
-    }
-
-    fn set_breakpoints(&mut self, bp: ChromeBreakpoints) {
-        self.breakpoints = bp;
-        self.ui.invalidate();
-    }
-
-    fn set_theme(&mut self, theme: &Theme) {
-        self.theme = *theme;
-    }
-
-    fn on_viewport_resize(&mut self, _pane_cols: u16, _pane_rows: u16) {
-        self.ui.invalidate();
-    }
+    dialog_lifecycle!(ui, focus, modal_area, declare);
 
     fn asks(&self) -> bool {
         true

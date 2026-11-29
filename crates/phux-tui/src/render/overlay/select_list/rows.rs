@@ -7,7 +7,8 @@ use ratatui::layout::Rect;
 use phux_design::palette::{Fields, Query, group, rank, score};
 
 use super::{CHROME_ROWS, SelectItem, SelectList};
-use crate::render::overlay::widgets::{MODAL_PAD, centered_panel, modal_inner_width};
+use crate::render::overlay::dialog::list_panel;
+use crate::render::overlay::widgets::{MODAL_PAD, modal_inner_width};
 
 /// Whether `next` is `prev` with only the session display name changed
 /// (same action, `host`, and `id`).
@@ -210,24 +211,14 @@ impl SelectList {
         self.declared.set(false);
     }
 
-    /// The modal rect: a box just tall enough for every row, up to half the
-    /// viewport (min 30 wide; see `centered_panel`), in the upper third. A compact
-    /// viewport takes the full height either way. The box never shrinks
-    /// below the tallest one this list has painted.
     pub(super) fn modal_area(&self, outer: Rect) -> Rect {
-        let bp = self.breakpoints;
-        let roomy = centered_panel(outer, 5, 30, 10, bp);
-        if bp.is_row_starved(outer.height) {
-            return roomy;
-        }
-        let rows = u16::try_from(self.items.len().max(1)).unwrap_or(u16::MAX);
-        let fit = rows
-            .saturating_add(CHROME_ROWS)
-            .max(self.tallest.get())
-            .min(roomy.height);
-        self.tallest.set(fit);
-        // Keep the query fixed when a live refresh grows the list.
-        Rect::new(roomy.x, roomy.y, roomy.width, fit)
+        list_panel(
+            outer,
+            self.breakpoints,
+            self.items.len(),
+            CHROME_ROWS,
+            &self.tallest,
+        )
     }
 
     /// The query field: the first interior row, inside the padding.

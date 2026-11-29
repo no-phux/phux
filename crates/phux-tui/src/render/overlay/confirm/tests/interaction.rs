@@ -1,6 +1,7 @@
 //! Keyboard, pointer, and compact layout behavior of confirmation dialogs.
 
 use phux_protocol::input::mouse::{MouseAction, MouseButton};
+use ratatui::buffer::Buffer;
 
 use super::*;
 

@@ -1,3 +1,5 @@
+use ratatui::buffer::Buffer;
+
 use super::*;
 
 const C: ClipboardSelection = ClipboardSelection::Clipboard;
