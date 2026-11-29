@@ -79,6 +79,8 @@ impl ToastInput {
 #[derive(Debug, Default)]
 pub struct Toasts {
     stack: ToastStack<Notice>,
+    /// The toast whose offer is running, while it runs.
+    taking: Option<u64>,
 }
 
 impl Toasts {
@@ -152,8 +154,23 @@ impl Desk {
             .and_then(|e| e.options.action);
         self.dismiss_toast(id);
         if let Some((_, action)) = action {
+            self.toasts.taking = Some(id);
             action(self);
+            self.toasts.taking = None;
         }
+    }
+
+    /// The toast whose offer is running: an action that acts on what its
+    /// own tip named looks it up by this.
+    pub(super) const fn offer_taken(&self) -> Option<u64> {
+        self.toasts.taking
+    }
+
+    /// The toast saying `text` now, if one does.
+    pub(super) fn toast_saying(&self, text: &str) -> Option<u64> {
+        (self.toasts.entries().iter())
+            .find(|entry| entry.options.text == text)
+            .map(|entry| entry.id)
     }
 
     /// Once per install, on the first connection: point a newcomer at the

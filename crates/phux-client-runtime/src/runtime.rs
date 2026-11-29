@@ -383,6 +383,13 @@ impl Client {
         self.inner.with(|control| control.follow_ports(terminal_id));
     }
 
+    /// Stop following the terminal's listening ports; see
+    /// [`crate::control::ControlPlane::unfollow_ports`].
+    pub fn unfollow_ports(&self, terminal_id: &ResourceId) {
+        self.inner
+            .with(|control| control.unfollow_ports(terminal_id));
+    }
+
     /// The followed terminal's listening ports; see
     /// [`crate::control::ControlPlane::listening_ports`].
     #[must_use]

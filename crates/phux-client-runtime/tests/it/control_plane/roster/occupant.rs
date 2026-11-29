@@ -151,3 +151,28 @@ fn a_followed_pane_that_leaves_the_inventory_is_forgotten() {
         "{frames:?}"
     );
 }
+
+/// Unfollowing forgets the ports and hears no later change of them.
+#[test]
+fn an_unfollowed_panes_ports_are_forgotten_and_no_longer_announced() {
+    use phux_protocol::wire::frame::RESOURCE_PORTS_KEY;
+    let mut plane = settled();
+    plane.follow_ports(&terminal());
+    let _ = outbound(&mut plane);
+    let record = br#"{"ports":[{"port":5173,"address":"127.0.0.1","family":"ipv4","pid":9}]}"#;
+    metadata_changed(&mut plane, RESOURCE_PORTS_KEY, Some(record));
+    assert!(plane.listening_ports(&terminal()).is_some());
+    let _ = plane.take_events();
+    plane.unfollow_ports(&terminal());
+    assert_eq!(plane.listening_ports(&terminal()), None);
+    metadata_changed(&mut plane, RESOURCE_PORTS_KEY, Some(record));
+    assert_eq!(plane.listening_ports(&terminal()), None);
+    assert!(
+        !plane
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, Event::PortsChanged { .. })),
+        "no longer announced"
+    );
+    plane.unfollow_ports(&terminal());
+}

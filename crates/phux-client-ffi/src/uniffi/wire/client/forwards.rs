@@ -17,9 +17,14 @@ use std::sync::mpsc;
 
 use phux_client_runtime::control::forward::ForwardError;
 use phux_client_runtime::local_forward::open::{broken, out_of_reach, refusal};
-use phux_client_runtime::local_forward::{EnsureError, Failure, LocalForwards, Open, Report};
+use phux_client_runtime::local_forward::ports::PortOffers;
+use phux_client_runtime::local_forward::{
+    EnsureError, Failure, Forward, LocalForwards, Open, Report,
+};
 
 use super::*;
+
+mod ports;
 
 /// The most failures held for `take_forward_failures`; older ones go first.
 const FAILURES_HELD: usize = 32;
@@ -85,6 +90,9 @@ pub(super) struct Forwarding {
     machine: Mutex<Option<String>>,
     /// Set by `stop_connection`: no forward starts after it.
     closed: AtomicBool,
+    /// The panes forwards came from and the ports offered from them: the
+    /// memory Rune keeps too.
+    offers: Mutex<PortOffers>,
 }
 
 /// The forwards and the failures reported from them; dropped together, so a
@@ -116,6 +124,15 @@ impl Forwarding {
     pub(super) fn close(&self) {
         self.closed.store(true, Ordering::Release);
         self.stop();
+        *self.offers.lock().unwrap() = PortOffers::default();
+    }
+
+    /// The running forwards.
+    fn list(&self) -> Vec<Forward> {
+        let running = self.running.lock().unwrap();
+        running
+            .as_ref()
+            .map_or_else(Vec::new, |running| running.forwards.list())
     }
 
     /// Failures queued and not yet drained.
@@ -198,7 +215,10 @@ impl RemoteClient {
             .list()
             .into_iter()
             .find(|forward| forward.local.port() == local_port);
-        local.is_some_and(|forward| forwards.close(forward.local))
+        let stopped = local.is_some_and(|forward| forwards.close(forward.local));
+        drop(running);
+        self.retire_ports();
+        stopped
     }
 
     /// Stop every forward, and forget what they could not carry.
@@ -206,6 +226,7 @@ impl RemoteClient {
     /// forward's local port, so stop forwards that are no longer needed.
     pub fn stop_all_forwards(&self) {
         self.forwarding.stop();
+        self.retire_ports();
     }
 
     /// Drain what running forwards could not carry since the last call,
@@ -247,6 +268,20 @@ impl RemoteClient {
     /// Forward what `open` needs from `terminal`'s machine, and the link to
     /// open here; or why not, in words.
     fn forward(&self, terminal: &ResourceId, open: &Open) -> Result<String, String> {
+        self.with_forwards(terminal, open.port(), |forwards, machine| {
+            open.forward(forwards, machine)
+        })
+    }
+
+    /// Run `forward` for `port` from `terminal`'s machine over this client's
+    /// forwards, started on first use, then follow the pane's ports so what
+    /// else it serves can be offered.
+    fn with_forwards<T>(
+        &self,
+        terminal: &ResourceId,
+        port: u16,
+        forward: impl FnOnce(&LocalForwards, &str) -> Result<T, String>,
+    ) -> Result<T, String> {
         let machine = self.machine_name();
         if let Some(why) = out_of_reach(terminal, &machine) {
             return Err(why);
@@ -254,22 +289,32 @@ impl RemoteClient {
         let mut running = self.forwarding.running.lock().unwrap();
         if self.forwarding.closed.load(Ordering::Acquire) {
             let closed = EnsureError::Forward(ForwardError::NotConnected);
-            return Err(refusal(&machine, open.port(), &closed));
+            return Err(refusal(&machine, port, &closed));
         }
         let started = match running.take() {
             Some(started) => started,
-            None => self.start_forwards(&machine, open)?,
+            None => self.start_forwards(&machine, port)?,
         };
-        open.forward(&running.insert(started).forwards, &machine)
+        let forwarded = forward(&running.insert(started).forwards, &machine)?;
+        drop(running);
+        self.forwarding
+            .offers
+            .lock()
+            .unwrap()
+            .forwarded(terminal, port);
+        if let Some(client) = self.runtime_client() {
+            client.follow_ports(terminal);
+        }
+        Ok(forwarded)
     }
 
     /// The forwards over this client's connection, with a notice thread
     /// that queues their failures and wakes the listener.
-    fn start_forwards(&self, machine: &str, open: &Open) -> Result<Running, String> {
+    fn start_forwards(&self, machine: &str, port: u16) -> Result<Running, String> {
         let not_connected = EnsureError::Forward(ForwardError::NotConnected);
         let client = self
             .runtime_client()
-            .ok_or_else(|| refusal(machine, open.port(), &not_connected))?;
+            .ok_or_else(|| refusal(machine, port, &not_connected))?;
         let failures = Failures::default();
         let cannot = |error: std::io::Error| format!("Couldn't start forwarding ports: {error}");
         let notices = notice_thread(&client, &failures).map_err(cannot)?;
@@ -335,69 +380,4 @@ fn endpoint_host(endpoint: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_link_that_needs_nothing_forwarded_opens_as_before() {
-        let remote = RemoteClient::new("quic://mini.example:7443".into(), 0, 0, None, None);
-        for url in [
-            "https://phux.sh/",
-            "mailto:a@b.example",
-            "file:///etc/hosts",
-            "x",
-        ] {
-            assert_eq!(
-                remote.open_link("local:1".into(), url.into()),
-                WireLinkOpening::NotLoopback,
-                "{url}"
-            );
-        }
-        assert!(remote.list_forwards().is_empty());
-    }
-
-    #[test]
-    fn a_loopback_link_with_nowhere_to_forward_is_refused_in_words() {
-        let remote = RemoteClient::new("quic://mini.example:7443".into(), 0, 0, None, None);
-        let refused =
-            |terminal: &str, url: &str| match remote.open_link(terminal.into(), url.into()) {
-                WireLinkOpening::Refused { message } => message,
-                other => panic!("{terminal} {url}: {other:?}"),
-            };
-        let link = "http://localhost:5173/";
-        assert_eq!(
-            refused("local:1", link),
-            "Not connected to mini.example, so localhost:5173 on mini.example wasn't opened here."
-        );
-        assert!(refused("satellite:box:1", link).contains("linked behind mini.example"));
-        assert!(refused("nonsense", link).contains("pane isn't known"));
-        remote.set_machine_name(Some("mini".into()));
-        let sign_in = "https://id.example/?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2F";
-        assert_eq!(
-            refused("local:1", sign_in),
-            "Not connected to mini, so localhost:8085 on mini wasn't opened here."
-        );
-        assert!(remote.list_forwards().is_empty(), "nothing started");
-        assert!(!remote.stop_forward(5173));
-    }
-
-    #[test]
-    fn the_machine_is_named_by_the_app_the_route_or_the_endpoint() {
-        let remote = RemoteClient::new(
-            "wss://relay.example/ws?token=s3cret".into(),
-            0,
-            0,
-            None,
-            None,
-        );
-        assert_eq!(remote.machine_name(), "relay.example");
-        remote.set_relay_route(Some("home.route.example".into()));
-        assert_eq!(remote.machine_name(), "home.route.example");
-        remote.set_machine_name(Some("home".into()));
-        assert_eq!(remote.machine_name(), "home");
-        remote.set_machine_name(Some(" ".into()));
-        assert_eq!(remote.machine_name(), "home.route.example");
-        let v6 = RemoteClient::new("quic://[::1]:7443".into(), 0, 0, None, None);
-        assert_eq!(v6.machine_name(), "[::1]");
-    }
-}
+mod tests;

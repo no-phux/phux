@@ -232,14 +232,33 @@ connections while the forward runs; stop the forward in the palette. The iOS
 app opens a forwarded page in its own browser, because iOS suspends an app
 that the system browser covers, and the forward with it.
 
+A page often calls a second port on its machine (an API beside the dev
+server) by its number, and that call hangs here until the port is forwarded
+too. So while a forward from a pane runs, Rune follows the pane's listening
+ports and offers each other port it serves on loopback or every interface,
+once in a tip with a **Forward** button, and in the palette while the pane
+serves it (**Forward localhost:8080 from** the pane). It never forwards one
+unasked. Ports from 32768 up are never offered: that is where a bind to port
+0 lands on Linux, macOS, and Windows, which is how test runners, debuggers'
+helpers, and editor and MCP servers listen for a moment; a page's API has a
+fixed number below it. An accepted port is forwarded on exactly its number
+here, or the page would still miss it; one already in use here says so.
+When the pane stops listening on a forwarded port, its palette row says
+nothing listens there now, and the forward keeps running for the dev server
+to come back. Once the last forward from a pane stops, its ports are no
+longer followed. A linked machine's pane has no ports to offer.
+
 The phone apps get the same decision from `phux-client-ffi`: `open_link`
 on `RemoteClient` takes the tapped link and its pane and answers with the
 local link to open in the app's browser, "not a `localhost` link" (open it
 as before), or a refusal to show. `list_forwards`, `stop_forward`, and
 `stop_all_forwards` manage the running ones, `take_forward_failures` drains
 what they could not carry after each wake, and `stop_connection` stops them
-all. Which links forward, which port they take, and every message are
-`phux_client_runtime::local_forward::open`'s, shared with Rune. A forward
+all. `port_offer` names the other ports a forwarded link's pane serves, each
+once, with the offer in words, and `forward_port` forwards one on its own
+number. Which links forward, which port they take, what is offered, and
+every message are `phux_client_runtime::local_forward`'s `open` and `ports`,
+shared with Rune. A forward
 lives in the app's process, so the app keeps itself running while one is in
 use (on Android, a foreground service): a browser that covers it lets the
 system freeze it, and the forward with it.

@@ -7,6 +7,9 @@
 //!
 //! Nothing is dialed to check: a refusal at the far end (a viewer without
 //! input, nothing listening) is said from the first connection it stops.
+//! The other ports a forwarded link's pane serves are offered ([`ports`]).
+
+mod ports;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -26,6 +29,8 @@ pub struct Forwards {
     running: Option<LocalForwards>,
     /// What running forwards could not carry, in words, from their thread.
     broken: (Sender<String>, Receiver<String>),
+    /// The panes forwards came from, and the other ports they serve.
+    ports: ports::Ports,
 }
 
 impl Default for Forwards {
@@ -33,6 +38,7 @@ impl Default for Forwards {
         Self {
             running: None,
             broken: channel(),
+            ports: ports::Ports::default(),
         }
     }
 }
@@ -51,7 +57,10 @@ impl Desk {
             .local_forwards()
             .and_then(|forwards| open.forward(forwards, &machine));
         match forwarded {
-            Ok(url) => self.open_forwarded(&url, tx),
+            Ok(url) => {
+                self.forwarded_from(terminal, open.port());
+                self.open_forwarded(&url, tx)
+            }
             Err(why) => {
                 self.say(NoticeKind::Error, why);
                 false
@@ -130,9 +139,10 @@ impl Desk {
             .iter()
             .map(|forward| Item {
                 title: format!(
-                    "Forwarding localhost:{} → {machine}:{}",
+                    "Forwarding localhost:{} → {machine}:{}{}",
                     forward.local.port(),
-                    forward.remote.port
+                    forward.remote.port,
+                    self.served_mark(forward.remote.port),
                 ),
                 detail: "stop".to_owned(),
                 kind: "forward",
@@ -165,6 +175,7 @@ impl Desk {
                 "Stopped every forward".to_owned()
             }
         };
+        self.retire_ports();
         self.say(NoticeKind::Info, words);
     }
 }
