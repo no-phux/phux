@@ -78,10 +78,10 @@ class VisualReview(unittest.TestCase):
         self.inventory.stop()
         self.populate(review.required_inventory())
         manifest = self.produce()
-        self.assertEqual(len(manifest["cases"]), 3077)
+        self.assertEqual(len(manifest["cases"]), 3157)
         self.assertEqual({family: sum(case["family"] == family for case in manifest["cases"])
                           for family in review.FAMILIES},
-                         {"inbox": 404, "settings": 298, "navigation": 2254, "palette": 120,
+                          {"inbox": 404, "settings": 298, "navigation": 2334, "palette": 120,
                           "resources": 1})
         case = next(case for case in manifest["cases"] if case["png"] == self.subject)
         self.assertEqual(case["physical"], [320, 568])
@@ -114,7 +114,9 @@ class VisualReview(unittest.TestCase):
         self.assertEqual(review.exporter_for("navigation", "pane-motion-horizontal-dark"),
                          "phone_pane_motion_visual_review_frames")
         self.assertEqual(review.exporter_for("navigation", "pane-picker-dark-ax5"),
-                         "phone_pane_picker_visual_review_frames")
+                          "phone_pane_picker_visual_review_frames")
+        self.assertEqual(review.exporter_for("navigation", "composer-light-standard-sending-320x340-2x"),
+                         "phone_composer_visual_review_frames")
         self.assertEqual(review.exporter_for("navigation", "connections-large-light-2x-native-true-bottom-640"),
                          "phone_connections_visual_review_frames")
         self.assertEqual(review.exporter_for("navigation", "connections-keyboard-dark-bottom-640"),

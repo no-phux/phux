@@ -126,7 +126,7 @@ final class NativeBridge {
     func touch(_ identity: UInt64, phase: UInt32, point: CGPoint, seconds: Double) {
         phux_rune_ios_touch(pointer, identity, phase, point.x, point.y, seconds)
     }
-    /// A tap on the frame's native control `id`: true when Rune ran its press.
+    /// True when Rune queued the native control's press for its next frame.
     func press(_ id: String) -> Bool { id.withCString { phux_rune_ios_press(pointer, $0) } }
     /// The long-press menu picked verb `id`: true when Rune ran it.
     func menuPick(_ request: UInt64, _ id: String) -> Bool {

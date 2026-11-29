@@ -47,8 +47,8 @@ char *phux_rune_ios_frame(void *host);
 char *phux_rune_ios_input(void *host, const char *operation);
 void phux_rune_ios_touch(void *host, uint64_t identity, uint32_t phase,
                          double x, double y, double seconds);
-// A tap on the frame's native control `id` (its `controls`): runs that
-// control's press, as Rune's accessibility press would. False when none ran.
+// True when Rune queued the native control's press for its next frame.
+// Queue acceptance is not handler execution or delivery.
 bool phux_rune_ios_press(void *host, const char *id);
 // Answer only this exact frame menu request, original source and offered verb.
 bool phux_rune_ios_menu_pick(void *host, uint64_t request, const char *id);

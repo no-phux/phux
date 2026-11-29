@@ -8,6 +8,10 @@ import UIKit
 /// page or sheet covers it, or glass may not draw) is removed.
 @MainActor
 final class NativeControls {
+    /// Dispatch is not execution or delivery. A rejected dispatch must not
+    /// be confused with an unavailable button that has not been tapped yet.
+    enum TapResult { case unavailable, rejected, queued }
+
     private struct Look: Equatable {
         var label: String
         var title: String?
@@ -28,6 +32,7 @@ final class NativeControls {
         let button: UIButton
         let badge = UIView()
         var look: Look?
+        var queued = false
         init(button: UIButton) { self.button = button }
     }
 
@@ -35,8 +40,8 @@ final class NativeControls {
     /// own deinit, when every reference to it is already dead.
     private weak var host: UIView?
     private var controls: [String: Control] = [:]
-    /// A tap on the control `id`; true when Rune ran its press.
-    var pressed: ((String) -> Void)?
+    /// True only when Rune queued the control's accessibility action.
+    var pressed: ((String) -> Bool)?
 
     init(host: UIView) { self.host = host }
 
@@ -91,11 +96,15 @@ final class NativeControls {
         }
     }
 
-    /// Simulator qualification: tap `id`'s real button, as a finger would.
-    func tap(_ id: String) -> Bool {
-        guard let button = controls[id]?.button, button.isEnabled, button.window != nil else { return false }
+    /// Simulator qualification: dispatch the real UIKit button and observe
+    /// Rune's synchronous queue result, never infer handler execution.
+    func tap(_ id: String) -> TapResult {
+        guard let control = controls[id], control.button.isEnabled,
+              control.button.window != nil else { return .unavailable }
+        let button = control.button
+        control.queued = false
         button.sendActions(for: .primaryActionTriggered)
-        return true
+        return control.queued ? .queued : .rejected
     }
 
     private static func look(_ spec: [String: Any], rect: [Double]) -> Look? {
@@ -113,7 +122,9 @@ final class NativeControls {
     private func make(_ id: String) -> Control {
         let button = UIButton(type: .system)
         let control = Control(button: button)
-        button.addAction(UIAction { [weak self] _ in self?.pressed?(id) }, for: .primaryActionTriggered)
+        button.addAction(UIAction { [weak self, weak control] _ in
+            control?.queued = self?.pressed?(id) ?? false
+        }, for: .primaryActionTriggered)
         control.badge.isUserInteractionEnabled = false
         control.badge.isAccessibilityElement = false
         button.addSubview(control.badge)
