@@ -1,6 +1,7 @@
 /** tokens/kotlin/PhuxTokens.kt and tokens/kotlin/PhuxThemes.kt for phux-mobile Android. */
 import type { CatalogTheme, Resolved, Sources } from "../tokens.ts";
-import { HEADER, argbHex, float, lowerCamel, modelFor, type Model, type Ty } from "./model.ts";
+import { HEADER, argbHex, float, lowerCamel, modelFor } from "./model.ts";
+import { literalPrinter, scalarLiterals, typePrinter } from "./render.ts";
 
 const KEYWORDS = new Set([
   "as",
@@ -38,10 +39,8 @@ const field = (k: string) => {
 };
 const str = (s: string) => JSON.stringify(s).replaceAll("$", "\\$");
 
-function ty(t: Ty): string {
-  if (t.kind === "struct") return t.name;
-  if (t.kind === "array") return `List<${ty(t.of)}>`;
-  return {
+const ty = typePrinter(
+  {
     color: "PhuxArgb",
     string: "String",
     bool: "Boolean",
@@ -49,44 +48,27 @@ function ty(t: Ty): string {
     float: "Float",
     double: "Double",
     u64: "Long",
-  }[t.scalar];
-}
-
-function value(t: Ty, v: any, model: Model, depth: number): string {
-  const pad = "    ".repeat(depth),
-    inner = "    ".repeat(depth + 1);
-  if (t.kind === "scalar") {
-    switch (t.scalar) {
-      case "color":
-        return `PhuxArgb(${argbHex(v)}L)`;
-      case "string":
-        return str(v);
-      case "bool":
-      case "int":
-        return String(v);
-      case "float":
-        return `${float(v)}f`;
-      case "double":
-        return float(v);
-      case "u64":
-        return `0x${v}L`;
-    }
-  }
-  if (t.kind === "array") {
-    if (!v.length) return "emptyList()";
-    if (t.of.kind === "scalar" && t.of.scalar !== "u64" && v.length <= 16)
-      return `listOf(${v.map((x: any) => value(t.of, x, model, depth)).join(", ")})`;
-    return `listOf(\n${v.map((x: any) => `${inner}${value(t.of, x, model, depth + 1)},`).join("\n")}\n${pad})`;
-  }
-  const s = model.structs.find((x) => x.name === t.name)!;
-  return `${t.name}(\n${s.fields.map((f) => `${inner}${field(f.key)} = ${value(f.ty, v[f.key], model, depth + 1)},`).join("\n")}\n${pad})`;
-}
+  },
+  (element) => `List<${element}>`,
+);
 
 const SUPPRESS =
   '@file:Suppress("ktlint", "MagicNumber", "LargeClass", "LongMethod", "MaxLineLength", "TooManyFunctions")';
 
 export function emitKotlin({ R, S, sha }: { R: Resolved; S: Sources; sha: string }): string {
   const model = modelFor(R, S, sha, "android");
+  const value = literalPrinter(model, {
+    scalar: {
+      ...scalarLiterals,
+      color: (v) => `PhuxArgb(${argbHex(v)}L)`,
+      string: str,
+      float: (v) => `${float(v)}f`,
+      u64: (v) => `0x${v}L`,
+    },
+    array: { open: "listOf(", close: ")", empty: "emptyList()" },
+    struct: { open: "(", close: ")", field: (key) => `${field(key)} = ` },
+    trailingComma: true,
+  });
   const out = [
     `// ${HEADER}`,
     `// phux design tokens ${S.version} (house look: ${R.doc.house}).`,
@@ -119,7 +101,7 @@ export function emitKotlin({ R, S, sha }: { R: Resolved; S: Sources; sha: string
     );
   for (const r of model.roots)
     out.push(
-      `    private fun ${lowerCamel(`build_${r.key}`)}(): ${ty(r.ty)} = ${value(r.ty, r.value, model, 1)}`,
+      `    private fun ${lowerCamel(`build_${r.key}`)}(): ${ty(r.ty)} = ${value(r.ty, r.value, 1)}`,
       "",
     );
   out.push(...springConversion(), "}");
