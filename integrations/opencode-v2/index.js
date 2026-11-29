@@ -2563,6 +2563,36 @@ var TARGET = { type: "string", minLength: 2, maxLength: 512, pattern: "^(?:[^/\\
 var STRING = { type: "string", minLength: 1, maxLength: 65536 };
 var LOCAL_TIMEOUT = { type: "integer", minimum: 1, maximum: 86405000, description: "Local deadline in milliseconds. Cancellation stops observation, not the terminal process or already-sent input." };
 var TIMEOUT = { type: "integer", minimum: 1, maximum: 86400, description: "Finite observation deadline in seconds; default 30. Timeout is not completion." };
+function snapshotOptions(target, { scrollback, tail, unwrap, cells }, options) {
+  return {
+    ...options,
+    target,
+    ...scrollback === undefined ? {} : { scrollback },
+    ...tail === undefined ? {} : { tail },
+    ...unwrap === undefined ? {} : { unwrap },
+    ...cells === undefined ? {} : { cells }
+  };
+}
+function waitOptions(target, { until, regex, idle_ms, tail, output_only }, options) {
+  return {
+    ...options,
+    target,
+    ...until === undefined ? {} : { until },
+    ...regex === undefined ? {} : { regex },
+    ...idle_ms === undefined ? {} : { idleMs: idle_ms },
+    ...tail === undefined ? {} : { tail },
+    ...output_only === undefined ? {} : { outputOnly: output_only }
+  };
+}
+function agentPromptOptions({ wait, until, expect_agent, expect_kind }, options) {
+  return {
+    ...options,
+    ...wait === undefined ? {} : { wait },
+    ...until === undefined ? {} : { until },
+    ...expect_agent === undefined ? {} : { expectAgent: expect_agent },
+    ...expect_kind === undefined ? {} : { expectKind: expect_kind }
+  };
+}
 function resolveTarget(explicit, runtime, context) {
   const target = explicit ?? runtime.getSelectedTarget(context) ?? runtime.environmentTarget;
   if (target === undefined)
@@ -2583,16 +2613,22 @@ function writeTarget(explicit, runtime, context) {
   return target;
 }
 function execution(input, context) {
-  const timeoutMs = input.local_timeout_ms ?? DEFAULT_SHORT_TIMEOUT_MS;
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 86405000)
-    throw new RangeError("local_timeout_ms must be between 1 and 86405000");
-  return { timeoutMs, ...context.signal === undefined ? {} : { signal: context.signal } };
+  return shortExecution(input, context.signal);
 }
 function operation(input, context) {
+  return timedExecution(input, context.signal);
+}
+function shortExecution(input, signal, defaultMs = DEFAULT_SHORT_TIMEOUT_MS, errorMessage = "local_timeout_ms must be between 1 and 86405000") {
+  const timeoutMs = input.local_timeout_ms ?? defaultMs;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 86405000)
+    throw new RangeError(errorMessage);
+  return { timeoutMs, ...signal === undefined ? {} : { signal } };
+}
+function timedExecution(input, signal, prepare = shortExecution, errorMessage = "timeout_seconds must be between 1 and 86400") {
   const seconds = input.timeout_seconds ?? 30;
   if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 86400)
-    throw new RangeError("timeout_seconds must be between 1 and 86400");
-  return { ...execution({ ...input, local_timeout_ms: input.local_timeout_ms ?? seconds * 1000 + 5000 }, context), phuxTimeoutSeconds: seconds };
+    throw new RangeError(errorMessage);
+  return { ...prepare(input, signal, seconds * 1000 + 5000), phuxTimeoutSeconds: seconds };
 }
 function schema(properties, required = []) {
   return { type: "object", properties, required, additionalProperties: false };
@@ -2841,14 +2877,7 @@ function createPhuxTools(runtime) {
       input: schema({ target: TARGET, scrollback: { type: "integer", minimum: 0, maximum: 1e4 }, tail: TAIL, unwrap: { type: "boolean" }, cells: { type: "boolean" }, local_timeout_ms: LOCAL_TIMEOUT }),
       async execute(input, context) {
         const target = resolveTarget(input.target, runtime, context);
-        const screen = await cli.snapshot({
-          target,
-          ...execution(input, context),
-          ...input.scrollback === undefined ? {} : { scrollback: input.scrollback },
-          ...input.tail === undefined ? {} : { tail: input.tail },
-          ...input.unwrap === undefined ? {} : { unwrap: input.unwrap },
-          ...input.cells === undefined ? {} : { cells: input.cells }
-        });
+        const screen = await cli.snapshot(snapshotOptions(target, input, execution(input, context)));
         return screenResult("snapshot", target, screen, undefined, undefined, input.cells);
       }
     },
@@ -2889,15 +2918,7 @@ function createPhuxTools(runtime) {
       input: schema({ target: TARGET, until: STRING, regex: STRING, idle_ms: { type: "integer", minimum: 0, maximum: 86400000 }, tail: TAIL, output_only: { type: "boolean" }, timeout_seconds: TIMEOUT, local_timeout_ms: LOCAL_TIMEOUT }),
       async execute(input, context) {
         const target = resolveTarget(input.target, runtime, context);
-        const result = await cli.wait({
-          target,
-          ...operation(input, context),
-          ...input.until === undefined ? {} : { until: input.until },
-          ...input.regex === undefined ? {} : { regex: input.regex },
-          ...input.idle_ms === undefined ? {} : { idleMs: input.idle_ms },
-          ...input.tail === undefined ? {} : { tail: input.tail },
-          ...input.output_only === undefined ? {} : { outputOnly: input.output_only }
-        });
+        const result = await cli.wait(waitOptions(target, input, operation(input, context)));
         return screenResult("wait", target, result.screen, result.outcome, result.warning);
       }
     },
@@ -2909,13 +2930,8 @@ function createPhuxTools(runtime) {
         const target = writeTarget(input.target, runtime, context);
         if (input.wait === false && (input.until !== undefined || input.timeout_seconds !== undefined))
           throw new Error("until and timeout_seconds require wait");
-        const result = await cli.agentPrompt(target, input.text, {
-          ...input.wait === false ? execution(input, context) : operation(input, context),
-          ...input.wait === undefined ? {} : { wait: input.wait },
-          ...input.until === undefined ? {} : { until: input.until },
-          ...input.expect_agent === undefined ? {} : { expectAgent: input.expect_agent },
-          ...input.expect_kind === undefined ? {} : { expectKind: input.expect_kind }
-        });
+        const options = input.wait === false ? execution(input, context) : operation(input, context);
+        const result = await cli.agentPrompt(target, input.text, agentPromptOptions(input, options));
         return documentResult("agent_prompt", result, target);
       }
     },
