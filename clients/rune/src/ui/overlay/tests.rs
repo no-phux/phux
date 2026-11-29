@@ -505,8 +505,11 @@ fn phone_toast_actions_are_separate_full_touch_targets() {
     for [_, _, width, height] in [offer, dismiss] {
         assert!(width >= 44.0 && height >= 44.0);
     }
-    assert!(offer[0] + offer[2] <= dismiss[0]);
-    assert!(dismiss[0] + dismiss[2] <= rt.viewport.0);
+    // Phone notices place the offer below the message and its close button.
+    assert!(dismiss[1] + dismiss[3] <= offer[1]);
+    for [x, _, width, _] in [offer, dismiss] {
+        assert!(x >= 0.0 && x + width <= rt.viewport.0);
+    }
 }
 
 /// The motion gate over the menu, the drawer and the toast: each opens and
