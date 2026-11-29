@@ -175,6 +175,7 @@ impl Desk {
                 "Stopped every forward".to_owned()
             }
         };
+        self.retire_ports();
         self.say(NoticeKind::Info, words);
     }
 }

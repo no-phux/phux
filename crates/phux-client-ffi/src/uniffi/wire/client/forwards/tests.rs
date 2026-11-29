@@ -63,44 +63,36 @@ fn the_machine_is_named_by_the_app_the_route_or_the_endpoint() {
     assert_eq!(v6.machine_name(), "[::1]");
 }
 
-/// A port no program here listens on, as the system just handed it out.
-fn unused_port() -> u16 {
-    std::net::TcpListener::bind(("127.0.0.1", 0))
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+/// A port below the ephemeral range offers skip, held on both loopbacks
+/// until the returned listeners drop, so nothing else takes it before the
+/// test lets a forward bind it.
+fn reserved() -> (u16, Vec<std::net::TcpListener>) {
+    use std::sync::atomic::{AtomicU16, Ordering};
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    const FROM: u16 = 20_000;
+    const SPAN: u16 = 12_000;
+    let start = u16::try_from(std::process::id() % u32::from(SPAN)).unwrap();
+    for _ in 0..SPAN {
+        let port = FROM + (start + NEXT.fetch_add(1, Ordering::Relaxed)) % SPAN;
+        let v4 = std::net::TcpListener::bind(("127.0.0.1", port));
+        let v6 = std::net::TcpListener::bind(("::1", port));
+        if let (Ok(v4), Ok(v6)) = (v4, v6) {
+            return (port, vec![v4, v6]);
+        }
+    }
+    panic!("no free port below the ephemeral range");
 }
 
-#[test]
-fn a_second_port_the_pane_serves_is_suggested_and_forwarded_on_its_number() {
-    use phux_protocol::caps::{ServerFeatureExt, ServerFeatureExtSet};
+/// The pane's server says it listens on `ports`, each `(address, port)`.
+fn listens(remote: &RemoteClient, ports: &[(&str, u16)]) {
     use phux_protocol::wire::frame::{FrameKind, RESOURCE_PORTS_KEY, Scope};
-
-    let remote = super::super::test_support::remote_greeted(
-        &[(1, Vec::new())],
-        ServerFeatureExtSet::with(&[ServerFeatureExt::ForwardTcp]),
-    );
-    remote.set_machine_name(Some("mini".into()));
-    let terminal = "local:1".to_owned();
-    assert_eq!(
-        remote.suggested_forwards(terminal.clone()),
-        None,
-        "not followed"
-    );
-
-    let (page, api) = (unused_port(), unused_port());
-    let opened = remote.open_link(terminal.clone(), format!("http://localhost:{page}/"));
-    assert_eq!(
-        opened,
-        WireLinkOpening::Open {
-            url: format!("http://localhost:{page}/")
-        }
-    );
-    // Forwarding followed the pane's ports; its server now lists them.
-    let record = format!(
-        r#"{{"ports":[{{"port":{page},"address":"127.0.0.1","family":"ipv4","pid":9}},{{"port":{api},"address":"0.0.0.0","family":"ipv4","pid":9}},{{"port":9,"address":"192.168.1.4","family":"ipv4","pid":9}}]}}"#
-    );
+    let entries: Vec<String> = ports
+        .iter()
+        .map(|(address, port)| {
+            format!(r#"{{"port":{port},"address":"{address}","family":"ipv4","pid":9}}"#)
+        })
+        .collect();
+    let record = format!(r#"{{"ports":[{}]}}"#, entries.join(","));
     let client = remote.runtime_client().unwrap();
     client
         .feed(FrameKind::MetadataChanged {
@@ -110,7 +102,43 @@ fn a_second_port_the_pane_serves_is_suggested_and_forwarded_on_its_number() {
             actor: None,
         })
         .unwrap();
-    let offer = remote.suggested_forwards(terminal.clone()).unwrap();
+}
+
+#[test]
+fn a_second_port_the_pane_serves_is_offered_once_and_forwarded_on_its_number() {
+    use phux_protocol::caps::{ServerFeatureExt, ServerFeatureExtSet};
+
+    let remote = super::super::test_support::remote_greeted(
+        &[(1, Vec::new())],
+        ServerFeatureExtSet::with(&[ServerFeatureExt::ForwardTcp]),
+    );
+    remote.set_machine_name(Some("mini".into()));
+    let terminal = "local:1".to_owned();
+    assert_eq!(remote.port_offer(terminal.clone()), None, "not followed");
+
+    let (page, page_held) = reserved();
+    let (api, api_held) = reserved();
+    let (later, later_held) = reserved();
+    drop(page_held);
+    let opened = remote.open_link(terminal.clone(), format!("http://localhost:{page}/"));
+    assert_eq!(
+        opened,
+        WireLinkOpening::Open {
+            url: format!("http://localhost:{page}/")
+        }
+    );
+    // Forwarding followed the pane's ports; its server now lists them. Out
+    // of the server's `localhost` reach, and a port-0 bind's: not offered.
+    listens(
+        &remote,
+        &[
+            ("127.0.0.1", page),
+            ("0.0.0.0", api),
+            ("192.168.1.4", 9),
+            ("127.0.0.1", 41234),
+        ],
+    );
+    let offer = remote.port_offer(terminal.clone()).unwrap();
     assert_eq!(offer.ports, [api]);
     assert!(
         offer
@@ -118,16 +146,36 @@ fn a_second_port_the_pane_serves_is_suggested_and_forwarded_on_its_number() {
             .contains(&format!("on mini also listens on localhost:{api}.")),
         "{offer:?}"
     );
+    assert_eq!(remote.port_offer(terminal.clone()), None, "offered once");
+    listens(
+        &remote,
+        &[("127.0.0.1", page), ("0.0.0.0", api), ("127.0.0.1", later)],
+    );
+    assert_eq!(remote.port_offer(terminal.clone()).unwrap().ports, [later]);
     assert_eq!(remote.list_forwards().len(), 1, "nothing forwarded unasked");
 
+    drop((api_held, later_held));
     assert_eq!(
         remote.forward_port(terminal.clone(), api),
         WirePortForward::Forwarded { local_port: api }
     );
-    assert_eq!(remote.suggested_forwards(terminal), None, "nothing left");
     assert!(matches!(
-        remote.forward_port("satellite:box:1".into(), api),
+        remote.forward_port(terminal.clone(), 0),
+        WirePortForward::Refused { message } if message.starts_with("Port 0")
+    ));
+    assert!(matches!(
+        remote.forward_port("satellite:box:1".into(), later),
         WirePortForward::Refused { message } if message.contains("linked behind mini")
     ));
+    let client = remote.runtime_client().unwrap();
+    assert_eq!(
+        client.listening_ports(&ResourceId::satellite("box", 1)),
+        None
+    );
+
+    // The last forward from the pane stopped: its ports are unfollowed.
+    remote.stop_all_forwards();
+    assert_eq!(client.listening_ports(&ResourceId::local(1)), None);
+    assert_eq!(remote.port_offer(terminal), None);
     remote.stop_connection();
 }

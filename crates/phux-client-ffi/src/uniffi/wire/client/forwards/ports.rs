@@ -2,7 +2,9 @@
 //! (`phux_client_runtime::local_forward::ports`): offered, never forwarded
 //! unasked, and forwarded on exactly their number when accepted.
 
-use phux_client_runtime::local_forward::ports::{forward_called, offer, unforwarded};
+use std::net::SocketAddr;
+
+use phux_client_runtime::local_forward::ports::{forward_called, offer};
 
 use super::*;
 
@@ -10,7 +12,7 @@ use super::*;
 /// number hangs until it is forwarded too.
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
 pub struct WirePortOffer {
-    /// The ports, ascending; `forward_port` forwards one.
+    /// The ports, ascending; `forward_port` forwards each.
     pub ports: Vec<u16>,
     /// The offer, in words for a notice with a "Forward" button.
     pub message: String,
@@ -27,20 +29,20 @@ pub enum WirePortForward {
 
 #[uniffi::export]
 impl RemoteClient {
-    /// The ports `terminal_id`'s pane serves that no forward reaches, to
-    /// offer beside a page forwarded from it; never forwarded unasked.
-    /// `None` when there are none, or its ports are not known: a pane's
-    /// ports are followed once a link from it is forwarded, never a
-    /// satellite pane's, and `WireEvent::PortsChanged` says when to ask
-    /// again.
-    pub fn suggested_forwards(&self, terminal_id: String) -> Option<WirePortOffer> {
+    /// What to offer forwarding beside a page forwarded from
+    /// `terminal_id`'s pane: the ports it serves that the page can't reach
+    /// and no earlier offer named, with the offer in words. Each port is
+    /// offered once, as Rune's tips are, and never forwarded unasked; ports
+    /// a bind to port 0 gets (32768 and up) are left out. `None` when there
+    /// is nothing new, or the pane's ports are not known: they are followed
+    /// while a forward from it runs, never a satellite pane's.
+    /// `WireEvent::PortsChanged` says when to ask again.
+    pub fn port_offer(&self, terminal_id: String) -> Option<WirePortOffer> {
         let terminal = id::parse(&terminal_id)?;
         let client = self.runtime_client()?;
         let listening = client.listening_ports(&terminal)?;
-        let ports = {
-            let running = self.forwarding.running.lock().unwrap();
-            unforwarded(&listening, &running.as_ref()?.forwards.list())
-        };
+        let running = self.forwarding.list();
+        let ports = (self.forwarding.offers.lock().unwrap()).fresh(&terminal, &listening, &running);
         if ports.is_empty() {
             return None;
         }
@@ -58,18 +60,38 @@ impl RemoteClient {
     /// Forward `port` from `terminal_id`'s machine for a page that calls it
     /// by number: on exactly that number here, or the page still misses it.
     pub fn forward_port(&self, terminal_id: String, port: u16) -> WirePortForward {
-        let forwarded = id::parse(&terminal_id)
-            .ok_or_else(|| "That pane isn't known here, so nothing was forwarded.".to_owned())
-            .and_then(|terminal| {
-                self.with_forwards(&terminal, port, |forwards, machine| {
-                    forward_called(forwards, port, machine)
-                })
-            });
+        let forwarded = self.forward_called(&terminal_id, port);
         match forwarded {
             Ok(local) => WirePortForward::Forwarded {
                 local_port: local.port(),
             },
             Err(message) => WirePortForward::Refused { message },
+        }
+    }
+}
+
+impl RemoteClient {
+    fn forward_called(&self, terminal_id: &str, port: u16) -> Result<SocketAddr, String> {
+        if port == 0 {
+            return Err(
+                "Port 0 isn't a port a page can call, so nothing was forwarded.".to_owned(),
+            );
+        }
+        let terminal = id::parse(terminal_id)
+            .ok_or_else(|| "That pane isn't known here, so nothing was forwarded.".to_owned())?;
+        self.with_forwards(&terminal, port, |forwards, machine| {
+            forward_called(forwards, port, machine)
+        })
+    }
+
+    /// Forwards stopped: stop following the panes none comes from now.
+    pub(super) fn retire_ports(&self) {
+        let running = self.forwarding.list();
+        let gone = self.forwarding.offers.lock().unwrap().retire(&running);
+        if let Some(client) = self.runtime_client() {
+            for terminal in &gone {
+                client.unfollow_ports(terminal);
+            }
         }
     }
 }

@@ -17,7 +17,10 @@ use std::sync::mpsc;
 
 use phux_client_runtime::control::forward::ForwardError;
 use phux_client_runtime::local_forward::open::{broken, out_of_reach, refusal};
-use phux_client_runtime::local_forward::{EnsureError, Failure, LocalForwards, Open, Report};
+use phux_client_runtime::local_forward::ports::PortOffers;
+use phux_client_runtime::local_forward::{
+    EnsureError, Failure, Forward, LocalForwards, Open, Report,
+};
 
 use super::*;
 
@@ -87,6 +90,9 @@ pub(super) struct Forwarding {
     machine: Mutex<Option<String>>,
     /// Set by `stop_connection`: no forward starts after it.
     closed: AtomicBool,
+    /// The panes forwards came from and the ports offered from them: the
+    /// memory Rune keeps too.
+    offers: Mutex<PortOffers>,
 }
 
 /// The forwards and the failures reported from them; dropped together, so a
@@ -118,6 +124,15 @@ impl Forwarding {
     pub(super) fn close(&self) {
         self.closed.store(true, Ordering::Release);
         self.stop();
+        *self.offers.lock().unwrap() = PortOffers::default();
+    }
+
+    /// The running forwards.
+    fn list(&self) -> Vec<Forward> {
+        let running = self.running.lock().unwrap();
+        running
+            .as_ref()
+            .map_or_else(Vec::new, |running| running.forwards.list())
     }
 
     /// Failures queued and not yet drained.
@@ -200,7 +215,10 @@ impl RemoteClient {
             .list()
             .into_iter()
             .find(|forward| forward.local.port() == local_port);
-        local.is_some_and(|forward| forwards.close(forward.local))
+        let stopped = local.is_some_and(|forward| forwards.close(forward.local));
+        drop(running);
+        self.retire_ports();
+        stopped
     }
 
     /// Stop every forward, and forget what they could not carry.
@@ -208,6 +226,7 @@ impl RemoteClient {
     /// forward's local port, so stop forwards that are no longer needed.
     pub fn stop_all_forwards(&self) {
         self.forwarding.stop();
+        self.retire_ports();
     }
 
     /// Drain what running forwards could not carry since the last call,
@@ -278,6 +297,11 @@ impl RemoteClient {
         };
         let forwarded = forward(&running.insert(started).forwards, &machine)?;
         drop(running);
+        self.forwarding
+            .offers
+            .lock()
+            .unwrap()
+            .forwarded(terminal, port);
         if let Some(client) = self.runtime_client() {
             client.follow_ports(terminal);
         }

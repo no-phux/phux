@@ -3,16 +3,30 @@
 //! A page forwarded from another machine often calls a second port there (an
 //! API beside the dev server) by its number, and that call hangs here until
 //! the port is forwarded too. A client follows the pane's listening ports
-//! (`ControlPlane::follow_ports`) and offers what it serves that no forward
-//! reaches; it never forwards one unasked. A forward whose port the pane
-//! stops serving is only marked: the dev server may come back.
+//! (`ControlPlane::follow_ports`) while a forward from it runs, and offers
+//! what it serves that no forward reaches, each port once; it never forwards
+//! one unasked. A forward whose port the pane stops serving is only marked:
+//! the dev server may come back. [`PortOffers`] is that memory, the one Rune
+//! and the phone apps keep.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;
+
+use phux_protocol::ids::ResourceId;
 
 use super::open::refusal;
 use super::{EnsureError, Forward, LocalForwards, Port, Remote};
 use crate::control::ListeningPort;
+
+/// The lowest port never offered.
+///
+/// It is where operating systems start the range a bind to port 0 is given
+/// a port from (Linux from 32768, macOS and Windows from 49152). Test runners, debuggers' and editors' helpers, and MCP
+/// servers listen there for seconds at a time; a dev server or API a page
+/// calls picks a fixed number below it. The remote's own range is not known
+/// here, so this is the lowest of them. A port the user opened a link to is
+/// forwarded whatever its number.
+pub const EPHEMERAL_FROM: u16 = 32768;
 
 /// The ports in `listening` a forward reaches, each once, ascending: bound to
 /// loopback or to every interface. One bound to another address is out of
@@ -26,21 +40,6 @@ pub fn reachable(listening: &[ListeningPort]) -> BTreeSet<u16> {
         .collect()
 }
 
-/// The ports `listening` serves that none of `running` reaches, ascending:
-/// the ones to offer.
-#[must_use]
-pub fn unforwarded(listening: &[ListeningPort], running: &[Forward]) -> Vec<u16> {
-    let forwarded = |port: u16| {
-        running
-            .iter()
-            .any(|forward| forward.remote == Remote::loopback(port))
-    };
-    reachable(listening)
-        .into_iter()
-        .filter(|port| !forwarded(*port))
-        .collect()
-}
-
 /// Whether a pane listening on `listening` still serves `port` where a
 /// forward reaches it.
 ///
@@ -49,6 +48,94 @@ pub fn unforwarded(listening: &[ListeningPort], running: &[Forward]) -> Vec<u16>
 #[must_use]
 pub fn served(listening: &[ListeningPort], port: u16) -> bool {
     reachable(listening).contains(&port)
+}
+
+/// What a client remembers of the panes its forwards came from.
+#[derive(Debug, Default)]
+pub struct PortOffers {
+    /// The pane each forwarded remote port came from: a link opened from
+    /// it, or one of its ports accepted.
+    origins: BTreeMap<u16, ResourceId>,
+    /// Ports already offered, so each is offered once.
+    told: BTreeSet<(ResourceId, u16)>,
+}
+
+impl PortOffers {
+    /// A forward of `port` from `terminal`'s pane started: follow the pane's
+    /// ports (`ControlPlane::follow_ports`) from now on.
+    pub fn forwarded(&mut self, terminal: &ResourceId, port: u16) {
+        self.origins.insert(port, terminal.clone());
+    }
+
+    /// The pane the forward to `remote_port` came from.
+    #[must_use]
+    pub fn origin(&self, remote_port: u16) -> Option<&ResourceId> {
+        self.origins.get(&remote_port)
+    }
+
+    /// The panes a running forward came from.
+    #[must_use]
+    pub fn panes(&self, running: &[Forward]) -> BTreeSet<ResourceId> {
+        running
+            .iter()
+            .filter_map(|forward| self.origins.get(&forward.remote.port).cloned())
+            .collect()
+    }
+
+    /// The ports `terminal`, listening on `listening`, serves that a page
+    /// from it can't reach yet, ascending: none unless a forward from it
+    /// runs. A port a link was opened to is reached at any local number;
+    /// any other only at its own, since the page calls it by number.
+    #[must_use]
+    pub fn offerable(
+        &self,
+        terminal: &ResourceId,
+        listening: &[ListeningPort],
+        running: &[Forward],
+    ) -> Vec<u16> {
+        if !self.panes(running).contains(terminal) {
+            return Vec::new();
+        }
+        let reached = |port: u16| {
+            let opened = self.origins.contains_key(&port);
+            running.iter().any(|forward| {
+                forward.remote == Remote::loopback(port) && (opened || forward.local.port() == port)
+            })
+        };
+        reachable(listening)
+            .into_iter()
+            .filter(|port| *port < EPHEMERAL_FROM && !reached(*port))
+            .collect()
+    }
+
+    /// The [`Self::offerable`] ports not offered before, now remembered as
+    /// offered: what a new offer names.
+    pub fn fresh(
+        &mut self,
+        terminal: &ResourceId,
+        listening: &[ListeningPort],
+        running: &[Forward],
+    ) -> Vec<u16> {
+        let offerable = self.offerable(terminal, listening, running);
+        offerable
+            .into_iter()
+            .filter(|port| self.told.insert((terminal.clone(), *port)))
+            .collect()
+    }
+
+    /// Forget the forwards no longer `running`, and say which panes no
+    /// forward comes from any more: stop following their ports
+    /// (`ControlPlane::unfollow_ports`). Their ports are offered afresh if a
+    /// link from them is forwarded again.
+    pub fn retire(&mut self, running: &[Forward]) -> Vec<ResourceId> {
+        let before: BTreeSet<ResourceId> = self.origins.values().cloned().collect();
+        let live = |port: &u16| running.iter().any(|f| f.remote == Remote::loopback(*port));
+        self.origins.retain(|port, _| live(port));
+        let after: BTreeSet<ResourceId> = self.origins.values().cloned().collect();
+        let gone: Vec<ResourceId> = before.difference(&after).cloned().collect();
+        self.told.retain(|(terminal, _)| !gone.contains(terminal));
+        gone
+    }
 }
 
 /// Forward `port` from the server on `machine` for a page that calls it by
@@ -61,6 +148,9 @@ pub fn forward_called(
     port: u16,
     machine: &str,
 ) -> Result<SocketAddr, String> {
+    if port == 0 {
+        return Err("Port 0 isn't a port a page can call, so nothing was forwarded.".to_owned());
+    }
     forwards
         .ensure(port, Port::Same)
         .map_err(|error| match error {
@@ -94,82 +184,4 @@ pub fn offer(pane: &str, machine: &str, ports: &[u16]) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-
-    use super::*;
-    use crate::control::PortFamily;
-
-    fn on(address: IpAddr, port: u16) -> ListeningPort {
-        let family = if address.is_ipv4() {
-            PortFamily::Ipv4
-        } else {
-            PortFamily::Ipv6
-        };
-        ListeningPort {
-            port,
-            address,
-            family,
-            pid: 1,
-        }
-    }
-
-    fn forward(local: u16, remote: u16) -> Forward {
-        Forward {
-            local: SocketAddr::from((Ipv4Addr::LOCALHOST, local)),
-            remote: Remote::loopback(remote),
-        }
-    }
-
-    #[test]
-    fn only_ports_the_servers_localhost_dial_reaches_are_offered_once_each() {
-        let listening = [
-            on(Ipv4Addr::LOCALHOST.into(), 5173),
-            on(Ipv6Addr::LOCALHOST.into(), 5173),
-            on(Ipv4Addr::UNSPECIFIED.into(), 8080),
-            on(Ipv6Addr::UNSPECIFIED.into(), 8080),
-            on(Ipv4Addr::new(192, 168, 1, 4).into(), 9000),
-            on(Ipv4Addr::LOCALHOST.into(), 3001),
-        ];
-        assert_eq!(
-            reachable(&listening).into_iter().collect::<Vec<_>>(),
-            [3001, 5173, 8080]
-        );
-        // The page's own port is forwarded, on another number here.
-        assert_eq!(
-            unforwarded(&listening, &[forward(50000, 5173)]),
-            [3001, 8080]
-        );
-        assert_eq!(
-            unforwarded(&listening, &[forward(50000, 5173), forward(3001, 3001)]),
-            [8080]
-        );
-        assert!(unforwarded(&[], &[forward(50000, 5173)]).is_empty());
-    }
-
-    #[test]
-    fn a_port_no_longer_listened_on_is_not_served() {
-        let listening = [
-            on(Ipv4Addr::LOCALHOST.into(), 5173),
-            on(Ipv4Addr::new(10, 0, 0, 2).into(), 9000),
-        ];
-        assert!(served(&listening, 5173));
-        assert!(!served(&listening, 8080));
-        assert!(!served(&listening, 9000), "out of the forward's reach");
-        assert!(!served(&[], 5173));
-    }
-
-    #[test]
-    fn the_offer_names_every_port() {
-        assert_eq!(
-            offer("vite", "mini", &[8080]),
-            "vite on mini also listens on localhost:8080. A page opened here can't reach it \
-             until it is forwarded."
-        );
-        assert_eq!(
-            offer("vite", "mini", &[3001, 8080, 9229]),
-            "vite on mini also listens on localhost:3001, localhost:8080 and localhost:9229. \
-             A page opened here can't reach them until they are forwarded."
-        );
-    }
-}
+mod tests;
