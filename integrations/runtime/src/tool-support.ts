@@ -1,4 +1,4 @@
-import type { ExecutionOptions, PhuxCli } from "./adapter.js";
+import type { AgentPromptOptions, ExecutionOptions, PhuxCli, RunOptions, SnapshotOptions, WaitOptions } from "./adapter.js";
 
 /** The host-independent tool contract and the helpers every tool module shares. */
 export type JsonSchema = Readonly<Record<string, unknown>>;
@@ -54,6 +54,47 @@ export interface Input {
   readonly timeout_seconds?: number;
 }
 
+export type ScreenInput = Pick<SnapshotOptions, "tail" | "unwrap" | "cells"> & { readonly scrollback?: number };
+export type WaitInput = Pick<WaitOptions, "until" | "regex" | "tail"> & {
+  readonly idle_ms?: number;
+  readonly output_only?: boolean;
+};
+export type AgentPromptInput = Pick<AgentPromptOptions, "wait" | "until"> & {
+  readonly expect_agent?: string;
+  readonly expect_kind?: string;
+};
+
+export function snapshotOptions(target: string, { scrollback, tail, unwrap, cells }: ScreenInput, options: ExecutionOptions): SnapshotOptions {
+  return {
+    ...options, target,
+    ...(scrollback === undefined ? {} : { scrollback }),
+    ...(tail === undefined ? {} : { tail }),
+    ...(unwrap === undefined ? {} : { unwrap }),
+    ...(cells === undefined ? {} : { cells }),
+  };
+}
+
+export function waitOptions(target: string, { until, regex, idle_ms, tail, output_only }: WaitInput, options: RunOptions): WaitOptions {
+  return {
+    ...options, target,
+    ...(until === undefined ? {} : { until }),
+    ...(regex === undefined ? {} : { regex }),
+    ...(idle_ms === undefined ? {} : { idleMs: idle_ms }),
+    ...(tail === undefined ? {} : { tail }),
+    ...(output_only === undefined ? {} : { outputOnly: output_only }),
+  };
+}
+
+export function agentPromptOptions({ wait, until, expect_agent, expect_kind }: AgentPromptInput, options: AgentPromptOptions): AgentPromptOptions {
+  return {
+    ...options,
+    ...(wait === undefined ? {} : { wait }),
+    ...(until === undefined ? {} : { until }),
+    ...(expect_agent === undefined ? {} : { expectAgent: expect_agent }),
+    ...(expect_kind === undefined ? {} : { expectKind: expect_kind }),
+  };
+}
+
 export function resolveTarget(explicit: string | undefined, runtime: Pick<PhuxToolRuntime, "getSelectedTarget" | "environmentTarget">, context?: ToolContext): string {
   const target = explicit ?? runtime.getSelectedTarget(context) ?? runtime.environmentTarget;
   if (target === undefined) throw new Error("No phux target. Use phux_panes and pass an exact target, or spawn a terminal when a pane is needed.");
@@ -74,15 +115,34 @@ export function writeTarget(explicit: string | undefined, runtime: PhuxToolRunti
 }
 
 export function execution(input: Input, context: ToolContext): ExecutionOptions {
-  const timeoutMs = input.local_timeout_ms ?? DEFAULT_SHORT_TIMEOUT_MS;
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 86_405_000) throw new RangeError("local_timeout_ms must be between 1 and 86405000");
-  return { timeoutMs, ...(context.signal === undefined ? {} : { signal: context.signal }) };
+  return shortExecution(input, context.signal);
 }
 
-export function operation(input: Input, context: ToolContext) {
+export function operation(input: Input, context: ToolContext): RunOptions {
+  return timedExecution(input, context.signal);
+}
+
+export function shortExecution(
+  input: Pick<Input, "local_timeout_ms">,
+  signal: AbortSignal | undefined,
+  defaultMs = DEFAULT_SHORT_TIMEOUT_MS,
+  errorMessage = "local_timeout_ms must be between 1 and 86405000",
+): ExecutionOptions {
+  const timeoutMs = input.local_timeout_ms ?? defaultMs;
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 86_405_000) throw new RangeError(errorMessage);
+  return { timeoutMs, ...(signal === undefined ? {} : { signal }) };
+}
+
+/** The host supplies its short-call policy, including when to check cancellation. */
+export function timedExecution(
+  input: Input,
+  signal: AbortSignal | undefined,
+  prepare = shortExecution,
+  errorMessage = "timeout_seconds must be between 1 and 86400",
+): RunOptions {
   const seconds = input.timeout_seconds ?? 30;
-  if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 86_400) throw new RangeError("timeout_seconds must be between 1 and 86400");
-  return { ...execution({ ...input, local_timeout_ms: input.local_timeout_ms ?? seconds * 1000 + 5000 }, context), phuxTimeoutSeconds: seconds };
+  if (!Number.isSafeInteger(seconds) || seconds < 1 || seconds > 86_400) throw new RangeError(errorMessage);
+  return { ...prepare(input, signal, seconds * 1000 + 5000), phuxTimeoutSeconds: seconds };
 }
 
 export function schema(properties: Record<string, JsonSchema>, required: string[] = []): JsonSchema {

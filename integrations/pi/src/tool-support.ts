@@ -5,12 +5,12 @@ import {
   type Theme,
 } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
+import { MAX_MODEL_BYTES, MAX_MODEL_LINES, shortExecution, timedExecution } from "@phux/integration-runtime/tools";
 
 import type { PhuxTargetSelection } from "./target-store.js";
 
 /** Result bounding, rendering and deadlines shared by every Pi phux tool module. */
-export const MAX_MODEL_BYTES = 12 * 1024;
-export const MAX_MODEL_LINES = 200;
+export { MAX_MODEL_BYTES, MAX_MODEL_LINES };
 const MODEL_TRUNCATION_NOTICE = `[Pi adapter truncated terminal output to the last ${String(MAX_MODEL_LINES)} lines within ${String(MAX_MODEL_BYTES)} bytes]`;
 const PHUX_TRUNCATION_NOTICE = "[phux reported that terminal output was already truncated]";
 
@@ -31,13 +31,13 @@ export interface PhuxToolDetails {
   readonly phuxOutputTruncated?: boolean;
 }
 
-export function execution(params: { readonly local_timeout_ms?: number }, signal: AbortSignal | undefined, defaultMs = 10_000) {
+export function execution(params: { readonly local_timeout_ms?: number }, signal: AbortSignal | undefined, defaultMs?: number) {
   signal?.throwIfAborted();
-  const timeoutMs = params.local_timeout_ms ?? defaultMs;
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 86_405_000) {
-    throw new RangeError("local_timeout_ms must be an integer from 1 through 86405000");
-  }
-  return { ...(signal === undefined ? {} : { signal }), timeoutMs };
+  return shortExecution(params, signal, defaultMs, "local_timeout_ms must be an integer from 1 through 86405000");
+}
+
+export function operationExecution(params: { readonly local_timeout_ms?: number; readonly timeout_seconds?: number }, signal: AbortSignal | undefined) {
+  return timedExecution(params, signal, execution, "timeout_seconds must be an integer from 1 through 86400; unbounded waits are not supported");
 }
 
 /** Bound only terminal body text so the result header and truncation notices remain visible. */
