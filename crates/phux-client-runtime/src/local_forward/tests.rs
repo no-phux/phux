@@ -95,18 +95,21 @@ fn lingers(port: u16) -> bool {
 #[test]
 fn a_stopped_forwards_lingering_connections_do_not_move_it() {
     on_an_unused_port(|port| {
-        let Ok(listener) = StdListener::bind((Ipv4Addr::LOCALHOST, port)) else {
+        let runtime = runtime();
+        // The forward's own listener, as the manager binds it.
+        let Ok(listeners) = runtime.block_on(async { bind_loopback(port, Port::Same) }) else {
             return false;
         };
         // The forward's side closes first, so its port keeps a TIME_WAIT
         // connection after the listener is gone.
         let mut client = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
-        let (accepted, _) = listener.accept().unwrap();
+        let (accepted, _) = runtime.block_on(listeners[0].accept()).unwrap();
         drop(accepted);
         // The end arrives; then the client's own end completes the close.
         assert_eq!(client.read(&mut [0; 1]).unwrap(), 0);
         drop(client);
-        drop(listener);
+        drop(listeners);
+        drop(runtime);
         if !lingers(port) {
             return false;
         }
@@ -141,7 +144,7 @@ fn the_same_failure_is_reported_once_until_a_connection_is_carried() {
     carrier.failed(Stage::Accept, ForwardError::Local("EMFILE".to_owned()));
     carrier.failed(Stage::Accept, ForwardError::Local("EMFILE".to_owned()));
     assert_eq!(seen.lock().unwrap().len(), 2);
-    carrier.carried();
+    carrier.forget_failure();
     carrier.failed(Stage::Open, refused);
     assert_eq!(seen.lock().unwrap().len(), 3, "said again after a success");
 }

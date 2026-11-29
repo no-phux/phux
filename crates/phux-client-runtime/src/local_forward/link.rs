@@ -54,6 +54,11 @@ impl LoopbackLink {
             }
             let back = Url::parse(&value).ok()?;
             back.port()?;
+            // The sign-in sends the browser back to exactly this host, and
+            // the forward listens on 127.0.0.1 and [::1] alone.
+            if back.host().is_some_and(|host| reachable(&host).is_some()) {
+                return None;
+            }
             Self::from_url(back)
         })
     }
@@ -107,13 +112,20 @@ fn reachable(host: &Host<&str>) -> Option<&'static str> {
 /// `redirect_uri` and the spellings CLIs and identity providers use beside it.
 pub const REDIRECTS: &[&str] = &[
     "redirect_uri",
+    "redirectUri",
     "redirect_url",
+    "redirectUrl",
     "redirect",
     "redirect_to",
     "callback",
     "callback_url",
+    "callbackUrl",
     "return_to",
+    "returnTo",
     "return_url",
+    "returnUrl",
+    "next",
+    "continue",
 ];
 
 /// Whether `host` is the machine that names it.
@@ -250,6 +262,20 @@ mod tests {
             back("https://id.example/?redirect_uri=http://me@localhost:9/"),
             None
         );
+        assert_eq!(
+            back("https://id.example/?redirectUri=http://localhost:8085/"),
+            Some(8085)
+        );
+        assert_eq!(
+            back("https://id.example/?next=http://localhost:3000/"),
+            Some(3000)
+        );
+        // Sent back to an address the forward does not listen on.
+        assert_eq!(
+            back("https://id.example/?redirect=http://127.0.0.5:9/"),
+            None
+        );
+        assert_eq!(back("https://id.example/?redirect=http://0.0.0.0:9/"), None);
         // Only a way back counts: a local database in a search is not one.
         assert_eq!(
             back("https://search.example/?q=http://localhost:6379"),

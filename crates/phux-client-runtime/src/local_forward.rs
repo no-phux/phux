@@ -14,19 +14,23 @@
 //! server would take that as its one request. A refusal is reported from the
 //! first connection it stops ([`Report`]).
 
+mod bind;
 pub mod link;
 
 use std::fmt;
 use std::io;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream as StdTcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::task::Poll;
 use std::time::Duration;
 
-use tokio::net::{TcpListener, TcpSocket, TcpStream};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, JoinSet};
 
+use self::bind::bind_loopback;
+#[cfg(test)]
+use self::bind::{Reuse, bind_both};
 pub use self::link::LoopbackLink;
 use crate::control::Status;
 use crate::control::forward::{self, ForwardError};
@@ -153,6 +157,7 @@ impl fmt::Debug for LocalForwards {
 /// listeners are closed by the time the drop returns.
 struct Running {
     forward: Forward,
+    carrier: Arc<Carrier>,
     accepting: AbortHandle,
     /// Disconnects once the task, and with it every listener, is gone.
     closed: mpsc::Receiver<()>,
@@ -210,7 +215,9 @@ impl LocalForwards {
     pub fn ensure(&self, port: u16, wanted: Port) -> Result<SocketAddr, EnsureError> {
         let remote = Remote::loopback(port);
         let mut running = self.lock();
-        if let Some(found) = running.iter().find(|r| r.forward.remote == remote) {
+        if let Some(found) = reusable(&running, &remote, wanted) {
+            // Asked again: a failure it still meets is news again.
+            found.carrier.forget_failure();
             return Ok(found.forward.local);
         }
         self.servable()?;
@@ -296,24 +303,42 @@ impl LocalForwards {
             .first()
             .ok_or_else(|| io::Error::from(io::ErrorKind::AddrNotAvailable))?
             .local_addr()?;
-        let carrier = Carrier {
+        let carrier = Arc::new(Carrier {
             client: self.client.clone(),
             remote: remote.clone(),
             report: Arc::clone(&self.report),
             said: Mutex::new(None),
-        };
+        });
         let (closing, closed) = mpsc::channel();
         let accepting = Accepting {
             listeners,
             next: 0,
             _closing: closing,
         };
-        let accepting = self.handle.spawn(carrier.accept(accepting)).abort_handle();
+        let accepting = self
+            .handle
+            .spawn(Arc::clone(&carrier).accept(accepting))
+            .abort_handle();
         Ok(Running {
             forward: Forward { local, remote },
+            carrier,
             accepting,
             closed,
         })
+    }
+}
+
+/// The running forward to `remote` a caller wanting `wanted` can use: one on
+/// the remote's own number first, and with [`Port::Same`] only that. A
+/// forward that got another number when the port was taken here stays, so a
+/// page opened through it keeps working beside a same-number one started
+/// later.
+fn reusable<'a>(running: &'a [Running], remote: &Remote, wanted: Port) -> Option<&'a Running> {
+    let to_remote = || running.iter().filter(|r| r.forward.remote == *remote);
+    let same = to_remote().find(|r| r.forward.local.port() == remote.port);
+    match wanted {
+        Port::Same => same,
+        Port::Prefer => same.or_else(|| to_remote().next()),
     }
 }
 
@@ -328,90 +353,6 @@ impl Drop for LocalForwards {
             let _ = thread.join();
         }
     }
-}
-
-/// Listen on this machine's loopback for a forward of `port`: on `port`
-/// itself when no program here serves it, else ([`Port::Prefer`]) on a port
-/// the system picks. `[::1]` joins `127.0.0.1` when the machine has it, so
-/// `localhost` reaches the forward first whichever family a browser tries.
-fn bind_loopback(port: u16, wanted: Port) -> Result<Vec<TcpListener>, EnsureError> {
-    let listen = |err: io::Error| EnsureError::Listen(err.to_string());
-    match bind_same(port) {
-        Ok(same) => return Ok(same),
-        Err(err) if err.kind() != io::ErrorKind::AddrInUse => return Err(listen(err)),
-        Err(_) if wanted == Port::Same => return Err(EnsureError::PortTaken(port)),
-        Err(_) => {}
-    }
-    bind_elsewhere().map_err(listen)
-}
-
-/// Both loopbacks at a port the system picks; `[::1]` is best effort, as a
-/// link that names it needs it and `localhost` does not.
-fn bind_elsewhere() -> io::Result<Vec<TcpListener>> {
-    let v4 = listen_on(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Reuse::No)?;
-    let picked = v4.local_addr()?.port();
-    let mut listeners = vec![v4];
-    if let Ok(v6) = listen_on(SocketAddr::from((Ipv6Addr::LOCALHOST, picked)), Reuse::No) {
-        listeners.push(v6);
-    }
-    Ok(listeners)
-}
-
-/// Both loopbacks at `port`, unless a program here serves it
-/// (`AddrInUse`). An exclusive bind refuses a port anything listens on,
-/// a wildcard listener included, but also one where only the `TIME_WAIT`
-/// connections of a stopped forward linger. Only when nothing answers on
-/// it is it bound again stepping over those, since on macOS that bind
-/// would also stack over a wildcard listener.
-fn bind_same(port: u16) -> io::Result<Vec<TcpListener>> {
-    match bind_both(port, Reuse::No) {
-        Err(err) if err.kind() == io::ErrorKind::AddrInUse => {}
-        bound => return bound,
-    }
-    if served_here(port) {
-        return Err(io::ErrorKind::AddrInUse.into());
-    }
-    bind_both(port, Reuse::TimeWait)
-}
-
-/// Whether a program here answers on `port` at either loopback address.
-fn served_here(port: u16) -> bool {
-    let answers = |addr: SocketAddr| {
-        // Loopback refuses at once; the deadline only bounds a stall.
-        StdTcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
-    };
-    answers(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
-        || answers(SocketAddr::from((Ipv6Addr::LOCALHOST, port)))
-}
-
-fn bind_both(port: u16, reuse: Reuse) -> io::Result<Vec<TcpListener>> {
-    let v4 = listen_on(SocketAddr::from((Ipv4Addr::LOCALHOST, port)), reuse)?;
-    match listen_on(SocketAddr::from((Ipv6Addr::LOCALHOST, port)), reuse) {
-        Ok(v6) => Ok(vec![v4, v6]),
-        // No IPv6 loopback here: nothing can hold the port on it either.
-        Err(err) if err.kind() == io::ErrorKind::AddrNotAvailable => Ok(vec![v4]),
-        Err(err) => Err(err),
-    }
-}
-
-/// Whether a bind may share its port with what lingers there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Reuse {
-    /// Fail while anything holds the port.
-    No,
-    /// `SO_REUSEADDR`: step over `TIME_WAIT` connections.
-    TimeWait,
-}
-
-fn listen_on(addr: SocketAddr, reuse: Reuse) -> io::Result<TcpListener> {
-    let socket = if addr.is_ipv4() {
-        TcpSocket::new_v4()?
-    } else {
-        TcpSocket::new_v6()?
-    };
-    socket.set_reuseaddr(reuse == Reuse::TimeWait)?;
-    socket.bind(addr)?;
-    socket.listen(1024)
 }
 
 /// One forward's listeners. Fields drop in order, so `_closing` tells
@@ -455,8 +396,8 @@ struct Carrier {
 impl Carrier {
     /// Carry every connection the listeners take, until the task is dropped,
     /// which drops every connection still carried.
-    async fn accept(self, mut accepting: Accepting) {
-        let this = Arc::new(self);
+    async fn accept(self: Arc<Self>, mut accepting: Accepting) {
+        let this = self;
         let mut carrying = JoinSet::new();
         loop {
             let accepted = accepting.next().await;
@@ -489,7 +430,7 @@ impl Carrier {
                 return;
             }
         };
-        self.carried();
+        self.forget_failure();
         let mut open = Opened {
             client: &self.client,
             epoch,
@@ -510,7 +451,8 @@ impl Carrier {
         self.said.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn carried(&self) {
+    /// Report the next failure even when it is the last one again.
+    fn forget_failure(&self) {
         *self.said() = None;
     }
 

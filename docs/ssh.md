@@ -211,7 +211,8 @@ or without a desktop.
 
 A `localhost` link from another machine's pane means that machine, and so
 does a sign-in that comes back to a `localhost` port in its `redirect_uri`
-(or `redirect`, `callback`, `return_to` and their `_url` spellings). Rune
+(or `redirect`, `callback`, `return_to`, `next`, `continue`, and their
+`_url` and camelCase spellings). Rune
 forwards the port over its phux connection before opening either one,
 whether the link was asked about, ⌘-clicked, or tapped on a phone. That
 covers `localhost`, `*.localhost` names, `127.0.0.0/8`, `[::1]`, and the

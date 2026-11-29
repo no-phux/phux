@@ -153,6 +153,11 @@ fn a_loopback_port_is_forwarded_reused_and_stopped() {
             local,
             "reused"
         );
+        // A sign-in needs the number itself: the other one is no use to it.
+        assert_eq!(
+            forwards.ensure(port, Port::Same),
+            Err(EnsureError::PortTaken(port))
+        );
         assert_eq!(forwards.list().len(), 1);
         assert_eq!(forwards.list()[0].remote, Remote::loopback(port));
 
@@ -182,6 +187,34 @@ fn a_loopback_port_is_forwarded_reused_and_stopped() {
 // one machine: the server's dial of that port reaches the forward itself.
 // The same-number bind is covered by the unit tests beside the manager,
 // and here by callers that race for an unused port.
+
+#[test]
+fn a_sign_in_gets_the_number_itself_beside_an_earlier_forward_on_another() {
+    run_local(async {
+        let tmp = TempDir::new().unwrap();
+        let socket = tmp.path().join("phux.sock");
+        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
+        let client = connected(&socket, browsing()).await;
+        let forwards = LocalForwards::new(client.clone(), failures().0).unwrap();
+        // A program here held the port when the page was opened...
+        let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = held.local_addr().unwrap().port();
+        let page = forwards.ensure(port, Port::Prefer).unwrap();
+        assert_ne!(page.port(), port);
+        // ...and has let it go when a sign-in needs it.
+        drop(held);
+        let sign_in = forwards.ensure(port, Port::Same).unwrap();
+        assert_eq!(sign_in.port(), port);
+        // The page keeps its forward; later clicks take the number itself.
+        assert_eq!(forwards.list().len(), 2);
+        assert_eq!(forwards.ensure(port, Port::Prefer), Ok(sign_in));
+
+        drop(forwards);
+        client.close();
+        drop(shutdown);
+        server.await.unwrap().unwrap();
+    });
+}
 
 #[test]
 fn callers_asking_for_one_port_at_once_share_one_forward() {
@@ -334,7 +367,8 @@ fn a_viewer_without_input_is_refused_at_its_first_connection_once() {
         let client = connected(&socket, options).await;
         let (report, seen) = failures();
         let forwards = LocalForwards::new(client.clone(), report).unwrap();
-        let local = forwards.ensure(target("dev").await, Port::Prefer).unwrap();
+        let port = target("dev").await;
+        let local = forwards.ensure(port, Port::Prefer).unwrap();
         // A browser's handful of connections, each refused: said once.
         for _ in 0..3 {
             cut(local).await;
@@ -352,6 +386,10 @@ fn a_viewer_without_input_is_refused_at_its_first_connection_once() {
             ),
             "{failures:?}"
         );
+        // Clicked again: the same refusal is news again.
+        assert_eq!(forwards.ensure(port, Port::Prefer), Ok(local));
+        cut(local).await;
+        assert_eq!(seen.lock().unwrap().len(), 2);
 
         drop(forwards);
         client.close();
