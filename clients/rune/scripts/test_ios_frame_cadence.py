@@ -175,6 +175,36 @@ precondition(!expired.claimInput(when: true), "late recovery cannot inject the r
 expired.publish { preconditionFailure("late ready cannot overwrite the failed report") }
 precondition(!expired.claimFailure(), "a later error cannot overwrite the first failure")
 precondition(expired.finished && !expired.injected, "failure is latched")
+// Opening/editing a composer can change readiness after initial input.
+// Never queue Send on an observed closed gate, and never retry once queued.
+var composerStep = QualificationComposerStep.edit
+var composerPresses = 0
+composerStep = composerStep.afterSend(inputReady: false) {
+    composerPresses += 1
+    return true
+}
+precondition(composerStep == .edit && composerPresses == 0,
+    "not-ready composer must wait without dispatch")
+composerStep = composerStep.afterSend(inputReady: true) {
+    composerPresses += 1
+    return false // unavailable control: nothing queued
+}
+precondition(composerStep == .edit && composerPresses == 1)
+composerStep = composerStep.afterSend(inputReady: true) {
+    composerPresses += 1
+    return true
+}
+precondition(composerStep == .receipt && composerPresses == 2)
+for ready in [false, true] {
+    composerStep = composerStep.afterSend(inputReady: ready) {
+        preconditionFailure("an accepted Send must never be queued again")
+    }
+    precondition(composerStep == .receipt && composerPresses == 2)
+}
+let unopenedComposer = QualificationComposerStep.open.afterSend(inputReady: true) {
+    preconditionFailure("an unopened composer cannot queue Send")
+}
+precondition(unopenedComposer == .open)
 // PHUX-834: a drawn frame before the attach is acknowledged types nothing,
 // however long it waits; input_ready alone arms the one-shot.
 var attaching = QualificationProgress()
