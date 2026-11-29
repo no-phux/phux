@@ -1,5 +1,15 @@
 import Foundation
 
+/// The scripted composer advances only after the real native control queues.
+enum QualificationComposerStep: String {
+    case open, edit, receipt
+
+    func afterSend(inputReady: Bool, queue: () -> Bool) -> Self {
+        guard self == .edit, inputReady else { return self }
+        return queue() ? .receipt : .edit
+    }
+}
+
 /// The shipped probe's one-shot input and terminal outcome, independent of UIKit.
 /// A later live connection must not revive a failed qualification.
 struct QualificationProgress {
