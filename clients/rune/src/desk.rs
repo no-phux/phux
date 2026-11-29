@@ -431,7 +431,7 @@ impl Desk {
             | self.tick_fleet()
             | self.pump_link()
             | self.pump_links()
-            | self.pump_forwards(tx)
+            | self.pump_forwards()
             | self.finish_screenshot()
             | self.pump_raw_relaunch()
             | self.pump_settings(tx)

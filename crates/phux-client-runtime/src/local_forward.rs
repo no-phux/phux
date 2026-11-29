@@ -8,20 +8,27 @@
 //! phux connection is down is closed, and the next one is served once it is
 //! back. Dropping the manager stops every forward and closes everything it
 //! carries.
+//!
+//! Nothing is dialed until a connection arrives: the server is never asked
+//! to reach a port just to check it, since a sign-in's one-shot callback
+//! server would take that as its one request. A refusal is reported from the
+//! first connection it stops ([`Report`]).
 
 pub mod link;
 
 use std::fmt;
 use std::io;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream as StdTcpStream, ToSocketAddrs};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::task::Poll;
+use std::time::Duration;
 
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, JoinSet};
 
 pub use self::link::LoopbackLink;
+use crate::control::Status;
 use crate::control::forward::{self, ForwardError};
 use crate::runtime::Client;
 
@@ -66,6 +73,29 @@ pub struct Forward {
     pub remote: Remote,
 }
 
+/// Which local port a loopback forward may take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Port {
+    /// The remote's own number when nothing here serves it, else another.
+    Prefer,
+    /// Only the remote's own number: a sign-in comes back to exactly it.
+    Same,
+}
+
+/// Why [`LocalForwards::ensure`] started nothing.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EnsureError {
+    /// Not connected, or the server does not serve `FORWARD_TCP`.
+    #[error(transparent)]
+    Forward(#[from] ForwardError),
+    /// [`Port::Same`], and a program here already serves that port.
+    #[error("port {0} is in use on this machine")]
+    PortTaken(u16),
+    /// Nothing here could listen.
+    #[error("cannot listen on this machine: {0}")]
+    Listen(String),
+}
+
 /// Where one carried connection failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
@@ -77,8 +107,10 @@ pub enum Stage {
     Relay,
 }
 
-/// A connection a forward could not carry, for whoever is watching. A lost
-/// phux connection is not one: the client's own status says so.
+/// A connection a forward could not carry, for whoever is watching.
+///
+/// A lost phux connection is not one: the client's own status says so. The
+/// same failure again is reported once, until a connection is carried.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
     /// The forward's target.
@@ -91,6 +123,13 @@ pub struct Failure {
 
 /// Hears each [`Failure`], on the forwards' own thread.
 pub type Report = Arc<dyn Fn(Failure) + Send + Sync>;
+
+/// How long a forward waits after its listener fails to accept (out of file
+/// descriptors, say) before trying again.
+const ACCEPT_BACKOFF: Duration = Duration::from_millis(250);
+
+/// How long a stopped forward's listeners may take to close.
+const STOP_DEADLINE: Duration = Duration::from_secs(2);
 
 /// The forwards over one [`Client`], on a thread of their own.
 pub struct LocalForwards {
@@ -110,15 +149,20 @@ impl fmt::Debug for LocalForwards {
     }
 }
 
-/// A forward and the task accepting for it; dropped, it stops.
+/// A forward and the task accepting for it; dropped, it stops, and its
+/// listeners are closed by the time the drop returns.
 struct Running {
     forward: Forward,
     accepting: AbortHandle,
+    /// Disconnects once the task, and with it every listener, is gone.
+    closed: mpsc::Receiver<()>,
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
         self.accepting.abort();
+        // Wakes when the sender drops, which is after the listeners do.
+        let _ = self.closed.recv_timeout(STOP_DEADLINE);
     }
 }
 
@@ -152,57 +196,50 @@ impl LocalForwards {
     }
 
     /// Forward `port` on the server's loopback, and say where it listens
-    /// here: the same port when it is free on this machine's loopback (a
-    /// sign-in that comes back to it, or a page that calls a fixed port,
-    /// needs that), another one otherwise. A forward already running for it
-    /// is reused.
+    /// here. A forward already running for it is reused. Otherwise the port
+    /// is the same number when no program here serves it on either loopback
+    /// (a sign-in that comes back to it, or a page that calls a fixed port,
+    /// needs that); with [`Port::Prefer`] another one when one does.
     ///
-    /// The server is asked first, so a refusal (no `FORWARD_TCP`, no
-    /// `input@global`, nothing listening there) is this call's error rather
-    /// than a page that never loads.
+    /// Callers are served one at a time, so two asking for one port at once
+    /// share one forward.
     ///
     /// # Errors
-    /// The server's refusal, or [`ForwardError::Local`] when nothing here can
-    /// listen.
-    pub async fn ensure(&self, port: u16) -> Result<SocketAddr, ForwardError> {
+    /// Not connected, no `FORWARD_TCP`, [`EnsureError::PortTaken`] for
+    /// [`Port::Same`], or nothing here can listen.
+    pub fn ensure(&self, port: u16, wanted: Port) -> Result<SocketAddr, EnsureError> {
         let remote = Remote::loopback(port);
-        let probe = forward::open(&self.client, &remote.host, port).await?;
-        // Nobody waits for the answer.
-        let _ = self
-            .client
-            .with_control(|control| control.forward_close(probe));
-        self.reuse_or_start(remote)
-            .map_err(|err| ForwardError::Local(err.to_string()))
-    }
-
-    /// The forward to `remote` on this machine's loopback, started unless
-    /// one runs. Two callers racing to start one end up sharing the first.
-    fn reuse_or_start(&self, remote: Remote) -> io::Result<SocketAddr> {
-        if let Some(local) = self.running_to(&remote) {
-            return Ok(local);
-        }
-        let listeners = {
-            let _runtime = self.handle.enter();
-            bind_loopback(remote.port)?
-        };
         let mut running = self.lock();
         if let Some(found) = running.iter().find(|r| r.forward.remote == remote) {
-            // The other caller won; these listeners close unused.
             return Ok(found.forward.local);
         }
-        let started = self.start(listeners, remote)?;
+        self.servable()?;
+        let listeners = {
+            let _runtime = self.handle.enter();
+            bind_loopback(port, wanted)?
+        };
+        let started = self
+            .start(listeners, remote)
+            .map_err(|err| EnsureError::Listen(err.to_string()))?;
         let local = started.forward.local;
         running.push(started);
         drop(running);
         Ok(local)
     }
 
-    fn running_to(&self, remote: &Remote) -> Option<SocketAddr> {
-        let running = self.lock();
-        running
-            .iter()
-            .find(|r| r.forward.remote == *remote)
-            .map(|r| r.forward.local)
+    /// Whether a connection carried now could be: connected, to a server
+    /// that serves `FORWARD_TCP`.
+    fn servable(&self) -> Result<(), ForwardError> {
+        if self.client.status() != Status::Attached {
+            return Err(ForwardError::NotConnected);
+        }
+        if !self
+            .client
+            .with_control(|control| control.forward_supported())
+        {
+            return Err(ForwardError::Unsupported);
+        }
+        Ok(())
     }
 
     /// Listen on `bind` and carry each connection to `remote`, as
@@ -229,18 +266,23 @@ impl LocalForwards {
         self.lock().iter().map(|r| r.forward.clone()).collect()
     }
 
-    /// Stop the forward listening on `local`, closing what it carries.
-    /// False when none does.
+    /// Stop the forward listening on `local`, closing what it carries; its
+    /// port is free again when this returns. False when none listens there.
     pub fn close(&self, local: SocketAddr) -> bool {
         let mut running = self.lock();
-        let before = running.len();
-        running.retain(|r| r.forward.local != local);
-        running.len() != before
+        let Some(at) = running.iter().position(|r| r.forward.local == local) else {
+            return false;
+        };
+        let stopped = running.remove(at);
+        drop(running);
+        drop(stopped);
+        true
     }
 
     /// Stop every forward.
     pub fn close_all(&self) {
-        self.lock().clear();
+        let stopped = std::mem::take(&mut *self.lock());
+        drop(stopped);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<Running>> {
@@ -258,11 +300,19 @@ impl LocalForwards {
             client: self.client.clone(),
             remote: remote.clone(),
             report: Arc::clone(&self.report),
+            said: Mutex::new(None),
         };
-        let accepting = self.handle.spawn(carrier.accept(listeners)).abort_handle();
+        let (closing, closed) = mpsc::channel();
+        let accepting = Accepting {
+            listeners,
+            next: 0,
+            _closing: closing,
+        };
+        let accepting = self.handle.spawn(carrier.accept(accepting)).abort_handle();
         Ok(Running {
             forward: Forward { local, remote },
             accepting,
+            closed,
         })
     }
 }
@@ -280,27 +330,63 @@ impl Drop for LocalForwards {
     }
 }
 
-/// Listen on this machine's loopback at `port` when nothing here holds it on
-/// either family, else on a port the system picks. `[::1]` joins `127.0.0.1`
-/// when the machine has it, so `localhost` reaches the forward first
-/// whichever family a browser tries.
-fn bind_loopback(port: u16) -> io::Result<Vec<TcpListener>> {
-    if let Ok(same) = bind_both(port) {
-        return Ok(same);
+/// Listen on this machine's loopback for a forward of `port`: on `port`
+/// itself when no program here serves it, else ([`Port::Prefer`]) on a port
+/// the system picks. `[::1]` joins `127.0.0.1` when the machine has it, so
+/// `localhost` reaches the forward first whichever family a browser tries.
+fn bind_loopback(port: u16, wanted: Port) -> Result<Vec<TcpListener>, EnsureError> {
+    let listen = |err: io::Error| EnsureError::Listen(err.to_string());
+    match bind_same(port) {
+        Ok(same) => return Ok(same),
+        Err(err) if err.kind() != io::ErrorKind::AddrInUse => return Err(listen(err)),
+        Err(_) if wanted == Port::Same => return Err(EnsureError::PortTaken(port)),
+        Err(_) => {}
     }
-    let v4 = listen_exclusive(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))?;
+    bind_elsewhere().map_err(listen)
+}
+
+/// Both loopbacks at a port the system picks; `[::1]` is best effort, as a
+/// link that names it needs it and `localhost` does not.
+fn bind_elsewhere() -> io::Result<Vec<TcpListener>> {
+    let v4 = listen_on(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)), Reuse::No)?;
     let picked = v4.local_addr()?.port();
     let mut listeners = vec![v4];
-    // Best effort: a link that names `[::1]` needs it, `localhost` does not.
-    if let Ok(v6) = listen_exclusive(SocketAddr::from((Ipv6Addr::LOCALHOST, picked))) {
+    if let Ok(v6) = listen_on(SocketAddr::from((Ipv6Addr::LOCALHOST, picked)), Reuse::No) {
         listeners.push(v6);
     }
     Ok(listeners)
 }
 
-fn bind_both(port: u16) -> io::Result<Vec<TcpListener>> {
-    let v4 = listen_exclusive(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))?;
-    match listen_exclusive(SocketAddr::from((Ipv6Addr::LOCALHOST, port))) {
+/// Both loopbacks at `port`, unless a program here serves it
+/// (`AddrInUse`). An exclusive bind refuses a port anything listens on,
+/// a wildcard listener included, but also one where only the `TIME_WAIT`
+/// connections of a stopped forward linger. Only when nothing answers on
+/// it is it bound again stepping over those, since on macOS that bind
+/// would also stack over a wildcard listener.
+fn bind_same(port: u16) -> io::Result<Vec<TcpListener>> {
+    match bind_both(port, Reuse::No) {
+        Err(err) if err.kind() == io::ErrorKind::AddrInUse => {}
+        bound => return bound,
+    }
+    if served_here(port) {
+        return Err(io::ErrorKind::AddrInUse.into());
+    }
+    bind_both(port, Reuse::TimeWait)
+}
+
+/// Whether a program here answers on `port` at either loopback address.
+fn served_here(port: u16) -> bool {
+    let answers = |addr: SocketAddr| {
+        // Loopback refuses at once; the deadline only bounds a stall.
+        StdTcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok()
+    };
+    answers(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
+        || answers(SocketAddr::from((Ipv6Addr::LOCALHOST, port)))
+}
+
+fn bind_both(port: u16, reuse: Reuse) -> io::Result<Vec<TcpListener>> {
+    let v4 = listen_on(SocketAddr::from((Ipv4Addr::LOCALHOST, port)), reuse)?;
+    match listen_on(SocketAddr::from((Ipv6Addr::LOCALHOST, port)), reuse) {
         Ok(v6) => Ok(vec![v4, v6]),
         // No IPv6 loopback here: nothing can hold the port on it either.
         Err(err) if err.kind() == io::ErrorKind::AddrNotAvailable => Ok(vec![v4]),
@@ -308,18 +394,53 @@ fn bind_both(port: u16) -> io::Result<Vec<TcpListener>> {
     }
 }
 
-/// A listener on `addr` that fails while anything here listens on its port,
-/// a wildcard listener included: without `SO_REUSEADDR`, so a forward never
-/// takes over a port a local program serves.
-fn listen_exclusive(addr: SocketAddr) -> io::Result<TcpListener> {
+/// Whether a bind may share its port with what lingers there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reuse {
+    /// Fail while anything holds the port.
+    No,
+    /// `SO_REUSEADDR`: step over `TIME_WAIT` connections.
+    TimeWait,
+}
+
+fn listen_on(addr: SocketAddr, reuse: Reuse) -> io::Result<TcpListener> {
     let socket = if addr.is_ipv4() {
         TcpSocket::new_v4()?
     } else {
         TcpSocket::new_v6()?
     };
-    socket.set_reuseaddr(false)?;
+    socket.set_reuseaddr(reuse == Reuse::TimeWait)?;
     socket.bind(addr)?;
     socket.listen(1024)
+}
+
+/// One forward's listeners. Fields drop in order, so `_closing` tells
+/// [`Running`] only once every listener is closed.
+struct Accepting {
+    listeners: Vec<TcpListener>,
+    /// The listener asked first next time, so none starves the others.
+    next: usize,
+    _closing: mpsc::Sender<()>,
+}
+
+impl Accepting {
+    async fn next(&mut self) -> io::Result<TcpStream> {
+        let count = self.listeners.len();
+        let start = self.next;
+        let accepted = std::future::poll_fn(|cx| {
+            (0..count)
+                .map(|offset| (start + offset) % count)
+                .find_map(|at| match self.listeners[at].poll_accept(cx) {
+                    Poll::Ready(accepted) => Some((at, accepted)),
+                    Poll::Pending => None,
+                })
+                .map_or(Poll::Pending, Poll::Ready)
+        })
+        .await;
+        let (at, accepted) = accepted;
+        self.next = (at + 1) % count;
+        accepted.map(|(stream, _)| stream)
+    }
 }
 
 /// What one forward's connections are carried with.
@@ -327,31 +448,28 @@ struct Carrier {
     client: Client,
     remote: Remote,
     report: Report,
+    /// The failure last reported, until a connection is carried.
+    said: Mutex<Option<(Stage, ForwardError)>>,
 }
 
 impl Carrier {
     /// Carry every connection the listeners take, until the task is dropped,
     /// which drops every connection still carried.
-    async fn accept(self, listeners: Vec<TcpListener>) {
+    async fn accept(self, mut accepting: Accepting) {
         let this = Arc::new(self);
         let mut carrying = JoinSet::new();
         loop {
-            let accepted = std::future::poll_fn(|cx| {
-                listeners
-                    .iter()
-                    .find_map(|listener| match listener.poll_accept(cx) {
-                        Poll::Ready(accepted) => Some(accepted),
-                        Poll::Pending => None,
-                    })
-                    .map_or(Poll::Pending, Poll::Ready)
-            })
-            .await;
+            let accepted = accepting.next().await;
             while carrying.try_join_next().is_some() {}
             match accepted {
-                Ok((local, _)) => {
+                Ok(local) => {
                     carrying.spawn(Arc::clone(&this).carry(local));
                 }
-                Err(err) => this.failed(Stage::Accept, ForwardError::Local(err.to_string())),
+                Err(err) => {
+                    this.failed(Stage::Accept, ForwardError::Local(err.to_string()));
+                    // A full descriptor table fails every accept at once.
+                    tokio::time::sleep(ACCEPT_BACKOFF).await;
+                }
             }
         }
     }
@@ -371,6 +489,7 @@ impl Carrier {
                 return;
             }
         };
+        self.carried();
         let mut open = Opened {
             client: &self.client,
             epoch,
@@ -387,12 +506,30 @@ impl Carrier {
         }
     }
 
+    fn said(&self) -> std::sync::MutexGuard<'_, Option<(Stage, ForwardError)>> {
+        self.said.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn carried(&self) {
+        *self.said() = None;
+    }
+
+    /// Report a failure, unless it is the one last reported: a browser
+    /// opens several connections at once, and each meets the same refusal.
     fn failed(&self, stage: Stage, error: ForwardError) {
-        (self.report)(Failure {
-            remote: self.remote.clone(),
-            stage,
-            error,
-        });
+        let fresh = {
+            let mut said = self.said();
+            let fresh = said.as_ref() != Some(&(stage, error.clone()));
+            *said = Some((stage, error.clone()));
+            fresh
+        };
+        if fresh {
+            (self.report)(Failure {
+                remote: self.remote.clone(),
+                stage,
+                error,
+            });
+        }
     }
 }
 
@@ -428,60 +565,4 @@ impl Drop for Opened<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, reason = "test assertions")]
-
-    use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
-
-    use super::bind_loopback;
-
-    /// A port nothing here holds, as far as anyone can know.
-    fn free_port() -> u16 {
-        std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port()
-    }
-
-    fn bound(port: u16) -> Vec<SocketAddr> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let _context = runtime.enter();
-        let listeners = bind_loopback(port).unwrap();
-        listeners.iter().map(|l| l.local_addr().unwrap()).collect()
-    }
-
-    #[test]
-    fn a_free_port_is_kept_on_both_loopbacks() {
-        let port = free_port();
-        let bound = bound(port);
-        assert_eq!(bound[0], SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
-        assert!(bound.iter().all(|addr| addr.port() == port), "{bound:?}");
-    }
-
-    #[test]
-    fn a_port_anything_here_holds_is_left_to_it() {
-        // Each way a local program can hold it: either loopback, or every
-        // address.
-        let holders: [SocketAddr; 3] = [
-            (Ipv4Addr::LOCALHOST, 0).into(),
-            (Ipv6Addr::LOCALHOST, 0).into(),
-            (Ipv4Addr::UNSPECIFIED, 0).into(),
-        ];
-        for holder in holders {
-            let Ok(held) = std::net::TcpListener::bind(holder) else {
-                continue; // no IPv6 loopback on this machine
-            };
-            let port = held.local_addr().unwrap().port();
-            let bound = bound(port);
-            assert!(bound[0].ip().is_loopback(), "{bound:?}");
-            assert!(
-                bound.iter().all(|addr| addr.port() != port),
-                "{holder}: {bound:?}"
-            );
-        }
-    }
-}
+mod tests;

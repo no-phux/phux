@@ -101,11 +101,10 @@ impl Desk {
         else {
             return;
         };
-        if let Some(open) = asked.forwards() {
-            self.forward_then(open, Some((asked.terminal, asked.id)));
-            return;
-        }
-        let opened = tx.open_url(asked.link.as_str()).is_ok();
+        let opened = match asked.forwards() {
+            Some(open) => self.forward_then(&asked.terminal, &open, tx),
+            None => tx.open_url(asked.link.as_str()).is_ok(),
+        };
         self.answer_open_url(&asked.terminal, asked.id, opened);
     }
 
@@ -280,8 +279,6 @@ mod tests {
                 Some(true)
             );
             assert_eq!(d.pending, None);
-            assert!(answers(d).is_empty(), "the forward answers");
-            d.settle_next_forward(tx);
             assert_eq!(answers(d), [false]);
             let notice = d.notice.as_ref().map(|notice| notice.text.clone());
             assert!(

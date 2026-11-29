@@ -210,23 +210,32 @@ from a phone, or from a terminal UI that itself runs over SSH, in a phux pane,
 or without a desktop.
 
 A `localhost` link from another machine's pane means that machine, and so
-does a sign-in that comes back to a `localhost` port. Rune forwards the port
-over its phux connection before opening either one, whether the link was
-asked about, ⌘-clicked, or tapped on a phone. That covers `localhost`,
-`*.localhost` names, `127.0.0.0/8`, `[::1]`, and the `0.0.0.0` and `[::]`
-that dev servers print, over `http` and `https` with no user name. The
-forward listens on `127.0.0.1` and `[::1]` here at the same port when
-nothing on this machine holds it, which a sign-in's return needs, and on
-another port otherwise. The link then opens with only its port changed (a
-wildcard address opens as `localhost`). The next click reuses the forward.
-Running forwards are listed in the palette, where each can be stopped, and
-all of them stop when the window leaves that machine. The iOS app opens a
-forwarded page in its own browser, because iOS suspends an app that the
-system browser covers, and the forward with it.
+does a sign-in that comes back to a `localhost` port in its `redirect_uri`
+(or `redirect`, `callback`, `return_to` and their `_url` spellings). Rune
+forwards the port over its phux connection before opening either one,
+whether the link was asked about, ⌘-clicked, or tapped on a phone. That
+covers `localhost`, `*.localhost` names, `127.0.0.0/8`, `[::1]`, and the
+`0.0.0.0` and `[::]` that dev servers print, over `http` and `https` with no
+user name.
 
-A forward needs a server with `[forward] tcp` and `input@global`; nothing
-opens if the server refuses, or if nothing listens on that port, and a notice
-says why. A pane on a linked machine can't be forwarded, so its `localhost`
+The forward listens on `127.0.0.1` and `[::1]` here at the same port when no
+program on this machine serves it, and on another port otherwise; a
+sign-in's return needs the same port, so a sign-in whose port is taken here
+says so instead of opening. The link opens with only its port changed (a
+wildcard address opens as `localhost`, another `127.x.y.z` as `127.0.0.1`).
+The next click reuses the forward. Running forwards are listed in the
+palette, where each can be stopped, and all of them stop when the window
+leaves that machine. On macOS a program started here on the same port
+afterwards, listening on every address, does not get its loopback
+connections while the forward runs; stop the forward in the palette. The iOS
+app opens a forwarded page in its own browser, because iOS suspends an app
+that the system browser covers, and the forward with it.
+
+A forward needs a server with `[forward] tcp`, and each connection needs
+`input@global` there. Nothing is dialed until the page connects (a sign-in's
+callback server answers once), so a refusal, or nothing listening there, is
+said in a notice when the first connection fails, once until one gets
+through. A pane on a linked machine can't be forwarded, so its `localhost`
 links don't open. The terminal UI shows the `phux forward -L` command to run
 first instead.
 

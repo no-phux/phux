@@ -38,12 +38,20 @@ impl LoopbackLink {
         Some(Self { url, port })
     }
 
-    /// The loopback link a sign-in at `raw` comes back to: the first query
-    /// value that is itself one, with its port written out.
+    /// The loopback link a sign-in at `raw` comes back to: the first
+    /// redirect parameter ([`REDIRECTS`]) that is one, with its port written
+    /// out. Any other query value is the page's business: `?q=` naming a
+    /// local database is not a way back.
     #[must_use]
     pub fn callback_in(raw: &str) -> Option<Self> {
         let url = Url::parse(raw).ok()?;
-        url.query_pairs().find_map(|(_, value)| {
+        url.query_pairs().find_map(|(name, value)| {
+            if !REDIRECTS
+                .iter()
+                .any(|known| name.eq_ignore_ascii_case(known))
+            {
+                return None;
+            }
             let back = Url::parse(&value).ok()?;
             back.port()?;
             Self::from_url(back)
@@ -65,20 +73,16 @@ impl LoopbackLink {
 
     /// The link to open here once the port is forwarded to `local_port`:
     /// the same link with only the port changed, so a `*.localhost` name
-    /// still reaches the dev server in the browser's `Host` header. A
-    /// wildcard address is opened as `localhost`: browsers refuse to
-    /// navigate to `0.0.0.0` or `[::]`.
+    /// still reaches the dev server in the browser's `Host` header. Only
+    /// the host the forward does not listen on changes: a wildcard address
+    /// opens as `localhost` (browsers refuse to navigate to `0.0.0.0` or
+    /// `[::]`), and another `127.x.y.z` as `127.0.0.1`.
     #[must_use]
     pub fn opened_at(&self, local_port: u16) -> String {
         let mut url = self.url.clone();
-        let wildcard = match url.host() {
-            Some(Host::Ipv4(ip)) => ip.is_unspecified(),
-            Some(Host::Ipv6(ip)) => ip.is_unspecified(),
-            _ => false,
-        };
-        if wildcard {
-            // A web URL always takes a domain host.
-            let _ = url.set_host(Some("localhost"));
+        if let Some(host) = url.host().and_then(|host| reachable(&host)) {
+            // A web URL always takes a domain or address host.
+            let _ = url.set_host(Some(host));
         }
         if local_port != self.port {
             // Only a URL with no host refuses a port, and this one has one.
@@ -87,6 +91,30 @@ impl LoopbackLink {
         url.into()
     }
 }
+
+/// The host to open instead of `host`, when the forward does not listen on
+/// it.
+fn reachable(host: &Host<&str>) -> Option<&'static str> {
+    match host {
+        Host::Ipv4(ip) if ip.is_unspecified() => Some("localhost"),
+        Host::Ipv6(ip) if ip.is_unspecified() => Some("localhost"),
+        Host::Ipv4(ip) if *ip != Ipv4Addr::LOCALHOST => Some("127.0.0.1"),
+        _ => None,
+    }
+}
+
+/// The query parameters sign-ins name their way back in: OAuth's
+/// `redirect_uri` and the spellings CLIs and identity providers use beside it.
+pub const REDIRECTS: &[&str] = &[
+    "redirect_uri",
+    "redirect_url",
+    "redirect",
+    "redirect_to",
+    "callback",
+    "callback_url",
+    "return_to",
+    "return_url",
+];
 
 /// Whether `host` is the machine that names it.
 fn loopback(host: &Host<&str>) -> bool {
@@ -184,6 +212,11 @@ mod tests {
         );
         assert_eq!(at("http://0.0.0.0:8000/x", 8000), "http://localhost:8000/x");
         assert_eq!(at("http://[::]:8000/", 9000), "http://localhost:9000/");
+        // The forward listens on 127.0.0.1, not the rest of 127/8.
+        assert_eq!(
+            at("http://127.1.2.3:8000/x", 8000),
+            "http://127.0.0.1:8000/x"
+        );
     }
 
     #[test]
@@ -194,17 +227,35 @@ mod tests {
             Some(8085)
         );
         assert_eq!(
-            back("https://id.example/?r=http://127.0.0.1:1455/cb"),
+            back("https://id.example/?redirect=http://127.0.0.1:1455/cb"),
             Some(1455)
         );
-        assert_eq!(back("https://id.example/?r=http://[::1]:9/cb"), Some(9));
         assert_eq!(
-            back("https://id.example/?r=http://app.localhost:7/"),
+            back("https://id.example/?Callback=http://[::1]:9/cb"),
+            Some(9)
+        );
+        assert_eq!(
+            back("https://id.example/?return_to=http://app.localhost:7/"),
             Some(7)
         );
-        assert_eq!(back("https://id.example/?r=https://a.example:8085/"), None);
-        assert_eq!(back("https://id.example/?r=http://localhost/"), None);
-        assert_eq!(back("https://id.example/?r=http://me@localhost:9/"), None);
+        assert_eq!(
+            back("https://id.example/?redirect_uri=https://a.example:8085/"),
+            None
+        );
+        assert_eq!(
+            back("https://id.example/?redirect_uri=http://localhost/"),
+            None
+        );
+        assert_eq!(
+            back("https://id.example/?redirect_uri=http://me@localhost:9/"),
+            None
+        );
+        // Only a way back counts: a local database in a search is not one.
+        assert_eq!(
+            back("https://search.example/?q=http://localhost:6379"),
+            None
+        );
+        assert_eq!(back("https://id.example/?r=http://127.0.0.1:1455/cb"), None);
         assert_eq!(back("http://localhost:3000/"), None);
     }
 }

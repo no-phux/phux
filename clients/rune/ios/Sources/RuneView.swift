@@ -297,9 +297,13 @@ final class RuneView: UIView {
 
     /// A link Rune forwarded from the computer, in the app's own browser:
     /// the system one would background the app, and iOS would then suspend
-    /// the forward serving the page.
+    /// the forward serving the page. With nothing to present over, the
+    /// system browser still beats not opening it at all.
     private func browse(_ url: URL) {
-        guard var top = window?.rootViewController else { return }
+        guard var top = window?.rootViewController else {
+            UIApplication.shared.open(url)
+            return
+        }
         while let next = top.presentedViewController { top = next }
         let browser = SFSafariViewController(url: url)
         browser.dismissButtonStyle = .done

@@ -1,7 +1,8 @@
 //! `LocalForwards` against a real server over a Unix socket: a loopback port
-//! is forwarded and reused, a taken port falls back to another, a refusal is
-//! the call's error, a forward stops on `close` and on drop, and listeners
-//! serve again after a reconnect.
+//! is forwarded on its own number when nothing here serves it and on another
+//! when something does, reused, shared by concurrent callers, stopped on
+//! `close` and on drop, and served again after a reconnect. A refusal is
+//! reported from the first connection it stops, once.
 
 #![allow(clippy::expect_used, reason = "test assertions")]
 #![allow(clippy::unwrap_used, reason = "test assertions")]
@@ -13,11 +14,13 @@ use std::time::Duration;
 
 use phux_client_runtime::control::forward::ForwardError;
 use phux_client_runtime::control::{ControlOptions, Status};
-use phux_client_runtime::local_forward::{Failure, LocalForwards, Remote, Report};
+use phux_client_runtime::local_forward::{
+    EnsureError, Failure, LocalForwards, Port, Remote, Report, Stage,
+};
 use phux_client_runtime::reconnect::Ladder;
 use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime, Target};
 use phux_protocol::wire::frame::{AttachTarget, ErrorCode};
-use phux_server_testkit::{eventually_async, run_local, spawn_server, spawn_server_with};
+use phux_server_testkit::{eventually, run_local, spawn_server, spawn_server_with};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -38,7 +41,7 @@ fn browsing() -> ClientOptions {
 }
 
 async fn wait_for_status(client: &Client, status: Status) {
-    phux_server_testkit::eventually(
+    eventually(
         &format!("status {status:?}"),
         Duration::from_secs(20),
         Duration::from_millis(10),
@@ -64,6 +67,15 @@ async fn target(name: &'static str) -> u16 {
     port
 }
 
+/// A port nothing here listens on, as the system just handed it out.
+fn unused_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
 /// What `local` answers a connection with, and its echo of `ping`.
 async fn exchange(local: SocketAddr, greeting: &str) -> String {
     let mut stream = TcpStream::connect(local).await.unwrap();
@@ -77,26 +89,40 @@ async fn exchange(local: SocketAddr, greeting: &str) -> String {
     String::from_utf8(got).unwrap()
 }
 
-/// Whether nothing listens on `local` any more.
-async fn refused(local: SocketAddr) -> Option<()> {
-    TcpStream::connect(local).await.is_err().then_some(())
+/// A connection to `local` ends without a byte.
+async fn cut(local: SocketAddr) {
+    let mut stream = TcpStream::connect(local).await.unwrap();
+    let mut nothing = Vec::new();
+    let ended = tokio::time::timeout(Duration::from_secs(10), stream.read_to_end(&mut nothing));
+    assert!(matches!(ended.await, Ok(Ok(0) | Err(_))));
 }
 
-async fn eventually_refused(local: SocketAddr) {
-    eventually_async(
-        "the forward stopped",
-        Duration::from_secs(10),
-        Duration::from_millis(10),
-        || refused(local),
-    )
-    .await;
-}
+type Seen = Arc<Mutex<Vec<Failure>>>;
 
-fn failures() -> (Report, Arc<Mutex<Vec<Failure>>>) {
+fn failures() -> (Report, Seen) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&seen);
     let report: Report = Arc::new(move |failure| sink.lock().unwrap().push(failure));
     (report, seen)
+}
+
+async fn reported(seen: &Seen) -> Vec<Failure> {
+    eventually(
+        "a failure report",
+        Duration::from_secs(10),
+        Duration::from_millis(10),
+        || {
+            let seen = seen.lock().unwrap();
+            (!seen.is_empty()).then(|| seen.clone())
+        },
+    )
+    .await
+}
+
+async fn connected(socket: &std::path::Path, options: ClientOptions) -> Client {
+    let client = Runtime::connect(Target::uds(socket), options).unwrap();
+    wait_for_status(&client, Status::Attached).await;
+    client
 }
 
 #[test]
@@ -105,41 +131,41 @@ fn a_loopback_port_is_forwarded_reused_and_stopped() {
         let tmp = TempDir::new().unwrap();
         let socket = tmp.path().join("phux.sock");
         let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let client = Runtime::connect(Target::uds(&socket), browsing()).unwrap();
-        wait_for_status(&client, Status::Attached).await;
+        let client = connected(&socket, browsing()).await;
         let (report, seen) = failures();
         let forwards = LocalForwards::new(client.clone(), report).unwrap();
 
         // The server and this test share a machine, so the target's own
-        // port is taken here: the forward listens on another one.
+        // port is served here: the forward takes another, unless it must
+        // be the same.
         let port = target("dev").await;
-        let local = forwards.ensure(port).await.unwrap();
+        assert_eq!(
+            forwards.ensure(port, Port::Same),
+            Err(EnsureError::PortTaken(port))
+        );
+        assert!(forwards.list().is_empty(), "nothing started for a clash");
+        let local = forwards.ensure(port, Port::Prefer).unwrap();
         assert!(local.ip().is_loopback(), "{local}");
         assert_ne!(local.port(), port);
         assert_eq!(exchange(local, "dev").await, "dev");
-        assert_eq!(forwards.ensure(port).await.unwrap(), local, "reused");
+        assert_eq!(
+            forwards.ensure(port, Port::Prefer).unwrap(),
+            local,
+            "reused"
+        );
         assert_eq!(forwards.list().len(), 1);
         assert_eq!(forwards.list()[0].remote, Remote::loopback(port));
 
-        // Nothing listens there: said by the call, nothing starts.
-        let dead = {
-            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            listener.local_addr().unwrap().port()
-        };
-        let err = forwards.ensure(dead).await.unwrap_err();
-        assert!(matches!(err, ForwardError::Refused { .. }), "{err:?}");
-        assert_eq!(forwards.list().len(), 1);
-
-        // A second forward, then close each way.
-        let other = forwards.ensure(target("api").await).await.unwrap();
+        let other = forwards.ensure(target("api").await, Port::Prefer).unwrap();
         assert_eq!(exchange(other, "api").await, "api");
         assert!(forwards.close(local));
         assert!(!forwards.close(local), "once");
-        eventually_refused(local).await;
+        // Closed by the time close returns.
+        assert!(TcpStream::connect(local).await.is_err());
         assert_eq!(exchange(other, "api").await, "api", "the other still runs");
         forwards.close_all();
         assert!(forwards.list().is_empty());
-        eventually_refused(other).await;
+        assert!(TcpStream::connect(other).await.is_err());
         assert!(
             seen.lock().unwrap().is_empty(),
             "{:?}",
@@ -152,16 +178,55 @@ fn a_loopback_port_is_forwarded_reused_and_stopped() {
     });
 }
 
+// A forward that keeps a port's own number cannot be carried end to end on
+// one machine: the server's dial of that port reaches the forward itself.
+// The same-number bind is covered by the unit tests beside the manager,
+// and here by callers that race for an unused port.
+
+#[test]
+fn callers_asking_for_one_port_at_once_share_one_forward() {
+    run_local(async {
+        let tmp = TempDir::new().unwrap();
+        let socket = tmp.path().join("phux.sock");
+        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
+        let client = connected(&socket, browsing()).await;
+        let forwards = Arc::new(LocalForwards::new(client.clone(), failures().0).unwrap());
+        let port = unused_port();
+        // Every racer is running before any asks: a double tap, four times.
+        let start = Arc::new(std::sync::Barrier::new(4));
+        #[allow(
+            clippy::needless_collect,
+            reason = "all four must be started before the first is joined"
+        )]
+        let racers: Vec<_> = (0..4)
+            .map(|_| {
+                let (forwards, start) = (Arc::clone(&forwards), Arc::clone(&start));
+                std::thread::spawn(move || {
+                    start.wait();
+                    forwards.ensure(port, Port::Prefer).unwrap()
+                })
+            })
+            .collect();
+        let got: Vec<SocketAddr> = racers.into_iter().map(|r| r.join().unwrap()).collect();
+        assert!(got.iter().all(|addr| addr.port() == port), "{got:?}");
+        assert_eq!(forwards.list().len(), 1);
+
+        drop(forwards);
+        client.close();
+        drop(shutdown);
+        server.await.unwrap().unwrap();
+    });
+}
+
 #[test]
 fn dropping_the_forwards_stops_them_and_closes_what_they_carry() {
     run_local(async {
         let tmp = TempDir::new().unwrap();
         let socket = tmp.path().join("phux.sock");
         let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let client = Runtime::connect(Target::uds(&socket), browsing()).unwrap();
-        wait_for_status(&client, Status::Attached).await;
+        let client = connected(&socket, browsing()).await;
         let forwards = LocalForwards::new(client.clone(), failures().0).unwrap();
-        let local = forwards.ensure(target("dev").await).await.unwrap();
+        let local = forwards.ensure(target("dev").await, Port::Prefer).unwrap();
         let mut carried = TcpStream::connect(local).await.unwrap();
         let mut greeting = [0; 3];
         carried.read_exact(&mut greeting).await.unwrap();
@@ -169,7 +234,7 @@ fn dropping_the_forwards_stops_them_and_closes_what_they_carry() {
         drop(forwards);
         // Its thread is joined: nothing listens, and the carried connection
         // ends rather than hanging.
-        assert!(refused(local).await.is_some());
+        assert!(TcpStream::connect(local).await.is_err());
         let mut rest = Vec::new();
         let ended = tokio::time::timeout(Duration::from_secs(10), carried.read_to_end(&mut rest));
         assert!(matches!(ended.await, Ok(Ok(0) | Err(_))));
@@ -186,8 +251,7 @@ fn a_listener_outlives_a_reconnect_and_serves_again() {
         let tmp = TempDir::new().unwrap();
         let socket = tmp.path().join("phux.sock");
         let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let client = Runtime::connect(Target::uds(&socket), browsing()).unwrap();
-        wait_for_status(&client, Status::Attached).await;
+        let client = connected(&socket, browsing()).await;
         let (report, seen) = failures();
         let forwards = LocalForwards::new(client.clone(), report).unwrap();
         let port = target("dev").await;
@@ -202,10 +266,14 @@ fn a_listener_outlives_a_reconnect_and_serves_again() {
         server.await.unwrap().unwrap();
         wait_for_status(&client, Status::Connecting).await;
         // Down: a connection is closed, and the outage is not a failure.
-        let mut early = TcpStream::connect(local).await.unwrap();
-        let mut nothing = Vec::new();
-        let cut = tokio::time::timeout(Duration::from_secs(10), early.read_to_end(&mut nothing));
-        assert!(matches!(cut.await, Ok(Ok(0) | Err(_))));
+        cut(local).await;
+        // A running forward is still reused; a new one waits for the
+        // connection.
+        assert_eq!(forwards.ensure(port, Port::Prefer), Ok(local));
+        assert_eq!(
+            forwards.ensure(unused_port(), Port::Prefer),
+            Err(EnsureError::Forward(ForwardError::NotConnected))
+        );
 
         let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
         wait_for_status(&client, Status::Attached).await;
@@ -224,18 +292,17 @@ fn a_listener_outlives_a_reconnect_and_serves_again() {
 }
 
 #[test]
-fn a_server_that_does_not_forward_is_the_calls_error() {
+fn a_server_that_does_not_forward_starts_nothing() {
     run_local(async {
         let tmp = TempDir::new().unwrap();
         let socket = tmp.path().join("phux.sock");
         let (shutdown, server) = spawn_server_with(socket.clone(), Some("main"), |config| {
             config.forward.tcp = false;
         });
-        let client = Runtime::connect(Target::uds(&socket), browsing()).unwrap();
-        wait_for_status(&client, Status::Attached).await;
+        let client = connected(&socket, browsing()).await;
         let forwards = LocalForwards::new(client.clone(), failures().0).unwrap();
-        let err = forwards.ensure(target("dev").await).await.unwrap_err();
-        assert_eq!(err, ForwardError::Unsupported);
+        let err = forwards.ensure(target("dev").await, Port::Prefer);
+        assert_eq!(err, Err(EnsureError::Forward(ForwardError::Unsupported)));
         assert!(forwards.list().is_empty());
 
         drop(forwards);
@@ -246,7 +313,7 @@ fn a_server_that_does_not_forward_is_the_calls_error() {
 }
 
 #[test]
-fn a_viewer_without_input_is_refused() {
+fn a_viewer_without_input_is_refused_at_its_first_connection_once() {
     use phux_protocol::scope::TerminalScopeSet;
     use phux_server::policy::{ConnectionGrant, PolicyEngine};
 
@@ -264,21 +331,27 @@ fn a_viewer_without_input_is_refused() {
         // A viewer attaches to watch.
         let mut options = browsing();
         options.control.attach = Some(AttachTarget::ByName("main".to_owned()));
-        let client = Runtime::connect(Target::uds(&socket), options).unwrap();
-        wait_for_status(&client, Status::Attached).await;
-        let forwards = LocalForwards::new(client.clone(), failures().0).unwrap();
-        let err = forwards.ensure(target("dev").await).await.unwrap_err();
+        let client = connected(&socket, options).await;
+        let (report, seen) = failures();
+        let forwards = LocalForwards::new(client.clone(), report).unwrap();
+        let local = forwards.ensure(target("dev").await, Port::Prefer).unwrap();
+        // A browser's handful of connections, each refused: said once.
+        for _ in 0..3 {
+            cut(local).await;
+        }
+        let failures = reported(&seen).await;
+        assert_eq!(failures.len(), 1, "{failures:?}");
+        assert_eq!(failures[0].stage, Stage::Open);
         assert!(
             matches!(
-                err,
+                failures[0].error,
                 ForwardError::Refused {
                     code: ErrorCode::PermissionDenied,
                     ..
                 }
             ),
-            "{err:?}"
+            "{failures:?}"
         );
-        assert!(forwards.list().is_empty());
 
         drop(forwards);
         client.close();
