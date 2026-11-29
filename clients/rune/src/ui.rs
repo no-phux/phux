@@ -272,6 +272,10 @@ fn sidebar_host(desk: &Desk, t: &Tokens, chrome: rune::ChromeInsets) -> El {
     host.pin(Some(0.0), Some(band), None, Some(0.0))
         .paint_order(1)
         .fill(t.roles.layer.sidebar.paint())
+        .on_layout_tx(|d: &mut Desk, rect, tx| {
+            d.connection.reorder.sidebar_peek = rect;
+            tx.live_only();
+        })
         .on_background_press(|_: &mut Desk| {})
         .child(sidebar::view(desk, t, s.titlebar_h, 0.0))
         .child(

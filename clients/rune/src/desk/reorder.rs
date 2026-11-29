@@ -45,6 +45,8 @@ pub struct Reorder {
     placing: Option<moves::Placing>,
     /// The scroll viewport, excluding the sidebar's footer and other chrome.
     sidebar: Option<[f32; 4]>,
+    /// The temporary rail covers pane drop targets under its entire surface.
+    pub(crate) sidebar_peek: [f32; 4],
 }
 
 impl Reorder {
@@ -214,8 +216,11 @@ impl Desk {
 
     /// The pane under `point` the resource `id` would join as a slot tab:
     /// one the shown layout places, of the same session, on a server that
-    /// keeps slot tabs.
+    /// keeps slot tabs. A peek owns the surface above the pane.
     fn slot_drop(&self, id: u32, session: SessionKey, point: [f32; 2]) -> Option<u32> {
+        if self.sidebar_peek && contains(self.connection.reorder.sidebar_peek, point) {
+            return None;
+        }
         let client = self.connection.client.as_ref()?;
         let shown = self.selected_entry(client)?;
         if shown.key != Some(session) || !client.slot_tabs_supported() {
