@@ -14,10 +14,9 @@ pub(super) struct Strip {
 #[derive(PartialEq)]
 struct Revealed {
     id: [u8; 16],
-    index: usize,
     label: String,
-    count: usize,
-    room: f32,
+    /// Desktop widths also depend on the index, tab count and available room.
+    desktop_layout: Option<(usize, usize, f32)>,
 }
 
 impl Desk {
@@ -27,26 +26,21 @@ impl Desk {
     /// scrolling alone. This also catches selections made outside the strip.
     pub(crate) fn reveal_active_tab(&mut self, tx: &mut Tx) {
         let tabs = &self.connection.tabs;
-        let now = tabs
-            .list
-            .iter()
-            .enumerate()
-            .find(|(_, t)| t.active)
-            .map(|(index, tab)| Revealed {
-                id: tab.id,
-                index,
-                label: self.tab_label(tab),
-                count: tabs.list.len(),
-                room: tabs.room,
-            });
+        let phone = self.phone.is_some();
+        let active = tabs.list.iter().enumerate().find(|(_, tab)| tab.active);
+        let now = active.map(|(index, tab)| Revealed {
+            id: tab.id,
+            label: self.tab_label(tab),
+            desktop_layout: (!phone).then_some((index, tabs.list.len(), tabs.room)),
+        });
         if now == tabs.strip.revealed {
             return;
         }
-        if let Some(active) = &now {
-            if self.phone.is_some() {
-                tx.scroll_into_view_in("phone-tabs", format!("phone-tab-{}", active.index));
+        if let Some((index, _)) = active {
+            if phone {
+                tx.scroll_into_view_in("phone-tabs", format!("phone-tab-{index}"));
             } else {
-                reveal_desktop_tab(active.index, tx);
+                reveal_desktop_tab(index, tx);
             }
         }
         self.connection.tabs.strip.revealed = now;
