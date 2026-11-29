@@ -84,7 +84,7 @@ fn chord(index: usize) -> Option<String> {
 /// always shows its close.
 fn trailing(index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
     let active = tab.active;
-    if !active && width < FIT.roomy {
+    if !active && !tab.locked && width < FIT.roomy {
         return None;
     }
     let slot = t.icon.button.sm;
