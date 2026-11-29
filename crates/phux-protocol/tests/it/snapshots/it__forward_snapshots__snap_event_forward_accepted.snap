@@ -1,0 +1,6 @@
+---
+source: crates/phux-protocol/tests/it/wire_snapshots.rs
+expression: dump_frame(&frame)
+---
+00000000 | 00 00 00 19 b3 02 04 15  23 00 00 00 10 00 00 00 |........#.......
+00000010 | 00 00 00 01 03 00 00 00  00 00 00 01 02          |.............

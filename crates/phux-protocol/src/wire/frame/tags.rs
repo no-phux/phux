@@ -81,4 +81,6 @@ pub(crate) const EVENT_TAG_SESSION_PROJECT_SET: u8 = 0x1d;
 pub(crate) const EVENT_TAG_DOCUMENT_INPUT: u8 = 0x20;
 pub(crate) const EVENT_TAG_AGENT_REQUEST: u8 = 0x21;
 pub(crate) const EVENT_TAG_OPEN_URL: u8 = 0x22;
+pub(crate) const EVENT_TAG_FORWARD_ACCEPTED: u8 = 0x23;
+pub(crate) const EVENT_TAG_FORWARD_STOPPED: u8 = 0x24;
 }

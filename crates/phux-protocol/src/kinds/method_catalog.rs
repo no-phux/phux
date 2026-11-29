@@ -308,6 +308,13 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
     "FORWARD_READ" => Command(COMMAND_TAG_FORWARD_READ) [C_FORWARD] ext(ForwardTcp);
     "FORWARD_WRITE" => Command(COMMAND_TAG_FORWARD_WRITE) [C_FORWARD] ext(ForwardTcp);
     "FORWARD_CLOSE" => Command(COMMAND_TAG_FORWARD_CLOSE) [C_FORWARD] ext(ForwardTcp);
+    // The forward registry: listeners on the server (`-R`) and announced
+    // client listeners (`-L`), listed and stopped from any connection.
+    "FORWARD_LISTEN" => Command(COMMAND_TAG_FORWARD_LISTEN) [C_FORWARD] ext2(ForwardRegistry);
+    "FORWARD_ANNOUNCE" => Command(COMMAND_TAG_FORWARD_ANNOUNCE) [C_FORWARD]
+        ext2(ForwardRegistry);
+    "FORWARD_LIST" => Command(COMMAND_TAG_FORWARD_LIST) [C_FORWARD_LIST] ext2(ForwardRegistry);
+    "FORWARD_STOP" => Command(COMMAND_TAG_FORWARD_STOP) [C_FORWARD] ext2(ForwardRegistry);
     // ssh-agent forwarding (`docs/ssh.md#ssh-agent`).
     "AGENT_OFFER" => Command(COMMAND_TAG_AGENT_OFFER) [C_FORWARD] ext(ForwardAgent);
     "AGENT_REPLY" => Command(COMMAND_TAG_AGENT_REPLY) [C_FORWARD] ext(ForwardAgent);

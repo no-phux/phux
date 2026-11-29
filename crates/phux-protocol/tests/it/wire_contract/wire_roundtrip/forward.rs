@@ -4,8 +4,9 @@
 
 use super::{BytesMut, Command, CommandResult, CommandValue, DecodeError, FrameKind};
 use phux_protocol::forward::{
-    ForwardChunk, ForwardOp, MAX_AGENT_MESSAGE_BYTES, MAX_FORWARD_ADDR_BYTES,
-    MAX_FORWARD_CHUNK_BYTES, agent_answer_type, sign_request_key,
+    ForwardChunk, ForwardDirection, ForwardListener, ForwardOp, ForwardSpec,
+    MAX_AGENT_MESSAGE_BYTES, MAX_FORWARD_ADDR_BYTES, MAX_FORWARD_CHUNK_BYTES,
+    MAX_FORWARD_CLIENT_NAME_BYTES, MAX_FORWARD_LISTENERS, agent_answer_type, sign_request_key,
 };
 use phux_protocol::wire::frame::AgentEvent;
 
@@ -40,6 +41,27 @@ const fn reply(value: CommandValue) -> FrameKind {
     }
 }
 
+fn spec() -> ForwardSpec {
+    ForwardSpec {
+        listen_host: "localhost".to_owned(),
+        listen_port: 8080,
+        host: "localhost".to_owned(),
+        port: 3000,
+    }
+}
+
+fn listener() -> ForwardListener {
+    ForwardListener {
+        id: 1,
+        direction: ForwardDirection::Remote,
+        client_id: 2,
+        client_name: "phux-forward".to_owned(),
+        spec: spec(),
+        since_ms: 3,
+        traffic: None,
+    }
+}
+
 fn max_read() -> u32 {
     u32::try_from(MAX_FORWARD_CHUNK_BYTES).unwrap()
 }
@@ -68,6 +90,27 @@ fn forward_decoders_refuse_what_exceeds_the_bounds() {
             id: 1,
             message: vec![5; MAX_AGENT_MESSAGE_BYTES + 1],
         }),
+        command(ForwardOp::Listen {
+            spec: ForwardSpec {
+                listen_host: "x".repeat(MAX_FORWARD_ADDR_BYTES + 1),
+                ..spec()
+            },
+        }),
+        command(ForwardOp::Announce {
+            spec: ForwardSpec {
+                host: "x".repeat(MAX_FORWARD_ADDR_BYTES + 1),
+                ..spec()
+            },
+        }),
+        reply(CommandValue::ForwardListener(Box::new(ForwardListener {
+            client_name: "n".repeat(MAX_FORWARD_CLIENT_NAME_BYTES + 1),
+            ..listener()
+        }))),
+        reply(CommandValue::ForwardListeners(vec![
+            listener();
+            MAX_FORWARD_LISTENERS
+                + 1
+        ])),
     ] {
         assert_eq!(
             decoded(&frame).unwrap_err(),
@@ -108,4 +151,78 @@ fn only_list_and_sign_requests_are_forwardable() {
     assert_eq!(sign_request_key(&[13, 0, 0, 0, 9, b'k']), None);
     assert_eq!(sign_request_key(&[13, 0, 0]), None);
     assert_eq!(sign_request_key(&[11]), None);
+}
+
+/// A direction byte this build does not know turns the reply into an error
+/// rather than reading as either direction.
+#[test]
+fn a_listener_with_an_unknown_direction_is_refused() {
+    let encode = |direction| {
+        let mut encoded = BytesMut::new();
+        reply(CommandValue::ForwardListener(Box::new(ForwardListener {
+            direction,
+            ..listener()
+        })))
+        .encode(&mut encoded);
+        encoded
+    };
+    let (local, mut remote) = (
+        encode(ForwardDirection::Local),
+        encode(ForwardDirection::Remote),
+    );
+    let at = local
+        .iter()
+        .zip(remote.iter())
+        .position(|(a, b)| a != b)
+        .unwrap();
+    remote[at] = 2;
+    // A reply this build cannot read is an error result, never a listener.
+    let (frame, _) = FrameKind::decode(&remote).unwrap();
+    assert!(
+        matches!(
+            &frame,
+            FrameKind::CommandResult {
+                result: CommandResult::Error { message, .. },
+                ..
+            } if message.contains("ForwardListener.direction")
+        ),
+        "{frame:?}"
+    );
+}
+
+/// A truncated forward event is opaque to the receiver, never one it acts on.
+#[test]
+fn a_truncated_forward_event_decodes_as_an_unknown_event() {
+    for (tag, body) in [(0x23, vec![0; 12]), (0x24, vec![0; 4])] {
+        let frame = FrameKind::Event {
+            terminal: None,
+            event: AgentEvent::Unknown {
+                tag,
+                body: body.clone(),
+            },
+            stamp: None,
+        };
+        assert_eq!(decoded(&frame).unwrap(), frame, "tag {tag:#x}");
+    }
+}
+
+/// `localhost` and the names under it are loopback, and nothing else is:
+/// both sides decide from the text alone.
+#[test]
+fn localhost_names_are_loopback_and_nothing_else_is() {
+    use phux_protocol::forward::is_localhost_name;
+    for name in ["localhost", "app.localhost", "a.b.localhost"] {
+        assert!(is_localhost_name(name), "{name}");
+    }
+    for name in [
+        ".localhost",
+        "a..localhost",
+        "app.localhost.",
+        "applocalhost",
+        "LOCALHOST",
+        "example.com",
+        "127.0.0.1",
+    ] {
+        assert!(!is_localhost_name(name), "{name}");
+    }
 }

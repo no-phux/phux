@@ -376,6 +376,24 @@ pub enum AgentEvent {
         /// The link as the server normalized it. The client checks it again.
         url: String,
     },
+    /// A connection to server listener `listener` was accepted and is now
+    /// forward `forward` on the connection that listens (`FORWARD_LISTEN`),
+    /// the only one sent it; that client dials its target and pumps the
+    /// forward. Unjournaled: no stamp.
+    ForwardAccepted {
+        /// The listener `FORWARD_LISTEN` answered with.
+        listener: u64,
+        /// The new forward, as `FORWARD_READ`, `FORWARD_WRITE`, and
+        /// `FORWARD_CLOSE` name it.
+        forward: u64,
+    },
+    /// Listener `listener` was stopped (`FORWARD_STOP`), sent only to the
+    /// connection that registered it. A client that announced it
+    /// (`FORWARD_ANNOUNCE`) stops listening. Unjournaled: no stamp.
+    ForwardStopped {
+        /// The listener that ended.
+        listener: u64,
+    },
     /// An event tag this build does not know, body kept verbatim. Produced
     /// only by the decoder.
     Unknown {

@@ -181,11 +181,17 @@ rule_table! {
     );
     // The server dials as the serving user, which an `INPUT` holder on this
     // server can already do from any shell (`nc`): `INPUT` on the server.
+    // Listening on the server's loopback, and stopping anyone's listener,
+    // reach what a shell there can (`nc -l`, `kill`): the same row.
     C_FORWARD = verbs(
-        "`FORWARD_OPEN`, `FORWARD_READ`, `FORWARD_WRITE`, `FORWARD_CLOSE`, `AGENT_OFFER`, `AGENT_REPLY`",
+        "`FORWARD_OPEN`, `FORWARD_READ`, `FORWARD_WRITE`, `FORWARD_CLOSE`, `FORWARD_LISTEN`, `FORWARD_ANNOUNCE`, `FORWARD_STOP`, `AGENT_OFFER`, `AGENT_REPLY`",
         [Input],
         Global,
     );
+    // Which loopback ports are forwarded, by which client, and how much they
+    // carried: inventory of the server, no bytes and no effect, read like
+    // `GET_STATE`'s client list.
+    C_FORWARD_LIST = verbs("`FORWARD_LIST`", [Inventory], Global);
     // Any process in the Terminal asks with its socket; the answer comes from
     // whoever types there.
     C_OPEN_URL = verbs("`OPEN_URL`, `OPEN_URL_REPLY`", [Input], NamedTerminal);

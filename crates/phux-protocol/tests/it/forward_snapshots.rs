@@ -1,11 +1,14 @@
 //! Byte goldens for `FORWARD_OPEN`, `FORWARD_READ`, `FORWARD_WRITE`,
-//! `FORWARD_CLOSE`, and their `FORWARD_OPENED` / `FORWARD_CHUNK` replies, in
-//! the `xxd` style of `file_transfer_snapshots.rs`, checked by
+//! `FORWARD_CLOSE`, the registry's `FORWARD_LISTEN`, `FORWARD_ANNOUNCE`,
+//! `FORWARD_LIST`, and `FORWARD_STOP`, their replies, and the forward
+//! events, in the `xxd` style of `file_transfer_snapshots.rs`, checked by
 //! `wire_snapshots.rs`.
 
 #![allow(clippy::unwrap_used)]
 
-use phux_protocol::forward::{ForwardChunk, ForwardOp};
+use phux_protocol::forward::{
+    ForwardChunk, ForwardDirection, ForwardListener, ForwardOp, ForwardSpec, ForwardTraffic,
+};
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FrameKind};
 
 const fn command(request_id: u32, op: ForwardOp) -> FrameKind {
@@ -19,6 +22,24 @@ const fn reply(request_id: u32, value: CommandValue) -> FrameKind {
     FrameKind::CommandResult {
         request_id,
         result: CommandResult::OkWith(value),
+    }
+}
+
+/// `-R 8080:localhost:3000`, as listened and as registered.
+fn spec(listen_port: u16) -> ForwardSpec {
+    ForwardSpec {
+        listen_host: "localhost".to_owned(),
+        listen_port,
+        host: "localhost".to_owned(),
+        port: 3000,
+    }
+}
+
+const fn event(event: phux_protocol::wire::frame::AgentEvent) -> FrameKind {
+    FrameKind::Event {
+        terminal: None,
+        event,
+        stamp: None,
     }
 }
 
@@ -112,4 +133,84 @@ pub(crate) fn fixtures() -> Vec<(&'static str, FrameKind)> {
             ),
         ),
     ]
+    .into_iter()
+    .chain(registry_fixtures())
+    .collect()
+}
+
+/// The listener registry's commands, replies, and events.
+fn registry_fixtures() -> Vec<(&'static str, FrameKind)> {
+    vec![
+        // FORWARD_LISTEN (tag 0x54) on any free port.
+        (
+            "snap_command_forward_listen",
+            command(0x27, ForwardOp::Listen { spec: spec(0) }),
+        ),
+        // FORWARD_ANNOUNCE (tag 0x55): `-L 8080:localhost:3000`.
+        (
+            "snap_command_forward_announce",
+            command(
+                0x28,
+                ForwardOp::Announce {
+                    spec: ForwardSpec {
+                        listen_host: "127.0.0.1".to_owned(),
+                        ..spec(8080)
+                    },
+                },
+            ),
+        ),
+        // FORWARD_LIST (tag 0x56): no body.
+        ("snap_command_forward_list", command(0x29, ForwardOp::List)),
+        // FORWARD_STOP (tag 0x57).
+        (
+            "snap_command_forward_stop",
+            command(0x2a, ForwardOp::Stop { listener: 0x0103 }),
+        ),
+        // forward_accepted (event tag 0x23).
+        (
+            "snap_event_forward_accepted",
+            event(phux_protocol::wire::frame::AgentEvent::ForwardAccepted {
+                listener: 0x0103,
+                forward: 0x0102,
+            }),
+        ),
+        // forward_stopped (event tag 0x24).
+        (
+            "snap_event_forward_stopped",
+            event(phux_protocol::wire::frame::AgentEvent::ForwardStopped { listener: 0x0103 }),
+        ),
+        // FORWARD_LISTENER (CommandValue 0x11): the listener just bound.
+        (
+            "snap_command_result_forward_listener",
+            reply(
+                0x27,
+                CommandValue::ForwardListener(Box::new(listener(Some(ForwardTraffic::default())))),
+            ),
+        ),
+        // FORWARD_LISTENERS (CommandValue 0x12): one server listener with
+        // one open connection.
+        (
+            "snap_command_result_forward_listeners",
+            reply(
+                0x29,
+                CommandValue::ForwardListeners(vec![listener(Some(ForwardTraffic {
+                    active: 1,
+                    to_target: 4,
+                    from_target: 4,
+                }))]),
+            ),
+        ),
+    ]
+}
+
+fn listener(traffic: Option<ForwardTraffic>) -> ForwardListener {
+    ForwardListener {
+        id: 0x0103,
+        direction: ForwardDirection::Remote,
+        client_id: 7,
+        client_name: "phux-forward".to_owned(),
+        spec: spec(8080),
+        since_ms: 0x0102_0304,
+        traffic,
+    }
 }

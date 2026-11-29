@@ -1,8 +1,10 @@
 //! TCP port forwarding (`FORWARD_*`, behind `features_ext.FORWARD_TCP`;
-//! `docs/ssh.md#forwarding-a-port`). Loopback by default; all commands are `INPUT`.
-//! Each is admitted on the dispatcher then runs on its own task, so a slow
-//! dial or parked read delays nothing else; a write answers after
-//! `write_all`, which is the client's backpressure.
+//! `docs/ssh.md#forwarding-a-port`). Loopback by default; every command but
+//! `FORWARD_LIST` is `INPUT`. Each is admitted on the dispatcher; an open,
+//! read, or write then runs on its own task, so a slow dial or parked read
+//! delays nothing else; a write answers after `write_all`, which is the
+//! client's backpressure. The listener registry (`-R`, and announced `-L`
+//! listeners) is in [`registry`] and server listeners in [`listen`].
 
 #![expect(
     clippy::redundant_pub_crate,
@@ -10,6 +12,8 @@
 )]
 
 pub(crate) mod agent;
+mod listen;
+pub(crate) mod registry;
 mod slots;
 #[cfg(test)]
 mod tests;
@@ -57,9 +61,10 @@ pub(in crate::runtime) async fn submit(
     }
 }
 
-/// Close every forward of an ending connection, and withdraw its
-/// ssh-agent offer.
+/// Close every forward and listener of an ending connection, and withdraw
+/// its ssh-agent offer.
 pub(in crate::runtime) fn close_all(state: &SharedState, client: ClientId, forwards: &Forwards) {
+    registry::withdraw(state, client);
     for closed in forwards.close_all() {
         audit_close(state, client, &closed, "disconnected");
     }
@@ -82,41 +87,72 @@ fn admit(
     if matches!(op, ForwardOp::AgentOffer | ForwardOp::AgentReply { .. }) {
         return Some(agent::admit(&ctx, op));
     }
-    let (enabled, allow) = ctx.state.with(|s| {
-        let cfg = &s.config().forward;
-        let allow = matches!(op, ForwardOp::Open { .. }).then(|| cfg.allow.clone());
-        (cfg.tcp, allow.unwrap_or_default())
-    });
-    if !enabled {
+    if !ctx.state.with(|s| s.config().forward.tcp) {
         return Some(CommandResult::error(
             ErrorCode::Unsupported,
             "TCP forwarding is turned off on this server (`[forward] tcp = false`)",
         ));
     }
-    let admitted = match op {
-        ForwardOp::Open { addr, port } => admit_open(forwards, &addr, port, &allow)
-            .map(|dial| spawn_open(ctx, forwards, request_id, dial)),
-        ForwardOp::Read { id, max_bytes } => admit_read(forwards, id, max_bytes).map(|lease| {
+    match op {
+        ForwardOp::Open { .. } | ForwardOp::Read { .. } | ForwardOp::Write { .. } => {
+            admit_stream(ctx, forwards, request_id, op).err()
+        }
+        op => Some(answer(&ctx, forwards, op)),
+    }
+}
+
+/// Admit an open, read, or write, whose spawned task answers.
+fn admit_stream(
+    ctx: CommandContext,
+    forwards: &Forwards,
+    request_id: u32,
+    op: ForwardOp,
+) -> Result<(), CommandResult> {
+    match op {
+        ForwardOp::Open { addr, port } => {
+            let allow = ctx.state.with(|s| s.config().forward.allow.clone());
+            let dial = admit_open(forwards, &addr, port, &allow)?;
+            spawn_open(ctx, forwards, request_id, dial);
+        }
+        ForwardOp::Read { id, max_bytes } => {
+            let lease = admit_read(forwards, id, max_bytes)?;
             tokio::task::spawn_local(async move {
                 let result = read(&ctx, lease, max_bytes, READ_IDLE).await;
                 reply::send(&ctx.out_tx, request_id, result).await;
             });
-        }),
-        ForwardOp::Write { id, bytes, fin } => forwards.lease_write(id).map(|lease| {
+        }
+        ForwardOp::Write { id, bytes, fin } => {
+            let lease = forwards.lease_write(id)?;
             tokio::task::spawn_local(async move {
                 let result = write(&ctx, lease, &bytes, fin).await;
                 reply::send(&ctx.out_tx, request_id, result).await;
             });
-        }),
+        }
+        _ => {
+            return Err(CommandResult::error(
+                ErrorCode::InternalError,
+                "not a forward stream command",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The answer to a close or a registry command, decided on the dispatcher.
+fn answer(ctx: &CommandContext, forwards: &Forwards, op: ForwardOp) -> CommandResult {
+    match op {
         ForwardOp::Close { id } => {
             if let Some(closed) = forwards.close(id) {
                 audit_close(&ctx.state, ctx.client_id, &closed, "closed");
             }
-            return Some(CommandResult::Ok);
+            CommandResult::Ok
         }
-        ForwardOp::AgentOffer | ForwardOp::AgentReply { .. } => return None,
-    };
-    admitted.err()
+        ForwardOp::Listen { spec } => listen::listen(ctx, forwards, spec),
+        ForwardOp::Announce { spec } => registry::announce(ctx, spec),
+        ForwardOp::List => registry::list(&ctx.state),
+        ForwardOp::Stop { listener } => registry::stop(ctx, listener),
+        _ => CommandResult::error(ErrorCode::InternalError, "not a forward command"),
+    }
 }
 
 /// Where an admitted open dials.
@@ -129,8 +165,9 @@ enum Target {
 }
 
 /// The dial for `addr:port`, or the refusal. Nothing the client names is
-/// ever looked up: `localhost` is this machine's two loopback addresses,
-/// and any other name must be one `allow` spells out.
+/// ever looked up: `localhost` and any `NAME.localhost` (RFC 6761) are this
+/// machine's two loopback addresses, and any other name must be one
+/// `allow` spells out.
 fn target(addr: &str, port: u16, allow: &[String]) -> Result<Target, CommandResult> {
     if port == 0 {
         return Err(CommandResult::error(
@@ -141,7 +178,9 @@ fn target(addr: &str, port: u16, allow: &[String]) -> Result<Target, CommandResu
     let v4 = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let v6 = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
     match addr {
-        "localhost" => return Ok(Target::Addrs(vec![v4, v6])),
+        _ if phux_protocol::forward::is_localhost_name(addr) => {
+            return Ok(Target::Addrs(vec![v4, v6]));
+        }
         "127.0.0.1" => return Ok(Target::Addrs(vec![v4])),
         "::1" => return Ok(Target::Addrs(vec![v6])),
         _ => {}
@@ -206,17 +245,9 @@ fn admit_read(
     forwards.lease_read(id)
 }
 
-/// Run a dial; the connection's cancellation drops it and its slot. The
-/// first open starts the connection's reaper.
+/// Run a dial; the connection's cancellation drops it and its slot.
 fn spawn_open(ctx: CommandContext, forwards: &Forwards, request_id: u32, dial: Dial) {
-    if forwards.claim_reaper() {
-        spawn_reaper(
-            ctx.state.clone(),
-            ctx.client_id,
-            ctx.token.clone(),
-            forwards.clone(),
-        );
-    }
+    ensure_reaper(&ctx.state, ctx.client_id, &ctx.token, forwards);
     tokio::task::spawn_local(async move {
         let token = ctx.token.clone();
         let result = tokio::select! {
@@ -226,6 +257,19 @@ fn spawn_open(ctx: CommandContext, forwards: &Forwards, request_id: u32, dial: D
         };
         reply::send(&ctx.out_tx, request_id, result).await;
     });
+}
+
+/// Start the connection's reaper unless one runs: the first forward, dialed
+/// or accepted, starts it.
+fn ensure_reaper(
+    state: &SharedState,
+    client: ClientId,
+    token: &CancellationToken,
+    forwards: &Forwards,
+) {
+    if forwards.claim_reaper() {
+        spawn_reaper(state.clone(), client, token.clone(), forwards.clone());
+    }
 }
 
 /// Close abandoned forwards every [`REAP_INTERVAL`] until the connection

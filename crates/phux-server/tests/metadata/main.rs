@@ -20,6 +20,7 @@ mod event_journal;
 mod flood_counters;
 mod forward;
 mod forward_agent;
+mod forward_registry;
 mod get_perf;
 mod metadata_reply;
 mod path_query;

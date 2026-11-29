@@ -39,12 +39,34 @@ fn upload() -> FileUploadId {
 }
 
 /// One sample per forwarding op, then each bounded op at the largest values
-/// the decoder accepts; all share a row.
+/// the decoder accepts; all but `FORWARD_LIST` share a row.
 fn forward_samples() -> Vec<(Command, &'static Rule)> {
     use crate::forward::{
-        ForwardOp, MAX_AGENT_MESSAGE_BYTES, MAX_FORWARD_ADDR_BYTES, MAX_FORWARD_CHUNK_BYTES,
+        ForwardOp, ForwardSpec, MAX_AGENT_MESSAGE_BYTES, MAX_FORWARD_ADDR_BYTES,
+        MAX_FORWARD_CHUNK_BYTES,
     };
+    let spec = |host: String| ForwardSpec {
+        listen_host: host.clone(),
+        listen_port: u16::MAX,
+        host,
+        port: u16::MAX,
+    };
+    let longest = "x".repeat(MAX_FORWARD_ADDR_BYTES);
     [
+        ForwardOp::Listen {
+            spec: spec("localhost".to_owned()),
+        },
+        ForwardOp::Announce {
+            spec: spec("127.0.0.1".to_owned()),
+        },
+        ForwardOp::Stop { listener: 1 },
+        ForwardOp::Listen {
+            spec: spec(longest.clone()),
+        },
+        ForwardOp::Announce {
+            spec: spec(longest),
+        },
+        ForwardOp::Stop { listener: u64::MAX },
         ForwardOp::Open {
             addr: "localhost".to_owned(),
             port: 3000,
@@ -89,6 +111,12 @@ fn forward_samples() -> Vec<(Command, &'static Rule)> {
     ]
     .into_iter()
     .map(|op| (Command::Forward { op }, &C_FORWARD))
+    .chain([(
+        Command::Forward {
+            op: ForwardOp::List,
+        },
+        &C_FORWARD_LIST,
+    )])
     .collect()
 }
 
