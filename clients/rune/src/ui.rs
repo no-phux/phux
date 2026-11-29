@@ -87,7 +87,7 @@ fn terminal_padding(desk: &Desk) -> f32 {
 /// up with the grid, one terminal inset further in.
 fn stage_gutters(desk: &Desk, s: &Space) -> [f32; 2] {
     let right = if desk.flush() { 0.0 } else { s.card_gap };
-    let left = if desk.sidebar_shown() { 0.0 } else { right };
+    let left = if desk.sidebar_docked() { 0.0 } else { right };
     [left, right]
 }
 
@@ -166,15 +166,7 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .key("main")
         .w_full()
         .h_full()
-        .child(
-            el().key("sidebar-host")
-                .w(if desk.sidebar_shown() { desk.sidebar_width() } else { 0.0 })
-                .h_full()
-                .clip_rounded(0.0)
-                // The drawer spring; Rune holds it still under reduced motion.
-                .motion(t.motion.drawer.enter)
-                .child(sidebar::view(desk, p, s.titlebar_h, lights)),
-        )
+        .child(sidebar_host(desk, p, lights))
         .child(
             col()
                 .grow(1.0)
@@ -226,6 +218,37 @@ fn window(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .on_layout(|d: &mut Desk, rect| d.window_laid_out([rect[2], rect[3]]))
         .child(main);
     floating(root, desk, p, band, cx)
+}
+
+fn sidebar_host(desk: &Desk, t: &Tokens, lights: f32) -> El {
+    let s = &t.space;
+    let host = el()
+        .key("sidebar-host")
+        .w(if desk.sidebar_shown() {
+            desk.sidebar_width()
+        } else {
+            0.0
+        })
+        .clip_rounded(0.0)
+        .motion(t.motion.drawer.enter);
+    // A zero-width host must leave neither keyboard nor mouse targets.
+    let host = if desk.sidebar_shown() {
+        host
+    } else {
+        host.inert()
+    };
+    if !desk.sidebar_narrow() {
+        return host
+            .h_full()
+            .child(sidebar::view(desk, t, s.titlebar_h, lights));
+    }
+    // Keep the toolbar and window controls uncovered. The rail owns its
+    // background so a press there cannot land on a terminal underneath.
+    host.pin(Some(0.0), Some(s.titlebar_h), None, Some(0.0))
+        .paint_order(1)
+        .fill(t.roles.layer.sidebar.paint())
+        .on_background_press(|_: &mut Desk| {})
+        .child(sidebar::view(desk, t, s.titlebar_h, 0.0))
 }
 
 /// The window's ground: the sidebar layer, or at `glass` above 0 the

@@ -86,7 +86,7 @@ fn place(desk: &Desk, t: &Tokens) -> El {
 /// the panes. It changes no terminal bounds.
 pub fn hover_toolbar(desk: &Desk, p: &Tokens, lights: f32, trailing: f32) -> Option<El> {
     let t = p;
-    let shown = desk.pointer.toolbar;
+    let shown = desk.pointer.toolbar || (desk.sidebar_narrow() && desk.sidebar_shown());
     (desk.settings.title_bar == TitleBar::Hover).then(|| {
         el().key("toolbar-reveal")
             .absolute(0.0, 0.0)
@@ -172,8 +172,8 @@ pub fn title_bar(desk: &Desk, p: &Tokens, lights: f32, trailing: f32) -> El {
 }
 
 fn caption_leading(desk: &Desk, lights: f32) -> f32 {
-    // The traffic lights sit over the sidebar while it shows.
-    if desk.sidebar_shown() { 0.0 } else { lights }
+    // Only a docked sidebar owns the space under the traffic lights.
+    if desk.sidebar_docked() { 0.0 } else { lights }
 }
 
 fn band(desk: &Desk, p: &Tokens, lights: f32, trailing: f32, fill: Color) -> El {

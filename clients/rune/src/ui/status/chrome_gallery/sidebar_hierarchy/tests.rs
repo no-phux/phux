@@ -268,7 +268,12 @@ fn machine_header_keeps_native_clearance_and_room_for_every_action() {
                 ));
             });
             server::settle(&mut rt);
-            let band = crate::ui::element(&rt, "sidebar-native-titlebar");
+            let top = if rt.state.sidebar_docked() {
+                let band = crate::ui::element(&rt, "sidebar-native-titlebar").rect;
+                band[1] + band[3]
+            } else {
+                crate::ui::element(&rt, "sidebar-host").rect[1]
+            };
             let controls = [
                 "machine-switch",
                 "sidebar-search",
@@ -279,7 +284,7 @@ fn machine_header_keeps_native_clearance_and_room_for_every_action() {
             let min = phux_design::tokens::SPACE.pointer_min;
             assert!(controls[0].rect[2] >= min * 4.0, "{size:?}/{mode}");
             for control in &controls {
-                assert!(control.rect[1] >= band.rect[1] + band.rect[3] - 0.01);
+                assert!(control.rect[1] >= top - 0.01);
                 assert!(
                     control.rect[2] >= min && control.rect[3] >= min,
                     "{control:?}"

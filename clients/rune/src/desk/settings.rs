@@ -312,17 +312,21 @@ impl Desk {
         self.window_w > 0.0 && self.window_w < self.sidebar_width() + MIN_STAGE
     }
 
-    /// Whether the sidebar is drawn.
     /// Where the tabs go now: `auto` resolves to the title bar while the
     /// sidebar is not docked beside the panes, and to nowhere else while it
     /// is, since its rows are the tabs then. A peeking sidebar covers the
     /// panes for a moment and moves nothing.
     pub fn tab_bar(&self) -> TabBar {
         match self.settings.tab_bar {
-            TabBar::Auto if self.sidebar_open && !self.sidebar_narrow() => TabBar::Hidden,
+            TabBar::Auto if self.sidebar_docked() => TabBar::Hidden,
             TabBar::Auto => TabBar::Top,
             at => at,
         }
+    }
+
+    /// The wide rail consumes layout space; a narrow peek floats over it.
+    pub(crate) fn sidebar_docked(&self) -> bool {
+        self.sidebar_open && !self.sidebar_narrow()
     }
 
     pub fn sidebar_shown(&self) -> bool {
@@ -346,7 +350,7 @@ impl Desk {
     /// window's controls sitting on its ground, as a terminal window's do.
     pub fn flush(&self) -> bool {
         self.phone.is_none()
-            && !self.sidebar_shown()
+            && !self.sidebar_docked()
             && matches!(
                 self.connection.layout,
                 Some(phux_client_core::layout::LayoutNode::Leaf(_))

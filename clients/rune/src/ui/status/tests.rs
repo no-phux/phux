@@ -162,29 +162,36 @@ fn the_phone_app_speaks_of_its_computer_and_of_no_command() {
 
 #[test]
 fn a_narrow_window_folds_the_sidebar_and_the_toggle_peeks() {
+    use phux_protocol::wire::frame::FrameKind;
     use rune::accesskit::Action;
 
     let width = |rt: &rune::Runtime<Desk>| rt.presented("sidebar-host").expect("host").0[2];
-    let mut desk = crate::test_support::settings_window();
-    desk.settings_open = false;
-    desk.sidebar_open = true;
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        (500.0, 700.0),
-        rune::Env::new(false, 1.0),
-    );
-    // The first layout learns the width; the next frame folds.
-    for t in [0.0, 0.016, 1.0] {
-        rt.frame(t);
-    }
+    let (client, mut rt) = crate::test_support::input_fixture();
+    rt.state.sidebar_open = true;
+    rt.set_viewport((500.0, 700.0), 1.0);
+    crate::test_support::server::settle(&mut rt);
     assert!(rt.state.sidebar_narrow());
     assert_eq!(width(&rt), 0.0);
+    let stage = rt.presented("stage").unwrap().0;
+    let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
+    let area = rt.state.pane_area(&shown).unwrap();
+    let _ = client.take_outbound();
     assert!(rt.accessibility_action("sidebar-toggle", Action::Click, None));
-    for t in [1.1, 2.0] {
-        rt.frame(t);
-    }
+    crate::test_support::server::settle(&mut rt);
     assert!(width(&rt) > 0.0, "the toggle peeks");
+    assert_eq!(rt.presented("stage").unwrap().0, stage);
+    assert_eq!(rt.state.pane_area(&shown), Some(area));
+    assert!(!client.take_outbound().iter().any(|bytes| matches!(
+        FrameKind::decode(bytes).unwrap().0,
+        FrameKind::ResizeTerminal { .. },
+    )));
+    let (x, y) = rt.find("machine-switch").unwrap();
+    assert!(
+        rt.element_at(x, y)
+            .unwrap()
+            .path()
+            .contains("machine-switch")
+    );
     // A peek is not a preference: a wide window still shows the sidebar.
     assert!(rt.state.sidebar_open);
     rt.state.window_laid_out([1100.0, 720.0]);
