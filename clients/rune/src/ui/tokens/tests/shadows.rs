@@ -1,7 +1,7 @@
 //! Read actual presented shadow stacks, not only the authored token vectors.
 use super::*;
 
-const TIERS: [Tier; 4] = [Tier::Flat, Tier::Raised, Tier::Floating, Tier::Overlay];
+const TIERS: [Tier; 3] = [Tier::Raised, Tier::Floating, Tier::Overlay];
 
 fn presented(element: rune::El) -> Vec<rune::Shadow> {
     let mut rt = crate::test_support::runtime(
@@ -40,25 +40,7 @@ fn own_and_kit_present_css_stacks_back_to_front() {
 }
 
 #[test]
-fn normal_glows_keep_their_authored_replacement_and_four_layer_limit() {
-    for dark in [false, true] {
-        let t = system(dark);
-        let color = t.status.tone(phux_design::Tone::NeedsYou).glow;
-        for tier in TIERS {
-            let authored = t.tiers.glowing(tier, color);
-            assert!(authored.len() <= 4);
-            let expected: Vec<_> = authored.into_iter().rev().collect();
-            assert_eq!(
-                presented(t.elevate_glowing(rune::el(), tier, color)),
-                expected,
-                "{dark}/{tier:?}"
-            );
-        }
-    }
-}
-
-#[test]
-fn forced_colors_never_reintroduce_glows_for_any_tier_or_supplied_ink() {
+fn forced_colors_drop_shadows_from_every_tier() {
     for dark in [false, true] {
         let t = Tokens::resolve(&Inputs {
             forced: Some(forced::Forced::from(
@@ -68,26 +50,8 @@ fn forced_colors_never_reintroduce_glows_for_any_tier_or_supplied_ink() {
         });
         for tier in TIERS {
             assert!(presented(t.elevate(rune::el(), tier)).is_empty());
-            for color in [Color::TRANSPARENT, Color::WHITE, t.host] {
-                assert!(
-                    presented(t.elevate_glowing(rune::el(), tier, color)).is_empty(),
-                    "{dark}/{tier:?}/{color:?}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn transparent_glow_keeps_normal_elevation_without_inventing_a_black_halo() {
-    for dark in [false, true] {
-        let t = system(dark);
-        for tier in TIERS {
-            assert_eq!(
-                presented(t.elevate_glowing(rune::el(), tier, Color::TRANSPARENT)),
-                presented(t.elevate(rune::el(), tier)),
-                "{dark}/{tier:?}"
-            );
+            assert!(presented(t.elevate_framed(rune::el(), tier)).is_empty());
+            assert!(presented(t.elevate_outlined(rune::el(), tier)).is_empty());
         }
     }
 }

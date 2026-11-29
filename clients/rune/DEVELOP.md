@@ -209,9 +209,11 @@ theme id: Omarchy swaps palettes under one id.
 - Status is `t.status.state(phux_design::State::…)`: ink, companions,
   vector mark and word. `ui::badge::{mark, tone_badge}` draw it.
 - Elevation stacks stay in CSS front-to-back order; Kit and OWN painters
-  reverse them when appending shadows. Forced colours suppress glows as well
-  as ordinary shadows; a transparent glow preserves only the plain tier.
-  Attention keeps its mark, word and keyboard focus, not a grey halo.
+  reverse them when appending shadows. Resting rows use fill for selection,
+  while floating surfaces get one rim and a shadow. `t.elevate_framed(…)`
+  paints an inside rim. `t.elevate_outlined(…)` keeps it outside for
+  full-bleed content that would cover the inside edge.
+  Attention keeps its mark and word, and keyboard focus keeps its own ring.
 - phux's own rows are `ui::rows::Row`, with a forced `State` for the
   gallery; kit components take `&t.kit`.
 - Kit overlays mount above the window through `ui::kit_overlay`, and their

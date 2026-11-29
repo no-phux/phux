@@ -1,5 +1,4 @@
-//! The type roles at a text scale and their weight and voice variants
-//!.
+//! The type roles at a text scale and their weight and voice variants.
 
 use phux_design::tokens as tok;
 use rune::{Family, TextStyle};
@@ -32,6 +31,8 @@ pub(crate) trait Voice {
     fn semibold(self) -> Self;
     /// The role at `type.weights.medium`, the label weight.
     fn medium(self) -> Self;
+    /// The role at `type.weights.regular`, for reading and quiet metadata.
+    fn regular(self) -> Self;
     /// The role in the chrome's mono face (`Paper Mono`), for machine
     /// nouns: hosts, pane ids, paths.
     fn machine(self) -> Self;
@@ -59,6 +60,13 @@ impl Voice for TextStyle {
     fn medium(self) -> Self {
         Self {
             weight: weight(tok::TYPE.weights.medium),
+            ..self
+        }
+    }
+
+    fn regular(self) -> Self {
+        Self {
+            weight: weight(tok::TYPE.weights.regular),
             ..self
         }
     }
@@ -103,12 +111,13 @@ impl Type {
 impl Type {
     pub(super) fn new(scale: f32) -> Self {
         let r = &tok::TYPE.role;
-        Self::from_roles(
-            [
-                r.micro, r.caption, r.label, r.body, r.lead, r.title, r.display,
-            ]
-            .map(|role| style(&role, scale)),
-        )
+        let [micro, caption, label, body, lead, title, display] = [
+            r.micro, r.caption, r.label, r.body, r.lead, r.title, r.display,
+        ]
+        .map(|role| style(&role, scale));
+        // A caption supports the title. A caller can opt into weight when
+        // it is a section heading or an actionable status.
+        Self::from_roles([micro, caption.regular(), label, body, lead, title, display])
     }
 }
 

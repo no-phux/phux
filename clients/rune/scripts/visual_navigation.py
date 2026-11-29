@@ -88,6 +88,18 @@ def navigation_inventory(themes=("dark", "light")):
     })
     cases.update(sidebar_hierarchy_inventory(themes))
     cases.update({
+        f"navigation/workspace-tabs-{theme}-{mode}-end-{width}x{height}-2x.png":
+            zoomed_geometry(width, height, 2) if mode == "large" else (width, height, 2)
+        for theme, mode, (width, height) in product(
+            themes, ("normal", "large", "forced"), ((1100, 720), (640, 360)))
+    })
+    cases.update({
+        f"navigation/workspace-changes-{theme}-{mode}-{width}x{height}-2x.png":
+            (width, height, 2)
+        for theme, mode, (width, height) in product(
+            themes, ("normal", "forced"), ((1100, 720), (640, 360)))
+    })
+    cases.update({
         f"navigation/native-{text}-{theme}-{state}-{width * scale}.png": (width, height, scale)
         for text, theme, state, (width, height, scale) in product(
             ("L", "XXL"), themes, ("sessions", "sessions-bottom", "actions"),
@@ -189,6 +201,8 @@ def navigation_exporter(stem):
         ("attention-", "attention_contrast_visual_review_frames"),
         ("sidebar-focus-", "sidebar_focus_visual_review_frames"),
         ("sidebar-hierarchy-", "sidebar_hierarchy_visual_review_frames"),
+        ("workspace-tabs-", "crowded_tabs_visual_review_frames"),
+        ("workspace-changes-", "changes_visual_review_frames"),
         ("accessory-resize-", "phone_accessory_resize_visual_review_frames"),
         ("accessory-", "phone_accessory_visual_review_frames"),
         ("connections-keyboard-", "phone_connections_keyboard_visual_review_frames"),

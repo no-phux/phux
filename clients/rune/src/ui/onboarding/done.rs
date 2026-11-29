@@ -27,7 +27,6 @@ fn card(t: &Tokens) -> El {
         .max_w(GEOMETRY.list_max)
         .radius(t.radius.md)
         .fill(t.roles.layer.raised.paint())
-        .border(t.space.hairline, t.roles.border.base.paint())
 }
 
 /// On by default: without it a reboot, or often a logout, ends every session.
@@ -60,21 +59,23 @@ fn start_agent(desk: &Desk, t: &Tokens) -> El {
     if found.is_empty() {
         return panel
             .child(note(
-                "No coding agent found on this computer. Install Claude Code, Codex or \
-                 OpenCode and phux runs it here, with its status in the sidebar.",
+                "No coding agents found on this computer. You can open a terminal now, \
+                 or take a quick tour of the controls.",
                 t,
             ))
-            .child(quiet("done-tour", "Take the short tour", t).on_press(Desk::take_the_tour));
+            .child(quiet("done-tour", "Take a quick tour", t).on_press(Desk::take_the_tour));
     }
-    // The first agent is the step's suggestion; the others are choices.
-    let buttons = found.into_iter().enumerate().map(|(at, id)| {
-        let label = format!("Start {} here", words::agent_name(id));
-        action(format!("done-agent-{id}"), label, at == 0, t)
-            .on_press(move |d: &mut Desk| d.start_agent(id))
+    let buttons = found.into_iter().map(|id| {
+        quiet(
+            format!("done-agent-{id}"),
+            format!("Start {}", words::agent_name(id)),
+            t,
+        )
+        .on_press(move |d: &mut Desk| d.start_agent(id))
     });
     panel
         .child(note(
-            "Start an agent in a pane with the phux skill set up. Its status shows in the sidebar.",
+            "Start a coding agent with the phux skill. Follow its status in the sidebar.",
             t,
         ))
         .child(
@@ -127,43 +128,46 @@ pub(super) fn done(desk: &Desk, t: &Tokens) -> El {
                 .label(format!("{}, {}", command.title, command.hint()))
                 .child(
                     text(command.title)
-                        .font(t.ty.label.medium())
+                        .font(t.ty.label)
                         .color(t.roles.text.text.paint())
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .wrap()
                         .a11y_hidden(),
                 )
-                .child(el().grow(1.0))
                 .child(caps(&command.hint(), t).a11y_hidden()),
         );
     }
     col()
         .w_full()
-        .gap(s.s3)
+        .gap(s.s4)
         .items_center()
         .child(mark(desk, t))
         .child(
-            text("You're all set")
-                .font(t.ty.display)
+            text("You're ready to start")
+                .font(t.ty.display.medium())
                 .color(t.roles.text.text.paint())
                 .align(Align::Center)
                 .role("heading")
-                .level(1),
+                .level(1)
+                .wrap(),
         )
-        .child(start_agent(desk, t))
-        .child(
-            text("Shortcuts you will use most.")
-                .font(t.ty.lead)
-                .color(t.roles.text.dim.paint())
-                .align(Align::Center),
-        )
-        .child(list)
         .children(words::KEEP_ALIVE.then(|| keep_alive(desk, t)))
-        // Optional: the phone app, from the same screen Settings shows.
-        .child(card(t).child(crate::ui::pair::panel(desk, t, false)))
-        .child(el().h(s.s1))
         .child(primary(
             "onboarding-start",
-            "Start using phux",
+            "Open terminal",
             t,
             Desk::start_using,
         ))
+        .child(start_agent(desk, t))
+        .child(
+            col()
+                .w_full()
+                .max_w(GEOMETRY.list_max)
+                .gap(s.s2)
+                .child(crate::ui::settings::section("Keyboard shortcuts", t).px(s.s3))
+                .child(list),
+        )
+        // Optional: the phone app, from the same screen Settings shows.
+        .child(card(t).child(crate::ui::pair::panel(desk, t, false)))
 }

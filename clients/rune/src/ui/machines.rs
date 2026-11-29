@@ -29,18 +29,18 @@ pub fn switch(desk: &Desk, p: &Tokens) -> El {
     pressable("machine-switch", t)
         .min_h(s.pointer_min)
         .px(s.s1)
-        .gap(s.icon_gap)
+        .gap(s.s2)
         .radius(t.radius.sm)
         .min_w(0.0)
         .items_center()
         .focusable(true)
         .label(format!("Machine: {}", desk.machines.label()))
         .on_press(|d: &mut Desk| d.toggle_machines())
-        .child(host_color::dot(
+        .child(el().w(s.s6).center().child(host_color::dot(
             desk.machines.label(),
             super::sidebar::dot_size(t),
             t.roles.layer.sidebar.paint(),
-        ))
+        )))
         .child(
             text(desk.machines.label().to_owned())
                 .key("machine-switch-name")

@@ -1,13 +1,11 @@
 //! The phone form: a live terminal with touch chrome outside its viewport:
-//! a top bar, navigation toolbar, tabs, accessory bar and keyboard. What
-//! Rune can't do on a phone yet (safe areas, the system keyboard) is drawn
-//! here instead; clients/rune/MOBILE_GAPS.md lists each piece and what replaces it.
+//! a top bar, navigation toolbar, tabs, accessory bar and keyboard. UIKit
+//! owns the native safe areas and keyboard; the desktop preview draws its
+//! own substitutes (see clients/rune/MOBILE_GAPS.md).
 //!
-//! Every control is a touch target of `space.touch_min` on an opaque
-//! surface: the phone spends its one backdrop blur on the session dock,
-//! so nothing here fakes glass. On the native iOS host the floating controls
-//! (the top bar's back and more, and the session dock) are instead
-//! UIKit's own Liquid Glass ([`hosted`]).
+//! Controls keep `space.touch_min` targets on opaque chrome. Navigation
+//! can spend one backdrop blur on its ground; on the native iOS host the
+//! floating controls can use UIKit's own Liquid Glass ([`hosted`]).
 
 use std::ops::Deref;
 use std::rc::Rc;
@@ -16,11 +14,12 @@ use phux_design::State;
 use rune::{Color, Cursor, Cx, El, col, el};
 
 use super::tokens::phone::{self as form, Scale};
-use super::tokens::{Paint, Tier, Tokens, Type};
+use super::tokens::{Paint, Tokens, Type};
 use super::{badge, icons, news, overlay, panes, settings, spatial, status};
 use crate::activity::Mark;
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
+use crate::desk::phone::navigation::Page;
 
 mod accessory;
 mod bars;
@@ -215,18 +214,23 @@ fn above_leaving(content: El, desk: &Desk) -> El {
 
 fn edge_fill(desk: &Desk, p: &Look) -> Color {
     if desk.settings_open {
-        p.roles.layer.sidebar.paint()
-    } else if desk.phone_page().is_some() {
-        // The layer the drawer's glass is tinted with, which it reads as
-        // over the terminal it blurs; its ground where it is opaque.
-        let glass = p.glass(super::tokens::GlassSurface::PhoneBar, p.glass_tint_layer());
-        if glass.is_some() {
-            p.glass_tint_layer().paint()
-        } else {
-            p.roles.layer.ground.paint()
+        return p.roles.layer.raised.paint();
+    }
+    match desk.phone_page() {
+        // The switcher is opaque. Only the drawer and Actions use the
+        // navigation tint; continuing it outside the switcher leaves a seam.
+        Some(Page::Sessions | Page::Actions) => {
+            let tint = p.glass_tint_layer();
+            if p.glass(super::tokens::GlassSurface::PhoneBar, tint)
+                .is_some()
+            {
+                tint.paint()
+            } else {
+                p.roles.layer.ground.paint()
+            }
         }
-    } else {
-        terminal_ground(desk)
+        Some(Page::Switcher) => p.roles.layer.ground.paint(),
+        None => terminal_ground(desk),
     }
 }
 
@@ -296,14 +300,17 @@ fn phone_stage(desk: &Desk, p: &Look, cx: &mut Cx<Desk>) -> El {
         .children(overlay::toast(desk, p).map(over))
 }
 
-/// An opaque control surface over the terminal's ground: the raised layer
-/// on the raised tier, its ring the edge. Only the session dock is
-/// glass on a phone.
+/// Opaque phone chrome: one continuous face with a quiet edge, stronger
+/// when the system asks for increased contrast.
 pub(super) fn surface(e: El, p: &Tokens) -> El {
-    p.elevate(
-        e.continuous_corners().fill(p.roles.layer.raised.paint()),
-        Tier::Raised,
-    )
+    let border = if p.increased_contrast || p.forced {
+        p.roles.border.control
+    } else {
+        p.roles.border.muted
+    };
+    e.continuous_corners()
+        .fill(p.roles.layer.raised.paint())
+        .border(p.space.hairline, border.paint())
 }
 
 /// A touch control's hover (an iPad pointer) and press washes, and the
@@ -372,8 +379,8 @@ pub(in crate::ui) fn swipe_list(
 }
 
 /// A floating round symbol button with an optional dot (`badge`): native
-/// Liquid Glass where [`native_glass`], else [`round`] with `badge` drawn
-/// on its upper trailing shoulder.
+/// Liquid Glass where [`native_glass`], else an opaque face with `badge`
+/// drawn on its upper trailing shoulder.
 fn floating_round(
     desk: &Desk,
     key: &str,
@@ -386,7 +393,8 @@ fn floating_round(
     let ink = p.roles.text.text.paint();
     if !native_glass(desk, p) {
         let dot = (p.space.touch_min - p.space.s4, p.space.s2);
-        return round(key, name, glyph(icon, p.icon.size.lg, ink), p)
+        return surface(round_target(key, name, p), p)
+            .child(glyph(icon, p.icon.size.lg, ink))
             .children(badge.map(|tone| news::dot(p, dot, p.space.s2, tone)));
     }
     let placeholder = el()
@@ -433,16 +441,16 @@ pub(in crate::ui) fn back_button(desk: &Desk, key: &str, name: &str, p: &Tokens)
     )
 }
 
-/// A round control around `content`: the 44-point touch target.
-fn round(key: &str, name: &str, content: El, p: &Tokens) -> El {
-    let circle = el()
-        .key(key)
-        .size(p.space.touch_min, p.space.touch_min)
-        .radius(p.radius.full)
-        .center();
-    touchable(surface(circle, p), p)
-        .label(name.to_owned())
-        .child(content)
+/// The 44-point round target, also used on shared control faces.
+fn round_target(key: &str, name: &str, p: &Tokens) -> El {
+    touchable(
+        el().key(key)
+            .size(p.space.touch_min, p.space.touch_min)
+            .radius(p.radius.full)
+            .center(),
+        p,
+    )
+    .label(name.to_owned())
 }
 
 pub(super) fn glyph(icon: &'static rune::Icon, size: f32, color: Color) -> El {

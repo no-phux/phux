@@ -11,7 +11,7 @@ use rune::{Edge, El, Transition, col, el, row, text, text_input};
 use rune_kit::toast_stack::{ToastEntry, VISIBLE};
 use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, ToastRegion};
 
-use super::tokens::{Paint, Tier, Tokens};
+use super::tokens::{Paint, Tier, Tokens, Voice};
 use super::{badge, icon_press, icons, keep_from_pane, terminal_padding};
 use crate::desk::notice::ToastInput;
 use crate::desk::{Desk, Notice, NoticeKind};
@@ -63,13 +63,20 @@ pub fn link_underline(desk: &Desk, id: &ResourceId, m: &Metrics, p: &Tokens) -> 
         .collect()
 }
 
+/// A shortcut next to its command or answer, in quiet, unboxed type.
+pub(super) fn shortcut_text(key: impl Into<String>, t: &Tokens) -> El {
+    text(key.into())
+        .font(t.ty.caption.medium())
+        .color(t.roles.text.dim.paint())
+        .a11y_hidden()
+}
+
 /// A key and what it does, as a sheet's footer lists them.
-pub(crate) fn key_hint(key: &'static str, what: &'static str, p: &Tokens) -> El {
-    let t = p;
+pub(crate) fn key_hint(key: &'static str, what: &'static str, t: &Tokens) -> El {
     row()
         .gap(t.space.s1)
         .items_center()
-        .child(super::keycap(key, p))
+        .child(shortcut_text(key, t))
         .child(
             text(what)
                 .font(t.ty.caption)
@@ -101,12 +108,9 @@ pub(super) fn notice_words(notice: &Notice, t: &Tokens) -> El {
 
 /// The full announcement, shared by the desktop/inbox and scrolling phone.
 fn notice_text(notice: &Notice, t: &Tokens) -> El {
-    // The message reads in text ink; the failed tone stays on the mark and
-    // the toast's edge, so the words keep their full contrast.
-    let ink = t.roles.text.text;
-    let role = match notice.kind {
-        NoticeKind::Info | NoticeKind::Tip => "status",
-        NoticeKind::Error => "alert",
+    let (role, ink) = match notice.kind {
+        NoticeKind::Info | NoticeKind::Tip => ("status", t.roles.text.dim),
+        NoticeKind::Error => ("alert", t.roles.text.text),
     };
     text(notice.text.clone())
         .role(role)
@@ -182,10 +186,6 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
             format!("{base}-{id}")
         }
     };
-    let edge = match notice.kind {
-        NoticeKind::Info | NoticeKind::Tip => t.roles.border.base,
-        NoticeKind::Error => t.roles.status.failed_edge,
-    };
     let ground = t.roles.layer.overlay.paint();
     let toast = row()
         .key(key("toast"))
@@ -201,18 +201,17 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         .radius(t.radius.md)
         .continuous_corners()
         .fill(ground)
-        .border(s.hairline, edge.paint())
         .transition(Transition::asymmetric(
             Transition::move_edge(Edge::Bottom).springs(t.motion.pop),
             Transition::opacity(),
         ))
         .children(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground)))
         .child(notice_words(notice, t));
-    let toast = t.elevate(toast, Tier::Floating);
+    let toast = t.elevate_framed(toast, Tier::Floating);
     let toast = match notice.action {
         Some((label, _)) => toast.child(
             Button::new(label)
-                .variant(ButtonVariant::Neutral)
+                .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
                 .on_press(move |d: &mut Desk| d.take_offer_of(id))
                 .build(&t.kit)
@@ -220,11 +219,9 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         ),
         None => toast,
     };
-    // A button with its own wash at rest, so its cross never reads as a
-    // second failed mark beside an error's.
     toast.child(
         rune_kit::IconButton::new(&icons::CLOSE)
-            .variant(rune_kit::IconButtonVariant::Neutral)
+            .variant(rune_kit::IconButtonVariant::Ghost)
             .control_size(ControlSize::Small)
             .label("Dismiss")
             .on_press(move |d: &mut Desk| d.dismiss_toast(id))
@@ -234,47 +231,83 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
     )
 }
 
-/// The find bar, top right of the pane find belongs to: a field, the
-/// match count, case and the steps. A query that matches nothing is the
-/// field's invalid state. A phone docks its own above the key bar.
-pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Option<El> {
-    let t = p;
+/// Find is keyed under the stage so a live resize can move it without
+/// remounting its editor. Prefer the pane's corner; a tiny pane uses the
+/// stage's corner so every control still fits.
+pub(super) fn stage_find(desk: &Desk, t: &Tokens) -> Option<El> {
+    let id = &desk.connection.find.as_ref()?.terminal;
+    // The field can take focus on the first frame, before layout publishes
+    // its pane's bounds. Keep the same node mounted when those bounds arrive.
+    let [w, h] = desk.pane_area(id).unwrap_or_default();
+    let s = &t.space;
+    if w < EXTENTS.find_min_w + s.s2 || h < s.s16 {
+        return Some(find_panel(desk, id, EXTENTS.find_inline_w, t)?.pin(
+            None,
+            Some(s.s2),
+            Some(s.s2),
+            None,
+        ));
+    }
+    let [x, y] = *desk.connection.origins.get(id)?;
+    let [stage_x, stage_y] = desk.connection.pane_stage_origin;
+    let width = EXTENTS.find_w.min(w - s.s2);
+    let left = x - stage_x + w - width - s.s1;
+    let top = y - stage_y + s.s1;
+    Some(find_panel(desk, id, width, t)?.absolute(left, top))
+}
+
+/// A field, match count, case toggle and traversal buttons. A query that
+/// matches nothing is the field's invalid state. Phones dock their own.
+fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El> {
     let s = &t.space;
     let r = &t.roles;
     let find =
         (desk.connection.find.as_ref()).filter(|f| &f.terminal == id && desk.phone.is_none())?;
-    let width = EXTENTS.find_w.min(area[0] - s.s2).max(EXTENTS.find_min_w);
-    let pad = terminal_padding(desk);
-    let left = (pad + area[0] - width - s.s1).max(0.0);
-    let query = &desk.connection.find_query;
-    let miss = find.index.is_none() && !query.text.is_empty();
-    let field = text_input(query, t.ty.body)
-        .key("find-query")
-        .label("Find in terminal")
-        .single_line()
-        .grow(1.0)
-        .min_w(0.0)
-        .color(r.text.text.paint())
-        .placeholder("Find", r.text.faint.paint())
-        .invalid(miss)
-        .on_edit(|d: &mut Desk| &mut d.connection.find_query)
-        .on_input_key(|d: &mut Desk, event, tx| d.find_key(event, tx))
-        .on_input_change(|d: &mut Desk, _| d.run_search());
+    let query = &desk.connection.find_query.text;
+    let miss = find.index.is_none() && !query.is_empty();
     let case = SegmentedControl::new(&["Aa"], find.case_sensitive.then_some(0))
         .label("Match case")
         .fit()
         .on_pick(|d: &mut Desk, _, _| d.toggle_find_case())
         .build(&t.kit)
         .key("find-case");
-    let status = find.status(&query.text);
-    let (edge, count) = if miss {
-        (r.status.failed, r.status.failed)
+    let status = find.status(query);
+    let (font, ink) = if miss {
+        (t.ty.caption, r.status.failed)
     } else {
-        (r.border.base, r.text.dim)
+        (t.ty.readout, r.text.dim)
     };
-    let bar = row()
+    // Let the status shrink before the editor, even when a split is narrow.
+    let search = row()
+        .min_w(0.0)
+        .gap(s.s1)
+        .items_center()
+        .child(find_input(desk, miss, t).min_w(s.s16))
+        .children((!status.is_empty()).then(|| {
+            text(status)
+                .font(font)
+                .color(ink.paint())
+                .shrink()
+                .min_w(0.0)
+                .truncate()
+        }));
+    let tools = find_tools(case, t);
+    let body = if width < EXTENTS.find_inline_w {
+        col()
+            .py(s.s1)
+            .gap(s.s1)
+            .child(search.w_full())
+            .child(tools.w_full().justify_end())
+    } else {
+        row()
+            .min_h(s.row_h + s.s2)
+            .gap(s.s1)
+            .items_center()
+            .child(search.grow(1.0))
+            .child(tools)
+    };
+    let bar = body
         .key("find-bar")
-        .absolute(left, pad + s.s1)
         .w(width)
         .on_drag(keep_from_pane)
         // Keyboard help makes the toolbar's buttons a natural stop. Escape
@@ -285,35 +318,26 @@ pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Opt
             }
             d.find_key(event, tx)
         })
-        .min_h(s.row_h + s.s2)
-        .pl(s.s3)
-        .pr(s.s1)
-        .gap(s.s1)
-        .items_center()
+        .px(s.s1)
         .radius(t.radius.md)
-        .border(s.hairline, edge.paint())
-        .transition(pop(t))
-        .child(field)
-        // A count ("3 of 12") changes in place, so it is a readout; the
-        // miss is words, in the caption's own face.
-        .child(
-            text(status)
-                .font(if miss {
-                    t.ty.caption
-                } else {
-                    t.ty.readout
-                })
-                .color(count.paint()),
-        )
+        .transition(pop(t));
+    let bar = glass(bar, t, r.layer.overlay, Glass::Floating, false);
+    Some(t.elevate_framed(bar, Tier::Floating))
+}
+
+fn find_tools(case: El, t: &Tokens) -> El {
+    row()
+        .gap(t.space.s1)
+        .items_center()
         .child(case)
         .child(
-            icon_press(&icons::ARROW_UP, "Older match", "find-older", p, |d| {
+            icon_press(&icons::ARROW_UP, "Older match", "find-older", t, |d| {
                 d.step_find(-1)
             })
             .help("Older match"),
         )
         .child(
-            icon_press(&icons::ARROW_DOWN, "Newer match", "find-newer", p, |d| {
+            icon_press(&icons::ARROW_DOWN, "Newer match", "find-newer", t, |d| {
                 d.step_find(1)
             })
             .help("Newer match"),
@@ -323,19 +347,38 @@ pub fn find_bar(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Opt
                 &icons::CLOSE,
                 "Close find",
                 "find-close",
-                p,
+                t,
                 Desk::close_find,
             )
             .help("Close find"),
-        );
-    let bar = glass(
-        bar,
-        t,
-        r.layer.overlay,
-        Glass::Floating,
-        desk.phone.is_some(),
-    );
-    Some(t.elevate(bar, Tier::Floating))
+        )
+}
+
+fn find_input(desk: &Desk, miss: bool, t: &Tokens) -> El {
+    let s = &t.space;
+    let r = &t.roles;
+    let field = text_input(&desk.connection.find_query, t.ty.body)
+        .key("find-query")
+        .label("Find in terminal")
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .px(s.s2)
+        .py(s.s1)
+        .radius(t.radius.sm)
+        .fill(r.layer.ground.paint())
+        .focus_visible_within_ring(s.hairline, -s.hairline, r.border.focus.paint())
+        .color(r.text.text.paint())
+        .placeholder("Find", r.text.faint.paint())
+        .invalid(miss)
+        .on_edit(|d: &mut Desk| &mut d.connection.find_query)
+        .on_input_key(|d: &mut Desk, event, tx| d.find_key(event, tx))
+        .on_input_change(|d: &mut Desk, _| d.run_search());
+    if t.increased_contrast {
+        field.border(s.hairline, r.border.control.paint())
+    } else {
+        field
+    }
 }
 
 /// The pill's words: how much arrived while you were back in history.
@@ -392,7 +435,7 @@ pub fn history(
     let variant = if unread > 0 {
         ButtonVariant::Submit
     } else {
-        ButtonVariant::Neutral
+        ButtonVariant::GhostMuted
     };
     let pill = Button::new(live_words(unread))
         .variant(variant)
@@ -402,7 +445,17 @@ pub fn history(
         .key(format!("live-{id}"))
         .pin(None, None, Some(pad + s.s2), Some(pad + s.s2))
         .transition(pop(t));
-    vec![rail, t.elevate(pill, Tier::Floating)]
+    let pill = if unread == 0 {
+        t.elevate_framed(pill.fill(t.roles.layer.overlay.paint()), Tier::Floating)
+    } else {
+        t.elevate(pill, Tier::Floating)
+    };
+    let pill = if desk.phone.is_some() {
+        pill.min_h(s.touch_min).min_w(s.touch_min)
+    } else {
+        pill
+    };
+    vec![rail, pill]
 }
 
 /// A column of words a surface shows in place of content.

@@ -2,7 +2,6 @@
 use rune::{El, col, el, row, text};
 
 use super::{Desk, Paint, Tokens, primary, secondary};
-use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::SETTINGS_LINK as GEOMETRY;
 use crate::ui::{icons, pressable};
 
@@ -20,7 +19,7 @@ pub(super) fn view(desk: &Desk, value: &str, detail: &str, t: &Tokens) -> El {
         // would squeeze the enlarged title beside the current theme.
         .child(
             text("Theme")
-                .font(title.medium())
+                .font(title)
                 .color(t.roles.text.text.paint())
                 .w(GEOMETRY.phone_title_min * t.type_scale)
                 .min_w(0.0)

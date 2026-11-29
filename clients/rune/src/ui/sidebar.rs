@@ -18,9 +18,8 @@ use std::collections::HashMap;
 
 use phux_client_runtime::control::{SessionDescriptor, Topology};
 use phux_protocol::ids::SessionKey;
-use rune::{Color, El, Key, col, el, memo, row, text};
+use rune::{El, Key, col, el, memo, row, text};
 
-use super::controls::return_to_terminal_on_click;
 use super::rows::State as Forced;
 use super::{Paint, Tokens, reveal, tile};
 use crate::addressable::Addressable;
@@ -35,7 +34,7 @@ use items::{Item, given_name, items};
 mod row;
 use row::{Member, Row, pane_row};
 mod chrome;
-use chrome::{awake_button, foot, inbox_button, search};
+use chrome::{awake_button, foot, inbox_button, rule, search};
 mod drag;
 mod hosts;
 use hosts::other_machines;
@@ -67,33 +66,54 @@ struct Header<'a> {
     target: bool,
 }
 
-fn session_heading(session: &Header, t: &Tokens) -> El {
+fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
     let key = session.key;
     let label = session.name.to_owned();
     let name = label.clone();
     let sidebar = t.roles.layer.sidebar.paint();
-    let ink = if session.current {
+    let ink = if session.current && !inline {
         t.roles.text.text
     } else {
         t.roles.text.dim
     };
+    let font = if inline {
+        t.ty.caption
+    } else {
+        t.ty.caption.semibold()
+    };
+    let leading = [
+        session
+            .host
+            .map(|(host, _)| host_color::dot(host, dot_size(t), sidebar)),
+        session
+            .color
+            .map(|rgb| host_color::mark(rgb, dot_size(t), sidebar)),
+        session.branch.then(|| branch_mark(t)),
+    ];
     let heading = row()
         .key(format!("select-session-{}", session.id))
         .min_w(0.0)
         .h(t.space.row_h)
-        .gap(t.space.icon_gap)
-        .radius(t.radius.md)
-        .items_center()
-        .children((session.host).map(|(host, _)| host_color::dot(host, dot_size(t), sidebar)))
-        .children((session.color).map(|rgb| host_color::mark(rgb, dot_size(t), sidebar)))
-        .children(session.branch.then(|| branch_mark(t)))
-        .child(
-            // A group's name, a step quieter than the rows it holds.
-            text(session.name.to_owned())
-                .font(t.ty.caption.semibold())
-                .color(ink.paint())
-                .truncate(),
-        );
+        .gap(if inline { t.space.s1 } else { t.space.s2 })
+        .radius(t.radius.sm)
+        .items_center();
+    let heading = if inline {
+        heading.children(leading.into_iter().flatten())
+    } else {
+        heading.child(
+            row()
+                .w(t.space.s6)
+                .gap(t.space.s0_5)
+                .center()
+                .children(leading.into_iter().flatten()),
+        )
+    };
+    let name_line = text(session.name.to_owned()).font(font).color(ink.paint());
+    let heading = heading.child(if session.branch {
+        name_line.truncate_middle()
+    } else {
+        name_line.truncate()
+    });
     match key {
         Some(key) => {
             t.kit
@@ -105,7 +125,7 @@ fn session_heading(session: &Header, t: &Tokens) -> El {
                 .help("Drag to reorder session")
                 .on_press_tx(move |d: &mut Desk, tx| {
                     d.show_session(&name);
-                    return_to_terminal_on_click(tx);
+                    return_from_sidebar(d, tx);
                 })
                 // Local resources are always visible. Consume horizontal keys
                 // here rather than sending them to a terminal behind the list.
@@ -117,6 +137,14 @@ fn session_heading(session: &Header, t: &Tokens) -> El {
     }
 }
 
+/// Pointer selection finishes a peek; arrow navigation keeps the rail open.
+fn return_from_sidebar(desk: &mut Desk, tx: &mut rune::Tx) {
+    if !tx.by_keys() {
+        desk.sidebar_peek = false;
+        tx.blur();
+    }
+}
+
 fn session_header(session: &Header, t: &Tokens) -> El {
     let key = session.key;
     let header = row()
@@ -124,15 +152,16 @@ fn session_header(session: &Header, t: &Tokens) -> El {
         .w_full()
         .min_h(t.space.pointer_min)
         .mt(t.space.s1)
-        .px(t.space.s1)
+        .pl(t.space.s1)
+        .pr(t.space.s2)
         .gap(t.space.icon_gap)
-        .radius(t.radius.md)
+        .radius(t.radius.sm)
         .items_center()
         .hover_group()
-        .child(session_heading(session, t).grow(1.0))
+        .child(session_heading(session, false, t).grow(1.0))
         .children((session.count == 0).then(|| {
             text(session.count.to_string())
-                .font(t.ty.caption)
+                .font(t.ty.caption.figures())
                 .color(t.roles.text.faint.paint())
                 .a11y_hidden()
         }))
@@ -165,14 +194,6 @@ fn source_list(t: &Tokens) -> El {
         .label("Sessions")
         .focus_group()
         .focus_follows()
-        // Esc hands the keyboard back to the shown terminal.
-        .on_key(|_: &mut Desk, event, tx| {
-            let back = event.key == Key::Escape;
-            if back {
-                tx.blur();
-            }
-            back
-        })
         .w_full()
         .gap(t.space.s0_5)
         .px(t.space.s2)
@@ -342,7 +363,12 @@ fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize) -> 
             row()
                 .key("sidebar-titlebar")
                 .w_full()
-                .h(if native { t.space.row_h } else { inset })
+                .h(if native { t.space.s8 } else { inset })
+                .mb(if desk.sidebar_compact() {
+                    0.0
+                } else {
+                    t.space.s1
+                })
                 .px(t.space.s2)
                 .gap(t.space.s1)
                 .items_center()
@@ -366,35 +392,34 @@ pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
             .children((!top.satellite_sessions.is_empty()).then(|| satellite_list(desk, top, t)))
     });
     let waiting = desk.inbox.approvals.len() + counts.values().map(|c| c.waiting()).sum::<usize>();
-    col()
-        .w(s.sidebar_w)
-        .h_full()
-        // With glass on, the window's tinted glass shows through instead.
-        .fill(if t.glass_tint_alpha(desk.glass()) < 1.0 {
-            Color::TRANSPARENT
-        } else {
-            t.roles.layer.sidebar.paint()
-        })
+    let rail = col().key("sidebar-body").w(desk.sidebar_width()).h_full();
+    t.sidebar_material(rail, desk.glass())
         .child(header(desk, t, inset, leading, waiting))
-        .child(
-            drag::region(col()
+        .child(drag::region(
+            col()
                 .key("sidebar-scroll")
                 .w_full()
                 .grow(1.0)
                 .min_h(0.0)
+                .pb(if desk.sidebar_compact() { s.s1 } else { s.s2 })
                 .scroll(rune::ScrollSpec {
                     stick_bottom: false,
                 })
                 .child(list)
-                .child(other_machines(desk, t))),
-        )
+                .child(other_machines(desk, t)),
+        ))
         .child(
             row()
                 .key("sidebar-footer")
                 .w_full()
                 .px(s.s2)
-                .py(s.icon_gap)
-                .gap(s.s0_5)
+                .py(if desk.sidebar_compact() {
+                    s.icon_gap
+                } else {
+                    s.s2
+                })
+                .gap(s.s1)
+                .child(rule(t))
                 .child(foot(
                     "Terminal",
                     "new-terminal",

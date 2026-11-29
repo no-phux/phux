@@ -38,12 +38,11 @@ fn sheet_palette_and_inbox_rules_take_whole_device_pixels() {
                 rt.frame(0.0);
                 for edge in ["header", "footer"] {
                     let key = format!("{name}-{edge}-rule");
-                    if phone && name == "palette" && edge == "footer" {
-                        assert!(rt.presented(&key).is_none(), "no phone chord footer");
-                        continue;
-                    }
-                    if phone && name == "inbox" && edge == "header" {
-                        assert!(rt.presented(&key).is_none(), "a phone sheet's header");
+                    if phone && matches!(name, "palette" | "inbox") {
+                        // The phone palette groups from search with space
+                        // and has no chord footer. This empty phone Inbox
+                        // has neither a reply composer nor a footer.
+                        assert!(rt.presented(&key).is_none(), "{key}");
                         continue;
                     }
                     let [_, _, w, h] = rt.presented(&key).expect("rule is laid out").0;

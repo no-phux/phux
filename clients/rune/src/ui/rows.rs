@@ -2,9 +2,14 @@
 //! express (details, marks, disclosure, drag), built only from tokens.
 //! Every row takes a [`State`], so the gallery can force each look.
 
-use rune::{Cursor, El, el, row, text};
+#[cfg(test)]
+use rune::{Cursor, row, text};
+use rune::{El, el};
 
+#[cfg(test)]
+use super::tokens::Voice;
 use super::tokens::{Paint, Tokens};
+#[cfg(test)]
 use crate::desk::Desk;
 
 /// A forced interaction state. `Rest` is the live row: it shows
@@ -51,9 +56,11 @@ impl State {
     }
 }
 
+#[cfg(test)]
 type Press = Box<dyn Fn(&mut Desk)>;
 
 /// One row: an optional leading mark, a title and a detail.
+#[cfg(test)]
 pub(crate) struct Row {
     key: String,
     title: String,
@@ -61,11 +68,11 @@ pub(crate) struct Row {
     leading: Option<El>,
     selected: bool,
     current: bool,
-    mono: bool,
     state: State,
     press: Option<Press>,
 }
 
+#[cfg(test)]
 impl Row {
     pub(crate) fn new(key: impl Into<String>, title: impl Into<String>) -> Self {
         Self {
@@ -75,7 +82,6 @@ impl Row {
             leading: None,
             selected: false,
             current: false,
-            mono: false,
             state: State::Rest,
             press: None,
         }
@@ -93,10 +99,6 @@ impl Row {
     }
 
     /// The selected row: the one treatment.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "the gallery's states page forces each look")
-    )]
     pub(crate) const fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
         self
@@ -108,25 +110,11 @@ impl Row {
         self
     }
 
-    /// A machine noun (a host, a path, a pane id): set in the mono face.
-    pub(crate) const fn mono(mut self, mono: bool) -> Self {
-        self.mono = mono;
-        self
-    }
-
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "the gallery's states page forces each look")
-    )]
     pub(crate) const fn state(mut self, state: State) -> Self {
         self.state = state;
         self
     }
 
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "the gallery's states page forces each look")
-    )]
     pub(crate) fn on_press(mut self, press: impl Fn(&mut Desk) + 'static) -> Self {
         self.press = Some(Box::new(press));
         self
@@ -140,7 +128,11 @@ impl Row {
         let title_ink = if disabled { r.text.faint } else { r.text.text };
         // Faint never sits on a wash: a washed row promotes it to dim.
         let detail_ink = if washed { r.text.dim } else { r.text.faint };
-        let font = if self.mono { t.ty.mono } else { t.ty.label };
+        let font = if self.selected || self.current {
+            t.ty.label.medium()
+        } else {
+            t.ty.label.regular()
+        };
         let mut e = row()
             .key(self.key)
             .w_full()
@@ -188,6 +180,7 @@ impl Row {
 }
 
 /// The row's fill and edge for its selection and forced state.
+#[cfg(test)]
 fn wash(e: El, t: &Tokens, selected: bool, current: bool, state: State) -> El {
     let base = if selected {
         Base::Selected
@@ -204,6 +197,7 @@ fn wash(e: El, t: &Tokens, selected: bool, current: bool, state: State) -> El {
 pub(crate) enum Base {
     Plain,
     /// The keyboard cursor's row: `wash.current`.
+    #[cfg(test)]
     Current,
     /// The selected row or tab: [`lifted`].
     Selected,
@@ -220,6 +214,7 @@ pub(crate) fn forced_face(e: El, base: Base, state: State, t: &Tokens) -> El {
     let r = &t.roles;
     let under = match base {
         Base::Plain => None,
+        #[cfg(test)]
         Base::Current => Some(r.wash.current),
         Base::Selected => Some(r.wash.selected),
     };
@@ -233,10 +228,10 @@ pub(crate) fn forced_face(e: El, base: Base, state: State, t: &Tokens) -> El {
         (Some(one), None) | (None, Some(one)) => e.fill(one.paint()),
         (None, None) => e,
     };
-    let e = match (state, base) {
-        (State::Invalid, _) => e.border(t.space.hairline, r.status.failed.paint()),
-        (_, Base::Selected) => lit_edge(e, t),
-        _ => e,
+    let e = if state == State::Invalid {
+        e.border(t.space.hairline, r.status.failed.paint())
+    } else {
+        e
     };
     let e = if base == Base::Selected {
         contrast_cue(e, t)
@@ -250,25 +245,14 @@ pub(crate) fn forced_face(e: El, base: Base, state: State, t: &Tokens) -> El {
     }
 }
 
-/// The selected treatment: the selected wash, a lit edge from
-/// `border.strong` to `border.muted`, and under increased contrast a
-/// leading accent bar, so selection never rests on a wash alone.
+/// A flat fill distinguishes selection from hover. Increased contrast also
+/// draws a leading mark, which remains visible when forced colours drop fills.
 pub(crate) fn lifted(e: El, t: &Tokens) -> El {
-    contrast_cue(lit_edge(e.fill(t.roles.wash.selected.paint()), t), t)
-}
-
-/// The selected element's lit edge.
-fn lit_edge(e: El, t: &Tokens) -> El {
-    let r = &t.roles;
-    e.border_gradient(
-        t.space.hairline,
-        r.border.strong.paint(),
-        r.border.muted.paint(),
-    )
+    contrast_cue(e.fill(t.roles.wash.selected.paint()), t)
 }
 
 /// Under increased contrast, selection's ≥ 3:1 cue: a leading accent bar.
-fn contrast_cue(e: El, t: &Tokens) -> El {
+pub(in crate::ui) fn contrast_cue(e: El, t: &Tokens) -> El {
     let r = &t.roles;
     if !t.increased_contrast {
         return e;

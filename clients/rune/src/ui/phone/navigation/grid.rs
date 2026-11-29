@@ -1,5 +1,5 @@
 //! The one grid Sessions and Terminal actions share, as an iOS inset
-//! grouped list lays out: cards on the page margin, content inset inside
+//! grouped list lays out: groups on the page margin, content inset inside
 //! them, a leading column every mark starts at, one text column, and a
 //! trailing column for chevrons, checks and the search field's clear.
 //!
@@ -8,9 +8,9 @@
 //! the trailing column 345–361.
 use rune::{Color, El, el, row};
 
-use super::Look;
+use super::{Look, Paint};
 use crate::desk::accessibility::GRID_CAP;
-use crate::ui::tokens::Paint;
+use crate::ui::tokens::GlassSurface;
 
 /// The page margin: title, search, every card and the dock start here.
 pub(super) const fn margin() -> f32 {
@@ -68,12 +68,16 @@ pub(super) fn block_gap(p: &Look) -> f32 {
     p.space.s6
 }
 
-/// Grouped cards, the search field and the dock: one step up from the
-/// page, so a card reads as a card on the dark drawer as it does on light.
+/// Resting lists sit close to the drawer's tone. Light glass groups can
+/// use paper rather than the brighter raised face; on the opaque fallback
+/// that paper is the page itself, so the groups need a separate layer.
 pub(super) fn card_fill(p: &Look) -> Color {
     let layer = &p.roles.layer;
-    if p.dark() {
-        layer.overlay.paint()
+    if !p.dark()
+        && p.glass(GlassSurface::PhoneBar, p.glass_tint_layer())
+            .is_some()
+    {
+        layer.ground.paint()
     } else {
         layer.raised.paint()
     }

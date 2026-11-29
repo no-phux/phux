@@ -6,17 +6,12 @@ use crate::ui::tokens::Voice;
 use phux_client_runtime::control::Status;
 use phux_config_core::rune::{TabBar, TitleBar};
 use phux_design::State;
-use rune::{ChromeInsets, Color, El, TextStyle, el, row, text};
+use rune::{ChromeInsets, Color, El, el, row, text};
 use rune_kit::WindowTitlebar;
 
 use super::{Desk, Paint, Shortcut, Tokens, badge, icons, tabs, tip};
 use crate::ui::controls::terminal_icon_press;
-
-/// The terminal's size in the title bar: quiet machine figures that keep
-/// their columns as the window is dragged.
-fn geometry_type(t: &Tokens) -> TextStyle {
-    t.ty.readout
-}
+use crate::ui::{PAD, stage_gutters};
 
 /// How the link is, when it isn't simply up: a healthy window says nothing.
 /// Gone is the failed tone's `lost`, its mark beside it; on the way up is
@@ -67,7 +62,7 @@ fn place(desk: &Desk, t: &Tokens) -> El {
         (desk.connection.shown.is_some() && title != session && !title.is_empty()).then(|| {
             el().w(0.0).grow(1.0).min_w(0.0).child(
                 text(title)
-                    .font(t.ty.label)
+                    .font(t.ty.caption)
                     .color(t.roles.text.dim.paint())
                     .truncate(),
             )
@@ -80,43 +75,39 @@ fn place(desk: &Desk, t: &Tokens) -> El {
         .items_center()
         .child(
             text(session)
-                .font(t.ty.label.semibold())
+                .font(t.ty.label.medium())
                 .color(t.roles.text.text.paint())
                 .truncate(),
         )
         .children(terminal)
 }
 
-/// With "Show toolbar on hover", a strip along the top edge that grows into
-/// the toolbar while the pointer is over it, on the drawer spring. It
-/// floats over the panes, so showing it never resizes a terminal.
-pub fn hover_toolbar(desk: &Desk, p: &Tokens, lights: f32, trailing: f32) -> Option<El> {
+/// With "Show toolbar on hover", the top edge reveals the toolbar over
+/// the panes. It changes no terminal bounds.
+pub fn hover_toolbar(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
     let t = p;
-    let shown = desk.pointer.toolbar;
+    let shown = desk.pointer.toolbar || (desk.sidebar_narrow() && desk.sidebar_shown());
     (desk.settings.title_bar == TitleBar::Hover).then(|| {
         el().key("toolbar-reveal")
             .absolute(0.0, 0.0)
             .w_full()
             .h(if shown {
-                t.space.titlebar_h
+                t.space.titlebar_h.max(chrome.height)
             } else {
                 t.space.icon_gap
             })
-            .token_motion(t.motion.drawer.enter)
             .on_hover_change(|d: &mut Desk, over, _| d.pointer.toolbar = over)
             .children(shown.then(|| {
                 band(
                     desk,
                     p,
-                    lights,
-                    trailing,
+                    chrome,
                     if desk.flush() {
                         t.roles.layer.ground.paint()
                     } else {
                         t.roles.layer.sidebar.paint()
                     },
                 )
-                .transition(rune::Transition::opacity())
             }))
     })
 }
@@ -124,16 +115,23 @@ pub fn hover_toolbar(desk: &Desk, p: &Tokens, lights: f32, trailing: f32) -> Opt
 /// What sits where the title bar would: the band itself, or with
 /// `title-bar = "hidden"` the tabs as a row of their own (`tab-bar = "top"`)
 /// or a thin strip, either of which still moves the window.
-pub fn top(desk: &Desk, p: &Tokens, lights: f32, trailing: f32) -> Option<El> {
+pub fn top(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
+    let drag_strip = |height| el().key("window-drag").w_full().h(height).window_drag();
     match desk.settings.title_bar {
-        TitleBar::Shown => Some(title_bar(desk, p, lights, trailing)),
-        TitleBar::Hover => None,
+        TitleBar::Shown => Some(band(desk, p, chrome, Color::TRANSPARENT)),
+        TitleBar::Hover => (chrome.height > 0.0).then(|| drag_strip(chrome.height)),
         TitleBar::Hidden => {
-            // Clear of the traffic lights, which sit here while the sidebar is folded.
-            let lead = if desk.sidebar_shown() { 0.0 } else { lights };
-            let tabs = tab_row(desk, p, TabBar::Top).map(|row| row.pl(p.space.card_gap.max(lead)));
-            let strip = || el().key("window-drag").w_full().h(p.space.s2);
-            Some(tabs.unwrap_or_else(strip).window_drag())
+            let [left, right] = stage_gutters(desk, &p.space);
+            let leading = caption_leading(desk, chrome.leading);
+            let tabs = tab_row(desk, p, TabBar::Top).map(|row| {
+                row.h(p.space.titlebar_h.max(chrome.height))
+                    .pl((left + PAD).max(leading))
+                    .pr((right + PAD).max(chrome.trailing))
+            });
+            Some(tabs.map_or_else(
+                || drag_strip(p.space.s2.max(chrome.height)),
+                El::window_drag,
+            ))
         }
     }
 }
@@ -144,6 +142,7 @@ pub fn tab_row(desk: &Desk, p: &Tokens, at: TabBar) -> Option<El> {
     let here = desk.tab_bar() == at
         && (at == TabBar::Bottom || desk.settings.title_bar == TitleBar::Hidden);
     let strip = here.then(|| tabs::strip(desk, p)).flatten()?;
+    let [left, right] = stage_gutters(desk, &p.space);
     Some(
         row()
             .key(if at == TabBar::Bottom {
@@ -153,7 +152,8 @@ pub fn tab_row(desk: &Desk, p: &Tokens, at: TabBar) -> Option<El> {
             })
             .w_full()
             .h(p.space.titlebar_h)
-            .px(p.space.card_gap)
+            .pl(left + PAD)
+            .pr(right + PAD)
             .items_center()
             .child(
                 row()
@@ -167,14 +167,13 @@ pub fn tab_row(desk: &Desk, p: &Tokens, at: TabBar) -> Option<El> {
     )
 }
 
-/// The band over the terminal (kit `WindowTitlebar`): draggable, under the
-/// traffic lights when the sidebar is folded, clear of the caption buttons
-/// Rune draws on Linux (`trailing`), and holding what a status line would.
-pub fn title_bar(desk: &Desk, p: &Tokens, lights: f32, trailing: f32) -> El {
-    band(desk, p, lights, trailing, Color::TRANSPARENT)
+fn caption_leading(desk: &Desk, lights: f32) -> f32 {
+    // Only a docked sidebar owns the space under the traffic lights.
+    if desk.sidebar_docked() { 0.0 } else { lights }
 }
 
-fn band(desk: &Desk, p: &Tokens, lights: f32, trailing: f32, fill: Color) -> El {
+/// The draggable band stays clear of the platform's window controls.
+fn band(desk: &Desk, p: &Tokens, mut chrome: ChromeInsets, fill: Color) -> El {
     let t = p;
     let s = &t.space;
     // Only while a resize is fresh; at rest the bar says nothing about it.
@@ -184,7 +183,6 @@ fn band(desk: &Desk, p: &Tokens, lights: f32, trailing: f32, fill: Color) -> El 
         .map(|(cols, rows)| format!("{cols}×{rows}"))
         .unwrap_or_default();
     let sizing = desk.size_glance().is_some();
-    let folded = !desk.sidebar_shown();
     let sidebar = terminal_icon_press(
         &icons::SIDEBAR,
         "Sidebar",
@@ -210,16 +208,19 @@ fn band(desk: &Desk, p: &Tokens, lights: f32, trailing: f32, fill: Color) -> El 
     });
     // Everything between the sidebar's button and the window's own words:
     // its width is the room the tabs are cut from.
+    let lane_gap = s.icon_gap;
     let lane = row()
         .key("titlebar-lane")
         .grow(1.0)
         .min_w(0.0)
         .h_full()
-        .gap(s.s2)
+        .gap(lane_gap)
         .items_center()
-        .on_layout(|d: &mut Desk, rect| {
+        .on_layout(move |d: &mut Desk, rect| {
             if d.tab_bar() == TabBar::Top {
-                d.connection.tabs.room = rect[2];
+                // The link preview occupies a sibling lane and its gap,
+                // even when it has no text. Budget that gap before sizing tabs.
+                d.connection.tabs.room = (rect[2] - lane_gap).max(0.0);
             }
         })
         .children(
@@ -236,16 +237,14 @@ fn band(desk: &Desk, p: &Tokens, lights: f32, trailing: f32, fill: Color) -> El 
                 .items_center()
                 .children(link),
         );
-    // The traffic lights sit over the sidebar while it shows.
-    let mut insets = ChromeInsets::default();
-    insets.leading = if folded { lights } else { 0.0 };
-    insets.trailing = trailing;
-    insets.height = s.titlebar_h;
-    let mut bar = WindowTitlebar::from_insets(insets)
-        .height(s.titlebar_h)
-        .leading_padding(if folded { s.s2 } else { s.s0_5 })
-        .trailing_padding(s.s3)
-        .gap(s.s2)
+    let [left, right] = stage_gutters(desk, s);
+    chrome.leading = caption_leading(desk, chrome.leading);
+    chrome.height = s.titlebar_h.max(chrome.height);
+    let mut bar = WindowTitlebar::from_insets(chrome)
+        .height(chrome.height)
+        .leading_padding((left + PAD - chrome.leading).max(s.s2))
+        .trailing_padding((right + PAD - chrome.trailing).max(s.s2))
+        .gap(s.icon_gap)
         .fill(fill)
         .leading(tip(sidebar, "Sidebar", Shortcut::ToggleSidebar))
         .tabs(lane);
@@ -257,7 +256,7 @@ fn band(desk: &Desk, p: &Tokens, lights: f32, trailing: f32, fill: Color) -> El 
     }
     bar.trailing(
         text(geometry)
-            .font(geometry_type(t))
+            .font(t.ty.readout)
             .color(t.roles.text.dim.paint())
             .opacity(if sizing { 1.0 } else { 0.0 })
             .a11y_hidden(),

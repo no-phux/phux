@@ -5,11 +5,12 @@
 
 use phux_client_runtime::control::SessionDescriptor;
 use phux_client_runtime::project_groups::Block;
-use rune::{El, col, el, memo, row, text};
+use rune::{El, col, memo, row, text};
 
 use super::super::{Paint, Tokens, icons};
 use super::{Counts, histogram};
 use crate::palette::project_blocks;
+use crate::ui::tokens::Voice;
 
 /// A linked worktree's branch, drawn in the same icon language as its controls.
 pub(super) fn branch_mark(t: &Tokens) -> El {
@@ -25,17 +26,18 @@ fn project_header(name: &str, waiting: usize, t: &Tokens) -> El {
         .w_full()
         .pt(s.s3)
         .pb(s.s0_5)
-        .px(s.s2)
+        .pl(s.s1 + s.s6 + s.s2)
+        .pr(s.s2)
         .gap(s.icon_gap)
         .items_center()
         .role("heading")
         .child(
             text(name.to_owned())
-                .font(t.ty.label)
+                .font(t.ty.caption.semibold())
                 .color(t.roles.text.dim.paint())
-                .truncate(),
+                .truncate()
+                .grow(1.0),
         )
-        .child(el().grow(1.0))
         .child(histogram(
             Counts {
                 needs_you: waiting,

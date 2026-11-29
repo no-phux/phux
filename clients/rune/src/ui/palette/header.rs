@@ -1,6 +1,6 @@
 //! The palette's field row: the mode's glyph on the marks' column, the
-//! query on the titles', a chip for a sub-mode; on a desktop the count of
-//! matches, on a phone a search bar with Cancel.
+//! query on the titles'; quiet scope and count at the trailing edge on a
+//! desktop, Cancel beside the search field on a phone.
 
 use crate::ui::tokens::Voice;
 use rune::{Cursor, El, el, row, text, text_input};
@@ -25,11 +25,11 @@ fn prompt(mode: Mode, phone: bool) -> &'static str {
         Mode::Themes => "Preview a theme…",
         Mode::Paths => "Find a file or folder…",
         Mode::Screens => "Filter displays and windows…",
-        Mode::Popup => "A command to run in a popup…",
+        Mode::Popup => "Enter a shell command…",
     }
 }
 
-/// A sub-mode's name, shown as a chip before the query.
+/// A sub-mode's name, shown beside the query on desktop.
 const fn mode_name(mode: Mode) -> Option<&'static str> {
     Some(match mode {
         Mode::All => return None,
@@ -51,6 +51,7 @@ pub(super) fn verb_and_glyph(mode: Mode) -> (&'static str, &'static rune::Icon) 
         Mode::Paths => ("insert", &icons::FOLDER),
         Mode::Themes => ("keep", &icons::PALETTE),
         Mode::Sessions => ("switch", &icons::WINDOW),
+        Mode::Popup => ("run", &icons::BOLT),
         _ => ("open", &icons::SEARCH),
     }
 }
@@ -74,56 +75,61 @@ fn field(desk: &Desk, t: &Tokens, font: rune::TextStyle, phone: bool) -> El {
         .on_submit(|d: &mut Desk, tx| d.palette_run(None, tx))
 }
 
-/// A sub-mode's chip: where the query is scoped.
-fn mode_chip(name: &'static str, ty: &Type, t: &Tokens) -> El {
-    let s = &t.space;
-    row()
-        .key("palette-mode")
-        .h(s.s5)
-        .px(s.s2)
-        .items_center()
-        .radius(t.radius.full)
-        .fill(t.roles.wash.current.paint())
-        .label(format!("{name} mode"))
-        .child(
-            text(name)
-                .font(ty.caption.semibold())
-                .color(t.roles.text.text.paint())
-                .a11y_hidden(),
-        )
-}
-
 /// The desktop's field row: the mode's glyph in the marks' column, the
-/// query on the titles', a chip for a sub-mode and the count of matches.
+/// query on the titles', scope and result count at the trailing edge.
 pub(super) fn desktop_header(desk: &Desk, t: &Tokens, g: &Grid, count: usize) -> El {
+    let s = &t.space;
+    let r = &t.roles;
+    let inset = g.inset;
     let (_, glyph) = verb_and_glyph(desk.palette_mode);
     let typed = !desk.palette_query.text.trim().is_empty();
     let counted = match count {
         1 => "1 result".to_owned(),
         n => format!("{n} results"),
     };
-    row()
-        .key("palette-header")
+    let search = row()
+        .key("palette-search")
         .w_full()
-        .h(EXTENTS.palette_header_h)
-        .px(g.lead())
+        .min_h(EXTENTS.palette_header_h - 2.0 * inset)
+        .px(g.pad)
         .gap(g.gap)
         .items_center()
+        .radius(g.row_radius(t))
+        .fill(r.layer.ground.paint())
+        .focus_visible_within_ring(s.hairline, -s.hairline, r.border.focus.paint())
         .child(
-            el().key("palette-glyph").w(g.slot).center().child(
+            g.mark_cell(
+                "palette-glyph".to_owned(),
                 rune::icon(glyph, t.icon.size.md)
-                    .color(t.roles.accent.accent_text.paint())
+                    .color(r.text.dim.paint())
                     .a11y_hidden(),
             ),
         )
-        .children(mode_name(desk.palette_mode).map(|name| mode_chip(name, &g.ty, t)))
         .child(field(desk, t, g.ty.lead, false))
+        .children(mode_name(desk.palette_mode).map(|name| {
+            text(name)
+                .key("palette-mode")
+                .label(format!("{name} mode"))
+                .font(g.ty.caption.medium())
+                .color(r.text.dim.paint())
+        }))
         .children((typed && count > 0).then(|| {
             text(counted)
                 .key("palette-count")
                 .font(g.ty.caption.figures())
-                .color(t.roles.text.faint.paint())
-        }))
+                .color(r.text.dim.paint())
+        }));
+    let search = if t.increased_contrast {
+        search.border(s.hairline, r.border.control.paint())
+    } else {
+        search
+    };
+    el().key("palette-header")
+        .w_full()
+        .px(inset)
+        .pt(inset)
+        .pb(inset)
+        .child(search)
 }
 
 /// The search bar's type: the phone's, stopped at the grid's text cap as
@@ -169,8 +175,8 @@ pub(super) fn phone_header(desk: &Desk, t: &Tokens, g: &Grid) -> El {
                 .color(dim)
                 .a11y_hidden(),
         ))
-        // No mode chip: at large text it would take the field's room, and
-        // the hint already says what is searched.
+        // The hint says what is searched without taking the field's room
+        // for a separate scope label at large text sizes.
         .child(
             field(desk, t, font, true)
                 .min_h(s.touch_min)

@@ -217,6 +217,82 @@ fn the_light_palette_has_a_visible_border() {
     );
 }
 
+#[test]
+fn settings_rim_remains_visible_over_its_detail_background() {
+    let gpu = rune::render::Gpu::headless();
+    for dark in [true, false] {
+        let mut rt = window(dark, None, true);
+        rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
+        rt.update(|d, _| d.settings_open = true);
+        let theme = if dark { "dark" } else { "light" };
+        let pixels = paint(&gpu, &mut rt, &format!("settings-forced-rim-{theme}"));
+        let [x, y, w, h] = crate::ui::element(&rt, "settings").rect;
+        let mid = y + h / 2.0;
+        let edge = at(&pixels, x + w - 0.5 / SCALE, mid);
+        let inside = at(&pixels, x + w - 6.0, mid);
+        assert!(
+            distance(edge, inside) > 384,
+            "dark={dark}: {edge:?} {inside:?}"
+        );
+    }
+}
+
+#[test]
+fn find_keeps_a_usable_editor_and_close_button_in_a_narrow_split() {
+    let mut desk = window(true, None, true).state;
+    desk.open_find();
+    desk.connection.find_query.replace_text("no such words");
+    let mut rt = crate::test_support::runtime(
+        desk,
+        |desk, cx| {
+            let t = crate::ui::Tokens::for_window(desk, cx);
+            let terminal = &desk.connection.shown.as_ref().unwrap().resource;
+            rune::el()
+                .w_full()
+                .h_full()
+                .child(super::find_panel(desk, terminal, super::EXTENTS.find_min_w, &t).unwrap())
+        },
+        (188.0, 300.0),
+        Env::new(true, SCALE),
+    );
+    settle(&mut rt);
+    let query = crate::ui::element(&rt, "find-query").visible;
+    let close = crate::ui::element(&rt, "find-close").visible;
+    assert!(query[2] >= phux_design::tokens::SPACE.s16);
+    assert!(close[2] >= phux_design::tokens::SPACE.pointer_min);
+    assert!(query[1] + query[3] <= close[1], "{query:?} {close:?}");
+}
+
+#[test]
+fn the_forced_colour_palette_marks_the_keyboard_pick_while_the_query_keeps_focus() {
+    let gpu = rune::render::Gpu::headless();
+    for dark in [true, false] {
+        let mut rt = window(dark, None, true);
+        rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
+        rt.update(|d, _| d.toggle_palette());
+        settle(&mut rt);
+        press(&mut rt, Key::Down);
+        let pixels = paint(
+            &gpu,
+            &mut rt,
+            if dark {
+                "palette-forced-dark"
+            } else {
+                "palette-forced-light"
+            },
+        );
+        let picked = crate::ui::element(&rt, "palette-row-1");
+        let previous = crate::ui::element(&rt, "palette-row-0");
+        assert!(picked.item_selected && !previous.item_selected);
+        assert!(crate::ui::element(&rt, "palette-query").focused);
+        let leading = |rect: [f32; 4]| {
+            let [x, y, _, h] = rect;
+            at(&pixels, x + 1.0, y + h / 2.0)
+        };
+        assert_ne!(leading(picked.rect), leading(previous.rect));
+    }
+}
+
 /// The kit menu walked from the keyboard: it opens on its first item,
 /// the arrows move through the items, Escape closes it and gives the
 /// keyboard back to what had it.
@@ -412,6 +488,28 @@ fn the_toast_is_a_region_and_an_error_carries_its_mark() {
     let words = crate::ui::element(&rt, "toast");
     let toast = rt.presented("toast").unwrap().0;
     assert!(toast[2] > 0.0 && words.rect[3] > 0.0);
+}
+
+#[test]
+fn phone_toast_actions_are_separate_full_touch_targets() {
+    let mut rt = window(true, None, false);
+    rt.set_viewport((320.0, 568.0), 2.0);
+    rt.update(|d, _| {
+        d.phone = Some(crate::desk::phone::Phone::default());
+        d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
+        d.offer("A new phux is ready to install.", "Show me", |_| {});
+    });
+    settle(&mut rt);
+    let offer = crate::ui::element(&rt, "toast-offer").visible;
+    let dismiss = crate::ui::element(&rt, "toast-close").visible;
+    for [_, _, width, height] in [offer, dismiss] {
+        assert!(width >= 44.0 && height >= 44.0);
+    }
+    // Phone notices place the offer below the message and its close button.
+    assert!(dismiss[1] + dismiss[3] <= offer[1]);
+    for [x, _, width, _] in [offer, dismiss] {
+        assert!(x >= 0.0 && x + width <= rt.viewport.0);
+    }
 }
 
 /// The motion gate over the menu, the drawer and the toast: each opens and

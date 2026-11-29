@@ -5,7 +5,7 @@
 //! way. The desktop's toolbar keeps its place over the pane.
 use rune::{El, row, text, text_input};
 
-use super::{Look, glyph, icons, round, touchable};
+use super::{Look, glyph, icons, round_target, surface, touchable};
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Voice};
 
@@ -33,7 +33,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
         .on_input_key(|d: &mut Desk, event, tx| d.find_key(event, tx))
         .on_input_change(|d: &mut Desk, _| d.run_search());
     let count = if miss { r.status.failed } else { r.text.dim };
-    let capsule = row()
+    let field_face = row()
         .key("phone-find-field")
         .grow(1.0)
         .min_w(0.0)
@@ -43,12 +43,6 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
         .gap(s.s2)
         .items_center()
         .radius(p.radius.full)
-        .continuous_corners()
-        .fill(r.layer.raised.paint())
-        .border(
-            s.hairline,
-            if miss { r.status.failed } else { r.border.base }.paint(),
-        )
         .child(glyph(&icons::SEARCH, p.icon.size.md, r.text.dim.paint()).a11y_hidden())
         .child(field)
         .child(
@@ -58,16 +52,36 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
                 .font(p.ty.caption.figures())
                 .color(count.paint()),
         );
-    let step = |key: &'static str, name: &'static str, icon, by: isize| {
-        round(
-            key,
-            name,
-            glyph(icon, p.icon.size.lg, r.text.text.paint()),
-            p,
-        )
-        .preserve_focus_on_press(true)
-        .on_press(move |d: &mut Desk| d.step_find(by))
+    let field_face = surface(field_face, p);
+    let field_face = if miss {
+        field_face.border(s.hairline, r.status.failed.paint())
+    } else {
+        field_face
     };
+    let step = |key: &'static str, name: &'static str, icon, by: isize| {
+        round_target(key, name, p)
+            .child(glyph(icon, p.icon.size.lg, r.text.text.paint()))
+            .preserve_focus_on_press(true)
+            .on_press(move |d: &mut Desk| d.step_find(by))
+    };
+    let steps = surface(
+        row()
+            .gap(s.s2)
+            .radius(p.radius.full)
+            .child(step(
+                "phone-find-older",
+                "Older match",
+                &icons::ARROW_UP,
+                -1,
+            ))
+            .child(step(
+                "phone-find-newer",
+                "Newer match",
+                &icons::ARROW_DOWN,
+                1,
+            )),
+        p,
+    );
     let done = touchable(
         row()
             .key("phone-find-done")
@@ -100,19 +114,8 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
             .items_center()
             .label("Find in terminal")
             .transition(super::motion::sheet(p))
-            .child(capsule)
-            .child(step(
-                "phone-find-older",
-                "Older match",
-                &icons::ARROW_UP,
-                -1,
-            ))
-            .child(step(
-                "phone-find-newer",
-                "Newer match",
-                &icons::ARROW_DOWN,
-                1,
-            ))
+            .child(field_face)
+            .child(steps)
             .child(done),
     )
 }

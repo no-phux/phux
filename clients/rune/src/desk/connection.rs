@@ -59,6 +59,8 @@ pub struct Connection {
     pub paths: Option<palette::PathSearch>,
     /// Grid origins in window points, from the last layout.
     pub(crate) origins: HashMap<ResourceId, [f32; 2]>,
+    /// The desktop pane stage's origin, in the same points as the grids.
+    pub(crate) pane_stage_origin: [f32; 2],
     /// Find in the focused pane's leased history.
     pub find: Option<find::Find>,
     pub find_query: rune::TextEdit,
@@ -150,6 +152,7 @@ impl Default for Connection {
             epoch: 0,
             paths: None,
             origins: HashMap::new(),
+            pane_stage_origin: [0.0; 2],
             find: None,
             find_query: rune::TextEdit::new(""),
             copy_mode: None,

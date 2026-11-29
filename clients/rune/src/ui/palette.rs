@@ -131,7 +131,7 @@ fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El 
     let label = count.map_or_else(|| title.to_owned(), |n| format!("{title}, {n}"));
     let needs = t.status.state(phux_design::State::NeedsYou);
     let name = text(title)
-        .font(g.ty.caption.semibold())
+        .font(g.ty.caption.medium())
         .color(t.roles.text.dim.paint())
         .grow(1.0)
         .min_w(0.0);
@@ -283,6 +283,7 @@ fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
             _ if desk.palette_mode == Mode::Screens => {
                 desk.connection.resources.screens.empty_text()
             }
+            _ if desk.palette_mode == Mode::Popup => "Type the shell command to run in a popup.",
             _ => "Nothing matches",
         };
         return results.child(empty_note(empty, t));
@@ -310,7 +311,7 @@ fn rows<'a>(desk: &'a Desk, t: &'a Tokens, g: Grid, hits: &[Hit], bare_themes: b
         t,
         grid: g,
         picked: desk.palette_picked.min(hits.len().saturating_sub(1)),
-        wash: desk.palette_pick_shown(),
+        show_pick: desk.palette_pick_shown(),
         ground: if g.phone {
             card_fill(t)
         } else {
@@ -392,13 +393,6 @@ fn heading_top(at: usize, g: &Grid, t: &Tokens) -> f32 {
     if at > 0 { t.space.s3 } else { t.space.s1 }
 }
 
-/// A hairline across the palette, keyed `key`.
-fn rule(key: &'static str, t: &Tokens) -> El {
-    rune::rule(t.space.hairline, t.roles.border.base.paint())
-        .w_full()
-        .key(key)
-}
-
 /// `top` is the room above the panel (a phone's top inset); a short window
 /// scrolls its rows.
 pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
@@ -425,7 +419,6 @@ pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     if phone {
         return page::view(desk, t, &g, scroller(results, &g, cap, t), top);
     }
-    let rule = |key: &'static str| rule(key, t);
     let scrim = el()
         .key("palette-scrim")
         .cover()
@@ -442,12 +435,19 @@ pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .min_h(0.0)
         .radius(t.radius.lg)
         .clip_rounded(t.radius.lg)
-        .border(s.hairline, r.border.base.paint())
         .transition(pop(t))
         .child(desktop_header(desk, t, &g, found))
-        .child(rule("palette-header-rule"))
+        .child(el().w_full().px(g.lead()).child(
+            rune::rule(s.hairline, r.border.muted.paint())
+                .w_full()
+                .key("palette-header-rule"),
+        ))
         .child(scroller(results, &g, cap, t))
-        .child(rule("palette-footer-rule"))
+        .child(el().w_full().px(g.lead()).child(
+            rune::rule(s.hairline, r.border.muted.paint())
+                .w_full()
+                .key("palette-footer-rule"),
+        ))
         .child(
             row()
                 .key("palette-footer")
@@ -461,7 +461,7 @@ pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
                 .children((!hits.is_empty()).then(|| key_hint("↩", verb, t)))
                 .child(key_hint("esc", "close", t)),
         );
-    let panel = t.elevate(
+    let panel = t.elevate_framed(
         glass(panel, t, r.layer.overlay, Glass::Overlay, false),
         Tier::Overlay,
     );

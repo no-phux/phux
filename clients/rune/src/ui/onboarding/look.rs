@@ -41,7 +41,7 @@ fn group(title: &'static str, body: El, t: &Tokens) -> El {
         .min_w(0.0)
         .child(
             text(title)
-                .font(t.ty.label.semibold())
+                .font(t.ty.label)
                 .color(t.roles.text.dim.paint())
                 .role("heading")
                 .level(2),
@@ -86,11 +86,7 @@ fn choice(
         )
         .child(
             text(word)
-                .font(if on {
-                    t.ty.label.semibold()
-                } else {
-                    t.ty.label
-                })
+                .font(t.ty.label)
                 .color(
                     if on {
                         t.roles.text.text
@@ -149,6 +145,7 @@ pub(super) fn look(desk: &Desk, t: &Tokens) -> El {
     let auto = window(light, Color::BLACK, false).child(night);
     let schemes = row()
         .gap(s.s3)
+        .flex_wrap()
         .child(choice(
             "look-auto",
             "Auto",
@@ -177,6 +174,7 @@ pub(super) fn look(desk: &Desk, t: &Tokens) -> El {
     let (ground, ink) = (t.roles.layer.ground.paint(), t.roles.text.text.paint());
     let sidebar = row()
         .gap(s.s3)
+        .flex_wrap()
         .child(choice(
             "look-sidebar",
             "Sidebar",
@@ -215,8 +213,8 @@ pub(super) fn look(desk: &Desk, t: &Tokens) -> El {
         .gap(s.s5)
         .child(heading(
             &icons::PALETTE,
-            "Make phux yours",
-            "Every pick shows on this window as you make it.",
+            "Choose appearance",
+            "Changes appear in this window as you make them.",
             t,
         ))
         .child(
@@ -414,11 +412,7 @@ fn theme_card(theme: Option<&'static Theme>, current: Option<&'static Theme>, t:
         )
         .child(
             text(name)
-                .font(if on {
-                    t.ty.caption.semibold()
-                } else {
-                    t.ty.caption
-                })
+                .font(t.ty.caption)
                 .color(if on { r.text.text } else { r.text.dim }.paint())
                 .max_w(art::CARD_NAME_MAX)
                 .truncate()

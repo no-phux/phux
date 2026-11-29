@@ -1,6 +1,5 @@
-//! The terminal area: the split tree, one floating glass card per leaf, the
-//! keyboard's card raised a tier with no colour of its own, and draggable
-//! gutters between them. A lone pane with the sidebar folded goes flush.
+//! The terminal area: the split tree, a neutral edge around the focused
+//! pane, and draggable gutters. A lone pane with the sidebar folded goes flush.
 
 use std::time::Instant;
 
@@ -45,7 +44,7 @@ pub fn view(desk: &Desk, ink: &Tokens, cx: &mut Cx<Desk>) -> El {
         return area.child(card(
             waiting(),
             t.roles.layer.ground.paint(),
-            Lit::Resting,
+            Lit::of(desk, false, false),
             t,
         ));
     };
@@ -59,8 +58,12 @@ pub fn view(desk: &Desk, ink: &Tokens, cx: &mut Cx<Desk>) -> El {
     }
     let several = matches!(tree, LayoutNode::Split { .. });
     let floor = pane_floor(desk, &tree);
-    area.child(node(desk, &tree, &mut Vec::new(), several, floor, ink))
-        .children(perf::hud(t))
+    area.on_layout(|d: &mut Desk, [x, y, _, _]| {
+        d.connection.pane_stage_origin = [x, y];
+    })
+    .child(node(desk, &tree, &mut Vec::new(), several, floor, ink))
+    .children(overlay::stage_find(desk, t))
+    .children(perf::hud(t))
 }
 
 /// The fewest cells a pane is squeezed to while its window has room: a
@@ -159,22 +162,18 @@ fn node(
             right,
         ))
 }
-/// How a card is lit: the keyboard's, among several, stands one tier
-/// higher with a firmer rim. Focus adds no colour of its own, and the
-/// cards without the keyboard stay at full strength, as legible as it.
+/// The pane's frame. Focus changes only its edge; every grid stays at full strength.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Lit {
     Resting,
     Focused,
-    /// The window's one surface ([`Desk::flush`]): no rim and no lift, the
-    /// card's ground continuous with the window's.
+    /// A lone pane in the folded, bare, or quick window: no rim or rounding.
     Flush,
 }
 
 impl Lit {
-    /// How the pane with or without the keyboard is lit in `desk`.
     fn of(desk: &Desk, several: bool, focused: bool) -> Self {
-        if desk.flush() {
+        if !several && (desk.flush() || desk.bare.is_some() || desk.quick.is_some()) {
             Self::Flush
         } else if several && focused {
             Self::Focused
@@ -182,75 +181,114 @@ impl Lit {
             Self::Resting
         }
     }
+
+    const fn radius(self, t: &Tokens) -> f32 {
+        if matches!(self, Self::Flush) {
+            0.0
+        } else {
+            t.radius.md
+        }
+    }
 }
 
-/// A floating card around `content`: `radius.lg`, on the raised
-/// tier at rest and lifted to floating when it has the keyboard, edged
-/// with a top-lit hairline rim. The lifted card's rim opens at
-/// `border.control`, the 3:1 edge a control draws: its shadow vanishes on
-/// a black ground (Omarchy's Vantablack, Matte Black), and the resting and
-/// lifted rims alone differ by too little to say which pane has the keys.
-/// `content` is clipped to the corners; the rim draws over it and never
-/// takes the pointer.
-pub(super) fn card(content: El, ground: Color, lit: Lit, ink: &Tokens) -> El {
-    let t = ink;
-    let r = t.radius.lg;
+/// Paint focus with the control-contrast edge. Its extra width also
+/// distinguishes it in forced colors, where both edges use system text.
+pub(super) fn card(content: El, ground: Color, lit: Lit, t: &Tokens) -> El {
+    let r = lit.radius(t);
     let b = &t.roles.border;
-    let (top, bottom, tier) = match lit {
-        Lit::Resting => (b.base.paint(), b.muted.paint(), Tier::Raised),
-        Lit::Focused => (b.control.paint(), b.strong.paint(), Tier::Floating),
-        Lit::Flush => (Color::TRANSPARENT, Color::TRANSPARENT, Tier::Flat),
+    let (width, ink) = match lit {
+        Lit::Resting => (t.space.hairline, b.base.paint()),
+        Lit::Focused => (t.space.focus_ring.width, b.control.paint()),
+        Lit::Flush => return card_base(content, ground, r),
     };
-    let lifted = el()
-        .w_full()
+    let frame = card_base(content, ground, r);
+    // A program can choose a background equal to CanvasText. Back the
+    // thicker forced-colour focus rim with Canvas so one edge still reads.
+    let frame = if lit == Lit::Focused && t.forced {
+        frame.child(rim(r).border(width + t.space.hairline, t.roles.layer.ground.paint()))
+    } else {
+        frame
+    };
+    frame.child(rim(r).border(width, ink))
+}
+
+fn card_base(content: El, ground: Color, r: f32) -> El {
+    el().w_full()
         .h_full()
         .radius(r)
         .continuous_corners()
-        .fill(ground);
-    t.elevate(lifted, tier)
+        .fill(ground)
         .child(content.radius(r).continuous_corners().clip_rounded(r))
-        .child(
-            el().cover()
-                .radius(r)
-                .continuous_corners()
-                .border_gradient(t.space.hairline, top, bottom)
-                .inert(),
-        )
 }
 
-/// A pane's card, keyed by its terminal so it keeps its place as the tree
-/// changes: it enters from the enter scale on the list spring and fades
-/// out.
-fn float(id: &ResourceId, card: El, t: &Tokens) -> El {
-    card.key(format!("pane-{id}"))
-        .transition(Transition::asymmetric(
-            Transition::scale(t.motion.enter_scale).springs(t.motion.list),
-            Transition::opacity(),
-        ))
+/// Draw over the content without affecting layout or pointer hits.
+fn rim(r: f32) -> El {
+    el().cover().radius(r).continuous_corners().inert()
+}
+
+/// Keep the phone document frame used by the spatial canvas.
+fn phone_document_card(content: El, t: &Tokens) -> El {
+    let r = t.radius.lg;
+    let b = &t.roles.border;
+    let base = card_base(content, t.roles.layer.ground.paint(), r);
+    t.elevate(base, Tier::Raised).child(rim(r).border_gradient(
+        t.space.hairline,
+        b.base.paint(),
+        b.muted.paint(),
+    ))
+}
+
+/// Keep the pane keyed by its resource as the tree changes.
+fn keyed(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
+    let card = card.key(format!("pane-{id}"));
+    if desk.phone.is_none() {
+        return card;
+    }
+    card.transition(Transition::asymmetric(
+        Transition::scale(t.motion.enter_scale).springs(t.motion.list),
+        Transition::opacity(),
+    ))
 }
 
 pub(super) fn pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> El {
-    let focused = desk
-        .connection
-        .shown
-        .as_ref()
-        .is_some_and(|s| &s.resource == id);
     if desk.is_document(id) {
-        let lit = Lit::of(desk, several, focused);
         let t = ink;
-        let ground = t.roles.layer.ground.paint();
-        return float(
-            id,
-            card(super::documents::view(desk, id, ink), ground, lit, t),
-            t,
-        );
+        let content = super::documents::view(desk, id, t);
+        let card = if desk.phone.is_some() {
+            phone_document_card(content, t)
+        } else {
+            let focused = desk.keyboard().is_some_and(|(has, _)| has == id);
+            let lit = Lit::of(desk, several, focused);
+            card(content, t.roles.layer.ground.paint(), lit, t)
+        };
+        return keyed(desk, id, card, t);
     }
     terminal_pane(desk, id, several, ink)
+}
+
+/// The bare window's drag band shares the pane's actual ground, including
+/// a terminal program's background override. While waiting or under forced
+/// colors, the band uses the chrome's ground.
+pub(super) fn bare_ground(desk: &Desk, t: &Tokens) -> Color {
+    let fallback = t.roles.layer.ground.paint();
+    if t.forced {
+        return fallback;
+    }
+    let Some(LayoutNode::Leaf(id)) = &desk.connection.layout else {
+        return fallback;
+    };
+    desk.connection
+        .client
+        .as_ref()
+        .zip(desk.view_of(id))
+        .and_then(|(client, view)| client.acquire_view(view))
+        .map_or(fallback, |frame| grid::background(&frame))
 }
 
 fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> El {
     let t = ink;
     let focused = desk.keyboard().is_some_and(|(has, _)| has == id);
+    let lit = Lit::of(desk, several, focused);
     let view = desk.view_of(id);
     perf::RENDERS.incr();
     let acquiring = Instant::now();
@@ -285,11 +323,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
                 .color(t.roles.text.dim.paint())
         };
         let opening = host.fill(ground).center().child(words);
-        return float(
-            id,
-            framed(desk, opening, ground, Lit::of(desk, several, false), t),
-            t,
-        );
+        return keyed(desk, id, framed(desk, opening, ground, lit, t), t);
     };
     if focused {
         // The exact frame this build paints, for the drawn receipt.
@@ -302,24 +336,25 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
     let editing = question.as_ref().is_some_and(|card| card.editing);
     let grid_layer = terminal_layer(desk, id, &frame, focused, editing, ink);
     let ground = grid::background(&frame);
-    let lit = Lit::of(desk, several, focused);
     let joining = id
         .local_id()
         .is_some_and(|n| desk.connection.reorder.target() == Some(Grab::Pane(n)));
     let host = terminal_input(host.fill(ground), desk, id)
         .child(grid_layer)
         .children(overlay::history(desk, id, &frame, area, ink))
-        .children(overlay::find_bar(desk, id, area, ink))
         .children(question.map(|card| card.content))
         .children(tab_badge(desk, id, t))
-        .children(super::pane_marks::marks(desk, id, t))
-        // Outlined while a dragged terminal would join its slot as a tab.
-        .children(joining.then(|| {
-            el().cover()
-                .border(t.space.hairline, t.roles.border.focus.paint())
-                .inert()
-        }));
-    float(id, framed(desk, host, ground, lit, t), t)
+        .children(super::pane_marks::marks(desk, id, t));
+    let frame = framed(desk, host, ground, lit, t).children(joining.then(|| {
+        // Draw over the pane's rim so focus never hides the drop target.
+        let radius = if desk.phone.is_some() {
+            0.0
+        } else {
+            lit.radius(t)
+        };
+        rim(radius).border(t.space.hairline, t.roles.border.focus.paint())
+    }));
+    keyed(desk, id, frame, t)
 }
 
 /// `2/3` in the corner of a pane among a split's tabs.
@@ -490,51 +525,4 @@ fn terminal_drag(d: &mut Desk, terminal: &ResourceId, drag: &rune::Drag, tx: &mu
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use rune::Key;
-
-    fn leaf(n: u32) -> LayoutNode {
-        LayoutNode::Leaf(ResourceId::local(n))
-    }
-
-    fn split(dir: SplitDir, left: LayoutNode, right: LayoutNode) -> LayoutNode {
-        LayoutNode::Split {
-            dir,
-            ratio: 0.5,
-            left: Box::new(left),
-            right: Box::new(right),
-        }
-    }
-
-    #[test]
-    fn a_split_needs_both_sides_and_its_gutter() {
-        // [1 | [2 / 3]]: two panes across, two stacked on the right.
-        let tree = split(
-            SplitDir::Horizontal,
-            leaf(1),
-            split(SplitDir::Vertical, leaf(2), leaf(3)),
-        );
-        assert_eq!(
-            least(&tree, [100.0, 40.0]),
-            [200.0 + SPACE.card_gap, 80.0 + SPACE.card_gap]
-        );
-        assert_eq!(
-            least(&tree, [0.0; 2]),
-            [SPACE.card_gap, SPACE.card_gap],
-            "gutters alone"
-        );
-    }
-
-    #[test]
-    fn a_divider_steps_along_its_own_axis() {
-        assert!(step_of(&Key::Right, true).is_some_and(|s| s > 0.0));
-        assert!(step_of(&Key::Left, true).is_some_and(|s| s < 0.0));
-        assert!(step_of(&Key::Down, false).is_some_and(|s| s > 0.0));
-        assert!(step_of(&Key::Up, false).is_some_and(|s| s < 0.0));
-        // Across its axis an arrow is the window's, not the divider's.
-        assert_eq!(step_of(&Key::Up, true), None);
-        assert_eq!(step_of(&Key::Right, false), None);
-        assert_eq!(step_of(&Key::Enter, true), None);
-    }
-}
+mod tests;

@@ -64,6 +64,12 @@ use rune::{AppSpec, Chrome};
 
 /// The desktop entry's name, and what `phux omarchy setup` tags as a terminal.
 const APP_ID: &str = "sh.phux.rune";
+const TRAFFIC_LIGHT_TOP: f32 = 14.0;
+const DESKTOP_CHROME: Chrome = Chrome {
+    full_size_content: true,
+    traffic_lights: Some((14.0, TRAFFIC_LIGHT_TOP)),
+    drag_regions: true,
+};
 
 /// Which running process a later launch hands its links to (Linux; macOS
 /// keeps one process per bundle itself). A development build has its own,
@@ -164,11 +170,7 @@ pub fn run_desktop() {
             desk.machines.pending = argv_links;
             desk
         })
-        .chrome(Chrome {
-            full_size_content: true,
-            traffic_lights: Some((14.0, 14.0)),
-            drag_regions: true,
-        })
+        .chrome(DESKTOP_CHROME)
         .standard_menus()
         // With the quick terminal's chord set, closing the window keeps the
         // app for the chord; the Dock brings the window back.

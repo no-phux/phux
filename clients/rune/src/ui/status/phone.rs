@@ -187,16 +187,7 @@ fn action_stack(acts: &[Act], t: &Tokens) -> El {
     col()
         .w_full()
         .gap(t.space.s2)
-        .children(acts.iter().enumerate().map(|(at, act)| {
-            let leads = act.primary && !acts[..at].iter().any(|a| a.primary);
-            capsule(
-                Act {
-                    primary: leads,
-                    ..*act
-                },
-                t,
-            )
-        }))
+        .children(Act::prioritized(acts).map(|act| capsule(act, t)))
 }
 
 /// Phone feedback gives its words the whole measure, not the space left by

@@ -15,8 +15,6 @@ pub(crate) struct ToneColors {
     pub(crate) wash: Color,
     /// Borders.
     pub(crate) edge: Color,
-    /// The only coloured shadow.
-    pub(crate) glow: Color,
 }
 
 /// How one ladder state draws.
@@ -59,7 +57,6 @@ impl StatusInk {
                 ink: t.ink.paint(),
                 wash: t.wash.paint(),
                 edge: t.edge.paint(),
-                glow: t.glow.paint(),
             }
         });
         Self {

@@ -51,8 +51,10 @@ pub(super) fn connected() -> (Arc<Client>, Desk) {
             protocol_major: PROTOCOL_VERSION.major,
             protocol_minor: PROTOCOL_VERSION.minor,
             protocol_patch: PROTOCOL_VERSION.patch,
-            server_caps: ServerCapabilities::new()
-                .with_features_ext(ServerFeatureExtSet::with(&[ServerFeatureExt::Organization])),
+            server_caps: ServerCapabilities::new().with_features_ext(ServerFeatureExtSet::with(&[
+                ServerFeatureExt::Organization,
+                ServerFeatureExt::SlotTabs,
+            ])),
             server_id: vec![1; 16],
             selected_profile: Some(BootstrapProfile::SynthesizedVtRaw),
             bootstrap_limits: BootstrapLimits::default(),

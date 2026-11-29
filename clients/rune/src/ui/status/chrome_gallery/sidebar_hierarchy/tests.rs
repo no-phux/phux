@@ -187,7 +187,9 @@ fn real_split_members_are_inline_and_attention_is_not_hidden_by_the_lead() {
         assert!(
             rt.elements()
                 .iter()
-                .any(|e| e.text.as_deref() == Some("·") && e.text_color == Some(expected))
+                .any(|e| e.path.contains("sidebar-member-@3/")
+                    && e.text.as_deref() == Some("codex")
+                    && e.text_color == Some(expected))
         );
         rt.pointer_up(x + 200.0, y + 50.0);
     }
@@ -205,6 +207,74 @@ fn wanted_or_shown(rt: &Runtime<Desk>, id: u32) -> bool {
             .shown
             .as_ref()
             .is_some_and(|s| s.resource == ResourceId::local(id))
+}
+
+#[test]
+fn crowded_split_targets_wrap_before_squeezing_and_keep_trailing_context() {
+    const AGENT: &str = "Release qualification agent";
+    const PLACE: &str = "nightly-release-qualification-worktree";
+    for size in [(1100, 720), (640, 360)] {
+        for mode in ["normal", "large", "forced"] {
+            let mut rt = window(size, true, mode);
+            state(&mut rt, "split");
+            rt.update(|d, _| {
+                d.activities.apply(&agent(1, AGENT, "working"), &[]);
+                d.activities.apply(&agent(2, AGENT, "blocked"), &[]);
+                d.connection.topology.as_mut().unwrap().panes[0].cwd =
+                    Some(format!("/workspace/{PLACE}"));
+            });
+            server::settle(&mut rt);
+            let row = crate::ui::element(&rt, "pane-@1");
+            let targets =
+                [1, 2, 3].map(|id| crate::ui::element(&rt, &format!("sidebar-member-@{id}")));
+            let min = phux_design::tokens::SPACE.pointer_min;
+            let unclipped = |e: &rune::ElementInfo| {
+                (e.rect[2] - e.visible[2]).abs() < 0.01 && (e.rect[3] - e.visible[3]).abs() < 0.01
+            };
+            for target in &targets {
+                assert!(!target.focusable);
+                assert!(target.rect[2] >= min && target.rect[3] >= min, "{target:?}");
+                assert!(unclipped(target), "{size:?}/{mode}: {target:?}");
+                assert!(target.rect[0] + target.rect[2] <= row.rect[0] + row.rect[2]);
+            }
+            for [left, right] in [[&targets[0], &targets[1]], [&targets[1], &targets[2]]] {
+                assert!(
+                    left.rect[0] + left.rect[2] < right.rect[0]
+                        || left.rect[1] + left.rect[3] < right.rect[1]
+                );
+            }
+            let wrapped = targets[2].rect[1] > targets[0].rect[1];
+            if size.0 == 640 || mode != "large" {
+                assert_eq!(wrapped, size.0 == 640, "{size:?}/{mode}");
+            }
+            let elements = rt.elements();
+            let lookup = |words: &str| {
+                elements
+                    .iter()
+                    .find(|e| e.path.contains("pane-@1/") && e.text.as_deref() == Some(words))
+                    .unwrap()
+            };
+            for (i, target) in targets.iter().take(2).enumerate() {
+                let caption = format!("{AGENT} @{}", i + 1);
+                let caption = lookup(&caption);
+                assert!(caption.path.starts_with(&format!("{}/", target.path)));
+                assert!(caption.rect[2] >= min * 2.0, "{caption:?}");
+                assert!(caption.rect[0] + caption.rect[2] <= target.rect[0] + target.rect[2]);
+            }
+            let place = lookup(PLACE);
+            let attention = lookup("needs you");
+            let count = lookup("3");
+            let title = lookup("Polish session navigation");
+            assert!(place.rect[2] >= min);
+            assert!(place.rect[1] >= targets[2].rect[1] + targets[2].rect[3]);
+            assert!(attention.rect[0] + attention.rect[2] < place.rect[0]);
+            assert!(place.rect[0] + place.rect[2] < count.rect[0]);
+            assert!(unclipped(attention) && unclipped(count));
+            assert!((title.rect[0] + title.rect[2] - count.rect[0] - count.rect[2]).abs() < 0.01);
+            press(&mut rt, "sidebar-member-@3");
+            assert!(wanted_or_shown(&rt, 3));
+        }
+    }
 }
 
 #[test]
@@ -258,6 +328,19 @@ fn split_keyboard_navigation_keeps_the_row_without_terminal_input() {
 }
 
 #[test]
+fn selecting_a_split_member_in_a_peek_returns_to_the_unchanged_stage() {
+    let mut rt = window((640, 360), true, "large");
+    assert!(rt.state.sidebar_narrow() && rt.state.sidebar_shown());
+    state(&mut rt, "split");
+    let stage = crate::ui::element(&rt, "stage").rect;
+    press(&mut rt, "sidebar-member-@2");
+    assert!(wanted_or_shown(&rt, 2));
+    assert!(!rt.state.sidebar_shown());
+    assert_eq!(crate::ui::element(&rt, "stage").rect, stage);
+    no_terminal_input(&rt);
+}
+
+#[test]
 fn machine_header_keeps_native_clearance_and_room_for_every_action() {
     for size in [(1100, 720), (640, 360)] {
         for mode in ["normal", "large", "forced"] {
@@ -268,7 +351,12 @@ fn machine_header_keeps_native_clearance_and_room_for_every_action() {
                 ));
             });
             server::settle(&mut rt);
-            let band = crate::ui::element(&rt, "sidebar-native-titlebar");
+            let top = if rt.state.sidebar_docked() {
+                let band = crate::ui::element(&rt, "sidebar-native-titlebar").rect;
+                band[1] + band[3]
+            } else {
+                crate::ui::element(&rt, "sidebar-host").rect[1]
+            };
             let controls = [
                 "machine-switch",
                 "sidebar-search",
@@ -279,7 +367,7 @@ fn machine_header_keeps_native_clearance_and_room_for_every_action() {
             let min = phux_design::tokens::SPACE.pointer_min;
             assert!(controls[0].rect[2] >= min * 4.0, "{size:?}/{mode}");
             for control in &controls {
-                assert!(control.rect[1] >= band.rect[1] + band.rect[3] - 0.01);
+                assert!(control.rect[1] >= top - 0.01);
                 assert!(
                     control.rect[2] >= min && control.rect[3] >= min,
                     "{control:?}"

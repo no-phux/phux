@@ -45,6 +45,8 @@ pub struct Reorder {
     placing: Option<moves::Placing>,
     /// The scroll viewport, excluding the sidebar's footer and other chrome.
     sidebar: Option<[f32; 4]>,
+    /// The temporary rail covers pane drop targets under its entire surface.
+    pub(crate) sidebar_peek: [f32; 4],
 }
 
 impl Reorder {
@@ -133,6 +135,9 @@ impl Desk {
     }
 
     pub(super) fn drop_target(&self, held: Grab, point: [f32; 2]) -> Option<Grab> {
+        if self.sidebar_peek && contains(self.connection.reorder.sidebar_peek, point) {
+            return self.sidebar_target(held, point);
+        }
         // Tabs retain their strip's own reorder targets.
         if matches!(held, Grab::Tab(_))
             && let Some(tab) = self.tab_strip_target(point)

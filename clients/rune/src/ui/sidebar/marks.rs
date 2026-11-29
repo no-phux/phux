@@ -25,7 +25,6 @@ pub(in crate::ui) struct Face {
     pub(in crate::ui) ink: Color,
     pub(in crate::ui) icon: &'static Icon,
     pub(in crate::ui) word: Option<&'static str>,
-    pub(in crate::ui) bold: bool,
 }
 
 pub(in crate::ui) fn face(mark: Mark, t: &Tokens) -> Face {
@@ -34,7 +33,6 @@ pub(in crate::ui) fn face(mark: Mark, t: &Tokens) -> Face {
             ink: t.status.tone(Tone::Bell).ink,
             icon: &icons::BELL,
             word: phux_design::word("bell"),
-            bold: false,
         };
     }
     let s = t.status.state(state_of(mark));
@@ -42,7 +40,6 @@ pub(in crate::ui) fn face(mark: Mark, t: &Tokens) -> Face {
         ink: s.tone.ink,
         icon: s.icon,
         word: s.word,
-        bold: s.bold,
     }
 }
 
@@ -110,7 +107,7 @@ pub(in crate::ui) fn histogram(counts: Counts, t: &Tokens) -> El {
                         )
                         .child(
                             rune::text(n.to_string())
-                                .font(t.ty.caption.semibold())
+                                .font(t.ty.caption.figures())
                                 .color(rung.tone.ink)
                                 .a11y_hidden(),
                         )

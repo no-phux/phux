@@ -6,6 +6,17 @@
 
 use phux_design::tokens::{LAYOUT, SPACE};
 
+/// Keep the rail compact in a short window, and give readable names more
+/// room in a wide one. Round to the same four-point grid as its insets.
+pub(crate) fn sidebar_width(window: f32) -> f32 {
+    if window <= 0.0 {
+        return SPACE.sidebar_w;
+    }
+    let grid = SPACE.s1;
+    let width = (window * 0.24 / grid).round() * grid;
+    width.clamp(208.0, 264.0)
+}
+
 /// How large the overlays are.
 pub(crate) struct Overlay {
     /// The command palette; the phone column's measure.
@@ -35,6 +46,8 @@ pub(crate) struct Overlay {
     pub(crate) ask_min_w: f32,
     pub(crate) find_w: f32,
     pub(crate) find_min_w: f32,
+    /// Below this width the query gets a line of its own.
+    pub(crate) find_inline_w: f32,
     pub(crate) toast_w: f32,
     /// The share of the window the popup takes, each way.
     pub(crate) popup_share: f32,
@@ -60,6 +73,7 @@ pub(crate) const OVERLAY: Overlay = Overlay {
     ask_min_w: 160.0,
     find_w: 340.0,
     find_min_w: 160.0,
+    find_inline_w: 240.0,
     toast_w: 420.0,
     popup_share: 0.8,
     news_w: 440.0,
@@ -161,6 +175,8 @@ pub(crate) const UPDATES: Updates = Updates { card_w: 320.0 };
 pub(crate) struct Tabs {
     /// The widest a tab grows.
     pub(crate) widest: f32,
+    /// Keep enough room for a name before letting tabs scroll.
+    pub(crate) label_least: f32,
     /// The active tab stays readable however many crowd it.
     pub(crate) active_least: f32,
     /// Narrower than this, a resting tab is its name alone.
@@ -171,6 +187,7 @@ pub(crate) struct Tabs {
 
 pub(crate) const TABS: Tabs = Tabs {
     widest: SPACE.s4 * 13.0,
+    label_least: SPACE.s4 * 6.0,
     active_least: SPACE.s4 * 8.0,
     roomy: SPACE.s4 * 8.0 + SPACE.s2,
     rename_w: SPACE.s10 * 9.0,

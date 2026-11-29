@@ -11,7 +11,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize};
 
 use super::badge::tone_badge;
 use super::settings::grown;
-use super::tokens::{Paint, Tier, Tokens};
+use super::tokens::{Paint, Tier, Tokens, Voice};
 use super::{icons, panes};
 use crate::desk::Desk;
 use crate::desk::onboarding::{Migrate, Probe};
@@ -66,10 +66,10 @@ const GEOMETRY: Geometry = Geometry {
     sheet_max: 480.0,
     card_w: 236.0,
     card_min_h: 220.0,
-    hero_tile: 64.0,
+    hero_tile: 48.0,
     card_tile: 44.0,
-    fox: 136.0,
-    fox_done: 112.0,
+    fox: 96.0,
+    fox_done: 80.0,
     badge: 44.0,
     agent_tile_w: 84.0,
     agent_tile_h: 68.0,
@@ -141,19 +141,20 @@ fn page(desk: &Desk, t: &Tokens) -> El {
             col()
                 .w_full()
                 .px(s.s6)
-                .py(s.s8)
+                .py(s.s5)
                 .gap(s.s4)
                 .items_center()
                 .transition(Transition::opacity())
                 .child(body)
                 .children(nav(desk, t)),
         );
-    col()
-        .w_full()
-        .h_full()
-        .role("dialog")
-        .label("Get started with phux")
-        .child(el().grow(1.0))
+    let page = col().w_full().h_full().role("dialog").label("Set up phux");
+    let page = if step == Step::Welcome {
+        page.description(words::PROMISE.welcome)
+    } else {
+        page
+    };
+    page.child(el().grow(1.0))
         .child(content)
         .child(el().grow(1.0))
         .children(
@@ -172,15 +173,16 @@ fn heading(glyph: &'static rune::Icon, title: &'static str, lead: &'static str, 
         .child(tile(glyph, GEOMETRY.hero_tile, t))
         .child(
             text(title)
-                .font(t.ty.display)
+                .font(t.ty.display.medium())
                 .color(t.roles.text.text.paint())
                 .align(Align::Center)
                 .role("heading")
-                .level(1),
+                .level(1)
+                .wrap(),
         )
         .child(
             text(lead)
-                .font(t.ty.lead)
+                .font(t.ty.body)
                 .color(t.roles.text.dim.paint())
                 .align(Align::Center)
                 .wrap(),
@@ -198,7 +200,6 @@ fn tile(glyph: &'static rune::Icon, size: f32, t: &Tokens) -> El {
         .radius(radius)
         .continuous_corners()
         .fill(t.roles.wash.current.paint())
-        .border(t.space.hairline, t.roles.border.base.paint())
         .center()
         .child(rune::icon(glyph, size / 2.0).color(t.roles.text.text.paint()))
         .a11y_hidden()
@@ -308,41 +309,49 @@ fn welcome(desk: &Desk, t: &Tokens) -> El {
         .items_center()
         .child(art(desk.fox_image(), GEOMETRY.fox).a11y_hidden())
         .child(
-            text("Get started with phux")
-                .font(t.ty.display)
+            text("Welcome to phux")
+                .font(t.ty.display.medium())
                 .color(t.roles.text.text.paint())
                 .align(Align::Center)
                 .role("heading")
-                .level(1),
+                .level(1)
+                .wrap(),
         )
         .child(
-            text(words::PROMISE.welcome)
+            text("Keep your terminal sessions and coding agents together. Start by choosing how phux looks.")
                 .font(t.ty.lead)
                 .color(t.roles.text.dim.paint())
                 .align(Align::Center)
                 .wrap(),
         )
-        .child(el().h(s.s2))
-        .child(primary(
-            "onboarding-continue",
-            "Continue",
-            t,
-            Desk::onboarding_continue,
-        ))
         .child(
-            Button::new("Skip for now")
-                .variant(ButtonVariant::Ghost)
-                .control_size(ControlSize::Large)
-                .on_press(Desk::skip_onboarding)
-                .build(&t.kit)
-                .key("onboarding-skip")
-                .focusable(true)
-                .min_h(grown(t.ty.body, t.space.s2)),
+            row()
+                .w_full()
+                .pt(s.s2)
+                .gap(s.s2)
+                .flex_wrap()
+                .justify_center()
+                .items_center()
+                .child(primary(
+                    "onboarding-continue",
+                    "Choose appearance",
+                    t,
+                    Desk::onboarding_continue,
+                ))
+                .child(
+                    Button::new("Skip for now")
+                        .variant(ButtonVariant::Ghost)
+                        .control_size(ControlSize::Large)
+                        .on_press(Desk::skip_onboarding)
+                        .build(&t.kit)
+                        .key("onboarding-skip")
+                        .focusable(true)
+                        .min_h(grown(t.ty.body, t.space.s2)),
+                ),
         )
 }
 
-/// A group of choices: an opaque raised card (no ad hoc translucency),
-/// `radius.lg`.
+/// A single raised surface for a step's choices.
 fn panel(t: &Tokens) -> El {
     let s = &t.space;
     col()
@@ -353,7 +362,6 @@ fn panel(t: &Tokens) -> El {
         .radius(t.radius.lg)
         .continuous_corners()
         .fill(t.roles.layer.raised.paint())
-        .border(s.hairline, t.roles.border.base.paint())
 }
 
 fn note(words: impl Into<String>, t: &Tokens) -> El {

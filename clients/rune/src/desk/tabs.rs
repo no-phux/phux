@@ -15,6 +15,8 @@ use rune::{Key, KeyEvent, TextEdit, Tx};
 use super::{Desk, NoticeKind, Pending};
 use crate::palette::pane_label;
 
+mod strip;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tab {
     pub id: [u8; 16],
@@ -57,9 +59,7 @@ pub struct Tabs {
     /// The title bar's room for the strip, in points, once it is laid out:
     /// what each tab's share is cut from.
     pub room: f32,
-    /// The active tab the phone's strip last scrolled to, and its label
-    /// then: a longer name widens the tab past the edge again.
-    revealed: Option<([u8; 16], String)>,
+    strip: strip::Strip,
 }
 
 /// The group holding `shown`, which the rest of the window treats as active.
@@ -104,6 +104,7 @@ impl Desk {
         self.connection.tabs.list = self
             .arrangement(client)
             .map_or_else(Vec::new, |(_, doc)| list(&doc, listed));
+        self.refresh_tab_drop_rects();
         self.sync_session_tabs(client, listed);
         let shown = self.connection.shown.as_ref().map(|s| s.resource.clone());
         if let (Some(tab), Some(shown)) =
@@ -143,27 +144,6 @@ impl Desk {
     /// The pane `tab` last had the keyboard in, while it still holds it.
     pub fn tab_focus(&self, tab: &Tab) -> Option<&ResourceId> {
         (self.connection.tabs.focus.get(&tab.id)).filter(|id| tab.resources.contains(id))
-    }
-
-    /// Bring the phone strip's active tab into view when another becomes
-    /// active or it is renamed, wherever that happened; between those a
-    /// scroll by hand is left alone.
-    pub(crate) fn reveal_active_tab(&mut self, tx: &mut Tx) {
-        if self.phone.is_none() {
-            return;
-        }
-        let active = self.connection.tabs.list.iter().position(|t| t.active);
-        let now = active.map(|at| {
-            let tab = &self.connection.tabs.list[at];
-            (tab.id, self.tab_label(tab))
-        });
-        if now == self.connection.tabs.revealed {
-            return;
-        }
-        self.connection.tabs.revealed = now;
-        if let Some(at) = active {
-            tx.scroll_into_view(format!("phone-tab-{at}"));
-        }
     }
 
     /// A tab's label: its given name, else what its terminal is called

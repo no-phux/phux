@@ -309,20 +309,24 @@ impl Desk {
     /// terminal. Unknown (before the first layout) counts as wide.
     pub fn sidebar_narrow(&self) -> bool {
         const MIN_STAGE: f32 = 420.0;
-        self.window_w > 0.0 && self.window_w < phux_design::tokens::SPACE.sidebar_w + MIN_STAGE
+        self.window_w > 0.0 && self.window_w < self.sidebar_width() + MIN_STAGE
     }
 
-    /// Whether the sidebar is drawn.
     /// Where the tabs go now: `auto` resolves to the title bar while the
     /// sidebar is not docked beside the panes, and to nowhere else while it
     /// is, since its rows are the tabs then. A peeking sidebar covers the
     /// panes for a moment and moves nothing.
     pub fn tab_bar(&self) -> TabBar {
         match self.settings.tab_bar {
-            TabBar::Auto if self.sidebar_open && !self.sidebar_narrow() => TabBar::Hidden,
+            TabBar::Auto if self.sidebar_docked() => TabBar::Hidden,
             TabBar::Auto => TabBar::Top,
             at => at,
         }
+    }
+
+    /// The wide rail consumes layout space; a narrow peek floats over it.
+    pub(crate) fn sidebar_docked(&self) -> bool {
+        self.sidebar_open && !self.sidebar_narrow()
     }
 
     pub fn sidebar_shown(&self) -> bool {
@@ -333,12 +337,20 @@ impl Desk {
         }
     }
 
+    pub(crate) fn sidebar_width(&self) -> f32 {
+        crate::ui::tokens::layout::sidebar_width(self.window_w)
+    }
+
+    pub(crate) fn sidebar_compact(&self) -> bool {
+        self.window_h > 0.0 && self.window_h <= phux_design::tokens::LAYOUT.breakpoint.desktop_min_h
+    }
+
     /// The window is one surface: a desk with its sidebar away and one pane
     /// on screen. The pane loses its card and runs edge to edge, the
     /// window's controls sitting on its ground, as a terminal window's do.
     pub fn flush(&self) -> bool {
         self.phone.is_none()
-            && !self.sidebar_shown()
+            && !self.sidebar_docked()
             && matches!(
                 self.connection.layout,
                 Some(phux_client_core::layout::LayoutNode::Leaf(_))
@@ -350,6 +362,8 @@ impl Desk {
     /// runs after poll.
     pub fn window_laid_out(&mut self, [width, height]: [f32; 2]) {
         let was = self.sidebar_narrow();
+        let previous_sidebar = self.sidebar_width();
+        let was_compact = self.sidebar_compact();
         let resized = self.window_w > 0.0 && [width, height] != [self.window_w, self.window_h];
         self.window_w = width;
         self.window_h = height;
@@ -360,7 +374,8 @@ impl Desk {
         if resized {
             self.glance_resize();
         }
-        if (crossed || resized)
+        let sidebar_changed = (self.sidebar_width() - previous_sidebar).abs() > f32::EPSILON;
+        if (crossed || resized || sidebar_changed || self.sidebar_compact() != was_compact)
             && let Some(waker) = &self.waker
         {
             waker();

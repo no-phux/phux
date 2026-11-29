@@ -1,7 +1,7 @@
 //! Touch-first session browsing and contextual actions, separate from search
 //! commands. Ordinary chrome stays fixed; large text scrolls the whole body.
 //!
-//! Sessions share one canvas: session names anchor indented pane lists.
+//! Sessions share one grid: session names anchor inset pane groups.
 //! Actions retain grouped cards. Both use touch-height rows.
 
 use crate::ui::tokens::Voice;
@@ -177,14 +177,13 @@ fn panel(p: &Look) -> El {
         .fill(p.roles.layer.raised.paint())
 }
 
-/// A grouped surface: `rows` edge to edge on one card, an inset hairline
-/// between them from the text column, as an iOS inset grouped list draws
-/// them. The first and last rows take the card's corners, so a press
-/// fills the row to the card's edge.
+/// A grouped surface: `rows` edge to edge on one card with inset hairlines.
+/// The first and last rows take the card's corners, so a press fills the
+/// row to the card's edge.
 fn card(rows: impl IntoIterator<Item = El>, p: &Look) -> El {
     let rows: Vec<El> = rows.into_iter().collect();
     let last = rows.len().saturating_sub(1);
-    let r = p.radius.xl;
+    let r = p.radius.lg;
     let mut surface = col()
         .w_full()
         .radius(r)
@@ -290,9 +289,9 @@ fn sessions(desk: &Desk, p: &Look) -> El {
         .pr(grid::clear_inset(p))
         .gap(s.s2)
         .items_center()
-        .radius(p.radius.full)
+        .radius(p.radius.lg)
         .continuous_corners()
-        .fill(grid::card_fill(p))
+        .fill(p.roles.layer.raised.paint())
         // The magnifier sits in the leading column the rows' marks use, at
         // their size, and the text starts where their titles do.
         .child(
@@ -314,7 +313,7 @@ fn sessions(desk: &Desk, p: &Look) -> El {
         }));
     // Increased contrast keeps the field's edge; otherwise the fill alone
     // reads as a field, as a system search field does.
-    let search = if p.increased_contrast {
+    let search = if p.increased_contrast || p.forced {
         search.border(s.hairline, p.roles.border.control.paint())
     } else {
         search
@@ -369,7 +368,7 @@ fn sessions(desk: &Desk, p: &Look) -> El {
         .min_h(0.0)
         .pb(s.s3)
         // The list scrolls under a fade that starts clear of the search
-        // capsule, so a card is never cut flush along the field's edge.
+        // field, so a card is never cut flush along the field's edge.
         .child(el().w_full().px(margin).pb(s.s2).child(search))
         .child(
             scroller
@@ -382,9 +381,9 @@ fn sessions(desk: &Desk, p: &Look) -> El {
 }
 
 /// An inset hairline between touch rows, from the text column to the
-/// card's trailing edge.
+/// trailing column, with clear space inside both card edges.
 fn separator(p: &Look) -> El {
-    separator_at(grid::text_x(p), p)
+    separator_at(grid::text_x(p), p).pr(grid::inset(p))
 }
 
 fn separator_at(lead: f32, p: &Look) -> El {

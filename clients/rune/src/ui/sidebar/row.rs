@@ -5,7 +5,7 @@ use rune::{Color, El, Key, col, el, row, text};
 
 use super::super::rows::{Base, State as Forced, forced_face};
 use super::super::{Paint, Tokens, tile};
-use super::{drag, face, return_to_terminal_on_click};
+use super::{drag, face, return_from_sidebar};
 use crate::activity::Mark;
 use crate::addressable::Identity;
 use crate::desk::Desk;
@@ -33,7 +33,7 @@ pub(super) struct Row<'a> {
     /// How many panes the tab splits into.
     pub(super) panes: usize,
     pub(super) selected: bool,
-    /// Actual tab members, for the inline second line. Empty for singles.
+    /// Actual tab members, for the inline controls. Empty for singles.
     pub(super) members: Vec<Member>,
     /// The terminal's machine and its colour, so a recolour redraws.
     pub(super) host: (&'a str, u32),
@@ -114,49 +114,53 @@ impl Row<'_> {
         (!words.is_empty()).then_some((words, tinted))
     }
 
-    /// The trailing words: what asks for you, bold in its tone; else, faint,
-    /// where a twin is and how many panes a split holds.
-    fn trailing(&self, quiet: Color, disabled: bool, context: bool, t: &Tokens) -> Option<El> {
-        let f = face(self.mark, t);
-        let label = if self.mark != Mark::None && f.bold && !disabled {
-            f.word.map(|word| {
-                text(word)
-                    .font(t.ty.caption.semibold())
-                    .color(f.ink)
-                    .a11y_hidden()
-            })
-        } else {
-            (!context)
-                .then_some(self.place.as_ref())
-                .flatten()
-                .map(|place| {
-                    text(place.clone())
-                        .font(t.ty.caption)
-                        .color(quiet)
-                        .max_w(t.space.s16)
-                        .min_w(0.0)
-                        .truncate()
-                        .a11y_hidden()
-                })
-        };
-        let count = (self.panes > 1).then(|| {
-            text(self.panes.to_string())
-                .font(t.ty.caption)
-                .color(quiet)
-                .a11y_hidden()
-        });
-        if label.is_none() && count.is_none() {
+    /// Attention earns a word on the context line. The leading glyph
+    /// already shows routine states, and every state is named in the row.
+    fn attention(&self, disabled: bool, t: &Tokens) -> Option<El> {
+        if disabled || !self.mark.needs_you() || self.mark == Mark::Done {
             return None;
         }
-        // The exact count is independent of elided detail, including MIME and
-        // read-only mirror labels. A narrow row must never truncate it away.
-        Some(
-            row()
-                .gap(t.space.s1)
-                .items_center()
-                .children(label)
-                .children(count),
-        )
+        let f = face(self.mark, t);
+        f.word.map(|word| {
+            text(word)
+                .font(t.ty.caption.medium())
+                .color(f.ink)
+                .a11y_hidden()
+        })
+    }
+
+    fn place(&self, quiet: Color, t: &Tokens) -> Option<El> {
+        self.place.as_ref().map(|place| {
+            text(place.clone())
+                .font(t.ty.caption)
+                .color(quiet)
+                .truncate_middle()
+                .min_w(0.0)
+                .a11y_hidden()
+        })
+    }
+
+    fn context(&self, quiet: Color, disabled: bool, t: &Tokens) -> Option<El> {
+        self.attention(disabled, t).or_else(|| self.place(quiet, t))
+    }
+
+    /// Keep the title's full width and let location elide before the status or count.
+    fn split_context(&self, quiet: Color, disabled: bool, t: &Tokens) -> El {
+        let count = text(self.panes.to_string())
+            .font(t.ty.caption.figures())
+            .color(quiet)
+            .min_w(t.space.s4)
+            .align(rune::Align::End)
+            .a11y_hidden();
+        row()
+            .w_full()
+            .min_w(0.0)
+            .mt(t.space.s0_5)
+            .gap(t.space.s2)
+            .items_center()
+            .children(self.attention(disabled, t))
+            .child(self.place(quiet, t).unwrap_or_else(el).grow(1.0))
+            .child(count)
     }
 }
 
@@ -164,35 +168,49 @@ impl Row<'_> {
 /// row owns keyboard focus; Left/Right reach members without another Tab stop.
 fn member(member: &Member, session: &str, disabled: bool, t: &Tokens) -> El {
     let (id, session) = (member.id.clone(), session.to_owned());
-    let word = face(member.mark, t).word.unwrap_or_default();
+    let word = member.mark.word();
+    let label = if word.is_empty() {
+        member.name.clone()
+    } else {
+        format!("{} · {word}", member.name)
+    };
+    let ink = match (disabled, member.selected) {
+        (true, _) => t.roles.text.faint,
+        (false, true) => t.roles.text.text,
+        (false, false) => t.roles.text.dim,
+    };
     let base = super::super::pressable(format!("sidebar-member-{}", member.id), t)
-        .min_h(t.space.s4)
-        .min_w(0.0)
-        .shrink()
+        .min_w(t.space.pointer_min)
+        .min_h(t.space.pointer_min)
+        .max_w(t.space.s16 + t.space.s2)
+        .px(t.space.s0_5)
+        .items_center()
+        .radius(t.radius.sm)
         .focusable(false)
-        .label(format!("{} · {word}", member.name))
+        .label(label)
         .help(format!("Open {}", member.name))
         .child(
             text(member.caption.clone())
+                // Selection changes ink and puts down an underline, so it
+                // cannot move a neighbour onto another line.
                 .font(t.ty.caption)
-                .color(
-                    if member.selected {
-                        t.roles.text.text
-                    } else {
-                        t.roles.text.dim
-                    }
-                    .paint(),
-                )
-                .truncate(),
+                .color(ink.paint())
+                // A duplicate caption ends with the pane id.
+                .truncate_middle(),
         );
     // Forced colours can give current and neighbouring captions identical ink.
     // Mark the actual shown member without changing its pitch or hit bounds.
     let base = if member.selected {
         base.description_static("Current pane").child(
             el().key("sidebar-current-member")
-                .pin(Some(0.0), None, Some(0.0), Some(0.0))
+                .pin(
+                    Some(t.space.s0_5),
+                    None,
+                    Some(t.space.s0_5),
+                    Some(t.space.s0_5),
+                )
                 .h(t.space.hairline)
-                .fill(t.roles.text.text.paint())
+                .fill(ink.paint())
                 .inert()
                 .a11y_hidden(),
         )
@@ -204,7 +222,7 @@ fn member(member: &Member, session: &str, disabled: bool, t: &Tokens) -> El {
     } else {
         base.on_press_tx(move |d: &mut Desk, tx| {
             d.show(id.clone(), &session);
-            return_to_terminal_on_click(tx);
+            return_from_sidebar(d, tx);
         })
     }
 }
@@ -217,19 +235,20 @@ fn name(
     session: Option<&super::Header>,
     t: &Tokens,
 ) -> El {
+    let title_font = t.ty.body.lh(t.ty.label.line_px());
     let title = text(pane.name.clone())
-        .font(t.ty.label.medium())
+        .key("sidebar-resource-title")
+        .font(if pane.selected {
+            title_font.medium()
+        } else {
+            title_font
+        })
         .color(ink)
         .truncate()
-        .a11y_hidden();
-    let top = row()
         .w_full()
         .min_w(0.0)
-        .gap(t.space.icon_gap)
-        .items_center()
-        .child(title.grow(1.0).min_w(0.0))
-        .children(pane.trailing(quiet, disabled, session.is_some(), t));
-    let base = col().grow(1.0).min_w(0.0).child(top);
+        .a11y_hidden();
+    let base = col().grow(1.0).min_w(0.0).child(title);
     if let Some(session) = session {
         return base.child(
             row()
@@ -244,18 +263,13 @@ fn name(
                         .gap(t.space.s1)
                         .items_center()
                         .child(
-                            super::session_heading(session, t)
+                            super::session_heading(session, true, t)
                                 .shrink()
                                 .min_w(t.space.pointer_min)
                                 .h(t.space.pointer_min),
                         )
-                        .children(pane.place.as_ref().map(|place| {
-                            text(format!("· {place}"))
-                                .font(t.ty.caption)
-                                .color(quiet)
-                                .truncate()
-                                .min_w(0.0)
-                                .a11y_hidden()
+                        .children(pane.context(quiet, disabled, t).map(|words| {
+                            words.max_w(t.space.s16 + t.space.s2).truncate()
                         })),
                 )
                 // Closing belongs to the session line, not a blank column
@@ -269,21 +283,23 @@ fn name(
         );
     }
     if pane.members.is_empty() {
-        return base;
+        return base.children(pane.context(quiet, disabled, t));
     }
-    let mut members = row().w_full().min_w(0.0).gap(t.space.s0_5).items_center();
-    for (index, item) in pane.members.iter().enumerate() {
-        if index > 0 {
-            members = members.child(
-                text("·")
-                    .font(t.ty.caption)
-                    .color(t.roles.text.dim.paint())
-                    .a11y_hidden(),
-            );
-        }
-        members = members.child(member(item, pane.session, disabled, t));
-    }
+    // Keep the declared order (also the Left/Right order). Wrap whole
+    // targets before long captions can squeeze a neighbour out of the row.
+    let members = row()
+        .w_full()
+        .min_w(0.0)
+        .gaps(t.space.s0_5, t.space.s1)
+        .items_center()
+        .flex_wrap()
+        .children(
+            pane.members
+                .iter()
+                .map(|item| member(item, pane.session, disabled, t)),
+        );
     base.child(members)
+        .child(pane.split_context(quiet, disabled, t))
 }
 
 pub(super) fn pane_row(pane: &Row, t: &Tokens) -> El {
@@ -326,13 +342,12 @@ fn render_row(pane: &Row, session: Option<&super::Header>, t: &Tokens) -> El {
     };
     let row = base
         .w_full()
-        .min_h(t.space.row_h)
+        .min_h(t.space.s8)
         .py(t.space.s0_5)
         .pl(t.space.s1)
         .pr(t.space.s2)
-        .gap(t.space.icon_gap)
-        .radius(t.radius.md)
-        .continuous_corners()
+        .gap(t.space.s2)
+        .radius(t.radius.sm)
         .items_center()
         .hover_group()
         .focusable(!disabled)
@@ -341,9 +356,17 @@ fn render_row(pane: &Row, session: Option<&super::Header>, t: &Tokens) -> El {
         .label(format!("{} in session {}", pane.name, pane.session))
         .description(said)
         .help(tip)
-        .child(pane.identity(sidebar, t))
+        .child(pane.identity(sidebar, t).self_start().mt(t.space.s0_5))
         .child(name(pane, name_ink, quiet, disabled, session, t))
         .children(selected.then(|| host_color::stripe(host, t)));
+    // An outward ring can be clipped by the scroll viewport or visually
+    // merge with a selection rail. In forced colours keep it inside.
+    let row = if t.forced {
+        let width = t.space.focus_ring.width;
+        row.focus_ring(width, -width, t.roles.border.focus.paint())
+    } else {
+        row
+    };
     row_actions(row, pane)
 }
 
@@ -355,7 +378,7 @@ fn row_actions(row: El, pane: &Row) -> El {
     let (target, session) = (pane.target.clone(), pane.session.to_owned());
     let row = row.on_press_tx(move |d: &mut Desk, tx| {
         d.show(target.clone(), &session);
-        return_to_terminal_on_click(tx);
+        return_from_sidebar(d, tx);
     });
     let members: Vec<_> = pane
         .members

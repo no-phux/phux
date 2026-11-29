@@ -1,17 +1,18 @@
-//! The palette's own rows: options in one list, the picked one the
-//! keyboard's cursor, its rules where the separator tests look for them.
+//! The palette's rows, keyboard cursor, and mode-specific text.
 
 use rune::{Env, Runtime};
 
 use crate::desk::Desk;
 
-fn palette(dark: bool) -> Runtime<Desk> {
-    let mut rt = crate::test_support::runtime(
-        crate::test_support::window(),
-        crate::ui::view,
-        (1100.0, 720.0),
-        Env::new(dark, 2.0),
-    );
+fn palette(dark: bool, phone: bool) -> Runtime<Desk> {
+    let mut desk = crate::test_support::window();
+    desk.phone = phone.then(crate::desk::phone::Phone::default);
+    let size = if phone {
+        (320.0, 568.0)
+    } else {
+        (1100.0, 720.0)
+    };
+    let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, Env::new(dark, 2.0));
     rt.on_key = Some(Desk::key);
     rt.frame(0.0);
     rt.update(|d, _| d.toggle_palette());
@@ -22,7 +23,7 @@ fn palette(dark: bool) -> Runtime<Desk> {
 #[test]
 fn rows_are_options_in_one_list_and_the_picked_row_is_selected() {
     for dark in [true, false] {
-        let rt = palette(dark);
+        let rt = palette(dark, false);
         let list = crate::ui::element(&rt, "palette-results");
         assert_eq!(list.role, "listbox");
         let first = crate::ui::element(&rt, "palette-row-0");
@@ -31,7 +32,8 @@ fn rows_are_options_in_one_list_and_the_picked_row_is_selected() {
         let tree = rt.accessibility_json();
         let text = tree.to_string();
         assert!(text.contains("palette-row-1"), "more than one row");
-        for key in ["palette-header-rule", "palette-footer-rule"] {
+        assert!(first.item_selected);
+        for key in ["palette-search", "palette-footer-rule"] {
             assert!(rt.find(key).is_some(), "{key}");
         }
     }
@@ -39,7 +41,7 @@ fn rows_are_options_in_one_list_and_the_picked_row_is_selected() {
 
 #[test]
 fn the_arrows_move_the_picked_row() {
-    let mut rt = palette(true);
+    let mut rt = palette(true, false);
     assert_eq!(rt.state.palette_picked, 0);
     rt.key(rune::KeyEvent {
         key: rune::Key::Down,
@@ -51,7 +53,39 @@ fn the_arrows_move_the_picked_row() {
 }
 
 #[test]
-fn only_chords_are_drawn_as_key_caps() {
+fn phone_options_only_report_a_selection_after_a_keyboard_pick() {
+    let mut rt = palette(true, true);
+    assert!(!crate::ui::element(&rt, "palette-row-0").item_selected);
+    rt.key(crate::keys::plain(rune::Key::Down));
+    rt.frame(0.0);
+    assert!(crate::ui::element(&rt, "palette-row-0").item_selected);
+    assert!(crate::ui::element(&rt, "palette-query").focused);
+}
+
+#[test]
+fn the_popup_prompt_explains_what_to_type_before_there_is_a_result() {
+    let mut rt = palette(true, false);
+    rt.update(|d, _| d.palette_mode = crate::palette::Mode::Popup);
+    rt.frame(0.0);
+    assert!(rt.find("palette-row-0").is_none());
+    assert!(
+        rt.elements()
+            .iter()
+            .any(|e| { e.text.as_deref() == Some("Type the shell command to run in a popup.") })
+    );
+
+    rt.update(|d, _| {
+        d.palette_query.replace_text("pwd");
+        d.palette_edited();
+    });
+    rt.frame(0.0);
+    let query_x = crate::ui::element(&rt, "palette-query").rect[0];
+    let title_x = crate::ui::element(&rt, "palette-title-0").rect[0];
+    assert!((query_x - title_x).abs() < 0.5, "{query_x} vs {title_x}");
+}
+
+#[test]
+fn only_chords_are_drawn_as_shortcut_text() {
     use crate::palette as rows;
 
     let listed = rows::items(None, &[], &[]);

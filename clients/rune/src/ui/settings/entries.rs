@@ -1,6 +1,5 @@
 //! The searchable inventory is the inventory we render: no fake preferences.
 
-use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::SETTINGS_LINK as GEOMETRY;
 use phux_config_core::labs::{LABS, Lab};
 use phux_config_core::rune::TitleBar;
@@ -401,7 +400,7 @@ impl Entry {
 
     fn link_copy(self, desk: &Desk, value: &str, t: &Tokens) -> El {
         let title = text(self.title())
-            .font(super::primary(desk, t).medium())
+            .font(super::primary(desk, t))
             .color(t.roles.text.text.paint())
             .wrap();
         let heading = if desk.phone.is_some() {
