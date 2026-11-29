@@ -57,6 +57,26 @@ impl RemoteClient {
         Some(WirePortOffer { ports, message })
     }
 
+    /// Every port `terminal_id`'s pane serves now that a page forwarded from
+    /// it can't reach yet, ascending, offered before or not: what a list of
+    /// "Forward" rows shows (Rune's palette), where [`Self::port_offer`] is
+    /// the one-time tip. A port the pane stops serving leaves it and one that
+    /// comes back returns. Empty when no forward from the pane runs or its
+    /// ports are not known. `WireEvent::PortsChanged` says when to ask again.
+    pub fn offerable_ports(&self, terminal_id: String) -> Vec<u16> {
+        let Some(terminal) = id::parse(&terminal_id) else {
+            return Vec::new();
+        };
+        let Some(listening) = self
+            .runtime_client()
+            .and_then(|client| client.listening_ports(&terminal))
+        else {
+            return Vec::new();
+        };
+        let running = self.forwarding.list();
+        (self.forwarding.offers.lock().unwrap()).offerable(&terminal, &listening, &running)
+    }
+
     /// Forward `port` from `terminal_id`'s machine for a page that calls it
     /// by number: on exactly that number here, or the page still misses it.
     pub fn forward_port(&self, terminal_id: String, port: u16) -> WirePortForward {
