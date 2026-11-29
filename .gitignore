@@ -57,7 +57,7 @@ graphify-out/
 __pycache__/
 *.pyc
 
-# Local agent-verify measurements. Real Mac numbers are not source.
+# Runs of the retired benchmark can still leave raw agent logs here.
 /agent-verify-results/
 
 # Plugin-local archives and integration records are user data, not source.

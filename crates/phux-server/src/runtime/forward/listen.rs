@@ -8,7 +8,17 @@
 //! forward slots and is announced with `forward_accepted`; the client pumps
 //! it with `FORWARD_READ` and `FORWARD_WRITE` like any forward, so the
 //! reaper and the limits apply unchanged. With every slot taken it is
-//! closed at once.
+//! closed at once. A stop while the client's mailbox is full closes the
+//! connection waiting to be announced, so the port is free at once.
+//!
+//! Binds never share a port with another program's listener. Linux never
+//! lets `SO_REUSEADDR` do that and uses it only to step over `TIME_WAIT`, so
+//! every bind there sets it. On macOS and the BSDs it would stack a loopback
+//! listener over a program's wildcard one and take its loopback traffic, so
+//! a bind there is exclusive first, and only when nothing answers on the
+//! address is it made again over the `TIME_WAIT` alone: the policy of the
+//! client's own loopback forwards (`phux-client-runtime`'s
+//! `local_forward/bind.rs`).
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
@@ -16,7 +26,7 @@ use std::time::Duration;
 
 use phux_protocol::forward::{ForwardDirection, ForwardSpec};
 use phux_protocol::wire::frame::{AgentEvent, CommandResult, CommandValue, ErrorCode, FrameKind};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
@@ -103,10 +113,43 @@ fn bind(families: &[IpFamily], port: u16) -> std::io::Result<Bound> {
     })
 }
 
+/// Pending connections a listener's backlog holds.
+const BACKLOG: u32 = 1024;
+
+/// Bind `addr` without sharing it with another listener (see the module
+/// docs).
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn bind_one(addr: SocketAddr) -> std::io::Result<TcpListener> {
-    let socket = std::net::TcpListener::bind(addr)?;
-    socket.set_nonblocking(true)?;
-    TcpListener::from_std(socket)
+    listen_on(addr, true)
+}
+
+/// Bind `addr` without sharing it with another listener (see the module
+/// docs). A port held only by `TIME_WAIT` refuses the exclusive bind too;
+/// a connect tells the two apart, and touches a program's port only once
+/// the bind already showed something holds it.
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn bind_one(addr: SocketAddr) -> std::io::Result<TcpListener> {
+    match listen_on(addr, false) {
+        Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => {}
+        bound => return bound,
+    }
+    // Loopback refuses at once; the deadline only bounds a stall.
+    let served = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok();
+    if served {
+        return Err(std::io::ErrorKind::AddrInUse.into());
+    }
+    listen_on(addr, true)
+}
+
+fn listen_on(addr: SocketAddr, reuse_time_wait: bool) -> std::io::Result<TcpListener> {
+    let socket = if addr.is_ipv4() {
+        TcpSocket::new_v4()?
+    } else {
+        TcpSocket::new_v6()?
+    };
+    socket.set_reuseaddr(reuse_time_wait)?;
+    socket.bind(addr)?;
+    socket.listen(BACKLOG)
 }
 
 /// Check `spec` before anything is bound.
@@ -175,9 +218,10 @@ fn start(
         listener: listener.id,
         label: super::literal(&listener.spec.listen_host, listener.spec.listen_port),
         traffic,
+        stop,
     };
     for socket in bound.sockets {
-        tokio::task::spawn_local(accepting.clone().run(socket, stop.clone()));
+        tokio::task::spawn_local(accepting.clone().run(socket));
     }
     Ok(CommandResult::OkWith(CommandValue::ForwardListener(
         Box::new(listener),
@@ -197,15 +241,17 @@ struct Accepting {
     /// `listen_host:port`, as the audit log names the listener.
     label: String,
     traffic: Arc<Traffic>,
+    /// Cancelled by `FORWARD_STOP` and by the connection's end.
+    stop: CancellationToken,
 }
 
 impl Accepting {
-    /// Accept on `socket` until `stop`; dropping `socket` then closes it.
-    async fn run(self, socket: TcpListener, stop: CancellationToken) {
+    /// Accept on `socket` until stopped; dropping `socket` then closes it.
+    async fn run(self, socket: TcpListener) {
         loop {
             let accepted = tokio::select! {
                 biased;
-                () = stop.cancelled() => return,
+                () = self.stop.cancelled() => return,
                 accepted = socket.accept() => accepted,
             };
             match accepted {
@@ -242,10 +288,18 @@ impl Accepting {
             },
             stamp: None,
         };
-        if self.out_tx.send(Outbound::Frame(accepted)).await.is_err()
-            && let Some(closed) = self.forwards.close(forward)
-        {
-            super::audit_close(&self.state, self.client, &closed, "disconnected");
+        // A full mailbox holds this task, and with it the socket, until the
+        // client reads: a stop or the connection's end must not wait on it.
+        let reason = tokio::select! {
+            biased;
+            () = self.stop.cancelled() => "stopped",
+            sent = self.out_tx.send(Outbound::Frame(accepted)) => match sent {
+                Ok(()) => return,
+                Err(_) => "disconnected",
+            },
+        };
+        if let Some(closed) = self.forwards.close(forward) {
+            super::audit_close(&self.state, self.client, &closed, reason);
         }
     }
 

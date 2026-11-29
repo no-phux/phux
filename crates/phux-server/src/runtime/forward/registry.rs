@@ -39,6 +39,9 @@ struct Entry {
     since_ms: u64,
     /// The owner's mailbox, for `forward_stopped`.
     out_tx: mpsc::Sender<Outbound>,
+    /// The owner's connection: a `forward_stopped` waits for room in its
+    /// mailbox until it ends.
+    token: CancellationToken,
     /// `Some` exactly for a server listener.
     serving: Option<Serving>,
 }
@@ -130,6 +133,7 @@ impl Registry {
             spec,
             since_ms: unix_ms(),
             out_tx: ctx.out_tx.clone(),
+            token: ctx.token.clone(),
             serving,
         };
         let listener = entry.view(self.last_id, name);
@@ -145,18 +149,16 @@ impl Registry {
             .collect()
     }
 
-    /// End listener `id` and tell its owner; `None` when there is none.
-    fn stop(&mut self, id: u64) -> Option<Ended> {
+    /// End listener `id`; `None` when there is none. The owner is told by
+    /// the [`Notice`] returned.
+    fn stop(&mut self, id: u64) -> Option<(Ended, Notice)> {
         let entry = self.listeners.remove(&id)?;
-        let stopped = FrameKind::Event {
-            terminal: None,
-            event: AgentEvent::ForwardStopped { listener: id },
-            stamp: None,
+        let notice = Notice {
+            listener: id,
+            out_tx: entry.out_tx.clone(),
+            token: entry.token.clone(),
         };
-        // A full or closed mailbox: the owner is lagging or leaving; either
-        // way the listener is already gone from every list.
-        let _ = entry.out_tx.try_send(Outbound::Frame(stopped));
-        Some(entry.end(id))
+        Some((entry.end(id), notice))
     }
 
     /// `client`'s connection ended: every listener it registered goes,
@@ -166,6 +168,37 @@ impl Registry {
             .extract_if(.., |_, entry| entry.client == client)
             .map(|(id, entry)| entry.end(id))
             .collect()
+    }
+}
+
+/// A `forward_stopped` owed to a listener's owner.
+#[derive(Debug)]
+pub(super) struct Notice {
+    listener: u64,
+    out_tx: mpsc::Sender<Outbound>,
+    token: CancellationToken,
+}
+
+impl Notice {
+    /// Deliver it: it waits for room in the owner's mailbox, so a lagging
+    /// owner still learns its listener ended, and gives up only when the
+    /// owner's connection ends, which takes every listener with it anyway.
+    /// One per stopped listener, so at most the registry's bound wait.
+    fn deliver(self) {
+        let stopped = Outbound::Frame(FrameKind::Event {
+            terminal: None,
+            event: AgentEvent::ForwardStopped {
+                listener: self.listener,
+            },
+            stamp: None,
+        });
+        tokio::task::spawn_local(async move {
+            tokio::select! {
+                biased;
+                () = self.token.cancelled() => {}
+                _ = self.out_tx.send(stopped) => {}
+            }
+        });
     }
 }
 
@@ -245,9 +278,10 @@ pub(super) fn list(state: &SharedState) -> CommandResult {
 
 /// `FORWARD_STOP`, from any connection.
 pub(super) fn stop(ctx: &CommandContext, id: u64) -> CommandResult {
-    let Some(ended) = ctx.state.with_mut(|s| s.forward_registry_mut().stop(id)) else {
+    let Some((ended, notice)) = ctx.state.with_mut(|s| s.forward_registry_mut().stop(id)) else {
         return CommandResult::error(ErrorCode::NotFound, format!("no forward listener {id}"));
     };
+    notice.deliver();
     audit_ended(&ctx.state, ctx.client_id, &ended, "stopped");
     CommandResult::Ok
 }

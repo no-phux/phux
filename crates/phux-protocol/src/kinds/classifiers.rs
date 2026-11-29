@@ -300,6 +300,7 @@ fn is_session_create_result(key: &str) -> bool {
 fn is_read_only_server_key(key: &str) -> bool {
     key == RESOURCE_PANE_OCCUPANT_KEY
         || key == crate::wire::frame::RESOURCE_CONTROLLER_KEY
+        || key == crate::wire::frame::RESOURCE_PORTS_KEY
         || key == crate::wire::frame::RESOURCE_PROGRAM_STATUS_KEY
         || key.starts_with(crate::wire::frame::RESOURCE_PROGRAM_STATUS_RECORD_PREFIX)
         || key == WHOAMI_KEY

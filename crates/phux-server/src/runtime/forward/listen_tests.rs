@@ -253,3 +253,64 @@ async fn an_ending_connection_takes_its_listeners_and_their_sockets_with_it() {
     })
     .await;
 }
+
+/// A stop while the owner's mailbox is full does not wait on it: the
+/// connection waiting to be announced closes, the port is free at once, and
+/// the owner still hears of the stop, but never of that connection.
+#[tokio::test]
+async fn a_stop_with_a_full_mailbox_frees_the_port_and_closes_the_waiting_connection() {
+    local(async {
+        let state = SharedState::new();
+        let (out_tx, mut events) = mpsc::channel(1);
+        let ctx = CommandContext::for_test(&state, ClientId(1), &out_tx);
+        let (other, _other_events) = client(&state, 2);
+        let forwards = Forwards::default();
+        let listener = listening(&ctx, &forwards, "127.0.0.1");
+        out_tx.try_send(Outbound::Frame(FrameKind::Detach)).unwrap();
+        let mut peer = connect(&listener).await;
+        // The accept task took the connection and now waits for room.
+        while forwards.is_empty() {
+            tokio::task::yield_now().await;
+        }
+
+        assert_eq!(registry::stop(&other, listener.id), CommandResult::Ok);
+        assert_eq!(peer.read(&mut [0; 1]).await.unwrap(), 0, "closed, not held");
+        assert!(forwards.is_empty());
+        let rebound = std::net::TcpListener::bind(("127.0.0.1", listener.spec.listen_port));
+        assert!(rebound.is_ok(), "the port is free: {rebound:?}");
+
+        assert!(matches!(
+            events.recv().await,
+            Some(Outbound::Frame(FrameKind::Detach))
+        ));
+        match events.recv().await {
+            Some(Outbound::Frame(FrameKind::Event {
+                event: AgentEvent::ForwardStopped { listener: id },
+                ..
+            })) => assert_eq!(id, listener.id),
+            other => panic!("expected forward_stopped, got {other:?}"),
+        }
+    })
+    .await;
+}
+
+/// A server listener never shares its port with another program's
+/// listener, a wildcard one included: that would take its loopback traffic.
+#[tokio::test]
+async fn a_server_listener_never_stacks_on_another_programs_port() {
+    local(async {
+        let state = SharedState::new();
+        let (ctx, _events) = client(&state, 1);
+        let forwards = Forwards::default();
+        let theirs = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+        let taken = ForwardSpec {
+            listen_port: theirs.local_addr().unwrap().port(),
+            ..spec("127.0.0.1")
+        };
+        assert_eq!(
+            code(&listen(&ctx, &forwards, taken)),
+            ErrorCode::Unavailable
+        );
+    })
+    .await;
+}

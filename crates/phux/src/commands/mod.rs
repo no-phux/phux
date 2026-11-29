@@ -69,6 +69,7 @@ pub(crate) mod enroll;
 pub(crate) mod forward;
 mod forward_agent;
 mod forward_list;
+mod forward_pane;
 mod forward_remote;
 pub(crate) mod gen_reference_docs;
 pub(crate) mod git;

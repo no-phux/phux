@@ -30,7 +30,7 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 | `PHUX_WORKLOAD_CERT` | Client certificate (PEM) a remote dial presents when the host entry names none. Set with PHUX_WORKLOAD_KEY; one alone is an error. |
 | `PHUX_WORKLOAD_KEY` | Private key of PHUX_WORKLOAD_CERT. |
 | `PHUX_WORKLOAD_REQUIRE_PAIRED` | Set (to anything) to refuse a server that does not request the PHUX_WORKLOAD_CERT identity. |
-| `PHUX_AGENT_DETECT` | Set to `0` to turn agent detection off. |
+| `PHUX_AGENT_DETECT` | Set to `0` to turn agent detection off. Panes still publish their foreground process (`phux.pane-occupant/v1`) and the TCP ports they listen on. |
 | `PHUX_AGENT_RULES_DIR` | Directory of *.toml agent manifests that override or extend the built-in ones; empty means none. Default: $XDG_CONFIG_HOME/phux/agent-rules, else ~/.config/phux/agent-rules. |
 | `PHUX_UPLOAD_DIR` | Where the server lands file uploads (PUT_FILE). Default: $XDG_DATA_HOME/phux/uploads, else ~/.local/share/phux/uploads. |
 | `PHUX_UPLOAD_MAX_BYTES` | Total bytes of finished and partial uploads the server keeps before refusing more (default 8 GiB; 0 = no limit). |

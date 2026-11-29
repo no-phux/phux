@@ -101,11 +101,22 @@ phux forward -L 3000:localhost:3000 --remote mini
 
 Like `ssh -L`, through the phux connection: listens on `127.0.0.1:3000` here
 and carries each connection to `localhost:3000` on `mini`, until Ctrl-C.
-Repeat `-L` to forward more than one port; if any can't listen, none does. If
+`-L 3000` alone means the same. Repeat `-L` to forward more than one port; if
+any can't listen, none does. If
 the phux connection drops, open connections close, the listener stays, and
 new connections are served once phux reconnects; a cut-off transfer ends
 early rather than with an error. There is no `-D` or UDP, and a forward does
 not reach a [linked machine](./remote.md#linking-machines) behind the server.
+
+```sh
+phux forward @3 --remote mini        # every port pane @3 listens on
+phux forward @3:5173 --remote mini   # only that one
+```
+
+A pane's ports come from what the server sees it
+[listen on](./building.md#which-ports-a-pane-listens-on): each one bound to
+loopback or to every address, on the same port here when it is free, else
+another, as the printed line says.
 
 ```sh
 phux forward -R 8080:localhost:3000 --remote mini
@@ -114,11 +125,17 @@ phux forward -R 8080:localhost:3000 --remote mini
 The reverse, like `ssh -R`: the server on `mini` listens on its own
 `127.0.0.1:8080` and carries each connection there to `localhost:3000` on
 this machine. A leading `localhost:` listens on both loopback families and
-`[::1]:` on IPv6 only; the server never listens beyond its loopback. Port 0
-lets the server pick, and the printed line names the port. If the phux
-connection drops, the server stops listening and open connections close;
-after the reconnect it listens on the same port again (also across
-`phux upgrade`). `-R` runs alone, without `-L` or `--agent`.
+`[::1]:` on IPv6 only; the server never listens beyond its loopback, and
+never on a port another program there holds. When `localhost:` can take only
+`127.0.0.1`, the run says so. Port 0 lets the server pick, and the printed
+line names the port. If the phux connection drops, the server stops
+listening and open connections close; after the reconnect it listens on the
+same port again (also across `phux upgrade`). Each connection to it is one
+of the 32 forwards a phux connection holds, as each `-L` connection is;
+past that, new ones are closed at once.
+
+`-L`, `@N` and `-R` combine in one run, which ends at Ctrl-C or once another
+client has closed every listener it holds.
 
 ```sh
 phux forward ls --remote mini     # every forward listener, from every client
@@ -127,15 +144,21 @@ phux forward close 3 --remote mini
 
 `ls` (`--json` for scripts) shows each listener's id, `-L` or `-R`, where it
 listens and what it reaches, the client holding it, since when, and for a
-server listener its open connections and bytes each way. `close` stops one,
-whichever client holds it: a server listener stops accepting and the
-connections it already took go on until they end, and the client that ran
-it is told. A listener ends with its client's connection. Listing needs
-`inventory@global`; listening and closing need `input@global`, like any
-forward. Listeners of `phux forward -L` are not listed.
+server listener its open connections and bytes each way. It lists
+`phux forward -L` and `@N`, and the ports Rune forwards for a link, next to
+`-R`. `close` stops one, whichever client holds it: a server listener stops
+accepting and the connections it already took go on until they end; a
+listener on a client stops listening there. Either way the client that held
+it is told, and does not listen on it again after a reconnect. A listener
+ends with its client's connection. Listing needs `inventory@global`;
+listening and closing need `input@global`, like any forward. A phux
+connection registers at most 16 listeners and a server 256, so one holder of
+`input@global` cannot fill the list for everyone; past that, a new one is
+refused.
 
 By default the server dials only its own loopback (`localhost`, names under
-it such as `app.localhost`, `127.0.0.1`, `::1`), never looking them up. `[forward]` in the server's
+it such as `app.localhost`, `127.0.0.1`, `::1`, in any case and with or
+without the final dot), never looking them up. `[forward]` in the server's
 [config](./reference/config.md) turns forwarding off or adds exact
 `host:port` targets to `allow` (no wildcards), which the server resolves and
 dials as its own user. That default limits mistakes, not a determined holder: forwarding
@@ -234,9 +257,36 @@ Nobody is asked for a pane on a [linked machine](./remote.md#linking-machines),
 from a phone, or from a terminal UI that itself runs over SSH, in a phux pane,
 or without a desktop.
 
-A sign-in that comes back to a `localhost` port comes back to your machine,
-where nothing listens. The question shows the `phux forward -L` command that
-carries the port to a registered machine; run it first.
+A `localhost` link from another machine's pane means that machine, and so
+does a sign-in that comes back to a `localhost` port in its `redirect_uri`
+(or `redirect`, `callback`, `return_to`, `next`, `continue`, and their
+`_url` and camelCase spellings). Rune
+forwards the port over its phux connection before opening either one,
+whether the link was asked about, ⌘-clicked, or tapped on a phone. That
+covers `localhost`, `*.localhost` names, `127.0.0.0/8`, `[::1]`, and the
+`0.0.0.0` and `[::]` that dev servers print, over `http` and `https` with no
+user name.
+
+The forward listens on `127.0.0.1` and `[::1]` here at the same port when no
+program on this machine serves it, and on another port otherwise; a
+sign-in's return needs the same port, so a sign-in whose port is taken here
+says so instead of opening. The link opens with only its port changed (a
+wildcard address opens as `localhost`, another `127.x.y.z` as `127.0.0.1`).
+The next click reuses the forward. Running forwards are listed in the
+palette, where each can be stopped, and all of them stop when the window
+leaves that machine. On macOS a program started here on the same port
+afterwards, listening on every address, does not get its loopback
+connections while the forward runs; stop the forward in the palette. The iOS
+app opens a forwarded page in its own browser, because iOS suspends an app
+that the system browser covers, and the forward with it.
+
+A forward needs a server with `[forward] tcp`, and each connection needs
+`input@global` there. Nothing is dialed until the page connects (a sign-in's
+callback server answers once), so a refusal, or nothing listening there, is
+said in a notice when the first connection fails, once until one gets
+through. A pane on a linked machine can't be forwarded, so its `localhost`
+links don't open. The terminal UI shows the `phux forward -L` command to run
+first instead.
 
 Asking needs `input` on the pane. The [audit log](./security.md#audit-log)
 records the request and its answer, with the link's host only. The wire

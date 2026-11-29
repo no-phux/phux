@@ -53,14 +53,15 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     });
     let attached = state.connection.status == phux_client_runtime::control::Status::Attached;
     let native = state.native.as_mut();
-    let (connection, paste, attach, attaching) =
-        native.map_or((false, false, false, None), |native| {
+    let (connection, paste, attach, attaching, in_app) =
+        native.map_or((false, false, false, None, Vec::new()), |native| {
             let attaching = native.attaching.front().map(|asked| asked.id);
             (
                 std::mem::take(&mut native.connection_requested),
                 std::mem::take(&mut native.paste_requested),
                 std::mem::take(&mut native.attach_requested),
                 attaching,
+                std::mem::take(&mut native.in_app_urls),
             )
         });
     // Where the menu opens from: the paperclip, or a hardware key's nowhere.
@@ -72,7 +73,8 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     let attaching = attaching.filter(|_| paste || attach.is_some());
     json!({"connection": connection, "paste": paste, "attach": attach,
         "attaching": attaching, "copied_text": copied, "menu": menu, "menu_request": menu_request,
-        "open_urls": urls, "feedback": feedback, "presence": presence, "attached": attached})
+        "open_urls": urls, "open_in_app": in_app, "feedback": feedback, "presence": presence,
+        "attached": attached})
 }
 
 /// A tap on the phone's card, widget or Dynamic Island: `phux://inbox`, or a
@@ -325,7 +327,8 @@ mod tests {
                 let mut rt = runtime();
                 let quiet = json!({"connection": false, "paste": false, "attach": null,
             "attaching": null, "copied_text": null, "menu": null, "menu_request": null,
-            "open_urls": [], "feedback": null, "presence": null, "attached": false});
+            "open_urls": [], "open_in_app": [], "feedback": null, "presence": null,
+            "attached": false});
                 assert_eq!(take_requests(&mut rt), quiet);
                 rt.update(|state, tx| {
                     state.toggle_machines();
@@ -333,12 +336,14 @@ mod tests {
                     tx.copy("selected words".to_owned());
                     let native = state.native.as_mut().unwrap();
                     native.paste_requested = true;
+                    native.in_app_urls.push("http://localhost:5173/".to_owned());
                 });
                 assert_eq!(
                     take_requests(&mut rt),
                     json!({"connection": true, "paste": true, "attach": null,
                 "attaching": null, "copied_text": "selected words", "menu": null, "menu_request": null,
-                "open_urls": [], "feedback": "hold", "presence": null,
+                "open_urls": [], "open_in_app": ["http://localhost:5173/"], "feedback": "hold",
+                "presence": null,
                 "attached": false})
                 );
                 assert_eq!(take_requests(&mut rt), quiet, "each request is served once");

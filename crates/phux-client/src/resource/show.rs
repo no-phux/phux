@@ -48,6 +48,10 @@ pub struct ResourceDetails {
     /// The `phux.controller/v1` record: the connection that last typed into
     /// the Terminal. `None` when none has, or it has since closed.
     pub controller: Option<Value>,
+    /// The TCP ports the Terminal's process tree listens on
+    /// (`phux.ports/v1`); `None` for another kind, or when the server has no
+    /// answer (no sample yet, a platform it cannot ask, an older server).
+    pub ports: Option<Vec<crate::ports::ListeningPort>>,
     /// Degradation notices collected along the way.
     pub unreachable: Vec<String>,
 }
@@ -78,6 +82,7 @@ impl ResourceDetails {
             "agent": self.agent,
             "program_status": self.program_status,
             "controller": self.controller,
+            "ports": self.ports,
             "agent_session": info.agent.as_ref().map(|facet| json!({
                 "provider": facet.provider,
                 "native_id": facet.native_id,
@@ -137,6 +142,11 @@ pub async fn show(socket: &Path, resource: &ResourceId) -> Result<ResourceDetail
     } else {
         (None, None)
     };
+    let ports = if is_terminal {
+        crate::ports::read_ports_on(&mut conn, resource, 7, &mut unreachable).await?
+    } else {
+        None
+    };
     drop(conn);
     Ok(ResourceDetails {
         session: session_name(&snapshot, &info),
@@ -147,6 +157,7 @@ pub async fn show(socket: &Path, resource: &ResourceId) -> Result<ResourceDetail
         agent,
         program_status,
         controller,
+        ports,
         unreachable,
     })
 }
@@ -330,6 +341,10 @@ mod tests {
                 phux_protocol::wire::frame::RESOURCE_CONTROLLER_KEY => {
                     Some(br#"{"client":4,"remote":true}"#.to_vec())
                 }
+                crate::ports::RESOURCE_PORTS_KEY => Some(
+                    br#"{"ports":[{"port":5173,"address":"127.0.0.1","family":"ipv4","pid":43}]}"#
+                        .to_vec(),
+                ),
                 _ => None,
             });
         let details = show_against(spec, ResourceId::local(7))
@@ -352,6 +367,10 @@ mod tests {
         assert_eq!(doc["notify"], "off");
         assert_eq!(doc["agent"]["name"], "reviewer");
         assert_eq!(doc["controller"]["remote"], true);
+        assert_eq!(
+            doc["ports"],
+            json!([{"port": 5173, "address": "127.0.0.1", "family": "ipv4", "pid": 43}])
+        );
         assert!(doc["agent_session"].is_null());
     }
 
@@ -364,6 +383,10 @@ mod tests {
         assert!(details.process.is_none());
         assert!(details.to_json()["process"].is_null());
         assert_eq!(details.to_json()["tags"], json!([]));
+        assert!(
+            details.to_json()["ports"].is_null(),
+            "no record is no answer"
+        );
     }
 
     #[tokio::test]

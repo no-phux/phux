@@ -39,6 +39,33 @@ fn outside_group(
     false
 }
 
+/// Most processes [`process_tree`] returns, so a fork bomb can't stall the
+/// detector tick.
+const MAX_TREE: usize = 512;
+
+/// `root` and its descendants, parents before children, at most 512 of
+/// them. Empty for an impossible pid; a process that
+/// vanished mid-walk simply lists no children.
+#[must_use]
+pub(super) fn process_tree(root: i32) -> Vec<i32> {
+    if root <= 0 {
+        return Vec::new();
+    }
+    walk_tree(root, child_pids)
+}
+
+/// The pure walk behind [`process_tree`], breadth first.
+fn walk_tree(root: i32, children: impl Fn(i32) -> Vec<i32>) -> Vec<i32> {
+    let mut tree = vec![root];
+    let mut next = 0;
+    while let Some(&pid) = tree.get(next) {
+        next += 1;
+        let room = MAX_TREE.saturating_sub(tree.len());
+        tree.extend(children(pid).into_iter().take(room));
+    }
+    tree
+}
+
 /// `pid`, its ancestors nearest first, then its session leader.
 ///
 /// What tells which resource's process started it. The leader still tells it
@@ -107,7 +134,18 @@ const fn child_pids(_pid: i32) -> Vec<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{lineage, outside_group};
+    use super::{MAX_TREE, lineage, outside_group, process_tree, walk_tree};
+
+    #[test]
+    fn a_tree_lists_the_root_then_its_descendants_and_stays_bounded() {
+        assert_eq!(walk_tree(1, children), vec![1, 2, 3, 4]);
+        // Every process has two children: the walk stops at the bound.
+        let wide = walk_tree(1, |pid| vec![pid * 2, pid * 2 + 1]);
+        assert_eq!(wide.len(), MAX_TREE);
+        assert!(process_tree(0).is_empty() && process_tree(-1).is_empty());
+        let me = i32::try_from(std::process::id()).unwrap();
+        assert_eq!(process_tree(me).first(), Some(&me));
+    }
 
     #[test]
     fn lineage_starts_at_the_process_and_names_its_parent_and_session() {

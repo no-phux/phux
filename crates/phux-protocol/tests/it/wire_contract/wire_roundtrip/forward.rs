@@ -211,13 +211,20 @@ fn a_truncated_forward_event_decodes_as_an_unknown_event() {
 #[test]
 fn localhost_names_are_loopback_and_nothing_else_is() {
     use phux_protocol::forward::is_localhost_name;
-    for name in ["localhost", "app.localhost", "a.b.localhost"] {
+    for name in [
+        "localhost",
+        "app.localhost",
+        "a.b.localhost",
+        "app.localhost..",
+        "localhost..",
+        "localhost.",
+        "App.LocalHost.",
+    ] {
         assert!(is_localhost_name(name), "{name}");
     }
     for name in [
         ".localhost",
         "a..localhost",
-        "app.localhost.",
         "applocalhost",
         "LOCALHOST",
         "example.com",

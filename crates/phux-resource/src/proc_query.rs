@@ -571,3 +571,7 @@ pub use exe::runs_replaced_executable;
 mod tree;
 
 pub use tree::{background_descendant, lineage};
+
+mod ports;
+
+pub use ports::listening_ports;

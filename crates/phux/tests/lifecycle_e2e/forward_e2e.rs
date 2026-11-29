@@ -123,3 +123,79 @@ fn a_reverse_forward_is_listed_and_closed_from_another_client() {
         .expect("forward close again");
     assert_eq!(again.status.code(), Some(1), "{again:?}");
 }
+
+/// `-L` and `-R` in one run, both listed; a `-R` another client closed is not
+/// listened on again after the reconnect `phux upgrade` forces, and the one
+/// left is.
+#[test]
+#[ignore = "spawns a real phux server; run via `just e2e`."]
+fn a_closed_reverse_forward_stays_closed_across_a_reconnect() {
+    let server = common::ServerGuard::builder("fwd-rr").start();
+    let here = target("here");
+    let mut child = common::ServerProcess::from_child(
+        server
+            .cmd(&[
+                "forward",
+                "-L",
+                &format!("0:127.0.0.1:{}", target("there")),
+                "-R",
+                &format!("0:127.0.0.1:{here}"),
+                "-R",
+                &format!("0:127.0.0.1:{here}"),
+            ])
+            .env_remove("RUST_LOG")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn forward -L -R -R"),
+        std::path::PathBuf::new(),
+    );
+    let stdout = child.child_mut().stdout.take().expect("stdout");
+    let mut lines = BufReader::new(stdout).lines();
+    for _ in 0..3 {
+        lines.next().expect("a forward").expect("read");
+    }
+    let remote_ids = |server: &common::ServerGuard| -> Vec<(String, String)> {
+        let doc = server.json(&["forward", "ls", "--json"]);
+        doc["listeners"]
+            .as_array()
+            .expect("listeners")
+            .iter()
+            .map(|l| (l["direction"].to_string(), l["listen_port"].to_string()))
+            .collect()
+    };
+    let listed = remote_ids(&server);
+    assert_eq!(listed.len(), 3, "{listed:?}");
+    assert_eq!(listed.iter().filter(|(d, _)| d == "\"local\"").count(), 1);
+
+    let doc = server.json(&["forward", "ls", "--json"]);
+    let closed = doc["listeners"]
+        .as_array()
+        .expect("listeners")
+        .iter()
+        .find(|l| l["direction"] == "remote")
+        .expect("a remote listener")
+        .clone();
+    let closed_port = closed["listen_port"].to_string();
+    let (code, _, stderr) = server.run(&["forward", "close", &closed["id"].to_string()]);
+    assert_eq!(code, 0, "{stderr}");
+
+    let (code, _, stderr) = server.run(&["upgrade"]);
+    assert_eq!(code, 0, "{stderr}");
+    // After the reconnect: the -L and the other -R again, never the closed one.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let listed = remote_ids(&server);
+        if listed.len() == 2 {
+            assert!(
+                listed.iter().all(|(_, port)| *port != closed_port),
+                "{listed:?}"
+            );
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "{listed:?}");
+        std::thread::yield_now();
+    }
+    let _ = child.child_mut().kill();
+}

@@ -117,7 +117,13 @@ fn a_target_is_loopback_or_exactly_what_the_allow_list_spells() {
         Target::Addrs(vec![at("[::1]", 1)])
     );
     // Names under `localhost` are loopback too (RFC 6761), never looked up.
-    for name in ["app.localhost", "a.b.localhost"] {
+    for name in [
+        "app.localhost",
+        "a.b.localhost",
+        "LOCALHOST",
+        "localhost.",
+        "App.Localhost.",
+    ] {
         assert_eq!(
             target(name, 3000, &[]).unwrap(),
             Target::Addrs(vec![at("127.0.0.1", 3000), at("[::1]", 3000)]),
@@ -128,13 +134,10 @@ fn a_target_is_loopback_or_exactly_what_the_allow_list_spells() {
     // without a lookup: the refusal is decided from the text alone.
     for addr in [
         "example.com",
-        "LOCALHOST",
-        "localhost.",
         ".localhost",
         "a..localhost",
-        "app.localhost.",
+        "app.localhost..",
         "applocalhost",
-        "app.LOCALHOST",
         "127.0.0.2",
         "0.0.0.0",
         "::",

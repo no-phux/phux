@@ -98,6 +98,8 @@ pub use mirror::{MirrorCall, MirrorError};
 pub use options::{ControlOptions, PredictionStyle, SessionRecovery};
 pub use org_plane::{ArrangementSubmitError, mint_operation};
 pub use organization::{IntakeView, OrganizationReplica, ReplicaAction, ReplicaState};
+/// A pane's listening TCP sockets, as [`ControlPlane::listening_ports`] returns them.
+pub use phux_core::process::{ListeningPort, PortFamily};
 pub use private_upload::PrivateUploadDestination;
 pub use service_http::{MAX_SERVICE_HTTP_IN_FLIGHT, ServiceHttpCall, ServiceHttpError};
 pub use topology::{

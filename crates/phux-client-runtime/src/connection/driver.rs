@@ -295,7 +295,9 @@ async fn run_connection(
     let name = target.name.as_str();
     let started = std::time::Instant::now();
     trace::phase("dial_started");
-    tracing::info!(host = name, transport = target.transport.label(), "dialing");
+    // Debug, not info: a redial ladder repeats both lines every attempt, and
+    // a client reports the outcome through its status.
+    tracing::debug!(host = name, transport = target.transport.label(), "dialing");
     // A dial runs to `dial_timeout` against a host that accepts and then says
     // nothing. Racing the close signal is what keeps teardown bounded by the
     // consumer rather than by that timeout: a binding that joins this thread
@@ -311,7 +313,7 @@ async fn run_connection(
         }
     };
     trace::phase("dial_connected");
-    tracing::info!(
+    tracing::debug!(
         host = name,
         transport = target.transport.label(),
         elapsed_ms = started.elapsed().as_millis(),

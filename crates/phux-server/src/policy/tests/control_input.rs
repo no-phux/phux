@@ -203,6 +203,24 @@ fn mirror_rows() -> Vec<Row> {
         .into_iter()
         .chain([
             row(command(forward), &[&["input@global"]], &scoped),
+            // Listening on the server and stopping anyone's listener are
+            // input too: an observe-only or inventory grant is refused.
+            row(
+                command(Command::Forward {
+                    op: phux_protocol::forward::ForwardOp::Listen {
+                        spec: registry_spec(),
+                    },
+                }),
+                &[&["input@global"]],
+                &[&["observe@global"], &["inventory@global"], &["input@host"]],
+            ),
+            row(
+                command(Command::Forward {
+                    op: phux_protocol::forward::ForwardOp::Stop { listener: 1 },
+                }),
+                &[&["input@global"]],
+                &[&["observe@global"], &["inventory@global"], &["input@host"]],
+            ),
             row(
                 command(Command::Forward {
                     op: phux_protocol::forward::ForwardOp::List,
@@ -217,4 +235,13 @@ fn mirror_rows() -> Vec<Row> {
             ),
         ])
         .collect()
+}
+
+fn registry_spec() -> phux_protocol::forward::ForwardSpec {
+    phux_protocol::forward::ForwardSpec {
+        listen_host: "localhost".to_owned(),
+        listen_port: 8080,
+        host: "localhost".to_owned(),
+        port: 3000,
+    }
 }

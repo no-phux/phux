@@ -90,6 +90,39 @@ fn an_announcement_names_where_it_listens_and_what_it_reaches() {
 
 #[tokio::test]
 async fn stopping_a_listener_from_another_connection_tells_its_owner() {
+    tokio::task::LocalSet::new()
+        .run_until(stopping_tells_the_owner())
+        .await;
+}
+
+/// The notice waits for room in the owner's mailbox rather than being lost.
+#[tokio::test]
+async fn a_stop_notice_waits_for_room_in_a_full_mailbox() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let state = SharedState::new();
+            let (out_tx, mut owner_events) = mpsc::channel(1);
+            let owner = CommandContext::for_test(&state, ClientId(1), &out_tx);
+            let (other, _) = client(&state, 2, "c");
+            let listener = announced(&owner, 8080);
+            out_tx.try_send(Outbound::Frame(FrameKind::Detach)).unwrap();
+            assert_eq!(stop(&other, listener.id), CommandResult::Ok);
+            assert!(matches!(
+                owner_events.recv().await,
+                Some(Outbound::Frame(FrameKind::Detach))
+            ));
+            assert!(matches!(
+                owner_events.recv().await,
+                Some(Outbound::Frame(FrameKind::Event {
+                    event: AgentEvent::ForwardStopped { .. },
+                    ..
+                }))
+            ));
+        })
+        .await;
+}
+
+async fn stopping_tells_the_owner() {
     let state = SharedState::new();
     let (owner, mut owner_events) = client(&state, 1, "phux-forward");
     let (other, mut other_events) = client(&state, 2, "phux-forward");

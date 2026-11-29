@@ -36,9 +36,12 @@
 //! client declares a listener it runs itself (`-L`), so others can see it.
 //! `FORWARD_LIST` lists every listener on the server, and `FORWARD_STOP`
 //! ends one: a server listener stops accepting (its open forwards go on
-//! until they end); either way the owner is sent `forward_stopped`, and a
-//! client that announced the listener stops listening. A listener ends with
-//! its connection; a client listens or announces again after a reconnect.
+//! until they end, but one not yet announced is closed); either way the
+//! owner is sent `forward_stopped`, which waits for room in its mailbox
+//! rather than being dropped, and a client that announced the listener stops
+//! listening. A listener binds only a port nobody else holds. A listener ends
+//! with its connection; a client listens or announces again after a
+//! reconnect, except the listeners that were stopped.
 //! A connection holds at most [`MAX_FORWARD_LISTENERS_PER_CONNECTION`]
 //! listeners and a server [`MAX_FORWARD_LISTENERS`]; a connection already
 //! holding 32 forwards closes what its listeners accept.
@@ -165,10 +168,11 @@ pub fn sign_request_key(request: &[u8]) -> Option<&[u8]> {
 /// Whether `host` is `localhost` or a name under it (`app.localhost`).
 ///
 /// Both sides dial such a name (RFC 6761) as this machine's two loopback
-/// addresses without a lookup. Exact and lowercase, as the server's
-/// allow-list spells names.
+/// addresses without a lookup. DNS names ignore case and may end in the
+/// root's dot, so `App.LOCALHOST.` is one too.
 #[must_use]
 pub fn is_localhost_name(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
     host == "localhost"
         || host
             .strip_suffix(".localhost")

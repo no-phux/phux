@@ -3374,22 +3374,28 @@ the phux server runs on, like `ssh -L`, through the phux connection you already
 have.
 
 `-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches
-localhost:8080 there; a leading BIND_ADDR changes the local address. The server
-dials only its own loopback (`localhost`, `127.0.0.1`, `::1`, and names under
-`localhost`) unless its `[forward] allow` lists the target. Runs in the
-foreground until Ctrl-C. If the phux connection drops, open connections are
-closed, the listener stays, and new connections are served once it reconnects.
+localhost:8080 there; a leading BIND_ADDR changes the local address, and `-L
+5173` alone is `-L 5173:localhost:5173`. The server dials only its own loopback
+(`localhost`, `127.0.0.1`, `::1`, and names under `localhost`) unless its
+`[forward] allow` lists the target. If the phux connection drops, open
+connections are closed, the listener stays, and new connections are served once
+it reconnects.
+
+`@3` forwards the ports pane @3 listens on, each on the same port here when it
+is free; `@3:5173` only that one.
 
 `-R 8080:localhost:3000` is the reverse, like `ssh -R`: the server listens on
 its own 127.0.0.1:8080 and each connection there reaches localhost:3000 on this
 machine. A leading `localhost:` (both loopback families), `127.0.0.1:` or
 `[::1]:` picks the server's address; it never listens beyond loopback. Port 0
 lets the server pick, and the line printed names the port. After a reconnect it
-listens on the same port again. `-R` runs alone, without `-L` or `--agent`.
+listens on the same port again.
 
-`phux forward ls` lists every forward listener on the server, from every client,
-and `phux forward close ID` stops one: a server listener stops accepting and its
-open connections go on.
+`-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C or until
+another client closes every listener it holds. `phux forward ls` lists every
+forward listener on the server, from every client, and `phux forward close ID`
+stops one: a server listener stops accepting and its open connections go on; a
+listener here stops listening.
 
 `--agent` serves this machine's ssh-agent to the panes on that server instead,
 like `ssh -A`, when the server has `[forward] agent = true`: `ssh` and `git` in
@@ -3397,21 +3403,26 @@ a pane there can list your keys and ask for signatures, and every signature is
 shown here for a yes or no first. Nothing can add or remove keys. Runs in the
 foreground until Ctrl-C.
 
-Usage: phux forward [FLAGS] [SUBCOMMAND]
+Usage: phux forward [FLAGS] [PANE] [SUBCOMMAND]
 
 Commands:
   close  Stop a forward listener, whichever client holds it
   ls     List every forward listener on the server, from every client
   help   Print this message or the help of the given subcommand(s)
 
+Arguments:
+  [PANE]  A pane whose listening ports to forward: `@N`, or `@N:PORT` for one.
+
 Flags:
   -L <SPEC>                       What to forward:
-                                  `[BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT`.
-                                  Repeat for more than one.
+                                  `[BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT`,
+                                  or `PORT` for `PORT:localhost:PORT`. Repeat
+                                  for more than one.
   -R <SPEC>                       What to forward back:
                                   `[BIND_ADDR:]SERVER_PORT:LOCAL_HOST:LOCAL_PORT`,
-                                  listening on the server's loopback. Repeat for
-                                  more than one.
+                                  or `PORT` for `PORT:localhost:PORT`, listening
+                                  on the server's loopback. Repeat for more than
+                                  one.
       --agent                     Serve this machine's ssh-agent
                                   (`SSH_AUTH_SOCK`) to the server's panes,
                                   asking here before each signature.
@@ -7063,7 +7074,9 @@ Prints `key: value` lines, or with `--json` the stable document. Read-only:
 never attaches or resizes. `controller` is the connection that last typed into a
 pane: its client id, the name it gave itself, the route it connected by, and
 whether that route is remote. It is `null` when nobody has typed or that
-connection has closed.
+connection has closed. `ports` lists the TCP ports the pane's processes listen
+on (`port`, `address`, `family`, `pid`); it is `null` when the server cannot
+tell. Its `pid` may be seconds stale: never signal it.
 
 Usage: phux resource show [--json] [TARGET]
 
@@ -8806,12 +8819,12 @@ Flags:
                         `asked`, `bell`, `command_finished`, `command_started`,
                         `controller_changed`, `cwd_changed`, `dirty`, `idle`,
                         `journal_gap`, `pane_closed`, `pane_spawned`,
-                        `source_gap`, `terminal_control`, `title_changed`,
-                        `unknown`. `unknown` also matches `cwd_changed`,
-                        `terminal_control`, `journal_gap`, and `source_gap`,
-                        which printed as `unknown` before they had names, so an
-                        existing `--until unknown` keeps working. An
-                        unrecognized name is a usage error (exit 2) reported
+                        `ports_changed`, `source_gap`, `terminal_control`,
+                        `title_changed`, `unknown`. `unknown` also matches
+                        `cwd_changed`, `terminal_control`, `journal_gap`, and
+                        `source_gap`, which printed as `unknown` before they had
+                        names, so an existing `--until unknown` keeps working.
+                        An unrecognized name is a usage error (exit 2) reported
                         before the watch starts, never a watch that quietly
                         never matches.
       --timeout <SECS>  Give up after this many seconds (exit 124). Applies with

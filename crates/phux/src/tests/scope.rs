@@ -264,7 +264,7 @@ fn attach_viewer_and_take_parse_refuse_each_other_and_map_to_roles() {
     );
 }
 
-/// `phux forward` forwards with `-L`, `-R` or `--agent`, one kind per run,
+/// `phux forward` forwards `-L`, `@N` and `-R` together, or `--agent` alone,
 /// and `ls` and `close` dial their own `--remote`, else the one before them.
 #[test]
 fn forward_takes_one_kind_of_forward_or_a_registry_verb() {
@@ -274,10 +274,15 @@ fn forward_takes_one_kind_of_forward_or_a_registry_verb() {
             "phux forward -R 8080:localhost:3000 -R 0:localhost:22",
             true,
         ),
+        ("phux forward -R 1:localhost:2 -L 1:localhost:2", true),
+        ("phux forward @3 -R 8080:localhost:3000", true),
+        ("phux forward @3:5173", true),
         ("phux forward --agent", true),
-        ("phux forward", false),
-        ("phux forward -R 1:localhost:2 -L 1:localhost:2", false),
+        // Nothing to forward is refused when the run starts.
+        ("phux forward", true),
         ("phux forward -R 1:localhost:2 --agent", false),
+        ("phux forward -L 1:localhost:2 --agent", false),
+        ("phux forward @3 --agent", false),
         ("phux forward ls", true),
         ("phux forward ls --json --remote me@mini", true),
         ("phux forward close 3", true),
@@ -285,6 +290,15 @@ fn forward_takes_one_kind_of_forward_or_a_registry_verb() {
         ("phux forward close x", false),
         ("phux forward --remote me@mini ls", true),
     ]);
+    let cli = parse("phux forward @3:5173").expect("parses");
+    assert!(matches!(
+        cli.command,
+        Some(Command::Forward(crate::commands::ForwardArgs {
+            pane: Some(ref pane),
+            action: None,
+            ..
+        })) if pane == "@3:5173"
+    ));
     // A flag that starts a forward parses beside `ls` and is refused after.
     let cli = parse("phux forward -L 1:localhost:2 ls").expect("parses");
     assert!(crate::refusals::forward_flags_with_action(&cli).is_some());

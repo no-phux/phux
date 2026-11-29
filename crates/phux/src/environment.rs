@@ -203,7 +203,11 @@ pub(crate) const ENV_VARS: &[EnvVarSpec] = &[
     },
     EnvVarSpec {
         name: "PHUX_AGENT_DETECT",
-        lines: &["Set to `0` to turn agent detection off."],
+        lines: &[
+            "Set to `0` to turn agent detection off. Panes still publish",
+            "their foreground process (`phux.pane-occupant/v1`) and the",
+            "TCP ports they listen on.",
+        ],
     },
     EnvVarSpec {
         name: "PHUX_AGENT_RULES_DIR",

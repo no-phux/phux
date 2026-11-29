@@ -10,7 +10,6 @@
 #   just/rune.just      the Rune desktop client, a workspace of its own
 #   just/perf.just      local observability
 #   just/release.just   packaging
-#   just/mutation.just  optional scans
 # Keep product recipes out of this file; the classifier treats it as cheap.
 
 import 'just/test.just'
@@ -21,7 +20,6 @@ import 'just/rune.just'
 import 'just/web.just'
 import 'just/perf.just'
 import 'just/release.just'
-import 'just/mutation.just'
 
 default:
     @just --list

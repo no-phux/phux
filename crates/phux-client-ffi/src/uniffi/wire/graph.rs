@@ -140,6 +140,49 @@ pub struct PaneDescriptor {
     /// (`claude · phux`), else its title or folder. One rule for every client.
     #[uniffi(default)]
     pub label: String,
+    /// The TCP ports its process tree listens on, sorted by port; `None`
+    /// unless followed (`follow_ports`), until read, when the server has no
+    /// answer, and for a satellite pane.
+    #[uniffi(default)]
+    pub ports: Option<Vec<ListeningPortDescriptor>>,
+}
+
+/// One TCP socket in `LISTEN` state a pane's process tree holds
+/// (`phux.ports/v1`).
+#[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]
+pub struct ListeningPortDescriptor {
+    pub port: u16,
+    /// The bound address as text (`127.0.0.1`, `::`).
+    pub address: String,
+    /// `ipv4` or `ipv6`: the socket's family.
+    pub family: String,
+    /// A process in the tree that holds the socket.
+    pub pid: i32,
+    /// Bound to a loopback address: only this host can connect.
+    pub loopback: bool,
+}
+
+impl From<&phux_client_runtime::control::ListeningPort> for ListeningPortDescriptor {
+    fn from(entry: &phux_client_runtime::control::ListeningPort) -> Self {
+        Self {
+            port: entry.port,
+            address: entry.address.to_string(),
+            family: match entry.family {
+                phux_client_runtime::control::PortFamily::Ipv4 => "ipv4",
+                phux_client_runtime::control::PortFamily::Ipv6 => "ipv6",
+            }
+            .to_owned(),
+            pid: entry.pid,
+            loopback: entry.is_loopback(),
+        }
+    }
+}
+
+/// Lower a pane's listening ports for bindings.
+pub(super) fn listening_ports(
+    ports: &[phux_client_runtime::control::ListeningPort],
+) -> Vec<ListeningPortDescriptor> {
+    ports.iter().map(Into::into).collect()
 }
 
 /// One `AgentSession` resource bound to a terminal.
@@ -341,6 +384,7 @@ pub(crate) fn session_topology(
                 group_name: placed.map(|p| p.name),
                 foreground: pane.foreground,
                 label,
+                ports: pane.ports.as_deref().map(listening_ports),
             }
         })
         .collect();
@@ -439,6 +483,7 @@ mod tests {
                 icon: None,
                 parent: None,
                 unseen: None,
+                ports: None,
             }],
             agent_sessions: vec![AgentSessionDescriptor {
                 id: ResourceId::local(8),

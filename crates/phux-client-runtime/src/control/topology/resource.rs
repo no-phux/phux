@@ -134,6 +134,7 @@ impl Topology {
             pane.icon = old.and_then(|old| old.icon.clone());
             pane.parent = old.and_then(|old| old.parent.clone());
             pane.unseen = old.and_then(|old| old.unseen);
+            pane.ports = old.and_then(|old| old.ports.clone());
         }
     }
 }
