@@ -33,7 +33,7 @@ pub(super) struct Row<'a> {
     /// How many panes the tab splits into.
     pub(super) panes: usize,
     pub(super) selected: bool,
-    /// Actual tab members, for the inline second line. Empty for singles.
+    /// Actual tab members, for the inline controls. Empty for singles.
     pub(super) members: Vec<Member>,
     /// The terminal's machine and its colour, so a recolour redraws.
     pub(super) host: (&'a str, u32),
@@ -116,20 +116,20 @@ impl Row<'_> {
 
     /// Attention earns a word on the context line. The leading glyph
     /// already shows routine states, and every state is named in the row.
-    fn context(&self, quiet: Color, disabled: bool, t: &Tokens) -> Option<El> {
-        let f = face(self.mark, t);
-        if self.mark.needs_you()
-            && self.mark != Mark::Done
-            && !disabled
-            && let Some(word) = f.word
-        {
-            return Some(
-                text(word)
-                    .font(t.ty.caption.medium())
-                    .color(f.ink)
-                    .a11y_hidden(),
-            );
+    fn attention(&self, disabled: bool, t: &Tokens) -> Option<El> {
+        if disabled || !self.mark.needs_you() || self.mark == Mark::Done {
+            return None;
         }
+        let f = face(self.mark, t);
+        f.word.map(|word| {
+            text(word)
+                .font(t.ty.caption.medium())
+                .color(f.ink)
+                .a11y_hidden()
+        })
+    }
+
+    fn place(&self, quiet: Color, t: &Tokens) -> Option<El> {
         self.place.as_ref().map(|place| {
             text(place.clone())
                 .font(t.ty.caption)
@@ -140,16 +140,27 @@ impl Row<'_> {
         })
     }
 
-    /// Pane count is the sole trailing item on the title line.
-    fn count(&self, quiet: Color, t: &Tokens) -> Option<El> {
-        (self.panes > 1).then(|| {
-            text(self.panes.to_string())
-                .font(t.ty.caption.figures())
-                .color(quiet)
-                .min_w(t.space.s4)
-                .align(rune::Align::End)
-                .a11y_hidden()
-        })
+    fn context(&self, quiet: Color, disabled: bool, t: &Tokens) -> Option<El> {
+        self.attention(disabled, t).or_else(|| self.place(quiet, t))
+    }
+
+    /// Keep the title's full width and let location elide before the status or count.
+    fn split_context(&self, quiet: Color, disabled: bool, t: &Tokens) -> El {
+        let count = text(self.panes.to_string())
+            .font(t.ty.caption.figures())
+            .color(quiet)
+            .min_w(t.space.s4)
+            .align(rune::Align::End)
+            .a11y_hidden();
+        row()
+            .w_full()
+            .min_w(0.0)
+            .mt(t.space.s0_5)
+            .gap(t.space.s2)
+            .items_center()
+            .children(self.attention(disabled, t))
+            .child(self.place(quiet, t).unwrap_or_else(el).grow(1.0))
+            .child(count)
     }
 }
 
@@ -157,31 +168,31 @@ impl Row<'_> {
 /// row owns keyboard focus; Left/Right reach members without another Tab stop.
 fn member(member: &Member, session: &str, disabled: bool, t: &Tokens) -> El {
     let (id, session) = (member.id.clone(), session.to_owned());
-    let word = face(member.mark, t).word.unwrap_or_default();
-    let font = if member.selected {
-        t.ty.caption.medium()
+    let word = member.mark.word();
+    let label = if word.is_empty() {
+        member.name.clone()
     } else {
-        t.ty.caption
+        format!("{} · {word}", member.name)
+    };
+    let (font, ink) = match (disabled, member.selected) {
+        (true, _) => (t.ty.caption, t.roles.text.faint),
+        (false, true) => (t.ty.caption.medium(), t.roles.text.text),
+        (false, false) => (t.ty.caption, t.roles.text.dim),
     };
     let base = super::super::pressable(format!("sidebar-member-{}", member.id), t)
-        .min_h(t.space.s5)
-        // One very long caption must share the line with its neighbours.
-        .max_w(t.space.s16)
-        .shrink()
+        .min_w(t.space.pointer_min)
+        .min_h(t.space.pointer_min)
+        .max_w(t.space.s16 + t.space.s2)
+        .px(t.space.s0_5)
+        .items_center()
+        .radius(t.radius.sm)
         .focusable(false)
-        .label(format!("{} · {word}", member.name))
+        .label(label)
         .help(format!("Open {}", member.name))
         .child(
             text(member.caption.clone())
                 .font(font)
-                .color(
-                    if member.selected {
-                        t.roles.text.text
-                    } else {
-                        t.roles.text.dim
-                    }
-                    .paint(),
-                )
+                .color(ink.paint())
                 // A duplicate caption ends with the pane id.
                 .truncate_middle(),
         );
@@ -190,9 +201,14 @@ fn member(member: &Member, session: &str, disabled: bool, t: &Tokens) -> El {
     let base = if member.selected {
         base.description_static("Current pane").child(
             el().key("sidebar-current-member")
-                .pin(Some(0.0), None, Some(0.0), Some(0.0))
+                .pin(
+                    Some(t.space.s0_5),
+                    None,
+                    Some(t.space.s0_5),
+                    Some(t.space.s0_5),
+                )
                 .h(t.space.hairline)
-                .fill(t.roles.text.text.paint())
+                .fill(ink.paint())
                 .inert()
                 .a11y_hidden(),
         )
@@ -227,15 +243,10 @@ fn name(
         })
         .color(ink)
         .truncate()
-        .a11y_hidden();
-    let top = row()
         .w_full()
         .min_w(0.0)
-        .gap(t.space.icon_gap)
-        .items_center()
-        .child(title.grow(1.0).min_w(0.0))
-        .children(pane.count(quiet, t));
-    let base = col().grow(1.0).min_w(0.0).child(top);
+        .a11y_hidden();
+    let base = col().grow(1.0).min_w(0.0).child(title);
     if let Some(session) = session {
         return base.child(
             row()
@@ -272,20 +283,21 @@ fn name(
     if pane.members.is_empty() {
         return base.children(pane.context(quiet, disabled, t));
     }
-    let mut members = row().w_full().min_w(0.0).gap(t.space.s0_5).items_center();
-    for (index, item) in pane.members.iter().enumerate() {
-        if index > 0 {
-            members = members.child(
-                text("·")
-                    .font(t.ty.caption)
-                    .color(t.roles.text.dim.paint())
-                    .a11y_hidden(),
-            );
-        }
-        members = members.child(member(item, pane.session, disabled, t));
-    }
+    // Keep the declared order (also the Left/Right order). Wrap whole
+    // targets before long captions can squeeze a neighbour out of the row.
+    let members = row()
+        .w_full()
+        .min_w(0.0)
+        .gaps(t.space.s0_5, t.space.s1)
+        .items_center()
+        .flex_wrap()
+        .children(
+            pane.members
+                .iter()
+                .map(|item| member(item, pane.session, disabled, t)),
+        );
     base.child(members)
-        .children(pane.context(quiet, disabled, t))
+        .child(pane.split_context(quiet, disabled, t))
 }
 
 pub(super) fn pane_row(pane: &Row, t: &Tokens) -> El {
