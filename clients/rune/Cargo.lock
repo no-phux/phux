@@ -2736,6 +2736,7 @@ dependencies = [
  "tokio",
  "tracing",
  "unicode-segmentation",
+ "url",
  "uuid",
 ]
 

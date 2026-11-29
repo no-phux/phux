@@ -72,8 +72,11 @@ pub mod recovery;
 // Complete-intention terminal creation and connected-server API discovery.
 pub mod terminal;
 pub mod tree;
-// Project identity (ADR-0168): discovery, the stored document, grouping.
-pub use phux_client_runtime::{agent_forward, project_groups, project_identity, session_order};
+// Project identity (ADR-0168): discovery, the stored document, grouping;
+// and which links a forward must carry before they open here.
+pub use phux_client_runtime::{
+    agent_forward, local_forward, project_groups, project_identity, session_order,
+};
 // Kind dispatch for the snapshot, wait and send-keys verbs.
 pub mod read;
 pub mod record;
