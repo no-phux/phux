@@ -22,6 +22,7 @@ def paired_evidence(marker=qualify.MARKER):
         labels.append({"role": "label", "name": "[[RUNE_IOS_COMPOSER_OK]]"})
     else:
         report.pop("composer_through_native")
+        report.pop("composer")
         report.update(onboarding_import=False, onboarding_confirmed=False, resumed_identity=True)
     tree = {
         "role": "window",

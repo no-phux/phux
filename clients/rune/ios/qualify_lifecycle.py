@@ -2,8 +2,8 @@
 UIKit scene, and a relaunch that must reconnect from the saved identity alone.
 Bound onto qualify.Qualification; qualify.py supplies the shared names."""
 
+import json
 import re
-import shutil
 
 SESSION = INPUT_GATE = MARKER = QUERY_ATTEMPTS = marker_command = None
 
@@ -11,6 +11,24 @@ SESSION = INPUT_GATE = MARKER = QUERY_ATTEMPTS = marker_command = None
 def bind(**names):
     """Take qualify.py's constants without importing it back (no package)."""
     globals().update(names)
+
+
+def background_frames(receipt):
+    if not isinstance(receipt, dict) or type(receipt.get("schema")) is not int or receipt["schema"] != 1:
+        raise ValueError("invalid native lifecycle receipt schema")
+    frames = receipt.get("background_frames")
+    if type(frames) is not int or frames <= 0:
+        raise ValueError("invalid native lifecycle background frames")
+    return frames
+
+
+def validate_cycle(background, resumed):
+    baseline = background_frames(background)
+    recorded = background_frames(resumed)
+    frames = resumed.get("resumed_frames")
+    if (recorded != baseline or type(frames) is not int or frames <= baseline
+            or resumed.get("marker_seen") is not True):
+        raise ValueError("native lifecycle did not resume the same live terminal")
 
 
 def cycle_scene(self, documents, pid, prefix=""):
@@ -22,15 +40,18 @@ def cycle_scene(self, documents, pid, prefix=""):
     # Home twice is still Home: a stalled call may be retried.
     self.simctl("launch", self.udid, "com.apple.springboard", attempts=QUERY_ATTEMPTS)
     self.await_scene_report(background, pid, "native scene did not acknowledge OS backgrounding")
-    shutil.copy2(background, self.out / (prefix + background.name))
+    background_data = background.read_bytes()
+    background_frames(json.loads(background_data))
+    retained_background = self.out / (prefix + background.name)
+    retained_background.write_bytes(background_data)
     self.require_alive(pid)
     lifecycle = documents / "rune-lifecycle.json"
     lifecycle.unlink(missing_ok=True)
     self.simctl("launch", self.udid, self.bundle_id)
-    resumed = self.await_scene_report(lifecycle, pid, "no presented frame after native background/foreground")
-    if not resumed.get("marker_seen") or resumed.get("resumed_frames", 0) <= resumed.get("background_frames", 0):
-        raise ValueError("native lifecycle did not resume the same live terminal")
-    shutil.copy2(lifecycle, self.out / (prefix + lifecycle.name))
+    self.await_scene_report(lifecycle, pid, "no presented frame after native background/foreground")
+    resumed_data = lifecycle.read_bytes()
+    validate_cycle(json.loads(retained_background.read_bytes()), json.loads(resumed_data))
+    (self.out / (prefix + lifecycle.name)).write_bytes(resumed_data)
 
 def resume_identity(self, original):
     # New process, no ticket/configuration launch argument: only saved

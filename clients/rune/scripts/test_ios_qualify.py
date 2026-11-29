@@ -199,9 +199,9 @@ class QualificationTests(unittest.TestCase):
 
             def simctl(*args, **kwargs):
                 if args[0] == "launch" and args[-1] == "com.apple.springboard":
-                    (documents / "rune-background.json").write_text('{"background_frames":4}')
+                    (documents / "rune-background.json").write_text('{"schema":1,"background_frames":4}')
                 if args[0] == "launch" and args[-1] == qualify.BUNDLE_ID:
-                    (documents / "rune-lifecycle.json").write_text(json.dumps({"background_frames":4,
+                    (documents / "rune-lifecycle.json").write_text(json.dumps({"schema":1,"background_frames":4,
                         "resumed_frames":5,"marker_seen":True}))
                 if args[0] == "io":
                     Path(args[-1]).write_bytes(b"screenshot")

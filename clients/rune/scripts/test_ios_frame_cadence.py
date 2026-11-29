@@ -41,7 +41,8 @@ let marker = "RUNE_IOS_INPUT_OK"
 let witness = "[[" + marker + "]]"
 let session = "qualification"
 let report: [String: Any] = [
-    "connected": true, "session": session, "marker_seen": true, "frames": UInt64(7), "terminal_id": "@1"
+    "connected": true, "session": session, "marker_seen": true, "frames": UInt64(7), "terminal_id": "@1",
+    "input_ready": true, "input_refusals": UInt64(0)
 ]
 func tree(_ text: String, grid: String = "grid-@1") -> [String: Any] {
     ["role": "window", "children": [
@@ -92,7 +93,9 @@ precondition(wrappedSaved.count == 2, "soft-wrapped marker remains valid")
 // Only that same selected grid may close the initial composer claim.
 let composerMarker = "RUNE_IOS_COMPOSER_OK"
 let composerWitness = "[[" + composerMarker + "]]"
-let composerReport = report.merging(["composer_through_native": true]) { _, new in new }
+let composerReport = report.merging([
+    "composer_through_native": true, "composer": ["draft_empty": true, "pending": false]
+]) { _, new in new }
 for text in [witness, witness + composerMarker, witness + "[RUNE_IOS_COMPOSER_OK]",
              witness + "[[RUNE_IOS_COMPOSER_OK", witness + "[[RUNE_IOS_COMPOSER_OK_OLD]]",
              witness + #"printf '\\133\\133RUNE_IOS_COMPOSER_OK\\135\\135'"#] {
@@ -154,6 +157,63 @@ let claimedResumeReady = try QualificationEvidence.publish(report: resumedClaim,
     tree: tree("[[" + resumedMarker + "]]"), session: session, marker: resumedMarker,
     didPresent: true, write: { _, _ in preconditionFailure("a composer claim still requires its own witness") })
 precondition(!claimedResumeReady)
+
+// A previous ready injection is not a current-ready success snapshot.
+for (phaseMarker, hasComposer) in [(marker, true), (resumedMarker, false)] {
+    var observed = (hasComposer ? composerReport : report).merging([
+        "input_ready": false, "frames": UInt64(20)
+    ]) { _, new in new }
+    let phaseTree = tree("[[" + phaseMarker + "]]" + (hasComposer ? composerWitness : ""))
+    var publishing = QualificationProgress()
+    precondition(publishing.claimInput(when: true))
+    var publicationWrites: [(String, [String: Any])] = []
+    try publishing.publish {
+        try QualificationEvidence.publish(report: observed, tree: phaseTree, session: session,
+            marker: phaseMarker, didPresent: true,
+            write: { value, name in publicationWrites.append((name, value)) })
+    }
+    precondition(!publishing.finished && publicationWrites.isEmpty,
+        "a not-ready snapshot must wait without writing success")
+    observed["input_ready"] = true
+    observed["frames"] = UInt64(21)
+    try publishing.publish {
+        try QualificationEvidence.publish(report: observed, tree: phaseTree, session: session,
+            marker: phaseMarker, didPresent: true,
+            write: { value, name in publicationWrites.append((name, value)) })
+    }
+    precondition(publishing.finished &&
+        publicationWrites.map { $0.0 } == ["rune-tree.json", "rune-qualification.json"])
+    precondition(publicationWrites[1].1["tree_frames"] as? UInt64 == 21)
+    precondition(!publishing.claimInput(when: true))
+    publishing.publish { preconditionFailure("a published witness must stay one-shot") }
+}
+for count in [NSNull(), UInt64(1), "0"] as [Any] {
+    let dirty = report.merging(["input_refusals": count]) { _, new in new }
+    let dirtyWrites = try publish(tree(witness), source: dirty)
+    precondition(dirtyWrites.isEmpty, "a clean success requires a present zero refusal count")
+}
+var missingCount = report
+missingCount.removeValue(forKey: "input_refusals")
+let missingCountWrites = try publish(tree(witness), source: missingCount)
+precondition(missingCountWrites.isEmpty)
+for snapshot in [NSNull(), ["draft_empty": false, "pending": false],
+                 ["draft_empty": true, "pending": true], [:]] as [Any] {
+    let incomplete = composerReport.merging(["composer": snapshot]) { _, new in new }
+    var publishing = QualificationProgress()
+    var names: [String] = []
+    try publishing.publish {
+        try QualificationEvidence.publish(report: incomplete, tree: tree(witness + composerWitness),
+            session: session, marker: marker, didPresent: true, write: { _, name in names.append(name) })
+    }
+    precondition(!publishing.finished && names.isEmpty,
+        "output cannot replace a completed composer receipt state")
+    try publishing.publish {
+        try QualificationEvidence.publish(report: composerReport, tree: tree(witness + composerWitness),
+            session: session, marker: marker, didPresent: true, write: { _, name in names.append(name) })
+    }
+    precondition(publishing.finished && names == ["rune-tree.json", "rune-qualification.json"])
+    publishing.publish { preconditionFailure("a cleared composer receipt must publish only once") }
+}
 enum WriteFailure: Error { case tree }
 var names: [String] = []
 do {

@@ -86,7 +86,7 @@ class LifecycleTests(unittest.TestCase):
             (documents / "rune-lifecycle.json").write_text('{"stale":true}')
             def launch(*args, **_):
                 if args[-1] == "com.apple.springboard":
-                    (documents / "rune-background.json").write_text('{"background_frames":7}')
+                    (documents / "rune-background.json").write_text('{"schema":1,"background_frames":7}')
                 return ""
             lane.simctl = Mock(side_effect=launch)
             with patch.object(qualify.time, "monotonic", side_effect=[0, 1, 2, 32]), \
@@ -96,6 +96,45 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(lane.require_alive.call_count, 2)
             self.assertFalse((documents / "rune-lifecycle.json").exists())
             self.assertFalse((lane.out / "rune-lifecycle.json").exists())
+
+    def assert_cycle_invalid(self, background, resumed):
+        for prefix in ("", "resume-"):
+            with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as temporary:
+                lane, documents = self.lane(Path(temporary))
+
+                def launch(*args, **_):
+                    value = background if args[2] == "com.apple.springboard" else resumed
+                    name = "rune-background.json" if args[2] == "com.apple.springboard" else "rune-lifecycle.json"
+                    (documents / name).write_text(json.dumps(value))
+
+                lane.simctl = Mock(side_effect=launch)
+                with self.assertRaises(ValueError):
+                    lane.cycle_scene(documents, 123, prefix)
+                self.assertFalse((lane.out / (prefix + "rune-lifecycle.json")).exists())
+
+    def test_lifecycle_receipts_require_strict_schema_marker_and_positive_integer_frames(self):
+        background = {"schema": 1, "background_frames": 7}
+        resumed = {"schema": 1, "background_frames": 7, "resumed_frames": 8, "marker_seen": True}
+        for bad in (None, {}, {"schema": 99, "background_frames": 7},
+                    {"schema": True, "background_frames": 7},
+                    {"schema": 1, "background_frames": True},
+                    {"schema": 1, "background_frames": 0}):
+            with self.subTest(background=bad):
+                self.assert_cycle_invalid(bad, resumed)
+        for field, values in {
+            "schema": [None, True, 99],
+            "marker_seen": [None, "yes", 1, False],
+            "background_frames": [None, True, 0, -1, 7.0],
+            "resumed_frames": [None, True, 0, -1, 7.0, 7],
+        }.items():
+            for bad in values:
+                with self.subTest(field=field, bad=bad):
+                    self.assert_cycle_invalid(background, {**resumed, field: bad})
+
+    def test_lifecycle_baseline_must_match_the_fresh_background_receipt(self):
+        self.assert_cycle_invalid({"schema": 1, "background_frames": 100},
+                                  {"schema": 1, "background_frames": 1,
+                                   "resumed_frames": 2, "marker_seen": True})
 
 
 if __name__ == "__main__":

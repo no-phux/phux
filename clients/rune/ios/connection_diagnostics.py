@@ -95,15 +95,40 @@ def validate_trace(data, require_ready=False):
     ready = {"dial_started", "dial_connected", "hello_sent", "hello_received",
              "hello_accepted", "topology_received", "topology_applied"}
     ready_attempts = sum(ready <= phases for _, phases in attempts.values())
-    if require_ready and not ready_attempts:
-        raise ValueError("missing usable inventory diagnostic phases")
-    if require_ready and enrollment_failures:
-        raise ValueError("enrollment failure cannot be erased by later inventory")
+    if require_ready:
+        validate_success(lines, ready_attempts, enrollment_failures)
     return {"events": len(lines), "attempts": len(attempts),
             "initial_deadlines": deadlines, "ready_attempts": ready_attempts,
             "ready_after_initial_deadline": recovered_after_deadline,
             "enrollment_failures": enrollment_failures,
             "enrollment_deadlines": enrollment_deadlines}
+
+
+def validate_success(lines, ready_attempts, enrollment_failures):
+    if not ready_attempts:
+        raise ValueError("missing usable inventory diagnostic phases")
+    if enrollment_failures:
+        raise ValueError("enrollment failure cannot be erased by later inventory")
+    validate_input_sequence(lines)
+
+
+def validate_input_sequence(lines):
+    ready = set()
+    injected = 0
+    for line in lines:
+        row = diagnostic_row(line)
+        key = row["connection"], row["attempt"]
+        if row["phase"] == "input_ready":
+            ready.add(key)
+        elif row["phase"] == "input_refused":
+            raise ValueError("refused raw input cannot certify clean success")
+        elif row["phase"] == "input_injected":
+            if key not in ready:
+                raise ValueError("raw input preceded readiness on its attempt")
+            injected += 1
+    if not injected:
+        raise ValueError("missing injected raw input diagnostic phases")
+
 
 def validate_completion(data, events):
     try:
