@@ -10,40 +10,18 @@ use phux_client_runtime::runtime::Target;
 use phux_client_runtime::target::AuthorityPin;
 
 use super::json_err::{self, CliError, codes};
-use super::server_target::ServerSpec;
 
 /// Run `phux upload` as parsed.
 pub(crate) fn run(args: crate::commands::UploadArgs, socket: Option<PathBuf>) -> ExitCode {
+    let start = Instant::now();
     let crate::commands::UploadArgs {
-        target,
+        target: raw,
         file,
         extension,
         timeout,
         json,
         remote,
     } = args;
-    run_upload(
-        &target,
-        file,
-        extension,
-        timeout,
-        json,
-        ServerSpec {
-            socket,
-            remote: remote.remote,
-        },
-    )
-}
-
-fn run_upload(
-    raw: &str,
-    file: PathBuf,
-    extension: Option<String>,
-    timeout: u64,
-    json: bool,
-    spec: ServerSpec,
-) -> ExitCode {
-    let start = Instant::now();
     if file.as_os_str().is_empty()
         || !(1..=3600).contains(&timeout)
         || extension.as_deref().is_some_and(|ext| {
@@ -58,7 +36,7 @@ fn run_upload(
             2,
         );
     }
-    let selector = match selector::parse(raw) {
+    let selector = match selector::parse(&raw) {
         Ok(value) => value,
         Err(err) => {
             return json_err::emit(
@@ -72,39 +50,21 @@ fn run_upload(
             );
         }
     };
-    // Remote planning can block in DNS. It never uploads and upload resolution never pairs.
-    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-    if let Err(err) = std::thread::Builder::new()
-        .name("upload-resolve".into())
-        .spawn(move || {
-            let _ = sender.send(spec.prepare("upload", json));
-        })
-    {
-        return fail(
-            json,
-            &format!("could not start target resolution: {err}"),
-            1,
-        );
-    }
-    let (rt, server) =
-        match receiver.recv_timeout(Duration::from_secs(timeout).saturating_sub(start.elapsed())) {
-            Ok(Ok(value)) => value,
-            Ok(Err(code)) => return code,
-            Err(_) => {
-                return fail(
-                    json,
-                    "upload deadline elapsed during server resolution; no transfer started",
-                    1,
-                );
-            }
-        };
-    let Some(budget) = Duration::from_secs(timeout).checked_sub(start.elapsed()) else {
-        return fail(json, "upload deadline elapsed before target resolution", 1);
+    let deadline = start + Duration::from_secs(timeout);
+    let (rt, server, budget) = match remote.with_socket(socket).prepare_transfer(
+        "upload",
+        json,
+        deadline,
+        "upload deadline elapsed during server resolution; no transfer started",
+        |message| fail(json, message, 1),
+    ) {
+        Ok(prepared) => prepared,
+        Err(code) => return code,
     };
     let status = rt.block_on(async {
         let deadline = tokio::time::Instant::now() + budget;
         let resolved =
-            tokio::time::timeout_at(deadline, resolve_terminal(&server, &selector, raw, json))
+            tokio::time::timeout_at(deadline, resolve_terminal(&server, &selector, &raw, json))
                 .await;
         let terminal = match resolved {
             Ok(Ok(value)) => value,

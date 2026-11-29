@@ -162,59 +162,61 @@ pub struct Questions {
 impl Questions {
     /// Resolve once while constructing a view; callbacks retain this handle.
     pub fn owner(&self, terminal: &ResourceId, id: &str) -> Option<&Owner> {
-        self.drafts.keys().find(|owner| {
-            &owner.terminal == terminal && owner.question == id && self.draft(owner).is_some()
-        })
+        self.open(terminal, id).map(|(owner, _, _)| owner)
     }
 
-    fn current_view(&self, owner: &Owner) -> Option<&NativeView> {
+    fn live(&self, owner: &Owner) -> Option<(&NativeView, &Draft)> {
+        let draft = self.drafts.get(owner)?;
         let (session, view) = self.views.get(&owner.terminal)?;
-        (session == &owner.session && view.activation == owner.activation).then_some(view)
+        (session == &owner.session
+            && view.activation == owner.activation
+            && view.questions.contains(&draft.question))
+        .then_some((view, draft))
     }
 
     pub fn draft(&self, owner: &Owner) -> Option<&Draft> {
-        let draft = self.drafts.get(owner)?;
-        self.current_view(owner)?
-            .questions
-            .iter()
-            .any(|q| q == &draft.question)
-            .then_some(draft)
+        self.live(owner).map(|(_, draft)| draft)
     }
 
-    /// The view and open question an ACP ask on `terminal` refers to.
-    pub fn open(&self, terminal: &ResourceId, id: &str) -> Option<(&NativeView, &Draft)> {
-        let owner = self.owner(terminal, id)?;
-        Some((self.current_view(owner)?, self.draft(owner)?))
+    /// The owner, view and live draft an ACP ask on `terminal` refers to.
+    pub fn open(&self, terminal: &ResourceId, id: &str) -> Option<(&Owner, &NativeView, &Draft)> {
+        self.drafts
+            .keys()
+            .filter(|owner| &owner.terminal == terminal && owner.question == id)
+            .find_map(|owner| self.live(owner).map(|(view, draft)| (owner, view, draft)))
+    }
+
+    pub(in crate::desk) fn enabled(&self, owner: &Owner) -> Option<&Draft> {
+        let (view, draft) = self.live(owner)?;
+        (view.connected
+            && view.capabilities.questions.is_supported()
+            && !self.status.contains_key(owner))
+        .then_some(draft)
     }
 
     /// Whether this captured owner's controls take no input now.
     pub fn held(&self, owner: &Owner) -> bool {
-        self.status.contains_key(owner)
-            || self.draft(owner).is_none()
-            || self
-                .current_view(owner)
-                .is_none_or(|view| !view.connected || !view.capabilities.questions.is_supported())
+        self.enabled(owner).is_none()
     }
 
     /// An enabled field in this exact live question owns text input.
     pub fn field_focused(&self, terminal: &ResourceId, id: &str) -> bool {
-        self.owner(terminal, id).is_some_and(|owner| {
-            !self.held(owner) && self.drafts[owner].texts.values().any(|edit| edit.focused)
-        })
+        self.owner(terminal, id)
+            .and_then(|owner| self.enabled(owner))
+            .is_some_and(|draft| draft.texts.values().any(|edit| edit.focused))
     }
 
     pub fn field(&self, owner: &Owner, field: &str) -> Option<&TextEdit> {
-        if self.held(owner) {
-            return None;
-        }
-        self.draft(owner)?.texts.get(field)
+        self.enabled(owner)?.texts.get(field)
     }
 
     pub fn field_mut(&mut self, owner: &Owner, field: &str) -> Option<&mut TextEdit> {
-        if self.held(owner) {
-            return None;
-        }
-        self.drafts.get_mut(owner)?.texts.get_mut(field)
+        self.enabled_draft_mut(owner)?.texts.get_mut(field)
+    }
+
+    fn enabled_draft_mut(&mut self, owner: &Owner) -> Option<&mut Draft> {
+        self.enabled(owner)?;
+        self.drafts.get_mut(owner)
     }
 
     /// Lifecycle cleanup may retire only this exact owner's transient preedit,
@@ -244,10 +246,7 @@ impl Questions {
 
     /// Pick or unpick one offered option; a single choice replaces the last.
     pub fn choose(&mut self, owner: &Owner, item: &str, option: &str, multi: bool) {
-        if self.held(owner) {
-            return;
-        }
-        let Some(draft) = self.drafts.get_mut(owner) else {
+        let Some(draft) = self.enabled_draft_mut(owner) else {
             return;
         };
         let values = draft.choices.entry(item.to_owned()).or_default();

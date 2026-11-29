@@ -22,9 +22,7 @@ impl<E: EngineDocumentAdapter> SessionKernel<E> {
             .adapter
             .track_document_anchor(&mut replica.engine, point)
             .map_err(KernelError::Engine)?;
-        replica
-            .history
-            .register_anchor_pages(anchor, std::iter::empty())?;
+        replica.history.register_anchor(anchor)?;
         Ok(anchor)
     }
 
@@ -131,12 +129,8 @@ impl<E: EngineDocumentAdapter> SessionKernel<E> {
                 .release_document_anchor(&mut replica.engine, probe.end);
         }
         let registration = matches.iter().try_for_each(|found| {
-            replica
-                .history
-                .register_anchor_pages(found.start, std::iter::empty())?;
-            replica
-                .history
-                .register_anchor_pages(found.end, std::iter::empty())
+            replica.history.register_anchor(found.start)?;
+            replica.history.register_anchor(found.end)
         });
         if let Err(error) = registration {
             for found in &matches {

@@ -299,7 +299,7 @@ final class RuneView: UIView {
     private func nativeControls() -> NativeControls {
         if let controls { return controls }
         let made = NativeControls(host: self)
-        made.pressed = { [weak self] id in self?.press(id) }
+        made.pressed = { [weak self] id in self?.press(id) ?? false }
         controls = made
         return made
     }
@@ -307,12 +307,13 @@ final class RuneView: UIView {
     /// Simulator qualification: the Liquid Glass controls on screen now.
     var glassEvidence: [[String: Any]] { controls?.evidence ?? [] }
     /// Simulator qualification: tap `id`'s real UIKit button.
-    func tapNativeControl(_ id: String) -> Bool { controls?.tap(id) ?? false }
+    func tapNativeControl(_ id: String) -> NativeControls.TapResult { controls?.tap(id) ?? .unavailable }
 
     /// A tap on a Liquid Glass control runs its Rune press in the next frame.
-    private func press(_ id: String) {
-        guard active, let bridge else { return }
-        if bridge.press(id) { wake() }
+    private func press(_ id: String) -> Bool {
+        guard active, let bridge, bridge.press(id) else { return false }
+        wake()
+        return true
     }
 
     private func send(_ operation: [String: Any], context: InputContext) -> [String: Any]? {

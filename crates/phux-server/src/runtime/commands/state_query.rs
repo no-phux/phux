@@ -1,7 +1,13 @@
 //! Perf and state queries, including federated satellite state.
 
+use std::collections::{HashMap, HashSet};
+
+use phux_protocol::ids::{ResourceId, SatelliteHost, SessionId, WindowId};
 use phux_protocol::wire::frame::{
     Command, CommandResult, CommandValue, ErrorCode, FrameKind, StateScope,
+};
+use phux_protocol::wire::info::{
+    HostInventory, HostSessionInfo, SessionInfo, SessionSnapshot, WindowInfo,
 };
 use tracing::{debug, warn};
 
@@ -272,90 +278,138 @@ pub(super) fn merge_satellite_resources(
 /// The inventory row for a satellite that answered: one entry per session it
 /// reported, under its own satellite-local id.
 pub(super) fn satellite_host_inventory(
-    host: &phux_protocol::ids::SatelliteHost,
-    sat: &phux_protocol::wire::info::SessionSnapshot,
-) -> phux_protocol::wire::info::HostInventory {
+    host: &SatelliteHost,
+    sat: &SessionSnapshot,
+) -> HostInventory {
+    let mut members: HashMap<_, SatelliteMembers> = sat
+        .sessions
+        .iter()
+        .map(|session| (session.id, SatelliteMembers::default()))
+        .collect();
+    let windows = SatelliteWindows::new(&sat.windows, &members);
+    let mut first_terminal = HashMap::new();
+    for resource in &sat.resources {
+        let terminal = resource.kind.is_terminal();
+        // Focus fallback picks the first Terminal even when retagging it
+        // later drops a chained id.
+        if terminal {
+            first_terminal
+                .entry(resource.window_id)
+                .or_insert(&resource.id);
+        }
+        let Some(id) = retag_satellite_resource_id(host, Some(&resource.id)) else {
+            continue;
+        };
+        // Terminals and older non-Terminals join through their window.
+        // An explicit non-Terminal session wins even without a window.
+        if let Some(session) = resource.session.filter(|_| !terminal) {
+            if let Some(members) = members.get_mut(&session) {
+                members.push(id, false);
+            }
+        } else {
+            for session in windows.owners(resource.window_id) {
+                if let Some(members) = members.get_mut(&session) {
+                    members.push(id.clone(), terminal);
+                }
+            }
+        }
+    }
+
     let sessions = sat
         .sessions
         .iter()
-        .map(|session| satellite_host_session(host, sat, session))
+        .map(|session| {
+            let active = session_active_resource(session, &windows, &first_terminal);
+            let active = retag_satellite_resource_id(host, active);
+            let members = members.get(&session.id).cloned().unwrap_or_default();
+            HostSessionInfo::new(session.id, session.name.clone())
+                .with_created_at_unix_secs(session.created_at_unix_secs)
+                .with_window_count(session.window_count)
+                .with_pane_count(members.panes)
+                .with_attached_client_count(session.attached_client_count)
+                .with_active_resource(active)
+                .with_members(members.ids)
+        })
         .collect();
-    phux_protocol::wire::info::HostInventory::reachable(host.clone(), sessions)
+    HostInventory::reachable(host.clone(), sessions)
 }
 
-/// One satellite session's inventory entry, with its panes and its
-/// active pane derived from the satellite's own windows and resources.
-fn satellite_host_session(
-    host: &phux_protocol::ids::SatelliteHost,
-    sat: &phux_protocol::wire::info::SessionSnapshot,
-    session: &phux_protocol::wire::info::SessionInfo,
-) -> phux_protocol::wire::info::HostSessionInfo {
-    let (panes, members): (Vec<bool>, Vec<_>) = session_members(sat, session.id)
-        .into_iter()
-        .filter_map(|pane| {
-            retag_satellite_resource_id(host, Some(&pane.id))
-                .map(|id| (pane.kind.is_terminal(), id))
-        })
-        .unzip();
-    let panes = panes.into_iter().filter(|terminal| *terminal).count();
-    phux_protocol::wire::info::HostSessionInfo::new(session.id, session.name.clone())
-        .with_created_at_unix_secs(session.created_at_unix_secs)
-        .with_window_count(session.window_count)
-        .with_pane_count(u16::try_from(panes).unwrap_or(u16::MAX))
-        .with_attached_client_count(session.attached_client_count)
-        .with_active_resource(session_active_resource(host, sat, session))
-        .with_members(members)
+#[derive(Clone, Default)]
+struct SatelliteMembers {
+    panes: u16,
+    ids: Vec<ResourceId>,
 }
 
-/// A satellite session's resources, in the satellite's order: a Terminal
-/// by its window, any other kind by its `session` facet (else its window,
-/// from a satellite that does not report one).
-fn session_members(
-    sat: &phux_protocol::wire::info::SessionSnapshot,
-    session: phux_protocol::SessionId,
-) -> Vec<&phux_protocol::wire::info::ResourceInfo> {
-    sat.resources
-        .iter()
-        .filter(|pane| match pane.session {
-            Some(named) if !pane.kind.is_terminal() => named == session,
-            _ => window_in_session(sat, pane.window_id, session),
-        })
-        .collect()
+impl SatelliteMembers {
+    fn push(&mut self, id: ResourceId, terminal: bool) {
+        self.panes = self.panes.saturating_add(u16::from(terminal));
+        self.ids.push(id);
+    }
 }
 
-fn window_in_session(
-    sat: &phux_protocol::wire::info::SessionSnapshot,
-    window: phux_protocol::WindowId,
-    session: phux_protocol::SessionId,
-) -> bool {
-    sat.windows
-        .iter()
-        .any(|w| w.id == window && w.session_id == session)
+/// Focus uses the first matching window; membership uses every distinct
+/// owner of a window id. Normally a window id has only one owner.
+#[derive(Default)]
+struct SatelliteWindows<'a> {
+    by_id: HashMap<WindowId, &'a WindowInfo>,
+    by_session: HashMap<SessionId, &'a WindowInfo>,
+    additional_owners: HashMap<WindowId, HashSet<SessionId>>,
 }
 
-/// A satellite session's remembered focused pane, re-tagged for the hub:
+impl<'a> SatelliteWindows<'a> {
+    fn new(windows: &'a [WindowInfo], members: &HashMap<SessionId, SatelliteMembers>) -> Self {
+        let mut index = Self::default();
+        for window in windows {
+            index.by_session.entry(window.session_id).or_insert(window);
+            let first = index.by_id.entry(window.id).or_insert(window);
+            // Unlisted owners have no inventory entry. Excluding them here
+            // bounds the duplicate-window expansion by the reported members.
+            if first.session_id != window.session_id && members.contains_key(&window.session_id) {
+                index
+                    .additional_owners
+                    .entry(window.id)
+                    .or_default()
+                    .insert(window.session_id);
+            }
+        }
+        index
+    }
+
+    fn owners(&self, window: WindowId) -> impl Iterator<Item = SessionId> + '_ {
+        self.by_id
+            .get(&window)
+            .map(|row| row.session_id)
+            .into_iter()
+            .chain(
+                self.additional_owners
+                    .get(&window)
+                    .into_iter()
+                    .flatten()
+                    .copied(),
+            )
+    }
+}
+
+/// A satellite session's remembered focused pane:
 /// the session's reported recent input target, else (from a satellite that
 /// predates it) the active window's active resource, falling back to the
 /// session's first window and then to that window's first Terminal.
-fn session_active_resource(
-    host: &phux_protocol::ids::SatelliteHost,
-    sat: &phux_protocol::wire::info::SessionSnapshot,
-    session: &phux_protocol::wire::info::SessionInfo,
-) -> Option<phux_protocol::ids::ResourceId> {
+fn session_active_resource<'a>(
+    session: &'a SessionInfo,
+    windows: &SatelliteWindows<'a>,
+    first_terminal: &HashMap<WindowId, &'a ResourceId>,
+) -> Option<&'a ResourceId> {
     if let Some(recent) = &session.recent_input {
-        return retag_satellite_resource_id(host, Some(recent));
+        return Some(recent);
     }
     let window = session
         .active_window
-        .and_then(|id| sat.windows.iter().find(|w| w.id == id))
-        .or_else(|| sat.windows.iter().find(|w| w.session_id == session.id))?;
-    let local = window.active_resource.clone().or_else(|| {
-        sat.resources
-            .iter()
-            .find(|pane| pane.kind.is_terminal() && pane.window_id == window.id)
-            .map(|pane| pane.id.clone())
-    });
-    retag_satellite_resource_id(host, local.as_ref())
+        .and_then(|id| windows.by_id.get(&id))
+        .or_else(|| windows.by_session.get(&session.id))?;
+    window
+        .active_resource
+        .as_ref()
+        .or_else(|| first_terminal.get(&window.id).copied())
 }
 
 /// Retag a satellite's `Local { id }` as `Satellite { host, id }`. A

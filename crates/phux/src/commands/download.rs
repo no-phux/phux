@@ -1,43 +1,39 @@
 //! Thin headless download consumer: `GET_FILE` chunks into a local file.
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use phux_client::download::{DownloadOutcome, DownloadReceipt, DownloadRequest};
 
 use super::json_err::{self, CliError, codes};
-use super::server_target::ServerSpec;
 
-pub(crate) struct DownloadArgs {
-    pub source: String,
-    pub local: Option<PathBuf>,
-    pub force: bool,
-    pub timeout: u64,
-    pub json: bool,
-}
-
-pub(crate) fn run_request(args: DownloadArgs, spec: ServerSpec) -> ExitCode {
+/// Run `phux download` as parsed.
+pub(crate) fn run(
+    args: crate::commands::DownloadArgs,
+    socket: Option<std::path::PathBuf>,
+) -> ExitCode {
     let start = Instant::now();
-    let DownloadArgs {
+    let crate::commands::DownloadArgs {
         source,
         local,
         force,
         timeout,
         json,
+        remote,
     } = args;
     if !(1..=3600).contains(&timeout) {
         return fail(json, "timeout must be 1..=3600 seconds", 2);
     }
     let (host, remote_path) = split_source(&source);
-    let remote = Path::new(remote_path);
-    let Some(file_name) = remote.file_name().filter(|_| remote.is_absolute()) else {
+    let path = Path::new(remote_path);
+    let Some(file_name) = path.file_name().filter(|_| path.is_absolute()) else {
         return fail(
             json,
             "SOURCE must be an absolute path to a file on the host, as PATH or HOST:PATH",
             2,
         );
     };
-    let mut local_path = local.unwrap_or_else(|| PathBuf::from(file_name));
+    let mut local_path = local.unwrap_or_else(|| file_name.into());
     if local_path.is_dir() {
         local_path.push(file_name);
     }
@@ -59,38 +55,16 @@ pub(crate) fn run_request(args: DownloadArgs, spec: ServerSpec) -> ExitCode {
         local_path,
         force,
     };
-    // Remote planning can block in DNS. Download resolution never pairs.
-    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-    if let Err(err) = std::thread::Builder::new()
-        .name("download-resolve".into())
-        .spawn(move || {
-            let _ = sender.send(spec.prepare("download", json));
-        })
-    {
-        return fail(
-            json,
-            &format!("could not start target resolution: {err}"),
-            1,
-        );
-    }
-    let (rt, server) =
-        match receiver.recv_timeout(Duration::from_secs(timeout).saturating_sub(start.elapsed())) {
-            Ok(Ok(value)) => value,
-            Ok(Err(code)) => return code,
-            Err(_) => {
-                return fail(
-                    json,
-                    "download deadline elapsed during server resolution; nothing written",
-                    1,
-                );
-            }
-        };
-    let Some(budget) = Duration::from_secs(timeout).checked_sub(start.elapsed()) else {
-        return fail(
-            json,
-            "download deadline elapsed before target resolution",
-            1,
-        );
+    let deadline = start + Duration::from_secs(timeout);
+    let (rt, server, budget) = match remote.with_socket(socket).prepare_transfer(
+        "download",
+        json,
+        deadline,
+        "download deadline elapsed during server resolution; nothing written",
+        |message| fail(json, message, 1),
+    ) {
+        Ok(prepared) => prepared,
+        Err(code) => return code,
     };
     let status = rt.block_on(async {
         let deadline = tokio::time::Instant::now() + budget;
@@ -146,34 +120,6 @@ fn fail(json: bool, message: &str, status: u8) -> ExitCode {
             "check the source path, the local destination, and the server",
         ),
         status,
-    )
-}
-
-/// Run `phux download` as parsed.
-pub(crate) fn run(
-    args: crate::commands::DownloadArgs,
-    socket: Option<std::path::PathBuf>,
-) -> ExitCode {
-    let crate::commands::DownloadArgs {
-        source,
-        local,
-        force,
-        timeout,
-        json,
-        remote,
-    } = args;
-    run_request(
-        DownloadArgs {
-            source,
-            local,
-            force,
-            timeout,
-            json,
-        },
-        ServerSpec {
-            socket,
-            remote: remote.remote,
-        },
     )
 }
 

@@ -5,7 +5,7 @@
 //! renaming) keeps that descriptor on the same inode, and `O_APPEND` makes
 //! the next write land at the new end instead of a hole.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use phux_plugin::startup_log;
 
@@ -19,39 +19,7 @@ pub(super) fn rotate_log(
     threshold: u64,
     max_generations: usize,
 ) -> std::io::Result<bool> {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return Ok(false);
-    };
-    if meta.len() < threshold {
-        return Ok(false);
-    }
-    for (from, to) in shift_plan(path, max_generations) {
-        if from.exists() {
-            std::fs::rename(&from, &to)?;
-        }
-    }
-    if max_generations > 0 {
-        let gen1 = startup_log::generation_path(path, 1);
-        std::fs::copy(path, &gen1)?;
-        harden(&gen1)?;
-    }
-    std::fs::OpenOptions::new()
-        .write(true)
-        .truncate(true)
-        .open(path)?;
-    Ok(true)
-}
-
-fn shift_plan(base: &Path, max_generations: usize) -> Vec<(PathBuf, PathBuf)> {
-    (1..max_generations)
-        .rev()
-        .map(|n| {
-            (
-                startup_log::generation_path(base, n),
-                startup_log::generation_path(base, n + 1),
-            )
-        })
-        .collect()
+    crate::telemetry::rotate_log(path, threshold, max_generations, harden)
 }
 
 fn harden(path: &Path) -> std::io::Result<()> {
@@ -65,7 +33,7 @@ fn harden(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod tests {
-    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     use super::*;
 
@@ -74,13 +42,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("web.log");
         std::fs::write(&path, b"one").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
         let inode = std::fs::metadata(&path).unwrap().ino();
         assert!(rotate_log(&path, 1, 3).unwrap());
         assert_eq!(std::fs::read(&path).unwrap(), b"");
-        assert_eq!(
-            std::fs::read(startup_log::generation_path(&path, 1)).unwrap(),
-            b"one"
-        );
+        let newest = startup_log::generation_path(&path, 1);
+        assert_eq!(std::fs::read(&newest).unwrap(), b"one");
+        assert_eq!(std::fs::metadata(&newest).unwrap().mode() & 0o777, 0o600);
         assert_eq!(std::fs::metadata(&path).unwrap().ino(), inode);
 
         std::fs::write(&path, b"two").unwrap();

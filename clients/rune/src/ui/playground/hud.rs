@@ -7,29 +7,117 @@
 
 use crate::ui::tokens::Voice;
 use phux_design::State;
-use rune::{El, col, el, row, text};
+use phux_protocol::ids::ResourceId;
+use rune::{Cx, El, col, el, row, text};
 
 use super::super::badge;
 use super::super::tokens::{Paint, Tier, Tokens};
 use super::super::{icon_press, icons, keycap, pressable};
 use super::labels;
 use crate::desk::Desk;
-use crate::playground::Mood;
+use crate::desk::scene_host::{FleetScene, SceneHost};
+use crate::playground::{Mood, Pt};
 
-/// What a view's readout says.
-pub(crate) struct Readout {
-    /// The view's key prefix: `{key}-next-waiting`, `{key}-open`, `{key}-close`.
-    pub key: &'static str,
-    /// The view's height once laid out (0 before).
-    pub h: f32,
-    pub hosts: usize,
-    pub agents: usize,
-    pub working: usize,
-    pub waiting: usize,
-    /// Shows the next agent that needs you.
-    pub next: fn(&mut Desk),
-    pub close: fn(&mut Desk),
-    pub picked: Option<Picked>,
+/// A fleet view's accessibility summary and footer use the same counts.
+pub(crate) struct FleetHud {
+    key: &'static str,
+    name: &'static str,
+    hosts: usize,
+    agents: usize,
+    working: usize,
+    waiting: usize,
+    done: usize,
+    idle: usize,
+}
+
+impl FleetHud {
+    pub(crate) fn new(
+        key: &'static str,
+        name: &'static str,
+        hosts: usize,
+        moods: impl ExactSizeIterator<Item = Mood> + Clone,
+    ) -> Self {
+        let count = |mood| moods.clone().filter(|&current| current == mood).count();
+        Self {
+            key,
+            name,
+            hosts,
+            agents: moods.len(),
+            working: count(Mood::Working),
+            waiting: count(Mood::Waiting),
+            done: count(Mood::Done),
+            idle: count(Mood::Idle),
+        }
+    }
+
+    pub(crate) fn root<S: FleetScene + 'static>(
+        &self,
+        host: &SceneHost<S>,
+        t: &Tokens,
+        cx: &Cx<Desk>,
+    ) -> El {
+        let ground = t.roles.layer.ground.paint();
+        host.night.set(ground.luminance() < 0.5);
+        host.still.set(cx.is_reduced_motion());
+        el().key(self.key)
+            .absolute(0.0, 0.0)
+            .w_full()
+            .h_full()
+            .fill(ground)
+            .modal(false, Desk::close_scene::<S>)
+            .label(format!(
+                "{} with {} agents on {} hosts: {} working, {} need you, {} done, {} idle",
+                self.name,
+                self.agents,
+                self.hosts,
+                self.working,
+                self.waiting,
+                self.done,
+                self.idle,
+            ))
+            .on_layout(|desk: &mut Desk, rect| desk.scene_laid_out::<S>(rect[2], rect[3]))
+    }
+
+    /// The readout sits above the foot once laid out, under the titlebar before.
+    pub(crate) fn readout<S: FleetScene>(&self, t: &Tokens, h: f32, pick: Option<Picked>) -> El {
+        let s = t.space;
+        let y = if h > 0.0 {
+            h - s.s10 - s.s1
+        } else {
+            s.titlebar_h + s.s1
+        };
+        let stats = chip(
+            t,
+            el().px(s.s3)
+                .py(s.s1)
+                .min_h(s.pointer_min)
+                .items_center()
+                .radius(t.radius.full),
+        )
+        .child(
+            text(format!(
+                "{} · {} · {} {}",
+                plural(self.hosts, "host", "hosts"),
+                plural(self.agents, "agent", "agents"),
+                self.working,
+                State::Working.word().unwrap_or_default(),
+            ))
+            .font(t.ty.caption)
+            .color(t.roles.text.dim.paint()),
+        );
+        row()
+            .absolute(s.s4, y)
+            .gap(s.s2)
+            .items_center()
+            .child(stats)
+            .children(
+                (self.waiting > 0).then(|| {
+                    next_waiting(t, self.key, self.waiting, Desk::scene_next_waiting::<S>)
+                }),
+            )
+            .children(pick.map(|p| picked(t, self.key, p, Desk::open_scene_pick::<S>)))
+            .child(close(t, self.key, Desk::close_scene::<S>))
+    }
 }
 
 /// The picked agent's card: a press shows its terminal.
@@ -39,7 +127,26 @@ pub(crate) struct Picked {
     pub host: String,
     /// Its rank or form and work, when its machine publishes agent stats.
     pub card: Option<String>,
-    pub open: fn(&mut Desk),
+}
+
+/// An agent's circular pointer and accessibility target, in screen points.
+pub(crate) fn hit_target<S: FleetScene>(
+    id: &ResourceId,
+    key: String,
+    at: Pt,
+    rad: f32,
+    label: String,
+) -> El {
+    let (press, hover) = (id.clone(), id.clone());
+    let diameter = 2.0 * rad;
+    el().key(key)
+        .absolute(at[0] - rad, at[1] - rad)
+        .size(diameter, diameter)
+        .radius(rad)
+        .cursor(rune::Cursor::Pointer)
+        .label(label)
+        .on_press(move |desk: &mut Desk| desk.scene_press::<S>(press.clone()))
+        .on_hover_change(move |desk: &mut Desk, on, _| desk.scene_hover::<S>(hover.clone(), on))
 }
 
 /// An opaque chip floating over the scene.
@@ -48,44 +155,6 @@ fn chip(t: &Tokens, e: El) -> El {
         .fill(t.roles.layer.overlay.paint())
         .border(t.space.hairline, t.roles.border.base.paint());
     t.elevate(e, Tier::Floating)
-}
-
-/// The readout along the view's foot: once laid out, a row's height above
-/// it; before, just under the titlebar.
-pub(crate) fn readout(t: &Tokens, r: Readout) -> El {
-    let s = t.space;
-    let y = if r.h > 0.0 {
-        r.h - s.s10 - s.s1
-    } else {
-        s.titlebar_h + s.s1
-    };
-    let stats = chip(
-        t,
-        el().px(s.s3)
-            .py(s.s1)
-            .min_h(s.pointer_min)
-            .items_center()
-            .radius(t.radius.full),
-    )
-    .child(
-        text(format!(
-            "{} · {} · {} {}",
-            plural(r.hosts, "host", "hosts"),
-            plural(r.agents, "agent", "agents"),
-            r.working,
-            State::Working.word().unwrap_or_default(),
-        ))
-        .font(t.ty.caption)
-        .color(t.roles.text.dim.paint()),
-    );
-    row()
-        .absolute(s.s4, y)
-        .gap(s.s2)
-        .items_center()
-        .child(stats)
-        .children((r.waiting > 0).then(|| next_waiting(t, r.key, r.waiting, r.next)))
-        .children(r.picked.map(|p| picked(t, r.key, p)))
-        .child(close(t, r.key, r.close))
 }
 
 /// `n` and its noun: the readout's own counts, which the vocabulary has no
@@ -121,7 +190,7 @@ fn next_waiting(t: &Tokens, key: &str, waiting: usize, next: fn(&mut Desk)) -> E
 
 /// The picked agent: its mark, name, word and machine, then its card; a
 /// press (or Return) shows its terminal.
-fn picked(t: &Tokens, key: &str, p: Picked) -> El {
+fn picked(t: &Tokens, key: &str, p: Picked, open: fn(&mut Desk)) -> El {
     let s = t.space;
     let line = format!("{} · {} · {}  ↩", p.name, p.mood.word(), p.host);
     chip(
@@ -134,7 +203,7 @@ fn picked(t: &Tokens, key: &str, p: Picked) -> El {
             .radius(t.radius.lg),
     )
     .label(format!("Open {}", p.name))
-    .on_press(p.open)
+    .on_press(open)
     .child(badge::mark(t, p.mood.state(), t.icon.size.sm).a11y_hidden())
     .child(
         col()

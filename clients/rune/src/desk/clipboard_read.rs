@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use phux_client_core::engine::ClipboardSelection;
 use phux_config_core::ClipboardRead;
 use phux_protocol::ids::ResourceId;
-use rune::Tx;
+use rune::{Key, KeyEvent, Tx};
 
 use super::{Desk, Pending};
 
@@ -91,81 +91,44 @@ impl Desk {
         true
     }
 
-    /// The person allowed a held read; `for_terminal` allows every later
-    /// one from that terminal too.
-    pub(super) fn allow_clipboard_read(
-        &mut self,
-        terminal: ResourceId,
-        selection: ClipboardSelection,
-        for_terminal: bool,
-        tx: &mut Tx,
-    ) {
-        if for_terminal {
-            self.connection
-                .resources
-                .clipboard_reads
-                .granted
-                .insert(terminal.clone());
-        }
-        self.answer_clipboard_read(terminal, selection, tx);
-    }
-
-    /// The confirm bar's keys while a read is held: Return allows once, A
-    /// allows the terminal, Escape denies. `None` when no read is held.
-    pub(super) fn clipboard_read_key(
-        &mut self,
-        event: &rune::KeyEvent,
-        tx: &mut Tx,
-    ) -> Option<bool> {
-        let Some(Pending::ClipboardRead(terminal, selection)) = &self.pending else {
-            return None;
-        };
-        let (terminal, selection) = (terminal.clone(), *selection);
-        let armed = (self
-            .connection
-            .resources
-            .clipboard_reads
-            .asked
-            .get(&terminal))
-        .is_none_or(|at| at.elapsed() >= PROMPT_ARMING);
-        let for_terminal = match &event.key {
-            rune::Key::Escape => {
-                self.pending = None;
-                return Some(true);
+    /// Return allows once, Escape denies, and A grants only clipboard reads.
+    /// `None` lets the confirm bar dispatch a different kind of request.
+    pub(super) fn clipboard_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> Option<bool> {
+        let resources = &self.connection.resources;
+        let (asked, read) = match self.pending.as_ref()? {
+            Pending::ClipboardRead(terminal, _) => {
+                (resources.clipboard_reads.asked.get(terminal), true)
             }
-            rune::Key::Enter if armed => false,
-            rune::Key::Text(a) if armed && a.eq_ignore_ascii_case("a") => true,
-            _ => return Some(false),
+            Pending::ClipboardWrite(..) => (resources.clipboard_writes.asked.as_ref(), false),
+            _ => return None,
         };
-        self.pending = None;
-        self.allow_clipboard_read(terminal, selection, for_terminal, tx);
+        let armed = asked.is_none_or(|at| at.elapsed() >= PROMPT_ARMING);
+        match &event.key {
+            Key::Escape => self.pending = None,
+            Key::Enter if armed => self.accept_clipboard(false, tx),
+            Key::Text(a) if read && armed && a.eq_ignore_ascii_case("a") => {
+                self.accept_clipboard(true, tx);
+            }
+            _ => return Some(false),
+        }
         Some(true)
     }
 
-    /// The confirm bar's button: [`Self::confirm_pending`], reading the
-    /// clipboard for a held read, setting it for a held write and opening a
-    /// held link.
-    pub fn confirm_pending_tx(&mut self, tx: &mut Tx) {
+    /// Called only for a held OSC 52 request, from its key or confirm button.
+    pub(super) fn accept_clipboard(&mut self, for_terminal: bool, tx: &mut Tx) {
         match self.pending.take() {
             Some(Pending::ClipboardRead(terminal, selection)) => {
-                self.allow_clipboard_read(terminal, selection, false, tx);
+                if for_terminal {
+                    self.connection
+                        .resources
+                        .clipboard_reads
+                        .granted
+                        .insert(terminal.clone());
+                }
+                self.answer_clipboard_read(terminal, selection, tx);
             }
-            write @ Some(Pending::ClipboardWrite(..)) => {
-                self.pending = write;
-                self.allow_clipboard_write(tx);
-            }
-            link @ Some(Pending::OpenUrl(_)) => {
-                self.pending = link;
-                self.accept_open_url(tx);
-            }
-            sign @ Some(Pending::SshSign(_)) => {
-                self.pending = sign;
-                self.answer_agent_question(true);
-            }
-            other => {
-                self.pending = other;
-                self.confirm_pending();
-            }
+            Some(Pending::ClipboardWrite(_, text)) => tx.copy(text),
+            other => self.pending = other,
         }
     }
 
@@ -248,7 +211,7 @@ mod tests {
         assert_eq!(rt.state.pending, Some(Pending::ClipboardRead(id(1), C)));
         rt.update(|d, tx| {
             let escape = crate::keys::plain(Key::Escape);
-            assert_eq!(d.clipboard_read_key(&escape, tx), Some(true));
+            assert_eq!(d.clipboard_key(&escape, tx), Some(true));
             assert_eq!(d.pending, None, "denied");
             assert!(!d.clipboard_read(id(1), C, tx), "asked a moment ago");
         });
@@ -263,8 +226,8 @@ mod tests {
             let a = crate::keys::plain(Key::Text("a".into()));
             let enter = crate::keys::plain(Key::Enter);
             // Typed straight after it appears, a key that allows does nothing.
-            assert_eq!(d.clipboard_read_key(&a, tx), Some(false));
-            assert_eq!(d.clipboard_read_key(&enter, tx), Some(false));
+            assert_eq!(d.clipboard_key(&a, tx), Some(false));
+            assert_eq!(d.clipboard_key(&enter, tx), Some(false));
             assert!(d.pending.is_some(), "still asking");
             let asked = d
                 .connection
@@ -274,7 +237,7 @@ mod tests {
                 .get_mut(&id(1))
                 .unwrap();
             *asked -= PROMPT_ARMING;
-            assert_eq!(d.clipboard_read_key(&a, tx), Some(true));
+            assert_eq!(d.clipboard_key(&a, tx), Some(true));
             assert_eq!(d.pending, None);
             assert!(!d.clipboard_read(id(1), C, tx), "answered, not asked");
         });

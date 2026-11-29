@@ -91,7 +91,7 @@ impl Desk {
         S::on_toggle(&mut host.backdrop);
     }
 
-    pub(super) fn close_scene<S: FleetScene>(&mut self) {
+    pub(crate) fn close_scene<S: FleetScene>(&mut self) {
         self.close_playground(S::PLAYGROUND);
     }
 
@@ -112,7 +112,7 @@ impl Desk {
     }
 
     /// The view laid out at `w` by `h`.
-    pub(super) fn scene_laid_out<S: FleetScene>(&mut self, w: f32, h: f32) {
+    pub(crate) fn scene_laid_out<S: FleetScene>(&mut self, w: f32, h: f32) {
         S::host(self).viewport = [w, h];
         self.refresh_scene::<S>();
         let host = S::host(self);
@@ -149,7 +149,7 @@ impl Desk {
 
     /// A press on an agent selects it; a press on the selected one opens its
     /// terminal, as the galaxy opens a star.
-    pub(super) fn scene_press<S: FleetScene>(&mut self, id: ResourceId) {
+    pub(crate) fn scene_press<S: FleetScene>(&mut self, id: ResourceId) {
         let selected = S::host(self).scene.state().selected;
         if selected.as_ref() == Some(&id) {
             self.open_scene_pick::<S>();
@@ -158,11 +158,11 @@ impl Desk {
         }
     }
 
-    pub(super) fn scene_deselect<S: FleetScene>(&mut self) {
+    pub(crate) fn scene_deselect<S: FleetScene>(&mut self) {
         *S::host(self).scene.state().selected = None;
     }
 
-    pub(super) fn scene_hover<S: FleetScene>(&mut self, id: ResourceId, on: bool) {
+    pub(crate) fn scene_hover<S: FleetScene>(&mut self, id: ResourceId, on: bool) {
         let hovered = S::host(self).scene.state().hovered;
         if on {
             *hovered = Some(id);
@@ -172,7 +172,7 @@ impl Desk {
     }
 
     /// The waiting agent after the selected one, round again at the end.
-    pub(super) fn scene_next_waiting<S: FleetScene>(&mut self) {
+    pub(crate) fn scene_next_waiting<S: FleetScene>(&mut self) {
         let scene = &mut S::host(self).scene;
         let mut waiting = scene.waiting_ids();
         if waiting.is_empty() {
@@ -194,7 +194,7 @@ impl Desk {
     }
 
     /// Close the scene on the selected agent's terminal.
-    pub(super) fn open_scene_pick<S: FleetScene>(&mut self) {
+    pub(crate) fn open_scene_pick<S: FleetScene>(&mut self) {
         let Some(id) = S::host(self).scene.selected_id() else {
             return;
         };

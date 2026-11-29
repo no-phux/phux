@@ -342,7 +342,7 @@ pub unsafe extern "C" fn phux_rune_ios_touch(
     });
 }
 
-/// A tap on the native control `id` names: true when it ran its press.
+/// True when Rune queued the native control's press for its next frame.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn phux_rune_ios_press(pointer: *mut c_void, id: *const c_char) -> bool {
     attempt(|| {

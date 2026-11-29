@@ -222,9 +222,9 @@ pub fn controls(rt: &rune::Runtime<State>) -> Value {
     Value::Array(shown)
 }
 
-/// The host's tap on native control `key`: run its press, as an
-/// accessibility press would, so a covered or inert control does nothing.
-/// False when this frame showed no such control.
+/// Queue the native control's accessibility press for the next frame.
+/// Covered, inert or unknown controls queue nothing. True is queue acceptance,
+/// not handler execution or delivery.
 pub fn press(rt: &mut rune::Runtime<State>, key: &str) -> bool {
     let known = rt
         .state

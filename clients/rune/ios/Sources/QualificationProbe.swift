@@ -15,9 +15,9 @@ private final class GlassSignalBox: @unchecked Sendable {
 // from launch arguments or connect to an arbitrary host filesystem socket.
 @MainActor
 final class QualificationProbe {
-    private enum ComposerStep { case open, edit, receipt }
+    private enum ComposerStep: String { case open, edit, receipt }
     private var composerStep = ComposerStep.open
-    private let composerMarker = "RUNE_IOS_COMPOSER_OK"
+    private let composerMarker = QualificationEvidence.composerMarker
     weak var surface: RuneView?
     private let glassBox = GlassSignalBox()
     /// The terminal's glass controls when the runner asked, until the tapped
@@ -39,6 +39,7 @@ final class QualificationProbe {
     private var connectedEndpoint: String?
     /// The last input gate written to `rune-input-gate.json`.
     private var inputGate: Bool?
+    private var probeSnapshot: NSDictionary?
 
     func testInputContracts() async throws {
         #if targetEnvironment(simulator)
@@ -133,7 +134,7 @@ final class QualificationProbe {
     fileprivate func glassRequested() {
         guard progress.finished, glassBefore == nil, !glassRecorded, let surface else { return }
         let before = surface.glassEvidence
-        guard surface.tapNativeControl("phone-back") else {
+        guard surface.tapNativeControl("phone-back") == .queued else {
             failure("The native Liquid Glass back button could not be tapped."); return
         }
         glassBefore = before
@@ -179,10 +180,11 @@ final class QualificationProbe {
         if progress.refusedAfterReady(refusals: report["input_refusals"] as? UInt64 ?? 0) {
             failure("input refused after input_ready"); return
         }
+        recordProbe(report, input: input)
         injectInput(report, input: input, bridge: bridge)
         guard progress.injected, report["marker_seen"] as? Bool == true else { return }
         if !resuming {
-            guard try exerciseComposer(input, bridge: bridge) else { return }
+            guard try exerciseComposer(input, bridge: bridge, report: report) else { return }
             report["composer_through_native"] = true
         }
         report["input_through_native"] = true
@@ -198,32 +200,87 @@ final class QualificationProbe {
             try QualificationEvidence.publish(report: report, tree: bridge.tree(), session: session,
                 marker: marker, didPresent: didPresent, write: { try self.write($0, name: $1) })
         }
+        if progress.finished { recordProbe(report, input: input, afterAction: true) }
     }
 
     /// Exercise the UIKit buttons and editor. The output marker is encoded
     /// in the draft so shell echo alone cannot match it.
-    private func exerciseComposer(_ input: RuneInput, bridge: NativeBridge) throws -> Bool {
-        guard let surface else { return false }
+    private func exerciseComposer(_ input: RuneInput, bridge: NativeBridge, report: [String: Any]) throws -> Bool {
         switch composerStep {
         case .open:
-            if surface.tapNativeControl("phone-compose") { composerStep = .edit }
+            if queueControl("phone-compose", input: input, report: report) {
+                composerStep = .edit
+                recordProbe(report, input: input, afterAction: true)
+            }
         case .edit:
-            guard input.isFirstResponder, input.context?.label == "Terminal message" else { return false }
-            if input.context?.text.isEmpty == true {
-                let octal = "[[\(composerMarker)]]\n".utf8
-                    .map { String(format: "\\%03o", Int($0)) }.joined()
-                input.insertText("printf '\(octal)'")
-                return false
-            }
-            guard try bridge.report(marker: composerMarker)["marker_seen"] as? Bool == false else {
-                failure("A terminal draft was delivered before Send."); return false
-            }
-            if surface.tapNativeControl("phone-compose-send") { composerStep = .receipt }
+            try editComposer(input, bridge: bridge, report: report)
         case .receipt:
             guard input.context?.text.isEmpty == true else { return false }
             return try bridge.report(marker: composerMarker)["marker_seen"] as? Bool == true
         }
         return false
+    }
+
+    private func editComposer(_ input: RuneInput, bridge: NativeBridge, report: [String: Any]) throws {
+        guard input.isFirstResponder, input.context?.label == "Terminal message" else { return }
+        if input.context?.text.isEmpty == true {
+            let octal = "[[\(composerMarker)]]\n".utf8
+                .map { String(format: "\\%03o", Int($0)) }.joined()
+            input.insertText("printf '\(octal)'")
+            recordProbe(report, input: input, afterAction: true)
+            return
+        }
+        guard try bridge.report(marker: composerMarker)["marker_seen"] as? Bool == false else {
+            failure("A terminal draft was delivered before Send."); return
+        }
+        if queueControl("phone-compose-send", input: input, report: report) {
+            composerStep = .receipt
+            recordProbe(report, input: input, afterAction: true)
+        }
+    }
+
+    private func queueControl(_ id: String, input: RuneInput, report: [String: Any]) -> Bool {
+        switch surface?.tapNativeControl(id) ?? .unavailable {
+        case .unavailable: return false // No action dispatched: ordinary readiness polling.
+        case .queued: return true // Execution and delivery remain unproved.
+        case .rejected:
+            failure("Rune rejected a native qualification control before queueing.")
+            recordProbe(report, input: input, afterAction: true)
+            return false // Failure is latched; never dispatch this action again.
+        }
+    }
+
+    /// Bounded, payload-free forensic state, not qualification input. Action
+    /// results use the report read BEFORE that action; only a later frame's
+    /// observation can witness its pending/cleared composer state.
+    private func recordProbe(_ report: [String: Any], input: RuneInput, afterAction: Bool = false) {
+        #if targetEnvironment(simulator)
+        let composer = report["composer"] as? [String: Any]
+        var value: [String: Any] = [
+            "schema": 1, "composer_step": composerStep.rawValue,
+            "send_queued": composerStep == .receipt,
+            "input_injected": progress.injected, "qualification_finished": progress.finished,
+            "report_before_action": afterAction,
+            "connected": report["connected"] as? Bool ?? false,
+            "input_ready": report["input_ready"] as? Bool ?? false,
+            "initial_marker_seen": report["marker_seen"] as? Bool ?? false,
+            "composer_present": composer != nil,
+            "composer_pending": composer?["pending"] as? Bool ?? false,
+            "composer_draft_empty": composer?["draft_empty"] as? Bool ?? false,
+            "editor_present": input.context != nil,
+            "editor_is_first_responder": input.isFirstResponder,
+            "editor_is_composer": input.context?.label == "Terminal message",
+            "editor_draft_empty": input.context?.text.isEmpty == true,
+        ]
+        let snapshot = value as NSDictionary
+        guard !snapshot.isEqual(probeSnapshot) else { return }
+        probeSnapshot = snapshot
+        // Counters do not cause per-frame writes of an otherwise unchanged state.
+        value["observed_report_frames"] = report["frames"] as? UInt64 ?? 0
+        value["system_uptime_ms"] = UInt64(ProcessInfo.processInfo.systemUptime * 1000)
+        do { try write(value, name: "rune-probe-state.json") }
+        catch { NSLog("Qualification probe state could not be recorded.") }
+        #endif
     }
 
     private func recordResumedFrame(_ bridge: NativeBridge) throws {
@@ -251,6 +308,7 @@ final class QualificationProbe {
         // OS-generated keystroke/IME qualification claim.
         input.insertText(command)
         input.insertText("\n")
+        recordProbe(report, input: input, afterAction: true)
     }
 
     /// What the driver names if no report arrives: a frame is shown, and

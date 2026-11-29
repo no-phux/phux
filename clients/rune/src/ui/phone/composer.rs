@@ -116,6 +116,16 @@ fn send(desk: &Desk, draft: &Draft, p: &Look) -> El {
     } else {
         "Send terminal message"
     };
+    let content = if busy {
+        rune_kit::Loader::new()
+            .size(p.icon.size.md)
+            .color(ink.paint())
+            .build(&p.kit)
+            .key("phone-compose-progress")
+            .a11y_hidden()
+    } else {
+        glyph(&icons::ARROW_UP, p.icon.size.md, ink.paint())
+    };
     let button = touchable(
         el().key(key)
             .size(p.round(), p.round())
@@ -129,7 +139,7 @@ fn send(desk: &Desk, draft: &Draft, p: &Look) -> El {
                     .radius(p.radius.full)
                     .fill(fill.paint())
                     .center()
-                    .child(glyph(&icons::ARROW_UP, p.icon.size.md, ink.paint())),
+                    .child(content),
             ),
         p,
     );

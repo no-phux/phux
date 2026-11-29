@@ -16,7 +16,7 @@ fn settings_above_a_scene_owns_input_and_leaves_the_scene_on_dismissal() {
     for phone in [false, true] {
         let mut rt = runtime(phone);
         rt.update(|desk, tx| {
-            desk.toggle_reef();
+            desk.shortcut(Shortcut::Reef, tx);
             desk.shortcut(Shortcut::Settings, tx);
         });
         rt.frame(0.0);

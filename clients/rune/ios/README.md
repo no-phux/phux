@@ -108,8 +108,11 @@ QUIC with the issued client certificate, pinned authority and token. Pairing
 secrets travel through a private app-container file, not launch arguments,
 logs or evidence artifacts. It injects a command through the actual UIKit
 `insertText` entry, requires
-the returned marker in a real terminal grid and presented frame, records the
-element tree/report/screenshot and sixteen UIKit input/onboarding/control-contract groups, and
+the returned marker in a real terminal grid and presented frame. The initial
+composer send also requires its closed output marker in that same selected-grid
+tree before readiness is written; a live delivery receipt or encoded command
+echo cannot replace presented output. It records the element tree/report/screenshot
+and nineteen UIKit input/onboarding/control-contract groups, and
 backgrounds/resumes the app through the
 OS before checking continued rendering. The report must also say the surface
 shows its drawable at the screen's scale: Rune reports its own geometry, not

@@ -10,7 +10,7 @@ use super::rasterize::{
 };
 
 /// Result of [`compute_layout_in`]: per-pane rectangles plus divider cells,
-/// together tiling the viewport exactly.
+/// together tiling the content rectangle exactly when there is a tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaneLayout {
     /// The outer viewport this layout was computed against.
@@ -67,7 +67,7 @@ pub fn compute_layout_in(
         };
     }
 
-    // One walk: leaf rects plus one divider segment per interior split.
+    // One walk: leaf rects plus one divider segment per nonempty split.
     let mut segments: Vec<DividerSegment> = Vec::new();
     let mut rects: HashMap<ResourceId, Rect> = HashMap::new();
     walk_layout(tree, content, &mut segments, &mut rects);

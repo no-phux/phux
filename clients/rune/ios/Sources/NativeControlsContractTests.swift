@@ -55,8 +55,39 @@ enum NativeControlsContractTests {
         try foreignViews(host, controls)
         try emptyAndDuplicateIDs(host, controls)
         try changedAppearance(host, controls)
+        try queueResults()
         try closedByDyingHost()
         return ["native-control-stability", "native-control-teardown"]
+    }
+
+    /// Dispatch once into a private non-key window. A missing/rejecting Rune
+    /// callback cannot reuse an earlier true or masquerade as queued input.
+    private static func queueResults() throws {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first else {
+            throw Failure(description: "Native control contract has no window scene")
+        }
+        let keyWindow = scene.keyWindow
+        let window = UIWindow(windowScene: scene)
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 568))
+        window.addSubview(host)
+        let controls = NativeControls(host: host)
+        controls.update(specs(["a"]))
+        try require(controls.tap("a") == .rejected, "Missing callback claimed Rune queue acceptance")
+        var calls = 0
+        var admit = true
+        controls.pressed = { _ in calls += 1; return admit }
+        try require(controls.tap("a") == .queued && calls == 1, "Accepted button was not dispatched once")
+        admit = false
+        try require(controls.tap("a") == .rejected && calls == 2, "Rejected callback reused stale acceptance")
+        controls.pressed = nil
+        try require(controls.tap("a") == .rejected && calls == 2, "Removed callback reused stale acceptance")
+        var disabled = specs(["a"])
+        disabled[0]["enabled"] = false
+        controls.update(disabled)
+        try require(controls.tap("a") == .unavailable && calls == 2, "Disabled control dispatched input")
+        controls.removeAll()
+        try require(controls.tap("a") == .unavailable && calls == 2, "Removed control dispatched input")
+        try require(scene.keyWindow === keyWindow, "Control contract stole the key window")
     }
 
     /// `RuneView.close` as its deinit runs it: pairing again replaces the

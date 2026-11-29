@@ -9,7 +9,7 @@
 use phux_protocol::ResourceId;
 
 use super::mutation::{MutationError, swap_leaves};
-use super::{ArrangementDoc, SplitDir, leaves, split_at};
+use super::{ArrangementDoc, SplitDir, split_at};
 
 pub use phux_layout_codec::Slot;
 
@@ -24,16 +24,21 @@ impl ArrangementDoc {
         self.slots.iter().position(|slot| slot.strip.contains(pane))
     }
 
+    /// The tree leaf for `pane`, using the shown tab to address its entire slot.
+    pub(super) fn shown_leaf<'a>(&'a self, pane: &'a ResourceId) -> &'a ResourceId {
+        self.slot_of(pane).map_or(pane, Slot::showing)
+    }
+
     /// The group placing `pane`: in its tree, or as a tab of a slot there.
     #[must_use]
     pub fn group_of(&self, pane: &ResourceId) -> Option<usize> {
-        let shown = self.slot_of(pane).map_or(pane, Slot::showing);
+        let shown = self.shown_leaf(pane);
         self.groups.iter().position(|group| {
             group
                 .state
                 .tree
                 .as_ref()
-                .is_some_and(|tree| leaves(tree).contains(shown))
+                .is_some_and(|tree| tree.contains(shown))
         })
     }
 
@@ -107,7 +112,7 @@ impl ArrangementDoc {
         {
             return Err(MutationError::SamePane);
         }
-        let shown = self.slot_of(to).map_or(to, Slot::showing).clone();
+        let shown = self.shown_leaf(to).clone();
         self.group_of(&shown)
             .ok_or_else(|| MutationError::ForeignTarget(to.clone()))?;
         if self.group_of(pane).is_some() {

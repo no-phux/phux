@@ -18,6 +18,8 @@ use crate::desk::{Desk, Notice, NoticeKind};
 use crate::grid::Metrics;
 use crate::host_color::{dot, named};
 
+mod phone_toast;
+
 pub(super) use super::tokens::GlassSurface as Glass;
 
 /// `panel` on `layer`, or glass over the terminal when the look puts glass
@@ -91,18 +93,7 @@ fn named_machine<'a>(desk: &'a Desk, text: &str) -> Option<&'a str> {
 /// A notice's words, wrapping; read when it comes, an error at once. An
 /// error carries the failed mark beside its words, never colour alone.
 pub(super) fn notice_words(notice: &Notice, t: &Tokens) -> El {
-    let r = &t.roles;
-    let (role, ink) = match notice.kind {
-        NoticeKind::Info | NoticeKind::Tip => ("status", r.text.dim),
-        NoticeKind::Error => ("alert", r.text.text),
-    };
-    let words = text(notice.text.clone())
-        .role(role)
-        .font(t.ty.caption)
-        .color(ink.paint())
-        .wrap()
-        .grow(1.0)
-        .min_w(0.0);
+    let words = notice_text(notice, t).grow(1.0).min_w(0.0);
     match notice.kind {
         NoticeKind::Error => row()
             .gap(t.space.icon_gap)
@@ -115,13 +106,27 @@ pub(super) fn notice_words(notice: &Notice, t: &Tokens) -> El {
     }
 }
 
+/// The full announcement, shared by the desktop/inbox and scrolling phone.
+fn notice_text(notice: &Notice, t: &Tokens) -> El {
+    let (role, ink) = match notice.kind {
+        NoticeKind::Info | NoticeKind::Tip => ("status", t.roles.text.dim),
+        NoticeKind::Error => ("alert", t.roles.text.text),
+    };
+    text(notice.text.clone())
+        .role(role)
+        .font(t.ty.caption)
+        .color(ink.paint())
+        .wrap()
+}
+
 /// The toasts, bottom left (top on a phone), clear of the live pill, in
 /// the kit's notifications region: the front one alone while the stack is
 /// collapsed, and up to [`VISIBLE`] of them, newest nearest the edge,
-/// while the pointer holds it open (`Desk::toasts`). Timers pause while
-/// it is open. The inbox's footer says the front one instead while the
-/// drawer is open. Opaque: the house look keeps glass off toasts
-/// (`material.glass.where`).
+/// while the pointer holds it open (`Desk::toasts`). A phone reads one
+/// notice at a time inside the stage; its content and actions scroll
+/// above the composer. Timers pause while held. The inbox's footer says
+/// the front one instead while the drawer is open. Opaque: the house look
+/// keeps glass off toasts (`material.glass.where`).
 pub fn toast(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     if desk.inbox.open {
@@ -129,55 +134,42 @@ pub fn toast(desk: &Desk, p: &Tokens) -> Option<El> {
     }
     let toasts = desk.toasts();
     let front = toasts.front()?;
+    if desk.phone.is_some() {
+        return Some(phone_toast::view(desk, front, t));
+    }
     let s = &t.space;
-    let phone = desk.phone.is_some();
     let shown: Vec<_> = if toasts.expanded() {
         toasts.entries().iter().rev().take(VISIBLE).collect()
     } else {
         vec![front]
     };
-    // Newest nearest the window's edge: the foot on a desktop, the top on
-    // a phone.
-    let lines = shown.into_iter().map(|entry| {
-        let line = row()
+    // Newest nearest the desktop's foot.
+    let lines = shown.into_iter().rev().map(|entry| {
+        row()
             .w_full()
-            .child(toast_card(desk, entry, entry.id == front.id, t));
-        if phone { line.center() } else { line }
+            .child(toast_card(desk, entry, entry.id == front.id, t))
     });
-    let lines: Vec<_> = if phone {
-        lines.collect()
-    } else {
-        let mut v: Vec<_> = lines.collect();
-        v.reverse();
-        v
-    };
     let stack = col()
         .key("toast-stack")
         .w_full()
         .gap(s.s2)
-        .on_hover_change(|d: &mut Desk, inside: bool, tx: &mut rune::Tx| {
-            let input = if inside {
-                ToastInput::PointerOver
-            } else {
-                ToastInput::PointerLeft
-            };
-            d.toast_input(input, tx);
-        })
+        .on_hover_change(toast_hover)
         .children(lines);
-    // A phone's prompt sits on the stage's last row, so a notice there goes
-    // to the top instead, centred, where it is a passing word, not a place
-    // to act.
-    let (top, bottom) = if phone {
-        (Some(s.s3), None)
-    } else {
-        (None, Some(s.s3))
-    };
     let region =
         ToastRegion::new()
             .toast(stack)
             .build(&t.kit)
-            .pin(Some(s.s3), top, Some(s.s3), bottom);
+            .pin(Some(s.s3), None, Some(s.s3), Some(s.s3));
     Some(region)
+}
+
+fn toast_hover(desk: &mut Desk, inside: bool, tx: &mut rune::Tx) {
+    let input = if inside {
+        ToastInput::PointerOver
+    } else {
+        ToastInput::PointerLeft
+    };
+    desk.toast_input(input, tx);
 }
 
 /// One toast: its words (with the machine's dot when it names one), its
@@ -194,7 +186,6 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
             format!("{base}-{id}")
         }
     };
-    let phone = desk.phone.is_some();
     let ground = t.roles.layer.overlay.paint();
     let toast = row()
         .key(key("toast"))
@@ -211,32 +202,24 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         .continuous_corners()
         .fill(ground)
         .transition(Transition::asymmetric(
-            Transition::move_edge(if phone { Edge::Top } else { Edge::Bottom })
-                .springs(t.motion.pop),
+            Transition::move_edge(Edge::Bottom).springs(t.motion.pop),
             Transition::opacity(),
         ))
         .children(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground)))
         .child(notice_words(notice, t));
     let toast = t.elevate_framed(toast, Tier::Floating);
-    let target = |button: El| {
-        if phone {
-            button.min_w(s.touch_min).min_h(s.touch_min)
-        } else {
-            button
-        }
-    };
     let toast = match notice.action {
-        Some((label, _)) => toast.child(target(
+        Some((label, _)) => toast.child(
             Button::new(label)
                 .variant(ButtonVariant::Ghost)
                 .control_size(ControlSize::Small)
                 .on_press(move |d: &mut Desk| d.take_offer_of(id))
                 .build(&t.kit)
                 .key(key("toast-offer")),
-        )),
+        ),
         None => toast,
     };
-    toast.child(target(
+    toast.child(
         rune_kit::IconButton::new(&icons::CLOSE)
             .variant(rune_kit::IconButtonVariant::Ghost)
             .control_size(ControlSize::Small)
@@ -245,7 +228,7 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
             .build(&t.kit)
             .key(key("toast-close"))
             .help("Dismiss"),
-    ))
+    )
 }
 
 /// Find is keyed under the stage so a live resize can move it without

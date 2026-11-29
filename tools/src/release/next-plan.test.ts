@@ -5,11 +5,11 @@ import { join } from "node:path";
 import { git } from "../lib/git.ts";
 import { needsBuild, reason } from "./next-plan.ts";
 
-test.each<[string, string[], boolean]>([
-  ["phux", ["packaging/pack-release.sh"], true],
-  ["phux", ["clients/rune/src/main.rs"], false],
-])("%s for %p rebuilds: %p", (product, paths, rebuild) => {
-  expect(reason(product as "phux", paths) !== undefined).toBe(rebuild);
+test.each<[string[], boolean]>([
+  [["packaging/pack-release.sh"], true],
+  [["clients/rune/src/main.rs"], false],
+])("phux for %p rebuilds: %p", (paths, rebuild) => {
+  expect(reason(paths) !== undefined).toBe(rebuild);
 });
 
 test("out-of-order main CI cannot move next backwards or onto divergent history", () => {
@@ -27,14 +27,14 @@ test("out-of-order main CI cannot move next backwards or onto divergent history"
     git(["add", "."], root);
     git(["commit", "--quiet", "-m", "fix: product"], root);
     const newer = git(["rev-parse", "HEAD"], root).trim();
-    expect(needsBuild("phux", base, newer, root)).toBe(true);
-    expect(needsBuild("phux", newer, base, root)).toBe(false);
-    expect(needsBuild("phux", newer, newer, root)).toBe(false);
+    expect(needsBuild(base, newer, root)).toBe(true);
+    expect(needsBuild(newer, base, root)).toBe(false);
+    expect(needsBuild(newer, newer, root)).toBe(false);
     git(["checkout", "--quiet", "-b", "other", base], root);
     git(["commit", "--quiet", "--allow-empty", "-m", "fix: other history"], root);
     const divergent = git(["rev-parse", "HEAD"], root).trim();
-    expect(needsBuild("phux", newer, divergent, root)).toBe(false);
-    expect(needsBuild("phux", "f".repeat(40), newer, root)).toBe(true);
+    expect(needsBuild(newer, divergent, root)).toBe(false);
+    expect(needsBuild("f".repeat(40), newer, root)).toBe(true);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

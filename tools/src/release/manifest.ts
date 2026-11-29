@@ -10,20 +10,12 @@ const DOWNLOAD = "https://github.com/no-phux/phux/releases/download";
 // `lts` names an explicitly promoted stable release (release-manifest lts).
 export const CHANNELS = ["stable", "next", "lts"] as const;
 export type Channel = (typeof CHANNELS)[number];
-// The CLI is the one product on the channels. The retired GPUI desktop
-// (last release desktop-v0.62.0) left them; an installed copy reads an absent
-// entry as "no update". Phux Rune publishes its own feed.
-export const PRODUCTS = ["phux"] as const;
-export type Product = (typeof PRODUCTS)[number];
 /** CLI releases remain Unix-only; Windows runs that CLI inside WSL. */
 export const TARGETS = [
   "aarch64-apple-darwin",
   "x86_64-unknown-linux-gnu",
   "aarch64-unknown-linux-gnu",
-];
-export function targets(_product: Product): string[] {
-  return TARGETS;
-}
+] as const;
 const FIXTURES = "packaging/release-manifest";
 
 // The POSIX installers parse the rendered file with awk, so values stay in
@@ -35,10 +27,6 @@ export const SHA = /^[0-9a-f]{40}$/;
 export const DIGEST = /^[0-9a-f]{64}$/;
 export const PROTOCOL = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 
-export function isProduct(value: string): value is Product {
-  return (PRODUCTS as readonly string[]).includes(value);
-}
-
 export function valid(pattern: RegExp, value: unknown, what: string): string {
   if (typeof value !== "string" || !pattern.test(value)) {
     throw new Failure(`${what} is not valid: ${JSON.stringify(value) ?? String(value)}`);
@@ -47,17 +35,16 @@ export function valid(pattern: RegExp, value: unknown, what: string): string {
 }
 
 /** The naming rule every client derives on its own (ADR-0176 decision 1). */
-export function assetName(_product: Product, channel: Channel, id: string, target: string): string {
+export function assetName(channel: Channel, id: string, target: string): string {
   const identity = channel === "next" ? `next.${id}` : `v${id}`;
   return `phux-${identity}-${target}.tar.gz`;
 }
 
 /**
- * One product's entry. `release`, `name` and `url` are derived, and current
+ * The CLI release entry. `release`, `name` and `url` are derived, and current
  * clients ignore them; v0.87.0 checks them (ADR-0176 decision 8).
  */
 export function entry(
-  product: Product,
   channel: Channel,
   version: string,
   sha: string,
@@ -65,30 +52,28 @@ export function entry(
   digests: Record<string, string>,
 ): Table {
   const given = Object.keys(digests);
-  const required = targets(product);
-  if (given.length !== required.length || !required.every((target) => target in digests)) {
-    throw new Failure(`${product} needs digests for exactly ${required.join(", ")}`);
+  if (given.length !== TARGETS.length || !TARGETS.every((target) => target in digests)) {
+    throw new Failure(`phux needs digests for exactly ${TARGETS.join(", ")}`);
   }
   const release = channel === "next" ? "next" : `v${version}`;
   const artifacts: Table = {};
-  for (const target of required) {
-    const name = assetName(product, channel, channel === "next" ? sha : version, target);
+  for (const target of TARGETS) {
+    const name = assetName(channel, channel === "next" ? sha : version, target);
     const sha256 = valid(DIGEST, digests[target], `${name} sha256`);
     artifacts[target] = { name, url: `${DOWNLOAD}/${release}/${name}`, sha256 };
   }
   return {
-    version: valid(VERSION, version, `${product} version`),
+    version: valid(VERSION, version, "phux version"),
     release,
-    sha: valid(SHA, sha, `${product} sha`),
-    protocol: valid(PROTOCOL, protocol, `${product} protocol`),
+    sha: valid(SHA, sha, "phux sha"),
+    protocol: valid(PROTOCOL, protocol, "phux protocol"),
     artifacts,
   };
 }
 
-export function manifest(channel: Channel, products: Table, generatedAt: string): Table {
-  const ordered: Table = {};
-  for (const name of PRODUCTS) if (name in products) ordered[name] = products[name];
-  return { schema_version: 1, channel, generated_at: generatedAt, products: ordered };
+export function manifest(channel: Channel, phux: Table, generatedAt: string): Table {
+  // Retired desktop clients interpret the absent entry as "no update". Rune has its own feed.
+  return { schema_version: 1, channel, generated_at: generatedAt, products: { phux } };
 }
 
 function checkRenderable(value: unknown, path: string): void {
@@ -115,28 +100,23 @@ export function now(): string {
 }
 
 /** The pre-manifest next pointer an older binary reads (ADR-0176 decision 8). */
-export function bridgeRecord(product: Product, sha: string, version: string): [string, string] {
-  const record: Table = { schema_version: 1, channel: "next", product, sha, version };
+export function bridgeRecord(sha: string, version: string): [string, string] {
+  const record: Table = { schema_version: 1, channel: "next", product: "phux", sha, version };
   record["published_at"] = now();
   return ["channel.json", `${JSON.stringify(record, null, 2)}\n`];
 }
 
 /** Placeholder single-hex-digit digests, wrapping after f. */
-function fakeDigests(first: number, product: Product): Record<string, string> {
+function fakeDigests(first: number): Record<string, string> {
   return Object.fromEntries(
-    targets(product).map((target, index) => [
-      target,
-      ((index + first) % 16).toString(16).repeat(64),
-    ]),
+    TARGETS.map((target, index) => [target, ((index + first) % 16).toString(16).repeat(64)]),
   );
 }
 
 export function fixture(channel: Channel): Table {
   return manifest(
     channel,
-    {
-      phux: entry("phux", channel, "9.8.7", "a".repeat(40), "0.9", fakeDigests(1, "phux")),
-    },
+    entry(channel, "9.8.7", "a".repeat(40), "0.9", fakeDigests(1)),
     "2026-01-01T00:00:00Z",
   );
 }

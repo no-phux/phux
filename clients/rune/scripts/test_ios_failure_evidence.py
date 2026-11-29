@@ -51,6 +51,8 @@ class FailureEvidenceFixture:
             (lane.documents / "rune-tree.json").write_bytes(tree)
         (lane.documents / "rune-input-gate.json").write_bytes(
             b'{"schema":1,"frame_shown":true,"input_ready":true}')
+        (lane.documents / "rune-probe-state.json").write_bytes(
+            b'{"schema":1,"composer_step":"receipt","send_queued":true,"composer_present":true}')
         (lane.documents / "qualification-connection.json").write_bytes(b"CREDENTIAL-SENTINEL")
         (lane.documents / "preferences.json").write_bytes(b"PRIVATE-PREFERENCES")
         (lane.documents / "unexpected.json").write_bytes(b"UNLISTED-SENTINEL")
@@ -142,6 +144,9 @@ class FailureEvidenceTests(FailureEvidenceFixture, unittest.TestCase):
                 self.assertEqual(lane.failure_evidence_receipt["status"], "UNVALIDATED")
                 self.assertTrue(lane.failure_evidence_receipt["quiescent"])
                 self.assert_private_allowlist(lane)
+                self.assertEqual(
+                    self.retained(lane, "rune-probe-state.json", prefix).read_bytes(),
+                    b'{"schema":1,"composer_step":"receipt","send_queued":true,"composer_present":true}')
 
     def test_actual_scene_callers_recover_late_bytes_without_accepting_them(self):
         for prefix in ("", "resume-"):

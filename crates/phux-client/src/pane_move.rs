@@ -18,7 +18,7 @@ use thiserror::Error;
 
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
-use crate::layout::{ArrangementDoc, LayoutNode, SplitDir, leaves};
+use crate::layout::{ArrangementDoc, LayoutNode, SplitDir};
 use crate::layout_ops::{
     DEFAULT_LAYOUT_GROUP_ID, LayoutMutation, LayoutOps, LayoutOpsError, validate_projection_key,
 };
@@ -156,15 +156,18 @@ pub async fn move_pane(
     if source_session == destination_session {
         let key = resolve_single_session_projection(projection, source_session)?;
         let mut layout = layout_ops(conn, source_session, key, 2)?;
-        let workspace = layout
+        let mut workspace = layout
             .mutate(LayoutMutation::Move {
-                source,
+                source: source.clone(),
                 target,
                 dir,
                 ratio,
             })
             .await?;
         drop(layout);
+        // The client that initiated the move keeps showing its selected tab.
+        // Apply that choice after publishing the shared layout.
+        workspace.show_tab(&source);
         return Ok(PaneMoveOutcome {
             destination_session_name,
             destination_workspace: workspace,
@@ -514,7 +517,7 @@ async fn close_source_leaf(
         })
         .await?;
     drop(layout);
-    if workspace_contains(&workspace, &plan.source) {
+    if workspace.group_of(&plan.source).is_some() {
         Err(LayoutOpsError::Refused(
             "a concurrent writer restored the source leaf, or the close write exceeded \
              limits.metadata-value-bytes and was silently dropped (SET_METADATA has no reply \
@@ -543,14 +546,6 @@ fn sibling_in_session(snapshot: &SessionSnapshot, source: &ResourceId) -> Option
         .map(|resource| resource.id.clone())
 }
 
-fn workspace_contains(workspace: &ArrangementDoc, terminal: &ResourceId) -> bool {
-    workspace
-        .groups
-        .iter()
-        .filter_map(|window| window.state.tree.as_ref())
-        .any(|tree| leaves(tree).contains(terminal))
-}
-
 fn workspace_has_placement(
     workspace: &ArrangementDoc,
     target: &ResourceId,
@@ -558,6 +553,9 @@ fn workspace_has_placement(
     dir: SplitDir,
     ratio: f32,
 ) -> bool {
+    let target = workspace
+        .slot_of(target)
+        .map_or(target, |slot| slot.showing());
     workspace
         .groups
         .iter()
@@ -593,12 +591,14 @@ fn tree_has_placement(
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
+    mod slot_tests;
+
     use phux_protocol::ids::WindowId;
     use phux_protocol::wire::frame::{ErrorCode, FrameKind};
     use phux_protocol::wire::info::{ResourceInfo, SessionInfo, WindowInfo};
 
     use super::*;
-    use crate::layout::{Group, LayoutState};
+    use crate::layout::{Group, LayoutState, leaves};
     use crate::testkit::{ScriptSpec, connect_one, serve_one};
 
     fn tid(id: u32) -> ResourceId {
@@ -703,40 +703,6 @@ mod tests {
                 _ => None,
             })
             .collect()
-    }
-
-    #[tokio::test]
-    async fn same_session_move_changes_layout_without_recreating_the_terminal() {
-        let session = SessionId::new(1);
-        let window = WindowId::new(10);
-        let snapshot = SessionSnapshot::new(session, window, tid(1))
-            .with_sessions(vec![SessionInfo::new(session, "work")])
-            .with_windows(vec![WindowInfo::new(window, session, "main")])
-            .with_resources(vec![
-                ResourceInfo::new(tid(1), window, 80, 24),
-                ResourceInfo::new(tid(2), window, 80, 24),
-                ResourceInfo::new(tid(3), window, 80, 24),
-            ]);
-        let initial = workspace("main", split(1, 2), 2);
-        let key = "app.layout/v1/1".to_owned();
-        let spec = ScriptSpec::new().state(snapshot).stored_metadata(
-            Scope::Group(DEFAULT_LAYOUT_GROUP_ID),
-            &key,
-            initial.encode_cbor().unwrap(),
-        );
-        let (_dir, mut conn, server) = connect_one(spec).await;
-
-        let outcome = move_pane(&mut conn, tid(1), tid(2), SplitDir::Vertical, 0.6, &[key])
-            .await
-            .unwrap();
-        assert!(!outcome.cross_session);
-        assert_eq!(
-            outcome.destination_workspace.groups[0].state.focus,
-            Some(tid(1)),
-            "focus follows the moved Terminal identity"
-        );
-        drop(conn);
-        assert!(spawned_or_moved(&server.await.unwrap()).is_empty());
     }
 
     #[tokio::test]

@@ -41,6 +41,9 @@ pub use org::OrgFixture;
 mod reply;
 mod spec;
 
+#[cfg(test)]
+mod reply_correlation;
+
 pub use spec::baseline_features;
 
 use reply::reference_reply;

@@ -16,6 +16,7 @@
 use std::path::{Path, PathBuf};
 
 pub use phux_config::instance::server_log_path;
+use phux_plugin::startup_log::generation_path;
 /// Re-exported so binaries can hold it without depending on
 /// `tracing-appender`; dropping it stops the non-blocking writer.
 pub use tracing_appender::non_blocking::WorkerGuard;
@@ -85,10 +86,43 @@ where
 }
 
 mod rotation;
+use rotation::rotate_server_log_if_needed;
 pub use rotation::run_log_rotation_task;
-use rotation::{LOG_ROTATE_MAX_GENERATIONS, LOG_ROTATE_THRESHOLD_BYTES, rotate_log};
-#[cfg(test)]
-use rotation::{generation_path, rotate_server_log_if_needed};
+
+/// Roll `path` aside at or above `threshold`, keeping up to `max_generations`
+/// generations. Copy the live file to `.1` and let the caller harden the copy
+/// before truncating the live file in place. Truncating keeps existing writers
+/// and `tail -f` readers on the same inode. Returns whether it rotated.
+pub(crate) fn rotate_log(
+    path: &Path,
+    threshold: u64,
+    max_generations: usize,
+    harden_copy: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> std::io::Result<bool> {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return Ok(false);
+    };
+    if meta.len() < threshold {
+        return Ok(false);
+    }
+    // Shift highest first, overwriting the oldest generation.
+    for n in (1..max_generations).rev() {
+        let from = generation_path(path, n);
+        if from.exists() {
+            std::fs::rename(from, generation_path(path, n + 1))?;
+        }
+    }
+    if max_generations > 0 {
+        let gen1 = generation_path(path, 1);
+        std::fs::copy(path, &gen1)?;
+        harden_copy(&gen1)?;
+    }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .open(path)?;
+    Ok(true)
+}
 
 /// A non-blocking appender at `path` (parent made), plus its
 /// [`WorkerGuard`]. Rotates at open.
@@ -98,7 +132,7 @@ fn file_writer(
     if let Some(parent) = path.parent() {
         crate::owner_dir::create(parent)?;
     }
-    let _ = rotate_log(path, LOG_ROTATE_THRESHOLD_BYTES, LOG_ROTATE_MAX_GENERATIONS);
+    let _ = rotate_server_log_if_needed(path);
     Ok(tracing_appender::non_blocking(appender(path)?))
 }
 
@@ -305,6 +339,7 @@ fn append_panic_record_synchronously(
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "tests")]
 mod tests {
+    use super::rotation::LOG_ROTATE_THRESHOLD_BYTES;
     use super::*;
 
     /// Run `f` with `key` set (or removed), then restore it. Process-global
@@ -422,8 +457,7 @@ mod tests {
     }
 
     /// Below the threshold nothing moves; above it `.1` gets the content at
-    /// 0o600 and the live file is truncated in place (keeping its mode), so a `tail -f` reader
-    /// keeps its inode.
+    /// 0o600 and the live file keeps its mode and inode for `tail -f`.
     #[test]
     fn rotate_log_copies_to_generation_one_and_truncates_in_place() {
         use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
@@ -431,18 +465,18 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let path = dir.path().join("server.log");
         std::fs::write(&path, b"pre-rotation\n").expect("seed");
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).expect("chmod");
-        assert!(!rotate_log(&path, 1024, 4).expect("rotate check"));
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+        assert!(!rotate_log(&path, 1024, 4, harden_log_sink).expect("rotate check"));
         assert!(!generation_path(&path, 1).exists());
         assert_eq!(read(&path), "pre-rotation\n");
 
         let reader = std::fs::File::open(&path).expect("open before rotation");
         let inode = reader.metadata().expect("metadata").ino();
-        assert!(rotate_log(&path, 4, 4).expect("rotate"));
+        assert!(rotate_log(&path, 4, 4, harden_log_sink).expect("rotate"));
         assert_eq!(std::fs::metadata(&path).expect("metadata").ino(), inode);
         assert_eq!(read(&path), "");
         assert_eq!(read(&generation_path(&path, 1)), "pre-rotation\n");
-        assert_eq!(mode(&path), 0o600);
+        assert_eq!(mode(&path), 0o644);
         assert_eq!(mode(&generation_path(&path, 1)), 0o600);
     }
 
@@ -455,7 +489,7 @@ mod tests {
         std::fs::write(&gen1, b"one\n").expect("seed .1");
         std::fs::write(&gen2, b"two\n").expect("seed .2");
 
-        assert!(rotate_log(&path, 1, 2).expect("rotate"));
+        assert!(rotate_log(&path, 1, 2, harden_log_sink).expect("rotate"));
         assert_eq!(
             (read(&gen1), read(&gen2)),
             ("live\n".into(), "one\n".into())

@@ -9,11 +9,10 @@
 //! canvas, the stations, pass, chefs, air and night in another, then the
 //! line signs, the neon, name pills, the chefs' press targets and the readout.
 
-use crate::ui::Paint;
 use rune::{Cx, El, TextStyle, canvas, el, row, text};
 
 use super::Tokens;
-use super::playground::hud::{self, Picked, Readout};
+use super::playground::hud::{FleetHud, Picked, hit_target};
 use super::playground::labels::{self, Label, pill};
 use super::playground::pen::{Pen, rgba};
 use crate::creature;
@@ -29,34 +28,17 @@ use chef::{AMBER, MINT, pool};
 /// The night's darkness is worked out on a grid this many points across.
 const CELL: f32 = 4.0;
 
-pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
-    let t = p;
-    desk.kitchen
-        .night
-        .set(p.roles.layer.ground.paint().luminance() < 0.5);
-    desk.kitchen.still.set(cx.is_reduced_motion());
+pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
     let k = &desk.kitchen.scene;
-    let count = |m: Mood| k.chefs.iter().filter(|c| c.who.mood == m).count();
-    let waiting = count(Mood::Waiting);
-    let summary = format!(
-        "Kitchen with {} agents on {} hosts: {} working, {waiting} need you, {} done, {} idle",
-        k.chefs.len(),
+    let hud = FleetHud::new(
+        "kitchen",
+        "Kitchen",
         k.lines.len(),
-        count(Mood::Working),
-        count(Mood::Done),
-        count(Mood::Idle),
+        k.chefs.iter().map(|c| c.who.mood),
     );
-    let root = el()
-        .key("kitchen")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .fill(p.roles.layer.ground.paint())
-        .modal(false, Desk::close_kitchen)
-        .label(summary)
-        .on_layout(|desk: &mut Desk, rect| desk.kitchen_laid_out(rect[2], rect[3]));
+    let root = hud.root(&desk.kitchen, t, cx);
     if k.lines.is_empty() {
-        return root.child(foot(k, waiting, t));
+        return root.child(foot(k, &hud, t));
     }
     let room = {
         let mut cache = desk.kitchen.backdrop.room.borrow_mut();
@@ -81,15 +63,13 @@ pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
         let (at, r) = k.hit(c);
         let rad = r.max(10.0) + 8.0;
         let host = &k.line_of(c).host;
-        let (press, hover) = (c.who.id.clone(), c.who.id.clone());
-        el().key(format!("kitchen-chef-{:?}", c.who.id))
-            .absolute(at[0] - rad, at[1] - rad)
-            .size(2.0 * rad, 2.0 * rad)
-            .radius(rad)
-            .cursor(rune::Cursor::Pointer)
-            .label(format!("{}, {}, {host}", c.who.name, c.who.mood.word()))
-            .on_press(move |desk: &mut Desk| desk.kitchen_press(press.clone()))
-            .on_hover_change(move |desk: &mut Desk, on, _| desk.kitchen_hover(hover.clone(), on))
+        hit_target::<Kitchen>(
+            &c.who.id,
+            format!("kitchen-chef-{:?}", c.who.id),
+            at,
+            rad,
+            format!("{}, {}, {host}", c.who.name, c.who.mood.word()),
+        )
     });
     root.child(
         canvas(room)
@@ -104,7 +84,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
             .absolute(0.0, 0.0)
             .w_full()
             .h_full()
-            .on_press(Desk::kitchen_deselect),
+            .on_press(Desk::scene_deselect::<Kitchen>),
     )
     .children(dark)
     .child(
@@ -123,7 +103,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
     .child(neon(k))
     .children(pills(k, t))
     .children(targets)
-    .child(foot(k, waiting, t))
+    .child(foot(k, &hud, t))
 }
 
 /// Everything that moves, in the prototype's order.
@@ -367,10 +347,7 @@ fn pills(k: &Kitchen, t: &Tokens) -> Vec<El> {
 }
 
 /// The readout's counts and the picked chef's card.
-fn foot(k: &Kitchen, waiting: usize, t: &Tokens) -> El {
-    let working = (k.chefs.iter())
-        .filter(|c| c.who.mood == Mood::Working)
-        .count();
+fn foot(k: &Kitchen, hud: &FleetHud, t: &Tokens) -> El {
     let picked = k.selected_chef().map(|c| Picked {
         name: c.who.name.clone(),
         mood: c.who.mood,
@@ -379,20 +356,6 @@ fn foot(k: &Kitchen, waiting: usize, t: &Tokens) -> El {
             Some(w) => format!("Rank: {} · Work: {}", RANK[c.tier], creature::work_line(&w)),
             None => format!("Rank: {}", RANK[c.tier]),
         }),
-        open: Desk::open_chef,
     });
-    hud::readout(
-        t,
-        Readout {
-            key: "kitchen",
-            h: k.h,
-            hosts: k.lines.len(),
-            agents: k.chefs.len(),
-            working,
-            waiting,
-            next: Desk::kitchen_next_waiting,
-            close: Desk::close_kitchen,
-            picked,
-        },
-    )
+    hud.readout::<Kitchen>(t, k.h, picked)
 }

@@ -68,10 +68,10 @@ impl Desk {
 
     /// Take down the held link question, declining it. False when none is.
     pub(super) fn decline_open_url(&mut self) -> bool {
-        if !matches!(self.pending, Some(Pending::OpenUrl(_))) {
-            return false;
-        }
-        let Some(Pending::OpenUrl(asked)) = self.pending.take() else {
+        let Some(Pending::OpenUrl(asked)) = self
+            .pending
+            .take_if(|pending| matches!(pending, Pending::OpenUrl(_)))
+        else {
             return false;
         };
         self.connection.resources.link_declined = Some(Instant::now());

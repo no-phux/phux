@@ -26,6 +26,8 @@ use super::ctx::*;
 use super::dispatch::*;
 use super::test_support::*;
 
+mod mouse_geometry;
+
 // Keep the test namespace and snapshot identity while grouping by responsibility.
 include!("tests_events/overlays.rs");
 include!("tests_events/sidebar.rs");

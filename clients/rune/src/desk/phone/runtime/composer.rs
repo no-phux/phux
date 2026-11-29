@@ -5,9 +5,12 @@ use phux_client_runtime::control::DeliveryOutcome;
 use phux_protocol::input::{InputEvent, paste::PasteTrust};
 use phux_protocol::wire::frame::Command;
 
+mod toasts;
+mod visual;
+
 fn phone(size: (f32, f32), light: bool) -> (std::sync::Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = crate::test_support::input_fixture_showing(
-        "\x1b[36m~\r\n❯ \x1b[0mgit status --short\r\n M clients/rune/src/ui/phone.rs\r\n\r\n\x1b[36m❯ \x1b[0m",
+        "\x1b[2J\x1b[H\x1b[36m~\r\n❯ \x1b[0mgit status --short\r\n M clients/rune/src/ui/phone.rs\r\n\r\n\x1b[36m❯ \x1b[0m",
     );
     rt.set_viewport(size, 2.0);
     rt.set_system_reduced_motion(true);
@@ -78,6 +81,7 @@ fn composer_toggle_reclaims_terminal_space_and_restores_the_hidden_keyboard() {
     assert_eq!(element(&rt, "phone-stage").rect, stage);
     let raw = bridge.snapshot(&rt);
     assert_eq!(raw.kind, "terminal");
+    assert!(crate::mobile::report(&rt, 1, "")["composer"].is_null());
     assert!(!raw.wanted);
 
     press_host_button(&mut rt, "phone-compose");
@@ -95,6 +99,10 @@ fn staged_input_only_reaches_its_pane_on_send_and_survives_refusal() {
     assert_eq!(bridge.snapshot(&rt).text, "printf 'hello 🦊'");
     no_terminal_input(&client);
     press_host_button(&mut rt, "phone-compose-send");
+    assert_eq!(
+        crate::mobile::report(&rt, 1, "")["composer"],
+        serde_json::json!({"pending": true, "draft_empty": false})
+    );
     let owner = rt.state.composer_owner().unwrap();
     let id = rt
         .state
@@ -237,4 +245,54 @@ fn an_empty_composer_is_one_row() {
     let inset = phux_design::tokens::SPACE.s0_5;
     assert!(card[3] <= 44.0 + 2.0 * inset + 0.5, "{card:?}");
     assert!((send[1] + send[3] - (card[1] + card[3] - inset)).abs() < 0.5);
+}
+
+#[test]
+fn pending_composer_feedback_keeps_a_newer_draft_after_the_old_receipt() {
+    let (client, mut rt) = phone((320.0, 340.0), false);
+    let mut bridge = Bridge::default();
+    press_host_button(&mut rt, "phone-compose");
+    write(&mut bridge, &mut rt, "First draft");
+    let target = element(&rt, "phone-compose-send").rect;
+    assert!(rt.find("phone-compose-progress").is_none());
+    press_host_button(&mut rt, "phone-compose-send");
+    assert!(rt.find("phone-compose-progress").is_some());
+    assert_eq!(element(&rt, "phone-compose-send").rect, target);
+    assert_eq!(
+        element(&rt, "phone-compose-send").label.as_deref(),
+        Some("Sending draft")
+    );
+    assert!(
+        !rt.accessibility_json()
+            .to_string()
+            .contains("phone-compose-progress")
+    );
+    let owner = rt.state.composer_owner().unwrap();
+    let delivery = rt
+        .state
+        .composer_draft(&owner)
+        .unwrap()
+        .sending
+        .as_ref()
+        .unwrap()
+        .0;
+    let _ = client.take_outbound();
+    write(&mut bridge, &mut rt, "A newer draft");
+    assert!(rt.find("phone-compose-progress").is_some());
+    assert!(!client.take_outbound().iter().any(|bytes| matches!(
+        FrameKind::decode(bytes).unwrap().0,
+        FrameKind::Command {
+            command: Command::ApplyInput { .. },
+            ..
+        } | FrameKind::InputKey { .. }
+            | FrameKind::InputPaste { .. }
+    )));
+    rt.update(|d, _| assert!(d.composer_delivered(delivery, DeliveryOutcome::Delivered, "")));
+    settle(&mut rt);
+    assert_eq!(bridge.snapshot(&rt).text, "A newer draft");
+    assert!(rt.find("phone-compose-progress").is_none());
+    assert_eq!(
+        crate::mobile::report(&rt, 1, "")["composer"],
+        serde_json::json!({"pending": false, "draft_empty": false})
+    );
 }

@@ -70,7 +70,7 @@ pub mod reef;
 mod reorder;
 pub mod resources;
 pub(crate) mod reveal;
-mod scene_host;
+pub(crate) mod scene_host;
 mod screenshot;
 mod seen;
 mod sessions;
