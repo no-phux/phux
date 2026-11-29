@@ -31,7 +31,6 @@ pub(crate) async fn stage_session(
         out_tx: capture.out_tx,
         live_gate_rx: capture.live_gate.clone(),
         client_id: capture.client_id,
-        wire_client_id: crate::runtime::wire_client(capture.client_id),
         client_caps: capture.client_caps,
         stream_id: capture.stream_id,
         bootstrap_id: capture.bootstrap_id,

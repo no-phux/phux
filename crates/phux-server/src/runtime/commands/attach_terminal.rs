@@ -305,16 +305,3 @@ pub(super) fn refuse_invalid_role_policy(command: &Command) -> Option<CommandRes
             .to_owned(),
     })
 }
-
-/// Whether a negotiated bootstrap profile streams the official progressive
-/// libghostty snapshot rather than a synthesized VT bootstrap.
-pub(in crate::runtime) const fn native_checkpoint_profile(
-    profile: phux_protocol::caps::BootstrapStreamProfile,
-) -> bool {
-    matches!(
-        profile,
-        phux_protocol::caps::BootstrapStreamProfile::NativeState {
-            codec: phux_protocol::caps::EngineCodec::LibghosttySnapshotV1
-        }
-    )
-}

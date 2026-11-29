@@ -134,48 +134,34 @@ impl OutputPumpContext {
             PumpFault::PublicationNotActivated
         })?;
         let capture = async {
-            let (reply, receive) = oneshot::channel();
-            snapshot
-                .send(SnapshotRequest {
-                    scrollback: None,
-                    image_protocols: self.client_caps.image_protocols,
-                    max_bytes: bootstrap_source_ceiling(
-                        &self.terminal.presentation,
-                        MAX_STAGED_BOOTSTRAP_BYTES,
-                        self.client_caps,
-                    ),
-                    max_frames: MAX_STAGED_BOOTSTRAP_FRAMES - 1,
-                    chunk_bytes: self.limits.max_chunk_bytes() as usize,
-                    reply,
-                })
-                .await
-                .map_err(|_| {
-                    super::bootstrap::publication_phase(
-                        "final_synthesized_capture",
-                        "actor_unsent",
-                    );
-                    PumpFault::PaneGone
-                })?;
-            receive
-                .await
-                .map_err(|_| {
-                    super::bootstrap::publication_phase(
-                        "final_synthesized_capture",
-                        "actor_dropped",
-                    );
-                    PumpFault::PaneGone
-                })?
-                .map_err(|_| {
-                    super::bootstrap::publication_phase("final_synthesized_capture", "refused");
-                    PumpFault::PublicationNotActivated
-                })
+            SnapshotOptions {
+                scrollback: None,
+                image_protocols: self.client_caps.image_protocols,
+                max_bytes: bootstrap_source_ceiling(
+                    &self.terminal.presentation,
+                    MAX_STAGED_BOOTSTRAP_BYTES,
+                    self.client_caps,
+                ),
+                max_frames: MAX_STAGED_BOOTSTRAP_FRAMES - 1,
+                chunk_bytes: self.limits.max_chunk_bytes() as usize,
+            }
+            .request(snapshot)
+            .await
         };
         let (snapshot, base_seq) = tokio::time::timeout(FINAL_CAPTURE_WAIT, capture)
             .await
             .map_err(|_| {
                 super::bootstrap::publication_phase("final_synthesized_capture", "deadline");
                 PumpFault::PublicationNotActivated
-            })??;
+            })?
+            .map_err(|failure| {
+                failure.trace("final_synthesized_capture");
+                if failure.actor_gone() {
+                    PumpFault::PaneGone
+                } else {
+                    PumpFault::PublicationNotActivated
+                }
+            })?;
         let resync = PaneResync {
             cols: snapshot.cols,
             rows: snapshot.rows,
@@ -198,16 +184,14 @@ impl OutputPumpContext {
         output_rx: &mut tokio::sync::broadcast::Receiver<ResourceOutput>,
     ) -> Result<bool, PumpFault> {
         let bootstrap_id = next_bootstrap_id(generation.bootstrap_id());
-        let capture = request_native_checkpoint(&self.terminal, |reply| {
-            phux_terminal_api::actor::NativeBootstrapRequest::full_budget(
-                self.client_id.0,
-                self.wire_terminal_id.clone(),
-                self.stream_id,
-                bootstrap_id,
-                self.limits,
-                reply,
-            )
-        });
+        let capture = request_full_native_checkpoint(
+            &self.terminal,
+            self.client_id,
+            &self.wire_terminal_id,
+            self.stream_id,
+            bootstrap_id,
+            self.limits,
+        );
         let reply = tokio::time::timeout(FINAL_CAPTURE_WAIT, capture)
             .await
             .map_err(|_| {
@@ -329,28 +313,24 @@ impl OutputPumpContext {
             let Some(snapshot) = self.snapshot.as_ref() else {
                 return ControlFlow::Break(Some(PumpFault::PublicationNotActivated));
             };
-            let (reply, receive) = oneshot::channel();
-            if snapshot
-                .send(SnapshotRequest {
-                    scrollback: Some(phux_terminal_api::actor::DEFAULT_REPLAY_SCROLLBACK_LINES),
-                    image_protocols: self.client_caps.image_protocols,
-                    max_bytes: bootstrap_source_ceiling(
-                        &self.terminal.presentation,
-                        MAX_STAGED_BOOTSTRAP_BYTES,
-                        self.client_caps,
-                    )
-                    .min(32 * 1024 * 1024),
-                    max_frames: MAX_STAGED_BOOTSTRAP_FRAMES - 1,
-                    chunk_bytes: self.limits.max_chunk_bytes() as usize,
-                    reply,
-                })
-                .await
-                .is_err()
-            {
-                return ControlFlow::Break(Some(PumpFault::PaneGone));
-            }
-            let Ok(Ok((snapshot, base_seq))) = receive.await else {
-                return ControlFlow::Break(Some(PumpFault::PublicationNotActivated));
+            let options = SnapshotOptions {
+                scrollback: Some(phux_terminal_api::actor::DEFAULT_REPLAY_SCROLLBACK_LINES),
+                image_protocols: self.client_caps.image_protocols,
+                max_bytes: bootstrap_source_ceiling(
+                    &self.terminal.presentation,
+                    MAX_STAGED_BOOTSTRAP_BYTES,
+                    self.client_caps,
+                )
+                .min(32 * 1024 * 1024),
+                max_frames: MAX_STAGED_BOOTSTRAP_FRAMES - 1,
+                chunk_bytes: self.limits.max_chunk_bytes() as usize,
+            };
+            let (snapshot, base_seq) = match options.request(snapshot).await {
+                Ok(capture) => capture,
+                Err(ActorRequestFailure::Unsent) => {
+                    return ControlFlow::Break(Some(PumpFault::PaneGone));
+                }
+                Err(_) => return ControlFlow::Break(Some(PumpFault::PublicationNotActivated)),
             };
             let bytes = if snapshot.scrollback.is_empty() {
                 snapshot.bytes

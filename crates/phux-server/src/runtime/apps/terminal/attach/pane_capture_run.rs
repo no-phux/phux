@@ -81,43 +81,28 @@ impl PaneCaptureContext<'_> {
     /// Ask one pane's actor for a bounded synthesized snapshot and the actor
     /// cut it was taken at.
     async fn request_pane_snapshot(
-        &self,
         terminal: &phux_terminal_api::actor::TerminalHandle,
         terminal_id: ResourceId,
-        max_bytes: usize,
-        max_frames: usize,
+        snapshot: SnapshotOptions,
     ) -> Result<(phux_terminal_api::grid::SnapshotBytes, u64), CaptureFailure> {
-        let (reply_tx, reply_rx) = oneshot::channel();
-        if terminal
-            .snapshot
-            .send(SnapshotRequest {
-                scrollback: self.scrollback,
-                image_protocols: self.client_caps.image_protocols,
-                max_bytes,
-                max_frames,
-                chunk_bytes: self.chunk_bytes,
-                reply: reply_tx,
-            })
-            .await
-            .is_err()
-        {
-            warn!(
-                ?terminal_id,
-                "pane actor dropped before synthesized bootstrap"
-            );
-            return Err(CaptureFailure::Closed(
-                "pane actor dropped synthesized bootstrap request".to_owned(),
-            ));
-        }
-        match reply_rx.await {
-            Ok(Ok(reply)) => Ok(reply),
-            Ok(Err(error)) => {
+        match snapshot.request(&terminal.snapshot).await {
+            Ok(reply) => Ok(reply),
+            Err(ActorRequestFailure::Unsent) => {
+                warn!(
+                    ?terminal_id,
+                    "pane actor dropped before synthesized bootstrap"
+                );
+                Err(CaptureFailure::Closed(
+                    "pane actor dropped synthesized bootstrap request".to_owned(),
+                ))
+            }
+            Err(ActorRequestFailure::Refused(error)) => {
                 warn!(?terminal_id, %error, "bounded snapshot synthesis failed");
                 Err(CaptureFailure::Failed(
                     "synthesized bootstrap source limit exceeded".to_owned(),
                 ))
             }
-            Err(_) => {
+            Err(ActorRequestFailure::Dropped) => {
                 warn!(
                     ?terminal_id,
                     "pane actor dropped synthesized snapshot reply"
@@ -143,36 +128,40 @@ impl PaneCaptureContext<'_> {
             .terminal()
             .map_err(|error| error.to_string())?
             .clone();
-        let synthesized_source_max = bootstrap_source_ceiling(
-            &terminal.presentation,
-            staging.budget.remaining_bytes(),
-            self.client_caps,
-        );
         let wire_terminal_id = pane.wire_terminal_id;
-        let mut registration = self
-            .register_consumer(
-                &handle,
-                &wire_terminal_id,
-                terminal_id,
-                synthesized_source_max,
-                staging.budget.remaining_frames(),
-            )
-            .await;
-        self.check_registration(terminal_id, &registration)?;
-        if let Some(guard) = registration.guard.take() {
-            staging
-                .publication
-                .registrations
-                .try_reserve(1)
-                .map_err(|_| "host allocation failed".to_owned())?;
-            staging.publication.registrations.push(guard);
-        }
+        let stream = TerminalStream {
+            terminal: &terminal,
+            wire: &wire_terminal_id,
+            out_tx: self.out_tx,
+            client: self.client_id,
+            stream: self.stream_id,
+            caps: self.client_caps,
+            profile: self.profile,
+            limits: self.limits,
+        };
+        let snapshot = SnapshotOptions {
+            scrollback: self.scrollback,
+            image_protocols: self.client_caps.image_protocols,
+            max_bytes: bootstrap_source_ceiling(
+                &terminal.presentation,
+                staging.budget.remaining_bytes(),
+                self.client_caps,
+            ),
+            max_frames: staging.budget.remaining_frames(),
+            chunk_bytes: self.chunk_bytes,
+        };
+        let registration = self
+            .register_consumer(&stream, staging, terminal_id, snapshot)
+            .await?;
         // A tick-managed consumer's deltas come from the actor, in its own
         // sequence space: a broadcast pump beside it would double-emit.
-        if !registration.tick_managed {
-            self.spawn_pane_pump(staging, terminal_id, &wire_terminal_id, &handle, &terminal)?;
+        if !registration
+            .as_ref()
+            .is_some_and(|outcome| outcome.tick_managed)
+        {
+            self.spawn_pane_pump(staging, terminal_id, &handle, stream)?;
         }
-        if let Some(state_sync) = registration.state_sync_bootstrap {
+        if let Some(state_sync) = registration.and_then(|outcome| outcome.state_sync_bootstrap) {
             return Ok(self.stage_synthesized_frames(
                 &terminal.presentation,
                 staging,
@@ -187,14 +176,7 @@ impl PaneCaptureContext<'_> {
                 .stage_native_bootstrap(staging, terminal_id, &wire_terminal_id, &terminal)
                 .await;
         }
-        let (snapshot, cut) = self
-            .request_pane_snapshot(
-                &terminal,
-                terminal_id,
-                synthesized_source_max,
-                staging.budget.remaining_frames(),
-            )
-            .await?;
+        let (snapshot, cut) = Self::request_pane_snapshot(&terminal, terminal_id, snapshot).await?;
         self.stage_synthesized_frames(
             &terminal.presentation,
             staging,
@@ -212,25 +194,5 @@ impl PaneCaptureContext<'_> {
             gate.cut = Some(cut);
         }
         Ok(())
-    }
-
-    fn check_registration(
-        &self,
-        terminal_id: ResourceId,
-        registration: &ConsumerRegistration,
-    ) -> Result<(), CaptureFailure> {
-        if !self.wants_state_sync() || registration.registered {
-            return Ok(());
-        }
-        warn!(
-            ?terminal_id,
-            "state-sync registration failed before aggregate attach publication"
-        );
-        let reason = "state-sync consumer registration failed".to_owned();
-        Err(if registration.actor_gone {
-            CaptureFailure::Closed(reason)
-        } else {
-            CaptureFailure::Failed(reason)
-        })
     }
 }

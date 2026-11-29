@@ -5,7 +5,7 @@
 )]
 
 use super::*;
-use phux_terminal_api::actor::TerminalResource as _;
+use phux_terminal_api::actor::{ConsumerAttachOutcome, ConsumerRegistrationGuard};
 
 /// The negotiated shape shared by every pane capture in one ATTACH.
 pub(super) struct PaneCaptureContext<'a> {
@@ -14,7 +14,6 @@ pub(super) struct PaneCaptureContext<'a> {
     /// Released once the aggregate publication is on the wire.
     pub(super) live_gate_rx: tokio::sync::watch::Receiver<bool>,
     pub(in crate::runtime) client_id: ClientId,
-    pub(super) wire_client_id: phux_protocol::ids::ClientId,
     pub(in crate::runtime) client_caps: ClientCapabilities,
     pub(super) stream_id: StreamId,
     pub(super) bootstrap_id: BootstrapId,
@@ -26,107 +25,66 @@ pub(super) struct PaneCaptureContext<'a> {
 }
 
 impl PaneCaptureContext<'_> {
-    /// Did this client negotiate state-sync output?
-    pub(super) const fn wants_state_sync(&self) -> bool {
-        matches!(
-            self.client_caps.output_mode,
-            phux_protocol::caps::OutputMode::StateSync
-        )
-    }
-
     /// Register the per-consumer state-sync entry (ADR-0018) before the
     /// snapshot, so its cache is primed against the same state. When the
     /// actor tick-manages the consumer, its tick is the sole emitter and the
     /// broadcast pump must be suppressed (two `seq` streams on one mailbox
-    /// leave a gap). Any failure falls back to the broadcast path.
+    /// leave a gap). Raw clients can still bootstrap without a registration.
     pub(super) async fn register_consumer(
         &self,
-        handle: &ResourceHandle,
-        wire_terminal_id: &phux_protocol::ids::ResourceId,
+        stream: &TerminalStream<'_>,
+        staging: &mut AttachStaging,
         terminal_id: ResourceId,
-        bootstrap_max_bytes: usize,
-        bootstrap_max_frames: usize,
-    ) -> ConsumerRegistration {
-        let Some(wire_id) = wire_terminal_id.local_id() else {
-            return ConsumerRegistration::default();
+        snapshot: SnapshotOptions,
+    ) -> Result<Option<ConsumerAttachOutcome>, CaptureFailure> {
+        let Some(wire_id) = stream.wire.local_id() else {
+            return registration_failed(stream, terminal_id, false);
         };
-        let Ok(terminal) = handle.terminal() else {
-            return ConsumerRegistration::default();
-        };
-        let registration =
-            phux_terminal_api::actor::ConsumerRegistrationGuard::new(&self.lease.cancellation);
-        let (attach_reply_tx, attach_reply_rx) = oneshot::channel();
-        if terminal
-            .consumer_attach
-            .send(ConsumerAttachRequest {
-                client_id: self.wire_client_id,
-                outbound: self.out_tx.clone(),
-                wire_terminal_id: wire_id,
-                stream_id: self.stream_id,
-                bootstrap_id: self.bootstrap_id,
-                cancellation: registration.cancellation(),
-                wants_state_sync: self.wants_state_sync(),
-                state_sync_scrollback: self.scrollback,
-                image_protocols: self.client_caps.image_protocols,
-                bootstrap_max_bytes,
-                bootstrap_max_frames,
-                bootstrap_chunk_bytes: self.chunk_bytes,
-                // A direct consumer's transport is reliable and ordered.
-                live_gate: self.live_gate_rx.clone(),
-                loss_tolerant: false,
-                reply: attach_reply_tx,
-            })
+        let guard = ConsumerRegistrationGuard::new(&self.lease.cancellation);
+        let outcome = match stream
+            .register_consumer(
+                wire_id,
+                self.bootstrap_id,
+                self.live_gate_rx.clone(),
+                &guard,
+                snapshot,
+            )
             .await
-            .is_err()
         {
-            warn!(
-                ?terminal_id,
-                "per-consumer state-sync register: actor mailbox closed",
-            );
-            return ConsumerRegistration {
-                actor_gone: true,
-                guard: Some(registration),
-                ..ConsumerRegistration::default()
-            };
-        }
-        match attach_reply_rx.await {
-            Ok(Ok(outcome)) => {
+            Ok(outcome) => {
                 trace!(
                     ?terminal_id,
                     tick_managed = outcome.tick_managed,
                     "per-consumer state-sync entry registered",
                 );
-                ConsumerRegistration {
-                    registered: true,
-                    tick_managed: outcome.tick_managed,
-                    state_sync_bootstrap: outcome.state_sync_bootstrap,
-                    actor_gone: false,
-                    guard: Some(registration),
-                }
+                Some(outcome)
             }
-            Ok(Err(err)) => {
-                warn!(
-                    ?terminal_id,
-                    error = %err,
-                    "per-consumer state-sync register failed; broadcast path still serves this pane",
-                );
-                ConsumerRegistration {
-                    guard: Some(registration),
-                    ..ConsumerRegistration::default()
+            Err(failure) => {
+                match &failure {
+                    ActorRequestFailure::Refused(err) => warn!(
+                        ?terminal_id,
+                        error = %err,
+                        "per-consumer state-sync register failed; broadcast path still serves this pane",
+                    ),
+                    ActorRequestFailure::Unsent => warn!(
+                        ?terminal_id,
+                        "per-consumer state-sync register: actor mailbox closed"
+                    ),
+                    ActorRequestFailure::Dropped => warn!(
+                        ?terminal_id,
+                        "per-consumer state-sync register: actor dropped reply",
+                    ),
                 }
+                registration_failed(stream, terminal_id, failure.actor_gone())?
             }
-            Err(_) => {
-                warn!(
-                    ?terminal_id,
-                    "per-consumer state-sync register: actor dropped reply",
-                );
-                ConsumerRegistration {
-                    actor_gone: true,
-                    guard: Some(registration),
-                    ..ConsumerRegistration::default()
-                }
-            }
-        }
+        };
+        staging
+            .publication
+            .registrations
+            .try_reserve(1)
+            .map_err(|_| "host allocation failed".to_owned())?;
+        staging.publication.registrations.push(guard);
+        Ok(outcome)
     }
 
     /// Stage this pane's output pump behind its publication gate. It
@@ -137,52 +95,27 @@ impl PaneCaptureContext<'_> {
         &self,
         staging: &mut AttachStaging,
         terminal_id: ResourceId,
-        wire_terminal_id: &phux_protocol::ids::ResourceId,
         handle: &ResourceHandle,
-        terminal: &phux_terminal_api::actor::TerminalHandle,
+        stream: TerminalStream<'_>,
     ) -> Result<(), CaptureFailure> {
-        let output_rx = handle.output.subscribe();
-        let ctx = OutputPumpContext {
-            out_tx: self.out_tx.clone(),
-            resize: terminal.resize.clone(),
-            wire_terminal_id: wire_terminal_id.clone(),
-            stream_id: self.stream_id,
-            initial_bootstrap_id: self.bootstrap_id,
-            client_id: self.client_id,
-            client_caps: self.client_caps,
-            profile: self.profile,
-            limits: self.limits,
-            lag_label: "ResourceOutput pump",
-            stale_skip: true,
-            cancel: Some(self.lease.cancellation.clone()),
-            drain: Some(CancellationToken::new()),
-            snapshot: Some(terminal.snapshot.clone()),
-            last_seq: Some(std::sync::Arc::clone(&self.lease.last_seq)),
-            terminal: terminal.clone(),
-        };
-        let owner = self.lease.clone();
-        let (gate_tx, gate_rx) = oneshot::channel::<OutputPumpStart>();
-        staging.publication.gates.push(SnapshotGate {
-            terminal_id,
-            terminal: terminal.clone(),
-            gate: gate_tx,
-            cut: None,
-            native_capture: None,
-        });
-        if !self.lease.spawn(
+        let terminal = stream.terminal;
+        let Some(gate) = stream.park(
+            self.lease,
+            OutputPumpSource::SessionAttach,
+            handle.output.subscribe(),
             Some(&mut staging.publication.pumps),
-            ctx.drain.clone(),
-            async move {
-                let Some(fault) = run_output_pump(&ctx, gate_rx, output_rx).await else {
-                    return;
-                };
-                owner.retire_terminal_fault(fault);
-            },
-        ) {
+        ) else {
             return Err(CaptureFailure::Failed(
                 "aggregate stream reservation superseded".to_owned(),
             ));
-        }
+        };
+        staging.publication.gates.push(SnapshotGate {
+            terminal_id,
+            terminal: terminal.clone(),
+            gate,
+            cut: None,
+            native_capture: None,
+        });
         Ok(())
     }
 
@@ -236,4 +169,24 @@ impl PaneCaptureContext<'_> {
         }
         Ok(())
     }
+}
+
+fn registration_failed(
+    stream: &TerminalStream<'_>,
+    terminal_id: ResourceId,
+    actor_gone: bool,
+) -> Result<Option<ConsumerAttachOutcome>, CaptureFailure> {
+    if !stream.wants_state_sync() {
+        return Ok(None);
+    }
+    warn!(
+        ?terminal_id,
+        "state-sync registration failed before aggregate attach publication"
+    );
+    let reason = "state-sync consumer registration failed".to_owned();
+    Err(if actor_gone {
+        CaptureFailure::Closed(reason)
+    } else {
+        CaptureFailure::Failed(reason)
+    })
 }

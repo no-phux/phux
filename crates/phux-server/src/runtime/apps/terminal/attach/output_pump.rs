@@ -301,16 +301,14 @@ impl OutputPumpContext {
         &self,
         bootstrap_id: BootstrapId,
     ) -> Result<Option<phux_terminal_api::actor::NativeBootstrapReply>, PumpFault> {
-        let captured = request_native_checkpoint(&self.terminal, |reply| {
-            phux_terminal_api::actor::NativeBootstrapRequest::full_budget(
-                self.client_id.0,
-                self.wire_terminal_id.clone(),
-                self.stream_id,
-                bootstrap_id,
-                self.limits,
-                reply,
-            )
-        })
+        let captured = request_full_native_checkpoint(
+            &self.terminal,
+            self.client_id,
+            &self.wire_terminal_id,
+            self.stream_id,
+            bootstrap_id,
+            self.limits,
+        )
         .await;
         let reply = match captured {
             Ok(reply) => reply,
