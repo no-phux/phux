@@ -22,6 +22,7 @@ mod agent_forward;
 mod attach;
 pub(crate) mod bare;
 mod changes;
+pub(crate) use changes::DIFF_SELECTION;
 pub mod chief;
 mod clipboard_read;
 mod clipboard_write;

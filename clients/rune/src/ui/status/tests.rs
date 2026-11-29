@@ -162,33 +162,85 @@ fn the_phone_app_speaks_of_its_computer_and_of_no_command() {
 
 #[test]
 fn a_narrow_window_folds_the_sidebar_and_the_toggle_peeks() {
+    use phux_protocol::wire::frame::FrameKind;
     use rune::accesskit::Action;
 
     let width = |rt: &rune::Runtime<Desk>| rt.presented("sidebar-host").expect("host").0[2];
-    let mut desk = crate::test_support::settings_window();
-    desk.settings_open = false;
-    desk.sidebar_open = true;
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        (500.0, 700.0),
-        rune::Env::new(false, 1.0),
-    );
-    // The first layout learns the width; the next frame folds.
-    for t in [0.0, 0.016, 1.0] {
-        rt.frame(t);
-    }
+    let (client, mut rt) = crate::test_support::input_fixture();
+    rt.state.sidebar_open = true;
+    rt.set_viewport((500.0, 700.0), 1.0);
+    crate::test_support::server::settle(&mut rt);
     assert!(rt.state.sidebar_narrow());
     assert_eq!(width(&rt), 0.0);
-    assert!(rt.accessibility_action("sidebar-toggle", Action::Click, None));
-    for t in [1.1, 2.0] {
-        rt.frame(t);
-    }
+    assert!(!rt.accessibility_action("machine-switch", Action::Focus, None));
+    let stage = rt.presented("stage").unwrap().0;
+    let toggle = rt.presented("sidebar-toggle").unwrap().0;
+    let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
+    let area = rt.state.pane_area(&shown).unwrap();
+    let _ = client.take_outbound();
+    let (x, y) = rt.find("sidebar-toggle").unwrap();
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    crate::test_support::server::settle(&mut rt);
     assert!(width(&rt) > 0.0, "the toggle peeks");
+    assert_eq!(rt.presented("stage").unwrap().0, stage);
+    assert_eq!(rt.presented("sidebar-toggle").unwrap().0, toggle);
+    assert_eq!(rt.state.pane_area(&shown), Some(area));
+    let (x, y) = rt.find("machine-switch").unwrap();
+    assert!(
+        rt.element_at(x, y)
+            .unwrap()
+            .path()
+            .contains("machine-switch")
+    );
+    assert!(!crate::ui::element(&rt, "machine-switch").focused);
+    rt.key(crate::keys::plain(rune::Key::Escape));
+    crate::test_support::server::settle(&mut rt);
+    assert_eq!(width(&rt), 0.0, "Escape works after a pointer-opened peek");
+    assert!(rt.accessibility_action("sidebar-toggle", Action::Click, None));
+    crate::test_support::server::settle(&mut rt);
+    rt.update(|_, tx| tx.focus("machine-switch", true));
+    crate::test_support::server::settle(&mut rt);
+    assert!(crate::ui::element(&rt, "machine-switch").focused);
+    rt.key(crate::keys::plain(rune::Key::Escape));
+    crate::test_support::server::settle(&mut rt);
+    assert_eq!(width(&rt), 0.0);
+    assert_eq!(rt.presented("stage").unwrap().0, stage);
+    assert!(!client.take_outbound().iter().any(|bytes| matches!(
+        phux_wire_fixtures::decode_one(bytes),
+        FrameKind::ResizeTerminal { .. } | FrameKind::InputKey { .. },
+    )));
     // A peek is not a preference: a wide window still shows the sidebar.
     assert!(rt.state.sidebar_open);
     rt.state.window_laid_out([1100.0, 720.0]);
     assert!(!rt.state.sidebar_peek && rt.state.sidebar_shown());
+}
+
+#[test]
+fn hidden_and_hover_chrome_keep_terminals_below_native_buttons() {
+    use phux_config_core::rune::TitleBar;
+
+    let rects = crate::DESKTOP_CHROME.traffic_light_rects().unwrap();
+    let caption_bottom = rects[0][1] + rects[0][3];
+    for zoom in [80, 100, 140, 200] {
+        for mode in [TitleBar::Shown, TitleBar::Hidden, TitleBar::Hover] {
+            let (_, mut rt) = crate::test_support::input_fixture();
+            rt.set_titlebar_inset(crate::DESKTOP_CHROME.titlebar_inset());
+            rt.update(|d, _| {
+                d.sidebar_open = false;
+                d.settings.title_bar = mode;
+                d.set_interface_size(Some(zoom));
+            });
+            crate::test_support::server::settle(&mut rt);
+            let stage_top = rt.presented("stage").unwrap().0[1] * rt.zoom();
+            assert!(stage_top >= caption_bottom - 0.01, "{mode:?} at {zoom}%");
+            rt.set_titlebar_inset(0.0);
+            crate::test_support::server::settle(&mut rt);
+            if mode == TitleBar::Hover {
+                assert_eq!(rt.presented("stage").unwrap().0[1], 0.0);
+            }
+        }
+    }
 }
 
 #[test]

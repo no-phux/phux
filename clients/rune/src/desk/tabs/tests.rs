@@ -1,4 +1,5 @@
 use super::*;
+use crate::desk::Grab;
 use phux_client_core::layout::{Group, LayoutNode, LayoutState};
 use phux_protocol::wire::frame::FrameKind;
 
@@ -33,6 +34,25 @@ fn a_group_with_no_live_terminal_is_not_a_tab() {
     assert_eq!(tabs.len(), 2);
     assert!(tabs[0].active && !tabs[1].active);
     assert_eq!(tabs[1].resources, vec![id(2)]);
+}
+
+#[test]
+fn reorder_only_targets_the_visible_part_of_a_scrolled_tab() {
+    let mut desk = crate::test_support::window();
+    desk.connection.tabs.list = list(&doc(), &[id(1), id(2)]);
+    let first = Grab::Tab(desk.connection.tabs.list[0].id);
+    let second = Grab::Tab(desk.connection.tabs.list[1].id);
+    let mut tx = Tx::default();
+    desk.tab_strip_laid_out([100.0, 10.0, 100.0, 30.0], &mut tx);
+    desk.tab_laid_out(0, [44.0, 10.0, 100.0, 30.0]);
+    desk.tab_laid_out(1, [148.0, 10.0, 100.0, 30.0]);
+    assert_eq!(desk.drop_target(first, [170.0, 25.0]), Some(second));
+    assert_eq!(desk.drop_target(first, [208.0, 25.0]), None);
+    assert_eq!(desk.drop_target(second, [80.0, 25.0]), None);
+
+    desk.tab_strip_laid_out([100.0, 10.0, 60.0, 30.0], &mut tx);
+    assert_eq!(desk.drop_target(first, [170.0, 25.0]), None);
+    assert_eq!(desk.drop_target(first, [155.0, 25.0]), Some(second));
 }
 
 #[test]

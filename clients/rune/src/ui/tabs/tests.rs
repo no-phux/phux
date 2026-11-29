@@ -20,7 +20,7 @@ fn laid_out(count: u8, active: u8, window: (f32, f32)) -> rune::Runtime<Desk> {
     desk.connection.tabs.list = named(count, active);
     let mut rt =
         crate::test_support::runtime(desk, crate::ui::view, window, rune::Env::new(false, 1.0));
-    // The bar reports its room on the first frame; the tabs fit it after.
+    // Let the bar report its room and reveal the active tab.
     for frame in 0..4 {
         rt.frame(f64::from(frame));
     }
@@ -41,19 +41,8 @@ fn a_crowd_of_tabs_never_runs_under_the_window_controls() {
         );
         let add = rt.presented("tab-new").expect("the new-tab button").0;
         let bell = rt.presented("news-button").expect("the bell").0;
-        // Every tab is inside the strip, which ends before the button:
-        // none is drawn past its own box.
-        let last = rt.presented(&format!("tab-{}", count - 1));
-        if let Some((last, ..)) =
-            last.filter(|_| !FIT.crowded(rt.state.connection.tabs.room, count.into()))
-        {
-            assert!(
-                last[0] + last[2] <= add[0] + 0.5,
-                "{count} tabs: the last ends at {}, new-tab starts at {}",
-                last[0] + last[2],
-                add[0]
-            );
-        }
+        let strip = rt.presented(Desk::TAB_STRIP).expect("the tab viewport").0;
+        assert!(strip[0] + strip[2] <= add[0] + 0.5);
         assert!(
             add[0] + add[2] <= bell[0],
             "{count} tabs: new-tab ends at {}, the bell starts at {}",
@@ -61,6 +50,70 @@ fn a_crowd_of_tabs_never_runs_under_the_window_controls() {
             bell[0]
         );
     }
+}
+
+fn assert_tab_visible(rt: &rune::Runtime<Desk>, key: &str) {
+    let strip = rt.presented(Desk::TAB_STRIP).expect("the tab viewport").0;
+    let tab = rt.presented(key).expect(key).0;
+    assert!(
+        tab[0] >= strip[0] - 0.5 && tab[0] + tab[2] <= strip[0] + strip[2] + 0.5,
+        "{key} {tab:?} should be inside {strip:?}"
+    );
+}
+
+#[test]
+fn the_last_active_tab_is_revealed_and_the_first_is_still_reachable() {
+    let mut rt = laid_out(30, 29, (640.0, 400.0));
+    assert_tab_visible(&rt, "tab-29");
+    let add = rt.presented("tab-new").expect("the new-tab button").0;
+    let [x, y, w, h] = rt.presented(Desk::TAB_STRIP).expect("the tab viewport").0;
+    assert!(rt.presented("tab-0").expect("the first tab").0[0] < x);
+
+    // Remember this selection before scrolling away from it by hand.
+    rt.update(|d, tx| d.reveal_active_tab(tx));
+    rt.frame(4.0);
+    rt.wheel_xy(x + w / 2.0, y + h / 2.0, 10_000.0, 0.0);
+    rt.frame(5.0);
+    rt.update(|d, tx| d.reveal_active_tab(tx));
+    rt.frame(6.0);
+    assert_tab_visible(&rt, "tab-0");
+    assert_eq!(rt.presented("tab-new").expect("the new-tab button").0, add);
+
+    // The strip is still one keyboard group, including tabs outside the viewport.
+    assert!(rt.accessibility_action("tab-0", rune::accesskit::Action::Focus, None));
+    rt.key(keys::plain(rune::Key::End));
+    rt.frame(7.0);
+    assert!(crate::ui::element(&rt, "tab-29").focused);
+    assert_tab_visible(&rt, "tab-29");
+}
+
+#[test]
+fn a_selection_from_outside_the_strip_reveals_the_new_active_tab() {
+    let mut rt = laid_out(30, 0, (640.0, 400.0));
+    let strip = rt.presented(Desk::TAB_STRIP).expect("the tab viewport").0;
+    assert!(rt.presented("tab-23").expect("an overflow tab").0[0] > strip[0] + strip[2]);
+    rt.update(|d, tx| {
+        d.connection.tabs.list[0].active = false;
+        d.connection.tabs.list[23].active = true;
+        d.reveal_active_tab(tx);
+    });
+    for frame in 4..8 {
+        rt.frame(f64::from(frame));
+    }
+    assert_tab_visible(&rt, "tab-23");
+}
+
+#[test]
+fn the_active_tab_fits_beside_native_controls_at_maximum_zoom() {
+    let mut rt = laid_out(30, 29, (640.0, 360.0));
+    rt.set_titlebar_inset(crate::DESKTOP_CHROME.titlebar_inset());
+    rt.update(|d, _| d.set_interface_size(Some(200)));
+    for frame in 4..9 {
+        rt.frame(f64::from(frame));
+    }
+    assert_tab_visible(&rt, "tab-29");
+    let close = crate::ui::element(&rt, "tab-close-29");
+    assert_eq!(close.rect, close.visible);
 }
 
 #[test]
@@ -104,6 +157,15 @@ fn the_active_tab_keeps_its_name_in_a_crowd() {
     assert!(active[2] >= FIT.active_least - 0.5, "active: {active:?}");
     assert!(resting[2] < active[2], "resting: {resting:?}");
     assert!(resting[2] >= FIT.narrowest - 0.5, "resting: {resting:?}");
+    let name = rt
+        .elements()
+        .into_iter()
+        .find(|el| el.text.as_deref() == Some("a tab with a long name 0"))
+        .expect("the resting tab's name");
+    assert!(
+        name.rect[2] >= resting[2] - SPACE.s2 - 0.5,
+        "compact tab spends its inner width on the label: {name:?}"
+    );
 }
 
 #[test]
@@ -119,8 +181,10 @@ fn tabs_share_the_room_and_stop_at_their_widest() {
     let even = FIT.share(600.0, 3);
     assert!((active_least..widest).contains(&even), "{even}");
     // Past an even split the active tab keeps its least first.
-    let squeezed = FIT.share(500.0, 8);
-    assert!((narrowest..active_least).contains(&squeezed), "{squeezed}");
+    let squeezed = FIT.share(960.0, 8);
+    assert!(
+        squeezed > narrowest && squeezed < active_least,
+        "{squeezed}"
+    );
     assert_eq!(FIT.share(100.0, 20), narrowest);
-    assert!(FIT.crowded(300.0, 20) && !FIT.crowded(900.0, 4));
 }

@@ -45,6 +45,11 @@ fn a_split_current_member_is_identifiable_without_colour() {
                 let mut rt = window(size, dark, mode);
                 state(&mut rt, "split");
                 assert_current(&rt, Some(1));
+                let bounds = |rt: &Runtime<Desk>| {
+                    [1, 2, 3]
+                        .map(|id| crate::ui::element(rt, &format!("sidebar-member-@{id}")).rect)
+                };
+                let before = bounds(&rt);
                 // An acknowledged selection changes only which member is current.
                 rt.update(|d, _| {
                     d.connection.shown = Some(crate::desk::Shown {
@@ -54,6 +59,11 @@ fn a_split_current_member_is_identifiable_without_colour() {
                 });
                 server::settle(&mut rt);
                 assert_current(&rt, Some(2));
+                assert_eq!(
+                    bounds(&rt),
+                    before,
+                    "{size:?}/{mode}: a selection moved targets"
+                );
                 rt.update(|d, _| d.connection.shown = None);
                 server::settle(&mut rt);
                 assert_current(&rt, None);

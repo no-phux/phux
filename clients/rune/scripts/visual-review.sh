@@ -75,6 +75,8 @@ render phone_composer_visual_review_frames
 render attention_contrast_visual_review_frames
 render sidebar_focus_visual_review_frames
 render sidebar_hierarchy_visual_review_frames
+render crowded_tabs_visual_review_frames
+render changes_visual_review_frames
 render native_png_headless_renderer_smoke
 python3 -B "$scripts/visual_review.py" "$out" --repo "$repo" >"$out/logs/manifest.log" 2>&1 || {
     cat "$out/logs/manifest.log" >&2

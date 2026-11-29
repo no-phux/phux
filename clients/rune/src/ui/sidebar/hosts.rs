@@ -79,7 +79,10 @@ fn glance_row(host: Option<String>, label: &str, glance: &Glance, dial: bool, t:
         .height(t.space.row_h);
     let row = if dial {
         let session = glance.name.clone();
-        row.on_select(move |d: &mut Desk, _| d.open_on(host.clone(), session.clone()))
+        row.on_select(move |d: &mut Desk, tx| {
+            d.open_on(host.clone(), session.clone());
+            super::return_from_sidebar(d, tx);
+        })
     } else {
         row
     };

@@ -175,6 +175,8 @@ pub(crate) const UPDATES: Updates = Updates { card_w: 320.0 };
 pub(crate) struct Tabs {
     /// The widest a tab grows.
     pub(crate) widest: f32,
+    /// Keep enough room for a name before letting tabs scroll.
+    pub(crate) label_least: f32,
     /// The active tab stays readable however many crowd it.
     pub(crate) active_least: f32,
     /// Narrower than this, a resting tab is its name alone.
@@ -185,6 +187,7 @@ pub(crate) struct Tabs {
 
 pub(crate) const TABS: Tabs = Tabs {
     widest: SPACE.s4 * 13.0,
+    label_least: SPACE.s4 * 6.0,
     active_least: SPACE.s4 * 8.0,
     roomy: SPACE.s4 * 8.0 + SPACE.s2,
     rename_w: SPACE.s10 * 9.0,

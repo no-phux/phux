@@ -240,6 +240,34 @@ fn an_active_tab_dropped_on_a_session_moves_every_member_using_the_batch_contrac
 }
 
 #[test]
+fn a_peeking_sidebar_owns_drops_only_over_its_surface() {
+    let (_, mut desk) = connected();
+    desk.window_laid_out([500.0, 360.0]);
+    desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(live(7)));
+    desk.connection.origins.insert(live(7), [10.0, 50.0]);
+    desk.connection.areas.insert(live(7), [480.0, 300.0]);
+    let held = Grab::Resource(8, key(1));
+    assert_eq!(desk.drop_target(held, [50.0, 160.0]), Some(Grab::Pane(7)));
+    desk.toggle_sidebar();
+    desk.connection.reorder.sidebar_peek = [0.0, 38.0, 208.0, 322.0];
+    assert_eq!(
+        desk.drop_target(held, [50.0, 160.0]),
+        Some(Grab::Session(key(2)))
+    );
+    assert_eq!(desk.drop_target(held, [250.0, 160.0]), Some(Grab::Pane(7)));
+    let tab = [9; 16];
+    push_tab(&mut desk, tab, "bottom tab", vec![live(7)]);
+    desk.connection
+        .reorder
+        .laid_out(Grab::Tab(tab), [10.0, 330.0, 300.0, 24.0]);
+    assert_eq!(desk.drop_target(Grab::Tab(tab), [50.0, 340.0]), None);
+    assert_eq!(
+        desk.drop_target(Grab::Tab(tab), [250.0, 340.0]),
+        Some(Grab::Tab(tab))
+    );
+}
+
+#[test]
 fn unverified_server_identity_retires_pending_resource_moves() {
     let (client, mut desk) = connected();
     desk.drag_at(Grab::Resource(7, key(1)), Phase::Up, [50.0, 160.0], false);

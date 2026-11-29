@@ -238,13 +238,26 @@ fn multiline_draft_requires_a_separate_confirmation_and_cancel_keeps_it() {
 /// send button, no taller than a touch target and its inset.
 #[test]
 fn an_empty_composer_is_one_row() {
-    let (_client, mut rt) = phone((393.0, 480.0), false);
-    tap(&mut rt, "phone-compose", 0.1);
-    let card = element(&rt, "phone-composer").rect;
-    let send = element(&rt, "phone-compose-send").rect;
-    let inset = phux_design::tokens::SPACE.s0_5;
-    assert!(card[3] <= 44.0 + 2.0 * inset + 0.5, "{card:?}");
-    assert!((send[1] + send[3] - (card[1] + card[3] - inset)).abs() < 0.5);
+    for (size, category) in [
+        ((320.0, 340.0), "UICTContentSizeCategoryAccessibilityXXXL"),
+        ((393.0, 480.0), "UICTContentSizeCategoryL"),
+    ] {
+        let (_client, mut rt) = phone(size, false);
+        rt.update(|d, _| {
+            d.set_accessibility(true, category);
+        });
+        press_host_button(&mut rt, "phone-compose");
+        let card = element(&rt, "phone-composer").rect;
+        let send = element(&rt, "phone-compose-send");
+        let field = element(&rt, crate::desk::phone::composer::FIELD).rect;
+        let keyboard = element(&rt, "phone-native-done").rect;
+        let inset = phux_design::tokens::SPACE.s0_5;
+        assert!(card[3] <= 44.0 + 2.0 * inset + 0.5, "{card:?}");
+        assert!((send.rect[1] + send.rect[3] - (card[1] + card[3] - inset)).abs() < 0.5);
+        assert_eq!(send.rect[0], keyboard[0], "one trailing thumb column");
+        assert_eq!(send.rect, send.visible, "whole Send target");
+        assert_eq!(field[1], send.rect[1], "field and Send share the row");
+    }
 }
 
 #[test]

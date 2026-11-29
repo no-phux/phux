@@ -20,7 +20,6 @@ use phux_client_runtime::control::{SessionDescriptor, Topology};
 use phux_protocol::ids::SessionKey;
 use rune::{El, Key, col, el, memo, row, text};
 
-use super::controls::return_to_terminal_on_click;
 use super::rows::State as Forced;
 use super::{Paint, Tokens, reveal, tile};
 use crate::addressable::Addressable;
@@ -126,7 +125,7 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
                 .help("Drag to reorder session")
                 .on_press_tx(move |d: &mut Desk, tx| {
                     d.show_session(&name);
-                    return_to_terminal_on_click(tx);
+                    return_from_sidebar(d, tx);
                 })
                 // Local resources are always visible. Consume horizontal keys
                 // here rather than sending them to a terminal behind the list.
@@ -135,6 +134,14 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
                 .on_double_press(move |d: &mut Desk| d.rename_session(key, &label))
         }
         None => heading.label(session.name.to_owned()),
+    }
+}
+
+/// Pointer selection finishes a peek; arrow navigation keeps the rail open.
+fn return_from_sidebar(desk: &mut Desk, tx: &mut rune::Tx) {
+    if !tx.by_keys() {
+        desk.sidebar_peek = false;
+        tx.blur();
     }
 }
 
@@ -187,14 +194,6 @@ fn source_list(t: &Tokens) -> El {
         .label("Sessions")
         .focus_group()
         .focus_follows()
-        // Esc hands the keyboard back to the shown terminal.
-        .on_key(|_: &mut Desk, event, tx| {
-            let back = event.key == Key::Escape;
-            if back {
-                tx.blur();
-            }
-            back
-        })
         .w_full()
         .gap(t.space.s0_5)
         .px(t.space.s2)

@@ -80,6 +80,26 @@ fn phone_toasts_keep_long_messages_and_complete_actions_inside_the_stage() {
     }
 }
 
+#[test]
+fn composer_growth_keeps_a_whole_dismiss_target_at_ax5() {
+    let (_client, mut rt) = arrange((320.0, 340.0), false, true);
+    let mut bridge = Bridge::default();
+    let short = element(&rt, "phone-composer").rect[3];
+    write(&mut bridge, &mut rt, "one\ntwo\nthree\nfour\nfive");
+    let full = element(&rt, "phone-composer").rect[3];
+    assert!(full > short);
+    let send = element(&rt, "phone-compose-send").rect;
+    let multiline = "one\ntwo\nthree\nfour\nfive\nsix";
+    write(&mut bridge, &mut rt, multiline);
+    assert!((element(&rt, "phone-composer").rect[3] - full).abs() <= 1.0);
+    assert_eq!(element(&rt, "phone-compose-send").rect, send);
+
+    rt.update(|d, _| d.say(NoticeKind::Error, WARNING));
+    settle(&mut rt);
+    complete(&rt, "toast-close");
+    assert_eq!(bridge.snapshot(&rt).text, multiline);
+}
+
 fn check_layout(size: (f32, f32), light: bool, large: bool) {
     let (client, mut rt) = arrange(size, light, large);
     let stage = element(&rt, "phone-stage").rect;
