@@ -391,6 +391,15 @@ impl RemoteClient {
             .unwrap_or(0)
     }
 
+    /// Follow the pane's listening TCP ports: from the next read on,
+    /// `PaneDescriptor.ports` holds them and `WireEvent::PortsChanged`
+    /// announces each change, across reconnects, until the pane closes.
+    /// Opt-in because each followed pane holds one of the connection's
+    /// bounded metadata subscriptions.
+    pub fn follow_ports(&self, terminal_id: String) {
+        let _ = self.with_terminal(&terminal_id, Client::follow_ports);
+    }
+
     pub fn input_ready(&self, terminal_id: String) -> bool {
         self.with_terminal(&terminal_id, Client::input_ready)
             .unwrap_or(false)

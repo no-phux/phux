@@ -91,8 +91,6 @@ Agent state is evidence-ranked; screen is the floor. The order is in
 rule reads as `idle`, never `blocked`.
 
 It has not been measured on a live Claude Code, Codex, OpenCode, or pi session, with or without an integration installed.
-[`benchmarks/agent-verify`](../benchmarks/agent-verify/README.md) would record it
-(billable model calls); CI runs it against a stub.
 
 ## Read and answer asks
 
@@ -173,6 +171,43 @@ once that connection closes; through a hub it names the hub. `phux watch`
 emits `controller_changed`. Use it to pick a prompt, never to grant
 anything.
 
+## Which ports a pane listens on
+
+`phux resource show --json` carries, as `ports`, the TCP sockets in
+`LISTEN` state held by any process in the pane's tree (the dev server
+`npm run dev` started, not only the foreground program):
+
+```json
+[{ "port": 5173, "address": "127.0.0.1", "family": "ipv4", "pid": 4242 }]
+```
+
+One entry per bound `(family, address, port)`, sorted by port, at most 64:
+`[::]:3000` and `0.0.0.0:3000` are two entries, and workers sharing one
+socket are one, naming the lowest `pid`. `address` tells loopback only
+(`127.0.0.1`, `::1`) from every interface (`0.0.0.0`, `::`). `[]` is a tree
+listening on nothing. `null` is no answer: not sampled yet, an older
+server, a platform other than Linux and macOS, or a pane whose processes
+the server can no longer read (an `exec sudo`). The server samples with
+the pane's foreground process, so a new listener shows within about five
+seconds; the list is `[]` once the pane's process exits.
+
+The list can be up to five seconds old, so `pid` names a process that may
+have exited since, and its number may already belong to another. Use it
+to tell entries apart, never to signal a process.
+
+`phux watch` emits `ports_changed` with the whole list
+(`{"event":"ports_changed","terminal":"@3","ports":[...]}`) each time it
+changes. Like `controller_changed` it is a level, not a journaled event, so
+`--after` does not replay it: read `resource show` for the current list.
+A server-wide watch holds three metadata subscriptions per pane (agent,
+controller, ports) of the connection's 512.
+
+The record is the server-owned `phux.ports/v1` Terminal key. A client
+runtime follows it only for the panes it asks about
+(`ControlPlane::follow_ports`, then `listening_ports` and
+`PaneDescriptor::ports`), since each followed pane holds one of those
+subscriptions.
+
 ## Host checklist
 
 `phux doctor --json` ends with a `checklist`, which clients also get by
@@ -217,8 +252,5 @@ There is no JSON socket. A client speaks the binary
 There is no example application.
 [`examples/agents`](../examples/agents/README.md) holds scripts that spawn
 `phux`.
-
-The static plugin index is built from the GitHub topic `phux-plugin` and the
-plugins in this repository ([Listing a plugin](./plugins.md#listing-a-plugin)).
 
 [llms.txt](./llms.txt) is this repository's builder index.

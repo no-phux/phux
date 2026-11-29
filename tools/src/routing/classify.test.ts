@@ -52,8 +52,6 @@ test.each<[string[], Surface[]]>([
   [["examples/agents/03-send-keys-and-wait.sh"], ["phux"]],
   [["examples/plugins/theme-pack/phux-plugin.toml"], ["phux"]],
   [["examples/agents/tests/examples-smoke.sh"], ["phux"]],
-  [["benchmarks/agent-verify/run.py"], ["phux"]],
-  [["examples/agents/tests/test-agent-examples.py"], ["phux"]],
   [["clients/phux-web/src/lib.rs"], ["web"]],
   [["tools/src/web/browser.ts"], ["web"]],
   [["clients/phux-vt-web/vendor/ghostty-vt.wasm"], ["web", "web_engine"]],
@@ -114,19 +112,6 @@ test.each<[string[], Surface[]]>([
   [[".beads/issues.jsonl"], []],
   [[".beads/config.yaml"], []],
   [["tools/src/docs/check.ts"], []],
-  [["crates/phux-plugin-index/src/lib.rs"], ["phux"]],
-  [[".github/workflows/plugin-index.yml"], []],
-  [["docs/spec/plugin-index.schema.json"], ["phux"]],
-  [
-    [
-      "crates/phux-plugin-index/src/lib.rs",
-      ".github/workflows/plugin-index.yml",
-      "docs/spec/plugin-index.schema.json",
-      "docs/plugins.md",
-      "tools/src/routing/routes.ts",
-    ],
-    ["phux"],
-  ],
   [["brand.config.json", "brand.lock.json"], []],
   [["brand/brand.py", "brand/update-brand.py", "brand/test_brand_update.py"], []],
   [[".github/workflows/ffi-xcframework.yml"], []],
@@ -208,7 +193,6 @@ test("the unit plan narrows to the integration test a diff touches", () => {
   expect(plan(["crates/phux-server/src/lib.rs"])).toEqual(["rdeps", "", true]);
   expect(plan(["Cargo.toml"])).toEqual(["workspace", "", true]);
   expect(plan(["docs/development.md"])).toEqual(["skip", "", false]);
-  expect(plan(["crates/phux-plugin-index/src/lib.rs"])).toEqual(["rdeps", "", true]);
   expect(plan([])).toEqual(["workspace", "", true]);
 });
 
@@ -218,7 +202,6 @@ test("docs_only holds only for documentation no build reads", () => {
     [["docs/install.md", "docs/README.md"], true],
     [["README.md"], false],
     [["docs/development.md", "docs/spec/wire-schema.json"], false],
-    [["docs/spec/plugin-index.schema.json"], false],
     [["docs/plugins.md"], true],
     [["docs/reference/cli.md"], false],
     [["docs/agents.md"], false],

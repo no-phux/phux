@@ -155,6 +155,83 @@ pub struct TerminalProcessState {
     pub exit: Option<ProcessExit>,
 }
 
+/// Most entries a [`PortsRecord`] carries: the lowest ports win, so a
+/// program that opens thousands cannot grow the record without bound.
+pub const MAX_LISTENING_PORTS: usize = 64;
+
+/// The IP family of a [`ListeningPort`]'s socket.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PortFamily {
+    /// An `AF_INET` socket.
+    Ipv4,
+    /// An `AF_INET6` socket. One bound to `::` usually accepts IPv4 too.
+    Ipv6,
+}
+
+/// One TCP socket in `LISTEN` state that a process in a pane's tree holds.
+///
+/// One entry per distinct bound `(family, address, port)`: a server
+/// listening on `0.0.0.0:3000` and `[::]:3000` is two entries, and workers
+/// sharing one socket (a forked or `SO_REUSEPORT` pool) are one, naming the
+/// lowest pid.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ListeningPort {
+    /// The local TCP port.
+    pub port: u16,
+    /// The bound local address: `127.0.0.1` or `::1` is loopback only,
+    /// `0.0.0.0` or `::` every interface.
+    pub address: std::net::IpAddr,
+    /// The socket's family. A v4-mapped address on an IPv6 socket keeps
+    /// `ipv6`, so this is not always the address's own family.
+    pub family: PortFamily,
+    /// A process in the tree that held the socket when sampled (the lowest
+    /// pid when several share it). The sample may be seconds old, so the
+    /// pid may have exited or been reused: tell entries apart with it,
+    /// never signal it.
+    pub pid: i32,
+}
+
+impl ListeningPort {
+    /// Whether only this host can connect: bound to a loopback address.
+    #[must_use]
+    pub fn is_loopback(&self) -> bool {
+        match self.address {
+            std::net::IpAddr::V4(v4) => v4.is_loopback(),
+            std::net::IpAddr::V6(v6) => {
+                v6.is_loopback() || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+            }
+        }
+    }
+
+    /// Whether every interface can connect: bound to the unspecified address.
+    #[must_use]
+    pub const fn is_any_interface(&self) -> bool {
+        self.address.is_unspecified()
+    }
+}
+
+/// The value of the server-owned `phux.ports/v1` Terminal record: the TCP
+/// ports the pane's process tree listens on, sorted by port, family, then
+/// address, at most [`MAX_LISTENING_PORTS`] of them.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct PortsRecord {
+    /// The listening sockets; empty when the tree listens on none.
+    pub ports: Vec<ListeningPort>,
+}
+
+impl PortsRecord {
+    /// Sort `ports`, merge duplicates of one `(family, address, port)` onto
+    /// the lowest pid, and keep the first [`MAX_LISTENING_PORTS`].
+    #[must_use]
+    pub fn normalized(mut ports: Vec<ListeningPort>) -> Self {
+        ports.sort_by_key(|entry| (entry.port, entry.family, entry.address, entry.pid));
+        ports.dedup_by_key(|entry| (entry.port, entry.family, entry.address));
+        ports.truncate(MAX_LISTENING_PORTS);
+        Self { ports }
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::expect_used, reason = "tests")]
 mod tests {
@@ -170,5 +247,53 @@ mod tests {
         }
         assert_eq!(json["prompt"]["state"], "unknown");
         assert!(json["prompt"]["last_exit_code"].is_null());
+    }
+
+    fn port(port: u16, address: &str, pid: i32) -> ListeningPort {
+        let address: std::net::IpAddr = address.parse().expect("address");
+        let family = if address.is_ipv4() {
+            PortFamily::Ipv4
+        } else {
+            PortFamily::Ipv6
+        };
+        ListeningPort {
+            port,
+            address,
+            family,
+            pid,
+        }
+    }
+
+    /// The record's JSON is the contract `resource show` and `watch` print.
+    #[test]
+    fn a_ports_record_sorts_merges_shared_sockets_and_serializes_flat() {
+        let record = PortsRecord::normalized(vec![
+            port(5173, "::1", 40),
+            port(3000, "0.0.0.0", 12),
+            port(3000, "0.0.0.0", 9),
+            port(3000, "::", 9),
+        ]);
+        let json = serde_json::to_value(&record).expect("serialize");
+        assert_eq!(
+            json,
+            serde_json::json!({"ports": [
+                {"port": 3000, "address": "0.0.0.0", "family": "ipv4", "pid": 9},
+                {"port": 3000, "address": "::", "family": "ipv6", "pid": 9},
+                {"port": 5173, "address": "::1", "family": "ipv6", "pid": 40},
+            ]})
+        );
+        let back: PortsRecord = serde_json::from_value(json).expect("round-trips");
+        assert_eq!(back, record);
+        assert!(record.ports[2].is_loopback() && !record.ports[2].is_any_interface());
+        assert!(record.ports[0].is_any_interface() && !record.ports[0].is_loopback());
+        assert!(port(80, "::ffff:127.0.0.1", 1).is_loopback());
+    }
+
+    #[test]
+    fn a_ports_record_keeps_only_the_lowest_ports() {
+        let many = (0..100).map(|n| port(9000 - n, "127.0.0.1", 1)).collect();
+        let record = PortsRecord::normalized(many);
+        assert_eq!(record.ports.len(), MAX_LISTENING_PORTS);
+        assert_eq!(record.ports[0].port, 8901);
     }
 }

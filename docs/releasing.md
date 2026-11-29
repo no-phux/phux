@@ -21,9 +21,9 @@ What ships and how it is published. Each workflow under
 | channel manifests `stable.json`, `next.json`, `lts.json` (each `.minisig`) | the `channels` release | `bun tools/main.ts release-manifest` |
 
 Linux CLI builds link glibc 2.35 (an `ubuntu:22.04` container). Only CLI
-releases are GitHub's "Latest". The Homebrew tap polls for stable releases and
-renders the formula with [`packaging/gen-formula.sh`](../packaging/gen-formula.sh);
-`release.yml` only nudges it with a `phux-release` dispatch.
+releases are GitHub's "Latest". The [Homebrew tap](https://github.com/no-phux/homebrew-tap)
+owns its formula and polls for stable releases; `release.yml` also nudges it
+with a `phux-release` dispatch.
 
 ## Stable
 

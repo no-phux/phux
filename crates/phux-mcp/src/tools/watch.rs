@@ -33,8 +33,8 @@ async fn phux_wait(args: &Value) -> Result<Value, ToolError> {
     Ok(json!({ "outcome": outcome, "polls": result.polls }))
 }
 
-/// `phux_watch` — a bounded batch of watch items (events and `agent_state`
-/// changes, in push order): stops at `max_events`, `timeout_secs`, or server
+/// `phux_watch` — a bounded batch of watch items (events, and `agent_state`,
+/// `controller_changed` and `ports_changed` changes, in push order): stops at `max_events`, `timeout_secs`, or server
 /// close. Without `target` it follows the whole local fleet.
 async fn phux_watch(args: &Value) -> Result<Value, ToolError> {
     let socket = socket_or_default(args);
@@ -51,8 +51,9 @@ async fn phux_watch(args: &Value) -> Result<Value, ToolError> {
 
     let items = collect_watch_items(&socket, terminal, max_items, timeout).await?;
     let rendered: Vec<Value> = items.iter().map(watch_item_json).collect();
-    // `2`: `events[].event` gained the `agent_state` value.
-    Ok(json!({ "schema_version": 2, "events": rendered, "count": rendered.len() }))
+    // `2`: `events[].event` gained the `agent_state` value. `3`: it gained
+    // `ports_changed` (with `controller_changed` before it).
+    Ok(json!({ "schema_version": 3, "events": rendered, "count": rendered.len() }))
 }
 
 /// Bounded collection of both watch item kinds; `timeout` elapsing returns
@@ -89,6 +90,7 @@ fn watch_item_json(item: &WatchItem) -> Value {
         WatchItem::Event(event) => phux_client::watch::event_json(event),
         WatchItem::AgentState(update) => agent_state_json(update),
         WatchItem::Controller(update) => update.to_json(),
+        WatchItem::Ports(update) => update.to_json(),
     }
 }
 

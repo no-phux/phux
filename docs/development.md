@@ -201,15 +201,3 @@ compare like with like), `just dep-stats` (the whole lock graph;
 `just complexity`, `just llvm-lines`, `just bloat`. At run time: `phux perf`, `phux perf trace` and
 `phux perf alloc` ([CLI reference](./reference/cli.md)). A new hot path needs
 only a `phux_perf` histogram to appear in reports and traces.
-
-## Mutation testing
-
-Opt-in, bounded runs that find tests which would not notice a change.
-
-```sh
-just mutation-rust-install                     # pinned cargo-mutants
-just mutation-rust --file crates/phux-core/src/window.rs --limit 16
-just mutation-rust --in-diff origin/main --list
-```
-
-A missed mutant is a place to look, not necessarily a test to add.

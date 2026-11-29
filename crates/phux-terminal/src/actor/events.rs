@@ -174,6 +174,21 @@ impl TerminalActor {
         false
     }
 
+    /// Enqueue `edge`'s pending observation; a full queue keeps it for the
+    /// next tick.
+    fn send_edge<T: Clone + PartialEq>(
+        &self,
+        edge: &mut crate::agent_detect::Edge<T>,
+        event: fn(T) -> AgentDetectEvent,
+    ) {
+        let Some(value) = edge.take() else { return };
+        if self.try_emit_agent_state(event(value.clone())) {
+            edge.sent(value);
+        } else {
+            edge.retry(value);
+        }
+    }
+
     /// The engine's OSC 0/2 title, or `None` when unset. Read from the
     /// engine rather than `last_title`, which only syncs on PTY output (a
     /// seeded or freshly resumed pane has an engine title before any chunk);
@@ -266,17 +281,10 @@ impl TerminalActor {
             &self.last_progress,
             screen.as_deref(),
         );
-        let occupant = detector.take_occupant_update();
         let next = detector.interval();
         self.flush_icon();
-
-        if let Some(occupant) = occupant {
-            if self.try_emit_agent_state(AgentDetectEvent::Occupant(occupant.clone())) {
-                detector.occupant_update_sent(occupant);
-            } else {
-                detector.retry_occupant_update(occupant);
-            }
-        }
+        self.send_edge(&mut detector.occupant, AgentDetectEvent::Occupant);
+        self.send_edge(&mut detector.ports, AgentDetectEvent::Ports);
         self.agent_detect = Some(detector);
 
         match outcome {

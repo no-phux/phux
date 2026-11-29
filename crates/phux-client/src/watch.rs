@@ -26,11 +26,11 @@ mod tests;
 
 pub use event::{WatchEvent, event_json, event_name};
 pub use fleet::{FleetSubscription, subscribe_fleet, subscribe_fleet_after};
-pub use metadata::{CONTROLLER_EVENT, ControllerUpdate};
+pub use metadata::{CONTROLLER_EVENT, ControllerUpdate, PORTS_EVENT, PortsUpdate};
 pub use resume::{WatchOutcome, watch_live_async, watch_resumable};
 
 use fleet::stream_fleet_items;
-use metadata::{agent_update, controller_update, subscribe_records};
+use metadata::{agent_update, server_record_item, subscribe_records};
 
 /// One observed change to a Terminal's `phux.agent/v1` record.
 ///
@@ -56,6 +56,8 @@ pub enum WatchItem {
     AgentState(AgentStateUpdate),
     /// A `METADATA_CHANGED` frame for the `phux.controller/v1` key.
     Controller(ControllerUpdate),
+    /// A `METADATA_CHANGED` frame for the `phux.ports/v1` key.
+    Ports(PortsUpdate),
 }
 
 /// Subscribe to the watch stream for `terminal` (server-wide via
@@ -147,12 +149,10 @@ where
             Ok(FrameKind::MetadataChanged {
                 scope, key, value, ..
             }) => {
-                let item = controller_update(&scope, &key, value.as_deref())
-                    .map(WatchItem::Controller)
-                    .or_else(|| {
-                        agent_update(&mut last_seen, &scope, &key, value.as_deref(), |_| true)
-                            .map(WatchItem::AgentState)
-                    });
+                let item = server_record_item(&scope, &key, value.as_deref()).or_else(|| {
+                    agent_update(&mut last_seen, &scope, &key, value.as_deref(), |_| true)
+                        .map(WatchItem::AgentState)
+                });
                 if item.is_some_and(|item| !sink(item)) {
                     return Ok(());
                 }

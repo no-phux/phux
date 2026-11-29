@@ -2,6 +2,8 @@ use std::os::fd::RawFd;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use phux_core::process::PortsRecord;
+
 use super::IdentitySource;
 use super::identify::{Occupancy, Occupant, PaneOccupant};
 use super::rules::{ManifestSpec, RuleSet};
@@ -10,8 +12,11 @@ use super::{
     STARTUP_GRACE, TICK_CONFIRMING, TICK_IDENTIFIED, VACANT_CONFIRMATIONS,
 };
 
-/// Reports this occupancy, with no PTY in sight.
-struct Forced(Occupancy);
+/// The listening ports a [`Forced`] source reports, shared with the harness.
+type ForcedPorts = Rc<std::cell::RefCell<Option<PortsRecord>>>;
+
+/// Reports this occupancy and these ports, with no PTY in sight.
+struct Forced(Occupancy, ForcedPorts);
 
 impl IdentitySource for Forced {
     fn pgid(&self, _: Option<RawFd>) -> Option<i32> {
@@ -25,6 +30,10 @@ impl IdentitySource for Forced {
         _: &RuleSet,
     ) -> (Occupancy, Option<PaneOccupant>) {
         (self.0.clone(), None)
+    }
+
+    fn listening_ports(&self, _: Option<i32>) -> Option<PortsRecord> {
+        self.1.borrow().clone()
     }
 }
 
@@ -93,6 +102,8 @@ struct Harness {
     /// The fake `AgentSession` child behind the live-session probe. Wired
     /// for every harness, so `false` also proves a quiet probe is inert.
     live_session: Rc<std::cell::Cell<bool>>,
+    /// What the fake kernel says the pane's tree listens on.
+    ports: ForcedPorts,
 }
 
 impl Harness {
@@ -120,6 +131,7 @@ impl Harness {
             now,
             dirty: false,
             live_session,
+            ports: ForcedPorts::default(),
         }
     }
 
@@ -150,7 +162,7 @@ impl Harness {
 
     /// Set what the kernel reports about the foreground group.
     fn occupy(&mut self, occupancy: Occupancy) {
-        self.detector.identity = Box::new(Forced(occupancy));
+        self.detector.identity = Box::new(Forced(occupancy, Rc::clone(&self.ports)));
     }
 
     /// Make the next tick's identity poll due.
@@ -238,5 +250,6 @@ fn occupied(kind: &str, pgid: i32) -> Harness {
 mod launch;
 mod occupancy;
 mod pgid;
+mod ports;
 mod publish;
 mod stream;

@@ -9,22 +9,24 @@
 //! and the server-owned `phux.pane-occupant/v1` record's background flag
 //! ([`Event::BackgroundWork`]) and foreground name, which names the pane
 //! (`PaneDescriptor::label`). `phux.parent/v1` sets `PaneDescriptor::parent`,
-//! and `phux.unseen/v1` `PaneDescriptor::unseen`.
+//! and `phux.unseen/v1` `PaneDescriptor::unseen`. `phux.ports/v1` sets
+//! `PaneDescriptor::ports` and announces [`Event::PortsChanged`], only for
+//! the terminals a consumer follows ([`ControlPlane::follow_ports`]).
 //! `AgentAsked` only announces a question; the flag is the level that says
 //! whether one is still pending, so it is what retracts a question after a
 //! gap or a reconnect instead of leaving it to resurrect.
 
 use phux_protocol::caps::Layer;
-use phux_protocol::wire::frame::{
-    PaneNotify, PaneUnseen, RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, RESOURCE_NOTE_KEY,
-    RESOURCE_NOTIFY_KEY, RESOURCE_PANE_OCCUPANT_KEY, RESOURCE_PARENT_KEY, RESOURCE_UNSEEN_KEY,
-    Scope, decode_pane_parent,
-};
+use phux_protocol::wire::frame::{PaneNotify, PaneUnseen, Scope, decode_pane_parent};
 
 use super::{
     AgentEvent, CommandResult, CommandValue, ControlError, ControlPlane, ErrorCode, Event,
     FrameKind, HashMap, HashSet, ResourceId,
 };
+
+mod key;
+
+use key::RosterKey;
 
 #[derive(Debug, Default)]
 pub(super) struct RosterRecovery {
@@ -42,6 +44,21 @@ pub(super) struct RosterRecovery {
     /// laid over its reply. Fencing the read on these instead would starve
     /// the inventory while any pane's title animates.
     relabels: HashMap<ResourceId, Relabel>,
+    /// Terminals whose `phux.ports/v1` a consumer asked to follow
+    /// ([`ControlPlane::follow_ports`]), each with whether an inventory has
+    /// listed it yet.
+    followed_ports: HashMap<ResourceId, bool>,
+}
+
+impl RosterRecovery {
+    /// Whether the roster subscribes `terminal_id` to `key`: what a hub
+    /// serves for a satellite pane, and the ports only once followed.
+    fn observes(&self, terminal_id: &ResourceId, key: RosterKey) -> bool {
+        if !terminal_id.is_local() && !key.federates() {
+            return false;
+        }
+        key != RosterKey::Ports || self.followed_ports.contains_key(terminal_id)
+    }
 }
 
 /// A pane's labels newer than the in-flight topology read.
@@ -57,70 +74,6 @@ struct MetadataRead {
     key: RosterKey,
     superseded: bool,
     repeat: bool,
-}
-
-/// The Terminal-scoped keys every inventoried terminal is subscribed to and
-/// read, in that order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RosterKey {
-    /// `phux.agent/v1`.
-    Agent,
-    /// `phux.agent.asked/v1`.
-    Asked,
-    /// `phux.pane-occupant/v1`, for its `background` flag and foreground.
-    Occupant,
-    /// `phux.note/v1`: only a live change is news; a read is the baseline.
-    Note,
-    /// `phux.notify/v1`: the pane's notify mode.
-    Notify,
-    /// `phux.parent/v1`: the pane it was started from.
-    Parent,
-    /// `phux.unseen/v1`: what happened since anyone last looked.
-    Unseen,
-}
-
-impl RosterKey {
-    const ALL: [Self; 7] = [
-        Self::Agent,
-        Self::Asked,
-        Self::Occupant,
-        Self::Note,
-        Self::Notify,
-        Self::Parent,
-        Self::Unseen,
-    ];
-
-    const fn wire(self) -> &'static str {
-        match self {
-            Self::Agent => RESOURCE_AGENT_KEY,
-            Self::Asked => RESOURCE_ASKED_KEY,
-            Self::Occupant => RESOURCE_PANE_OCCUPANT_KEY,
-            Self::Note => RESOURCE_NOTE_KEY,
-            Self::Notify => RESOURCE_NOTIFY_KEY,
-            Self::Parent => RESOURCE_PARENT_KEY,
-            Self::Unseen => RESOURCE_UNSEEN_KEY,
-        }
-    }
-
-    /// Whether a hub serves this key for a satellite pane. A hub mirrors
-    /// the agent declaration and the asked flag (ADR-0136); the occupant
-    /// record stays on the satellite's own server, and the hub answers a
-    /// subscription to it with an `UNSUPPORTED_SATELLITE_ROUTE` push that a
-    /// consumer would surface as a refused request on every connect.
-    const fn federates(self) -> bool {
-        // ponytail: a hub doesn't mirror notes; a satellite pane's notes show
-        // when its own server is attached.
-        !matches!(
-            self,
-            Self::Occupant | Self::Note | Self::Notify | Self::Parent | Self::Unseen
-        )
-    }
-
-    fn from_wire(key: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|candidate| candidate.wire() == key)
-    }
 }
 
 impl ControlPlane {
@@ -230,6 +183,14 @@ impl ControlPlane {
         // There is no unsubscribe frame. The server tears these down on detach;
         // keep only live inventory locally and tolerate an idempotent resubscribe.
         self.roster.subscribed.retain(|id| terminals.contains(id));
+        // A followed pane an inventory listed and no longer lists left without
+        // a close (a server restart), and its id may name another pane later.
+        // One not listed yet (followed straight after its spawn) is kept.
+        self.roster.followed_ports.retain(|id, listed| {
+            let present = terminals.contains(id);
+            *listed |= present;
+            present || !*listed
+        });
         for terminal_id in terminals {
             if self.roster.denied.contains(&terminal_id) {
                 continue;
@@ -240,17 +201,47 @@ impl ControlPlane {
             if !self.roster.subscribed.insert(terminal_id.clone()) && !resync {
                 continue;
             }
-            let local = terminal_id.is_local();
-            for key in RosterKey::ALL
+            let keys: Vec<RosterKey> = RosterKey::ALL
                 .into_iter()
-                .filter(|key| local || key.federates())
-            {
-                self.queue_frame(&FrameKind::SubscribeMetadata {
-                    scope: Scope::Resource(terminal_id.clone()),
-                    key: key.wire().to_owned(),
-                });
-                self.read_agent_metadata(terminal_id.clone(), key);
+                .filter(|key| self.roster.observes(&terminal_id, *key))
+                .collect();
+            for key in keys {
+                self.subscribe_roster_key(&terminal_id, key);
             }
+        }
+    }
+
+    /// Subscribe to and read one key of `terminal_id`.
+    fn subscribe_roster_key(&mut self, terminal_id: &ResourceId, key: RosterKey) {
+        self.queue_frame(&FrameKind::SubscribeMetadata {
+            scope: Scope::Resource(terminal_id.clone()),
+            key: key.wire().to_owned(),
+        });
+        self.read_agent_metadata(terminal_id.clone(), key);
+    }
+
+    /// Start following `terminal_id`'s listening ports (`phux.ports/v1`):
+    /// [`ControlPlane::listening_ports`] and [`Event::PortsChanged`] answer
+    /// for it from the next read on, across reconnects, until it closes or
+    /// an inventory that listed it stops listing it.
+    ///
+    /// Opt-in because each followed pane holds one more of the connection's
+    /// bounded metadata subscriptions; follow the panes a consumer shows or
+    /// forwards, not the whole fleet. A satellite pane's ports stay on its
+    /// own server and are never followed through a hub.
+    pub fn follow_ports(&mut self, terminal_id: &ResourceId) {
+        if self.roster.followed_ports.contains_key(terminal_id) {
+            return;
+        }
+        let listed = self.roster.subscribed.contains(terminal_id);
+        self.roster
+            .followed_ports
+            .insert(terminal_id.clone(), listed);
+        // An inventoried terminal is already past its subscription pass.
+        if self.roster.subscribed.contains(terminal_id)
+            && self.roster.observes(terminal_id, RosterKey::Ports)
+        {
+            self.subscribe_roster_key(terminal_id, RosterKey::Ports);
         }
     }
 
@@ -311,6 +302,19 @@ impl ControlPlane {
                 };
                 pane.unseen = value.as_deref().and_then(PaneUnseen::decode);
                 Event::TopologyChanged
+            }
+            RosterKey::Ports => {
+                let ports = value
+                    .and_then(|bytes| {
+                        serde_json::from_slice::<phux_core::process::PortsRecord>(&bytes).ok()
+                    })
+                    .map(|record| record.ports);
+                if let Some(pane) =
+                    (self.topology.as_mut()).and_then(|topology| topology.pane_mut(&terminal_id))
+                {
+                    pane.ports.clone_from(&ports);
+                }
+                Event::PortsChanged { terminal_id, ports }
             }
             RosterKey::Note => Event::Note {
                 terminal_id,
@@ -433,6 +437,7 @@ impl ControlPlane {
     pub(super) fn forget_agent_metadata(&mut self, terminal_id: &ResourceId) {
         self.roster.subscribed.remove(terminal_id);
         self.roster.denied.remove(terminal_id);
+        self.roster.followed_ports.remove(terminal_id);
         // Retain correlations until their replies so they cannot leak as raw
         // extension replies or be mistaken for a new resource's declaration.
         for read in self

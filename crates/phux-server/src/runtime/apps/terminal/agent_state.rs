@@ -59,6 +59,16 @@ pub(crate) fn spawn_agent_state_drain(
                         publish_occupant(s, &scope, occupant.as_ref(), icon.as_ref());
                         None
                     }
+                    AgentDetectEvent::Ports(Some(ports)) => {
+                        publish_ports(s, &scope, &ports);
+                        None
+                    }
+                    // No answer any more: withdraw the list, never keep
+                    // one that may be stale.
+                    AgentDetectEvent::Ports(None) => {
+                        s.metadata_delete(&scope, phux_protocol::wire::frame::RESOURCE_PORTS_KEY);
+                        None
+                    }
                     AgentDetectEvent::Retract => {
                         drain_retract(s, &wire_terminal_id, &scope, hooks_live)
                     }
@@ -105,6 +115,18 @@ fn publish_occupant(
     }
 }
 
+/// Write the pane's `phux.ports/v1` record. The detector sends only a
+/// changed list, and the store drops an identical write.
+pub(crate) fn publish_ports(
+    s: &mut ServerState,
+    scope: &Scope,
+    ports: &phux_core::process::PortsRecord,
+) {
+    if let Ok(bytes) = serde_json::to_vec(ports) {
+        s.metadata_set(scope, phux_protocol::wire::frame::RESOURCE_PORTS_KEY, bytes);
+    }
+}
+
 /// The drain's `AskSentinel` arm: the pane's `phux-ask` title changed
 /// (ADR-0036 tier 2). Runs the edge through the same arbiter `REPORT_ASKED`
 /// uses and returns the payload to broadcast, if any. A cleared marker
@@ -143,6 +165,12 @@ pub(crate) fn retract_on_retained_exit(
 ) -> Option<HookEvent> {
     s.registry().terminal(pane)?;
     let scope = Scope::Resource(wire_terminal_id.clone());
+    // Its tree is gone, and with it every port it listened on.
+    if s.metadata()
+        .contains(&scope, phux_protocol::wire::frame::RESOURCE_PORTS_KEY)
+    {
+        publish_ports(s, &scope, &phux_core::process::PortsRecord::default());
+    }
     let hooks_live = s.hook_dispatcher().is_some();
     drain_retract(s, wire_terminal_id, &scope, hooks_live)
 }

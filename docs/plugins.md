@@ -190,11 +190,8 @@ it keeps an idle server alive.
 
 ## Listing a plugin
 
-Give the repository the GitHub topic `phux-plugin` and a root
-`phux-plugin.toml` that `phux plugin validate` accepts. A repository with
-several plugins lists them in `phux-plugin-dirs.toml`
-(`subdirs = ["plugins/pane-tools"]`). The index document is
-[plugin-index.schema.json](./spec/plugin-index.schema.json).
+Give the repository the [GitHub topic `phux-plugin`](https://github.com/topics/phux-plugin)
+and include a `phux-plugin.toml` that `phux plugin validate` accepts.
 
 ## First-party plugins
 

@@ -1,0 +1,74 @@
+//! The Terminal-scoped metadata keys the roster follows.
+
+use phux_protocol::wire::frame::{
+    RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, RESOURCE_NOTE_KEY, RESOURCE_NOTIFY_KEY,
+    RESOURCE_PANE_OCCUPANT_KEY, RESOURCE_PARENT_KEY, RESOURCE_PORTS_KEY, RESOURCE_UNSEEN_KEY,
+};
+
+/// The Terminal-scoped keys every inventoried terminal is subscribed to and
+/// read, in that order (the ports only once followed).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum RosterKey {
+    /// `phux.agent/v1`.
+    Agent,
+    /// `phux.agent.asked/v1`.
+    Asked,
+    /// `phux.pane-occupant/v1`, for its `background` flag and foreground.
+    Occupant,
+    /// `phux.note/v1`: only a live change is news; a read is the baseline.
+    Note,
+    /// `phux.notify/v1`: the pane's notify mode.
+    Notify,
+    /// `phux.parent/v1`: the pane it was started from.
+    Parent,
+    /// `phux.unseen/v1`: what happened since anyone last looked.
+    Unseen,
+    /// `phux.ports/v1`: the TCP ports its process tree listens on.
+    Ports,
+}
+
+impl RosterKey {
+    pub(super) const ALL: [Self; 8] = [
+        Self::Agent,
+        Self::Asked,
+        Self::Occupant,
+        Self::Note,
+        Self::Notify,
+        Self::Parent,
+        Self::Unseen,
+        Self::Ports,
+    ];
+
+    pub(super) const fn wire(self) -> &'static str {
+        match self {
+            Self::Agent => RESOURCE_AGENT_KEY,
+            Self::Asked => RESOURCE_ASKED_KEY,
+            Self::Occupant => RESOURCE_PANE_OCCUPANT_KEY,
+            Self::Note => RESOURCE_NOTE_KEY,
+            Self::Notify => RESOURCE_NOTIFY_KEY,
+            Self::Parent => RESOURCE_PARENT_KEY,
+            Self::Unseen => RESOURCE_UNSEEN_KEY,
+            Self::Ports => RESOURCE_PORTS_KEY,
+        }
+    }
+
+    /// Whether a hub serves this key for a satellite pane. A hub mirrors
+    /// the agent declaration and the asked flag (ADR-0136); the occupant
+    /// record stays on the satellite's own server, and the hub answers a
+    /// subscription to it with an `UNSUPPORTED_SATELLITE_ROUTE` push that a
+    /// consumer would surface as a refused request on every connect.
+    pub(super) const fn federates(self) -> bool {
+        // ponytail: a hub doesn't mirror notes; a satellite pane's notes show
+        // when its own server is attached.
+        !matches!(
+            self,
+            Self::Occupant | Self::Note | Self::Notify | Self::Parent | Self::Unseen | Self::Ports
+        )
+    }
+
+    pub(super) fn from_wire(key: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|candidate| candidate.wire() == key)
+    }
+}

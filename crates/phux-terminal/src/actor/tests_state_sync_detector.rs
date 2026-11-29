@@ -124,3 +124,38 @@ fn program_status_bel_terminators_are_not_bells_but_ground_bel_is() {
         Err(mpsc::error::TryRecvError::Empty)
     ));
 }
+
+/// With no manifest loaded (`PHUX_AGENT_DETECT=0`) the detector still
+/// samples the pane, but reported agent state is refused, not parked.
+#[test]
+fn reported_state_is_refused_when_no_agent_can_be_identified() {
+    use phux_agent_session::parent::AgentParentRequest;
+    use phux_protocol::wire::frame::ReportedAgentState;
+
+    let bundle = TerminalActor::new(20, 5).expect("new");
+    let mut actor = bundle.actor;
+    actor.agent_detect = Some(AgentDetector::new(
+        std::rc::Rc::new(crate::agent_detect::rules::RuleSet::default()),
+        std::time::Instant::now(),
+    ));
+    let unavailable = Err("agent detection is unavailable for this pane".to_owned());
+    assert_eq!(
+        actor.apply_hook_state(crate::agent_detect::DetectedState::Working),
+        unavailable
+    );
+    let (reply, mut answer) = tokio::sync::oneshot::channel();
+    actor.handle_agent_parent_request(AgentParentRequest::ReportStreamState {
+        state: Some(ReportedAgentState::Working),
+        reply,
+    });
+    assert_eq!(answer.try_recv().expect("answered"), unavailable);
+
+    actor.agent_detect = Some(AgentDetector::new(
+        crate::agent_detect::rules::global(),
+        std::time::Instant::now(),
+    ));
+    assert_eq!(
+        actor.apply_hook_state(crate::agent_detect::DetectedState::Working),
+        Ok(())
+    );
+}

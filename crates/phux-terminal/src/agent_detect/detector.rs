@@ -7,7 +7,7 @@ use super::rules::RuleSet;
 
 use super::identity::KernelIdentity;
 use super::{
-    AgentDetector, AgentReport, Cadence, DetectedState, TICK_CONFIRMING, TICK_IDENTIFIED,
+    AgentDetector, AgentReport, Cadence, DetectedState, Edge, TICK_CONFIRMING, TICK_IDENTIFIED,
     TICK_UNIDENTIFIED,
 };
 
@@ -83,8 +83,9 @@ impl AgentDetector {
             published: None,
             pending_idle: None,
             current: None,
-            published_occupant: None,
-            pending_occupant: None,
+            occupant: Edge::default(),
+            ports: Edge::default(),
+            ports_unanswered: 0,
             pending_hook: None,
             published_source: phux_agent_session::state::EvidenceSource::Screen,
             live_session: None,
@@ -129,6 +130,12 @@ impl AgentDetector {
             // Still asserting `working`/`blocked`: the screen yields.
             Some(_) => false,
         }
+    }
+
+    /// Whether any manifest is loaded, so an agent can be identified at all
+    /// (`PHUX_AGENT_DETECT=0` loads none).
+    pub(crate) fn identifies_agents(&self) -> bool {
+        !self.rules.is_empty()
     }
 
     /// The agent kind currently running, if any.
