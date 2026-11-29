@@ -215,8 +215,7 @@ fn localhost_names_are_loopback_and_nothing_else_is() {
         "localhost",
         "app.localhost",
         "a.b.localhost",
-        "app.localhost..",
-        "localhost..",
+        "LOCALHOST",
         "localhost.",
         "App.LocalHost.",
     ] {
@@ -225,8 +224,9 @@ fn localhost_names_are_loopback_and_nothing_else_is() {
     for name in [
         ".localhost",
         "a..localhost",
+        "app.localhost..",
+        "localhost..",
         "applocalhost",
-        "LOCALHOST",
         "example.com",
         "127.0.0.1",
     ] {
