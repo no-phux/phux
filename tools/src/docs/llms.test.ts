@@ -44,7 +44,6 @@ There is no published SDK or client library yet.
 There is no public SDK.
 There is no JSON socket.
 There is no example application.
-The static plugin index is built from the GitHub topic \`phux-plugin\`.
 
 [examples](../examples/agents/README.md)
 [precedence](./program-sequences.md#precedence)
@@ -78,7 +77,7 @@ https://docs.phux.sh/llms.txt
 - [Build on phux](./building.md)
 ${ENTRY_POINTS}
 Agent state is evidence-ranked; screen is the floor. It has not been measured on a live Claude Code, Codex, OpenCode, or pi session.
-There is no public SDK. There is no JSON socket. There is no example application. The static plugin index is built from the GitHub topic \`phux-plugin\`.
+There is no public SDK. There is no JSON socket. There is no example application.
 `;
 
 beforeAll(() => {

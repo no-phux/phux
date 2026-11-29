@@ -91,8 +91,6 @@ Agent state is evidence-ranked; screen is the floor. The order is in
 rule reads as `idle`, never `blocked`.
 
 It has not been measured on a live Claude Code, Codex, OpenCode, or pi session, with or without an integration installed.
-[`benchmarks/agent-verify`](../benchmarks/agent-verify/README.md) would record it
-(billable model calls); CI runs it against a stub.
 
 ## Read and answer asks
 
@@ -254,8 +252,5 @@ There is no JSON socket. A client speaks the binary
 There is no example application.
 [`examples/agents`](../examples/agents/README.md) holds scripts that spawn
 `phux`.
-
-The static plugin index is built from the GitHub topic `phux-plugin` and the
-plugins in this repository ([Listing a plugin](./plugins.md#listing-a-plugin)).
 
 [llms.txt](./llms.txt) is this repository's builder index.

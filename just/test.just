@@ -195,31 +195,12 @@ e2e-repro: worktree-claim
     cargo run -p phux-server --example e2e-repro
 
 
-# Hermetic argv/control-flow gate for the placed-fleet worked example. Uses a
-# fake phux binary, so it needs neither a server nor installed agent CLIs.
-[group('test')]
-[doc('Hermetic argv and control-flow gate for the placed-fleet example.')]
-agents-fleet-smoke: worktree-claim
-    bash dev/test-env-runner.sh --all bash examples/agents/tests/placed-fleet-smoke.sh
-
-
 # Also exercised by automation_e2e from CI's same-checkout test archive.
 [group('test')]
-[doc('Build the checkout CLI and execute every introductory agent example.')]
+[doc('Build the checkout CLI and run the wait, question, and composition examples.')]
 examples-smoke: worktree-claim && (worktree-verify "examples-smoke")
     cargo build --locked -p phux --bin phux
     PHUX="{{justfile_directory()}}/target/debug/phux" bash dev/test-env-runner.sh --all bash examples/agents/tests/examples-smoke.sh
-
-
-# Real isolated server dogfood for placement/layout/watch/ask with shell panes;
-# no external agent binary is needed. Set PHUX_DOGFOOD_REAL_AGENTS=1 to also
-# spawn installed claude/codex binaries on the private server.
-[group('test')]
-[doc('Real isolated-server dogfood for placement, layout, watch, and ask.')]
-agents-fleet-live: worktree-claim
-    cargo build -p phux
-    PHUX="{{justfile_directory()}}/target/debug/phux" \
-      bash dev/test-env-runner.sh --all bash examples/agents/tests/placed-fleet-live.sh
 
 
 # Run the checked-in plugin package through the same discover/validate/run

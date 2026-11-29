@@ -1,0 +1,40 @@
+name: install smoke
+
+on:
+  pull_request:
+    paths: &installer_paths
+      - scripts/install.sh
+      - install/src/**
+      - install/generate.sh
+      - install/smoke.sh
+      - .github/workflows/install-smoke.yml
+  push:
+    branches: [main]
+    paths: *installer_paths
+  schedule:
+    - cron: "29 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: install-smoke-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  install:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-26]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install, start a server, and detect an agent
+        env:
+          INSTALLER: ${{ github.event_name == 'pull_request' && 'scripts/install.sh' || 'https://phux.sh/install' }}
+        run: bash install/smoke.sh "$INSTALLER"
