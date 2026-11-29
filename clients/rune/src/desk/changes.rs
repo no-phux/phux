@@ -5,6 +5,9 @@ use phux_client_runtime::control::Status;
 use rune::{Key, KeyEvent, Tx};
 
 use super::{Desk, NoticeKind};
+use crate::keys::Shortcut;
+
+pub(crate) const DIFF_SELECTION: &str = "changes-diff-patch";
 
 impl Desk {
     pub(super) fn open_changes(&mut self) {
@@ -44,7 +47,33 @@ impl Desk {
         tx.scroll_into_view(format!("changes-row-{index}"));
     }
 
-    pub(super) fn changes_key(&mut self, event: &KeyEvent, tx: &mut Tx) {
+    /// Copy/Select All act only within the patch, including from the Edit menu.
+    pub(super) fn changes_selection(&self, action: Shortcut, tx: &mut Tx) {
+        if !matches!(self.connection.changes.diff, Some(Ok(_))) {
+            return;
+        }
+        match action {
+            Shortcut::SelectAll => tx.select_all_text(DIFF_SELECTION),
+            Shortcut::Copy => {
+                let text = tx.text_selection().filter(|selection| {
+                    selection
+                        .texts()
+                        .iter()
+                        .all(|run| run.path().split('/').any(|part| part == DIFF_SELECTION))
+                });
+                if let Some(selection) = text {
+                    tx.copy(selection.text().to_owned());
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn changes_key(&mut self, event: &KeyEvent, action: Option<Shortcut>, tx: &mut Tx) {
+        if let Some(action) = action.or_else(|| selection_chord(event)) {
+            self.changes_selection(action, tx);
+            return;
+        }
         let (count, at) = (
             self.connection.changes.rows().len(),
             self.connection.changes.picked,
@@ -56,5 +85,17 @@ impl Desk {
             Key::Text(key) if key == "r" => self.refresh_changes(),
             _ => {}
         }
+    }
+}
+
+fn selection_chord(event: &KeyEvent) -> Option<Shortcut> {
+    let m = event.mods;
+    if !m.cmd || m.shift || m.alt || (m.ctrl && m.logo) {
+        return None;
+    }
+    match event.key {
+        Key::Command('a') => Some(Shortcut::SelectAll),
+        Key::Command('c') => Some(Shortcut::Copy),
+        _ => None,
     }
 }

@@ -254,7 +254,7 @@ fn tab(
     let activity = loud.map(|m| face(m, t));
     let word = activity.as_ref().and_then(|f| f.word);
     let label = navigation_label(desk, tab, all);
-    let name = tab_name(&label, tab.active, state, t);
+    let name = tab_name(&label, tab.active, state, t).grow(1.0).min_w(0.0);
     let min_width = if tab.active {
         FIT.active_least
     } else {
@@ -272,7 +272,6 @@ fn tab(
         .pl(if roomy { s.s2 } else { s.s1 })
         .pr(s.s1)
         .gap(s.s1)
-        .justify_between()
         .radius(t.radius.xs)
         .continuous_corners()
         .items_center()

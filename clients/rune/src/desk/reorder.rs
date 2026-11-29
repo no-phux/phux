@@ -135,6 +135,9 @@ impl Desk {
     }
 
     pub(super) fn drop_target(&self, held: Grab, point: [f32; 2]) -> Option<Grab> {
+        if self.sidebar_peek && contains(self.connection.reorder.sidebar_peek, point) {
+            return self.sidebar_target(held, point);
+        }
         // Tabs retain their strip's own reorder targets.
         if matches!(held, Grab::Tab(_))
             && let Some(tab) = self.tab_strip_target(point)
@@ -216,11 +219,8 @@ impl Desk {
 
     /// The pane under `point` the resource `id` would join as a slot tab:
     /// one the shown layout places, of the same session, on a server that
-    /// keeps slot tabs. A peek owns the surface above the pane.
+    /// keeps slot tabs.
     fn slot_drop(&self, id: u32, session: SessionKey, point: [f32; 2]) -> Option<u32> {
-        if self.sidebar_peek && contains(self.connection.reorder.sidebar_peek, point) {
-            return None;
-        }
         let client = self.connection.client.as_ref()?;
         let shown = self.selected_entry(client)?;
         if shown.key != Some(session) || !client.slot_tabs_supported() {

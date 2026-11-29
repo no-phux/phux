@@ -90,6 +90,10 @@ impl Desk {
             self.modal_key(modal, event, action, tx);
             return true;
         }
+        if event.key == rune::Key::Escape && std::mem::take(&mut self.sidebar_peek) {
+            tx.blur();
+            return true;
+        }
         if self.active_composer().is_some() && action.is_none() {
             // Rune and UIKit route to the bound editor. Unhandled keys
             // must not escape to the PTY, even between focus commits.
@@ -170,7 +174,7 @@ impl Desk {
             Modal::PhoneNavigation => {
                 self.phone_navigation_key(event);
             }
-            Modal::Changes => self.changes_key(event, tx),
+            Modal::Changes => self.changes_key(event, action, tx),
             Modal::Popup if action.is_none() => {
                 self.type_key(event, tx);
             }
@@ -211,6 +215,10 @@ impl Desk {
     /// Whatever the field or sheet doesn't take is a command or nothing, never
     /// terminal input (Ctrl-C must not reach the job from the find field).
     pub(super) fn modal_command(&mut self, modal: Modal, action: Shortcut, tx: &mut Tx) {
+        if modal == Modal::Changes {
+            self.changes_selection(action, tx);
+            return;
+        }
         if !modal.allows(action) {
             return;
         }

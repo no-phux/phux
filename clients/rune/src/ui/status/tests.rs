@@ -193,6 +193,12 @@ fn a_narrow_window_folds_the_sidebar_and_the_toggle_peeks() {
             .path()
             .contains("machine-switch")
     );
+    assert!(!crate::ui::element(&rt, "machine-switch").focused);
+    rt.key(crate::keys::plain(rune::Key::Escape));
+    crate::test_support::server::settle(&mut rt);
+    assert_eq!(width(&rt), 0.0, "Escape works after a pointer-opened peek");
+    assert!(rt.accessibility_action("sidebar-toggle", Action::Click, None));
+    crate::test_support::server::settle(&mut rt);
     rt.update(|_, tx| tx.focus("machine-switch", true));
     crate::test_support::server::settle(&mut rt);
     assert!(crate::ui::element(&rt, "machine-switch").focused);

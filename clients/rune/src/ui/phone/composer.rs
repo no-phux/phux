@@ -110,7 +110,7 @@ fn send(desk: &Desk, draft: &Draft, p: &Look) -> El {
     let enabled = draft.can_send();
     let r = &p.roles;
     let (fill, ink) = match (busy, enabled) {
-        (true, _) => (r.wash.selected.paint(), r.text.text.paint()),
+        (true, _) => (rune::Color::TRANSPARENT, r.text.text.paint()),
         (false, true) => (r.accent.accent.paint(), r.accent.on_accent.paint()),
         (false, false) => (rune::Color::TRANSPARENT, r.text.dim.paint()),
     };
@@ -130,23 +130,26 @@ fn send(desk: &Desk, draft: &Draft, p: &Look) -> El {
     } else {
         glyph(&icons::ARROW_UP, p.icon.size.lg, ink)
     };
-    let button = touchable(
-        el().key(key)
-            .size(p.round(), p.round())
-            .radius(p.radius.full)
-            .center()
-            .label(label)
-            .disabled(!enabled)
-            .on_press_tx(Desk::send_composer)
-            .child(
-                el().size(p.icon.button.lg, p.icon.button.lg)
-                    .radius(p.radius.full)
-                    .fill(fill)
-                    .center()
-                    .child(content),
-            ),
-        p,
-    );
+    let button = el()
+        .key(key)
+        .size(p.round(), p.round())
+        .radius(p.radius.full)
+        .center()
+        .label(label)
+        .disabled(!enabled)
+        .on_press_tx(Desk::send_composer)
+        .child(
+            el().size(p.icon.button.lg, p.icon.button.lg)
+                .radius(p.radius.full)
+                .fill(fill)
+                .center()
+                .child(content),
+        );
+    let button = if enabled {
+        touchable(button, p)
+    } else {
+        button
+    };
     super::hosted(
         desk,
         button,

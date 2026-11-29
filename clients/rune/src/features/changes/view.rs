@@ -125,7 +125,7 @@ fn file_row(file: &Row, index: usize, picked: bool, t: &Tokens) -> El {
             text(dir.to_owned())
                 .font(t.ty.mono_caption)
                 .color(dim)
-                .truncate()
+                .truncate_middle()
         }));
     let detail = col()
         .max_w(s.s16 + s.s6)
@@ -243,6 +243,7 @@ fn diff_pane(file: &Row, diff: Option<&Result<Diff, String>>, t: &Tokens) -> El 
             }))
             .child(
                 col()
+                    .key(crate::desk::DIFF_SELECTION)
                     .w_full()
                     .py(t.space.s2)
                     .selection_group(true)

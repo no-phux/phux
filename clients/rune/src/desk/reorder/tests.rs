@@ -255,6 +255,16 @@ fn a_peeking_sidebar_owns_drops_only_over_its_surface() {
         Some(Grab::Session(key(2)))
     );
     assert_eq!(desk.drop_target(held, [250.0, 160.0]), Some(Grab::Pane(7)));
+    let tab = [9; 16];
+    push_tab(&mut desk, tab, "bottom tab", vec![live(7)]);
+    desk.connection
+        .reorder
+        .laid_out(Grab::Tab(tab), [10.0, 330.0, 300.0, 24.0]);
+    assert_eq!(desk.drop_target(Grab::Tab(tab), [50.0, 340.0]), None);
+    assert_eq!(
+        desk.drop_target(Grab::Tab(tab), [250.0, 340.0]),
+        Some(Grab::Tab(tab))
+    );
 }
 
 #[test]

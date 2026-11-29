@@ -42,6 +42,7 @@ fn sheet(dark: bool) -> Runtime<Desk> {
         SIZE,
         Env::new(dark, SCALE),
     );
+    rt.on_key = Some(Desk::key);
     rt.frame(0.0);
     rt.update(|d, _| {
         let changes = &mut d.connection.changes;
@@ -172,11 +173,26 @@ fn a_narrow_forced_sheet_keeps_the_file_and_its_diff_readable() {
     assert!((filename.rect[0] - directory.rect[0]).abs() < 0.5);
     assert!(directory.rect[1] > filename.rect[1]);
 
-    rt.update(|_, tx| tx.select_all_text("changes-diff"));
+    let board = rune::clipboard::memory();
+    rt.use_clipboard(&board);
+    let chord = |c| rune::KeyEvent {
+        key: rune::Key::Command(c),
+        mods: rune::Mods {
+            cmd: true,
+            ..Default::default()
+        },
+    };
+    rt.key(chord('a'));
     rt.frame(0.0);
     let selected = rt.selected_text().expect("the patch is selectable");
     assert!(selected.contains("-use rune::{Color, El};"));
     assert!(selected.contains("+use rune::{Edge, El};"));
+    rt.key(chord('c'));
+    rt.frame(0.0);
+    assert_eq!(
+        board.text().as_deref().map(String::as_str),
+        Some(selected.as_str())
+    );
 
     let rename = element(&rt, "changes-row-1");
     assert_eq!(rename.role, "option");
