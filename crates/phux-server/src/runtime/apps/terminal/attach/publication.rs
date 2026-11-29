@@ -11,13 +11,7 @@ pub(super) async fn release_gates(
         let Some(cut) = gate.cut else {
             continue;
         };
-        let mut start = OutputPumpStart {
-            superseded: false,
-            published_cut: cut,
-            replay: Vec::new(),
-            live: None,
-            interest: None,
-        };
+        let mut start = OutputPumpStart::at_cut(cut);
         if let Some(capture) = gate.native_capture {
             let publication = match activate_native_publication(&gate.terminal, capture).await {
                 Ok(publication) => publication,

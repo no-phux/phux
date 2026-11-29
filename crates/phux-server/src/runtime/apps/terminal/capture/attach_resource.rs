@@ -4,9 +4,14 @@ use phux_protocol::caps::{BootstrapLimits, ClientCapabilities};
 use phux_protocol::wire::frame::FrameKind;
 use phux_terminal_api::actor::TerminalHandle;
 use tokio::sync::oneshot;
+#[cfg(test)]
 use tokio_util::sync::CancellationToken;
 
 use crate::resource::ResourceHandle;
+use crate::runtime::apps::terminal::attach::{
+    MAX_STAGED_BOOTSTRAP_BYTES, MAX_STAGED_BOOTSTRAP_FRAMES, OutputPumpSource, SnapshotOptions,
+    TerminalStream, bootstrap_source_ceiling,
+};
 use crate::runtime::commands::AttachResourceFailure;
 use crate::state::{ClientId, Outbound};
 
@@ -45,54 +50,31 @@ pub(in crate::runtime) struct AttachResourceSession<'a> {
 }
 
 impl AttachResourceSession<'_> {
-    /// Whether this connection negotiated the actor-emitted state-sync stream
-    /// at HELLO.
-    const fn wants_state_sync(&self) -> bool {
-        matches!(
-            self.client_caps.output_mode,
-            phux_protocol::caps::OutputMode::StateSync
-        )
+    const fn stream(&self) -> TerminalStream<'_> {
+        TerminalStream {
+            terminal: &self.terminal,
+            wire: self.terminal_id,
+            out_tx: self.out_tx,
+            client: self.client_id,
+            stream: self.stream_id,
+            caps: self.client_caps,
+            profile: self.stream_profile,
+            limits: self.bootstrap_limits,
+        }
     }
 
-    /// Register the per-consumer state-sync entry (ADR-0018) so `FRAME_ACK`
-    /// drives the actor's eviction loop. `None` when the terminal is not local
-    /// or the actor refused.
-    async fn register_consumer(
-        &self,
-        bootstrap_id: phux_protocol::ids::BootstrapId,
-        live_gate: tokio::sync::watch::Receiver<bool>,
-        registration: &phux_terminal_api::actor::ConsumerRegistrationGuard,
-    ) -> Option<phux_terminal_api::actor::ConsumerAttachOutcome> {
-        use phux_terminal_api::actor::ConsumerAttachRequest;
-
-        let wire_terminal_id = self.terminal_id.local_id()?;
-        let (reply, reply_rx) = oneshot::channel();
-        let send = self.terminal.consumer_attach.send(ConsumerAttachRequest {
-            client_id: crate::runtime::wire_client(self.client_id),
-            outbound: self.out_tx.clone(),
-            wire_terminal_id,
-            stream_id: self.stream_id,
-            bootstrap_id,
-            cancellation: registration.cancellation(),
-            wants_state_sync: self.wants_state_sync(),
+    pub(super) fn snapshot_options(&self) -> Result<SnapshotOptions, std::num::TryFromIntError> {
+        Ok(SnapshotOptions {
+            scrollback: Some(phux_terminal_api::actor::DEFAULT_REPLAY_SCROLLBACK_LINES),
             image_protocols: self.client_caps.image_protocols,
-            live_gate,
-            state_sync_scrollback: Some(phux_terminal_api::actor::DEFAULT_REPLAY_SCROLLBACK_LINES),
-            bootstrap_max_bytes: crate::runtime::apps::terminal::attach::bootstrap_source_ceiling(
+            max_bytes: bootstrap_source_ceiling(
                 &self.terminal.presentation,
-                crate::runtime::apps::terminal::attach::MAX_STAGED_BOOTSTRAP_BYTES,
+                MAX_STAGED_BOOTSTRAP_BYTES,
                 self.client_caps,
             ),
-            bootstrap_max_frames:
-                crate::runtime::apps::terminal::attach::MAX_STAGED_BOOTSTRAP_FRAMES,
-            bootstrap_chunk_bytes: usize::try_from(self.bootstrap_limits.max_chunk_bytes()).ok()?,
-            // Reliable transport: emit-once is correct (ADR-0042).
-            loss_tolerant: false,
-            reply,
-        });
-        send.await.ok()?;
-        let outcome = reply_rx.await.ok()?.ok()?;
-        Some(outcome)
+            max_frames: MAX_STAGED_BOOTSTRAP_FRAMES,
+            chunk_bytes: usize::try_from(self.bootstrap_limits.max_chunk_bytes())?,
+        })
     }
 
     /// Allocate the pump generation for this attach: register the consumer,
@@ -131,14 +113,22 @@ impl AttachResourceSession<'_> {
         let token = lease.cancellation.clone();
         let (live_gate_tx, live_gate_rx) = tokio::sync::watch::channel(false);
 
+        let stream = self.stream();
         let registration = phux_terminal_api::actor::ConsumerRegistrationGuard::new(&token);
-        let outcome = self
-            .register_consumer(bootstrap_id, live_gate_rx, &registration)
-            .await;
+        let outcome = if let Some(wire_id) = stream.wire.local_id()
+            && let Ok(snapshot) = self.snapshot_options()
+        {
+            stream
+                .register_consumer(wire_id, bootstrap_id, live_gate_rx, &registration, snapshot)
+                .await
+                .ok()
+        } else {
+            None
+        };
         if token.is_cancelled() {
             return Err(AttachResourceFailure::internal("ATTACH_RESOURCE cancelled"));
         }
-        if self.wants_state_sync() && outcome.is_none() {
+        if stream.wants_state_sync() && outcome.is_none() {
             return Err(AttachResourceFailure::internal(
                 "ATTACH_RESOURCE state-sync registration failed",
             ));
@@ -174,17 +164,12 @@ impl AttachResourceSession<'_> {
                 live: live_gate_tx,
             }
         } else {
-            let (gate, published) = oneshot::channel();
-            let channels = AttachResourcePumpChannels {
-                token,
-                output_rx,
-                published,
-            };
-            if !self.spawn_output_pump(channels, &lease) {
+            let Some(gate) = stream.park(&lease, OutputPumpSource::ResourceAttach, output_rx, None)
+            else {
                 return Err(AttachResourceFailure::internal(
                     "ATTACH_RESOURCE superseded before pump handoff",
                 ));
-            }
+            };
             GenerationDelivery::Raw { gate }
         };
         Ok(AttachResourceGeneration {
@@ -192,35 +177,6 @@ impl AttachResourceSession<'_> {
             delivery,
             registration,
         })
-    }
-}
-
-/// The one-shot gates one `ATTACH_RESOURCE` pump generation waits on before
-/// it reaches steady state.
-pub(in crate::runtime) struct AttachResourcePumpChannels {
-    /// Cancels this generation when a replacement attach supersedes it.
-    pub(in crate::runtime) token: CancellationToken,
-    /// The pane's broadcast output, subscribed before the prior pump stopped.
-    output_rx: tokio::sync::broadcast::Receiver<crate::resource::ResourceOutput>,
-    /// One atomic raw/native handoff: the cut, replay and post-cut live receiver.
-    published: oneshot::Receiver<crate::runtime::apps::terminal::attach::OutputPumpStart>,
-}
-
-impl AttachResourcePumpChannels {
-    /// Wait for the single complete cut/replay/live handoff. `None` when the
-    /// generation was cancelled or abandoned first.
-    pub(in crate::runtime) async fn published(
-        self,
-    ) -> Option<(
-        crate::runtime::apps::terminal::attach::OutputPumpStart,
-        tokio::sync::broadcast::Receiver<crate::resource::ResourceOutput>,
-    )> {
-        let start = tokio::select! {
-            biased;
-            () = self.token.cancelled() => return None,
-            result = self.published => result.ok()?,
-        };
-        Some((start, self.output_rx))
     }
 }
 

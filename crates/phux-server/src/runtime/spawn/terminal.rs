@@ -7,7 +7,7 @@
 mod plan;
 pub(in crate::runtime) mod publication;
 use crate::hub::relay::SatelliteSpawn;
-use crate::resource::{ResourceHandle, ResourceOutput};
+use crate::resource::ResourceHandle;
 use crate::runtime::apps::terminal::attach::*;
 use crate::runtime::commands::terminal::seed::{SpawnOwnership, spawn_pane_with_pty_and_colors};
 use crate::runtime::spawn::ResourceSpawn;
@@ -21,7 +21,6 @@ use phux_protocol::ids::{GroupId, StreamId};
 use phux_protocol::wire::frame::{
     ErrorCode, FrameKind, MAX_AGENT_SESSION_RECORD_BYTES, SpawnError,
 };
-use phux_terminal_api::actor::SnapshotRequest;
 use phux_terminal_api::actor::TerminalResource as _;
 use plan::*;
 use publication::SpawnPublication;

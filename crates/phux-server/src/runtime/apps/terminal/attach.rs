@@ -53,7 +53,7 @@ pub(crate) use handle::*;
 pub(crate) use output_pump::*;
 use output_pump::{PaneResync, tombstone_reason_for};
 use pane_capture::PaneCaptureContext;
-use prepare::{AttachStaging, CaptureFailure, ConsumerRegistration};
+use prepare::{AttachStaging, CaptureFailure};
 pub(crate) use prepare::{prepare_consumers, release_consumer};
 #[cfg(test)]
 use publication::release_gates;

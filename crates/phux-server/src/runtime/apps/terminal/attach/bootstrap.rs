@@ -97,6 +97,16 @@ pub(crate) enum NativePublication {
 }
 
 impl OutputPumpStart {
+    pub(crate) const fn at_cut(published_cut: u64) -> Self {
+        Self {
+            superseded: false,
+            published_cut,
+            replay: Vec::new(),
+            live: None,
+            interest: None,
+        }
+    }
+
     pub(crate) fn adopt_native_publication(&mut self, publication: NativePublication) {
         match publication {
             NativePublication::Activated(publication) => {
@@ -137,18 +147,68 @@ pub(crate) const fn publishes_native_checkpoints(profile: BootstrapStreamProfile
     )
 }
 
-/// Why a native checkpoint or publication request produced no reply.
+/// Why a capture, publication, or registration did not produce a value.
 #[derive(Debug)]
-pub(crate) enum NativeRequestFailure {
+pub(crate) enum ActorRequestFailure<E> {
     /// The actor mailbox is closed.
     Unsent,
     /// The actor dropped the reply.
     Dropped,
     /// The actor refused the request.
-    Refused(phux_terminal_api::native_state::NativeStateError),
+    Refused(E),
 }
 
-impl NativeRequestFailure {
+/// Send a fallible request to the pane actor. Keep a refused request distinct
+/// from a closed mailbox or a dropped reply so callers can handle each cut.
+pub(super) async fn request_actor<R, T, E>(
+    mailbox: &tokio::sync::mpsc::Sender<R>,
+    make: impl FnOnce(oneshot::Sender<Result<T, E>>) -> R,
+) -> Result<T, ActorRequestFailure<E>> {
+    let (reply, receive) = oneshot::channel();
+    mailbox
+        .send(make(reply))
+        .await
+        .map_err(|_| ActorRequestFailure::Unsent)?;
+    receive
+        .await
+        .map_err(|_| ActorRequestFailure::Dropped)?
+        .map_err(ActorRequestFailure::Refused)
+}
+
+/// Actor-side limits shared by a synthesized snapshot and state-sync priming.
+#[derive(Clone, Copy)]
+pub(crate) struct SnapshotOptions {
+    pub(crate) scrollback: Option<u32>,
+    pub(crate) image_protocols: phux_protocol::caps::ImageProtocolSet,
+    pub(crate) max_bytes: usize,
+    pub(crate) max_frames: usize,
+    pub(crate) chunk_bytes: usize,
+}
+
+impl SnapshotOptions {
+    pub(crate) async fn request(
+        self,
+        snapshot: &tokio::sync::mpsc::Sender<SnapshotRequest>,
+    ) -> Result<
+        (phux_terminal_api::grid::SnapshotBytes, u64),
+        ActorRequestFailure<phux_terminal_api::grid::CaptureError>,
+    > {
+        request_actor(snapshot, |reply| SnapshotRequest {
+            scrollback: self.scrollback,
+            image_protocols: self.image_protocols,
+            max_bytes: self.max_bytes,
+            max_frames: self.max_frames,
+            chunk_bytes: self.chunk_bytes,
+            reply,
+        })
+        .await
+    }
+}
+
+pub(crate) type NativeRequestFailure =
+    ActorRequestFailure<phux_terminal_api::native_state::NativeStateError>;
+
+impl<E> ActorRequestFailure<E> {
     /// The pane's actor is gone: the pane exited, and `RESOURCE_CLOSED` is
     /// its end. No generation of it can be published, and that is no fault
     /// of the connection.
@@ -156,14 +216,13 @@ impl NativeRequestFailure {
         matches!(self, Self::Unsent | Self::Dropped)
     }
 
-    fn traced(self, phase: &'static str) -> Self {
-        let outcome = match &self {
+    pub(super) fn trace(&self, phase: &'static str) {
+        let outcome = match self {
             Self::Unsent => "actor_unsent",
             Self::Dropped => "actor_dropped",
             Self::Refused(_) => "refused",
         };
         publication_phase(phase, outcome);
-        self
     }
 }
 
@@ -182,18 +241,33 @@ pub(in crate::runtime) async fn request_native_checkpoint(
     ) -> phux_terminal_api::actor::NativeBootstrapRequest,
 ) -> Result<phux_terminal_api::actor::NativeBootstrapReply, NativeRequestFailure> {
     publication_phase("native_capture", "started");
-    let (reply_tx, reply_rx) = oneshot::channel();
-    terminal
-        .native_bootstrap
-        .send(make(reply_tx))
+    request_actor(&terminal.native_bootstrap, make)
         .await
-        .map_err(|_| NativeRequestFailure::Unsent.traced("native_capture"))?;
-    reply_rx
-        .await
-        .map_err(|_| NativeRequestFailure::Dropped.traced("native_capture"))?
-        .map_err(NativeRequestFailure::Refused)
-        .inspect_err(|_| publication_phase("native_capture", "refused"))
+        .inspect_err(|failure| failure.trace("native_capture"))
         .inspect(|_| publication_phase("native_capture", "ready"))
+}
+
+/// Capture a native cut with the full per-stream budget. Aggregate `ATTACH`
+/// asks with its remaining connection-wide budget instead.
+pub(crate) async fn request_full_native_checkpoint(
+    terminal: &phux_terminal_api::actor::TerminalHandle,
+    client_id: ClientId,
+    wire: &phux_protocol::ids::ResourceId,
+    stream_id: StreamId,
+    bootstrap_id: BootstrapId,
+    limits: BootstrapLimits,
+) -> Result<phux_terminal_api::actor::NativeBootstrapReply, NativeRequestFailure> {
+    request_native_checkpoint(terminal, |reply| {
+        phux_terminal_api::actor::NativeBootstrapRequest::full_budget(
+            client_id.0,
+            wire.clone(),
+            stream_id,
+            bootstrap_id,
+            limits,
+            reply,
+        )
+    })
+    .await
 }
 
 pub(crate) async fn publish_native_bootstrap(
@@ -217,10 +291,8 @@ pub(crate) async fn activate_native_publication(
     capture: phux_terminal_api::actor::NativeCapture,
 ) -> Result<NativePublication, NativeRequestFailure> {
     publication_phase("native_activation", "started");
-    let (reply, publication) = oneshot::channel();
-    handle
-        .native_publication
-        .send(phux_terminal_api::actor::NativePublicationRequest {
+    match request_actor(&handle.native_publication, |reply| {
+        phux_terminal_api::actor::NativePublicationRequest {
             owner: capture.owner,
             terminal_id: capture.terminal_id.clone(),
             stream_id: capture.stream_id,
@@ -228,24 +300,23 @@ pub(crate) async fn activate_native_publication(
             cursor: capture.cursor,
             cancellation: capture.cancellation(),
             reply,
-        })
-        .await
-        .map_err(|_| NativeRequestFailure::Unsent.traced("native_activation"))?;
-    match publication
-        .await
-        .map_err(|_| NativeRequestFailure::Dropped.traced("native_activation"))?
+        }
+    })
+    .await
     {
         Ok(publication) => {
             publication_phase("native_activation", "activated");
             Ok(NativePublication::Activated(publication))
         }
-        Err(phux_terminal_api::native_state::NativeStateError::Resize) => {
+        Err(NativeRequestFailure::Refused(
+            phux_terminal_api::native_state::NativeStateError::Resize,
+        )) => {
             publication_phase("native_activation", "superseded");
             Ok(NativePublication::Superseded)
         }
-        Err(error) => {
-            publication_phase("native_activation", "refused");
-            Err(NativeRequestFailure::Refused(error))
+        Err(failure) => {
+            failure.trace("native_activation");
+            Err(failure)
         }
     }
 }
