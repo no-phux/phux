@@ -58,6 +58,6 @@ mr-boxington = "1.29.0"
 #
 # The browser-client tools (wasm-pack, wasm-bindgen-cli, binaryen, trunk,
 # chromedriver), the build-observability crates
-# (cargo-llvm-lines, cargo-bloat, cargo-watch, cargo-insta, cargo-mutants),
+# (cargo-llvm-lines, cargo-bloat, cargo-watch, cargo-insta),
 # mold and lldb stay Nix-only or native-install. They are area tools, not root
 # gate tools; `bash dev/doctor.sh web` names browser tools with remedies.

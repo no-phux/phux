@@ -8,18 +8,29 @@ if [[ ! -x "$PHUX" ]]; then
     echo "build this checkout first (just build), or set PHUX=/absolute/path/to/phux" >&2
     exit 2
 fi
-export PYTHONDONTWRITEBYTECODE=1 PHUX_EXAMPLES_NATIVE=1
-python3 "$ROOT/examples/agents/tests/test-agent-examples.py"
-
-for example in "$ROOT"/examples/agents/0[1-4]-*.sh; do
-    echo "examples smoke: $(basename "$example")"
-    bash "$example"
-done
+echo "examples smoke: 03-send-keys-and-wait.sh"
+scratch="$(mktemp -d)"
+trap 'rm -rf -- "$scratch"' EXIT
+cat > "$scratch/delay-wait" <<'EOF'
+#!/bin/sh
+set -eu
+if [ "$1" = wait ] && [ ! -f "$EXAMPLE_WAIT_STARTED" ]; then
+    touch "$EXAMPLE_WAIT_STARTED"
+    sleep 4
+fi
+exec "$EXAMPLE_PHUX_BIN" "$@"
+EOF
+chmod +x "$scratch/delay-wait"
+# A late watcher must still see a timeout: the producer is behind a file latch.
+(
+    export EXAMPLE_PHUX_BIN="$PHUX" EXAMPLE_WAIT_STARTED="$scratch/started"
+    PHUX="$scratch/delay-wait" bash "$ROOT/examples/agents/03-send-keys-and-wait.sh"
+)
+[[ -f "$scratch/started" ]]
 echo "examples smoke: 06-client.sh"
 bash "$ROOT/examples/agents/06-client.sh"
-echo "examples smoke: agent_loop.py"
-python3 "$ROOT/examples/agents/agent_loop.py"
 echo "examples smoke: external worktree composition"
+export PYTHONDONTWRITEBYTECODE=1
 python3 "$ROOT/examples/composition/smoke.py" --phux "$PHUX"
 
 # Example 03 proves an early wait misses the echoed command and a later wait
@@ -32,4 +43,4 @@ python3 "$ROOT/examples/composition/smoke.py" --phux "$PHUX"
     phux_expect_timeout --until missing --timeout 1 @999999 || rc=$?
     [[ "$rc" -ne 0 && "$rc" -ne 124 ]]
 )
-echo "examples smoke: all introductory examples and output-only wait verified"
+echo "examples smoke: output-only wait, question handling, and composition verified"

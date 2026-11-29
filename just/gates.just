@@ -39,9 +39,7 @@ guards: brand-check shellcheck tools-check docs-check install-surface-check
     bash packaging/test-release-cpu-baselines.sh
     bash dev/lib/worktree-owner_test.sh
     bash dev/worktree-prune_test.sh
-    bash examples/agents/tests/placed-fleet-smoke.sh
     bash examples/agents/tests/program-status-smoke.sh
-    python3 -B examples/agents/tests/test-agent-examples.py
     python3 -B -m unittest discover -s distros/crew -p 'test_*.py'
 
 
@@ -138,9 +136,8 @@ deny:
 shellcheck:
     shellcheck --severity=warning dev/*.sh dev/lib/*.sh install/*.sh install/lib/*.sh packaging/*.sh packaging/skills/*.sh scripts/*.sh \
       clients/rune/upstream/*.sh clients/phux-vt-web/scripts/*.sh \
-      examples/agents/*.sh \
-      examples/agents/orchestrate-placed-fleet examples/agents/record-pi-live-fleet examples/agents/tests/*.sh \
-      plugins/*/scripts/*.sh benchmarks/*/*.sh
+      examples/agents/*.sh examples/agents/tests/*.sh \
+      plugins/*/scripts/*.sh
 
 
 # The tools package (build and CI logic, ADR-0184): format, types, lint, tests.

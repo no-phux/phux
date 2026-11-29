@@ -29,9 +29,8 @@ pub(super) fn guess(typed: &Typed) -> Option<&str> {
     }
 }
 
-/// The longest a key's frame waits. A local server's echo is back within it
-/// 99 times in 100 (`clients/rune/bench/rune-echo.sh`), and it stays under the
-/// 8 ms Rune calls a stall.
+/// The longest a key's frame waits for a local echo, below the 8 ms Rune
+/// calls a stall.
 pub(super) const ECHO_WAIT: Duration = Duration::from_millis(4);
 
 /// Return once `view` publishes a frame newer than `before` or goes away,

@@ -7,7 +7,6 @@ import { commands as design } from "./src/design/commands.ts";
 import { commands as docs } from "./src/docs/commands.ts";
 import { commands as integrations } from "./src/integrations/commands.ts";
 import { commands as mbx } from "./src/mbx/commands.ts";
-import { commands as mutation } from "./src/mutation/commands.ts";
 import { commands as perf } from "./src/perf/commands.ts";
 import { commands as policy } from "./src/policy/commands.ts";
 import { commands as release } from "./src/release/commands.ts";
@@ -20,7 +19,6 @@ const COMMANDS: Record<string, Command> = {
   ...docs,
   ...integrations,
   ...mbx,
-  ...mutation,
   ...perf,
   ...policy,
   ...release,

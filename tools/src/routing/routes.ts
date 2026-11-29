@@ -19,12 +19,10 @@ const ZIG: Surface[] = ["native", "web_engine"];
  * the root changelog. These leave the docs-only fast path.
  */
 const DOC_INPUTS: Record<string, Surface[]> = {
-  // README, the wire schema, the config editor schemas and the plugin index
-  // schema (phux-plugin-index's golden test) are Rust inputs. Other files
-  // under docs/spec are documentation.
+  // README, the wire schema and the config and plugin schemas are Rust inputs.
   "README.md": ["phux"],
   "docs/spec/wire-schema.json": ["phux"],
-  "docs/spec/{config,plugin,plugin-index}.schema.json": ["phux"],
+  "docs/spec/{config,plugin}.schema.json": ["phux"],
   "docs/{reference,assets}/**": ["phux"],
   "docs/agents.md": ["phux"],
   // examples_e2e runs this page's automation example.
@@ -49,7 +47,6 @@ const ROUTES: Record<string, Surface[]> = {
   // First-party plugins and runnable CLI examples are native test inputs.
   "plugins/**": ["phux"],
   "examples/**": ["phux"],
-  "benchmarks/agent-verify/**": ["phux"],
   // Workflow infrastructure is compile-free (guards only), except ci.yml and
   // shared actions: route each action to the lanes that actually consume it.
   ".github/workflows/*.{yml,yaml}": [],
@@ -71,9 +68,9 @@ const ROUTES: Record<string, Surface[]> = {
   "scripts/install-windows.ps1": [],
   "install/{test-install-windows,test-windows-wsl}.ps1": [],
   "install/test-windows-{mcp,terminal}.py": [],
-  // The install-surface guard's entrypoint; the installers and the tests it
-  // drives stay unrouted, so a change to them still requests every lane.
-  "install/test.sh": [],
+  // Standalone install tests own these entrypoints. The installers and their
+  // other inputs still request every lane.
+  "install/{test,smoke}.sh": [],
   // Tools code runs in the lanes whose builds import it.
   "tools/**": [],
   // Passive maintainer task exports/configuration are not product inputs.
@@ -128,7 +125,7 @@ const ROUTES: Record<string, Surface[]> = {
   // Compile-free recipes and scripts that guards or release workflows run.
   // The root justfile is imports and `default`.
   justfile: [],
-  "just/{perf,release,mutation}.just": [],
+  "just/{perf,release}.just": [],
   "release-please-config.json": [],
   // Brand release plumbing is verified by guards. Changed application artwork
   // still routes through its destination's packaging/build checks.

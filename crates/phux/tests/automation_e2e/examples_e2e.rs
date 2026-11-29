@@ -4,44 +4,23 @@
 
 use crate::common;
 
-/// Run the repository script `script` under `program` against the CLI CI
-/// built, and require it to pass; `what` names it in the failure.
-fn assert_script_passes(program: &str, script: &str, env: &[(&str, &str)], what: &str) {
-    let output = std::process::Command::new(program)
-        .arg(crate::runner::manifest_dir().join("../..").join(script))
+#[test]
+#[ignore = "spawns private servers and PTYs; run through just e2e"]
+fn agent_examples_use_real_output_and_propagate_failures() {
+    let script =
+        crate::runner::manifest_dir().join("../../examples/agents/tests/examples-smoke.sh");
+    let output = std::process::Command::new("bash")
+        .arg(script)
         .env("PHUX", crate::runner::phux_bin())
-        .envs(env.iter().copied())
         .stdin(std::process::Stdio::null())
         .output()
-        .expect("run the repository script");
+        .expect("run the agent examples");
     assert!(
         output.status.success(),
-        "{what} failed: {}\nstdout:\n{}\nstderr:\n{}",
+        "agent examples failed: {}\nstdout:\n{}\nstderr:\n{}",
         output.status,
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-#[test]
-#[ignore = "spawns private servers and PTYs; run through just e2e"]
-fn agent_verify_self_test_covers_the_harness_without_real_agents() {
-    assert_script_passes(
-        "python3",
-        "benchmarks/agent-verify/self_test.py",
-        &[("PYTHONDONTWRITEBYTECODE", "1")],
-        "agent-verify self-test",
-    );
-}
-
-#[test]
-#[ignore = "spawns private servers and PTYs; run through just e2e"]
-fn introductory_examples_use_real_output_and_propagate_failures() {
-    assert_script_passes(
-        "bash",
-        "examples/agents/tests/examples-smoke.sh",
-        &[],
-        "examples",
     );
 }
 

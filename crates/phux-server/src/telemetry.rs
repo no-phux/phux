@@ -1,9 +1,8 @@
 //! Process-global `tracing` setup.
 //!
 //! * [`init`]: server and one-shot CLI. Logs to stderr (stdout carries
-//!   protocol/PTY bytes), plus a non-blocking tee to `PHUX_LOG` when set,
-//!   plus `tokio-console` when built for it. The returned [`WorkerGuard`]
-//!   must live for the process.
+//!   protocol/PTY bytes), plus a non-blocking tee to `PHUX_LOG` when set.
+//!   The returned [`WorkerGuard`] must live for the process.
 //! * [`init_client`]: TUI. Never stderr (the alt screen owns it); a file
 //!   at `PHUX_LOG` or a per-pid default, written synchronously
 //!   (`std::process::exit` would lose a buffered tail).
@@ -224,25 +223,11 @@ pub fn init() -> Result<Option<WorkerGuard>, Box<dyn std::error::Error + Send + 
         _ => (None, None),
     };
 
-    let registry = tracing_subscriber::registry()
+    tracing_subscriber::registry()
         .with(env_filter(STDERR_FILTER))
         .with(stderr_layer)
-        .with(file_layer);
-
-    // `console_subscriber::spawn()` panics without `--cfg tokio_unstable`,
-    // so gate on the cfg as well as the feature.
-    #[cfg(all(feature = "tokio-console", tokio_unstable))]
-    {
-        let console_layer = console_subscriber::ConsoleLayer::builder()
-            .with_default_env()
-            .spawn();
-        registry.with(console_layer).try_init()?;
-    }
-
-    #[cfg(not(all(feature = "tokio-console", tokio_unstable)))]
-    {
-        registry.try_init()?;
-    }
+        .with(file_layer)
+        .try_init()?;
 
     Ok(guard)
 }

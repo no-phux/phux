@@ -193,9 +193,8 @@ impl InheritedUpgradeEnv {
                 // SAFETY: std serializes its own environment access, so the
                 // only hazard is a concurrent libc `getenv` on another thread.
                 // Both callers run from `phux server` before the blocking
-                // pool, signal handlers, or log-rotation task exist; the only
-                // earlier threads (the tracing-appender worker, tokio-console
-                // under `tokio_unstable`) never read the environment.
+                // pool, signal handlers, or log-rotation task exist; the
+                // tracing-appender worker never reads the environment.
                 unsafe { std::env::remove_var(key) };
             }
         }

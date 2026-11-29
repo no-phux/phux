@@ -144,12 +144,10 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: bash packaging/pack-release.sh --id "$ID" --target "$TARGET" --bin-dir target/release --out-dir . --smoke
 
-      # macOS: phux Server.app around the phux binary, so privacy grants
-      # attach to one stable identity (docs/install.md#macos-permissions).
-      # next keeps the script's ad hoc seal (still sh.phux.server); stable
-      # re-signs with the Developer ID, notarizes and staples.
+      # Stable macOS installs preserve privacy grants through one signed
+      # Server.app identity (docs/install.md#macos-permissions).
       - name: Assemble phux Server.app
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && inputs.channel == 'stable'
         run: |
           set -euo pipefail
           label="$(target/release/phux --version | awk '{print $2}')"
@@ -166,7 +164,7 @@ jobs:
         run: bash packaging/sign-macos-desktop.sh "server-app/phux Server.app" "$RUNNER_TEMP/phux-server-notarized.zip"
 
       - name: Package phux Server.app
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && inputs.channel == 'stable'
         env:
           ID: ${{ inputs.id }}
           TARGET: ${{ matrix.target }}
