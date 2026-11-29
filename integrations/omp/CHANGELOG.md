@@ -11,6 +11,13 @@
 * Honor `PHUX_AGENT_TRANSCRIPT=0` and opt-in `full` tool output using the shared
   Pi/OMP transcript mapper.
 
+## [0.7.1](https://github.com/no-phux/phux/compare/omp-extension-v0.7.0...omp-extension-v0.7.1) (2026-11-29)
+
+
+### Refactors
+
+* **integrations:** share mail and ownership logic ([#3095](https://github.com/no-phux/phux/issues/3095)) ([2f90a69](https://github.com/no-phux/phux/commit/2f90a69eff888afc0fb2660a58dad3a03c36a619))
+
 ## [0.7.0](https://github.com/no-phux/phux/compare/omp-extension-v0.6.0...omp-extension-v0.7.0) (2026-11-24)
 
 

@@ -17,6 +17,13 @@
 - Preserve command exits, wait timeouts, delivery receipts/uncertainty, and
   output-only diagnostics without retrying mutations.
 
+## [0.11.2](https://github.com/no-phux/phux/compare/pi-extension-v0.11.1...pi-extension-v0.11.2) (2026-11-29)
+
+
+### Refactors
+
+* **integrations:** share mail and ownership logic ([#3095](https://github.com/no-phux/phux/issues/3095)) ([2f90a69](https://github.com/no-phux/phux/commit/2f90a69eff888afc0fb2660a58dad3a03c36a619))
+
 ## [0.11.1](https://github.com/no-phux/phux/compare/pi-extension-v0.11.0...pi-extension-v0.11.1) (2026-11-26)
 
 
