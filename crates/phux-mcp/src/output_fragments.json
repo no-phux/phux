@@ -1,0 +1,177 @@
+{
+  "schema_version": {
+    "type": "integer"
+  },
+  "resource_id": {
+    "type": "string",
+    "description": "Exact reusable resource ID, when this result identifies one resource."
+  },
+  "agent_inventory": {
+    "type": "object",
+    "properties": {
+      "schema_version": {
+        "type": "integer"
+      },
+      "agents": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "resource_id": {
+        "type": "string",
+        "description": "Exact reusable resource ID, when this result identifies one resource."
+      }
+    },
+    "required": [
+      "schema_version",
+      "agents"
+    ]
+  },
+  "closed_resource": {
+    "type": "object",
+    "properties": {
+      "schema_version": {
+        "type": "integer"
+      },
+      "killed": {
+        "type": "boolean"
+      },
+      "target": {
+        "type": "string"
+      },
+      "report": {
+        "type": "object"
+      },
+      "resource_id": {
+        "type": "string",
+        "description": "Exact reusable resource ID, when this result identifies one resource."
+      }
+    }
+  },
+  "document_input_result": {
+    "type": "object",
+    "properties": {
+      "schema_version": {
+        "type": "integer"
+      },
+      "sent": {
+        "type": "string",
+        "description": "The document the intent was sent to."
+      }
+    },
+    "required": [
+      "schema_version",
+      "sent"
+    ]
+  },
+  "listed_document": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "kind": {
+        "type": "string",
+        "enum": [
+          "accessibility_tree",
+          "pixel_surface"
+        ]
+      },
+      "parent": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "kind",
+      "parent",
+      "name"
+    ]
+  },
+  "mail_entry": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
+      },
+      "thread": {
+        "type": "string"
+      },
+      "from": {
+        "type": "string"
+      },
+      "to": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "body": {
+        "type": "string"
+      },
+      "created_at": {
+        "type": "string"
+      },
+      "read_at": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "acked_at": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "required": [
+      "id",
+      "thread",
+      "from",
+      "to",
+      "body",
+      "created_at"
+    ]
+  },
+  "claim_entry": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "holder": {
+        "type": "string"
+      },
+      "exclusive": {
+        "type": "boolean"
+      },
+      "fence": {
+        "type": "integer"
+      },
+      "note": {
+        "type": "string"
+      },
+      "expires_at": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "path",
+      "holder",
+      "exclusive",
+      "fence",
+      "expires_at"
+    ]
+  }
+}

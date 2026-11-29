@@ -1,6 +1,6 @@
 //! MCP-specific contracts layered over the canonical CLI documents.
 use crate::tools::ToolError;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// Object-valued structured content and its equivalent JSON text fallback,
 /// with tool failures marked by `isError`.
@@ -107,16 +107,21 @@ fn drop_numeric_formats(schema: &mut Value) {
     reason = "the compiled schema files are validated in contract tests"
 )]
 pub(crate) fn output_schemas() -> Value {
+    let fragments: Map<String, Value> = serde_json::from_str(include_str!("output_fragments.json"))
+        .expect("compiled output schema fragments");
     let families = [
         include_str!("outputs.json"),
         include_str!("agent_outputs.json"),
         include_str!("host_outputs.json"),
         include_str!("coord_outputs.json"),
     ];
-    let mut schemas = serde_json::Map::new();
+    let mut schemas = Map::new();
     for family in families {
-        let family: serde_json::Map<String, Value> =
+        let mut family: Map<String, Value> =
             serde_json::from_str(family).expect("compiled output schemas");
+        for schema in family.values_mut() {
+            expand_output_fragments(schema, &fragments);
+        }
         schemas.extend(family);
     }
     schemas.insert(
@@ -152,6 +157,38 @@ pub(crate) fn output_schemas() -> Value {
     }
     schemas.insert("phux_resource_show".into(), show);
     Value::Object(schemas)
+}
+
+/// A `{"$reuse": "name"}` object stands for one literal fragment from
+/// `output_fragments.json`. Replace it in place to preserve field order.
+/// Fragments themselves contain only JSON Schema, with no further markers.
+#[allow(
+    clippy::expect_used,
+    reason = "compiled output schemas and fragment names are covered by the catalog golden"
+)]
+fn expand_output_fragments(schema: &mut Value, fragments: &Map<String, Value>) {
+    match schema {
+        Value::Object(fields) => {
+            if let Some(reference) = fields.get("$reuse") {
+                assert_eq!(fields.len(), 1, "output schema marker must stand alone");
+                let name = reference.as_str().expect("output schema fragment name");
+                *schema = fragments
+                    .get(name)
+                    .expect("known output schema fragment")
+                    .clone();
+            } else {
+                for field in fields.values_mut() {
+                    expand_output_fragments(field, fragments);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                expand_output_fragments(item, fragments);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn add_resource_id(input: &mut Value) {
