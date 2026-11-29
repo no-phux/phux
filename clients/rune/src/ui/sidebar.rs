@@ -187,10 +187,11 @@ fn source_list(t: &Tokens) -> El {
         .label("Sessions")
         .focus_group()
         .focus_follows()
-        // Esc hands the keyboard back to the shown terminal.
-        .on_key(|_: &mut Desk, event, tx| {
+        // Esc leaves a docked rail in place and dismisses a temporary peek.
+        .on_key(|d: &mut Desk, event, tx| {
             let back = event.key == Key::Escape;
             if back {
+                d.sidebar_peek = false;
                 tx.blur();
             }
             back
