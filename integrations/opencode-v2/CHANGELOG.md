@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.1](https://github.com/no-phux/phux/compare/opencode-plugin-v0.12.0...opencode-plugin-v0.12.1) (2026-11-29)
+
+
+### Refactors
+
+* **integrations:** share mail and ownership logic ([#3095](https://github.com/no-phux/phux/issues/3095)) ([2f90a69](https://github.com/no-phux/phux/commit/2f90a69eff888afc0fb2660a58dad3a03c36a619))
+
 ## [0.12.0](https://github.com/no-phux/phux/compare/opencode-plugin-v0.11.2...opencode-plugin-v0.12.0) (2026-11-24)
 
 
