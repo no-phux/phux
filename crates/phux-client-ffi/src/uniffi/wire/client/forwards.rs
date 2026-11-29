@@ -63,8 +63,19 @@ pub struct WireForwardFailure {
     pub message: String,
 }
 
-/// Failures a notice thread queued, oldest first.
-type Failures = Arc<Mutex<VecDeque<Failure>>>;
+/// Failures a notice thread queued, shared with it.
+type Failures = Arc<Mutex<Held>>;
+
+/// Failures not yet drained, oldest first.
+#[derive(Default)]
+struct Held {
+    queue: VecDeque<Failure>,
+    /// A failure arrived since the last re-wake or drain: the next drain
+    /// wakes once more for it, in case a pending wake swallowed its own.
+    /// Once only, so an app that never drains failures is not woken
+    /// forever.
+    unannounced: bool,
+}
 
 /// This client's forwards and what they could not carry.
 #[derive(Default)]
@@ -115,19 +126,20 @@ impl Forwarding {
         let running = self.running.lock().unwrap();
         running
             .as_ref()
-            .map_or(0, |running| running.failures.lock().unwrap().len())
+            .map_or(0, |running| running.failures.lock().unwrap().queue.len())
     }
 
-    /// Wake again, from the notice thread, for failures still held after a
-    /// drain re-armed the wake: one queued while an earlier wake was
-    /// pending could not announce itself. Never on the caller's thread,
-    /// which is the host's own, draining.
+    /// Wake again, from the notice thread, once for each new failure still
+    /// held after a drain re-armed the wake: one queued while an earlier
+    /// wake was pending could not announce itself. Never on the caller's
+    /// thread, which is the host's own, draining.
     pub(super) fn rewake(&self) {
         let running = self.running.lock().unwrap();
         let Some(running) = running.as_ref() else {
             return;
         };
-        if !running.failures.lock().unwrap().is_empty() {
+        let unannounced = std::mem::take(&mut running.failures.lock().unwrap().unannounced);
+        if unannounced {
             let _ = running.notices.send(Notice::Rewake);
         }
     }
@@ -202,13 +214,18 @@ impl RemoteClient {
     /// oldest first. A failure wakes the listener like any other activity,
     /// never on the forwards' own thread, so drain this beside
     /// `take_publication` on each wake, in either order: a failure that
-    /// lands while a wake is pending wakes again after the next
-    /// `take_publication` or `take_events`. The same
-    /// failure again is reported once until a connection gets through. A
-    /// lost phux connection is not one: the status says so.
+    /// lands while a wake is pending wakes once more after the next
+    /// `take_publication` or `take_events`, and no more: an app that leaves
+    /// failures undrained is not woken for them again. The same failure
+    /// again is reported once until a connection gets through. A lost phux
+    /// connection is not one: the status says so.
     pub fn take_forward_failures(&self) -> Vec<WireForwardFailure> {
         let failures: Vec<Failure> = (self.forwarding.running.lock().unwrap().as_ref())
-            .map(|running| running.failures.lock().unwrap().drain(..).collect())
+            .map(|running| {
+                let mut held = running.failures.lock().unwrap();
+                held.unannounced = false;
+                held.queue.drain(..).collect()
+            })
             .unwrap_or_default();
         let machine = self.machine_name();
         failures
@@ -324,11 +341,12 @@ fn notice_thread(client: &Client, failures: &Failures) -> std::io::Result<mpsc::
 
 /// Queue `failure`, dropping the oldest past [`FAILURES_HELD`].
 fn hold(failures: &Failures, failure: Failure) {
-    let mut failures = failures.lock().unwrap();
-    if failures.len() == FAILURES_HELD {
-        failures.pop_front();
+    let mut held = failures.lock().unwrap();
+    if held.queue.len() == FAILURES_HELD {
+        held.queue.pop_front();
     }
-    failures.push_back(failure);
+    held.queue.push_back(failure);
+    held.unannounced = true;
 }
 
 /// The host `endpoint` dials, as written: never its token or path.

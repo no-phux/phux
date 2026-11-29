@@ -244,3 +244,52 @@ fn a_listener_that_stops_forwards_from_a_failures_wake_does_not_wait_for_itself(
         WireLinkOpening::Refused { .. }
     ));
 }
+
+/// An app that drains its publication on every wake and its failures only
+/// later (when a notice can be shown, say).
+#[derive(Default)]
+struct Drainer {
+    remote: OnceLock<Weak<RemoteClient>>,
+    wakes: AtomicUsize,
+}
+
+impl WireListener for Drainer {
+    fn on_wire_activity(&self) {
+        self.wakes.fetch_add(1, Ordering::SeqCst);
+        if let Some(remote) = self.remote.get().and_then(Weak::upgrade) {
+            let _ = remote.take_publication();
+        }
+    }
+}
+
+#[test]
+fn a_held_failure_wakes_a_listener_that_does_not_drain_it_a_bounded_number_of_times() {
+    let drainer = Arc::new(Drainer::default());
+    let (_server, remote) = attached(drainer.clone());
+    drainer.remote.set(Arc::downgrade(&remote)).unwrap();
+    let (quiet, silent) = stopped_dev_server(&remote);
+    let _ = remote.take_publication();
+    let before = drainer.wakes.load(Ordering::SeqCst);
+    refused_through(quiet);
+    eventually("a held failure", || held(&remote) == 1);
+    // Each drain re-arms the wake; a held failure is announced again once,
+    // not on every drain after.
+    thread::sleep(Duration::from_millis(500));
+    let settled = drainer.wakes.load(Ordering::SeqCst);
+    assert!(
+        settled - before <= 4,
+        "{} wakes for one failure",
+        settled - before
+    );
+    thread::sleep(Duration::from_millis(500));
+    let later = drainer.wakes.load(Ordering::SeqCst);
+    assert!(
+        later - settled <= 2,
+        "still waking: {} more",
+        later - settled
+    );
+    let failures = remote.take_forward_failures();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert_eq!(failures[0].remote_port, silent);
+    remote.stop_connection();
+}
