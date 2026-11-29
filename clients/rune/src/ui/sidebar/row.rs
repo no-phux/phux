@@ -174,10 +174,10 @@ fn member(member: &Member, session: &str, disabled: bool, t: &Tokens) -> El {
     } else {
         format!("{} · {word}", member.name)
     };
-    let (font, ink) = match (disabled, member.selected) {
-        (true, _) => (t.ty.caption, t.roles.text.faint),
-        (false, true) => (t.ty.caption.medium(), t.roles.text.text),
-        (false, false) => (t.ty.caption, t.roles.text.dim),
+    let ink = match (disabled, member.selected) {
+        (true, _) => t.roles.text.faint,
+        (false, true) => t.roles.text.text,
+        (false, false) => t.roles.text.dim,
     };
     let base = super::super::pressable(format!("sidebar-member-{}", member.id), t)
         .min_w(t.space.pointer_min)
@@ -191,7 +191,9 @@ fn member(member: &Member, session: &str, disabled: bool, t: &Tokens) -> El {
         .help(format!("Open {}", member.name))
         .child(
             text(member.caption.clone())
-                .font(font)
+                // Selection changes ink and puts down an underline, so it
+                // cannot move a neighbour onto another line.
+                .font(t.ty.caption)
                 .color(ink.paint())
                 // A duplicate caption ends with the pane id.
                 .truncate_middle(),
