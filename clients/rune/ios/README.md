@@ -114,6 +114,10 @@ tree before readiness is written; a live delivery receipt or encoded command
 echo cannot replace presented output. Send waits for a fresh input-ready observation;
 once queued, it is never retried. It records the element tree/report/screenshot
 and nineteen UIKit input/onboarding/control-contract groups, and
+publishes success only while the terminal is currently input-ready, with zero raw
+refusals and any claimed composer receipt empty and nonpending. Retained traces
+validate every raw injection's same-attempt readiness; lifecycle receipts require
+strict types and the exact fresh background-frame baseline. It
 backgrounds/resumes the app through the
 OS before checking continued rendering. The report must also say the surface
 shows its drawable at the screen's scale: Rune reports its own geometry, not

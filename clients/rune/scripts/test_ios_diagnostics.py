@@ -14,9 +14,11 @@ qualify = load("qualify")
 diagnostics = load("connection_diagnostics")
 
 
-def trace_bytes(connection=1):
+def trace_bytes(connection=1, input_events=False):
     phases = ("attempt_started", "dial_started", "dial_connected", "hello_sent",
               "hello_received", "hello_accepted", "topology_received", "topology_applied")
+    if input_events:
+        phases += ("input_ready", "input_injected", "input_injected")
     return b"".join(json.dumps({
         "connection": connection, "attempt": 1, "elapsed_ms": index,
         "process_elapsed_ms": index, "phase": phase,
@@ -36,9 +38,10 @@ class ConnectionDiagnostics(unittest.TestCase):
 
     def seed(self, lane):
         for prefix in lane.diagnostic_prefixes:
-            (lane.documents / (prefix + "rune-connection-diagnostics.jsonl")).write_bytes(trace_bytes())
+            (lane.documents / (prefix + "rune-connection-diagnostics.jsonl")).write_bytes(
+                trace_bytes(input_events=True))
             (lane.documents / (prefix + "rune-connection-diagnostics.status.json")).write_text(
-                json.dumps({"complete": True, "failed": False, "events": 8}))
+                json.dumps({"complete": True, "failed": False, "events": 11}))
 
     def test_only_initial_and_resumed_traces_are_copied_once_and_receipted(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -50,13 +53,14 @@ class ConnectionDiagnostics(unittest.TestCase):
             self.assertEqual([row["status"] for row in status["files"]], ["retained", "retained"])
             self.assertEqual(len(list(lane.out.iterdir())), 5)
             for row in status["files"]:
-                self.assertEqual((lane.out / row["file"]).read_bytes(), trace_bytes())
+                self.assertEqual((lane.out / row["file"]).read_bytes(), trace_bytes(input_events=True))
                 self.assertEqual((lane.out / row["file"]).stat().st_mode & 0o777, 0o600)
-                self.assertEqual(row["events"], 8)
+                self.assertEqual(row["events"], 11)
             # No overwrite, even if the original producer path changes later.
             (lane.documents / "rune-connection-diagnostics.jsonl").write_bytes(b"changed\n")
             self.assertEqual(lane.preserve_connection_diagnostics(), status)
-            self.assertEqual((lane.out / "rune-connection-diagnostics.jsonl").read_bytes(), trace_bytes())
+            self.assertEqual((lane.out / "rune-connection-diagnostics.jsonl").read_bytes(),
+                             trace_bytes(input_events=True))
 
     def test_missing_or_malformed_trace_cannot_claim_diagnostic_success(self):
         for data in (None, b"", b"{}", b"{}\n", trace_bytes()[:-1]):
@@ -92,16 +96,16 @@ class ConnectionDiagnostics(unittest.TestCase):
                 self.seed(lane)
                 # Both remain syntactically valid, usable prefixes. Only the
                 # sealed producer receipt can expose a missing whole write.
-                events = 8
+                events = 11
                 if name == "lost-deadline-then-recovery":
                     first = trace_bytes().splitlines(keepends=True)[:6]
-                    later = [json.loads(row) for row in trace_bytes(2).splitlines()]
+                    later = [json.loads(row) for row in trace_bytes(2, input_events=True).splitlines()]
                     for row in later:
                         row["process_elapsed_ms"] += 6
                     data = b"".join(first) + b"".join(
                         json.dumps(row).encode() + b"\n" for row in later)
                     (lane.documents / "rune-connection-diagnostics.jsonl").write_bytes(data)
-                    events = 14
+                    events = 17
                 (lane.documents / "rune-connection-diagnostics.status.json").write_text(
                     json.dumps({"complete": True, "failed": True, "events": events}))
                 status = lane.preserve_connection_diagnostics()
@@ -145,7 +149,7 @@ class ConnectionDiagnostics(unittest.TestCase):
                     self.assertEqual(seen, ["launch", "shutdown"])
 
             lane.simctl = Mock(side_effect=simctl)
-            lane.await_scene_report = Mock(return_value={"complete": True, "failed": False, "events": 8})
+            lane.await_scene_report = Mock(return_value={"complete": True, "failed": False, "events": 11})
             lane.finish_connection_diagnostics()
             lane.finish_connection_diagnostics()
             lane.cleanup()
@@ -202,7 +206,7 @@ class ConnectionDiagnostics(unittest.TestCase):
                     stem.with_suffix(".status.pending").write_bytes(b'{"complete":')
                 if lost:
                     stem.with_suffix(".status.json").write_text(json.dumps(
-                        {"complete": True, "failed": True, "events": 8}))
+                        {"complete": True, "failed": True, "events": 11}))
                 lane.simctl = Mock()
                 lane.await_scene_report = Mock()
                 lane.finish_connection_diagnostics()
@@ -330,7 +334,7 @@ class ConnectionDiagnostics(unittest.TestCase):
 
 class TraceValidation(unittest.TestCase):
     def test_real_phase_chain_and_allowlists_stay_aligned(self):
-        summary = diagnostics.validate_trace(trace_bytes(), require_ready=True)
+        summary = diagnostics.validate_trace(trace_bytes(input_events=True), require_ready=True)
         self.assertEqual(summary["ready_attempts"], 1)
         root = Path(__file__).resolve().parents[1]
         subscriber = (root / "ios/bridge/src/diagnostics.rs").read_text().split("const PHASES:")[1].split("];")[0]

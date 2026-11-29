@@ -25,7 +25,8 @@ class DialStageDiagnostics(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "missing usable inventory"):
             diagnostics.validate_trace(data, require_ready=True)
         # Older traces need not contain any of the optional discriminator rows.
-        self.assertEqual(diagnostics.validate_trace(trace_bytes(), require_ready=True)["ready_attempts"], 1)
+        self.assertEqual(diagnostics.validate_trace(trace_bytes(input_events=True),
+                                                   require_ready=True)["ready_attempts"], 1)
 
 
 if __name__ == "__main__":

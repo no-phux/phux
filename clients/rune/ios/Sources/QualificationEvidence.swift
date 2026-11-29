@@ -67,6 +67,7 @@ enum QualificationEvidence {
     static func publish(report: [String: Any], tree: [String: Any], session: String, marker: String,
                         didPresent: Bool, write: ([String: Any], String) throws -> Void) throws -> Bool {
         guard didPresent, report["connected"] as? Bool == true, report["session"] as? String == session,
+              report["input_ready"] as? Bool == true, report["input_refusals"] as? UInt64 == 0,
               report["marker_seen"] as? Bool == true,
               let frames = report["frames"] as? UInt64, frames > 0,
               let terminal = report["terminal_id"] as? String, !terminal.isEmpty,
@@ -75,8 +76,12 @@ enum QualificationEvidence {
         guard contains(marker, in: words) else { return false }
         // The live receipt may lead the presented tree. Every composer claim
         // needs its closed output in this same selected-grid snapshot.
-        if report["composer_through_native"] as? Bool == true,
-           !contains(composerMarker, in: words) { return false }
+        if report["composer_through_native"] as? Bool == true {
+            guard contains(composerMarker, in: words),
+                  let composer = report["composer"] as? [String: Any],
+                  composer["draft_empty"] as? Bool == true,
+                  composer["pending"] as? Bool == false else { return false }
+        }
         var capturedTree = tree
         capturedTree["qualification"] = [
             "schema": 1, "marker": marker, "frames": frames, "terminal_id": terminal

@@ -186,7 +186,7 @@ class FailureEvidenceTests(FailureEvidenceFixture, unittest.TestCase):
                 (lane.documents / "rune-background.json").write_bytes(b'{"synthetic":"post-seal acknowledgement"}')
             elif kind == "lifecycle":
                 if bundle == "com.apple.springboard":
-                    (lane.documents / "rune-background.json").write_bytes(b'{"background_frames":3}')
+                    (lane.documents / "rune-background.json").write_bytes(b'{"schema":1,"background_frames":3}')
                 else:
                     foregrounded = True
 

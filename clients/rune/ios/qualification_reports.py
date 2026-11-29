@@ -15,14 +15,14 @@ def validate_report(report, transport="quic", resumed=False):
     if report.get("error"):
         raise ValueError(f"native qualification error: {report['error']}")
     expected = {"schema": 1, "session": SESSION, "connected": True,
+                "input_ready": True, "input_refusals": 0,
                 "input_through_native": True, "marker_seen": True, "transport": f"paired-{transport}",
                 "onboarding_import": not resumed, "onboarding_confirmed": not resumed,
                 "resumed_identity": resumed, "surface_at_scale": True}
     if not resumed:
         expected["composer_through_native"] = True
-    for field, value in expected.items():
-        if type(report.get(field)) is not type(value) or report[field] != value:
-            raise ValueError(f"invalid qualification {field}: {report.get(field)!r}")
+    _require_fields(report, expected, "qualification")
+    validate_composer(report)
     if type(report.get("frames")) is not int or report["frames"] < 1:
         raise ValueError("qualification drew no frames")
     if not isinstance(report.get("terminal_id"), str) or not report["terminal_id"].strip():
@@ -39,10 +39,19 @@ def validate_input_contracts(contracts):
         raise ValueError("native UIKit input contract groups did not pass")
 
 
-def _require_fields(value, expected):
+def _require_fields(value, expected, context="qualification tree"):
     for field, wanted in expected.items():
         if type(value.get(field)) is not type(wanted) or value[field] != wanted:
-            raise ValueError(f"invalid qualification tree {field}: {value.get(field)!r}")
+            raise ValueError(f"invalid {context} {field}: {value.get(field)!r}")
+
+
+def validate_composer(report):
+    if report.get("composer_through_native") is not True:
+        return
+    composer = report.get("composer")
+    if not isinstance(composer, dict):
+        raise ValueError("qualification has no composer receipt state")
+    _require_fields(composer, {"draft_empty": True, "pending": False}, "qualification composer")
 
 
 def _validate_tree_binding(tree, report, marker):
