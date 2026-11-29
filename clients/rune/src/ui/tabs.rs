@@ -1,5 +1,5 @@
 //! The tab strip, shown once a session has more than one tab, and the
-//! rename dialog. Each tab leads with the tile its sidebar row has.
+//! rename dialog. Roomy tabs lead with the tile their sidebar row has.
 //!
 //! Tabs are phux's own (OWN), on tokens: phux keeps `tab-N`, `Grab::Tab`,
 //! the menus and identity marks instead of kit `TabStrip`'s keys and busy dots.
@@ -24,7 +24,7 @@ use crate::keys::{self, Shortcut};
 /// How tabs share the bar, in points on the 4 point grid.
 #[derive(Debug, Clone, Copy)]
 struct Fit {
-    /// The widest a tab grows, and the least it keeps: the start of its name.
+    /// The widest a tab grows, and the least room budgeted for its name.
     widest: f32,
     narrowest: f32,
     /// The active tab stays readable however many crowd it.
@@ -41,7 +41,7 @@ impl Fit {
     const fn of(s: &Space) -> Self {
         Self {
             widest: TABS.widest,
-            narrowest: s.s8,
+            narrowest: TABS.label_least,
             active_least: TABS.active_least,
             between: s.s1,
             after: s.pointer_min + s.s1,
@@ -50,9 +50,9 @@ impl Fit {
     }
 
     /// A resting tab's share of `room` points among `count`, never past the
-    /// widest. The active tab keeps its least first, so a crowd squeezes
-    /// the others. A bar not laid out yet has no room to report and gives
-    /// every tab its fill.
+    /// widest. The active tab keeps its least first, and the strip scrolls
+    /// once the others reach their label budget. Before layout, tabs can
+    /// take their natural width up to the usual cap.
     #[allow(clippy::cast_precision_loss, reason = "a strip holds few tabs")]
     fn share(self, room: f32, count: usize) -> f32 {
         if room <= 0.0 || count == 0 {
@@ -62,16 +62,9 @@ impl Fit {
         let free = room - self.after - self.between * rest;
         let even = free / count as f32;
         if even >= self.active_least || rest == 0.0 {
-            return even.min(self.widest);
+            return even.clamp(self.narrowest, self.widest);
         }
         ((free - self.active_least) / rest).clamp(self.narrowest, self.widest)
-    }
-
-    /// Whether `count` tabs at their least still overrun `room`.
-    #[allow(clippy::cast_precision_loss, reason = "a strip holds few tabs")]
-    fn crowded(self, room: f32, count: usize) -> bool {
-        let rest = count.saturating_sub(1) as f32;
-        room > 0.0 && self.active_least + rest * (self.narrowest + self.between) + self.after > room
     }
 }
 
@@ -148,7 +141,13 @@ fn loudest(desk: &Desk, tab: &Tab) -> Option<Mark> {
 /// The tab's tile: the agent working in it, the first one of a split, or
 /// the prompt; badged with its loudest state. The sidebar's rows lead with
 /// the same tile.
-fn lead(desk: &Desk, tab: &Tab, all: &HashMap<&ResourceId, &Addressable>, t: &Tokens) -> El {
+fn lead(
+    desk: &Desk,
+    tab: &Tab,
+    mark: Mark,
+    all: &HashMap<&ResourceId, &Addressable>,
+    t: &Tokens,
+) -> El {
     let members: Vec<_> = tab
         .resources
         .iter()
@@ -163,7 +162,6 @@ fn lead(desk: &Desk, tab: &Tab, all: &HashMap<&ResourceId, &Addressable>, t: &To
         .unwrap_or_else(|| {
             crate::addressable::Identity::kind(phux_protocol::ids::ResourceKind::Unknown { tag: 0 })
         });
-    let mark = loudest(desk, tab).unwrap_or(Mark::None);
     super::tile::tile(
         &identity,
         mark,
@@ -213,7 +211,7 @@ fn handled(base: El, index: usize, grab: Grab) -> El {
         })
         .on_drag(move |d: &mut Desk, drag, _| d.drag_reorder(grab, drag))
         .on_layout_tx(move |d: &mut Desk, rect, tx| {
-            d.connection.reorder.laid_out(grab, rect);
+            d.tab_laid_out(index, rect);
             tx.live_only();
         })
 }
@@ -253,9 +251,16 @@ fn tab(
 ) -> El {
     let s = &t.space;
     let loud = loudest(desk, tab);
-    let word = loud.and_then(|m| face(m, t).word);
+    let activity = loud.map(|m| face(m, t));
+    let word = activity.as_ref().and_then(|f| f.word);
     let label = navigation_label(desk, tab, all);
     let name = tab_name(&label, tab.active, state, t);
+    let min_width = if tab.active {
+        FIT.active_least
+    } else {
+        s.pointer_min
+    };
+    let width = width.max(min_width);
     let roomy = width >= FIT.roomy;
     let grab = Grab::Tab(tab.id);
     let target = desk.connection.reorder.target() == Some(grab);
@@ -267,10 +272,13 @@ fn tab(
         .pl(if roomy { s.s2 } else { s.s1 })
         .pr(s.s1)
         .gap(s.s1)
+        .justify_between()
         .radius(t.radius.xs)
         .continuous_corners()
         .items_center()
         .hover_group()
+        .min_w(min_width)
+        .max_w(width)
         .role("tab")
         .label(label.clone())
         .description(word.unwrap_or_default())
@@ -280,13 +288,6 @@ fn tab(
         base
     } else {
         handled(base, index, grab)
-    };
-    let base = if tab.active {
-        // The one you are on gets first claim on the label's room.
-        base.max_w(width.max(FIT.active_least))
-    } else {
-        // `shrink` clears the floor, so the floor is set after it.
-        base.max_w(width).shrink().min_w(FIT.narrowest.min(width))
     };
     // Where a dragged tab would land.
     let base = if target {
@@ -299,9 +300,19 @@ fn tab(
         Some(n) => tip(base, label, Shortcut::Tab(n)),
         None => base.help(label),
     };
-    base.child(lead(desk, tab, all, t))
+    // In a compact tab the name takes the tile's room. Only a meaningful
+    // activity mark still needs a glyph there.
+    let lead = if roomy {
+        Some(lead(desk, tab, loud.unwrap_or(Mark::None), all, t))
+    } else {
+        activity.map(|f| {
+            rune::icon(f.icon, t.icon.size.xs)
+                .color(f.ink)
+                .a11y_hidden()
+        })
+    };
+    base.children(lead)
         .child(name)
-        .child(rune::el().grow(1.0))
         .children(trailing(index, tab, width, t))
 }
 
@@ -333,17 +344,20 @@ pub fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
     let width = FIT.share(room, tabs.len());
     // One Tab stop; the arrows move among the tabs and select as they go.
     let mut line = row()
-        .key("tabs")
+        .key(Desk::TAB_STRIP)
         .role("tablist")
         .label("Tabs")
         .focus_group()
         .shrink()
         .min_w(0.0)
-        .items_center();
-    if FIT.crowded(room, tabs.len()) {
-        // More tabs than the bar holds fade out at its end, never over it.
-        line = line.clip_fade(0.0, 0.0, t.space.s4, 0.0);
-    }
+        .items_center()
+        .scroll_x()
+        .scroll_edge_fade(t.space.s4)
+        .scroll_margin(t.space.s4)
+        .on_layout_tx(|d: &mut Desk, rect, tx| {
+            d.tab_strip_laid_out(rect, tx);
+            tx.live_only();
+        });
     for (index, item) in tabs.iter().enumerate() {
         if index > 0 {
             let beside_active = item.active || tabs[index - 1].active;
