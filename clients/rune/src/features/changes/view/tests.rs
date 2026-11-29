@@ -115,6 +115,38 @@ fn the_changes_sheet_paints_its_rows_and_diff_on_tokens() {
 }
 
 #[test]
+fn changes_visual_review_frames() {
+    let Some(out) = std::env::var_os("RUNE_NAVIGATION_SNAP") else {
+        return;
+    };
+    let gpu = rune::render::Gpu::headless();
+    for (width, height) in [(1100_u16, 720_u16), (640, 360)] {
+        for (dark, theme) in [(true, "dark"), (false, "light")] {
+            for mode in ["normal", "forced"] {
+                let mut rt = sheet(dark);
+                rt.set_viewport((f32::from(width), f32::from(height)), 2.0);
+                rt.set_system_reduced_motion(true);
+                rt.set_srgb_blend(true);
+                if mode == "forced" {
+                    rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
+                }
+                crate::test_support::server::settle(&mut rt);
+                let size = (u32::from(width) * 2, u32::from(height) * 2);
+                let pixels = crate::ui::offscreen_as_app(&gpu, &mut rt, size);
+                let name = format!("workspace-changes-{theme}-{mode}-{width}x{height}-2x");
+                crate::test_support::visual::write(
+                    &std::path::Path::new(&out).join(format!("{name}.png")),
+                    &rt,
+                    size,
+                    &pixels,
+                    &name,
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn a_narrow_forced_sheet_keeps_the_file_and_its_diff_readable() {
     let mut rt = sheet(true);
     let contrast = crate::test_support::visual::forced_colors(true);
