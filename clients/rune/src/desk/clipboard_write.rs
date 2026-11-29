@@ -3,7 +3,7 @@
 //! `defaults.clipboard-write` in `config.toml` decides for this window:
 //! `allow` (the default) sets this machine's clipboard, `deny` drops every
 //! write, `ask` holds the write as a question (Return allows it, Escape
-//! drops it; allowing waits out [`PROMPT_ARMING`]). Only the terminal with
+//! drops it; allowing waits out [`super::clipboard_read::PROMPT_ARMING`]). Only the terminal with
 //! the keyboard, in a focused window, may write, and a write that arrives
 //! while another question is up is dropped. Copies the person makes in Rune
 //! never come through here.
@@ -14,7 +14,6 @@ use phux_config_core::ClipboardWrite;
 use phux_protocol::ids::ResourceId;
 use rune::Tx;
 
-use super::clipboard_read::PROMPT_ARMING;
 use super::{Desk, Pending};
 
 /// This window's policy and its held write's question.
@@ -23,7 +22,7 @@ pub struct ClipboardWrites {
     /// `defaults.clipboard-write`, read from `config.toml` at the first write.
     policy: Option<ClipboardWrite>,
     /// When the held write's question went up.
-    asked: Option<Instant>,
+    pub(super) asked: Option<Instant>,
 }
 
 impl ClipboardWrites {
@@ -75,37 +74,6 @@ impl Desk {
             ClipboardWrite::Ask | ClipboardWrite::Deny => false,
         }
     }
-
-    /// The confirm bar's keys while a write is held: Return allows it,
-    /// Escape drops it. `None` when no write is held.
-    pub(super) fn clipboard_write_key(
-        &mut self,
-        event: &rune::KeyEvent,
-        tx: &mut Tx,
-    ) -> Option<bool> {
-        let Some(Pending::ClipboardWrite(..)) = &self.pending else {
-            return None;
-        };
-        let armed = self
-            .connection
-            .resources
-            .clipboard_writes
-            .asked
-            .is_none_or(|at| at.elapsed() >= PROMPT_ARMING);
-        match &event.key {
-            rune::Key::Escape => self.pending = None,
-            rune::Key::Enter if armed => self.allow_clipboard_write(tx),
-            _ => return Some(false),
-        }
-        Some(true)
-    }
-
-    /// Set the clipboard to the held write's text, if there is one.
-    pub(super) fn allow_clipboard_write(&mut self, tx: &mut Tx) {
-        if let Some(Pending::ClipboardWrite(_, text)) = self.pending.take() {
-            tx.copy(text);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -113,6 +81,7 @@ mod tests {
     use rune::{Env, Key, Runtime};
 
     use super::*;
+    use crate::desk::clipboard_read::PROMPT_ARMING;
     use crate::launch::Resolved;
 
     fn id(n: u32) -> ResourceId {
@@ -167,18 +136,30 @@ mod tests {
             );
             let enter = crate::keys::plain(Key::Enter);
             // Typed straight after it appears, Return does nothing.
-            assert_eq!(d.clipboard_write_key(&enter, tx), Some(false));
+            assert_eq!(d.clipboard_key(&enter, tx), Some(false));
             assert!(d.pending.is_some(), "still asking");
             let escape = crate::keys::plain(Key::Escape);
-            assert_eq!(d.clipboard_write_key(&escape, tx), Some(true));
+            assert_eq!(d.clipboard_key(&escape, tx), Some(true));
         });
         assert_eq!(rt.state.pending, None);
+        assert!(rt.copy_request.is_none(), "Escape writes nothing");
         rt.update(|d, tx| {
             assert!(d.clipboard_write(id(1), "again".into(), tx));
             d.connection.resources.clipboard_writes.asked = Some(Instant::now() - PROMPT_ARMING);
             let enter = crate::keys::plain(Key::Enter);
-            assert_eq!(d.clipboard_write_key(&enter, tx), Some(true));
+            let a = crate::keys::plain(Key::Text("a".into()));
+            assert_eq!(d.clipboard_key(&a, tx), Some(false), "A grants reads only");
+            assert!(d.pending.is_some());
+            d.confirm_bar_key(&enter, tx);
         });
         assert_eq!(rt.state.pending, None);
+        assert_eq!(rt.copy_request.take().unwrap().content().text(), "again");
+
+        rt.update(|d, tx| {
+            assert!(d.clipboard_write(id(1), "button".into(), tx));
+            d.confirm_pending_tx(tx);
+        });
+        assert_eq!(rt.state.pending, None);
+        assert_eq!(rt.copy_request.take().unwrap().content().text(), "button");
     }
 }
