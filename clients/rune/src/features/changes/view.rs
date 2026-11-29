@@ -5,24 +5,65 @@
 //! `DiffView` tints its lines from the status tones and solves its own
 //! syntax hues, so the runs stay phux's own on the tokens.
 
-use crate::ui::tokens::layout::CHANGES as EXTENTS;
 use rune::{Color, Cursor, El, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::{Button, ButtonVariant, ControlSize, Spinner};
 
-use super::presentation::{Diff, Line, Row};
+use super::controller::Changes;
+use super::presentation::{Diff, Line, Listing, Row};
 use crate::desk::Desk;
-use crate::ui::rows::Row as ListRow;
-use crate::ui::{Paint, Sheet, Tokens, key_hint};
+use crate::ui::tokens::Voice;
+use crate::ui::tokens::layout::CHANGES as EXTENTS;
+use crate::ui::{Paint, Sheet, Tokens, key_hint, lifted};
 
-fn message(words: impl Into<String>, t: &Tokens) -> El {
-    el().w_full().padding(t.space.sheet_pad).child(
-        text(words.into())
-            .key("changes-message")
-            .wrap()
-            .w_full()
-            .font(t.ty.label)
-            .color(t.roles.text.dim.paint()),
-    )
+fn note(words: &str, t: &Tokens) -> El {
+    text(words.to_owned())
+        .w_full()
+        .wrap_anywhere()
+        .font(t.ty.label)
+        .color(t.roles.text.dim.paint())
+}
+
+fn message(title: &'static str, detail: &str, t: &Tokens) -> El {
+    col()
+        .key("changes-message")
+        .w_full()
+        .padding(t.space.sheet_pad)
+        .gap(t.space.s1)
+        .child(
+            text(title)
+                .w_full()
+                .wrap()
+                .font(t.ty.label.semibold())
+                .color(t.roles.text.text.paint())
+                .role("heading")
+                .level(3),
+        )
+        .child(note(detail, t))
+}
+
+fn loading(title: &'static str, t: &Tokens) -> El {
+    row()
+        .key("changes-message")
+        .w_full()
+        .padding(t.space.sheet_pad)
+        .gap(t.space.s2)
+        .items_center()
+        .child(
+            Spinner::new()
+                .size(t.icon.size.sm)
+                .color(t.roles.text.dim.paint())
+                .build(&t.kit)
+                .a11y_hidden(),
+        )
+        .child(
+            text(title)
+                .min_w(0.0)
+                .shrink()
+                .wrap()
+                .font(t.ty.label)
+                .color(t.roles.text.dim.paint())
+                .role("status"),
+        )
 }
 
 fn scrolls(key: &'static str) -> El {
@@ -42,28 +83,115 @@ fn code_ink(code: &str, t: &Tokens) -> Color {
     }
 }
 
-/// One file (an OWN row): its status letter, the path in the mono
-/// face, its state and counts; the picked file is the keyboard's cursor.
+fn file_parts(path: &str) -> (&str, Option<&str>) {
+    path.rsplit_once('/')
+        .map_or((path, None), |(dir, name)| (name, Some(dir)))
+}
+
+fn full_name(file: &Row) -> String {
+    file.from.as_ref().map_or_else(
+        || file.path.clone(),
+        |from| format!("{from} → {}", file.path),
+    )
+}
+
+/// The file and its directory share a leading edge. Stage and line counts
+/// have their own trailing column so neither has to squeeze onto the name.
 fn file_row(file: &Row, index: usize, picked: bool, t: &Tokens) -> El {
-    let name = match &file.from {
-        Some(from) => format!("{from} → {}", file.path),
-        None => file.path.clone(),
-    };
+    let s = &t.space;
+    let (name, dir) = file_parts(&file.path);
+    let has_counts = !file.counts.is_empty();
+    let mut label = format!("{}, {}", full_name(file), file.state);
+    if has_counts {
+        label.push(' ');
+        label.push_str(&file.counts);
+    }
+    let dim = t.roles.text.dim.paint();
     let code = text(file.code.clone())
+        .w(t.icon.size.xl)
+        .align(rune::Align::Center)
         .font(t.ty.mono)
-        .color(code_ink(&file.code, t))
-        .a11y_hidden();
-    let row = ListRow::new(format!("changes-row-{index}"), name.clone())
-        .detail(format!("{} {}", file.state, file.counts))
-        .leading(code)
-        .mono(true)
-        .current(picked)
-        .build(t);
+        .color(code_ink(&file.code, t));
+    let identity = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .child(
+            text(name.to_owned())
+                .font(t.ty.label.semibold())
+                .color(t.roles.text.text.paint())
+                .truncate(),
+        )
+        .children(dir.map(|dir| {
+            text(dir.to_owned())
+                .font(t.ty.mono_caption)
+                .color(dim)
+                .truncate()
+        }));
+    let detail = col()
+        .max_w(s.s16 + s.s6)
+        .min_w(0.0)
+        .shrink()
+        .items_end()
+        .child(text(file.state).font(t.ty.caption).color(dim).truncate())
+        .children(has_counts.then(|| {
+            text(file.counts.clone())
+                .font(t.ty.readout)
+                .color(dim)
+                .truncate()
+        }));
+    let base = row()
+        .key(format!("changes-row-{index}"))
+        .w_full()
+        .min_h(s.row_h_touch)
+        .px(s.row_inset_x)
+        .py(s.s2)
+        .gap(s.s2)
+        .items_start()
+        .radius(t.radius.sm)
+        .role("option")
+        .label(label)
+        .focusable(true)
+        .focus_selected(picked)
+        .child(code.a11y_hidden())
+        .child(identity.a11y_hidden())
+        .child(detail.a11y_hidden());
+    // The shared selection face keeps a Highlight bar when forced colours
+    // remove the wash, as well as the ordinary selected fill and edge.
+    let base = if picked { lifted(base, t) } else { base };
     t.kit
-        .interactive(row)
+        .interactive(base)
         .cursor(Cursor::Pointer)
-        .label(format!("{name}, {} {}", file.state, file.counts))
         .on_press_tx(move |d: &mut Desk, tx| d.pick_change(index, tx))
+}
+
+fn diff_title(file: &Row, t: &Tokens) -> El {
+    let (name, dir) = file_parts(&file.path);
+    let location = match &file.from {
+        Some(_) => Some(full_name(file)),
+        None => dir.map(str::to_owned),
+    };
+    col()
+        .w_full()
+        .px(t.space.sheet_pad)
+        .py(t.space.s3)
+        .gap(t.space.s0_5)
+        .child(
+            text(name.to_owned())
+                .key("changes-diff-title")
+                .role("heading")
+                .level(3)
+                .w_full()
+                .wrap_anywhere()
+                .font(t.ty.body.semibold())
+                .color(t.roles.text.text.paint()),
+        )
+        .children(location.map(|location| {
+            text(location)
+                .w_full()
+                .wrap_anywhere()
+                .font(t.ty.mono_caption)
+                .color(t.roles.text.dim.paint())
+        }))
 }
 
 /// A run of diff lines: added and removed over their diff fills, in the
@@ -78,7 +206,7 @@ fn run(kind: Line, lines: &str, t: &Tokens) -> El {
         Line::Meta => (r.text.dim, None),
         Line::Context => (r.text.text, None),
     };
-    let e = el().w_full().px(t.space.s3);
+    let e = el().w_full().px(t.space.sheet_pad);
     let e = match fill {
         Some(fill) => e.fill(fill.paint()),
         None => e,
@@ -93,61 +221,93 @@ fn run(kind: Line, lines: &str, t: &Tokens) -> El {
     )
 }
 
-fn diff_pane(diff: Option<&Result<Diff, String>>, t: &Tokens) -> El {
-    let pane = scrolls("changes-diff").grow(1.0).min_w(0.0).py(t.space.s2);
+fn diff_pane(file: &Row, diff: Option<&Result<Diff, String>>, t: &Tokens) -> El {
+    let pane = scrolls("changes-diff")
+        .grow(1.0)
+        .min_w(0.0)
+        .pb(t.space.s2)
+        .child(diff_title(file, t))
+        .child(rune::rule(t.space.hairline, t.roles.border.base.paint()).w_full());
     match diff {
-        None => pane.child(message("Reading the diff…", t)),
-        Some(Err(words)) => pane.child(message(words.clone(), t)),
+        None => pane.child(loading("Reading file diff…", t)),
+        Some(Err(words)) => pane.child(
+            message("Diff unavailable", words, t)
+                .role("status")
+                .child(note("Use Refresh to try this file again.", t)),
+        ),
         Some(Ok(diff)) => pane
-            .children(diff.note.clone().map(|note| message(note, t)))
-            .children(diff.runs.iter().map(|(kind, lines)| run(*kind, lines, t))),
+            .children(diff.note.as_deref().map(|words| {
+                el().w_full()
+                    .padding(t.space.sheet_pad)
+                    .child(note(words, t).key("changes-message"))
+            }))
+            .child(
+                col()
+                    .w_full()
+                    .py(t.space.s2)
+                    .children(diff.runs.iter().map(|(kind, lines)| run(*kind, lines, t))),
+            ),
     }
 }
 
-pub fn view(desk: &Desk, p: &Tokens) -> El {
-    let t = p;
+fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
+    let summary = text(listing.summary.clone())
+        .key("changes-summary")
+        .w_full()
+        .px(s.sheet_pad)
+        .py(s.s2)
+        .font(t.ty.caption)
+        .color(r.text.dim.paint())
+        .wrap_anywhere();
+    let result = match listing.rows.get(changes.picked) {
+        Some(file) => row()
+            .w_full()
+            .h(EXTENTS.body_h)
+            .child(
+                scrolls("changes-files")
+                    // Keep most of the available width for the diff, even at
+                    // the desktop minimum, without wasting it on a wide rail.
+                    .w_frac(0.4)
+                    .max_w(EXTENTS.list_w)
+                    .min_w(0.0)
+                    .padding(s.s2)
+                    .fill(r.layer.sidebar.paint())
+                    .role("listbox")
+                    .label("Changed files")
+                    .children(listing.rows.iter().enumerate().map(|(i, file)| {
+                        file_row(file, i, i == changes.picked, t)
+                    })),
+            )
+            .child(
+                el().w(s.hairline)
+                    .h_full()
+                    .fill(r.border.base.paint())
+                    .a11y_hidden(),
+            )
+            .child(diff_pane(file, changes.diff.as_ref(), t)),
+        None => message(
+            "No changed files",
+            "When you make a change in this checkout, use Refresh to see it here.",
+            t,
+        )
+        .role("status"),
+    };
+    col()
+        .w_full()
+        .child(summary)
+        .child(rune::rule(s.hairline, r.border.base.paint()).w_full())
+        .child(result)
+}
+
+pub fn view(desk: &Desk, t: &Tokens) -> El {
+    let s = &t.space;
     let changes = &desk.connection.changes;
     let body = match &changes.listing {
-        None => message("Reading the checkout…", t),
-        Some(Err(words)) => message(words.clone(), t),
-        Some(Ok(listing)) => {
-            let summary = el().w_full().px(s.sheet_pad).py(s.s2).child(
-                text(listing.summary.clone())
-                    .key("changes-summary")
-                    .font(t.ty.label)
-                    .color(r.text.text.paint())
-                    .wrap(),
-            );
-            let files = listing.rows.iter().enumerate();
-            let list = scrolls("changes-files")
-                .w(EXTENTS.list_w)
-                .padding(s.s1)
-                .role("list")
-                .label("Changed files")
-                .children(files.map(|(i, file)| file_row(file, i, i == changes.picked, t)));
-            let rest = if listing.rows.is_empty() {
-                message("No changes.", t)
-            } else {
-                row()
-                    .w_full()
-                    .h(EXTENTS.body_h)
-                    .child(list)
-                    .child(
-                        el().w(s.hairline)
-                            .h_full()
-                            .fill(r.border.base.paint())
-                            .a11y_hidden(),
-                    )
-                    .child(diff_pane(changes.diff.as_ref(), t))
-            };
-            col()
-                .w_full()
-                .child(summary)
-                .child(rune::rule(s.hairline, r.border.base.paint()).w_full())
-                .child(rest)
-        }
+        None => loading("Reading checkout…", t),
+        Some(Err(words)) => message("Couldn’t read checkout", words, t).role("alert"),
+        Some(Ok(listing)) => review(listing, changes, t),
     };
     let refresh = Button::new("Refresh")
         .variant(ButtonVariant::Outline)
@@ -157,7 +317,7 @@ pub fn view(desk: &Desk, p: &Tokens) -> El {
         .key("changes-refresh");
     let foot = row()
         .gap(s.s3)
-        .child(key_hint("↑↓", "file", t))
+        .children((!changes.rows().is_empty()).then(|| key_hint("↑↓", "pick file", t)))
         .child(key_hint("r", "refresh", t))
         .child(key_hint("esc", "close", t));
     let sheet = Sheet {
