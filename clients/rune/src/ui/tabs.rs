@@ -66,6 +66,13 @@ impl Fit {
         }
         ((free - self.active_least) / rest).clamp(self.narrowest, self.widest)
     }
+
+    fn capacity(self, room: f32) -> f32 {
+        if room <= 0.0 {
+            return self.widest;
+        }
+        (room - self.after).clamp(SPACE.pointer_min, self.widest)
+    }
 }
 
 const FIT: Fit = Fit::of(&SPACE);
@@ -255,12 +262,13 @@ fn tab(
     let word = activity.as_ref().and_then(|f| f.word);
     let label = navigation_label(desk, tab, all);
     let name = tab_name(&label, tab.active, state, t).grow(1.0).min_w(0.0);
+    let capacity = FIT.capacity(desk.connection.tabs.room);
     let min_width = if tab.active {
-        FIT.active_least
+        FIT.active_least.min(capacity)
     } else {
         s.pointer_min
     };
-    let width = width.max(min_width);
+    let width = width.clamp(min_width, capacity);
     let roomy = width >= FIT.roomy;
     let grab = Grab::Tab(tab.id);
     let target = desk.connection.reorder.target() == Some(grab);
