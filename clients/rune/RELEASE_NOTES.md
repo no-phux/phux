@@ -1,4 +1,4 @@
-**Phux Rune 0.1.67**: keep long phone notices above your draft.
+**Phux Rune 0.1.68**: 2 changes since 0.1.67.
 
-- Read the complete warning or offer at large text sizes without covering the composer or keyboard (#3100).
-- Scroll to complete touch targets and keyboard focus outlines. Each notice keeps its own reading position; drafts and delivery behavior are unchanged.
+- Report the tcp ports a pane listens on (#3121)
+- Open a remote pane's localhost links through a forwarded port (#3120)

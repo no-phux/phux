@@ -1,6 +1,16 @@
 [
   {
     "date": "2026-11-29",
+    "title": "Report the tcp ports a pane listens on",
+    "body": "In Rune 0.1.68."
+  },
+  {
+    "date": "2026-11-29",
+    "title": "Open a remote pane's localhost links through a forwarded port",
+    "body": "In Rune 0.1.68."
+  },
+  {
+    "date": "2026-11-29",
     "title": "Keep long phone notices above your draft",
     "body": "In Rune 0.1.67: long warnings and offers scroll above the composer and keyboard at your requested text size. Complete touch targets and keyboard focus outlines stay reachable. Each notice keeps its own reading position; drafts and delivery behavior are unchanged."
   },
