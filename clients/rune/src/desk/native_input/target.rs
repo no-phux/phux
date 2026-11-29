@@ -68,40 +68,25 @@ impl Field {
     }
 
     pub(super) fn question(d: &Desk, key: &str) -> Option<(Self, String)> {
-        let mut resolved = None;
-        for (terminal, (_, view)) in &d.inbox.questions.views {
-            for question in &view.questions {
-                let Some(owner) = d.inbox.questions.owner(terminal, &question.id) else {
-                    continue;
-                };
-                if d.inbox.questions.held(owner) {
-                    continue;
-                }
-                let draft = d.inbox.questions.draft(owner)?;
-                let Some(field) = draft
+        let questions = &d.inbox.questions;
+        let mut matching = questions.views.iter().flat_map(|(terminal, (_, view))| {
+            view.questions.iter().filter_map(move |question| {
+                let owner = questions.owner(terminal, &question.id)?;
+                let draft = questions.enabled(owner)?;
+                let field = draft
                     .texts
                     .keys()
-                    .find(|field| key == owner.field_key(field))
-                else {
-                    continue;
-                };
-                // Question IDs are activation-scoped, not global. If two
-                // visible requests share this widget key, never guess which
-                // terminal should receive a native callback.
-                if resolved.is_some() {
-                    return None;
-                }
-                resolved = Some((
-                    Self::Question {
-                        owner: owner.clone(),
-                        field: field.clone(),
-                        multiline: question.kind == "editor",
-                    },
-                    owner.field_key(field),
-                ));
-            }
-        }
-        resolved
+                    .find(|field| key == owner.field_key(field))?;
+                Some(Self::Question {
+                    owner: owner.clone(),
+                    field: field.clone(),
+                    multiline: question.kind == "editor",
+                })
+            })
+        });
+        let field = matching.next()?;
+        // If two published entries resolve to the same widget, don't guess.
+        matching.next().is_none().then(|| (field, key.to_owned()))
     }
 
     pub(super) fn edit<'a>(&self, d: &'a Desk) -> Option<&'a TextEdit> {

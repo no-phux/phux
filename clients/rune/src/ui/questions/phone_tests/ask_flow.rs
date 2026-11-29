@@ -244,13 +244,12 @@ fn select(rt: &mut Runtime<Desk>, case: Case, terminal: u32, option: usize) {
 }
 
 fn selected(rt: &Runtime<Desk>, terminal: u32) -> Vec<String> {
-    let draft = rt
+    let (_, _, draft) = rt
         .state
         .inbox
         .questions
         .open(&ResourceId::local(terminal), CALLBACK)
-        .unwrap()
-        .1;
+        .unwrap();
     assert!(
         draft.texts.is_empty(),
         "real Cursor asks do not offer custom input"

@@ -27,10 +27,10 @@ fn two_owners(identical: bool) -> (Questions, ResourceId, ResourceId) {
 fn different_first_callbacks_open_their_own_question_and_text() {
     let (questions, a, b) = two_owners(false);
     let id = "acp-question:1";
-    let (view, draft) = questions.open(&a, id).unwrap();
+    let (_, view, draft) = questions.open(&a, id).unwrap();
     assert_eq!(draft.question, view.questions[0]);
     assert_eq!(draft.text("text"), "first");
-    let (view, draft) = questions.open(&b, id).unwrap();
+    let (_, view, draft) = questions.open(&b, id).unwrap();
     assert_eq!(draft.question, view.questions[0]);
     assert_eq!(draft.text("text"), "second");
 }
@@ -45,10 +45,10 @@ fn identical_first_callbacks_do_not_share_text_or_choices() {
         .replace_text("edited on A");
     questions.choose(&owner, "item", "chosen-on-A", false);
     assert_eq!(
-        questions.open(&a, id).unwrap().1.text("text"),
+        questions.open(&a, id).unwrap().2.text("text"),
         "edited on A"
     );
-    let other = questions.open(&b, id).unwrap().1;
+    let (_, _, other) = questions.open(&b, id).unwrap();
     assert_eq!(other.text("text"), "first");
     assert!(other.choices.is_empty());
 }
@@ -85,7 +85,7 @@ fn identical_question_in_a_new_activation_does_not_inherit_pending_state() {
     questions.views.get_mut(&a).unwrap().1.activation = "activation-B".into();
     questions.reconcile();
     let owner = questions.owner(&a, id).unwrap();
-    let (_, draft) = questions.open(&a, id).unwrap();
+    let (_, _, draft) = questions.open(&a, id).unwrap();
     assert!(!questions.held(owner));
     assert_eq!(draft.text("text"), "first");
     assert!(questions.receipt(9, NativeDisposition::Refused, Some("late")));

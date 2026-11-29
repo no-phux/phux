@@ -62,8 +62,9 @@ impl At<'_> {
     }
 
     /// A row of controls on the desktop; a column of them on a phone.
-    fn line(&self) -> El {
-        if self.phone { col() } else { row().flex_wrap() }
+    fn actions(&self, t: &Tokens) -> El {
+        let line = if self.phone { col() } else { row().flex_wrap() };
+        line.w_full().gap(t.space.icon_gap)
     }
 }
 
@@ -71,14 +72,11 @@ impl At<'_> {
 pub fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -> El {
     let t = p;
     let questions = &desk.inbox.questions;
-    let Some((view, draft)) = questions.open(terminal, &ask.id) else {
+    let Some((owner, view, draft)) = questions.open(terminal, &ask.id) else {
         let known = questions.views.contains_key(terminal);
         return note(if known { CLOSED } else { UNLOADED }, t);
     };
     let question = &draft.question;
-    let owner = questions
-        .owner(terminal, &ask.id)
-        .expect("open question owner");
     let at = At {
         owner,
         retire_to: if desk.inbox.open {
@@ -116,14 +114,14 @@ pub fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -> El {
         );
     }
     panel = controls(panel, draft, &at, t);
-    let mut actions = at.line().w_full().gap(t.space.icon_gap);
+    let mut actions = at.actions(t);
     if matches!(question.kind.as_str(), "input" | "editor" | "ask" | "form") {
         actions = actions.child(action(
             &at,
             Widget::Action("submit"),
             "Submit response",
             None,
-            Kind::Primary,
+            ButtonVariant::Submit,
             t,
         ));
     }
@@ -133,7 +131,7 @@ pub fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -> El {
         Widget::Action("cancel"),
         "Cancel request",
         cancel,
-        Kind::Quiet,
+        ButtonVariant::Outline,
         t,
     )));
     status(panel, questions, view, &at, t)
@@ -185,15 +183,13 @@ fn controls(mut panel: El, draft: &Draft, at: &At, t: &Tokens) -> El {
     let question = &draft.question;
     match question.kind.as_str() {
         "confirm" => panel.child(
-            at.line()
-                .w_full()
-                .gap(t.space.icon_gap)
+            at.actions(t)
                 .child(action(
                     at,
                     Widget::Action("yes"),
                     "Confirm",
                     Some(json!({"confirmed": true})),
-                    Kind::Primary,
+                    ButtonVariant::Submit,
                     t,
                 ))
                 .child(action(
@@ -201,27 +197,23 @@ fn controls(mut panel: El, draft: &Draft, at: &At, t: &Tokens) -> El {
                     Widget::Action("no"),
                     "Decline",
                     Some(json!({"confirmed": false})),
-                    Kind::Quiet,
+                    ButtonVariant::Outline,
                     t,
                 )),
         ),
         // Each option answers at once: a column of buttons.
-        "select" | "permission" => {
-            let mut list = col().w_full().gap(t.space.icon_gap);
-            for option in &question.options {
-                let answer = Some(json!({"option_id": option.id}));
-                let label = labelled(option);
-                list = list.child(action(
+        "select" | "permission" => panel.child(col().w_full().gap(t.space.icon_gap).children(
+            question.options.iter().map(|option| {
+                action(
                     at,
                     Widget::Option(&option.id),
-                    &label,
-                    answer,
-                    Kind::Quiet,
+                    &labelled(option),
+                    Some(json!({"option_id": option.id})),
+                    ButtonVariant::Outline,
                     t,
-                ));
-            }
-            panel.child(list)
-        }
+                )
+            }),
+        )),
         "input" | "editor" => {
             let multiline = question.kind == "editor";
             panel.children(field(at, draft, "text", &question.title, multiline, t))
@@ -303,13 +295,6 @@ fn labelled(option: &NativeOption) -> String {
     }
 }
 
-/// Which button an answer is: the one primary action, or a quiet one.
-#[derive(Clone, Copy)]
-enum Kind {
-    Primary,
-    Quiet,
-}
-
 /// A button that answers (`response`) or submits the draft (`None`). While
 /// the question is held, disabled (the kit's look), never hidden.
 fn action(
@@ -317,21 +302,16 @@ fn action(
     widget: Widget<'_>,
     label: &str,
     answer: Option<Value>,
-    kind: Kind,
+    variant: ButtonVariant,
     t: &Tokens,
 ) -> El {
     let owner = at.owner.clone();
     let press = move |d: &mut Desk| d.answer_question(&owner, answer.clone());
     let key = at.owner.widget(widget);
     if at.phone {
-        let on = matches!(kind, Kind::Primary);
-        let row = touch_row(at, key, label, on, t).role("button");
-        return if at.held { row } else { row.on_press(press) };
+        let on = matches!(variant, ButtonVariant::Submit);
+        return touch_row(at, key, label, on, press, t).role("button");
     }
-    let variant = match kind {
-        Kind::Primary => ButtonVariant::Submit,
-        Kind::Quiet => ButtonVariant::Outline,
-    };
     Button::new(label)
         .variant(variant)
         .disabled(at.held)
@@ -343,7 +323,14 @@ fn action(
 /// A phone's control: a full-width touch target in the control outline,
 /// its words wrapping, washed when `on` (the primary action, a chosen
 /// option). Disabled while the question is held, never hidden.
-fn touch_row(at: &At, key: String, label: &str, on: bool, t: &Tokens) -> El {
+fn touch_row(
+    at: &At,
+    key: String,
+    label: &str,
+    on: bool,
+    press: impl Fn(&mut Desk) + 'static,
+    t: &Tokens,
+) -> El {
     let s = &t.space;
     let r = &t.roles;
     let (ink, edge) = if at.held {
@@ -382,6 +369,7 @@ fn touch_row(at: &At, key: String, label: &str, on: bool, t: &Tokens) -> El {
         .interactive(base)
         .focusable(true)
         .cursor(rune::Cursor::Pointer)
+        .on_press(press)
 }
 
 /// The options offered for one item or field: radios for one choice,
@@ -402,7 +390,21 @@ fn choices(
     };
     let key = |option: &NativeOption| at.owner.widget(Widget::Choice(item, &option.id));
     if at.phone {
-        return touch_choices(at, chosen, offered, multi, t, pick, key);
+        let (role, group) = if multi {
+            ("checkbox", "group")
+        } else {
+            ("radio", "radiogroup")
+        };
+        return col()
+            .w_full()
+            .gap(t.space.icon_gap)
+            .role(group)
+            .children(offered.iter().map(|option| {
+                let on = chosen.contains(&option.id);
+                touch_row(at, key(option), &labelled(option), on, pick(option), t)
+                    .role(role)
+                    .checked(on)
+            }));
     }
     if multi {
         let mut list = col().w_full().gap(t.space.s2).role("group");
@@ -434,36 +436,6 @@ fn choices(
     group
         .build(&t.kit)
         .key(at.owner.widget(Widget::Choices(item)))
-}
-
-/// A phone's options: one wrapping touch row each, a radio or a checkbox.
-fn touch_choices<P>(
-    at: &At,
-    chosen: &[String],
-    offered: &[NativeOption],
-    multi: bool,
-    t: &Tokens,
-    pick: impl Fn(&NativeOption) -> P,
-    key: impl Fn(&NativeOption) -> String,
-) -> El
-where
-    P: Fn(&mut Desk) + 'static,
-{
-    let role = if multi { "checkbox" } else { "radio" };
-    let group = if multi { "group" } else { "radiogroup" };
-    let mut list = col().w_full().gap(t.space.icon_gap).role(group);
-    for option in offered {
-        let on = chosen.contains(&option.id);
-        let row = touch_row(at, key(option), &labelled(option), on, t)
-            .role(role)
-            .checked(on);
-        list = list.child(if at.held {
-            row
-        } else {
-            row.on_press(pick(option))
-        });
-    }
-    list
 }
 
 /// A text field, when the draft has one by `id`. Return submits, except in

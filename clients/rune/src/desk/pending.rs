@@ -1,6 +1,7 @@
 //! [`Pending`]: the question the confirm bar holds.
 
 use phux_protocol::ids::{ResourceId, SessionKey};
+use rune::Tx;
 
 use super::{Desk, NoticeKind, resources};
 
@@ -31,6 +32,20 @@ pub enum Pending {
 }
 
 impl Desk {
+    /// The confirm bar's button can reach the clipboard and browser.
+    pub fn confirm_pending_tx(&mut self, tx: &mut Tx) {
+        match self.pending {
+            Some(Pending::ClipboardRead(..) | Pending::ClipboardWrite(..)) => {
+                self.accept_clipboard(false, tx);
+            }
+            Some(Pending::OpenUrl(_)) => self.accept_open_url(tx),
+            Some(Pending::SshSign(_)) => {
+                self.answer_agent_question(true);
+            }
+            _ => self.confirm_pending(),
+        }
+    }
+
     pub fn confirm_pending(&mut self) {
         match self.pending.take() {
             Some(Pending::Mirror(source, target)) => self.start_mirror(source, &target),
