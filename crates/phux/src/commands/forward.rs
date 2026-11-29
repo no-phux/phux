@@ -1,6 +1,7 @@
 //! `phux forward -L`: listen here, carry each connection to a port on the
 //! server's loopback (`docs/ssh.md#forwarding-a-port`). Runs until Ctrl-C.
-//! `phux forward --agent` is in [`super::forward_agent`].
+//! `phux forward --agent` is in [`super::forward_agent`], `-R` in
+//! [`super::forward_remote`], and `ls` and `close` in [`super::forward_list`].
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -10,18 +11,18 @@ use phux_client_runtime::runtime::{Client, ClientOptions, Listener, Runtime};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 
-/// One `-L` argument: where to listen here and what to reach there.
+/// One `-L` (or `-R`) argument: where to listen and what to reach.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Spec {
-    bind: String,
-    local_port: u16,
-    host: String,
-    port: u16,
+pub(super) struct Spec {
+    pub(super) bind: String,
+    pub(super) local_port: u16,
+    pub(super) host: String,
+    pub(super) port: u16,
 }
 
 /// Parse `[bind_addr:]local_port:remote_host:remote_port`, with an IPv6
 /// address in brackets as ssh spells it.
-fn parse(spec: &str) -> Result<Spec, String> {
+pub(super) fn parse(spec: &str) -> Result<Spec, String> {
     const USAGE: &str = "expected [BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT";
     let mut parts = Vec::new();
     let mut rest = spec;
@@ -68,11 +69,19 @@ impl Listener for Activity {
     }
 }
 
-/// Every `-L`, or with none `--agent` (`yes` skips its per-signature ask).
+/// Every `-L`, every `-R`, or `--agent` (`yes` skips its per-signature
+/// ask); or `ls` or `close`.
 pub(crate) fn run(
     args: crate::commands::ForwardArgs,
     socket: Option<std::path::PathBuf>,
 ) -> ExitCode {
+    if let Some(action) = args.action {
+        return super::forward_list::run(action, args.remote, socket);
+    }
+    let reverse = match parse_reverse(&args.reverse) {
+        Ok(reverse) => reverse,
+        Err(code) => return code,
+    };
     let spec = args.remote.with_socket(socket);
     let yes = args.yes;
     let mut forwards = Vec::new();
@@ -120,7 +129,9 @@ pub(crate) fn run(
         if let Err(code) = attached(&client, &activity).await {
             return code;
         }
-        if forwards.is_empty() {
+        if !reverse.is_empty() {
+            super::forward_remote::serve(&client, &activity, &reverse).await
+        } else if forwards.is_empty() {
             super::forward_agent::serve(&client, &activity, host, yes).await
         } else {
             serve(&client, &activity, &forwards).await
@@ -129,6 +140,21 @@ pub(crate) fn run(
     client.close();
     rt.shutdown_background();
     status
+}
+
+/// Every `-R`, refused with a usage error when one does not parse.
+fn parse_reverse(specs: &[String]) -> Result<Vec<Spec>, ExitCode> {
+    specs
+        .iter()
+        .map(|reverse| {
+            parse(reverse)
+                .and_then(|spec| super::forward_remote::check(&spec).map(|()| spec))
+                .map_err(|err| {
+                    error!("-R {reverse}: {err}");
+                    ExitCode::from(2)
+                })
+        })
+        .collect()
 }
 
 /// Wait for the first connection to be established.

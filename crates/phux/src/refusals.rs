@@ -84,6 +84,17 @@ fn malformed_remote_target(cli: &Cli) -> Option<String> {
     commands::remote_target::parse_target(invocation_remote(cli)?).err()
 }
 
+/// `-L`, `-R`, `--agent` and `--yes` start a forward; `ls` and `close` only
+/// read and stop listeners. Post-parse, like [`pair_qr_with_action`].
+pub(crate) const fn forward_flags_with_action(cli: &Cli) -> Option<&'static str> {
+    match &cli.command {
+        Some(Command::Forward(args)) if args.action.is_some() && args.starts_a_forward() => {
+            Some("-L, -R, --agent and --yes start a forward; they cannot combine with ls or close")
+        }
+        _ => None,
+    }
+}
+
 /// The `--remote` this invocation carries: the root copy for the naked
 /// attach, otherwise the verb's own (see [`commands::verb_remote`]).
 fn invocation_remote(cli: &Cli) -> Option<&str> {
@@ -130,6 +141,9 @@ pub(crate) fn usage_refusal(cli: &Cli) -> Option<ExitCode> {
         return Some(emit_usage_error(message.to_owned()));
     }
     if let Some(message) = pair_qr_with_action(cli) {
+        return Some(emit_usage_error(message.to_owned()));
+    }
+    if let Some(message) = forward_flags_with_action(cli) {
         return Some(emit_usage_error(message.to_owned()));
     }
     // A malformed `--remote` target is a usage error, so it is reported here

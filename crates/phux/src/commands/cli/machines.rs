@@ -30,25 +30,36 @@ pub(crate) struct DownloadArgs {
     pub(crate) remote: RemoteOpt,
 }
 
-/// Forward a port or your ssh-agent to the server's machine
+/// Forward ports or your ssh-agent to or from the server
 #[derive(Debug, Args)]
 #[usage(
+    subcommand_negates_reqs = true,
     long_about = "Listen on this machine and carry each TCP connection to a port on the machine the phux server runs on, like `ssh -L`, through the phux connection you already have.
 
-`-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches localhost:8080 there; a leading BIND_ADDR changes the local address. The server dials only its own loopback (`localhost`, `127.0.0.1`, `::1`) unless its `[forward] allow` lists the target. Runs in the foreground until Ctrl-C. If the phux connection drops, open connections are closed, the listener stays, and new connections are served once it reconnects.
+`-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches localhost:8080 there; a leading BIND_ADDR changes the local address. The server dials only its own loopback (`localhost`, `127.0.0.1`, `::1`, and names under `localhost`) unless its `[forward] allow` lists the target. Runs in the foreground until Ctrl-C. If the phux connection drops, open connections are closed, the listener stays, and new connections are served once it reconnects.
+
+`-R 8080:localhost:3000` is the reverse, like `ssh -R`: the server listens on its own 127.0.0.1:8080 and each connection there reaches localhost:3000 on this machine. A leading `localhost:` (both loopback families), `127.0.0.1:` or `[::1]:` picks the server's address; it never listens beyond loopback. Port 0 lets the server pick, and the line printed names the port. After a reconnect it listens on the same port again. `-R` runs alone, without `-L` or `--agent`.
+
+`phux forward ls` lists every forward listener on the server, from every client, and `phux forward close ID` stops one: a server listener stops accepting and its open connections go on.
 
 `--agent` serves this machine's ssh-agent to the panes on that server instead, like `ssh -A`, when the server has `[forward] agent = true`: `ssh` and `git` in a pane there can list your keys and ask for signatures, and every signature is shown here for a yes or no first. Nothing can add or remove keys. Runs in the foreground until Ctrl-C."
 )]
 pub(crate) struct ForwardArgs {
+    #[usage(subcommand)]
+    pub(crate) action: Option<ForwardAction>,
     /// What to forward: `[BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT`.
     /// Repeat for more than one.
     #[usage(
         short = 'L',
         value_name = "SPEC",
         group = "forward_what",
-        required_unless = "--agent"
+        required_unless("--agent", "-R")
     )]
     pub(crate) local: Vec<String>,
+    /// What to forward back: `[BIND_ADDR:]SERVER_PORT:LOCAL_HOST:LOCAL_PORT`,
+    /// listening on the server's loopback. Repeat for more than one.
+    #[usage(short = 'R', value_name = "SPEC", group = "forward_what")]
+    pub(crate) reverse: Vec<String>,
     /// Serve this machine's ssh-agent (`SSH_AUTH_SOCK`) to the server's
     /// panes, asking here before each signature.
     #[usage(long, group = "forward_what")]
@@ -60,6 +71,46 @@ pub(crate) struct ForwardArgs {
     pub(crate) yes: bool,
     #[usage(flatten)]
     pub(crate) remote: RemoteOpt,
+}
+
+impl ForwardArgs {
+    /// The `--remote` this run dials: `ls` or `close`'s own, else the one
+    /// before the verb (`phux forward --remote mini ls`).
+    pub(crate) fn verb_remote(&self) -> Option<&str> {
+        let own = match &self.action {
+            Some(ForwardAction::Ls { remote, .. } | ForwardAction::Close { remote, .. }) => {
+                remote.remote.as_deref()
+            }
+            None => None,
+        };
+        own.or(self.remote.remote.as_deref())
+    }
+
+    /// Whether a flag that starts a forward was given.
+    pub(crate) const fn starts_a_forward(&self) -> bool {
+        !self.local.is_empty() || !self.reverse.is_empty() || self.agent || self.yes
+    }
+}
+
+/// The forward listener registry's verbs.
+#[derive(Debug, usage::Subcommands)]
+pub(crate) enum ForwardAction {
+    /// List every forward listener on the server, from every client
+    Ls {
+        /// Print the listeners as JSON on stdout.
+        #[usage(long)]
+        json: bool,
+        #[usage(flatten)]
+        remote: RemoteOpt,
+    },
+    /// Stop a forward listener, whichever client holds it
+    Close {
+        /// The listener's ID, as `phux forward ls` prints it.
+        #[usage(value_name = "ID")]
+        id: u64,
+        #[usage(flatten)]
+        remote: RemoteOpt,
+    },
 }
 
 /// Mint, rotate, revoke, list, or prune remote credentials

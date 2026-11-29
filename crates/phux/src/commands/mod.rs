@@ -33,13 +33,13 @@ pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
         | Command::Detach(DetachArgs { remote, .. })
         | Command::Upload(UploadArgs { remote, .. })
         | Command::Download(DownloadArgs { remote, .. })
-        | Command::Forward(ForwardArgs { remote, .. })
         | Command::Credentials(CredentialsArgs {
             action: CredentialsAction::Serve { remote, .. } | CredentialsAction::Run { remote, .. },
         })
         | Command::Project(ProjectArgs {
             action: ProjectAction::Link { remote, .. } | ProjectAction::Unlink { remote, .. },
         }) => remote.remote.as_deref(),
+        Command::Forward(args) => args.verb_remote(),
         _ => None,
     }
 }
@@ -68,6 +68,8 @@ pub(crate) mod download;
 pub(crate) mod enroll;
 pub(crate) mod forward;
 mod forward_agent;
+mod forward_list;
+mod forward_remote;
 pub(crate) mod gen_reference_docs;
 pub(crate) mod git;
 pub(crate) mod git_checkout;
