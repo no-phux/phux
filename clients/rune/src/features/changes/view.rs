@@ -245,6 +245,7 @@ fn diff_pane(file: &Row, diff: Option<&Result<Diff, String>>, t: &Tokens) -> El 
                 col()
                     .w_full()
                     .py(t.space.s2)
+                    .selection_group(true)
                     .children(diff.runs.iter().map(|(kind, lines)| run(*kind, lines, t))),
             ),
     }
