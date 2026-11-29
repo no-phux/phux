@@ -44,6 +44,9 @@ mod spec;
 #[cfg(test)]
 mod reply_correlation;
 
+#[cfg(test)]
+mod transport_tests;
+
 pub use spec::baseline_features;
 
 use reply::reference_reply;
@@ -419,15 +422,27 @@ impl FrameLink {
         }
     }
 
-    /// The next client frame, or `None` on a clean EOF.
+    /// The next client frame, or `None` when the peer closes at a frame boundary.
     async fn recv(&mut self) -> Option<FrameKind> {
         let mut header = [0_u8; LENGTH_PREFIX];
-        // EOF at a frame boundary is a hang-up; anything else fails loudly.
-        match self.stream.read_exact(&mut header).await {
-            Ok(_) => {}
-            Err(err) if err.kind() == std::io::ErrorKind::UnexpectedEof => return None,
+        // Closing with unread scripted output can produce ECONNRESET on Linux.
+        // Accept it only before a frame starts, never after a partial header.
+        match self.stream.read_u8().await {
+            Ok(first) => header[0] = first,
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset
+                ) =>
+            {
+                return None;
+            }
             Err(err) => panic!("scripted server failed reading a frame header: {err}"),
         }
+        self.stream
+            .read_exact(&mut header[1..])
+            .await
+            .expect("scripted server failed reading a frame header");
         let mut encoded = framing::frame_buffer(header).expect("client sent a valid frame header");
         self.stream
             .read_exact(&mut encoded[LENGTH_PREFIX..])
