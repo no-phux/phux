@@ -26,4 +26,4 @@ web-client-check:
     set -euo pipefail
     (cd clients/phux-web && wasm-pack test --node --locked)
     (cd clients/phux-web && wasm-pack build --target web --release --out-dir pkg --locked)
-    RUST_LOG="${RUST_LOG:-phux_server::transport=debug,phux_server::runtime::connections=debug,phux_server::output_resync=debug,warn}" bun tools/main.ts web-browser
+    bun tools/main.ts web-browser
