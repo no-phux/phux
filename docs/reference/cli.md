@@ -84,7 +84,7 @@ Machines:
   workload      Manage the mTLS workload authority
   download      Download a file from a server or one of its satellites
   forward       Forward ports or your ssh-agent to or from the server
-  share         Read and write a named share on this server.
+  share         Read and write a named share on this server
 
 Maintain:
   status        Report the running server: pid, uptime, clients
@@ -7650,7 +7650,7 @@ Global flags:
 ## `phux share`
 
 ```text
-Read and write a named share on this server.
+Read and write a named share on this server
 
 Shares are off until `[share] enabled` is true. `create` only makes the
 directory and prints the config lines; it does not turn the switch on.
@@ -7658,15 +7658,15 @@ directory and prints the config lines; it does not turn the switch on.
 Usage: phux share <SUBCOMMAND>
 
 Commands:
-  create  Make a share directory and print the config lines for it.
-  edit    Replace the one occurrence of `--old` with `--new`.
-  grep    Search files in a share.
-  ls      List one directory in a share.
+  create  Make a share directory and print the config lines for it
+  edit    Replace the one occurrence of `--old` with `--new`
+  grep    Search files in a share
+  ls      List one directory in a share
   mv      Move one file. The destination must be absent unless `--to-rev`
-          matches.
-  read    Print one file.
-  rm      Remove one file.
-  write   Replace one file from a path or from stdin.
+          matches
+  read    Print one file
+  rm      Remove one file
+  write   Replace one file from a path or from stdin
   help    Print this message or the help of the given subcommand(s)
 
 Flags:
@@ -7679,7 +7679,7 @@ Global flags:
 ## `phux share create`
 
 ```text
-Make a share directory and print the config lines for it.
+Make a share directory and print the config lines for it
 
 Usage: phux share create --path <PATH> <NAME>
 
@@ -7698,7 +7698,7 @@ Global flags:
 ## `phux share edit`
 
 ```text
-Replace the one occurrence of `--old` with `--new`.
+Replace the one occurrence of `--old` with `--new`
 
 Usage: phux share edit <FLAGS> <NAME> <PATH>
 
@@ -7722,7 +7722,7 @@ Global flags:
 ## `phux share grep`
 
 ```text
-Search files in a share.
+Search files in a share
 
 Usage: phux share grep [FLAGS] <NAME> <PATTERN>
 
@@ -7755,7 +7755,7 @@ Global flags:
 ## `phux share ls`
 
 ```text
-List one directory in a share.
+List one directory in a share
 
 Usage: phux share ls [--prefix <PREFIX>] [--json] <NAME>
 
@@ -7777,7 +7777,7 @@ Global flags:
 ## `phux share mv`
 
 ```text
-Move one file. The destination must be absent unless `--to-rev` matches.
+Move one file. The destination must be absent unless `--to-rev` matches
 
 Usage: phux share mv [FLAGS] <ARGS>…
 
@@ -7803,7 +7803,7 @@ Global flags:
 ## `phux share read`
 
 ```text
-Print one file.
+Print one file
 
 Usage: phux share read [--json] <NAME> <PATH>
 
@@ -7824,7 +7824,7 @@ Global flags:
 ## `phux share rm`
 
 ```text
-Remove one file.
+Remove one file
 
 Usage: phux share rm [--base-rev <BASE_REV>] [--json] <NAME> <PATH>
 
@@ -7846,7 +7846,7 @@ Global flags:
 ## `phux share write`
 
 ```text
-Replace one file from a path or from stdin.
+Replace one file from a path or from stdin
 
 Usage: phux share write [FLAGS] <NAME> <PATH>
 
