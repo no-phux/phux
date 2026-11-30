@@ -19,28 +19,15 @@ use phux_protocol::wire::info::SessionSnapshot;
 
 use crate::approvals::{Decision, DecisionOutcome};
 
+mod agent_session;
 mod observation;
 mod outcomes;
 mod status;
 
+pub use agent_session::AgentSessionInfo;
 pub use observation::Observation;
 pub use outcomes::{DeliveryOutcome, TerminalCreationOutcome};
 pub use status::Status;
-
-/// The catalog's facts about an `AgentSession` resource (ADR-0103).
-///
-/// The Terminal it belongs to and its provider identity, as listed when the
-/// runtime subscribed it. Every field is `None` for a stream a binding
-/// subscribed itself.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct AgentSessionInfo {
-    /// The Terminal the session runs in.
-    pub parent: Option<ResourceId>,
-    /// The provider, for example `claude`.
-    pub provider: Option<String>,
-    /// The provider's own opaque session id.
-    pub native_id: Option<String>,
-}
 
 /// A state change the control plane surfaces, drained in order through
 /// `take_events`. Every event is owned: no field borrows the control plane.
@@ -287,6 +274,18 @@ pub enum Event {
         terminal_id: ResourceId,
         /// Whether background work is running.
         running: bool,
+    },
+    /// The TCP ports the terminal's process tree listens on, from the
+    /// server-owned `phux.ports/v1` record, for a terminal followed with
+    /// [`crate::control::ControlPlane::follow_ports`]: read once subscribed
+    /// and again on every change. Also kept on
+    /// [`crate::control::PaneDescriptor::ports`].
+    PortsChanged {
+        /// The terminal.
+        terminal_id: ResourceId,
+        /// The full list now; `None` when the server has no answer (no
+        /// sample yet, a platform it cannot ask, an older server).
+        ports: Option<Vec<phux_core::process::ListeningPort>>,
     },
     /// The terminal's latest `phux.note/v1` note. Announce only a `live`
     /// one, posted while subscribed; a read after subscribing is the baseline.

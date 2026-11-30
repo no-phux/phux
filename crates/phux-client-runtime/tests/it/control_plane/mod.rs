@@ -42,6 +42,7 @@ mod document_stalls;
 #[cfg(feature = "engine")]
 mod documents;
 mod forward;
+mod forward_registry;
 mod geometry;
 mod global_metadata;
 #[cfg(feature = "engine")]

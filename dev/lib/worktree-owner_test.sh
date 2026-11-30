@@ -155,9 +155,9 @@ else
     # Every recipe that builds, tests or formats the tree (core-check reaches
     # it through crate-check). A new one belongs here and on worktree-claim.
     dump="$(just --justfile "${ROOT}/justfile" --dump --dump-format json)"
-    for recipe in check rust-lint build build-all build-lean build-release install-dev rebuild \
+    for recipe in check rust-lint gc build build-all build-lean build-release install-dev rebuild \
         fmt lint crate-check integration-check native-smoke \
-        test test-report test-archive test-cargo e2e stress e2e-repro examples-smoke agents-fleet-smoke agents-fleet-live \
+        test test-report test-archive test-cargo e2e stress e2e-repro examples-smoke \
         plugin-demo timings; do
         if jq -e --arg r "$recipe" '.recipes[$r].dependencies | any(.recipe == "worktree-claim")' <<<"$dump" >/dev/null; then
             ok "just ${recipe} claims the worktree first"
@@ -185,6 +185,30 @@ else
         ok "just worktree-claim passes for the holder"
     else
         bad "just worktree-claim should pass for the holder"; cat "${WORK}/out.log" >&2
+    fi
+
+    # Forward Cargo arguments literally, including spaces and shell syntax.
+    mkdir -p "$WORK/bin"
+    cat > "$WORK/bin/cargo" <<'CARGO'
+#!/bin/sh
+printf '%s\n' "$@" > "$GC_ARGS_FILE"
+CARGO
+    chmod +x "$WORK/bin/cargo"
+    run_as session-c env PATH="$WORK/bin:$PATH" GC_ARGS_FILE="$WORK/gc-args" \
+        just --justfile "${ROOT}/justfile" --working-directory "$REPO" \
+        gc test --target-dir "target with spaces" -- 'filter; echo injected' >"${WORK}/out.log" 2>&1
+    printf '%s\n' gc test --target-dir "target with spaces" -- 'filter; echo injected' > "$WORK/expected-args"
+    if cmp -s "$WORK/expected-args" "$WORK/gc-args"; then
+        ok "just gc preserves argument boundaries and shell metacharacters"
+    else
+        bad "just gc must forward literal arguments"; cat "${WORK}/out.log" >&2
+    fi
+    run_as session-c env PATH="$WORK/bin:$PATH" GC_ARGS_FILE="$WORK/gc-args" \
+        just --justfile "${ROOT}/justfile" --working-directory "$REPO" gc >"${WORK}/out.log" 2>&1
+    if [[ "$(cat "$WORK/gc-args")" == gc ]]; then
+        ok "just gc without arguments collects without a Cargo command"
+    else
+        bad "just gc without arguments must forward only gc"
     fi
 fi
 

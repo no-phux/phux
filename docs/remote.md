@@ -69,10 +69,24 @@ phux host ls
 ```
 
 Session commands (`ls`, `new`, `kill`, `rename`, `detach`, `upload`,
-`download`, `whoami`, `forward`) take `--remote NAME`. Pane commands act on
-their own server; to script another machine's panes, run phux there over SSH
-or [link the machines](#linking-machines). Several clients can attach to one
-remote session at once.
+`download`, `cp`, `whoami`, `forward`) take `--remote NAME`. Pane commands
+act on their own server; to script another machine's panes, run phux there
+over SSH or [link the machines](#linking-machines). Several clients can
+attach to one remote session at once.
+
+## Moving files
+
+`phux cp [HOST:]SRC HOST:` copies one file from a host the hub can read to
+another host. `SRC` is an absolute path on the hub, or `HOST:/absolute/path`
+on a satellite. The destination is `HOST:` and has no path. The file lands
+in that host's upload sandbox: the server chooses the directory and the
+name, and the command prints the path. A live terminal on the destination
+host selects the host. Pass `--pane` to name one. With no live terminal the
+command fails with `no live terminal on HOST; open one or pass --pane`.
+
+The copy runs on the client. It reads with `GET_FILE` and writes with
+`PUT_FILE`, and it publishes the file only when the source SHA-256 matches
+the digest the destination verified.
 
 ## Who can connect
 
@@ -179,10 +193,30 @@ phux host join -             # on the sandbox: paste the code
 **Joining a hub gives the hub full control of the satellite**, as the user
 the satellite's server runs as. `phux host ticket --mail-only` and
 `phux host join --mail-only` share only mail and claims, with no terminal
-access. The hub must run `paired`; the satellite can
-stay `local`. A satellite credential opens no terminal on the hub. To cut a
+access. `phux host ticket --share-only NAME[/prefix]` and
+`phux host join --share-only` open only the share channel
+(`phux-share/1`): the hub registers no `inbound://` entry and enrolls a
+share credential, and the joining server does not dial the hub, so neither
+side reaches a terminal. `--access ro` or `rw` (default `rw`) sets the
+grant. The grant lasts one hour by default and twelve at most;
+`--no-expiry` makes a named share-only machine last until it is revoked.
+
+A full join writes `link = "full"` on the hub's satellite entry. That
+marker is an implicit read-write grant on every configured `[[share]]`,
+narrowed by `joined` (`rw`, `ro`, or `none`) and `exclude`. It is not
+owner access: the machine cannot create shares, change config, or mint
+grants. Mail-only satellites are not registered, and a missing or
+unreadable marker grants no share. Adding a `[[share]]` makes it
+read-write for every full-joined machine. A hub with no `[[share]]`
+exposes nothing.
+
+The hub must run `paired`; the satellite can
+stay `local`. A share key and a full join both dial `phux-share/1`.
+`Command::Share` on the terminal channel is the owner and local clients
+only. Remote share commands are in [Shares](share.md). A satellite credential opens no terminal on the hub. To cut a
 satellite off, `phux workload revoke` its credential on the hub and
-`phux host rm` it.
+`phux host rm` it. A share credential is refused on the terminal, satellite,
+and coordination channels.
 
 ### Mail across a hub
 

@@ -192,6 +192,17 @@ Keep desktop/minimum and 140% interface-zoom captures as nonregression evidence.
 The live-server comparison induces a real loss only after witnessing attachment;
 run it separately from GPU exporters to avoid capture-window contention.
 
+Terminal actions cases retain populated and no-pane states, the top, scrolled
+bottom and focused Find, Rename Session, Machines, news and Close Terminal rows. Compare both
+phone widths, full and native keyboard-reduced viewports, standard and AX5 text,
+light/dark and true 2×. Read complete action names without reducing their text
+size; check the entire revealed target, text and focus ring inside the scroller.
+The sheet heading follows the shared phone sheet title policy. At accessibility
+sizes, Tab-reveal Back to terminal at the list's end and check its whole target,
+text and ring; the header Close remains reachable at both scroll extremes.
+Ordinary-size Back to terminal stays pinned. Keep disabled actions inert, child-page returns and terminal input
+ownership unchanged. Native-sized Runtime captures are not UIKit/device proof.
+
 ACP multi-field form cases retain field-heading and focused-editor scrolls,
 selected choices, final actions, required errors and in-flight responses.
 Compare ordinary/long content at standard and largest native text sizes,
@@ -231,17 +242,7 @@ including Done and Terminal actions. Exercise both final touch actions,
 hostile-but-valid names, input trapping and unchanged literal arrangement.
 The toolbar remains 44 points: picker typography must not resize the terminal.
 
-Machines colour cases exercise the actual sheet in the desktop-hosted phone,
-not the separate native UIKit connection controller. Compare the open palette
-and keyboard-focused Auto at both desktop widths and both phone widths,
-light/dark, standard/AX5 text, drawn keyboard open/closed and true 2×.
-Each revealed phone radio must have a complete visible and effective touch
-target of at least 44 points, containing its scaled artwork without overlapping
-neighbours. Keyboard reveal must leave the focused Auto above the sheet's edge
-fade, not merely inside its clipping rectangle. Retain desktop sizing and radio names/roles, real touch at the
-enlarged edge, keyboard/accessibility activation, cancelled touches, the field
-draft and terminal input/layout ownership. The inherited large-text sheet
-header and drawn-keyboard clipping are not claimed fixed or native iOS proof.
+Machines colour and recovery cases follow the [Machines review matrix](./VISUAL_REVIEW_MACHINES.md).
 
 Inspect full images and the changed region's surroundings. Explain upstream
 rendering changes too. Reproduce regressions, fix their cause and recapture.

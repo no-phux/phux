@@ -23,7 +23,15 @@ fn ctx() -> CommandContext {
 /// Dial an admitted open as the dispatcher does.
 async fn open(ctx: &CommandContext, dial: Dial, deadline: Duration) -> CommandResult {
     let connecting = connect(dial.target);
-    super::open(ctx, dial.reservation, dial.label, connecting, deadline).await
+    super::open(
+        ctx,
+        dial.reservation,
+        dial.label,
+        dial.action,
+        connecting,
+        deadline,
+    )
+    .await
 }
 
 async fn listener() -> (TcpListener, u16) {
@@ -116,12 +124,28 @@ fn a_target_is_loopback_or_exactly_what_the_allow_list_spells() {
         target("::1", 1, &[]).unwrap(),
         Target::Addrs(vec![at("[::1]", 1)])
     );
+    // Names under `localhost` are loopback too (RFC 6761), never looked up.
+    for name in [
+        "app.localhost",
+        "a.b.localhost",
+        "LOCALHOST",
+        "localhost.",
+        "App.Localhost.",
+    ] {
+        assert_eq!(
+            target(name, 3000, &[]).unwrap(),
+            Target::Addrs(vec![at("127.0.0.1", 3000), at("[::1]", 3000)]),
+            "{name}"
+        );
+    }
     // Other spellings of this machine, and everything else, are refused
     // without a lookup: the refusal is decided from the text alone.
     for addr in [
         "example.com",
-        "LOCALHOST",
-        "localhost.",
+        ".localhost",
+        "a..localhost",
+        "app.localhost..",
+        "applocalhost",
         "127.0.0.2",
         "0.0.0.0",
         "::",
@@ -269,7 +293,15 @@ async fn a_dial_nothing_answers_is_refused_at_the_deadline_and_frees_the_slot() 
     assert_eq!(forwards.len(), 1, "a dialing forward holds a slot");
     let started = Instant::now();
     let silent = std::future::pending();
-    let late = super::open(&ctx, dial.reservation, dial.label, silent, DIAL_DEADLINE).await;
+    let late = super::open(
+        &ctx,
+        dial.reservation,
+        dial.label,
+        dial.action,
+        silent,
+        DIAL_DEADLINE,
+    )
+    .await;
     assert_eq!(started.elapsed(), Duration::from_secs(10));
     assert_eq!(code(&late), ErrorCode::Unavailable);
     assert_eq!(message(late), "no answer from 127.0.0.1:9 within 10 s");
@@ -494,6 +526,7 @@ async fn a_forward_is_audited_once_at_each_end_without_its_bytes() {
         .map(|record| record["kind"].as_str().unwrap())
         .collect();
     assert_eq!(kinds, ["forward.open", "forward.close"], "never per chunk");
+    assert_eq!(records[0]["action"], "FORWARD_OPEN");
     let target = format!("localhost:{port}");
     assert_eq!(records[0]["target"], target.as_str());
     assert_eq!(records[0]["detail"]["client"], 7);

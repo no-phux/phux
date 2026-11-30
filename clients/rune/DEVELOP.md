@@ -89,22 +89,8 @@ event arrives, `send` when the input is handed to the runtime,
 pane builds a frame with a new publication, and `stdout` when the first
 frame showing it is drawn (after present in a window, after submit
 headless). The server's hops fall between `send` and `client_recv`.
-`clients/rune/bench/rune-echo.sh` runs it end to end against a temp-socket
-server and prints p50 and p99 per hop and for `stdin->stdout`:
-
-```sh
-just perf-rune-echo        # or, built already:
-bash clients/rune/bench/rune-echo.sh target/release/phux clients/rune/target/release/phux-rune 200 120 60
-```
-
-The arguments after the binaries are keystrokes, the gap between them in
-ms, and the headless frame rate. At 60 the frames are paced like a 60 Hz
-display; at 1000 a frame starts as soon as the last one ends, which leaves
-the client's and server's work. `--window` (macOS) types into a real window
-with `post-keys.swift` instead, which needs the Accessibility permission and
-a window that stays uncovered for the run: Rune draws nothing while
-occluded. `PHUX_ECHO_FAST=0` turns off the server's fast paths and the
-echo wait below, for a before/after with one build.
+`PHUX_ECHO_FAST=0` turns off the server's fast paths and the echo wait,
+for a before/after with one build.
 
 A key runs inside a frame that Rune presents, so an echo that lands after
 it waits for the display's next opportunity, a refresh or more. The key's
@@ -113,17 +99,8 @@ the runtime's publish rather than polling (`desk/input/echo.rs`,
 `TerminalPublication::wait_past`), and a local server's echo draws in that
 same frame.
 
-The trace stops at the present. `just perf-rune-photon` (or
-`rune-echo.sh --photon`) goes on to the screen: `key-photon.swift` posts
-each key to the window's process with `CGEvent.postToPid`, so nothing else
-receives it, watches that window's pixels with ScreenCaptureKit at the
-display's refresh rate, and prints key-to-changed-pixels p50 and p99, for
-Rune and then for Ghostty running the same shell at the same font size on
-the same display. It needs the Screen Recording and Accessibility
-permissions for the app that runs it, an unlocked screen with the display
-awake, and both windows uncovered. The display's scanout and panel response
-come after the captured frame and are the same for both apps; every number
-rounds up to a refresh interval, so compare medians over 100 or more keys.
+To reproduce the historical key-to-present and key-to-pixels measurements,
+see the [archived driver](https://github.com/no-phux/phux/tree/6fdf1590f588619035514a3626febdc7b98a4aef/clients/rune/bench).
 
 On macOS, notifications need the signed bundle (`rune_notify::available`);
 `cargo run` can't post, and Settings says so. On Linux any build posts while

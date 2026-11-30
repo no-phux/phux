@@ -1,0 +1,7 @@
+---
+source: crates/phux-protocol/tests/it/wire_snapshots.rs
+expression: dump_frame(&frame)
+---
+00000000 | 00 00 00 1d 31 01 04 04  00 00 00 2b 02 04 12 58 |....1......+...X
+00000010 | 00 00 00 0d 2f 72 75 6e  2f 61 70 70 2e 73 6f 63 |..../run/app.soc
+00000020 | 6b                                               |k

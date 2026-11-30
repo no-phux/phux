@@ -100,6 +100,22 @@ pub(in crate::wire) fn decode_agent_event(
                 |(id, message)| AgentEvent::SshAgentRequest { id, message },
             )
         }
+        crate::wire::frame::EVENT_TAG_FORWARD_ACCEPTED => {
+            match (body_dec.read_u64_be(), body_dec.read_u64_be()) {
+                (Ok(listener), Ok(forward)) => AgentEvent::ForwardAccepted { listener, forward },
+                _ => AgentEvent::Unknown {
+                    tag,
+                    body: body.to_vec(),
+                },
+            }
+        }
+        crate::wire::frame::EVENT_TAG_FORWARD_STOPPED => body_dec.read_u64_be().map_or_else(
+            |_| AgentEvent::Unknown {
+                tag,
+                body: body.to_vec(),
+            },
+            |listener| AgentEvent::ForwardStopped { listener },
+        ),
         crate::wire::frame::EVENT_TAG_OPEN_URL => {
             match (body_dec.read_u64_be(), body_dec.read_str()) {
                 (Ok(id), Ok(url)) => AgentEvent::OpenUrl {

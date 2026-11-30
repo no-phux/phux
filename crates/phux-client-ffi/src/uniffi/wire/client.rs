@@ -18,6 +18,7 @@ use agent_control::project_agent_control;
 mod agent_records;
 mod document_input;
 mod endpoint;
+mod forwards;
 use endpoint::classify_remote_endpoint;
 mod input;
 mod lifetime;
@@ -154,6 +155,8 @@ pub struct RemoteClient {
     /// The last id `kill_session` returned.
     last_kill: std::sync::atomic::AtomicU64,
     document_input: Mutex<document_input::DocumentInputState>,
+    /// The ports forwarded for tapped `localhost` links, and their reports.
+    forwarding: forwards::Forwarding,
 }
 
 #[uniffi::export]
@@ -177,8 +180,13 @@ impl RemoteClient {
         let Some(client) = self.runtime_client() else {
             return Vec::new();
         };
+        let events = client.take_events();
+        // The drain re-armed the wake: failures it missed wake it again.
+        self.forwarding.rewake();
         let mut projected = Vec::new();
-        for event in client.take_events() {
+        for event in events {
+            // The forwards see every event first; it never consumes one.
+            self.forwarding.handle_event(&event);
             self.project_event(Some(&client), event, &mut projected);
         }
         projected
@@ -199,7 +207,10 @@ impl RemoteClient {
                 topology: None,
             };
         };
-        self.publication(Some(&client), client.take_observation())
+        let observation = client.take_observation();
+        // The drain re-armed the wake: failures it missed wake it again.
+        self.forwarding.rewake();
+        self.publication(Some(&client), observation)
     }
 
     pub fn take_input_deliveries(&self) -> Vec<WireInputDelivery> {
@@ -380,6 +391,15 @@ impl RemoteClient {
     pub fn release_input(&self, terminal_id: String) -> u32 {
         self.with_terminal(&terminal_id, Client::release_input)
             .unwrap_or(0)
+    }
+
+    /// Follow the pane's listening TCP ports: from the next read on,
+    /// `PaneDescriptor.ports` holds them and `WireEvent::PortsChanged`
+    /// announces each change, across reconnects, until the pane closes.
+    /// Opt-in because each followed pane holds one of the connection's
+    /// bounded metadata subscriptions.
+    pub fn follow_ports(&self, terminal_id: String) {
+        let _ = self.with_terminal(&terminal_id, Client::follow_ports);
     }
 
     pub fn input_ready(&self, terminal_id: String) -> bool {

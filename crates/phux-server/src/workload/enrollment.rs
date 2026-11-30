@@ -83,6 +83,20 @@ impl PreparedEnrollment {
             enrolled_for,
         )
     }
+
+    /// Record a share credential. It is not a terminal ceiling.
+    ///
+    /// # Errors
+    ///
+    /// As [`WorkloadRegistry::register_share`].
+    pub fn commit_share(
+        &self,
+        registry: &Path,
+        grants: &[String],
+        expires_at: i64,
+    ) -> Result<RegisteredCredential, WorkloadError> {
+        WorkloadRegistry::register_share(registry, &self.public_key, grants, expires_at)
+    }
 }
 
 /// Verify or sign `material` against the authority (the registry is not

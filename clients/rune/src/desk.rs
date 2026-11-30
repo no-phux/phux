@@ -45,6 +45,7 @@ pub mod link;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod link_handlers;
 mod links;
+pub(crate) mod local_forward;
 pub mod machines;
 pub mod mouse;
 pub(crate) mod native_input;
@@ -438,6 +439,7 @@ impl Desk {
             | self.tick_fleet()
             | self.pump_link()
             | self.pump_links()
+            | self.pump_forwards()
             | self.finish_screenshot()
             | self.pump_raw_relaunch()
             | self.pump_settings(tx)
@@ -505,23 +507,7 @@ impl Desk {
 #[cfg(test)]
 mod preferences_tests;
 
-/// A topology of just `sessions` and `panes`.
 #[cfg(test)]
-pub fn topology(
-    sessions: Vec<phux_client_runtime::control::SessionDescriptor>,
-    panes: Vec<phux_client_runtime::control::PaneDescriptor>,
-) -> phux_client_runtime::control::Topology {
-    phux_client_runtime::control::Topology {
-        sessions,
-        resources: Vec::new(),
-        panes,
-        agent_sessions: Vec::new(),
-        documents: Vec::new(),
-        satellite_sessions: Vec::new(),
-        focused_session: 0,
-        focused_pane: ResourceId::local(0),
-        authority: None,
-        inbox: None,
-        handles: phux_client_core::layout::wire::HandleMap::new(),
-    }
-}
+mod fixtures;
+#[cfg(test)]
+pub use fixtures::topology;

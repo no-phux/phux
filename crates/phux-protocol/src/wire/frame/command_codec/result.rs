@@ -164,6 +164,12 @@ pub(super) fn encode_command_value(value: &CommandValue, enc: &mut Encoder<'_>) 
             enc.write_u64_be(*id);
         }
         CommandValue::ForwardChunk(chunk) => super::forward::encode_chunk(chunk, enc),
+        CommandValue::ForwardListener(listener) => {
+            super::forward::encode_listener_value(listener, enc);
+        }
+        CommandValue::ForwardListeners(listeners) => {
+            super::forward::encode_listeners_value(listeners, enc);
+        }
     }
 }
 
@@ -235,6 +241,12 @@ pub(super) fn decode_command_value(dec: &mut Decoder<'_>) -> Result<CommandValue
         crate::wire::frame::COMMAND_VALUE_TAG_FORWARD_CHUNK => Ok(CommandValue::ForwardChunk(
             super::forward::decode_chunk(dec)?,
         )),
+        crate::wire::frame::COMMAND_VALUE_TAG_FORWARD_LISTENER => Ok(
+            CommandValue::ForwardListener(Box::new(super::forward::decode_listener(dec)?)),
+        ),
+        crate::wire::frame::COMMAND_VALUE_TAG_FORWARD_LISTENERS => Ok(
+            CommandValue::ForwardListeners(super::forward::decode_listeners(dec)?),
+        ),
         other => Err(DecodeError::unknown_enum("CommandValue", other)),
     }
 }

@@ -3,7 +3,8 @@
 //! and an unpinned routable target fails closed before any socket opens.
 //!
 //! The servers live in [`servers`]; the cases are grouped by what they prove:
-//! dialing, enrollment, event delivery, and the arrangement surface.
+//! dialing, enrollment, event delivery, the arrangement surface, and
+//! forwarding a tapped `localhost` link.
 
 #![allow(clippy::expect_used, reason = "test assertions")]
 #![allow(clippy::panic, reason = "test assertions")]
@@ -17,6 +18,7 @@ mod arrangement;
 mod dial;
 mod enroll;
 mod events;
+mod forwards;
 mod servers;
 
 /// Generous, like the testkit's deadlines: a real server under a parallel run.

@@ -10,16 +10,34 @@ pub enum ServerFeatureExt2 {
     /// Atomic, journaled current-host named session resolution
     /// (`SESSION_ENSURE`). A client MUST see the bit before sending it.
     SessionEnsure = 0x0000_0002,
+    /// The server is the registry of forwards' listeners: it answers
+    /// `FORWARD_LISTEN`, `FORWARD_ANNOUNCE`, `FORWARD_LIST`, and
+    /// `FORWARD_STOP`, and sends `forward_accepted` and `forward_stopped`
+    /// (`docs/ssh.md#forwarding-a-port`). Advertised only beside
+    /// `features_ext.FORWARD_TCP`; a client MUST see the bit first.
+    ForwardRegistry = 0x0000_0004,
+    /// The server answers `FORWARD_OPEN_UNIX`: it connects to a Unix socket
+    /// its `[forward] allow` lists. Advertised only beside
+    /// `features_ext.FORWARD_TCP`; a client MUST see the bit first.
+    ForwardUnix = 0x0000_0008,
 }
 impl ServerFeatureExt2 {
     /// Known features, in bit order.
-    pub const ALL: &'static [Self] = &[Self::ArchivedLaunchAdmission, Self::SessionEnsure];
+    pub const ALL: &'static [Self] =
+        &[
+            Self::ArchivedLaunchAdmission,
+            Self::SessionEnsure,
+            Self::ForwardRegistry,
+            Self::ForwardUnix,
+        ];
     /// Capability catalog name.
     #[must_use]
     pub const fn wire_name(self) -> &'static str {
         match self {
             Self::ArchivedLaunchAdmission => "ARCHIVED_LAUNCH_ADMISSION",
             Self::SessionEnsure => "SESSION_ENSURE",
+            Self::ForwardRegistry => "FORWARD_REGISTRY",
+            Self::ForwardUnix => "FORWARD_UNIX",
         }
     }
     /// The wire mask, not a bit index.
@@ -44,6 +62,9 @@ impl ServerFeatureExt2Set {
         while i < features.len() { bits |= features[i] as u32; i += 1; }
         Self(bits)
     }
+    /// Copy with one feature cleared.
+    #[must_use]
+    pub const fn without(self, feature: ServerFeatureExt2) -> Self { Self(self.0 & !(feature as u32)) }
     /// Whether the feature is present.
     #[must_use]
     pub const fn contains(self, feature: ServerFeatureExt2) -> bool { self.0 & feature as u32 != 0 }

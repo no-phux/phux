@@ -78,3 +78,101 @@ fn the_unseen_mark_survives_a_refresh() {
     metadata_changed(&mut plane, RESOURCE_UNSEEN_KEY, Some(b"seen"));
     assert_eq!(unseen(&plane), Some(PaneUnseen::Seen));
 }
+
+/// `phux.ports/v1` is the pane's listening ports, once a consumer follows
+/// them: kept on its descriptor through a refresh, announced, and readable
+/// through the accessor.
+#[test]
+fn the_listening_ports_follow_the_record_and_survive_a_refresh() {
+    use phux_protocol::wire::frame::RESOURCE_PORTS_KEY;
+    let mut plane = settled();
+    assert!(
+        !refresh_after_settling(&mut plane, with_second_pane())
+            .iter()
+            .any(|frame| matches!(
+                frame,
+                FrameKind::SubscribeMetadata { key, .. } if key == RESOURCE_PORTS_KEY
+            )),
+        "nobody asked: a new pane's ports cost no subscription"
+    );
+    plane.follow_ports(&terminal());
+    let frames = outbound(&mut plane);
+    assert!(
+        matches!(
+            frames.as_slice(),
+            [
+                FrameKind::SubscribeMetadata { key: subscribed, .. },
+                FrameKind::GetMetadata { key: read, .. },
+            ] if subscribed == RESOURCE_PORTS_KEY && read == RESOURCE_PORTS_KEY
+        ),
+        "following an inventoried pane subscribes and reads it now: {frames:?}"
+    );
+    plane.follow_ports(&terminal());
+    assert!(outbound(&mut plane).is_empty(), "following twice is once");
+    assert_eq!(plane.listening_ports(&terminal()), None, "not read yet");
+    let record = br#"{"ports":[{"port":5173,"address":"127.0.0.1","family":"ipv4","pid":9}]}"#;
+    metadata_changed(&mut plane, RESOURCE_PORTS_KEY, Some(record));
+    let port = |plane: &ControlPlane| {
+        plane
+            .listening_ports(&terminal())
+            .map(|ports| ports.iter().map(|entry| entry.port).collect::<Vec<_>>())
+    };
+    assert_eq!(port(&plane), Some(vec![5173]));
+    assert!(
+        plane.take_events().iter().any(|event| matches!(
+            event,
+            Event::PortsChanged { ports: Some(ports), .. } if ports[0].is_loopback()
+        )),
+        "the change is announced"
+    );
+    let _ = refresh_after_settling(&mut plane, snapshot());
+    assert_eq!(port(&plane), Some(vec![5173]), "a refresh keeps it");
+    metadata_changed(&mut plane, RESOURCE_PORTS_KEY, Some(br#"{"ports":[]}"#));
+    assert_eq!(port(&plane), Some(Vec::new()), "listening on nothing");
+}
+
+/// A followed pane that leaves the inventory without a close (a server
+/// restart) is forgotten: the id coming back names another pane.
+#[test]
+fn a_followed_pane_that_leaves_the_inventory_is_forgotten() {
+    use phux_protocol::wire::frame::RESOURCE_PORTS_KEY;
+    let mut plane = settled();
+    plane.follow_ports(&terminal());
+    let _ = outbound(&mut plane);
+    let mut emptied = snapshot();
+    emptied.resources.clear();
+    let _ = refresh_after_settling(&mut plane, emptied);
+    let frames = refresh_after_settling(&mut plane, snapshot());
+    assert!(
+        !frames.iter().any(|frame| matches!(
+            frame,
+            FrameKind::SubscribeMetadata { key, .. } if key == RESOURCE_PORTS_KEY
+        )),
+        "{frames:?}"
+    );
+}
+
+/// Unfollowing forgets the ports and hears no later change of them.
+#[test]
+fn an_unfollowed_panes_ports_are_forgotten_and_no_longer_announced() {
+    use phux_protocol::wire::frame::RESOURCE_PORTS_KEY;
+    let mut plane = settled();
+    plane.follow_ports(&terminal());
+    let _ = outbound(&mut plane);
+    let record = br#"{"ports":[{"port":5173,"address":"127.0.0.1","family":"ipv4","pid":9}]}"#;
+    metadata_changed(&mut plane, RESOURCE_PORTS_KEY, Some(record));
+    assert!(plane.listening_ports(&terminal()).is_some());
+    let _ = plane.take_events();
+    plane.unfollow_ports(&terminal());
+    assert_eq!(plane.listening_ports(&terminal()), None);
+    metadata_changed(&mut plane, RESOURCE_PORTS_KEY, Some(record));
+    assert_eq!(plane.listening_ports(&terminal()), None);
+    assert!(
+        !plane
+            .take_events()
+            .iter()
+            .any(|event| matches!(event, Event::PortsChanged { .. })),
+        "no longer announced"
+    );
+    plane.unfollow_ports(&terminal());
+}

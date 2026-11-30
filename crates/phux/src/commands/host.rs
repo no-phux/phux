@@ -133,13 +133,30 @@ pub(crate) fn run_host(action: &HostAction) -> ExitCode {
             hub,
             expires_in,
             mail_only,
+            share_only,
+            access,
+            ttl,
+            no_expiry,
             json,
-        } => inbound::run_ticket(name, hub.as_deref(), *expires_in, *mail_only, json.json),
+        } => inbound::run_ticket(
+            name,
+            hub.as_deref(),
+            *expires_in,
+            inbound::TicketMode::from_flags(
+                *mail_only,
+                *share_only,
+                access.as_deref(),
+                ttl.as_deref(),
+                *no_expiry,
+            ),
+            json.json,
+        ),
         HostAction::Join {
             code,
             mail_only,
+            share_only,
             json,
-        } => inbound::run_join(code, *mail_only, json.json),
+        } => inbound::run_join(code, *mail_only, *share_only, json.json),
         HostAction::Minimal { action } => minimal::run(action),
     }
 }

@@ -3,12 +3,13 @@
 use std::os::fd::RawFd;
 use std::time::Instant;
 
+use phux_core::process::PortsRecord;
 use tracing::trace;
 
 use super::rules::RuleSet;
 use super::{
-    AgentDetector, DetectOutcome, IDENTIFY_ACQUIRE_POLL, IDENTIFY_ACQUIRE_WINDOW, identify,
-    identify_recheck,
+    AgentDetector, DetectOutcome, IDENTIFY_ACQUIRE_POLL, IDENTIFY_ACQUIRE_WINDOW,
+    PORTS_UNANSWERED_CONFIRMATIONS, identify, identify_recheck,
 };
 #[cfg(doc)]
 use super::{STARTUP_GRACE, VACANT_CONFIRMATIONS};
@@ -26,6 +27,10 @@ pub(super) trait IdentitySource {
         pane_child_pid: Option<i32>,
         rules: &RuleSet,
     ) -> (identify::Occupancy, Option<identify::PaneOccupant>);
+
+    /// The TCP ports the tree under `pane_child_pid` listens on; `None`
+    /// when that cannot be asked.
+    fn listening_ports(&self, pane_child_pid: Option<i32>) -> Option<PortsRecord>;
 }
 
 /// The kernel's answer.
@@ -43,6 +48,10 @@ impl IdentitySource for KernelIdentity {
         rules: &RuleSet,
     ) -> (identify::Occupancy, Option<identify::PaneOccupant>) {
         identify::foreground_observation(master_fd, pane_child_pid, rules)
+    }
+
+    fn listening_ports(&self, pane_child_pid: Option<i32>) -> Option<PortsRecord> {
+        phux_resource::proc_query::listening_ports(pane_child_pid?)
     }
 }
 
@@ -81,27 +90,29 @@ impl AgentDetector {
         let (found, occupant) = self
             .identity
             .observe(master_fd, pane_child_pid, &self.rules);
-        if let Some(occupant) = occupant
-            && self.published_occupant.as_ref() != Some(&occupant)
-        {
-            self.pending_occupant = Some(occupant);
+        if let Some(occupant) = occupant {
+            self.occupant.observe(occupant);
         }
+        // The ports ride the same cadence: a full recheck, never a tick.
+        let ports = self.identity.listening_ports(pane_child_pid);
+        self.observe_ports(ports);
         self.apply_identity(now, found)
     }
 
-    /// Take the independently edge-filtered pane-occupant observation.
-    pub(crate) const fn take_occupant_update(&mut self) -> Option<identify::PaneOccupant> {
-        self.pending_occupant.take()
-    }
-
-    /// Advance the occupant edge filter only after the actor enqueues it.
-    pub(crate) fn occupant_update_sent(&mut self, occupant: identify::PaneOccupant) {
-        self.published_occupant = Some(occupant);
-    }
-
-    /// Preserve a failed best-effort enqueue for the next detector tick.
-    pub(crate) fn retry_occupant_update(&mut self, occupant: identify::PaneOccupant) {
-        self.pending_occupant = Some(occupant);
+    /// Offer a port sample. A failed query is held once (a root caught
+    /// mid-`exec`), and a second in a row is published as "cannot tell",
+    /// so a root that turned unreadable (an `exec sudo`) never leaves its
+    /// last list standing.
+    fn observe_ports(&mut self, answer: Option<PortsRecord>) {
+        if answer.is_some() {
+            self.ports_unanswered = 0;
+        } else {
+            self.ports_unanswered = self.ports_unanswered.saturating_add(1);
+            if self.ports_unanswered < PORTS_UNANSWERED_CONFIRMATIONS {
+                return;
+            }
+        }
+        self.ports.observe(answer);
     }
 
     /// The manifest's name for `kind`, or the slug itself.

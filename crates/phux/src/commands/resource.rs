@@ -347,6 +347,9 @@ fn print_show(details: &ResourceDetails, json: bool) -> ExitCode {
             outln!("{line}");
         }
     }
+    if let Some(line) = details.ports.as_deref().and_then(ports_line) {
+        outln!("{line}");
+    }
     warn_unreachable(&details.unreachable);
     ExitCode::SUCCESS
 }
@@ -371,6 +374,22 @@ fn human_field(doc: &serde_json::Value, key: &str) -> Option<String> {
         text
     };
     Some(format!("{key}: {text}"))
+}
+
+/// `ports: 127.0.0.1:5173 (pid 43), [::]:3000 (pid 9)`; nothing when the
+/// pane listens on none.
+fn ports_line(ports: &[phux_client::ports::ListeningPort]) -> Option<String> {
+    if ports.is_empty() {
+        return None;
+    }
+    let listed: Vec<String> = ports
+        .iter()
+        .map(|entry| {
+            let address = std::net::SocketAddr::new(entry.address, entry.port);
+            format!("{address} (pid {})", entry.pid)
+        })
+        .collect();
+    Some(format!("ports: {}", listed.join(", ")))
 }
 
 fn print_methods(report: &ResourceMethods, json: bool) -> ExitCode {
@@ -476,6 +495,20 @@ mod tests {
             human_field(&watched, "viewers").as_deref(),
             Some("viewers: [5,6]")
         );
+    }
+
+    #[test]
+    fn ports_print_as_socket_addresses_and_none_says_nothing() {
+        let ports = phux_client::ports::parse_ports(
+            br#"{"ports":[{"port":3000,"address":"::","family":"ipv6","pid":9},
+                {"port":5173,"address":"127.0.0.1","family":"ipv4","pid":43}]}"#,
+        )
+        .expect("parses");
+        assert_eq!(
+            ports_line(&ports).as_deref(),
+            Some("ports: [::]:3000 (pid 9), 127.0.0.1:5173 (pid 43)")
+        );
+        assert_eq!(ports_line(&[]), None);
     }
 
     #[test]

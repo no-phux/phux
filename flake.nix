@@ -277,7 +277,6 @@
             toolPins.cargo-deny
             pkgs.cargo-watch
             pkgs.cargo-insta
-            pkgs.cargo-mutants
             # Build observability (`just timings` / `just llvm-lines` /
             # `just bloat`). cargo-llvm-lines reads the `llvm-tools-preview`
             # component included in this shell; cargo-bloat

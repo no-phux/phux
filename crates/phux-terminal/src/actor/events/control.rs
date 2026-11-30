@@ -101,9 +101,7 @@ impl TerminalActor {
             }
         });
         let result = self
-            .agent_detect
-            .as_mut()
-            .ok_or_else(|| "agent detection is unavailable for this pane".to_owned())
+            .agent_detector()
             .map(|detector| detector.report_stream_state(state, std::time::Instant::now()));
         match result {
             Ok(report) => {
@@ -147,6 +145,16 @@ impl TerminalActor {
         killpg(Pid::from_raw(pid), nix_signal).map_err(|err| format!("killpg failed: {err}"))
     }
 
+    /// The detector, when it can identify an agent. With an empty rule set
+    /// (`PHUX_AGENT_DETECT=0`) it only samples the foreground and the ports,
+    /// so reported state has nowhere to land: it is refused, not parked.
+    fn agent_detector(&mut self) -> Result<&mut crate::agent_detect::AgentDetector, String> {
+        self.agent_detect
+            .as_mut()
+            .filter(|detector| detector.identifies_agents())
+            .ok_or_else(|| "agent detection is unavailable for this pane".to_owned())
+    }
+
     /// Feed hook-reported state into the detector (ADR-0085), the path
     /// taken without a live `AgentSession` child. A swallowed edge is a
     /// success.
@@ -155,9 +163,7 @@ impl TerminalActor {
         state: DetectedState,
     ) -> Result<(), String> {
         let report = self
-            .agent_detect
-            .as_mut()
-            .ok_or_else(|| "agent detection is unavailable for this pane".to_owned())?
+            .agent_detector()?
             .report_hook_state(state, std::time::Instant::now());
         if let Some(report) = report {
             self.emit_agent_state(AgentDetectEvent::State(report));
@@ -198,7 +204,7 @@ impl TerminalActor {
             );
             return self.apply_hook_state(state);
         }
-        if let Some(detector) = self.agent_detect.as_mut()
+        if let Ok(detector) = self.agent_detector()
             && let Some(report) =
                 detector.report_stream_state(Some(state), std::time::Instant::now())
         {

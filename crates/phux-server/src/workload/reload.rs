@@ -187,7 +187,19 @@ impl ReloadingWorkloadRegistry {
         let snapshot = self.current();
         snapshot
             .lookup_satellite_certificate(certificate)
-            .and_then(|credential| Some((credential.id.clone(), credential.satellite.clone()?)))
+            .and_then(|credential| {
+                Some((credential.id.clone(), credential.satellite()?.to_owned()))
+            })
+    }
+
+    /// The active share credential for a verified TLS leaf: its id and the
+    /// grants still current. A terminal or satellite credential is `None`.
+    #[must_use]
+    pub fn lookup_share_certificate(
+        &self,
+        certificate: &[u8],
+    ) -> Option<(super::CredentialId, Vec<phux_protocol::share::ShareScope>)> {
+        self.current().lookup_share_certificate(certificate)
     }
 
     /// Whether satellite credential `id` is still active as `name` right now.
@@ -195,7 +207,7 @@ impl ReloadingWorkloadRegistry {
     pub fn satellite_is_active(&self, id: &str, name: &str) -> bool {
         self.current()
             .lookup_satellite(id)
-            .is_some_and(|credential| credential.satellite.as_deref() == Some(name))
+            .is_some_and(|credential| credential.satellite() == Some(name))
     }
 
     fn lock(&self) -> MutexGuard<'_, Cached> {

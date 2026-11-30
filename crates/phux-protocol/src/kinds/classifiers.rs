@@ -138,6 +138,9 @@ pub fn command_rule(command: &Command) -> &'static Rule {
         Command::ServiceHttpOpen { .. }
         | Command::ServiceHttpRead { .. }
         | Command::ServiceHttpClose { .. } => &C_SERVICE_HTTP,
+        Command::Forward {
+            op: crate::forward::ForwardOp::List,
+        } => &C_FORWARD_LIST,
         Command::Forward { .. } => &C_FORWARD,
         Command::DetachClients { session: Some(_) } => &C_DETACH_CLIENTS_SESSION,
         Command::DetachClients { session: None } => &C_DETACH_CLIENTS_ALL,
@@ -297,6 +300,7 @@ fn is_session_create_result(key: &str) -> bool {
 fn is_read_only_server_key(key: &str) -> bool {
     key == RESOURCE_PANE_OCCUPANT_KEY
         || key == crate::wire::frame::RESOURCE_CONTROLLER_KEY
+        || key == crate::wire::frame::RESOURCE_PORTS_KEY
         || key == crate::wire::frame::RESOURCE_PROGRAM_STATUS_KEY
         || key.starts_with(crate::wire::frame::RESOURCE_PROGRAM_STATUS_RECORD_PREFIX)
         || key == WHOAMI_KEY

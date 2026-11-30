@@ -1,5 +1,40 @@
 [
   {
+    "date": "2026-11-30",
+    "title": "Keep phone actions readable at large text",
+    "body": "In Rune 0.1.71."
+  },
+  {
+    "date": "2026-11-30",
+    "title": "Registry follow-ups: stale -R ids, announce race, bounded stop notices",
+    "body": "In Rune 0.1.70."
+  },
+  {
+    "date": "2026-11-30",
+    "title": "Keep phone machine recovery actions in reach",
+    "body": "In Rune 0.1.69."
+  },
+  {
+    "date": "2026-11-30",
+    "title": "Forward registry, reverse forwards, phux forward ls/close and @N",
+    "body": "In Rune 0.1.69."
+  },
+  {
+    "date": "2026-11-30",
+    "title": "Offer the other ports a forwarded page's pane serves",
+    "body": "In Rune 0.1.69."
+  },
+  {
+    "date": "2026-11-29",
+    "title": "Report the tcp ports a pane listens on",
+    "body": "In Rune 0.1.68."
+  },
+  {
+    "date": "2026-11-29",
+    "title": "Open a remote pane's localhost links through a forwarded port",
+    "body": "In Rune 0.1.68."
+  },
+  {
     "date": "2026-11-29",
     "title": "Keep long phone notices above your draft",
     "body": "In Rune 0.1.67: long warnings and offers scroll above the composer and keyboard at your requested text size. Complete touch targets and keyboard focus outlines stay reachable. Each notice keeps its own reading position; drafts and delivery behavior are unchanged."

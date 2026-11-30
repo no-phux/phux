@@ -1,0 +1,7 @@
+---
+source: crates/phux-protocol/tests/it/wire_snapshots.rs
+expression: dump_frame(&frame)
+---
+00000000 | 00 00 00 2a 31 01 04 04  00 00 00 28 02 04 1f 55 |...*1......(...U
+00000010 | 00 00 00 09 31 32 37 2e  30 2e 30 2e 31 1f 90 00 |....127.0.0.1...
+00000020 | 00 00 09 6c 6f 63 61 6c  68 6f 73 74 0b b8       |...localhost..

@@ -14,6 +14,7 @@ pub(crate) const fn watch_item_event(item: &WatchItem) -> &'static str {
         WatchItem::Event(ev) => watch_event_kind(&ev.event),
         WatchItem::AgentState(_) => AGENT_STATE_EVENT,
         WatchItem::Controller(_) => phux_client::watch::CONTROLLER_EVENT,
+        WatchItem::Ports(_) => phux_client::watch::PORTS_EVENT,
     }
 }
 
@@ -29,6 +30,15 @@ pub(crate) fn print_watch_item(item: &WatchItem, json: bool) {
             } else {
                 let terminal = line["terminal"].as_str().unwrap_or_default();
                 outln!("{terminal}\tcontroller_changed {}", line["controller"]);
+            }
+        }
+        WatchItem::Ports(update) => {
+            let line = update.to_json();
+            if json {
+                outln!("{line}");
+            } else {
+                let terminal = line["terminal"].as_str().unwrap_or_default();
+                outln!("{terminal}\tports_changed {}", line["ports"]);
             }
         }
     }

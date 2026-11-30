@@ -28,6 +28,9 @@ pub struct Platform {
     pub paste_requested: bool,
     /// The paperclip asked for the host's attachment menu.
     pub attach_requested: bool,
+    /// Forwarded links to show in the app's own browser: the system one
+    /// would background the app, and iOS then suspends the forward.
+    pub(crate) in_app_urls: Vec<String>,
     /// Where the host's attachments go, newest first, and how many were
     /// asked for.
     pub(crate) attaching: VecDeque<crate::desk::phone::attach::Attaching>,
@@ -123,6 +126,7 @@ impl Platform {
             connection_requested: false,
             paste_requested: false,
             attach_requested: false,
+            in_app_urls: Vec::new(),
             attaching: VecDeque::new(),
             attachments: 0,
             held_menu: None,

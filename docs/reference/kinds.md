@@ -12,6 +12,8 @@ Everything below is compiled into the binary from `phux_protocol::kinds`. The sa
 
 Verbs are a closed set. A method whose rows need only `INVENTORY` or `OBSERVE` is read-only; any other verb can change server state; a method no row admits by verb (the `COMMAND` envelope, a denied method) counts as mutating. A gate is the `HELLO_OK` feature bit a client must see before relying on the method, named as `phux status --json` names it; a gate in the trailing `features_ext` word is marked `(features_ext)`, and any other lives in `features`. In `phux --capabilities --json` every gate is `feature_gate: { "word": "features" | "features_ext", "feature": name, "mask": value }`, where `mask` is the bit's value in that word of `HELLO_OK.server_caps`, not a bit index. The older `gate: { "feature", "mask" }` field covers only the `features` word and is `null` for a `features_ext` gate.
 
+Transport ALPNs are not methods. `phux-quic/1` is the terminal channel, `phux-enroll/1` enrollment, `phux-relay/1` the relay connector, `phux-satellite/1` a satellite's link, `phux-coord/1` mail and claims, and `phux-share/1` the terminal-free share channel. A share key and a full-join satellite (`link = "full"`) dial `phux-share/1` only. The full join is read-write on configured shares and nothing else; a missing marker is not a join. `Command::Share` on `phux-quic/1` is owner and local clients only. There is no separate SHARE feature bit in this slice. See `docs/remote.md#linking-machines`.
+
 ## Server methods
 
 Addressed to the server or the connection rather than to one resource.
@@ -42,6 +44,11 @@ Addressed to the server or the connection rather than to one resource.
 | `FORWARD_READ` | command `0x45` | INPUT | yes | `forward_tcp` (features_ext) | shipped |
 | `FORWARD_WRITE` | command `0x46` | INPUT | yes | `forward_tcp` (features_ext) | shipped |
 | `FORWARD_CLOSE` | command `0x47` | INPUT | yes | `forward_tcp` (features_ext) | shipped |
+| `FORWARD_LISTEN` | command `0x54` | INPUT | yes | `forward_registry` (features_ext2) | shipped |
+| `FORWARD_ANNOUNCE` | command `0x55` | INPUT | yes | `forward_registry` (features_ext2) | shipped |
+| `FORWARD_LIST` | command `0x56` | INVENTORY | no | `forward_registry` (features_ext2) | shipped |
+| `FORWARD_STOP` | command `0x57` | INPUT | yes | `forward_registry` (features_ext2) | shipped |
+| `FORWARD_OPEN_UNIX` | command `0x58` | INPUT | yes | `forward_unix` (features_ext2) | shipped |
 | `AGENT_OFFER` | command `0x4f` | INPUT | yes | `forward_agent` (features_ext) | shipped |
 | `AGENT_REPLY` | command `0x50` | INPUT | yes | `forward_agent` (features_ext) | shipped |
 | `UPGRADE` | command `0x0e` | SIGNAL | yes | none | shipped |
@@ -134,6 +141,8 @@ Answered by every resource kind.
 | `source_gap` | `0x0c` |
 | `document_input` | `0x20` |
 | `agent_request` | `0x21` |
+| `forward_accepted` | `0x23` |
+| `forward_stopped` | `0x24` |
 
 ## Kind `TERMINAL`
 
@@ -193,6 +202,7 @@ The kind's facet.
 - `phux.agent-session/v1`
 - `phux.pane-occupant/v1`
 - `phux.controller/v1`
+- `phux.ports/v1`
 - `phux.tags/v1`
 - `phux.link/v1`
 - `phux.note/v1`
@@ -322,7 +332,7 @@ Every client-originated frame lands on exactly one row.
 | `SET_METADATA { Global, "phux.approval.decide/v1/<id>" }` with a malformed id or any other value | deny | `None` |
 | `SET_METADATA` or `DELETE_METADATA` targeting `phux.session.created/v1` or its slash-prefixed results | deny | `None` |
 | `SUBSCRIBE_METADATA` targeting that result namespace | deny | `None` |
-| `SET_METADATA` or `DELETE_METADATA` targeting `phux.pane-occupant/v1`, `phux.controller/v1`, `phux.whoami/v1`, or a `phux.approval/v1/<id>` record, or `DELETE_METADATA` targeting `phux.config.reload/v1`, `phux.session.keep_empty/v1`, or a `phux.approval.decide/v1/<id>` key | deny | `None` |
+| `SET_METADATA` or `DELETE_METADATA` targeting `phux.pane-occupant/v1`, `phux.controller/v1`, `phux.ports/v1`, `phux.whoami/v1`, or a `phux.approval/v1/<id>` record, or `DELETE_METADATA` targeting `phux.config.reload/v1`, `phux.session.keep_empty/v1`, or a `phux.approval.decide/v1/<id>` key | deny | `None` |
 | Other `SET_METADATA`, `DELETE_METADATA` | BIND | `MetadataScope` |
 | `LIST_METADATA` | INVENTORY | `MetadataScope` |
 | `LIST_DIRECTORY` | INVENTORY | `Global { owner_uds_only: false }` |
@@ -358,7 +368,8 @@ Every command nested in `COMMAND` lands on exactly one row; the envelope alone g
 | `GET_FILE` | INPUT | `Global { owner_uds_only: false }` |
 | `CHECKOUT` | INPUT | `NamedTerminal` |
 | `SERVICE_HTTP_OPEN`, `SERVICE_HTTP_READ`, `SERVICE_HTTP_CLOSE` | INPUT | `Global { owner_uds_only: false }` |
-| `FORWARD_OPEN`, `FORWARD_READ`, `FORWARD_WRITE`, `FORWARD_CLOSE`, `AGENT_OFFER`, `AGENT_REPLY` | INPUT | `Global { owner_uds_only: false }` |
+| `FORWARD_OPEN`, `FORWARD_OPEN_UNIX`, `FORWARD_READ`, `FORWARD_WRITE`, `FORWARD_CLOSE`, `FORWARD_LISTEN`, `FORWARD_ANNOUNCE`, `FORWARD_STOP`, `AGENT_OFFER`, `AGENT_REPLY` | INPUT | `Global { owner_uds_only: false }` |
+| `FORWARD_LIST` | INVENTORY | `Global { owner_uds_only: false }` |
 | `OPEN_URL`, `OPEN_URL_REPLY` | INPUT | `NamedTerminal` |
 | `TRANSCRIBE` | INPUT | `NamedTerminal` |
 | `DETACH_CLIENTS { session: Some }` | SIGNAL | `ResolvedGroup` |

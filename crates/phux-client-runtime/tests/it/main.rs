@@ -9,5 +9,11 @@ mod embedded;
 mod control_plane;
 mod e2e_uds;
 mod forward_live;
+mod forward_registry_live;
+#[cfg(unix)]
+mod forward_unix_live;
+mod local_forward_live;
+mod local_forward_registry_live;
 mod organization;
 mod organization_bulk;
+mod reverse_forward_live;

@@ -1,7 +1,39 @@
 //! The `Machines` verbs that pair, enroll, and reach other machines.
 
-use crate::commands::{RemoteOpt, host, pair::PairAction, workload};
+use crate::commands::{RemoteOpt, host, pair::PairAction, share::ShareAction, workload};
 use usage::Args;
+
+/// Copy one file from one host to another host's upload sandbox.
+#[derive(Debug, Args)]
+#[usage(
+    about = "Copy one file between hosts",
+    long_about = "Copy one file from one host on the hub to another.
+
+SRC is an absolute path on the server you connect to (`/etc/hostname`) or `HOST:/absolute/path` on a satellite. DEST is `HOST:` and has no path. The file lands in that host's upload sandbox: the server chooses the directory and the name, and the command prints the path.
+
+A live terminal on the destination host selects the host. `--pane` names one. With no live terminal the command fails with `no live terminal on HOST; open one or pass --pane`.
+
+The copy runs on this client. It reads with GET_FILE and writes with PUT_FILE, one chunk at a time, and resumes from the last acknowledged offset if the connection drops. The file is published only when the source SHA-256 matches the digest the destination verified. A file over the 67108864 byte limit is refused before anything is written.
+
+cp dials configured remote transports headlessly; it never pairs over SSH. `--json` prints `src`, `dst_host`, `dst_path`, `bytes`, and `sha256`."
+)]
+pub(crate) struct CpArgs {
+    /// Absolute path on the server, or `HOST:/absolute/path` on a satellite.
+    pub(crate) src: String,
+    /// Destination host, written `HOST:` with no path.
+    pub(crate) dst: String,
+    /// Terminal on the destination host. Without it, any live terminal there.
+    #[usage(long, value_name = "TARGET")]
+    pub(crate) pane: Option<String>,
+    /// Overall deadline in seconds, bounded to 1..=3600.
+    #[usage(long, default = "60", value_name = "SECS")]
+    pub(crate) timeout: u64,
+    /// Print `src`, `dst_host`, `dst_path`, `bytes`, and `sha256` on stdout.
+    #[usage(long)]
+    pub(crate) json: bool,
+    #[usage(flatten)]
+    pub(crate) remote: RemoteOpt,
+}
 
 /// Download a file from a server or one of its satellites
 #[derive(Debug, Args)]
@@ -30,28 +62,44 @@ pub(crate) struct DownloadArgs {
     pub(crate) remote: RemoteOpt,
 }
 
-/// Forward a port or your ssh-agent to the server's machine
+/// Forward ports or your ssh-agent to or from the server
 #[derive(Debug, Args)]
 #[usage(
+    subcommand_negates_reqs = true,
     long_about = "Listen on this machine and carry each TCP connection to a port on the machine the phux server runs on, like `ssh -L`, through the phux connection you already have.
 
-`-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches localhost:8080 there; a leading BIND_ADDR changes the local address. The server dials only its own loopback (`localhost`, `127.0.0.1`, `::1`) unless its `[forward] allow` lists the target. Runs in the foreground until Ctrl-C. If the phux connection drops, open connections are closed, the listener stays, and new connections are served once it reconnects.
+`-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches localhost:8080 there; a leading BIND_ADDR changes the local address, and `-L 5173` alone is `-L 5173:localhost:5173`. The server dials only its own loopback (`localhost`, `127.0.0.1`, `::1`, and names under `localhost`) unless its `[forward] allow` lists the target. If the phux connection drops, open connections are closed, the listener stays, and new connections are served once it reconnects.
+
+`@3` forwards the ports pane @3 listens on when the run starts, each on the same port here when it is free; `@3:5173` only that one.
+
+A target that is an absolute path is a Unix socket: `-L 8080:/run/app.sock` reaches a socket on the server that its `[forward] allow` lists exactly, and `-R 8080:/tmp/dev.sock` one on this machine.
+
+`-R 8080:localhost:3000` is the reverse, like `ssh -R`: the server listens on its own 127.0.0.1:8080 and each connection there reaches localhost:3000 on this machine. A leading `localhost:` (both loopback families), `127.0.0.1:` or `[::1]:` picks the server's address; it never listens beyond loopback. Port 0 lets the server pick, and the line printed names the port. After a reconnect it listens on the same port again.
+
+`-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C or until none is left; a `-R` port another program took while the connection was down is dropped with a warning and the rest go on. `phux forward ls` lists every forward listener on the server, from every client, and `phux forward close ID` stops one: a server listener stops accepting and its open connections go on; a listener here stops listening.
 
 `--agent` serves this machine's ssh-agent to the panes on that server instead, like `ssh -A`, when the server has `[forward] agent = true`: `ssh` and `git` in a pane there can list your keys and ask for signatures, and every signature is shown here for a yes or no first. Nothing can add or remove keys. Runs in the foreground until Ctrl-C."
 )]
 pub(crate) struct ForwardArgs {
-    /// What to forward: `[BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT`.
-    /// Repeat for more than one.
-    #[usage(
-        short = 'L',
-        value_name = "SPEC",
-        group = "forward_what",
-        required_unless = "--agent"
-    )]
+    #[usage(subcommand)]
+    pub(crate) action: Option<ForwardAction>,
+    /// A pane whose listening ports to forward: `@N`, or `@N:PORT` for one.
+    #[usage(value_name = "PANE")]
+    pub(crate) pane: Option<String>,
+    /// What to forward: `[BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT`,
+    /// `[BIND_ADDR:]LOCAL_PORT:/SOCKET` for a Unix socket there, or `PORT`
+    /// for `PORT:localhost:PORT`. Repeat for more than one.
+    #[usage(short = 'L', value_name = "SPEC")]
     pub(crate) local: Vec<String>,
+    /// What to forward back: `[BIND_ADDR:]SERVER_PORT:LOCAL_HOST:LOCAL_PORT`,
+    /// `[BIND_ADDR:]SERVER_PORT:/SOCKET` for a Unix socket here, or `PORT`
+    /// for `PORT:localhost:PORT`, listening on the server's loopback. Repeat
+    /// for more than one.
+    #[usage(short = 'R', value_name = "SPEC")]
+    pub(crate) reverse: Vec<String>,
     /// Serve this machine's ssh-agent (`SSH_AUTH_SOCK`) to the server's
     /// panes, asking here before each signature.
-    #[usage(long, group = "forward_what")]
+    #[usage(long, conflicts("-L", "-R", "PANE"))]
     pub(crate) agent: bool,
     /// With `--agent`: sign without asking. Any process in any pane on
     /// that server can then use your keys while this runs, the same risk
@@ -60,6 +108,50 @@ pub(crate) struct ForwardArgs {
     pub(crate) yes: bool,
     #[usage(flatten)]
     pub(crate) remote: RemoteOpt,
+}
+
+impl ForwardArgs {
+    /// The `--remote` this run dials: `ls` or `close`'s own, else the one
+    /// before the verb (`phux forward --remote mini ls`).
+    pub(crate) fn verb_remote(&self) -> Option<&str> {
+        let own = match &self.action {
+            Some(ForwardAction::Ls { remote, .. } | ForwardAction::Close { remote, .. }) => {
+                remote.remote.as_deref()
+            }
+            None => None,
+        };
+        own.or(self.remote.remote.as_deref())
+    }
+
+    /// Whether a flag that starts a forward was given.
+    pub(crate) const fn starts_a_forward(&self) -> bool {
+        self.pane.is_some()
+            || !self.local.is_empty()
+            || !self.reverse.is_empty()
+            || self.agent
+            || self.yes
+    }
+}
+
+/// The forward listener registry's verbs.
+#[derive(Debug, usage::Subcommands)]
+pub(crate) enum ForwardAction {
+    /// List every forward listener on the server, from every client
+    Ls {
+        /// Print the listeners as JSON on stdout.
+        #[usage(long)]
+        json: bool,
+        #[usage(flatten)]
+        remote: RemoteOpt,
+    },
+    /// Stop a forward listener, whichever client holds it
+    Close {
+        /// The listener's ID, as `phux forward ls` prints it.
+        #[usage(value_name = "ID")]
+        id: u64,
+        #[usage(flatten)]
+        remote: RemoteOpt,
+    },
 }
 
 /// Mint, rotate, revoke, list, or prune remote credentials
@@ -235,6 +327,22 @@ pub(crate) struct PairArgs {
 pub(crate) struct WorkloadArgs {
     #[usage(subcommand)]
     pub(crate) action: workload::WorkloadAction,
+
+    /// Emit the result as JSON on stdout.
+    #[usage(long, global)]
+    pub(crate) json: bool,
+}
+
+/// Mint and revoke folder-scoped share grants
+///
+/// A share grant names one share folder and, optionally, a prefix inside
+/// it. It is not a terminal credential and not a satellite: nothing here
+/// can open a terminal or a PTY. Grants expire within 12 hours. These
+/// write the workload registry directly and never contact a server.
+#[derive(Debug, Args)]
+pub(crate) struct ShareArgs {
+    #[usage(subcommand)]
+    pub(crate) action: ShareAction,
 
     /// Emit the result as JSON on stdout.
     #[usage(long, global)]

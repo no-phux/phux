@@ -100,7 +100,6 @@ const HUB_PHRASES = [
   "There is no published SDK or client library yet.",
   "There is no JSON socket.",
   "There is no example application.",
-  "The static plugin index is built from the GitHub topic `phux-plugin`",
 ];
 
 // This gate does not require every file under docs/; libghostty.md is not an entry point.
@@ -110,7 +109,6 @@ const INDEX_PHRASES = [
   "There is no public SDK.",
   "There is no JSON socket.",
   "There is no example application.",
-  "The static plugin index is built from the GitHub topic `phux-plugin`",
   "https://docs.phux.sh/llms.txt",
 ];
 

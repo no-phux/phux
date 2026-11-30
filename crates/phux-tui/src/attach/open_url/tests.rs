@@ -46,7 +46,7 @@ fn it_names_the_machine_pane_site_and_the_whole_link() {
         "pane 7 in work on mini asks to open this link here:",
         "id.example",
         LINK,
-        "phux forward -L 8085:localhost:8085 --remote mini",
+        "phux forward -L 8085 --remote mini",
         "o open · esc decline",
     ] {
         assert!(flat.contains(needle), "{needle} missing:\n{text}");
@@ -161,4 +161,27 @@ fn a_long_link_scrolls_and_an_unreadable_site_cannot_be_opened() {
     rendered(&overlay, 20, 4);
     overlay.key_at(&press(PhysicalKey::O), start + QUIET);
     assert!(answers(&urls).is_empty());
+}
+
+#[test]
+fn a_link_to_this_machine_names_the_forward_that_reaches_it() {
+    for (url, note) in [
+        (
+            "http://localhost:5173/",
+            Some("phux forward -L 5173 --remote mini"),
+        ),
+        (
+            "http://app.localhost:3000/",
+            Some("phux forward -L 3000 --remote mini"),
+        ),
+        ("https://phux.sh/", None),
+    ] {
+        let (overlay, _urls) = prompt(url, Instant::now());
+        let text = rendered(&overlay, 80, 24);
+        let flat: String = text.split(['│', '\n']).map(str::trim).collect();
+        match note {
+            Some(note) => assert!(flat.contains(note), "{note} missing:\n{text}"),
+            None => assert!(!flat.contains("phux forward"), "{text}"),
+        }
+    }
 }

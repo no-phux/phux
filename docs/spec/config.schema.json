@@ -426,7 +426,7 @@
         },
         "allow": {
           "default": [],
-          "description": "Targets a client may reach besides this machine's loopback, each a\n`host:port` or `ip:port` (`[::1]:port` for IPv6) matched exactly.\nThe server dials these, so list only what every holder of input\nrights on it may reach.",
+          "description": "Targets a client may reach besides this machine's loopback, each a\n`host:port` or `ip:port` (`[::1]:port` for IPv6), or an absolute\nUnix socket path, matched exactly. No Unix socket is reachable\nunless listed here. The server dials these, so list only what every\nholder of input rights on it may reach. The path is dialed as\nwritten, links followed: list only a socket whose directories no\nuntrusted user can write, or one could swap in a link to any socket\nthe server's user can open.",
           "items": {
             "type": "string"
           },
@@ -434,7 +434,7 @@
         },
         "allow-append": {
           "default": [],
-          "description": "Targets a client may reach besides this machine's loopback, each a\n`host:port` or `ip:port` (`[::1]:port` for IPv6) matched exactly.\nThe server dials these, so list only what every holder of input\nrights on it may reach.",
+          "description": "Targets a client may reach besides this machine's loopback, each a\n`host:port` or `ip:port` (`[::1]:port` for IPv6), or an absolute\nUnix socket path, matched exactly. No Unix socket is reachable\nunless listed here. The server dials these, so list only what every\nholder of input rights on it may reach. The path is dialed as\nwritten, links followed: list only a socket whose directories no\nuntrusted user can write, or one could swap in a link to any socket\nthe server's user can open.",
           "items": {
             "type": "string"
           },
@@ -529,6 +529,26 @@
         "icon"
       ],
       "type": "object"
+    },
+    "JoinedAccess": {
+      "description": "How a full-joined machine may use one configured share.\n\nThe wire values are `rw`, `ro`, and `none`. The default is read-write.",
+      "oneOf": [
+        {
+          "const": "rw",
+          "description": "Read and write the folder.",
+          "type": "string"
+        },
+        {
+          "const": "ro",
+          "description": "Read the folder.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "The folder is not part of the implicit full-join grant.",
+          "type": "string"
+        }
+      ]
     },
     "KeepAwake": {
       "description": "When the server keeps the machine from idle-sleeping\n(`defaults.keep-awake`).",
@@ -1618,6 +1638,17 @@
           "description": "Transport endpoint URI for the satellite server.",
           "type": "string"
         },
+        "link": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/UplinkLink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Positive full-join marker. Only `Some(Full)` grants implicit share\naccess. Absent, unreadable, or any other link means no share: a\nmail-only satellite is not registered here at all."
+        },
         "name": {
           "description": "Hub-local satellite name, used in `ResourceId::Satellite.host`.",
           "type": "string"
@@ -1652,6 +1683,43 @@
       "required": [
         "name",
         "color"
+      ],
+      "type": "object"
+    },
+    "ShareConfigEntry": {
+      "additionalProperties": false,
+      "description": "One configured share folder.",
+      "properties": {
+        "exclude": {
+          "description": "Satellite names that do not receive the implicit grant on this folder.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "exclude-append": {
+          "description": "Satellite names that do not receive the implicit grant on this folder.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "joined": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/JoinedAccess"
+            }
+          ],
+          "default": "rw",
+          "description": "Access a full join receives on this folder. Default `rw`."
+        },
+        "name": {
+          "description": "Share folder name: 1 to 64 bytes of `a-z`, `0-9`, and `-`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
       ],
       "type": "object"
     },
@@ -1936,9 +2004,13 @@
           "description": "The hub's QUIC listener as `HOST:PORT`.",
           "type": "string"
         },
-        "mail-only": {
-          "description": "Joined for mail and claims only (`phux host join --mail-only`): the\nserver never dials this hub, so the hub reaches no terminal here.",
-          "type": "boolean"
+        "link": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/UplinkLink"
+            }
+          ],
+          "description": "`full` dials the hub. `mail-only` and `share-only` do not, so the hub\nreaches no terminal here. Absent means `full`."
         },
         "name": {
           "description": "The satellite name the hub enrolled this server as: its\n`ResourceId::Satellite.host` on the hub.",
@@ -1960,6 +2032,26 @@
         "client-key"
       ],
       "type": "object"
+    },
+    "UplinkLink": {
+      "description": "How this server is linked to a hub (`phux host join`).\n\nOnly [`UplinkLink::Full`] is dialed. Mail-only and share-only entries\nnever dial `phux-satellite/1`, so the hub gains no terminal on this machine.",
+      "oneOf": [
+        {
+          "const": "full",
+          "description": "Dial the hub and serve its terminal streams.",
+          "type": "string"
+        },
+        {
+          "const": "mail-only",
+          "description": "Mail and claims only. The server does not dial the hub.",
+          "type": "string"
+        },
+        {
+          "const": "share-only",
+          "description": "The share channel only. The server does not dial the hub.",
+          "type": "string"
+        }
+      ]
     },
     "ViewSpec": {
       "additionalProperties": false,
@@ -2567,6 +2659,22 @@
       "description": "`[[sessions]]`: the colour clients draw each named session in.",
       "items": {
         "$ref": "#/definitions/SessionConfigEntry"
+      },
+      "type": "array"
+    },
+    "share": {
+      "default": [],
+      "description": "Share folders this hub serves (`[[share]]`). Empty exposes nothing.\n`joined` is the access a full join receives; `exclude` drops named\nmachines from that implicit grant.",
+      "items": {
+        "$ref": "#/definitions/ShareConfigEntry"
+      },
+      "type": "array"
+    },
+    "share-append": {
+      "default": [],
+      "description": "Share folders this hub serves (`[[share]]`). Empty exposes nothing.\n`joined` is the access a full join receives; `exclude` drops named\nmachines from that implicit grant.",
+      "items": {
+        "$ref": "#/definitions/ShareConfigEntry"
       },
       "type": "array"
     },

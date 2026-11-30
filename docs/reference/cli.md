@@ -82,8 +82,10 @@ Machines:
   pair          Mint, rotate, revoke, list, or prune remote credentials
   relay         Run a relay, enroll routes, or connect a server to one
   workload      Manage the mTLS workload authority
+  cp            Copy one file between hosts
   download      Download a file from a server or one of its satellites
-  forward       Forward a port or your ssh-agent to the server's machine
+  share         Mint and revoke folder-scoped share grants
+  forward       Forward ports or your ssh-agent to or from the server
 
 Maintain:
   status        Report the running server: pid, uptime, clients
@@ -3112,6 +3114,63 @@ Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
 ```
 
+## `phux cp`
+
+```text
+Copy one file from one host on the hub to another.
+
+SRC is an absolute path on the server you connect to (`/etc/hostname`) or
+`HOST:/absolute/path` on a satellite. DEST is `HOST:` and has no path. The file
+lands in that host's upload sandbox: the server chooses the directory and the
+name, and the command prints the path.
+
+A live terminal on the destination host selects the host. `--pane` names one.
+With no live terminal the command fails with `no live terminal on HOST; open one
+or pass --pane`.
+
+The copy runs on this client. It reads with GET_FILE and writes with PUT_FILE,
+one chunk at a time, and resumes from the last acknowledged offset if the
+connection drops. The file is published only when the source SHA-256 matches the
+digest the destination verified. A file over the 67108864 byte limit is refused
+before anything is written.
+
+cp dials configured remote transports headlessly; it never pairs over SSH.
+`--json` prints `src`, `dst_host`, `dst_path`, `bytes`, and `sha256`.
+
+Usage: phux cp [FLAGS] <SRC> <DST>
+
+Arguments:
+  <SRC>  Absolute path on the server, or `HOST:/absolute/path` on a satellite.
+  <DST>  Destination host, written `HOST:` with no path.
+
+Flags:
+      --pane <TARGET>             Terminal on the destination host. Without it,
+                                  any live terminal there.
+      --timeout <SECS>            Overall deadline in seconds, bounded to
+                                  1..=3600.
+                                  (default: 60)
+      --json                      Print `src`, `dst_host`, `dst_path`, `bytes`,
+                                  and `sha256` on stdout.
+      --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
+                                  machine instead of the local socket,
+                                  ssh-style: `--remote me@mini`. Same target
+                                  and resolution as `phux attach --remote`: a
+                                  registered host is dialed directly over
+                                  QUIC or WSS, and an unregistered one is
+                                  paired over your ssh trust first and
+                                  remembered (except `ls`, `version`,
+                                  `whoami`, `doctor`, `upload`, `download`,
+                                  and calls with `--json`: these never pair
+                                  and refuse unregistered hosts, naming
+                                  remedies). PORT defaults to 8788. Cannot
+                                  combine with `--socket`.
+  -h, --help                      Print help
+
+Global flags:
+      --socket <PATH>             Server socket to dial (default:
+                                  `$PHUX_SOCKET`)
+```
+
 ## `phux credentials`
 
 ```text
@@ -3374,11 +3433,33 @@ the phux server runs on, like `ssh -L`, through the phux connection you already
 have.
 
 `-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches
-localhost:8080 there; a leading BIND_ADDR changes the local address. The server
-dials only its own loopback (`localhost`, `127.0.0.1`, `::1`) unless its
-`[forward] allow` lists the target. Runs in the foreground until Ctrl-C. If the
-phux connection drops, open connections are closed, the listener stays, and new
-connections are served once it reconnects.
+localhost:8080 there; a leading BIND_ADDR changes the local address, and `-L
+5173` alone is `-L 5173:localhost:5173`. The server dials only its own loopback
+(`localhost`, `127.0.0.1`, `::1`, and names under `localhost`) unless its
+`[forward] allow` lists the target. If the phux connection drops, open
+connections are closed, the listener stays, and new connections are served once
+it reconnects.
+
+`@3` forwards the ports pane @3 listens on when the run starts, each on the same
+port here when it is free; `@3:5173` only that one.
+
+A target that is an absolute path is a Unix socket: `-L 8080:/run/app.sock`
+reaches a socket on the server that its `[forward] allow` lists exactly, and `-R
+8080:/tmp/dev.sock` one on this machine.
+
+`-R 8080:localhost:3000` is the reverse, like `ssh -R`: the server listens on
+its own 127.0.0.1:8080 and each connection there reaches localhost:3000 on this
+machine. A leading `localhost:` (both loopback families), `127.0.0.1:` or
+`[::1]:` picks the server's address; it never listens beyond loopback. Port 0
+lets the server pick, and the line printed names the port. After a reconnect it
+listens on the same port again.
+
+`-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C or until none
+is left; a `-R` port another program took while the connection was down is
+dropped with a warning and the rest go on. `phux forward ls` lists every forward
+listener on the server, from every client, and `phux forward close ID` stops
+one: a server listener stops accepting and its open connections go on; a
+listener here stops listening.
 
 `--agent` serves this machine's ssh-agent to the panes on that server instead,
 like `ssh -A`, when the server has `[forward] agent = true`: `ssh` and `git` in
@@ -3386,12 +3467,29 @@ a pane there can list your keys and ask for signatures, and every signature is
 shown here for a yes or no first. Nothing can add or remove keys. Runs in the
 foreground until Ctrl-C.
 
-Usage: phux forward [FLAGS]
+Usage: phux forward [FLAGS] [PANE] [SUBCOMMAND]
+
+Commands:
+  close  Stop a forward listener, whichever client holds it
+  ls     List every forward listener on the server, from every client
+  help   Print this message or the help of the given subcommand(s)
+
+Arguments:
+  [PANE]  A pane whose listening ports to forward: `@N`, or `@N:PORT` for one.
 
 Flags:
   -L <SPEC>                       What to forward:
-                                  `[BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT`.
-                                  Repeat for more than one.
+                                  `[BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT`,
+                                  `[BIND_ADDR:]LOCAL_PORT:/SOCKET` for a Unix
+                                  socket there, or `PORT` for
+                                  `PORT:localhost:PORT`. Repeat for more than
+                                  one.
+  -R <SPEC>                       What to forward back:
+                                  `[BIND_ADDR:]SERVER_PORT:LOCAL_HOST:LOCAL_PORT`,
+                                  `[BIND_ADDR:]SERVER_PORT:/SOCKET` for a Unix
+                                  socket here, or `PORT` for
+                                  `PORT:localhost:PORT`, listening on the
+                                  server's loopback. Repeat for more than one.
       --agent                     Serve this machine's ssh-agent
                                   (`SSH_AUTH_SOCK`) to the server's panes,
                                   asking here before each signature.
@@ -3399,6 +3497,66 @@ Flags:
                                   process in any pane on that server can then
                                   use your keys while this runs, the same risk
                                   as `ssh -A`.
+      --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
+                                  machine instead of the local socket,
+                                  ssh-style: `--remote me@mini`. Same target
+                                  and resolution as `phux attach --remote`: a
+                                  registered host is dialed directly over
+                                  QUIC or WSS, and an unregistered one is
+                                  paired over your ssh trust first and
+                                  remembered (except `ls`, `version`,
+                                  `whoami`, `doctor`, `upload`, `download`,
+                                  and calls with `--json`: these never pair
+                                  and refuse unregistered hosts, naming
+                                  remedies). PORT defaults to 8788. Cannot
+                                  combine with `--socket`.
+  -h, --help                      Print help
+
+Global flags:
+      --socket <PATH>             Server socket to dial (default:
+                                  `$PHUX_SOCKET`)
+```
+
+## `phux forward close`
+
+```text
+Stop a forward listener, whichever client holds it
+
+Usage: phux forward close [--remote <[USER@]HOST[:PORT]>] <ID>
+
+Arguments:
+  <ID>  The listener's ID, as `phux forward ls` prints it.
+
+Flags:
+      --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
+                                  machine instead of the local socket,
+                                  ssh-style: `--remote me@mini`. Same target
+                                  and resolution as `phux attach --remote`: a
+                                  registered host is dialed directly over
+                                  QUIC or WSS, and an unregistered one is
+                                  paired over your ssh trust first and
+                                  remembered (except `ls`, `version`,
+                                  `whoami`, `doctor`, `upload`, `download`,
+                                  and calls with `--json`: these never pair
+                                  and refuse unregistered hosts, naming
+                                  remedies). PORT defaults to 8788. Cannot
+                                  combine with `--socket`.
+  -h, --help                      Print help
+
+Global flags:
+      --socket <PATH>             Server socket to dial (default:
+                                  `$PHUX_SOCKET`)
+```
+
+## `phux forward ls`
+
+```text
+List every forward listener on the server, from every client
+
+Usage: phux forward ls [--json] [--remote <[USER@]HOST[:PORT]>]
+
+Flags:
+      --json                      Print the listeners as JSON on stdout.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
                                   ssh-style: `--remote me@mini`. Same target
@@ -3898,7 +4056,7 @@ dial the hub. The server keeps that connection up, redialing after any drop, and
 needs no listener of its own: the hub reaches this machine's terminals through
 it.
 
-Usage: phux host join [--mail-only] [--json] <CODE>
+Usage: phux host join [FLAGS] <CODE>
 
 Arguments:
   <CODE>  The `phux://satellite?...` code from the hub, or `-` to read it from
@@ -3908,6 +4066,9 @@ Flags:
       --mail-only      For mail and claims only: `phux mail` and `phux claim`
                        here use the hub's store, and the server never dials the
                        hub, so the hub reaches no terminal here.
+      --share-only     For the share channel only: record `link = "share-only"`
+                       and do not dial the hub, so the hub reaches no terminal
+                       here.
       --json           Emit stable, versioned JSON on stdout instead of the
                        human view. On failure, stdout stays empty and stderr
                        carries one JSON error object.
@@ -4193,6 +4354,17 @@ Flags:
                               entry, so this hub never reaches the machine's
                               terminals. Pair with `phux host join --mail-only`
                               there.
+      --share-only            For the share channel only: `NAME` is `SHARE` or
+                              `SHARE/prefix`. The hub registers no `inbound://`
+                              entry and enrolls a share credential, never a
+                              satellite one. Pair with `phux host join
+                              --share-only` there.
+      --access <ro|rw>        `ro` or `rw` for `--share-only`. Default `rw`.
+      --ttl <TTL>             Lifetime of a `--share-only` grant: `Nh`, `Nm`,
+                              `Ns`, or seconds. Default 1h, at most 12h. Named
+                              machines pass `--no-expiry` instead.
+      --no-expiry             A named `--share-only` machine lasts until
+                              revoked. Refused for any other ticket.
       --json                  Emit stable, versioned JSON on stdout instead of
                               the human view. On failure, stdout stays empty and
                               stderr carries one JSON error object.
@@ -6983,7 +7155,9 @@ Prints `key: value` lines, or with `--json` the stable document. Read-only:
 never attaches or resizes. `controller` is the connection that last typed into a
 pane: its client id, the name it gave itself, the route it connected by, and
 whether that route is remote. It is `null` when nobody has typed or that
-connection has closed.
+connection has closed. `ports` lists the TCP ports the pane's processes listen
+on (`port`, `address`, `family`, `pid`); it is `null` when the server cannot
+tell. Its `pid` may be seconds stale: never signal it.
 
 Usage: phux resource show [--json] [TARGET]
 
@@ -7543,6 +7717,156 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share`
+
+```text
+Mint and revoke folder-scoped share grants
+
+A share grant names one share folder and, optionally, a prefix inside it. It is
+not a terminal credential and not a satellite: nothing here can open a terminal
+or a PTY. Grants expire within 12 hours. These write the workload registry
+directly and never contact a server.
+
+Usage: phux share [--json] <SUBCOMMAND>
+
+Commands:
+  grant   Mint a folder-scoped share grant
+  grants  List share grants
+  pull    Copy files from a share onto this machine
+  push    Copy files from this machine onto a share
+  revoke  Revoke a share grant
+  help    Print this message or the help of the given subcommand(s)
+
+Flags:
+      --json           Emit the result as JSON on stdout.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share grant`
+
+```text
+Mint a folder-scoped share grant
+
+NAME is the share folder (1 to 64 of a-z, 0-9, and '-'). An optional /prefix is
+a relative path inside it. The grant is a share credential, not a terminal scope
+and not a satellite. It expires: the default is 1h and the longest is 12h.
+`--no-expiry` is refused. Without `--ticket`, a certificate or CSR is read the
+same way as `phux workload add-key`. `--ticket` prints a single-use enrollment
+secret instead of reading a key.
+
+Usage: phux share grant <FLAGS> <NAME[/PREFIX]>
+
+Arguments:
+  <NAME[/PREFIX]>  `NAME` or `NAME/prefix`.
+
+Flags:
+      --access <ACCESS>  `ro` or `rw`.
+                         [possible values: ro, rw]
+      --ttl <DURATION>   Lifetime. `Nh`, `Nm`, `Ns`, or a number of seconds.
+                         Omitted, the grant lasts
+                         [`DEFAULT_SHARE_TTL_SECONDS`](phux_server::workload::DEFAULT_SHARE_TTL_SECONDS).
+                         The maximum is 12h.
+      --no-expiry        Refused. A share grant always expires.
+      --ticket           Print a single-use enrollment ticket instead of reading
+                         a key.
+      --file <PATH>      Read the certificate or CSR from this file instead of
+                         stdin.
+      --cert-out <PATH>  New file to write the certificate issued for a CSR to.
+      --cert-stdout      Print the certificate chain issued for a CSR on stdout.
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket to dial (default: `$PHUX_SOCKET`)
+      --json             Emit the result as JSON on stdout.
+```
+
+## `phux share grants`
+
+```text
+List share grants
+
+Usage: phux share grants
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share pull`
+
+```text
+Copy files from a share onto this machine
+
+Every name is checked with
+[`SharePath::parse`](phux_protocol::share::SharePath::parse) before it is placed
+under DEST. The folder store is not in this build, so an authorized copy returns
+`not_yet_available` (S04).
+
+Usage: phux share pull <NAME[/PREFIX]> <DEST>
+
+Arguments:
+  <NAME[/PREFIX]>  `NAME` or `NAME/prefix`.
+  <DEST>           Directory to write into.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share push`
+
+```text
+Copy files from this machine onto a share
+
+A stale revision writes a conflict copy beside the file. The folder store is not
+in this build, so the transfer returns `not_yet_available` (S04) and does not
+pretend the push landed.
+
+Usage: phux share push <SOURCE> <NAME[/PREFIX]>
+
+Arguments:
+  <SOURCE>         Local file or directory.
+  <NAME[/PREFIX]>  `NAME` or `NAME/prefix`.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share revoke`
+
+```text
+Revoke a share grant
+
+Refuses a terminal or satellite credential; those stay on `phux workload
+revoke`. A `t-...` id withdraws an unspent share ticket.
+
+Usage: phux share revoke <CREDENTIAL_ID>
+
+Arguments:
+  <CREDENTIAL_ID>  `sha256:...` from `phux share grants`, or an unspent share
+                   ticket.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
 ```
 
 ## `phux signal`
@@ -8726,12 +9050,12 @@ Flags:
                         `asked`, `bell`, `command_finished`, `command_started`,
                         `controller_changed`, `cwd_changed`, `dirty`, `idle`,
                         `journal_gap`, `pane_closed`, `pane_spawned`,
-                        `source_gap`, `terminal_control`, `title_changed`,
-                        `unknown`. `unknown` also matches `cwd_changed`,
-                        `terminal_control`, `journal_gap`, and `source_gap`,
-                        which printed as `unknown` before they had names, so an
-                        existing `--until unknown` keeps working. An
-                        unrecognized name is a usage error (exit 2) reported
+                        `ports_changed`, `source_gap`, `terminal_control`,
+                        `title_changed`, `unknown`. `unknown` also matches
+                        `cwd_changed`, `terminal_control`, `journal_gap`, and
+                        `source_gap`, which printed as `unknown` before they had
+                        names, so an existing `--until unknown` keeps working.
+                        An unrecognized name is a usage error (exit 2) reported
                         before the watch starts, never a watch that quietly
                         never matches.
       --timeout <SECS>  Give up after this many seconds (exit 124). Applies with

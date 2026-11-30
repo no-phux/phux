@@ -188,7 +188,7 @@ async fn serve_other_alpn(
     satellites: Option<(crate::hub::adopt::SatelliteAdopter, quinn::Endpoint)>,
     trace: enroll::Trace,
 ) -> Option<quinn::Connection> {
-    use phux_protocol::policy::{COORD_ALPN, ENROLL_ALPN, SATELLITE_ALPN};
+    use phux_protocol::policy::{COORD_ALPN, ENROLL_ALPN, QUIC_ALPN, SATELLITE_ALPN, SHARE_ALPN};
     let alpn = negotiated_alpn(&conn);
     match (alpn.as_deref(), enrollment, satellites) {
         // Never a phux connection: one exchange, then closed.
@@ -202,11 +202,18 @@ async fn serve_other_alpn(
         (Some(SATELLITE_ALPN), _, Some((adopter, endpoint))) => {
             crate::hub::adopt::admit(conn, endpoint, workload_registry, &adopter);
         }
-        // Each of those, on a server that does not serve it.
-        (Some(ENROLL_ALPN | COORD_ALPN | SATELLITE_ALPN), _, _) => {
+        // Never a consumer: the terminal-free share channel. Share scopes,
+        // or a positive full-join marker, and nothing else.
+        (Some(SHARE_ALPN), _, Some((adopter, _))) => {
+            crate::hub::adopt::share::admit(conn, workload_registry, &adopter);
+        }
+        // The only connection that becomes a phux terminal.
+        (Some(QUIC_ALPN), _, _) => return Some(conn),
+        // Refusal is the default: an unserved ALPN, a missing adopter, or a
+        // token this listener does not know.
+        _ => {
             conn.close(AUTH_FAILED_CODE.into(), b"unauthorized");
         }
-        _ => return Some(conn),
     }
     None
 }

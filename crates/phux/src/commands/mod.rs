@@ -33,13 +33,14 @@ pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
         | Command::Detach(DetachArgs { remote, .. })
         | Command::Upload(UploadArgs { remote, .. })
         | Command::Download(DownloadArgs { remote, .. })
-        | Command::Forward(ForwardArgs { remote, .. })
+        | Command::Cp(CpArgs { remote, .. })
         | Command::Credentials(CredentialsArgs {
             action: CredentialsAction::Serve { remote, .. } | CredentialsAction::Run { remote, .. },
         })
         | Command::Project(ProjectArgs {
             action: ProjectAction::Link { remote, .. } | ProjectAction::Unlink { remote, .. },
         }) => remote.remote.as_deref(),
+        Command::Forward(args) => args.verb_remote(),
         _ => None,
     }
 }
@@ -60,6 +61,7 @@ pub(crate) mod config;
 pub(crate) mod config_action;
 pub(crate) mod confirm;
 pub(crate) mod coord;
+pub(crate) mod cp;
 pub(crate) mod credentials;
 pub(crate) mod ctx;
 pub(crate) mod detach;
@@ -68,6 +70,9 @@ pub(crate) mod download;
 pub(crate) mod enroll;
 pub(crate) mod forward;
 mod forward_agent;
+mod forward_list;
+mod forward_pane;
+mod forward_remote;
 pub(crate) mod gen_reference_docs;
 pub(crate) mod git;
 pub(crate) mod git_checkout;
@@ -117,6 +122,7 @@ pub(crate) mod send_keys;
 pub(crate) mod server;
 pub(crate) mod server_target;
 pub(crate) mod service;
+pub(crate) mod share;
 pub(crate) mod shell_integration;
 pub(crate) mod snapshot;
 pub(crate) mod spatial;
@@ -247,6 +253,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             ProjectAction::Inspect { .. } => Some("project inspect"),
         },
         Command::Workload(..) => Some("workload"),
+        Command::Share(..) => Some("share"),
         Command::Completion(..) => Some("completion"),
         Command::Man(..) => Some("man"),
         Command::Mcp(..) => Some("mcp"),

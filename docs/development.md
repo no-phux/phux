@@ -73,6 +73,33 @@ library or test code (read `CARGO_MANIFEST_DIR` at run time); `just guards`
 enforces it. Rust `E0514` means the toolchain changed under a build: check
 `rustc -V` and `mbx doctor`, then `mbx clean "$PWD"`.
 
+## Cargo-gc
+
+[cargo-gc](https://cargo-gc.leostera.dev/) bounds stale build artifacts in each
+worktree's target directory. It runs the Cargo on PATH, including the mbx
+wrapper above; it does not replace mbx's shared store or its disk budget.
+It is optional, so the standard `just` gates and CI remain unchanged.
+
+```sh
+brew tap leostera/cargo-gc https://github.com/leostera/cargo-gc
+brew install leostera/cargo-gc/cargo-gc
+# Without Homebrew (Rust >= 1.89):
+# cargo install --git https://github.com/leostera/cargo-gc --locked
+cargo gc --version
+just gc build --locked -p phux -p phux-mcp
+just gc test --locked -p phux-protocol
+just gc clippy --locked -p phux-protocol --all-targets -- -D warnings
+just gc --dry-run
+```
+
+Do not use `cargo install cargo-gc`: the crates.io name is unrelated.
+The default keeps eight generations, with no size cap. Keep separate target
+directories for worktrees and toolchains, including rust-analyzer's checks.
+To reclaim artifacts that predate tracking, run all your normal build/test/check
+configurations through cargo-gc first, inspect `just gc --unused --dry-run`,
+and get approval before `just gc --unused`. Do not sweep active sibling
+worktrees or reach for `cargo clean` as routine maintenance.
+
 ## Pick your work area
 
 | Area | First check |
@@ -201,15 +228,3 @@ compare like with like), `just dep-stats` (the whole lock graph;
 `just complexity`, `just llvm-lines`, `just bloat`. At run time: `phux perf`, `phux perf trace` and
 `phux perf alloc` ([CLI reference](./reference/cli.md)). A new hot path needs
 only a `phux_perf` histogram to appear in reports and traces.
-
-## Mutation testing
-
-Opt-in, bounded runs that find tests which would not notice a change.
-
-```sh
-just mutation-rust-install                     # pinned cargo-mutants
-just mutation-rust --file crates/phux-core/src/window.rs --limit 16
-just mutation-rust --in-diff origin/main --list
-```
-
-A missed mutant is a place to look, not necessarily a test to add.

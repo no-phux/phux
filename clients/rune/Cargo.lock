@@ -2736,6 +2736,7 @@ dependencies = [
  "tokio",
  "tracing",
  "unicode-segmentation",
+ "url",
  "uuid",
 ]
 
@@ -2849,7 +2850,7 @@ dependencies = [
 
 [[package]]
 name = "phux-rune"
-version = "0.1.67"
+version = "0.1.71"
 dependencies = [
  "async-io",
  "futures-lite",

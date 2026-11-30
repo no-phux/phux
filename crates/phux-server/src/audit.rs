@@ -85,12 +85,21 @@ pub enum Kind {
     /// A Terminal's input lease was taken or given back.
     #[serde(rename = "input.lease")]
     InputLease,
-    /// A `FORWARD_OPEN` dialed its target.
+    /// A `FORWARD_OPEN` dialed its target, or a server listener accepted a
+    /// connection (refused when its connection holds every forward it may).
     #[serde(rename = "forward.open")]
     ForwardOpen,
     /// A forward ended, with its byte counts and the reason.
     #[serde(rename = "forward.close")]
     ForwardClose,
+    /// A forward listener was registered: one the server listens on
+    /// (`FORWARD_LISTEN`) or one a client announced (`FORWARD_ANNOUNCE`).
+    #[serde(rename = "forward.listen")]
+    ForwardListen,
+    /// A forward listener ended: stopped by a client, or its connection
+    /// ended.
+    #[serde(rename = "forward.stop")]
+    ForwardStop,
     /// A client offered its ssh-agent to this server's panes.
     #[serde(rename = "forward.agent.offer")]
     ForwardAgentOffer,

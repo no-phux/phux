@@ -332,6 +332,7 @@ mod tests {
             icon: None,
             parent: None,
             unseen: None,
+            ports: None,
         }
     }
 

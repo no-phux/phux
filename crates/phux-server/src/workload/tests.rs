@@ -13,6 +13,8 @@ mod held;
 mod managed;
 #[path = "tests/paired.rs"]
 mod paired;
+#[path = "tests/share.rs"]
+mod share;
 #[path = "tests/watch.rs"]
 mod watch;
 
@@ -193,7 +195,7 @@ fn a_signed_csr_is_a_client_certificate_the_handshake_verifier_accepts() {
     assert_eq!(registered.generation, 1);
     let registry = WorkloadRegistry::load(&fx.paths.registry).unwrap();
     let credential = registry.lookup_certificate(leaf.as_ref()).unwrap();
-    assert_eq!(credential.scopes, ["observe,input@host"]);
+    assert_eq!(credential.scopes(), ["observe,input@host"]);
     assert_eq!(credential.authenticated(&registry).generation, 1);
 }
 

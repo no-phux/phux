@@ -277,7 +277,10 @@ const fn ok_with(value: CommandValue) -> FrameKind {
 /// The port-forward, ssh-agent, and service-HTTP replies, each chunk both
 /// mid-stream at its largest accepted size and as the empty last one.
 pub(super) fn reply_samples() -> Vec<FrameKind> {
-    use crate::forward::{ForwardChunk, MAX_AGENT_MESSAGE_BYTES, MAX_FORWARD_CHUNK_BYTES};
+    use crate::forward::{
+        ForwardChunk, ForwardTraffic, MAX_AGENT_MESSAGE_BYTES, MAX_FORWARD_CHUNK_BYTES,
+        MAX_FORWARD_LISTENERS,
+    };
     use crate::service_http::{MAX_SERVICE_HTTP_READ_BYTES, ServiceHttpChunk, ServiceHttpHead};
     vec![
         ok_with(CommandValue::ForwardOpened(u64::MAX)),
@@ -297,6 +300,31 @@ pub(super) fn reply_samples() -> Vec<FrameKind> {
             },
             stamp: None,
         },
+        FrameKind::Event {
+            terminal: None,
+            event: AgentEvent::ForwardAccepted {
+                listener: u64::MAX,
+                forward: u64::MAX,
+            },
+            stamp: None,
+        },
+        FrameKind::Event {
+            terminal: None,
+            event: AgentEvent::ForwardStopped { listener: u64::MAX },
+            stamp: None,
+        },
+        ok_with(CommandValue::ForwardListener(Box::new(forward_listener(
+            None,
+        )))),
+        ok_with(CommandValue::ForwardListeners(Vec::new())),
+        ok_with(CommandValue::ForwardListeners(
+            [None, Some(ForwardTraffic::default())]
+                .into_iter()
+                .cycle()
+                .take(MAX_FORWARD_LISTENERS)
+                .map(forward_listener)
+                .collect(),
+        )),
         FrameKind::Event {
             terminal: Some(crate::ids::ResourceId::local(7)),
             event: AgentEvent::OpenUrl {
@@ -319,4 +347,37 @@ pub(super) fn reply_samples() -> Vec<FrameKind> {
             end: true,
         })),
     ]
+}
+
+/// A listener at the largest values the decoder accepts.
+fn forward_listener(
+    traffic: Option<crate::forward::ForwardTraffic>,
+) -> crate::forward::ForwardListener {
+    use crate::forward::{
+        ForwardDirection, ForwardListener, ForwardSpec, MAX_FORWARD_ADDR_BYTES,
+        MAX_FORWARD_CLIENT_NAME_BYTES,
+    };
+    let host = "h".repeat(MAX_FORWARD_ADDR_BYTES);
+    ForwardListener {
+        id: u64::MAX,
+        direction: if traffic.is_some() {
+            ForwardDirection::Remote
+        } else {
+            ForwardDirection::Local
+        },
+        client_id: u64::MAX,
+        client_name: "n".repeat(MAX_FORWARD_CLIENT_NAME_BYTES),
+        spec: ForwardSpec {
+            listen_host: host.clone(),
+            listen_port: u16::MAX,
+            host,
+            port: u16::MAX,
+        },
+        since_ms: u64::MAX,
+        traffic: traffic.map(|_| crate::forward::ForwardTraffic {
+            active: u32::MAX,
+            to_target: u64::MAX,
+            from_target: u64::MAX,
+        }),
+    }
 }

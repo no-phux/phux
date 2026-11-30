@@ -282,6 +282,9 @@ fn row_shell(key: String, current: bool, phone: bool, t: &Tokens) -> El {
         .items_center()
         .focusable(true)
         .focus_selected(current);
+    // Recovery and management actions need another line on a narrow phone,
+    // not a smaller label or a target clipped beyond the sheet.
+    let shell = if phone { shell.flex_wrap() } else { shell };
     if current {
         super::lifted(shell, t)
     } else {

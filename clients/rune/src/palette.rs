@@ -47,6 +47,12 @@ pub enum Target {
     SizeLock(bool),
     /// Organize the sidebar by the `[sidebar.views]` view of this name.
     SidebarView(String),
+    /// Stop the forward listening here at this address.
+    StopForward(std::net::SocketAddr),
+    /// Stop every forward.
+    StopForwards,
+    /// Forward this port from the pane's machine, for a page that calls it.
+    ForwardPort(ResourceId, u16),
 }
 
 /// What the palette lists.

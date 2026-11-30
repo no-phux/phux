@@ -90,6 +90,8 @@ pub static SUBSTRATE_EVENTS: &[EventSpec] = events! {
     "source_gap" => EVENT_TAG_SOURCE_GAP;
     "document_input" => EVENT_TAG_DOCUMENT_INPUT;
     "agent_request" => EVENT_TAG_AGENT_REQUEST;
+    "forward_accepted" => EVENT_TAG_FORWARD_ACCEPTED;
+    "forward_stopped" => EVENT_TAG_FORWARD_STOPPED;
 };
 
 /// Every resource kind this build serves, in wire-tag order.
@@ -181,6 +183,7 @@ pub static KINDS: [KindSpec; 5] = [
             RESOURCE_AGENT_SESSION_KEY,
             RESOURCE_PANE_OCCUPANT_KEY,
             crate::wire::frame::RESOURCE_CONTROLLER_KEY,
+            crate::wire::frame::RESOURCE_PORTS_KEY,
             RESOURCE_TAGS_KEY,
             RESOURCE_LINK_KEY,
             crate::wire::frame::RESOURCE_NOTE_KEY,

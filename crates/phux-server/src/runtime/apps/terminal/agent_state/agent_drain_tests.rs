@@ -396,3 +396,47 @@ async fn the_icon_rides_the_occupant_record() {
     })
     .await;
 }
+
+/// The detector's port samples become the `phux.ports/v1` record, an empty
+/// list included, and "cannot tell" deletes it.
+#[tokio::test(flavor = "current_thread")]
+async fn port_samples_become_the_ports_record() {
+    use phux_core::process::{ListeningPort, PortFamily, PortsRecord};
+    use phux_protocol::wire::frame::RESOURCE_PORTS_KEY;
+    local(async {
+        let (state, terminal) = pane(None);
+        let record = || {
+            let scope = Scope::Resource(terminal.clone());
+            state
+                .with(|s| s.metadata().get(&scope, RESOURCE_PORTS_KEY))
+                .map(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).expect("json"))
+        };
+        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        spawn_agent_state_drain(state.clone(), terminal.clone(), rx);
+        let send = async |event| {
+            tx.send(event).await.expect("drain is alive");
+            for _ in 0..16 {
+                tokio::task::yield_now().await;
+            }
+        };
+        assert_eq!(record(), None, "no record before the first sample");
+        let dev_server = PortsRecord::normalized(vec![ListeningPort {
+            port: 5173,
+            address: std::net::Ipv4Addr::LOCALHOST.into(),
+            family: PortFamily::Ipv4,
+            pid: 42,
+        }]);
+        send(AgentDetectEvent::Ports(Some(dev_server))).await;
+        assert_eq!(
+            record(),
+            Some(serde_json::json!({"ports": [
+                {"port": 5173, "address": "127.0.0.1", "family": "ipv4", "pid": 42}
+            ]}))
+        );
+        send(AgentDetectEvent::Ports(Some(PortsRecord::default()))).await;
+        assert_eq!(record(), Some(serde_json::json!({"ports": []})));
+        send(AgentDetectEvent::Ports(None)).await;
+        assert_eq!(record(), None, "no answer withdraws the list");
+    })
+    .await;
+}

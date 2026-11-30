@@ -262,7 +262,7 @@ mod tests {
             client_cert: PathBuf::from("/credentials/cert.pem"),
             client_key: PathBuf::from("/credentials/key.pem"),
             enabled: true,
-            mail_only: false,
+            link: phux_config::UplinkLink::Full,
         }
     }
 

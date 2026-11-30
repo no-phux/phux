@@ -53,6 +53,7 @@ pub mod detach;
 pub mod explain;
 pub mod glance;
 pub mod hub_mail;
+pub mod share_link;
 // `Global` L3 metadata reads and confirmed writes (`phux agent usage --publish`).
 pub mod global_metadata;
 // `SHUTDOWN` / `KILL_RESOURCES` / `KILL_RESOURCE` (`phux kill`).
@@ -67,13 +68,17 @@ pub mod org;
 pub mod organize;
 pub mod pane_move;
 pub mod perf;
+pub mod ports;
 pub mod privacy;
 pub mod recovery;
 // Complete-intention terminal creation and connected-server API discovery.
 pub mod terminal;
 pub mod tree;
-// Project identity (ADR-0168): discovery, the stored document, grouping.
-pub use phux_client_runtime::{agent_forward, project_groups, project_identity, session_order};
+// Project identity (ADR-0168): discovery, the stored document, grouping;
+// and which links a forward must carry before they open here.
+pub use phux_client_runtime::{
+    agent_forward, local_forward, project_groups, project_identity, session_order,
+};
 // Kind dispatch for the snapshot, wait and send-keys verbs.
 pub mod read;
 pub mod record;
@@ -104,6 +109,8 @@ pub mod upgrade;
 pub mod upload;
 // Headless downloads over one connection, the inverse of `upload`.
 pub mod download;
+// `phux cp`: stream `GET_FILE` into `PUT_FILE` between two hosts.
+pub mod copy;
 // The scripted server every client-side test speaks to.
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;

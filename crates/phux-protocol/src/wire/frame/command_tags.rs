@@ -132,6 +132,22 @@ pub(crate) const COMMAND_TAG_ARRANGEMENT_LOCK: u8 = 0x4d;
 pub(crate) const COMMAND_TAG_SESSION_ENSURE: u8 = 0x53;
 }
 
+// The forward registry (`crate::forward`), gated on
+// `features_ext2.FORWARD_REGISTRY`, after `SESSION_ENSURE`.
+wire_tags! { Command;
+/// Wire tag for [`Command::Forward`] carrying `ForwardOp::Listen`.
+pub(crate) const COMMAND_TAG_FORWARD_LISTEN: u8 = 0x54;
+/// Wire tag for [`Command::Forward`] carrying `ForwardOp::Announce`.
+pub(crate) const COMMAND_TAG_FORWARD_ANNOUNCE: u8 = 0x55;
+/// Wire tag for [`Command::Forward`] carrying `ForwardOp::List`.
+pub(crate) const COMMAND_TAG_FORWARD_LIST: u8 = 0x56;
+/// Wire tag for [`Command::Forward`] carrying `ForwardOp::Stop`.
+pub(crate) const COMMAND_TAG_FORWARD_STOP: u8 = 0x57;
+/// Wire tag for [`Command::Forward`] carrying `ForwardOp::OpenUnix`, gated
+/// on `features_ext2.FORWARD_UNIX`.
+pub(crate) const COMMAND_TAG_FORWARD_OPEN_UNIX: u8 = 0x58;
+}
+
 // `InputEvent` tags (`ROUTE_INPUT`), mirroring the `INPUT_*` frame atoms.
 wire_tags! { InputEvent;
 pub(crate) const INPUT_EVENT_TAG_KEY: u8 = 0x00;
@@ -179,6 +195,8 @@ pub(crate) const COMMAND_VALUE_TAG_SERVICE_HTTP_CHUNK: u8 = 0x0d;
 pub(crate) const COMMAND_VALUE_TAG_CREDENTIAL_SECRETS: u8 = 0x0e;
 pub(crate) const COMMAND_VALUE_TAG_FORWARD_OPENED: u8 = 0x0f;
 pub(crate) const COMMAND_VALUE_TAG_FORWARD_CHUNK: u8 = 0x10;
+pub(crate) const COMMAND_VALUE_TAG_FORWARD_LISTENER: u8 = 0x11;
+pub(crate) const COMMAND_VALUE_TAG_FORWARD_LISTENERS: u8 = 0x12;
 }
 
 // Wire tags for the `AttachTarget` tagged union.
