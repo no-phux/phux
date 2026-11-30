@@ -128,6 +128,10 @@ impl Registry {
         spec: ForwardSpec,
         serving: Option<Serving>,
     ) -> Result<ForwardListener, CommandResult> {
+        // A connection that is going away holds nothing new.
+        if ctx.token.is_cancelled() {
+            return Err(super::slots::connection_ended());
+        }
         self.admit(ctx.client_id)?;
         self.last_id += 1;
         let entry = Entry {

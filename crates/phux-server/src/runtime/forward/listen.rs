@@ -32,7 +32,7 @@ use tracing::warn;
 
 use super::Forwards;
 use super::registry::{self, Serving};
-use super::slots::Traffic;
+use super::slots::{self, Traffic};
 use crate::runtime::commands::CommandContext;
 use crate::state::{ClientId, Outbound, SharedState};
 
@@ -202,6 +202,12 @@ async fn start(
             ),
         )
     })?;
+    // The bind awaited: the connection may have ended meanwhile, and its
+    // teardown already withdrew its listeners. Nothing awaits from here to
+    // the registration, so this check holds until it is made.
+    if forwards.ended() {
+        return Err(slots::connection_ended());
+    }
     bound.listen_host.clone_into(&mut spec.listen_host);
     spec.listen_port = bound.port;
     let stop = ctx.token.child_token();

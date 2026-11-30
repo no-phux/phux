@@ -101,7 +101,14 @@ fn admit(
         ForwardOp::Listen { spec } => {
             let forwards = forwards.clone();
             tokio::task::spawn_local(async move {
-                let result = listen::listen(&ctx, &forwards, spec).await;
+                let token = ctx.token.clone();
+                // Dropped with its connection: its sockets close, nothing
+                // registers.
+                let result = tokio::select! {
+                    biased;
+                    () = token.cancelled() => return,
+                    result = listen::listen(&ctx, &forwards, spec) => result,
+                };
                 reply::send(&ctx.out_tx, request_id, result).await;
             });
             None

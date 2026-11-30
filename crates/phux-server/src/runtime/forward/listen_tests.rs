@@ -321,3 +321,27 @@ async fn a_server_listener_never_stacks_on_another_programs_port() {
     })
     .await;
 }
+
+/// A listen still binding when its connection ends registers nothing: the
+/// teardown already withdrew the connection's listeners, and a listener
+/// for a client that is gone would be listed and counted forever.
+#[tokio::test]
+async fn a_listen_that_finishes_after_its_connection_ended_registers_nothing() {
+    local(async {
+        let state = SharedState::new();
+        let (ctx, _events) = client(&state, 1);
+        let forwards = Forwards::default();
+        close_all(&state, ClientId(1), &forwards);
+        let late = listen(&ctx, &forwards, spec("127.0.0.1")).await;
+        assert_eq!(code(&late), ErrorCode::Unavailable);
+        assert!(registered(&state).is_empty());
+
+        // The registry refuses a connection that is going away, too.
+        let (ending, _events) = client(&state, 2);
+        ending.token.cancel();
+        let refused = listen(&ending, &Forwards::default(), spec("127.0.0.1")).await;
+        assert_eq!(code(&refused), ErrorCode::Unavailable);
+        assert!(registered(&state).is_empty());
+    })
+    .await;
+}
