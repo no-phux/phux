@@ -18,7 +18,7 @@ fn register(fx: &Fixture, key: &[u8], scope: &str, principal: Option<EnrolledFor
 
 fn scopes_of(fx: &Fixture, id: &str) -> Vec<String> {
     let registry = WorkloadRegistry::load(&fx.paths.registry).unwrap();
-    registry.lookup(id).unwrap().scopes.clone()
+    registry.lookup(id).unwrap().scopes().to_vec()
 }
 
 fn watched(scope: &str) -> Vec<String> {

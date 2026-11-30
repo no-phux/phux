@@ -120,6 +120,7 @@ pub(crate) mod send_keys;
 pub(crate) mod server;
 pub(crate) mod server_target;
 pub(crate) mod service;
+pub(crate) mod share;
 pub(crate) mod shell_integration;
 pub(crate) mod snapshot;
 pub(crate) mod spatial;
@@ -250,6 +251,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             ProjectAction::Inspect { .. } => Some("project inspect"),
         },
         Command::Workload(..) => Some("workload"),
+        Command::Share(..) => Some("share"),
         Command::Completion(..) => Some("completion"),
         Command::Man(..) => Some("man"),
         Command::Mcp(..) => Some("mcp"),

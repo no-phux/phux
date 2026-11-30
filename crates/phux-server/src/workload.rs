@@ -35,6 +35,7 @@ pub use material::{ClientMaterial, MAX_MATERIAL_BYTES, MaterialError};
 pub use org_roots::{ClientRoots, org_roots_dir};
 pub use phux_protocol::scope::ScopeGrammarError;
 use phux_protocol::scope::TerminalScopeSet;
+use phux_protocol::share::ShareScope;
 pub use reload::{BrokenRegistry, RegistryObservation, ReloadingWorkloadRegistry};
 pub use server_identity::{
     IssuedServerIdentity, Rotation, ServerPair, issue_server_identity, rotate_authority,
@@ -67,6 +68,13 @@ const DIGEST_PREFIX: &str = "sha256:";
 /// Latest expiry a credential may carry, as seconds from now (20 years).
 /// Also keeps an issued certificate's validity inside X.509's date range.
 pub const MAX_EXPIRY_SECONDS: i64 = 20 * 365 * 24 * 60 * 60;
+
+/// Default lifetime of a share grant: one hour.
+pub const DEFAULT_SHARE_TTL_SECONDS: i64 = 60 * 60;
+
+/// Longest lifetime of a share grant: twelve hours. A share grant has no
+/// non-expiring form.
+pub const MAX_SHARE_TTL_SECONDS: i64 = 12 * 60 * 60;
 
 /// Errors from provisioning, enrolling into, or loading workload authority
 /// material. No variant carries key bytes or the CA private-key path.
@@ -130,6 +138,14 @@ pub enum WorkloadError {
     /// An expiry at or before now, or beyond [`MAX_EXPIRY_SECONDS`].
     #[error("a workload credential expiry must be later than now and at most 20 years away")]
     InvalidExpiry,
+    /// A share grant expires in the past, or more than twelve hours away.
+    #[error("a share grant must expire in the future and within 12 hours")]
+    InvalidShareExpiry,
+    /// A share grant string is not `read@share:NAME` or `rw@share:NAME[/prefix]`.
+    #[error(
+        "a share grant is read@share:NAME or rw@share:NAME[/prefix]: the name is 1 to 64 of a-z, 0-9, and '-', and the prefix stays inside that folder"
+    )]
+    InvalidShareGrant,
     /// A credential id that is not in the canonical spelling.
     #[error("a workload credential id is `sha256:` followed by 64 lowercase hexadecimal digits")]
     InvalidCredentialId,
@@ -344,28 +360,74 @@ impl std::str::FromStr for EnrolledFor {
     }
 }
 
-/// A workload credential's canonical scope ceiling.
+/// What one workload credential is. The variants share no authority: a
+/// [`CredentialKind::Share`] grant is not a terminal ceiling and not a
+/// satellite name, and a terminal ceiling never carries a share grant.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CredentialKind {
+    /// A terminal-endpoint credential and the scope ceiling it may use.
+    Terminal {
+        /// Registry scope strings ([`phux_protocol::scope::ScopeGrant::parse`]).
+        ceiling: Vec<String>,
+    },
+    /// A satellite credential (`docs/remote.md#linking-machines`, ADR-0182).
+    /// Admitted only on the satellite and coordination ALPNs.
+    Satellite {
+        /// The satellite name.
+        name: String,
+    },
+    /// A folder-scoped share grant. Every scope names the same share folder.
+    /// Admitted on no terminal, satellite, or coordination path.
+    Share {
+        /// The grants, each already checked against the share grammar.
+        scopes: Vec<ShareScope>,
+    },
+}
+
+/// A workload credential id (`sha256:` and 64 lowercase hexadecimal digits).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CredentialId(String);
+
+impl CredentialId {
+    pub(crate) const fn new(id: String) -> Self {
+        Self(id)
+    }
+
+    /// The id as text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for CredentialId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl AsRef<str> for CredentialId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A workload credential: one public key and exactly one [`CredentialKind`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkloadCredential {
     /// `sha256:` identifier derived from the raw public key.
     pub id: String,
     /// Raw public key (DER `SubjectPublicKeyInfo`), lowercase hex on disk.
     pub public_key: Vec<u8>,
-    /// Scope strings in the registry grammar
-    /// ([`phux_protocol::scope::ScopeGrant::parse`]); see [`Self::ceiling`].
-    pub scopes: Vec<String>,
-    /// Absolute Unix expiry, if any.
+    /// Terminal ceiling, satellite name, or share grants. Never more than one.
+    pub kind: CredentialKind,
+    /// Absolute Unix expiry, if any. A share credential always has one.
     pub expires_at: Option<i64>,
     /// Revocation time, if revoked.
     pub revoked_at: Option<i64>,
     /// Who it was enrolled for, as recorded; `None` for a record that
     /// predates the field ([`Self::enrolled_for`] infers it).
     pub recorded_for: Option<EnrolledFor>,
-    /// The satellite this credential is (`docs/remote.md#linking-machines`,
-    /// ADR-0182): admitted only on the satellite ALPN, never on the terminal
-    /// endpoint, and it carries no scope ceiling. `None` for every other
-    /// credential.
-    pub satellite: Option<String>,
     /// The person or agent the key belongs to, when known.
     pub subject: Option<String>,
     /// The organization that manages this record
@@ -375,12 +437,64 @@ pub struct WorkloadCredential {
 }
 
 impl WorkloadCredential {
+    /// The kind, matched explicitly by every admission path.
+    #[must_use]
+    pub const fn kind(&self) -> &CredentialKind {
+        &self.kind
+    }
+
+    /// The terminal scope ceiling. Empty unless `kind` is
+    /// [`CredentialKind::Terminal`].
+    #[must_use]
+    pub fn scopes(&self) -> &[String] {
+        match &self.kind {
+            CredentialKind::Terminal { ceiling } => ceiling,
+            CredentialKind::Satellite { .. } | CredentialKind::Share { .. } => &[],
+        }
+    }
+
+    /// The satellite name, only for [`CredentialKind::Satellite`].
+    #[must_use]
+    pub fn satellite(&self) -> Option<&str> {
+        match &self.kind {
+            CredentialKind::Satellite { name } => Some(name),
+            CredentialKind::Terminal { .. } | CredentialKind::Share { .. } => None,
+        }
+    }
+
+    /// The share grants, only for [`CredentialKind::Share`].
+    #[must_use]
+    pub fn share_scopes(&self) -> &[ShareScope] {
+        match &self.kind {
+            CredentialKind::Share { scopes } => scopes,
+            CredentialKind::Terminal { .. } | CredentialKind::Satellite { .. } => &[],
+        }
+    }
+
+    /// Replace the terminal ceiling. A satellite or share credential has none.
+    pub(crate) fn replace_terminal_ceiling(
+        &mut self,
+        ceiling: Vec<String>,
+    ) -> Result<(), WorkloadError> {
+        match &mut self.kind {
+            CredentialKind::Terminal { ceiling: slot } => {
+                *slot = ceiling;
+                Ok(())
+            }
+            CredentialKind::Satellite { .. } | CredentialKind::Share { .. } => {
+                Err(WorkloadError::Malformed(
+                    "only a terminal credential has a scope ceiling".to_owned(),
+                ))
+            }
+        }
+    }
+
     /// Who it was enrolled for: as recorded, else
     /// [`EnrolledFor::by_ceiling`].
     #[must_use]
     pub fn enrolled_for(&self) -> EnrolledFor {
         self.recorded_for
-            .unwrap_or_else(|| EnrolledFor::by_ceiling(&self.scopes))
+            .unwrap_or_else(|| EnrolledFor::by_ceiling(self.scopes()))
     }
 
     /// Neither revoked nor expired at Unix time `now`.
@@ -396,7 +510,12 @@ impl WorkloadCredential {
     /// As [`validate_scopes`]. A record in a loaded snapshot always parses,
     /// because loading validated it.
     pub fn ceiling(&self) -> Result<TerminalScopeSet, WorkloadError> {
-        parse_ceiling(&self.scopes)
+        match &self.kind {
+            CredentialKind::Terminal { ceiling } => parse_ceiling(ceiling),
+            CredentialKind::Satellite { .. } | CredentialKind::Share { .. } => {
+                Err(WorkloadError::NoScopes)
+            }
+        }
     }
 
     /// The connection attestation for a TLS peer admitted under this
@@ -410,7 +529,7 @@ impl WorkloadCredential {
         crate::auth::AuthenticatedCredential {
             id: self.id.clone(),
             principal: self.id.clone(),
-            scopes: self.scopes.clone(),
+            scopes: self.scopes().to_vec(),
             issued_at: Timestamp::now(),
             expires_at: self
                 .expires_at

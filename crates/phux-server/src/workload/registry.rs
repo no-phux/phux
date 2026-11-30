@@ -4,13 +4,15 @@ use std::io;
 use std::path::Path;
 
 use jiff::Timestamp;
+use phux_protocol::share::ShareScope;
 use serde::{Deserialize, Serialize};
 use subtle::ConstantTimeEq;
 
+use super::validate::share_scopes;
 use super::{
-    EnrolledFor, STORE_VERSION, WorkloadCredential, WorkloadError, credential_id, decode_lower_hex,
-    subject_public_key_info, validate_org_name, validate_satellite_name, validate_scopes,
-    validate_subject,
+    CredentialId, CredentialKind, EnrolledFor, STORE_VERSION, WorkloadCredential, WorkloadError,
+    credential_id, decode_lower_hex, subject_public_key_info, validate_org_name,
+    validate_satellite_name, validate_scopes, validate_subject,
 };
 use crate::secure_file::{self, FileRole};
 
@@ -62,6 +64,11 @@ struct RegistryRecord {
     /// registry with none stays readable by readers that predate it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     satellite: Option<String>,
+    /// Share-grant grammar, on a share credential only. Absent on every
+    /// other record, so a registry with none stays readable by readers that
+    /// predate it. A reader that does not know the field refuses the file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    share: Vec<String>,
     /// The person or agent the key belongs to, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     subject: Option<String>,
@@ -203,29 +210,32 @@ impl WorkloadRegistry {
         &self.credentials
     }
 
-    /// Find an active terminal-endpoint credential by its public-key-derived
-    /// id. A satellite credential is never one (ADR-0182): every terminal
-    /// admission path reads the registry through here, so it is refused on
-    /// all of them alike.
+    /// Find an active terminal credential by its public-key-derived id.
+    ///
+    /// The match is [`CredentialKind::Terminal`] explicitly. A satellite
+    /// credential and a share credential are not terminal credentials, so
+    /// every terminal admission path that reads the registry through here
+    /// refuses them.
     #[must_use]
     pub fn lookup(&self, id: &str) -> Option<&WorkloadCredential> {
         self.find_active(id)
-            .filter(|credential| credential.satellite.is_none())
+            .filter(|credential| matches!(credential.kind(), CredentialKind::Terminal { .. }))
     }
 
-    /// Find an active terminal-endpoint credential by a verified TLS leaf's
-    /// public key (see [`Self::lookup`]).
+    /// Find an active terminal credential by a verified TLS leaf's public
+    /// key. Same match as [`Self::lookup`]: only [`CredentialKind::Terminal`].
     #[must_use]
     pub fn lookup_certificate(&self, certificate: &[u8]) -> Option<&WorkloadCredential> {
         let public_key = subject_public_key_info(certificate).ok()?;
-        self.lookup(&credential_id(&public_key))
+        self.find_active(&credential_id(&public_key))
+            .filter(|credential| matches!(credential.kind(), CredentialKind::Terminal { .. }))
     }
 
     /// Find an active satellite credential by its id (ADR-0182).
     #[must_use]
     pub fn lookup_satellite(&self, id: &str) -> Option<&WorkloadCredential> {
         self.find_active(id)
-            .filter(|credential| credential.satellite.is_some())
+            .filter(|credential| matches!(credential.kind(), CredentialKind::Satellite { .. }))
     }
 
     /// Find an active satellite credential by a verified TLS leaf's public
@@ -234,6 +244,39 @@ impl WorkloadRegistry {
     pub fn lookup_satellite_certificate(&self, certificate: &[u8]) -> Option<&WorkloadCredential> {
         let public_key = subject_public_key_info(certificate).ok()?;
         self.lookup_satellite(&credential_id(&public_key))
+    }
+
+    /// Find an active share credential by its id.
+    #[must_use]
+    pub fn lookup_share(&self, id: &str) -> Option<&WorkloadCredential> {
+        self.find_active(id)
+            .filter(|credential| matches!(credential.kind(), CredentialKind::Share { .. }))
+    }
+
+    /// Find an active share credential by a verified TLS leaf's public key.
+    ///
+    /// The scopes are those still current at `now`. An expired grant is
+    /// absent here even when the record is otherwise active, and a terminal
+    /// or satellite credential is never returned.
+    #[must_use]
+    pub fn lookup_share_certificate(
+        &self,
+        certificate: &[u8],
+    ) -> Option<(CredentialId, Vec<ShareScope>)> {
+        let public_key = subject_public_key_info(certificate).ok()?;
+        let credential = self.lookup_share(&credential_id(&public_key))?;
+        let now = Timestamp::now().as_second();
+        let scopes: Vec<ShareScope> = credential
+            .share_scopes()
+            .iter()
+            .filter(|scope| scope.is_current_at(now))
+            .cloned()
+            .collect();
+        if scopes.is_empty() {
+            None
+        } else {
+            Some((CredentialId::new(credential.id.clone()), scopes))
+        }
     }
 
     fn find_active(&self, id: &str) -> Option<&WorkloadCredential> {
@@ -268,35 +311,58 @@ fn credential_from_record(record: &RegistryRecord) -> Result<WorkloadCredential,
             "a credential id does not match its public key".to_owned(),
         ));
     }
-    match &record.satellite {
-        // A satellite credential grants no terminal authority (ADR-0182).
-        Some(name) => {
-            validate_satellite_name(name)?;
-            if !record.scopes.is_empty() {
-                return Err(WorkloadError::Malformed(
-                    "a satellite credential carries no scope ceiling".to_owned(),
-                ));
-            }
-        }
-        None => validate_scopes(&record.scopes)?,
-    }
     if let Some(subject) = &record.subject {
         validate_subject(subject)?;
     }
     if let Some(org) = &record.managed {
         validate_org_name(org)?;
     }
+    let kind = credential_kind(record)?;
     Ok(WorkloadCredential {
         id: record.id.clone(),
         public_key,
-        scopes: record.scopes.clone(),
+        kind,
         expires_at: record.expires_at,
         revoked_at: record.revoked_at,
         recorded_for: record.principal,
-        satellite: record.satellite.clone(),
         subject: record.subject.clone(),
         managed: record.managed.clone(),
     })
+}
+
+/// One record is exactly one kind. A mixture, or a terminal ceiling that
+/// spells a share grant, refuses the whole registry.
+fn credential_kind(record: &RegistryRecord) -> Result<CredentialKind, WorkloadError> {
+    match (&record.satellite, record.share.is_empty()) {
+        (Some(name), true) => {
+            validate_satellite_name(name)?;
+            if !record.scopes.is_empty() {
+                return Err(WorkloadError::Malformed(
+                    "a satellite credential carries no scope ceiling".to_owned(),
+                ));
+            }
+            Ok(CredentialKind::Satellite { name: name.clone() })
+        }
+        (Some(_), false) => Err(WorkloadError::Malformed(
+            "a credential is a satellite or a share grant, never both".to_owned(),
+        )),
+        (None, false) => {
+            if !record.scopes.is_empty() {
+                return Err(WorkloadError::Malformed(
+                    "a share credential carries no terminal scope ceiling".to_owned(),
+                ));
+            }
+            Ok(CredentialKind::Share {
+                scopes: share_scopes(&record.share, record.expires_at)?,
+            })
+        }
+        (None, true) => {
+            validate_scopes(&record.scopes)?;
+            Ok(CredentialKind::Terminal {
+                ceiling: record.scopes.clone(),
+            })
+        }
+    }
 }
 
 #[cfg(test)]

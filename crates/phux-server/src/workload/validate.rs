@@ -5,9 +5,10 @@ use std::path::PathBuf;
 
 use jiff::Timestamp;
 use phux_protocol::scope::{EffectiveScopeSet, ScopeGrant, TerminalScopeSet};
+use phux_protocol::share::ShareScope;
 use sha2::{Digest, Sha256};
 
-use super::{DIGEST_PREFIX, MAX_EXPIRY_SECONDS, WorkloadError};
+use super::{DIGEST_PREFIX, MAX_EXPIRY_SECONDS, MAX_SHARE_TTL_SECONDS, WorkloadError};
 
 /// A satellite name obeys the federation host-key rules (`docs/remote.md`).
 ///
@@ -78,7 +79,78 @@ pub fn validate_subject(subject: &str) -> Result<(), WorkloadError> {
 /// [`WorkloadError::NoScopes`], the first [`WorkloadError::InvalidScope`],
 /// or [`WorkloadError::Malformed`] for more than 64 distinct selectors.
 pub fn validate_scopes(scopes: &[String]) -> Result<(), WorkloadError> {
+    if scopes.iter().any(|scope| ShareScope::parse(scope).is_ok()) {
+        return Err(WorkloadError::Malformed(
+            "a terminal credential never carries a share grant".to_owned(),
+        ));
+    }
     parse_ceiling(scopes).map(drop)
+}
+
+/// A share grant's absolute expiry is in the future and at most
+/// [`MAX_SHARE_TTL_SECONDS`] away. There is no non-expiring share grant.
+///
+/// # Errors
+///
+/// [`WorkloadError::InvalidShareExpiry`].
+pub fn validate_share_expiry(expires_at: i64) -> Result<(), WorkloadError> {
+    let now = Timestamp::now().as_second();
+    match expires_at.checked_sub(now) {
+        Some(ttl) if (1..=MAX_SHARE_TTL_SECONDS).contains(&ttl) => Ok(()),
+        _ => Err(WorkloadError::InvalidShareExpiry),
+    }
+}
+
+/// Parse share-grant grammar into scopes that all name one folder and carry
+/// `expires_at`. Does not re-check the twelve-hour window: a grant that was
+/// valid when minted still loads after it has expired.
+///
+/// # Errors
+///
+/// [`WorkloadError::InvalidShareGrant`], [`WorkloadError::InvalidShareExpiry`]
+/// when `expires_at` is absent or negative, or [`WorkloadError::Malformed`]
+/// when the grants name more than one folder or repeat.
+pub(super) fn share_scopes(
+    grants: &[String],
+    expires_at: Option<i64>,
+) -> Result<Vec<ShareScope>, WorkloadError> {
+    let Some(expires_at) = expires_at else {
+        return Err(WorkloadError::Malformed(
+            "a share credential always expires".to_owned(),
+        ));
+    };
+    let expires = u64::try_from(expires_at).map_err(|_| WorkloadError::InvalidShareExpiry)?;
+    if grants.is_empty() {
+        return Err(WorkloadError::NoScopes);
+    }
+    if grants.len() > 64 {
+        return Err(WorkloadError::Malformed(
+            "a share credential holds at most 64 grants".to_owned(),
+        ));
+    }
+    let mut scopes: Vec<ShareScope> = Vec::with_capacity(grants.len());
+    for grant in grants {
+        let scope = ShareScope::parse(grant)
+            .map_err(|_| WorkloadError::InvalidShareGrant)?
+            .with_expiry(Some(expires));
+        if let Some(first) = scopes.first() {
+            if scope.share != first.share {
+                return Err(WorkloadError::Malformed(
+                    "a share credential names one share folder".to_owned(),
+                ));
+            }
+            if scopes
+                .iter()
+                .any(|have| have.prefix == scope.prefix && have.access == scope.access)
+            {
+                return Err(WorkloadError::Malformed(
+                    "a share credential repeats a grant".to_owned(),
+                ));
+            }
+        }
+        scopes.push(scope);
+    }
+    Ok(scopes)
 }
 
 pub(super) fn parse_ceiling(scopes: &[String]) -> Result<TerminalScopeSet, WorkloadError> {
