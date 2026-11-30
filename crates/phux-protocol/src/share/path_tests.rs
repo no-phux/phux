@@ -64,6 +64,16 @@ fn control_characters_are_refused() {
 }
 
 #[test]
+fn a_does_not_contain_a_x_while_reserved_names_still_fold() {
+    let grant = SharePath::parse("a").unwrap();
+    assert!(grant.contains(&SharePath::parse("a/x").unwrap()));
+    assert!(!grant.contains(&SharePath::parse("A/x").unwrap()));
+    assert!(SharePath::parse(".phux-share").is_err());
+    assert!(SharePath::parse(".PHUX-SHARE").is_err());
+    assert!(SharePath::parse("notes/.Phux-Share").is_err());
+}
+
+#[test]
 fn a_grant_on_a_does_not_cover_ab() {
     let grant = SharePath::parse("a").unwrap();
     assert!(grant.contains(&SharePath::parse("a/b").unwrap()));

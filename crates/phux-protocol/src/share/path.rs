@@ -457,7 +457,8 @@ fn is_system_path(path: &Path) -> bool {
 #[path = "path_tests.rs"]
 mod tests;
 
-/// Grant-prefix checks that arrived with the share-grant slice.
+/// Grant-prefix checks that arrived with the share-grant slice. The
+/// assertions are the ones that slice shipped.
 #[cfg(test)]
 #[path = "path_grant.rs"]
 mod grant_prefix;
