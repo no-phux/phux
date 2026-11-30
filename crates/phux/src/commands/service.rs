@@ -727,6 +727,9 @@ pub(crate) fn reconcile_after_update(print: bool) {
     report_policy_reach(manager, &unit_path, live, print);
 }
 
+/// The interpreter a `--restore` unit execs its wrapper with.
+const RESTORE_SHELL: &str = "/bin/sh";
+
 /// Rewrite the supervised binary path in an installed unit, leaving every
 /// other byte (including flags a reinstall would drop) alone.
 pub(crate) fn rewrite_unit_binary(manager: Manager, body: &str, binary: &Path) -> Reconcile {
@@ -762,7 +765,9 @@ fn rewrite_launchd_binary(body: &str, binary: &Path) -> Reconcile {
                 .and_then(|rest| rest.strip_suffix("</string>"))
         {
             saw_first = true;
-            if old == wanted {
+            // A `--restore` unit execs the wrapper through `/bin/sh`; the
+            // wrapper names phux, so the shell is not ours to replace.
+            if old == wanted || old == RESTORE_SHELL {
                 out.push((*line).to_owned());
                 continue;
             }
@@ -797,7 +802,7 @@ fn rewrite_systemd_binary(body: &str, binary: &Path) -> Reconcile {
         let Some((first, tail)) = split_first_exec_arg(rest) else {
             return Reconcile::Unrecognized("its ExecStart= line has no binary path to rewrite");
         };
-        if first == wanted {
+        if first == wanted || first == RESTORE_SHELL {
             out.push(line.to_owned());
             continue;
         }
