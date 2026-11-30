@@ -1,9 +1,10 @@
 //! Named folders the server serves (`docs/share.md`).
 //!
-//! Off unless `[share] enabled` is true. A `SHARE` command then reads,
+//! On unless `[share] enabled` is false. A `SHARE` command then reads,
 //! writes, edits, moves, lists, removes, or searches a file in one
 //! configured folder. The server holds one directory descriptor and one
-//! database connection per share.
+//! database connection per share. With no `[[share.entries]]` it lists
+//! nothing and does not create a store.
 
 mod cas;
 mod db;
@@ -98,6 +99,21 @@ pub(crate) fn handle(
             ErrorCode::Unavailable,
             "share is off: set [share] enabled = true",
         );
+    }
+    // No configured folder: expose nothing, and do not create a store.
+    if entries.is_empty() {
+        return match request {
+            ShareRequest::Ls { prefix } => json(&ShareAnswer::Ls {
+                prefix,
+                entries: Vec::new(),
+            }),
+            ShareRequest::Read { .. }
+            | ShareRequest::Write { .. }
+            | ShareRequest::Edit { .. }
+            | ShareRequest::Rm { .. }
+            | ShareRequest::Mv { .. }
+            | ShareRequest::Grep { .. } => json(&refused(ShareCode::NotFound)),
+        };
     }
     let Some(entry) = entries.iter().find(|entry| entry.name == name) else {
         return json(&refused(ShareCode::NotFound));

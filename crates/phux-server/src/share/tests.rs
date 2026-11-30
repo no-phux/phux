@@ -9,7 +9,7 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use phux_protocol::share::{ShareAnswer, ShareCode, ShareRequest};
-use phux_protocol::wire::frame::{CommandResult, ErrorCode};
+use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
 use sha2::{Digest, Sha256};
 
 use super::{ShareHub, handle, store::ShareStore};
@@ -619,4 +619,86 @@ fn paths_that_leave_the_share_are_refused() {
     assert_eq!(fs::read(outside.join("secret")).unwrap(), b"secret");
     assert!(!outside.join("nope").exists());
     assert_eq!(fs::read(fix.root.join("note")).unwrap(), b"safe");
+}
+
+#[test]
+fn a_hub_with_no_entries_exposes_nothing_and_writes_nothing() {
+    let dir = std::env::temp_dir().join(format!(
+        "phux-share-empty-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_nanos())
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    let state = dir.join("state");
+    let hub = ShareHub::default();
+    let ls = handle(
+        &hub,
+        true,
+        &[],
+        &state,
+        "notes",
+        "owner",
+        ShareRequest::Ls {
+            prefix: String::new(),
+        },
+    );
+    let CommandResult::OkWith(CommandValue::Json(text)) = ls else {
+        panic!("{ls:?}");
+    };
+    let answer: ShareAnswer = serde_json::from_str(&text).unwrap();
+    assert!(matches!(answer, ShareAnswer::Ls { entries, .. } if entries.is_empty()));
+    for request in [
+        ShareRequest::Read {
+            path: "note".to_owned(),
+            offset: 0,
+            max: 1,
+        },
+        ShareRequest::Write {
+            path: "note".to_owned(),
+            if_absent: false,
+            idempotency_key: None,
+            offset: 0,
+            data: b"x".to_vec(),
+            end: true,
+            base_rev: None,
+        },
+        ShareRequest::Edit {
+            path: "note".to_owned(),
+            old: b"a".to_vec(),
+            new: b"b".to_vec(),
+            base_rev: None,
+        },
+        ShareRequest::Rm {
+            path: "note".to_owned(),
+            base_rev: None,
+        },
+        ShareRequest::Mv {
+            from: "note".to_owned(),
+            to: "other".to_owned(),
+            from_rev: None,
+            to_rev: None,
+        },
+        ShareRequest::Grep {
+            prefix: String::new(),
+            pattern: "x".to_owned(),
+            fixed: true,
+            context: 0,
+            max_matches: 0,
+            all: false,
+        },
+    ] {
+        let result = handle(&hub, true, &[], &state, "notes", "owner", request);
+        let CommandResult::OkWith(CommandValue::Json(text)) = result else {
+            panic!("{result:?}");
+        };
+        assert!(text.contains("not_found"), "{text}");
+    }
+    assert!(
+        !state.join("share").exists(),
+        "an empty hub must not create a store directory or a database"
+    );
+    assert_eq!(hub.opens(), 0);
+    let _ = fs::remove_dir_all(&dir);
 }

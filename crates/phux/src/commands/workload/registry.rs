@@ -149,8 +149,19 @@ fn credential_lines(credential: &WorkloadCredential, now: i64, public_keys: bool
         .map_or_else(|| "never".to_owned(), timestamp);
     let mut lines = vec![
         format!("{}  {}", credential.id, status(credential, now)),
-        credential.satellite.as_ref().map_or_else(
-            || format!("  scopes:  {}", credential.scopes.join(" ")),
+        credential.satellite().map_or_else(
+            || {
+                if credential.share_scopes().is_empty() {
+                    format!("  scopes:  {}", credential.scopes().join(" "))
+                } else {
+                    let grants: Vec<String> = credential
+                        .share_scopes()
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect();
+                    format!("  share:   {} (no terminal scope)", grants.join(" "))
+                }
+            },
             |name| format!("  satellite: {name} (no terminal scope)"),
         ),
         format!("  principal: {}", credential.enrolled_for().as_str()),
@@ -182,7 +193,7 @@ fn credential_document(
     let mut document = json!({
         "credential_id": credential.id,
         "status": status(credential, now),
-        "scopes": credential.scopes,
+        "scopes": credential.scopes(),
         "principal": credential.enrolled_for().as_str(),
         "expires_at": credential.expires_at,
         "revoked_at": credential.revoked_at,
@@ -192,8 +203,17 @@ fn credential_document(
     if public_keys {
         document["public_key"] = json!(hex_lower(&credential.public_key));
     }
-    if let Some(name) = &credential.satellite {
+    if let Some(name) = credential.satellite() {
         document["satellite"] = json!(name);
+    }
+    if !credential.share_scopes().is_empty() {
+        document["share"] = json!(
+            credential
+                .share_scopes()
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+        );
     }
     document
 }

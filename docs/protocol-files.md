@@ -145,9 +145,10 @@ host. `waiting` and `working` both 0 ends the card.
 
 `SHARE` (command tag `0x59`, `features_ext2.SHARE`) reads, writes, edits,
 moves, lists, removes, and searches files in a folder named in `[share]`.
-The bit is advertised
-only while `[share] enabled` is true. Otherwise the command is
-`UNAVAILABLE`. It is `INPUT` on the server. See [shares](./share.md).
+The bit is advertised by default. `[share] enabled = false` clears it and
+the command is `UNAVAILABLE`. It is the owner socket only, on the server's
+existing endpoint. A hub with no `[[share.entries]]` lists nothing and
+does not create a store. See [shares](./share.md).
 
 The body is JSON, at most 1 MiB. Operations are `read`, `write`, `edit`,
 `ls`, `rm`, `mv`, and `grep`. A write carries at most 64 KiB of `data`.

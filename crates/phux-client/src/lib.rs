@@ -109,6 +109,8 @@ pub mod upgrade;
 pub mod upload;
 // Headless downloads over one connection, the inverse of `upload`.
 pub mod download;
+// `phux cp`: stream `GET_FILE` into `PUT_FILE` between two hosts.
+pub mod copy;
 // The scripted server every client-side test speaks to.
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;

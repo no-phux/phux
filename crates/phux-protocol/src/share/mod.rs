@@ -1,16 +1,25 @@
-//! `SHARE` (command tag `0x59`), behind `features_ext2.SHARE`.
+//! `SHARE` (command tag `0x59`), behind `features_ext2.SHARE`, and the
+//! folder-scoped share grant.
 //!
 //! One command carries a JSON [`ShareRequest`]. The server answers a JSON
 //! [`ShareAnswer`] in [`CommandValue::Json`](crate::wire::frame::CommandValue::Json).
-//! The bit is advertised only while `[share] enabled` is true. Paths are
+//! The bit is advertised unless `[share] enabled` is false. Paths are
 //! share-relative [`SharePath`](path::SharePath)s.
+//!
+//! A [`ShareScope`] names one share folder and nothing else. It is not a
+//! terminal scope, and this module has no conversion into one.
 
 pub mod path;
 mod request;
+mod scope;
 
 pub use request::{
     GrepHit, MAX_GREP_CONTEXT, MAX_GREP_MATCHES, MAX_GREP_OUTPUT, MAX_SHARE_DATA, MAX_SHARE_FILE,
     MAX_SHARE_LIST, MAX_SHARE_REQUEST_BYTES, ShareAnswer, ShareCode, ShareEntry, ShareRequest,
+};
+pub use scope::{
+    MAX_SHARE_NAME_BYTES, MAX_SHARE_PREFIX_BYTES, ShareAccess, ShareError, ShareGrammarError,
+    ShareName, ShareScope,
 };
 
 /// Encode a request. These records serialize.

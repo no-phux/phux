@@ -67,6 +67,10 @@ struct TicketRecord {
     /// a device ticket.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     satellite: Option<String>,
+    /// Share-grant grammar a share ticket enrolls. Empty for a device or
+    /// satellite ticket, so a store that predates share grants still loads.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    share: Vec<String>,
 }
 
 /// A freshly minted ticket. The secret is shown once and never stored.
@@ -100,6 +104,8 @@ pub struct Redeemed {
     pub credential_expires_at: i64,
     /// The satellite it enrolls, for a satellite ticket.
     pub satellite: Option<String>,
+    /// The share grants it enrolls, for a share ticket.
+    pub share: Vec<String>,
 }
 
 /// The tickets store beside the registry at `registry`.
@@ -120,7 +126,14 @@ pub fn mint_ticket(
     ticket_seconds: i64,
 ) -> Result<MintedTicket, WorkloadError> {
     validate_scopes(&scopes)?;
-    mint(path, scopes, None, credential_seconds, ticket_seconds)
+    mint(
+        path,
+        scopes,
+        None,
+        Vec::new(),
+        credential_seconds,
+        ticket_seconds,
+    )
 }
 
 /// Mint a ticket that enrolls satellite `name` (ADR-0182) into the store at
@@ -140,6 +153,41 @@ pub fn mint_satellite_ticket(
         path,
         Vec::new(),
         Some(name.to_owned()),
+        Vec::new(),
+        credential_seconds,
+        ticket_seconds,
+    )
+}
+
+/// Mint a ticket that enrolls the share grants `grants`.
+///
+/// The credential expires `credential_seconds` after redemption, at most
+/// twelve hours, and is a share credential rather than a terminal or
+/// satellite one.
+///
+/// # Errors
+///
+/// An invalid grant, a lifetime outside 1 second..=12 hours, or a store failure.
+pub fn mint_share_ticket(
+    path: &Path,
+    grants: Vec<String>,
+    credential_seconds: i64,
+    ticket_seconds: i64,
+) -> Result<MintedTicket, WorkloadError> {
+    if !(1..=super::MAX_SHARE_TTL_SECONDS).contains(&credential_seconds) {
+        return Err(WorkloadError::InvalidShareExpiry);
+    }
+    // The grammar is checked against an expiry inside the window. Redemption
+    // mints the real expiry; this only refuses a grant the registry would.
+    let expires_at = Timestamp::now()
+        .as_second()
+        .saturating_add(credential_seconds);
+    super::validate::share_scopes(&grants, Some(expires_at))?;
+    mint(
+        path,
+        Vec::new(),
+        None,
+        grants,
         credential_seconds,
         ticket_seconds,
     )
@@ -149,6 +197,7 @@ fn mint(
     path: &Path,
     scopes: Vec<String>,
     satellite: Option<String>,
+    share: Vec<String>,
     credential_seconds: i64,
     ticket_seconds: i64,
 ) -> Result<MintedTicket, WorkloadError> {
@@ -172,6 +221,7 @@ fn mint(
         used_at: None,
         revoked_at: None,
         satellite,
+        share,
     };
     let minted = MintedTicket {
         id: record.id.clone(),
@@ -232,6 +282,7 @@ pub fn redeem_ticket(path: &Path, secret: &[u8]) -> Result<Redeemed, WorkloadErr
             scopes: ticket.scopes.clone(),
             credential_expires_at: now.saturating_add(ticket.credential_seconds),
             satellite: ticket.satellite.clone(),
+            share: ticket.share.clone(),
         };
         commit(path, &file, held)?;
         Ok(redeemed)
@@ -308,7 +359,19 @@ pub fn enroll_with_ticket(
         .issued_chain_pem()
         .ok_or(WorkloadError::MalformedAuthority("a CSR issued no chain"))?
         .to_owned();
-    let registered = if let Some(name) = &redeemed.satellite {
+    let registered = if !redeemed.share.is_empty() {
+        if redeemed.satellite.is_some() {
+            return Err(WorkloadError::Malformed(
+                "a share ticket is not a satellite ticket".to_owned(),
+            ));
+        }
+        super::WorkloadRegistry::register_share(
+            &paths.registry,
+            prepared.public_key(),
+            &redeemed.share,
+            redeemed.credential_expires_at,
+        )?
+    } else if let Some(name) = &redeemed.satellite {
         // The ticket names the role: a satellite credential, admitted only on
         // the satellite ALPN (ADR-0182).
         super::WorkloadRegistry::register_satellite(
