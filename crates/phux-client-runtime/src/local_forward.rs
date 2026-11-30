@@ -152,6 +152,10 @@ pub struct LocalForwards {
     report: Report,
     handle: tokio::runtime::Handle,
     running: Mutex<Vec<Running>>,
+    /// The connection the events handed to [`Self::handle_event`] come
+    /// from: a stop queued before a reconnect still names that connection's
+    /// listener.
+    event_epoch: std::sync::atomic::AtomicU64,
     stop: Option<oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -174,6 +178,9 @@ struct Running {
     closed: mpsc::Receiver<()>,
     /// Its registration on the server.
     announced: Arc<Mutex<Announced>>,
+    /// The forwards' runtime, where a registration still being answered is
+    /// withdrawn once it is.
+    handle: tokio::runtime::Handle,
 }
 
 impl Drop for Running {
@@ -181,7 +188,7 @@ impl Drop for Running {
         self.accepting.abort();
         // Wakes when the sender drops, which is after the listeners do.
         let _ = self.closed.recv_timeout(STOP_DEADLINE);
-        announce::withdraw(&self.carrier.client, &self.announced);
+        announce::withdraw(&self.carrier.client, &self.handle, &self.announced);
     }
 }
 
@@ -204,11 +211,13 @@ impl LocalForwards {
                 // as the runtime drops their tasks on the way out.
                 let _ = runtime.block_on(stopped);
             })?;
+        let event_epoch = std::sync::atomic::AtomicU64::new(client.connection_epoch());
         Ok(Self {
             client,
             report,
             handle,
             running: Mutex::new(Vec::new()),
+            event_epoch,
             stop: Some(stop),
             thread: Some(thread),
         })
@@ -341,6 +350,7 @@ impl LocalForwards {
             accepting,
             closed,
             announced: Arc::default(),
+            handle: self.handle.clone(),
         })
     }
 }

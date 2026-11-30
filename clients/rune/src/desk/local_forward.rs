@@ -168,17 +168,17 @@ impl Desk {
         let Some(running) = &self.connection.forwards.running else {
             return false;
         };
-        let Some(stopped) = running.handle_event(event) else {
-            return false;
-        };
-        let words = format!(
-            "Another client stopped forwarding localhost:{} → {}:{}",
-            stopped.local.port(),
-            self.machines.label(),
-            stopped.remote.port
-        );
-        self.say(NoticeKind::Info, words);
-        true
+        let stopped = running.handle_event(event);
+        let machine = self.machines.label().to_owned();
+        for forward in &stopped {
+            let words = format!(
+                "Another client stopped forwarding localhost:{} → {machine}:{}",
+                forward.local.port(),
+                forward.remote.port
+            );
+            self.say(NoticeKind::Info, words);
+        }
+        !stopped.is_empty()
     }
 
     /// Stop the forward on `local`, or every one.

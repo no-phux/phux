@@ -66,6 +66,28 @@ fn refused_through(local: u16) {
     let _ = stream.read(&mut [0; 1]);
 }
 
+/// Wait until `server` lists the forward listening on `local` here: its
+/// `FORWARD_ANNOUNCE` was answered, so that reply's wake is behind us.
+fn registered(server: &QuicServer, local: u16) {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let socket = server.dir.path().join("phux.sock");
+    let observer = phux_client_runtime::Runtime::connect(
+        phux_client_runtime::Target::uds(&socket),
+        phux_client_runtime::ClientOptions::default(),
+    )
+    .unwrap();
+    eventually("the forward registered on the server", || {
+        observer.status() == phux_client_runtime::control::Status::Attached
+            && rt
+                .block_on(phux_client_runtime::control::forward::list(&observer))
+                .is_ok_and(|listed| listed.iter().any(|l| l.spec.listen_port == local))
+    });
+    observer.close();
+}
+
 fn held(remote: &RemoteClient) -> usize {
     remote.forwarding.held()
 }
@@ -265,9 +287,11 @@ impl WireListener for Drainer {
 #[test]
 fn a_held_failure_wakes_a_listener_that_does_not_drain_it_a_bounded_number_of_times() {
     let drainer = Arc::new(Drainer::default());
-    let (_server, remote) = attached(drainer.clone());
+    let (server, remote) = attached(drainer.clone());
     drainer.remote.set(Arc::downgrade(&remote)).unwrap();
     let (quiet, silent) = stopped_dev_server(&remote);
+    // The forward's registration is answered first: its reply wakes too.
+    registered(&server, quiet);
     let _ = remote.take_publication();
     let before = drainer.wakes.load(Ordering::SeqCst);
     refused_through(quiet);
