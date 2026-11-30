@@ -20,6 +20,7 @@ from visual_acp import (
     EXPORTER as ACP_FORM_EXPORTER, ASK_OWNER_EXPORTER, ask_owner_inventory, form_inventory,
 )
 from visual_motion import MOTION_FRAMES, MOTION_STEMS, motion_frames, pane_motion_inventory
+from visual_machines import machine_colour_inventory, machine_retry_inventory
 from visual_navigation import navigation_exporter, navigation_inventory
 from visual_palette import EXPORTER as PALETTE_EXPORTER, palette_inventory
 from visual_themes import theme_inventory
@@ -220,21 +221,8 @@ def settings_inventory():
              THEMES, ("standard", "ax5"), ("text-bigger", "interface-bigger"))
     })
     cases.update(theme_inventory(THEMES))
-    cases.update(machine_colour_inventory())
-    return cases
-
-
-def machine_colour_inventory():
-    desktop = (("desktop", 1100, 720, 1), ("desktop-min", 640, 360, 1))
-    phone = (("phone", 393, 852, 1), ("small", 320, 568, 1),
-             ("phone", 393, 852, 2), ("small", 320, 568, 2))
-    cases = {}
-    for form, width, height, scale in (*desktop, *phone):
-        states = ("ordinary",) if form.startswith("desktop") else (
-            "ordinary", "large", "keyboard", "large-keyboard")
-        for state, theme, focus in product(states, THEMES, ("", "-focused")):
-            name = f"settings/machine-colour-{form}-{state}-{theme}-{scale}x{focus}.png"
-            cases[name] = (width, height, scale)
+    cases.update(machine_colour_inventory(THEMES))
+    cases.update(machine_retry_inventory(THEMES))
     return cases
 
 
@@ -271,6 +259,8 @@ def exporter_for(family, stem):
     if family == "settings":
         if stem.startswith("machine-colour-"):
             return "machine_colour_visual_review_frames"
+        if stem.startswith("machine-retry-"):
+            return "machine_retry_visual_review_frames"
         if stem.startswith("size-"):
             return "settings_size_visual_review_frames"
         if stem.startswith("theme-"):
