@@ -7734,6 +7734,8 @@ Usage: phux share [--json] <SUBCOMMAND>
 Commands:
   grant   Mint a folder-scoped share grant
   grants  List share grants
+  pull    Copy files from a share onto this machine
+  push    Copy files from this machine onto a share
   revoke  Revoke a share grant
   help    Print this message or the help of the given subcommand(s)
 
@@ -7766,8 +7768,9 @@ Flags:
       --access <ACCESS>  `ro` or `rw`.
                          [possible values: ro, rw]
       --ttl <DURATION>   Lifetime. `Nh`, `Nm`, `Ns`, or a number of seconds.
-                         Default 1h, maximum 12h.
-                         (default: 1h)
+                         Omitted, the grant lasts
+                         [`DEFAULT_SHARE_TTL_SECONDS`](phux_server::workload::DEFAULT_SHARE_TTL_SECONDS).
+                         The maximum is 12h.
       --no-expiry        Refused. A share grant always expires.
       --ticket           Print a single-use enrollment ticket instead of reading
                          a key.
@@ -7788,6 +7791,53 @@ Global flags:
 List share grants
 
 Usage: phux share grants
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share pull`
+
+```text
+Copy files from a share onto this machine
+
+Every name is checked with
+[`SharePath::parse`](phux_protocol::share::SharePath::parse) before it is placed
+under DEST. The folder store is not in this build, so an authorized copy returns
+`not_yet_available` (S04).
+
+Usage: phux share pull <NAME[/PREFIX]> <DEST>
+
+Arguments:
+  <NAME[/PREFIX]>  `NAME` or `NAME/prefix`.
+  <DEST>           Directory to write into.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share push`
+
+```text
+Copy files from this machine onto a share
+
+A stale revision writes a conflict copy beside the file. The folder store is not
+in this build, so the transfer returns `not_yet_available` (S04) and does not
+pretend the push landed.
+
+Usage: phux share push <SOURCE> <NAME[/PREFIX]>
+
+Arguments:
+  <SOURCE>         Local file or directory.
+  <NAME[/PREFIX]>  `NAME` or `NAME/prefix`.
 
 Flags:
   -h, --help           Print help

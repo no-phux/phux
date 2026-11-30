@@ -137,6 +137,8 @@ impl std::fmt::Debug for ShareConfigReader {
 enum Decision {
     /// The re-check passed. The commit is recorded.
     Commit,
+    /// Authorized, and the store for this op is not in this build.
+    Pending,
     /// The credential or the full-join marker is no longer live.
     Refused,
     /// The principal is live and may not write this path.
@@ -421,7 +423,15 @@ fn answer(
     let response = match request.op.as_str() {
         "ping" => ping(registry, principal, &door.view()),
         "ls" => ls(registry, principal, &door.view()),
+        // TODO(S04): read and write call the share store. Until that crate
+        // is wired, an authorized call is not_yet_available, never a success.
+        "read" => pending(registry, principal, door, &request, false, "S04"),
         "write" => write(registry, principal, door, request.share, request.path),
+        // TODO(S05): edit is a mutation; grep is a read.
+        "edit" => pending(registry, principal, door, &request, true, "S05"),
+        "grep" => pending(registry, principal, door, &request, false, "S05"),
+        // TODO(S06): changes.
+        "changes" => pending(registry, principal, door, &request, false, "S06"),
         _ => Response::bad("bad request"),
     };
     reply(&response)
@@ -479,22 +489,53 @@ fn write(
             return Decision::Missing;
         }
         if allows(&grants, &share, &path, true) {
-            Decision::Commit
+            // TODO(S04): audit the actor when the store commits. Do not
+            // count a commit that did not happen.
+            Decision::Pending
         } else {
             Decision::Denied
         }
     });
     match decision {
-        Decision::Commit => Response {
-            ok: true,
-            op: Some("write"),
-            shares: None,
-            committed: Some(true),
-            error: None,
-        },
+        Decision::Commit | Decision::Pending => Response::bad("not_yet_available"),
         Decision::Refused => Response::bad("commit refused"),
-        Decision::Denied => Response::bad("unauthorized"),
+        Decision::Denied => Response::bad("forbidden"),
         Decision::Missing => Response::bad("not found"),
+    }
+}
+
+/// An authorized read-shaped call whose store op is not on this branch.
+fn pending(
+    registry: &ReloadingWorkloadRegistry,
+    principal: &Principal,
+    door: &ShareDoor,
+    request: &Request,
+    write: bool,
+    _slice: &str,
+) -> Response {
+    let Some(share) = request
+        .share
+        .clone()
+        .filter(|share| valid_share_name(share))
+    else {
+        return Response::bad("bad request");
+    };
+    let path = request.path.clone().unwrap_or_default();
+    if probe_scope(&share, &path).is_err() {
+        return Response::bad("bad request");
+    }
+    let view = door.view();
+    if !share_is_active(registry, principal, &view) {
+        return Response::bad("unauthorized");
+    }
+    let grants = authority(registry, principal, &view);
+    if grants.iter().all(|grant| grant.share != share) {
+        return Response::bad("not found");
+    }
+    if allows(&grants, &share, &path, write) {
+        Response::bad("not_yet_available")
+    } else {
+        Response::bad("forbidden")
     }
 }
 
