@@ -25,8 +25,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use phux_config::{JoinedAccess, SatelliteConfigEntry, ShareConfigEntry, UplinkLink};
-use phux_protocol::share::{ShareAccess, ShareScope};
+use phux_config::{SatelliteConfigEntry, ShareConfigEntry, UplinkLink};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use tracing::{debug, info, warn};
@@ -326,101 +325,11 @@ fn authority(
     }
 }
 
-fn share_grants(
-    registry: &ReloadingWorkloadRegistry,
-    id: &str,
-    view: &ShareView,
-) -> Vec<Effective> {
-    let snapshot = registry.current();
-    let Some(credential) = snapshot.lookup_share(id) else {
-        return Vec::new();
-    };
-    let now = jiff::Timestamp::now().as_second();
-    credential
-        .share_scopes()
-        .iter()
-        .filter(|scope| scope.is_current_at(now) && folder_configured(view, scope.share.as_str()))
-        .map(|scope| Effective {
-            share: scope.share.as_str().to_owned(),
-            prefix: scope.prefix.as_str().to_owned(),
-            write: scope.access == ShareAccess::ReadWrite,
-        })
-        .collect()
-}
+#[path = "share_access.rs"]
+mod access;
 
-/// Implicit access for one full-joined machine. Not owner-equivalent: the
-/// folder list is the whole authority, `joined` narrows it, and `exclude`
-/// drops a named machine. The first entry for a name wins.
-fn implicit_grants(name: &str, folders: &[ShareConfigEntry]) -> Vec<Effective> {
-    let mut seen = BTreeSet::new();
-    let mut grants = Vec::new();
-    for folder in folders {
-        if !seen.insert(folder.name.clone()) || !valid_share_name(&folder.name) {
-            continue;
-        }
-        if folder.exclude.iter().any(|excluded| excluded == name) {
-            continue;
-        }
-        let Some(write) = (match folder.joined {
-            JoinedAccess::Rw => Some(true),
-            JoinedAccess::Ro => Some(false),
-            JoinedAccess::None => None,
-        }) else {
-            continue;
-        };
-        grants.push(Effective {
-            share: folder.name.clone(),
-            prefix: String::new(),
-            write,
-        });
-    }
-    grants
-}
+use access::{allows, implicit_grants, probe_scope, share_grants, valid_share_name};
 
-fn folder_configured(view: &ShareView, name: &str) -> bool {
-    view.folders.iter().any(|folder| folder.name == name)
-}
-
-fn valid_share_name(name: &str) -> bool {
-    ShareScope::from_target(ShareAccess::Read, name).is_ok()
-}
-
-fn allows(grants: &[Effective], share: &str, path: &str, write: bool) -> bool {
-    let Ok(probe) = probe_scope(share, path) else {
-        return false;
-    };
-    grants.iter().any(|grant| {
-        (!write || grant.write)
-            && grant.share == share
-            && grant_scope(grant).is_some_and(|scope| scope.covers(&probe.prefix))
-    })
-}
-
-fn probe_scope(share: &str, path: &str) -> Result<ShareScope, ()> {
-    let target = if path.is_empty() {
-        share.to_owned()
-    } else {
-        format!("{share}/{path}")
-    };
-    ShareScope::from_target(ShareAccess::Read, &target).map_err(|_| ())
-}
-
-fn grant_scope(grant: &Effective) -> Option<ShareScope> {
-    let target = if grant.prefix.is_empty() {
-        grant.share.clone()
-    } else {
-        format!("{}/{}", grant.share, grant.prefix)
-    };
-    let access = if grant.write {
-        ShareAccess::ReadWrite
-    } else {
-        ShareAccess::Read
-    };
-    ShareScope::from_target(access, &target).ok()
-}
-
-/// Close `connection` once the credential is revoked or expired, or the
-/// full-join marker is gone.
 async fn watch(
     connection: quinn::Connection,
     registry: Arc<ReloadingWorkloadRegistry>,
@@ -642,93 +551,5 @@ fn reply(response: &Response) -> String {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-mod tests {
-    use super::*;
-
-    fn folder(name: &str, joined: JoinedAccess, exclude: &[&str]) -> ShareConfigEntry {
-        ShareConfigEntry {
-            name: name.to_owned(),
-            joined,
-            exclude: exclude.iter().map(|name| (*name).to_owned()).collect(),
-        }
-    }
-
-    #[test]
-    fn implicit_grant_follows_joined_and_exclude_and_ignores_a_missing_marker() {
-        let folders = vec![
-            folder("notes", JoinedAccess::Rw, &[]),
-            folder("notes", JoinedAccess::Ro, &[]),
-            folder("album", JoinedAccess::Ro, &["sandbox"]),
-            folder("secret", JoinedAccess::None, &[]),
-            folder("Bad", JoinedAccess::Rw, &[]),
-        ];
-        let grants = implicit_grants("box", &folders);
-        assert_eq!(
-            grants,
-            vec![
-                Effective {
-                    share: "notes".to_owned(),
-                    prefix: String::new(),
-                    write: true,
-                },
-                Effective {
-                    share: "album".to_owned(),
-                    prefix: String::new(),
-                    write: false,
-                },
-            ]
-        );
-        assert!(
-            implicit_grants("sandbox", &folders)
-                .iter()
-                .all(|grant| grant.share != "album"),
-            "an excluded machine does not receive that folder"
-        );
-        let unmarked = ShareView::unreadable();
-        assert!(unmarked.full.is_none());
-        let marked = ShareView::from_config(&folders, &[]);
-        assert_eq!(marked.full.as_ref().map(BTreeSet::len), Some(0));
-    }
-
-    #[test]
-    fn a_revocation_under_the_share_lock_refuses_the_commit() {
-        let door = ShareDoor::default();
-        door.set_snapshot(ShareView {
-            folders: vec![folder("notes", JoinedAccess::Rw, &[])],
-            full: Some(BTreeSet::from(["box".to_owned()])),
-        });
-        let mut live = true;
-        let first = door.decide(|_| {
-            if live {
-                Decision::Commit
-            } else {
-                Decision::Refused
-            }
-        });
-        assert_eq!(first, Decision::Commit);
-        assert_eq!(*door.inner.commits.lock().unwrap(), 1);
-        live = false;
-        let second = door.decide(|_| {
-            if live {
-                Decision::Commit
-            } else {
-                Decision::Refused
-            }
-        });
-        assert_eq!(second, Decision::Refused);
-        assert_eq!(
-            *door.inner.commits.lock().unwrap(),
-            1,
-            "a refused re-check does not commit"
-        );
-    }
-
-    #[test]
-    fn an_unreadable_marker_source_grants_no_full_join() {
-        let door = ShareDoor::default();
-        door.set_config_reader(|| Err("config unreadable".to_owned()));
-        let view = door.view();
-        assert!(view.full.is_none());
-        assert!(view.folders.is_empty());
-    }
-}
+#[path = "share_tests.rs"]
+mod tests;
