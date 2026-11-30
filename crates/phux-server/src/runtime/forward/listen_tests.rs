@@ -36,8 +36,12 @@ fn spec(listen_host: &str) -> ForwardSpec {
     }
 }
 
-fn listening(ctx: &CommandContext, forwards: &Forwards, listen_host: &str) -> ForwardListener {
-    match listen(ctx, forwards, spec(listen_host)) {
+async fn listening(
+    ctx: &CommandContext,
+    forwards: &Forwards,
+    listen_host: &str,
+) -> ForwardListener {
+    match listen(ctx, forwards, spec(listen_host)).await {
         CommandResult::OkWith(CommandValue::ForwardListener(listener)) => *listener,
         other => panic!("listen failed: {other:?}"),
     }
@@ -94,7 +98,7 @@ async fn an_accepted_connection_is_a_forward_the_listening_client_pumps() {
         let state = SharedState::new();
         let (ctx, mut events) = client(&state, 1);
         let forwards = Forwards::default();
-        let listener = listening(&ctx, &forwards, "127.0.0.1");
+        let listener = listening(&ctx, &forwards, "127.0.0.1").await;
         assert_eq!(listener.direction, ForwardDirection::Remote);
         assert_eq!(listener.spec.listen_host, "127.0.0.1");
         assert_ne!(
@@ -130,7 +134,7 @@ async fn localhost_listens_on_both_loopback_families_when_it_can() {
         let state = SharedState::new();
         let (ctx, mut events) = client(&state, 1);
         let forwards = Forwards::default();
-        let listener = listening(&ctx, &forwards, "localhost");
+        let listener = listening(&ctx, &forwards, "localhost").await;
         let _v4 = connect(&listener).await;
         accepted(&mut events).await;
         // Where this host has IPv6 the listener says `localhost` and takes
@@ -153,7 +157,7 @@ async fn a_server_listener_binds_only_loopback_and_needs_a_target() {
         let (ctx, _events) = client(&state, 1);
         let forwards = Forwards::default();
         for host in ["0.0.0.0", "::", "example.com", "10.0.0.5", ""] {
-            let refused = listen(&ctx, &forwards, spec(host));
+            let refused = listen(&ctx, &forwards, spec(host)).await;
             assert_eq!(code(&refused), ErrorCode::PermissionDenied, "{host:?}");
         }
         let no_target = ForwardSpec {
@@ -161,7 +165,7 @@ async fn a_server_listener_binds_only_loopback_and_needs_a_target() {
             ..spec("127.0.0.1")
         };
         assert_eq!(
-            code(&listen(&ctx, &forwards, no_target)),
+            code(&listen(&ctx, &forwards, no_target).await),
             ErrorCode::InvalidCommand
         );
         // A port someone else holds is unavailable, and nothing registers.
@@ -170,7 +174,10 @@ async fn a_server_listener_binds_only_loopback_and_needs_a_target() {
             listen_port: taken.local_addr().unwrap().port(),
             ..spec("127.0.0.1")
         };
-        assert_eq!(code(&listen(&ctx, &forwards, busy)), ErrorCode::Unavailable);
+        assert_eq!(
+            code(&listen(&ctx, &forwards, busy).await),
+            ErrorCode::Unavailable
+        );
         assert!(registered(&state).is_empty());
     })
     .await;
@@ -183,7 +190,7 @@ async fn a_stopped_listener_accepts_nothing_new_and_its_open_forwards_go_on() {
         let (ctx, mut events) = client(&state, 1);
         let (other, _other_events) = client(&state, 2);
         let forwards = Forwards::default();
-        let listener = listening(&ctx, &forwards, "127.0.0.1");
+        let listener = listening(&ctx, &forwards, "127.0.0.1").await;
         let mut peer = connect(&listener).await;
         let (_, id) = accepted(&mut events).await;
 
@@ -217,7 +224,7 @@ async fn a_connection_holding_every_forward_closes_what_it_accepts() {
         let held: Vec<_> = (0..MAX_FORWARDS)
             .map(|_| forwards.reserve("held".to_owned()).unwrap())
             .collect();
-        let listener = listening(&ctx, &forwards, "127.0.0.1");
+        let listener = listening(&ctx, &forwards, "127.0.0.1").await;
         let mut peer = connect(&listener).await;
         // Closed at once: the peer reads the end, and the client hears
         // nothing of it.
@@ -236,7 +243,7 @@ async fn an_ending_connection_takes_its_listeners_and_their_sockets_with_it() {
         let state = SharedState::new();
         let (ctx, mut events) = client(&state, 1);
         let forwards = Forwards::default();
-        let listener = listening(&ctx, &forwards, "127.0.0.1");
+        let listener = listening(&ctx, &forwards, "127.0.0.1").await;
         let mut peer = connect(&listener).await;
         accepted(&mut events).await;
 
@@ -265,7 +272,7 @@ async fn a_stop_with_a_full_mailbox_frees_the_port_and_closes_the_waiting_connec
         let ctx = CommandContext::for_test(&state, ClientId(1), &out_tx);
         let (other, _other_events) = client(&state, 2);
         let forwards = Forwards::default();
-        let listener = listening(&ctx, &forwards, "127.0.0.1");
+        let listener = listening(&ctx, &forwards, "127.0.0.1").await;
         out_tx.try_send(Outbound::Frame(FrameKind::Detach)).unwrap();
         let mut peer = connect(&listener).await;
         // The accept task took the connection and now waits for room.
@@ -308,7 +315,7 @@ async fn a_server_listener_never_stacks_on_another_programs_port() {
             ..spec("127.0.0.1")
         };
         assert_eq!(
-            code(&listen(&ctx, &forwards, taken)),
+            code(&listen(&ctx, &forwards, taken).await),
             ErrorCode::Unavailable
         );
     })

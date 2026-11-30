@@ -122,6 +122,41 @@ async fn a_stop_notice_waits_for_room_in_a_full_mailbox() {
         .await;
 }
 
+/// However many listeners an owner loses while its mailbox is full, it has
+/// one delivery waiting, and hears of each in order once there is room.
+#[tokio::test]
+async fn stop_notices_to_one_owner_queue_behind_one_delivery() {
+    tokio::task::LocalSet::new()
+        .run_until(async {
+            let state = SharedState::new();
+            let (out_tx, mut owner_events) = mpsc::channel(1);
+            let owner = CommandContext::for_test(&state, ClientId(1), &out_tx);
+            let (other, _) = client(&state, 2, "c");
+            let ids: Vec<u64> = (1..=3).map(|port| announced(&owner, port).id).collect();
+            out_tx.try_send(Outbound::Frame(FrameKind::Detach)).unwrap();
+            for id in &ids {
+                assert_eq!(stop(&other, *id), CommandResult::Ok);
+            }
+            assert_eq!(super::owed_owners(&state), 1);
+            assert!(matches!(
+                owner_events.recv().await,
+                Some(Outbound::Frame(FrameKind::Detach))
+            ));
+            for id in &ids {
+                match owner_events.recv().await {
+                    Some(Outbound::Frame(FrameKind::Event {
+                        event: AgentEvent::ForwardStopped { listener },
+                        ..
+                    })) => assert_eq!(listener, *id),
+                    other => panic!("expected forward_stopped, got {other:?}"),
+                }
+            }
+            tokio::task::yield_now().await;
+            assert_eq!(super::owed_owners(&state), 0, "nothing is owed any more");
+        })
+        .await;
+}
+
 async fn stopping_tells_the_owner() {
     let state = SharedState::new();
     let (owner, mut owner_events) = client(&state, 1, "phux-forward");

@@ -8,7 +8,7 @@
 //! into; a client's own listener (`-L`) is only a record. Ids are never
 //! reused within a server process.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 
 use phux_protocol::forward::{
@@ -90,6 +90,9 @@ pub(super) struct Ended {
 pub(crate) struct Registry {
     listeners: BTreeMap<u64, Entry>,
     last_id: u64,
+    /// The `forward_stopped` notices each owner is still owed, oldest
+    /// first, while its one delivery task waits for room in its mailbox.
+    owed: HashMap<ClientId, VecDeque<u64>>,
 }
 
 impl Registry {
@@ -154,6 +157,7 @@ impl Registry {
     fn stop(&mut self, id: u64) -> Option<(Ended, Notice)> {
         let entry = self.listeners.remove(&id)?;
         let notice = Notice {
+            owner: entry.client,
             listener: id,
             out_tx: entry.out_tx.clone(),
             token: entry.token.clone(),
@@ -164,6 +168,7 @@ impl Registry {
     /// `client`'s connection ended: every listener it registered goes,
     /// without an event.
     fn withdraw(&mut self, client: ClientId) -> Vec<Ended> {
+        self.owed.remove(&client);
         self.listeners
             .extract_if(.., |_, entry| entry.client == client)
             .map(|(id, entry)| entry.end(id))
@@ -174,29 +179,54 @@ impl Registry {
 /// A `forward_stopped` owed to a listener's owner.
 #[derive(Debug)]
 pub(super) struct Notice {
+    owner: ClientId,
     listener: u64,
     out_tx: mpsc::Sender<Outbound>,
     token: CancellationToken,
 }
 
 impl Notice {
-    /// Deliver it: it waits for room in the owner's mailbox, so a lagging
-    /// owner still learns its listener ended, and gives up only when the
-    /// owner's connection ends, which takes every listener with it anyway.
-    /// One per stopped listener, so at most the registry's bound wait.
-    fn deliver(self) {
-        let stopped = Outbound::Frame(FrameKind::Event {
-            terminal: None,
-            event: AgentEvent::ForwardStopped {
-                listener: self.listener,
-            },
-            stamp: None,
+    /// Owe it to its owner. An owner has one delivery task at a time, which
+    /// sends what it is owed in order, each waiting for room in the owner's
+    /// mailbox, so a lagging owner still learns its listeners ended; it
+    /// gives up when the owner's connection ends, which takes every listener
+    /// with it anyway. What is owed is bounded by the owner's listeners.
+    fn deliver(self, state: &SharedState) {
+        if self.token.is_cancelled() {
+            return;
+        }
+        let first = state.with_mut(|s| {
+            let owed = s.forward_registry_mut().owed.entry(self.owner).or_default();
+            owed.push_back(self.listener);
+            owed.len() == 1
         });
+        if !first {
+            return;
+        }
+        let state = state.clone();
         tokio::task::spawn_local(async move {
-            tokio::select! {
-                biased;
-                () = self.token.cancelled() => {}
-                _ = self.out_tx.send(stopped) => {}
+            let mut next = Some(self.listener);
+            while let Some(listener) = next {
+                let stopped = Outbound::Frame(FrameKind::Event {
+                    terminal: None,
+                    event: AgentEvent::ForwardStopped { listener },
+                    stamp: None,
+                });
+                tokio::select! {
+                    biased;
+                    () = self.token.cancelled() => return,
+                    _ = self.out_tx.send(stopped) => {}
+                }
+                next = state.with_mut(|s| {
+                    let owed = &mut s.forward_registry_mut().owed;
+                    let queue = owed.get_mut(&self.owner)?;
+                    queue.pop_front();
+                    let next = queue.front().copied();
+                    if next.is_none() {
+                        owed.remove(&self.owner);
+                    }
+                    next
+                });
             }
         });
     }
@@ -281,7 +311,7 @@ pub(super) fn stop(ctx: &CommandContext, id: u64) -> CommandResult {
     let Some((ended, notice)) = ctx.state.with_mut(|s| s.forward_registry_mut().stop(id)) else {
         return CommandResult::error(ErrorCode::NotFound, format!("no forward listener {id}"));
     };
-    notice.deliver();
+    notice.deliver(&ctx.state);
     audit_ended(&ctx.state, ctx.client_id, &ended, "stopped");
     CommandResult::Ok
 }
@@ -332,6 +362,12 @@ fn audit(
         crate::audit::Outcome::Allowed,
         detail,
     );
+}
+
+/// How many owners are owed a notice now.
+#[cfg(test)]
+pub(super) fn owed_owners(state: &SharedState) -> usize {
+    state.with(|s| s.forward_registry().owed.len())
 }
 
 #[cfg(test)]
