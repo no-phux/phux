@@ -255,8 +255,9 @@ as before), or a refusal to show. `list_forwards`, `stop_forward`, and
 `stop_all_forwards` manage the running ones, `take_forward_failures` drains
 what they could not carry after each wake, and `stop_connection` stops them
 all. `port_offer` names the other ports a forwarded link's pane serves, each
-once, with the offer in words, and `forward_port` forwards one on its own
-number. Which links forward, which port they take, what is offered, and
+once, with the offer in words; `offerable_ports` is every such port the pane
+serves now, offered before or not, for a list like the palette's; and
+`forward_port` forwards one on its own number. Which links forward, which port they take, what is offered, and
 every message are `phux_client_runtime::local_forward`'s `open` and `ports`,
 shared with Rune. A forward
 lives in the app's process, so the app keeps itself running while one is in

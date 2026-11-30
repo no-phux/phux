@@ -179,3 +179,53 @@ fn a_second_port_the_pane_serves_is_offered_once_and_forwarded_on_its_number() {
     assert_eq!(remote.port_offer(terminal), None);
     remote.stop_connection();
 }
+
+#[test]
+fn the_offerable_ports_follow_what_the_pane_serves_after_the_tip() {
+    use phux_protocol::caps::{ServerFeatureExt, ServerFeatureExtSet};
+
+    let remote = super::super::test_support::remote_greeted(
+        &[(1, Vec::new())],
+        ServerFeatureExtSet::with(&[ServerFeatureExt::ForwardTcp]),
+    );
+    let terminal = "local:1".to_owned();
+    assert!(
+        remote.offerable_ports(terminal.clone()).is_empty(),
+        "no forward"
+    );
+    assert!(remote.offerable_ports("nonsense".into()).is_empty());
+
+    let (page, page_held) = reserved();
+    let (api, api_held) = reserved();
+    drop(page_held);
+    let opened = remote.open_link(terminal.clone(), format!("http://localhost:{page}/"));
+    assert!(matches!(opened, WireLinkOpening::Open { .. }), "{opened:?}");
+    listens(&remote, &[("127.0.0.1", page), ("0.0.0.0", api)]);
+    assert_eq!(remote.port_offer(terminal.clone()).unwrap().ports, [api]);
+    assert_eq!(
+        remote.offerable_ports(terminal.clone()),
+        [api],
+        "still offerable"
+    );
+
+    // A restarted API server: gone from the list, then back, though the tip
+    // that named it is not shown again.
+    listens(&remote, &[("127.0.0.1", page)]);
+    assert!(remote.offerable_ports(terminal.clone()).is_empty());
+    listens(&remote, &[("127.0.0.1", page), ("0.0.0.0", api)]);
+    assert_eq!(remote.offerable_ports(terminal.clone()), [api]);
+    assert_eq!(remote.port_offer(terminal.clone()), None);
+
+    drop(api_held);
+    assert_eq!(
+        remote.forward_port(terminal.clone(), api),
+        WirePortForward::Forwarded { local_port: api }
+    );
+    assert!(
+        remote.offerable_ports(terminal.clone()).is_empty(),
+        "reached"
+    );
+    remote.stop_all_forwards();
+    assert!(remote.offerable_ports(terminal).is_empty(), "unfollowed");
+    remote.stop_connection();
+}
