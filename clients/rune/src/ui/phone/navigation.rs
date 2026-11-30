@@ -40,7 +40,6 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
     let pull = phone.swipe.pull.filter(|_| desk.phone_page().is_none());
     let page = desk.phone_page().or(pull.map(|_| Page::Sessions))?;
     let p = &super::page_look(desk);
-    let s = &p.space;
     if page == Page::Switcher {
         return Some(layer(desk, switcher::view(desk, top, p), page, top, p));
     }
@@ -49,52 +48,7 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
         Page::Actions => "Terminal actions",
         Page::Switcher => unreachable!(),
     };
-    let heading = text(title)
-        .key("phone-navigation-heading")
-        .font(p.ty.title.semibold())
-        .color(p.roles.text.text.paint())
-        .role("heading")
-        .wrap()
-        .min_w(0.0)
-        .shrink();
-    // Sessions, a drawer, is Done; Terminal actions, a sheet, closes with
-    // the round ✕ every sheet ends its header with.
-    let round = page == Page::Actions || super::native_glass(desk, p);
-    let done = match page {
-        Page::Actions => super::close_button(desk, "phone-navigation-close", "Close", p)
-            .on_press(Desk::close_phone_navigation),
-        _ => done(desk, p),
-    };
-    // The title starts on the cards' edge; the close ends on it, as a bar
-    // button does: the circle itself, or the accent word inside its touch
-    // box.
-    let margin = grid::margin();
-    let header = row()
-        .w_full()
-        .max_w(column_max())
-        .min_h(s.touch_min + s.s2)
-        .pt(if page == Page::Actions { s.s2 } else { 0.0 })
-        .pl(margin)
-        .pr(if round { margin } else { margin - s.s3 })
-        .gap(s.s2);
-    // At the accessibility text sizes the title takes its own line under
-    // Done. Searching borrows that large title's room above the keyboard;
-    // the modal keeps its Sessions name and Done stays in reach.
-    let searching =
-        page == Page::Sessions && desk.phone.as_ref().is_some_and(|phone| phone.query.focused);
-    let header = if p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale {
-        header
-            .flex_wrap()
-            .child(el().grow(1.0))
-            .child(done)
-            .children((!searching).then(|| el().w_full().child(heading)))
-    } else {
-        header
-            .items_center()
-            .child(heading)
-            .child(el().grow(1.0))
-            .child(done)
-    };
+    let header = header(desk, page, title, p);
     let body = match page {
         Page::Sessions => sessions(desk, p),
         Page::Actions => actions(desk, p),
@@ -123,6 +77,61 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
             .on_paste(|_: &mut Desk, _, _| {}),
     };
     Some(layer(desk, sheet, page, top, p))
+}
+
+fn header(desk: &Desk, page: Page, title: &'static str, p: &Look) -> El {
+    if page == Page::Actions {
+        // Like the switcher and bottom sheets, the heading follows the
+        // shared bar-title cap. The actions themselves keep full Dynamic Type.
+        let close = super::close_button(desk, "phone-navigation-close", "Close", p)
+            .on_press(Desk::close_phone_navigation);
+        return super::sheet::header(
+            super::sheet::title(title, p).key("phone-navigation-heading"),
+            [close],
+            p,
+        )
+        .max_w(column_max());
+    }
+    let s = &p.space;
+    let heading = text(title)
+        .key("phone-navigation-heading")
+        .font(p.ty.title.semibold())
+        .color(p.roles.text.text.paint())
+        .role("heading")
+        .wrap()
+        .min_w(0.0)
+        .shrink();
+    let round = super::native_glass(desk, p);
+    let done = done(desk, p);
+    // The title starts on the cards' edge; the close ends on it, as a bar
+    // button does: the circle itself, or the accent word inside its touch
+    // box.
+    let margin = grid::margin();
+    let header = row()
+        .w_full()
+        .max_w(column_max())
+        .min_h(s.touch_min + s.s2)
+        .pl(margin)
+        .pr(if round { margin } else { margin - s.s3 })
+        .gap(s.s2);
+    // At the accessibility text sizes the title takes its own line under
+    // Done. Searching borrows that large title's room above the keyboard;
+    // the modal keeps its Sessions name and Done stays in reach.
+    let searching =
+        page == Page::Sessions && desk.phone.as_ref().is_some_and(|phone| phone.query.focused);
+    if p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale {
+        header
+            .flex_wrap()
+            .child(el().grow(1.0))
+            .child(done)
+            .children((!searching).then(|| el().w_full().child(heading)))
+    } else {
+        header
+            .items_center()
+            .child(heading)
+            .child(el().grow(1.0))
+            .child(done)
+    }
 }
 
 /// Done closes the page: a glass checkmark like the top bar's buttons on

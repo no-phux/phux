@@ -78,10 +78,10 @@ class VisualReview(unittest.TestCase):
         self.inventory.stop()
         self.populate(review.required_inventory())
         manifest = self.produce()
-        self.assertEqual(len(manifest["cases"]), 3321)
+        self.assertEqual(len(manifest["cases"]), 3537)
         self.assertEqual({family: sum(case["family"] == family for case in manifest["cases"])
                           for family in review.FAMILIES},
-                           {"inbox": 404, "settings": 410, "navigation": 2386, "palette": 120,
+                           {"inbox": 404, "settings": 410, "navigation": 2602, "palette": 120,
                           "resources": 1})
         case = next(case for case in manifest["cases"] if case["png"] == self.subject)
         self.assertEqual(case["physical"], [320, 568])

@@ -32,6 +32,7 @@ def navigation_inventory(themes=("dark", "light")):
     })
     cases.update(connections_inventory(themes))
     cases.update(session_search_inventory(themes))
+    cases.update(actions_inventory(themes))
     cases.update({
         f"navigation/canvas-{state}-{theme}-{width * 2}.png":
             (width, keyboard_height if state.startswith("query-") else height, 2)
@@ -106,6 +107,19 @@ def navigation_inventory(themes=("dark", "light")):
             ((402, 781, 3), (320, 478, 2)))
     })
     return cases
+
+
+def actions_inventory(themes):
+    return {
+        f"navigation/actions-{state}-{theme}-{text}-native-{native}-"
+        f"{width}x{height}-2x-{width * 2}.png": (width, height, 2)
+        for state, theme, text, (width, height, native) in product(
+            ("top", "find", "rename", "machine", "news", "close", "back", "bottom", "disabled"),
+            themes, ("standard", "ax5"),
+            ((320, 568, "false"), (393, 852, "false"),
+             (320, 478, "true"), (393, 759, "true"),
+             (320, 340, "true"), (393, 480, "true")))
+    }
 
 
 def sidebar_hierarchy_inventory(themes):
@@ -190,6 +204,8 @@ def connections_inventory(themes):
 
 def navigation_exporter(stem):
     for prefix, exporter in (
+        (("actions-top-", "actions-find-", "actions-rename-", "actions-machine-", "actions-news-", "actions-close-",
+          "actions-back-", "actions-bottom-", "actions-disabled-"), "phone_actions_visual_review_frames"),
         ("native-", "phone_native_inventory_visual_review_frames"),
         ("batched-swipe-", "batched_swipe_visual_review_frames"),
         ("dismiss-", "dismiss_motion_visual_review_frames"),
