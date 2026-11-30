@@ -8,7 +8,7 @@ use usage::{Args, Subcommands};
 
 use crate::commands::ctx;
 
-/// Read and write a named share on this server.
+/// Read and write a named share on this server
 ///
 /// Shares are off until `[share] enabled` is true. `create` only makes the
 /// directory and prints the config lines; it does not turn the switch on.
@@ -21,7 +21,7 @@ pub(crate) struct ShareArgs {
 
 #[derive(Debug, Subcommands)]
 pub(crate) enum ShareAction {
-    /// Make a share directory and print the config lines for it.
+    /// Make a share directory and print the config lines for it
     Create {
         /// Share name.
         name: String,
@@ -30,7 +30,7 @@ pub(crate) enum ShareAction {
         #[usage(long)]
         path: String,
     },
-    /// List one directory in a share.
+    /// List one directory in a share
     Ls {
         /// Share name.
         name: String,
@@ -40,7 +40,7 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Print one file.
+    /// Print one file
     Read {
         /// Share name.
         name: String,
@@ -49,7 +49,7 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Replace one file from a path or from stdin.
+    /// Replace one file from a path or from stdin
     Write {
         /// Share name.
         name: String,
@@ -67,7 +67,7 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Remove one file.
+    /// Remove one file
     Rm {
         /// Share name.
         name: String,
