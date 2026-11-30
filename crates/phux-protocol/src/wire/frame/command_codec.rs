@@ -49,6 +49,7 @@ mod command_encode;
 mod event_decode;
 mod event_encode;
 mod forward;
+mod json_decode;
 mod mirror;
 mod open_url;
 mod result;

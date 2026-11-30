@@ -232,16 +232,23 @@ fn server_features_ext(state: &SharedState) -> ServerFeatureExtSet {
 /// The third word: everything, less the forward registry when TCP
 /// forwarding is off.
 fn server_features_ext2(state: &SharedState) -> phux_protocol::caps::ServerFeatureExt2Set {
-    use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
     let (tcp, share) =
         state.with(|s| (s.config().forward.tcp, s.config().server_env.share.enabled));
+    features_ext2(tcp, share)
+}
+
+const fn features_ext2(
+    tcp: bool,
+    share_enabled: bool,
+) -> phux_protocol::caps::ServerFeatureExt2Set {
+    use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
     let mut features = ServerFeatureExt2Set::all();
     if !tcp {
         features = features
             .without(ServerFeatureExt2::ForwardRegistry)
             .without(ServerFeatureExt2::ForwardUnix);
     }
-    if !share {
+    if !share_enabled {
         features = features.without(ServerFeatureExt2::Share);
     }
     features

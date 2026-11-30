@@ -6,16 +6,30 @@ use serde::{Deserialize, Serialize};
 
 /// `[share]`: one switch and the folders it serves (`docs/share.md`).
 ///
-/// Off by default. While it is off the server does not advertise `SHARE`
-/// and answers the command `UNAVAILABLE`.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+/// On by default, so the server advertises `SHARE`. `enabled = false`
+/// clears that advertisement and answers the command `UNAVAILABLE`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ShareCfg {
-    /// Serve `phux share`. Off, nothing is advertised and every `SHARE`
-    /// command is `UNAVAILABLE`.
+    /// Serve `phux share`. On, the server advertises `SHARE`. Off, nothing
+    /// is advertised and every `SHARE` command is `UNAVAILABLE`.
+    #[serde(default = "default_enabled")]
     pub enabled: bool,
     /// The folders. Each `name` is the name a command uses.
     pub entries: Vec<ShareEntry>,
+}
+
+const fn default_enabled() -> bool {
+    true
+}
+
+impl Default for ShareCfg {
+    fn default() -> Self {
+        Self {
+            enabled: default_enabled(),
+            entries: Vec::new(),
+        }
+    }
 }
 
 /// One folder, `[[share.entries]]`.
@@ -25,8 +39,9 @@ pub struct ShareEntry {
     /// The name commands use. Letters, digits, `_`, and `-`, at most 64
     /// characters, starting with a letter or digit.
     pub name: String,
-    /// The directory. `~` is this user's home. The home directory itself,
-    /// `/`, and anything inside a `.git` directory are refused.
+    /// The directory. `~` is this user's home. The home directory and its
+    /// parents, `/`, system directories, and anything inside a `.git`
+    /// directory are refused.
     pub path: String,
 }
 
@@ -123,5 +138,20 @@ mod tests {
             share = true
         "#;
         assert!(crate::parse_str(text, std::path::Path::new("config.toml")).is_err());
+    }
+
+    #[test]
+    fn share_is_on_unless_the_config_turns_it_off() {
+        assert!(crate::ShareCfg::default().enabled);
+        let on =
+            crate::parse_with_defaults("", std::path::Path::new("config.toml")).expect("defaults");
+        assert!(on.share.enabled);
+        assert!(on.share.entries.is_empty());
+        let off = crate::parse_with_defaults(
+            "[share]\nenabled = false\n",
+            std::path::Path::new("config.toml"),
+        )
+        .expect("explicit off");
+        assert!(!off.share.enabled);
     }
 }

@@ -1,4 +1,5 @@
-//! `phux share`: folders the server keeps, off until `[share] enabled`.
+//! `phux share`: folders the server keeps. On unless `[share] enabled` is
+//! false.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -8,10 +9,10 @@ use usage::{Args, Subcommands};
 
 use crate::commands::ctx;
 
-/// Read and write a named share on this server.
+/// Read and write a named share on this server
 ///
-/// Shares are off until `[share] enabled` is true. `create` only makes the
-/// directory and prints the config lines; it does not turn the switch on.
+/// Shares are on unless `[share] enabled` is false. `create` makes the
+/// directory and prints the config lines. It does not edit the config.
 #[derive(Debug, Args)]
 pub(crate) struct ShareArgs {
     /// The share verb.
@@ -21,7 +22,7 @@ pub(crate) struct ShareArgs {
 
 #[derive(Debug, Subcommands)]
 pub(crate) enum ShareAction {
-    /// Make a share directory and print the config lines for it.
+    /// Make a share directory and print the config lines for it
     Create {
         /// Share name.
         name: String,
@@ -30,7 +31,7 @@ pub(crate) enum ShareAction {
         #[usage(long)]
         path: String,
     },
-    /// List one directory in a share.
+    /// List one directory in a share
     Ls {
         /// Share name.
         name: String,
@@ -40,7 +41,7 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Print one file.
+    /// Print one file
     Read {
         /// Share name.
         name: String,
@@ -49,7 +50,7 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Replace one file from a path or from stdin.
+    /// Replace one file from a path or from stdin
     Write {
         /// Share name.
         name: String,
@@ -67,7 +68,7 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Remove one file.
+    /// Remove one file
     Rm {
         /// Share name.
         name: String,
@@ -76,7 +77,7 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Follow changes after a sequence number.
+    /// Follow changes after a sequence number
     Changes {
         /// Share name.
         name: String,
@@ -167,10 +168,38 @@ fn create(name: &str, path: &str) -> ExitCode {
         return ExitCode::from(1);
     }
     outln!(
-        "[share]\nenabled = false\n\n[[share.entries]]\nname = \"{name}\"\npath = \"{}\"",
-        root.display()
+        "[share]\nenabled = true\n\n[[share.entries]]\nname = \"{name}\"\npath = \"{}\"\n# {}",
+        root.display(),
+        access_line()
     );
     ExitCode::SUCCESS
+}
+
+/// Owner, local, then each enabled `[[satellites]]` name.
+///
+/// The registry is only read. A full join's authority over `SHARE` is not
+/// decided here.
+fn access_line() -> String {
+    let joined = phux_config::loader::load().map_or_else(
+        |_| Vec::new(),
+        |config| {
+            config
+                .satellites
+                .into_iter()
+                .filter(|satellite| satellite.enabled)
+                .map(|satellite| satellite.name)
+                .collect()
+        },
+    );
+    format!("access: {}", access_names(&joined))
+}
+
+fn access_names(joined: &[String]) -> String {
+    let mut names = Vec::with_capacity(joined.len() + 2);
+    names.push("owner".to_owned());
+    names.push("local".to_owned());
+    names.extend(joined.iter().cloned());
+    names.join(", ")
 }
 
 fn write(
@@ -272,6 +301,7 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                     let mark = if entry.directory { "/" } else { "" };
                     outln!("{}{mark}", entry.name);
                 }
+                outln!("{}", access_line());
             }
             ShareAnswer::Removed { path, .. } => outln!("removed {path}"),
             ShareAnswer::Changes { changes } => {
@@ -299,5 +329,19 @@ const fn code_text(code: ShareCode) -> &'static str {
         ShareCode::InvalidPath => "the path is not inside the share",
         ShareCode::TooLarge => "the file is too large",
         ShareCode::Forbidden => "the write was refused",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::access_names;
+
+    #[test]
+    fn access_names_the_owner_the_local_socket_and_joined_machines() {
+        assert_eq!(access_names(&[]), "owner, local");
+        assert_eq!(
+            access_names(&["devbox".to_owned(), "build".to_owned()]),
+            "owner, local, devbox, build"
+        );
     }
 }
