@@ -82,6 +82,7 @@ Machines:
   pair          Mint, rotate, revoke, list, or prune remote credentials
   relay         Run a relay, enroll routes, or connect a server to one
   workload      Manage the mTLS workload authority
+  cp            Copy one file between hosts
   download      Download a file from a server or one of its satellites
   share         Mint and revoke folder-scoped share grants
   forward       Forward ports or your ssh-agent to or from the server
@@ -3111,6 +3112,63 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux cp`
+
+```text
+Copy one file from one host on the hub to another.
+
+SRC is an absolute path on the server you connect to (`/etc/hostname`) or
+`HOST:/absolute/path` on a satellite. DEST is `HOST:` and has no path. The file
+lands in that host's upload sandbox: the server chooses the directory and the
+name, and the command prints the path.
+
+A live terminal on the destination host selects the host. `--pane` names one.
+With no live terminal the command fails with `no live terminal on HOST; open one
+or pass --pane`.
+
+The copy runs on this client. It reads with GET_FILE and writes with PUT_FILE,
+one chunk at a time, and resumes from the last acknowledged offset if the
+connection drops. The file is published only when the source SHA-256 matches the
+digest the destination verified. A file over the 67108864 byte limit is refused
+before anything is written.
+
+cp dials configured remote transports headlessly; it never pairs over SSH.
+`--json` prints `src`, `dst_host`, `dst_path`, `bytes`, and `sha256`.
+
+Usage: phux cp [FLAGS] <SRC> <DST>
+
+Arguments:
+  <SRC>  Absolute path on the server, or `HOST:/absolute/path` on a satellite.
+  <DST>  Destination host, written `HOST:` with no path.
+
+Flags:
+      --pane <TARGET>             Terminal on the destination host. Without it,
+                                  any live terminal there.
+      --timeout <SECS>            Overall deadline in seconds, bounded to
+                                  1..=3600.
+                                  (default: 60)
+      --json                      Print `src`, `dst_host`, `dst_path`, `bytes`,
+                                  and `sha256` on stdout.
+      --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
+                                  machine instead of the local socket,
+                                  ssh-style: `--remote me@mini`. Same target
+                                  and resolution as `phux attach --remote`: a
+                                  registered host is dialed directly over
+                                  QUIC or WSS, and an unregistered one is
+                                  paired over your ssh trust first and
+                                  remembered (except `ls`, `version`,
+                                  `whoami`, `doctor`, `upload`, `download`,
+                                  and calls with `--json`: these never pair
+                                  and refuse unregistered hosts, naming
+                                  remedies). PORT defaults to 8788. Cannot
+                                  combine with `--socket`.
+  -h, --help                      Print help
+
+Global flags:
+      --socket <PATH>             Server socket to dial (default:
+                                  `$PHUX_SOCKET`)
 ```
 
 ## `phux credentials`
