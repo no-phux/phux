@@ -165,7 +165,7 @@ fn a_publish_a_replacement_and_a_removal_are_ordered() {
         },
         "owner",
     ));
-    let ShareAnswer::Changes { changes } = listed else {
+    let ShareAnswer::Changes { changes, .. } = listed else {
         panic!("{listed:?}");
     };
     let ops: Vec<_> = changes.iter().map(|change| change.op).collect();
@@ -231,6 +231,7 @@ fn watch_sync_unavailable() -> CommandResult {
 
 #[tokio::test]
 async fn the_long_poll_wakes_on_a_write_within_100ms() {
+    let _gate = timing_gate().await;
     let (dir, state, entries) = fixture("wake");
     let cancel = CancellationToken::new();
     let watching = {
@@ -245,6 +246,7 @@ async fn the_long_poll_wakes_on_a_write_within_100ms() {
                 "notes",
                 changes_req(0, 30, 10),
                 &cancel,
+                super::journal::FeedLens::owner(),
             )
             .await
         })
@@ -262,7 +264,7 @@ async fn the_long_poll_wakes_on_a_write_within_100ms() {
     let joined = tokio::time::timeout(Duration::from_millis(100), watching)
         .await
         .expect("the wait noticed the write within 100ms");
-    let ShareAnswer::Changes { changes } = feed(joined.expect("watch")) else {
+    let ShareAnswer::Changes { changes, .. } = feed(joined.expect("watch")) else {
         panic!("changes");
     };
     assert_eq!(changes.len(), 1);
@@ -283,6 +285,7 @@ async fn the_deadline_returns_an_empty_feed() {
         "notes",
         changes_req(0, 1, 10),
         &CancellationToken::new(),
+        super::journal::FeedLens::owner(),
     )
     .await;
     assert!(started.elapsed() >= Duration::from_millis(800));
@@ -290,7 +293,8 @@ async fn the_deadline_returns_an_empty_feed() {
     assert_eq!(
         feed(result),
         ShareAnswer::Changes {
-            changes: Vec::new()
+            changes: Vec::new(),
+            cursor: 0,
         }
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -312,6 +316,7 @@ async fn cancelling_the_caller_abandons_the_wait() {
                 "notes",
                 changes_req(0, 60, 10),
                 &cancel,
+                super::journal::FeedLens::owner(),
             )
             .await
         })
@@ -326,7 +331,8 @@ async fn cancelling_the_caller_abandons_the_wait() {
     assert_eq!(
         feed(joined.expect("watch")),
         ShareAnswer::Changes {
-            changes: Vec::new()
+            changes: Vec::new(),
+            cursor: 0,
         }
     );
     let _ = std::fs::remove_dir_all(&dir);
@@ -382,7 +388,7 @@ fn ordering_is_monotonic_under_concurrent_writers() {
         },
         "",
     ));
-    let ShareAnswer::Changes { changes } = listed else {
+    let ShareAnswer::Changes { changes, .. } = listed else {
         panic!("{listed:?}");
     };
     let seqs: Vec<_> = changes.iter().map(|change| change.seq).collect();
@@ -455,4 +461,111 @@ fn a_hub_with_no_entries_exposes_nothing_and_writes_nothing() {
         "an empty hub must not create a store directory or a database"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn timing_semaphore() -> &'static std::sync::Arc<tokio::sync::Semaphore> {
+    static GATE: std::sync::LazyLock<std::sync::Arc<tokio::sync::Semaphore>> =
+        std::sync::LazyLock::new(|| std::sync::Arc::new(tokio::sync::Semaphore::new(1)));
+    &GATE
+}
+
+async fn timing_gate() -> tokio::sync::OwnedSemaphorePermit {
+    timing_semaphore().clone().acquire_owned().await.unwrap()
+}
+
+fn timing_gate_blocking() -> tokio::sync::OwnedSemaphorePermit {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime
+        .block_on(timing_semaphore().clone().acquire_owned())
+        .unwrap()
+}
+
+struct StopBlockingRead;
+
+impl Drop for StopBlockingRead {
+    fn drop(&mut self) {
+        journal::BLOCK_READ.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn a_connection_holds_at_most_four_feed_waits() {
+    let client = crate::state::ClientId(90_001);
+    let other = crate::state::ClientId(90_002);
+    let first = try_feed_permit(client).expect("a connection may hold four waits");
+    let second = try_feed_permit(client).expect("a connection may hold four waits");
+    let third = try_feed_permit(client).expect("a connection may hold four waits");
+    let fourth = try_feed_permit(client).expect("a connection may hold four waits");
+    assert!(try_feed_permit(client).is_none());
+    let extra = try_feed_permit(other).expect("another connection has its own cap");
+    drop(extra);
+    drop(fourth);
+    assert!(try_feed_permit(client).is_some());
+    drop((first, second, third));
+}
+
+#[tokio::test]
+async fn each_waiter_opens_its_own_store() {
+    let (dir, state, entries) = fixture("opens");
+    let database = state.join("share").join("notes.db");
+    let before = store::opens_for(&database);
+    let cancel = CancellationToken::new();
+    let one = watch(
+        true,
+        &entries,
+        &state,
+        "notes",
+        changes_req(0, 1, 10),
+        &cancel,
+        journal::FeedLens::owner(),
+    );
+    let two = watch(
+        true,
+        &entries,
+        &state,
+        "notes",
+        changes_req(0, 1, 10),
+        &cancel,
+        journal::FeedLens::owner(),
+    );
+    let _ = tokio::join!(one, two);
+    let opened = store::opens_for(&database) - before;
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(opened, 2);
+}
+
+#[test]
+fn a_feed_read_leaves_the_runtime_free() {
+    let _gate = timing_gate_blocking();
+    let _clear = StopBlockingRead;
+    let (dir, state, entries) = fixture("stall");
+    journal::BLOCK_READ.store(true, std::sync::atomic::Ordering::Relaxed);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let local = tokio::task::LocalSet::new();
+    let progressed = local.block_on(&runtime, async {
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag2 = std::sync::Arc::clone(&flag);
+        tokio::task::spawn_local(async move {
+            flag2.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        let _ = watch(
+            true,
+            &entries,
+            &state,
+            "notes",
+            changes_req(0, 0, 10),
+            &CancellationToken::new(),
+            journal::FeedLens::owner(),
+        )
+        .await;
+        flag.load(std::sync::atomic::Ordering::Relaxed)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(progressed);
 }

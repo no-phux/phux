@@ -8,7 +8,6 @@
 //! compare. `.git` and `.phux-share` are not walked and not journaled.
 
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -19,7 +18,9 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use super::journal::{self, Observed, Tracked};
+use phux_protocol::share::ShareChangeOp;
+
+use super::journal::{self, Tracked};
 use super::store::ShareStore;
 
 /// How often the server looks.
@@ -36,17 +37,45 @@ struct Listed {
     path: String,
     size: u64,
     mtime: i64,
+    mtime_ns: i64,
+    ctime_ns: i64,
     ino: u64,
 }
+
+/// Runs after the file-table snapshot and before the walk. Tests publish
+/// in that window.
+#[cfg(test)]
+pub(super) static AFTER_SNAPSHOT: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
+    std::sync::Mutex::new(None);
+/// Runs after the walk and before the reconcile transaction.
+#[cfg(test)]
+pub(super) static AFTER_WALK: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
+    std::sync::Mutex::new(None);
+/// Runs once, after the walk, before a removal is re-stat'd.
+#[cfg(test)]
+pub(super) static BEFORE_REMOVE: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(test)]
+pub(super) static FORCE_INCOMPLETE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 struct Walk {
     files: Vec<Listed>,
     complete: bool,
 }
 
-/// Start the scanner on this server's `LocalSet`. A disabled share does
-/// nothing. Cancelling `token` stops the loop.
+/// Whether the scanner should arm its timer. Zero shares means no timer.
+pub(super) fn should_tick(state: &crate::state::SharedState) -> bool {
+    !jobs(state).is_empty()
+}
+
+/// Start the scanner on this server's `LocalSet`. A disabled share, or a
+/// server with no folders, does not start the timer.
 pub(super) fn spawn(state: crate::state::SharedState, token: CancellationToken) {
+    if !should_tick(&state) {
+        return;
+    }
     tokio::task::spawn_local(async move {
         let mut tick = tokio::time::interval(INTERVAL);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -74,120 +103,204 @@ pub(super) fn spawn(state: crate::state::SharedState, token: CancellationToken) 
 }
 
 /// Compare `root` with the file table and journal the differences.
-pub(super) fn run(root: BorrowedFd<'_>, conn: &mut Connection) -> Result<(), String> {
+///
+/// The file table is read before the walk. One immediate transaction then
+/// re-checks each row, re-stats removals, hashes what changed, and appends
+/// the batch with one retention and one wake.
+pub(super) fn run(root: BorrowedFd<'_>, conn: &mut Connection, key: &str) -> Result<(), String> {
     let already = journal::baselined(conn)?;
+    let known = journal::tracked(conn)?;
+    #[cfg(test)]
+    run_hook(&AFTER_SNAPSHOT);
     let walk = walk_tree(root)?;
-    let mut known = journal::tracked(conn)?;
-    for listed in &walk.files {
-        reconcile(root, conn, &mut known, listed, already)?;
-    }
-    if walk.complete {
-        finish(conn, known, already)?;
-    }
-    Ok(())
+    #[cfg(test)]
+    let walk = held_incomplete(walk);
+    #[cfg(test)]
+    run_hook(&AFTER_WALK);
+    apply(root, conn, key, known, &walk, already)
 }
 
-fn finish(
-    conn: &mut Connection,
-    known: std::collections::HashMap<String, Tracked>,
-    already: bool,
-) -> Result<(), String> {
-    for (path, row) in known {
-        if SharePath::parse(&path).is_err() {
-            continue;
-        }
-        journal::external(
-            conn,
-            &Observed {
-                path: &path,
-                rev: row.rev,
-                sha256: "",
-                size: 0,
-                mtime: 0,
-                ino: 0,
-                present: false,
-            },
-        )?;
+#[cfg(test)]
+fn run_hook(hook: &std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>) {
+    let taken = hook
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let Some(hook) = taken {
+        hook();
     }
-    if !already {
-        journal::set_baselined(conn)?;
-    }
-    Ok(())
 }
 
-fn reconcile(
+#[cfg(test)]
+fn held_incomplete(mut walk: Walk) -> Walk {
+    if FORCE_INCOMPLETE.load(std::sync::atomic::Ordering::Relaxed) {
+        walk.complete = false;
+    }
+    walk
+}
+
+fn apply(
     root: BorrowedFd<'_>,
     conn: &mut Connection,
-    known: &mut std::collections::HashMap<String, Tracked>,
-    listed: &Listed,
+    key: &str,
+    mut known: std::collections::HashMap<String, Tracked>,
+    walk: &Walk,
     already: bool,
 ) -> Result<(), String> {
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|error| error.to_string())?;
+    let mut wake = false;
+    for listed in &walk.files {
+        note_present(root, &tx, listed, &mut known, already, &mut wake)?;
+    }
+    if walk.complete {
+        #[cfg(test)]
+        run_hook(&BEFORE_REMOVE);
+        if note_absent(root, &tx, known)? {
+            wake = true;
+        }
+        journal::set_baselined(&tx)?;
+        journal::set_incomplete(&tx, false)?;
+    } else {
+        journal::set_incomplete(&tx, true)?;
+    }
+    finish(tx, key, wake)
+}
+
+fn note_present(
+    root: BorrowedFd<'_>,
+    conn: &rusqlite::Connection,
+    listed: &Listed,
+    known: &mut std::collections::HashMap<String, Tracked>,
+    already: bool,
+    wake: &mut bool,
+) -> Result<(), String> {
     let Some(row) = known.remove(&listed.path) else {
-        return note_new(root, conn, listed, already);
+        return note_new(root, conn, listed, already, wake);
     };
-    if row.size == listed.size && row.mtime == listed.mtime && row.ino == listed.ino {
+    if row.size == listed.size && row.mtime_ns == listed.mtime_ns && row.ctime_ns == listed.ctime_ns
+    {
+        return Ok(());
+    }
+    let current = journal::tracked_one(conn, &listed.path)?;
+    if current.as_ref().is_some_and(|live| live.rev != row.rev) {
         return Ok(());
     }
     let sha = digest_of(root, &listed.path, listed.size);
     let changed = row.size != listed.size || sha.as_ref().is_some_and(|sha| sha != &row.sha256);
-    if !changed {
-        return journal::remember(
+    let rev = if changed {
+        row.rev.saturating_add(1)
+    } else {
+        row.rev
+    };
+    let digest = sha.unwrap_or_else(|| if changed { String::new() } else { row.sha256 });
+    if changed {
+        let _ = journal::append_change(
             conn,
             &listed.path,
-            row.rev,
-            sha.as_deref().unwrap_or(&row.sha256),
+            ShareChangeOp::External,
+            rev,
+            &digest,
             listed.size,
-            listed.mtime,
-            listed.ino,
-        );
+            "",
+        )?;
+        *wake = true;
     }
-    journal::external(
-        conn,
-        &Observed {
-            path: &listed.path,
-            rev: row.rev.saturating_add(1),
-            sha256: sha.as_deref().unwrap_or(""),
-            size: listed.size,
-            mtime: listed.mtime,
-            ino: listed.ino,
-            present: true,
-        },
-    )
-    .map(|_| ())
+    remember_listed(conn, listed, rev, &digest)
 }
 
 fn note_new(
     root: BorrowedFd<'_>,
-    conn: &mut Connection,
+    conn: &rusqlite::Connection,
     listed: &Listed,
     already: bool,
+    wake: &mut bool,
 ) -> Result<(), String> {
+    if journal::tracked_one(conn, &listed.path)?.is_some() {
+        return Ok(());
+    }
     let sha = digest_of(root, &listed.path, listed.size).unwrap_or_default();
     if already {
-        journal::external(
-            conn,
-            &Observed {
-                path: &listed.path,
-                rev: 1,
-                sha256: &sha,
-                size: listed.size,
-                mtime: listed.mtime,
-                ino: listed.ino,
-                present: true,
-            },
-        )
-        .map(|_| ())
-    } else {
-        journal::remember(
+        let _ = journal::append_change(
             conn,
             &listed.path,
+            ShareChangeOp::External,
             1,
             &sha,
             listed.size,
-            listed.mtime,
-            listed.ino,
-        )
+            "",
+        )?;
+        *wake = true;
     }
+    remember_listed(conn, listed, 1, &sha)
+}
+
+fn remember_listed(
+    conn: &rusqlite::Connection,
+    listed: &Listed,
+    rev: u64,
+    sha: &str,
+) -> Result<(), String> {
+    journal::remember(
+        conn,
+        &super::db::FileStamp {
+            path: &listed.path,
+            rev,
+            sha256: sha,
+            size: listed.size,
+            mtime: listed.mtime,
+            mtime_ns: listed.mtime_ns,
+            ctime_ns: listed.ctime_ns,
+            ino: listed.ino,
+        },
+    )
+}
+
+fn note_absent(
+    root: BorrowedFd<'_>,
+    conn: &rusqlite::Connection,
+    known: std::collections::HashMap<String, Tracked>,
+) -> Result<bool, String> {
+    let mut wake = false;
+    for (path, row) in known {
+        if SharePath::parse(&path).is_err() || still_there(root, &path) {
+            continue;
+        }
+        let current = journal::tracked_one(conn, &path)?;
+        if current.as_ref().is_some_and(|live| live.rev != row.rev) {
+            continue;
+        }
+        db_delete(conn, &path)?;
+        let _ = journal::append_change(conn, &path, ShareChangeOp::External, row.rev, "", 0, "")?;
+        wake = true;
+    }
+    Ok(wake)
+}
+
+fn finish(tx: rusqlite::Transaction<'_>, key: &str, wake: bool) -> Result<(), String> {
+    journal::retain_now(&tx)?;
+    let head = crate::share::db::seq(&tx).unwrap_or(0);
+    tx.commit().map_err(|error| error.to_string())?;
+    if wake {
+        journal::poke(key, head);
+    } else {
+        journal::note_head(key, head);
+    }
+    Ok(())
+}
+
+fn still_there(root: BorrowedFd<'_>, path: &str) -> bool {
+    let Ok(parsed) = SharePath::parse(path) else {
+        return false;
+    };
+    stamp(root, parsed.as_rel()) != (0, 0)
+}
+
+fn db_delete(conn: &rusqlite::Connection, path: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM files WHERE path = ?1", [path])
+        .map(|_rows| ())
+        .map_err(|error| error.to_string())
 }
 
 fn walk_tree(root: BorrowedFd<'_>) -> Result<Walk, String> {
@@ -286,18 +399,83 @@ fn child(prefix: &str, name: &str) -> String {
 
 fn listed(root: BorrowedFd<'_>, path: &str) -> Option<Listed> {
     let parsed = SharePath::parse(path).ok()?;
-    let fd = walk(root, parsed.as_rel(), FILE_FLAGS).ok()?;
-    let file = std::fs::File::from(fd);
-    let meta = file.metadata().ok()?;
-    if !meta.is_file() {
-        return None;
-    }
+    let (dir, name) = parent_dir(root, parsed.as_rel())?;
+    let times = fstat_file(&dir, &name)?;
     Some(Listed {
         path: path.to_owned(),
-        size: meta.len(),
-        mtime: meta.mtime(),
-        ino: meta.ino(),
+        size: times.size,
+        mtime: times.mtime,
+        mtime_ns: times.mtime_ns,
+        ctime_ns: times.ctime_ns,
+        ino: times.ino,
     })
+}
+
+struct Times {
+    size: u64,
+    mtime: i64,
+    mtime_ns: i64,
+    ctime_ns: i64,
+    ino: u64,
+}
+
+fn parent_dir(
+    root: BorrowedFd<'_>,
+    rel: &phux_protocol::share::path::RelPath,
+) -> Option<(OwnedFd, String)> {
+    let name = rel.file_name().to_owned();
+    let dir = match rel.parent() {
+        Some(parent) => walk(root, &parent, DIR_FLAGS).ok()?,
+        None => root.try_clone_to_owned().ok()?,
+    };
+    Some((dir, name))
+}
+
+/// Nanosecond mtime and ctime of `rel`, via `fstatat` on its parent.
+pub(super) fn stamp(root: BorrowedFd<'_>, rel: &phux_protocol::share::path::RelPath) -> (i64, i64) {
+    parent_dir(root, rel)
+        .and_then(|(dir, name)| fstat_file(&dir, &name))
+        .map_or((0, 0), |times| (times.mtime_ns, times.ctime_ns))
+}
+
+fn fstat_file(dir: &OwnedFd, name: &str) -> Option<Times> {
+    let c_name = std::ffi::CString::new(name).ok()?;
+    let mut stat = unsafe { std::mem::zeroed::<libc::stat>() };
+    let rc = unsafe {
+        libc::fstatat(
+            dir.as_raw_fd(),
+            c_name.as_ptr(),
+            std::ptr::from_mut(&mut stat),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if rc != 0 || stat.st_mode & libc::S_IFMT != libc::S_IFREG {
+        return None;
+    }
+    Some(Times {
+        size: u64::try_from(stat.st_size).unwrap_or(0),
+        mtime: stat.st_mtime,
+        mtime_ns: nsec(mtime_seconds(&stat), mtime_nsec(&stat)),
+        ctime_ns: nsec(ctime_seconds(&stat), ctime_nsec(&stat)),
+        ino: stat.st_ino,
+    })
+}
+
+const fn nsec(seconds: i64, nanos: i64) -> i64 {
+    seconds.saturating_mul(1_000_000_000).saturating_add(nanos)
+}
+
+const fn mtime_seconds(stat: &libc::stat) -> i64 {
+    stat.st_mtime
+}
+const fn mtime_nsec(stat: &libc::stat) -> i64 {
+    stat.st_mtime_nsec
+}
+const fn ctime_seconds(stat: &libc::stat) -> i64 {
+    stat.st_ctime
+}
+const fn ctime_nsec(stat: &libc::stat) -> i64 {
+    stat.st_ctime_nsec
 }
 
 fn digest_of(root: BorrowedFd<'_>, path: &str, size: u64) -> Option<String> {
@@ -359,93 +537,5 @@ fn scan_job(job: &Job) -> Result<(), String> {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-    use phux_protocol::share::{ShareAnswer, ShareChangeOp, ShareRequest};
-
-    fn temp(label: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "phux-share-scan-{label}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |elapsed| elapsed.as_nanos())
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn the_scan_interval_is_thirty_seconds() {
-        assert_eq!(INTERVAL, Duration::from_secs(30));
-    }
-
-    #[test]
-    fn an_external_edit_is_journaled_and_reserved_names_are_not() {
-        let dir = temp("external");
-        let root = dir.join("notes");
-        std::fs::create_dir_all(&root).unwrap();
-        let database = dir.join("notes.db");
-        let mut store = ShareStore::open(&root, &database).unwrap();
-        let wrote = store.perform(ShareRequest::Write {
-            path: "note".to_owned(),
-            if_absent: false,
-            idempotency_key: None,
-            offset: 0,
-            data: b"old".to_vec(),
-            end: true,
-        });
-        assert!(matches!(wrote, ShareAnswer::Write { staged: false, .. }));
-        std::fs::write(root.join("note"), b"newer").unwrap();
-        std::fs::create_dir_all(root.join(".git")).unwrap();
-        std::fs::write(root.join(".git").join("config"), b"secret").unwrap();
-        std::fs::create_dir_all(root.join(".phux-share")).unwrap();
-        std::fs::write(root.join(".phux-share").join("secret"), b"secret").unwrap();
-        std::fs::write(root.join(".PHUX-SHARE"), b"secret").unwrap();
-        std::os::unix::fs::symlink("/etc/passwd", root.join("link")).unwrap();
-        store.scan().unwrap();
-        let ShareAnswer::Changes { changes } = store.poll_changes(0, 100).unwrap() else {
-            panic!("cursor");
-        };
-        let external: Vec<_> = changes
-            .iter()
-            .filter(|change| change.op == ShareChangeOp::External)
-            .map(|change| change.path.as_str())
-            .collect();
-        assert_eq!(external, vec!["note"]);
-        assert!(changes.iter().all(|change| {
-            SharePath::parse(&change.path).is_ok()
-                && !change.path.contains("passwd")
-                && !change.path.to_ascii_lowercase().contains(".phux-share")
-                && !change.path.to_ascii_lowercase().contains(".git")
-        }));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_file_created_outside_after_the_first_pass_is_external() {
-        let dir = temp("appear");
-        let root = dir.join("notes");
-        std::fs::create_dir_all(&root).unwrap();
-        let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
-        std::fs::write(root.join("already"), b"there").unwrap();
-        store.scan().unwrap();
-        let ShareAnswer::Changes { changes } = store.poll_changes(0, 100).unwrap() else {
-            panic!("cursor");
-        };
-        assert!(
-            changes.is_empty(),
-            "the first pass only records what was already there"
-        );
-        std::fs::write(root.join("later"), b"appeared").unwrap();
-        store.scan().unwrap();
-        let ShareAnswer::Changes { changes } = store.poll_changes(0, 100).unwrap() else {
-            panic!("cursor");
-        };
-        assert_eq!(changes.len(), 1, "{changes:?}");
-        assert_eq!(changes[0].op, ShareChangeOp::External);
-        assert_eq!(changes[0].path, "later");
-        assert!(changes[0].actor_credential.is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+#[path = "scan_tests.rs"]
+mod tests;

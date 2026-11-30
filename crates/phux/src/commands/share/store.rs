@@ -157,18 +157,24 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                     outln!("wrote {size} bytes at revision {rev}");
                 }
             }
-            ShareAnswer::Ls { entries, .. } => {
+            ShareAnswer::Ls {
+                entries, baselined, ..
+            } => {
                 for entry in entries {
                     let mark = if entry.directory { "/" } else { "" };
                     outln!("{}{mark}", entry.name);
                 }
                 outln!("{}", access_line());
+                if !baselined {
+                    eprintln!("warning: this share has not finished a scan");
+                }
             }
             ShareAnswer::Removed { path, .. } => outln!("removed {path}"),
-            ShareAnswer::Changes { changes } => {
+            ShareAnswer::Changes { changes, cursor } => {
                 for change in changes {
                     outln!("{} {} {}", change.seq, change.op.as_str(), change.path);
                 }
+                outln!("cursor {cursor}");
             }
             ShareAnswer::CursorExpired { oldest } => {
                 eprintln!("cursor expired; the oldest sequence still held is {oldest}");

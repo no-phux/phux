@@ -140,6 +140,9 @@ pub enum ShareAnswer {
         prefix: String,
         /// Entries, in directory order, capped at [`MAX_SHARE_LIST`].
         entries: Vec<ShareEntry>,
+        /// False until a scan has finished one complete pass. A pass that
+        /// is cut short leaves this false.
+        baselined: bool,
     },
     /// A removed file.
     Removed {
@@ -150,8 +153,12 @@ pub enum ShareAnswer {
     },
     /// Rows newer than the caller's cursor, oldest first.
     Changes {
-        /// The rows. Empty when the wait elapsed with nothing new.
+        /// The rows. Empty when the wait elapsed with nothing new, or when
+        /// every row in the page was withheld.
         changes: Vec<ShareChange>,
+        /// Pass this as `after` next. It moves past rows that were not
+        /// returned, so a page of withheld paths does not stall the client.
+        cursor: u64,
     },
     /// `after` is older than the rows still kept. List the share again,
     /// then continue from `oldest`.

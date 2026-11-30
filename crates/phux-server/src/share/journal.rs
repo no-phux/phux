@@ -7,10 +7,14 @@
 //! dropped. A cursor that would skip a dropped row is expired.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use phux_protocol::share::path::SharePath;
-use phux_protocol::share::{ShareAnswer, ShareChange, ShareChangeOp};
+use phux_protocol::share::{
+    MAX_SHARE_CHANGES, ShareAccess, ShareAnswer, ShareChange, ShareChangeOp, ShareScope,
+};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tokio::sync::Notify;
 
@@ -25,17 +29,61 @@ pub(super) const RETAIN_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// How many of the newest rows are kept when the age cap leaves more.
 pub(super) const RETAIN_ROWS: i64 = 100_000;
 
-static WAKE: Notify = Notify::const_new();
-
-/// Wake every change-feed wait. The waiter re-reads its own database, so
-/// one notify serves every share.
-pub(super) fn poke() {
-    WAKE.notify_waiters();
+pub(super) struct Hub {
+    notify: Notify,
+    /// Highest committed sequence. Waiters read this before taking a lock.
+    head: AtomicU64,
 }
 
-/// The notify a long-poll registers on before it looks again.
-pub(super) fn wake() -> &'static Notify {
-    &WAKE
+static HUBS: Mutex<Option<HashMap<String, std::sync::Arc<Hub>>>> = Mutex::new(None);
+
+fn hubs() -> std::sync::MutexGuard<'static, Option<HashMap<String, std::sync::Arc<Hub>>>> {
+    HUBS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn hub(key: &str) -> std::sync::Arc<Hub> {
+    let mut guard = hubs();
+    let map = guard.get_or_insert_with(HashMap::new);
+    let hub = map
+        .entry(key.to_owned())
+        .or_insert_with(|| {
+            std::sync::Arc::new(Hub {
+                notify: Notify::new(),
+                head: AtomicU64::new(0),
+            })
+        })
+        .clone();
+    drop(guard);
+    hub
+}
+
+/// Remember `head` without waking anyone. Opening a store does this so a
+/// waiter can see rows that were committed before it subscribed.
+pub(super) fn note_head(key: &str, head: u64) {
+    let hub = hub(key);
+    hub.head.fetch_max(head, Ordering::Release);
+}
+
+/// Wake only the waiters of `key`, after publishing `head`.
+pub(super) fn poke(key: &str, head: u64) {
+    let hub = hub(key);
+    hub.head.store(head, Ordering::Release);
+    hub.notify.notify_waiters();
+}
+
+/// The notify for one share. Two keys do not share a notify.
+pub(super) fn wake(key: &str) -> std::sync::Arc<Hub> {
+    hub(key)
+}
+
+impl Hub {
+    pub(super) fn head(&self) -> u64 {
+        self.head.load(Ordering::Acquire)
+    }
+
+    pub(super) fn notified(&self) -> tokio::sync::futures::Notified<'_> {
+        self.notify.notified()
+    }
 }
 
 /// Create the journal tables. Safe to run on every open.
@@ -53,12 +101,28 @@ pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
          );
          CREATE INDEX IF NOT EXISTS changes_ts ON changes(ts);
          CREATE TABLE IF NOT EXISTS scan_state (
-           baselined INTEGER NOT NULL
+           baselined INTEGER NOT NULL,
+           incomplete INTEGER NOT NULL DEFAULT 0
          );
-         INSERT INTO scan_state (baselined)
-           SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM scan_state);",
+         INSERT INTO scan_state (baselined, incomplete)
+           SELECT 0, 0 WHERE NOT EXISTS (SELECT 1 FROM scan_state);",
     )
-    .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())?;
+    // Databases created before nanosecond stamps gain the columns. A second
+    // open reports a duplicate column, which is the column already existing.
+    let _ = conn.execute(
+        "ALTER TABLE files ADD COLUMN mtime_ns INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE files ADD COLUMN ctime_ns INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
+    let _ = conn.execute(
+        "ALTER TABLE scan_state ADD COLUMN incomplete INTEGER NOT NULL DEFAULT 0",
+        [],
+    );
+    Ok(())
 }
 
 /// A file the share is tracking.
@@ -66,8 +130,86 @@ pub(super) struct Tracked {
     pub rev: u64,
     pub sha256: String,
     pub size: u64,
+    pub mtime_ns: i64,
+    pub ctime_ns: i64,
+}
+
+/// One file a publish or a scan is recording.
+pub(super) struct FileNote<'a> {
+    pub path: &'a str,
+    pub sha256: &'a str,
+    pub size: u64,
     pub mtime: i64,
+    pub mtime_ns: i64,
+    pub ctime_ns: i64,
     pub ino: u64,
+    pub actor: &'a str,
+}
+
+/// Who is reading the feed.
+#[derive(Clone)]
+pub(super) enum FeedLens {
+    /// The owner on the local socket. Every path, and every credential id.
+    Owner,
+    /// A share grant. Paths outside its prefix are withheld, and another
+    /// caller's credential id is blank.
+    Scoped {
+        scopes: Vec<ShareScope>,
+        viewer: String,
+    },
+}
+
+impl FeedLens {
+    pub(super) const fn owner() -> Self {
+        Self::Owner
+    }
+
+    /// `scopes` are the connection's scope strings. Any string that parses
+    /// as a share grant makes this a scoped reader, including a grant on a
+    /// different folder: that reader sees nothing in `share`.
+    pub(super) fn from_scopes(share: &str, viewer: &str, scopes: &[String]) -> Self {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| {
+                i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
+            });
+        let mut parsed = Vec::new();
+        let mut share_credential = false;
+        for scope in scopes {
+            if let Ok(scope) = ShareScope::parse(scope) {
+                share_credential = true;
+                if scope.share.as_str() == share && scope.is_current_at(now) {
+                    parsed.push(scope);
+                }
+            }
+        }
+        if share_credential {
+            Self::Scoped {
+                scopes: parsed,
+                viewer: viewer.to_owned(),
+            }
+        } else {
+            Self::Owner
+        }
+    }
+
+    fn allows(&self, path: &str) -> bool {
+        match self {
+            Self::Owner => true,
+            Self::Scoped { scopes, .. } => scopes.iter().any(|scope| {
+                matches!(scope.access, ShareAccess::Read | ShareAccess::ReadWrite)
+                    && scope.covers_text(path)
+            }),
+        }
+    }
+
+    fn actor<'a>(&self, stored: &'a str) -> &'a str {
+        match self {
+            Self::Owner => stored,
+            Self::Scoped { viewer, .. } if viewer == stored => stored,
+            Self::Scoped { .. } => "",
+        }
+    }
 }
 
 /// Whether the scanner has finished one complete pass.
@@ -89,35 +231,49 @@ pub(super) fn set_baselined(conn: &Connection) -> Result<(), String> {
 /// one when the path is new.
 pub(super) fn published(
     conn: &mut Connection,
-    path: &str,
-    sha256: &str,
-    size: u64,
-    mtime: i64,
-    ino: u64,
-    actor: &str,
+    key: &str,
+    note: &FileNote<'_>,
 ) -> Result<(u64, u64), String> {
-    if SharePath::parse(path).is_err() {
+    if SharePath::parse(note.path).is_err() {
         return Err("path".to_owned());
     }
     let tx = immediate(conn)?;
-    let previous = db::file(&tx, path)?;
+    let previous = db::file(&tx, note.path)?;
     let rev = previous.as_ref().map_or(1, |row| row.rev.saturating_add(1));
     let op = if previous.is_some() {
         ShareChangeOp::Write
     } else {
         ShareChangeOp::Create
     };
-    db::upsert_file(&tx, path, rev, sha256, size, mtime, ino)?;
-    db::clear_staged(&tx, path)?;
-    let seq = append(&tx, path, op, rev, sha256, size, actor)?;
+    db::upsert_file(
+        &tx,
+        &db::FileStamp {
+            path: note.path,
+            rev,
+            sha256: note.sha256,
+            size: note.size,
+            mtime: note.mtime,
+            mtime_ns: note.mtime_ns,
+            ctime_ns: note.ctime_ns,
+            ino: note.ino,
+        },
+    )?;
+    db::clear_staged(&tx, note.path)?;
+    let seq = append(&tx, note.path, op, rev, note.sha256, note.size, note.actor)?;
+    retain_count(&tx)?;
     tx.commit().map_err(|error| error.to_string())?;
-    poke();
+    poke(key, seq);
     Ok((rev, seq))
 }
 
 /// Record a removal. The row keeps the revision, digest, and size the
 /// file table had, so a reader can see what went away.
-pub(super) fn removed(conn: &mut Connection, path: &str, actor: &str) -> Result<u64, String> {
+pub(super) fn removed(
+    conn: &mut Connection,
+    key: &str,
+    path: &str,
+    actor: &str,
+) -> Result<u64, String> {
     if SharePath::parse(path).is_err() {
         return Err("path".to_owned());
     }
@@ -128,83 +284,41 @@ pub(super) fn removed(conn: &mut Connection, path: &str, actor: &str) -> Result<
     let (rev, sha256, size) =
         previous.map_or((0, String::new(), 0), |row| (row.rev, row.sha256, row.size));
     let seq = append(&tx, path, ShareChangeOp::Rm, rev, &sha256, size, actor)?;
+    retain_count(&tx)?;
     tx.commit().map_err(|error| error.to_string())?;
-    poke();
-    Ok(seq)
-}
-
-/// One file the scanner compared with the file table.
-pub(super) struct Observed<'a> {
-    /// Share-relative path.
-    pub path: &'a str,
-    /// Revision to store.
-    pub rev: u64,
-    /// Hex SHA-256, or empty when the file was not hashed.
-    pub sha256: &'a str,
-    /// Byte size. Zero when the file is gone.
-    pub size: u64,
-    /// Modification time, seconds since the Unix epoch.
-    pub mtime: i64,
-    /// Inode number.
-    pub ino: u64,
-    /// The file is still in the tree.
-    pub present: bool,
-}
-
-/// Record a change the scanner noticed, and update the file table to match.
-pub(super) fn external(conn: &mut Connection, observed: &Observed<'_>) -> Result<u64, String> {
-    if SharePath::parse(observed.path).is_err() {
-        return Err("path".to_owned());
-    }
-    let tx = immediate(conn)?;
-    if observed.present {
-        db::upsert_file(
-            &tx,
-            observed.path,
-            observed.rev,
-            observed.sha256,
-            observed.size,
-            observed.mtime,
-            observed.ino,
-        )?;
-    } else {
-        db::delete_file(&tx, observed.path)?;
-    }
-    let seq = append(
-        &tx,
-        observed.path,
-        ShareChangeOp::External,
-        observed.rev,
-        observed.sha256,
-        observed.size,
-        "",
-    )?;
-    tx.commit().map_err(|error| error.to_string())?;
-    poke();
+    poke(key, seq);
     Ok(seq)
 }
 
 /// Put a file in the table without a journal row. The first scan uses
 /// this for files phux did not write and had never recorded.
-pub(super) fn remember(
+pub(super) fn remember(conn: &Connection, file: &db::FileStamp<'_>) -> Result<(), String> {
+    if SharePath::parse(file.path).is_err() {
+        return Ok(());
+    }
+    db::upsert_file(conn, file)
+}
+
+pub(super) fn append_change(
     conn: &Connection,
     path: &str,
+    op: ShareChangeOp,
     rev: u64,
     sha256: &str,
     size: u64,
-    mtime: i64,
-    ino: u64,
-) -> Result<(), String> {
-    if SharePath::parse(path).is_err() {
-        return Ok(());
-    }
-    db::upsert_file(conn, path, rev, sha256, size, mtime, ino)
+    actor: &str,
+) -> Result<u64, String> {
+    append(conn, path, op, rev, sha256, size, actor)
+}
+
+pub(super) fn retain_now(conn: &Connection) -> Result<(), String> {
+    retain_count(conn)
 }
 
 /// Every tracked file, keyed by its share-relative path.
 pub(super) fn tracked(conn: &Connection) -> Result<HashMap<String, Tracked>, String> {
     let mut statement = conn
-        .prepare("SELECT path, rev, sha256, size, mtime, ino FROM files")
+        .prepare("SELECT path, rev, sha256, size, mtime_ns, ctime_ns FROM files")
         .map_err(|error| error.to_string())?;
     let rows = statement
         .query_map([], |row| {
@@ -214,8 +328,8 @@ pub(super) fn tracked(conn: &Connection) -> Result<HashMap<String, Tracked>, Str
                     rev: as_u64(row.get(1)?),
                     sha256: row.get(2)?,
                     size: as_u64(row.get(3)?),
-                    mtime: row.get(4)?,
-                    ino: as_u64(row.get(5)?),
+                    mtime_ns: row.get::<_, i64>(4)?,
+                    ctime_ns: row.get::<_, i64>(5)?,
                 },
             ))
         })
@@ -230,25 +344,63 @@ pub(super) fn tracked(conn: &Connection) -> Result<HashMap<String, Tracked>, Str
 
 /// Rows after `after`, or [`ShareAnswer::CursorExpired`] when `after` skips
 /// a row that has already been dropped.
-pub(super) fn poll(conn: &mut Connection, after: u64, limit: u32) -> Result<ShareAnswer, String> {
-    let tx = immediate(conn)?;
-    retain(&tx, now_ms(), retain_ms(), RETAIN_ROWS)?;
-    let answer = read_changes(&tx, after, limit)?;
+/// Read the feed. The transaction is deferred, so it does not take the
+/// write lock and it does not delete old rows.
+/// When set, a feed read sleeps on the calling thread. The runtime test
+/// uses this to show the read is not on the server's main loop.
+#[cfg(test)]
+pub(super) static BLOCK_READ: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn poll_read(
+    conn: &mut Connection,
+    after: u64,
+    limit: u32,
+    lens: &FeedLens,
+) -> Result<ShareAnswer, String> {
+    #[cfg(test)]
+    if BLOCK_READ.load(Ordering::Relaxed) {
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let tx = conn
+        .transaction_with_behavior(TransactionBehavior::Deferred)
+        .map_err(|error| error.to_string())?;
+    let answer = read_changes(&tx, after, limit, lens)?;
     tx.commit().map_err(|error| error.to_string())?;
     Ok(answer)
 }
 
-fn tracked_one(conn: &Connection, path: &str) -> Result<Option<Tracked>, String> {
+/// Whether `ls` should say the share has a finished scan.
+pub(super) fn listing_baselined(conn: &Connection) -> bool {
+    baselined(conn).unwrap_or(false) && !incomplete(conn)
+}
+
+pub(super) fn incomplete(conn: &Connection) -> bool {
+    let value: Result<i64, _> =
+        conn.query_row("SELECT incomplete FROM scan_state", [], |row| row.get(0));
+    value.unwrap_or(0) != 0
+}
+
+pub(super) fn set_incomplete(conn: &Connection, incomplete: bool) -> Result<(), String> {
+    conn.execute(
+        "UPDATE scan_state SET incomplete = ?1",
+        [i64::from(incomplete)],
+    )
+    .map(|_rows| ())
+    .map_err(|error| error.to_string())
+}
+
+pub(super) fn tracked_one(conn: &Connection, path: &str) -> Result<Option<Tracked>, String> {
     conn.query_row(
-        "SELECT rev, sha256, size, mtime, ino FROM files WHERE path = ?1",
+        "SELECT rev, sha256, size, mtime_ns, ctime_ns FROM files WHERE path = ?1",
         [path],
         |row| {
             Ok(Tracked {
                 rev: as_u64(row.get(0)?),
                 sha256: row.get(1)?,
                 size: as_u64(row.get(2)?),
-                mtime: row.get(3)?,
-                ino: as_u64(row.get(4)?),
+                mtime_ns: row.get::<_, i64>(3)?,
+                ctime_ns: row.get::<_, i64>(4)?,
             })
         },
     )
@@ -281,13 +433,22 @@ fn append(
         ],
     )
     .map_err(|error| error.to_string())?;
-    retain(conn, now_ms(), retain_ms(), RETAIN_ROWS)?;
     Ok(seq)
 }
 
-fn read_changes(conn: &Connection, after: u64, limit: u32) -> Result<ShareAnswer, String> {
+fn read_changes(
+    conn: &Connection,
+    after: u64,
+    limit: u32,
+    lens: &FeedLens,
+) -> Result<ShareAnswer, String> {
     let oldest = min_seq(conn)?;
     let head = db::seq(conn)?;
+    if after > head {
+        return Ok(ShareAnswer::CursorExpired {
+            oldest: oldest.unwrap_or(head),
+        });
+    }
     if let Some(oldest) = oldest {
         if after.saturating_add(1) < oldest {
             return Ok(ShareAnswer::CursorExpired { oldest });
@@ -295,63 +456,85 @@ fn read_changes(conn: &Connection, after: u64, limit: u32) -> Result<ShareAnswer
     } else if head > 0 && after < head {
         return Ok(ShareAnswer::CursorExpired { oldest: head });
     }
-    Ok(ShareAnswer::Changes {
-        changes: collect(conn, after, limit)?,
-    })
+    let (changes, cursor) = collect(conn, after, limit, lens)?;
+    Ok(ShareAnswer::Changes { changes, cursor })
 }
 
-fn collect(conn: &Connection, after: u64, limit: u32) -> Result<Vec<ShareChange>, String> {
-    let limit = usize::try_from(limit).unwrap_or(0);
-    if limit == 0 {
-        return Ok(Vec::new());
+fn collect(
+    conn: &Connection,
+    after: u64,
+    limit: u32,
+    lens: &FeedLens,
+) -> Result<(Vec<ShareChange>, u64), String> {
+    let limit = limit.min(MAX_SHARE_CHANGES);
+    let page = usize::try_from(limit).unwrap_or(0);
+    if page == 0 {
+        return Ok((Vec::new(), after));
     }
     let mut statement = conn
         .prepare(
             "SELECT seq, path, op, rev, sha256, size, actor_credential, ts
-             FROM changes WHERE seq > ?1 ORDER BY seq ASC",
+             FROM changes WHERE seq > ?1 ORDER BY seq ASC LIMIT ?2",
         )
         .map_err(|error| error.to_string())?;
-    let rows = statement
-        .query_map(params![as_i64(after)], |row| {
-            Ok((
-                as_u64(row.get(0)?),
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                as_u64(row.get(3)?),
-                row.get::<_, String>(4)?,
-                as_u64(row.get(5)?),
-                row.get::<_, String>(6)?,
-                row.get::<_, i64>(7)?,
-            ))
-        })
-        .map_err(|error| error.to_string())?;
+    let mut cursor = after;
     let mut out = Vec::new();
-    for row in rows {
-        let (seq, path, op, rev, sha256, size, actor, ts) =
-            row.map_err(|error| error.to_string())?;
-        if out.len() >= limit {
+    loop {
+        let mut fetched = Vec::new();
+        let rows = statement
+            .query_map(
+                params![as_i64(cursor), i64::try_from(page).unwrap_or(0)],
+                |row| {
+                    Ok((
+                        as_u64(row.get(0)?),
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        as_u64(row.get(3)?),
+                        row.get::<_, String>(4)?,
+                        as_u64(row.get(5)?),
+                        row.get::<_, String>(6)?,
+                        row.get::<_, i64>(7)?,
+                    ))
+                },
+            )
+            .map_err(|error| error.to_string())?;
+        for row in rows {
+            fetched.push(row.map_err(|error| error.to_string())?);
+        }
+        let n = fetched.len();
+        let mut visible = 0usize;
+        for (seq, path, op, rev, sha256, size, actor, ts) in fetched {
+            cursor = seq;
+            let Ok(parsed) = SharePath::parse(&path) else {
+                continue;
+            };
+            if !lens.allows(parsed.as_str()) {
+                continue;
+            }
+            let Some(op) = ShareChangeOp::parse(&op) else {
+                continue;
+            };
+            if out.len() >= page {
+                continue;
+            }
+            visible += 1;
+            out.push(ShareChange {
+                seq,
+                path,
+                op,
+                rev,
+                sha256,
+                size,
+                actor_credential: lens.actor(&actor).to_owned(),
+                ts,
+            });
+        }
+        // A page whose rows are all withheld still moves `cursor`.
+        if out.len() >= page || n < page || visible == 0 {
             break;
         }
-        // A path that is not inside the share, including `.git` and
-        // `.phux-share`, is never handed back.
-        if SharePath::parse(&path).is_err() {
-            continue;
-        }
-        let Some(op) = ShareChangeOp::parse(&op) else {
-            continue;
-        };
-        out.push(ShareChange {
-            seq,
-            path,
-            op,
-            rev,
-            sha256,
-            size,
-            actor_credential: actor,
-            ts,
-        });
     }
-    Ok(out)
+    Ok((out, cursor))
 }
 
 fn min_seq(conn: &Connection) -> Result<Option<u64>, String> {
@@ -362,20 +545,15 @@ fn min_seq(conn: &Connection) -> Result<Option<u64>, String> {
     Ok(value.map(as_u64))
 }
 
-fn retain(conn: &Connection, now: i64, age_ms: i64, max_rows: i64) -> Result<(), String> {
-    let cutoff = now.saturating_sub(age_ms);
+fn retain_count(conn: &Connection) -> Result<(), String> {
+    let cutoff = now_ms().saturating_sub(retain_ms());
     conn.execute("DELETE FROM changes WHERE ts < ?1", [cutoff])
         .map_err(|error| error.to_string())?;
-    let boundary: Option<i64> = conn
-        .query_row(
-            "SELECT seq FROM changes ORDER BY seq DESC LIMIT 1 OFFSET ?1",
-            [max_rows],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| error.to_string())?;
-    if let Some(boundary) = boundary {
-        conn.execute("DELETE FROM changes WHERE seq <= ?1", [boundary])
+    let head = db::seq(conn)?;
+    let cap = u64::try_from(RETAIN_ROWS).unwrap_or(0);
+    if head > cap {
+        conn.execute("DELETE FROM changes WHERE seq <= ?1", [as_i64(head - cap)])
+            .map(|_rows| ())
             .map_err(|error| error.to_string())?;
     }
     Ok(())
@@ -408,124 +586,5 @@ fn as_u64(value: i64) -> u64 {
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
-mod tests {
-    use super::*;
-
-    fn connection() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch(
-            "CREATE TABLE meta (seq INTEGER NOT NULL);
-             INSERT INTO meta (seq) VALUES (0);
-             CREATE TABLE files (
-               path TEXT PRIMARY KEY,
-               rev INTEGER NOT NULL,
-               sha256 TEXT NOT NULL,
-               size INTEGER NOT NULL,
-               mtime INTEGER NOT NULL,
-               ino INTEGER NOT NULL
-             );
-             CREATE TABLE staging (
-               path TEXT PRIMARY KEY,
-               bytes BLOB NOT NULL,
-               if_absent INTEGER NOT NULL
-             );",
-        )
-        .unwrap();
-        migrate(&conn).unwrap();
-        conn
-    }
-
-    #[test]
-    fn retention_keeps_the_smaller_of_age_and_count() {
-        assert_eq!(RETAIN_FOR.as_secs(), 7 * 24 * 60 * 60);
-        assert_eq!(RETAIN_ROWS, 100_000);
-        let mut conn = connection();
-        for index in 1..=5 {
-            published(&mut conn, &format!("f{index}"), "aa", 1, 0, 1, "actor").unwrap();
-        }
-        retain(&conn, now_ms(), retain_ms(), 2).unwrap();
-        assert_eq!(
-            poll(&mut conn, 0, 10).unwrap(),
-            ShareAnswer::CursorExpired { oldest: 4 }
-        );
-        let ShareAnswer::Changes { changes } = poll(&mut conn, 3, 10).unwrap() else {
-            panic!("a cursor on the oldest remaining row is live");
-        };
-        let seqs: Vec<_> = changes.iter().map(|change| change.seq).collect();
-        assert_eq!(seqs, vec![4, 5]);
-    }
-
-    #[test]
-    fn an_aged_out_cursor_is_expired() {
-        let mut conn = connection();
-        published(&mut conn, "note", "aa", 1, 0, 1, "actor").unwrap();
-        conn.execute(
-            "UPDATE changes SET ts = ?1",
-            [now_ms() - retain_ms() - 1_000],
-        )
-        .unwrap();
-        let answer = poll(&mut conn, 0, 10).unwrap();
-        assert_eq!(answer, ShareAnswer::CursorExpired { oldest: 1 });
-        let caught_up = poll(&mut conn, 1, 10).unwrap();
-        assert_eq!(
-            caught_up,
-            ShareAnswer::Changes {
-                changes: Vec::new()
-            }
-        );
-    }
-
-    #[test]
-    fn a_cursor_just_before_the_oldest_row_is_live() {
-        let mut conn = connection();
-        for name in ["a", "b", "c"] {
-            published(&mut conn, name, "aa", 1, 0, 1, "actor").unwrap();
-        }
-        conn.execute("DELETE FROM changes WHERE seq = 1", [])
-            .unwrap();
-        let ShareAnswer::Changes { changes } = poll(&mut conn, 1, 10).unwrap() else {
-            panic!("the next row is still there");
-        };
-        assert_eq!(changes[0].seq, 2);
-        assert!(matches!(
-            poll(&mut conn, 0, 10).unwrap(),
-            ShareAnswer::CursorExpired { oldest: 2 }
-        ));
-    }
-
-    #[test]
-    fn the_feed_drops_paths_outside_the_share() {
-        let mut conn = connection();
-        published(&mut conn, "note", "aa", 3, 0, 1, "owner").unwrap();
-        let now = now_ms();
-        for (seq, path) in [
-            (2_i64, ".git/config"),
-            (3, ".GIT/HEAD"),
-            (4, "git~1/x"),
-            (5, ".phux-share/secret"),
-            (6, ".PHUX-SHARE"),
-            (7, "../etc/passwd"),
-            (8, "/etc/passwd"),
-        ] {
-            conn.execute(
-                "INSERT INTO changes (seq, path, op, rev, sha256, size, actor_credential, ts)
-                 VALUES (?1, ?2, 'create', 1, '', 0, 'intruder', ?3)",
-                params![seq, path, now],
-            )
-            .unwrap();
-        }
-        conn.execute("UPDATE meta SET seq = 8", []).unwrap();
-        let ShareAnswer::Changes { changes } = poll(&mut conn, 0, 100).unwrap() else {
-            panic!("the real row is still inside the window");
-        };
-        assert_eq!(changes.len(), 1);
-        assert_eq!(changes[0].path, "note");
-        assert_eq!(changes[0].actor_credential, "owner");
-        assert!(changes.iter().all(|change| {
-            !change.path.contains(".git")
-                && !change.path.to_ascii_lowercase().contains(".phux-share")
-                && !change.path.starts_with('/')
-                && !change.path.contains("..")
-        }));
-    }
-}
+#[path = "journal_tests.rs"]
+mod tests;

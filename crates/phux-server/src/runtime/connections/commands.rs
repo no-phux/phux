@@ -146,6 +146,8 @@ pub(in crate::runtime) enum Route {
     Forward,
     /// The command handler.
     Handler,
+    /// A share change feed. Its own pool, not the detached-command semaphore.
+    ShareFeed,
 }
 
 /// The route an admitted command takes. An approved held command asks the
@@ -162,7 +164,7 @@ pub(in crate::runtime) fn route(command: &Command, input_lane: Option<&InputLane
     } = command
         && *wait_secs > 0
     {
-        return Route::Detached;
+        return Route::ShareFeed;
     }
     // A copy or paste waits on the producer's clipboard, and a mirror
     // start for its surface; nothing else on the connection should wait.
@@ -275,6 +277,10 @@ impl CommandDispatch<'_> {
             Route::Detached => {
                 self.submit_detached(request_id, command, command_started)
                     .await;
+                return None;
+            }
+            Route::ShareFeed => {
+                self.submit_feed(request_id, command, command_started).await;
                 return None;
             }
             Route::ServiceHttp => {
@@ -435,6 +441,37 @@ impl CommandDispatch<'_> {
             }
         });
     }
+
+    async fn submit_feed(
+        &self,
+        request_id: u32,
+        command: Command,
+        command_started: std::time::Instant,
+    ) {
+        let Some(permit) = crate::share::try_feed_permit(self.client_id) else {
+            let _ = self
+                .out_tx
+                .send(Outbound::Frame(FrameKind::CommandResult {
+                    request_id,
+                    result: CommandResult::error(
+                        ErrorCode::ResourceExhausted,
+                        "too many share change waits on this connection; retry",
+                    ),
+                }))
+                .await;
+            return;
+        };
+        let ctx = self.context();
+        tokio::task::spawn_local(async move {
+            let _permit = permit;
+            let token = ctx.token.clone();
+            tokio::select! {
+                biased;
+                () = token.cancelled() => {}
+                () = run_handler(&ctx, request_id, command, command_started) => {}
+            }
+        });
+    }
 }
 
 /// Run one admitted command through the handler.
@@ -467,7 +504,7 @@ mod route_tests {
                 limit: 10,
             },
         };
-        assert_eq!(route(&waiting, None), Route::Detached);
+        assert_eq!(route(&waiting, None), Route::ShareFeed);
         let immediate = Command::Share {
             name: "notes".to_owned(),
             request: ShareRequest::Changes {
