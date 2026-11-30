@@ -23,6 +23,10 @@ mod registry;
 use self::add_key::{AddKey, IssuedTo, add_key};
 use self::registry::{authority, change_scope, list, repair_paired, revoke, rotate, sync_managed};
 
+pub(crate) use self::add_key::{
+    IssuedTo as ShareIssuedTo, check_cert_out, read_material, write_issued,
+};
+
 /// Default credential lifetime: 90 days.
 const DEFAULT_EXPIRY_SECONDS: i64 = 90 * 24 * 60 * 60;
 
@@ -273,14 +277,14 @@ pub(crate) fn run_action(action: WorkloadAction, json: bool) -> ExitCode {
 /// A successful action's output: one JSON document, or prose lines. With
 /// `payload` (an issued chain for `--cert-stdout`), the prose goes to stderr
 /// so stdout carries the PEM alone.
-struct Report {
-    document: serde_json::Value,
-    prose: Vec<String>,
-    payload: Option<String>,
+pub(crate) struct Report {
+    pub(crate) document: serde_json::Value,
+    pub(crate) prose: Vec<String>,
+    pub(crate) payload: Option<String>,
 }
 
 impl Report {
-    fn print(&self, json: bool) -> ExitCode {
+    pub(crate) fn print(&self, json: bool) -> ExitCode {
         if json {
             return crate::output::json(&self.document);
         }
@@ -302,7 +306,7 @@ impl Report {
 }
 
 /// Map a workload failure to the CLI error vocabulary, with the way out.
-fn cli_error(error: &WorkloadError) -> CliError {
+pub(crate) fn cli_error(error: &WorkloadError) -> CliError {
     let remedy = match error {
         WorkloadError::AuthorityMissing => "run `phux workload authority --init` first",
         WorkloadError::NotIssuedByAuthority => {
@@ -313,6 +317,12 @@ fn cli_error(error: &WorkloadError) -> CliError {
         }
         WorkloadError::InvalidScope { .. } | WorkloadError::NoScopes => {
             "pass --scope VERBS@SELECTOR, for example --scope observe,input@host"
+        }
+        WorkloadError::InvalidShareGrant => {
+            "a share grant is read@share:NAME or rw@share:NAME/prefix; mint it with `phux share grant`"
+        }
+        WorkloadError::InvalidShareExpiry => {
+            "a share grant expires within 12 hours; `phux share grant` takes --ttl, and --no-expiry is refused"
         }
         WorkloadError::UnstableSelector { .. } => {
             "name a session or Terminal by its record key (session:<key> or resource:<key>, the `key` `phux ls --json` prints); session and Terminal ids restart with the server"
@@ -325,7 +335,7 @@ fn cli_error(error: &WorkloadError) -> CliError {
     CliError::new(codes::WORKLOAD, error.to_string(), remedy)
 }
 
-fn timestamp(seconds: i64) -> String {
+pub(crate) fn timestamp(seconds: i64) -> String {
     Timestamp::from_second(seconds)
         .ok()
         .map_or_else(|| seconds.to_string(), |at: Timestamp| format!("{at:.0}"))

@@ -4,7 +4,7 @@
 E2E_BINARIES=(
     phux::automation_e2e phux::terminal_e2e phux::recording_e2e
     phux::lifecycle_e2e phux::first_five_minutes_e2e
-    phux::upload_e2e phux::download_e2e phux::git_e2e phux::credentials_e2e
+    phux::upload_e2e phux::download_e2e phux::cp_e2e phux::git_e2e phux::credentials_e2e
     phux-server::perf
 )
 

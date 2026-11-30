@@ -82,9 +82,10 @@ Machines:
   pair          Mint, rotate, revoke, list, or prune remote credentials
   relay         Run a relay, enroll routes, or connect a server to one
   workload      Manage the mTLS workload authority
+  cp            Copy one file between hosts
   download      Download a file from a server or one of its satellites
   forward       Forward ports or your ssh-agent to or from the server
-  share         Read and write a named share on this server
+  share         Read and write a share, or mint and revoke a grant
 
 Maintain:
   status        Report the running server: pid, uptime, clients
@@ -3111,6 +3112,63 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux cp`
+
+```text
+Copy one file from one host on the hub to another.
+
+SRC is an absolute path on the server you connect to (`/etc/hostname`) or
+`HOST:/absolute/path` on a satellite. DEST is `HOST:` and has no path. The file
+lands in that host's upload sandbox: the server chooses the directory and the
+name, and the command prints the path.
+
+A live terminal on the destination host selects the host. `--pane` names one.
+With no live terminal the command fails with `no live terminal on HOST; open one
+or pass --pane`.
+
+The copy runs on this client. It reads with GET_FILE and writes with PUT_FILE,
+one chunk at a time, and resumes from the last acknowledged offset if the
+connection drops. The file is published only when the source SHA-256 matches the
+digest the destination verified. A file over the 67108864 byte limit is refused
+before anything is written.
+
+cp dials configured remote transports headlessly; it never pairs over SSH.
+`--json` prints `src`, `dst_host`, `dst_path`, `bytes`, and `sha256`.
+
+Usage: phux cp [FLAGS] <SRC> <DST>
+
+Arguments:
+  <SRC>  Absolute path on the server, or `HOST:/absolute/path` on a satellite.
+  <DST>  Destination host, written `HOST:` with no path.
+
+Flags:
+      --pane <TARGET>             Terminal on the destination host. Without it,
+                                  any live terminal there.
+      --timeout <SECS>            Overall deadline in seconds, bounded to
+                                  1..=3600.
+                                  (default: 60)
+      --json                      Print `src`, `dst_host`, `dst_path`, `bytes`,
+                                  and `sha256` on stdout.
+      --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
+                                  machine instead of the local socket,
+                                  ssh-style: `--remote me@mini`. Same target
+                                  and resolution as `phux attach --remote`: a
+                                  registered host is dialed directly over
+                                  QUIC or WSS, and an unregistered one is
+                                  paired over your ssh trust first and
+                                  remembered (except `ls`, `version`,
+                                  `whoami`, `doctor`, `upload`, `download`,
+                                  and calls with `--json`: these never pair
+                                  and refuse unregistered hosts, naming
+                                  remedies). PORT defaults to 8788. Cannot
+                                  combine with `--socket`.
+  -h, --help                      Print help
+
+Global flags:
+      --socket <PATH>             Server socket to dial (default:
+                                  `$PHUX_SOCKET`)
 ```
 
 ## `phux credentials`
@@ -7650,17 +7708,21 @@ Global flags:
 ## `phux share`
 
 ```text
-Read and write a named share on this server
+Read and write a share, or mint and revoke a grant
 
-Shares are on unless `[share] enabled` is false. `create` makes the directory
-and prints the config lines. It does not edit the config.
+`create`, `ls`, `read`, `write`, and `rm` use the server. Shares are on unless
+`[share] enabled` is false. `grant`, `grants`, and `revoke` write the workload
+registry on this machine and never a terminal scope.
 
 Usage: phux share <SUBCOMMAND>
 
 Commands:
   create  Make a share directory and print the config lines for it
+  grant   Mint a folder-scoped share grant
+  grants  List share grants
   ls      List one directory in a share
   read    Print one file
+  revoke  Revoke a share grant
   rm      Remove one file
   write   Replace one file from a path or from stdin
   help    Print this message or the help of the given subcommand(s)
@@ -7685,6 +7747,58 @@ Arguments:
 Flags:
       --path <PATH>    Directory. `~` is your home. Not `/`, your home itself,
                        or a path inside `.git`.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share grant`
+
+```text
+Mint a folder-scoped share grant
+
+NAME is the share folder (1 to 64 of a-z, 0-9, and '-'). An optional /prefix is
+a relative path inside it. The grant is a share credential, not a terminal scope
+and not a satellite. It expires: the default is 1h and the longest is 12h.
+`--no-expiry` is refused. Without `--ticket`, a certificate or CSR is read the
+same way as `phux workload add-key`. `--ticket` prints a single-use enrollment
+secret instead of reading a key.
+
+Usage: phux share grant <FLAGS> <NAME[/PREFIX]>
+
+Arguments:
+  <NAME[/PREFIX]>  `NAME` or `NAME/prefix`.
+
+Flags:
+      --access <ACCESS>  `ro` or `rw`.
+                         [possible values: ro, rw]
+      --ttl <DURATION>   Lifetime. `Nh`, `Nm`, `Ns`, or a number of seconds.
+                         Default 1h, maximum 12h.
+                         (default: 1h)
+      --no-expiry        Refused. A share grant always expires.
+      --ticket           Print a single-use enrollment ticket instead of reading
+                         a key.
+      --file <PATH>      Read the certificate or CSR from this file instead of
+                         stdin.
+      --cert-out <PATH>  New file to write the certificate issued for a CSR to.
+      --cert-stdout      Print the certificate chain issued for a CSR on stdout.
+      --json             Emit the result as JSON on stdout.
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share grants`
+
+```text
+List share grants
+
+Usage: phux share grants [--json]
+
+Flags:
+      --json           Emit the result as JSON on stdout.
   -h, --help           Print help
 
 Global flags:
@@ -7728,6 +7842,28 @@ Flags:
       --json           Emit stable, versioned JSON on stdout instead of the
                        human view. On failure, stdout stays empty and stderr
                        carries one JSON error object.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share revoke`
+
+```text
+Revoke a share grant
+
+Refuses a terminal or satellite credential; those stay on `phux workload
+revoke`. A `t-...` id withdraws an unspent share ticket.
+
+Usage: phux share revoke [--json] <CREDENTIAL_ID>
+
+Arguments:
+  <CREDENTIAL_ID>  `sha256:...` from `phux share grants`, or an unspent share
+                   ticket.
+
+Flags:
+      --json           Emit the result as JSON on stdout.
   -h, --help           Print help
 
 Global flags:

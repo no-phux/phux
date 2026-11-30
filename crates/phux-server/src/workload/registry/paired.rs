@@ -84,7 +84,10 @@ impl WorkloadRegistry {
             let mut changed = Vec::new();
             for credential in &mut registry.credentials {
                 let paired = credential.is_active_at(now)
-                    && credential.satellite.is_none()
+                    && matches!(
+                        credential.kind(),
+                        crate::workload::CredentialKind::Terminal { .. }
+                    )
                     && credential.enrolled_for() == EnrolledFor::Human
                     && credential
                         .ceiling()
@@ -93,7 +96,8 @@ impl WorkloadRegistry {
                     // The legacy principal is inferred from the ceiling
                     // about to change: pin it first.
                     credential.recorded_for = Some(EnrolledFor::Human);
-                    credential.scopes = with_watch(std::mem::take(&mut credential.scopes));
+                    let ceiling = with_watch(credential.scopes().to_vec());
+                    credential.replace_terminal_ceiling(ceiling)?;
                     changed.push(credential.id.clone());
                 }
             }
@@ -138,7 +142,10 @@ pub fn enrolled_scopes(scopes: Vec<String>, enrolled_for: Option<EnrolledFor>) -
 
 fn repair_ceiling(credential: &mut WorkloadCredential, now: i64) -> Result<bool, WorkloadError> {
     if !credential.is_active_at(now)
-        || credential.satellite.is_some()
+        || !matches!(
+            credential.kind(),
+            crate::workload::CredentialKind::Terminal { .. }
+        )
         || credential.enrolled_for() != EnrolledFor::Human
     {
         return Err(not_paired());
@@ -151,13 +158,14 @@ fn repair_ceiling(credential: &mut WorkloadCredential, now: i64) -> Result<bool,
         return Ok(false);
     }
     // A migrated legacy device keeps the watch grants it was given.
-    credential.scopes = if ceiling == parse_ceiling(&legacy)? {
+    let replaced = if ceiling == parse_ceiling(&legacy)? {
         paired
     } else if ceiling == parse_ceiling(&with_watch(legacy))? {
         with_watch(paired)
     } else {
         return Err(not_paired());
     };
+    credential.replace_terminal_ceiling(replaced)?;
     // Preserve an inferred legacy human after replacing the ceiling that
     // provided that inference. This changes no principal's authority by itself.
     credential.recorded_for = Some(EnrolledFor::Human);

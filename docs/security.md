@@ -6,8 +6,8 @@ order: 3
 # Security
 
 Control who reaches a phux server and what they may do: scoped keys,
-read-only keys, held actions, the audit log, 1Password credentials, and
-organization-managed credentials.
+read-only keys, share grants, held actions, the audit log, 1Password
+credentials, and organization-managed credentials.
 
 Two rules hold everywhere. **The local socket gives full access to any
 program running as the server's user**; phux cannot tell those programs
@@ -234,6 +234,49 @@ program's environment, never its arguments.
   [`credentials.rs`](../crates/phux-protocol/src/credentials.rs).
 
 For SSH keys use [1Password's agent](./ssh.md#keys-in-an-agent), not this.
+
+## Share grants
+
+A share grant is a credential of its own. It names one share folder, an
+optional prefix inside that folder, and read or read-write access:
+
+```sh
+phux share grant notes/docs --access ro
+phux share grant notes --access rw --ttl 2h
+phux share grant notes/docs --access ro --ticket
+phux share grants
+phux share revoke sha256:ID
+```
+
+The registry spelling is `read@share:NAME[/prefix]` or
+`rw@share:NAME[/prefix]`. `NAME` is 1 to 64 bytes of `a-z`, `0-9`, and `-`.
+The prefix is a relative path inside that folder: `..`, an absolute path, a
+`.git` component in any spelling, a control character, and a non-canonical
+spelling (`a//b`, `a/./b`, a trailing `/`) are refused rather than rewritten.
+
+Once any share grant exists, an older binary refuses the registry and the ticket store (`deny_unknown_fields`): that fails closed, and it takes every remote credential down with it.
+
+This is not a full join. `phux pair` and `phux host add` enroll a device
+with a terminal scope ceiling: inventory, observe, input, and the rest, on
+sessions and panes. A share grant carries none of those verbs. It is not a
+`TerminalScopeSet`, and the server will not admit it as a terminal client,
+a satellite, or a coordination client. A terminal credential cannot hold a
+share grant either; `phux workload grant` refuses one. `--no-expiry` is
+refused here. The default lifetime is one hour and the longest is twelve.
+When that time passes, or when the grant is revoked, lookup no longer
+returns it.
+
+`phux share grant` enrolls a certificate or CSR the same way `phux workload
+add-key` does, or `--ticket` prints a single-use enrollment secret that
+enrolls only this grant. `phux share grants` and `phux share revoke` list
+and retire share credentials; a terminal or satellite credential is left to
+`phux workload revoke`. Minting and revoking a grant are audit-log
+credential rows, the same chain as any other registry change, and the row
+names the share grant. Revocation is the registry write: a later connection
+presenting that key is refused, and no terminal path ever accepted it.
+
+The grant does not open a share listener. Serving the folder is a later
+change and stays off until that is configured.
 
 ## Managed by an organization
 
