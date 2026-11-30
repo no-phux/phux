@@ -33,6 +33,9 @@ impl Operations {
         if name == "phux_operation_status" {
             return self.status(&args);
         }
+        if !crate::share_tools::admits(&name) {
+            return Err(crate::share_tools::owner_socket_refused(&name));
+        }
         // This key names a server receipt to read, not a mutation in this adapter ledger.
         if name == "phux_terminal_operation" {
             return execute(name, args).await;
@@ -207,7 +210,12 @@ pub(crate) fn supports_mutation(name: &str) -> bool {
 pub(crate) fn server_keyed(name: &str) -> bool {
     matches!(
         name,
-        "phux_new" | "phux_spawn" | "phux_terminal_create" | "phux_kill" | "phux_signal"
+        "phux_new"
+            | "phux_spawn"
+            | "phux_terminal_create"
+            | "phux_kill"
+            | "phux_signal"
+            | "phux_share_write"
     )
 }
 

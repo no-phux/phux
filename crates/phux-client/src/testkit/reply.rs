@@ -236,6 +236,15 @@ fn command_reply(request_id: u32, command: &Command, spec: &mut ScriptSpec) -> V
             }
             out.push(command_ok(request_id));
         }
+        // `handle` answers `OK_WITH(JSON(ShareAnswer))` (`phux-server` share).
+        Command::Share { name, request } => {
+            if let Some(responder) = spec.share_answer.as_mut() {
+                let text = responder(name, request);
+                out.push(command_value(request_id, CommandValue::Json(text)));
+            } else {
+                out.push(command_ok(request_id));
+            }
+        }
         _ => out.push(command_ok(request_id)),
     }
     out

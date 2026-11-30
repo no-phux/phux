@@ -13461,6 +13461,898 @@
   {
     "annotations": {
       "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "List one directory of a named share. prefix empty lists the share root. Returns each name with directory, size, and rev. While [share] enabled is false, returns share disabled.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Share name from [[share.entries]].",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "prefix": {
+          "description": "Directory inside the share. Empty lists the top.",
+          "type": "string"
+        },
+        "socket": {
+          "description": "Override the server socket. Defaults to PHUX_SOCKET or the daemon socket.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "phux_share_ls",
+    "outputSchema": {
+      "properties": {
+        "entries": {
+          "items": {
+            "properties": {
+              "directory": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              },
+              "rev": {
+                "type": "integer"
+              },
+              "size": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "directory",
+              "size",
+              "rev"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "prefix": {
+          "type": "string"
+        },
+        "schema_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema_version",
+        "name",
+        "prefix",
+        "entries"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Read one share file. Page by bytes with offset and max_bytes (1 to 65536), or by lines with line (1-based) and max_lines. Do not pass both. A byte page returns text when the slice is UTF-8, otherwise data_base64. truncated and next_offset or next_line say there is more. While [share] enabled is false, returns share disabled.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "line": {
+          "description": "First line, 1-based. Line paging.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_bytes": {
+          "description": "Most bytes to return. Default 65536.",
+          "maximum": 65536,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "max_lines": {
+          "description": "Most lines to return. Default 200.",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "name": {
+          "description": "Share name from [[share.entries]].",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "offset": {
+          "description": "First byte. Byte paging.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "Path inside the share. Relative, no .. and no leading slash.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "socket": {
+          "description": "Override the server socket. Defaults to PHUX_SOCKET or the daemon socket.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "type": "object"
+    },
+    "name": "phux_share_read",
+    "outputSchema": {
+      "properties": {
+        "data_base64": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "lines": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max_lines": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "next_line": {
+          "type": "integer"
+        },
+        "next_offset": {
+          "type": "integer"
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "rev": {
+          "type": "integer"
+        },
+        "schema_version": {
+          "type": "integer"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema_version",
+        "name",
+        "path",
+        "rev",
+        "sha256",
+        "size"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Write UTF-8 text into a share file. Requires base_rev or if_absent true, not both. if_absent true creates the file and refuses when the name exists. base_rev compares against the file's current revision: a mismatch returns stale_revision and current_rev. A match returns not_yet_available (S05) and does not write — compare-and-swap is not on this server yet. While [share] enabled is false, returns share disabled.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "not": {
+            "properties": {
+              "if_absent": {
+                "const": true
+              }
+            },
+            "required": [
+              "if_absent"
+            ]
+          },
+          "required": [
+            "base_rev"
+          ]
+        },
+        {
+          "not": {
+            "required": [
+              "base_rev"
+            ]
+          },
+          "properties": {
+            "if_absent": {
+              "const": true
+            }
+          },
+          "required": [
+            "if_absent"
+          ]
+        }
+      ],
+      "if": {
+        "properties": {
+          "background": {
+            "const": true
+          }
+        },
+        "required": [
+          "background"
+        ]
+      },
+      "properties": {
+        "background": {
+          "description": "Return an operation receipt immediately instead of waiting (including server approval holds). Requires idempotency_key. Observe with phux_operation_status; cancellation only ends observation. Adapter exit loses the ledger and cancels unfinished work; effects may already have happened.",
+          "type": "boolean"
+        },
+        "base_rev": {
+          "description": "Revision the caller read. Refuses when the file's rev differs.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "description": "Nonzero 32-hex-digit retry key. Same tool and arguments replay one invocation during this adapter's lifetime (128 keys, no eviction). Not durable across reconnect/restart. phux_new/spawn/kill/signal additionally forward server-backed keys. Reconcile state before retrying after a disconnect.",
+          "maxLength": 32,
+          "minLength": 32,
+          "pattern": "^[0-9a-fA-F]{32}$",
+          "type": "string"
+        },
+        "if_absent": {
+          "description": "Create the file only when it does not exist.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Share name from [[share.entries]].",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "path": {
+          "description": "Path inside the share. Relative, no .. and no leading slash.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "socket": {
+          "description": "Override the server socket. Defaults to PHUX_SOCKET or the daemon socket.",
+          "type": "string"
+        },
+        "text": {
+          "description": "UTF-8 bytes to store.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "text"
+      ],
+      "then": {
+        "required": [
+          "idempotency_key"
+        ]
+      },
+      "type": "object"
+    },
+    "name": "phux_share_write",
+    "outputSchema": {
+      "anyOf": [
+        {
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "rev": {
+              "type": "integer"
+            },
+            "schema_version": {
+              "type": "integer"
+            },
+            "seq": {
+              "type": "integer"
+            },
+            "sha256": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer"
+            },
+            "staged": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "schema_version",
+            "name",
+            "path",
+            "rev",
+            "size",
+            "seq",
+            "staged"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "adapter_receipt_id": {
+              "type": "string"
+            },
+            "approval_check": {
+              "type": "object"
+            },
+            "error": {
+              "type": "object"
+            },
+            "operation_id": {
+              "description": "Legacy alias of adapter_receipt_id, not a backend operation identity.",
+              "type": "string"
+            },
+            "request": {
+              "additionalProperties": false,
+              "properties": {
+                "tool": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tool"
+              ],
+              "type": "object"
+            },
+            "result": {},
+            "schema_version": {
+              "const": 1,
+              "type": "integer"
+            },
+            "scope": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "mcp_adapter",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            "state": {
+              "enum": [
+                "pending",
+                "completed",
+                "failed"
+              ],
+              "type": "string"
+            },
+            "status_tool": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "schema_version",
+            "operation_id",
+            "state"
+          ],
+          "type": "object"
+        }
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Replace old with new in one share file at base_rev. A base_rev that is not the file's current revision returns stale_revision and current_rev. Applying the edit waits on S05: a matching base_rev returns not_yet_available and does not write. While [share] enabled is false, returns share disabled.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "background": {
+            "const": true
+          }
+        },
+        "required": [
+          "background"
+        ]
+      },
+      "properties": {
+        "background": {
+          "description": "Return an operation receipt immediately instead of waiting (including server approval holds). Requires idempotency_key. Observe with phux_operation_status; cancellation only ends observation. Adapter exit loses the ledger and cancels unfinished work; effects may already have happened.",
+          "type": "boolean"
+        },
+        "base_rev": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "description": "Nonzero 32-hex-digit retry key. Same tool and arguments replay one invocation during this adapter's lifetime (128 keys, no eviction). Not durable across reconnect/restart. phux_new/spawn/kill/signal additionally forward server-backed keys. Reconcile state before retrying after a disconnect.",
+          "maxLength": 32,
+          "minLength": 32,
+          "pattern": "^[0-9a-fA-F]{32}$",
+          "type": "string"
+        },
+        "name": {
+          "description": "Share name from [[share.entries]].",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "new": {
+          "description": "Replacement text. Empty deletes old.",
+          "type": "string"
+        },
+        "old": {
+          "description": "Exact text to replace.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "path": {
+          "description": "Path inside the share. Relative, no .. and no leading slash.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "socket": {
+          "description": "Override the server socket. Defaults to PHUX_SOCKET or the daemon socket.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path",
+        "base_rev",
+        "old",
+        "new"
+      ],
+      "then": {
+        "required": [
+          "idempotency_key"
+        ]
+      },
+      "type": "object"
+    },
+    "name": "phux_share_edit",
+    "outputSchema": {
+      "anyOf": [
+        {
+          "properties": {
+            "base_rev": {
+              "type": "integer"
+            },
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "rev": {
+              "type": "integer"
+            },
+            "schema_version": {
+              "type": "integer"
+            },
+            "sha256": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "schema_version",
+            "name",
+            "path",
+            "rev"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "adapter_receipt_id": {
+              "type": "string"
+            },
+            "approval_check": {
+              "type": "object"
+            },
+            "error": {
+              "type": "object"
+            },
+            "operation_id": {
+              "description": "Legacy alias of adapter_receipt_id, not a backend operation identity.",
+              "type": "string"
+            },
+            "request": {
+              "additionalProperties": false,
+              "properties": {
+                "tool": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tool"
+              ],
+              "type": "object"
+            },
+            "result": {},
+            "schema_version": {
+              "const": 1,
+              "type": "integer"
+            },
+            "scope": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "mcp_adapter",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            "state": {
+              "enum": [
+                "pending",
+                "completed",
+                "failed"
+              ],
+              "type": "string"
+            },
+            "status_tool": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "schema_version",
+            "operation_id",
+            "state"
+          ],
+          "type": "object"
+        }
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Search a share for pattern, optionally under path. The search waits on S05 and returns not_yet_available. It does not return an empty match list. While [share] enabled is false, returns share disabled.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Share name from [[share.entries]].",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "path": {
+          "description": "Path inside the share. Relative, no .. and no leading slash.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "pattern": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "socket": {
+          "description": "Override the server socket. Defaults to PHUX_SOCKET or the daemon socket.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "pattern"
+      ],
+      "type": "object"
+    },
+    "name": "phux_share_grep",
+    "outputSchema": {
+      "properties": {
+        "matches": {
+          "items": {
+            "properties": {
+              "line": {
+                "type": "integer"
+              },
+              "path": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "line",
+              "text"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "schema_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema_version",
+        "name",
+        "matches"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "readOnlyHint": true
+    },
+    "description": "List share changes after since_seq. The feed waits on S06 and returns not_yet_available. It does not return an empty change list. While [share] enabled is false, returns share disabled.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Share name from [[share.entries]].",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "since_seq": {
+          "description": "Return changes after this share sequence. Omit for the whole feed.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "socket": {
+          "description": "Override the server socket. Defaults to PHUX_SOCKET or the daemon socket.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "phux_share_changes",
+    "outputSchema": {
+      "properties": {
+        "changes": {
+          "items": {
+            "properties": {
+              "op": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "rev": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "path",
+              "rev",
+              "op"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "schema_version": {
+          "type": "integer"
+        },
+        "seq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "schema_version",
+        "name",
+        "changes"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Remove one file from a share. A directory is refused. While [share] enabled is false, returns share disabled.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "background": {
+            "const": true
+          }
+        },
+        "required": [
+          "background"
+        ]
+      },
+      "properties": {
+        "background": {
+          "description": "Return an operation receipt immediately instead of waiting (including server approval holds). Requires idempotency_key. Observe with phux_operation_status; cancellation only ends observation. Adapter exit loses the ledger and cancels unfinished work; effects may already have happened.",
+          "type": "boolean"
+        },
+        "idempotency_key": {
+          "description": "Nonzero 32-hex-digit retry key. Same tool and arguments replay one invocation during this adapter's lifetime (128 keys, no eviction). Not durable across reconnect/restart. phux_new/spawn/kill/signal additionally forward server-backed keys. Reconcile state before retrying after a disconnect.",
+          "maxLength": 32,
+          "minLength": 32,
+          "pattern": "^[0-9a-fA-F]{32}$",
+          "type": "string"
+        },
+        "name": {
+          "description": "Share name from [[share.entries]].",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "path": {
+          "description": "Path inside the share. Relative, no .. and no leading slash.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "socket": {
+          "description": "Override the server socket. Defaults to PHUX_SOCKET or the daemon socket.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "then": {
+        "required": [
+          "idempotency_key"
+        ]
+      },
+      "type": "object"
+    },
+    "name": "phux_share_rm",
+    "outputSchema": {
+      "anyOf": [
+        {
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "schema_version": {
+              "type": "integer"
+            },
+            "seq": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "schema_version",
+            "name",
+            "path",
+            "seq"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "adapter_receipt_id": {
+              "type": "string"
+            },
+            "approval_check": {
+              "type": "object"
+            },
+            "error": {
+              "type": "object"
+            },
+            "operation_id": {
+              "description": "Legacy alias of adapter_receipt_id, not a backend operation identity.",
+              "type": "string"
+            },
+            "request": {
+              "additionalProperties": false,
+              "properties": {
+                "tool": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tool"
+              ],
+              "type": "object"
+            },
+            "result": {},
+            "schema_version": {
+              "const": 1,
+              "type": "integer"
+            },
+            "scope": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "kind": {
+                  "const": "mcp_adapter",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind"
+              ],
+              "type": "object"
+            },
+            "state": {
+              "enum": [
+                "pending",
+                "completed",
+                "failed"
+              ],
+              "type": "string"
+            },
+            "status_tool": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "schema_version",
+            "operation_id",
+            "state"
+          ],
+          "type": "object"
+        }
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
       "readOnlyHint": true
     },
     "description": "Observe an adapter_receipt_id via its legacy idempotency_key argument: pending, completed with result, or failed with a structured error. This adapter-local identity is not a durable mail or input operation identity. Pending operations may need phux_approvals and a separate authorized phux_approve caller. No waiting or execution. The ledger does not survive adapter restart.",

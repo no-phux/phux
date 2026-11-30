@@ -18,6 +18,7 @@ fn mcp() -> Command {
         "PHUX_WS_TLS_CERT",
         "PHUX_WS_TLS_KEY",
         "PHUX_SERVICE_MANAGED",
+        "PHUX_SHARE_KEY",
     ] {
         cmd.env_remove(key);
     }
@@ -113,6 +114,73 @@ fn standalone_modes_reject_ambiguity_and_unknown_arguments() {
     assert_eq!(
         String::from_utf8_lossy(&version.stdout),
         concat!("phux-mcp ", env!("CARGO_PKG_VERSION"), "\n")
+    );
+}
+
+#[test]
+fn a_share_key_serves_share_tools_and_refuses_the_owner_catalog() {
+    let schema = mcp()
+        .env("PHUX_SHARE_KEY", "sandbox-share-key")
+        .args(["--schema"])
+        .output()
+        .expect("schema");
+    assert!(
+        schema.status.success(),
+        "{}",
+        String::from_utf8_lossy(&schema.stderr)
+    );
+    let served: Value = serde_json::from_slice(&schema.stdout).unwrap();
+    let names: Vec<&str> = served
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    for tool in [
+        "phux_share_ls",
+        "phux_share_read",
+        "phux_share_write",
+        "phux_share_edit",
+        "phux_share_grep",
+        "phux_share_changes",
+        "phux_share_rm",
+        "phux_operation_status",
+    ] {
+        assert!(names.contains(&tool), "{tool} missing from {names:?}");
+    }
+    assert!(!names.contains(&"phux_kill"));
+    assert!(!names.contains(&"phux_send_keys"));
+
+    let mut child = mcp()
+        .env("PHUX_SHARE_KEY", "sandbox-share-key")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn share-key MCP");
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(
+            b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"phux_kill\",\"arguments\":{\"target\":\"@1\",\"confirm\":true}}}\n",
+        )
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    let body = &response["result"];
+    assert_eq!(body["isError"], true);
+    assert_eq!(body["structuredContent"]["error"]["code"], "share_key_only");
+    assert!(
+        body["structuredContent"]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("owner MCP socket")
     );
 }
 

@@ -190,3 +190,244 @@ fn tool_schemas_carry_no_integer_width_formats() {
         "a property named format is kept"
     );
 }
+
+fn disabled_share() -> phux_client::testkit::ScriptSpec {
+    use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
+    phux_client::testkit::ScriptSpec::new()
+        .server_features_ext2(ServerFeatureExt2Set::all().without(ServerFeatureExt2::Share))
+}
+
+#[derive(Clone, Default)]
+struct Seen(std::sync::Arc<std::sync::Mutex<Vec<&'static str>>>);
+
+fn file_share(
+    body: &'static [u8],
+    rev: u64,
+    seen: Seen,
+) -> impl Fn() -> phux_client::testkit::ScriptSpec + Send + 'static {
+    move || {
+        use phux_protocol::share::{ShareAnswer, ShareEntry, ShareRequest};
+        let seen = seen.clone();
+        let body = body.to_vec();
+        phux_client::testkit::ScriptSpec::new().share_responder(move |_name, request| {
+            seen.0.lock().expect("seen").push(match request {
+                ShareRequest::Read { .. } => "read",
+                ShareRequest::Write { .. } => "write",
+                ShareRequest::Ls { .. } => "ls",
+                ShareRequest::Rm { .. } => "rm",
+            });
+            let answer = match request {
+                ShareRequest::Read { offset, max, .. } => {
+                    let start = usize::try_from(*offset).unwrap_or(body.len());
+                    let end = start.saturating_add(*max as usize).min(body.len());
+                    let data = if start >= body.len() {
+                        Vec::new()
+                    } else {
+                        body[start..end].to_vec()
+                    };
+                    ShareAnswer::Read {
+                        rev,
+                        sha256: "abc".to_owned(),
+                        size: body.len() as u64,
+                        offset: *offset,
+                        data,
+                    }
+                }
+                ShareRequest::Ls { prefix } => ShareAnswer::Ls {
+                    prefix: prefix.clone(),
+                    entries: vec![ShareEntry {
+                        name: "note".to_owned(),
+                        directory: false,
+                        size: body.len() as u64,
+                        rev,
+                    }],
+                },
+                ShareRequest::Write { end, data, .. } => ShareAnswer::Write {
+                    rev: if *end { rev.saturating_add(1) } else { 0 },
+                    sha256: if *end {
+                        "abc".to_owned()
+                    } else {
+                        String::new()
+                    },
+                    size: data.len() as u64,
+                    seq: 1,
+                    staged: !*end,
+                },
+                ShareRequest::Rm { path } => ShareAnswer::Removed {
+                    path: path.clone(),
+                    seq: 2,
+                },
+            };
+            serde_json::to_string(&answer).expect("share answer")
+        })
+    }
+}
+
+async fn call_share(
+    tool: &str,
+    mut args: Value,
+    spec: impl Fn() -> phux_client::testkit::ScriptSpec + Send + 'static,
+) -> Result<Value, crate::tools::ToolError> {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let (socket, server) = phux_client::testkit::spawn_serve_every(dir.path(), spec);
+    args["socket"] = json!(socket);
+    let result = crate::tools::dispatch(tool, &args).await;
+    server.abort();
+    result
+}
+
+#[tokio::test]
+async fn a_stale_write_returns_stale_revision_and_current_rev() {
+    let seen = Seen::default();
+    let error = call_share(
+        "phux_share_write",
+        json!({"name": "notes", "path": "note", "text": "next", "base_rev": 1}),
+        file_share(b"abcdef", 4, seen.clone()),
+    )
+    .await
+    .expect_err("stale write");
+    let document = error.document();
+    assert_eq!(document["error"]["code"], "stale_revision");
+    assert_eq!(document["error"]["current_rev"], 4);
+    assert_eq!(*seen.0.lock().expect("seen"), ["read"]);
+
+    let seen = Seen::default();
+    let error = call_share(
+        "phux_share_edit",
+        json!({"name": "notes", "path": "note", "base_rev": 1, "old": "ab", "new": "AB"}),
+        file_share(b"abcdef", 4, seen.clone()),
+    )
+    .await
+    .expect_err("stale edit");
+    let document = error.document();
+    assert_eq!(document["error"]["code"], "stale_revision");
+    assert_eq!(document["error"]["current_rev"], 4);
+    assert!(
+        document["error"]["message"]
+            .as_str()
+            .expect("message")
+            .contains("current_rev")
+    );
+    assert_eq!(*seen.0.lock().expect("seen"), ["read"]);
+
+    let seen = Seen::default();
+    let error = call_share(
+        "phux_share_edit",
+        json!({"name": "notes", "path": "note", "base_rev": 4, "old": "ab", "new": "AB"}),
+        file_share(b"abcdef", 4, seen.clone()),
+    )
+    .await
+    .expect_err("matching base does not write");
+    assert_eq!(error.document()["error"]["code"], "not_yet_available");
+    assert_eq!(error.document()["error"]["waiting_on"], "S05");
+    assert!(
+        error.document()["error"]["message"]
+            .as_str()
+            .expect("message")
+            .contains("not yet available")
+    );
+    assert_eq!(*seen.0.lock().expect("seen"), ["read"]);
+}
+
+#[tokio::test]
+async fn share_read_pages_by_lines_and_bytes() {
+    let lines = call_share(
+        "phux_share_read",
+        json!({"name": "notes", "path": "note", "line": 2, "max_lines": 1}),
+        file_share(b"alpha\nbeta\ngamma\n", 3, Seen::default()),
+    )
+    .await
+    .expect("line page");
+    validate_output("phux_share_read", &lines);
+    assert_eq!(lines["lines"], json!(["beta"]));
+    assert_eq!(lines["line"], 2);
+    assert_eq!(lines["truncated"], true);
+    assert_eq!(lines["next_line"], 3);
+    assert_eq!(lines["rev"], 3);
+
+    let bytes = call_share(
+        "phux_share_read",
+        json!({"name": "notes", "path": "note", "offset": 2, "max_bytes": 2}),
+        file_share(b"abcdef", 3, Seen::default()),
+    )
+    .await
+    .expect("byte page");
+    validate_output("phux_share_read", &bytes);
+    assert_eq!(bytes["text"], "cd");
+    assert_eq!(bytes["offset"], 2);
+    assert_eq!(bytes["truncated"], true);
+    assert_eq!(bytes["next_offset"], 4);
+}
+
+#[tokio::test]
+async fn share_tools_report_share_disabled_when_the_flag_is_off() {
+    let calls = [
+        ("phux_share_ls", json!({"name": "notes"})),
+        ("phux_share_read", json!({"name": "notes", "path": "note"})),
+        (
+            "phux_share_write",
+            json!({"name": "notes", "path": "note", "text": "x", "if_absent": true}),
+        ),
+        (
+            "phux_share_edit",
+            json!({"name": "notes", "path": "note", "base_rev": 1, "old": "a", "new": "b"}),
+        ),
+        ("phux_share_grep", json!({"name": "notes", "pattern": "a"})),
+        ("phux_share_changes", json!({"name": "notes"})),
+        ("phux_share_rm", json!({"name": "notes", "path": "note"})),
+    ];
+    for (tool, args) in calls {
+        let error = call_share(tool, args, disabled_share)
+            .await
+            .expect_err(tool);
+        assert_eq!(
+            error.document()["error"]["code"],
+            "share_disabled",
+            "{tool}"
+        );
+        assert_eq!(
+            error.document()["error"]["message"],
+            "share disabled",
+            "{tool}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn share_stubs_do_not_invent_success_when_share_is_on() {
+    let grep = call_share(
+        "phux_share_grep",
+        json!({"name": "notes", "pattern": "a"}),
+        file_share(b"abc", 1, Seen::default()),
+    )
+    .await
+    .expect_err("grep");
+    assert_eq!(grep.document()["error"]["code"], "not_yet_available");
+    assert_eq!(grep.document()["error"]["waiting_on"], "S05");
+
+    let changes = call_share(
+        "phux_share_changes",
+        json!({"name": "notes", "since_seq": 0}),
+        file_share(b"abc", 1, Seen::default()),
+    )
+    .await
+    .expect_err("changes");
+    assert_eq!(changes.document()["error"]["code"], "not_yet_available");
+    assert_eq!(changes.document()["error"]["waiting_on"], "S06");
+}
+
+#[tokio::test]
+async fn if_absent_write_uses_the_share_client() {
+    let seen = Seen::default();
+    let wrote = call_share(
+        "phux_share_write",
+        json!({"name": "notes", "path": "note", "text": "hi", "if_absent": true}),
+        file_share(b"", 1, seen.clone()),
+    )
+    .await
+    .expect("write");
+    validate_output("phux_share_write", &wrote);
+    assert_eq!(wrote["rev"], 2);
+    assert_eq!(wrote["staged"], false);
+    assert_eq!(*seen.0.lock().expect("seen"), ["write"]);
+}

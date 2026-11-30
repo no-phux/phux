@@ -83,6 +83,23 @@ the same `--idempotency-key` returns the first answer.
 There is no compare-and-swap in this version. The error `stale_revision`
 is reserved and is not returned yet.
 
+## MCP
+
+`phux mcp` serves `phux_share_ls`, `phux_share_read`, `phux_share_write`,
+`phux_share_rm`, `phux_share_edit`, `phux_share_grep`, and
+`phux_share_changes`. They call the same client as `phux share`. While
+`[share] enabled` is false, each tool returns `share disabled`.
+
+`phux_share_write` with `if_absent` true creates a file. A `base_rev` on
+write or edit reads the current revision and, when it differs, returns
+`stale_revision` and `current_rev`. Applying that write waits on S05: a
+matching revision returns `not yet available` and does not change the file.
+Grep waits on S05. The change feed waits on S06.
+
+A sandboxed agent is started with `PHUX_SHARE_KEY` set. That process serves
+the share tools only. It is not the owner MCP server. The hand-off with
+mail and claims is in [agents](./agents.md#hand-off-through-a-share).
+
 ## Older builds
 
 `Config`, `UplinkConfigEntry`, and the workload registry's `RegistryRecord`
