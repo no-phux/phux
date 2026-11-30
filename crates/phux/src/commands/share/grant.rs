@@ -310,7 +310,10 @@ pub(super) fn try_run(action: super::ShareAction) -> Result<ExitCode, super::Sha
             ))
         }
         super::ShareAction::Grants { json } => Ok(run_grants(json)),
-        super::ShareAction::Revoke { credential_id, json } => Ok(run_revoke(&credential_id, json)),
+        super::ShareAction::Revoke {
+            credential_id,
+            json,
+        } => Ok(run_revoke(&credential_id, json)),
         other => Err(other),
     }
 }
