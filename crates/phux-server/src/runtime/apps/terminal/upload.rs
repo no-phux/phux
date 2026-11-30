@@ -251,10 +251,14 @@ fn debug_put_budget_exhausted() -> bool {
     }
 }
 
-/// Testkit barrier (phux-sk2g): park an already-admitted disk worker until
-/// `$PHUX_TEST_UPLOAD_HOLD/release` exists so a public-connection test can
-/// prove accept/HELLO still run. Absent the env var, this is a no-op.
+/// Debug builds only. Testkit barrier (phux-sk2g): park an already-admitted
+/// disk worker until `$PHUX_TEST_UPLOAD_HOLD/release` exists so a
+/// public-connection test can prove accept/HELLO still run. Absent the env
+/// var, this is a no-op. Release builds ignore the variable.
 fn hold_admitted_upload_for_tests() {
+    if !cfg!(debug_assertions) {
+        return;
+    }
     let Some(dir) = std::env::var_os("PHUX_TEST_UPLOAD_HOLD") else {
         return;
     };
