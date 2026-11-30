@@ -251,8 +251,8 @@ impl SettingsOverlay {
 
     // ---- data -----------------------------------------------------------
 
-    /// Re-read the file and resolve the layer stack. Turning developer mode
-    /// off from the Labs tab hides it, so the tab index is held in range.
+    /// Re-read the file and resolve the layer stack, keeping the tab index
+    /// in range.
     fn reload_snapshot(&mut self) {
         self.snapshot = load_snapshot(&self.path);
         let count = self.sections().len();
@@ -261,16 +261,10 @@ impl SettingsOverlay {
         }
     }
 
-    /// `developer.mode` as the file sets it; off when it does not load.
-    fn developer_mode(&self) -> bool {
-        self.value_at("developer.mode")
-            .and_then(|value| value.as_bool())
-            .unwrap_or(false)
-    }
-
-    /// The sections the page shows: Labs only in developer mode.
+    /// The sections the page shows: every one, Labs included.
+    #[allow(clippy::unused_self, reason = "the page's own tabs, asked of the page")]
     fn sections(&self) -> Vec<SettingSection> {
-        SettingSection::visible(self.developer_mode()).collect()
+        SettingSection::ALL.to_vec()
     }
 
     /// The section whose tab is selected.

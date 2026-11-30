@@ -2898,8 +2898,8 @@ List, turn on, or turn off labs: the feature flags all of phux reads
 A lab is a feature that is off (or decided for you) until it is ready. Choices
 live under `[labs]` in config.toml, which the server, the terminal UI and Rune
 all read, so one choice reaches every part that acts on the lab (its scope).
-`developer` turns developer mode on or off: clients show their Labs section only
-in developer mode.
+Every client lists Labs. `developer` turns developer mode, observability for
+working on phux, on or off.
 
 Examples:
 phux config labs list
@@ -2909,8 +2909,8 @@ phux config labs developer on
 Usage: phux config labs <SUBCOMMAND>
 
 Commands:
-  developer  Turn developer mode on or off: whether clients show their Labs
-             section
+  developer  Turn developer mode on or off: observability such as Rune's
+             performance overlay
   list       Every lab with its state and scope, and whether developer mode is
              on
   set        Turn a lab on or off, or back to its default
@@ -2926,7 +2926,7 @@ Global flags:
 ## `phux config labs developer`
 
 ```text
-Turn developer mode on or off: whether clients show their Labs section
+Turn developer mode on or off: observability such as Rune's performance overlay
 
 Usage: phux config labs developer [--json] <STATE>
 

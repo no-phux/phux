@@ -53,6 +53,7 @@ pub mod enroll;
 pub mod handshake;
 pub mod hardware_key;
 pub mod organize;
+pub mod outline;
 pub mod pairing;
 pub mod perf;
 pub mod project_groups;

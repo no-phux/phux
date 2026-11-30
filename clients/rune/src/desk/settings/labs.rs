@@ -1,11 +1,12 @@
 //! Developer mode and labs: switches Settings writes back to config.toml,
-//! where the server, the terminal UI and the CLI read the same keys.
+//! where the server, the terminal UI and the CLI read the same keys. Labs
+//! are listed for everyone; developer mode is observability (the
+//! performance overlay), never a gate on them.
 
 use phux_config_core::LabsCfg;
 use phux_config_core::labs::{Lab, PREDICTIVE_ECHO};
 
 use super::super::{Desk, NoticeKind};
-use super::Category;
 
 impl Desk {
     /// Developer mode on or off, saved to `[developer] mode` in config.toml
@@ -17,7 +18,7 @@ impl Desk {
             return;
         }
         self.developer_mode = on;
-        self.leave_hidden_labs();
+        crate::perf::show_hud(on);
     }
 
     /// Re-read `[developer]` and `[labs]` from config.toml, which the terminal
@@ -44,15 +45,7 @@ impl Desk {
         self.developer_mode = developer_mode;
         self.labs = labs;
         self.predictive_echo = predictive_echo;
-        self.leave_hidden_labs();
-    }
-
-    /// Labs is listed only in developer mode; with it off, Developer is open.
-    fn leave_hidden_labs(&mut self) {
-        if !self.developer_mode && self.settings_ui.category == Some(Category::Labs) {
-            self.retire_phone_dismissal();
-            self.settings_ui.category = Some(Category::Developer);
-        }
+        crate::perf::show_hud(developer_mode);
     }
 
     /// Whether `lab` is on here: the file's choice, else its default. A lab

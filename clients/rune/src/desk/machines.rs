@@ -51,7 +51,9 @@ pub struct Machines {
     pub picking: Option<String>,
     /// The other machines whose sessions the sidebar shows; `None` is this computer.
     pub expanded: HashSet<Option<String>>,
-    /// What each expanded machine last listed.
+    /// The other machines the sidebar's view shows, so lists as well.
+    wanted: HashSet<Option<String>>,
+    /// What each expanded or wanted machine last listed.
     pub glances: HashMap<Option<String>, Result<Vec<Glance>, String>>,
     /// When each machine's listing last started, on the app clock, and the
     /// ones still out.
@@ -96,6 +98,7 @@ impl Machines {
             removing: None,
             picking: None,
             expanded: HashSet::new(),
+            wanted: HashSet::new(),
             glances: HashMap::new(),
             glanced: HashMap::new(),
             peeking: HashSet::new(),
@@ -157,13 +160,25 @@ impl Machines {
         });
     }
 
+    /// List the machines a view shows that were not yet: `wanted` replaces
+    /// what the view wanted before.
+    pub(super) fn want(&mut self, wanted: HashSet<Option<String>>, clock: f64) {
+        for host in wanted.difference(&self.wanted).cloned().collect::<Vec<_>>() {
+            if !self.glances.contains_key(&host) {
+                self.peek(host, clock);
+            }
+        }
+        self.wanted = wanted;
+    }
+
     /// Relist expanded machines whose listing has gone stale, and wake for the next.
     pub(super) fn tick_glances(&mut self, clock: f64, tx: &mut Tx) {
         if !tx.window_visible() {
             return;
         }
         let mut next = None::<f64>;
-        for host in self.expanded.clone() {
+        let listed: HashSet<_> = self.expanded.union(&self.wanted).cloned().collect();
+        for host in listed {
             let due = self
                 .glanced
                 .get(&host)
@@ -448,6 +463,7 @@ impl Desk {
                         Err(error) => self.machines.error = Some(error),
                     }
                     self.machines.peers = peers;
+                    self.want_glances();
                     if let Some(host) = self.machines.take_added(refresh) {
                         self.landed(host);
                     }

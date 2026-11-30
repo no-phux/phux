@@ -231,6 +231,7 @@ impl Desk {
                     self.connection.keep_awake.as_ref(),
                 ));
                 items.push(super::size_lock::item(self.connection.size_locked));
+                items.extend(super::views::items(&self.views));
                 items.extend(self.resource_items());
                 let listed: Vec<_> = shown.into_iter().map(|r| r.id).collect();
                 let tabs = self.palette_tabs(&listed);
@@ -428,6 +429,7 @@ impl Desk {
             Target::NewWorktree(branch) => self.new_worktree(&branch),
             Target::Popup(line) => self.open_popup(&line),
             Target::KeepAwake(mode) => self.set_keep_awake(mode),
+            Target::SidebarView(name) => self.pick_sidebar_view(&name),
             Target::SizeLock(locked) => self.set_size_lock(locked),
             Target::Path(path) => {
                 if let Some(search) = search {
