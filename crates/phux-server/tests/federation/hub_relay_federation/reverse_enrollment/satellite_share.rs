@@ -193,8 +193,8 @@ fn a_full_satellite_may_write_and_a_revocation_refuses_the_commit() {
             json!({"op": "write", "share": "notes", "path": "docs/a"}),
         )
         .await;
-        assert_eq!(wrote["ok"], true, "{wrote}");
-        assert_eq!(wrote["committed"], true, "{wrote}");
+        assert_eq!(wrote["ok"], false, "{wrote}");
+        assert_eq!(wrote["error"], "not_yet_available", "{wrote}");
 
         // The revocation watch polls once a second. The write below is inside
         // that gap: the connection is still up, and the commit re-check refuses.
@@ -226,6 +226,76 @@ fn a_mail_only_satellite_is_refused_on_the_share_alpn() {
             .await
             .expect("satellite join");
         auth_failed(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN).await;
+        hub.stop().await;
+    });
+}
+
+#[test]
+fn a_share_only_grant_bounds_every_share_op() {
+    phux_server_testkit::run_local(async {
+        let dir = private_dir();
+        let d = dir.path();
+        let hub =
+            PairedHub::boot_sharing(d, 0, None, vec![super::inbound_entry("sat")], vec![notes()])
+                .await;
+        let prefixed = tickets::mint_share_ticket(
+            &tickets::tickets_path(&hub_paths(d).registry),
+            vec!["rw@share:notes/docs".to_owned()],
+            3600,
+            600,
+        )
+        .expect("prefixed share ticket");
+        let join_code = share_code(&hub, d, &prefixed);
+        let joined = join(&join_code, &d.join("prefixed"))
+            .await
+            .expect("share-only join");
+        let (_endpoint, conn) = dial(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN)
+            .await
+            .expect("the share credential opens the share ALPN");
+        for op in ["read", "write", "edit", "grep", "changes"] {
+            let reply = call(&conn, json!({"op": op, "share": "notes", "path": "docs/a"})).await;
+            assert_eq!(reply["ok"], false, "{op}: {reply}");
+            assert_eq!(reply["error"], "not_yet_available", "{op}: {reply}");
+        }
+        let outside = call(
+            &conn,
+            json!({"op": "read", "share": "notes", "path": "other/a"}),
+        )
+        .await;
+        assert_eq!(outside["error"], "forbidden", "{outside}");
+
+        let readonly = tickets::mint_share_ticket(
+            &tickets::tickets_path(&hub_paths(d).registry),
+            vec!["read@share:notes".to_owned()],
+            3600,
+            600,
+        )
+        .expect("read-only share ticket");
+        let ro_code = share_code(&hub, d, &readonly);
+        let ro = join(&ro_code, &d.join("readonly"))
+            .await
+            .expect("read-only join");
+        let (_ro_endpoint, ro_conn) = dial(hub.quic, &ro_code.ca, &ro.entry, SHARE_ALPN)
+            .await
+            .expect("the read-only credential opens the share ALPN");
+        let wrote = call(
+            &ro_conn,
+            json!({"op": "write", "share": "notes", "path": "a"}),
+        )
+        .await;
+        assert_eq!(wrote["error"], "forbidden", "{wrote}");
+        let edited = call(
+            &ro_conn,
+            json!({"op": "edit", "share": "notes", "path": "a"}),
+        )
+        .await;
+        assert_eq!(edited["error"], "forbidden", "{edited}");
+        let read = call(
+            &ro_conn,
+            json!({"op": "read", "share": "notes", "path": "a"}),
+        )
+        .await;
+        assert_eq!(read["error"], "not_yet_available", "{read}");
         hub.stop().await;
     });
 }

@@ -39,10 +39,11 @@ pub(crate) fn page() -> Page {
          channel, `phux-enroll/1` enrollment, `phux-relay/1` the relay \
          connector, `phux-satellite/1` a satellite's link, `phux-coord/1` \
          mail and claims, and `phux-share/1` the terminal-free share \
-         channel. A share credential is admitted only on `phux-share/1`. \
-         A full join (`link = \"full\"` on the hub's satellite entry) is \
-         admitted there too, with read-write on configured shares and \
-         nothing else; a missing marker is not. See \
+         channel. A share key and a full-join satellite (`link = \"full\"`) \
+         dial `phux-share/1` only. The full join is read-write on configured \
+         shares and nothing else; a missing marker is not a join. \
+         `Command::Share` on `phux-quic/1` is owner and local clients only. \
+         There is no separate SHARE feature bit in this slice. See \
          `docs/remote.md#linking-machines`.\n",
     );
     push_methods(

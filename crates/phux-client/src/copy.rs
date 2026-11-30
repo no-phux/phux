@@ -283,6 +283,15 @@ fn refused(code: Option<ErrorCode>, message: &str) -> CopyError {
     }
 }
 
+/// Whether `phux cp` should send the same chunk again.
+///
+/// Only the worker-budget text is retryable. Satellite-link saturation,
+/// a full operation record, and bulk-command capacity are permanent for
+/// this transfer.
+pub(crate) fn retries_copy_refusal(code: ErrorCode, message: &str) -> bool {
+    code == ErrorCode::ResourceExhausted && message.contains(BUSY_TEXT)
+}
+
 /// `UNSUPPORTED_SATELLITE_ROUTE` is the wire name. Other codes keep the
 /// server's message, which already says what was refused.
 fn surface(code: ErrorCode, message: &str) -> String {
@@ -361,9 +370,11 @@ impl Transfer {
     }
 
     /// Retry only the worker-budget refusal. Quota and size use the same code
-    /// and are permanent.
+    /// and are permanent. A saturated satellite link, a full operation
+    /// record, and a full bulk-command queue fail immediately: those
+    /// refusals are not the chunk-busy text.
     fn on_command_error(&mut self, code: ErrorCode, message: &str) -> Exchange {
-        let busy = code == ErrorCode::ResourceExhausted && message.contains(BUSY_TEXT);
+        let busy = retries_copy_refusal(code, message);
         if !busy {
             self.busy_since = None;
             self.busy_tries = 0;

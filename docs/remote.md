@@ -211,7 +211,9 @@ read-write for every full-joined machine. A hub with no `[[share]]`
 exposes nothing.
 
 The hub must run `paired`; the satellite can
-stay `local`. A satellite credential opens no terminal on the hub. To cut a
+stay `local`. A share key and a full join both dial `phux-share/1`.
+`Command::Share` on the terminal channel is the owner and local clients
+only. Remote share commands are in [Shares](share.md). A satellite credential opens no terminal on the hub. To cut a
 satellite off, `phux workload revoke` its credential on the hub and
 `phux host rm` it. A share credential is refused on the terminal, satellite,
 and coordination channels.

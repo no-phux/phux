@@ -53,6 +53,7 @@ pub mod detach;
 pub mod explain;
 pub mod glance;
 pub mod hub_mail;
+pub mod share_link;
 // `Global` L3 metadata reads and confirmed writes (`phux agent usage --publish`).
 pub mod global_metadata;
 // `SHUTDOWN` / `KILL_RESOURCES` / `KILL_RESOURCE` (`phux kill`).

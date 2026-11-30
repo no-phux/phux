@@ -56,10 +56,11 @@ pub(crate) enum ShareAction {
         /// `ro` or `rw`.
         #[usage(long, value_enum)]
         access: ShareAccessFlag,
-        /// Lifetime. `Nh`, `Nm`, `Ns`, or a number of seconds. Default 1h,
-        /// maximum 12h.
-        #[usage(long, default = "1h", value_name = "DURATION")]
-        ttl: String,
+        /// Lifetime. `Nh`, `Nm`, `Ns`, or a number of seconds. Omitted, the
+        /// grant lasts [`DEFAULT_SHARE_TTL_SECONDS`](phux_server::workload::DEFAULT_SHARE_TTL_SECONDS).
+        /// The maximum is 12h.
+        #[usage(long, value_name = "DURATION")]
+        ttl: Option<String>,
         /// Refused. A share grant always expires.
         #[usage(long)]
         no_expiry: bool,
@@ -78,6 +79,30 @@ pub(crate) enum ShareAction {
     },
     /// List share grants
     Grants,
+    /// Copy files from a share onto this machine.
+    ///
+    /// Every name is checked with [`SharePath::parse`](phux_protocol::share::SharePath::parse)
+    /// before it is placed under DEST. The folder store is not in this build,
+    /// so an authorized copy returns `not_yet_available` (S04).
+    Pull {
+        /// `NAME` or `NAME/prefix`.
+        #[usage(value_name = "NAME[/PREFIX]")]
+        target: String,
+        /// Directory to write into.
+        dest: PathBuf,
+    },
+    /// Copy files from this machine onto a share.
+    ///
+    /// A stale revision writes a conflict copy beside the file. The folder
+    /// store is not in this build, so the transfer returns `not_yet_available`
+    /// (S04) and does not pretend the push landed.
+    Push {
+        /// Local file or directory.
+        source: PathBuf,
+        /// `NAME` or `NAME/prefix`.
+        #[usage(value_name = "NAME[/PREFIX]")]
+        target: String,
+    },
     /// Revoke a share grant
     ///
     /// Refuses a terminal or satellite credential; those stay on `phux
@@ -112,7 +137,7 @@ pub(crate) fn run(action: ShareAction, json: bool) -> ExitCode {
                 paths: &paths,
                 target: &target,
                 access: access.into(),
-                ttl: &ttl,
+                ttl: ttl.as_deref(),
                 no_expiry,
                 ticket,
                 file: file.as_deref(),
@@ -120,6 +145,8 @@ pub(crate) fn run(action: ShareAction, json: bool) -> ExitCode {
             })
         }
         ShareAction::Grants => grants(&paths),
+        ShareAction::Pull { target, dest } => remote_copy(&target, &dest, false),
+        ShareAction::Push { source, target } => remote_copy(&target, &source, true),
         ShareAction::Revoke { credential_id } => revoke(&paths, &credential_id),
     };
     match outcome {
@@ -132,7 +159,7 @@ struct GrantRequest<'a> {
     paths: &'a WorkloadPaths,
     target: &'a str,
     access: ShareAccess,
-    ttl: &'a str,
+    ttl: Option<&'a str>,
     no_expiry: bool,
     ticket: bool,
     file: Option<&'a std::path::Path>,
@@ -157,7 +184,10 @@ fn grant(request: &GrantRequest<'_>) -> Result<Report, CliError> {
             "pass --ttl, up to 12h; a grant with no expiry is not a share grant",
         ));
     }
-    let ttl_seconds = parse_ttl(ttl)?;
+    let ttl_seconds = match ttl {
+        None => workload::DEFAULT_SHARE_TTL_SECONDS,
+        Some(text) => parse_ttl(text)?,
+    };
     let scope = ShareScope::from_target(*access, target).map_err(grammar_error)?;
     let grants = vec![scope.to_string()];
     let expires_at = Timestamp::now().as_second().saturating_add(ttl_seconds);
@@ -389,6 +419,23 @@ pub(crate) fn parse_ttl(text: &str) -> Result<i64, CliError> {
     }
 }
 
+/// Check the share target, then refuse to invent a transfer.
+fn remote_copy(target: &str, _local: &std::path::Path, push: bool) -> Result<Report, CliError> {
+    let scope = ShareScope::from_target(ShareAccess::Read, target).map_err(grammar_error)?;
+    if !scope.prefix.as_str().is_empty() {
+        phux_protocol::share::SharePath::parse(scope.prefix.as_str()).map_err(grammar_error)?;
+    }
+    Err(CliError::new(
+        codes::USAGE_ERROR,
+        "not_yet_available",
+        format!(
+            "{} waits for the share store (S04). Grant {} was checked and nothing was written.",
+            if push { "push" } else { "pull" },
+            scope
+        ),
+    ))
+}
+
 fn grammar_error(error: ShareGrammarError) -> CliError {
     CliError::new(
         codes::USAGE_ERROR,
@@ -403,7 +450,10 @@ mod tests {
 
     #[test]
     fn ttl_accepts_the_default_and_refuses_the_edges() {
-        assert_eq!(parse_ttl("1h").unwrap(), 3600);
+        assert_eq!(
+            parse_ttl("1h").unwrap(),
+            phux_server::workload::DEFAULT_SHARE_TTL_SECONDS
+        );
         assert_eq!(parse_ttl("12h").unwrap(), 12 * 3600);
         assert_eq!(parse_ttl("30m").unwrap(), 1800);
         assert_eq!(parse_ttl("90s").unwrap(), 90);
