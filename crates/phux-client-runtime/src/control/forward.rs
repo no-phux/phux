@@ -27,6 +27,8 @@ use crate::runtime::Client;
 mod registry;
 mod reverse;
 
+#[cfg(test)]
+pub(crate) use registry::announce_call;
 pub use registry::{ListenerEvent, announce, list, listen, listener_event, stop};
 pub use reverse::serve_accepted;
 
@@ -79,6 +81,19 @@ impl<T> Future for ForwardCall<T> {
                 .map_err(|_| ForwardError::Disconnected)
                 .and_then(call.decode)
         })
+    }
+}
+
+impl<T> ForwardCall<T> {
+    /// The answer if it has arrived, without waiting: `None` while it is
+    /// still on its way. A reply is taken from the connection before any
+    /// frame after it, so once a later event is seen, its answer is here.
+    pub fn try_take(&mut self) -> Option<Result<T, ForwardError>> {
+        match self.answer.try_recv() {
+            Ok(answer) => Some((self.decode)(answer)),
+            Err(oneshot::error::TryRecvError::Empty) => None,
+            Err(oneshot::error::TryRecvError::Closed) => Some(Err(ForwardError::Disconnected)),
+        }
     }
 }
 

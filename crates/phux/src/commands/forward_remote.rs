@@ -1,15 +1,18 @@
 //! `phux forward -R`: the server listens on its loopback and each
 //! connection there reaches a port on this machine, like `ssh -R`
-//! (`docs/ssh.md#forwarding-a-port`). After a reconnect it listens on the
-//! same ports again, except the ones another client closed.
+//! (`docs/ssh.md#forwarding-a-port`), through the client runtime's
+//! [`ReverseForwards`]. After a reconnect it listens on the same ports
+//! again, except the ones another client closed; one the server can no
+//! longer take is dropped with a warning and the rest keep serving.
 
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use phux_client_runtime::control::Event;
-use phux_client_runtime::control::forward::{self, ForwardError, ListenerEvent};
+use phux_client_runtime::control::forward::{self, ForwardError};
+use phux_client_runtime::reverse_forward::{ReverseEvent, ReverseFailure, ReverseForwards};
 use phux_client_runtime::runtime::Client;
-use phux_protocol::forward::{ForwardListener, ForwardSpec};
+use phux_protocol::forward::ForwardSpec;
 
 use super::forward::Spec;
 
@@ -28,54 +31,34 @@ pub(super) fn check(spec: &Spec) -> Result<(), String> {
     }
 }
 
-/// One `-R` and the listener the current connection holds for it.
-struct Reverse {
-    spec: Spec,
-    /// The port asked for: the one first bound once there is one, so a
-    /// reconnect listens where clients already connect.
-    port: u16,
-    listener: Option<ForwardListener>,
-    /// Another client closed it: it is not listened on again.
-    closed: bool,
+fn wire_spec(spec: &Spec) -> ForwardSpec {
+    ForwardSpec {
+        listen_host: spec.bind.clone(),
+        listen_port: spec.local_port,
+        host: spec.host.clone(),
+        port: spec.port,
+    }
 }
 
-impl Reverse {
-    fn new(spec: &Spec) -> Self {
-        Self {
-            spec: spec.clone(),
-            port: spec.local_port,
-            listener: None,
-            closed: false,
-        }
-    }
+fn target(spec: &ForwardSpec) -> String {
+    forward::target_label(&spec.host, spec.port)
+}
 
-    fn wire_spec(&self) -> ForwardSpec {
-        ForwardSpec {
-            listen_host: self.spec.bind.clone(),
-            listen_port: self.port,
-            host: self.spec.host.clone(),
-            port: self.spec.port,
-        }
-    }
-
-    fn target(&self) -> String {
-        forward::target_label(&self.spec.host, self.spec.port)
-    }
-
-    fn holds(&self, id: u64) -> bool {
-        self.listener.as_ref().is_some_and(|held| held.id == id)
-    }
+fn refusal(failure: &ReverseFailure) -> String {
+    let wanted = forward::target_label(&failure.spec.listen_host, failure.spec.listen_port);
+    format!("the server cannot listen on {wanted}: {}", failure.error)
 }
 
 /// Every `-R` of one run.
-pub(super) struct Reverses(Vec<Reverse>);
+pub(super) struct Reverses(ReverseForwards);
 
 impl Reverses {
     /// Listen for every `-R`, all or none; with none, nothing is asked.
     pub(super) async fn start(client: &Client, specs: &[Spec]) -> Result<Self, ExitCode> {
-        let mut reverses = Self(specs.iter().map(Reverse::new).collect());
+        let mut reverses =
+            ReverseForwards::new(Client::clone(client), specs.iter().map(wire_spec).collect());
         if specs.is_empty() {
-            return Ok(reverses);
+            return Ok(Self(reverses));
         }
         if !client.with_control(|control| control.forward_registry_supported()) {
             error!(
@@ -84,105 +67,70 @@ impl Reverses {
             );
             return Err(ExitCode::FAILURE);
         }
-        reverses.relisten(client).await.map_err(|why| {
-            error!("{why}");
+        reverses.start().await.map_err(|failure| {
+            error!("{}", refusal(&failure));
             ExitCode::FAILURE
         })?;
-        Ok(reverses)
+        Ok(Self(reverses))
     }
 
     /// One line per listener: where the server listens, what it reaches
     /// here, and when the server could take only one loopback family.
     pub(super) fn print_listening(&self) {
-        for reverse in &self.0 {
-            let Some(listener) = &reverse.listener else {
-                continue;
-            };
+        for (asked, listener) in self.0.listening() {
             let there =
                 forward::target_label(&listener.spec.listen_host, listener.spec.listen_port);
             outln!(
                 "Forwarding {there} on the server to {} here; Ctrl-C stops",
-                reverse.target()
+                target(&asked)
             );
-            if reverse.spec.bind == "localhost" && listener.spec.listen_host != "localhost" {
+            if asked.listen_host == "localhost" && listener.spec.listen_host != "localhost" {
                 warn!(
                     "the server could not also listen on [::1]:{}; only {there} reaches {}",
                     listener.spec.listen_port,
-                    reverse.target()
+                    target(&asked)
                 );
             }
         }
     }
 
-    /// Listen again for every `-R` nobody closed, all or none: a new
-    /// connection holds no listener.
-    pub(super) async fn relisten(&mut self, client: &Client) -> Result<(), String> {
-        for at in 0..self.0.len() {
-            if self.0[at].closed {
-                continue;
-            }
-            let reverse = &mut self.0[at];
-            match forward::listen(client, reverse.wire_spec()).await {
-                Ok(listener) => {
-                    reverse.port = listener.spec.listen_port;
-                    reverse.listener = Some(listener);
-                }
-                Err(err) => {
-                    let wanted = forward::target_label(&reverse.spec.bind, reverse.port);
-                    self.stop_all(client);
-                    return Err(format!("the server cannot listen on {wanted}: {err}"));
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Stop the listeners already made, after one failed.
-    fn stop_all(&mut self, client: &Client) {
-        for listener in self
-            .0
-            .iter_mut()
-            .filter_map(|reverse| reverse.listener.take())
-        {
-            // Nobody waits for the answer; the connection's end stops it anyway.
-            let _ = client.with_control(|control| control.forward_stop(listener.id));
+    /// Listen again after a reconnect; a port the server can no longer take
+    /// is dropped with a warning, and the others keep serving.
+    pub(super) async fn relisten(&mut self) {
+        for failure in self.0.relisten().await {
+            warn!(
+                "{}; nothing more reaches {} that way",
+                refusal(&failure),
+                target(&failure.spec)
+            );
         }
     }
 
     /// Serve an accepted connection, or forget a listener another client
     /// closed, for good.
     pub(super) fn on_event(&mut self, client: &Arc<Client>, event: &Event) {
-        let Some(event) = forward::listener_event(event) else {
-            return;
-        };
-        let id = match event {
-            ListenerEvent::Accepted { listener, .. } | ListenerEvent::Stopped { listener } => {
-                listener
-            }
-        };
-        // A listener from before a reconnect, or one this run never made.
-        let Some(reverse) = self.0.iter_mut().find(|reverse| reverse.holds(id)) else {
-            return;
-        };
-        match event {
-            ListenerEvent::Accepted { forward, .. } => {
-                let (host, port) = (reverse.spec.host.clone(), reverse.spec.port);
+        match self.0.handle_event(event) {
+            Some(ReverseEvent::Accepted {
+                forward,
+                host,
+                port,
+            }) => {
                 tokio::spawn(carry(Arc::clone(client), forward, host, port));
             }
-            ListenerEvent::Stopped { .. } => {
-                reverse.listener = None;
-                reverse.closed = true;
-                warn!(
-                    "another client closed forward listener {id}; nothing more reaches {}",
-                    reverse.target()
-                );
-            }
+            Some(ReverseEvent::Closed { spec }) => warn!(
+                "another client closed the forward from the server's port {}; nothing more \
+                 reaches {}",
+                spec.listen_port,
+                target(&spec)
+            ),
+            None => {}
         }
     }
 
-    /// Whether another client closed every `-R` (true for a run with none).
+    /// Whether none is left: every `-R` closed or dropped (true for a run
+    /// with none).
     pub(super) fn all_closed(&self) -> bool {
-        self.0.iter().all(|reverse| reverse.closed)
+        self.0.is_done()
     }
 }
 
@@ -197,7 +145,7 @@ async fn carry(client: Arc<Client>, id: u64, host: String, port: u16) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Reverse, Reverses, Spec, check};
+    use super::{Spec, check};
 
     fn spec(bind: &str) -> Spec {
         Spec {
@@ -216,14 +164,5 @@ mod tests {
         for bind in ["0.0.0.0", "::", "example.com", "10.0.0.5"] {
             assert!(check(&spec(bind)).is_err(), "{bind}");
         }
-    }
-
-    #[test]
-    fn a_run_is_over_only_when_every_reverse_was_closed() {
-        let mut reverses = Reverses(vec![Reverse::new(&spec("localhost"))]);
-        assert!(!reverses.all_closed());
-        reverses.0[0].closed = true;
-        assert!(reverses.all_closed());
-        assert!(Reverses(Vec::new()).all_closed());
     }
 }

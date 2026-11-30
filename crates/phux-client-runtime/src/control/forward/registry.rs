@@ -50,6 +50,22 @@ impl ControlPlane {
     }
 }
 
+/// A `FORWARD_ANNOUNCE` call answered through `answer`, for tests that play
+/// the server.
+#[cfg(test)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "re-exported to the crate's own tests by `control::forward`"
+)]
+pub(crate) const fn announce_call(
+    answer: tokio::sync::oneshot::Receiver<CommandResult>,
+) -> ForwardCall<ForwardListener> {
+    ForwardCall {
+        answer,
+        decode: registered,
+    }
+}
+
 fn registered(result: CommandResult) -> Result<ForwardListener, ForwardError> {
     match result {
         CommandResult::OkWith(CommandValue::ForwardListener(listener)) => Ok(*listener),

@@ -101,6 +101,22 @@ fn admit(
         | ForwardOp::OpenUnix { .. }
         | ForwardOp::Read { .. }
         | ForwardOp::Write { .. } => admit_stream(ctx, forwards, request_id, op).err(),
+        // Binding may probe a held port: off the dispatcher.
+        ForwardOp::Listen { spec } => {
+            let forwards = forwards.clone();
+            tokio::task::spawn_local(async move {
+                let token = ctx.token.clone();
+                // Dropped with its connection: its sockets close, nothing
+                // registers.
+                let result = tokio::select! {
+                    biased;
+                    () = token.cancelled() => return,
+                    result = listen::listen(&ctx, &forwards, spec) => result,
+                };
+                reply::send(&ctx.out_tx, request_id, result).await;
+            });
+            None
+        }
         op => Some(answer(&ctx, forwards, op)),
     }
 }
@@ -156,7 +172,6 @@ fn answer(ctx: &CommandContext, forwards: &Forwards, op: ForwardOp) -> CommandRe
             }
             CommandResult::Ok
         }
-        ForwardOp::Listen { spec } => listen::listen(ctx, forwards, spec),
         ForwardOp::Announce { spec } => registry::announce(ctx, spec),
         ForwardOp::List => registry::list(&ctx.state),
         ForwardOp::Stop { listener } => registry::stop(ctx, listener),

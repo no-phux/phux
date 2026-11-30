@@ -2,85 +2,153 @@
 //! `features_ext2.FORWARD_REGISTRY`): announced when it starts and again
 //! after each reconnect, withdrawn when it stops here, and closed here when
 //! another client stops it.
+//!
+//! The answer is held as the call itself and read without waiting where it
+//! is needed ([`ForwardCall::try_take`]). The connection hands over a reply
+//! before any frame that follows it, so by the time a `forward_stopped` for
+//! the listener is seen, its id is known: no task stands between the answer
+//! and the stop.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use phux_protocol::forward::ForwardSpec;
+use phux_protocol::forward::{ForwardListener, ForwardSpec};
 
 use super::{Forward, LocalForwards, Running};
-use crate::control::forward::{self, ListenerEvent};
+use crate::control::forward::{self, ForwardCall, ListenerEvent};
 use crate::control::{Event, Status};
 use crate::runtime::Client;
 
 /// Where a forward's registration on the server stands.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub(super) enum Announced {
     /// Not registered: no registry, or not connected when started.
     #[default]
     No,
-    /// `FORWARD_ANNOUNCE` sent on connection `epoch`, not yet answered.
-    Pending(u64),
+    /// `FORWARD_ANNOUNCE` sent on connection `epoch`; its answer is read
+    /// from `call` once it is there.
+    Pending {
+        epoch: u64,
+        call: ForwardCall<ForwardListener>,
+    },
     /// Registered as listener `id` on connection `epoch`.
     Yes { epoch: u64, id: u64 },
-    /// Stopped here: a late answer is stopped on the server too.
+    /// Stopped here.
     Closed,
 }
 
-impl Running {
-    fn announced(&self) -> std::sync::MutexGuard<'_, Announced> {
-        self.announced
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
+impl Announced {
+    /// Take in the answer if it has arrived.
+    fn settle(&mut self) {
+        let Self::Pending { epoch, call } = self else {
+            return;
+        };
+        let epoch = *epoch;
+        match call.try_take() {
+            None => {}
+            Some(Ok(listener)) => {
+                *self = Self::Yes {
+                    epoch,
+                    id: listener.id,
+                };
+            }
+            Some(Err(_)) => *self = Self::No,
+        }
     }
 
-    /// The server's listener id for it on the current connection.
+    /// Whether it is registered, or being, on connection `epoch`.
+    const fn current(&self, epoch: u64) -> bool {
+        match self {
+            Self::Pending { epoch: at, .. } | Self::Yes { epoch: at, .. } => *at == epoch,
+            Self::No | Self::Closed => false,
+        }
+    }
+}
+
+fn lock(slot: &Mutex<Announced>) -> MutexGuard<'_, Announced> {
+    slot.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Running {
+    /// The server's listener id for it on connection `epoch`.
     fn registered_as(&self, epoch: u64) -> Option<u64> {
-        let announced = *self.announced();
-        match announced {
+        let mut announced = lock(&self.announced);
+        announced.settle();
+        match *announced {
             Announced::Yes { epoch: at, id } if at == epoch => Some(id),
             _ => None,
         }
     }
 }
 
-/// A forward stopped here: the server forgets it too, and an answer still
-/// on its way is withdrawn when it lands.
-pub(super) fn withdraw(client: &Client, slot: &Mutex<Announced>) {
-    let was = std::mem::replace(
-        &mut *slot.lock().unwrap_or_else(PoisonError::into_inner),
-        Announced::Closed,
-    );
-    if let Announced::Yes { epoch, id } = was
-        && client.connection_epoch() == epoch
-    {
-        // Nobody waits for the answer; a connection that ended took it.
-        let _ = client.with_control(|control| control.forward_stop(id));
+/// A forward stopped here: the server forgets it too. An answer still on
+/// its way is waited for on `handle`, and its listener stopped once known.
+pub(super) fn withdraw(client: &Client, handle: &tokio::runtime::Handle, slot: &Mutex<Announced>) {
+    let was = std::mem::replace(&mut *lock(slot), Announced::Closed);
+    let epoch = client.connection_epoch();
+    match was {
+        Announced::Yes { epoch: at, id } if at == epoch => stop(client, id),
+        Announced::Pending {
+            epoch: at,
+            mut call,
+        } if at == epoch => match call.try_take() {
+            Some(Ok(listener)) => stop(client, listener.id),
+            Some(Err(_)) => {}
+            None => {
+                let client = client.clone();
+                handle.spawn(async move {
+                    if let Ok(listener) = call.await {
+                        stop(&client, listener.id);
+                    }
+                });
+            }
+        },
+        // A connection that ended took its registrations with it.
+        _ => {}
     }
+}
+
+fn stop(client: &Client, id: u64) {
+    // Nobody waits for the answer.
+    let _ = client.with_control(|control| control.forward_stop(id));
 }
 
 impl LocalForwards {
     /// Act on one of the client's events: after a reconnect, announce every
-    /// forward again; when another client stopped one, close it here and
-    /// say which. Feed it every event the client takes.
-    pub fn handle_event(&self, event: &Event) -> Option<Forward> {
-        match event {
-            Event::StatusChanged(Status::Attached) | Event::ConnectionOpened { .. } => {
-                for running in self.lock().iter() {
-                    self.announce(running);
-                }
-                None
+    /// forward again; when another client stopped one, close it here, and
+    /// return the forwards closed. Feed it every event the client takes.
+    pub fn handle_event(&self, event: &Event) -> Vec<Forward> {
+        if let Event::ConnectionOpened { connection_epoch } = event {
+            self.event_epoch
+                .store(*connection_epoch, std::sync::atomic::Ordering::Relaxed);
+        }
+        let current = self.event_epoch.load(std::sync::atomic::Ordering::Relaxed)
+            == self.client.connection_epoch();
+        if matches!(
+            event,
+            Event::StatusChanged(Status::Attached) | Event::ConnectionOpened { .. }
+        ) {
+            // An attach from an earlier connection, handed over late,
+            // announces nothing: its stops may still follow.
+            if !current {
+                return Vec::new();
             }
-            _ => match forward::listener_event(event)? {
-                ListenerEvent::Stopped { listener } => self.stopped(listener),
-                ListenerEvent::Accepted { .. } => None,
-            },
+            for running in self.lock().iter() {
+                self.announce(running);
+            }
+            return Vec::new();
+        }
+        match forward::listener_event(event) {
+            Some(ListenerEvent::Stopped { listener }) => {
+                self.stopped(listener).into_iter().collect()
+            }
+            _ => Vec::new(),
         }
     }
 
     /// Close the forward the server knows as `listener`, already stopped
-    /// there.
+    /// there, on the connection the event came from.
     fn stopped(&self, listener: u64) -> Option<Forward> {
-        let epoch = self.client.connection_epoch();
+        let epoch = self.event_epoch.load(std::sync::atomic::Ordering::Relaxed);
         let mut running = self.lock();
         let at = running
             .iter()
@@ -88,7 +156,7 @@ impl LocalForwards {
         let stopped = running.remove(at);
         drop(running);
         // Stopped there already: closing here asks nothing of the server.
-        *stopped.announced() = Announced::No;
+        *lock(&stopped.announced) = Announced::No;
         let forward = stopped.forward.clone();
         drop(stopped);
         Some(forward)
@@ -101,11 +169,10 @@ impl LocalForwards {
             return;
         }
         let epoch = self.client.connection_epoch();
-        let mut announced = running.announced();
-        match *announced {
-            Announced::Pending(at) | Announced::Yes { epoch: at, .. } if at == epoch => return,
-            Announced::Closed => return,
-            _ => {}
+        let mut announced = lock(&running.announced);
+        announced.settle();
+        if announced.current(epoch) || matches!(*announced, Announced::Closed) {
+            return;
         }
         let spec = announcement(&running.forward);
         let call = self.client.with_control(|control| {
@@ -115,32 +182,7 @@ impl LocalForwards {
                 None
             }
         });
-        let Some(call) = call else {
-            *announced = Announced::No;
-            return;
-        };
-        *announced = Announced::Pending(epoch);
-        drop(announced);
-        let slot = Arc::clone(&running.announced);
-        let client = self.client.clone();
-        self.handle.spawn(async move {
-            let answer = call.await;
-            let mut announced = slot.lock().unwrap_or_else(PoisonError::into_inner);
-            match (answer, *announced) {
-                (Ok(listener), Announced::Pending(at)) if at == epoch => {
-                    *announced = Announced::Yes {
-                        epoch,
-                        id: listener.id,
-                    };
-                }
-                // Stopped here while the answer was on its way.
-                (Ok(listener), Announced::Closed) => {
-                    let _ = client.with_control(|control| control.forward_stop(listener.id));
-                }
-                (Err(_), Announced::Pending(at)) if at == epoch => *announced = Announced::No,
-                _ => {}
-            }
-        });
+        *announced = call.map_or(Announced::No, |call| Announced::Pending { epoch, call });
     }
 }
 
@@ -153,3 +195,7 @@ fn announcement(forward: &Forward) -> ForwardSpec {
         port: forward.remote.port,
     }
 }
+
+#[cfg(test)]
+#[path = "announce_tests.rs"]
+mod tests;

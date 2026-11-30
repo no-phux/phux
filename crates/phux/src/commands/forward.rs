@@ -271,12 +271,12 @@ async fn serve(client: &Arc<Client>, activity: &Activity, plan: &Plan) -> ExitCo
             () = activity.0.notified() => {}
         }
         for event in client.take_events() {
-            if let Err(code) = run.on_event(event).await {
-                return code;
-            }
+            run.on_event(event).await;
         }
         if run.all_closed() {
-            info!("every listener was closed");
+            info!(
+                "no forward is left: other clients closed them, or the server could not listen again"
+            );
             return ExitCode::SUCCESS;
         }
         if client.status().is_terminal() {
@@ -340,12 +340,14 @@ struct Running<'a> {
 }
 
 impl Running<'_> {
-    /// Act on one client event; `Err` ends the run with that status.
-    async fn on_event(&mut self, event: Event) -> Result<(), ExitCode> {
-        if let Some(closed) = self
+    /// Act on one client event. A forward lost to it is warned about; the
+    /// run goes on while any is left.
+    async fn on_event(&mut self, event: Event) {
+        let closed = self
             .forwards
-            .and_then(|forwards| forwards.handle_event(&event))
-        {
+            .map(|forwards| forwards.handle_event(&event))
+            .unwrap_or_default();
+        for closed in closed {
             warn!(
                 "another client closed the forward on {}; nothing more reaches {}",
                 closed.local, closed.remote
@@ -361,15 +363,11 @@ impl Running<'_> {
             // A new connection holds no server listener: listen again.
             Event::StatusChanged(Status::Attached) if self.lost => {
                 self.lost = false;
-                self.reverses.relisten(self.client).await.map_err(|why| {
-                    error!("reconnected, but {why}");
-                    ExitCode::FAILURE
-                })?;
                 info!("reconnected");
+                self.reverses.relisten().await;
             }
             _ => {}
         }
-        Ok(())
     }
 
     /// Whether another client closed every listener this run held.

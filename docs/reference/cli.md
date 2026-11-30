@@ -3381,8 +3381,8 @@ localhost:8080 there; a leading BIND_ADDR changes the local address, and `-L
 connections are closed, the listener stays, and new connections are served once
 it reconnects.
 
-`@3` forwards the ports pane @3 listens on, each on the same port here when it
-is free; `@3:5173` only that one.
+`@3` forwards the ports pane @3 listens on when the run starts, each on the same
+port here when it is free; `@3:5173` only that one.
 
 A target that is an absolute path is a Unix socket: `-L 8080:/run/app.sock`
 reaches a socket on the server that its `[forward] allow` lists exactly, and `-R
@@ -3395,10 +3395,11 @@ machine. A leading `localhost:` (both loopback families), `127.0.0.1:` or
 lets the server pick, and the line printed names the port. After a reconnect it
 listens on the same port again.
 
-`-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C or until
-another client closes every listener it holds. `phux forward ls` lists every
-forward listener on the server, from every client, and `phux forward close ID`
-stops one: a server listener stops accepting and its open connections go on; a
+`-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C or until none
+is left; a `-R` port another program took while the connection was down is
+dropped with a warning and the rest go on. `phux forward ls` lists every forward
+listener on the server, from every client, and `phux forward close ID` stops
+one: a server listener stops accepting and its open connections go on; a
 listener here stops listening.
 
 `--agent` serves this machine's ssh-agent to the panes on that server instead,

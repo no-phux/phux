@@ -64,6 +64,7 @@ pub mod project_identity;
 pub mod publication;
 pub mod reconnect;
 pub mod release;
+pub mod reverse_forward;
 pub mod runtime;
 pub mod session;
 pub mod session_order;

@@ -32,7 +32,7 @@ use tracing::warn;
 
 use super::Forwards;
 use super::registry::{self, Serving};
-use super::slots::Traffic;
+use super::slots::{self, Traffic};
 use crate::runtime::commands::CommandContext;
 use crate::state::{ClientId, Outbound, SharedState};
 
@@ -86,11 +86,11 @@ struct Bound {
 }
 
 /// Bind `families` on `port`, the first deciding the port when it is 0.
-fn bind(families: &[IpFamily], port: u16) -> std::io::Result<Bound> {
+async fn bind(families: &[IpFamily], port: u16) -> std::io::Result<Bound> {
     let mut sockets = Vec::new();
     let mut port = port;
     for family in families {
-        match bind_one(family.addr(port)) {
+        match bind_one(family.addr(port)).await {
             Ok(socket) => {
                 port = socket.local_addr()?.port();
                 sockets.push(socket);
@@ -113,13 +113,18 @@ fn bind(families: &[IpFamily], port: u16) -> std::io::Result<Bound> {
     })
 }
 
+/// How long the macOS probe of a held port may take.
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+const PROBE_DEADLINE: Duration = Duration::from_millis(250);
+
 /// Pending connections a listener's backlog holds.
 const BACKLOG: u32 = 1024;
 
 /// Bind `addr` without sharing it with another listener (see the module
 /// docs).
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn bind_one(addr: SocketAddr) -> std::io::Result<TcpListener> {
+#[allow(clippy::unused_async, reason = "macOS probes the port, which awaits")]
+async fn bind_one(addr: SocketAddr) -> std::io::Result<TcpListener> {
     listen_on(addr, true)
 }
 
@@ -128,13 +133,15 @@ fn bind_one(addr: SocketAddr) -> std::io::Result<TcpListener> {
 /// a connect tells the two apart, and touches a program's port only once
 /// the bind already showed something holds it.
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
-fn bind_one(addr: SocketAddr) -> std::io::Result<TcpListener> {
+async fn bind_one(addr: SocketAddr) -> std::io::Result<TcpListener> {
     match listen_on(addr, false) {
         Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => {}
         bound => return bound,
     }
-    // Loopback refuses at once; the deadline only bounds a stall.
-    let served = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(250)).is_ok();
+    // Loopback refuses at once; the deadline only bounds a stall. Awaited,
+    // so the connection's other commands go on meanwhile.
+    let probe = TcpStream::connect(addr);
+    let served = matches!(tokio::time::timeout(PROBE_DEADLINE, probe).await, Ok(Ok(_)));
     if served {
         return Err(std::io::ErrorKind::AddrInUse.into());
     }
@@ -165,19 +172,20 @@ fn validate(spec: &ForwardSpec) -> Result<&'static [IpFamily], CommandResult> {
 }
 
 /// `FORWARD_LISTEN`: bind, register, and start accepting; answered with the
-/// listener as registered.
-pub(super) fn listen(
+/// listener as registered. It runs on its own task: on macOS a held port is
+/// probed with a connect.
+pub(super) async fn listen(
     ctx: &CommandContext,
     forwards: &Forwards,
     spec: ForwardSpec,
 ) -> CommandResult {
-    match start(ctx, forwards, spec) {
+    match start(ctx, forwards, spec).await {
         Ok(listener) => listener,
         Err(refused) => refused,
     }
 }
 
-fn start(
+async fn start(
     ctx: &CommandContext,
     forwards: &Forwards,
     mut spec: ForwardSpec,
@@ -186,7 +194,7 @@ fn start(
     // Refused before binding: a full registry should not take a port first.
     ctx.state
         .with(|s| s.forward_registry().admit(ctx.client_id))?;
-    let bound = bind(families, spec.listen_port).map_err(|err| {
+    let bound = bind(families, spec.listen_port).await.map_err(|err| {
         CommandResult::error(
             ErrorCode::Unavailable,
             format!(
@@ -195,6 +203,12 @@ fn start(
             ),
         )
     })?;
+    // The bind awaited: the connection may have ended meanwhile, and its
+    // teardown already withdrew its listeners. Nothing awaits from here to
+    // the registration, so this check holds until it is made.
+    if forwards.ended() {
+        return Err(slots::connection_ended());
+    }
     bound.listen_host.clone_into(&mut spec.listen_host);
     spec.listen_port = bound.port;
     let stop = ctx.token.child_token();

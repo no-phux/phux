@@ -123,6 +123,8 @@ struct Table {
     slots: HashMap<u64, Slot>,
     /// A reaper task is running for this table.
     reaping: Cell<bool>,
+    /// The connection ended: nothing new is reserved or registered.
+    ended: Cell<bool>,
 }
 
 /// A connection's forward table. Cloning shares it.
@@ -137,6 +139,9 @@ impl Forwards {
     /// Reserve a slot for a forward about to dial `target`. Dropping the
     /// reservation unfulfilled frees the slot.
     pub(super) fn reserve(&self, target: String) -> Result<Reservation, CommandResult> {
+        if self.ended() {
+            return Err(connection_ended());
+        }
         let slots = &mut self.0.borrow_mut().slots;
         if slots.len() >= MAX_FORWARDS {
             return Err(CommandResult::error(
@@ -221,11 +226,18 @@ impl Forwards {
 
     /// Close every forward (the connection is ending).
     pub(super) fn close_all(&self) -> Vec<Closed> {
+        self.0.borrow().ended.set(true);
         let slots = std::mem::take(&mut self.0.borrow_mut().slots);
         slots
             .into_iter()
             .filter_map(|(id, slot)| slot.end(id))
             .collect()
+    }
+
+    /// Whether the connection ended ([`Self::close_all`] ran): a command
+    /// still finishing must not reserve or register anything after it.
+    pub(super) fn ended(&self) -> bool {
+        self.0.borrow().ended.get()
     }
 
     /// Close every forward whose client went away (see the module docs).
@@ -268,6 +280,11 @@ impl Forwards {
         slot.last_used = Instant::now();
         true
     }
+}
+
+/// The refusal for a command that finished after its connection ended.
+pub(super) fn connection_ended() -> CommandResult {
+    CommandResult::error(ErrorCode::Unavailable, "the connection ended")
 }
 
 pub(super) fn not_open(id: u64) -> CommandResult {

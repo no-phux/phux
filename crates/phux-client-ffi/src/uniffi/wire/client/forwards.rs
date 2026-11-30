@@ -98,7 +98,9 @@ pub(super) struct Forwarding {
 /// The forwards and the failures reported from them; dropped together, so a
 /// stop forgets what the stopped forwards could not carry.
 struct Running {
-    forwards: LocalForwards,
+    /// Shared so an event is handled without holding `running`: closing a
+    /// forward another client stopped waits for its listeners to close.
+    forwards: Arc<LocalForwards>,
     failures: Failures,
     /// The notice thread's queue.
     notices: mpsc::Sender<Notice>,
@@ -132,9 +134,14 @@ impl Forwarding {
     /// (`phux forward close`) closes here, so `list_forwards` no longer has
     /// it.
     pub(super) fn handle_event(&self, event: &phux_client_runtime::control::Event) {
-        let running = self.running.lock().unwrap();
-        if let Some(running) = running.as_ref() {
-            let _ = running.forwards.handle_event(event);
+        let forwards = self
+            .running
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|running| Arc::clone(&running.forwards));
+        if let Some(forwards) = forwards {
+            let _ = forwards.handle_event(event);
         }
     }
 
@@ -333,7 +340,7 @@ impl RemoteClient {
         let report: Report = Arc::new(move |failure| {
             let _ = reports.send(Notice::Failed(failure));
         });
-        let forwards = LocalForwards::new(client, report).map_err(cannot)?;
+        let forwards = Arc::new(LocalForwards::new(client, report).map_err(cannot)?);
         Ok(Running {
             forwards,
             failures,
