@@ -1,4 +1,3 @@
-
 use super::*;
 use phux_protocol::share::{ShareChangeOp, ShareRequest};
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
