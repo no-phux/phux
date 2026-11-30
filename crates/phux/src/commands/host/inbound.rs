@@ -97,9 +97,8 @@ impl TicketMode {
             ));
         }
         let access = match access {
-            None => ShareAccess::ReadWrite,
+            None | Some("rw") => ShareAccess::ReadWrite,
             Some("ro" | "read") => ShareAccess::Read,
-            Some("rw") => ShareAccess::ReadWrite,
             Some(_) => {
                 return Self::Invalid(CliError::new(
                     codes::USAGE_ERROR,
@@ -130,7 +129,7 @@ pub(super) fn run_ticket(
 ) -> ExitCode {
     match mode {
         TicketMode::Invalid(err) => json_err::emit(json, &err, 2),
-        mode => match mint(name, hub, minutes, mode) {
+        mode => match mint(name, hub, minutes, &mode) {
             Ok(minted) => report_ticket(&minted, json),
             Err(err) => json_err::emit(json, &err, 1),
         },
@@ -176,7 +175,7 @@ pub(super) fn mint_code(
         minutes,
         files,
         adopt_inbound,
-        TicketMode::Full,
+        &TicketMode::Full,
     )?;
     Ok((minted.code.to_link(), minted.ticket.id))
 }
@@ -207,7 +206,45 @@ struct Minted {
 /// Validate everything, mint the ticket, then register the entry: a bad
 /// argument or a conflicting entry leaves the store and `config.toml`
 /// untouched.
-fn mint(name: &str, hub: Option<&str>, minutes: i64, mode: TicketMode) -> Result<Minted, CliError> {
+fn issue_ticket(
+    tickets_path: &Path,
+    name: &str,
+    ticket_seconds: i64,
+    mode: &TicketMode,
+    share_grant: Option<String>,
+) -> Result<tickets::MintedTicket, phux_server::workload::WorkloadError> {
+    match mode {
+        TicketMode::Share { ttl, .. } => {
+            let Some(grant) = share_grant else {
+                return Err(phux_server::workload::WorkloadError::Malformed(
+                    "a share ticket names its grant".to_owned(),
+                ));
+            };
+            let grants = vec![grant];
+            match ttl {
+                None => tickets::mint_durable_share_ticket(tickets_path, grants, ticket_seconds),
+                Some(seconds) => {
+                    tickets::mint_share_ticket(tickets_path, grants, *seconds, ticket_seconds)
+                }
+            }
+        }
+        TicketMode::Full | TicketMode::MailOnly | TicketMode::Invalid(_) => {
+            tickets::mint_satellite_ticket(
+                tickets_path,
+                name,
+                tickets::DEFAULT_CREDENTIAL_SECONDS,
+                ticket_seconds,
+            )
+        }
+    }
+}
+
+fn mint(
+    name: &str,
+    hub: Option<&str>,
+    minutes: i64,
+    mode: &TicketMode,
+) -> Result<Minted, CliError> {
     mint_in(name, hub, minutes, &HubFiles::from_env(), true, mode)
 }
 
@@ -217,7 +254,7 @@ fn mint_in(
     minutes: i64,
     files: &HubFiles,
     adopt_inbound: bool,
-    mode: TicketMode,
+    mode: &TicketMode,
 ) -> Result<Minted, CliError> {
     let (name, share_grant) = match &mode {
         TicketMode::Share { access, .. } => {
@@ -261,23 +298,7 @@ fn mint_in(
     .map_err(reject)?;
     let tickets_path = tickets::tickets_path(&files.workload.registry);
     let ticket_seconds = minutes.saturating_mul(60);
-    let minted_ticket = match &mode {
-        TicketMode::Share { ttl, .. } => {
-            let grants = vec![share_grant.expect("a share ticket names its grant")];
-            match ttl {
-                None => tickets::mint_durable_share_ticket(&tickets_path, grants, ticket_seconds),
-                Some(seconds) => {
-                    tickets::mint_share_ticket(&tickets_path, grants, *seconds, ticket_seconds)
-                }
-            }
-        }
-        _ => tickets::mint_satellite_ticket(
-            &tickets_path,
-            &name,
-            tickets::DEFAULT_CREDENTIAL_SECONDS,
-            ticket_seconds,
-        ),
-    };
+    let minted_ticket = issue_ticket(&tickets_path, &name, ticket_seconds, mode, share_grant);
     let ticket = minted_ticket.map_err(|err| {
         CliError::new(
             codes::WORKLOAD,
@@ -285,7 +306,7 @@ fn mint_in(
             "check the state directory's permissions, then rerun",
         )
     })?;
-    let link = match &mode {
+    let link = match mode {
         TicketMode::MailOnly => UplinkLink::MailOnly,
         TicketMode::Share { .. } => UplinkLink::ShareOnly,
         TicketMode::Full | TicketMode::Invalid(_) => UplinkLink::Full,

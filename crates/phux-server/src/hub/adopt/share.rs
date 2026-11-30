@@ -75,7 +75,7 @@ pub(crate) struct ShareView {
 
 impl ShareView {
     /// The marker is unreadable: implicit share is off, and no folder is served.
-    pub(crate) fn unreadable() -> Self {
+    pub(crate) const fn unreadable() -> Self {
         Self {
             folders: Vec::new(),
             full: None,
@@ -100,14 +100,13 @@ impl ShareView {
     }
 }
 
+type ShareConfigRead =
+    dyn Fn() -> Result<(Vec<ShareConfigEntry>, Vec<SatelliteConfigEntry>), String> + Send + Sync;
+
 /// Live reader of `[[share]]` and the satellite registry, installed by the
 /// server runtime. A read error is an unreadable marker.
 pub(crate) struct ShareConfigReader {
-    read: Arc<
-        dyn Fn() -> Result<(Vec<ShareConfigEntry>, Vec<SatelliteConfigEntry>), String>
-            + Send
-            + Sync,
-    >,
+    read: Arc<ShareConfigRead>,
 }
 
 impl ShareConfigReader {
@@ -613,7 +612,7 @@ struct Response {
 }
 
 impl Response {
-    fn ok(op: &'static str) -> Self {
+    const fn ok(op: &'static str) -> Self {
         Self {
             ok: true,
             op: Some(op),
@@ -623,7 +622,7 @@ impl Response {
         }
     }
 
-    fn bad(error: &'static str) -> Self {
+    const fn bad(error: &'static str) -> Self {
         Self {
             ok: false,
             op: None,

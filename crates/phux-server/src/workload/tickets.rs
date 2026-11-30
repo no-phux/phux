@@ -381,7 +381,18 @@ pub fn enroll_with_ticket(
     let material = super::ClientMaterial::from_request_der(csr_der)?;
     let redeemed = redeem_ticket(&tickets_path(&paths.registry), secret)?;
     super::ensure_ca(&paths.ca_cert, &paths.ca_key)?;
-    let prepared = super::prepare_enrollment(paths, &material, redeemed.credential_expires_at)?;
+    // A named share-only machine has no registry expiry. The certificate
+    // still needs a notAfter; the longest one this authority issues is the
+    // bound, and the registry, not the certificate, is what admission reads.
+    let durable = redeemed.credential_expires_at == 0 && !redeemed.share.is_empty();
+    let cert_expires_at = if durable {
+        Timestamp::now()
+            .as_second()
+            .saturating_add(super::MAX_EXPIRY_SECONDS)
+    } else {
+        redeemed.credential_expires_at
+    };
+    let prepared = super::prepare_enrollment(paths, &material, cert_expires_at)?;
     let chain_pem = prepared
         .issued_chain_pem()
         .ok_or(WorkloadError::MalformedAuthority("a CSR issued no chain"))?

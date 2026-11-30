@@ -89,7 +89,7 @@ impl SatelliteAdopter {
     }
 
     /// The share channel this adopter serves.
-    pub(crate) fn share(&self) -> &share::ShareDoor {
+    pub(crate) const fn share(&self) -> &share::ShareDoor {
         &self.share
     }
 

@@ -12,6 +12,8 @@ Everything below is compiled into the binary from `phux_protocol::kinds`. The sa
 
 Verbs are a closed set. A method whose rows need only `INVENTORY` or `OBSERVE` is read-only; any other verb can change server state; a method no row admits by verb (the `COMMAND` envelope, a denied method) counts as mutating. A gate is the `HELLO_OK` feature bit a client must see before relying on the method, named as `phux status --json` names it; a gate in the trailing `features_ext` word is marked `(features_ext)`, and any other lives in `features`. In `phux --capabilities --json` every gate is `feature_gate: { "word": "features" | "features_ext", "feature": name, "mask": value }`, where `mask` is the bit's value in that word of `HELLO_OK.server_caps`, not a bit index. The older `gate: { "feature", "mask" }` field covers only the `features` word and is `null` for a `features_ext` gate.
 
+Transport ALPNs are not methods. `phux-quic/1` is the terminal channel, `phux-enroll/1` enrollment, `phux-relay/1` the relay connector, `phux-satellite/1` a satellite's link, `phux-coord/1` mail and claims, and `phux-share/1` the terminal-free share channel. A share credential is admitted only on `phux-share/1`. A full join (`link = "full"` on the hub's satellite entry) is admitted there too, with read-write on configured shares and nothing else; a missing marker is not. See `docs/remote.md#linking-machines`.
+
 ## Server methods
 
 Addressed to the server or the connection rather than to one resource.
