@@ -361,4 +361,103 @@ async fn an_ephemeral_listener_in_workload_mode_requires_an_enrolled_certificate
     assert!(credential.registry_instance.is_some());
 }
 
+/// A share credential is not a terminal, satellite, or coordination client.
+#[tokio::test]
+async fn a_share_credential_is_auth_failed_on_quic_satellite_and_coord_alpn() {
+    use phux_protocol::policy::{COORD_ALPN, QUIC_ALPN, SATELLITE_ALPN};
+
+    let (dir, cert, key) = cert_pair();
+    let paths = crate::workload::WorkloadPaths::in_dir(dir.path());
+    crate::workload::init_authority(&paths.ca_cert, &paths.ca_key).unwrap();
+    let client_key = rcgen::KeyPair::generate().unwrap();
+    let certificate = dir.path().join("share-client.pem");
+    let private_key = dir.path().join("share-client.key");
+    let csr = rcgen::CertificateParams::new(vec!["client".to_owned()])
+        .unwrap()
+        .serialize_request(&client_key)
+        .unwrap();
+    let material =
+        crate::workload::ClientMaterial::from_pem(csr.pem().unwrap().as_bytes()).unwrap();
+    let expires = jiff::Timestamp::now().as_second() + 3600;
+    let prepared = crate::workload::prepare_enrollment(&paths, &material, expires).unwrap();
+    std::fs::write(&certificate, prepared.issued_chain_pem().unwrap()).unwrap();
+    std::fs::write(&private_key, client_key.serialize_pem()).unwrap();
+    prepared
+        .commit_share(
+            &paths.registry,
+            &["read@share:notes/docs".to_owned()],
+            expires,
+        )
+        .unwrap();
+    let identity = phux_dial::TlsClientIdentity::PemFiles {
+        certificate,
+        private_key,
+    };
+    let ca = crate::workload::authority_certificate(&paths.ca_cert).unwrap();
+    let roots = crate::workload::ClientRoots::from(ca);
+    let registry =
+        Arc::new(crate::workload::ReloadingWorkloadRegistry::load(paths.registry.clone()).unwrap());
+    let adopter = crate::hub::adopt::SatelliteAdopter::default();
+    let endpoint = phux_work::Endpoint::new(dir.path(), dir.path());
+    adopter.set_work_store(Some(phux_work::Client::new(endpoint, None)));
+    let listener = QuicListener::from_pem_with_client_ca_and_registry(
+        "127.0.0.1:0".parse().unwrap(),
+        &cert,
+        &key,
+        None,
+        Some(&roots),
+        Some(registry),
+        Some(paths),
+    )
+    .unwrap()
+    .with_satellites(adopter);
+    let addr = listener.local_addr().unwrap();
+
+    for alpn in [QUIC_ALPN, SATELLITE_ALPN, COORD_ALPN] {
+        let crypto = phux_dial::tls::client_config_with_identity(
+            &phux_dial::CertTrust::SkipVerify,
+            &identity,
+            Some(alpn),
+        )
+        .unwrap();
+        let mut endpoint = quinn::Endpoint::client("127.0.0.1:0".parse().unwrap()).unwrap();
+        endpoint.set_default_client_config(quinn::ClientConfig::new(Arc::new(
+            quinn::crypto::rustls::QuicClientConfig::try_from(crypto).unwrap(),
+        )));
+        let client = async {
+            let conn = endpoint
+                .connect(addr, "localhost")
+                .unwrap()
+                .await
+                .unwrap_or_else(|error| {
+                    panic!("{} handshake: {error}", String::from_utf8_lossy(alpn))
+                });
+            tokio::time::timeout(Duration::from_secs(5), conn.closed())
+                .await
+                .unwrap_or_else(|_| panic!("{} did not close", String::from_utf8_lossy(alpn)))
+        };
+        let closed = tokio::select! {
+            closed = client => closed,
+            _accepted = listener.accept() => panic!(
+                "{} admitted a share credential",
+                String::from_utf8_lossy(alpn)
+            ),
+        };
+        match closed {
+            quinn::ConnectionError::ApplicationClosed(close) => {
+                assert_eq!(
+                    u64::from(AUTH_FAILED_CODE),
+                    close.error_code.into_inner(),
+                    "{}",
+                    String::from_utf8_lossy(alpn)
+                );
+            }
+            other => panic!(
+                "{} expected AUTH_FAILED, got {other:?}",
+                String::from_utf8_lossy(alpn)
+            ),
+        }
+    }
+}
+
 mod mux;

@@ -35,7 +35,9 @@ fn repair_updates_only_the_named_legacy_device_and_is_idempotent() {
     assert_eq!(repaired.generation, before.generation() + 1);
     let after = WorkloadRegistry::load(&fx.paths.registry).unwrap();
     let mut expected = old.clone();
-    expected.scopes = scopes(&[PAIRED_DEVICE_SCOPE]);
+    expected
+        .replace_terminal_ceiling(scopes(&[PAIRED_DEVICE_SCOPE]))
+        .unwrap();
     assert_eq!(
         after.lookup(&phone),
         Some(&expected),

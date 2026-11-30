@@ -204,11 +204,12 @@ fn managed_credential(
     Ok(WorkloadCredential {
         id: credential_id(&public_key),
         public_key,
-        scopes: entry.scopes.clone(),
+        kind: crate::workload::CredentialKind::Terminal {
+            ceiling: entry.scopes.clone(),
+        },
         expires_at: Some(expires_at),
         revoked_at: None,
         recorded_for: Some(entry.principal),
-        satellite: None,
         subject: entry.subject.clone(),
         managed: Some(org.to_owned()),
     })

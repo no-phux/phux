@@ -308,6 +308,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Machines", display_order = 45)]
     Workload(WorkloadArgs),
 
+    #[usage(help_heading = "Machines", display_order = 46)]
+    Share(ShareArgs),
+
     #[usage(alias = "machine", help_heading = "Machines", display_order = 40)]
     Host(HostArgs),
 

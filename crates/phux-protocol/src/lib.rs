@@ -40,6 +40,7 @@ pub mod open_url;
 pub mod policy;
 pub mod scope;
 pub mod service_http;
+pub mod share;
 pub mod snapshot_framing;
 
 pub use caps::{

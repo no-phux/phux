@@ -16,7 +16,7 @@ use super::{Report, cli_error, timestamp};
 use crate::commands::json_err::{CliError, codes};
 
 /// Where the certificate issued for a CSR goes.
-pub(super) enum IssuedTo {
+pub(crate) enum IssuedTo {
     /// `--cert-out PATH`: a new file.
     File(PathBuf),
     /// `--cert-stdout`: the report's payload.
@@ -26,7 +26,7 @@ pub(super) enum IssuedTo {
 }
 
 impl IssuedTo {
-    fn file(&self) -> Option<&Path> {
+    pub(crate) fn file(&self) -> Option<&Path> {
         match self {
             Self::File(path) => Some(path),
             Self::Stdout | Self::Nowhere => None,
@@ -127,7 +127,7 @@ impl Drop for Scrubbed {
     }
 }
 
-fn read_material(file: Option<&Path>) -> Result<ClientMaterial, CliError> {
+pub(crate) fn read_material(file: Option<&Path>) -> Result<ClientMaterial, CliError> {
     let input = match file {
         // The path is not echoed: a value pasted into the wrong flag must
         // not come back out on stderr.
@@ -165,7 +165,7 @@ fn material_error(message: String) -> CliError {
     CliError::new(codes::WORKLOAD, message, "")
 }
 
-fn check_cert_out(material: &ClientMaterial, issued: &IssuedTo) -> Result<(), CliError> {
+pub(crate) fn check_cert_out(material: &ClientMaterial, issued: &IssuedTo) -> Result<(), CliError> {
     match (material, issued) {
         (ClientMaterial::Request(_), IssuedTo::Nowhere) => Err(CliError::new(
             codes::WORKLOAD,
@@ -186,7 +186,7 @@ fn check_cert_out(material: &ClientMaterial, issued: &IssuedTo) -> Result<(), Cl
 /// Write the certificate issued for a CSR to a new file, before the registry
 /// commit: a failed commit then leaves nothing enrolled (and the file is
 /// removed), never an enrolled key whose certificate was lost.
-fn write_issued(
+pub(crate) fn write_issued(
     prepared: &PreparedEnrollment,
     cert_out: Option<&Path>,
 ) -> Result<Option<PathBuf>, CliError> {
