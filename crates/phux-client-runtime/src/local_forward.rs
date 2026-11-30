@@ -174,6 +174,9 @@ struct Running {
     closed: mpsc::Receiver<()>,
     /// Its registration on the server.
     announced: Arc<Mutex<Announced>>,
+    /// The forwards' runtime, where a registration still being answered is
+    /// withdrawn once it is.
+    handle: tokio::runtime::Handle,
 }
 
 impl Drop for Running {
@@ -181,7 +184,7 @@ impl Drop for Running {
         self.accepting.abort();
         // Wakes when the sender drops, which is after the listeners do.
         let _ = self.closed.recv_timeout(STOP_DEADLINE);
-        announce::withdraw(&self.carrier.client, &self.announced);
+        announce::withdraw(&self.carrier.client, &self.handle, &self.announced);
     }
 }
 
@@ -341,6 +344,7 @@ impl LocalForwards {
             accepting,
             closed,
             announced: Arc::default(),
+            handle: self.handle.clone(),
         })
     }
 }

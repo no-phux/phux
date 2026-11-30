@@ -80,7 +80,7 @@ async fn remote_stop(
     tokio::time::timeout(WAIT, async {
         loop {
             for event in owner.take_events() {
-                if let Some(stopped) = forwards.handle_event(&event) {
+                if let Some(stopped) = forwards.handle_event(&event).pop() {
                     return stopped;
                 }
             }
@@ -156,7 +156,7 @@ fn every_local_forward_is_announced_listed_and_stopped_from_another_client() {
         wait_for(&owner, Status::Attached).await;
         let other = connected(&socket, "phux-forward-ls").await;
         for event in owner.take_events() {
-            assert_eq!(forwards.handle_event(&event), None);
+            assert_eq!(forwards.handle_event(&event), []);
         }
         let listed = listed_until(&other, "the forward again", |listed| listed.len() == 1).await;
         assert_eq!(listed[0].spec.listen_port, again.port());
