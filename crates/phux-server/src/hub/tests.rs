@@ -50,6 +50,7 @@ fn entry(name: &str, endpoint: &str, enabled: bool) -> SatelliteConfigEntry {
         client_cert: None,
         client_key: None,
         color: None,
+        link: None,
     }
 }
 

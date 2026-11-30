@@ -1,0 +1,231 @@
+//! Share-only join and the full-join marker on `phux-share/1`.
+//!
+//! A share credential pings the hub and is `AUTH_FAILED` on the terminal,
+//! satellite, and coordination ALPNs. The hub cannot open a terminal stream
+//! back. A full satellite (`link = "full"`) is allowed on the share ALPN;
+//! a mail-only satellite, which has no marker, is not. Revoking a satellite
+//! while its connection is still up refuses the commit.
+
+use std::net::SocketAddr;
+
+use phux_config::{JoinedAccess, ShareConfigEntry, UplinkLink};
+use phux_dial::{CertTrust, DialError, QuicDial, TlsClientIdentity};
+use phux_protocol::policy::{COORD_ALPN, QUIC_ALPN, SATELLITE_ALPN, SHARE_ALPN};
+use phux_server::uplink::{JoinCode, join};
+use phux_server::workload::{WorkloadRegistry, tickets};
+use serde_json::{Value, json};
+
+use super::super::*;
+use super::{PairedHub, code, hub_paths, mint, private_dir};
+
+fn notes() -> ShareConfigEntry {
+    ShareConfigEntry {
+        name: "notes".to_owned(),
+        joined: JoinedAccess::Rw,
+        exclude: Vec::new(),
+    }
+}
+
+fn full_marker() -> SatelliteConfigEntry {
+    SatelliteConfigEntry {
+        link: Some(UplinkLink::Full),
+        ..super::inbound_entry("sat")
+    }
+}
+
+fn share_ticket(dir: &std::path::Path) -> tickets::MintedTicket {
+    tickets::mint_share_ticket(
+        &tickets::tickets_path(&hub_paths(dir).registry),
+        vec!["rw@share:notes".to_owned()],
+        3600,
+        600,
+    )
+    .expect("share ticket")
+}
+
+fn share_code(hub: &PairedHub, dir: &std::path::Path, ticket: &tickets::MintedTicket) -> JoinCode {
+    let mut join_code = code(hub, dir, ticket);
+    join_code.link = UplinkLink::ShareOnly;
+    join_code
+}
+
+async fn dial(
+    quic: SocketAddr,
+    ca: &str,
+    entry: &phux_config::UplinkConfigEntry,
+    alpn: &'static [u8],
+) -> Result<(quinn::Endpoint, quinn::Connection), DialError> {
+    let plan = QuicDial {
+        addr: quic,
+        server_name: "127.0.0.1".to_owned(),
+        token: None,
+        trust: CertTrust::Authority { ca: ca.to_owned() },
+        identity: Some(TlsClientIdentity::PemFiles {
+            certificate: entry.client_cert.clone(),
+            private_key: entry.client_key.clone(),
+        }),
+        inner: None,
+    };
+    phux_dial::quic::connect_with_alpn(&plan, alpn).await
+}
+
+async fn call(conn: &quinn::Connection, request: Value) -> Value {
+    let line = request.to_string();
+    let (mut send, mut recv) = conn.open_bi().await.expect("open a share stream");
+    send.write_all(line.as_bytes()).await.unwrap();
+    send.finish().unwrap();
+    let reply = tokio::time::timeout(STEP_DEADLINE, recv.read_to_end(1 << 20))
+        .await
+        .expect("the hub answers")
+        .expect("a reply");
+    serde_json::from_slice(&reply).expect("a JSON reply")
+}
+
+async fn auth_failed(
+    quic: SocketAddr,
+    ca: &str,
+    entry: &phux_config::UplinkConfigEntry,
+    alpn: &'static [u8],
+) {
+    let refused = match dial(quic, ca, entry, alpn).await {
+        Err(err) => err,
+        Ok((_endpoint, conn)) => {
+            let closed = tokio::time::timeout(STEP_DEADLINE, conn.closed())
+                .await
+                .expect("the hub closes a refused ALPN");
+            phux_dial::quic::close_error(&closed)
+        }
+    };
+    assert!(
+        matches!(refused, DialError::AuthRefused(_)),
+        "{}: {refused:?}",
+        String::from_utf8_lossy(alpn)
+    );
+}
+
+#[test]
+fn share_only_join_pings_and_reaches_no_terminal() {
+    phux_server_testkit::run_local(async {
+        let dir = private_dir();
+        let d = dir.path();
+        // No full-join marker: the inbound entry is how the hub would adopt a
+        // terminal link, and it never arrives.
+        let hub =
+            PairedHub::boot_sharing(d, 0, None, vec![super::inbound_entry("sat")], vec![notes()])
+                .await;
+        let ticket = share_ticket(d);
+        let join_code = share_code(&hub, d, &ticket);
+        let joined = join(&join_code, &d.join("sat-state")).await.expect("joins");
+        assert_eq!(joined.entry.link, UplinkLink::ShareOnly);
+        let registry = WorkloadRegistry::load(&hub_paths(d).registry).unwrap();
+        let record = registry
+            .credentials()
+            .iter()
+            .find(|credential| credential.id == joined.credential)
+            .expect("the hub recorded the credential");
+        assert!(
+            record.satellite().is_none(),
+            "a share-only machine is not a satellite"
+        );
+        assert!(!record.share_scopes().is_empty());
+
+        let replay = join(&join_code, &d.join("replay")).await;
+        assert!(replay.is_err(), "a join ticket is single-use: {replay:?}");
+
+        let (_endpoint, conn) = dial(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN)
+            .await
+            .expect("the share credential opens the share ALPN");
+        let ping = call(&conn, json!({"op": "ping"})).await;
+        assert_eq!(ping["ok"], true, "{ping}");
+        assert_eq!(ping["op"], "ping");
+        let listed = call(&conn, json!({"op": "ls"})).await;
+        assert_eq!(listed["ok"], true, "{listed}");
+        assert_eq!(listed["shares"][0]["name"], "notes");
+        assert_eq!(listed["shares"][0]["access"], "rw");
+
+        for alpn in [QUIC_ALPN, SATELLITE_ALPN, COORD_ALPN] {
+            auth_failed(hub.quic, &join_code.ca, &joined.entry, alpn).await;
+        }
+
+        let mut client = hub_client(&d.join("hub.sock")).await;
+        let deadline = std::time::Instant::now() + STEP_DEADLINE;
+        let mut request_id = 1u32;
+        loop {
+            let spawn = on_satellite("sat", Spawn::command(&["/bin/cat"]));
+            match spawn_resource(&mut client, request_id, spawn).await {
+                SpawnResult::Err(SpawnError::SatelliteUnreachable(_)) => break,
+                other => assert!(
+                    std::time::Instant::now() < deadline,
+                    "the hub opened a terminal or never refused: {other:?}"
+                ),
+            }
+            request_id += 1;
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+
+        WorkloadRegistry::revoke(&hub_paths(d).registry, &joined.credential).unwrap();
+        let closed = tokio::time::timeout(STEP_DEADLINE, conn.closed())
+            .await
+            .expect("revocation closes the share channel");
+        assert!(matches!(
+            phux_dial::quic::close_error(&closed),
+            DialError::AuthRefused(_)
+        ));
+        hub.stop().await;
+    });
+}
+
+#[test]
+fn a_full_satellite_may_write_and_a_revocation_refuses_the_commit() {
+    phux_server_testkit::run_local(async {
+        let dir = private_dir();
+        let d = dir.path();
+        let hub = PairedHub::boot_sharing(d, 0, None, vec![full_marker()], vec![notes()]).await;
+        let join_code = code(&hub, d, &mint(d, 600));
+        let joined = join(&join_code, &d.join("sat-state"))
+            .await
+            .expect("full join");
+        let (_endpoint, conn) = dial(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN)
+            .await
+            .expect("a full satellite is allowed on the share ALPN");
+        let wrote = call(
+            &conn,
+            json!({"op": "write", "share": "notes", "path": "docs/a"}),
+        )
+        .await;
+        assert_eq!(wrote["ok"], true, "{wrote}");
+        assert_eq!(wrote["committed"], true, "{wrote}");
+
+        // The revocation watch polls once a second. The write below is inside
+        // that gap: the connection is still up, and the commit re-check refuses.
+        WorkloadRegistry::revoke(&hub_paths(d).registry, &joined.credential).unwrap();
+        let refused = call(
+            &conn,
+            json!({"op": "write", "share": "notes", "path": "docs/b"}),
+        )
+        .await;
+        assert_eq!(refused["ok"], false, "{refused}");
+        assert_eq!(refused["error"], "commit refused", "{refused}");
+
+        auth_failed(hub.quic, &join_code.ca, &joined.entry, QUIC_ALPN).await;
+        hub.stop().await;
+    });
+}
+
+#[test]
+fn a_mail_only_satellite_is_refused_on_the_share_alpn() {
+    phux_server_testkit::run_local(async {
+        let dir = private_dir();
+        let d = dir.path();
+        // The inbound entry has no `link = "full"` marker.
+        let hub =
+            PairedHub::boot_sharing(d, 0, None, vec![super::inbound_entry("sat")], vec![notes()])
+                .await;
+        let join_code = code(&hub, d, &mint(d, 600));
+        let joined = join(&join_code, &d.join("sat-state"))
+            .await
+            .expect("satellite join");
+        auth_failed(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN).await;
+        hub.stop().await;
+    });
+}

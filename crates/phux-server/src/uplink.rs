@@ -73,8 +73,9 @@ impl UplinkSpec {
     }
 }
 
-/// Validate every enabled entry the server dials (no DNS, no file I/O); a
-/// mail-only entry has no link.
+/// Validate every enabled entry the server dials (no DNS, no file I/O).
+/// Only a full link is dialed: mail-only and share-only
+/// entries never open `phux-satellite/1`.
 ///
 /// # Errors
 ///
@@ -82,7 +83,7 @@ impl UplinkSpec {
 pub fn plan_uplinks(entries: &[UplinkConfigEntry]) -> Result<Vec<UplinkSpec>, UplinkError> {
     entries
         .iter()
-        .filter(|entry| entry.enabled && !entry.mail_only)
+        .filter(|entry| entry.enabled && entry.link.is_full())
         .map(plan_uplink)
         .collect()
 }

@@ -99,7 +99,16 @@ const SECTIONS: &[Section] = &[
         header: "[[uplink]]",
         summary: "Hubs this server dials out to as a satellite, written by \
                   `phux host join`: satellite name, hub endpoint, the hub's \
-                  CA pin, and the enrolled identity's paths.",
+                  CA pin, the enrolled identity's paths, and `link` \
+                  (`full`, `mail-only`, or `share-only`).",
+    },
+    Section {
+        key: "share",
+        header: "[[share]]",
+        summary: "Share folders this hub serves. `joined` is `rw` (the \
+                  default), `ro`, or `none`: the access a full join receives. \
+                  `exclude` drops named machines from that implicit grant. \
+                  An empty list exposes nothing.",
     },
     Section {
         key: "mirrors",

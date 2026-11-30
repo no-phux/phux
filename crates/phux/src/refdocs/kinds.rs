@@ -34,7 +34,16 @@ pub(crate) fn page() -> Page {
          `mask` is the bit's value in that word of `HELLO_OK.server_caps`, \
          not a bit index. The older `gate: { \"feature\", \"mask\" }` field \
          covers only the `features` word and is `null` for a \
-         `features_ext` gate.\n",
+         `features_ext` gate.\n\n\
+         Transport ALPNs are not methods. `phux-quic/1` is the terminal \
+         channel, `phux-enroll/1` enrollment, `phux-relay/1` the relay \
+         connector, `phux-satellite/1` a satellite's link, `phux-coord/1` \
+         mail and claims, and `phux-share/1` the terminal-free share \
+         channel. A share credential is admitted only on `phux-share/1`. \
+         A full join (`link = \"full\"` on the hub's satellite entry) is \
+         admitted there too, with read-write on configured shares and \
+         nothing else; a missing marker is not. See \
+         `docs/remote.md#linking-machines`.\n",
     );
     push_methods(
         &mut body,
