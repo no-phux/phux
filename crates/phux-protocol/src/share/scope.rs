@@ -188,6 +188,21 @@ impl SharePath {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Whether `path` is this prefix or a path inside it.
+    ///
+    /// Comparison is component by component, and the prefix itself is
+    /// inside. A prefix `a` covers `a` and `a/b`. It does not cover `A`,
+    /// `ab`, or `ab/x`. An empty prefix is the share root and covers every
+    /// path in the folder, including the empty path. This is the one
+    /// boundary rule; a store check must use it rather than a stricter
+    /// "strictly inside" test.
+    #[must_use]
+    pub fn covers(&self, path: &Self) -> bool {
+        let grant = components(self.as_str());
+        let target = components(path.as_str());
+        target.len() >= grant.len() && target[..grant.len()] == grant[..]
+    }
 }
 
 impl fmt::Display for SharePath {
@@ -281,14 +296,10 @@ impl ShareScope {
 
     /// Whether `path` is this grant's prefix or a path inside it.
     ///
-    /// Comparison is component by component, so a grant on `a` covers `a/b`
-    /// and does not cover `ab` or `ab/x`. The share root covers every path
-    /// in the folder.
+    /// Same boundary as [`SharePath::covers`]: the prefix itself is inside.
     #[must_use]
     pub fn covers(&self, path: &SharePath) -> bool {
-        let grant = components(self.prefix.as_str());
-        let target = components(path.as_str());
-        target.starts_with(grant.as_slice())
+        self.prefix.covers(path)
     }
 
     /// The canonical bytes.

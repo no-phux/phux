@@ -18,6 +18,11 @@ phux share push ./docs notes/docs
 
 `pull` and `push` dial the share uplink's certificate on `phux-share/1`.
 They do not open the owner socket and they do not send `Command::Share`.
+
+A grant on `a` covers `a` itself and `a/...`. It does not cover `A`, `ab`,
+or `ab/x`. An empty prefix covers the whole folder. That is
+`SharePath::covers`: the prefix itself is inside the grant.
+
 `pull` checks every name the hub returns before joining it onto the
 destination. `../x` and an absolute name are refused on the client. A push
 that finds a newer revision writes `name (conflict <time> <host>).ext`

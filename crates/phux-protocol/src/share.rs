@@ -10,6 +10,10 @@
 //! The registry spelling is `read@share:NAME[/prefix]` or
 //! `rw@share:NAME[/prefix]`. `NAME` is 1 to 64 bytes of `a-z`, `0-9`, and
 //! `-`. The prefix is a relative path inside that folder.
+//!
+//! [`SharePath`] is the one exported path type. [`SharePath::covers`] is the
+//! boundary: a prefix `a` covers `a` and `a/...`, and does not cover `A`,
+//! `ab`, or `ab/x`. An empty prefix covers the whole folder.
 
 mod path;
 mod scope;

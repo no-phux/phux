@@ -104,6 +104,46 @@ fn grammar_refusals_cover_escape_and_length() {
 }
 
 #[test]
+fn covers_includes_the_prefix_itself_and_refuses_the_boundaries() {
+    let prefix = SharePath::parse("a").unwrap();
+    let scope = grant("rw@share:notes/a");
+    assert!(
+        prefix.covers(&SharePath::parse("a").unwrap()),
+        "the prefix itself"
+    );
+    assert!(scope.covers(&SharePath::parse("a").unwrap()));
+    assert!(prefix.covers(&SharePath::parse("a/b").unwrap()), "a child");
+    assert!(
+        !prefix.covers(&SharePath::parse("ab").unwrap()),
+        "a sibling that shares the string prefix"
+    );
+    assert!(!prefix.covers(&SharePath::parse("ab/x").unwrap()));
+    assert!(
+        !prefix.covers(&SharePath::parse("A").unwrap()),
+        "case differs"
+    );
+    assert!(!prefix.covers(&SharePath::parse("A/x").unwrap()));
+    assert!(!prefix.covers(&SharePath::parse("").unwrap()));
+
+    let nested = SharePath::parse("a/b").unwrap();
+    assert!(nested.covers(&SharePath::parse("a/b").unwrap()));
+    assert!(nested.covers(&SharePath::parse("a/b/c").unwrap()));
+    assert!(!nested.covers(&SharePath::parse("a/bc").unwrap()));
+    assert!(!nested.covers(&SharePath::parse("a").unwrap()));
+
+    let root = SharePath::parse("").unwrap();
+    let root_scope = grant("rw@share:notes");
+    assert!(
+        root.covers(&SharePath::parse("").unwrap()),
+        "an empty grant"
+    );
+    assert!(root.covers(&SharePath::parse("a").unwrap()));
+    assert!(root.covers(&SharePath::parse("A/x").unwrap()));
+    assert!(root_scope.covers(&SharePath::parse("").unwrap()));
+    assert!(root_scope.covers(&SharePath::parse("ab/x").unwrap()));
+}
+
+#[test]
 fn a_grant_covers_its_prefix_component_wise() {
     let nested = grant("read@share:notes/a");
     assert!(nested.covers(&SharePath::parse("a").unwrap()));
