@@ -47,13 +47,15 @@ use crate::control::Status;
 use crate::control::forward::{self, ForwardError};
 use crate::runtime::Client;
 
-/// What a forward reaches: a host as the server dials it, and a port.
+/// What a forward reaches: a host as the server dials it, and a port; or,
+/// as the forward registry spells it, a Unix socket's absolute path as the
+/// host with port 0 ([`Remote::unix`]).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Remote {
     /// `localhost`, `127.0.0.1`, `::1`, or a target the server's
-    /// `[forward] allow` lists.
+    /// `[forward] allow` lists; or the Unix socket's path.
     pub host: String,
-    /// The port there.
+    /// The port there; 0 for a Unix socket.
     pub port: u16,
 }
 
@@ -66,15 +68,27 @@ impl Remote {
             port,
         }
     }
+
+    /// The Unix socket at `path` on the server, which its `[forward] allow`
+    /// must list (`FORWARD_OPEN_UNIX`).
+    #[must_use]
+    pub fn unix(path: impl Into<String>) -> Self {
+        Self {
+            host: path.into(),
+            port: 0,
+        }
+    }
+
+    /// The Unix socket's path, when it reaches one.
+    #[must_use]
+    pub fn unix_path(&self) -> Option<&str> {
+        self.host.starts_with('/').then_some(self.host.as_str())
+    }
 }
 
 impl fmt::Display for Remote {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.host.contains(':') {
-            write!(f, "[{}]:{}", self.host, self.port)
-        } else {
-            write!(f, "{}:{}", self.host, self.port)
-        }
+        f.write_str(&forward::target_label(&self.host, self.port))
     }
 }
 
@@ -435,7 +449,11 @@ impl Carrier {
     /// One accepted connection: ask the server to dial, then pump both ways.
     async fn carry(self: Arc<Self>, local: TcpStream) {
         let epoch = self.client.connection_epoch();
-        let id = match forward::open(&self.client, &self.remote.host, self.remote.port).await {
+        let opened = match self.remote.unix_path() {
+            Some(path) => forward::open_unix(&self.client, path).await,
+            None => forward::open(&self.client, &self.remote.host, self.remote.port).await,
+        };
+        let id = match opened {
             Ok(id) => id,
             Err(error) => {
                 // A reset, so the application sees a refusal, not an empty

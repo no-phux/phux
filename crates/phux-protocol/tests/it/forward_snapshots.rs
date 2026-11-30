@@ -60,6 +60,16 @@ pub(crate) fn fixtures() -> Vec<(&'static str, FrameKind)> {
                 },
             ),
         ),
+        // FORWARD_OPEN_UNIX (tag 0x58).
+        (
+            "snap_command_forward_open_unix",
+            command(
+                0x2b,
+                ForwardOp::OpenUnix {
+                    path: "/run/app.sock".to_owned(),
+                },
+            ),
+        ),
         // FORWARD_READ (tag 0x45).
         (
             "snap_command_forward_read",

@@ -12,9 +12,10 @@ pub struct ForwardCfg {
     /// `FORWARD_TCP` and refuses the commands.
     pub tcp: bool,
     /// Targets a client may reach besides this machine's loopback, each a
-    /// `host:port` or `ip:port` (`[::1]:port` for IPv6) matched exactly.
-    /// The server dials these, so list only what every holder of input
-    /// rights on it may reach.
+    /// `host:port` or `ip:port` (`[::1]:port` for IPv6), or an absolute
+    /// Unix socket path, matched exactly. No Unix socket is reachable
+    /// unless listed here. The server dials these, so list only what every
+    /// holder of input rights on it may reach.
     pub allow: Vec<String>,
     /// Broker ssh-agent requests from this server's panes to a client that
     /// serves its agent (`forward-agent` on its `[[remote]]` entry, or

@@ -258,10 +258,10 @@ pub(super) fn register(
 
 /// `FORWARD_ANNOUNCE`: record a listener the client runs itself.
 pub(super) fn announce(ctx: &CommandContext, spec: ForwardSpec) -> CommandResult {
-    if spec.listen_host.is_empty() || spec.host.is_empty() || spec.port == 0 {
+    if spec.listen_host.is_empty() || !spec.names_a_target() {
         return CommandResult::error(
             ErrorCode::InvalidCommand,
-            "an announced forward names where it listens and a target host and port",
+            "an announced forward names where it listens, and a target host and port or Unix socket path",
         );
     }
     match register(ctx, "FORWARD_ANNOUNCE", ForwardDirection::Local, spec, None) {

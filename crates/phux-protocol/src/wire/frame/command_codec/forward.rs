@@ -24,6 +24,10 @@ pub(super) fn encode_op(op: &ForwardOp, enc: &mut Encoder<'_>) {
             enc.write_str(addr);
             enc.write_u16_be(*port);
         }
+        ForwardOp::OpenUnix { path } => {
+            enc.write_u8(crate::wire::frame::COMMAND_TAG_FORWARD_OPEN_UNIX);
+            enc.write_str(path);
+        }
         ForwardOp::Read { id, max_bytes } => {
             enc.write_u8(COMMAND_TAG_FORWARD_READ);
             enc.write_u64_be(*id);
@@ -67,6 +71,9 @@ pub(super) fn decode_op(tag: u8, dec: &mut Decoder<'_>) -> Result<ForwardOp, Dec
         COMMAND_TAG_FORWARD_OPEN => ForwardOp::Open {
             addr: dec.read_str()?.to_owned(),
             port: dec.read_u16_be()?,
+        },
+        crate::wire::frame::COMMAND_TAG_FORWARD_OPEN_UNIX => ForwardOp::OpenUnix {
+            path: dec.read_str()?.to_owned(),
         },
         COMMAND_TAG_FORWARD_READ => ForwardOp::Read {
             id: dec.read_u64_be()?,

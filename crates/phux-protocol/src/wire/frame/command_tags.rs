@@ -143,6 +143,9 @@ pub(crate) const COMMAND_TAG_FORWARD_ANNOUNCE: u8 = 0x55;
 pub(crate) const COMMAND_TAG_FORWARD_LIST: u8 = 0x56;
 /// Wire tag for [`Command::Forward`] carrying `ForwardOp::Stop`.
 pub(crate) const COMMAND_TAG_FORWARD_STOP: u8 = 0x57;
+/// Wire tag for [`Command::Forward`] carrying `ForwardOp::OpenUnix`, gated
+/// on `features_ext2.FORWARD_UNIX`.
+pub(crate) const COMMAND_TAG_FORWARD_OPEN_UNIX: u8 = 0x58;
 }
 
 // `InputEvent` tags (`ROUTE_INPUT`), mirroring the `INPUT_*` frame atoms.

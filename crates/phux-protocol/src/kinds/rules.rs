@@ -184,7 +184,7 @@ rule_table! {
     // Listening on the server's loopback, and stopping anyone's listener,
     // reach what a shell there can (`nc -l`, `kill`): the same row.
     C_FORWARD = verbs(
-        "`FORWARD_OPEN`, `FORWARD_READ`, `FORWARD_WRITE`, `FORWARD_CLOSE`, `FORWARD_LISTEN`, `FORWARD_ANNOUNCE`, `FORWARD_STOP`, `AGENT_OFFER`, `AGENT_REPLY`",
+        "`FORWARD_OPEN`, `FORWARD_OPEN_UNIX`, `FORWARD_READ`, `FORWARD_WRITE`, `FORWARD_CLOSE`, `FORWARD_LISTEN`, `FORWARD_ANNOUNCE`, `FORWARD_STOP`, `AGENT_OFFER`, `AGENT_REPLY`",
         [Input],
         Global,
     );

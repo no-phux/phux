@@ -26,11 +26,58 @@ pub(super) struct Spec {
     pub(super) port: u16,
 }
 
+const USAGE: &str = "expected PORT, [BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT, or [BIND_ADDR:]LOCAL_PORT:/SOCKET";
+
 /// Parse `[bind_addr:]local_port:remote_host:remote_port`, with an IPv6
-/// address in brackets as ssh spells it, or a lone `port`, which is
-/// `port:localhost:port`.
+/// address in brackets as ssh spells it, a lone `port`, which is
+/// `port:localhost:port`, or `[bind_addr:]local_port:/path`, a Unix socket
+/// target (its `host` is the path and its `port` 0, as the registry spells
+/// it).
 pub(super) fn parse(spec: &str) -> Result<Spec, String> {
-    const USAGE: &str = "expected PORT or [BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT";
+    if let Some(at) = spec.find(":/") {
+        return parse_unix(&spec[..at], &spec[at + 1..]);
+    }
+    let parts = split(spec)?;
+    let (bind, local_port, host, remote_port) = match parts[..] {
+        [both] => ("127.0.0.1", both, "localhost", both),
+        [local, host, remote] => ("127.0.0.1", local, host, remote),
+        [bind, local, host, remote] => (bind, local, host, remote),
+        _ => return Err(USAGE.to_owned()),
+    };
+    if bind.is_empty() || host.is_empty() {
+        return Err(USAGE.to_owned());
+    }
+    Ok(Spec {
+        bind: bind.to_owned(),
+        local_port: port(local_port)?,
+        host: host.to_owned(),
+        port: port(remote_port)?,
+    })
+}
+
+/// `[bind_addr:]local_port` and a Unix socket's absolute `path`.
+fn parse_unix(head: &str, path: &str) -> Result<Spec, String> {
+    let parts = split(head)?;
+    let (bind, local_port) = match parts[..] {
+        [local] => ("127.0.0.1", local),
+        [bind, local] if !bind.is_empty() => (bind, local),
+        _ => return Err(USAGE.to_owned()),
+    };
+    Ok(Spec {
+        bind: bind.to_owned(),
+        local_port: port(local_port)?,
+        host: path.to_owned(),
+        port: 0,
+    })
+}
+
+fn port(text: &str) -> Result<u16, String> {
+    text.parse::<u16>()
+        .map_err(|_| format!("{text:?} is not a port; {USAGE}"))
+}
+
+/// `spec`'s `:`-separated parts, an IPv6 address in brackets as one.
+fn split(spec: &str) -> Result<Vec<&str>, String> {
     let mut parts = Vec::new();
     let mut rest = spec;
     while !rest.is_empty() {
@@ -48,25 +95,7 @@ pub(super) fn parse(spec: &str) -> Result<Spec, String> {
             _ => return Err(USAGE.to_owned()),
         };
     }
-    let port = |text: &str| {
-        text.parse::<u16>()
-            .map_err(|_| format!("{text:?} is not a port; {USAGE}"))
-    };
-    let (bind, local_port, host, remote_port) = match parts[..] {
-        [both] => ("127.0.0.1", both, "localhost", both),
-        [local, host, remote] => ("127.0.0.1", local, host, remote),
-        [bind, local, host, remote] => (bind, local, host, remote),
-        _ => return Err(USAGE.to_owned()),
-    };
-    if bind.is_empty() || host.is_empty() {
-        return Err(USAGE.to_owned());
-    }
-    Ok(Spec {
-        bind: bind.to_owned(),
-        local_port: port(local_port)?,
-        host: host.to_owned(),
-        port: port(remote_port)?,
-    })
+    Ok(parts)
 }
 
 pub(super) struct Activity(pub(super) Notify);
@@ -269,6 +298,14 @@ fn start_local(client: &Arc<Client>, plan: &Plan) -> Result<Option<LocalForwards
         );
         return Err(ExitCode::FAILURE);
     }
+    let wants_unix = plan.local.iter().any(|spec| spec.host.starts_with('/'));
+    if wants_unix && !client.with_control(|control| control.forward_unix_supported()) {
+        error!(
+            "the server does not advertise FORWARD_UNIX, so it cannot reach a Unix socket: \
+             upgrade phux on that host"
+        );
+        return Err(ExitCode::FAILURE);
+    }
     let forwards = LocalForwards::new(Client::clone(client), Arc::new(report)).map_err(|err| {
         error!("cannot start forwarding: {err}");
         ExitCode::FAILURE
@@ -397,6 +434,15 @@ mod tests {
             parse("5173"),
             Ok(spec("127.0.0.1", 5173, "localhost", 5173))
         );
+        // A Unix socket target: its path, colons and all, and port 0.
+        assert_eq!(
+            parse("8080:/run/app.sock"),
+            Ok(spec("127.0.0.1", 8080, "/run/app.sock", 0))
+        );
+        assert_eq!(
+            parse("[::1]:8080:/tmp/a:b.sock"),
+            Ok(spec("::1", 8080, "/tmp/a:b.sock", 0))
+        );
         for bad in [
             "",
             "x",
@@ -411,6 +457,9 @@ mod tests {
             "[::1:3000:localhost:80",
             "[::1]3000:localhost:80",
             ":3000:localhost:80",
+            ":/run/app.sock",
+            "x:/run/app.sock",
+            "a:b:8080:/run/app.sock",
         ] {
             assert!(parse(bad).is_err(), "{bad:?} parsed");
         }

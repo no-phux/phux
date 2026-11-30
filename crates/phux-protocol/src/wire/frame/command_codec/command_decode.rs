@@ -118,7 +118,8 @@ pub(in crate::wire) fn decode_command(dec: &mut Decoder<'_>) -> Result<Command, 
         | crate::wire::frame::COMMAND_TAG_FORWARD_LISTEN
         | crate::wire::frame::COMMAND_TAG_FORWARD_ANNOUNCE
         | crate::wire::frame::COMMAND_TAG_FORWARD_LIST
-        | crate::wire::frame::COMMAND_TAG_FORWARD_STOP => {
+        | crate::wire::frame::COMMAND_TAG_FORWARD_STOP
+        | crate::wire::frame::COMMAND_TAG_FORWARD_OPEN_UNIX => {
             super::forward::decode_op(tag, dec).map(|op| Command::Forward { op })
         }
         COMMAND_TAG_OPEN_URL | COMMAND_TAG_OPEN_URL_REPLY => super::open_url::decode(tag, dec),

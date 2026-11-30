@@ -237,7 +237,9 @@ fn server_features_ext2(state: &SharedState) -> phux_protocol::caps::ServerFeatu
     if state.with(|s| s.config().forward.tcp) {
         features
     } else {
-        features.without(ServerFeatureExt2::ForwardRegistry)
+        features
+            .without(ServerFeatureExt2::ForwardRegistry)
+            .without(ServerFeatureExt2::ForwardUnix)
     }
 }
 

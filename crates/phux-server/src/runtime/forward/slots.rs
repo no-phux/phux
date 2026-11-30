@@ -12,9 +12,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
+use super::stream::{ReadHalf as OwnedReadHalf, Stream, WriteHalf as OwnedWriteHalf};
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
-use tokio::net::TcpStream;
-use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -290,17 +289,17 @@ impl Reservation {
 
     /// Store the dialed connection. `false` when the forward was closed
     /// while it dialed; the connection is dropped.
-    pub(super) fn fulfill(self, stream: TcpStream) -> bool {
+    pub(super) fn fulfill(self, stream: Stream) -> bool {
         self.store(stream, None)
     }
 
     /// Store a connection a server listener accepted, counted in its
     /// listener's `traffic`.
-    pub(super) fn fulfill_accepted(self, stream: TcpStream, traffic: Arc<Traffic>) -> bool {
+    pub(super) fn fulfill_accepted(self, stream: Stream, traffic: Arc<Traffic>) -> bool {
         self.store(stream, Some(Accepted::new(traffic)))
     }
 
-    fn store(mut self, stream: TcpStream, traffic: Option<Accepted>) -> bool {
+    fn store(mut self, stream: Stream, traffic: Option<Accepted>) -> bool {
         self.fulfilled = true;
         let (rd, wr) = stream.into_split();
         self.forwards.restore(self.id, |slot| {

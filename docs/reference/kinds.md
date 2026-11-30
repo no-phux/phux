@@ -46,6 +46,7 @@ Addressed to the server or the connection rather than to one resource.
 | `FORWARD_ANNOUNCE` | command `0x55` | INPUT | yes | `forward_registry` (features_ext2) | shipped |
 | `FORWARD_LIST` | command `0x56` | INVENTORY | no | `forward_registry` (features_ext2) | shipped |
 | `FORWARD_STOP` | command `0x57` | INPUT | yes | `forward_registry` (features_ext2) | shipped |
+| `FORWARD_OPEN_UNIX` | command `0x58` | INPUT | yes | `forward_unix` (features_ext2) | shipped |
 | `AGENT_OFFER` | command `0x4f` | INPUT | yes | `forward_agent` (features_ext) | shipped |
 | `AGENT_REPLY` | command `0x50` | INPUT | yes | `forward_agent` (features_ext) | shipped |
 | `UPGRADE` | command `0x0e` | SIGNAL | yes | none | shipped |
@@ -365,7 +366,7 @@ Every command nested in `COMMAND` lands on exactly one row; the envelope alone g
 | `GET_FILE` | INPUT | `Global { owner_uds_only: false }` |
 | `CHECKOUT` | INPUT | `NamedTerminal` |
 | `SERVICE_HTTP_OPEN`, `SERVICE_HTTP_READ`, `SERVICE_HTTP_CLOSE` | INPUT | `Global { owner_uds_only: false }` |
-| `FORWARD_OPEN`, `FORWARD_READ`, `FORWARD_WRITE`, `FORWARD_CLOSE`, `FORWARD_LISTEN`, `FORWARD_ANNOUNCE`, `FORWARD_STOP`, `AGENT_OFFER`, `AGENT_REPLY` | INPUT | `Global { owner_uds_only: false }` |
+| `FORWARD_OPEN`, `FORWARD_OPEN_UNIX`, `FORWARD_READ`, `FORWARD_WRITE`, `FORWARD_CLOSE`, `FORWARD_LISTEN`, `FORWARD_ANNOUNCE`, `FORWARD_STOP`, `AGENT_OFFER`, `AGENT_REPLY` | INPUT | `Global { owner_uds_only: false }` |
 | `FORWARD_LIST` | INVENTORY | `Global { owner_uds_only: false }` |
 | `OPEN_URL`, `OPEN_URL_REPLY` | INPUT | `NamedTerminal` |
 | `TRANSCRIBE` | INPUT | `NamedTerminal` |

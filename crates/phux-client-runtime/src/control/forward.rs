@@ -38,7 +38,8 @@ pub enum ForwardError {
     NotConnected,
     /// Nothing was sent: the server does not advertise the feature
     /// (`FORWARD_TCP`; `FORWARD_AGENT` for the ssh-agent calls;
-    /// `FORWARD_REGISTRY` for the listener calls).
+    /// `FORWARD_REGISTRY` for the listener calls; `FORWARD_UNIX` for a Unix
+    /// socket target).
     #[error("this server does not serve that kind of forwarding")]
     Unsupported,
     /// Nothing was sent: the call exceeds the wire bounds.
@@ -86,6 +87,18 @@ impl ControlPlane {
     #[must_use]
     pub fn forward_supported(&self) -> bool {
         self.method_advertised("FORWARD_OPEN")
+    }
+
+    /// Whether the connected server advertises `FORWARD_UNIX`.
+    #[must_use]
+    pub fn forward_unix_supported(&self) -> bool {
+        self.method_advertised("FORWARD_OPEN_UNIX")
+    }
+
+    /// Ask the server to connect to the Unix socket at `path`, which its
+    /// `[forward] allow` must list; the call resolves with the forward's id.
+    pub fn forward_open_unix(&mut self, path: String) -> Result<ForwardCall<u64>, ForwardError> {
+        self.send_forward(ForwardOp::OpenUnix { path }, opened)
     }
 
     /// Ask the server to dial `addr:port`; the call resolves with the
@@ -163,6 +176,7 @@ impl ControlPlane {
             | ForwardOp::Announce { .. }
             | ForwardOp::List
             | ForwardOp::Stop { .. } => self.forward_registry_supported(),
+            ForwardOp::OpenUnix { .. } => self.forward_unix_supported(),
             _ => self.forward_supported(),
         };
         if !supported {
@@ -255,13 +269,41 @@ fn refused(result: CommandResult) -> ForwardError {
     }
 }
 
-/// `host:port`, with an IPv6 address bracketed.
+/// `host:port`, with an IPv6 address bracketed; an absolute path (a Unix
+/// socket) alone.
 #[must_use]
 pub fn target_label(host: &str, port: u16) -> String {
+    // A Unix socket is its path alone.
+    if host.starts_with('/') {
+        return host.to_owned();
+    }
     if host.contains(':') {
         format!("[{host}]:{port}")
     } else {
         format!("{host}:{port}")
+    }
+}
+
+/// A connection on this machine that a forward carries: TCP, or a Unix
+/// socket.
+pub trait LocalStream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin {
+    /// Read what has already arrived, without waiting.
+    ///
+    /// # Errors
+    /// `WouldBlock` when nothing has, or the read failed.
+    fn try_read_now(&self, buf: &mut [u8]) -> std::io::Result<usize>;
+}
+
+impl LocalStream for TcpStream {
+    fn try_read_now(&self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.try_read(buf)
+    }
+}
+
+#[cfg(unix)]
+impl LocalStream for tokio::net::UnixStream {
+    fn try_read_now(&self, buf: &mut [u8]) -> std::io::Result<usize> {
+        self.try_read(buf)
     }
 }
 
@@ -277,6 +319,11 @@ async fn call<T>(
     send: impl FnOnce(&mut ControlPlane) -> Result<ForwardCall<T>, ForwardError>,
 ) -> Result<T, ForwardError> {
     client.with_control(send)?.await
+}
+
+/// Ask the server behind `client` to connect to its Unix socket `path`.
+pub async fn open_unix(client: &Client, path: &str) -> Result<u64, ForwardError> {
+    call(client, |control| control.forward_open_unix(path.to_owned())).await
 }
 
 /// Ask the server behind `client` to dial `addr:port`.
@@ -295,9 +342,13 @@ pub async fn open(client: &Client, addr: &str, port: u16) -> Result<u64, Forward
 /// the end after whatever was already on its way.
 // ponytail: one command round trip per chunk, so throughput is about
 // 256 KiB per round trip each way; add a QUIC stream path if that hurts.
-pub async fn relay(client: &Client, id: u64, mut local: TcpStream) -> Result<(), ForwardError> {
+pub async fn relay<S: LocalStream>(
+    client: &Client,
+    id: u64,
+    mut local: S,
+) -> Result<(), ForwardError> {
     let io = |err: std::io::Error| ForwardError::Local(err.to_string());
-    let (mut rd, mut wr) = local.split();
+    let (mut rd, mut wr) = tokio::io::split(&mut local);
     let down = async {
         loop {
             let chunk = call(client, |control| control.forward_read(id, WINDOW)).await?;
@@ -319,6 +370,7 @@ pub async fn relay(client: &Client, id: u64, mut local: TcpStream) -> Result<(),
         }
     };
     let ended = tokio::try_join!(down, up).map(|_| ());
+    drop((rd, wr));
     // Nobody waits for the answer; after a disconnect there is none to send.
     let _ = client.with_control(|control| control.forward_close(id));
     if ended.is_err() {
@@ -328,7 +380,7 @@ pub async fn relay(client: &Client, id: u64, mut local: TcpStream) -> Result<(),
         // would turn the close into such a reset, so it is discarded first.
         // ponytail: a cut-off stream reads as an early end; reset once the
         // send queue is known empty if a peer needs to tell them apart.
-        while matches!(local.try_read(&mut [0; 4096]), Ok(read) if read > 0) {}
+        while matches!(local.try_read_now(&mut [0; 4096]), Ok(read) if read > 0) {}
     }
     ended
 }

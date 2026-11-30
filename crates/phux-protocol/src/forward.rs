@@ -6,7 +6,9 @@
 //! what the target sends with repeated `FORWARD_READ`s (each answered with
 //! `CommandValue::ForwardChunk`), pushes bytes to it with `FORWARD_WRITE`
 //! (answered once the server has written them), and ends it with
-//! `FORWARD_CLOSE`. ssh-agent forwarding (`features_ext.FORWARD_AGENT`)
+//! `FORWARD_CLOSE`. `FORWARD_OPEN_UNIX` (`features_ext2.FORWARD_UNIX`) opens
+//! a forward to a Unix socket the server's `[forward] allow` lists, carried
+//! the same way. ssh-agent forwarding (`features_ext.FORWARD_AGENT`)
 //! is brokered messages instead: a client offers its agent with
 //! `AGENT_OFFER`, receives each request as an `agent_request` event whose
 //! envelope names the pane it seems to come from, and answers with
@@ -51,6 +53,9 @@
 pub const MAX_FORWARD_CHUNK_BYTES: usize = 256 * 1024;
 /// Most bytes of a `FORWARD_OPEN` address: one DNS name.
 pub const MAX_FORWARD_ADDR_BYTES: usize = 253;
+/// Most bytes of a `FORWARD_OPEN_UNIX` path, beyond what any platform's
+/// socket address holds.
+pub const MAX_FORWARD_UNIX_PATH_BYTES: usize = 255;
 
 /// One step of a forward (`Command::Forward`); each has its own command tag.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +67,15 @@ pub enum ForwardOp {
         addr: String,
         /// The TCP port.
         port: u16,
+    },
+    /// `FORWARD_OPEN_UNIX`: connect to the Unix socket at `path` on the
+    /// server (`features_ext2.FORWARD_UNIX`). Only a path the server's
+    /// `[forward] allow` lists, spelled exactly, is reached: there is no
+    /// default one, and nothing the client names is resolved or followed
+    /// otherwise. Answered and carried like `FORWARD_OPEN`.
+    OpenUnix {
+        /// An absolute path, at most [`MAX_FORWARD_UNIX_PATH_BYTES`].
+        path: String,
     },
     /// `FORWARD_READ`: the next bytes the target sent. One read per forward
     /// is in flight at a time; `max_bytes` is the client's window.
@@ -195,6 +209,7 @@ pub struct ForwardChunk {
 pub fn op_fits(op: &ForwardOp) -> bool {
     match op {
         ForwardOp::Open { addr, .. } => addr.len() <= MAX_FORWARD_ADDR_BYTES,
+        ForwardOp::OpenUnix { path } => path.len() <= MAX_FORWARD_UNIX_PATH_BYTES,
         ForwardOp::Read { max_bytes, .. } => {
             usize::try_from(*max_bytes).is_ok_and(|max| max <= MAX_FORWARD_CHUNK_BYTES)
         }
@@ -234,6 +249,17 @@ pub struct ForwardSpec {
 }
 
 impl ForwardSpec {
+    /// Whether it names a target: a host and a port, or a Unix socket's
+    /// absolute path with port 0.
+    #[must_use]
+    pub fn names_a_target(&self) -> bool {
+        if self.host.starts_with('/') {
+            self.port == 0
+        } else {
+            !self.host.is_empty() && self.port != 0
+        }
+    }
+
     /// Whether both addresses fit [`MAX_FORWARD_ADDR_BYTES`].
     #[must_use]
     pub const fn fits(&self) -> bool {

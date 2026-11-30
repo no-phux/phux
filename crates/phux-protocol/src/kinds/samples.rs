@@ -53,6 +53,12 @@ fn forward_samples() -> Vec<(Command, &'static Rule)> {
     };
     let longest = "x".repeat(MAX_FORWARD_ADDR_BYTES);
     [
+        ForwardOp::OpenUnix {
+            path: "/run/user/1000/app.sock".to_owned(),
+        },
+        ForwardOp::OpenUnix {
+            path: "/".repeat(crate::forward::MAX_FORWARD_UNIX_PATH_BYTES),
+        },
         ForwardOp::Listen {
             spec: spec("localhost".to_owned()),
         },
