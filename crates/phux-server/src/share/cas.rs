@@ -145,7 +145,7 @@ fn append_chunk(stage: &mut Stage, data: &[u8]) -> Result<(), ShareAnswer> {
     }
     stage
         .file
-        .append(data)
+        .append_at(stage.written, data)
         .map_err(|error| db::error(map_write(error.kind())))?;
     stage.hasher.update(data);
     stage.written += data.len() as u64;

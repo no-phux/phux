@@ -156,19 +156,32 @@ pub struct StagedWrite {
 }
 
 impl StagedWrite {
-    /// Append `bytes` at the current end of the temporary file.
+    /// Write `bytes` at `offset`, which must be the current end.
+    ///
+    /// The call does not read or copy the bytes already in the file, so a
+    /// later chunk costs only its own length. A short write is truncated
+    /// back to `offset` before the error is returned. [`Self::publish`]
+    /// fsyncs the file and renames it.
     ///
     /// # Errors
     ///
-    /// [`Error::Io`] when the write fails.
-    pub fn append(&self, bytes: &[u8]) -> Result<(), Error> {
-        let mut file = File::from(
-            self.file
-                .try_clone()
-                .map_err(|error| Error::io(&self.path, error))?,
-        );
-        file.write_all(bytes)
-            .map_err(|error| Error::io(&self.path, error))
+    /// [`Error::Io`] when `offset` is not the end or the write fails.
+    pub fn append_at(&self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
+        let end = file_len(self.file.as_fd(), &self.path)?;
+        if offset != end {
+            return Err(Error::io(
+                &self.path,
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "a staged chunk must extend the temporary file",
+                ),
+            ));
+        }
+        if let Err(error) = pwrite_all(self.file.as_fd(), offset, bytes, &self.path) {
+            let _ = truncate_to(&self.file, offset);
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Fsync the temporary file and rename it onto `dest` in the same directory.
@@ -448,6 +461,64 @@ fn fsync_dir(dir: &OwnedFd, path: &str) -> Result<(), Error> {
         Ok(())
     } else {
         Err(Error::io(path, io::Error::last_os_error()))
+    }
+}
+
+fn file_len(fd: BorrowedFd<'_>, path: &str) -> Result<u64, Error> {
+    let stat = fstat(fd).map_err(|error| Error::io(path, error))?;
+    u64::try_from(stat.st_size).map_err(|_| {
+        Error::io(
+            path,
+            io::Error::new(io::ErrorKind::InvalidData, "staged file length"),
+        )
+    })
+}
+
+fn pwrite_all(
+    fd: BorrowedFd<'_>,
+    mut offset: u64,
+    mut bytes: &[u8],
+    path: &str,
+) -> Result<(), Error> {
+    while !bytes.is_empty() {
+        let at = i64::try_from(offset).map_err(|_| {
+            Error::io(
+                path,
+                io::Error::new(io::ErrorKind::InvalidInput, "offset does not fit in off_t"),
+            )
+        })?;
+        // SAFETY: `fd` is open, `bytes` is readable for this call, and
+        // `pwrite` does not keep the pointer. The offset is not moved.
+        let n = unsafe { libc::pwrite(fd.as_raw_fd(), bytes.as_ptr().cast(), bytes.len(), at) };
+        if n < 0 {
+            return Err(Error::io(path, io::Error::last_os_error()));
+        }
+        let n = usize::try_from(n).unwrap_or(0);
+        if n == 0 {
+            return Err(Error::io(
+                path,
+                io::Error::new(io::ErrorKind::WriteZero, "staged write made no progress"),
+            ));
+        }
+        offset = offset.saturating_add(u64::try_from(n).unwrap_or(0));
+        bytes = &bytes[n..];
+    }
+    Ok(())
+}
+
+fn truncate_to(fd: &OwnedFd, len: u64) -> io::Result<()> {
+    let Ok(len) = libc::off_t::try_from(len) else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "offset does not fit in off_t",
+        ));
+    };
+    // SAFETY: `fd` is the staged temporary file this process owns.
+    let rc = unsafe { libc::ftruncate(fd.as_raw_fd(), len) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
     }
 }
 

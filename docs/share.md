@@ -106,9 +106,10 @@ One request carries at most 64 KiB. A file is at most 8 MiB. A write with
 continues at `offset`. `end` defaults to true.
 
 A write streams each chunk into a temporary file in the destination's
-parent directory and hashes the bytes as they arrive. The server keeps
-that temporary file only until the write ends or the process stops. It
-does not stage the bytes in SQLite.
+parent directory and hashes the bytes as they arrive. Each chunk is
+written at the end of that file. The bytes already there are not read
+back or copied. The server keeps that temporary file only until the write
+ends or the process stops. It does not stage the bytes in SQLite.
 
 ## Revisions
 
