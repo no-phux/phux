@@ -6,7 +6,8 @@ order: 6
 # Shares
 
 A share is a folder on the server, plus a revision database next to the
-server's other state. `phux share` reads and writes files in that folder.
+server's other state. `phux share` reads, writes, edits, moves, and
+searches files in that folder.
 The server answers only when `[share] enabled` is true. The default is
 false: the server does not advertise `SHARE`, and a `SHARE` command is
 `UNAVAILABLE`.
@@ -29,7 +30,7 @@ be `/`, your home directory itself, or any path with a `.git` component
 `phux share create notes --path ~/phux-shares/notes` creates the directory
 and prints those lines. It does not set `enabled`. Add the lines to
 `config.toml` and start the server again. While `enabled` is false, `ls`,
-`read`, `write`, and `rm` do not run.
+`read`, `write`, `edit`, `mv`, `rm`, and `grep` do not run.
 
 ## Paths
 
@@ -42,8 +43,7 @@ and the characters HFS+ ignores: `.phux-share` and anything starting with
 A grant is compared one component at a time, as exact bytes, not as a
 string prefix and not after case folding. A grant on `a` covers `a/b` and
 does not cover `A/b` or `ab/x`. Case folding is only for the refusals
-above. A move, when one is added, has to pass that check for both the
-source and the destination.
+above. `mv` checks the source and the destination the same way.
 
 The server opens the folder from `/` with `openat(O_NOFOLLOW)` on each
 component, and holds that directory descriptor. A symlink swapped in for a
@@ -55,7 +55,11 @@ component does not redirect the read or the write.
 --prefix dir` lists that directory. `phux share read notes note` writes
 the bytes to stdout. `phux share write notes note` reads stdin, and
 `--from FILE` reads a file. `--if-absent` refuses when the name already
-exists. `phux share rm notes note` removes a file, not a directory.
+exists. `phux share edit notes note --old OLD --new NEW` replaces the one
+occurrence of `OLD`. Zero occurrences, or more than one, are refused and
+the file is left as it was. `phux share mv notes from to` moves a file.
+`phux share rm notes note` removes a file, not a directory.
+`phux share grep notes PATTERN` searches file text.
 
 A write creates a temporary file in the destination's parent directory,
 fsyncs the file, and `renameat`s it onto the name in that same directory.
@@ -73,15 +77,53 @@ One request carries at most 64 KiB. A file is at most 8 MiB. A write with
 `end: false` stages bytes and does not publish them. The next write
 continues at `offset`. `end` defaults to true.
 
-Each published file has a revision. The share has one sequence number in
-`<state>/share/<name>.db`, increased on each publish and each removal.
-The database tables are `files` (path, revision, sha256, size, mtime,
-inode), `meta` (the sequence), plus `staging` for a write that has not
-been published and `idem` for an idempotency key. A repeated write with
-the same `--idempotency-key` returns the first answer.
+A write streams each chunk into a temporary file in the destination's
+parent directory and hashes the bytes as they arrive. The server keeps
+that temporary file only until the write ends or the process stops. It
+does not stage the bytes in SQLite.
 
-There is no compare-and-swap in this version. The error `stale_revision`
-is reserved and is not returned yet.
+## Revisions
+
+Each published file has a revision, starting at 1. A missing file is
+revision 0. The share has one sequence number in
+`<state>/share/<name>.db`. The sequence bump and the file-row change
+commit in one transaction, on each publish, edit, removal, move, and
+external change. The server holds one directory descriptor and one
+database connection per share; a command does not open the folder again.
+
+The tables are `files` (path, revision, sha256, size, mtime, mtime
+nanoseconds, inode, and `write` or `external`), `meta` (the sequence),
+and `idem` (credential, share, key, request hash, answer).
+
+`--base-rev N` publishes, edits, or removes only when the file's revision
+is `N`. `--if-absent` publishes only when the file is absent. A mismatch
+answers `stale_revision` with `current_rev` and `current_sha`, and the
+file is unchanged. `mv` checks the source when `--from-rev` is set. The
+destination must be absent unless `--to-rev` is its current revision. A
+mismatch leaves both paths unchanged.
+
+`--idempotency-key` is stored with the caller's credential and the share
+name, bound to a hash of the request. `phux share write` sends the key on
+the publishing request. The same key and the same request return the first
+answer and do not publish a second revision. The same key with a different
+request is refused.
+
+On access the server compares the file's size, modification time, and
+inode with the stored row. When any of them differ, it hashes the file
+again and increases the revision. That revision is an external change, so
+a later `--base-rev` sees it.
+
+## Grep
+
+`phux share grep notes PATTERN` searches from the top of the share.
+`--prefix` starts at that directory, or at that file. `--fixed` matches
+the pattern as text. `--context N` keeps N lines before and after a
+matching line. The answer holds at most 10,000 matching lines and 1 MiB
+of path and line text. `truncated` is true when a cap stops the walk.
+Names `.git` (every spelling the path check uses), `node_modules`,
+`target`, `.venv`, and `.env` are skipped. A file larger than 8 MiB is
+skipped unless `--all`. The walk reads each directory through the
+descriptor of its parent and does not follow a symlink.
 
 ## Older builds
 

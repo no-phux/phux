@@ -21,5 +21,7 @@ pub use error::{Error, ErrorKind};
 
 #[cfg(unix)]
 pub use fd::{
-    Found, Written, list, open_dir, open_file, open_nofollow_absolute, read_link, walk, write_file,
+    FileStat, Found, NodeKind, StagedWrite, Written, ensure_parent, list, open_child, open_dir,
+    open_file, open_nofollow_absolute, open_parent, read_at, read_link, rename_at, stage_in_parent,
+    stat_fd, stat_name, unlink_name, walk, write_file,
 };

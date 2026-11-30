@@ -240,6 +240,9 @@ pub struct ServerState {
     /// Each app's own state, which the host holds without knowing its
     /// type; see [`app_slots`].
     app_slots: app_slots::AppSlots,
+    /// Open share folders. One directory descriptor and one database
+    /// connection per share, opened on first use.
+    share: crate::share::ShareHub,
 }
 
 impl Default for ServerState {
@@ -327,6 +330,12 @@ impl ServerState {
         &self,
     ) -> &crate::runtime::operation_dedupe::OperationDedupe {
         &self.operation_dedupe
+    }
+
+    /// The open share folders. Cloning the handle shares them.
+    #[must_use]
+    pub(crate) fn share_hub(&self) -> crate::share::ShareHub {
+        self.share.clone()
     }
 }
 

@@ -9,8 +9,8 @@ pub mod path;
 mod request;
 
 pub use request::{
-    MAX_SHARE_DATA, MAX_SHARE_FILE, MAX_SHARE_LIST, MAX_SHARE_REQUEST_BYTES, ShareAnswer,
-    ShareCode, ShareEntry, ShareRequest,
+    GrepHit, MAX_GREP_CONTEXT, MAX_GREP_MATCHES, MAX_GREP_OUTPUT, MAX_SHARE_DATA, MAX_SHARE_FILE,
+    MAX_SHARE_LIST, MAX_SHARE_REQUEST_BYTES, ShareAnswer, ShareCode, ShareEntry, ShareRequest,
 };
 
 /// Encode a request. These records serialize.
@@ -56,11 +56,14 @@ mod tests {
             offset: 0,
             data: vec![1, 2, 3],
             end: true,
+            base_rev: Some(0),
         };
         let back = decode_request(&encode_request(&request)).expect("round trip");
         assert_eq!(back, request);
         let answer = ShareAnswer::Error {
             code: ShareCode::NotFound,
+            current_rev: None,
+            current_sha: None,
         };
         let bytes = serde_json::to_vec(&answer).expect("answer");
         let text = String::from_utf8(bytes).expect("utf-8");

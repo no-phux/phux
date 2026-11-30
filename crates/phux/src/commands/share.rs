@@ -62,8 +62,51 @@ pub(crate) enum ShareAction {
         #[usage(long)]
         if_absent: bool,
         /// Return the first answer again when this write is repeated.
+        ///
+        /// The key is sent on the publishing request. The same key with a
+        /// different request is refused.
         #[usage(long)]
         idempotency_key: Option<String>,
+        /// Publish only when the file's revision is this. A missing file
+        /// is revision 0.
+        #[usage(long)]
+        base_rev: Option<u64>,
+        #[usage(flatten)]
+        json: super::JsonOpt,
+    },
+    /// Replace the one occurrence of `--old` with `--new`.
+    Edit {
+        /// Share name.
+        name: String,
+        /// Path inside the share.
+        path: String,
+        /// Text that must occur once in the file.
+        #[usage(long)]
+        old: String,
+        /// Text that replaces that occurrence.
+        #[usage(long)]
+        new: String,
+        /// Edit only when the file's revision is this.
+        #[usage(long)]
+        base_rev: Option<u64>,
+        #[usage(flatten)]
+        json: super::JsonOpt,
+    },
+    /// Move one file. The destination must be absent unless `--to-rev` matches.
+    Mv {
+        /// Share name.
+        name: String,
+        /// Path to move.
+        from: String,
+        /// Path to move it to.
+        to: String,
+        /// Move only when the source revision is this.
+        #[usage(long)]
+        from_rev: Option<u64>,
+        /// Move only when the destination revision is this. A missing
+        /// destination is revision 0. Omitted, the destination must be absent.
+        #[usage(long)]
+        to_rev: Option<u64>,
         #[usage(flatten)]
         json: super::JsonOpt,
     },
@@ -73,6 +116,34 @@ pub(crate) enum ShareAction {
         name: String,
         /// Path inside the share.
         path: String,
+        /// Remove only when the file's revision is this.
+        #[usage(long)]
+        base_rev: Option<u64>,
+        #[usage(flatten)]
+        json: super::JsonOpt,
+    },
+    /// Search files in a share.
+    Grep {
+        /// Share name.
+        name: String,
+        /// Pattern. A regex unless `--fixed`.
+        pattern: String,
+        /// Directory or file inside the share. Empty searches the top.
+        #[usage(long, default = "")]
+        prefix: String,
+        /// Match the pattern as text, not as a regex.
+        #[usage(long)]
+        fixed: bool,
+        /// Lines to keep before and after a match.
+        #[usage(long, default = "0")]
+        context: u32,
+        /// Most matching lines to return. The server also stops at 10000
+        /// and at 1 MiB of match text.
+        #[usage(long)]
+        max_matches: Option<u32>,
+        /// Search files larger than 8 MiB.
+        #[usage(long)]
+        all: bool,
         #[usage(flatten)]
         json: super::JsonOpt,
     },
@@ -85,35 +156,96 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
         ShareAction::Ls { name, prefix, json } => {
             exchange(socket, json.json, &name, ShareRequest::Ls { prefix })
         }
-        ShareAction::Read { name, path, json } => exchange(
-            socket,
-            json.json,
-            &name,
-            ShareRequest::Read {
-                path,
-                offset: 0,
-                max: u32::try_from(MAX_SHARE_DATA).unwrap_or(u32::MAX),
-            },
-        ),
+        ShareAction::Read { name, path, json } => read_file(socket, json.json, &name, path),
         ShareAction::Write {
             name,
             path,
             from,
             if_absent,
             idempotency_key,
+            base_rev,
             json,
         } => write(
             socket.as_ref(),
             json.json,
             &name,
             &path,
-            from.as_deref(),
-            if_absent,
-            idempotency_key.as_deref(),
+            &WriteOpts {
+                from: from.as_deref(),
+                if_absent,
+                key: idempotency_key.as_deref(),
+                base_rev,
+            },
         ),
-        ShareAction::Rm { name, path, json } => {
-            exchange(socket, json.json, &name, ShareRequest::Rm { path })
-        }
+        ShareAction::Edit {
+            name,
+            path,
+            old,
+            new,
+            base_rev,
+            json,
+        } => exchange(
+            socket,
+            json.json,
+            &name,
+            ShareRequest::Edit {
+                path,
+                old: old.into_bytes(),
+                new: new.into_bytes(),
+                base_rev,
+            },
+        ),
+        ShareAction::Mv {
+            name,
+            from,
+            to,
+            from_rev,
+            to_rev,
+            json,
+        } => exchange(
+            socket,
+            json.json,
+            &name,
+            ShareRequest::Mv {
+                from,
+                to,
+                from_rev,
+                to_rev,
+            },
+        ),
+        ShareAction::Rm {
+            name,
+            path,
+            base_rev,
+            json,
+        } => exchange(
+            socket,
+            json.json,
+            &name,
+            ShareRequest::Rm { path, base_rev },
+        ),
+        ShareAction::Grep {
+            name,
+            pattern,
+            prefix,
+            fixed,
+            context,
+            max_matches,
+            all,
+            json,
+        } => exchange(
+            socket,
+            json.json,
+            &name,
+            ShareRequest::Grep {
+                prefix,
+                pattern,
+                fixed,
+                context,
+                max_matches: max_matches.unwrap_or(0),
+                all,
+            },
+        ),
     }
 }
 
@@ -140,15 +272,40 @@ fn create(name: &str, path: &str) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn read_file(socket: Option<PathBuf>, json: bool, name: &str, path: String) -> ExitCode {
+    exchange(
+        socket,
+        json,
+        name,
+        ShareRequest::Read {
+            path,
+            offset: 0,
+            max: u32::try_from(MAX_SHARE_DATA).unwrap_or(u32::MAX),
+        },
+    )
+}
+
+#[derive(Clone, Copy)]
+struct WriteOpts<'a> {
+    from: Option<&'a std::path::Path>,
+    if_absent: bool,
+    key: Option<&'a str>,
+    base_rev: Option<u64>,
+}
+
 fn write(
     socket: Option<&PathBuf>,
     json: bool,
     name: &str,
     path: &str,
-    from: Option<&std::path::Path>,
-    if_absent: bool,
-    key: Option<&str>,
+    opts: &WriteOpts<'_>,
 ) -> ExitCode {
+    let WriteOpts {
+        from,
+        if_absent,
+        key,
+        base_rev,
+    } = *opts;
     let bytes = match read_input(from) {
         Ok(bytes) => bytes,
         Err(error) => {
@@ -174,10 +331,11 @@ fn write(
             ShareRequest::Write {
                 path: path.to_owned(),
                 if_absent: if_absent && offset == 0,
-                idempotency_key: key.map(str::to_owned),
+                idempotency_key: key.filter(|_| end_flag).map(str::to_owned),
                 offset,
                 data,
                 end: end_flag,
+                base_rev: base_rev.filter(|_| end_flag),
             },
         );
         if code != ExitCode::SUCCESS || end_flag {
@@ -231,6 +389,7 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                     outln!("wrote {size} bytes at revision {rev}");
                 }
             }
+            ShareAnswer::Edited { path, rev, .. } => outln!("edited {path} at revision {rev}"),
             ShareAnswer::Ls { entries, .. } => {
                 for entry in entries {
                     let mark = if entry.directory { "/" } else { "" };
@@ -238,7 +397,25 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                 }
             }
             ShareAnswer::Removed { path, .. } => outln!("removed {path}"),
-            ShareAnswer::Error { code } => eprintln!("{}", code_text(*code)),
+            ShareAnswer::Moved { from, to, rev, .. } => {
+                outln!("moved {from} to {to} at revision {rev}");
+            }
+            ShareAnswer::Grep { matches, truncated } => {
+                for hit in matches {
+                    outln!("{}:{}:{}", hit.path, hit.line, hit.text);
+                }
+                if *truncated {
+                    eprintln!("grep output truncated");
+                }
+            }
+            ShareAnswer::Error {
+                code,
+                current_rev,
+                current_sha,
+            } => eprintln!(
+                "{}",
+                error_text(*code, *current_rev, current_sha.as_deref())
+            ),
         }
     }
     if failed {
@@ -248,12 +425,19 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
     }
 }
 
-const fn code_text(code: ShareCode) -> &'static str {
+fn error_text(code: ShareCode, rev: Option<u64>, sha: Option<&str>) -> String {
     match code {
-        ShareCode::StaleRevision => "the revision is stale",
-        ShareCode::NotFound => "not found",
-        ShareCode::InvalidPath => "the path is not inside the share",
-        ShareCode::TooLarge => "the file is too large",
-        ShareCode::Forbidden => "the write was refused",
+        ShareCode::StaleRevision => match (rev, sha) {
+            (Some(rev), Some(sha)) => {
+                format!("the revision is stale; current revision {rev} sha256 {sha}")
+            }
+            _ => "the revision is stale".to_owned(),
+        },
+        ShareCode::NotFound => "not found".to_owned(),
+        ShareCode::InvalidPath => "the path is not inside the share".to_owned(),
+        ShareCode::TooLarge => "the file is too large".to_owned(),
+        ShareCode::Forbidden => "the write was refused".to_owned(),
+        ShareCode::Conflict => "the idempotency key was used for a different request".to_owned(),
+        ShareCode::InvalidPattern => "the pattern is not a valid regex".to_owned(),
     }
 }

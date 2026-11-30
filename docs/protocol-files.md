@@ -143,17 +143,19 @@ host. `waiting` and `working` both 0 ends the card.
 
 ## Shares
 
-`SHARE` (command tag `0x59`, `features_ext2.SHARE`) reads, writes, lists,
-and removes files in a folder named in `[share]`. The bit is advertised
+`SHARE` (command tag `0x59`, `features_ext2.SHARE`) reads, writes, edits,
+moves, lists, removes, and searches files in a folder named in `[share]`.
+The bit is advertised
 only while `[share] enabled` is true. Otherwise the command is
 `UNAVAILABLE`. It is `INPUT` on the server. See [shares](./share.md).
 
-The body is JSON, at most 1 MiB. Operations are `read`, `write`, `ls`, and
-`rm`. A write carries at most 64 KiB of `data`. The answer is JSON in
-`CommandValue::Json`: `read`, `write`, `ls`, `removed`, or `error` with
-`stale_revision`, `not_found`, `invalid_path`, `too_large`, or `forbidden`.
-`stale_revision` is reserved and is not returned yet. Unknown fields on a
-request are refused.
+The body is JSON, at most 1 MiB. Operations are `read`, `write`, `edit`,
+`ls`, `rm`, `mv`, and `grep`. A write carries at most 64 KiB of `data`.
+The answer is JSON in `CommandValue::Json`: `read`, `write`, `edited`,
+`ls`, `removed`, `moved`, `grep`, or `error` with `stale_revision`,
+`not_found`, `invalid_path`, `too_large`, `forbidden`, `conflict`, or
+`invalid_pattern`. `stale_revision` includes `current_rev` and
+`current_sha`. Unknown fields on a request are refused.
 
 ## Host checklist
 

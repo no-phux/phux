@@ -7659,7 +7659,11 @@ Usage: phux share <SUBCOMMAND>
 
 Commands:
   create  Make a share directory and print the config lines for it.
+  edit    Replace the one occurrence of `--old` with `--new`.
+  grep    Search files in a share.
   ls      List one directory in a share.
+  mv      Move one file. The destination must be absent unless `--to-rev`
+          matches.
   read    Print one file.
   rm      Remove one file.
   write   Replace one file from a path or from stdin.
@@ -7691,6 +7695,63 @@ Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
 ```
 
+## `phux share edit`
+
+```text
+Replace the one occurrence of `--old` with `--new`.
+
+Usage: phux share edit <FLAGS> <NAME> <PATH>
+
+Arguments:
+  <NAME>  Share name.
+  <PATH>  Path inside the share.
+
+Flags:
+      --old <OLD>            Text that must occur once in the file.
+      --new <NEW>            Text that replaces that occurrence.
+      --base-rev <BASE_REV>  Edit only when the file's revision is this.
+      --json                 Emit stable, versioned JSON on stdout instead of
+                             the human view. On failure, stdout stays empty and
+                             stderr carries one JSON error object.
+  -h, --help                 Print help
+
+Global flags:
+      --socket <PATH>        Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share grep`
+
+```text
+Search files in a share.
+
+Usage: phux share grep [FLAGS] <NAME> <PATTERN>
+
+Arguments:
+  <NAME>     Share name.
+  <PATTERN>  Pattern. A regex unless `--fixed`.
+
+Flags:
+      --prefix <PREFIX>           Directory or file inside the share. Empty
+                                  searches the top.
+                                  (default: )
+      --fixed                     Match the pattern as text, not as a regex.
+      --context <CONTEXT>         Lines to keep before and after a match.
+                                  (default: 0)
+      --max-matches <MAX_MATCHES>  Most matching lines to return. The server
+                                  also stops at 10000 and at 1 MiB of match
+                                  text.
+      --all                       Search files larger than 8 MiB.
+      --json                      Emit stable, versioned JSON on stdout instead
+                                  of the human view. On failure, stdout stays
+                                  empty and stderr carries one JSON error
+                                  object.
+  -h, --help                      Print help
+
+Global flags:
+      --socket <PATH>             Server socket to dial (default:
+                                  `$PHUX_SOCKET`)
+```
+
 ## `phux share ls`
 
 ```text
@@ -7711,6 +7772,32 @@ Flags:
 
 Global flags:
       --socket <PATH>    Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share mv`
+
+```text
+Move one file. The destination must be absent unless `--to-rev` matches.
+
+Usage: phux share mv [FLAGS] <ARGS>…
+
+Arguments:
+  <NAME>  Share name.
+  <FROM>  Path to move.
+  <TO>    Path to move it to.
+
+Flags:
+      --from-rev <FROM_REV>  Move only when the source revision is this.
+      --to-rev <TO_REV>      Move only when the destination revision is this. A
+                             missing destination is revision 0. Omitted, the
+                             destination must be absent.
+      --json                 Emit stable, versioned JSON on stdout instead of
+                             the human view. On failure, stdout stays empty and
+                             stderr carries one JSON error object.
+  -h, --help                 Print help
+
+Global flags:
+      --socket <PATH>        Server socket to dial (default: `$PHUX_SOCKET`)
 ```
 
 ## `phux share read`
@@ -7739,20 +7826,21 @@ Global flags:
 ```text
 Remove one file.
 
-Usage: phux share rm [--json] <NAME> <PATH>
+Usage: phux share rm [--base-rev <BASE_REV>] [--json] <NAME> <PATH>
 
 Arguments:
   <NAME>  Share name.
   <PATH>  Path inside the share.
 
 Flags:
-      --json           Emit stable, versioned JSON on stdout instead of the
-                       human view. On failure, stdout stays empty and stderr
-                       carries one JSON error object.
-  -h, --help           Print help
+      --base-rev <BASE_REV>  Remove only when the file's revision is this.
+      --json                 Emit stable, versioned JSON on stdout instead of
+                             the human view. On failure, stdout stays empty and
+                             stderr carries one JSON error object.
+  -h, --help                 Print help
 
 Global flags:
-      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --socket <PATH>        Server socket to dial (default: `$PHUX_SOCKET`)
 ```
 
 ## `phux share write`
@@ -7771,6 +7859,11 @@ Flags:
       --if-absent                 Refuse when the file already exists.
       --idempotency-key <IDEMPOTENCY_KEY>  Return the first answer again when
                                   this write is repeated.
+
+                                  The key is sent on the publishing request. The
+                                  same key with a different request is refused.
+      --base-rev <BASE_REV>       Publish only when the file's revision is this.
+                                  A missing file is revision 0.
       --json                      Emit stable, versioned JSON on stdout instead
                                   of the human view. On failure, stdout stays
                                   empty and stderr carries one JSON error
