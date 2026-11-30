@@ -273,11 +273,11 @@ fn enlarged_theme_row_touch_and_keyboard_keep_preview_and_terminal_input_ownersh
     }
 }
 
-/// The native phone reaches Labs the desktop's way: Developer, then
-/// Developer mode, then the Labs category and its flags. Each drill-in
-/// finishes its slide before the next tap.
+/// The native phone reaches Labs straight from Settings, developer mode off;
+/// developer mode is its own switch. Each drill-in finishes its slide
+/// before the next tap.
 #[test]
-fn a_native_phone_reaches_labs_through_developer_mode() {
+fn a_native_phone_reaches_labs_without_developer_mode() {
     let (_client, mut rt) = open(true);
     rt.update(|d, tx| {
         d.native = Some(crate::mobile::Platform::test());
@@ -292,14 +292,7 @@ fn a_native_phone_reaches_labs_through_developer_mode() {
         }
         at += 1.1;
     };
-    assert!(
-        rt.find("settings-labs").is_none(),
-        "hidden until developer mode"
-    );
-    step(&mut rt, "settings-developer");
-    step(&mut rt, "set-developer-mode");
-    assert!(rt.state.developer_mode);
-    step(&mut rt, "settings-back");
+    assert!(!rt.state.developer_mode);
     step(&mut rt, "settings-labs");
     let echo = phux_config_core::labs::PREDICTIVE_ECHO;
     step(&mut rt, &format!("set-lab-{echo}"));

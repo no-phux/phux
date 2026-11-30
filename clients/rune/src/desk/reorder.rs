@@ -179,6 +179,7 @@ impl Desk {
         // A tab cannot move into the session it is already in.
         let selected =
             (self.connection.client.as_ref()).and_then(|client| client.selected_session());
+        let drawn = crate::ui::sidebar_drawn(self);
         let sessions = self.connection.topology.iter().flat_map(|t| &t.sessions);
         for session in sessions {
             if self.quick.is_none() && super::quick::hidden(&session.name) {
@@ -188,7 +189,7 @@ impl Desk {
                 continue;
             }
             let Some(key) = session.key else { continue };
-            if self.sidebar_session_hit(key, session.id, point) {
+            if self.sidebar_session_hit(&drawn, key, session.id, point) {
                 return Some(Grab::Session(key));
             }
         }
@@ -196,25 +197,25 @@ impl Desk {
     }
 
     /// Both a session handle (including an empty/single session) and a live
-    /// resource row name the owning session as a drop destination.
-    fn sidebar_session_hit(&self, key: SessionKey, session_id: u32, point: [f32; 2]) -> bool {
-        if self.rect_hit(Grab::Session(key), point) {
+    /// resource row name the owning session as a drop destination. A fold,
+    /// a filter or grouping can retire a laid-out header or row; its kept
+    /// rectangle must not steal a drop, so only what is drawn now counts.
+    fn sidebar_session_hit(
+        &self,
+        drawn: &crate::ui::SidebarDrawn,
+        key: SessionKey,
+        session_id: u32,
+        point: [f32; 2],
+    ) -> bool {
+        if drawn.session(session_id) && self.rect_hit(Grab::Session(key), point) {
             return true;
         }
         self.connection.reorder.rects.iter().any(|(row, rect)| {
             contains(*rect, point)
                 && matches!(*row, Grab::Resource(id, owner)
                 if owner == key && self.resource_in_session(id, key, session_id)
-                    && self.sidebar_row_is_drawn(id))
+                    && drawn.rows.contains(&ResourceId::local(id)))
         })
-    }
-
-    /// Grouping can retire a previously laid-out member row. Its retained
-    /// rectangle must not steal a later drop from a different session.
-    fn sidebar_row_is_drawn(&self, id: u32) -> bool {
-        let resource = ResourceId::local(id);
-        matches!(crate::ui::sidebar_focus_target(self, &resource),
-            Some((lead, _)) if lead == resource)
     }
 
     /// The pane under `point` the resource `id` would join as a slot tab:

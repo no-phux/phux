@@ -35,7 +35,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[[icons]]` | An icon drawn before a pane's name, by foreground `process` or `cwd` glob; a program-set icon comes first. |
 | `[theme]` | Free-form color slots (`slot = "color"`) consumed by the renderer. |
 | `[experimental]` | Superseded by `[labs]`; `predictive-echo` here is still read when `[labs]` leaves it unset. |
-| `[developer]` | Developer mode: `mode = true` shows the Labs section in every client's Settings. It hides nothing that runs. |
+| `[developer]` | Developer mode: `mode = true` turns on observability for working on phux, such as Rune's performance overlay. Labs never depend on it. |
 | `[labs]` | Feature flags by lab id (`phux config labs list`), read by the server and every client; an absent id is the lab's default, and a retired id still loads. |
 | `[policy]` | The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch). |
 | `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |

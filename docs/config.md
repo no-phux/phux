@@ -176,6 +176,38 @@ three-second deadline and a 2 MiB output cap, falling back to source on
 failure. It is trusted local configuration, not a sandbox: pick one that
 never executes document code or fetches assets.
 
+## Sidebar views
+
+How the sidebar organizes your work is configuration. A view says what the
+list nests by, which machines and rows it shows, their order, what starts
+folded and how dense it draws. Rune ships `sessions` (the default),
+`projects`, `machines`, `attention` and `flat`; pick one from its palette
+("Sidebar view: …") and it is remembered. Your own views go under `[sidebar.views]`:
+
+```toml
+[sidebar]
+view = "work"                 # the view to open with
+
+[sidebar.views.work]
+title = "Work"
+group = ["project", "session"] # host, project, session, state, kind; [] is flat
+hosts = "all"                  # or "here": this machine and a hub's satellites
+show = "all"                   # or "active", or "attention"
+kinds = []                     # terminal, document, tree, surface; [] keeps all
+order = "arranged"             # or "recent", "name", "attention"
+fold = ["project"]             # levels that start folded
+merge-single = true            # a one-row session draws as that row
+density = "comfortable"        # or "compact"
+detail = true                  # each row's path or command line
+```
+
+A view named after a built-in replaces it outright: its unset keys are the
+`sessions` view's. Rune reads the file again when it changes, so an edit
+shows in the sidebar while you look at it. The group holding what you are
+looking at and the machine you are on always start open; a group you fold
+or open stays that way, per view. `arranged` is the order you drag sessions
+into, shared by every client.
+
 ## Developer mode and labs
 
 A lab is a feature that ships off, or decided for you, until it is ready.
@@ -184,16 +216,17 @@ the CLI read the same file, so one choice reaches every part of phux that
 acts on that lab; its scope (`server`, `client` or `system`) says which.
 
 ```toml
-[developer]
-mode = true             # show Labs in Settings, in every client
-
 [labs]
 predictive-echo = true  # absent: the lab's default
+
+[developer]
+mode = true             # observability: Rune's performance overlay
 ```
 
-Developer mode only shows the switches: the terminal UI's Settings page and
-Rune's Settings list Labs while `[developer] mode` is on. Turning it off
-hides them and keeps every lab you set. From a shell:
+Labs are listed in every client's Settings: the terminal UI's Settings
+page, and Rune on the desktop and the phone. Developer mode is separate:
+observability for working on phux, such as Rune's performance overlay over
+the terminals. From a shell:
 
 ```sh
 phux config labs list            # every lab, its state and scope

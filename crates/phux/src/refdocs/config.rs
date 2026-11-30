@@ -169,8 +169,9 @@ const SECTIONS: &[Section] = &[
     Section {
         key: "developer",
         header: "[developer]",
-        summary: "Developer mode: `mode = true` shows the Labs section in \
-                  every client's Settings. It hides nothing that runs.",
+        summary: "Developer mode: `mode = true` turns on observability for \
+                  working on phux, such as Rune's performance overlay. Labs \
+                  never depend on it.",
     },
     Section {
         key: "labs",

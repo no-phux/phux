@@ -341,34 +341,6 @@ fn a_settings_scene_excursion_retires_the_old_visits_back_swipe() {
 }
 
 #[test]
-fn leaving_hidden_labs_retires_its_levels_back_swipe() {
-    use crate::desk::settings::Category;
-    let (client, mut rt) = fixture();
-    rt.set_system_reduced_motion(true);
-    rt.update(|d, tx| {
-        d.adopt_labs(true, Default::default(), None);
-        d.toggle_settings();
-        d.settings_category(Category::Labs);
-        tx.instant();
-    });
-    settle(&mut rt);
-    host(&mut rt, 7, Started, [10.0, 400.0], 1.0);
-    host(&mut rt, 7, Moved, [50.0, 400.0], 1.1);
-    assert_eq!(shift(&rt), [40.0, 0.0]);
-    rt.update(|d, tx| {
-        d.adopt_labs(false, Default::default(), None);
-        tx.instant();
-    });
-    settle(&mut rt);
-    host(&mut rt, 7, Moved, [210.0, 400.0], 1.2);
-    host(&mut rt, 7, Ended, [210.0, 400.0], 1.6);
-    settle(&mut rt);
-    assert_eq!(rt.state.settings_ui.category, Some(Category::Developer));
-    assert_eq!(shift(&rt), [0.0; 2]);
-    no_terminal_input(&client);
-}
-
-#[test]
 fn a_retired_pending_touch_cannot_fire_its_hold_timer_on_a_new_visit() {
     for reopen in [false, true] {
         let (client, mut rt) = fixture();

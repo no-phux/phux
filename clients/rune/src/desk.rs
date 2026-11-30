@@ -84,6 +84,7 @@ pub mod surfaces;
 mod tabs;
 pub mod updates;
 mod view_intent;
+pub mod views;
 pub(crate) mod window_frame;
 mod worker;
 mod worktree;
@@ -157,6 +158,8 @@ pub struct Desk {
     /// differing from it means the window moved to a host with its own.
     worn: Cell<Option<&'static crate::theme::Theme>>,
     pub sidebar_open: bool,
+    /// The sidebar's view, and the groups folded in it.
+    pub views: views::Views,
     /// The window's width in points, from the root's last layout; 0 until then.
     pub window_w: f32,
     window_h: f32,
@@ -290,7 +293,9 @@ impl Desk {
             None => config.predictive_echo(),
         };
         let developer_mode = config.developer.mode;
+        crate::perf::show_hud(developer_mode);
         let labs = config.labs.clone();
+        let sidebar_views = config.sidebar.clone();
         let file = config.rune;
         // `defaults.attach-session` opens this computer's server unless a
         // flag or link named a session.
@@ -320,6 +325,7 @@ impl Desk {
             .or_else(|| prefs.get("font_family"))
             .unwrap_or_default();
         let sidebar_open = prefs.get("sidebar_open").unwrap_or(true);
+        let views = views::Views::new(sidebar_views, &prefs);
         let settings = settings::Settings::load(&prefs).over(&file);
         let mut desk = Self {
             connection: connection::Connection::default(),
@@ -339,6 +345,7 @@ impl Desk {
             theme_before: None,
             worn: Cell::new(None),
             sidebar_open,
+            views,
             window_w: 0.0,
             window_h: 0.0,
             sidebar_peek: false,
@@ -422,7 +429,8 @@ impl Desk {
         self.follow_font(tx);
         self.machines.tick_glances(clock, tx);
         self.follow_path(tx);
-        let updated = self.return_keyboard(tx)
+        let updated = self.tick_views(tx)
+            | self.return_keyboard(tx)
             | self.pump_updates(tx)
             | self.finish_document_images()
             | self.finish_document_viewers(tx)
@@ -499,23 +507,7 @@ impl Desk {
 #[cfg(test)]
 mod preferences_tests;
 
-/// A topology of just `sessions` and `panes`.
 #[cfg(test)]
-pub fn topology(
-    sessions: Vec<phux_client_runtime::control::SessionDescriptor>,
-    panes: Vec<phux_client_runtime::control::PaneDescriptor>,
-) -> phux_client_runtime::control::Topology {
-    phux_client_runtime::control::Topology {
-        sessions,
-        resources: Vec::new(),
-        panes,
-        agent_sessions: Vec::new(),
-        documents: Vec::new(),
-        satellite_sessions: Vec::new(),
-        focused_session: 0,
-        focused_pane: ResourceId::local(0),
-        authority: None,
-        inbox: None,
-        handles: phux_client_core::layout::wire::HandleMap::new(),
-    }
-}
+mod fixtures;
+#[cfg(test)]
+pub use fixtures::topology;
