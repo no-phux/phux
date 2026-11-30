@@ -116,7 +116,8 @@ phux forward @3:5173 --remote mini   # only that one
 A pane's ports come from what the server sees it
 [listen on](./building.md#which-ports-a-pane-listens-on): each one bound to
 loopback or to every address, on the same port here when it is free, else
-another, as the printed line says.
+another, as the printed line says. They are read once, when the run starts:
+a port the pane opens later needs another `phux forward @N`.
 
 ```sh
 phux forward -R 8080:localhost:3000 --remote mini
@@ -130,12 +131,15 @@ never on a port another program there holds. When `localhost:` can take only
 `127.0.0.1`, the run says so. Port 0 lets the server pick, and the printed
 line names the port. If the phux connection drops, the server stops
 listening and open connections close; after the reconnect it listens on the
-same port again (also across `phux upgrade`). Each connection to it is one
+same port again (also across `phux upgrade`). If another program took one
+of those ports meanwhile, that `-R` is dropped with a warning and the rest of
+the run goes on. Each connection to it is one
 of the 32 forwards a phux connection holds, as each `-L` connection is;
 past that, new ones are closed at once.
 
-`-L`, `@N` and `-R` combine in one run, which ends at Ctrl-C or once another
-client has closed every listener it holds.
+`-L`, `@N` and `-R` combine in one run, which ends at Ctrl-C or once none is
+left: each closed by another client, or a `-R` the server could not take
+again.
 
 ```sh
 phux forward ls --remote mini     # every forward listener, from every client

@@ -38,11 +38,11 @@ pub(crate) struct DownloadArgs {
 
 `-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches localhost:8080 there; a leading BIND_ADDR changes the local address, and `-L 5173` alone is `-L 5173:localhost:5173`. The server dials only its own loopback (`localhost`, `127.0.0.1`, `::1`, and names under `localhost`) unless its `[forward] allow` lists the target. If the phux connection drops, open connections are closed, the listener stays, and new connections are served once it reconnects.
 
-`@3` forwards the ports pane @3 listens on, each on the same port here when it is free; `@3:5173` only that one.
+`@3` forwards the ports pane @3 listens on when the run starts, each on the same port here when it is free; `@3:5173` only that one.
 
 `-R 8080:localhost:3000` is the reverse, like `ssh -R`: the server listens on its own 127.0.0.1:8080 and each connection there reaches localhost:3000 on this machine. A leading `localhost:` (both loopback families), `127.0.0.1:` or `[::1]:` picks the server's address; it never listens beyond loopback. Port 0 lets the server pick, and the line printed names the port. After a reconnect it listens on the same port again.
 
-`-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C or until another client closes every listener it holds. `phux forward ls` lists every forward listener on the server, from every client, and `phux forward close ID` stops one: a server listener stops accepting and its open connections go on; a listener here stops listening.
+`-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C or until none is left; a `-R` port another program took while the connection was down is dropped with a warning and the rest go on. `phux forward ls` lists every forward listener on the server, from every client, and `phux forward close ID` stops one: a server listener stops accepting and its open connections go on; a listener here stops listening.
 
 `--agent` serves this machine's ssh-agent to the panes on that server instead, like `ssh -A`, when the server has `[forward] agent = true`: `ssh` and `git` in a pane there can list your keys and ask for signatures, and every signature is shown here for a yes or no first. Nothing can add or remove keys. Runs in the foreground until Ctrl-C."
 )]
