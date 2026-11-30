@@ -4,7 +4,7 @@
     reason = "subprocess test setup must fail loudly"
 )]
 
-use std::io::Write;
+use std::io::{BufRead, Write};
 use std::process::{Command, Stdio};
 
 use serde_json::Value;
@@ -158,21 +158,31 @@ fn a_share_key_serves_share_tools_and_refuses_the_owner_catalog() {
         .stderr(Stdio::piped())
         .spawn()
         .expect("spawn share-key MCP");
-    child
-        .stdin
-        .take()
-        .unwrap()
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    // `tools/call` is answered by a background task. Closing stdin first
+    // aborts that task, so read the reply while the pipe is still open.
+    stdin
         .write_all(
             b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"phux_kill\",\"arguments\":{\"target\":\"@1\",\"confirm\":true}}}\n",
         )
         .unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+    stdin.flush().unwrap();
+    let mut response_line = String::new();
+    std::io::BufReader::new(stdout)
+        .read_line(&mut response_line)
+        .unwrap();
+    let mut stderr_pipe = child.stderr.take().unwrap();
+    let stderr_thread = std::thread::spawn(move || {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut stderr_pipe, &mut text).unwrap();
+        text
+    });
+    drop(stdin);
+    let status = child.wait().unwrap();
+    let stderr = stderr_thread.join().unwrap();
+    assert!(status.success(), "{stderr}");
+    let response: Value = serde_json::from_str(response_line.trim()).unwrap();
     let body = &response["result"];
     assert_eq!(body["isError"], true);
     assert_eq!(body["structuredContent"]["error"]["code"], "share_key_only");
