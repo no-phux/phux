@@ -50,6 +50,12 @@ A CLI, config, or widget change needs `just docs-gen`; a wire change needs
 the schema regenerated ([protocol](./docs/protocol.md#changing-the-wire)).
 `just docs-check` gates the hand-written docs.
 
+Run direct Cargo builds/checks through cargo-gc when installed: `cargo gc build`,
+`cargo gc test`, `cargo gc clippy`, or `just gc <command>`. Keep the existing
+`just` gates intact. Cargo-gc complements mbx; do not replace its Cargo wrapper
+or share target directories across worktrees/toolchains. Installation and safe
+one-time cleanup are in [development](./docs/development.md#cargo-gc).
+
 ## Pull requests
 
 Open PRs draft or ready, whichever fits. Drafts skip the CI lanes; each push
