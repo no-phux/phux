@@ -330,7 +330,10 @@ fn authority(
 #[path = "share_access.rs"]
 mod access;
 
-use access::{allows, implicit_grants, probe_scope, share_grants, valid_share_name};
+use access::{allows, grant_scope, implicit_grants, probe_scope, share_grants, valid_share_name};
+
+#[path = "share_feed.rs"]
+mod feed;
 
 async fn watch(
     connection: quinn::Connection,
@@ -411,6 +414,12 @@ fn answer(
         Ok(request) => request,
         Err(_) => return reply(&Response::bad("bad request")),
     };
+    // TODO(#3146): `journal::collect` has no scope filter and returns every
+    // actor_credential. Pass its rows to `feed::filter_changes` instead of
+    // the empty list. An empty list changes no reply.
+    if !feed::retained(registry, principal, door).is_empty() {
+        return reply(&Response::bad("not_yet_available"));
+    }
     let response = match request.op.as_str() {
         "ping" => ping(registry, principal, &door.view()),
         "ls" => ls(registry, principal, &door.view()),
