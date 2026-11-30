@@ -117,10 +117,21 @@ impl LocalForwards {
     /// forward again; when another client stopped one, close it here, and
     /// return the forwards closed. Feed it every event the client takes.
     pub fn handle_event(&self, event: &Event) -> Vec<Forward> {
+        if let Event::ConnectionOpened { connection_epoch } = event {
+            self.event_epoch
+                .store(*connection_epoch, std::sync::atomic::Ordering::Relaxed);
+        }
+        let current = self.event_epoch.load(std::sync::atomic::Ordering::Relaxed)
+            == self.client.connection_epoch();
         if matches!(
             event,
             Event::StatusChanged(Status::Attached) | Event::ConnectionOpened { .. }
         ) {
+            // An attach from an earlier connection, handed over late,
+            // announces nothing: its stops may still follow.
+            if !current {
+                return Vec::new();
+            }
             for running in self.lock().iter() {
                 self.announce(running);
             }
@@ -135,9 +146,9 @@ impl LocalForwards {
     }
 
     /// Close the forward the server knows as `listener`, already stopped
-    /// there.
+    /// there, on the connection the event came from.
     fn stopped(&self, listener: u64) -> Option<Forward> {
-        let epoch = self.client.connection_epoch();
+        let epoch = self.event_epoch.load(std::sync::atomic::Ordering::Relaxed);
         let mut running = self.lock();
         let at = running
             .iter()

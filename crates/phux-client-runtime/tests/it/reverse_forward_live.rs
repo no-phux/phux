@@ -13,7 +13,7 @@ use std::time::Duration;
 use phux_client_runtime::control::forward;
 use phux_client_runtime::control::{ControlOptions, Status};
 use phux_client_runtime::reconnect::Ladder;
-use phux_client_runtime::reverse_forward::ReverseForwards;
+use phux_client_runtime::reverse_forward::{ReverseEvent, ReverseForwards};
 use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime, Target};
 use phux_protocol::forward::ForwardSpec;
 use phux_server_testkit::{eventually, run_local, spawn_server};
@@ -120,6 +120,107 @@ fn a_lost_port_after_a_restart_drops_only_itself_and_never_a_stale_id() {
         drop(squatter);
         owner.close();
         other.close();
+        drop(shutdown);
+        server.await.unwrap().unwrap();
+    });
+}
+
+/// Take the client's events, without acting on them, until one is a
+/// `forward_stopped`; they are handed over later in the order they came.
+async fn events_until_stopped(client: &Client) -> Vec<phux_client_runtime::control::Event> {
+    let mut held = Vec::new();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            held.extend(client.take_events());
+            let stopped = held.iter().any(|event| {
+                matches!(
+                    forward::listener_event(event),
+                    Some(forward::ListenerEvent::Stopped { .. })
+                )
+            });
+            if stopped {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the stop arrived");
+    held
+}
+
+/// A reconnect that flaps: a re-listen the connection loses again before
+/// the answer drops nothing, and the next reconnect listens again.
+#[test]
+fn a_relisten_the_connection_loses_is_retried_not_dropped() {
+    run_local(async {
+        let tmp = TempDir::new().unwrap();
+        let socket = tmp.path().join("phux.sock");
+        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
+        let owner = connected(&socket, "phux-forward").await;
+        let port = free_port();
+        let mut reverses = ReverseForwards::new(owner.clone(), vec![spec(port)]);
+        reverses.start().await.unwrap();
+
+        drop(shutdown);
+        server.await.unwrap().unwrap();
+        wait_for(&owner, Status::Connecting).await;
+        // Down: the listen fails on the connection, not on the server.
+        assert_eq!(reverses.relisten().await, []);
+        assert!(reverses.listening().is_empty());
+        assert!(!reverses.is_done(), "nothing was refused");
+
+        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
+        wait_for(&owner, Status::Attached).await;
+        assert_eq!(reverses.relisten().await, []);
+        let held = reverses.listening();
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].1.spec.listen_port, port);
+
+        owner.close();
+        drop(shutdown);
+        server.await.unwrap().unwrap();
+    });
+}
+
+/// A stop that arrived before a reconnect, and is handed over only after
+/// it, still closes that listener for good: the reconnect does not listen
+/// on it again.
+#[test]
+fn a_stop_from_before_a_reconnect_keeps_the_listener_closed() {
+    run_local(async {
+        let tmp = TempDir::new().unwrap();
+        let socket = tmp.path().join("phux.sock");
+        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
+        let owner = connected(&socket, "phux-forward").await;
+        let other = connected(&socket, "other").await;
+        let mut reverses = ReverseForwards::new(owner.clone(), vec![spec(free_port())]);
+        reverses.start().await.unwrap();
+        let id = reverses.listening()[0].1.id;
+        forward::stop(&other, id).await.unwrap();
+        let mut queued = events_until_stopped(&owner).await;
+
+        other.close();
+        drop(shutdown);
+        server.await.unwrap().unwrap();
+        wait_for(&owner, Status::Connecting).await;
+        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
+        wait_for(&owner, Status::Attached).await;
+        queued.extend(owner.take_events());
+
+        let closed: Vec<_> = queued
+            .iter()
+            .filter_map(|event| reverses.handle_event(event))
+            .collect();
+        assert!(
+            matches!(closed.as_slice(), [ReverseEvent::Closed { .. }]),
+            "{closed:?}"
+        );
+        assert_eq!(reverses.relisten().await, []);
+        assert!(reverses.listening().is_empty());
+        assert!(reverses.is_done());
+
+        owner.close();
         drop(shutdown);
         server.await.unwrap().unwrap();
     });

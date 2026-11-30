@@ -168,3 +168,67 @@ fn every_local_forward_is_announced_listed_and_stopped_from_another_client() {
         server.await.unwrap().unwrap();
     });
 }
+
+/// A stop that arrived before a reconnect, and is handed over only after
+/// it, still closes that forward here: the reconnect does not announce it
+/// again.
+#[test]
+fn a_stop_from_before_a_reconnect_closes_the_forward_here() {
+    run_local(async {
+        let tmp = TempDir::new().unwrap();
+        let socket = tmp.path().join("phux.sock");
+        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
+        let owner = connected(&socket, "rune").await;
+        let other = connected(&socket, "phux-forward-ls").await;
+        let forwards = LocalForwards::new(owner.clone(), no_report()).unwrap();
+        let local = forwards.ensure(free_port(), Port::Same).unwrap();
+        let listed = listed_until(&other, "the forward", |listed| listed.len() == 1).await;
+        forward::stop(&other, listed[0].id).await.unwrap();
+
+        // The stop is queued, not yet handed over, when the server restarts.
+        let mut queued = Vec::new();
+        tokio::time::timeout(WAIT, async {
+            loop {
+                queued.extend(owner.take_events());
+                let stopped = queued.iter().any(|event| {
+                    matches!(
+                        forward::listener_event(event),
+                        Some(forward::ListenerEvent::Stopped { .. })
+                    )
+                });
+                if stopped {
+                    return;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the stop arrived");
+        other.close();
+        drop(shutdown);
+        server.await.unwrap().unwrap();
+        wait_for(&owner, Status::Connecting).await;
+        let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
+        wait_for(&owner, Status::Attached).await;
+        queued.extend(owner.take_events());
+
+        let closed: Vec<_> = queued
+            .iter()
+            .flat_map(|event| forwards.handle_event(event))
+            .collect();
+        assert_eq!(closed.len(), 1, "{closed:?}");
+        assert_eq!(closed[0].local, local);
+        assert!(forwards.list().is_empty());
+        let other = connected(&socket, "phux-forward-ls").await;
+        assert!(
+            forward::list(&other).await.unwrap().is_empty(),
+            "not announced again"
+        );
+
+        drop(forwards);
+        owner.close();
+        other.close();
+        drop(shutdown);
+        server.await.unwrap().unwrap();
+    });
+}

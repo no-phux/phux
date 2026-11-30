@@ -83,6 +83,10 @@ pub enum ReverseEvent {
 pub struct ReverseForwards {
     client: Client,
     reverses: Vec<Reverse>,
+    /// The connection the events handed to [`Self::handle_event`] come
+    /// from: a stop queued before a reconnect still names that connection's
+    /// listener, and must not be listened on again.
+    event_epoch: u64,
 }
 
 impl ReverseForwards {
@@ -100,7 +104,12 @@ impl ReverseForwards {
                 ended: false,
             })
             .collect();
-        Self { client, reverses }
+        let event_epoch = client.connection_epoch();
+        Self {
+            client,
+            reverses,
+            event_epoch,
+        }
     }
 
     /// Listen for every one, all or none: after the first refusal the ones
@@ -120,8 +129,9 @@ impl ReverseForwards {
     }
 
     /// After a reconnect, listen again for every one nobody closed. One the
-    /// server can no longer take (another program took its port, say) is
-    /// dropped and returned; the others keep serving.
+    /// server refuses (another program took its port, say) is dropped and
+    /// returned; the others keep serving. One the connection lost again
+    /// before the answer is left for the next reconnect.
     pub async fn relisten(&mut self) -> Vec<ReverseFailure> {
         let epoch = self.client.connection_epoch();
         let mut failed = Vec::new();
@@ -131,9 +141,14 @@ impl ReverseForwards {
             if self.reverses[at].ended {
                 continue;
             }
-            if let Err(failure) = self.listen(at, epoch).await {
-                self.reverses[at].ended = true;
-                failed.push(failure);
+            match self.listen(at, epoch).await {
+                Ok(()) => {}
+                // The connection went again: the next reconnect retries.
+                Err(failure) if lost(&failure.error) => {}
+                Err(failure) => {
+                    self.reverses[at].ended = true;
+                    failed.push(failure);
+                }
             }
         }
         failed
@@ -170,13 +185,16 @@ impl ReverseForwards {
     /// What `event` means here: a connection to serve, or a listener another
     /// client closed. Feed it every event the client takes.
     pub fn handle_event(&mut self, event: &Event) -> Option<ReverseEvent> {
+        if let Event::ConnectionOpened { connection_epoch } = event {
+            self.event_epoch = *connection_epoch;
+        }
         let event = forward::listener_event(event)?;
         let id = match event {
             ListenerEvent::Accepted { listener, .. } | ListenerEvent::Stopped { listener } => {
                 listener
             }
         };
-        let epoch = self.client.connection_epoch();
+        let epoch = self.event_epoch;
         let reverse = self.reverses.iter_mut().find(|r| r.holds(epoch, id))?;
         match event {
             ListenerEvent::Accepted { forward, .. } => Some(ReverseEvent::Accepted {
@@ -212,4 +230,12 @@ impl ReverseForwards {
     pub fn is_done(&self) -> bool {
         self.reverses.iter().all(|r| r.ended)
     }
+}
+
+/// The connection, not the server, failed the call: nothing was refused.
+const fn lost(error: &ForwardError) -> bool {
+    matches!(
+        error,
+        ForwardError::NotConnected | ForwardError::Disconnected
+    )
 }
