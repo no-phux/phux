@@ -1,4 +1,5 @@
-**Phux Rune 0.1.68**: 2 changes since 0.1.67.
+**Phux Rune 0.1.69**: 3 changes since 0.1.68.
 
-- Report the tcp ports a pane listens on (#3121)
-- Open a remote pane's localhost links through a forwarded port (#3120)
+- Keep phone machine recovery actions in reach (#3131)
+- Forward registry, reverse forwards, phux forward ls/close and @N (#3122)
+- Offer the other ports a forwarded page's pane serves (#3125)

@@ -2,6 +2,7 @@
 use super::*;
 
 mod behavior;
+mod retry;
 
 fn fixture(size: (u32, u32), phone: bool, dark: bool, scale: f32) -> Runtime<Desk> {
     let mut desk = crate::test_support::window().with_phone(phone);
