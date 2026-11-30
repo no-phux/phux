@@ -163,3 +163,30 @@ async fn quic_streams_bit_advertised_on_quic_only() {
         assert!(!negotiate(transport, true).await, "{transport:?}");
     }
 }
+
+#[test]
+fn share_is_advertised_unless_it_is_turned_off() {
+    use phux_protocol::caps::ServerFeatureExt2;
+    assert!(super::features_ext2(true, true).contains(ServerFeatureExt2::Share));
+    assert!(!super::features_ext2(true, false).contains(ServerFeatureExt2::Share));
+    let cfg = phux_config::ShareCfg {
+        enabled: false,
+        ..phux_config::ShareCfg::default()
+    };
+    let off = crate::share::handle(
+        &cfg,
+        std::path::Path::new("/tmp"),
+        "notes",
+        phux_protocol::share::ShareRequest::Ls {
+            prefix: String::new(),
+        },
+        "off",
+    );
+    assert!(matches!(
+        off,
+        phux_protocol::wire::frame::CommandResult::Error {
+            code: phux_protocol::wire::frame::ErrorCode::Unavailable,
+            ..
+        }
+    ));
+}

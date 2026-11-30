@@ -41,7 +41,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[organize]` | Who judges where panes belong for `phux organize`: `TypeSafe`'s Jev with a key, else repository matching. |
 | `[restore]` | Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with. |
 | `[forward]` | What `phux forward` may reach from this server: whether it serves TCP forwarding at all, the targets a client may reach besides the server's own loopback, and whether it brokers ssh-agent requests from its panes. |
-| `[share]` | Named folders this server serves with `phux share`. Off unless `enabled` is true. Quotas, trash, write rate, and excludes have shipped defaults. Each `[[share.entries]]` row is a name and a directory. |
+| `[share]` | Named folders this server serves with `phux share`. On unless `enabled` is false. Quotas, trash, write rate, and excludes have shipped defaults. Each `[[share.entries]]` row is a name and a directory. |
 | `[rune]` | Settings the Rune desktop app reads at launch; a key set here wins over the choice saved in the app. |
 | `[limits]` | Server-enforced ceilings that are not a per-pane spawn default: the largest L3 metadata value the server stores at one key. |
 
@@ -106,7 +106,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `restore.scrollback` | `0` |
 | `share.bulk-delete-limit` | `20` |
 | `share.bulk-delete-window-secs` | `10` |
-| `share.enabled` | `false` |
+| `share.enabled` | `true` |
 | `share.max-file-bytes` | `1073741824` |
 | `share.max-share-bytes` | `10737418240` |
 | `share.trash-ttl-secs` | `3600` |
@@ -278,10 +278,11 @@ lock-size = false
 # `phux status` shows whether sleep is being held off. Read at server start.
 keep-awake = "off"
 
-# Named folders `phux share` can read and write. Off unless enabled is
-# true. While it is off the server does not advertise SHARE and answers
-# the command UNAVAILABLE. A path may not be `/`, `/home`, `/Users`, your
-# home directory, or anything inside a `.git` directory.
+# Named folders `phux share` can read and write. On unless enabled is
+# false. While it is off the server does not advertise SHARE and answers
+# the command UNAVAILABLE. With no [[share.entries]] the server exposes
+# nothing. A path may not be `/`, `/home`, `/Users`, your home directory
+# or its parents, a system directory, or anything inside a `.git` directory.
 #
 # Omitted keys take the shipped rails: trash is kept for an hour, a file
 # may be 1 GiB, a share 10 GiB, one credential may write 32 MiB per 10
@@ -290,7 +291,7 @@ keep-awake = "off"
 # or writable). Set excludes = [] to turn that list off.
 #
 # [share]
-# enabled = false
+# enabled = true
 # trash-ttl-secs = 3600
 # max-file-bytes = 1073741824
 # max-share-bytes = 10737418240

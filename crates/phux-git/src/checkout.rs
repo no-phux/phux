@@ -5,7 +5,7 @@
 //! checkout-relative and checked before use, and reads never take the index
 //! lock (`GIT_OPTIONAL_LOCKS=0`).
 
-use std::io::{self, Read as _};
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -15,9 +15,13 @@ use crate::status::{failure, parse_status};
 
 mod entry;
 mod parse;
+mod path;
 mod pr;
 mod show;
 mod types;
+
+pub use path::relative;
+use path::{checked, checkout_rel, io_error, map_open, path_list};
 
 use entry::read_entry;
 use parse::{
@@ -73,85 +77,6 @@ const DIFF_FLAGS: [&str; 5] = [
     "--src-prefix=a/",
     "--dst-prefix=b/",
 ];
-
-/// A checkout-relative path: non-empty, plain components only, nothing that
-/// names `.git`.
-///
-/// `a//b`, `a/./b`, and a trailing slash are refused rather than rewritten.
-/// Log, diff, read, and stage collapse those three forms before this check;
-/// this function does not.
-pub fn relative(path: &str) -> Result<&str> {
-    checked(path).map(|_| path)
-}
-
-fn checked(path: &str) -> Result<phux_protocol::share::path::RelPath> {
-    phux_protocol::share::path::relative(path)
-        .map_err(|error| CheckoutError::InvalidPath(format!("{path:?} {}", error.reason())))
-}
-
-/// The path Log, Diff, Read, and Stage hand to [`checked`].
-///
-/// `//`, an interior `/./`, and one trailing `/` are collapsed. `..`, a
-/// leading `/` or `./`, NUL, and `.git` are not, so [`checked`] still
-/// refuses them. [`phux_protocol::share::path::relative`] stays strict.
-fn checkout_rel(path: &str) -> Result<phux_protocol::share::path::RelPath> {
-    let collapsed = collapse_checkout_separators(path);
-    checked(&collapsed)
-}
-
-fn collapse_checkout_separators(path: &str) -> String {
-    if !path.contains("//") && !path.contains("/./") && !path.ends_with('/') {
-        return path.to_owned();
-    }
-    let mut text = path.to_owned();
-    loop {
-        let collapsed = text.replace("//", "/").replace("/./", "/");
-        if collapsed == text {
-            break;
-        }
-        text = collapsed;
-    }
-    if text.len() > 1 && text.ends_with('/') {
-        text.pop();
-    }
-    text
-}
-
-fn path_list(paths: &[String]) -> Result<Vec<String>> {
-    if paths.is_empty() || paths.len() > MAX_PATHS {
-        return Err(CheckoutError::InvalidRequest(format!(
-            "name between 1 and {MAX_PATHS} paths"
-        )));
-    }
-    paths
-        .iter()
-        .map(|path| checkout_rel(path).map(|rel| rel.as_str().to_owned()))
-        .collect()
-}
-
-fn map_open(path: &str, error: &phux_beneath::Error) -> CheckoutError {
-    match error.kind() {
-        phux_beneath::ErrorKind::NotFound => {
-            CheckoutError::NotFound(format!("{path} does not exist"))
-        }
-        phux_beneath::ErrorKind::Symlink => {
-            CheckoutError::InvalidPath(format!("{path} crosses a symbolic link"))
-        }
-        phux_beneath::ErrorKind::Io => error.io_source().map_or_else(
-            || CheckoutError::Io(format!("Could not open {path}")),
-            |source| io_error(&format!("Could not open {path}"), source),
-        ),
-        _ => CheckoutError::InvalidPath(format!("{path:?} {}", error.reason())),
-    }
-}
-
-fn io_error(what: &str, error: &io::Error) -> CheckoutError {
-    if error.kind() == io::ErrorKind::NotFound {
-        CheckoutError::NotFound(format!("{what}: {error}"))
-    } else {
-        CheckoutError::Io(format!("{what}: {error}"))
-    }
-}
 
 /// One checkout, by its working tree's top level.
 #[derive(Clone, Debug, PartialEq, Eq)]

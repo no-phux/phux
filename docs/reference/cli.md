@@ -84,7 +84,7 @@ Machines:
   workload      Manage the mTLS workload authority
   download      Download a file from a server or one of its satellites
   forward       Forward ports or your ssh-agent to or from the server
-  share         Read and write a named share on this server.
+  share         Read and write a named share on this server
 
 Maintain:
   status        Report the running server: pid, uptime, clients
@@ -7650,22 +7650,22 @@ Global flags:
 ## `phux share`
 
 ```text
-Read and write a named share on this server.
+Read and write a named share on this server
 
-Shares are off until `[share] enabled` is true. `create` only makes the
-directory and prints the config lines; it does not turn the switch on.
+Shares are on unless `[share] enabled` is false. `create` makes the directory
+and prints the config lines. It does not edit the config.
 
 Usage: phux share <SUBCOMMAND>
 
 Commands:
   confirm  Release one held share removal. The id is a held-action approval.
-  create   Make a share directory and print the config lines for it.
-  ls       List one directory in a share.
-  read     Print one file.
+  create   Make a share directory and print the config lines for it
+  ls       List one directory in a share
+  read     Print one file
   restore  Put back the newest trash entry for a path.
   rm       Remove one file. The bytes stay in the share's trash until they
            expire.
-  write    Replace one file from a path or from stdin.
+  write    Replace one file from a path or from stdin
   help     Print this message or the help of the given subcommand(s)
 
 Flags:
@@ -7698,7 +7698,7 @@ Global flags:
 ## `phux share create`
 
 ```text
-Make a share directory and print the config lines for it.
+Make a share directory and print the config lines for it
 
 Usage: phux share create --path <PATH> <NAME>
 
@@ -7717,7 +7717,7 @@ Global flags:
 ## `phux share ls`
 
 ```text
-List one directory in a share.
+List one directory in a share
 
 Usage: phux share ls [--prefix <PREFIX>] [--json] <NAME>
 
@@ -7739,7 +7739,7 @@ Global flags:
 ## `phux share read`
 
 ```text
-Print one file.
+Print one file
 
 Usage: phux share read [--json] <NAME> <PATH>
 
@@ -7802,7 +7802,7 @@ Global flags:
 ## `phux share write`
 
 ```text
-Replace one file from a path or from stdin.
+Replace one file from a path or from stdin
 
 Usage: phux share write [FLAGS] <NAME> <PATH>
 

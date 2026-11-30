@@ -1547,7 +1547,7 @@
     },
     "ShareCfg": {
       "additionalProperties": false,
-      "description": "`[share]`: one switch, the folders it serves, and the safety rails\n(`docs/share.md`).\n\nOff by default. While it is off the server does not advertise `SHARE`\nand answers the command `UNAVAILABLE`. Omitted quota and trash keys\ntake the shipped defaults; `excludes = []` lists and serves every name.",
+      "description": "`[share]`: one switch, the folders it serves, and the safety rails\n(`docs/share.md`).\n\nOn by default, so the server advertises `SHARE`. `enabled = false`\nclears that advertisement and answers the command `UNAVAILABLE`.\nOmitted quota and trash keys take the shipped defaults; `excludes = []`\nlists and serves every name.",
       "properties": {
         "bulk-delete-limit": {
           "default": 20,
@@ -1564,8 +1564,8 @@
           "type": "integer"
         },
         "enabled": {
-          "default": false,
-          "description": "Serve `phux share`. Off, nothing is advertised and every `SHARE`\ncommand is `UNAVAILABLE`.",
+          "default": true,
+          "description": "Serve `phux share`. On, the server advertises `SHARE`. Off, nothing\nis advertised and every `SHARE` command is `UNAVAILABLE`.",
           "type": "boolean"
         },
         "entries": {
@@ -1659,7 +1659,7 @@
           "type": "string"
         },
         "path": {
-          "description": "The directory. `~` is this user's home. The home directory itself,\n`/`, `/home`, `/Users`, and anything inside a `.git` directory are\nrefused. A missing path is resolved from the longest existing\nprefix, so a symlink such as `/tmp` -> `/private/tmp` is not what\n`openat(O_NOFOLLOW)` later walks.",
+          "description": "The directory. `~` is this user's home. The home directory and its\nparents (`/home`, `/Users`, any ASCII case), `/`, system directories,\nand anything inside a `.git` directory are refused. A missing path\nis resolved from the longest existing prefix, so a symlink such as\n`/tmp` -> `/private/tmp` is not what `openat(O_NOFOLLOW)` later walks.",
           "type": "string"
         }
       },
@@ -2437,7 +2437,7 @@
       "default": {
         "bulk-delete-limit": 20,
         "bulk-delete-window-secs": 10,
-        "enabled": false,
+        "enabled": true,
         "entries": [],
         "excludes": [
           ".git",
@@ -2452,7 +2452,7 @@
         "write-rate-bytes": 33554432,
         "write-rate-window-secs": 10
       },
-      "description": "`[share]`: named folders this server serves. Off unless `enabled`."
+      "description": "`[share]`: named folders this server serves. On unless `enabled` is\nfalse."
     },
     "sidebar": {
       "allOf": [
