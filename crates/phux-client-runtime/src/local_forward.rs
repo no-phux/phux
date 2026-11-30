@@ -25,6 +25,7 @@ mod bind;
 pub mod link;
 pub mod open;
 pub mod ports;
+mod remote;
 
 use std::fmt;
 use std::io;
@@ -43,54 +44,11 @@ use self::bind::bind_loopback;
 use self::bind::{Reuse, bind_both};
 pub use self::link::LoopbackLink;
 pub use self::open::Open;
+use self::remote::Reach;
+pub use self::remote::Remote;
 use crate::control::Status;
 use crate::control::forward::{self, ForwardError};
 use crate::runtime::Client;
-
-/// What a forward reaches: a host as the server dials it, and a port; or,
-/// as the forward registry spells it, a Unix socket's absolute path as the
-/// host with port 0 ([`Remote::unix`]).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Remote {
-    /// `localhost`, `127.0.0.1`, `::1`, or a target the server's
-    /// `[forward] allow` lists; or the Unix socket's path.
-    pub host: String,
-    /// The port there; 0 for a Unix socket.
-    pub port: u16,
-}
-
-impl Remote {
-    /// `port` on the server's loopback, both address families.
-    #[must_use]
-    pub fn loopback(port: u16) -> Self {
-        Self {
-            host: "localhost".to_owned(),
-            port,
-        }
-    }
-
-    /// The Unix socket at `path` on the server, which its `[forward] allow`
-    /// must list (`FORWARD_OPEN_UNIX`).
-    #[must_use]
-    pub fn unix(path: impl Into<String>) -> Self {
-        Self {
-            host: path.into(),
-            port: 0,
-        }
-    }
-
-    /// The Unix socket's path, when it reaches one.
-    #[must_use]
-    pub fn unix_path(&self) -> Option<&str> {
-        self.host.starts_with('/').then_some(self.host.as_str())
-    }
-}
-
-impl fmt::Display for Remote {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&forward::target_label(&self.host, self.port))
-    }
-}
 
 /// One running forward.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -263,7 +221,7 @@ impl LocalForwards {
             bind_loopback(port, wanted)?
         };
         let started = self
-            .start(listeners, remote)
+            .start(listeners, Reach::Tcp(remote))
             .map_err(|err| EnsureError::Listen(err.to_string()))?;
         let local = started.forward.local;
         self.announce(&started);
@@ -293,13 +251,27 @@ impl LocalForwards {
     /// # Errors
     /// Nothing could listen there.
     pub fn listen(&self, bind: impl ToSocketAddrs, remote: Remote) -> io::Result<SocketAddr> {
+        self.listen_to(bind, Reach::Tcp(remote))
+    }
+
+    /// Listen on `bind` and carry each connection to the Unix socket at
+    /// `path` on the server (`FORWARD_OPEN_UNIX`), which its `[forward]
+    /// allow` must list, as `phux forward -L PORT:/path` does.
+    ///
+    /// # Errors
+    /// Nothing could listen there.
+    pub fn listen_unix(&self, bind: impl ToSocketAddrs, path: String) -> io::Result<SocketAddr> {
+        self.listen_to(bind, Reach::Unix(path))
+    }
+
+    fn listen_to(&self, bind: impl ToSocketAddrs, reach: Reach) -> io::Result<SocketAddr> {
         let listener = std::net::TcpListener::bind(bind)?;
         listener.set_nonblocking(true)?;
         let listener = {
             let _runtime = self.handle.enter();
             TcpListener::from_std(listener)?
         };
-        let started = self.start(vec![listener], remote)?;
+        let started = self.start(vec![listener], reach)?;
         let local = started.forward.local;
         self.announce(&started);
         self.lock().push(started);
@@ -337,7 +309,8 @@ impl LocalForwards {
 
     /// Accept on `listeners` for `remote`; the forward runs until the
     /// returned [`Running`] is dropped.
-    fn start(&self, listeners: Vec<TcpListener>, remote: Remote) -> io::Result<Running> {
+    fn start(&self, listeners: Vec<TcpListener>, reach: Reach) -> io::Result<Running> {
+        let remote = reach.listed();
         let local = listeners
             .first()
             .ok_or_else(|| io::Error::from(io::ErrorKind::AddrNotAvailable))?
@@ -345,6 +318,7 @@ impl LocalForwards {
         let carrier = Arc::new(Carrier {
             client: self.client.clone(),
             remote: remote.clone(),
+            reach,
             report: Arc::clone(&self.report),
             said: Mutex::new(None),
         });
@@ -428,7 +402,10 @@ impl Accepting {
 /// What one forward's connections are carried with.
 struct Carrier {
     client: Client,
+    /// How the forward is listed and reported.
     remote: Remote,
+    /// What it dials.
+    reach: Reach,
     report: Report,
     /// The failure last reported, until a connection is carried.
     said: Mutex<Option<(Stage, ForwardError)>>,
@@ -459,9 +436,9 @@ impl Carrier {
     /// One accepted connection: ask the server to dial, then pump both ways.
     async fn carry(self: Arc<Self>, local: TcpStream) {
         let epoch = self.client.connection_epoch();
-        let opened = match self.remote.unix_path() {
-            Some(path) => forward::open_unix(&self.client, path).await,
-            None => forward::open(&self.client, &self.remote.host, self.remote.port).await,
+        let opened = match &self.reach {
+            Reach::Unix(path) => forward::open_unix(&self.client, path).await,
+            Reach::Tcp(remote) => forward::open(&self.client, &remote.host, remote.port).await,
         };
         let id = match opened {
             Ok(id) => id,

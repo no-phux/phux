@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use phux_client_runtime::control::forward::{self, ForwardError, ListenerEvent};
 use phux_client_runtime::control::{ControlOptions, Status};
-use phux_client_runtime::local_forward::{LocalForwards, Remote, Report};
+use phux_client_runtime::local_forward::{LocalForwards, Report};
 use phux_client_runtime::reconnect::Ladder;
 use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime, Target};
 use phux_protocol::forward::ForwardSpec;
@@ -121,7 +121,7 @@ fn a_listed_unix_socket_on_the_server_is_reached_and_no_other_is() {
         // `-L PORT:/path`: a TCP port here reaches the listed socket there.
         let forwards = LocalForwards::new(client.clone(), no_report()).unwrap();
         let local = forwards
-            .listen(("127.0.0.1", 0), Remote::unix(listed.to_str().unwrap()))
+            .listen_unix(("127.0.0.1", 0), listed.to_str().unwrap().to_owned())
             .unwrap();
         exchange(local.port(), "app").await;
         assert_eq!(
@@ -172,9 +172,13 @@ fn a_server_listener_reaches_a_unix_socket_here() {
         })
         .await
         .expect("the server accepted the connection");
-        forward::serve_accepted(&client, id, here.to_str().unwrap(), 0)
-            .await
-            .unwrap();
+        forward::serve_accepted(
+            &client,
+            id,
+            &forward::LocalTarget::Unix(here.to_str().unwrap().to_owned()),
+        )
+        .await
+        .unwrap();
         connecting.await.unwrap();
 
         client.close();

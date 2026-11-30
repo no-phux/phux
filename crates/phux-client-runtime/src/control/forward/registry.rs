@@ -130,6 +130,10 @@ pub async fn announce(client: &Client, spec: ForwardSpec) -> Result<ForwardListe
 }
 
 /// Every listener on the server behind `client`.
+///
+/// What the server reports here is for showing and stopping only: its
+/// targets are other clients' and the server's own words, so never dial
+/// one ([`super::LocalTarget`] is built from this client's own spec).
 pub async fn list(client: &Client) -> Result<Vec<ForwardListener>, ForwardError> {
     call(client, ControlPlane::forward_list).await
 }

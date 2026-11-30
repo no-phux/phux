@@ -24,6 +24,9 @@ pub(super) struct Spec {
     pub(super) local_port: u16,
     pub(super) host: String,
     pub(super) port: u16,
+    /// The user spelled the target as a Unix socket's path (`host` is the
+    /// path, `port` 0). Only this decides that a socket is dialed.
+    pub(super) unix: bool,
 }
 
 const USAGE: &str = "expected PORT, [BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT, or [BIND_ADDR:]LOCAL_PORT:/SOCKET";
@@ -52,6 +55,7 @@ pub(super) fn parse(spec: &str) -> Result<Spec, String> {
         local_port: port(local_port)?,
         host: host.to_owned(),
         port: port(remote_port)?,
+        unix: false,
     })
 }
 
@@ -68,6 +72,7 @@ fn parse_unix(head: &str, path: &str) -> Result<Spec, String> {
         local_port: port(local_port)?,
         host: path.to_owned(),
         port: 0,
+        unix: true,
     })
 }
 
@@ -298,7 +303,7 @@ fn start_local(client: &Arc<Client>, plan: &Plan) -> Result<Option<LocalForwards
         );
         return Err(ExitCode::FAILURE);
     }
-    let wants_unix = plan.local.iter().any(|spec| spec.host.starts_with('/'));
+    let wants_unix = plan.local.iter().any(|spec| spec.unix);
     if wants_unix && !client.with_control(|control| control.forward_unix_supported()) {
         error!(
             "the server does not advertise FORWARD_UNIX, so it cannot reach a Unix socket: \
@@ -312,11 +317,17 @@ fn start_local(client: &Arc<Client>, plan: &Plan) -> Result<Option<LocalForwards
     })?;
     // One that is taken fails the run; dropping `forwards` stops the rest.
     for spec in &plan.local {
-        let remote = Remote {
-            host: spec.host.clone(),
-            port: spec.port,
+        let bind = (spec.bind.as_str(), spec.local_port);
+        let listened = if spec.unix {
+            forwards.listen_unix(bind, spec.host.clone())
+        } else {
+            let remote = Remote {
+                host: spec.host.clone(),
+                port: spec.port,
+            };
+            forwards.listen(bind, remote)
         };
-        if let Err(err) = forwards.listen((spec.bind.as_str(), spec.local_port), remote) {
+        if let Err(err) = listened {
             error!("cannot listen on {}:{}: {err}", spec.bind, spec.local_port);
             return Err(ExitCode::FAILURE);
         }
@@ -410,6 +421,7 @@ mod tests {
             local_port,
             host: host.to_owned(),
             port,
+            unix: host.starts_with('/'),
         }
     }
 

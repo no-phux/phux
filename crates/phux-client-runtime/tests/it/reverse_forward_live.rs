@@ -13,7 +13,7 @@ use std::time::Duration;
 use phux_client_runtime::control::forward;
 use phux_client_runtime::control::{ControlOptions, Status};
 use phux_client_runtime::reconnect::Ladder;
-use phux_client_runtime::reverse_forward::{ReverseEvent, ReverseForwards};
+use phux_client_runtime::reverse_forward::{ReverseEvent, ReverseForwards, ReverseSpec};
 use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime, Target};
 use phux_protocol::forward::ForwardSpec;
 use phux_server_testkit::{eventually, run_local, spawn_server};
@@ -67,6 +67,17 @@ fn spec(listen_port: u16) -> ForwardSpec {
     }
 }
 
+fn reverse(listen_port: u16) -> ReverseSpec {
+    ReverseSpec {
+        listen_host: "127.0.0.1".to_owned(),
+        listen_port,
+        target: forward::LocalTarget::Tcp {
+            host: "localhost".to_owned(),
+            port: 9,
+        },
+    }
+}
+
 #[test]
 fn a_lost_port_after_a_restart_drops_only_itself_and_never_a_stale_id() {
     run_local(async {
@@ -76,7 +87,7 @@ fn a_lost_port_after_a_restart_drops_only_itself_and_never_a_stale_id() {
         let owner = connected(&socket, "phux-forward").await;
         let (lost_port, kept_port) = (free_port(), free_port());
         let mut reverses =
-            ReverseForwards::new(owner.clone(), vec![spec(lost_port), spec(kept_port)]);
+            ReverseForwards::new(owner.clone(), vec![reverse(lost_port), reverse(kept_port)]);
         reverses.start().await.unwrap();
         let before: Vec<u64> = reverses.listening().iter().map(|(_, l)| l.id).collect();
 
@@ -159,7 +170,7 @@ fn a_relisten_the_connection_loses_is_retried_not_dropped() {
         let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
         let owner = connected(&socket, "phux-forward").await;
         let port = free_port();
-        let mut reverses = ReverseForwards::new(owner.clone(), vec![spec(port)]);
+        let mut reverses = ReverseForwards::new(owner.clone(), vec![reverse(port)]);
         reverses.start().await.unwrap();
 
         drop(shutdown);
@@ -194,7 +205,7 @@ fn a_stop_from_before_a_reconnect_keeps_the_listener_closed() {
         let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
         let owner = connected(&socket, "phux-forward").await;
         let other = connected(&socket, "other").await;
-        let mut reverses = ReverseForwards::new(owner.clone(), vec![spec(free_port())]);
+        let mut reverses = ReverseForwards::new(owner.clone(), vec![reverse(free_port())]);
         reverses.start().await.unwrap();
         let id = reverses.listening()[0].1.id;
         forward::stop(&other, id).await.unwrap();

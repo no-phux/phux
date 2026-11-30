@@ -30,7 +30,7 @@ mod reverse;
 #[cfg(test)]
 pub(crate) use registry::announce_call;
 pub use registry::{ListenerEvent, announce, list, listen, listener_event, stop};
-pub use reverse::serve_accepted;
+pub use reverse::{LocalTarget, serve_accepted};
 
 /// Why a forward call has no value.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

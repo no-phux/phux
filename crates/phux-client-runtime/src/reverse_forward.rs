@@ -16,14 +16,17 @@
 use phux_protocol::forward::{ForwardListener, ForwardSpec};
 
 use crate::control::Event;
-use crate::control::forward::{self, ForwardError, ListenerEvent};
+use crate::control::forward::{self, ForwardError, ListenerEvent, LocalTarget};
 use crate::runtime::Client;
 
 /// One reverse forward as asked, and the listener the current connection
 /// holds for it.
 #[derive(Debug)]
 struct Reverse {
+    /// As the registry lists it.
     asked: ForwardSpec,
+    /// What it dials here, as this client chose it.
+    target: LocalTarget,
     /// The port asked for: the one first bound once there is one, so a
     /// reconnect listens where clients already connect.
     port: u16,
@@ -57,18 +60,27 @@ pub struct ReverseFailure {
     pub error: ForwardError,
 }
 
+/// One reverse forward: where the server listens, and what it reaches here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReverseSpec {
+    /// `localhost`, `127.0.0.1` or `::1` on the server.
+    pub listen_host: String,
+    /// The server's port; 0 lets it pick.
+    pub listen_port: u16,
+    /// What its connections reach on this machine.
+    pub target: LocalTarget,
+}
+
 /// What a client event meant for the reverse forwards.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReverseEvent {
     /// A connection to a server listener, now `forward`: serve it by dialing
-    /// `host:port` here ([`forward::serve_accepted`]).
+    /// `target` ([`forward::serve_accepted`]).
     Accepted {
         /// The forward to pump.
         forward: u64,
-        /// The target's host here.
-        host: String,
-        /// The target's port here.
-        port: u16,
+        /// What it reaches here, as this client asked.
+        target: LocalTarget,
     },
     /// Another client closed the listener for `spec`; it is not listened on
     /// again.
@@ -91,17 +103,25 @@ pub struct ReverseForwards {
 
 impl ReverseForwards {
     /// Reverse forwards for `specs` over `client`; nothing is asked until
-    /// [`Self::start`]. `listen_host` is `localhost`, `127.0.0.1` or `::1`
-    /// on the server; `host:port` is the target here.
+    /// [`Self::start`].
     #[must_use]
-    pub fn new(client: Client, specs: Vec<ForwardSpec>) -> Self {
+    pub fn new(client: Client, specs: Vec<ReverseSpec>) -> Self {
         let reverses = specs
             .into_iter()
-            .map(|asked| Reverse {
-                port: asked.listen_port,
-                asked,
-                held: None,
-                ended: false,
+            .map(|spec| {
+                let (host, port) = spec.target.listed();
+                Reverse {
+                    port: spec.listen_port,
+                    asked: ForwardSpec {
+                        listen_host: spec.listen_host,
+                        listen_port: spec.listen_port,
+                        host,
+                        port,
+                    },
+                    target: spec.target,
+                    held: None,
+                    ended: false,
+                }
             })
             .collect();
         let event_epoch = client.connection_epoch();
@@ -199,8 +219,7 @@ impl ReverseForwards {
         match event {
             ListenerEvent::Accepted { forward, .. } => Some(ReverseEvent::Accepted {
                 forward,
-                host: reverse.asked.host.clone(),
-                port: reverse.asked.port,
+                target: reverse.target.clone(),
             }),
             ListenerEvent::Stopped { .. } => {
                 reverse.held = None;
