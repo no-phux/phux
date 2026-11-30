@@ -223,6 +223,7 @@ fn admit_open_unix(
         reservation: forwards.reserve(label.clone())?,
         target,
         label,
+        action: "FORWARD_OPEN_UNIX",
     })
 }
 
@@ -271,11 +272,13 @@ fn literal(addr: &str, port: u16) -> String {
     }
 }
 
-/// An admitted open: its slot, where it dials, and the name of that.
+/// An admitted open: its slot, where it dials, the name of that, and the
+/// command it is audited as.
 struct Dial {
     reservation: Reservation,
     target: Target,
     label: String,
+    action: &'static str,
 }
 
 fn admit_open(
@@ -290,6 +293,7 @@ fn admit_open(
         reservation: forwards.reserve(label.clone())?,
         target,
         label,
+        action: "FORWARD_OPEN",
     })
 }
 
@@ -315,7 +319,7 @@ fn spawn_open(ctx: CommandContext, forwards: &Forwards, request_id: u32, dial: D
         let result = tokio::select! {
             biased;
             () = token.cancelled() => return,
-            opened = open(&ctx, dial.reservation, dial.label, connect(dial.target), DIAL_DEADLINE) => opened,
+            opened = open(&ctx, dial.reservation, dial.label, dial.action, connect(dial.target), DIAL_DEADLINE) => opened,
         };
         reply::send(&ctx.out_tx, request_id, result).await;
     });
@@ -366,6 +370,7 @@ async fn open(
     ctx: &CommandContext,
     reservation: Reservation,
     label: String,
+    action: &'static str,
     connecting: impl Future<Output = std::io::Result<Stream>>,
     deadline: Duration,
 ) -> CommandResult {
@@ -394,7 +399,7 @@ async fn open(
         crate::audit::emit(
             crate::audit::Kind::ForwardOpen,
             actor,
-            "FORWARD_OPEN",
+            action,
             Some(label),
             crate::audit::Outcome::Allowed,
             serde_json::json!({ "client": ctx.client_id.0, "forward": id }),

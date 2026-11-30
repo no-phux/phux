@@ -49,6 +49,8 @@ fn a_unix_target_is_only_a_path_the_allow_list_spells_exactly() {
 #[tokio::test]
 async fn bytes_cross_a_listed_unix_socket_both_ways() {
     let dir = tempfile::tempdir().unwrap();
+    let audit = tempfile::tempdir().unwrap();
+    crate::audit::capture_for_test(audit.path(), crate::audit::ROTATE_BYTES);
     let path = dir.path().join("echo.sock");
     let listener = UnixListener::bind(&path).unwrap();
     tokio::spawn(async move {
@@ -69,6 +71,7 @@ async fn bytes_cross_a_listed_unix_socket_both_ways() {
         &ctx,
         dial.reservation,
         dial.label,
+        dial.action,
         connect(dial.target),
         DIAL_DEADLINE,
     )
@@ -92,4 +95,12 @@ async fn bytes_cross_a_listed_unix_socket_both_ways() {
         }
     }
     assert_eq!(echoed, b"ping");
+    crate::audit::release_test_capture();
+
+    // Audited as the command it was, with the path it reached.
+    let raw = std::fs::read_to_string(audit.path().join(crate::audit::LOG_FILE)).unwrap();
+    let opened: serde_json::Value = serde_json::from_str(raw.lines().next().unwrap()).unwrap();
+    assert_eq!(opened["kind"], "forward.open");
+    assert_eq!(opened["action"], "FORWARD_OPEN_UNIX");
+    assert_eq!(opened["target"], format!("unix:{path}"));
 }

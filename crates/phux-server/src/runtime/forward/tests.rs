@@ -23,7 +23,15 @@ fn ctx() -> CommandContext {
 /// Dial an admitted open as the dispatcher does.
 async fn open(ctx: &CommandContext, dial: Dial, deadline: Duration) -> CommandResult {
     let connecting = connect(dial.target);
-    super::open(ctx, dial.reservation, dial.label, connecting, deadline).await
+    super::open(
+        ctx,
+        dial.reservation,
+        dial.label,
+        dial.action,
+        connecting,
+        deadline,
+    )
+    .await
 }
 
 async fn listener() -> (TcpListener, u16) {
@@ -285,7 +293,15 @@ async fn a_dial_nothing_answers_is_refused_at_the_deadline_and_frees_the_slot() 
     assert_eq!(forwards.len(), 1, "a dialing forward holds a slot");
     let started = Instant::now();
     let silent = std::future::pending();
-    let late = super::open(&ctx, dial.reservation, dial.label, silent, DIAL_DEADLINE).await;
+    let late = super::open(
+        &ctx,
+        dial.reservation,
+        dial.label,
+        dial.action,
+        silent,
+        DIAL_DEADLINE,
+    )
+    .await;
     assert_eq!(started.elapsed(), Duration::from_secs(10));
     assert_eq!(code(&late), ErrorCode::Unavailable);
     assert_eq!(message(late), "no answer from 127.0.0.1:9 within 10 s");
@@ -510,6 +526,7 @@ async fn a_forward_is_audited_once_at_each_end_without_its_bytes() {
         .map(|record| record["kind"].as_str().unwrap())
         .collect();
     assert_eq!(kinds, ["forward.open", "forward.close"], "never per chunk");
+    assert_eq!(records[0]["action"], "FORWARD_OPEN");
     let target = format!("localhost:{port}");
     assert_eq!(records[0]["target"], target.as_str());
     assert_eq!(records[0]["detail"]["client"], 7);
