@@ -209,8 +209,9 @@ const SECTIONS: &[Section] = &[
         key: "share",
         header: "[share]",
         summary: "Named folders this server serves with `phux share`. Off \
-                  unless `enabled` is true. Each `[[share.entries]]` row is \
-                  a name and a directory.",
+                  unless `enabled` is true. Quotas, trash, write rate, and \
+                  excludes have shipped defaults. Each `[[share.entries]]` \
+                  row is a name and a directory.",
     },
     Section {
         key: "rune",

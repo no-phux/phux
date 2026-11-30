@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::fs;
-use std::os::fd::AsFd;
+use std::os::fd::{AsFd, AsRawFd};
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,7 +12,10 @@ use proptest::prelude::*;
 
 use phux_protocol::share::path::{SharePath, relative};
 
-use super::write::stage_without_publish;
+use std::os::unix::fs::PermissionsExt;
+
+use super::sweep::{self, sweep_orphan_temps};
+use super::write::{fail_dir_fsync, fail_file_fsync, stage_without_publish};
 use super::{open_file, open_nofollow_absolute, write_file};
 use crate::ErrorKind;
 
@@ -148,6 +151,114 @@ fn if_absent_does_not_replace() {
 }
 
 #[test]
+fn replacing_a_file_keeps_its_mode() {
+    let scratch = Scratch::new();
+    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let file = relative("note").unwrap();
+    write_file(root.as_fd(), &file, b"old", false).unwrap();
+    let created = fs::metadata(scratch.root.join("note"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(created, 0o600, "a new file stays 0600");
+    fs::set_permissions(scratch.root.join("note"), fs::Permissions::from_mode(0o644)).unwrap();
+    write_file(root.as_fd(), &file, b"new", false).unwrap();
+    let mode = fs::metadata(scratch.root.join("note"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o777;
+    assert_eq!(mode, 0o644);
+    assert_eq!(fs::read(scratch.root.join("note")).unwrap(), b"new");
+}
+
+#[test]
+fn a_dir_fsync_failure_after_rename_still_publishes() {
+    let scratch = Scratch::new();
+    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let file = relative("note").unwrap();
+    write_file(root.as_fd(), &file, b"old", false).unwrap();
+    fail_dir_fsync(true);
+    let written = write_file(root.as_fd(), &file, b"new", false);
+    fail_dir_fsync(false);
+    assert!(written.is_ok(), "{written:?}");
+    assert_eq!(fs::read(scratch.root.join("note")).unwrap(), b"new");
+}
+
+#[test]
+fn a_dir_fsync_failure_still_fails_stage_without_publish() {
+    let scratch = Scratch::new();
+    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let file = relative("note").unwrap();
+    fail_dir_fsync(true);
+    let staged = stage_without_publish(root.as_fd(), &file, b"new");
+    fail_dir_fsync(false);
+    assert!(staged.is_err(), "{staged:?}");
+}
+
+#[test]
+fn a_file_fsync_failure_before_rename_keeps_the_old_bytes() {
+    let scratch = Scratch::new();
+    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let file = relative("note").unwrap();
+    write_file(root.as_fd(), &file, b"old", false).unwrap();
+    fail_file_fsync(true);
+    let written = write_file(root.as_fd(), &file, b"new", false);
+    fail_file_fsync(false);
+    assert!(written.is_err(), "{written:?}");
+    assert_eq!(fs::read(scratch.root.join("note")).unwrap(), b"old");
+}
+
+#[test]
+fn an_orphaned_temp_is_removed_on_open_and_on_write() {
+    let scratch = Scratch::new();
+    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let file = relative("note").unwrap();
+    write_file(root.as_fd(), &file, b"old", false).unwrap();
+    let temp = stage_without_publish(root.as_fd(), &file, b"staged").unwrap();
+    assert_eq!(fs::read(scratch.root.join(&temp)).unwrap(), b"staged");
+    sweep_orphan_temps(root.as_fd()).unwrap();
+    assert!(!scratch.root.join(&temp).exists(), "open sweeps the orphan");
+
+    let temp = stage_without_publish(root.as_fd(), &file, b"again").unwrap();
+    write_file(root.as_fd(), &file, b"new", false).unwrap();
+    assert!(
+        !scratch.root.join(&temp).exists(),
+        "a write sweeps the orphan"
+    );
+    assert_eq!(fs::read(scratch.root.join("note")).unwrap(), b"new");
+
+    let folded = format!(".PHUX-TMP-{}-900", u32::MAX);
+    let hfs = format!(".phux-\u{200c}tmp-{}-901", u32::MAX);
+    fs::write(scratch.root.join(&folded), b"fold").unwrap();
+    fs::write(scratch.root.join(&hfs), b"hfs").unwrap();
+    sweep_orphan_temps(root.as_fd()).unwrap();
+    assert!(!scratch.root.join(&folded).exists());
+    assert!(!scratch.root.join(&hfs).exists());
+}
+
+#[test]
+fn an_in_flight_temp_and_a_live_pid_are_not_swept() {
+    let scratch = Scratch::new();
+    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let live = format!(".phux-tmp-{}-7", std::process::id());
+    fs::write(scratch.root.join(&live), b"live").unwrap();
+    let guard = sweep::hold(&root, &live);
+    sweep_orphan_temps(root.as_fd()).unwrap();
+    assert!(scratch.root.join(&live).is_file(), "in flight");
+    drop(guard);
+    let other = ".phux-tmp-1-1";
+    fs::write(scratch.root.join(other), b"init").unwrap();
+    sweep_orphan_temps(root.as_fd()).unwrap();
+    assert!(!scratch.root.join(&live).exists(), "our orphan goes");
+    assert!(
+        scratch.root.join(other).is_file(),
+        "pid 1 is alive, so its temp stays"
+    );
+}
+
+#[test]
 fn unicode_dotgit_is_refused_before_any_open() {
     for name in [".g\u{200c}it", "\u{feff}.GIT", "git~1"] {
         assert!(
@@ -155,6 +266,46 @@ fn unicode_dotgit_is_refused_before_any_open() {
             "{name}"
         );
     }
+}
+
+fn fd_count() -> usize {
+    if let Ok(entries) = fs::read_dir("/proc/self/fd") {
+        return entries.count();
+    }
+    // SAFETY: `getdtablesize` and `fcntl(F_GETFD)` only query the process.
+    let max = unsafe { libc::getdtablesize() };
+    let max = max.clamp(0, 4096);
+    (0..max)
+        .filter(|fd| unsafe { libc::fcntl(*fd, libc::F_GETFD) } >= 0)
+        .count()
+}
+
+#[test]
+fn ten_thousand_requests_do_not_grow_the_fd_table() {
+    let scratch = Scratch::new();
+    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let file = relative("note").unwrap();
+    write_file(root.as_fd(), &file, b"x", false).unwrap();
+    let before = fd_count();
+    for _ in 0..10_000 {
+        drop(open_file(&scratch.root, &file).unwrap());
+        let dir = root.try_clone().unwrap();
+        let _ = super::list(dir, 32).unwrap();
+    }
+    let after = fd_count();
+    assert!(
+        after <= before + 4,
+        "fd count grew from {before} to {after} after 10000 requests"
+    );
+    scratch.canary_intact();
+}
+
+fn arb_steps() -> impl Strategy<Value = Vec<(Vec<String>, usize, u8)>> {
+    let part = proptest::string::string_regex("[a-z][a-z0-9]{0,5}").unwrap();
+    proptest::collection::vec(
+        (proptest::collection::vec(part, 1..4), 0usize..48, 0u8..3u8),
+        1..8,
+    )
 }
 
 proptest! {
@@ -171,6 +322,57 @@ proptest! {
                 assert!(meta.is_file() || meta.is_dir());
                 let canon = scratch.root.join(rel.as_str()).canonicalize().unwrap();
                 assert!(canon.starts_with(scratch.root.canonicalize().unwrap()));
+            }
+        }
+        scratch.canary_intact();
+    }
+
+    #[test]
+    fn random_sizes_and_orders_stay_inside_the_root(steps in arb_steps()) {
+        let scratch = Scratch::new();
+        let root = open_nofollow_absolute(&scratch.root).unwrap();
+        let root_canon = scratch.root.canonicalize().unwrap();
+        for (parts, len, op) in steps {
+            let path = parts.join("/");
+            let Ok(rel) = relative(&path) else { continue };
+            match op {
+                0 => {
+                    let bytes = vec![b'q'; len];
+                    let _ = write_file(root.as_fd(), &rel, &bytes, false);
+                }
+                1 => {
+                    let _ = open_file(&scratch.root, &rel);
+                }
+                _ => {
+                    let parent = rel.parent();
+                    let dir = parent.as_ref().map_or_else(
+                        || root.try_clone(),
+                        |parent| {
+                            super::walk(
+                                root.as_fd(),
+                                parent,
+                                libc::O_RDONLY
+                                    | libc::O_DIRECTORY
+                                    | libc::O_NOFOLLOW
+                                    | libc::O_CLOEXEC,
+                            )
+                            .map_err(|error| std::io::Error::other(error.to_string()))
+                        },
+                    );
+                    if let Ok(dir) = dir {
+                        let name = std::ffi::CString::new(rel.file_name()).unwrap();
+                        // SAFETY: `name` is NUL-terminated and `dir` is an open directory.
+                        unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) };
+                    }
+                }
+            }
+            if let Ok(meta) = fs::symlink_metadata(scratch.root.join(rel.as_str())) {
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if let Ok(canon) = scratch.root.join(rel.as_str()).canonicalize() {
+                    assert!(canon.starts_with(&root_canon), "{canon:?}");
+                }
             }
         }
         scratch.canary_intact();

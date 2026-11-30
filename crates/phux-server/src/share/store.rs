@@ -17,21 +17,32 @@ use sha2::{Digest, Sha256};
 use super::db;
 
 pub(super) struct ShareStore {
-    root: std::os::fd::OwnedFd,
-    db: Connection,
+    pub(super) root: std::os::fd::OwnedFd,
+    pub(super) db: Connection,
 }
 
 impl ShareStore {
     pub(super) fn open(root: &Path, database: &Path) -> Result<Self, String> {
-        std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
-        let root = phux_beneath::open_nofollow_absolute(root).map_err(|error| error.to_string())?;
-        let db = db::open(database)?;
-        Ok(Self { root, db })
+        phux_beneath::with_share_io(|| {
+            std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
+            let root =
+                phux_beneath::open_nofollow_absolute(root).map_err(|error| error.to_string())?;
+            let _ = phux_beneath::sweep_orphan_temps(root.as_fd());
+            let db = db::open(database)?;
+            let store = Self { root, db };
+            store.sweep_expired();
+            Ok(store)
+        })
     }
 
-    pub(super) fn perform(&self, request: ShareRequest) -> ShareAnswer {
-        match request {
-            ShareRequest::Read { path, offset, max } => self.read(&path, offset, max),
+    pub(super) fn perform(
+        &self,
+        request: ShareRequest,
+        cfg: &phux_config::ShareCfg,
+        credential: &str,
+    ) -> ShareAnswer {
+        phux_beneath::with_share_io(|| match request {
+            ShareRequest::Read { path, offset, max } => self.read(&path, offset, max, cfg),
             ShareRequest::Write {
                 path,
                 if_absent,
@@ -46,16 +57,21 @@ impl ShareStore {
                 offset,
                 &data,
                 end,
+                &ShareCtx { cfg, credential },
             ),
-            ShareRequest::Ls { prefix } => self.ls(&prefix),
-            ShareRequest::Rm { path } => self.remove(&path),
-        }
+            ShareRequest::Ls { prefix } => self.ls(&prefix, cfg),
+            ShareRequest::Rm { path } => self.remove(&path, cfg, credential),
+            ShareRequest::Restore { path } => self.restore(&path, cfg),
+        })
     }
 
-    fn read(&self, path: &str, offset: u64, max: u32) -> ShareAnswer {
+    fn read(&self, path: &str, offset: u64, max: u32, cfg: &phux_config::ShareCfg) -> ShareAnswer {
         let Ok(path) = share_path(path) else {
             return db::error(ShareCode::InvalidPath);
         };
+        if excluded(&path, cfg) {
+            return db::error(ShareCode::Forbidden);
+        }
         let max = usize::try_from(max)
             .unwrap_or(MAX_SHARE_DATA)
             .min(MAX_SHARE_DATA);
@@ -68,8 +84,9 @@ impl ShareStore {
             Ok(_) => return db::error(ShareCode::Forbidden),
             Err(_) => return db::error(ShareCode::NotFound),
         };
-        if meta.len() > MAX_SHARE_FILE {
-            return db::error(ShareCode::TooLarge);
+        let limit = file_limit(cfg);
+        if meta.len() > limit {
+            return db::refusal(ShareCode::TooLarge, format!("file limit is {limit} bytes"));
         }
         let mut all = Vec::new();
         let mut file = file;
@@ -90,6 +107,10 @@ impl ShareStore {
         }
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "path, chunk, and the share rail stay separate arguments at the call"
+    )]
     fn write(
         &self,
         path: &str,
@@ -98,17 +119,38 @@ impl ShareStore {
         offset: u64,
         data: &[u8],
         end: bool,
+        ctx: &ShareCtx<'_>,
     ) -> ShareAnswer {
         let Ok(path) = share_path(path) else {
             return db::error(ShareCode::InvalidPath);
         };
+        if excluded(&path, ctx.cfg) {
+            return db::error(ShareCode::Forbidden);
+        }
         if data.len() > MAX_SHARE_DATA {
-            return db::error(ShareCode::TooLarge);
+            return db::refusal(
+                ShareCode::TooLarge,
+                format!("request limit is {MAX_SHARE_DATA} bytes"),
+            );
         }
         if let Some(key) = key
             && let Ok(Some(answer)) = db::idempotent(&self.db, key)
         {
             return answer;
+        }
+        if !super::rate::admit(
+            ctx.credential,
+            data.len() as u64,
+            ctx.cfg.write_rate_bytes,
+            ctx.cfg.write_rate_window_secs,
+        ) {
+            return db::refusal(
+                ShareCode::TooLarge,
+                format!(
+                    "write rate limit is {} bytes per {}s",
+                    ctx.cfg.write_rate_bytes, ctx.cfg.write_rate_window_secs
+                ),
+            );
         }
         let prior = db::staged(&self.db, path.as_str()).ok().flatten();
         let (mut bytes, staged_absent) = if offset == 0 {
@@ -119,8 +161,9 @@ impl ShareStore {
                 _ => return db::error(ShareCode::Forbidden),
             }
         };
-        if bytes.len() as u64 + data.len() as u64 > MAX_SHARE_FILE {
-            return db::error(ShareCode::TooLarge);
+        let limit = file_limit(ctx.cfg);
+        if bytes.len() as u64 + data.len() as u64 > limit {
+            return db::refusal(ShareCode::TooLarge, format!("file limit is {limit} bytes"));
         }
         bytes.extend_from_slice(data);
         let absent = staged_absent || if_absent;
@@ -137,6 +180,9 @@ impl ShareStore {
                 staged: true,
             };
         }
+        if let Some(answer) = over_share(&self.db, path.as_str(), bytes.len() as u64, ctx.cfg) {
+            return answer;
+        }
         let written = match write_file(self.root.as_fd(), path.as_rel(), &bytes, absent) {
             Ok(written) => written,
             Err(error) => {
@@ -147,7 +193,7 @@ impl ShareStore {
         let sha256 = hex::encode(Sha256::digest(&bytes));
         let previous = db::file(&self.db, path.as_str()).ok().flatten();
         let rev = previous.map_or(1, |row| row.rev.saturating_add(1));
-        if db::upsert_file(
+        let Ok(seq) = db::commit_publish(
             &self.db,
             path.as_str(),
             rev,
@@ -155,13 +201,9 @@ impl ShareStore {
             written.size,
             written.mtime,
             written.ino,
-        )
-        .is_err()
-        {
+        ) else {
             return db::error(ShareCode::Forbidden);
-        }
-        let _ = db::clear_staged(&self.db, path.as_str());
-        let seq = db::bump(&self.db).unwrap_or(0);
+        };
         let answer = ShareAnswer::Write {
             rev,
             sha256,
@@ -175,7 +217,7 @@ impl ShareStore {
         answer
     }
 
-    fn ls(&self, prefix: &str) -> ShareAnswer {
+    fn ls(&self, prefix: &str, cfg: &phux_config::ShareCfg) -> ShareAnswer {
         let dir = if prefix.is_empty() {
             match self.root.try_clone() {
                 Ok(fd) => fd,
@@ -185,17 +227,20 @@ impl ShareStore {
             let Ok(path) = share_path(prefix) else {
                 return db::error(ShareCode::InvalidPath);
             };
+            if excluded(&path, cfg) {
+                return db::error(ShareCode::Forbidden);
+            }
             match walk(self.root.as_fd(), path.as_rel(), dir_flags()) {
                 Ok(fd) => fd,
                 Err(_) => return db::error(ShareCode::NotFound),
             }
         };
-        let Ok((found, _)) = phux_beneath::list(dir, MAX_SHARE_LIST) else {
+        let Ok((found, _)) = phux_beneath::list_share(dir, MAX_SHARE_LIST) else {
             return db::error(ShareCode::Forbidden);
         };
         let mut entries = Vec::new();
         for item in found {
-            if reserved(&item.name) {
+            if phux_protocol::share::path::is_store_component(&item.name) {
                 continue;
             }
             let full = if prefix.is_empty() {
@@ -219,35 +264,9 @@ impl ShareStore {
             entries,
         }
     }
-
-    fn remove(&self, path: &str) -> ShareAnswer {
-        let Ok(path) = share_path(path) else {
-            return db::error(ShareCode::InvalidPath);
-        };
-        let parent = match path.as_rel().parent() {
-            Some(parent) => match walk(self.root.as_fd(), &parent, dir_flags()) {
-                Ok(fd) => fd,
-                Err(_) => return db::error(ShareCode::NotFound),
-            },
-            None => match self.root.try_clone() {
-                Ok(fd) => fd,
-                Err(_) => return db::error(ShareCode::Forbidden),
-            },
-        };
-        if unlink(&parent, path.as_rel().file_name()).is_err() {
-            return db::error(ShareCode::NotFound);
-        }
-        let _ = db::delete_file(&self.db, path.as_str());
-        let _ = db::clear_staged(&self.db, path.as_str());
-        let seq = db::bump(&self.db).unwrap_or(0);
-        ShareAnswer::Removed {
-            path: path.as_str().to_owned(),
-            seq,
-        }
-    }
 }
 
-fn share_path(path: &str) -> Result<SharePath, ShareCode> {
+pub(super) fn share_path(path: &str) -> Result<SharePath, ShareCode> {
     SharePath::parse(path).map_err(|_| ShareCode::InvalidPath)
 }
 
@@ -272,22 +291,38 @@ const fn map_write(kind: phux_beneath::ErrorKind) -> ShareCode {
     }
 }
 
-fn reserved(name: &str) -> bool {
-    SharePath::parse(name).is_err()
+struct ShareCtx<'a> {
+    cfg: &'a phux_config::ShareCfg,
+    credential: &'a str,
+}
+
+fn over_share(
+    conn: &Connection,
+    path: &str,
+    next_len: u64,
+    cfg: &phux_config::ShareCfg,
+) -> Option<ShareAnswer> {
+    let Ok(used) = db::bytes_used(conn) else {
+        return Some(db::error(ShareCode::Forbidden));
+    };
+    let old = db::file_bytes(conn, path).unwrap_or(0);
+    let next = used.saturating_sub(old).saturating_add(next_len);
+    (next > cfg.max_share_bytes).then(|| {
+        db::refusal(
+            ShareCode::TooLarge,
+            format!("share limit is {} bytes", cfg.max_share_bytes),
+        )
+    })
+}
+
+fn excluded(path: &SharePath, cfg: &phux_config::ShareCfg) -> bool {
+    phux_protocol::share::path::path_is_excluded(path, &cfg.excludes)
+}
+
+fn file_limit(cfg: &phux_config::ShareCfg) -> u64 {
+    cfg.max_file_bytes.min(MAX_SHARE_FILE)
 }
 
 const fn dir_flags() -> libc::c_int {
     libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC
 }
-
-fn unlink(dir: &std::os::fd::OwnedFd, name: &str) -> Result<(), ()> {
-    let Ok(c_name) = std::ffi::CString::new(name) else {
-        return Err(());
-    };
-    // SAFETY: `c_name` is NUL-terminated and `dir` is an open directory.
-    // The flag is zero, so a symlink is removed and not followed.
-    let rc = unsafe { libc::unlinkat(dir.as_raw_fd(), c_name.as_ptr(), 0) };
-    if rc == 0 { Ok(()) } else { Err(()) }
-}
-
-use std::os::fd::AsRawFd;

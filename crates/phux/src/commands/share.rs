@@ -25,8 +25,8 @@ pub(crate) enum ShareAction {
     Create {
         /// Share name.
         name: String,
-        /// Directory. `~` is your home. Not `/`, your home itself, or a
-        /// path inside `.git`.
+        /// Directory. `~` is your home. Not `/`, `/home`, `/Users`, your
+        /// home itself, or a path inside `.git`.
         #[usage(long)]
         path: String,
     },
@@ -67,12 +67,28 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Remove one file.
+    /// Remove one file. The bytes stay in the share's trash until they expire.
     Rm {
         /// Share name.
         name: String,
         /// Path inside the share.
         path: String,
+        #[usage(flatten)]
+        json: super::JsonOpt,
+    },
+    /// Put back the newest trash entry for a path.
+    Restore {
+        /// Share name.
+        name: String,
+        /// Path inside the share.
+        path: String,
+        #[usage(flatten)]
+        json: super::JsonOpt,
+    },
+    /// Release one held share removal. The id is a held-action approval.
+    Confirm {
+        /// Approval id from `phux approvals` (32 lowercase hex digits).
+        id: String,
         #[usage(flatten)]
         json: super::JsonOpt,
     },
@@ -113,6 +129,12 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
         ),
         ShareAction::Rm { name, path, json } => {
             exchange(socket, json.json, &name, ShareRequest::Rm { path })
+        }
+        ShareAction::Restore { name, path, json } => {
+            exchange(socket, json.json, &name, ShareRequest::Restore { path })
+        }
+        ShareAction::Confirm { id, json } => {
+            crate::commands::approvals::confirm_share(&id, json.json, socket)
         }
     }
 }
@@ -156,8 +178,9 @@ fn write(
             return ExitCode::from(1);
         }
     };
-    if bytes.len() as u64 > phux_protocol::share::MAX_SHARE_FILE {
-        eprintln!("the file is over the share limit");
+    let limit = phux_protocol::share::MAX_SHARE_FILE;
+    if bytes.len() as u64 > limit {
+        eprintln!("too_large: file limit is {limit} bytes");
         return ExitCode::from(1);
     }
     let mut offset = 0u64;
@@ -238,13 +261,28 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                 }
             }
             ShareAnswer::Removed { path, .. } => outln!("removed {path}"),
-            ShareAnswer::Error { code } => eprintln!("{}", code_text(*code)),
+            ShareAnswer::Restored { path, rev, .. } => outln!("restored {path} at revision {rev}"),
+            ShareAnswer::Error { code, detail } => match detail {
+                Some(detail) => eprintln!("{}: {detail}", code_name(*code)),
+                None => eprintln!("{}", code_text(*code)),
+            },
         }
     }
     if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+const fn code_name(code: ShareCode) -> &'static str {
+    match code {
+        ShareCode::StaleRevision => "stale_revision",
+        ShareCode::NotFound => "not_found",
+        ShareCode::InvalidPath => "invalid_path",
+        ShareCode::TooLarge => "too_large",
+        ShareCode::Forbidden => "forbidden",
+        ShareCode::CursorExpired => "cursor_expired",
     }
 }
 
@@ -255,5 +293,6 @@ const fn code_text(code: ShareCode) -> &'static str {
         ShareCode::InvalidPath => "the path is not inside the share",
         ShareCode::TooLarge => "the file is too large",
         ShareCode::Forbidden => "the write was refused",
+        ShareCode::CursorExpired => "the cursor expired",
     }
 }

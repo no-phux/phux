@@ -5,8 +5,11 @@
 //! is a directory the server holds open, and `<state>/share/<name>.db`
 //! records each file's revision.
 
+mod bulk;
 mod db;
+mod rate;
 mod store;
+mod trash;
 
 use std::path::Path;
 
@@ -21,35 +24,56 @@ use store::ShareStore;
 /// folder. Anything else is a JSON [`ShareAnswer`].
 #[must_use]
 pub fn handle(
-    enabled: bool,
-    entries: &[phux_config::ShareEntry],
+    cfg: &phux_config::ShareCfg,
     state_dir: &Path,
     name: &str,
     request: ShareRequest,
+    credential: &str,
 ) -> CommandResult {
-    if !enabled {
+    if !cfg.enabled {
         return CommandResult::error(
             ErrorCode::Unavailable,
             "share is off: set [share] enabled = true",
         );
     }
-    let Some(entry) = entries.iter().find(|entry| entry.name == name) else {
+    let Some(entry) = cfg.entries.iter().find(|entry| entry.name == name) else {
         return json(&ShareAnswer::Error {
             code: ShareCode::NotFound,
+            detail: None,
         });
     };
     let Ok(root) = phux_config::resolve_share_root(&entry.path) else {
         return json(&ShareAnswer::Error {
             code: ShareCode::InvalidPath,
+            detail: None,
         });
     };
     let database = state_dir.join("share").join(format!("{name}.db"));
     let Ok(store) = ShareStore::open(&root, &database) else {
         return json(&ShareAnswer::Error {
             code: ShareCode::Forbidden,
+            detail: None,
         });
     };
-    json(&store.perform(request))
+    json(&store.perform(request, cfg, credential))
+}
+
+/// Whether this share removal is past the bulk-delete rail and must be held.
+pub(crate) fn hold_share_rm(
+    command: &phux_protocol::wire::frame::Command,
+    credential: &str,
+    limit: u32,
+    window_secs: u64,
+) -> bool {
+    bulk::hold_share_rm(command, credential, limit, window_secs)
+}
+
+/// The credential a share rail counts, or this connection when it has none.
+pub(crate) fn credential_key(credential_id: Option<&str>, client: u64) -> String {
+    match credential_id {
+        Some(id) if !id.is_empty() => id.to_owned(),
+        _ => format!("client:{client}"),
+    }
 }
 
 fn json(answer: &ShareAnswer) -> CommandResult {
@@ -65,6 +89,10 @@ fn json(answer: &ShareAnswer) -> CommandResult {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod rails_tests;
+
+#[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
@@ -78,16 +106,24 @@ mod tests {
         }
     }
 
+    fn cfg(path: &std::path::Path) -> phux_config::ShareCfg {
+        phux_config::ShareCfg {
+            enabled: true,
+            entries: vec![entry("notes", path)],
+            ..phux_config::ShareCfg::default()
+        }
+    }
+
     #[test]
     fn disabled_share_is_unavailable() {
         let result = handle(
-            false,
-            &[],
+            &phux_config::ShareCfg::default(),
             std::path::Path::new("/tmp"),
             "notes",
             ShareRequest::Ls {
                 prefix: String::new(),
             },
+            "test",
         );
         match result {
             CommandResult::Error { code, .. } => assert_eq!(code, ErrorCode::Unavailable),
@@ -108,11 +144,10 @@ mod tests {
         let state = dir.join("state");
         std::fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();
-        let entries = [entry("notes", &root)];
+        let cfg = cfg(&root);
         let write = |data: &[u8], end: bool| {
             handle(
-                true,
-                &entries,
+                &cfg,
                 &state,
                 "notes",
                 ShareRequest::Write {
@@ -123,6 +158,7 @@ mod tests {
                     data: data.to_vec(),
                     end,
                 },
+                "staged-chunk",
             )
         };
         assert!(matches!(write(b"old", true), CommandResult::OkWith(_)));

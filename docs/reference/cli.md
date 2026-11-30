@@ -7658,14 +7658,37 @@ directory and prints the config lines; it does not turn the switch on.
 Usage: phux share <SUBCOMMAND>
 
 Commands:
-  create  Make a share directory and print the config lines for it.
-  ls      List one directory in a share.
-  read    Print one file.
-  rm      Remove one file.
-  write   Replace one file from a path or from stdin.
-  help    Print this message or the help of the given subcommand(s)
+  confirm  Release one held share removal. The id is a held-action approval.
+  create   Make a share directory and print the config lines for it.
+  ls       List one directory in a share.
+  read     Print one file.
+  restore  Put back the newest trash entry for a path.
+  rm       Remove one file. The bytes stay in the share's trash until they
+           expire.
+  write    Replace one file from a path or from stdin.
+  help     Print this message or the help of the given subcommand(s)
 
 Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share confirm`
+
+```text
+Release one held share removal. The id is a held-action approval.
+
+Usage: phux share confirm [--json] <ID>
+
+Arguments:
+  <ID>  Approval id from `phux approvals` (32 lowercase hex digits).
+
+Flags:
+      --json           Emit stable, versioned JSON on stdout instead of the
+                       human view. On failure, stdout stays empty and stderr
+                       carries one JSON error object.
   -h, --help           Print help
 
 Global flags:
@@ -7683,8 +7706,8 @@ Arguments:
   <NAME>  Share name.
 
 Flags:
-      --path <PATH>    Directory. `~` is your home. Not `/`, your home itself,
-                       or a path inside `.git`.
+      --path <PATH>    Directory. `~` is your home. Not `/`, `/home`, `/Users`,
+                       your home itself, or a path inside `.git`.
   -h, --help           Print help
 
 Global flags:
@@ -7734,10 +7757,31 @@ Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
 ```
 
+## `phux share restore`
+
+```text
+Put back the newest trash entry for a path.
+
+Usage: phux share restore [--json] <NAME> <PATH>
+
+Arguments:
+  <NAME>  Share name.
+  <PATH>  Path inside the share.
+
+Flags:
+      --json           Emit stable, versioned JSON on stdout instead of the
+                       human view. On failure, stdout stays empty and stderr
+                       carries one JSON error object.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
 ## `phux share rm`
 
 ```text
-Remove one file.
+Remove one file. The bytes stay in the share's trash until they expire.
 
 Usage: phux share rm [--json] <NAME> <PATH>
 

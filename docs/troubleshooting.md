@@ -145,6 +145,30 @@ See whether time goes to input, program output, or a slow client before
 blaming the network. MCP clients get the same from `phux_perf` and
 `phux_perf_trace`.
 
+## Shares
+
+**`stale_revision`.** Reserved for a later compare-and-swap. This build
+does not return it. Read the file again and write the bytes you mean to
+keep; there is no revision to match yet.
+
+**`forbidden`.** The path is excluded (`.git`, `.env`, `node_modules`,
+`.venv`, `target`, and the configured `excludes`, including case-folded
+and HFS+ spellings), the write used `--if-absent` on a name that exists,
+or the file is a symlink, a fifo, or has more than one name. `phux share
+ls` still lists an excluded name. A restore also returns `forbidden` when
+the path already exists.
+
+**`cursor_expired`.** Reserved for a change-feed cursor. This build has
+no long-poll, so the error is not returned. Poll with `phux share ls`
+and `phux share read`.
+
+**`too_large`.** The chunk, the file, the share, or the credential's
+write rate is over its cap. The message names the limit (`file limit is
+N bytes`, `share limit is N bytes`, or `write rate limit is N bytes per
+Ss`). Raise the matching `[share]` key or write less. The file ceiling
+stays 1 GiB. A removal past the bulk-delete rail does not return
+`too_large`; it waits until `phux share confirm ID`.
+
 ## After a crash or reboot
 
 A crash, reboot, or server stop ends the programs in your panes; the

@@ -118,9 +118,8 @@ pub fn relative(path: &str) -> Result<RelPath, PathError> {
 /// NTFS drops trimmed. `git~1` is NTFS's short name for it.
 #[must_use]
 pub fn is_dotgit(name: &str) -> bool {
-    let folded = fold_component(name);
-    let trimmed = folded.trim_end_matches(['.', ' ']);
-    trimmed == ".git" || trimmed == "git~1"
+    let key = component_key(name);
+    key == ".git" || key == "git~1"
 }
 
 /// The code points HFS+ drops when comparing names (Git's `next_hfs_char`).
@@ -138,6 +137,50 @@ fn fold_component(name: &str) -> String {
         .filter(|c| !is_hfs_ignorable(*c))
         .collect::<String>()
         .to_ascii_lowercase()
+}
+
+/// Comparison key for a reserved or excluded name: ASCII case folded, HFS+
+/// ignorable code points removed, trailing dots and spaces trimmed.
+#[must_use]
+pub fn component_key(name: &str) -> String {
+    fold_component(name).trim_end_matches(['.', ' ']).to_owned()
+}
+
+/// Names a share lists and does not read or write, unless the config
+/// replaces the list. Compared with [`component_key`].
+pub const DEFAULT_EXCLUDES: &[&str] = &[".git", ".env", "node_modules", ".venv", "target"];
+
+/// Whether `name` is one of `excludes` after [`component_key`].
+#[must_use]
+pub fn is_excluded_name(name: &str, excludes: &[impl AsRef<str>]) -> bool {
+    let key = component_key(name);
+    !key.is_empty()
+        && excludes
+            .iter()
+            .any(|item| component_key(item.as_ref()) == key)
+}
+
+/// Whether any component of `path` is excluded.
+#[must_use]
+pub fn path_is_excluded(path: &SharePath, excludes: &[impl AsRef<str>]) -> bool {
+    path.as_rel()
+        .components()
+        .any(|component| is_excluded_name(component, excludes))
+}
+
+/// A name the store keeps for itself (`.phux-share`, `.phux-tmp-`), after
+/// [`component_key`]. Listings hide these. Excludes are not store names:
+/// a listing still shows them.
+#[must_use]
+pub fn is_store_component(name: &str) -> bool {
+    let key = component_key(name);
+    key == RESERVED_DIR || key.starts_with(TEMP_PREFIX)
+}
+
+/// Whether `name` is a publish temporary (`.phux-tmp-…`) after [`component_key`].
+#[must_use]
+pub fn is_temp_component(name: &str) -> bool {
+    component_key(name).starts_with(TEMP_PREFIX)
 }
 
 /// The directory name the store does not hand to callers. Compared after
@@ -215,15 +258,15 @@ pub fn both_contained(grant: &SharePath, source: &SharePath, destination: &Share
 }
 
 fn reserved(component: &str) -> bool {
-    let folded = fold_component(component);
-    let trimmed = folded.trim_end_matches(['.', ' ']);
-    trimmed == RESERVED_DIR || trimmed.starts_with(TEMP_PREFIX)
+    is_store_component(component)
 }
 
 /// Whether `path` may be a share's root directory.
 ///
-/// Refuses the filesystem root, `home` itself, and any path with a `.git`
-/// component. `home` is the caller's home directory, when it knows one.
+/// Refuses the filesystem root, `home` itself, `/home`, `/Users` (ASCII
+/// case folded, on the path and on its canonical form), and any path with
+/// a `.git` component. `home` is the caller's home directory, when it
+/// knows one. A directory under `/home` or `/Users` is allowed.
 ///
 /// # Errors
 ///
@@ -251,12 +294,41 @@ pub fn validate_share_root(path: &Path, home: Option<&Path>) -> Result<(), PathE
     if normal == 0 {
         return Err(PathError::new("is the filesystem root"));
     }
+    if is_users_or_home(path) {
+        return Err(PathError::new("is /home or /Users"));
+    }
     if let Some(home) = home
         && same_path(path, home)
     {
         return Err(PathError::new("is the home directory"));
     }
     Ok(())
+}
+
+/// `/home` and `/Users` themselves, case-folded, on `path` or after
+/// [`Path::canonicalize`].
+fn is_users_or_home(path: &Path) -> bool {
+    sole_users_or_home(path)
+        || path
+            .canonicalize()
+            .is_ok_and(|canonical| sole_users_or_home(&canonical))
+}
+
+fn sole_users_or_home(path: &Path) -> bool {
+    let mut names = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::RootDir => {}
+            Component::Normal(name) => {
+                let Some(name) = name.to_str() else {
+                    return false;
+                };
+                names.push(component_key(name));
+            }
+            _ => return false,
+        }
+    }
+    names.len() == 1 && (names[0] == "home" || names[0] == "users")
 }
 
 fn same_path(left: &Path, right: &Path) -> bool {
@@ -362,5 +434,55 @@ mod tests {
         let home = Path::new("/home/example");
         assert!(validate_share_root(home, Some(home)).is_err());
         assert!(validate_share_root(Path::new("/home/example/shares/notes"), Some(home)).is_ok());
+        for root in ["/home", "/HOME", "/Users", "/users", "/USERS"] {
+            let error = validate_share_root(Path::new(root), None).unwrap_err();
+            assert_eq!(error.reason(), "is /home or /Users", "{root}");
+        }
+        assert!(validate_share_root(Path::new("/Users/example/shares/notes"), None).is_ok());
+        assert!(validate_share_root(Path::new("/home/example/shares/notes"), None).is_ok());
+    }
+
+    #[test]
+    fn excluded_names_fold_like_dotgit() {
+        for name in [
+            ".ENV",
+            ".env.",
+            ".env ",
+            "NODE_MODULES",
+            "node_modules.",
+            ".Venv.",
+            ".VENV",
+            "Target",
+            "TARGET ",
+            "n\u{200c}ode_modules",
+            ".e\u{200c}nv",
+            "t\u{feff}arget",
+            ".v\u{206f}env",
+            ".GIT",
+        ] {
+            assert!(
+                is_excluded_name(name, DEFAULT_EXCLUDES),
+                "{name:?} key {}",
+                component_key(name)
+            );
+        }
+        for name in [
+            ".env.local",
+            "targets",
+            "node_modules_bak",
+            "venv",
+            ".github",
+        ] {
+            assert!(!is_excluded_name(name, DEFAULT_EXCLUDES), "{name:?}");
+        }
+        let notes = SharePath::parse("notes/today").unwrap();
+        assert!(!path_is_excluded(&notes, DEFAULT_EXCLUDES));
+        let nested = SharePath::parse("src/NODE_MODULES/index.js").unwrap();
+        assert!(path_is_excluded(&nested, DEFAULT_EXCLUDES));
+        assert!(SharePath::parse(".env").is_ok());
+        assert!(is_temp_component(".PHUX-TMP-3-1"));
+        assert!(is_temp_component(".phux-\u{200c}tmp-3-1"));
+        assert!(is_store_component(".PHUX-SHARE."));
+        assert!(!is_store_component(".env"));
     }
 }

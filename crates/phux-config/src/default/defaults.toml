@@ -149,11 +149,24 @@ keep-awake = "off"
 
 # Named folders `phux share` can read and write. Off unless enabled is
 # true. While it is off the server does not advertise SHARE and answers
-# the command UNAVAILABLE. A path may not be `/`, your home directory, or
-# anything inside a `.git` directory.
+# the command UNAVAILABLE. A path may not be `/`, `/home`, `/Users`, your
+# home directory, or anything inside a `.git` directory.
+#
+# Omitted keys take the shipped rails: trash is kept for an hour, a file
+# may be 1 GiB, a share 10 GiB, one credential may write 32 MiB per 10
+# seconds, and the 21st removal in 10 seconds is held. excludes defaults
+# to .git, .env, node_modules, .venv, and target (listed, not readable
+# or writable). Set excludes = [] to turn that list off.
 #
 # [share]
 # enabled = false
+# trash-ttl-secs = 3600
+# max-file-bytes = 1073741824
+# max-share-bytes = 10737418240
+# write-rate-bytes = 33554432
+# write-rate-window-secs = 10
+# bulk-delete-limit = 20
+# bulk-delete-window-secs = 10
 #
 # [[share.entries]]
 # name = "notes"

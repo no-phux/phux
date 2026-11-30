@@ -119,13 +119,20 @@ pub(super) async fn dispatch_local(
             event_types,
         } => handle_subscribe_terminal_events(state, client_id, &terminal_id, event_types, out_tx),
         Command::Share { name, request } => {
-            let (enabled, entries) = state.with(|server| {
-                let share = &server.config().server_env.share;
-                (share.enabled, share.entries.clone())
+            let (cfg, credential) = state.with(|server| {
+                let credential = crate::share::credential_key(
+                    server
+                        .clients()
+                        .actor_ref(client_id)
+                        .credential_id
+                        .as_deref(),
+                    client_id.0,
+                );
+                (server.config().server_env.share.clone(), credential)
             });
             let state_dir = crate::telemetry::state_dir();
             match tokio::task::spawn_blocking(move || {
-                crate::share::handle(enabled, &entries, &state_dir, &name, request)
+                crate::share::handle(&cfg, &state_dir, &name, request, &credential)
             })
             .await
             {

@@ -1,11 +1,14 @@
 //! Publish a file by renaming it into place inside its parent directory.
 
+#[cfg(test)]
+use std::cell::Cell;
 use std::ffi::CString;
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::sweep::{self, with_share_io};
 use super::{DIR_FLAGS, c_name, fstat, lstat_at, openat};
 use phux_protocol::share::path::RelPath;
 
@@ -24,12 +27,36 @@ pub struct Written {
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
+#[cfg(test)]
+thread_local! {
+    static FAIL_DIR_FSYNC: Cell<bool> = const { Cell::new(false) };
+    static FAIL_FILE_FSYNC: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Make the next directory fsync fail. The file fsync before `renameat`
+/// is unchanged. A failure after a successful rename does not fail
+/// [`write_file`]; [`stage_without_publish`] still returns it.
+#[cfg(test)]
+pub(super) fn fail_dir_fsync(on: bool) {
+    FAIL_DIR_FSYNC.set(on);
+}
+
+/// Make the next file fsync fail. That failure still fails the write,
+/// and the destination is left as it was.
+#[cfg(test)]
+pub(super) fn fail_file_fsync(on: bool) {
+    FAIL_FILE_FSYNC.set(on);
+}
+
 /// Write `bytes` to `rel` beneath `root`.
 ///
 /// The temporary file is created in the destination's parent directory
 /// (`O_EXCL`), so the publish is a `renameat` on that one descriptor and
-/// cannot cross devices. The file and the directory are both fsynced before
-/// the function returns. `if_absent` uses `renameat2(RENAME_NOREPLACE)` on
+/// cannot cross devices. The file is fsynced before the rename. The
+/// directory is fsynced after it; a failure of that fsync does not fail
+/// the write, because the name is already published. Replacing an existing
+/// file keeps that file's permission bits (`st_mode & 0o7777`). A new file
+/// is created `0o600`. `if_absent` uses `renameat2(RENAME_NOREPLACE)` on
 /// Linux and `renameatx_np(RENAME_EXCL)` on macOS. On any other Unix the
 /// rename is plain `renameat`, and only the caller's lock keeps two writers
 /// apart.
@@ -48,15 +75,35 @@ pub fn write_file(
     bytes: &[u8],
     if_absent: bool,
 ) -> Result<Written, Error> {
+    with_share_io(|| write_locked(root, rel, bytes, if_absent))
+}
+
+fn write_locked(
+    root: BorrowedFd<'_>,
+    rel: &RelPath,
+    bytes: &[u8],
+    if_absent: bool,
+) -> Result<Written, Error> {
     let (parent, name) = parent_of(root, rel)?;
-    if let Some(stat) = existing(&parent, &name, rel.as_str())? {
+    sweep::sweep_parent(&parent);
+    let replace_mode = if let Some(stat) = existing(&parent, &name, rel.as_str())? {
         if if_absent {
             return Err(Error::exists(rel.as_str()));
         }
         refuse_destination(&stat, rel.as_str())?;
-    }
+        Some(mode_bits(&stat))
+    } else {
+        None
+    };
     let temp = temp_name();
     let file = create_exclusive(&parent, &temp, rel.as_str())?;
+    let _flight = sweep::hold(&parent, &temp);
+    if let Some(mode) = replace_mode
+        && let Err(error) = copy_mode(&file, mode, rel.as_str())
+    {
+        let _ = unlink_at(&parent, &temp);
+        return Err(error);
+    }
     if let Err(error) = write_synced(&file, bytes, rel.as_str()) {
         let _ = unlink_at(&parent, &temp);
         return Err(error);
@@ -69,7 +116,10 @@ pub fn write_file(
         let _ = unlink_at(&parent, &temp);
         return Err(error);
     }
-    fsync_dir(&parent, rel.as_str())?;
+    // The name is published. A directory fsync can still fail (a full
+    // disk, a network filesystem); that must not report the write as
+    // failed, because a reader can already see the new bytes.
+    let _ = fsync_dir(&parent, rel.as_str());
     let stat = fstat(file.as_fd()).map_err(|error| Error::io(rel.as_str(), error))?;
     Ok(written_from(&stat))
 }
@@ -82,12 +132,15 @@ pub(crate) fn stage_without_publish(
     rel: &RelPath,
     bytes: &[u8],
 ) -> Result<String, Error> {
-    let (parent, _) = parent_of(root, rel)?;
-    let temp = temp_name();
-    let file = create_exclusive(&parent, &temp, rel.as_str())?;
-    write_synced(&file, bytes, rel.as_str())?;
-    fsync_dir(&parent, rel.as_str())?;
-    Ok(temp)
+    with_share_io(|| {
+        let (parent, _) = parent_of(root, rel)?;
+        let temp = temp_name();
+        let file = create_exclusive(&parent, &temp, rel.as_str())?;
+        write_synced(&file, bytes, rel.as_str())?;
+        // Still a hard error: the temporary is not the published file.
+        fsync_dir(&parent, rel.as_str())?;
+        Ok(temp)
+    })
 }
 
 fn parent_of(root: BorrowedFd<'_>, rel: &RelPath) -> Result<(OwnedFd, String), Error> {
@@ -175,11 +228,29 @@ fn create_exclusive(parent: &OwnedFd, name: &str, path: &str) -> Result<OwnedFd,
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
+fn copy_mode(fd: &OwnedFd, mode: libc::mode_t, path: &str) -> Result<(), Error> {
+    // SAFETY: `fd` is an open file this process owns.
+    let rc = unsafe { libc::fchmod(fd.as_raw_fd(), mode) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(Error::io(path, io::Error::last_os_error()))
+    }
+}
+
+const fn mode_bits(stat: &libc::stat) -> libc::mode_t {
+    stat.st_mode & 0o7777
+}
+
 fn write_synced(fd: &OwnedFd, bytes: &[u8], path: &str) -> Result<(), Error> {
     let mut file = File::from(fd.try_clone().map_err(|error| Error::io(path, error))?);
     file.write_all(bytes)
         .map_err(|error| Error::io(path, error))?;
     file.sync_all().map_err(|error| Error::io(path, error))?;
+    #[cfg(test)]
+    if FAIL_FILE_FSYNC.get() {
+        return Err(Error::io(path, io::Error::other("file fsync failed")));
+    }
     Ok(())
 }
 
@@ -261,6 +332,10 @@ fn rename_exclusive(parent: &OwnedFd, from: &CString, to: &CString) -> libc::c_i
 }
 
 fn fsync_dir(dir: &OwnedFd, path: &str) -> Result<(), Error> {
+    #[cfg(test)]
+    if FAIL_DIR_FSYNC.get() {
+        return Err(Error::io(path, io::Error::other("directory fsync failed")));
+    }
     // SAFETY: `dir` is an open directory descriptor.
     let rc = unsafe { libc::fsync(dir.as_raw_fd()) };
     if rc == 0 {

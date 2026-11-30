@@ -61,7 +61,17 @@ mod tests {
         assert_eq!(back, request);
         let answer = ShareAnswer::Error {
             code: ShareCode::NotFound,
+            detail: None,
         };
+        let too_large = ShareAnswer::Error {
+            code: ShareCode::TooLarge,
+            detail: Some("file limit is 4 bytes".to_owned()),
+        };
+        let encoded = serde_json::to_string(&too_large).expect("detail");
+        assert!(encoded.contains("too_large"), "{encoded}");
+        assert!(encoded.contains("file limit is 4 bytes"), "{encoded}");
+        let back: ShareAnswer = serde_json::from_str(&encoded).expect("detail back");
+        assert_eq!(back, too_large);
         let bytes = serde_json::to_vec(&answer).expect("answer");
         let text = String::from_utf8(bytes).expect("utf-8");
         assert!(text.contains("not_found"), "{text}");

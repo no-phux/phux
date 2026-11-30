@@ -41,7 +41,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[organize]` | Who judges where panes belong for `phux organize`: `TypeSafe`'s Jev with a key, else repository matching. |
 | `[restore]` | Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with. |
 | `[forward]` | What `phux forward` may reach from this server: whether it serves TCP forwarding at all, the targets a client may reach besides the server's own loopback, and whether it brokers ssh-agent requests from its panes. |
-| `[share]` | Named folders this server serves with `phux share`. Off unless `enabled` is true. Each `[[share.entries]]` row is a name and a directory. |
+| `[share]` | Named folders this server serves with `phux share`. Off unless `enabled` is true. Quotas, trash, write rate, and excludes have shipped defaults. Each `[[share.entries]]` row is a name and a directory. |
 | `[rune]` | Settings the Rune desktop app reads at launch; a key set here wins over the choice saved in the app. |
 | `[limits]` | Server-enforced ceilings that are not a per-pane spawn default: the largest L3 metadata value the server stores at one key. |
 
@@ -104,7 +104,14 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `restore.on-start` | `false` |
 | `restore.program-resume` | `false` |
 | `restore.scrollback` | `0` |
+| `share.bulk-delete-limit` | `20` |
+| `share.bulk-delete-window-secs` | `10` |
 | `share.enabled` | `false` |
+| `share.max-file-bytes` | `1073741824` |
+| `share.max-share-bytes` | `10737418240` |
+| `share.trash-ttl-secs` | `3600` |
+| `share.write-rate-bytes` | `33554432` |
+| `share.write-rate-window-secs` | `10` |
 | `sidebar.agents-share` | `50` |
 | `sidebar.enabled` | `true` |
 | `sidebar.hosts` | `true` |
@@ -273,11 +280,24 @@ keep-awake = "off"
 
 # Named folders `phux share` can read and write. Off unless enabled is
 # true. While it is off the server does not advertise SHARE and answers
-# the command UNAVAILABLE. A path may not be `/`, your home directory, or
-# anything inside a `.git` directory.
+# the command UNAVAILABLE. A path may not be `/`, `/home`, `/Users`, your
+# home directory, or anything inside a `.git` directory.
+#
+# Omitted keys take the shipped rails: trash is kept for an hour, a file
+# may be 1 GiB, a share 10 GiB, one credential may write 32 MiB per 10
+# seconds, and the 21st removal in 10 seconds is held. excludes defaults
+# to .git, .env, node_modules, .venv, and target (listed, not readable
+# or writable). Set excludes = [] to turn that list off.
 #
 # [share]
 # enabled = false
+# trash-ttl-secs = 3600
+# max-file-bytes = 1073741824
+# max-share-bytes = 10737418240
+# write-rate-bytes = 33554432
+# write-rate-window-secs = 10
+# bulk-delete-limit = 20
+# bulk-delete-window-secs = 10
 #
 # [[share.entries]]
 # name = "notes"

@@ -148,12 +148,14 @@ and removes files in a folder named in `[share]`. The bit is advertised
 only while `[share] enabled` is true. Otherwise the command is
 `UNAVAILABLE`. It is `INPUT` on the server. See [shares](./share.md).
 
-The body is JSON, at most 1 MiB. Operations are `read`, `write`, `ls`, and
-`rm`. A write carries at most 64 KiB of `data`. The answer is JSON in
-`CommandValue::Json`: `read`, `write`, `ls`, `removed`, or `error` with
-`stale_revision`, `not_found`, `invalid_path`, `too_large`, or `forbidden`.
-`stale_revision` is reserved and is not returned yet. Unknown fields on a
-request are refused.
+The body is JSON, at most 1 MiB. Operations are `read`, `write`, `ls`,
+`rm`, and `restore`. A write carries at most 64 KiB of `data`. The answer
+is JSON in `CommandValue::Json`: `read`, `write`, `ls`, `removed`,
+`restored`, or `error` with `stale_revision`, `not_found`, `invalid_path`,
+`too_large`, `forbidden`, or `cursor_expired`. `too_large` carries
+`detail` naming the limit. `stale_revision` and `cursor_expired` are
+reserved and are not returned yet (no compare-and-swap, no long-poll).
+Unknown fields on a request are refused.
 
 ## Host checklist
 

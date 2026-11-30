@@ -4,8 +4,9 @@ use serde::{Deserialize, Serialize};
 
 /// Most bytes of file content one request carries.
 pub const MAX_SHARE_DATA: usize = 64 * 1024;
-/// Most bytes one share file may hold.
-pub const MAX_SHARE_FILE: u64 = 8 * 1024 * 1024;
+/// Most bytes one share file may hold. The configured file quota may be
+/// lower; it cannot raise this ceiling. One gibibyte.
+pub const MAX_SHARE_FILE: u64 = 1024 * 1024 * 1024;
 /// Most bytes of encoded [`ShareRequest`](super::ShareRequest).
 pub const MAX_SHARE_REQUEST_BYTES: usize = 1024 * 1024;
 /// Most directory entries one `ls` returns.
@@ -52,9 +53,15 @@ pub enum ShareRequest {
         #[serde(default)]
         prefix: String,
     },
-    /// Remove one file. A directory is refused.
+    /// Remove one file. A directory is refused. The bytes move to the
+    /// share's trash until they expire.
     Rm {
         /// Share-relative path.
+        path: String,
+    },
+    /// Put back the newest trash entry for `path`.
+    Restore {
+        /// Share-relative path that was removed.
         path: String,
     },
 }
@@ -113,22 +120,35 @@ pub enum ShareAnswer {
         /// Entries, in directory order, capped at [`MAX_SHARE_LIST`].
         entries: Vec<ShareEntry>,
     },
-    /// A removed file.
+    /// A removed file. The bytes are in the share's trash until they expire.
     Removed {
         /// The path that was removed.
         path: String,
         /// The share's sequence after the removal.
         seq: u64,
     },
+    /// A file put back from trash.
+    Restored {
+        /// The path that was restored.
+        path: String,
+        /// The share's sequence after the restore.
+        seq: u64,
+        /// The file's revision after the restore.
+        rev: u64,
+    },
     /// The operation did not happen.
     Error {
         /// Why.
         code: ShareCode,
+        /// A short reason. For [`ShareCode::TooLarge`], names the limit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
     },
 }
 
 /// Why a share operation was refused. `stale_revision` is reserved for a
-/// later compare-and-swap; this slice does not emit it.
+/// later compare-and-swap. `cursor_expired` is reserved for a change-feed
+/// cursor. This slice produces neither.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShareCode {
@@ -138,9 +158,13 @@ pub enum ShareCode {
     NotFound,
     /// The path is not a plain share-relative path.
     InvalidPath,
-    /// A chunk or a file is over its cap.
+    /// A chunk, a file, a share, or a write rate is over its cap.
+    /// The error's `detail` names the limit.
     TooLarge,
-    /// The name exists and the write said `--if-absent`, or the file is a
-    /// link, a fifo, or has more than one name.
+    /// The name exists and the write said `--if-absent`, the path is
+    /// excluded, or the file is a link, a fifo, or has more than one name.
     Forbidden,
+    /// A change-feed cursor is no longer valid. Not produced yet: this
+    /// slice has no long-poll.
+    CursorExpired,
 }

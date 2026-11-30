@@ -1547,8 +1547,22 @@
     },
     "ShareCfg": {
       "additionalProperties": false,
-      "description": "`[share]`: one switch and the folders it serves (`docs/share.md`).\n\nOff by default. While it is off the server does not advertise `SHARE`\nand answers the command `UNAVAILABLE`.",
+      "description": "`[share]`: one switch, the folders it serves, and the safety rails\n(`docs/share.md`).\n\nOff by default. While it is off the server does not advertise `SHARE`\nand answers the command `UNAVAILABLE`. Omitted quota and trash keys\ntake the shipped defaults; `excludes = []` lists and serves every name.",
       "properties": {
+        "bulk-delete-limit": {
+          "default": 20,
+          "description": "Removals one credential may complete in `bulk_delete_window_secs`\nbefore the next removal is held for `phux share confirm`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bulk-delete-window-secs": {
+          "default": 10,
+          "description": "Seconds in one bulk-delete window.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
         "enabled": {
           "default": false,
           "description": "Serve `phux share`. Off, nothing is advertised and every `SHARE`\ncommand is `UNAVAILABLE`.",
@@ -1569,6 +1583,69 @@
             "$ref": "#/definitions/ShareEntry"
           },
           "type": "array"
+        },
+        "excludes": {
+          "default": [
+            ".git",
+            ".env",
+            "node_modules",
+            ".venv",
+            "target"
+          ],
+          "description": "Directory and file names that are listed and refused for read,\nwrite, and removal. Compared with the same fold as `.git`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "excludes-append": {
+          "default": [
+            ".git",
+            ".env",
+            "node_modules",
+            ".venv",
+            "target"
+          ],
+          "description": "Directory and file names that are listed and refused for read,\nwrite, and removal. Compared with the same fold as `.git`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max-file-bytes": {
+          "default": 1073741824,
+          "description": "Most bytes one file may hold. The protocol ceiling is\n[`DEFAULT_SHARE_FILE_BYTES`].",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max-share-bytes": {
+          "default": 10737418240,
+          "description": "Most bytes one share may hold, counting live files and trash.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trash-ttl-secs": {
+          "default": 3600,
+          "description": "Seconds a removed file stays in `.phux-share/trash`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "write-rate-bytes": {
+          "default": 33554432,
+          "description": "Bytes one credential may write during `write_rate_window_secs`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "write-rate-window-secs": {
+          "default": 10,
+          "description": "Seconds in one write-rate window.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
         }
       },
       "type": "object"
@@ -1582,7 +1659,7 @@
           "type": "string"
         },
         "path": {
-          "description": "The directory. `~` is this user's home. The home directory itself,\n`/`, and anything inside a `.git` directory are refused.",
+          "description": "The directory. `~` is this user's home. The home directory itself,\n`/`, `/home`, `/Users`, and anything inside a `.git` directory are\nrefused. A missing path is resolved from the longest existing\nprefix, so a symlink such as `/tmp` -> `/private/tmp` is not what\n`openat(O_NOFOLLOW)` later walks.",
           "type": "string"
         }
       },
@@ -2358,8 +2435,22 @@
         }
       ],
       "default": {
+        "bulk-delete-limit": 20,
+        "bulk-delete-window-secs": 10,
         "enabled": false,
-        "entries": []
+        "entries": [],
+        "excludes": [
+          ".git",
+          ".env",
+          "node_modules",
+          ".venv",
+          "target"
+        ],
+        "max-file-bytes": 1073741824,
+        "max-share-bytes": 10737418240,
+        "trash-ttl-secs": 3600,
+        "write-rate-bytes": 33554432,
+        "write-rate-window-secs": 10
       },
       "description": "`[share]`: named folders this server serves. Off unless `enabled`."
     },

@@ -11,8 +11,10 @@ use phux_protocol::share::path::{RelPath, is_dotgit};
 
 use crate::error::Error;
 
+mod sweep;
 mod write;
 
+pub use sweep::{sweep_orphan_temps, with_share_io};
 pub use write::{Written, write_file};
 
 #[cfg(test)]
@@ -144,8 +146,27 @@ pub struct Found {
 ///
 /// [`io::Error`] when the directory stream cannot be opened.
 pub fn list(dir: OwnedFd, limit: usize) -> io::Result<(Vec<Found>, bool)> {
+    list_inner(dir, limit, true)
+}
+
+/// Like [`list`], and keeps `.git` and the other share excludes. `.` and
+/// `..` are still skipped. Share listings use this so an excluded name is
+/// visible and still not opened for a remote read.
+///
+/// # Errors
+///
+/// [`io::Error`] when the directory stream cannot be opened.
+pub fn list_share(dir: OwnedFd, limit: usize) -> io::Result<(Vec<Found>, bool)> {
+    list_inner(dir, limit, false)
+}
+
+fn list_inner(dir: OwnedFd, limit: usize, skip_dotgit: bool) -> io::Result<(Vec<Found>, bool)> {
     let stat_dir = dir.try_clone()?;
-    let raw = dir.into_raw_fd();
+    // A new file description, so a previous read of `dir` cannot leave this
+    // stream at end-of-directory. `dup` would share that offset.
+    let fresh = openat(&dir, c".", DIR_FLAGS)?;
+    drop(dir);
+    let raw = fresh.into_raw_fd();
     // SAFETY: `raw` is an open directory descriptor whose ownership passes
     // to the stream; `closedir` below releases both.
     let stream = unsafe { libc::fdopendir(raw) };
@@ -167,7 +188,7 @@ pub fn list(dir: OwnedFd, limit: usize) -> io::Result<(Vec<Found>, bool)> {
         // NUL-terminated; it is copied before the next call.
         let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }.to_owned();
         let bytes = name.to_bytes();
-        if bytes == b"." || bytes == b".." || is_dotgit_bytes(bytes) {
+        if bytes == b"." || bytes == b".." || (skip_dotgit && is_dotgit_bytes(bytes)) {
             continue;
         }
         let Ok(text) = std::str::from_utf8(bytes) else {
