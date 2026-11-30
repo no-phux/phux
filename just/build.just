@@ -1,5 +1,12 @@
 # Developer builds and install-dev/rebuild.
 
+# Run Cargo with artifact collection; no arguments collects without building.
+# Optional tool: ordinary build/test gates still work without cargo-gc.
+[group('build')]
+[positional-arguments]
+gc *ARGS: worktree-claim
+    cargo gc "$@"
+
 
 # Build the developer executables (debug).
 [group('build')]
