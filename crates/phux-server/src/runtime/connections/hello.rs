@@ -226,6 +226,12 @@ fn server_features_ext(state: &SharedState) -> ServerFeatureExtSet {
     if !agent {
         features = features.without(ServerFeatureExt::ForwardAgent);
     }
+    // Debug builds only. Tests set this so a satellite can advertise every
+    // other bit and still refuse GET_FILE with UNSUPPORTED_SATELLITE_ROUTE.
+    // Release builds ignore the variable.
+    if cfg!(debug_assertions) && std::env::var_os("PHUX_TEST_OMIT_FILE_DOWNLOAD").is_some() {
+        features = features.without(ServerFeatureExt::FileDownload);
+    }
     features
 }
 
@@ -237,7 +243,10 @@ fn server_features_ext2(state: &SharedState) -> phux_protocol::caps::ServerFeatu
     features_ext2(tcp, share)
 }
 
-const fn features_ext2(tcp: bool, share_enabled: bool) -> phux_protocol::caps::ServerFeatureExt2Set {
+const fn features_ext2(
+    tcp: bool,
+    share_enabled: bool,
+) -> phux_protocol::caps::ServerFeatureExt2Set {
     use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
     let mut features = ServerFeatureExt2Set::all();
     if !tcp {
