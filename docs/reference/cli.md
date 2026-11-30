@@ -7723,8 +7723,7 @@ Commands:
   grants  List share grants
   grep    Search files in a share
   ls      List one directory in a share
-  mv      Move one file. The destination must be absent unless `--to-rev`
-          matches
+  mv      Move one file, replacing the destination only when `--to-rev` matches
   read    Print one file
   revoke  Revoke a share grant
   rm      Remove one file
@@ -7891,7 +7890,7 @@ Global flags:
 ## `phux share mv`
 
 ```text
-Move one file. The destination must be absent unless `--to-rev` matches
+Move one file, replacing the destination only when `--to-rev` matches
 
 Usage: phux share mv [FLAGS] <ARGS>…
 

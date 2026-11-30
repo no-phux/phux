@@ -117,7 +117,7 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Move one file. The destination must be absent unless `--to-rev` matches
+    /// Move one file, replacing the destination only when `--to-rev` matches
     Mv {
         /// Share name.
         name: String,
