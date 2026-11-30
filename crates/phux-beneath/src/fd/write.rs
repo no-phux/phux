@@ -7,8 +7,9 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{DIR_FLAGS, c_name, fstat, lstat_at, openat};
+use phux_protocol::share::path::RelPath;
+
 use crate::error::Error;
-use crate::lexical::RelPath;
 
 /// `st_size`, `st_mtime` seconds, and `st_ino` of a file just published.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

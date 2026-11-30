@@ -17,8 +17,6 @@ workspace = true
 # instance paths), re-exported so every `phux_config::` path keeps working.
 phux-config-core.workspace = true
 phux-protocol.workspace = true
-# Share-root checks (`/`, `$HOME`, `.git`). Lexical only.
-phux-beneath = { workspace = true }
 serde.workspace = true
 toml.workspace = true
 # Comment-preserving edits to the user's config.toml for the settings

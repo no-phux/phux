@@ -14,7 +14,7 @@ pub(super) fn read_entry(
     rel: &str,
     cap: usize,
 ) -> Result<(&'static str, Vec<u8>, bool)> {
-    let parsed = phux_beneath::relative(rel)
+    let parsed = phux_protocol::share::path::relative(rel)
         .map_err(|error| CheckoutError::InvalidPath(format!("{rel:?} {}", error.reason())))?;
     let file = match phux_beneath::open_file(root, &parsed) {
         Err(error) if error.kind() == phux_beneath::ErrorKind::Symlink => {

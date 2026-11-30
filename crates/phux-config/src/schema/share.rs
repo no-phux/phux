@@ -56,7 +56,7 @@ pub fn resolve_share_root(text: &str) -> Result<PathBuf, String> {
         expanded
     };
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    phux_beneath::validate_share_root(&candidate, home.as_deref())
+    phux_protocol::share::path::validate_share_root(&candidate, home.as_deref())
         .map_err(|error| error.to_string())?;
     Ok(candidate)
 }

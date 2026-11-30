@@ -7,8 +7,9 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
+use phux_protocol::share::path::{RelPath, is_dotgit};
+
 use crate::error::Error;
-use crate::lexical::{RelPath, is_dotgit};
 
 mod write;
 
@@ -106,7 +107,7 @@ pub fn open_nofollow_absolute(path: &Path) -> Result<OwnedFd, Error> {
 pub fn read_link(root: &Path, rel: &RelPath) -> Result<Vec<u8>, Error> {
     let name = c_name(rel.file_name(), rel.as_str())?;
     let dir = open_dir(root, rel.parent().as_ref())?;
-    let mut target = vec![0_u8; crate::MAX_PATH_BYTES];
+    let mut target = vec![0_u8; phux_protocol::share::path::MAX_PATH_BYTES];
     // SAFETY: `name` is NUL-terminated, `dir` is open, and `target` has the
     // length passed.
     let len = unsafe {

@@ -10,9 +10,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use proptest::prelude::*;
 
+use phux_protocol::share::path::{SharePath, relative};
+
 use super::write::stage_without_publish;
 use super::{open_file, open_nofollow_absolute, write_file};
-use crate::{ErrorKind, SharePath, relative};
+use crate::ErrorKind;
 
 static N: AtomicU64 = AtomicU64::new(0);
 
@@ -48,21 +50,17 @@ impl Drop for Scratch {
     }
 }
 
-fn kind_of(path: &str) -> Option<ErrorKind> {
-    relative(path).err().map(|error| error.kind())
-}
-
 #[test]
 fn lexical_refusals_match_the_walk() {
     let scratch = Scratch::new();
     let root = open_nofollow_absolute(&scratch.root).unwrap();
     for path in ["../canary", "/etc/passwd", "a//b", "a/./b", "a/", "a/\0b"] {
-        assert_eq!(kind_of(path), Some(ErrorKind::Invalid), "{path}");
+        assert!(relative(path).is_err(), "{path}");
         scratch.canary_intact();
         let _ = root.as_fd();
     }
     let long = format!("a/{}", "b".repeat(5000));
-    assert_eq!(kind_of(&long), Some(ErrorKind::Invalid));
+    assert!(relative(&long).is_err());
 }
 
 #[test]

@@ -81,8 +81,8 @@ pub fn relative(path: &str) -> Result<&str> {
     checked(path).map(|_| path)
 }
 
-fn checked(path: &str) -> Result<phux_beneath::RelPath> {
-    phux_beneath::relative(path)
+fn checked(path: &str) -> Result<phux_protocol::share::path::RelPath> {
+    phux_protocol::share::path::relative(path)
         .map_err(|error| CheckoutError::InvalidPath(format!("{path:?} {}", error.reason())))
 }
 

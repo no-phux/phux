@@ -67,27 +67,27 @@ impl Error {
         }
     }
 
-    #[cfg(all(unix, feature = "fd"))]
+    #[cfg(unix)]
     pub(crate) fn not_found(path: impl Into<String>) -> Self {
         Self::NotFound { path: path.into() }
     }
 
-    #[cfg(all(unix, feature = "fd"))]
+    #[cfg(unix)]
     pub(crate) fn symlink(path: impl Into<String>) -> Self {
         Self::Symlink { path: path.into() }
     }
 
-    #[cfg(all(unix, feature = "fd"))]
+    #[cfg(unix)]
     pub(crate) fn hard_link(path: impl Into<String>) -> Self {
         Self::HardLink { path: path.into() }
     }
 
-    #[cfg(all(unix, feature = "fd"))]
+    #[cfg(unix)]
     pub(crate) fn exists(path: impl Into<String>) -> Self {
         Self::Exists { path: path.into() }
     }
 
-    #[cfg(all(unix, feature = "fd"))]
+    #[cfg(unix)]
     pub(crate) fn io(path: impl Into<String>, source: io::Error) -> Self {
         Self::Io {
             path: path.into(),

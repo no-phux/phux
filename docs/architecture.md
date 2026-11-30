@@ -91,7 +91,7 @@ Only `phux-protocol` is published. Cargo manifests define the edges.
 | `phux-design` | [design tokens](./design-language.md) and the theme solver |
 | `phux-perf` | lock-free histograms behind `phux perf` |
 | `phux-git` | the user's `git`/`gh` behind the server's checkout methods |
-| `phux-beneath` | directory-relative paths and the `openat(O_NOFOLLOW)` walk; lexical code builds for wasm |
+| `phux-beneath` | Unix `openat(O_NOFOLLOW)` walk and atomic rename; the path check is `phux-protocol` |
 | `phux-agent-rules` | agent detection manifests |
 | `phux-crash` | fatal-signal handler that restores the terminal |
 | `portable-pty-adopt` | rebuild PTY handles from fds inherited across `execve` |

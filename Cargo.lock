@@ -2879,6 +2879,7 @@ name = "phux-beneath"
 version = "0.173.3"
 dependencies = [
  "libc",
+ "phux-protocol",
  "proptest",
 ]
 
@@ -3006,7 +3007,6 @@ version = "0.173.3"
 dependencies = [
  "insta",
  "jiff",
- "phux-beneath",
  "phux-config-core",
  "phux-protocol",
  "schemars 1.2.3",
@@ -3099,6 +3099,7 @@ dependencies = [
  "libc",
  "memchr",
  "phux-beneath",
+ "phux-protocol",
  "serde",
  "serde_json",
 ]
@@ -3166,7 +3167,6 @@ dependencies = [
  "flate2",
  "insta",
  "int-enum",
- "phux-beneath",
  "proptest",
  "schemars 1.2.3",
  "serde",

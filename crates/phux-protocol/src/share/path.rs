@@ -1,0 +1,360 @@
+//! Directory-relative paths. Pure Rust, so this builds for wasm.
+//!
+//! [`relative`] accepts only a non-empty slash-separated path of plain
+//! components. It refuses `..`, a leading `/`, `a//b`, `a/./b`, a trailing
+//! `/`, NUL, and any component that names `.git`. It does not rewrite the
+//! path. [`SharePath::parse`] adds the share rules: control characters, and
+//! `.phux-share` after the same fold [`is_dotgit`] uses.
+
+use std::fmt;
+use std::path::{Component, Path};
+
+/// Most bytes [`relative`] accepts. A longer text is refused, not truncated.
+pub const MAX_PATH_BYTES: usize = 4096;
+
+/// Why a path text was refused. The walk that opens a checked path has its
+/// own error type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathError {
+    why: &'static str,
+}
+
+impl PathError {
+    const fn new(why: &'static str) -> Self {
+        Self { why }
+    }
+
+    /// The short reason, with no path of its own.
+    #[must_use]
+    pub const fn reason(&self) -> &'static str {
+        self.why
+    }
+}
+
+impl fmt::Display for PathError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.why)
+    }
+}
+
+impl std::error::Error for PathError {}
+
+/// A path [`relative`] accepted. The text is unchanged: nothing was
+/// collapsed or rewritten.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RelPath {
+    raw: String,
+}
+
+impl RelPath {
+    /// The path as it was checked, including its slashes.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.raw
+    }
+
+    /// The plain components, in order. None is empty, `.`, or `..`.
+    pub fn components(&self) -> impl Iterator<Item = &str> {
+        self.raw.split('/')
+    }
+
+    /// The last component.
+    #[must_use]
+    pub fn file_name(&self) -> &str {
+        self.raw.rsplit('/').next().unwrap_or(self.raw.as_str())
+    }
+
+    /// The path without its last component.
+    #[must_use]
+    pub fn parent(&self) -> Option<Self> {
+        let (parent, _) = self.raw.rsplit_once('/')?;
+        relative(parent).ok()
+    }
+}
+
+impl AsRef<str> for RelPath {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+/// A directory-relative path: non-empty, plain components only, nothing
+/// that names `.git`.
+///
+/// `a//b`, `a/./b`, and a trailing `a/` are refused. They are not rewritten
+/// into `a/b` or `a`.
+///
+/// # Errors
+///
+/// [`PathError`] when `path` is empty, too long, absolute, contains NUL, or
+/// has a component that is empty, `.`, `..`, or `.git`.
+pub fn relative(path: &str) -> Result<RelPath, PathError> {
+    if path.is_empty() || path.len() > MAX_PATH_BYTES || path.contains('\0') {
+        return Err(PathError::new("is not a path inside this directory"));
+    }
+    if path.starts_with('/') || path.ends_with('/') || path.contains("//") {
+        return Err(PathError::new("is not a plain path inside this directory"));
+    }
+    let mut count = 0;
+    for component in path.split('/') {
+        if component.is_empty() || component == "." || component == ".." {
+            return Err(PathError::new("is not a plain path inside this directory"));
+        }
+        if is_dotgit(component) {
+            return Err(PathError::new("is inside .git"));
+        }
+        count += 1;
+    }
+    if count == 0 {
+        return Err(PathError::new("is not a path inside this directory"));
+    }
+    Ok(RelPath {
+        raw: path.to_owned(),
+    })
+}
+
+/// Whether `name` resolves to `.git` on some filesystem: ASCII case folded,
+/// the code points HFS+ ignores removed, and the trailing dots and spaces
+/// NTFS drops trimmed. `git~1` is NTFS's short name for it.
+#[must_use]
+pub fn is_dotgit(name: &str) -> bool {
+    let folded = fold_component(name);
+    let trimmed = folded.trim_end_matches(['.', ' ']);
+    trimmed == ".git" || trimmed == "git~1"
+}
+
+/// The code points HFS+ drops when comparing names (Git's `next_hfs_char`).
+const fn is_hfs_ignorable(c: char) -> bool {
+    matches!(
+        c,
+        '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{206a}'..='\u{206f}' | '\u{feff}'
+    )
+}
+
+/// ASCII case fold plus the characters HFS+ ignores, for a reserved-name
+/// or containment comparison on a case-insensitive volume such as APFS.
+fn fold_component(name: &str) -> String {
+    name.chars()
+        .filter(|c| !is_hfs_ignorable(*c))
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+/// The directory name the store does not hand to callers. Compared after
+/// case folding, so `.PHUX-SHARE` is the same name on APFS.
+const RESERVED_DIR: &str = ".phux-share";
+/// Prefix of a temporary file created in the destination's parent.
+const TEMP_PREFIX: &str = ".phux-tmp-";
+
+/// One path inside a share. Containment is by component, not by string
+/// prefix: a grant on `a` covers `a/b` and does not cover `ab/x`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SharePath {
+    rel: RelPath,
+}
+
+impl SharePath {
+    /// Check `path` as a share-relative path.
+    ///
+    /// `.phux-share` is reserved after the same fold as [`is_dotgit`]:
+    /// ASCII case, HFS-ignorable code points removed, trailing dots and
+    /// spaces trimmed.
+    ///
+    /// # Errors
+    ///
+    /// [`PathError`] when [`relative`] would refuse it, when it contains a
+    /// control character, or when a component is a reserved name.
+    pub fn parse(path: &str) -> Result<Self, PathError> {
+        if path.chars().any(char::is_control) {
+            return Err(PathError::new("contains a control character"));
+        }
+        let rel = relative(path)?;
+        for component in rel.components() {
+            if reserved(component) {
+                return Err(PathError::new("uses a reserved name"));
+            }
+        }
+        Ok(Self { rel })
+    }
+
+    /// The checked relative path.
+    #[must_use]
+    pub const fn as_rel(&self) -> &RelPath {
+        &self.rel
+    }
+
+    /// The path text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        self.rel.as_str()
+    }
+
+    /// Whether `path` is strictly inside this directory grant.
+    ///
+    /// Components are compared after the same fold as [`is_dotgit`], so on
+    /// APFS a grant on `a` covers `A/b`. A grant on `a` does not cover
+    /// `ab/x`, and does not cover `a` itself.
+    #[must_use]
+    pub fn contains(&self, path: &Self) -> bool {
+        let grant: Vec<String> = self.rel.components().map(fold_component).collect();
+        let child: Vec<String> = path.rel.components().map(fold_component).collect();
+        child.len() > grant.len() && child[..grant.len()] == grant[..]
+    }
+}
+
+/// Both paths sit strictly inside `grant`. A move has to pass this for its
+/// source and its destination.
+#[must_use]
+pub fn both_contained(grant: &SharePath, source: &SharePath, destination: &SharePath) -> bool {
+    grant.contains(source) && grant.contains(destination)
+}
+
+fn reserved(component: &str) -> bool {
+    let folded = fold_component(component);
+    let trimmed = folded.trim_end_matches(['.', ' ']);
+    trimmed == RESERVED_DIR || trimmed.starts_with(TEMP_PREFIX)
+}
+
+/// Whether `path` may be a share's root directory.
+///
+/// Refuses the filesystem root, `home` itself, and any path with a `.git`
+/// component. `home` is the caller's home directory, when it knows one.
+///
+/// # Errors
+///
+/// [`PathError`] for a root that is not allowed.
+pub fn validate_share_root(path: &Path, home: Option<&Path>) -> Result<(), PathError> {
+    if !path.is_absolute() {
+        return Err(PathError::new("is not an absolute path"));
+    }
+    let mut normal = 0;
+    for component in path.components() {
+        match component {
+            Component::RootDir => {}
+            Component::Normal(name) => {
+                normal += 1;
+                let Some(name) = name.to_str() else {
+                    return Err(PathError::new("is not UTF-8"));
+                };
+                if name.chars().any(char::is_control) || is_dotgit(name) {
+                    return Err(PathError::new("is inside .git"));
+                }
+            }
+            _ => return Err(PathError::new("is not a plain absolute path")),
+        }
+    }
+    if normal == 0 {
+        return Err(PathError::new("is the filesystem root"));
+    }
+    if let Some(home) = home
+        && same_path(path, home)
+    {
+        return Err(PathError::new("is the home directory"));
+    }
+    Ok(())
+}
+
+fn same_path(left: &Path, right: &Path) -> bool {
+    let left = left.canonicalize().unwrap_or_else(|_| left.to_path_buf());
+    let right = right.canonicalize().unwrap_or_else(|_| right.to_path_buf());
+    left == right
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_spelling_of_dotgit_is_refused() {
+        for name in [
+            ".git",
+            ".GIT",
+            ".Git.",
+            ".git ",
+            ".git. .",
+            "git~1",
+            "GIT~1",
+            ".g\u{200c}it",
+            "\u{feff}.git",
+            ".gi\u{206f}t",
+        ] {
+            assert!(is_dotgit(name), "{name:?}");
+            assert!(relative(&format!("src/{name}/config")).is_err(), "{name:?}");
+        }
+        for name in [".github", ".gitignore", "git", ".gitx", "dotgit"] {
+            assert!(!is_dotgit(name), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn collapsed_forms_are_refused() {
+        for path in ["a//b", "a/./b", "a/", "./a", "a/../b", "/a", "", "a/b/"] {
+            assert!(relative(path).is_err(), "{path:?}");
+        }
+        assert_eq!(relative("src/main.rs").unwrap().as_str(), "src/main.rs");
+    }
+
+    #[test]
+    fn nul_and_overlong_paths_are_refused() {
+        assert!(relative("a/\0b").is_err());
+        let long = format!("a/{}", "b".repeat(MAX_PATH_BYTES));
+        assert!(long.len() > MAX_PATH_BYTES);
+        assert!(relative(&long).is_err());
+    }
+
+    #[test]
+    fn reserved_names_fold_case() {
+        for path in [
+            ".phux-share",
+            ".PHUX-SHARE",
+            "notes/.phux-share",
+            ".phux-tmp-1",
+            "dir/.PHUX-TMP-9",
+            "a/.phux-share.",
+            ".phux-\u{200c}share",
+            "\u{feff}.phux-share",
+            ".phux-share\u{206f}",
+            ".PHUX-\u{200c}SHARE",
+        ] {
+            assert!(SharePath::parse(path).is_err(), "{path}");
+        }
+        assert!(SharePath::parse("notes/today").is_ok());
+    }
+
+    #[test]
+    fn control_characters_are_refused() {
+        assert!(SharePath::parse("a/\nb").is_err());
+        assert!(SharePath::parse("a/\u{7f}b").is_err());
+    }
+
+    #[test]
+    fn a_grant_on_a_does_not_cover_ab() {
+        let grant = SharePath::parse("a").unwrap();
+        assert!(grant.contains(&SharePath::parse("a/b").unwrap()));
+        assert!(grant.contains(&SharePath::parse("A/B/c").unwrap()));
+        assert!(!grant.contains(&SharePath::parse("ab/x").unwrap()));
+        assert!(!grant.contains(&SharePath::parse("a").unwrap()));
+        assert!(!grant.contains(&SharePath::parse("b/a").unwrap()));
+    }
+
+    #[test]
+    fn a_move_must_contain_both_paths() {
+        let grant = SharePath::parse("notes").unwrap();
+        let source = SharePath::parse("notes/a").unwrap();
+        let inside = SharePath::parse("notes/b").unwrap();
+        let outside = SharePath::parse("other/b").unwrap();
+        assert!(both_contained(&grant, &source, &inside));
+        assert!(!both_contained(&grant, &source, &outside));
+    }
+
+    #[test]
+    fn the_root_home_and_dotgit_are_refused() {
+        assert!(validate_share_root(Path::new("/"), None).is_err());
+        assert!(validate_share_root(Path::new("/tmp/repo/.git/objects"), None).is_err());
+        assert!(validate_share_root(Path::new("relative"), None).is_err());
+        let home = Path::new("/home/example");
+        assert!(validate_share_root(home, Some(home)).is_err());
+        assert!(validate_share_root(Path::new("/home/example/shares/notes"), Some(home)).is_ok());
+    }
+}

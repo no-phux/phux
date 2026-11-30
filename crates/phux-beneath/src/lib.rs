@@ -1,16 +1,11 @@
-//! Paths that stay inside one directory.
+//! Open a [`RelPath`](phux_protocol::share::path::RelPath) from a directory
+//! descriptor, one component at a time, with `openat(O_NOFOLLOW)`.
 //!
-//! [`relative`] accepts only a non-empty slash-separated path of plain
-//! components. It refuses `..`, a leading `/`, `a//b`, `a/./b`, a trailing
-//! `/`, NUL, and any component that names `.git`. It does not rewrite the
-//! path into a normal form.
-//!
-//! The `fd` feature, on Unix, opens that path from a directory descriptor
-//! one component at a time with `openat(O_NOFOLLOW)`. That is the only
-//! walk: there is no `openat2` path. [`walk`] takes a [`RelPath`] that
-//! [`relative`] already checked.
+//! The lexical check lives in [`phux_protocol::share::path`]. This crate is
+//! the Unix walk and the atomic write. There is no `openat2` path. A
+//! non-Unix build has no operations.
 
-#![cfg_attr(not(feature = "fd"), forbid(unsafe_code))]
+#![cfg_attr(not(unix), forbid(unsafe_code))]
 #![deny(missing_docs)]
 #![allow(
     clippy::redundant_pub_crate,
@@ -18,17 +13,13 @@
 )]
 
 mod error;
-mod lexical;
-mod share_path;
 
-#[cfg(all(unix, feature = "fd"))]
+#[cfg(unix)]
 mod fd;
 
 pub use error::{Error, ErrorKind};
-pub use lexical::{MAX_PATH_BYTES, RelPath, is_dotgit, relative};
-pub use share_path::{SharePath, both_contained, validate_share_root};
 
-#[cfg(all(unix, feature = "fd"))]
+#[cfg(unix)]
 pub use fd::{
     Found, Written, list, open_dir, open_file, open_nofollow_absolute, read_link, walk, write_file,
 };

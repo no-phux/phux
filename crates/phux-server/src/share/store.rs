@@ -5,7 +5,8 @@ use std::io::Read;
 use std::os::fd::AsFd;
 use std::path::Path;
 
-use phux_beneath::{SharePath, walk, write_file};
+use phux_beneath::{walk, write_file};
+use phux_protocol::share::path::SharePath;
 use phux_protocol::share::{
     MAX_SHARE_DATA, MAX_SHARE_FILE, MAX_SHARE_LIST, ShareAnswer, ShareCode, ShareEntry,
     ShareRequest,

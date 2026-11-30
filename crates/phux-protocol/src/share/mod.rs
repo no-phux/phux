@@ -3,8 +3,9 @@
 //! One command carries a JSON [`ShareRequest`]. The server answers a JSON
 //! [`ShareAnswer`] in [`CommandValue::Json`](crate::wire::frame::CommandValue::Json).
 //! The bit is advertised only while `[share] enabled` is true. Paths are
-//! share-relative [`SharePath`](phux_beneath::SharePath)s.
+//! share-relative [`SharePath`](path::SharePath)s.
 
+pub mod path;
 mod request;
 
 pub use request::{
