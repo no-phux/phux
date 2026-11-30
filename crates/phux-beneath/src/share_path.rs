@@ -143,6 +143,11 @@ mod tests {
             ".phux-tmp-1",
             "dir/.PHUX-TMP-9",
             "a/.phux-share.",
+            // Same fold as `is_dotgit`: HFS-ignorable code points are dropped.
+            ".phux-\u{200c}share",
+            "\u{feff}.phux-share",
+            ".phux-share\u{206f}",
+            ".PHUX-\u{200c}SHARE",
         ] {
             assert!(SharePath::parse(path).is_err(), "{path}");
         }
