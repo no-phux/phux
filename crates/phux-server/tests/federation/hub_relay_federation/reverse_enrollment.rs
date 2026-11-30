@@ -194,8 +194,8 @@ fn a_listenerless_satellite_enrolls_dials_out_and_is_adopted() {
         let record = registry
             .lookup_satellite(&joined.credential)
             .expect("the hub recorded a satellite credential");
-        assert_eq!(record.satellite.as_deref(), Some("sat"));
-        assert!(record.scopes.is_empty(), "a satellite carries no ceiling");
+        assert_eq!(record.satellite(), Some("sat"));
+        assert!(record.scopes().is_empty(), "a satellite carries no ceiling");
         assert!(
             registry.lookup(&joined.credential).is_none(),
             "a satellite credential is never a terminal credential"

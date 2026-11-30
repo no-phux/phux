@@ -1,157 +1,13 @@
-//! `phux share`: folders the server keeps. On unless `[share] enabled` is
-//! false.
+//! Read, write, list, and remove files in a configured share.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_protocol::share::{MAX_SHARE_DATA, ShareAnswer, ShareCode, ShareRequest};
-use usage::{Args, Subcommands};
 
 use crate::commands::ctx;
 
-/// Read and write a named share on this server
-///
-/// Shares are on unless `[share] enabled` is false. `create` makes the
-/// directory and prints the config lines. It does not edit the config.
-#[derive(Debug, Args)]
-pub(crate) struct ShareArgs {
-    /// The share verb.
-    #[usage(subcommand)]
-    pub(crate) action: ShareAction,
-}
-
-#[derive(Debug, Subcommands)]
-pub(crate) enum ShareAction {
-    /// Make a share directory and print the config lines for it
-    Create {
-        /// Share name.
-        name: String,
-        /// Directory. `~` is your home. Not `/`, your home itself, or a
-        /// path inside `.git`.
-        #[usage(long)]
-        path: String,
-    },
-    /// List one directory in a share
-    Ls {
-        /// Share name.
-        name: String,
-        /// Directory inside the share. Empty lists the top.
-        #[usage(long, default = "")]
-        prefix: String,
-        #[usage(flatten)]
-        json: super::JsonOpt,
-    },
-    /// Print one file
-    Read {
-        /// Share name.
-        name: String,
-        /// Path inside the share.
-        path: String,
-        #[usage(flatten)]
-        json: super::JsonOpt,
-    },
-    /// Replace one file from a path or from stdin
-    Write {
-        /// Share name.
-        name: String,
-        /// Path inside the share.
-        path: String,
-        /// Read these bytes instead of stdin.
-        #[usage(long)]
-        from: Option<PathBuf>,
-        /// Refuse when the file already exists.
-        #[usage(long)]
-        if_absent: bool,
-        /// Return the first answer again when this write is repeated.
-        #[usage(long)]
-        idempotency_key: Option<String>,
-        #[usage(flatten)]
-        json: super::JsonOpt,
-    },
-    /// Remove one file
-    Rm {
-        /// Share name.
-        name: String,
-        /// Path inside the share.
-        path: String,
-        #[usage(flatten)]
-        json: super::JsonOpt,
-    },
-    /// Follow changes after a sequence number
-    Changes {
-        /// Share name.
-        name: String,
-        /// Return rows with a sequence greater than this.
-        #[usage(long, default = "0", default_value_t = 0)]
-        after: u64,
-        /// Seconds to wait for a row. At most 60. Zero returns what is
-        /// already there.
-        #[usage(long, default = "0", default_value_t = 0)]
-        wait: u64,
-        /// Most rows to return. At most 1000.
-        #[usage(long, default = "100", default_value_t = 100)]
-        limit: u32,
-        #[usage(flatten)]
-        json: super::JsonOpt,
-    },
-}
-
-/// Run `phux share`.
-pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
-    match args.action {
-        ShareAction::Create { name, path } => create(&name, &path),
-        ShareAction::Ls { name, prefix, json } => {
-            exchange(socket, json.json, &name, ShareRequest::Ls { prefix })
-        }
-        ShareAction::Read { name, path, json } => exchange(
-            socket,
-            json.json,
-            &name,
-            ShareRequest::Read {
-                path,
-                offset: 0,
-                max: u32::try_from(MAX_SHARE_DATA).unwrap_or(u32::MAX),
-            },
-        ),
-        ShareAction::Write {
-            name,
-            path,
-            from,
-            if_absent,
-            idempotency_key,
-            json,
-        } => write(
-            socket.as_ref(),
-            json.json,
-            &name,
-            &path,
-            from.as_deref(),
-            if_absent,
-            idempotency_key.as_deref(),
-        ),
-        ShareAction::Rm { name, path, json } => {
-            exchange(socket, json.json, &name, ShareRequest::Rm { path })
-        }
-        ShareAction::Changes {
-            name,
-            after,
-            wait,
-            limit,
-            json,
-        } => exchange(
-            socket,
-            json.json,
-            &name,
-            ShareRequest::Changes {
-                after,
-                wait_secs: wait,
-                limit,
-            },
-        ),
-    }
-}
-
-fn create(name: &str, path: &str) -> ExitCode {
+pub(super) fn create(name: &str, path: &str) -> ExitCode {
     if !phux_config::valid_share_name(name) {
         eprintln!("{name:?} is not a share name");
         return ExitCode::from(2);
@@ -179,7 +35,7 @@ fn create(name: &str, path: &str) -> ExitCode {
 ///
 /// The registry is only read. A full join's authority over `SHARE` is not
 /// decided here.
-fn access_line() -> String {
+pub(super) fn access_line() -> String {
     let joined = phux_config::loader::load().map_or_else(
         |_| Vec::new(),
         |config| {
@@ -194,7 +50,7 @@ fn access_line() -> String {
     format!("access: {}", access_names(&joined))
 }
 
-fn access_names(joined: &[String]) -> String {
+pub(super) fn access_names(joined: &[String]) -> String {
     let mut names = Vec::with_capacity(joined.len() + 2);
     names.push("owner".to_owned());
     names.push("local".to_owned());
@@ -202,7 +58,7 @@ fn access_names(joined: &[String]) -> String {
     names.join(", ")
 }
 
-fn write(
+pub(super) fn write(
     socket: Option<&PathBuf>,
     json: bool,
     name: &str,
@@ -264,7 +120,12 @@ fn read_input(from: Option<&std::path::Path>) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-fn exchange(socket: Option<PathBuf>, json: bool, name: &str, request: ShareRequest) -> ExitCode {
+pub(super) fn exchange(
+    socket: Option<PathBuf>,
+    json: bool,
+    name: &str,
+    request: ShareRequest,
+) -> ExitCode {
     ctx::run_local(socket, json, |ctx| {
         ctx.rt.block_on(async {
             let answer = phux_client::share::share(ctx.socket(), name, request)

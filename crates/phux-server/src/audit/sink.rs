@@ -119,7 +119,7 @@ pub fn refused(transport: Transport, source: std::net::IpAddr, reason: &str) {
 
 /// Active credentials per registry path, as last audited.
 static REGISTRIES: Mutex<
-    std::collections::BTreeMap<PathBuf, std::collections::BTreeMap<String, Vec<String>>>,
+    std::collections::BTreeMap<PathBuf, std::collections::BTreeMap<String, AuditedGrants>>,
 > = Mutex::new(std::collections::BTreeMap::new());
 
 /// Audit how a valid registry snapshot differs from the last one seen at
@@ -133,11 +133,23 @@ pub(crate) fn registry_loaded(path: &Path, registry: &crate::workload::WorkloadR
     if !enabled() {
         return;
     }
-    let now: std::collections::BTreeMap<String, Vec<String>> = registry
+    let now: std::collections::BTreeMap<String, AuditedGrants> = registry
         .credentials()
         .iter()
         .filter(|credential| credential.revoked_at.is_none())
-        .map(|credential| (credential.id.clone(), credential.scopes.clone()))
+        .map(|credential| {
+            (
+                credential.id.clone(),
+                AuditedGrants {
+                    scopes: credential.scopes().to_vec(),
+                    share: credential
+                        .share_scopes()
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect(),
+                },
+            )
+        })
         .collect();
     let before = REGISTRIES
         .lock()
@@ -154,7 +166,11 @@ pub(crate) fn registry_loaded(path: &Path, registry: &crate::workload::WorkloadR
                 .filter(|(id, _)| !now.contains_key(*id))
                 .map(|(id, scopes)| (Kind::CredentialRemoved, id, scopes)),
         );
-    for (kind, id, scopes) in changes {
+    for (kind, id, grants) in changes {
+        let mut detail = serde_json::json!({ "scopes": grants.scopes });
+        if !grants.share.is_empty() {
+            detail["share"] = serde_json::json!(grants.share);
+        }
         emit(
             kind,
             AuditActor::server(),
@@ -165,9 +181,17 @@ pub(crate) fn registry_loaded(path: &Path, registry: &crate::workload::WorkloadR
             },
             Some(id.clone()),
             Outcome::Allowed,
-            serde_json::json!({ "scopes": scopes }),
+            detail,
         );
     }
+}
+
+/// Terminal scopes and share grants last seen for one credential. The diff
+/// is by id; both are recorded so a share mint or revoke names its folder.
+#[derive(Clone, PartialEq, Eq)]
+struct AuditedGrants {
+    scopes: Vec<String>,
+    share: Vec<String>,
 }
 
 /// Shorthand for [`record`].

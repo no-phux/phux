@@ -33,6 +33,7 @@ pub(crate) fn verb_remote(command: &Command) -> Option<&str> {
         | Command::Detach(DetachArgs { remote, .. })
         | Command::Upload(UploadArgs { remote, .. })
         | Command::Download(DownloadArgs { remote, .. })
+        | Command::Cp(CpArgs { remote, .. })
         | Command::Credentials(CredentialsArgs {
             action: CredentialsAction::Serve { remote, .. } | CredentialsAction::Run { remote, .. },
         })
@@ -60,6 +61,7 @@ pub(crate) mod config;
 pub(crate) mod config_action;
 pub(crate) mod confirm;
 pub(crate) mod coord;
+pub(crate) mod cp;
 pub(crate) mod credentials;
 pub(crate) mod ctx;
 pub(crate) mod detach;
@@ -251,6 +253,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
             ProjectAction::Inspect { .. } => Some("project inspect"),
         },
         Command::Workload(..) => Some("workload"),
+        Command::Share(..) => Some("share"),
         Command::Completion(..) => Some("completion"),
         Command::Man(..) => Some("man"),
         Command::Mcp(..) => Some("mcp"),
