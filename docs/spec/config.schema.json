@@ -2075,7 +2075,7 @@
           "default": [
             "host"
           ],
-          "description": "Levels whose groups start folded; the group holding what you are\nlooking at, and the machine you are on, start open. A group you fold\nor open stays so. Default `[\"host\"]`: other machines start folded.",
+          "description": "Levels whose groups start folded; the group holding what you are\nlooking at starts open, and the machine you are on never folds. A\ngroup you fold or open stays so. Default `[\"host\"]`: other machines\nstart folded.",
           "items": {
             "$ref": "#/definitions/Level"
           },
@@ -2085,7 +2085,7 @@
           "default": [
             "host"
           ],
-          "description": "Levels whose groups start folded; the group holding what you are\nlooking at, and the machine you are on, start open. A group you fold\nor open stays so. Default `[\"host\"]`: other machines start folded.",
+          "description": "Levels whose groups start folded; the group holding what you are\nlooking at starts open, and the machine you are on never folds. A\ngroup you fold or open stays so. Default `[\"host\"]`: other machines\nstart folded.",
           "items": {
             "$ref": "#/definitions/Level"
           },

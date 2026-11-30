@@ -30,7 +30,8 @@ pub(super) fn host_header(
         .gap(s.s2)
         .radius(t.radius.sm)
         .items_center()
-        .focusable(true)
+        // In the arrows' list, which press what they reach: pointer only.
+        .focusable(false)
         .role("button")
         .expanded(open)
         .label(label.to_owned())

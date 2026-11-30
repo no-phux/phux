@@ -238,8 +238,9 @@ pub struct ViewSpec {
     /// `"attention"`.
     pub order: Order,
     /// Levels whose groups start folded; the group holding what you are
-    /// looking at, and the machine you are on, start open. A group you fold
-    /// or open stays so. Default `["host"]`: other machines start folded.
+    /// looking at starts open, and the machine you are on never folds. A
+    /// group you fold or open stays so. Default `["host"]`: other machines
+    /// start folded.
     pub fold: Vec<Level>,
     /// A session with one row draws as that row, its name beside it,
     /// instead of a header over one row. Default `true`.

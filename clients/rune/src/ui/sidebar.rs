@@ -29,6 +29,7 @@ mod actions;
 mod items;
 use items::Item;
 pub(crate) use items::focus_target;
+pub(crate) use outline::{Drawn, drawn};
 mod row;
 use row::{Member, Row, pane_row};
 mod chrome;
@@ -382,3 +383,5 @@ pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
 
 #[cfg(test)]
 pub(in crate::ui) mod tests;
+#[cfg(test)]
+mod views_tests;

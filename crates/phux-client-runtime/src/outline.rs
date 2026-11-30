@@ -344,11 +344,13 @@ impl Ctx<'_> {
                 Unit::Session(_) => None,
             })
             .collect();
-        // What you look at starts open, and so does the machine you are on.
-        let holds_selected = members.iter().any(|u| self.selected(*u))
-            || (level == Level::Host && host.is_some_and(|h| input.hosts[h].served));
-        let folded =
-            (input.folded)(&path).unwrap_or_else(|| spec.fold.contains(&level) && !holds_selected);
+        // What you look at starts open. A machine served over this window's
+        // connection never folds: this one draws no heading to reopen it by.
+        let served = level == Level::Host && host.is_some_and(|h| input.hosts[h].served);
+        let holds_selected = members.iter().any(|u| self.selected(*u));
+        let folded = !served
+            && (input.folded)(&path)
+                .unwrap_or_else(|| spec.fold.contains(&level) && !holds_selected);
         let merged = (level == Level::Session
             && spec.merge_single
             && members.len() == 1
@@ -479,8 +481,8 @@ fn add_empty_hosts(input: &Input<'_>, nodes: &mut Vec<Node>, kept: &dyn Fn(usize
         if drawn || !kept(index) {
             continue;
         }
-        let folded = (input.folded)(&path)
-            .unwrap_or_else(|| input.spec.fold.contains(&Level::Host) && !host.served);
+        let folded = !host.served
+            && (input.folded)(&path).unwrap_or_else(|| input.spec.fold.contains(&Level::Host));
         nodes.push(Node::Group(Group {
             level: Level::Host,
             path,

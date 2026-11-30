@@ -446,6 +446,7 @@ impl Desk {
         self.replace_connection(super::link::Replacement::Machine);
         self.launch.session = session;
         self.machines.current = machine;
+        self.want_glances();
         self.close_machines();
         self.dial();
     }

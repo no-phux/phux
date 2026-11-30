@@ -117,7 +117,9 @@ impl Painter<'_, '_> {
             .items_center()
             .radius(t.radius.sm)
             .role("button")
-            .focusable(true)
+            // The list's arrows press what they reach: a heading they
+            // passed would fold, so headings take the pointer only.
+            .focusable(false)
             .expanded(!folded)
             .label(group.label.clone())
             .help(if folded { "Show" } else { "Hide" })
@@ -163,20 +165,18 @@ impl Painter<'_, '_> {
                 machine,
                 glance,
                 dial,
-            } => vec![hosts::glance_row(
-                machine.clone(),
-                &host.name,
-                glance,
-                *dial,
-                t,
-            )],
+            } => vec![
+                // Out of the arrows' reach: one passing it would move the
+                // window to that machine.
+                hosts::glance_row(machine.clone(), &host.name, glance, *dial, t).focusable(false),
+            ],
             Source::Satellite => {
                 let name = format!("{} · {}", host.name, session.name);
                 let header = Header {
                     id: u32::MAX - u32::try_from(index).unwrap_or(0),
                     name: &name,
                     key: None,
-                    current: false,
+                    current: self.shows_any_of(index),
                     counts: Counts::default(),
                     count: group.map_or(0, |g| g.leaves),
                     host: Some((host.name.as_str(), host_color::entry(&host.name).0)),
@@ -221,7 +221,8 @@ impl Painter<'_, '_> {
                         && dropping == descriptor.key.map(crate::desk::Grab::Session),
                     fold: group.map(|g| (g.path.clone(), g.folded)),
                 };
-                if let Some(merged) = group.and_then(|g| g.merged) {
+                let merged = group.and_then(|g| g.merged);
+                if let Some(merged) = merged.filter(|l| !self.split(*l)) {
                     return vec![self.leaf(merged, Some(&header))];
                 }
                 let mut out = vec![memo(
@@ -229,8 +230,12 @@ impl Painter<'_, '_> {
                     (&header, t.version),
                     || session_header(&header, t),
                 )];
-                if let Some(group) = group {
-                    self.nodes(&group.children, &mut out);
+                // A split tab keeps its session's header over its row: the
+                // row has no room for the session's name, close and fold.
+                match (group, merged) {
+                    (Some(group), Some(split)) if !group.folded => out.push(self.leaf(split, None)),
+                    (Some(group), _) => self.nodes(&group.children, &mut out),
+                    (None, _) => {}
                 }
                 out
             }
@@ -311,6 +316,22 @@ impl Painter<'_, '_> {
                 })
             }
         }
+    }
+
+    /// Whether row `leaf` is a tab of more than one pane.
+    fn split(&self, leaf: usize) -> bool {
+        matches!(&self.model.units[leaf], Unit::Local(item) if item.members.len() > 1)
+    }
+
+    /// Whether the window shows one of `session`'s rows.
+    fn shows_any_of(&self, session: usize) -> bool {
+        let shown = self.desk.connection.shown.as_ref().map(|s| &s.resource);
+        self.siblings(session)
+            .into_iter()
+            .any(|leaf| match &self.model.units[leaf] {
+                Unit::Satellite { id, .. } => Some(*id) == shown,
+                Unit::Local(item) => item.members.iter().any(|m| Some(&m.id) == shown),
+            })
     }
 
     /// The leaves of `session`, for telling same-named rows apart.

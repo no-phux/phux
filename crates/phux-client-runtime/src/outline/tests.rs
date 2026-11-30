@@ -251,6 +251,17 @@ fn projects_follow_the_project_rule() {
     assert_eq!(got[2].0.as_ref().map(|p| p.key.as_str()), Some("p1"));
 }
 
+/// This machine draws no heading to reopen it by, so a fold stored for
+/// its name (from when it was another window's remote) never hides it.
+#[test]
+fn a_served_machine_ignores_a_stored_fold() {
+    let w = world();
+    let folded = |path: &str| (path == "host:here").then_some(true);
+    let nodes = run(&w, &ViewSpec::default(), &folded);
+    assert!(!group(&nodes[0]).folded);
+    assert!(!group(&nodes[0]).children.is_empty());
+}
+
 #[test]
 fn a_machine_with_nothing_listed_still_has_a_group_to_open() {
     let mut w = world();

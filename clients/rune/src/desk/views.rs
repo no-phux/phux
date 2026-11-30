@@ -6,9 +6,9 @@
 //! its prefs (by view, so each view remembers its own).
 
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
-use phux_client_runtime::outline::{HostScope, Level, ViewSpec};
+use phux_client_runtime::outline::{HostScope, Level, Show, ViewSpec};
 use phux_config_core::views::SidebarViews;
 use rune::Tx;
 
@@ -19,7 +19,9 @@ use crate::machines::LOCAL;
 const PICKED: &str = "sidebar_view";
 /// The prefs key holding fold choices, `view|path` to folded.
 const FOLDS: &str = "sidebar_folds";
-/// How often config.toml's stamp is looked at, in seconds.
+/// The least time between looks at config.toml's stamp, in seconds. It is
+/// looked at only as the window wakes for something else (a key, the
+/// pointer, focus, output), so an idle window stays asleep.
 const RECHECK: f64 = 1.5;
 
 pub struct Views {
@@ -138,11 +140,13 @@ impl Desk {
 
     /// The machines whose sessions the view would show, so they are listed:
     /// each other machine whose group is open, or every one when the view
-    /// does not nest by machine.
-    pub(super) fn want_glances(&mut self) {
+    /// does not lead with machines. A view that shows only active rows never
+    /// shows a listing, which has none.
+    pub(crate) fn want_glances(&mut self) {
         let spec = &self.views.spec;
         let mut wanted = HashSet::new();
-        if spec.hosts == HostScope::All {
+        let leads_with_hosts = spec.group.first() == Some(&Level::Host);
+        if spec.hosts == HostScope::All && spec.show == Show::All {
             let current = self.machines.current.clone();
             let others = current.iter().map(|_| None).chain(
                 (self.machines.hosts.iter())
@@ -151,7 +155,7 @@ impl Desk {
             );
             for host in others {
                 let label = host.as_deref().unwrap_or(LOCAL);
-                let open = !spec.groups_by(Level::Host)
+                let open = !leads_with_hosts
                     || !self
                         .views
                         .fold(&format!("host:{label}"))
@@ -171,11 +175,9 @@ impl Desk {
             return false;
         }
         if self.clock - self.views.checked < RECHECK {
-            tx.wake_after(Duration::from_secs_f64(RECHECK));
             return false;
         }
         self.views.checked = self.clock;
-        tx.wake_after(Duration::from_secs_f64(RECHECK));
         let now = stamp();
         if now == self.views.stamp {
             return false;

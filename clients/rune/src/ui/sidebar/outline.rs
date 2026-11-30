@@ -12,8 +12,10 @@ use rune::{El, col, row};
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
 
+mod drawn;
 mod model;
 mod paint;
+pub(crate) use drawn::{Drawn, drawn};
 pub(super) use model::Model;
 pub(super) use paint::Painter;
 
