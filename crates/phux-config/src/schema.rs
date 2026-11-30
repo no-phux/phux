@@ -84,7 +84,8 @@ pub struct Config {
     pub restore: RestoreCfg,
     /// `[forward]`: what `phux forward` may reach from this server.
     pub forward: ForwardCfg,
-    /// `[share]`: named folders this server serves. Off unless `enabled`.
+    /// `[share]`: named folders this server serves. On unless `enabled` is
+    /// false.
     pub share: ShareCfg,
 }
 

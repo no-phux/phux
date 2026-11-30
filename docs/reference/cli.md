@@ -7652,8 +7652,8 @@ Global flags:
 ```text
 Read and write a named share on this server
 
-Shares are off until `[share] enabled` is true. `create` only makes the
-directory and prints the config lines; it does not turn the switch on.
+Shares are on unless `[share] enabled` is false. `create` makes the directory
+and prints the config lines. It does not edit the config.
 
 Usage: phux share <SUBCOMMAND>
 

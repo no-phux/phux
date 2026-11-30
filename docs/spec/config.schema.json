@@ -1547,11 +1547,11 @@
     },
     "ShareCfg": {
       "additionalProperties": false,
-      "description": "`[share]`: one switch and the folders it serves (`docs/share.md`).\n\nOff by default. While it is off the server does not advertise `SHARE`\nand answers the command `UNAVAILABLE`.",
+      "description": "`[share]`: one switch and the folders it serves (`docs/share.md`).\n\nOn by default, so the server advertises `SHARE`. `enabled = false`\nclears that advertisement and answers the command `UNAVAILABLE`.",
       "properties": {
         "enabled": {
-          "default": false,
-          "description": "Serve `phux share`. Off, nothing is advertised and every `SHARE`\ncommand is `UNAVAILABLE`.",
+          "default": true,
+          "description": "Serve `phux share`. On, the server advertises `SHARE`. Off, nothing\nis advertised and every `SHARE` command is `UNAVAILABLE`.",
           "type": "boolean"
         },
         "entries": {
@@ -1582,7 +1582,7 @@
           "type": "string"
         },
         "path": {
-          "description": "The directory. `~` is this user's home. The home directory itself,\n`/`, and anything inside a `.git` directory are refused.",
+          "description": "The directory. `~` is this user's home. The home directory and its\nparents, `/`, system directories, and anything inside a `.git`\ndirectory are refused.",
           "type": "string"
         }
       },
@@ -2358,10 +2358,10 @@
         }
       ],
       "default": {
-        "enabled": false,
+        "enabled": true,
         "entries": []
       },
-      "description": "`[share]`: named folders this server serves. Off unless `enabled`."
+      "description": "`[share]`: named folders this server serves. On unless `enabled` is\nfalse."
     },
     "sidebar": {
       "allOf": [

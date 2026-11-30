@@ -1,6 +1,6 @@
 //! Named folders the server serves (`docs/share.md`).
 //!
-//! Off unless `[share] enabled` is true. A `SHARE` command then reads,
+//! On unless `[share] enabled` is false. A `SHARE` command then reads,
 //! writes, lists, or removes a file in one configured folder. The folder
 //! is a directory the server holds open, and `<state>/share/<name>.db`
 //! records each file's revision.
@@ -32,6 +32,20 @@ pub fn handle(
             ErrorCode::Unavailable,
             "share is off: set [share] enabled = true",
         );
+    }
+    // No configured folder: expose nothing, and do not create a store.
+    if entries.is_empty() {
+        return match request {
+            ShareRequest::Ls { prefix } => json(&ShareAnswer::Ls {
+                prefix,
+                entries: Vec::new(),
+            }),
+            ShareRequest::Read { .. } | ShareRequest::Write { .. } | ShareRequest::Rm { .. } => {
+                json(&ShareAnswer::Error {
+                    code: ShareCode::NotFound,
+                })
+            }
+        };
     }
     let Some(entry) = entries.iter().find(|entry| entry.name == name) else {
         return json(&ShareAnswer::Error {
@@ -132,6 +146,67 @@ mod tests {
             std::fs::read(root.join("note")).unwrap(),
             b"old",
             "a chunk that is not the end must not replace the file"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_hub_with_no_entries_exposes_nothing_and_writes_nothing() {
+        let dir = std::env::temp_dir().join(format!(
+            "phux-share-empty-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = dir.join("state");
+        let ls = handle(
+            true,
+            &[],
+            &state,
+            "notes",
+            ShareRequest::Ls {
+                prefix: String::new(),
+            },
+        );
+        let CommandResult::OkWith(phux_protocol::wire::frame::CommandValue::Json(text)) = ls else {
+            panic!("{ls:?}");
+        };
+        let answer: phux_protocol::share::ShareAnswer = serde_json::from_str(&text).unwrap();
+        assert!(matches!(
+            answer,
+            phux_protocol::share::ShareAnswer::Ls { entries, .. } if entries.is_empty()
+        ));
+        for request in [
+            ShareRequest::Read {
+                path: "note".to_owned(),
+                offset: 0,
+                max: 1,
+            },
+            ShareRequest::Write {
+                path: "note".to_owned(),
+                if_absent: false,
+                idempotency_key: None,
+                offset: 0,
+                data: b"x".to_vec(),
+                end: true,
+            },
+            ShareRequest::Rm {
+                path: "note".to_owned(),
+            },
+        ] {
+            let result = handle(true, &[], &state, "notes", request);
+            let CommandResult::OkWith(phux_protocol::wire::frame::CommandValue::Json(text)) =
+                result
+            else {
+                panic!("{result:?}");
+            };
+            assert!(text.contains("not_found"), "{text}");
+        }
+        assert!(
+            !state.join("share").exists(),
+            "an empty hub must not create a store directory or a database"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
