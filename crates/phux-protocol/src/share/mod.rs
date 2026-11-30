@@ -9,7 +9,8 @@ pub mod path;
 mod request;
 
 pub use request::{
-    MAX_SHARE_DATA, MAX_SHARE_FILE, MAX_SHARE_LIST, MAX_SHARE_REQUEST_BYTES, ShareAnswer,
+    DEFAULT_SHARE_CHANGES, MAX_SHARE_CHANGES, MAX_SHARE_DATA, MAX_SHARE_FILE, MAX_SHARE_LIST,
+    MAX_SHARE_REQUEST_BYTES, MAX_SHARE_WAIT_SECS, ShareAnswer, ShareChange, ShareChangeOp,
     ShareCode, ShareEntry, ShareRequest,
 };
 
@@ -65,5 +66,20 @@ mod tests {
         let bytes = serde_json::to_vec(&answer).expect("answer");
         let text = String::from_utf8(bytes).expect("utf-8");
         assert!(text.contains("not_found"), "{text}");
+    }
+
+    #[test]
+    fn a_change_feed_request_round_trips() {
+        let request = ShareRequest::Changes {
+            after: 4,
+            wait_secs: 60,
+            limit: 10,
+        };
+        let back = decode_request(&encode_request(&request)).expect("round trip");
+        assert_eq!(back, request);
+        let answer = ShareAnswer::CursorExpired { oldest: 9 };
+        let text = serde_json::to_string(&answer).expect("answer");
+        assert!(text.contains("cursor_expired"), "{text}");
+        assert!(text.contains("\"oldest\":9"), "{text}");
     }
 }

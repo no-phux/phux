@@ -7658,14 +7658,42 @@ directory and prints the config lines; it does not turn the switch on.
 Usage: phux share <SUBCOMMAND>
 
 Commands:
-  create  Make a share directory and print the config lines for it.
-  ls      List one directory in a share.
-  read    Print one file.
-  rm      Remove one file.
-  write   Replace one file from a path or from stdin.
-  help    Print this message or the help of the given subcommand(s)
+  changes  Follow changes after a sequence number.
+  create   Make a share directory and print the config lines for it.
+  ls       List one directory in a share.
+  read     Print one file.
+  rm       Remove one file.
+  write    Replace one file from a path or from stdin.
+  help     Print this message or the help of the given subcommand(s)
 
 Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share changes`
+
+```text
+Follow changes after a sequence number.
+
+Usage: phux share changes [FLAGS] <NAME>
+
+Arguments:
+  <NAME>  Share name.
+
+Flags:
+      --after <AFTER>  Return rows with a sequence greater than this.
+                       (default: 0)
+      --wait <WAIT>    Seconds to wait for a row. At most 60. Zero returns what
+                       is already there.
+                       (default: 0)
+      --limit <LIMIT>  Most rows to return. At most 1000.
+                       (default: 100)
+      --json           Emit stable, versioned JSON on stdout instead of the
+                       human view. On failure, stdout stays empty and stderr
+                       carries one JSON error object.
   -h, --help           Print help
 
 Global flags:

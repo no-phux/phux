@@ -76,6 +76,23 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
+    /// Follow changes after a sequence number.
+    Changes {
+        /// Share name.
+        name: String,
+        /// Return rows with a sequence greater than this.
+        #[usage(long, default = "0", default_value_t = 0)]
+        after: u64,
+        /// Seconds to wait for a row. At most 60. Zero returns what is
+        /// already there.
+        #[usage(long, default = "0", default_value_t = 0)]
+        wait: u64,
+        /// Most rows to return. At most 1000.
+        #[usage(long, default = "100", default_value_t = 100)]
+        limit: u32,
+        #[usage(flatten)]
+        json: super::JsonOpt,
+    },
 }
 
 /// Run `phux share`.
@@ -114,6 +131,22 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
         ShareAction::Rm { name, path, json } => {
             exchange(socket, json.json, &name, ShareRequest::Rm { path })
         }
+        ShareAction::Changes {
+            name,
+            after,
+            wait,
+            limit,
+            json,
+        } => exchange(
+            socket,
+            json.json,
+            &name,
+            ShareRequest::Changes {
+                after,
+                wait_secs: wait,
+                limit,
+            },
+        ),
     }
 }
 
@@ -214,7 +247,10 @@ fn exchange(socket: Option<PathBuf>, json: bool, name: &str, request: ShareReque
 }
 
 fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
-    let failed = matches!(answer, ShareAnswer::Error { .. });
+    let failed = matches!(
+        answer,
+        ShareAnswer::Error { .. } | ShareAnswer::CursorExpired { .. }
+    );
     if json {
         if let Ok(text) = serde_json::to_string(answer) {
             outln!("{text}");
@@ -238,6 +274,14 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                 }
             }
             ShareAnswer::Removed { path, .. } => outln!("removed {path}"),
+            ShareAnswer::Changes { changes } => {
+                for change in changes {
+                    outln!("{} {} {}", change.seq, change.op.as_str(), change.path);
+                }
+            }
+            ShareAnswer::CursorExpired { oldest } => {
+                eprintln!("cursor expired; the oldest sequence still held is {oldest}");
+            }
             ShareAnswer::Error { code } => eprintln!("{}", code_text(*code)),
         }
     }

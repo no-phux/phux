@@ -15,10 +15,12 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 use super::db;
+use super::journal;
 
 pub(super) struct ShareStore {
     root: std::os::fd::OwnedFd,
     db: Connection,
+    actor: String,
 }
 
 impl ShareStore {
@@ -26,10 +28,20 @@ impl ShareStore {
         std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
         let root = phux_beneath::open_nofollow_absolute(root).map_err(|error| error.to_string())?;
         let db = db::open(database)?;
-        Ok(Self { root, db })
+        journal::migrate(&db)?;
+        Ok(Self {
+            root,
+            db,
+            actor: String::new(),
+        })
     }
 
-    pub(super) fn perform(&self, request: ShareRequest) -> ShareAnswer {
+    /// Credential id recorded on journal rows this store writes.
+    pub(super) fn set_actor(&mut self, actor: &str) {
+        actor.clone_into(&mut self.actor);
+    }
+
+    pub(super) fn perform(&mut self, request: ShareRequest) -> ShareAnswer {
         match request {
             ShareRequest::Read { path, offset, max } => self.read(&path, offset, max),
             ShareRequest::Write {
@@ -49,7 +61,20 @@ impl ShareStore {
             ),
             ShareRequest::Ls { prefix } => self.ls(&prefix),
             ShareRequest::Rm { path } => self.remove(&path),
+            ShareRequest::Changes { after, limit, .. } => self
+                .poll_changes(after, limit)
+                .unwrap_or_else(|_| db::error(ShareCode::Forbidden)),
         }
+    }
+
+    /// Journal rows after `after`, without waiting.
+    pub(super) fn poll_changes(&mut self, after: u64, limit: u32) -> Result<ShareAnswer, String> {
+        journal::poll(&mut self.db, after, limit)
+    }
+
+    /// Look for files changed outside phux.
+    pub(super) fn scan(&mut self) -> Result<(), String> {
+        super::scan::run(self.root.as_fd(), &mut self.db)
     }
 
     fn read(&self, path: &str, offset: u64, max: u32) -> ShareAnswer {
@@ -91,7 +116,7 @@ impl ShareStore {
     }
 
     fn write(
-        &self,
+        &mut self,
         path: &str,
         if_absent: bool,
         key: Option<&str>,
@@ -145,23 +170,18 @@ impl ShareStore {
             }
         };
         let sha256 = hex::encode(Sha256::digest(&bytes));
-        let previous = db::file(&self.db, path.as_str()).ok().flatten();
-        let rev = previous.map_or(1, |row| row.rev.saturating_add(1));
-        if db::upsert_file(
-            &self.db,
+        let actor = self.actor.clone();
+        let Ok((rev, seq)) = journal::published(
+            &mut self.db,
             path.as_str(),
-            rev,
             &sha256,
             written.size,
             written.mtime,
             written.ino,
-        )
-        .is_err()
-        {
+            &actor,
+        ) else {
             return db::error(ShareCode::Forbidden);
-        }
-        let _ = db::clear_staged(&self.db, path.as_str());
-        let seq = db::bump(&self.db).unwrap_or(0);
+        };
         let answer = ShareAnswer::Write {
             rev,
             sha256,
@@ -220,7 +240,7 @@ impl ShareStore {
         }
     }
 
-    fn remove(&self, path: &str) -> ShareAnswer {
+    fn remove(&mut self, path: &str) -> ShareAnswer {
         let Ok(path) = share_path(path) else {
             return db::error(ShareCode::InvalidPath);
         };
@@ -237,9 +257,10 @@ impl ShareStore {
         if unlink(&parent, path.as_rel().file_name()).is_err() {
             return db::error(ShareCode::NotFound);
         }
-        let _ = db::delete_file(&self.db, path.as_str());
-        let _ = db::clear_staged(&self.db, path.as_str());
-        let seq = db::bump(&self.db).unwrap_or(0);
+        let actor = self.actor.clone();
+        let Ok(seq) = journal::removed(&mut self.db, path.as_str(), &actor) else {
+            return db::error(ShareCode::Forbidden);
+        };
         ShareAnswer::Removed {
             path: path.as_str().to_owned(),
             seq,

@@ -154,6 +154,16 @@ pub(in crate::runtime) fn route(command: &Command, input_lane: Option<&InputLane
     if input_lane.is_some() && InputLane::rides(command) {
         return Route::InputLane;
     }
+    // A change feed can wait up to a minute. It must not stall the
+    // connection's other commands, and dropping the connection abandons it.
+    if let Command::Share {
+        request: phux_protocol::share::ShareRequest::Changes { wait_secs, .. },
+        ..
+    } = command
+        && *wait_secs > 0
+    {
+        return Route::Detached;
+    }
     // A copy or paste waits on the producer's clipboard, and a mirror
     // start for its surface; nothing else on the connection should wait.
     if matches!(
@@ -440,3 +450,32 @@ async fn run_handler(
 
 #[cfg(test)]
 mod input_receipt_capacity_tests;
+
+#[cfg(test)]
+mod route_tests {
+    use super::{Route, route};
+    use phux_protocol::share::ShareRequest;
+    use phux_protocol::wire::frame::Command;
+
+    #[test]
+    fn a_waiting_change_feed_leaves_the_connection_free() {
+        let waiting = Command::Share {
+            name: "notes".to_owned(),
+            request: ShareRequest::Changes {
+                after: 0,
+                wait_secs: 60,
+                limit: 10,
+            },
+        };
+        assert_eq!(route(&waiting, None), Route::Detached);
+        let immediate = Command::Share {
+            name: "notes".to_owned(),
+            request: ShareRequest::Changes {
+                after: 0,
+                wait_secs: 0,
+                limit: 10,
+            },
+        };
+        assert_eq!(route(&immediate, None), Route::Handler);
+    }
+}

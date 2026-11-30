@@ -10,6 +10,12 @@ pub const MAX_SHARE_FILE: u64 = 8 * 1024 * 1024;
 pub const MAX_SHARE_REQUEST_BYTES: usize = 1024 * 1024;
 /// Most directory entries one `ls` returns.
 pub const MAX_SHARE_LIST: usize = 5000;
+/// Most change-feed rows one request returns.
+pub const MAX_SHARE_CHANGES: u32 = 1000;
+/// Longest a change-feed request waits, in seconds.
+pub const MAX_SHARE_WAIT_SECS: u64 = 60;
+/// Rows returned when a change-feed request omits `limit`.
+pub const DEFAULT_SHARE_CHANGES: u32 = 100;
 
 /// One share operation. `end` defaults to true, so a write that omits it
 /// publishes. A write with `end: false` only appends to the staged bytes.
@@ -57,6 +63,28 @@ pub enum ShareRequest {
         /// Share-relative path.
         path: String,
     },
+    /// Changes with `seq` greater than `after`.
+    ///
+    /// The server answers as soon as such a row exists, or with an empty
+    /// list when `wait_secs` elapses. `wait_secs` above
+    /// [`MAX_SHARE_WAIT_SECS`] is treated as that cap. `limit` above
+    /// [`MAX_SHARE_CHANGES`] is treated as that cap. Zero `limit` returns
+    /// no rows; an omitted `limit` is [`DEFAULT_SHARE_CHANGES`].
+    Changes {
+        /// Return rows whose sequence is greater than this.
+        #[serde(default)]
+        after: u64,
+        /// Seconds to wait for a row. Zero returns what is already there.
+        #[serde(default)]
+        wait_secs: u64,
+        /// Most rows to return.
+        #[serde(default = "default_change_limit")]
+        limit: u32,
+    },
+}
+
+const fn default_change_limit() -> u32 {
+    DEFAULT_SHARE_CHANGES
 }
 
 const fn published() -> bool {
@@ -120,11 +148,93 @@ pub enum ShareAnswer {
         /// The share's sequence after the removal.
         seq: u64,
     },
+    /// Rows newer than the caller's cursor, oldest first.
+    Changes {
+        /// The rows. Empty when the wait elapsed with nothing new.
+        changes: Vec<ShareChange>,
+    },
+    /// `after` is older than the rows still kept. List the share again,
+    /// then continue from `oldest`.
+    CursorExpired {
+        /// The smallest sequence still in the journal, or the share's
+        /// current sequence when the journal is empty.
+        oldest: u64,
+    },
     /// The operation did not happen.
     Error {
         /// Why.
         code: ShareCode,
     },
+}
+
+/// One journal row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareChange {
+    /// Sequence of this change. The next request passes it as `after`.
+    pub seq: u64,
+    /// Share-relative path.
+    pub path: String,
+    /// What happened.
+    pub op: ShareChangeOp,
+    /// File revision after the change. Zero when a removal had none.
+    pub rev: u64,
+    /// Hex SHA-256 of the file after the change. Empty when it was removed
+    /// or the bytes were not hashed.
+    pub sha256: String,
+    /// Byte size after the change. Zero when it was removed.
+    pub size: u64,
+    /// Credential id of the caller that did it. Empty for the owner on the
+    /// local socket, and for a change the scanner noticed.
+    pub actor_credential: String,
+    /// Unix time in milliseconds.
+    pub ts: i64,
+}
+
+/// What a journal row records.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareChangeOp {
+    /// The path was not in the share's file table.
+    Create,
+    /// A publish replaced a file the share was already tracking.
+    Write,
+    /// A later edit. This slice does not emit it.
+    Edit,
+    /// A removal through the share.
+    Rm,
+    /// A move. This slice does not emit it.
+    Mv,
+    /// A file changed outside phux. The scanner noticed it.
+    External,
+}
+
+impl ShareChangeOp {
+    /// The journal's spelling of this op.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Create => "create",
+            Self::Write => "write",
+            Self::Edit => "edit",
+            Self::Rm => "rm",
+            Self::Mv => "mv",
+            Self::External => "external",
+        }
+    }
+
+    /// Parse a journal spelling. Anything else is refused.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "create" => Some(Self::Create),
+            "write" => Some(Self::Write),
+            "edit" => Some(Self::Edit),
+            "rm" => Some(Self::Rm),
+            "mv" => Some(Self::Mv),
+            "external" => Some(Self::External),
+            _ => None,
+        }
+    }
 }
 
 /// Why a share operation was refused. `stale_revision` is reserved for a

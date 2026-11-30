@@ -11,6 +11,10 @@ pub(super) fn open(path: &Path) -> Result<Connection, String> {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let conn = Connection::open(path).map_err(|error| error.to_string())?;
+    // Writers and the change feed share this file. WAL lets a poll read
+    // while a publish commits, and the busy timeout waits out that lock.
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
+    let _ = conn.query_row("PRAGMA journal_mode=WAL", [], |row| row.get::<_, String>(0));
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS meta (seq INTEGER NOT NULL);
          INSERT INTO meta (seq) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM meta);

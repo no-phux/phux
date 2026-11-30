@@ -29,7 +29,7 @@ be `/`, your home directory itself, or any path with a `.git` component
 `phux share create notes --path ~/phux-shares/notes` creates the directory
 and prints those lines. It does not set `enabled`. Add the lines to
 `config.toml` and start the server again. While `enabled` is false, `ls`,
-`read`, `write`, and `rm` do not run.
+`read`, `write`, `rm`, and `changes` do not run.
 
 ## Paths
 
@@ -76,12 +76,45 @@ continues at `offset`. `end` defaults to true.
 Each published file has a revision. The share has one sequence number in
 `<state>/share/<name>.db`, increased on each publish and each removal.
 The database tables are `files` (path, revision, sha256, size, mtime,
-inode), `meta` (the sequence), plus `staging` for a write that has not
-been published and `idem` for an idempotency key. A repeated write with
-the same `--idempotency-key` returns the first answer.
+inode), `meta` (the sequence), `changes` (the journal below), plus
+`staging` for a write that has not been published and `idem` for an
+idempotency key. A repeated write with the same `--idempotency-key`
+returns the first answer and does not append another journal row.
 
 There is no compare-and-swap in this version. The error `stale_revision`
 is reserved and is not returned yet.
+
+## Change feed
+
+`phux share changes notes --after 0 --wait 60` returns journal rows whose
+sequence is greater than `--after`. It answers as soon as one exists, or
+with an empty list when `--wait` elapses. `--wait` is at most 60 seconds.
+`--limit` is at most 1000 rows; the default is 100. `--json` prints the
+answer. The next call passes the last row's `seq` as `--after`.
+
+A row is `seq`, `path`, `op`, `rev`, `sha256`, `size`, `actor_credential`,
+and `ts`. `ts` is Unix time in milliseconds. `op` is `create` (the path
+was not tracked yet), `write` (a publish replaced a tracked file), `rm`
+(a removal through phux), or `external` (the scanner noticed a change).
+`edit` and `mv` are reserved and this version does not emit them.
+`actor_credential` is the caller's credential id. It is empty for the
+owner on the local socket, and empty for a row the scanner appended.
+
+The server keeps a row for 7 days or among the newest 100,000 rows,
+whichever set is smaller. A cursor older than that is
+`cursor_expired`, with `oldest` set to the smallest sequence still held
+(or the share's current sequence when the journal is empty). List the
+share again, then continue from `oldest`.
+
+Every 30 seconds the server walks the share and compares each file with
+the table. A tracked file whose bytes changed, a file that appears after
+the first walk, and a tracked file that disappeared are `external`. The
+first complete walk records files phux did not write and does not journal
+them. The walk does not follow a symlink. `.git` and `.phux-share` are
+not reported. A path in the feed is a share-relative path; a row that is
+not one is dropped. A credential that cannot call `SHARE` gets no rows.
+
+Dropping the connection abandons a wait. The wait does not remove rows.
 
 ## Older builds
 
