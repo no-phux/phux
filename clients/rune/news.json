@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-11-30",
+    "title": "Config-driven sidebar views and first-class labs",
+    "body": "In Rune 0.1.72."
+  },
+  {
+    "date": "2026-11-30",
     "title": "Keep phone actions readable at large text",
     "body": "In Rune 0.1.71."
   },
