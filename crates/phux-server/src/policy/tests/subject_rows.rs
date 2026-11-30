@@ -406,6 +406,12 @@ fn rows(world: &mut World) -> Vec<Row> {
             }),
             "input",
         ),
+        denied(command(Command::Share {
+            name: "notes".to_owned(),
+            request: phux_protocol::share::ShareRequest::Ls {
+                prefix: String::new(),
+            },
+        })),
         on_global(
             command(Command::ServiceHttpRead {
                 exchange: 1,

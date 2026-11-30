@@ -273,3 +273,20 @@ fn metadata_scopes_resolve_to_their_subjects() {
         &set(Scope::Global, "phux.session.name/v1", b"a\0b")
     ));
 }
+
+#[test]
+fn a_terminal_credential_with_global_input_does_not_get_share() {
+    let world = world();
+    let share = command(Command::Share {
+        name: "notes".to_owned(),
+        request: phux_protocol::share::ShareRequest::Ls {
+            prefix: String::new(),
+        },
+    });
+    assert!(
+        !admits(&world, &scoped(&["input@global"]), &share),
+        "INPUT on Global does not reach SHARE"
+    );
+    assert!(!admits(&world, &scoped(&["*@global"]), &share));
+    assert!(!admits(&world, &scoped(&["input@terminal:1"]), &share));
+}

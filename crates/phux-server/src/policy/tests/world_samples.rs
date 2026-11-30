@@ -473,6 +473,12 @@ fn samples(world: &World, agent: &WireResourceId) -> Vec<FrameKind> {
             offset: 0,
             max_bytes: 1,
         }),
+        command(Command::Share {
+            name: "notes".to_owned(),
+            request: phux_protocol::share::ShareRequest::Ls {
+                prefix: String::new(),
+            },
+        }),
         command(Command::Checkout {
             terminal_id: t.clone(),
             request: phux_protocol::checkout::CheckoutRequest::Status,

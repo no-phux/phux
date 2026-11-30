@@ -35,7 +35,7 @@ Addressed to the server or the connection rather than to one resource.
 | `MIRROR` | command `0x4a` | OBSERVE (control grant or owner socket) | no | `mirrors` (features_ext) | shipped |
 | `MIRROR_PROVIDE` | command `0x4b` | OBSERVE (owner socket only) | no | `mirrors` (features_ext) | shipped |
 | `GET_FILE` | command `0x3b` | INPUT | yes | `file_download` (features_ext) | shipped |
-| `SHARE` | command `0x59` | INPUT | yes | `share` (features_ext2) | shipped |
+| `SHARE` | command `0x59` | INPUT (owner socket only) | yes | `share` (features_ext2) | shipped |
 | `SERVICE_HTTP_OPEN` | command `0x3d` | INPUT | yes | `host_service_http` (features_ext) | shipped |
 | `SERVICE_HTTP_READ` | command `0x3e` | INPUT | yes | `host_service_http` (features_ext) | shipped |
 | `SERVICE_HTTP_CLOSE` | command `0x3f` | INPUT | yes | `host_service_http` (features_ext) | shipped |
@@ -365,7 +365,7 @@ Every command nested in `COMMAND` lands on exactly one row; the envelope alone g
 | `REPORT_ASKED`, `REPORT_AGENT_STATE` | BIND | `NamedTerminal` |
 | `PUT_FILE` | INPUT | `NamedTerminal` |
 | `GET_FILE` | INPUT | `Global { owner_uds_only: false }` |
-| `SHARE` | INPUT | `Global { owner_uds_only: false }` |
+| `SHARE` | INPUT + owner-UDS transport | `Global { owner_uds_only: true }` |
 | `CHECKOUT` | INPUT | `NamedTerminal` |
 | `SERVICE_HTTP_OPEN`, `SERVICE_HTTP_READ`, `SERVICE_HTTP_CLOSE` | INPUT | `Global { owner_uds_only: false }` |
 | `FORWARD_OPEN`, `FORWARD_OPEN_UNIX`, `FORWARD_READ`, `FORWARD_WRITE`, `FORWARD_CLOSE`, `FORWARD_LISTEN`, `FORWARD_ANNOUNCE`, `FORWARD_STOP`, `AGENT_OFFER`, `AGENT_REPLY` | INPUT | `Global { owner_uds_only: false }` |

@@ -288,8 +288,15 @@ fn temp_name() -> String {
     format!(".phux-tmp-{}-{n}", std::process::id())
 }
 
-const fn nlink(stat: &libc::stat) -> u64 {
-    stat.st_nlink
+fn nlink(stat: &libc::stat) -> u64 {
+    // `nlink_t` is `u64` here and `u32` on macOS and some aarch64 ABIs.
+    #[allow(
+        clippy::useless_conversion,
+        reason = "nlink_t is not u64 on every Unix"
+    )]
+    {
+        u64::from(stat.st_nlink)
+    }
 }
 
 fn written_from(stat: &libc::stat) -> Written {

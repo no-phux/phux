@@ -191,14 +191,19 @@ impl SharePath {
 
     /// Whether `path` is strictly inside this directory grant.
     ///
-    /// Components are compared after the same fold as [`is_dotgit`], so on
-    /// APFS a grant on `a` covers `A/b`. A grant on `a` does not cover
-    /// `ab/x`, and does not cover `a` itself.
+    /// Components are compared as exact bytes. Case folding is only for
+    /// refusals ([`is_dotgit`], reserved names). A grant on `a` covers
+    /// `a/b` and does not cover `A/b` or `ab/x`, and does not cover `a`
+    /// itself.
     #[must_use]
     pub fn contains(&self, path: &Self) -> bool {
-        let grant: Vec<String> = self.rel.components().map(fold_component).collect();
-        let child: Vec<String> = path.rel.components().map(fold_component).collect();
-        child.len() > grant.len() && child[..grant.len()] == grant[..]
+        let mut child = path.rel.components();
+        for component in self.rel.components() {
+            if child.next() != Some(component) {
+                return false;
+            }
+        }
+        child.next().is_some()
     }
 }
 
@@ -332,7 +337,8 @@ mod tests {
     fn a_grant_on_a_does_not_cover_ab() {
         let grant = SharePath::parse("a").unwrap();
         assert!(grant.contains(&SharePath::parse("a/b").unwrap()));
-        assert!(grant.contains(&SharePath::parse("A/B/c").unwrap()));
+        assert!(!grant.contains(&SharePath::parse("A/b").unwrap()));
+        assert!(!grant.contains(&SharePath::parse("A/B/c").unwrap()));
         assert!(!grant.contains(&SharePath::parse("ab/x").unwrap()));
         assert!(!grant.contains(&SharePath::parse("a").unwrap()));
         assert!(!grant.contains(&SharePath::parse("b/a").unwrap()));

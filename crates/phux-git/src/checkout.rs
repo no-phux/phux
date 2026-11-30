@@ -75,8 +75,11 @@ const DIFF_FLAGS: [&str; 5] = [
 ];
 
 /// A checkout-relative path: non-empty, plain components only, nothing that
-/// names `.git`. `a//b`, `a/./b`, and a trailing slash are refused rather
-/// than rewritten.
+/// names `.git`.
+///
+/// `a//b`, `a/./b`, and a trailing slash are refused rather than rewritten.
+/// Log, diff, read, and stage collapse those three forms before this check;
+/// this function does not.
 pub fn relative(path: &str) -> Result<&str> {
     checked(path).map(|_| path)
 }
@@ -86,13 +89,44 @@ fn checked(path: &str) -> Result<phux_protocol::share::path::RelPath> {
         .map_err(|error| CheckoutError::InvalidPath(format!("{path:?} {}", error.reason())))
 }
 
-fn path_list(paths: &[String]) -> Result<Vec<&str>> {
+/// The path Log, Diff, Read, and Stage hand to [`checked`].
+///
+/// `//`, an interior `/./`, and one trailing `/` are collapsed. `..`, a
+/// leading `/` or `./`, NUL, and `.git` are not, so [`checked`] still
+/// refuses them. [`phux_protocol::share::path::relative`] stays strict.
+fn checkout_rel(path: &str) -> Result<phux_protocol::share::path::RelPath> {
+    let collapsed = collapse_checkout_separators(path);
+    checked(&collapsed)
+}
+
+fn collapse_checkout_separators(path: &str) -> String {
+    if !path.contains("//") && !path.contains("/./") && !path.ends_with('/') {
+        return path.to_owned();
+    }
+    let mut text = path.to_owned();
+    loop {
+        let collapsed = text.replace("//", "/").replace("/./", "/");
+        if collapsed == text {
+            break;
+        }
+        text = collapsed;
+    }
+    if text.len() > 1 && text.ends_with('/') {
+        text.pop();
+    }
+    text
+}
+
+fn path_list(paths: &[String]) -> Result<Vec<String>> {
     if paths.is_empty() || paths.len() > MAX_PATHS {
         return Err(CheckoutError::InvalidRequest(format!(
             "name between 1 and {MAX_PATHS} paths"
         )));
     }
-    paths.iter().map(|path| relative(path)).collect()
+    paths
+        .iter()
+        .map(|path| checkout_rel(path).map(|rel| rel.as_str().to_owned()))
+        .collect()
 }
 
 fn map_open(path: &str, error: &phux_beneath::Error) -> CheckoutError {
@@ -208,7 +242,8 @@ impl Checkout {
 
     /// One file's unified diff in `area`; an untracked file shows whole.
     pub fn diff(&self, path: &str, area: Area) -> Result<FileDiff> {
-        let path = relative(path)?;
+        let rel = checkout_rel(path)?;
+        let path = rel.as_str();
         if area == Area::Untracked {
             // Read through the `openat` walk, never by name, so a component
             // swapped for a symlink cannot redirect what the patch shows.
@@ -234,7 +269,7 @@ impl Checkout {
     /// `limit` commits after the newest `skip`, newest first; only those
     /// touching `path` when given.
     pub fn log(&self, skip: u32, limit: u32, path: Option<&str>) -> Result<LogPage> {
-        let path = path.map(relative).transpose()?;
+        let path = path.map(checkout_rel).transpose()?;
         if !self.has_head()? {
             return Ok(LogPage::default());
         }
@@ -254,7 +289,10 @@ impl Checkout {
             "HEAD",
             "--",
         ];
-        args.extend(path);
+        args.extend(
+            path.as_ref()
+                .map(phux_protocol::share::path::RelPath::as_str),
+        );
         let out = self.git_ok(&args, MAX_LISTING_OUTPUT)?;
         let text = String::from_utf8_lossy(&out.stdout);
         let mut commits: Vec<Commit> = text
@@ -304,22 +342,25 @@ impl Checkout {
     /// The entries of `dir` (empty for the top level), tracked and untracked
     /// alike, without `.git`.
     pub fn tree(&self, dir: &str) -> Result<Listing> {
-        let (rel, prefix) = if dir.is_empty() {
-            ("", String::new())
+        // Directory listings have always taken a trailing slash
+        // (`tree("src/")`). The same collapse as log and read turns
+        // `src/` and `a//b` into plain paths before the check.
+        let rel = if dir.is_empty() {
+            None
         } else {
-            // Directory listings have always taken a trailing slash
-            // (`tree("src/")`). `relative` refuses one, so it is removed
-            // here before the check. `a//b` is not rewritten.
-            let dir = relative(dir.trim_end_matches('/'))?;
-            (dir, format!("{dir}/"))
+            Some(checkout_rel(dir)?)
         };
-        let opened = if rel.is_empty() {
-            phux_beneath::open_dir(&self.root, None)
-        } else {
-            let parsed = checked(rel)?;
-            phux_beneath::open_dir(&self.root, Some(&parsed))
-        }
-        .map_err(|error| map_open(dir, &error))?;
+        let prefix = rel
+            .as_ref()
+            .map(|rel| format!("{}/", rel.as_str()))
+            .unwrap_or_default();
+        let opened = rel
+            .as_ref()
+            .map_or_else(
+                || phux_beneath::open_dir(&self.root, None),
+                |rel| phux_beneath::open_dir(&self.root, Some(rel)),
+            )
+            .map_err(|error| map_open(dir, &error))?;
         let (found, scan_cut) = phux_beneath::list(opened, MAX_SCANNED_ENTRIES)
             .map_err(|error| io_error(&format!("Could not list {dir}"), &error))?;
         let mut entries: Vec<ListingEntry> = found
@@ -358,8 +399,7 @@ impl Checkout {
     /// Up to `max_bytes` (at most [`MAX_TEXT_BYTES`]; zero means that cap) of
     /// a regular file as UTF-8 text.
     pub fn read(&self, path: &str, max_bytes: u32) -> Result<FileText> {
-        let rel_text = relative(path)?;
-        let rel = checked(rel_text)?;
+        let rel = checkout_rel(path)?;
         let cap = match usize::try_from(max_bytes) {
             Ok(0) | Err(_) => MAX_TEXT_BYTES,
             Ok(bytes) => bytes.min(MAX_TEXT_BYTES),
@@ -390,7 +430,7 @@ impl Checkout {
     pub fn stage(&self, paths: &[String]) -> Result<()> {
         let paths = path_list(paths)?;
         let mut args = vec!["add", "--"];
-        args.extend(paths);
+        args.extend(paths.iter().map(String::as_str));
         self.git_write(&args)
     }
 
@@ -403,7 +443,7 @@ impl Checkout {
         } else {
             vec!["rm", "--cached", "-q", "-r", "--ignore-unmatch", "--"]
         };
-        args.extend(paths);
+        args.extend(paths.iter().map(String::as_str));
         self.git_write(&args)
     }
 

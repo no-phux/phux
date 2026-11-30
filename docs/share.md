@@ -39,9 +39,11 @@ refused. So are the names the store uses itself, after ASCII case folding
 and the characters HFS+ ignores: `.phux-share` and anything starting with
 `.phux-tmp-`. `.PHUX-SHARE` is the same name on APFS.
 
-A grant is compared one component at a time, not as a string prefix. A
-grant on `a` covers `a/b` and does not cover `ab/x`. A move, when one is
-added, has to pass that check for both the source and the destination.
+A grant is compared one component at a time, as exact bytes, not as a
+string prefix and not after case folding. A grant on `a` covers `a/b` and
+does not cover `A/b` or `ab/x`. Case folding is only for the refusals
+above. A move, when one is added, has to pass that check for both the
+source and the destination.
 
 The server opens the folder from `/` with `openat(O_NOFOLLOW)` on each
 component, and holds that directory descriptor. A symlink swapped in for a

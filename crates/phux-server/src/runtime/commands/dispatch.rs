@@ -123,13 +123,18 @@ pub(super) async fn dispatch_local(
                 let share = &server.config().server_env.share;
                 (share.enabled, share.entries.clone())
             });
-            crate::share::handle(
-                enabled,
-                &entries,
-                &crate::telemetry::state_dir(),
-                &name,
-                request,
-            )
+            let state_dir = crate::telemetry::state_dir();
+            match tokio::task::spawn_blocking(move || {
+                crate::share::handle(enabled, &entries, &state_dir, &name, request)
+            })
+            .await
+            {
+                Ok(result) => result,
+                Err(join_error) => CommandResult::error(
+                    ErrorCode::InternalError,
+                    format!("share worker failed: {join_error}"),
+                ),
+            }
         }
         Command::GetFile {
             host: _,
