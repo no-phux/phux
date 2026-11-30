@@ -187,6 +187,11 @@ pub(in crate::runtime) async fn handle_put_file(
 }
 
 async fn run_upload(root: PathBuf, limits: UploadLimits, chunk: PutFileChunk) -> CommandResult {
+    // Before the worker reserves a slot or creates a part file, so a test
+    // refusal leaves nothing in the upload directory.
+    if debug_put_budget_exhausted() {
+        return upload_busy();
+    }
     let reservation = match UPLOAD_BUDGET.reserve(&chunk) {
         Ok(reservation) => reservation,
         Err(result) => return result,
@@ -212,6 +217,37 @@ async fn run_upload(root: PathBuf, limits: UploadLimits, chunk: PutFileChunk) ->
             ErrorCode::InternalError,
             format!("file upload worker failed: {join_error}"),
         ),
+    }
+}
+
+/// Debug builds only. `PHUX_TEST_PUT_EXHAUST=always` refuses every `PUT_FILE`
+/// before a part file exists; a positive count refuses that many chunks and
+/// then admits them. Release builds ignore the variable.
+fn debug_put_budget_exhausted() -> bool {
+    use std::sync::atomic::{AtomicI64, Ordering};
+    static LEFT: std::sync::OnceLock<AtomicI64> = std::sync::OnceLock::new();
+    if !cfg!(debug_assertions) {
+        return false;
+    }
+    let left = LEFT.get_or_init(|| {
+        let remaining = match std::env::var("PHUX_TEST_PUT_EXHAUST").ok().as_deref() {
+            Some("always") => i64::MAX,
+            Some(text) => text.parse::<i64>().unwrap_or(0),
+            None => 0,
+        };
+        AtomicI64::new(remaining)
+    });
+    loop {
+        let current = left.load(Ordering::Relaxed);
+        if current <= 0 {
+            return false;
+        }
+        if left
+            .compare_exchange(current, current - 1, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+        {
+            return true;
+        }
     }
 }
 

@@ -174,7 +174,7 @@ fn resolve_remote(
 fn bootstrap_for(verb: &str, json: bool) -> Bootstrap {
     let never_pairs = matches!(
         verb,
-        "ls" | "version" | "whoami" | "doctor" | "upload" | "download"
+        "ls" | "version" | "whoami" | "doctor" | "upload" | "download" | "cp"
     );
     if json || never_pairs {
         Bootstrap::Never

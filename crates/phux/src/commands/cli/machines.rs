@@ -3,6 +3,38 @@
 use crate::commands::{RemoteOpt, host, pair::PairAction, workload};
 use usage::Args;
 
+/// Copy one file from one host to another host's upload sandbox.
+#[derive(Debug, Args)]
+#[usage(
+    about = "Copy one file between hosts",
+    long_about = "Copy one file from one host on the hub to another.
+
+SRC is an absolute path on the server you connect to (`/etc/hostname`) or `HOST:/absolute/path` on a satellite. DEST is `HOST:` and has no path. The file lands in that host's upload sandbox: the server chooses the directory and the name, and the command prints the path.
+
+A live terminal on the destination host selects the host. `--pane` names one. With no live terminal the command fails with `no live terminal on HOST; open one or pass --pane`.
+
+The copy runs on this client. It reads with GET_FILE and writes with PUT_FILE, one chunk at a time, and resumes from the last acknowledged offset if the connection drops. The file is published only when the source SHA-256 matches the digest the destination verified. A file over the 67108864 byte limit is refused before anything is written.
+
+cp dials configured remote transports headlessly; it never pairs over SSH. `--json` prints `src`, `dst_host`, `dst_path`, `bytes`, and `sha256`."
+)]
+pub(crate) struct CpArgs {
+    /// Absolute path on the server, or `HOST:/absolute/path` on a satellite.
+    pub(crate) src: String,
+    /// Destination host, written `HOST:` with no path.
+    pub(crate) dst: String,
+    /// Terminal on the destination host. Without it, any live terminal there.
+    #[usage(long, value_name = "TARGET")]
+    pub(crate) pane: Option<String>,
+    /// Overall deadline in seconds, bounded to 1..=3600.
+    #[usage(long, default = "60", value_name = "SECS")]
+    pub(crate) timeout: u64,
+    /// Print `src`, `dst_host`, `dst_path`, `bytes`, and `sha256` on stdout.
+    #[usage(long)]
+    pub(crate) json: bool,
+    #[usage(flatten)]
+    pub(crate) remote: RemoteOpt,
+}
+
 /// Download a file from a server or one of its satellites
 #[derive(Debug, Args)]
 #[usage(
