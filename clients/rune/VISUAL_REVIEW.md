@@ -192,6 +192,17 @@ Keep desktop/minimum and 140% interface-zoom captures as nonregression evidence.
 The live-server comparison induces a real loss only after witnessing attachment;
 run it separately from GPU exporters to avoid capture-window contention.
 
+Terminal actions cases retain populated and no-pane states, the top, scrolled
+bottom and focused Find, Rename Session, Machines, news and Close Terminal rows. Compare both
+phone widths, full and native keyboard-reduced viewports, standard and AX5 text,
+light/dark and true 2×. Read complete action names without reducing their text
+size; check the entire revealed target, text and focus ring inside the scroller.
+The sheet heading follows the shared phone sheet title policy. At accessibility
+sizes, Tab-reveal Back to terminal at the list's end and check its whole target,
+text and ring; the header Close remains reachable at both scroll extremes.
+Ordinary-size Back to terminal stays pinned. Keep disabled actions inert, child-page returns and terminal input
+ownership unchanged. Native-sized Runtime captures are not UIKit/device proof.
+
 ACP multi-field form cases retain field-heading and focused-editor scrolls,
 selected choices, final actions, required errors and in-flight responses.
 Compare ordinary/long content at standard and largest native text sizes,
