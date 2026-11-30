@@ -15,10 +15,42 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 use super::db;
+use super::journal;
+
+#[cfg(test)]
+pub(super) fn opens_for(database: &Path) -> usize {
+    open_counts()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&database.to_string_lossy().into_owned())
+        .copied()
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+fn note_open(database: &Path) {
+    let key = database.to_string_lossy().into_owned();
+    *open_counts()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .entry(key)
+        .or_insert(0) += 1;
+}
+
+#[cfg(test)]
+fn open_counts() -> &'static std::sync::Mutex<std::collections::HashMap<String, usize>> {
+    static OPENS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, usize>>> =
+        std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    &OPENS
+}
 
 pub(super) struct ShareStore {
     root: std::os::fd::OwnedFd,
     db: Connection,
+    /// Database path. Waiters and writers share this key.
+    key: String,
+    actor: String,
+    lens: journal::FeedLens,
 }
 
 impl ShareStore {
@@ -26,10 +58,37 @@ impl ShareStore {
         std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
         let root = phux_beneath::open_nofollow_absolute(root).map_err(|error| error.to_string())?;
         let db = db::open(database)?;
-        Ok(Self { root, db })
+        journal::migrate(&db)?;
+        let key = database.to_string_lossy().into_owned();
+        if let Ok(head) = db::seq(&db) {
+            journal::note_head(&key, head);
+        }
+        #[cfg(test)]
+        note_open(database);
+        Ok(Self {
+            root,
+            db,
+            key,
+            actor: String::new(),
+            lens: journal::FeedLens::owner(),
+        })
     }
 
-    pub(super) fn perform(&self, request: ShareRequest) -> ShareAnswer {
+    /// Database path this store waits and wakes on.
+    pub(super) fn key(&self) -> &str {
+        &self.key
+    }
+
+    /// Credential id recorded on journal rows this store writes.
+    pub(super) fn set_actor(&mut self, actor: &str) {
+        actor.clone_into(&mut self.actor);
+    }
+
+    pub(super) fn set_lens(&mut self, lens: journal::FeedLens) {
+        self.lens = lens;
+    }
+
+    pub(super) fn perform(&mut self, request: ShareRequest) -> ShareAnswer {
         match request {
             ShareRequest::Read { path, offset, max } => self.read(&path, offset, max),
             ShareRequest::Write {
@@ -49,7 +108,22 @@ impl ShareStore {
             ),
             ShareRequest::Ls { prefix } => self.ls(&prefix),
             ShareRequest::Rm { path } => self.remove(&path),
+            ShareRequest::Changes { after, limit, .. } => self
+                .poll_changes(after, limit)
+                .unwrap_or_else(|_| db::error(ShareCode::Forbidden)),
         }
+    }
+
+    /// Journal rows after `after`, without waiting. A read-only transaction:
+    /// it does not retain rows and does not take the write lock.
+    pub(super) fn poll_changes(&mut self, after: u64, limit: u32) -> Result<ShareAnswer, String> {
+        let lens = self.lens.clone();
+        journal::poll_read(&mut self.db, after, limit, &lens)
+    }
+
+    /// Look for files changed outside phux.
+    pub(super) fn scan(&mut self) -> Result<(), String> {
+        super::scan::run(self.root.as_fd(), &mut self.db, &self.key)
     }
 
     fn read(&self, path: &str, offset: u64, max: u32) -> ShareAnswer {
@@ -91,7 +165,7 @@ impl ShareStore {
     }
 
     fn write(
-        &self,
+        &mut self,
         path: &str,
         if_absent: bool,
         key: Option<&str>,
@@ -145,23 +219,25 @@ impl ShareStore {
             }
         };
         let sha256 = hex::encode(Sha256::digest(&bytes));
-        let previous = db::file(&self.db, path.as_str()).ok().flatten();
-        let rev = previous.map_or(1, |row| row.rev.saturating_add(1));
-        if db::upsert_file(
-            &self.db,
-            path.as_str(),
-            rev,
-            &sha256,
-            written.size,
-            written.mtime,
-            written.ino,
-        )
-        .is_err()
-        {
+        let actor = self.actor.clone();
+        let (mtime_ns, ctime_ns) = super::scan::stamp(self.root.as_fd(), path.as_rel());
+        let share_key = self.key.clone();
+        let Ok((rev, seq)) = journal::published(
+            &mut self.db,
+            &share_key,
+            &journal::FileNote {
+                path: path.as_str(),
+                sha256: &sha256,
+                size: written.size,
+                mtime: written.mtime,
+                mtime_ns,
+                ctime_ns,
+                ino: written.ino,
+                actor: &actor,
+            },
+        ) else {
             return db::error(ShareCode::Forbidden);
-        }
-        let _ = db::clear_staged(&self.db, path.as_str());
-        let seq = db::bump(&self.db).unwrap_or(0);
+        };
         let answer = ShareAnswer::Write {
             rev,
             sha256,
@@ -217,10 +293,11 @@ impl ShareStore {
         ShareAnswer::Ls {
             prefix: prefix.to_owned(),
             entries,
+            baselined: journal::listing_baselined(&self.db),
         }
     }
 
-    fn remove(&self, path: &str) -> ShareAnswer {
+    fn remove(&mut self, path: &str) -> ShareAnswer {
         let Ok(path) = share_path(path) else {
             return db::error(ShareCode::InvalidPath);
         };
@@ -237,9 +314,11 @@ impl ShareStore {
         if unlink(&parent, path.as_rel().file_name()).is_err() {
             return db::error(ShareCode::NotFound);
         }
-        let _ = db::delete_file(&self.db, path.as_str());
-        let _ = db::clear_staged(&self.db, path.as_str());
-        let seq = db::bump(&self.db).unwrap_or(0);
+        let actor = self.actor.clone();
+        let key = self.key.clone();
+        let Ok(seq) = journal::removed(&mut self.db, &key, path.as_str(), &actor) else {
+            return db::error(ShareCode::Forbidden);
+        };
         ShareAnswer::Removed {
             path: path.as_str().to_owned(),
             seq,

@@ -119,13 +119,33 @@ pub(super) async fn dispatch_local(
             event_types,
         } => handle_subscribe_terminal_events(state, client_id, &terminal_id, event_types, out_tx),
         Command::Share { name, request } => {
-            let (enabled, entries) = state.with(|server| {
+            let (actor, scopes, enabled, entries) = state.with(|server| {
+                let credential = server.clients().authenticated_credential(client_id);
+                let actor = credential
+                    .map(|credential| credential.id.clone())
+                    .unwrap_or_default();
+                let scopes = credential
+                    .map(|credential| credential.scopes.clone())
+                    .unwrap_or_default();
                 let share = &server.config().server_env.share;
-                (share.enabled, share.entries.clone())
+                (actor, scopes, share.enabled, share.entries.clone())
             });
             let state_dir = crate::telemetry::state_dir();
+            if matches!(request, phux_protocol::share::ShareRequest::Changes { .. }) {
+                let token = ctx.token.clone();
+                return crate::share::follow(
+                    enabled,
+                    &entries,
+                    &state_dir,
+                    &name,
+                    request,
+                    &token,
+                    (&actor, &scopes),
+                )
+                .await;
+            }
             match tokio::task::spawn_blocking(move || {
-                crate::share::handle(enabled, &entries, &state_dir, &name, request)
+                crate::share::handle(enabled, &entries, &state_dir, &name, request, &actor)
             })
             .await
             {

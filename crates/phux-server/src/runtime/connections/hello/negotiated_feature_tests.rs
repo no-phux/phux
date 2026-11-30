@@ -177,6 +177,7 @@ fn share_is_advertised_unless_it_is_turned_off() {
         phux_protocol::share::ShareRequest::Ls {
             prefix: String::new(),
         },
+        "",
     );
     assert!(matches!(
         off,

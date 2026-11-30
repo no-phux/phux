@@ -1,6 +1,6 @@
 //! `phux share`: the folders this server serves, and folder-scoped grants.
 //!
-//! `create`, `ls`, `read`, `write`, and `rm` talk to the server. `grant`,
+//! `create`, `ls`, `read`, `write`, `rm`, and `changes` talk to the server. `grant`,
 //! `grants`, and `revoke` write the workload registry on this machine.
 //! Shares are on unless `[share] enabled` is false.
 
@@ -33,7 +33,7 @@ impl From<ShareAccessFlag> for ShareAccess {
 
 /// Read and write a share, or mint and revoke a grant
 ///
-/// `create`, `ls`, `read`, `write`, and `rm` use the server. Shares are on
+/// `create`, `ls`, `read`, `write`, `rm`, and `changes` use the server. Shares are on
 /// unless `[share] enabled` is false. `grant`, `grants`, and `revoke` write
 /// the workload registry on this machine and never a terminal scope.
 #[derive(Debug, Args)]
@@ -97,6 +97,23 @@ pub(crate) enum ShareAction {
         name: String,
         /// Path inside the share.
         path: String,
+        #[usage(flatten)]
+        json: super::JsonOpt,
+    },
+    /// Follow changes after a sequence number
+    Changes {
+        /// Share name.
+        name: String,
+        /// Return rows with a sequence greater than this.
+        #[usage(long, default = "0", default_value_t = 0)]
+        after: u64,
+        /// Seconds to wait for a row. At most 60. Zero returns what is
+        /// already there.
+        #[usage(long, default = "0", default_value_t = 0)]
+        wait: u64,
+        /// Most rows to return. At most 1000.
+        #[usage(long, default = "100", default_value_t = 100)]
+        limit: u32,
         #[usage(flatten)]
         json: super::JsonOpt,
     },
@@ -204,6 +221,22 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
             json.json,
             &name,
             phux_protocol::share::ShareRequest::Rm { path },
+        ),
+        ShareAction::Changes {
+            name,
+            after,
+            wait,
+            limit,
+            json,
+        } => store::exchange(
+            socket,
+            json.json,
+            &name,
+            phux_protocol::share::ShareRequest::Changes {
+                after,
+                wait_secs: wait,
+                limit,
+            },
         ),
         ShareAction::Grant { .. } | ShareAction::Grants { .. } | ShareAction::Revoke { .. } => {
             ExitCode::SUCCESS

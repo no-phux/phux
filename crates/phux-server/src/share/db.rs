@@ -11,6 +11,10 @@ pub(super) fn open(path: &Path) -> Result<Connection, String> {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let conn = Connection::open(path).map_err(|error| error.to_string())?;
+    // Writers and the change feed share this file. WAL lets a poll read
+    // while a publish commits, and the busy timeout waits out that lock.
+    let _ = conn.busy_timeout(std::time::Duration::from_secs(5));
+    let _ = conn.query_row("PRAGMA journal_mode=WAL", [], |row| row.get::<_, String>(0));
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS meta (seq INTEGER NOT NULL);
          INSERT INTO meta (seq) SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM meta);
@@ -64,28 +68,34 @@ pub(super) fn file(conn: &Connection, path: &str) -> Result<Option<Row>, String>
     .map_err(|error| error.to_string())
 }
 
-pub(super) fn upsert_file(
-    conn: &Connection,
-    path: &str,
-    rev: u64,
-    sha256: &str,
-    size: u64,
-    mtime: i64,
-    ino: u64,
-) -> Result<(), String> {
+pub(super) struct FileStamp<'a> {
+    pub path: &'a str,
+    pub rev: u64,
+    pub sha256: &'a str,
+    pub size: u64,
+    pub mtime: i64,
+    pub mtime_ns: i64,
+    pub ctime_ns: i64,
+    pub ino: u64,
+}
+
+pub(super) fn upsert_file(conn: &Connection, file: &FileStamp<'_>) -> Result<(), String> {
     conn.execute(
-        "INSERT INTO files (path, rev, sha256, size, mtime, ino)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO files (path, rev, sha256, size, mtime, mtime_ns, ctime_ns, ino)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(path) DO UPDATE SET
            rev = excluded.rev, sha256 = excluded.sha256, size = excluded.size,
-           mtime = excluded.mtime, ino = excluded.ino",
+           mtime = excluded.mtime, mtime_ns = excluded.mtime_ns,
+           ctime_ns = excluded.ctime_ns, ino = excluded.ino",
         params![
-            path,
-            i64::try_from(rev).unwrap_or(i64::MAX),
-            sha256,
-            i64::try_from(size).unwrap_or(i64::MAX),
-            mtime,
-            i64::try_from(ino).unwrap_or(i64::MAX)
+            file.path,
+            i64::try_from(file.rev).unwrap_or(i64::MAX),
+            file.sha256,
+            i64::try_from(file.size).unwrap_or(i64::MAX),
+            file.mtime,
+            file.mtime_ns,
+            file.ctime_ns,
+            i64::try_from(file.ino).unwrap_or(i64::MAX)
         ],
     )
     .map(|_rows| ())
