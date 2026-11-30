@@ -11,6 +11,10 @@ use crate::workload::ClientRoots;
 /// The client-certificate verifier for a workload CA, built from the DER the
 /// workload store already read. `phux workload add-key` uses the same one,
 /// so enrollment accepts exactly what the handshake accepts.
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "re-exported from the private tls module"
+)]
 pub(crate) fn client_verifier(
     ca: &CertificateDer<'static>,
 ) -> Result<Arc<dyn ClientCertVerifier>, TlsError> {
@@ -20,6 +24,10 @@ pub(crate) fn client_verifier(
 /// A webpki client-certificate verifier over `roots`; `optional` lets the
 /// handshake finish without a certificate, though a presented one must
 /// still chain to a root.
+#[allow(
+    clippy::redundant_pub_crate,
+    reason = "re-exported from the private tls module"
+)]
 pub(crate) fn roots_verifier(
     roots: &[CertificateDer<'static>],
     optional: bool,
