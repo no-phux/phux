@@ -89,6 +89,59 @@ fn a_file_created_outside_after_the_first_pass_is_external() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_same_second_edit_is_seen_by_its_nanoseconds() {
+    let _guard = scan_lock();
+    let dir = temp("nsec");
+    let root = dir.join("notes");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
+    publish(&mut store, "note", b"aaaa");
+    let path = root.join("note");
+    let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let since = modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let nanos = since.subsec_nanos();
+    let adjusted = if nanos == 0 { 1 } else { nanos - 1 };
+    let tweaked = std::time::UNIX_EPOCH + Duration::new(since.as_secs(), adjusted);
+    std::fs::write(&path, b"bbbb").unwrap();
+    let file = std::fs::File::options().write(true).open(&path).unwrap();
+    file.set_times(std::fs::FileTimes::new().set_modified(tweaked))
+        .unwrap();
+    drop(file);
+    store.scan().unwrap();
+    let external: Vec<_> = rows(&mut store)
+        .into_iter()
+        .filter(|change| change.op == ShareChangeOp::External)
+        .collect();
+    assert_eq!(external.len(), 1, "{external:?}");
+    assert_eq!(external[0].path, "note");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn one_pass_wakes_once_for_the_batch() {
+    let _guard = scan_lock();
+    let dir = temp("batch");
+    let root = dir.join("notes");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
+    store.scan().unwrap();
+    std::fs::write(root.join("one"), b"a").unwrap();
+    std::fs::write(root.join("two"), b"b").unwrap();
+    let before = journal::POKES.load(std::sync::atomic::Ordering::Relaxed);
+    store.scan().unwrap();
+    let woke = journal::POKES.load(std::sync::atomic::Ordering::Relaxed) - before;
+    let external: Vec<_> = rows(&mut store)
+        .into_iter()
+        .filter(|change| change.op == ShareChangeOp::External)
+        .collect();
+    assert_eq!(external.len(), 2, "{external:?}");
+    assert_eq!(woke, 1, "one pass wakes once, not once per file");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn scan_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     LOCK.lock()

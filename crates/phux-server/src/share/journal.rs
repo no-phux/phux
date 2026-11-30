@@ -64,8 +64,14 @@ pub(super) fn note_head(key: &str, head: u64) {
     hub.head.fetch_max(head, Ordering::Release);
 }
 
+/// How many times a share was woken. A batched scan wakes once.
+#[cfg(test)]
+pub(super) static POKES: AtomicU64 = AtomicU64::new(0);
+
 /// Wake only the waiters of `key`, after publishing `head`.
 pub(super) fn poke(key: &str, head: u64) {
+    #[cfg(test)]
+    POKES.fetch_add(1, Ordering::Relaxed);
     let hub = hub(key);
     hub.head.store(head, Ordering::Release);
     hub.notify.notify_waiters();
