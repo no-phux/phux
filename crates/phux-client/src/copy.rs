@@ -27,8 +27,10 @@ use crate::attach::{AttachError, Dial};
 )]
 const CHUNK: u32 = MAX_FILE_UPLOAD_CHUNK as u32;
 
-/// Pause between reconnects so a dead server is not polled in a tight loop.
-const RETRY_PAUSE: Duration = Duration::from_millis(20);
+/// First wait after a dropped connection or a `ResourceExhausted` chunk.
+const RETRY_FLOOR: Duration = Duration::from_millis(20);
+/// Cap on that wait. It doubles after each retry and resets after progress.
+const RETRY_CAP: Duration = Duration::from_secs(1);
 
 /// What to copy, and which terminal selects the destination host.
 #[derive(Debug, Clone)]
@@ -112,7 +114,7 @@ pub async fn copy_on(
                 Ok(next) => conn = Some(next),
                 Err(err) if transfer.acked == 0 => return Err(CopyError::Transport(err)),
                 Err(_) => {
-                    tokio::time::sleep(RETRY_PAUSE).await;
+                    pause_until(deadline, transfer.bump_pause()).await;
                     continue;
                 }
             }
@@ -121,11 +123,20 @@ pub async fn copy_on(
             continue;
         };
         match exchange(current, &mut transfer, deadline).await {
-            Exchange::Progress => {}
-            Exchange::Reconnect => conn = None,
+            Exchange::Progress => transfer.reset_pause(),
+            Exchange::Backoff => pause_until(deadline, transfer.bump_pause()).await,
+            Exchange::Reconnect => {
+                conn = None;
+                pause_until(deadline, transfer.bump_pause()).await;
+            }
             Exchange::Finished(result) => return result,
         }
     }
+}
+
+async fn pause_until(deadline: Instant, pause: Duration) {
+    let wake = Instant::now().checked_add(pause).unwrap_or(deadline);
+    tokio::time::sleep_until(wake.min(deadline)).await;
 }
 
 async fn connect(dial: &Dial, transfer: &Transfer) -> Result<Connection, AttachError> {
@@ -136,6 +147,8 @@ async fn connect(dial: &Dial, transfer: &Transfer) -> Result<Connection, AttachE
 
 enum Exchange {
     Progress,
+    /// The same chunk should be sent again on this connection.
+    Backoff,
     Reconnect,
     Finished(Result<CopyReceipt, CopyError>),
 }
@@ -153,9 +166,7 @@ async fn exchange(conn: &mut Connection, transfer: &mut Transfer, deadline: Inst
     };
     let chunk = match reply {
         CommandResult::OkWith(CommandValue::FileChunk(chunk)) => chunk,
-        CommandResult::Error { code, message } => {
-            return Exchange::Finished(Err(refused(Some(code), &surface(code, &message))));
-        }
+        CommandResult::Error { code, message } => return command_error(code, &message),
         _ => {
             return Exchange::Finished(Err(refused(None, "unexpected reply to GET_FILE")));
         }
@@ -167,6 +178,15 @@ async fn exchange(conn: &mut Connection, transfer: &mut Transfer, deadline: Inst
     let data = chunk.data;
     let mut hasher = transfer.hasher.clone();
     hasher.update(&data);
+    if let Some(source) = source_sha {
+        let local: [u8; 32] = hasher.clone().finalize().into();
+        if local != source {
+            return Exchange::Finished(Err(refused(
+                None,
+                "SHA-256 mismatch: the source digest differs from the bytes copied",
+            )));
+        }
+    }
     let command = Command::PutFile {
         upload_id: transfer.upload_id,
         terminal_id: transfer.terminal_id.clone(),
@@ -182,12 +202,25 @@ async fn exchange(conn: &mut Connection, transfer: &mut Transfer, deadline: Inst
     };
     match reply {
         CommandResult::OkWith(CommandValue::FileUpload(ack)) => {
+            // The server already applied this chunk. Dropping before we record
+            // the ack is a lost acknowledgement: the next attempt resends it.
+            if transfer.hook.take_lost_ack() {
+                return Exchange::Reconnect;
+            }
             transfer.land_ack(ack.next_offset, ack.path, hasher, source_sha)
         }
-        CommandResult::Error { code, message } => {
-            Exchange::Finished(Err(refused(Some(code), &surface(code, &message))))
-        }
+        CommandResult::Error { code, message } => command_error(code, &message),
         _ => Exchange::Finished(Err(refused(None, "unexpected reply to PUT_FILE"))),
+    }
+}
+
+/// `ResourceExhausted` means the server asked for this chunk again. Anything
+/// else ends the copy.
+fn command_error(code: ErrorCode, message: &str) -> Exchange {
+    if code == ErrorCode::ResourceExhausted {
+        Exchange::Backoff
+    } else {
+        Exchange::Finished(Err(refused(Some(code), &surface(code, message))))
     }
 }
 
@@ -232,6 +265,7 @@ struct Transfer {
     size: Option<u64>,
     hasher: Sha256,
     request_id: u32,
+    pause: Duration,
     hook: TestHook,
 }
 
@@ -247,8 +281,19 @@ impl Transfer {
             size: None,
             hasher: Sha256::new(),
             request_id: 1,
+            pause: RETRY_FLOOR,
             hook: TestHook::from_env(),
         }
+    }
+
+    fn bump_pause(&mut self) -> Duration {
+        let pause = self.pause;
+        self.pause = self.pause.saturating_mul(2).min(RETRY_CAP);
+        pause
+    }
+
+    const fn reset_pause(&mut self) {
+        self.pause = RETRY_FLOOR;
     }
 
     const fn next_request(&mut self) -> u32 {
@@ -349,10 +394,12 @@ fn fresh_upload_id() -> FileUploadId {
     }
 }
 
-/// Test-only knobs. Unset, they do nothing: a copy never drops itself and
-/// never writes a trace.
+/// Debug-build knobs. Unset, or in a release build, they do nothing: a copy
+/// never drops itself and never writes a trace.
 struct TestHook {
     fail_after_acks: Option<u64>,
+    lose_ack: bool,
+    lost: bool,
     acks: u64,
     dropped: bool,
     trace: Option<PathBuf>,
@@ -360,14 +407,37 @@ struct TestHook {
 
 impl TestHook {
     fn from_env() -> Self {
+        if !cfg!(debug_assertions) {
+            return Self {
+                fail_after_acks: None,
+                lose_ack: false,
+                lost: false,
+                acks: 0,
+                dropped: false,
+                trace: None,
+            };
+        }
         Self {
             fail_after_acks: std::env::var("PHUX_TEST_CP_FAIL_AFTER_ACKS")
                 .ok()
                 .and_then(|value| value.parse().ok()),
+            lose_ack: std::env::var_os("PHUX_TEST_CP_LOSE_ACK").is_some(),
+            lost: false,
             acks: 0,
             dropped: false,
             trace: std::env::var_os("PHUX_TEST_CP_TRACE").map(PathBuf::from),
         }
+    }
+
+    /// `true` once, after a `PUT_FILE` acknowledgement the caller has not
+    /// recorded yet, so the resend looks like that acknowledgement was lost.
+    const fn take_lost_ack(&mut self) -> bool {
+        if !self.lose_ack || self.lost {
+            return false;
+        }
+        self.lost = true;
+        self.dropped = true;
+        true
     }
 
     fn on_ack(&mut self, offset: u64) {
@@ -440,6 +510,21 @@ mod tests {
             ),
             "file download source is not a regular file"
         );
+    }
+
+    #[test]
+    fn a_busy_upload_worker_is_retried_instead_of_ending_the_copy() {
+        assert!(matches!(
+            command_error(
+                ErrorCode::ResourceExhausted,
+                "file upload worker budget exhausted; retry this chunk"
+            ),
+            Exchange::Backoff
+        ));
+        assert!(matches!(
+            command_error(ErrorCode::InvalidCommand, "no"),
+            Exchange::Finished(_)
+        ));
     }
 
     #[test]

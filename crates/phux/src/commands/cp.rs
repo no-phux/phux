@@ -29,15 +29,20 @@ pub(crate) fn run(args: crate::commands::CpArgs, socket: Option<std::path::PathB
         remote,
     } = args;
     if !(1..=3600).contains(&timeout) {
-        return fail(json, "timeout must be 1..=3600 seconds", 2);
+        return fail(
+            json,
+            codes::USAGE_ERROR,
+            "timeout must be 1..=3600 seconds",
+            2,
+        );
     }
     let (source_host, source_path) = match parse_source(&src) {
         Ok(parsed) => parsed,
-        Err(message) => return fail(json, message, 2),
+        Err(message) => return fail(json, codes::USAGE_ERROR, message, 2),
     };
     let dst_host = match parse_dest(&dst) {
         Ok(host) => host,
-        Err(message) => return fail(json, message, 2),
+        Err(message) => return fail(json, codes::USAGE_ERROR, message, 2),
     };
     let deadline = start + Duration::from_secs(timeout);
     let (rt, server, budget) = match remote.with_socket(socket).prepare_transfer(
@@ -45,7 +50,7 @@ pub(crate) fn run(args: crate::commands::CpArgs, socket: Option<std::path::PathB
         json,
         deadline,
         "copy deadline elapsed during server resolution; nothing copied",
-        |message| fail(json, message, 1),
+        |message| fail(json, codes::TRANSPORT, message, 1),
     ) {
         Ok(prepared) => prepared,
         Err(code) => return code,
@@ -66,8 +71,8 @@ pub(crate) fn run(args: crate::commands::CpArgs, socket: Option<std::path::PathB
         match phux_client::copy::copy_on(server.dial(), request, deadline).await {
             Ok(receipt) => print_receipt(&src, &dst_host, &receipt, json),
             Err(CopyError::Transport(err)) => server.report_unreachable(json, &err, "cp"),
-            Err(CopyError::Refused { message, .. }) => fail(json, &message, 1),
-            Err(CopyError::Deadline) => fail(json, "copy deadline elapsed", 1),
+            Err(CopyError::Refused { message, .. }) => fail(json, codes::TRANSPORT, &message, 1),
+            Err(CopyError::Deadline) => fail(json, codes::TIMEOUT, "copy deadline elapsed", 1),
         }
     });
     rt.shutdown_background();
@@ -122,8 +127,16 @@ async fn resolve_terminal(
         .map_err(|err| server.report_unreachable(json, &err, "cp"))?;
     let id = if let Some(raw) = pane {
         named_terminal(&mut conn, &view, raw, host, &hub, json).await?
+    } else if !host_is_known(view.snapshot(), host, &hub) {
+        return Err(fail(
+            json,
+            codes::NO_SUCH_TARGET,
+            &format!("unknown host {host}"),
+            1,
+        ));
     } else {
-        any_live(view.snapshot(), host, &hub).ok_or_else(|| fail(json, &no_terminal(host), 1))?
+        any_live(view.snapshot(), host, &hub)
+            .ok_or_else(|| fail(json, codes::NO_SUCH_TARGET, &no_terminal(host), 1))?
     };
     drop(conn);
     Ok(id)
@@ -165,6 +178,7 @@ async fn named_terminal(
     if !on_host(&resolved.id, host, hub, view.snapshot()) {
         return Err(fail(
             json,
+            codes::NO_SUCH_TARGET,
             &format!(
                 "pane {} is not on {host}",
                 selector::format_terminal_id(&resolved.id)
@@ -181,6 +195,10 @@ fn any_live(snapshot: &SessionSnapshot, host: &str, hub: &str) -> Option<Resourc
         .iter()
         .find(|info| is_live(info.kind, info.lifecycle) && on_host(&info.id, host, hub, snapshot))
         .map(|info| info.id.clone())
+}
+
+fn host_is_known(snapshot: &SessionSnapshot, host: &str, hub: &str) -> bool {
+    host == hub || snapshot.hosts().iter().any(|row| row.host.as_str() == host)
 }
 
 fn is_live(kind: ResourceKind, lifecycle: ResourceLifecycle) -> bool {
@@ -219,11 +237,11 @@ fn print_receipt(src: &str, dst_host: &str, receipt: &CopyReceipt, json: bool) -
     ExitCode::SUCCESS
 }
 
-fn fail(json: bool, message: &str, status: u8) -> ExitCode {
+fn fail(json: bool, code: &'static str, message: &str, status: u8) -> ExitCode {
     json_err::emit(
         json,
         &CliError::new(
-            codes::TRANSPORT,
+            code,
             message,
             "check the source, the destination host, and that a terminal is open there",
         ),

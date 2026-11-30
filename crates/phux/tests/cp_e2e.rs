@@ -21,7 +21,6 @@ use sha2::{Digest, Sha256};
 
 #[test]
 fn malformed_cp_arguments_do_not_connect() {
-    let dir = tempfile::tempdir().unwrap();
     let socket = "/nonexistent/cp-test.sock";
     for args in [
         vec!["--timeout", "0", "/etc/hostname", "box:"],
@@ -45,9 +44,12 @@ fn malformed_cp_arguments_do_not_connect() {
             "connected before validation: {err}"
         );
     }
-    let kept = dir.path().join("kept");
-    std::fs::write(&kept, b"keep").unwrap();
-    assert_eq!(std::fs::read(&kept).unwrap(), b"keep");
+    let out = common::phux_cmd(runner::phux_bin())
+        .args(["--socket", socket, "cp", "--json", "relative", "box:"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("usage_error"), "{err}");
 }
 
 #[test]
@@ -139,6 +141,85 @@ fn cp_resumes_from_the_last_acknowledged_offset() {
 
 #[test]
 #[ignore = "spawns a real private server; runs in the e2e lane"]
+fn cp_retries_an_exhausted_upload_chunk_and_leaves_no_partial() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("uploads");
+    let source = dir.path().join("once.bin");
+    std::fs::write(&source, b"retry-me").unwrap();
+    let server = ServerGuard::builder("cp-exhaust-once")
+        .env("PHUX_UPLOAD_DIR", &root)
+        .env("PHUX_TEST_PUT_EXHAUST", "1")
+        .seed_command("/bin/sleep 600")
+        .start();
+    let host = whoami_host(&server);
+    let doc = copy_json(
+        &server,
+        &[source.to_str().unwrap(), &format!("{host}:"), "--json"],
+    );
+    assert_eq!(
+        std::fs::read(doc["dst_path"].as_str().unwrap()).unwrap(),
+        b"retry-me"
+    );
+    assert_no_parts(&root);
+
+    let blocked = dir.path().join("blocked-uploads");
+    let server = ServerGuard::builder("cp-exhaust-always")
+        .env("PHUX_UPLOAD_DIR", &blocked)
+        .env("PHUX_TEST_PUT_EXHAUST", "always")
+        .seed_command("/bin/sleep 600")
+        .start();
+    let host = whoami_host(&server);
+    let (code, stdout, stderr) = server.run(&[
+        "cp",
+        "--timeout",
+        "2",
+        source.to_str().unwrap(),
+        &format!("{host}:"),
+    ]);
+    assert_ne!(code, 0, "{stdout} {stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    assert!(stderr.contains("copy deadline elapsed"), "{stderr}");
+    assert_no_parts(&blocked);
+}
+
+#[test]
+#[ignore = "spawns a real private server; runs in the e2e lane"]
+fn cp_resumes_when_the_upload_acknowledgement_is_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("uploads");
+    let source = dir.path().join("lost.bin");
+    std::fs::write(&source, b"lost-ack").unwrap();
+    let server = ServerGuard::builder("cp-lost-ack")
+        .env("PHUX_UPLOAD_DIR", &root)
+        .seed_command("/bin/sleep 600")
+        .start();
+    let host = whoami_host(&server);
+    let trace = dir.path().join("trace");
+    let mut cmd = server.cmd(&[
+        "cp",
+        "--json",
+        source.to_str().unwrap(),
+        &format!("{host}:"),
+    ]);
+    cmd.env("PHUX_TEST_CP_LOSE_ACK", "1");
+    cmd.env("PHUX_TEST_CP_TRACE", &trace);
+    let out = common::Out::of(&mut cmd);
+    assert!(out.success(), "stderr={}", out.stderr);
+    let doc: Value = serde_json::from_str(&out.stdout).unwrap();
+    assert_eq!(
+        std::fs::read(doc["dst_path"].as_str().unwrap()).unwrap(),
+        b"lost-ack"
+    );
+    let trace = std::fs::read_to_string(&trace).unwrap();
+    assert!(
+        trace.lines().any(|line| line == "resume 0"),
+        "lost ack was not resent: {trace}"
+    );
+    assert_no_parts(&root);
+}
+
+#[test]
+#[ignore = "spawns a real private server; runs in the e2e lane"]
 fn cp_refuses_oversize_fifo_directory_and_a_host_with_no_terminal() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("uploads");
@@ -189,6 +270,12 @@ fn cp_refuses_oversize_fifo_directory_and_a_host_with_no_terminal() {
             .collect();
         assert!(names.is_empty(), "a refusal published a file: {names:?}");
     }
+
+    let (code, stdout, stderr) = server.run(&["cp", "--json", "/etc/hosts", "nosuch:"]);
+    assert_ne!(code, 0);
+    assert!(stdout.is_empty(), "{stdout}");
+    assert!(stderr.contains("unknown host nosuch"), "{stderr}");
+    assert!(stderr.contains("no_such_target"), "{stderr}");
 
     server.success(&["kill", "work", "--yes"]);
     let (code, stdout, stderr) = server.run(&["cp", "/etc/hosts", &dest]);
@@ -259,6 +346,18 @@ fn copy_json(server: &ServerGuard, args: &[&str]) -> Value {
 fn whoami_host(server: &ServerGuard) -> String {
     let doc: Value = serde_json::from_str(&server.success(&["whoami", "--json"])).unwrap();
     doc["host"].as_str().expect("whoami host").to_owned()
+}
+
+fn assert_no_parts(root: &Path) {
+    if !root.exists() {
+        return;
+    }
+    let parts: Vec<_> = std::fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .filter(|name| name.to_string_lossy().contains(".part"))
+        .collect();
+    assert!(parts.is_empty(), "a partial upload remains: {parts:?}");
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
