@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-11-30",
+    "title": "Keep phone actions readable at large text",
+    "body": "In Rune 0.1.71."
+  },
+  {
+    "date": "2026-11-30",
     "title": "Registry follow-ups: stale -R ids, announce race, bounded stop notices",
     "body": "In Rune 0.1.70."
   },

@@ -1,3 +1,3 @@
-**Phux Rune 0.1.70**: 1 change since 0.1.69.
+**Phux Rune 0.1.71**: 1 change since 0.1.70.
 
-- Registry follow-ups: stale -R ids, announce race, bounded stop notices (#3129)
+- Keep phone actions readable at large text (#3150)
