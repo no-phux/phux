@@ -1,9 +1,11 @@
-//! Compare-and-swap, idempotency, edit, external changes, grep, and path escapes.
+//! Compare-and-swap, idempotency, edit, external changes, and the empty hub.
 
 #![allow(clippy::unwrap_used)]
 
+mod grep;
+mod paths;
+
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
 use std::thread;
@@ -28,21 +30,21 @@ fn scratch() -> (PathBuf, PathBuf) {
     (dir, root)
 }
 
-struct Fixture {
-    dir: PathBuf,
-    root: PathBuf,
+pub(super) struct Fixture {
+    pub(super) dir: PathBuf,
+    pub(super) root: PathBuf,
     store: ShareStore,
 }
 
 impl Fixture {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let (dir, root) = scratch();
         let db = dir.join("state").join("notes.db");
         let store = ShareStore::open(&root, &db).unwrap();
         Self { dir, root, store }
     }
 
-    fn run(&self, credential: &str, request: ShareRequest) -> ShareAnswer {
+    pub(super) fn run(&self, credential: &str, request: ShareRequest) -> ShareAnswer {
         self.store.perform("notes", credential, request)
     }
 }
@@ -53,7 +55,12 @@ impl Drop for Fixture {
     }
 }
 
-fn write_req(path: &str, data: &[u8], base_rev: Option<u64>, key: Option<&str>) -> ShareRequest {
+pub(super) fn write_req(
+    path: &str,
+    data: &[u8],
+    base_rev: Option<u64>,
+    key: Option<&str>,
+) -> ShareRequest {
     ShareRequest::Write {
         path: path.to_owned(),
         if_absent: false,
@@ -65,7 +72,7 @@ fn write_req(path: &str, data: &[u8], base_rev: Option<u64>, key: Option<&str>) 
     }
 }
 
-fn sha(bytes: &[u8]) -> String {
+pub(super) fn sha(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
@@ -430,195 +437,6 @@ fn rm_and_mv_are_conditional_on_every_path() {
     );
     assert!(!fix.root.join("a").exists());
     assert_eq!(fs::read(fix.root.join("c")).unwrap(), b"alpha");
-}
-
-fn grep(
-    fix: &Fixture,
-    prefix: &str,
-    pattern: &str,
-    fixed: bool,
-    context: u32,
-    max_matches: u32,
-    all: bool,
-) -> ShareAnswer {
-    fix.run(
-        "owner",
-        ShareRequest::Grep {
-            prefix: prefix.to_owned(),
-            pattern: pattern.to_owned(),
-            fixed,
-            context,
-            max_matches,
-            all,
-        },
-    )
-}
-
-#[test]
-fn grep_caps_and_skips_the_default_names() {
-    let fix = Fixture::new();
-    fs::create_dir_all(fix.root.join("src")).unwrap();
-    fs::write(fix.root.join("src/a.txt"), b"keep alpha\nkeep beta\n").unwrap();
-    fs::create_dir_all(fix.root.join("node_modules/pkg")).unwrap();
-    fs::write(fix.root.join("node_modules/pkg/a.txt"), b"keep hidden\n").unwrap();
-    fs::create_dir_all(fix.root.join(".git")).unwrap();
-    fs::write(fix.root.join(".git/config"), b"keep git\n").unwrap();
-    fs::create_dir_all(fix.root.join("target")).unwrap();
-    fs::write(fix.root.join("target/out"), b"keep target\n").unwrap();
-    fs::create_dir_all(fix.root.join(".venv")).unwrap();
-    fs::write(fix.root.join(".venv/py"), b"keep venv\n").unwrap();
-    fs::write(fix.root.join(".env"), b"keep secret\n").unwrap();
-    let big = fix.root.join("src/big.bin");
-    let mut bytes = vec![b'x'; (8 * 1024 * 1024) + 8];
-    bytes.extend(b"\nkeep huge\n");
-    fs::write(&big, bytes).unwrap();
-
-    match grep(&fix, "", "keep", true, 0, 0, false) {
-        ShareAnswer::Grep { matches, truncated } => {
-            assert!(!truncated, "{matches:?}");
-            let paths: Vec<_> = matches.iter().map(|hit| hit.path.as_str()).collect();
-            assert_eq!(paths, ["src/a.txt", "src/a.txt"], "{paths:?}");
-        }
-        other => panic!("{other:?}"),
-    }
-
-    match grep(&fix, "src", "keep", true, 0, 1, false) {
-        ShareAnswer::Grep {
-            matches,
-            truncated: true,
-        } => assert_eq!(matches.len(), 1),
-        other => panic!("{other:?}"),
-    }
-
-    let wide = "keep ".to_owned() + &"y".repeat(2000);
-    fs::write(
-        fix.root.join("src/wide.txt"),
-        format!("{wide}\n").repeat(800),
-    )
-    .unwrap();
-    match grep(&fix, "src/wide.txt", "keep", true, 0, 10_000, false) {
-        ShareAnswer::Grep {
-            matches,
-            truncated: true,
-        } => {
-            let bytes: usize = matches
-                .iter()
-                .map(|hit| hit.path.len() + hit.text.len())
-                .sum();
-            assert!(bytes <= 1024 * 1024, "{bytes}");
-            assert!(!matches.is_empty());
-        }
-        other => panic!("{other:?}"),
-    }
-
-    match grep(&fix, "", "keep huge", true, 0, 0, false) {
-        ShareAnswer::Grep { matches, .. } => assert!(matches.is_empty(), "{matches:?}"),
-        other => panic!("{other:?}"),
-    }
-    match grep(&fix, "src/big.bin", "keep huge", true, 0, 0, true) {
-        ShareAnswer::Grep { matches, truncated } => {
-            assert!(!truncated);
-            assert_eq!(matches.len(), 1, "{matches:?}");
-            assert_eq!(matches[0].text, "keep huge");
-        }
-        other => panic!("{other:?}"),
-    }
-
-    let bad = grep(&fix, "", "(", false, 0, 0, false);
-    assert!(matches!(
-        bad,
-        ShareAnswer::Error {
-            code: ShareCode::InvalidPattern,
-            ..
-        }
-    ));
-
-    match grep(&fix, "src/a.txt", "beta", true, 1, 0, false) {
-        ShareAnswer::Grep { matches, .. } => {
-            assert_eq!(matches.len(), 1, "{matches:?}");
-            assert_eq!(matches[0].line, 2);
-            assert_eq!(matches[0].text, "keep alpha\nkeep beta");
-        }
-        other => panic!("{other:?}"),
-    }
-}
-
-#[test]
-fn paths_that_leave_the_share_are_refused() {
-    let fix = Fixture::new();
-    let outside = fix.dir.join("outside");
-    fs::create_dir_all(&outside).unwrap();
-    fs::write(outside.join("secret"), b"secret").unwrap();
-    symlink(&outside, fix.root.join("link")).unwrap();
-    fs::create_dir(fix.root.join("real")).unwrap();
-    symlink(outside.join("secret"), fix.root.join("real/link")).unwrap();
-    fix.run("owner", write_req("note", b"safe", Some(0), None));
-
-    let bad = [
-        "../outside/secret",
-        "/etc/passwd",
-        "a/../../outside/secret",
-        "a//b",
-        "a/./b",
-        ".git/config",
-        ".GIT/config",
-        "git~1/config",
-        ".phux-share/x",
-        ".PHUX-SHARE/x",
-        "dir/.phux-tmp-1",
-        "link/secret",
-        "real/link",
-    ];
-    for path in bad {
-        for request in [
-            write_req(path, b"nope", None, None),
-            ShareRequest::Edit {
-                path: path.to_owned(),
-                old: b"a".to_vec(),
-                new: b"b".to_vec(),
-                base_rev: None,
-            },
-            ShareRequest::Rm {
-                path: path.to_owned(),
-                base_rev: None,
-            },
-            ShareRequest::Mv {
-                from: path.to_owned(),
-                to: "dest".to_owned(),
-                from_rev: None,
-                to_rev: None,
-            },
-            ShareRequest::Mv {
-                from: "note".to_owned(),
-                to: path.to_owned(),
-                from_rev: None,
-                to_rev: None,
-            },
-            ShareRequest::Grep {
-                prefix: path.to_owned(),
-                pattern: "x".to_owned(),
-                fixed: true,
-                context: 0,
-                max_matches: 0,
-                all: false,
-            },
-        ] {
-            let answer = fix.run("owner", request);
-            assert!(
-                matches!(
-                    answer,
-                    ShareAnswer::Error {
-                        code: ShareCode::InvalidPath | ShareCode::Forbidden | ShareCode::NotFound,
-                        ..
-                    }
-                ),
-                "{path}: {answer:?}"
-            );
-        }
-    }
-    assert_eq!(fs::read(outside.join("secret")).unwrap(), b"secret");
-    assert!(!outside.join("nope").exists());
-    assert_eq!(fs::read(fix.root.join("note")).unwrap(), b"safe");
 }
 
 #[test]
