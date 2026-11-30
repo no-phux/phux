@@ -15,7 +15,10 @@ pub struct ForwardCfg {
     /// `host:port` or `ip:port` (`[::1]:port` for IPv6), or an absolute
     /// Unix socket path, matched exactly. No Unix socket is reachable
     /// unless listed here. The server dials these, so list only what every
-    /// holder of input rights on it may reach.
+    /// holder of input rights on it may reach. The path is dialed as
+    /// written, links followed: list only a socket whose directories no
+    /// untrusted user can write, or one could swap in a link to any socket
+    /// the server's user can open.
     pub allow: Vec<String>,
     /// Broker ssh-agent requests from this server's panes to a client that
     /// serves its agent (`forward-agent` on its `[[remote]]` entry, or
