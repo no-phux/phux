@@ -27,10 +27,16 @@ use crate::attach::{AttachError, Dial};
 )]
 const CHUNK: u32 = MAX_FILE_UPLOAD_CHUNK as u32;
 
-/// First wait after a dropped connection or a `ResourceExhausted` chunk.
+/// First wait after a dropped connection or a busy upload chunk.
 const RETRY_FLOOR: Duration = Duration::from_millis(20);
 /// Cap on that wait. It doubles after each retry and resets after progress.
 const RETRY_CAP: Duration = Duration::from_secs(1);
+/// The server asks for the same chunk again only with this text.
+/// `ResourceExhausted` is also a permanent quota or size refusal.
+const BUSY_TEXT: &str = "retry this chunk";
+/// Stop repeating a busy chunk after this many tries or this long.
+const BUSY_ATTEMPTS: u32 = 8;
+const BUSY_LIMIT: Duration = Duration::from_secs(10);
 
 /// What to copy, and which terminal selects the destination host.
 #[derive(Debug, Clone)]
@@ -107,7 +113,7 @@ pub async fn copy_on(
     let mut conn = None;
     loop {
         if Instant::now() >= deadline {
-            return Err(CopyError::Deadline);
+            return Err(transfer.finish_deadline());
         }
         if conn.is_none() {
             match connect(&dial, &transfer).await {
@@ -123,9 +129,10 @@ pub async fn copy_on(
             continue;
         };
         match exchange(current, &mut transfer, deadline).await {
-            Exchange::Progress => transfer.reset_pause(),
+            Exchange::Progress => transfer.note_progress(),
             Exchange::Backoff => pause_until(deadline, transfer.bump_pause()).await,
             Exchange::Reconnect => {
+                transfer.pending = None;
                 conn = None;
                 pause_until(deadline, transfer.bump_pause()).await;
             }
@@ -145,6 +152,7 @@ async fn connect(dial: &Dial, transfer: &Transfer) -> Result<Connection, AttachE
     Ok(conn)
 }
 
+#[derive(Debug)]
 enum Exchange {
     Progress,
     /// The same chunk should be sent again on this connection.
@@ -154,6 +162,14 @@ enum Exchange {
 }
 
 async fn exchange(conn: &mut Connection, transfer: &mut Transfer, deadline: Instant) -> Exchange {
+    if transfer
+        .pending
+        .as_ref()
+        .is_some_and(|pending| pending.offset == transfer.acked)
+    {
+        return put_held(conn, transfer, deadline).await;
+    }
+    transfer.pending = None;
     let command = Command::GetFile {
         host: transfer.source_host.clone(),
         path: transfer.source_path.clone(),
@@ -166,7 +182,7 @@ async fn exchange(conn: &mut Connection, transfer: &mut Transfer, deadline: Inst
     };
     let chunk = match reply {
         CommandResult::OkWith(CommandValue::FileChunk(chunk)) => chunk,
-        CommandResult::Error { code, message } => return command_error(code, &message),
+        CommandResult::Error { code, message } => return transfer.on_command_error(code, &message),
         _ => {
             return Exchange::Finished(Err(refused(None, "unexpected reply to GET_FILE")));
         }
@@ -187,6 +203,38 @@ async fn exchange(conn: &mut Connection, transfer: &mut Transfer, deadline: Inst
             )));
         }
     }
+    transfer.pending = Some(PendingChunk {
+        offset: transfer.acked,
+        data: data.clone(),
+        source_sha,
+        hasher: hasher.clone(),
+    });
+    put_chunk(conn, transfer, deadline, data, source_sha, hasher).await
+}
+
+async fn put_held(conn: &mut Connection, transfer: &mut Transfer, deadline: Instant) -> Exchange {
+    let Some(pending) = transfer.pending.clone() else {
+        return Exchange::Finished(Err(refused(None, "the cached upload chunk is missing")));
+    };
+    put_chunk(
+        conn,
+        transfer,
+        deadline,
+        pending.data,
+        pending.source_sha,
+        pending.hasher,
+    )
+    .await
+}
+
+async fn put_chunk(
+    conn: &mut Connection,
+    transfer: &mut Transfer,
+    deadline: Instant,
+    data: Vec<u8>,
+    source_sha: Option<[u8; 32]>,
+    hasher: Sha256,
+) -> Exchange {
     let command = Command::PutFile {
         upload_id: transfer.upload_id,
         terminal_id: transfer.terminal_id.clone(),
@@ -209,18 +257,8 @@ async fn exchange(conn: &mut Connection, transfer: &mut Transfer, deadline: Inst
             }
             transfer.land_ack(ack.next_offset, ack.path, hasher, source_sha)
         }
-        CommandResult::Error { code, message } => command_error(code, &message),
+        CommandResult::Error { code, message } => transfer.on_command_error(code, &message),
         _ => Exchange::Finished(Err(refused(None, "unexpected reply to PUT_FILE"))),
-    }
-}
-
-/// `ResourceExhausted` means the server asked for this chunk again. Anything
-/// else ends the copy.
-fn command_error(code: ErrorCode, message: &str) -> Exchange {
-    if code == ErrorCode::ResourceExhausted {
-        Exchange::Backoff
-    } else {
-        Exchange::Finished(Err(refused(Some(code), &surface(code, message))))
     }
 }
 
@@ -255,6 +293,14 @@ fn surface(code: ErrorCode, message: &str) -> String {
     }
 }
 
+#[derive(Clone)]
+struct PendingChunk {
+    offset: u64,
+    data: Vec<u8>,
+    source_sha: Option<[u8; 32]>,
+    hasher: Sha256,
+}
+
 struct Transfer {
     source_host: Option<String>,
     source_path: String,
@@ -266,6 +312,13 @@ struct Transfer {
     hasher: Sha256,
     request_id: u32,
     pause: Duration,
+    /// Set while the server asks us to send the same chunk again.
+    busy_since: Option<Instant>,
+    busy_tries: u32,
+    /// The refusal we are retrying, reported if the busy cap or the deadline wins.
+    last_refusal: Option<(ErrorCode, String)>,
+    /// The `GET_FILE` chunk already in hand, reused when `PUT_FILE` is only busy.
+    pending: Option<PendingChunk>,
     hook: TestHook,
 }
 
@@ -282,8 +335,51 @@ impl Transfer {
             hasher: Sha256::new(),
             request_id: 1,
             pause: RETRY_FLOOR,
+            busy_since: None,
+            busy_tries: 0,
+            last_refusal: None,
+            pending: None,
             hook: TestHook::from_env(),
         }
+    }
+
+    fn note_progress(&mut self) {
+        self.reset_pause();
+        self.busy_since = None;
+        self.busy_tries = 0;
+        self.last_refusal = None;
+        self.pending = None;
+    }
+
+    /// A deadline during a busy retry keeps the server's last refusal.
+    fn finish_deadline(&mut self) -> CopyError {
+        self.last_refusal
+            .take()
+            .map_or(CopyError::Deadline, |(code, message)| {
+                refused(Some(code), &surface(code, &message))
+            })
+    }
+
+    /// Retry only the worker-budget refusal. Quota and size use the same code
+    /// and are permanent.
+    fn on_command_error(&mut self, code: ErrorCode, message: &str) -> Exchange {
+        let busy = code == ErrorCode::ResourceExhausted && message.contains(BUSY_TEXT);
+        if !busy {
+            self.busy_since = None;
+            self.busy_tries = 0;
+            self.last_refusal = None;
+            return Exchange::Finished(Err(refused(Some(code), &surface(code, message))));
+        }
+        self.last_refusal = Some((code, message.to_owned()));
+        let started = *self.busy_since.get_or_insert_with(Instant::now);
+        self.busy_tries = self.busy_tries.saturating_add(1);
+        if self.busy_tries >= BUSY_ATTEMPTS
+            || Instant::now().saturating_duration_since(started) >= BUSY_LIMIT
+        {
+            return Exchange::Finished(Err(self.finish_deadline()));
+        }
+        self.hook.note_backoff();
+        Exchange::Backoff
     }
 
     fn bump_pause(&mut self) -> Duration {
@@ -458,6 +554,10 @@ impl TestHook {
         false
     }
 
+    fn note_backoff(&self) {
+        self.line("backoff");
+    }
+
     fn note_resume(&self, offset: u64) {
         if self.dropped {
             self.line(&format!("resume {offset}"));
@@ -479,73 +579,5 @@ impl TestHook {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sha256_hex_is_lowercase() {
-        let mut digest = [0u8; 32];
-        digest[0] = 0x0a;
-        digest[31] = 0xff;
-        let hex = sha256_hex(&digest);
-        assert!(hex.starts_with("0a"));
-        assert!(hex.ends_with("ff"));
-        assert_eq!(hex.len(), 64);
-    }
-
-    #[test]
-    fn an_unsupported_satellite_route_is_named_verbatim() {
-        let text = surface(
-            ErrorCode::UnsupportedSatelliteRoute,
-            "satellite box lacks FILE_DOWNLOAD; nothing was forwarded",
-        );
-        assert_eq!(
-            text,
-            "UNSUPPORTED_SATELLITE_ROUTE: satellite box lacks FILE_DOWNLOAD; nothing was forwarded"
-        );
-        assert_eq!(
-            surface(
-                ErrorCode::InvalidCommand,
-                "file download source is not a regular file"
-            ),
-            "file download source is not a regular file"
-        );
-    }
-
-    #[test]
-    fn a_busy_upload_worker_is_retried_instead_of_ending_the_copy() {
-        assert!(matches!(
-            command_error(
-                ErrorCode::ResourceExhausted,
-                "file upload worker budget exhausted; retry this chunk"
-            ),
-            Exchange::Backoff
-        ));
-        assert!(matches!(
-            command_error(ErrorCode::InvalidCommand, "no"),
-            Exchange::Finished(_)
-        ));
-    }
-
-    #[test]
-    fn an_oversize_file_is_refused_before_any_other_check() {
-        let mut transfer = Transfer::new(CopyRequest {
-            source_host: None,
-            source_path: "/tmp/huge".into(),
-            terminal_id: ResourceId::local(1),
-            extension: "bin".into(),
-        });
-        let message = transfer
-            .accept(&FileChunk {
-                size: MAX_FILE_UPLOAD_SIZE + 1,
-                data: vec![0],
-                sha256: None,
-            })
-            .unwrap_err();
-        assert!(
-            message.contains(&MAX_FILE_UPLOAD_SIZE.to_string()),
-            "{message}"
-        );
-        assert_eq!(transfer.acked, 0);
-    }
-}
+#[path = "copy_tests.rs"]
+mod tests;
