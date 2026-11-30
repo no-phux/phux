@@ -115,7 +115,7 @@ fn put_file(upload_id: FileUploadId, terminal_id: ResourceId, bytes: &[u8]) -> C
         terminal_id,
         extension: "wav".to_owned(),
         offset: 0,
-        data: bytes.to_vec(),
+        data: bytes::Bytes::copy_from_slice(bytes),
         final_chunk: true,
         sha256: Some(Sha256::digest(bytes).into()),
     }

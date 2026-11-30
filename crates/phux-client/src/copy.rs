@@ -9,10 +9,11 @@ use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use bytes::Bytes;
 use phux_protocol::ids::{FileUploadId, ResourceId};
 use phux_protocol::wire::frame::{
     Command, CommandResult, CommandValue, ErrorCode, FileChunk, MAX_FILE_UPLOAD_CHUNK,
-    MAX_FILE_UPLOAD_SIZE,
+    MAX_FILE_UPLOAD_SIZE, UPLOAD_CHUNK_RETRY_TEXT,
 };
 use sha2::{Digest, Sha256};
 use tokio::time::{Instant, timeout_at};
@@ -31,9 +32,6 @@ const CHUNK: u32 = MAX_FILE_UPLOAD_CHUNK as u32;
 const RETRY_FLOOR: Duration = Duration::from_millis(20);
 /// Cap on that wait. It doubles after each retry and resets after progress.
 const RETRY_CAP: Duration = Duration::from_secs(1);
-/// The server asks for the same chunk again only with this text.
-/// `ResourceExhausted` is also a permanent quota or size refusal.
-const BUSY_TEXT: &str = "retry this chunk";
 /// Stop repeating a busy chunk after this many tries or this long.
 const BUSY_ATTEMPTS: u32 = 8;
 const BUSY_LIMIT: Duration = Duration::from_secs(10);
@@ -132,7 +130,7 @@ pub async fn copy_on(
             Exchange::Progress => transfer.note_progress(),
             Exchange::Backoff => pause_until(deadline, transfer.bump_pause()).await,
             Exchange::Reconnect => {
-                transfer.pending = None;
+                transfer.note_reconnect();
                 conn = None;
                 pause_until(deadline, transfer.bump_pause()).await;
             }
@@ -191,7 +189,7 @@ async fn exchange(conn: &mut Connection, transfer: &mut Transfer, deadline: Inst
         return Exchange::Finished(Err(refused(None, &message)));
     }
     let source_sha = chunk.sha256;
-    let data = chunk.data;
+    let data = Bytes::from(chunk.data);
     let mut hasher = transfer.hasher.clone();
     hasher.update(&data);
     if let Some(source) = source_sha {
@@ -216,6 +214,7 @@ async fn put_held(conn: &mut Connection, transfer: &mut Transfer, deadline: Inst
     let Some(pending) = transfer.pending.clone() else {
         return Exchange::Finished(Err(refused(None, "the cached upload chunk is missing")));
     };
+    transfer.hook.note_reuse();
     put_chunk(
         conn,
         transfer,
@@ -231,7 +230,7 @@ async fn put_chunk(
     conn: &mut Connection,
     transfer: &mut Transfer,
     deadline: Instant,
-    data: Vec<u8>,
+    data: Bytes,
     source_sha: Option<[u8; 32]>,
     hasher: Sha256,
 ) -> Exchange {
@@ -296,7 +295,7 @@ fn surface(code: ErrorCode, message: &str) -> String {
 #[derive(Clone)]
 struct PendingChunk {
     offset: u64,
-    data: Vec<u8>,
+    data: Bytes,
     source_sha: Option<[u8; 32]>,
     hasher: Sha256,
 }
@@ -317,7 +316,8 @@ struct Transfer {
     busy_tries: u32,
     /// The refusal we are retrying, reported if the busy cap or the deadline wins.
     last_refusal: Option<(ErrorCode, String)>,
-    /// The `GET_FILE` chunk already in hand, reused when `PUT_FILE` is only busy.
+    /// The `GET_FILE` chunk already in hand. `Bytes` is cloned for a busy
+    /// retry, which shares this buffer instead of copying it.
     pending: Option<PendingChunk>,
     hook: TestHook,
 }
@@ -351,6 +351,13 @@ impl Transfer {
         self.pending = None;
     }
 
+    /// A dropped connection is a new attempt. The refusal from the old
+    /// connection must not outlive it.
+    fn note_reconnect(&mut self) {
+        self.pending = None;
+        self.last_refusal = None;
+    }
+
     /// A deadline during a busy retry keeps the server's last refusal.
     fn finish_deadline(&mut self) -> CopyError {
         self.last_refusal
@@ -363,7 +370,8 @@ impl Transfer {
     /// Retry only the worker-budget refusal. Quota and size use the same code
     /// and are permanent.
     fn on_command_error(&mut self, code: ErrorCode, message: &str) -> Exchange {
-        let busy = code == ErrorCode::ResourceExhausted && message.contains(BUSY_TEXT);
+        let busy =
+            code == ErrorCode::ResourceExhausted && message.contains(UPLOAD_CHUNK_RETRY_TEXT);
         if !busy {
             self.busy_since = None;
             self.busy_tries = 0;
@@ -376,7 +384,11 @@ impl Transfer {
         if self.busy_tries >= BUSY_ATTEMPTS
             || Instant::now().saturating_duration_since(started) >= BUSY_LIMIT
         {
-            return Exchange::Finished(Err(self.finish_deadline()));
+            let message = format!(
+                "upload server stayed busy after {BUSY_ATTEMPTS} tries: {}",
+                surface(code, message)
+            );
+            return Exchange::Finished(Err(refused(Some(code), &message)));
         }
         self.hook.note_backoff();
         Exchange::Backoff
@@ -556,6 +568,10 @@ impl TestHook {
 
     fn note_backoff(&self) {
         self.line("backoff");
+    }
+
+    fn note_reuse(&self) {
+        self.line("reuse");
     }
 
     fn note_resume(&self, offset: u64) {

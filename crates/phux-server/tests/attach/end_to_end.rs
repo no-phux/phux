@@ -345,7 +345,7 @@ fn put_file_round_trip_publishes_only_the_verified_file() {
                 terminal_id: terminal_id.clone(),
                 extension: extension.to_owned(),
                 offset: offset as u64,
-                data: bytes[offset..end].to_vec(),
+                data: bytes::Bytes::copy_from_slice(&bytes[offset..end]),
                 final_chunk,
                 sha256: final_chunk.then(|| Sha256::digest(bytes).into()),
             };
