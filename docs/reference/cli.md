@@ -7694,7 +7694,8 @@ Flags:
       --access <ACCESS>  `ro` or `rw`.
                          [possible values: ro, rw]
       --ttl <DURATION>   Lifetime. `Nh`, `Nm`, `Ns`, or a number of seconds.
-                         Omitted, the grant lasts one hour. The maximum is 12h.
+                         Default 1h, maximum 12h.
+                         (default: 1h)
       --no-expiry        Refused. A share grant always expires.
       --ticket           Print a single-use enrollment ticket instead of reading
                          a key.
