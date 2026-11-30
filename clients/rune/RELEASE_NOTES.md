@@ -1,5 +1,3 @@
-**Phux Rune 0.1.69**: 3 changes since 0.1.68.
+**Phux Rune 0.1.70**: 1 change since 0.1.69.
 
-- Keep phone machine recovery actions in reach (#3131)
-- Forward registry, reverse forwards, phux forward ls/close and @N (#3122)
-- Offer the other ports a forwarded page's pane serves (#3125)
+- Registry follow-ups: stale -R ids, announce race, bounded stop notices (#3129)
