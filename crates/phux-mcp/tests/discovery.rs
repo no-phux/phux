@@ -5,7 +5,7 @@
 )]
 
 use std::io::{BufRead, Write};
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 
 use serde_json::Value;
 
@@ -192,6 +192,104 @@ fn a_share_key_serves_share_tools_and_refuses_the_owner_catalog() {
             .unwrap()
             .contains("owner MCP socket")
     );
+}
+
+fn assert_share_key_refused(output: &std::process::Output) {
+    assert!(!output.status.success(), "process started");
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("PHUX_SHARE_KEY") && stderr.contains("refusing to start"),
+        "{stderr}"
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("phux_kill"), "{stdout}");
+    assert!(!stdout.contains("phux_send_keys"), "{stdout}");
+}
+
+#[test]
+fn an_empty_or_blank_share_key_refuses_to_start() {
+    for key in ["", "   ", "\t\n"] {
+        let schema = mcp()
+            .env("PHUX_SHARE_KEY", key)
+            .args(["--schema"])
+            .output()
+            .unwrap();
+        assert_share_key_refused(&schema);
+        let serve = mcp()
+            .env("PHUX_SHARE_KEY", key)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap();
+        assert_share_key_refused(&serve);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_non_utf8_share_key_refuses_to_start() {
+    use std::os::unix::ffi::OsStringExt;
+    let output = mcp()
+        .env(
+            "PHUX_SHARE_KEY",
+            std::ffi::OsString::from_vec(vec![0xff, 0xfe]),
+        )
+        .args(["--schema"])
+        .output()
+        .unwrap();
+    assert_share_key_refused(&output);
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("not UTF-8"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn a_share_key_rejects_a_caller_supplied_socket() {
+    let (status, stdout, stderr) = mcp_rpc(
+        "sandbox-share-key",
+        r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"phux_share_ls","arguments":{"name":"notes","socket":"/tmp/not-the-owner-socket"}}}"#,
+    );
+    assert!(status.success(), "{stderr}");
+    let response: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(response["result"]["isError"], true);
+    let message = response["result"]["structuredContent"]["error"]["message"]
+        .as_str()
+        .unwrap();
+    assert!(message.contains("socket"), "{message}");
+    assert!(!stdout.contains("phux_kill"));
+}
+
+/// One JSON-RPC line, with stdin held open until the reply is read.
+fn mcp_rpc(share_key: &str, line: &str) -> (ExitStatus, String, String) {
+    let mut child = mcp()
+        .env("PHUX_SHARE_KEY", share_key)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn MCP");
+    let mut stdin = child.stdin.take().unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut stderr_pipe = child.stderr.take().unwrap();
+    let stderr_thread = std::thread::spawn(move || {
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut stderr_pipe, &mut text).unwrap();
+        text
+    });
+    stdin.write_all(line.as_bytes()).unwrap();
+    stdin.write_all(b"\n").unwrap();
+    stdin.flush().unwrap();
+    let mut response_line = String::new();
+    std::io::BufReader::new(stdout)
+        .read_line(&mut response_line)
+        .unwrap();
+    drop(stdin);
+    let status = child.wait().unwrap();
+    (status, response_line, stderr_thread.join().unwrap())
 }
 
 #[test]

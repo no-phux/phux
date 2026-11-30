@@ -7,7 +7,10 @@
 //! A sandboxed agent is started with `PHUX_SHARE_KEY` set. That process
 //! serves these tools (and the adapter ledger) only. It is not the owner
 //! MCP server: a share key never receives kill, input, or the owner socket's
-//! other tools (confused deputy).
+//! other tools (confused deputy). The variable only limits the tool list.
+//! Until S07 it does not scope access: share calls still send `Command::Share`
+//! on the owner Unix socket, with no credential check. An empty, blank, or
+//! non-UTF-8 value refuses to start instead of falling open to that catalog.
 //!
 //! Compare-and-swap edit, grep, and the change feed are not on this branch.
 //! Those tools keep their final schemas and return `not_yet_available`.
@@ -36,10 +39,39 @@ pub(crate) const SPECS: &[ToolSpec] = &[
 
 /// Whether this process is the share deputy for a sandboxed agent.
 ///
-/// The key is not sent on the wire. Its presence is what keeps the owner
-/// tool catalog off this process. S07 authenticates the same client remotely.
+/// Any present `PHUX_SHARE_KEY`, including an empty or non-UTF-8 one, selects
+/// share-only mode. It is not a credential. S07 is what authenticates the
+/// client. A value that cannot be used refuses startup in [`validate_share_key`]
+/// so this process never falls open to the owner catalog.
 pub(crate) fn share_key_set() -> bool {
-    std::env::var("PHUX_SHARE_KEY").is_ok_and(|key| !key.trim().is_empty())
+    std::env::var_os("PHUX_SHARE_KEY").is_some()
+}
+
+/// Refuse to start when `PHUX_SHARE_KEY` is set but unusable.
+///
+/// An empty, blank, or non-UTF-8 value must not continue. Continuing would
+/// either serve the owner catalog or pretend a key that is not text is a grant.
+///
+/// # Errors
+///
+/// A message for stderr when the variable exists and is not usable text.
+pub(crate) fn validate_share_key() -> Result<(), String> {
+    let Some(value) = std::env::var_os("PHUX_SHARE_KEY") else {
+        return Ok(());
+    };
+    let Some(text) = value.to_str() else {
+        return Err(
+            "PHUX_SHARE_KEY is not UTF-8; refusing to start rather than serving the owner catalog"
+                .to_owned(),
+        );
+    };
+    if text.trim().is_empty() {
+        return Err(
+            "PHUX_SHARE_KEY is empty; refusing to start rather than serving the owner catalog"
+                .to_owned(),
+        );
+    }
+    Ok(())
 }
 
 /// A share-key process may call share tools and the adapter ledger only.

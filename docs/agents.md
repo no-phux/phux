@@ -229,9 +229,11 @@ success.
 The server answers only while `[share] enabled` is true. While it is off,
 every share tool returns `share disabled`.
 
-A sandboxed agent is started with `PHUX_SHARE_KEY` set. That process serves
-the share tools only, through the same client as `phux share`. It is not
-given the owner MCP server, which can type into panes and kill sessions.
+A sandboxed agent is started with `PHUX_SHARE_KEY` set to a non-empty UTF-8
+value. That process lists the share tools only, so it cannot call kill or
+send-keys. An empty, blank, or non-UTF-8 value refuses to start. The
+variable does not scope access until S07: share-key mode still sends
+`Command::Share` over the owner Unix socket, with no credential check.
 
 ## Agents without an integration
 

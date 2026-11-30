@@ -91,9 +91,11 @@ Page `phux_share_read` by bytes (`offset`, `max_bytes`) or by lines (`line`
 is 1-based, `max_lines`). Do not pass both. While `[share] enabled` is false,
 every share tool returns `share disabled`.
 
-A sandboxed agent is started with `PHUX_SHARE_KEY` set. That process lists
-only the share tools and reaches the share through the same client as
-`phux share`. It does not get the owner MCP server.
+A sandboxed agent is started with `PHUX_SHARE_KEY` set to non-empty UTF-8.
+That process lists only the share tools. An empty, blank, or non-UTF-8
+value refuses to start. The variable does not scope access until S07:
+share-key mode still sends `Command::Share` on the owner Unix socket, with
+no credential check, and it rejects a caller-supplied `socket`.
 
 ## Safety
 

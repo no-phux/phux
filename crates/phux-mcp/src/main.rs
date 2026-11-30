@@ -144,6 +144,10 @@ fn write_schema() -> std::process::ExitCode {
 }
 
 fn main() -> std::process::ExitCode {
+    if let Err(message) = share_tools::validate_share_key() {
+        diagnostic("error", format_args!("{message}"));
+        return std::process::ExitCode::from(2);
+    }
     match parse_mode(std::env::args_os().skip(1)) {
         Ok(Mode::Skill) => return write_stdout(SKILL.as_bytes()),
         Ok(Mode::Schema) => return write_schema(),

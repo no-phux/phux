@@ -124,9 +124,14 @@ write or edit reads the current revision and, when it differs, returns
 matching revision returns `not yet available` and does not change the file.
 Grep waits on S05. The change feed waits on S06.
 
-A sandboxed agent is started with `PHUX_SHARE_KEY` set. That process serves
-the share tools only. It is not the owner MCP server. The hand-off with
-mail and claims is in [agents](./agents.md#hand-off-through-a-share).
+A sandboxed agent is started with `PHUX_SHARE_KEY` set to a non-empty UTF-8
+value. That process exposes the share tools only. An empty, blank, or
+non-UTF-8 value refuses to start and does not fall open to the owner
+catalog. `PHUX_SHARE_KEY` today only limits which tools are exposed. It
+does not scope access until S07. Share-key mode currently sends
+`Command::Share` over the owner Unix socket, with no credential check, and
+it rejects a caller-supplied `socket`. The hand-off with mail and claims
+is in [agents](./agents.md#hand-off-through-a-share).
 
 ## Older builds
 

@@ -431,3 +431,40 @@ async fn if_absent_write_uses_the_share_client() {
     assert_eq!(wrote["staged"], false);
     assert_eq!(*seen.0.lock().expect("seen"), ["write"]);
 }
+
+#[tokio::test]
+async fn a_matching_base_rev_write_does_not_publish() {
+    let seen = Seen::default();
+    let error = call_share(
+        "phux_share_write",
+        json!({"name": "notes", "path": "note", "text": "next", "base_rev": 4}),
+        file_share(b"abcdef", 4, seen.clone()),
+    )
+    .await
+    .expect_err("matching base_rev is not a write yet");
+    assert_eq!(error.document()["error"]["code"], "not_yet_available");
+    assert_eq!(error.document()["error"]["waiting_on"], "S05");
+    assert!(
+        error.document()["error"]["message"]
+            .as_str()
+            .expect("message")
+            .contains("not yet available")
+    );
+    assert_eq!(*seen.0.lock().expect("seen"), ["read"]);
+}
+
+#[tokio::test]
+async fn share_rm_removes_the_named_file() {
+    let seen = Seen::default();
+    let removed = call_share(
+        "phux_share_rm",
+        json!({"name": "notes", "path": "note"}),
+        file_share(b"abcdef", 4, seen.clone()),
+    )
+    .await
+    .expect("rm");
+    validate_output("phux_share_rm", &removed);
+    assert_eq!(removed["path"], "note");
+    assert_eq!(removed["seq"], 2);
+    assert_eq!(*seen.0.lock().expect("seen"), ["rm"]);
+}
