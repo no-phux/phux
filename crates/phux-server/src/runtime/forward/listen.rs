@@ -161,10 +161,11 @@ fn listen_on(addr: SocketAddr, reuse_time_wait: bool) -> std::io::Result<TcpList
 
 /// Check `spec` before anything is bound.
 fn validate(spec: &ForwardSpec) -> Result<&'static [IpFamily], CommandResult> {
-    if spec.host.is_empty() || spec.port == 0 {
+    if !spec.names_a_target() {
         return Err(CommandResult::error(
             ErrorCode::InvalidCommand,
-            "a server listener names the target its client dials, host and port",
+            "a server listener names the target its client dials: a host and port, or a Unix \
+             socket path",
         ));
     }
     loopback(&spec.listen_host)
@@ -289,7 +290,7 @@ impl Accepting {
         let forward = reservation.id();
         // Small interactive writes should not wait on Nagle behind the phux hop.
         let _ = stream.set_nodelay(true);
-        if !reservation.fulfill_accepted(stream, Arc::clone(&self.traffic)) {
+        if !reservation.fulfill_accepted(stream.into(), Arc::clone(&self.traffic)) {
             return;
         }
         super::ensure_reaper(&self.state, self.client, &self.token, &self.forwards);

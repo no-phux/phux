@@ -40,6 +40,8 @@ pub(crate) struct DownloadArgs {
 
 `@3` forwards the ports pane @3 listens on when the run starts, each on the same port here when it is free; `@3:5173` only that one.
 
+A target that is an absolute path is a Unix socket: `-L 8080:/run/app.sock` reaches a socket on the server that its `[forward] allow` lists exactly, and `-R 8080:/tmp/dev.sock` one on this machine.
+
 `-R 8080:localhost:3000` is the reverse, like `ssh -R`: the server listens on its own 127.0.0.1:8080 and each connection there reaches localhost:3000 on this machine. A leading `localhost:` (both loopback families), `127.0.0.1:` or `[::1]:` picks the server's address; it never listens beyond loopback. Port 0 lets the server pick, and the line printed names the port. After a reconnect it listens on the same port again.
 
 `-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C or until none is left; a `-R` port another program took while the connection was down is dropped with a warning and the rest go on. `phux forward ls` lists every forward listener on the server, from every client, and `phux forward close ID` stops one: a server listener stops accepting and its open connections go on; a listener here stops listening.
@@ -53,12 +55,14 @@ pub(crate) struct ForwardArgs {
     #[usage(value_name = "PANE")]
     pub(crate) pane: Option<String>,
     /// What to forward: `[BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT`,
-    /// or `PORT` for `PORT:localhost:PORT`. Repeat for more than one.
+    /// `[BIND_ADDR:]LOCAL_PORT:/SOCKET` for a Unix socket there, or `PORT`
+    /// for `PORT:localhost:PORT`. Repeat for more than one.
     #[usage(short = 'L', value_name = "SPEC")]
     pub(crate) local: Vec<String>,
     /// What to forward back: `[BIND_ADDR:]SERVER_PORT:LOCAL_HOST:LOCAL_PORT`,
-    /// or `PORT` for `PORT:localhost:PORT`, listening on the server's
-    /// loopback. Repeat for more than one.
+    /// `[BIND_ADDR:]SERVER_PORT:/SOCKET` for a Unix socket here, or `PORT`
+    /// for `PORT:localhost:PORT`, listening on the server's loopback. Repeat
+    /// for more than one.
     #[usage(short = 'R', value_name = "SPEC")]
     pub(crate) reverse: Vec<String>,
     /// Serve this machine's ssh-agent (`SSH_AUTH_SOCK`) to the server's

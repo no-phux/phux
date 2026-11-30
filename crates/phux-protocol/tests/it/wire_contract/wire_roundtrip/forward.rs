@@ -73,6 +73,9 @@ fn forward_decoders_refuse_what_exceeds_the_bounds() {
             addr: "x".repeat(MAX_FORWARD_ADDR_BYTES + 1),
             port: 1,
         }),
+        command(ForwardOp::OpenUnix {
+            path: "/".repeat(phux_protocol::forward::MAX_FORWARD_UNIX_PATH_BYTES + 1),
+        }),
         command(ForwardOp::Read {
             id: 1,
             max_bytes: max_read() + 1,

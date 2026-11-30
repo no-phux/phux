@@ -9,8 +9,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use phux_client_runtime::control::Event;
-use phux_client_runtime::control::forward::{self, ForwardError};
-use phux_client_runtime::reverse_forward::{ReverseEvent, ReverseFailure, ReverseForwards};
+use phux_client_runtime::control::forward::{self, ForwardError, LocalTarget};
+use phux_client_runtime::reverse_forward::{
+    ReverseEvent, ReverseFailure, ReverseForwards, ReverseSpec,
+};
 use phux_client_runtime::runtime::Client;
 use phux_protocol::forward::ForwardSpec;
 
@@ -19,24 +21,39 @@ use super::forward::Spec;
 /// The server addresses `-R` may listen on: its loopback, nothing else.
 const LOOPBACK: [&str; 3] = ["localhost", "127.0.0.1", "::1"];
 
-/// Check one parsed `-R`: the bind address is the server's loopback.
+/// Check one parsed `-R`: the bind address is the server's loopback, and a
+/// Unix socket target is one this platform can dial.
 pub(super) fn check(spec: &Spec) -> Result<(), String> {
-    if LOOPBACK.contains(&spec.bind.as_str()) {
-        Ok(())
-    } else {
-        Err(format!(
+    if !LOOPBACK.contains(&spec.bind.as_str()) {
+        return Err(format!(
             "the server listens only on its loopback (localhost, 127.0.0.1, or [::1]), not {}",
             spec.bind
-        ))
+        ));
     }
+    if spec.unix && cfg!(not(unix)) {
+        return Err(format!(
+            "{} is a Unix socket, which this platform cannot reach",
+            spec.host
+        ));
+    }
+    Ok(())
 }
 
-fn wire_spec(spec: &Spec) -> ForwardSpec {
-    ForwardSpec {
+/// The `-R` as the client runtime takes it: what it reaches here is decided
+/// from the user's own spelling of the target.
+fn reverse_spec(spec: &Spec) -> ReverseSpec {
+    let target = if spec.unix {
+        LocalTarget::Unix(spec.host.clone())
+    } else {
+        LocalTarget::Tcp {
+            host: spec.host.clone(),
+            port: spec.port,
+        }
+    };
+    ReverseSpec {
         listen_host: spec.bind.clone(),
         listen_port: spec.local_port,
-        host: spec.host.clone(),
-        port: spec.port,
+        target,
     }
 }
 
@@ -55,8 +72,10 @@ pub(super) struct Reverses(ReverseForwards);
 impl Reverses {
     /// Listen for every `-R`, all or none; with none, nothing is asked.
     pub(super) async fn start(client: &Client, specs: &[Spec]) -> Result<Self, ExitCode> {
-        let mut reverses =
-            ReverseForwards::new(Client::clone(client), specs.iter().map(wire_spec).collect());
+        let mut reverses = ReverseForwards::new(
+            Client::clone(client),
+            specs.iter().map(reverse_spec).collect(),
+        );
         if specs.is_empty() {
             return Ok(Self(reverses));
         }
@@ -64,6 +83,14 @@ impl Reverses {
             error!(
                 "the server does not advertise FORWARD_REGISTRY: upgrade phux on that host, or \
                  set `[forward] tcp = true` in its config"
+            );
+            return Err(ExitCode::FAILURE);
+        }
+        let wants_unix = specs.iter().any(|spec| spec.unix);
+        if wants_unix && !client.with_control(|control| control.forward_unix_supported()) {
+            error!(
+                "the server is too old to listen for a forward to a Unix socket here (it does \
+                 not advertise FORWARD_UNIX): upgrade phux on that host"
             );
             return Err(ExitCode::FAILURE);
         }
@@ -110,12 +137,8 @@ impl Reverses {
     /// closed, for good.
     pub(super) fn on_event(&mut self, client: &Arc<Client>, event: &Event) {
         match self.0.handle_event(event) {
-            Some(ReverseEvent::Accepted {
-                forward,
-                host,
-                port,
-            }) => {
-                tokio::spawn(carry(Arc::clone(client), forward, host, port));
+            Some(ReverseEvent::Accepted { forward, target }) => {
+                tokio::spawn(carry(Arc::clone(client), forward, target));
             }
             Some(ReverseEvent::Closed { spec }) => warn!(
                 "another client closed the forward from the server's port {}; nothing more \
@@ -135,11 +158,11 @@ impl Reverses {
 }
 
 /// One accepted connection: dial the target here, then pump both ways.
-async fn carry(client: Arc<Client>, id: u64, host: String, port: u16) {
-    match forward::serve_accepted(&client, id, &host, port).await {
+async fn carry(client: Arc<Client>, id: u64, target: LocalTarget) {
+    match forward::serve_accepted(&client, id, &target).await {
         // A lost connection is reported once, by the event loop.
         Ok(()) | Err(ForwardError::Disconnected | ForwardError::NotConnected) => {}
-        Err(err) => warn!("{}: {err}", forward::target_label(&host, port)),
+        Err(err) => warn!("{}: {err}", target.label()),
     }
 }
 
@@ -153,6 +176,7 @@ mod tests {
             local_port: 8080,
             host: "localhost".to_owned(),
             port: 3000,
+            unix: false,
         }
     }
 

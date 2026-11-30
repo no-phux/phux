@@ -411,7 +411,7 @@
         },
         "allow": {
           "default": [],
-          "description": "Targets a client may reach besides this machine's loopback, each a\n`host:port` or `ip:port` (`[::1]:port` for IPv6) matched exactly.\nThe server dials these, so list only what every holder of input\nrights on it may reach.",
+          "description": "Targets a client may reach besides this machine's loopback, each a\n`host:port` or `ip:port` (`[::1]:port` for IPv6), or an absolute\nUnix socket path, matched exactly. No Unix socket is reachable\nunless listed here. The server dials these, so list only what every\nholder of input rights on it may reach. The path is dialed as\nwritten, links followed: list only a socket whose directories no\nuntrusted user can write, or one could swap in a link to any socket\nthe server's user can open.",
           "items": {
             "type": "string"
           },
@@ -419,7 +419,7 @@
         },
         "allow-append": {
           "default": [],
-          "description": "Targets a client may reach besides this machine's loopback, each a\n`host:port` or `ip:port` (`[::1]:port` for IPv6) matched exactly.\nThe server dials these, so list only what every holder of input\nrights on it may reach.",
+          "description": "Targets a client may reach besides this machine's loopback, each a\n`host:port` or `ip:port` (`[::1]:port` for IPv6), or an absolute\nUnix socket path, matched exactly. No Unix socket is reachable\nunless listed here. The server dials these, so list only what every\nholder of input rights on it may reach. The path is dialed as\nwritten, links followed: list only a socket whose directories no\nuntrusted user can write, or one could swap in a link to any socket\nthe server's user can open.",
           "items": {
             "type": "string"
           },

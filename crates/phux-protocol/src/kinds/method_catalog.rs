@@ -315,6 +315,8 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
         ext2(ForwardRegistry);
     "FORWARD_LIST" => Command(COMMAND_TAG_FORWARD_LIST) [C_FORWARD_LIST] ext2(ForwardRegistry);
     "FORWARD_STOP" => Command(COMMAND_TAG_FORWARD_STOP) [C_FORWARD] ext2(ForwardRegistry);
+    // A Unix socket the server's `[forward] allow` lists.
+    "FORWARD_OPEN_UNIX" => Command(COMMAND_TAG_FORWARD_OPEN_UNIX) [C_FORWARD] ext2(ForwardUnix);
     // ssh-agent forwarding (`docs/ssh.md#ssh-agent`).
     "AGENT_OFFER" => Command(COMMAND_TAG_AGENT_OFFER) [C_FORWARD] ext(ForwardAgent);
     "AGENT_REPLY" => Command(COMMAND_TAG_AGENT_REPLY) [C_FORWARD] ext(ForwardAgent);

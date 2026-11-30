@@ -3384,6 +3384,10 @@ it reconnects.
 `@3` forwards the ports pane @3 listens on when the run starts, each on the same
 port here when it is free; `@3:5173` only that one.
 
+A target that is an absolute path is a Unix socket: `-L 8080:/run/app.sock`
+reaches a socket on the server that its `[forward] allow` lists exactly, and `-R
+8080:/tmp/dev.sock` one on this machine.
+
 `-R 8080:localhost:3000` is the reverse, like `ssh -R`: the server listens on
 its own 127.0.0.1:8080 and each connection there reaches localhost:3000 on this
 machine. A leading `localhost:` (both loopback families), `127.0.0.1:` or
@@ -3417,13 +3421,16 @@ Arguments:
 Flags:
   -L <SPEC>                       What to forward:
                                   `[BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT`,
-                                  or `PORT` for `PORT:localhost:PORT`. Repeat
-                                  for more than one.
+                                  `[BIND_ADDR:]LOCAL_PORT:/SOCKET` for a Unix
+                                  socket there, or `PORT` for
+                                  `PORT:localhost:PORT`. Repeat for more than
+                                  one.
   -R <SPEC>                       What to forward back:
                                   `[BIND_ADDR:]SERVER_PORT:LOCAL_HOST:LOCAL_PORT`,
-                                  or `PORT` for `PORT:localhost:PORT`, listening
-                                  on the server's loopback. Repeat for more than
-                                  one.
+                                  `[BIND_ADDR:]SERVER_PORT:/SOCKET` for a Unix
+                                  socket here, or `PORT` for
+                                  `PORT:localhost:PORT`, listening on the
+                                  server's loopback. Repeat for more than one.
       --agent                     Serve this machine's ssh-agent
                                   (`SSH_AUTH_SOCK`) to the server's panes,
                                   asking here before each signature.

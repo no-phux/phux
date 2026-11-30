@@ -14,23 +14,64 @@ use crate::runtime::Client;
 /// included: the server's own dial deadline.
 const DIAL_DEADLINE: Duration = Duration::from_secs(10);
 
-/// Dial `host:port` here and carry forward `forward` through it until both
-/// directions have ended. A target that cannot be reached closes the
-/// forward at once, so the connection the server accepted ends too.
+/// What a reverse forward reaches on this machine.
+///
+/// It is chosen by this client alone, from what its own user asked for.
+/// Never build one from anything the server sends (`FORWARD_LIST`, an
+/// event): the server must not choose what this machine dials.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum LocalTarget {
+    /// A TCP port: `localhost` and names under it are this machine's
+    /// loopback, never looked up; any other host resolves as usual.
+    Tcp {
+        /// The host.
+        host: String,
+        /// The port.
+        port: u16,
+    },
+    /// The Unix socket at this absolute path (Unix platforms only).
+    Unix(String),
+}
+
+impl LocalTarget {
+    /// How the forward registry lists it: `host` and `port`, or the path
+    /// with port 0.
+    #[must_use]
+    pub fn listed(&self) -> (String, u16) {
+        match self {
+            Self::Tcp { host, port } => (host.clone(), *port),
+            Self::Unix(path) => (path.clone(), 0),
+        }
+    }
+
+    /// It in words: `host:port`, or the path.
+    #[must_use]
+    pub fn label(&self) -> String {
+        match self {
+            Self::Tcp { host, port } => super::target_label(host, *port),
+            Self::Unix(path) => path.clone(),
+        }
+    }
+}
+
+/// Dial `target` here and carry forward `forward` through it.
+///
+/// The forward is carried until both directions have ended. A target that
+/// cannot be reached closes the forward at once, so the connection the
+/// server accepted ends too.
 pub async fn serve_accepted(
     client: &Client,
     forward: u64,
-    host: &str,
-    port: u16,
+    target: &LocalTarget,
 ) -> Result<(), ForwardError> {
-    let target = super::target_label(host, port);
-    let local = match tokio::time::timeout(DIAL_DEADLINE, dial(host, port)).await {
+    let label = target.label();
+    let local = match tokio::time::timeout(DIAL_DEADLINE, dial(target)).await {
         Ok(Ok(local)) => local,
         Ok(Err(err)) => {
             return Err(abandon(
                 client,
                 forward,
-                format!("cannot connect to {target}: {err}"),
+                format!("cannot connect to {label}: {err}"),
             ));
         }
         Err(_) => {
@@ -38,13 +79,26 @@ pub async fn serve_accepted(
             return Err(abandon(
                 client,
                 forward,
-                format!("no answer from {target} within {secs} s"),
+                format!("no answer from {label} within {secs} s"),
             ));
         }
     };
-    // Small interactive writes should not wait on Nagle.
-    let _ = local.set_nodelay(true);
-    relay(client, forward, local).await
+    match local {
+        Local::Tcp(local) => {
+            // Small interactive writes should not wait on Nagle.
+            let _ = local.set_nodelay(true);
+            relay(client, forward, local).await
+        }
+        #[cfg(unix)]
+        Local::Unix(local) => relay(client, forward, local).await,
+    }
+}
+
+/// A dialed local target.
+enum Local {
+    Tcp(TcpStream),
+    #[cfg(unix)]
+    Unix(tokio::net::UnixStream),
 }
 
 /// Close `forward`, whose target could not be reached, and say why.
@@ -54,15 +108,35 @@ fn abandon(client: &Client, forward: u64, why: String) -> ForwardError {
     ForwardError::Local(why)
 }
 
+async fn dial(target: &LocalTarget) -> std::io::Result<Local> {
+    match target {
+        LocalTarget::Tcp { host, port } => dial_tcp(host, *port).await,
+        LocalTarget::Unix(path) => dial_unix(path).await,
+    }
+}
+
 /// `localhost` and any `NAME.localhost` (RFC 6761) are this machine's two
 /// loopback addresses, never looked up; anything else resolves as usual.
-async fn dial(host: &str, port: u16) -> std::io::Result<TcpStream> {
+async fn dial_tcp(host: &str, port: u16) -> std::io::Result<Local> {
     if !phux_protocol::forward::is_localhost_name(host) {
-        return TcpStream::connect((host, port)).await;
+        return TcpStream::connect((host, port)).await.map(Local::Tcp);
     }
     let v6 = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
     match TcpStream::connect(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).await {
-        Ok(stream) => Ok(stream),
-        Err(v4) => TcpStream::connect(v6).await.map_err(|_| v4),
+        Ok(stream) => Ok(Local::Tcp(stream)),
+        Err(v4) => TcpStream::connect(v6).await.map(Local::Tcp).map_err(|_| v4),
     }
+}
+
+#[cfg(unix)]
+async fn dial_unix(path: &str) -> std::io::Result<Local> {
+    tokio::net::UnixStream::connect(path).await.map(Local::Unix)
+}
+
+#[cfg(not(unix))]
+async fn dial_unix(_path: &str) -> std::io::Result<Local> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "Unix sockets are not available on this platform",
+    ))
 }

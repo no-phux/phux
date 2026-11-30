@@ -35,12 +35,14 @@ fn spec(listen_port: u16) -> ForwardSpec {
 }
 
 fn registry_advertised(hello_ok: &FrameKind) -> bool {
+    advertises2(hello_ok, ServerFeatureExt2::ForwardRegistry)
+}
+
+fn advertises2(hello_ok: &FrameKind, feature: ServerFeatureExt2) -> bool {
     let FrameKind::HelloOk { server_caps, .. } = hello_ok else {
         panic!("expected HELLO_OK: {hello_ok:?}");
     };
-    server_caps
-        .features_ext2
-        .contains(ServerFeatureExt2::ForwardRegistry)
+    server_caps.features_ext2.contains(feature)
 }
 
 fn listener(result: CommandResult) -> ForwardListener {
@@ -77,6 +79,7 @@ fn a_reverse_forward_crosses_and_every_client_lists_and_stops_it() {
         let (mut owner, hello_ok) = connect_as(&server.socket, "phux-forward", full_caps()).await;
         let (mut other, _) = connect_as(&server.socket, "phux-forward-ls", full_caps()).await;
         assert!(registry_advertised(&hello_ok));
+        assert!(advertises2(&hello_ok, ServerFeatureExt2::ForwardUnix));
 
         let remote =
             listener(command(&mut owner, 1, forward(ForwardOp::Listen { spec: spec(0) })).await);
@@ -170,11 +173,18 @@ fn tcp_false_hides_the_registry_and_refuses_it() {
         let server = SpawnedServer::start(None, |cfg| cfg.forward.tcp = false);
         let (mut stream, hello_ok) = connect_as(&server.socket, "forward-test", full_caps()).await;
         assert!(!registry_advertised(&hello_ok));
+        assert!(!advertises2(&hello_ok, ServerFeatureExt2::ForwardUnix));
         for (request_id, op) in [
             (1, ForwardOp::Listen { spec: spec(0) }),
             (2, ForwardOp::Announce { spec: spec(1) }),
             (3, ForwardOp::List),
             (4, ForwardOp::Stop { listener: 1 }),
+            (
+                5,
+                ForwardOp::OpenUnix {
+                    path: "/run/app.sock".to_owned(),
+                },
+            ),
         ] {
             let refused = command(&mut stream, request_id, forward(op)).await;
             assert_command_error(&refused, ErrorCode::Unsupported);

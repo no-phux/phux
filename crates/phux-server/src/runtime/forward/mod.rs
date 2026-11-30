@@ -15,8 +15,11 @@ pub(crate) mod agent;
 mod listen;
 pub(crate) mod registry;
 mod slots;
+mod stream;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod unix_tests;
 
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::time::Duration;
@@ -24,12 +27,12 @@ use std::time::Duration;
 use phux_protocol::forward::{ForwardChunk, ForwardOp};
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
-use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::{TcpStream, UnixStream};
 use tokio_util::sync::CancellationToken;
 
 pub(crate) use slots::Forwards;
 use slots::{Closed, Lease, Reservation};
+use stream::{ReadHalf, Stream, WriteHalf};
 
 use super::commands::CommandContext;
 use super::reply;
@@ -94,9 +97,10 @@ fn admit(
         ));
     }
     match op {
-        ForwardOp::Open { .. } | ForwardOp::Read { .. } | ForwardOp::Write { .. } => {
-            admit_stream(ctx, forwards, request_id, op).err()
-        }
+        ForwardOp::Open { .. }
+        | ForwardOp::OpenUnix { .. }
+        | ForwardOp::Read { .. }
+        | ForwardOp::Write { .. } => admit_stream(ctx, forwards, request_id, op).err(),
         // Binding may probe a held port: off the dispatcher.
         ForwardOp::Listen { spec } => {
             let forwards = forwards.clone();
@@ -128,6 +132,11 @@ fn admit_stream(
         ForwardOp::Open { addr, port } => {
             let allow = ctx.state.with(|s| s.config().forward.allow.clone());
             let dial = admit_open(forwards, &addr, port, &allow)?;
+            spawn_open(ctx, forwards, request_id, dial);
+        }
+        ForwardOp::OpenUnix { path } => {
+            let allow = ctx.state.with(|s| s.config().forward.allow.clone());
+            let dial = admit_open_unix(forwards, &path, &allow)?;
             spawn_open(ctx, forwards, request_id, dial);
         }
         ForwardOp::Read { id, max_bytes } => {
@@ -177,6 +186,45 @@ enum Target {
     Addrs(Vec<SocketAddr>),
     /// An allow-listed `host:port` the server's own configuration names.
     Name(String),
+    /// An allow-listed Unix socket, spelled as the configuration spells it.
+    Unix(String),
+}
+
+/// The dial for the Unix socket at `path`, or the refusal: only an absolute
+/// path `allow` spells out exactly. There is no default one, and the path is
+/// compared as text, so nothing the client names is resolved or followed.
+fn unix_target(path: &str, allow: &[String]) -> Result<Target, CommandResult> {
+    if !path.starts_with('/') {
+        return Err(CommandResult::error(
+            ErrorCode::InvalidCommand,
+            "a Unix socket forward names an absolute path",
+        ));
+    }
+    if !allow.iter().any(|listed| listed == path) {
+        return Err(CommandResult::error(
+            ErrorCode::PermissionDenied,
+            format!(
+                "{path} is not a Unix socket this server's `[forward] allow` lists: phux reaches \
+                 only the socket paths that list spells out"
+            ),
+        ));
+    }
+    Ok(Target::Unix(path.to_owned()))
+}
+
+fn admit_open_unix(
+    forwards: &Forwards,
+    path: &str,
+    allow: &[String],
+) -> Result<Dial, CommandResult> {
+    let target = unix_target(path, allow)?;
+    let label = format!("unix:{path}");
+    Ok(Dial {
+        reservation: forwards.reserve(label.clone())?,
+        target,
+        label,
+        action: "FORWARD_OPEN_UNIX",
+    })
 }
 
 /// The dial for `addr:port`, or the refusal. Nothing the client names is
@@ -224,11 +272,13 @@ fn literal(addr: &str, port: u16) -> String {
     }
 }
 
-/// An admitted open: its slot, where it dials, and the name of that.
+/// An admitted open: its slot, where it dials, the name of that, and the
+/// command it is audited as.
 struct Dial {
     reservation: Reservation,
     target: Target,
     label: String,
+    action: &'static str,
 }
 
 fn admit_open(
@@ -243,6 +293,7 @@ fn admit_open(
         reservation: forwards.reserve(label.clone())?,
         target,
         label,
+        action: "FORWARD_OPEN",
     })
 }
 
@@ -250,7 +301,7 @@ fn admit_read(
     forwards: &Forwards,
     id: u64,
     max_bytes: u32,
-) -> Result<Lease<OwnedReadHalf>, CommandResult> {
+) -> Result<Lease<ReadHalf>, CommandResult> {
     if max_bytes == 0 {
         return Err(CommandResult::error(
             ErrorCode::InvalidCommand,
@@ -268,7 +319,7 @@ fn spawn_open(ctx: CommandContext, forwards: &Forwards, request_id: u32, dial: D
         let result = tokio::select! {
             biased;
             () = token.cancelled() => return,
-            opened = open(&ctx, dial.reservation, dial.label, connect(dial.target), DIAL_DEADLINE) => opened,
+            opened = open(&ctx, dial.reservation, dial.label, dial.action, connect(dial.target), DIAL_DEADLINE) => opened,
         };
         reply::send(&ctx.out_tx, request_id, result).await;
     });
@@ -319,7 +370,8 @@ async fn open(
     ctx: &CommandContext,
     reservation: Reservation,
     label: String,
-    connecting: impl Future<Output = std::io::Result<TcpStream>>,
+    action: &'static str,
+    connecting: impl Future<Output = std::io::Result<Stream>>,
     deadline: Duration,
 ) -> CommandResult {
     let stream = match tokio::time::timeout(deadline, connecting).await {
@@ -337,8 +389,7 @@ async fn open(
             );
         }
     };
-    // Small interactive writes should not wait on Nagle behind the phux hop.
-    let _ = stream.set_nodelay(true);
+    stream.set_nodelay();
     let id = reservation.id();
     if !reservation.fulfill(stream) {
         return slots::not_open(id);
@@ -348,7 +399,7 @@ async fn open(
         crate::audit::emit(
             crate::audit::Kind::ForwardOpen,
             actor,
-            "FORWARD_OPEN",
+            action,
             Some(label),
             crate::audit::Outcome::Allowed,
             serde_json::json!({ "client": ctx.client_id.0, "forward": id }),
@@ -357,14 +408,15 @@ async fn open(
     CommandResult::OkWith(CommandValue::ForwardOpened(id))
 }
 
-async fn connect(target: Target) -> std::io::Result<TcpStream> {
+async fn connect(target: Target) -> std::io::Result<Stream> {
     match target {
-        Target::Name(name) => TcpStream::connect(name).await,
+        Target::Name(name) => TcpStream::connect(name).await.map(Stream::from),
+        Target::Unix(path) => UnixStream::connect(path).await.map(Stream::from),
         Target::Addrs(addrs) => {
             let mut last = None;
             for addr in addrs {
                 match TcpStream::connect(addr).await {
-                    Ok(stream) => return Ok(stream),
+                    Ok(stream) => return Ok(stream.into()),
                     Err(err) => last = Some(err),
                 }
             }
@@ -378,7 +430,7 @@ async fn connect(target: Target) -> std::io::Result<TcpStream> {
 /// failed read ends the forward.
 async fn read(
     ctx: &CommandContext,
-    mut lease: Lease<OwnedReadHalf>,
+    mut lease: Lease<ReadHalf>,
     max_bytes: u32,
     idle: Duration,
 ) -> CommandResult {
@@ -411,7 +463,7 @@ async fn read(
 /// down. Answered only once that is done.
 async fn write(
     ctx: &CommandContext,
-    mut lease: Lease<OwnedWriteHalf>,
+    mut lease: Lease<WriteHalf>,
     bytes: &[u8],
     fin: bool,
 ) -> CommandResult {

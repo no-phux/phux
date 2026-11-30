@@ -126,6 +126,7 @@ fn the_same_failure_is_reported_once_until_a_connection_is_carried() {
     let carrier = Carrier {
         client: crate::Runtime::embedded(crate::control::ControlOptions::default()),
         remote: Remote::loopback(5173),
+        reach: super::Reach::Tcp(Remote::loopback(5173)),
         report: Arc::new(move |failure| sink.lock().unwrap().push(failure)),
         said: Mutex::new(None),
     };

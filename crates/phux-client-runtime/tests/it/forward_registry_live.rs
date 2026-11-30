@@ -143,9 +143,8 @@ fn a_reverse_forward_reaches_a_target_here_and_another_client_stops_it() {
         assert_eq!(from, listener.id);
         let serving = {
             let owner = Arc::clone(&owner);
-            tokio::spawn(
-                async move { forward::serve_accepted(&owner, id, "localhost", target).await },
-            )
+            let target = tcp("localhost", target);
+            tokio::spawn(async move { forward::serve_accepted(&owner, id, &target).await })
         };
         let sent: Vec<u8> = (0..512 * 1024_u32).map(|i| (i % 251) as u8).collect();
         let (mut rd, mut wr) = app.split();
@@ -193,7 +192,7 @@ fn a_reverse_forward_reaches_a_target_here_and_another_client_stops_it() {
         else {
             panic!("expected a connection");
         };
-        let refused = forward::serve_accepted(&owner, id, "127.0.0.1", dead_port).await;
+        let refused = forward::serve_accepted(&owner, id, &tcp("127.0.0.1", dead_port)).await;
         assert!(
             matches!(&refused, Err(forward::ForwardError::Local(why)) if why.starts_with("cannot connect to 127.0.0.1:")),
             "{refused:?}"
@@ -221,4 +220,11 @@ fn a_reverse_forward_reaches_a_target_here_and_another_client_stops_it() {
         drop(shutdown);
         server.await.unwrap().unwrap();
     });
+}
+
+fn tcp(host: &str, port: u16) -> forward::LocalTarget {
+    forward::LocalTarget::Tcp {
+        host: host.to_owned(),
+        port,
+    }
 }

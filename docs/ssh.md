@@ -169,6 +169,24 @@ dials as its own user. That default limits mistakes, not a determined holder: fo
 needs `input@global`, which can already run commands there. List a target
 only if every holder of that right may reach it.
 
+```sh
+phux forward -L 8080:/run/user/1000/app.sock --remote mini   # a socket there
+phux forward -R 8080:/tmp/dev.sock --remote mini             # a socket here
+```
+
+A target that is an absolute path is a Unix socket. On the server's side,
+`-L` reaches only a socket path `[forward] allow` lists, spelled exactly:
+there is none by default, and the path is compared as text, never resolved
+or followed by the check. The server then dials it as written, following
+links, so list only a socket whose directories no untrusted user can
+write: there, anyone could replace it with a link to any socket the
+server's user can open. `-R` carries the server's port to a socket on this
+machine, which only the `-R` you typed names: this side never dials a
+target the server reports. Unix socket targets need phux on both ends
+to advertise `FORWARD_UNIX`, and a client on a platform without Unix
+sockets refuses them. Listening on a Unix socket, on either side, is not
+offered.
+
 ## ssh-agent
 
 ```toml
