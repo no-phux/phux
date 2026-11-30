@@ -12,6 +12,7 @@
 mod authority;
 mod client;
 mod enrollment;
+mod kind;
 mod material;
 mod org_roots;
 mod registry;
@@ -30,11 +31,11 @@ pub use client::{
     stored_certificate_expiry, stored_certificate_validity, stored_chain_authority,
     stored_credential_id,
 };
+pub use kind::{CredentialId, CredentialKind, WorkloadCredential};
 
 pub use material::{ClientMaterial, MAX_MATERIAL_BYTES, MaterialError};
 pub use org_roots::{ClientRoots, org_roots_dir};
 pub use phux_protocol::scope::ScopeGrammarError;
-use phux_protocol::scope::TerminalScopeSet;
 pub use reload::{BrokenRegistry, RegistryObservation, ReloadingWorkloadRegistry};
 pub use server_identity::{
     IssuedServerIdentity, Rotation, ServerPair, issue_server_identity, rotate_authority,
@@ -43,6 +44,7 @@ pub use server_identity::{
 use std::io;
 use std::path::PathBuf;
 
+#[cfg(test)]
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -67,6 +69,13 @@ const DIGEST_PREFIX: &str = "sha256:";
 /// Latest expiry a credential may carry, as seconds from now (20 years).
 /// Also keeps an issued certificate's validity inside X.509's date range.
 pub const MAX_EXPIRY_SECONDS: i64 = 20 * 365 * 24 * 60 * 60;
+
+/// Default lifetime of a share grant: one hour.
+pub const DEFAULT_SHARE_TTL_SECONDS: i64 = 60 * 60;
+
+/// Longest lifetime of a share grant: twelve hours. A share grant has no
+/// non-expiring form.
+pub const MAX_SHARE_TTL_SECONDS: i64 = 12 * 60 * 60;
 
 /// Errors from provisioning, enrolling into, or loading workload authority
 /// material. No variant carries key bytes or the CA private-key path.
@@ -130,6 +139,14 @@ pub enum WorkloadError {
     /// An expiry at or before now, or beyond [`MAX_EXPIRY_SECONDS`].
     #[error("a workload credential expiry must be later than now and at most 20 years away")]
     InvalidExpiry,
+    /// A share grant expires in the past, or more than twelve hours away.
+    #[error("a share grant must expire in the future and within 12 hours")]
+    InvalidShareExpiry,
+    /// A share grant string is not `read@share:NAME` or `rw@share:NAME[/prefix]`.
+    #[error(
+        "a share grant is read@share:NAME or rw@share:NAME[/prefix]: the name is 1 to 64 of a-z, 0-9, and '-', and the prefix stays inside that folder"
+    )]
+    InvalidShareGrant,
     /// A credential id that is not in the canonical spelling.
     #[error("a workload credential id is `sha256:` followed by 64 lowercase hexadecimal digits")]
     InvalidCredentialId,
@@ -340,85 +357,6 @@ impl std::str::FromStr for EnrolledFor {
             _ => Err(WorkloadError::Malformed(format!(
                 "principal must be human or automation, not {value:?}"
             ))),
-        }
-    }
-}
-
-/// A workload credential's canonical scope ceiling.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WorkloadCredential {
-    /// `sha256:` identifier derived from the raw public key.
-    pub id: String,
-    /// Raw public key (DER `SubjectPublicKeyInfo`), lowercase hex on disk.
-    pub public_key: Vec<u8>,
-    /// Scope strings in the registry grammar
-    /// ([`phux_protocol::scope::ScopeGrant::parse`]); see [`Self::ceiling`].
-    pub scopes: Vec<String>,
-    /// Absolute Unix expiry, if any.
-    pub expires_at: Option<i64>,
-    /// Revocation time, if revoked.
-    pub revoked_at: Option<i64>,
-    /// Who it was enrolled for, as recorded; `None` for a record that
-    /// predates the field ([`Self::enrolled_for`] infers it).
-    pub recorded_for: Option<EnrolledFor>,
-    /// The satellite this credential is (`docs/remote.md#linking-machines`,
-    /// ADR-0182): admitted only on the satellite ALPN, never on the terminal
-    /// endpoint, and it carries no scope ceiling. `None` for every other
-    /// credential.
-    pub satellite: Option<String>,
-    /// The person or agent the key belongs to, when known.
-    pub subject: Option<String>,
-    /// The organization that manages this record
-    /// (`docs/security.md#managed-by-an-organization`): admitted without a
-    /// pairing bearer, and replaced only by that organization's sync.
-    pub managed: Option<String>,
-}
-
-impl WorkloadCredential {
-    /// Who it was enrolled for: as recorded, else
-    /// [`EnrolledFor::by_ceiling`].
-    #[must_use]
-    pub fn enrolled_for(&self) -> EnrolledFor {
-        self.recorded_for
-            .unwrap_or_else(|| EnrolledFor::by_ceiling(&self.scopes))
-    }
-
-    /// Neither revoked nor expired at Unix time `now`.
-    #[must_use]
-    pub fn is_active_at(&self, now: i64) -> bool {
-        self.revoked_at.is_none() && self.expires_at.is_none_or(|expires| expires > now)
-    }
-
-    /// The scope ceiling as one canonical set (`docs/remote.md#who-can-do-what`).
-    ///
-    /// # Errors
-    ///
-    /// As [`validate_scopes`]. A record in a loaded snapshot always parses,
-    /// because loading validated it.
-    pub fn ceiling(&self) -> Result<TerminalScopeSet, WorkloadError> {
-        parse_ceiling(&self.scopes)
-    }
-
-    /// The connection attestation for a TLS peer admitted under this
-    /// credential from `registry`, stamped with that snapshot's instance id
-    /// and generation.
-    #[must_use]
-    pub fn authenticated(
-        &self,
-        registry: &WorkloadRegistry,
-    ) -> crate::auth::AuthenticatedCredential {
-        crate::auth::AuthenticatedCredential {
-            id: self.id.clone(),
-            principal: self.id.clone(),
-            scopes: self.scopes.clone(),
-            issued_at: Timestamp::now(),
-            expires_at: self
-                .expires_at
-                .and_then(|seconds| Timestamp::from_second(seconds).ok()),
-            generation: registry.generation(),
-            registry_instance: registry.instance_id().map(str::to_owned),
-            subject: self.subject.clone(),
-            managed: self.managed.clone(),
         }
     }
 }

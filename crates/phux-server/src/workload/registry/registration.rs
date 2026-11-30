@@ -7,8 +7,9 @@ use jiff::Timestamp;
 use super::{RegisteredCredential, RegistryFile, RegistryRecord, Revocation, WorkloadRegistry};
 use crate::secure_file;
 use crate::workload::{
-    EnrolledFor, STORE_VERSION, WorkloadCredential, WorkloadError, credential_id,
-    is_canonical_credential_id, validate_expiry, validate_satellite_name, validate_scopes,
+    CredentialKind, EnrolledFor, STORE_VERSION, WorkloadCredential, WorkloadError, credential_id,
+    is_canonical_credential_id, validate::share_scopes, validate_expiry, validate_satellite_name,
+    validate_scopes, validate_share_expiry,
 };
 
 impl WorkloadRegistry {
@@ -86,11 +87,10 @@ impl WorkloadRegistry {
             registry.credentials.push(WorkloadCredential {
                 id: id.clone(),
                 public_key: public_key.to_vec(),
-                scopes,
+                kind: CredentialKind::Terminal { ceiling: scopes },
                 expires_at,
                 revoked_at: None,
                 recorded_for: enrolled_for,
-                satellite: None,
                 subject: None,
                 managed: None,
             });
@@ -139,11 +139,12 @@ impl WorkloadRegistry {
             registry.credentials.push(WorkloadCredential {
                 id: id.clone(),
                 public_key: public_key.to_vec(),
-                scopes: Vec::new(),
+                kind: CredentialKind::Satellite {
+                    name: name.to_owned(),
+                },
                 expires_at: Some(expires_at),
                 revoked_at: None,
                 recorded_for: Some(EnrolledFor::Automation),
-                satellite: Some(name.to_owned()),
                 subject: None,
                 managed: None,
             });
@@ -173,10 +174,62 @@ impl WorkloadRegistry {
         })
     }
 
+    /// Register `public_key` as a share credential for `grants` (each
+    /// `read@share:NAME[/prefix]` or `rw@share:NAME[/prefix]`). Every grant
+    /// names the same folder. `expires_at` is required and at most twelve
+    /// hours away. The credential is not a terminal credential and not a
+    /// satellite credential.
+    ///
+    /// # Errors
+    ///
+    /// An invalid grant or expiry, a key that is already enrolled, or any
+    /// failure to read or atomically replace the registry.
+    pub fn register_share(
+        path: &Path,
+        public_key: &[u8],
+        grants: &[String],
+        expires_at: i64,
+    ) -> Result<RegisteredCredential, WorkloadError> {
+        validate_share_expiry(expires_at)?;
+        let scopes = share_scopes(grants, Some(expires_at))?;
+        if public_key.is_empty() {
+            return Err(WorkloadError::Malformed(
+                "public key must be non-empty".to_owned(),
+            ));
+        }
+        let id = credential_id(public_key);
+        secure_file::with_lock(path, |held| {
+            let mut registry = Self::load(path)?;
+            if registry
+                .credentials
+                .iter()
+                .any(|credential| credential.id == id)
+            {
+                return Err(WorkloadError::AlreadyRegistered(id.clone()));
+            }
+            registry.credentials.push(WorkloadCredential {
+                id: id.clone(),
+                public_key: public_key.to_vec(),
+                kind: CredentialKind::Share { scopes },
+                expires_at: Some(expires_at),
+                revoked_at: None,
+                recorded_for: Some(EnrolledFor::Automation),
+                subject: None,
+                managed: None,
+            });
+            registry.commit(path, held)?;
+            Ok(RegisteredCredential {
+                id: id.clone(),
+                generation: registry.generation,
+                replaced: false,
+            })
+        })
+    }
+
     fn revoke_satellite_records(&mut self, name: &str, now: i64) -> usize {
         let mut revoked = 0;
         for credential in &mut self.credentials {
-            if credential.satellite.as_deref() == Some(name) && credential.revoked_at.is_none() {
+            if credential.satellite() == Some(name) && credential.revoked_at.is_none() {
                 credential.revoked_at = Some(now);
                 revoked += 1;
             }
@@ -235,16 +288,30 @@ impl WorkloadRegistry {
         let records = self
             .credentials
             .iter()
-            .map(|credential| RegistryRecord {
-                id: credential.id.clone(),
-                public_key: hex::encode(&credential.public_key),
-                scopes: credential.scopes.clone(),
-                expires_at: credential.expires_at,
-                revoked_at: credential.revoked_at,
-                principal: credential.recorded_for,
-                satellite: credential.satellite.clone(),
-                subject: credential.subject.clone(),
-                managed: credential.managed.clone(),
+            .map(|credential| {
+                let (scopes, satellite, share) = match credential.kind() {
+                    CredentialKind::Terminal { ceiling } => (ceiling.clone(), None, Vec::new()),
+                    CredentialKind::Satellite { name } => {
+                        (Vec::new(), Some(name.clone()), Vec::new())
+                    }
+                    CredentialKind::Share { scopes } => (
+                        Vec::new(),
+                        None,
+                        scopes.iter().map(ToString::to_string).collect(),
+                    ),
+                };
+                RegistryRecord {
+                    id: credential.id.clone(),
+                    public_key: hex::encode(&credential.public_key),
+                    scopes,
+                    expires_at: credential.expires_at,
+                    revoked_at: credential.revoked_at,
+                    principal: credential.recorded_for,
+                    satellite,
+                    share,
+                    subject: credential.subject.clone(),
+                    managed: credential.managed.clone(),
+                }
             })
             .collect();
         let mut bytes = serde_json::to_vec_pretty(&RegistryFile {

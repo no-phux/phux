@@ -122,6 +122,59 @@ pub fn is_dotgit(name: &str) -> bool {
     key == ".git" || key == "git~1"
 }
 
+/// Why a grant prefix is not a canonical relative path inside one share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PrefixFault {
+    /// A C0 control, DEL, or C1 control, including NUL.
+    Control,
+    /// Longer than [`MAX_PATH_BYTES`].
+    TooLong,
+    /// Begins at the filesystem root.
+    Absolute,
+    /// A `..` component.
+    DotDot,
+    /// A component that names `.git`.
+    DotGit,
+    /// `a//b`, `a/./b`, or a trailing `/`.
+    NonCanonical,
+}
+
+/// The share root (an empty prefix) or one canonical relative path.
+///
+/// This is the grant-prefix check. It uses [`is_dotgit`] and refuses
+/// control characters. It does not rewrite the text.
+pub(super) fn check_prefix(path: &str) -> Result<(), PrefixFault> {
+    if path.is_empty() {
+        return Ok(());
+    }
+    if path.chars().any(is_c0_del_or_c1) {
+        return Err(PrefixFault::Control);
+    }
+    if path.len() > MAX_PATH_BYTES {
+        return Err(PrefixFault::TooLong);
+    }
+    if path.starts_with('/') {
+        return Err(PrefixFault::Absolute);
+    }
+    for component in path.split('/') {
+        if component.is_empty() || component == "." {
+            return Err(PrefixFault::NonCanonical);
+        }
+        if component == ".." {
+            return Err(PrefixFault::DotDot);
+        }
+        if is_dotgit(component) {
+            return Err(PrefixFault::DotGit);
+        }
+    }
+    Ok(())
+}
+
+/// C0 (`U+0000`..=`U+001F`), DEL (`U+007F`), and C1 (`U+0080`..=`U+009F`).
+const fn is_c0_del_or_c1(c: char) -> bool {
+    matches!(c, '\u{0000}'..='\u{001F}' | '\u{007F}' | '\u{0080}'..='\u{009F}')
+}
+
 /// The code points HFS+ drops when comparing names (Git's `next_hfs_char`).
 const fn is_hfs_ignorable(c: char) -> bool {
     matches!(
@@ -590,5 +643,69 @@ mod tests {
         assert!(validate_share_root(&dir.join("link").join("passwd"), None).is_err());
         assert!(validate_share_root(&dir, None).is_ok());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Grant-prefix checks that arrived with the share-grant slice. The
+/// assertions are the ones that slice shipped.
+#[cfg(test)]
+mod grant_prefix {
+    use super::{PrefixFault, check_prefix, is_dotgit};
+
+    #[test]
+    fn every_spelling_of_dotgit_is_refused() {
+        for name in [
+            ".git",
+            ".GIT",
+            ".Git.",
+            ".git ",
+            ".git. .",
+            "git~1",
+            "GIT~1",
+            ".g\u{200c}it",
+            "\u{feff}.git",
+            ".gi\u{206f}t",
+        ] {
+            assert!(is_dotgit(name), "{name:?}");
+            assert_eq!(
+                check_prefix(&format!("src/{name}/config")),
+                Err(PrefixFault::DotGit),
+                "{name:?}"
+            );
+        }
+        for name in [".github", ".gitignore", "git", ".gitx", "dotgit"] {
+            assert!(!is_dotgit(name), "{name:?}");
+            assert_eq!(check_prefix(name), Ok(()), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn non_canonical_spellings_are_refused_rather_than_normalized() {
+        for path in ["a//b", "a/./b", "a/", "./a", "a/.", ".", "a//"] {
+            assert_eq!(
+                check_prefix(path),
+                Err(PrefixFault::NonCanonical),
+                "{path:?}"
+            );
+        }
+        assert_eq!(check_prefix("a/b"), Ok(()));
+        assert_eq!(check_prefix(""), Ok(()));
+    }
+
+    #[test]
+    fn control_characters_cannot_reach_a_grant() {
+        for path in [
+            "a/\u{0}b",
+            "a/\nb",
+            "a/\u{1b}b",
+            "a/\u{1f}b",
+            "a/\u{7f}b",
+            "a/\u{80}b",
+            "a/\u{85}b",
+            "a/\u{9f}b",
+        ] {
+            assert_eq!(check_prefix(path), Err(PrefixFault::Control), "{path:?}");
+        }
+        assert_eq!(check_prefix("a/\u{a0}b"), Ok(()));
     }
 }
