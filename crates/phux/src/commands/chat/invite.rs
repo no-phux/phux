@@ -151,7 +151,7 @@ fn initialize(directory: &Path, hub: &str) -> Result<Conversation, String> {
     let theirs = format!("chat-{}-b", &id[..16]);
     let self_invite = mint(&mine, hub, 1)?;
     let mut enrolled = enroll_or_withdraw(&self_invite, &directory.join("identity"))?;
-    enrolled.entry.mail_only = true;
+    enrolled.entry.link = phux_config::UplinkLink::MailOnly;
     let chat = Conversation {
         version: 1,
         id: id.clone(),
@@ -353,7 +353,7 @@ fn join_new(name: &str) -> Result<Conversation, String> {
     let directory = conversation::reserve(name)?;
     let _reservation = Reservation(directory.clone());
     let mut joined = enroll(&code, &directory.join("identity"))?;
-    joined.entry.mail_only = true;
+    joined.entry.link = phux_config::UplinkLink::MailOnly;
     let chat = Conversation {
         version: 1,
         thread: format!("chat-{}", invitation.id),
@@ -485,6 +485,7 @@ mod tests {
                 ca: format!("sha256:{}", "a".repeat(64)),
                 name: "chat-0123456789abcdef-b".to_owned(),
                 ticket: "b".repeat(64),
+                link: phux_config::UplinkLink::Full,
             }
             .to_link(),
             expires_at: 1_800_000_000,

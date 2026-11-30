@@ -203,17 +203,6 @@ fn a_share_credential_is_refused_by_every_terminal_scope_admission_path() {
 }
 
 #[test]
-fn a_loaded_share_grant_cannot_outlive_twelve_hours_plus_slack() {
-    let now = Timestamp::now().as_second();
-    let grants = vec!["read@share:notes".to_owned()];
-    let within = now + MAX_SHARE_TTL_SECONDS + SHARE_EXPIRY_SLACK_SECONDS;
-    assert!(super::super::validate::share_scopes(&grants, Some(within)).is_ok());
-    let beyond = within + 1;
-    assert!(super::super::validate::share_scopes(&grants, Some(beyond)).is_err());
-    assert!(super::super::validate::share_scopes(&grants, Some(1)).is_ok());
-}
-
-#[test]
 fn share_ttl_expiry_is_honoured() {
     let open = ShareScope::parse("read@share:notes").unwrap();
     assert!(open.is_current_at(i64::MAX));
@@ -310,4 +299,46 @@ fn a_share_ticket_enrolls_a_share_credential_and_not_a_satellite() {
     assert!(registry.lookup(&enrolled.credential).is_none());
     assert!(registry.lookup_satellite(&enrolled.credential).is_none());
     assert_eq!(record.share_scopes()[0].to_string(), "rw@share:notes/docs");
+}
+
+#[test]
+fn a_named_share_only_machine_lasts_until_revoked_and_is_not_a_satellite() {
+    let fx = fixture();
+    let minted = tickets::mint_durable_share_ticket(
+        &tickets::tickets_path(&fx.paths.registry),
+        vec!["rw@share:notes".to_owned()],
+        600,
+    )
+    .unwrap();
+    let key = KeyPair::generate().unwrap();
+    let csr = CertificateParams::new(vec!["client".to_owned()])
+        .unwrap()
+        .serialize_request(&key)
+        .unwrap();
+    let enrolled = tickets::enroll_with_ticket(
+        &fx.paths,
+        &hex::decode(&minted.secret_hex).unwrap(),
+        csr.der(),
+    )
+    .unwrap();
+    assert!(
+        tickets::enroll_with_ticket(
+            &fx.paths,
+            &hex::decode(&minted.secret_hex).unwrap(),
+            csr.der(),
+        )
+        .is_err(),
+        "a share ticket is single-use"
+    );
+    let registry = WorkloadRegistry::load(&fx.paths.registry).unwrap();
+    let record = registry
+        .credentials()
+        .iter()
+        .find(|credential| credential.id == enrolled.credential)
+        .unwrap();
+    assert!(record.expires_at.is_none());
+    assert!(matches!(record.kind(), CredentialKind::Share { .. }));
+    assert!(registry.lookup(&enrolled.credential).is_none());
+    assert!(registry.lookup_satellite(&enrolled.credential).is_none());
+    assert!(registry.lookup_certificate(&[]).is_none());
 }

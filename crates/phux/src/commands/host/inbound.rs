@@ -7,9 +7,16 @@
 //! and rings the local server, which dials the hub at once.
 //!
 //! With `--mail-only` on both, `ticket` registers no entry and `join` records
-//! `mail-only = true`, which the server never dials: the joined machine's
+//! `link = "mail-only"`, which the server never dials: the joined machine's
 //! `phux mail` and `phux claim` use the hub's store, and the hub reaches
 //! none of its terminals.
+//!
+//! With `--share-only`, `ticket` enrolls a share credential (never a
+//! satellite one) and registers no `inbound://` entry. `join` records
+//! `link = "share-only"`, so this server never dials `phux-satellite/1`.
+//! A full ticket writes `link = "full"` on the satellite entry: that
+//! positive marker is what later admits the machine on the share channel.
+//! A missing marker grants no share.
 //!
 //! `host ticket --json` emits `{"schema_version":1,"satellite","ticket_id",
 //! "expires_at","hub","ca_fingerprint","join_code","enabled","hub_reload"}`; `host join
@@ -20,7 +27,9 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use phux_config::UplinkLink;
 use phux_config::loader as config_loader;
+use phux_protocol::share::{ShareAccess, ShareGrammarError, ShareScope};
 use phux_server::uplink::{JoinCode, Joined};
 use phux_server::workload::{WorkloadPaths, tickets};
 use toml_edit::{Table, value};
@@ -34,17 +43,97 @@ use super::hub::{HubReload, add_hub_reload, reload_local_hub};
 /// The `config.toml` key the uplink registry owns.
 const UPLINK_KEY: &str = "uplink";
 
+/// How `phux host ticket` enrolls the joining machine.
+pub(super) enum TicketMode {
+    /// Full join: an `inbound://` entry with `link = "full"`.
+    Full,
+    /// Mail and claims only. No satellite entry, so no share marker.
+    MailOnly,
+    /// A share credential. `ttl: None` lasts until revoked.
+    Share {
+        /// `ro` or `rw`.
+        access: ShareAccess,
+        /// Grant lifetime in seconds. `None` is `--no-expiry`.
+        ttl: Option<i64>,
+    },
+    /// The flags contradict each other.
+    Invalid(CliError),
+}
+
+impl TicketMode {
+    pub(super) fn from_flags(
+        mail_only: bool,
+        share_only: bool,
+        access: Option<&str>,
+        ttl: Option<&str>,
+        no_expiry: bool,
+    ) -> Self {
+        if mail_only && share_only {
+            return Self::Invalid(CliError::new(
+                codes::USAGE_ERROR,
+                "--mail-only and --share-only are different joins",
+                "pass one of them",
+            ));
+        }
+        if !share_only && (access.is_some() || ttl.is_some() || no_expiry) {
+            return Self::Invalid(CliError::new(
+                codes::USAGE_ERROR,
+                "--access, --ttl, and --no-expiry belong to --share-only",
+                "pass --share-only NAME[/prefix], or drop those flags",
+            ));
+        }
+        if !share_only {
+            return if mail_only {
+                Self::MailOnly
+            } else {
+                Self::Full
+            };
+        }
+        if no_expiry && ttl.is_some() {
+            return Self::Invalid(CliError::new(
+                codes::USAGE_ERROR,
+                "--no-expiry and --ttl cannot both be set",
+                "pass --no-expiry for a named machine, or --ttl up to 12h",
+            ));
+        }
+        let access = match access {
+            None => ShareAccess::ReadWrite,
+            Some("ro" | "read") => ShareAccess::Read,
+            Some("rw") => ShareAccess::ReadWrite,
+            Some(_) => {
+                return Self::Invalid(CliError::new(
+                    codes::USAGE_ERROR,
+                    "--access is ro or rw",
+                    "pass --access ro or --access rw",
+                ));
+            }
+        };
+        let ttl = match ttl {
+            None if no_expiry => None,
+            None => Some(phux_server::workload::DEFAULT_SHARE_TTL_SECONDS),
+            Some(text) => match super::super::share::parse_ttl(text) {
+                Ok(seconds) => Some(seconds),
+                Err(err) => return Self::Invalid(err),
+            },
+        };
+        Self::Share { access, ttl }
+    }
+}
+
 /// `phux host ticket NAME`.
 pub(super) fn run_ticket(
     name: &str,
     hub: Option<&str>,
     minutes: i64,
-    mail_only: bool,
+    mode: TicketMode,
     json: bool,
 ) -> ExitCode {
-    match mint(name, hub, minutes, mail_only) {
-        Ok(minted) => report_ticket(&minted, json),
-        Err(err) => json_err::emit(json, &err, 1),
+    match mode {
+        TicketMode::Invalid(err) => json_err::emit(json, &err, 2),
+        mode => match mint(name, hub, minutes, mode) {
+            Ok(minted) => report_ticket(&minted, json),
+            Err(err) => json_err::emit(json, &err, 1),
+        },
     }
 }
 
@@ -81,7 +170,14 @@ pub(super) fn mint_code(
     files: &HubFiles,
     adopt_inbound: bool,
 ) -> Result<(String, String), CliError> {
-    let minted = mint_in(name, Some(hub), minutes, files, adopt_inbound, false)?;
+    let minted = mint_in(
+        name,
+        Some(hub),
+        minutes,
+        files,
+        adopt_inbound,
+        TicketMode::Full,
+    )?;
     Ok((minted.code.to_link(), minted.ticket.id))
 }
 
@@ -103,16 +199,16 @@ struct Minted {
     code: JoinCode,
     /// The entry's enabled state, kept from an existing `inbound://` entry.
     enabled: bool,
-    /// No entry was registered: the code joins for mail and claims only.
-    mail_only: bool,
+    /// What the join code tells the other machine to record.
+    link: UplinkLink,
     reload: HubReload,
 }
 
 /// Validate everything, mint the ticket, then register the entry: a bad
 /// argument or a conflicting entry leaves the store and `config.toml`
 /// untouched.
-fn mint(name: &str, hub: Option<&str>, minutes: i64, mail_only: bool) -> Result<Minted, CliError> {
-    mint_in(name, hub, minutes, &HubFiles::from_env(), true, mail_only)
+fn mint(name: &str, hub: Option<&str>, minutes: i64, mode: TicketMode) -> Result<Minted, CliError> {
+    mint_in(name, hub, minutes, &HubFiles::from_env(), true, mode)
 }
 
 fn mint_in(
@@ -121,9 +217,25 @@ fn mint_in(
     minutes: i64,
     files: &HubFiles,
     adopt_inbound: bool,
-    mail_only: bool,
+    mode: TicketMode,
 ) -> Result<Minted, CliError> {
-    let name = satellite_registry::registry_name(name).map_err(reject)?;
+    let (name, share_grant) = match &mode {
+        TicketMode::Share { access, .. } => {
+            let scope = ShareScope::from_target(*access, name).map_err(share_grammar)?;
+            (scope.share.as_str().to_owned(), Some(scope.to_string()))
+        }
+        TicketMode::Invalid(_) => {
+            return Err(CliError::new(
+                codes::USAGE_ERROR,
+                "the ticket flags contradict each other",
+                "pass one join mode",
+            ));
+        }
+        TicketMode::Full | TicketMode::MailOnly => (
+            satellite_registry::registry_name(name).map_err(reject)?,
+            None,
+        ),
+    };
     phux_server::workload::validate_satellite_name(&name).map_err(|err| reject(err.to_string()))?;
     require_paired(&files.config)?;
     let hub = match hub {
@@ -148,23 +260,40 @@ fn mint_in(
     )
     .map_err(reject)?;
     let tickets_path = tickets::tickets_path(&files.workload.registry);
-    let ticket = tickets::mint_satellite_ticket(
-        &tickets_path,
-        &name,
-        tickets::DEFAULT_CREDENTIAL_SECONDS,
-        minutes.saturating_mul(60),
-    )
-    .map_err(|err| {
+    let ticket_seconds = minutes.saturating_mul(60);
+    let minted_ticket = match &mode {
+        TicketMode::Share { ttl, .. } => {
+            let grants = vec![share_grant.expect("a share ticket names its grant")];
+            match ttl {
+                None => tickets::mint_durable_share_ticket(&tickets_path, grants, ticket_seconds),
+                Some(seconds) => {
+                    tickets::mint_share_ticket(&tickets_path, grants, *seconds, ticket_seconds)
+                }
+            }
+        }
+        _ => tickets::mint_satellite_ticket(
+            &tickets_path,
+            &name,
+            tickets::DEFAULT_CREDENTIAL_SECONDS,
+            ticket_seconds,
+        ),
+    };
+    let ticket = minted_ticket.map_err(|err| {
         CliError::new(
             codes::WORKLOAD,
-            format!("could not mint a satellite ticket: {err}"),
+            format!("could not mint a join ticket: {err}"),
             "check the state directory's permissions, then rerun",
         )
     })?;
-    let registered = if mail_only {
-        Ok(())
-    } else {
+    let link = match &mode {
+        TicketMode::MailOnly => UplinkLink::MailOnly,
+        TicketMode::Share { .. } => UplinkLink::ShareOnly,
+        TicketMode::Full | TicketMode::Invalid(_) => UplinkLink::Full,
+    };
+    let registered = if matches!(mode, TicketMode::Full) {
         satellite_registry::add_or_update_at(&files.config, &entry).map(drop)
+    } else {
+        Ok(())
     };
     if let Err(err) = registered {
         // Nothing points at the ticket yet; withdraw it rather than leave a
@@ -183,15 +312,24 @@ fn mint_in(
         ca,
         name: name.clone(),
         ticket: ticket.secret_hex.clone(),
+        link,
     };
     Ok(Minted {
         name,
         ticket,
         code,
         enabled,
-        mail_only,
+        link,
         reload: reload_local_hub(),
     })
+}
+
+fn share_grammar(error: ShareGrammarError) -> CliError {
+    CliError::new(
+        codes::USAGE_ERROR,
+        error.to_string(),
+        "pass --share-only NAME or NAME/prefix: the name is 1 to 64 of a-z, 0-9, and '-', and the prefix stays inside that folder",
+    )
 }
 
 /// Whether NAME's `inbound://` entry is enabled: `true` for a new name, the
@@ -301,25 +439,32 @@ fn report_ticket(minted: &Minted, json: bool) -> ExitCode {
             "ca_fingerprint": minted.code.ca,
             "join_code": link,
             "enabled": minted.enabled,
-            "mail_only": minted.mail_only,
+            "link": minted.link.as_str(),
         });
         add_hub_reload(&mut doc, Some(&minted.reload));
         return crate::output::json(&doc);
     }
-    if minted.mail_only {
-        outln!(
+    match minted.link {
+        UplinkLink::MailOnly => outln!(
             "Mail-only satellite {:?}: ticket {} (single use) expires {expires}. It reaches \
              this hub's mail and claims, and this hub reaches none of its terminals.",
             minted.name,
             minted.ticket.id
-        );
-    } else {
-        outln!(
-            "Satellite {:?} registered as inbound://; ticket {} (single use) expires {expires}.",
+        ),
+        UplinkLink::ShareOnly => outln!(
+            "Share-only machine {:?}: ticket {} (single use) expires {expires}. It reaches \
+             this hub's share channel only, and this hub reaches none of its terminals.",
             minted.name,
             minted.ticket.id
-        );
-        outln!("  {}", minted.reload.describe());
+        ),
+        UplinkLink::Full => {
+            outln!(
+                "Satellite {:?} registered as inbound:// (link = \"full\"); ticket {} (single use) expires {expires}.",
+                minted.name,
+                minted.ticket.id
+            );
+            outln!("  {}", minted.reload.describe());
+        }
     }
     if !minted.enabled {
         outln!(
@@ -329,10 +474,12 @@ fn report_ticket(minted: &Minted, json: bool) -> ExitCode {
         );
     }
     outln!();
-    outln!(
-        "On the satellite, run `phux host join{} -` and paste this code:",
-        if minted.mail_only { " --mail-only" } else { "" }
-    );
+    let join_flag = match minted.link {
+        UplinkLink::MailOnly => " --mail-only",
+        UplinkLink::ShareOnly => " --share-only",
+        UplinkLink::Full => "",
+    };
+    outln!("On the machine, run `phux host join{join_flag} -` and paste this code:");
     outln!("  {link}");
     outln!(
         "(Passing the code as an argument also works, but leaves it in `ps` and shell history.)"
@@ -362,7 +509,7 @@ pub(super) fn revoke_satellite_at(registry: &Path, name: &str) -> Result<usize, 
 }
 
 /// `phux host join CODE`, or `phux host join -` to read CODE from stdin.
-pub(super) fn run_join(code: &str, mail_only: bool, json: bool) -> ExitCode {
+pub(super) fn run_join(code: &str, mail_only: bool, share_only: bool, json: bool) -> ExitCode {
     let code = match read_code(code).and_then(|code| JoinCode::parse(&code)) {
         Ok(code) => code,
         Err(err) => {
@@ -391,7 +538,28 @@ pub(super) fn run_join(code: &str, mail_only: bool, json: bool) -> ExitCode {
             return json_err::emit(json, &err, 1);
         }
     };
-    joined.entry.mail_only = mail_only;
+    let requested = match (mail_only, share_only) {
+        (true, true) => {
+            let err = CliError::new(
+                codes::USAGE_ERROR,
+                "--mail-only and --share-only are different joins",
+                "pass one of them",
+            );
+            return json_err::emit(json, &err, 2);
+        }
+        (true, false) => UplinkLink::MailOnly,
+        (false, true) => UplinkLink::ShareOnly,
+        (false, false) => code.link,
+    };
+    if code.link != UplinkLink::Full && code.link != requested {
+        let err = CliError::new(
+            codes::USAGE_ERROR,
+            format!("this code is a {} join", code.link.as_str()),
+            format!("run `phux host join --{}`", code.link.as_str()),
+        );
+        return json_err::emit(json, &err, 2);
+    }
+    joined.entry.link = requested;
     if let Err(err) = record_uplink(&joined, &dir) {
         return json_err::emit(json, &unrecorded_uplink(&joined, &err), 1);
     }
@@ -427,6 +595,11 @@ fn unrecorded_uplink(joined: &Joined, err: &str) -> CliError {
         .as_ref()
         .map(|name| format!("server-name = {name:?}\n"))
         .unwrap_or_default();
+    let link = if entry.link.is_full() {
+        String::new()
+    } else {
+        format!("\nlink = {:?}", entry.link.as_str())
+    };
     CliError::new(
         codes::REGISTRY,
         format!(
@@ -436,7 +609,7 @@ fn unrecorded_uplink(joined: &Joined, err: &str) -> CliError {
         format!(
             "add this entry to config.toml and run `phux config reload`:\n[[uplink]]\n\
              name = {:?}\nhub = {:?}\n{server_name}ca-fingerprint = {:?}\n\
-             client-cert = {:?}\nclient-key = {:?}\nenabled = true",
+             client-cert = {:?}\nclient-key = {:?}\nenabled = true{link}",
             entry.name,
             entry.hub,
             entry.ca_fingerprint,
@@ -483,10 +656,10 @@ fn fill_uplink(table: &mut Table, entry: &phux_config::UplinkConfigEntry) {
     );
     table.insert("client-key", value(entry.client_key.display().to_string()));
     table.insert("enabled", value(entry.enabled));
-    if entry.mail_only {
-        table.insert("mail-only", value(true));
+    if entry.link.is_full() {
+        table.remove("link");
     } else {
-        table.remove("mail-only");
+        table.insert("link", value(entry.link.as_str()));
     }
 }
 
@@ -500,7 +673,7 @@ fn report_joined(joined: &Joined, reload: &HubReload, json: bool) -> ExitCode {
             "credential_id": joined.credential,
             "client_cert": entry.client_cert,
             "client_key": entry.client_key,
-            "mail_only": entry.mail_only,
+            "link": entry.link.as_str(),
             "server_reload": reload.as_json_str(),
         });
         return crate::output::json(&doc);
@@ -512,12 +685,22 @@ fn report_joined(joined: &Joined, reload: &HubReload, json: bool) -> ExitCode {
         joined.credential
     );
     outln!("  identity: {}", entry.client_cert.display());
-    if entry.mail_only {
-        outln!(
-            "  mail only: `phux mail` and `phux claim` here use the hub's store; the hub \
-             reaches no terminal here"
-        );
-        return ExitCode::SUCCESS;
+    match entry.link {
+        UplinkLink::MailOnly => {
+            outln!(
+                "  mail only: `phux mail` and `phux claim` here use the hub's store; the hub \
+                 reaches no terminal here"
+            );
+            return ExitCode::SUCCESS;
+        }
+        UplinkLink::ShareOnly => {
+            outln!(
+                "  share only: this machine reaches the hub's share channel; the server does \
+                 not dial the hub, so the hub reaches no terminal here"
+            );
+            return ExitCode::SUCCESS;
+        }
+        UplinkLink::Full => {}
     }
     outln!(
         "  {}",

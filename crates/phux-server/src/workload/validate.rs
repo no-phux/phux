@@ -8,10 +8,7 @@ use phux_protocol::scope::{EffectiveScopeSet, ScopeGrant, TerminalScopeSet};
 use phux_protocol::share::ShareScope;
 use sha2::{Digest, Sha256};
 
-use super::{
-    DIGEST_PREFIX, MAX_EXPIRY_SECONDS, MAX_SHARE_TTL_SECONDS, SHARE_EXPIRY_SLACK_SECONDS,
-    WorkloadError,
-};
+use super::{DIGEST_PREFIX, MAX_EXPIRY_SECONDS, MAX_SHARE_TTL_SECONDS, WorkloadError};
 
 /// A satellite name obeys the federation host-key rules (`docs/remote.md`).
 ///
@@ -104,34 +101,29 @@ pub fn validate_share_expiry(expires_at: i64) -> Result<(), WorkloadError> {
     }
 }
 
-/// Parse share-grant grammar into scopes that all name one folder and carry
-/// `expires_at`. An expiry in the past still loads, so a spent grant stays
-/// on record. One further than twelve hours plus
-/// [`SHARE_EXPIRY_SLACK_SECONDS`] is refused.
+/// Parse share-grant grammar into scopes that all name one folder.
+///
+/// `expires_at` of `Some` is the grant's absolute expiry. An expiry in the
+/// past still loads, so a spent grant stays on record. This does not
+/// re-check the twelve-hour window: a grant that was valid when minted
+/// still loads after it has expired. `None` is a named share-only machine:
+/// the credential lasts until it is revoked, and the scopes carry no expiry.
 ///
 /// # Errors
 ///
 /// [`WorkloadError::InvalidShareGrant`], [`WorkloadError::InvalidShareExpiry`]
-/// when `expires_at` is absent, negative, or past the cap, or
-/// [`WorkloadError::Malformed`] when the grants name more than one folder
-/// or repeat.
+/// when `expires_at` is negative, or [`WorkloadError::Malformed`] when the
+/// grants name more than one folder or repeat.
 pub(super) fn share_scopes(
     grants: &[String],
     expires_at: Option<i64>,
 ) -> Result<Vec<ShareScope>, WorkloadError> {
-    let Some(expires_at) = expires_at else {
-        return Err(WorkloadError::Malformed(
-            "a share credential always expires".to_owned(),
-        ));
+    let expires = match expires_at {
+        None => None,
+        Some(expires_at) => {
+            Some(u64::try_from(expires_at).map_err(|_| WorkloadError::InvalidShareExpiry)?)
+        }
     };
-    let expires = u64::try_from(expires_at).map_err(|_| WorkloadError::InvalidShareExpiry)?;
-    let now = Timestamp::now().as_second();
-    let horizon = now
-        .saturating_add(MAX_SHARE_TTL_SECONDS)
-        .saturating_add(SHARE_EXPIRY_SLACK_SECONDS);
-    if expires_at > horizon {
-        return Err(WorkloadError::InvalidShareExpiry);
-    }
     if grants.is_empty() {
         return Err(WorkloadError::NoScopes);
     }
@@ -144,7 +136,7 @@ pub(super) fn share_scopes(
     for grant in grants {
         let scope = ShareScope::parse(grant)
             .map_err(|_| WorkloadError::InvalidShareGrant)?
-            .with_expiry(Some(expires));
+            .with_expiry(expires);
         if let Some(first) = scopes.first() {
             if scope.share != first.share {
                 return Err(WorkloadError::Malformed(

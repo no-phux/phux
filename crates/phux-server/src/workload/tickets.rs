@@ -133,6 +133,7 @@ pub fn mint_ticket(
         Vec::new(),
         credential_seconds,
         ticket_seconds,
+        false,
     )
 }
 
@@ -156,6 +157,7 @@ pub fn mint_satellite_ticket(
         Vec::new(),
         credential_seconds,
         ticket_seconds,
+        false,
     )
 }
 
@@ -190,7 +192,25 @@ pub fn mint_share_ticket(
         grants,
         credential_seconds,
         ticket_seconds,
+        false,
     )
+}
+
+/// Mint a ticket that enrolls `grants` on a named share-only machine.
+///
+/// The credential does not expire. It lasts until it is revoked. The grants
+/// are still a share credential, never a satellite or a terminal one.
+///
+/// # Errors
+///
+/// An invalid grant, a non-positive ticket lifetime, or a store failure.
+pub fn mint_durable_share_ticket(
+    path: &Path,
+    grants: Vec<String>,
+    ticket_seconds: i64,
+) -> Result<MintedTicket, WorkloadError> {
+    super::validate::share_scopes(&grants, None)?;
+    mint(path, Vec::new(), None, grants, 0, ticket_seconds, true)
 }
 
 fn mint(
@@ -200,13 +220,15 @@ fn mint(
     share: Vec<String>,
     credential_seconds: i64,
     ticket_seconds: i64,
+    durable: bool,
 ) -> Result<MintedTicket, WorkloadError> {
-    if credential_seconds <= 0
-        || credential_seconds > super::MAX_EXPIRY_SECONDS
-        || ticket_seconds <= 0
+    let durable = durable && !share.is_empty();
+    if ticket_seconds <= 0
+        || (!durable && (credential_seconds <= 0 || credential_seconds > super::MAX_EXPIRY_SECONDS))
     {
         return Err(WorkloadError::InvalidExpiry);
     }
+    let credential_seconds = if durable { 0 } else { credential_seconds };
     let mut secret = [0_u8; TICKET_BYTES];
     getrandom::fill(&mut secret).map_err(|error| std::io::Error::other(error.to_string()))?;
     let mut handle = [0_u8; 4];
@@ -277,10 +299,15 @@ pub fn redeem_ticket(path: &Path, secret: &[u8]) -> Result<Redeemed, WorkloadErr
             return Err(refused());
         }
         ticket.used_at = Some(now);
+        let durable = ticket.credential_seconds == 0 && !ticket.share.is_empty();
         let redeemed = Redeemed {
             id: ticket.id.clone(),
             scopes: ticket.scopes.clone(),
-            credential_expires_at: now.saturating_add(ticket.credential_seconds),
+            credential_expires_at: if durable {
+                0
+            } else {
+                now.saturating_add(ticket.credential_seconds)
+            },
             satellite: ticket.satellite.clone(),
             share: ticket.share.clone(),
         };
@@ -365,12 +392,20 @@ pub fn enroll_with_ticket(
                 "a share ticket is not a satellite ticket".to_owned(),
             ));
         }
-        super::WorkloadRegistry::register_share(
-            &paths.registry,
-            prepared.public_key(),
-            &redeemed.share,
-            redeemed.credential_expires_at,
-        )?
+        if redeemed.credential_expires_at == 0 {
+            super::WorkloadRegistry::register_durable_share(
+                &paths.registry,
+                prepared.public_key(),
+                &redeemed.share,
+            )?
+        } else {
+            super::WorkloadRegistry::register_share(
+                &paths.registry,
+                prepared.public_key(),
+                &redeemed.share,
+                redeemed.credential_expires_at,
+            )?
+        }
     } else if let Some(name) = &redeemed.satellite {
         // The ticket names the role: a satellite credential, admitted only on
         // the satellite ALPN (ADR-0182).

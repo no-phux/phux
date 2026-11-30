@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use phux_config::UplinkConfigEntry;
+use phux_config::{UplinkConfigEntry, UplinkLink};
 use phux_dial::CertTrust;
 
 use super::{JOIN_DEADLINE, resolve, split_host_port};
@@ -28,6 +28,8 @@ pub struct JoinCode {
     pub name: String,
     /// The ticket, 64 lowercase hex digits.
     pub ticket: String,
+    /// How the joining machine links. Absent on the wire means [`UplinkLink::Full`].
+    pub link: UplinkLink,
 }
 
 impl std::fmt::Debug for JoinCode {
@@ -37,13 +39,14 @@ impl std::fmt::Debug for JoinCode {
             .field("server_name", &self.server_name)
             .field("ca", &self.ca)
             .field("name", &self.name)
+            .field("link", &self.link)
             .field("ticket", &"[withheld]")
             .finish()
     }
 }
 
 impl JoinCode {
-    /// The code as one link: `phux://satellite?hub=…[&sni=…]&ca=…&name=…&enroll=…`.
+    /// The code as one link: `phux://satellite?hub=…[&sni=…]&ca=…&name=…&enroll=…[&link=…]`.
     #[must_use]
     pub fn to_link(&self) -> String {
         let mut link = format!("{JOIN_PREFIX}hub={}", percent_encode(&self.hub));
@@ -57,6 +60,10 @@ impl JoinCode {
         link.push_str(&percent_encode(&self.name));
         link.push_str("&enroll=");
         link.push_str(&self.ticket);
+        if !self.link.is_full() {
+            link.push_str("&link=");
+            link.push_str(self.link.as_str());
+        }
         link
     }
 
@@ -74,7 +81,7 @@ impl JoinCode {
         let mut fields: BTreeMap<&str, String> = BTreeMap::new();
         for pair in query.split('&').filter(|pair| !pair.is_empty()) {
             let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-            if !matches!(key, "hub" | "sni" | "ca" | "name" | "enroll") {
+            if !matches!(key, "hub" | "sni" | "ca" | "name" | "enroll" | "link") {
                 continue;
             }
             if fields.insert(key, percent_decode(value)?).is_some() {
@@ -99,11 +106,20 @@ impl JoinCode {
             return Err("the join code's ticket is not 64 hex digits".to_owned());
         }
         let server_name = fields.remove("sni").filter(|sni| !sni.is_empty());
+        let link = match fields.remove("link").as_deref() {
+            None | Some("full") => UplinkLink::Full,
+            Some("mail-only") => UplinkLink::MailOnly,
+            Some("share-only") => UplinkLink::ShareOnly,
+            Some(_) => {
+                return Err("the join code's `link` is full, mail-only, or share-only".to_owned());
+            }
+        };
         Ok(Self {
             hub,
             server_name,
             ca,
             name,
+            link,
             ticket: ticket.to_ascii_lowercase(),
         })
     }
@@ -183,7 +199,7 @@ pub async fn join(code: &JoinCode, dir: &Path) -> Result<Joined, String> {
             client_cert,
             client_key,
             enabled: true,
-            mail_only: false,
+            link: code.link,
         },
         credential: issued.credential_id().to_owned(),
     })

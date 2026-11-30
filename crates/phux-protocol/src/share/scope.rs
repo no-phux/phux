@@ -160,7 +160,17 @@ fn is_share_name(name: &str) -> bool {
 pub struct SharePath(String);
 
 impl SharePath {
-    fn parse(path: &str) -> Result<Self, ShareGrammarError> {
+    /// A checked prefix. Empty names the share folder itself.
+    ///
+    /// The path must already be canonical: `a//b`, `a/./b`, and a trailing
+    /// `/` are refused, not rewritten. Callers that compare with
+    /// [`ShareScope::covers`] pass this value; containment is component by
+    /// component.
+    ///
+    /// # Errors
+    ///
+    /// The first [`ShareGrammarError`] rule `path` breaks.
+    pub fn parse(path: &str) -> Result<Self, ShareGrammarError> {
         path::check_prefix(path).map_err(grammar_fault)?;
         Ok(Self(path.to_owned()))
     }
@@ -527,6 +537,8 @@ mod tests {
         assert!(nested.covers(&SharePath::parse("a/b").unwrap()));
         assert!(!nested.covers(&SharePath::parse("ab").unwrap()));
         assert!(!nested.covers(&SharePath::parse("ab/x").unwrap()));
+        // Case is significant: `a` does not cover `A/x`.
+        assert!(!nested.covers(&SharePath::parse("A/x").unwrap()));
         assert!(!nested.covers(&SharePath::parse("").unwrap()));
         let root = grant("rw@share:notes");
         assert!(root.covers(&SharePath::parse("ab/x").unwrap()));
