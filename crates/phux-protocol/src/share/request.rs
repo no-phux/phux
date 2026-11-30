@@ -1,0 +1,146 @@
+//! JSON bodies of `SHARE`.
+
+use serde::{Deserialize, Serialize};
+
+/// Most bytes of file content one request carries.
+pub const MAX_SHARE_DATA: usize = 64 * 1024;
+/// Most bytes one share file may hold.
+pub const MAX_SHARE_FILE: u64 = 8 * 1024 * 1024;
+/// Most bytes of encoded [`ShareRequest`](super::ShareRequest).
+pub const MAX_SHARE_REQUEST_BYTES: usize = 1024 * 1024;
+/// Most directory entries one `ls` returns.
+pub const MAX_SHARE_LIST: usize = 5000;
+
+/// One share operation. `end` defaults to true, so a write that omits it
+/// publishes. A write with `end: false` only appends to the staged bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ShareRequest {
+    /// Bytes of one file, from `offset`, at most `max`.
+    Read {
+        /// Share-relative path.
+        path: String,
+        /// First byte to return.
+        #[serde(default)]
+        offset: u64,
+        /// Most bytes to return.
+        max: u32,
+    },
+    /// Replace a file, or stage a chunk of one.
+    Write {
+        /// Share-relative path.
+        path: String,
+        /// Refuse when the name already exists.
+        #[serde(default)]
+        if_absent: bool,
+        /// When set, a repeat of the same key returns the first answer.
+        #[serde(default)]
+        idempotency_key: Option<String>,
+        /// Where `data` sits in the file. Zero starts the file over.
+        #[serde(default)]
+        offset: u64,
+        /// This chunk. At most [`MAX_SHARE_DATA`] bytes.
+        #[serde(default)]
+        data: Vec<u8>,
+        /// Publish the staged bytes. Defaults to true.
+        #[serde(default = "published")]
+        end: bool,
+    },
+    /// Names in `prefix`, or the share root when `prefix` is empty.
+    Ls {
+        /// Share-relative directory. Empty is the root.
+        #[serde(default)]
+        prefix: String,
+    },
+    /// Remove one file. A directory is refused.
+    Rm {
+        /// Share-relative path.
+        path: String,
+    },
+}
+
+const fn published() -> bool {
+    true
+}
+
+/// One name from `ls`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareEntry {
+    /// The entry's name, not a path.
+    pub name: String,
+    /// The entry is a directory.
+    pub directory: bool,
+    /// Byte size of a file. Zero for a directory.
+    pub size: u64,
+    /// Revision of a file this share has written. Zero when it has none.
+    pub rev: u64,
+}
+
+/// The server's answer, JSON in `CommandValue::Json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum ShareAnswer {
+    /// A slice of a file.
+    Read {
+        /// The file's revision.
+        rev: u64,
+        /// Hex SHA-256 of the whole file.
+        sha256: String,
+        /// Whole-file size.
+        size: u64,
+        /// The offset the slice starts at.
+        offset: u64,
+        /// The slice.
+        data: Vec<u8>,
+    },
+    /// A write. `staged` is true until `end` publishes it.
+    Write {
+        /// Published revision. Zero while staged.
+        rev: u64,
+        /// Hex SHA-256 once published. Empty while staged.
+        sha256: String,
+        /// Bytes staged or published.
+        size: u64,
+        /// The share's sequence. Unchanged while staged.
+        seq: u64,
+        /// True when the bytes are not the file yet.
+        staged: bool,
+    },
+    /// A directory listing.
+    Ls {
+        /// The prefix that was listed.
+        prefix: String,
+        /// Entries, in directory order, capped at [`MAX_SHARE_LIST`].
+        entries: Vec<ShareEntry>,
+    },
+    /// A removed file.
+    Removed {
+        /// The path that was removed.
+        path: String,
+        /// The share's sequence after the removal.
+        seq: u64,
+    },
+    /// The operation did not happen.
+    Error {
+        /// Why.
+        code: ShareCode,
+    },
+}
+
+/// Why a share operation was refused. `stale_revision` is reserved for a
+/// later compare-and-swap; this slice does not emit it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ShareCode {
+    /// A compare-and-swap revision did not match. Not produced yet.
+    StaleRevision,
+    /// No such share or file.
+    NotFound,
+    /// The path is not a plain share-relative path.
+    InvalidPath,
+    /// A chunk or a file is over its cap.
+    TooLarge,
+    /// The name exists and the write said `--if-absent`, or the file is a
+    /// link, a fifo, or has more than one name.
+    Forbidden,
+}

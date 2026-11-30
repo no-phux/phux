@@ -296,6 +296,7 @@ pub(crate) fn run_server(
     cfg.tailnet_owner = config.policy.tailnet_owner;
     cfg.restore = config.restore.clone();
     cfg.forward = config.forward.clone();
+    cfg.env.share = config.share.clone();
     cfg.from_programs = config.notifications.from_programs;
     cfg.plugin_startup = Some(Box::new(phux_server::plugin_startup::config_from(
         &config_loader::config_path(),

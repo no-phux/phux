@@ -1,0 +1,24 @@
+[package]
+name = "phux-beneath"
+description = "Paths that stay inside one directory: a lexical check, and an openat(O_NOFOLLOW) walk."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+# Directory descriptors. Off for wasm consumers (`phux-protocol`).
+default = ["fd"]
+fd = ["dep:libc"]
+
+[dependencies]
+libc = { version = "0.2.191", optional = true }
+
+[dev-dependencies]
+proptest.workspace = true

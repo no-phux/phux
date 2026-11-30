@@ -170,6 +170,9 @@ rule_table! {
     C_AGENT_REPORT = verbs("`REPORT_ASKED`, `REPORT_AGENT_STATE`", [Bind], NamedTerminal);
     C_PUT_FILE = verbs("`PUT_FILE`", [Input], NamedTerminal);
     C_GET_FILE = verbs("`GET_FILE`", [Input], Global);
+    // A share is a folder the server's user can already read and write.
+    // `INPUT` on the server, the same row as reading a host file.
+    C_SHARE = verbs("`SHARE`", [Input], Global);
     // Diffs and file reads are content an `INPUT` holder can already `cat` in the
     // named Terminal, and stage/unstage write its checkout's index: `INPUT`, not
     // `OBSERVE`, on the Terminal whose working directory selects the checkout.

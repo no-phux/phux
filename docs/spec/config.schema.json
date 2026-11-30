@@ -1545,6 +1545,53 @@
       ],
       "type": "object"
     },
+    "ShareCfg": {
+      "additionalProperties": false,
+      "description": "`[share]`: one switch and the folders it serves (`docs/share.md`).\n\nOff by default. While it is off the server does not advertise `SHARE`\nand answers the command `UNAVAILABLE`.",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "description": "Serve `phux share`. Off, nothing is advertised and every `SHARE`\ncommand is `UNAVAILABLE`.",
+          "type": "boolean"
+        },
+        "entries": {
+          "default": [],
+          "description": "The folders. Each `name` is the name a command uses.",
+          "items": {
+            "$ref": "#/definitions/ShareEntry"
+          },
+          "type": "array"
+        },
+        "entries-append": {
+          "default": [],
+          "description": "The folders. Each `name` is the name a command uses.",
+          "items": {
+            "$ref": "#/definitions/ShareEntry"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "ShareEntry": {
+      "additionalProperties": false,
+      "description": "One folder, `[[share.entries]]`.",
+      "properties": {
+        "name": {
+          "description": "The name commands use. Letters, digits, `_`, and `-`, at most 64\ncharacters, starting with a letter or digit.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The directory. `~` is this user's home. The home directory itself,\n`/`, and anything inside a `.git` directory are refused.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "type": "object"
+    },
     "SidebarCfg": {
       "additionalProperties": false,
       "description": "`[sidebar]`: the vertical window list.",
@@ -2303,6 +2350,18 @@
         "$ref": "#/definitions/SessionConfigEntry"
       },
       "type": "array"
+    },
+    "share": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/ShareCfg"
+        }
+      ],
+      "default": {
+        "enabled": false,
+        "entries": []
+      },
+      "description": "`[share]`: named folders this server serves. Off unless `enabled`."
     },
     "sidebar": {
       "allOf": [

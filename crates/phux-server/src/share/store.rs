@@ -1,0 +1,292 @@
+//! The folder and the revision rows for one share.
+
+use std::fs::File;
+use std::io::Read;
+use std::os::fd::AsFd;
+use std::path::Path;
+
+use phux_beneath::{SharePath, walk, write_file};
+use phux_protocol::share::{
+    MAX_SHARE_DATA, MAX_SHARE_FILE, MAX_SHARE_LIST, ShareAnswer, ShareCode, ShareEntry,
+    ShareRequest,
+};
+use rusqlite::Connection;
+use sha2::{Digest, Sha256};
+
+use super::db;
+
+pub(super) struct ShareStore {
+    root: std::os::fd::OwnedFd,
+    db: Connection,
+}
+
+impl ShareStore {
+    pub(super) fn open(root: &Path, database: &Path) -> Result<Self, String> {
+        std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
+        let root = phux_beneath::open_nofollow_absolute(root).map_err(|error| error.to_string())?;
+        let db = db::open(database)?;
+        Ok(Self { root, db })
+    }
+
+    pub(super) fn perform(&self, request: ShareRequest) -> ShareAnswer {
+        match request {
+            ShareRequest::Read { path, offset, max } => self.read(&path, offset, max),
+            ShareRequest::Write {
+                path,
+                if_absent,
+                idempotency_key,
+                offset,
+                data,
+                end,
+            } => self.write(
+                &path,
+                if_absent,
+                idempotency_key.as_deref(),
+                offset,
+                &data,
+                end,
+            ),
+            ShareRequest::Ls { prefix } => self.ls(&prefix),
+            ShareRequest::Rm { path } => self.remove(&path),
+        }
+    }
+
+    fn read(&self, path: &str, offset: u64, max: u32) -> ShareAnswer {
+        let Ok(path) = share_path(path) else {
+            return db::error(ShareCode::InvalidPath);
+        };
+        let max = usize::try_from(max)
+            .unwrap_or(MAX_SHARE_DATA)
+            .min(MAX_SHARE_DATA);
+        let file = match open_file(&self.root, &path) {
+            Ok(file) => file,
+            Err(code) => return db::error(code),
+        };
+        let meta = match file.metadata() {
+            Ok(meta) if meta.is_file() => meta,
+            Ok(_) => return db::error(ShareCode::Forbidden),
+            Err(_) => return db::error(ShareCode::NotFound),
+        };
+        if meta.len() > MAX_SHARE_FILE {
+            return db::error(ShareCode::TooLarge);
+        }
+        let mut all = Vec::new();
+        let mut file = file;
+        if file.read_to_end(&mut all).is_err() {
+            return db::error(ShareCode::NotFound);
+        }
+        let start = usize::try_from(offset).unwrap_or(usize::MAX).min(all.len());
+        let end = start.saturating_add(max).min(all.len());
+        let data = all[start..end].to_vec();
+        let sha256 = hex::encode(Sha256::digest(&all));
+        let row = db::file(&self.db, path.as_str()).ok().flatten();
+        ShareAnswer::Read {
+            rev: row.as_ref().map_or(0, |row| row.rev),
+            sha256,
+            size: all.len() as u64,
+            offset,
+            data,
+        }
+    }
+
+    fn write(
+        &self,
+        path: &str,
+        if_absent: bool,
+        key: Option<&str>,
+        offset: u64,
+        data: &[u8],
+        end: bool,
+    ) -> ShareAnswer {
+        let Ok(path) = share_path(path) else {
+            return db::error(ShareCode::InvalidPath);
+        };
+        if data.len() > MAX_SHARE_DATA {
+            return db::error(ShareCode::TooLarge);
+        }
+        if let Some(key) = key
+            && let Ok(Some(answer)) = db::idempotent(&self.db, key)
+        {
+            return answer;
+        }
+        let prior = db::staged(&self.db, path.as_str()).ok().flatten();
+        let (mut bytes, staged_absent) = if offset == 0 {
+            (Vec::new(), if_absent)
+        } else {
+            match prior {
+                Some((bytes, absent)) if bytes.len() as u64 == offset => (bytes, absent),
+                _ => return db::error(ShareCode::Forbidden),
+            }
+        };
+        if bytes.len() as u64 + data.len() as u64 > MAX_SHARE_FILE {
+            return db::error(ShareCode::TooLarge);
+        }
+        bytes.extend_from_slice(data);
+        let absent = staged_absent || if_absent;
+        if !end {
+            if db::save_staged(&self.db, path.as_str(), &bytes, absent).is_err() {
+                return db::error(ShareCode::Forbidden);
+            }
+            let seq = db::seq(&self.db).unwrap_or(0);
+            return ShareAnswer::Write {
+                rev: 0,
+                sha256: String::new(),
+                size: bytes.len() as u64,
+                seq,
+                staged: true,
+            };
+        }
+        let written = match write_file(self.root.as_fd(), path.as_rel(), &bytes, absent) {
+            Ok(written) => written,
+            Err(error) => {
+                let _ = db::clear_staged(&self.db, path.as_str());
+                return db::error(map_write(error.kind()));
+            }
+        };
+        let sha256 = hex::encode(Sha256::digest(&bytes));
+        let previous = db::file(&self.db, path.as_str()).ok().flatten();
+        let rev = previous.map_or(1, |row| row.rev.saturating_add(1));
+        if db::upsert_file(
+            &self.db,
+            path.as_str(),
+            rev,
+            &sha256,
+            written.size,
+            written.mtime,
+            written.ino,
+        )
+        .is_err()
+        {
+            return db::error(ShareCode::Forbidden);
+        }
+        let _ = db::clear_staged(&self.db, path.as_str());
+        let seq = db::bump(&self.db).unwrap_or(0);
+        let answer = ShareAnswer::Write {
+            rev,
+            sha256,
+            size: written.size,
+            seq,
+            staged: false,
+        };
+        if let Some(key) = key {
+            let _ = db::remember(&self.db, key, &answer);
+        }
+        answer
+    }
+
+    fn ls(&self, prefix: &str) -> ShareAnswer {
+        let dir = if prefix.is_empty() {
+            match self.root.try_clone() {
+                Ok(fd) => fd,
+                Err(_) => return db::error(ShareCode::Forbidden),
+            }
+        } else {
+            let Ok(path) = share_path(prefix) else {
+                return db::error(ShareCode::InvalidPath);
+            };
+            match walk(self.root.as_fd(), path.as_rel(), dir_flags()) {
+                Ok(fd) => fd,
+                Err(_) => return db::error(ShareCode::NotFound),
+            }
+        };
+        let Ok((found, _)) = phux_beneath::list(dir, MAX_SHARE_LIST) else {
+            return db::error(ShareCode::Forbidden);
+        };
+        let mut entries = Vec::new();
+        for item in found {
+            if reserved(&item.name) {
+                continue;
+            }
+            let full = if prefix.is_empty() {
+                item.name.clone()
+            } else {
+                format!("{prefix}/{}", item.name)
+            };
+            let rev = db::file(&self.db, &full)
+                .ok()
+                .flatten()
+                .map_or(0, |row| row.rev);
+            entries.push(ShareEntry {
+                name: item.name,
+                directory: item.directory,
+                size: if item.directory { 0 } else { item.size },
+                rev,
+            });
+        }
+        ShareAnswer::Ls {
+            prefix: prefix.to_owned(),
+            entries,
+        }
+    }
+
+    fn remove(&self, path: &str) -> ShareAnswer {
+        let Ok(path) = share_path(path) else {
+            return db::error(ShareCode::InvalidPath);
+        };
+        let parent = match path.as_rel().parent() {
+            Some(parent) => match walk(self.root.as_fd(), &parent, dir_flags()) {
+                Ok(fd) => fd,
+                Err(_) => return db::error(ShareCode::NotFound),
+            },
+            None => match self.root.try_clone() {
+                Ok(fd) => fd,
+                Err(_) => return db::error(ShareCode::Forbidden),
+            },
+        };
+        if unlink(&parent, path.as_rel().file_name()).is_err() {
+            return db::error(ShareCode::NotFound);
+        }
+        let _ = db::delete_file(&self.db, path.as_str());
+        let _ = db::clear_staged(&self.db, path.as_str());
+        let seq = db::bump(&self.db).unwrap_or(0);
+        ShareAnswer::Removed {
+            path: path.as_str().to_owned(),
+            seq,
+        }
+    }
+}
+
+fn share_path(path: &str) -> Result<SharePath, ShareCode> {
+    SharePath::parse(path).map_err(|_| ShareCode::InvalidPath)
+}
+
+fn open_file(root: &std::os::fd::OwnedFd, path: &SharePath) -> Result<File, ShareCode> {
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+    let fd = walk(root.as_fd(), path.as_rel(), flags).map_err(|error| match error.kind() {
+        phux_beneath::ErrorKind::NotFound => ShareCode::NotFound,
+        phux_beneath::ErrorKind::Symlink => ShareCode::Forbidden,
+        _ => ShareCode::InvalidPath,
+    })?;
+    Ok(File::from(fd))
+}
+
+const fn map_write(kind: phux_beneath::ErrorKind) -> ShareCode {
+    match kind {
+        phux_beneath::ErrorKind::NotFound => ShareCode::NotFound,
+        phux_beneath::ErrorKind::Invalid => ShareCode::InvalidPath,
+        phux_beneath::ErrorKind::Exists
+        | phux_beneath::ErrorKind::HardLink
+        | phux_beneath::ErrorKind::Symlink
+        | phux_beneath::ErrorKind::Io => ShareCode::Forbidden,
+    }
+}
+
+fn reserved(name: &str) -> bool {
+    SharePath::parse(name).is_err()
+}
+
+const fn dir_flags() -> libc::c_int {
+    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC
+}
+
+fn unlink(dir: &std::os::fd::OwnedFd, name: &str) -> Result<(), ()> {
+    let Ok(c_name) = std::ffi::CString::new(name) else {
+        return Err(());
+    };
+    // SAFETY: `c_name` is NUL-terminated and `dir` is an open directory.
+    // The flag is zero, so a symlink is removed and not followed.
+    let rc = unsafe { libc::unlinkat(dir.as_raw_fd(), c_name.as_ptr(), 0) };
+    if rc == 0 { Ok(()) } else { Err(()) }
+}
+
+use std::os::fd::AsRawFd;

@@ -45,6 +45,16 @@ macro_rules! host_commands {
         /// [`MAX_FILE_UPLOAD_CHUNK`](super::MAX_FILE_UPLOAD_CHUNK).
         max_bytes: u32,
     },
+    /// One operation on a named share. The reply is
+    /// [`CommandValue::Json`](super::CommandValue::Json) carrying a
+    /// [`ShareAnswer`](crate::share::ShareAnswer). Advertised only while
+    /// `[share] enabled` is true (`features_ext2.SHARE`).
+    Share {
+        /// The share's name, from `[[share.entries]]`.
+        name: String,
+        /// The operation.
+        request: crate::share::ShareRequest,
+    },
     /// One typed Git operation on the checkout `terminal_id` is in, resolved
     /// from the Terminal's live working directory by the server that owns
     /// it. The reply is [`CommandValue::Checkout`].

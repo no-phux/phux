@@ -206,6 +206,13 @@ const SECTIONS: &[Section] = &[
                   it brokers ssh-agent requests from its panes.",
     },
     Section {
+        key: "share",
+        header: "[share]",
+        summary: "Named folders this server serves with `phux share`. Off \
+                  unless `enabled` is true. Each `[[share.entries]]` row is \
+                  a name and a directory.",
+    },
+    Section {
         key: "rune",
         header: "[rune]",
         summary: "Settings the Rune desktop app reads at launch; a key set \

@@ -15,6 +15,8 @@ categories = ["command-line-interface", "network-programming", "encoding"]
 workspace = true
 
 [dependencies]
+# Lexical share paths. No `fd` feature: this crate builds for wasm.
+phux-beneath = { workspace = true }
 thiserror.workspace = true
 bytes.workspace = true
 bitflags = "2"

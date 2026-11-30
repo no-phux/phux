@@ -84,6 +84,7 @@ Machines:
   workload      Manage the mTLS workload authority
   download      Download a file from a server or one of its satellites
   forward       Forward ports or your ssh-agent to or from the server
+  share         Read and write a named share on this server.
 
 Maintain:
   status        Report the running server: pid, uptime, clients
@@ -7644,6 +7645,141 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share`
+
+```text
+Read and write a named share on this server.
+
+Shares are off until `[share] enabled` is true. `create` only makes the
+directory and prints the config lines; it does not turn the switch on.
+
+Usage: phux share <SUBCOMMAND>
+
+Commands:
+  create  Make a share directory and print the config lines for it.
+  ls      List one directory in a share.
+  read    Print one file.
+  rm      Remove one file.
+  write   Replace one file from a path or from stdin.
+  help    Print this message or the help of the given subcommand(s)
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share create`
+
+```text
+Make a share directory and print the config lines for it.
+
+Usage: phux share create --path <PATH> <NAME>
+
+Arguments:
+  <NAME>  Share name.
+
+Flags:
+      --path <PATH>    Directory. `~` is your home. Not `/`, your home itself,
+                       or a path inside `.git`.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share ls`
+
+```text
+List one directory in a share.
+
+Usage: phux share ls [--prefix <PREFIX>] [--json] <NAME>
+
+Arguments:
+  <NAME>  Share name.
+
+Flags:
+      --prefix <PREFIX>  Directory inside the share. Empty lists the top.
+                         (default: )
+      --json             Emit stable, versioned JSON on stdout instead of the
+                         human view. On failure, stdout stays empty and stderr
+                         carries one JSON error object.
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share read`
+
+```text
+Print one file.
+
+Usage: phux share read [--json] <NAME> <PATH>
+
+Arguments:
+  <NAME>  Share name.
+  <PATH>  Path inside the share.
+
+Flags:
+      --json           Emit stable, versioned JSON on stdout instead of the
+                       human view. On failure, stdout stays empty and stderr
+                       carries one JSON error object.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share rm`
+
+```text
+Remove one file.
+
+Usage: phux share rm [--json] <NAME> <PATH>
+
+Arguments:
+  <NAME>  Share name.
+  <PATH>  Path inside the share.
+
+Flags:
+      --json           Emit stable, versioned JSON on stdout instead of the
+                       human view. On failure, stdout stays empty and stderr
+                       carries one JSON error object.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share write`
+
+```text
+Replace one file from a path or from stdin.
+
+Usage: phux share write [FLAGS] <NAME> <PATH>
+
+Arguments:
+  <NAME>  Share name.
+  <PATH>  Path inside the share.
+
+Flags:
+      --from <FROM>               Read these bytes instead of stdin.
+      --if-absent                 Refuse when the file already exists.
+      --idempotency-key <IDEMPOTENCY_KEY>  Return the first answer again when
+                                  this write is repeated.
+      --json                      Emit stable, versioned JSON on stdout instead
+                                  of the human view. On failure, stdout stays
+                                  empty and stderr carries one JSON error
+                                  object.
+  -h, --help                      Print help
+
+Global flags:
+      --socket <PATH>             Server socket to dial (default:
+                                  `$PHUX_SOCKET`)
 ```
 
 ## `phux signal`

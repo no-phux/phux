@@ -198,6 +198,9 @@ pub(crate) enum Command {
     #[usage(help_heading = "Machines", display_order = 47)]
     Forward(ForwardArgs),
 
+    #[usage(help_heading = "Machines", display_order = 48)]
+    Share(super::share::ShareArgs),
+
     #[usage(help_heading = "Panes", display_order = 23)]
     Paste(PasteArgs),
 

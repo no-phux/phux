@@ -118,6 +118,19 @@ pub(super) async fn dispatch_local(
             terminal_id,
             event_types,
         } => handle_subscribe_terminal_events(state, client_id, &terminal_id, event_types, out_tx),
+        Command::Share { name, request } => {
+            let (enabled, entries) = state.with(|server| {
+                let share = &server.config().server_env.share;
+                (share.enabled, share.entries.clone())
+            });
+            crate::share::handle(
+                enabled,
+                &entries,
+                &crate::telemetry::state_dir(),
+                &name,
+                request,
+            )
+        }
         Command::GetFile {
             host: _,
             path,

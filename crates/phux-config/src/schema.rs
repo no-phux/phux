@@ -84,17 +84,21 @@ pub struct Config {
     pub restore: RestoreCfg,
     /// `[forward]`: what `phux forward` may reach from this server.
     pub forward: ForwardCfg,
+    /// `[share]`: named folders this server serves. Off unless `enabled`.
+    pub share: ShareCfg,
 }
 
 mod defaults;
 mod forward;
 mod keybindings;
 mod restore;
+mod share;
 
 pub use defaults::*;
 pub use forward::*;
 pub use keybindings::*;
 pub use restore::*;
+pub use share::*;
 
 // ---------------------------------------------------------------------------
 // [status] / [sidebar] / [chrome]

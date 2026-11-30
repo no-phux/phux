@@ -2875,6 +2875,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "phux-beneath"
+version = "0.173.3"
+dependencies = [
+ "libc",
+ "proptest",
+]
+
+[[package]]
 name = "phux-client"
 version = "0.173.3"
 dependencies = [
@@ -2998,6 +3006,7 @@ version = "0.173.3"
 dependencies = [
  "insta",
  "jiff",
+ "phux-beneath",
  "phux-config-core",
  "phux-protocol",
  "schemars 1.2.3",
@@ -3089,6 +3098,7 @@ version = "0.173.3"
 dependencies = [
  "libc",
  "memchr",
+ "phux-beneath",
  "serde",
  "serde_json",
 ]
@@ -3156,6 +3166,7 @@ dependencies = [
  "flate2",
  "insta",
  "int-enum",
+ "phux-beneath",
  "proptest",
  "schemars 1.2.3",
  "serde",
@@ -3215,6 +3226,7 @@ dependencies = [
  "nix 0.31.3",
  "phux-agent-rules",
  "phux-agent-session",
+ "phux-beneath",
  "phux-client-core",
  "phux-config",
  "phux-core",

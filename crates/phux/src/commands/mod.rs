@@ -120,6 +120,7 @@ pub(crate) mod send_keys;
 pub(crate) mod server;
 pub(crate) mod server_target;
 pub(crate) mod service;
+pub(crate) mod share;
 pub(crate) mod shell_integration;
 pub(crate) mod snapshot;
 pub(crate) mod spatial;

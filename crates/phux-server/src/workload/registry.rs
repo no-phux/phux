@@ -306,3 +306,18 @@ mod frozen {
         phux_frozen::json::<super::RegistryFile>("workload-keys").check();
     }
 }
+
+#[cfg(test)]
+mod downgrade {
+    use super::WorkloadRegistry;
+
+    #[test]
+    fn an_unknown_field_drops_every_credential() {
+        // `RegistryRecord` is `deny_unknown_fields`. One field this build
+        // does not know makes the whole file malformed, so no credential
+        // from it is loaded. Share records stay out of this file for that
+        // reason (`docs/share.md`).
+        let raw = br#"{"version":1,"credentials":[{"id":"abc","public_key":"aa","scopes":[],"expires_at":null,"revoked_at":null,"share":true}]}"#;
+        assert!(WorkloadRegistry::from_bytes(raw).is_err());
+    }
+}

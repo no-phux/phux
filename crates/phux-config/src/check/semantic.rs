@@ -23,6 +23,7 @@ pub(super) fn semantic_pass(
     status_widget_findings(&config.status, provenance, findings);
     theme_findings(&config.theme, provenance, findings);
     theme_selection_findings(config, path, provenance, findings);
+    share_findings(&config.share, provenance, findings);
 }
 
 /// `[defaults]` values that parse as any `u32` but have a ceiling. Flagged
@@ -442,4 +443,33 @@ fn theme_selection_findings(
     };
     let path = crate::layer::child_path("theme", key);
     push_semantic(findings, provenance, path, fault, err.to_string());
+}
+
+fn share_findings(
+    share: &crate::ShareCfg,
+    provenance: &ConfigProvenance,
+    findings: &mut Vec<Finding>,
+) {
+    let mut seen = std::collections::BTreeSet::new();
+    for (index, entry) in share.entries.iter().enumerate() {
+        let key = format!("share.entries[{index}]");
+        if !crate::schema::valid_share_name(&entry.name) || !seen.insert(entry.name.clone()) {
+            push_semantic(
+                findings,
+                provenance,
+                format!("{key}.name"),
+                Fault::BadValue,
+                format!("{:?} is not a unique share name", entry.name),
+            );
+        }
+        if let Err(error) = crate::schema::resolve_share_root(&entry.path) {
+            push_semantic(
+                findings,
+                provenance,
+                format!("{key}.path"),
+                Fault::BadValue,
+                error,
+            );
+        }
+    }
 }

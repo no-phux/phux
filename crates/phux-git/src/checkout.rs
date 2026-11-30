@@ -5,7 +5,7 @@
 //! checkout-relative and checked before use, and reads never take the index
 //! lock (`GIT_OPTIONAL_LOCKS=0`).
 
-use std::io::Read as _;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -13,14 +13,13 @@ use crate::Area;
 use crate::bounded::{Bounded, Run, RunError, Stop};
 use crate::status::{failure, parse_status};
 
-mod beneath;
+mod entry;
 mod parse;
 mod pr;
 mod show;
 mod types;
 
-pub use beneath::relative;
-use beneath::{io_error, path_list};
+use entry::read_entry;
 use parse::{
     Counts, complete_records, file_diff, file_text, head_oid, is_binary, line_count,
     new_file_patch, parse_branch, parse_commit,
@@ -50,7 +49,6 @@ pub const MAX_LOG_LIMIT: u32 = 100;
 pub const MAX_PATHS: usize = 1024;
 
 const MAX_LISTING_OUTPUT: usize = 8 * 1024 * 1024;
-const MAX_PATH_BYTES: usize = 4096;
 /// Untracked files counted for line totals, each at most [`MAX_TEXT_BYTES`].
 const MAX_COUNTED_UNTRACKED: usize = 200;
 /// Git's own binary sniff looks at the first 8000 bytes for a NUL.
@@ -75,6 +73,51 @@ const DIFF_FLAGS: [&str; 5] = [
     "--src-prefix=a/",
     "--dst-prefix=b/",
 ];
+
+/// A checkout-relative path: non-empty, plain components only, nothing that
+/// names `.git`. `a//b`, `a/./b`, and a trailing slash are refused rather
+/// than rewritten.
+pub fn relative(path: &str) -> Result<&str> {
+    checked(path).map(|_| path)
+}
+
+fn checked(path: &str) -> Result<phux_beneath::RelPath> {
+    phux_beneath::relative(path)
+        .map_err(|error| CheckoutError::InvalidPath(format!("{path:?} {}", error.reason())))
+}
+
+fn path_list(paths: &[String]) -> Result<Vec<&str>> {
+    if paths.is_empty() || paths.len() > MAX_PATHS {
+        return Err(CheckoutError::InvalidRequest(format!(
+            "name between 1 and {MAX_PATHS} paths"
+        )));
+    }
+    paths.iter().map(|path| relative(path)).collect()
+}
+
+fn map_open(path: &str, error: &phux_beneath::Error) -> CheckoutError {
+    match error.kind() {
+        phux_beneath::ErrorKind::NotFound => {
+            CheckoutError::NotFound(format!("{path} does not exist"))
+        }
+        phux_beneath::ErrorKind::Symlink => {
+            CheckoutError::InvalidPath(format!("{path} crosses a symbolic link"))
+        }
+        phux_beneath::ErrorKind::Io => error.io_source().map_or_else(
+            || CheckoutError::Io(format!("Could not open {path}")),
+            |source| io_error(&format!("Could not open {path}"), source),
+        ),
+        _ => CheckoutError::InvalidPath(format!("{path:?} {}", error.reason())),
+    }
+}
+
+fn io_error(what: &str, error: &io::Error) -> CheckoutError {
+    if error.kind() == io::ErrorKind::NotFound {
+        CheckoutError::NotFound(format!("{what}: {error}"))
+    } else {
+        CheckoutError::Io(format!("{what}: {error}"))
+    }
+}
 
 /// One checkout, by its working tree's top level.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -169,8 +212,7 @@ impl Checkout {
         if area == Area::Untracked {
             // Read through the `openat` walk, never by name, so a component
             // swapped for a symlink cannot redirect what the patch shows.
-            let (mode, bytes, cut) = beneath::read_entry(&self.root, path, MAX_TEXT_BYTES)
-                .map_err(|walk| walk.into_error(path))?;
+            let (mode, bytes, cut) = read_entry(&self.root, path, MAX_TEXT_BYTES)?;
             let mut text = new_file_patch(path, mode, &bytes);
             let truncated = cut || text.len() > MAX_TEXT_BYTES;
             text.truncate(MAX_TEXT_BYTES);
@@ -265,11 +307,20 @@ impl Checkout {
         let (rel, prefix) = if dir.is_empty() {
             ("", String::new())
         } else {
-            let dir = relative(dir)?.trim_end_matches('/');
+            // Directory listings have always taken a trailing slash
+            // (`tree("src/")`). `relative` refuses one, so it is removed
+            // here before the check. `a//b` is not rewritten.
+            let dir = relative(dir.trim_end_matches('/'))?;
             (dir, format!("{dir}/"))
         };
-        let opened = beneath::open_dir(&self.root, rel).map_err(|walk| walk.into_error(dir))?;
-        let (found, scan_cut) = beneath::list(opened, MAX_SCANNED_ENTRIES)
+        let opened = if rel.is_empty() {
+            phux_beneath::open_dir(&self.root, None)
+        } else {
+            let parsed = checked(rel)?;
+            phux_beneath::open_dir(&self.root, Some(&parsed))
+        }
+        .map_err(|error| map_open(dir, &error))?;
+        let (found, scan_cut) = phux_beneath::list(opened, MAX_SCANNED_ENTRIES)
             .map_err(|error| io_error(&format!("Could not list {dir}"), &error))?;
         let mut entries: Vec<ListingEntry> = found
             .into_iter()
@@ -307,12 +358,14 @@ impl Checkout {
     /// Up to `max_bytes` (at most [`MAX_TEXT_BYTES`]; zero means that cap) of
     /// a regular file as UTF-8 text.
     pub fn read(&self, path: &str, max_bytes: u32) -> Result<FileText> {
-        let rel = relative(path)?;
+        let rel_text = relative(path)?;
+        let rel = checked(rel_text)?;
         let cap = match usize::try_from(max_bytes) {
             Ok(0) | Err(_) => MAX_TEXT_BYTES,
             Ok(bytes) => bytes.min(MAX_TEXT_BYTES),
         };
-        let opened = beneath::open_file(&self.root, rel).map_err(|walk| walk.into_error(path))?;
+        let opened =
+            phux_beneath::open_file(&self.root, &rel).map_err(|error| map_open(path, &error))?;
         let meta = opened
             .metadata()
             .map_err(|error| io_error(&format!("Could not read {path}"), &error))?;
@@ -373,7 +426,8 @@ impl Checkout {
 
     /// Line counts for a small untracked text file.
     fn count_untracked(&self, path: &str) -> Option<(Option<u32>, Option<u32>, bool)> {
-        let file = beneath::open_file(&self.root, path).ok()?;
+        let parsed = checked(path).ok()?;
+        let file = phux_beneath::open_file(&self.root, &parsed).ok()?;
         let meta = file.metadata().ok()?;
         if !meta.is_file() || meta.len() > MAX_TEXT_BYTES as u64 {
             return None;

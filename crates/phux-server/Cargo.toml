@@ -77,6 +77,8 @@ phux-perf.workspace = true
 # Typed checkout methods run the shared Git module on the checkout a
 # Terminal is in.
 phux-git.workspace = true
+# Share paths and the `openat(O_NOFOLLOW)` publish. Unix `fd` feature.
+phux-beneath = { workspace = true, features = ["fd"] }
 # `SERVICE_HTTP_*`: one loopback HTTP/1.1 client connection per exchange to
 # a host service (OpenCode).
 http = "1"

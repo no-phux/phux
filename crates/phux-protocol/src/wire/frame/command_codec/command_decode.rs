@@ -123,6 +123,7 @@ pub(in crate::wire) fn decode_command(dec: &mut Decoder<'_>) -> Result<Command, 
             super::forward::decode_op(tag, dec).map(|op| Command::Forward { op })
         }
         COMMAND_TAG_OPEN_URL | COMMAND_TAG_OPEN_URL_REPLY => super::open_url::decode(tag, dec),
+        crate::wire::frame::COMMAND_TAG_SHARE => decode_share_command(dec),
         _ => Err(unknown_command(tag)),
     }
 }
@@ -130,6 +131,23 @@ pub(in crate::wire) fn decode_command(dec: &mut Decoder<'_>) -> Result<Command, 
 /// A command tag no decoder owns.
 pub(in crate::wire) fn unknown_command(tag: u8) -> DecodeError {
     DecodeError::unknown_enum("Command", tag)
+}
+
+fn decode_share_command(dec: &mut Decoder<'_>) -> Result<Command, DecodeError> {
+    let name = dec.read_str()?.to_owned();
+    let bytes = json_body(
+        dec,
+        crate::share::MAX_SHARE_REQUEST_BYTES,
+        DecodeError::ShareLimitExceeded,
+    )?;
+    let request = crate::share::decode_request(bytes).map_err(|error| match error {
+        crate::share::ShareDecodeError::TooLarge => DecodeError::ShareLimitExceeded,
+        crate::share::ShareDecodeError::Invalid => DecodeError::InvalidSharePayload,
+        crate::share::ShareDecodeError::Unsupported => DecodeError::UnsupportedPayload {
+            payload: "ShareRequest",
+        },
+    })?;
+    Ok(Command::Share { name, request })
 }
 
 /// Decode `CREDENTIALS`: a JSON `CredentialOp` that must also validate.

@@ -103,6 +103,7 @@ pub(crate) fn dispatch(
         Some(Command::Download(args)) => commands::download::run(args, socket),
         Some(Command::Git(args)) => commands::git_checkout::run(args, socket),
         Some(Command::Forward(args)) => commands::forward::run(args, socket),
+        Some(Command::Share(args)) => commands::share::run(args, socket),
         Some(Command::Paste(args)) => commands::paste::run(args, socket),
         Some(Command::Wait(args)) => commands::wait::run(args, socket),
         Some(Command::Watch(args)) => commands::watch::run(args, socket),

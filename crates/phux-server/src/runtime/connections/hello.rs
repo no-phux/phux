@@ -233,14 +233,18 @@ fn server_features_ext(state: &SharedState) -> ServerFeatureExtSet {
 /// forwarding is off.
 fn server_features_ext2(state: &SharedState) -> phux_protocol::caps::ServerFeatureExt2Set {
     use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
-    let features = ServerFeatureExt2Set::all();
-    if state.with(|s| s.config().forward.tcp) {
-        features
-    } else {
-        features
+    let (tcp, share) =
+        state.with(|s| (s.config().forward.tcp, s.config().server_env.share.enabled));
+    let mut features = ServerFeatureExt2Set::all();
+    if !tcp {
+        features = features
             .without(ServerFeatureExt2::ForwardRegistry)
-            .without(ServerFeatureExt2::ForwardUnix)
+            .without(ServerFeatureExt2::ForwardUnix);
     }
+    if !share {
+        features = features.without(ServerFeatureExt2::Share);
+    }
+    features
 }
 
 /// Explicitly implemented extension support, separate from HELLO negotiation.
