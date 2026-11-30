@@ -11,8 +11,8 @@
 
 mod authority;
 mod client;
-mod credential;
 mod enrollment;
+mod kind;
 mod material;
 mod org_roots;
 mod registry;
@@ -31,7 +31,7 @@ pub use client::{
     stored_certificate_expiry, stored_certificate_validity, stored_chain_authority,
     stored_credential_id,
 };
-pub use credential::{CredentialId, CredentialKind, WorkloadCredential};
+pub use kind::{CredentialId, CredentialKind, WorkloadCredential};
 
 pub use material::{ClientMaterial, MAX_MATERIAL_BYTES, MaterialError};
 pub use org_roots::{ClientRoots, org_roots_dir};
@@ -76,6 +76,11 @@ pub const DEFAULT_SHARE_TTL_SECONDS: i64 = 60 * 60;
 /// Longest lifetime of a share grant: twelve hours. A share grant has no
 /// non-expiring form.
 pub const MAX_SHARE_TTL_SECONDS: i64 = 12 * 60 * 60;
+
+/// Extra seconds a loaded share grant may sit past [`MAX_SHARE_TTL_SECONDS`]
+/// so two clocks that disagree by a minute do not refuse a grant that was
+/// minted at the cap.
+pub const SHARE_EXPIRY_SLACK_SECONDS: i64 = 60;
 
 /// Errors from provisioning, enrolling into, or loading workload authority
 /// material. No variant carries key bytes or the CA private-key path.

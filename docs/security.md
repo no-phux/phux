@@ -251,8 +251,10 @@ phux share revoke sha256:ID
 The registry spelling is `read@share:NAME[/prefix]` or
 `rw@share:NAME[/prefix]`. `NAME` is 1 to 64 bytes of `a-z`, `0-9`, and `-`.
 The prefix is a relative path inside that folder: `..`, an absolute path, a
-`.git` component in any spelling, a NUL, and a non-canonical spelling
-(`a//b`, `a/./b`, a trailing `/`) are refused rather than rewritten.
+`.git` component in any spelling, a control character, and a non-canonical
+spelling (`a//b`, `a/./b`, a trailing `/`) are refused rather than rewritten.
+
+Once any share grant exists, an older binary refuses the registry and the ticket store (`deny_unknown_fields`): that fails closed, and it takes every remote credential down with it.
 
 This is not a full join. `phux pair` and `phux host add` enroll a device
 with a terminal scope ceiling: inventory, observe, input, and the rest, on

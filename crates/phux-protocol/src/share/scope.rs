@@ -63,9 +63,9 @@ pub enum ShareGrammarError {
     /// A component that names `.git`.
     #[error("a share prefix cannot name .git")]
     DotGit,
-    /// A NUL byte.
-    #[error("a share prefix cannot contain NUL")]
-    Nul,
+    /// A C0 control, DEL, or C1 control.
+    #[error("a share prefix cannot contain a control character")]
+    Control,
     /// Longer than [`MAX_SHARE_PREFIX_BYTES`].
     #[error("a share prefix is at most 4096 bytes")]
     TooLong,
@@ -186,9 +186,17 @@ impl fmt::Display for SharePath {
     }
 }
 
+fn components(path: &str) -> Vec<&str> {
+    if path.is_empty() {
+        Vec::new()
+    } else {
+        path.split('/').collect()
+    }
+}
+
 const fn grammar_fault(fault: PrefixFault) -> ShareGrammarError {
     match fault {
-        PrefixFault::Nul => ShareGrammarError::Nul,
+        PrefixFault::Control => ShareGrammarError::Control,
         PrefixFault::TooLong => ShareGrammarError::TooLong,
         PrefixFault::Absolute => ShareGrammarError::Absolute,
         PrefixFault::DotDot => ShareGrammarError::DotDot,
@@ -259,6 +267,18 @@ impl ShareScope {
     pub fn is_current_at(&self, now: i64) -> bool {
         self.expires_at
             .is_none_or(|expires| u64::try_from(now).is_ok_and(|now| now < expires))
+    }
+
+    /// Whether `path` is this grant's prefix or a path inside it.
+    ///
+    /// Comparison is component by component, so a grant on `a` covers `a/b`
+    /// and does not cover `ab` or `ab/x`. The share root covers every path
+    /// in the folder.
+    #[must_use]
+    pub fn covers(&self, path: &SharePath) -> bool {
+        let grant = components(self.prefix.as_str());
+        let target = components(path.as_str());
+        target.starts_with(grant.as_slice())
     }
 
     /// The canonical bytes.
@@ -450,6 +470,8 @@ mod tests {
         assert_eq!(ShareScope::decode(&dotted), Err(ShareError::NonMinimal));
         let doubled = canonical_with_prefix("notes", "a//b");
         assert_eq!(ShareScope::decode(&doubled), Err(ShareError::NonMinimal));
+        let control = canonical_with_prefix("notes", "a\u{1b}b");
+        assert_eq!(ShareScope::decode(&control), Err(ShareError::InvalidPrefix));
     }
 
     #[test]
@@ -471,7 +493,12 @@ mod tests {
             ("read@share:notes/.GIT", ShareGrammarError::DotGit),
             ("read@share:notes/git~1", ShareGrammarError::DotGit),
             ("read@share:notes/.g\u{200c}it", ShareGrammarError::DotGit),
-            ("read@share:notes/a\u{0}b", ShareGrammarError::Nul),
+            ("read@share:notes/a\u{0}b", ShareGrammarError::Control),
+            ("read@share:notes/a\nb", ShareGrammarError::Control),
+            ("read@share:notes/a\u{1b}b", ShareGrammarError::Control),
+            ("read@share:notes/a\u{7f}b", ShareGrammarError::Control),
+            ("read@share:notes/a\u{85}b", ShareGrammarError::Control),
+            ("read@share:notes/a\u{9f}b", ShareGrammarError::Control),
         ];
         for (text, expected) in refusals {
             assert_eq!(ShareScope::parse(text), Err(expected), "{text:?}");
@@ -491,6 +518,19 @@ mod tests {
         );
         let exact = format!("read@share:{}", "b".repeat(MAX_SHARE_NAME_BYTES));
         assert!(ShareScope::parse(&exact).is_ok());
+    }
+
+    #[test]
+    fn a_grant_covers_its_prefix_component_wise() {
+        let nested = grant("read@share:notes/a");
+        assert!(nested.covers(&SharePath::parse("a").unwrap()));
+        assert!(nested.covers(&SharePath::parse("a/b").unwrap()));
+        assert!(!nested.covers(&SharePath::parse("ab").unwrap()));
+        assert!(!nested.covers(&SharePath::parse("ab/x").unwrap()));
+        assert!(!nested.covers(&SharePath::parse("").unwrap()));
+        let root = grant("rw@share:notes");
+        assert!(root.covers(&SharePath::parse("ab/x").unwrap()));
+        assert!(root.covers(&SharePath::parse("").unwrap()));
     }
 
     #[test]

@@ -11,8 +11,8 @@ use super::MAX_SHARE_PREFIX_BYTES;
 /// Why a prefix is not a canonical relative path inside one share folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PrefixFault {
-    /// A NUL byte.
-    Nul,
+    /// A C0 control, DEL, or C1 control, including NUL.
+    Control,
     /// Longer than [`MAX_SHARE_PREFIX_BYTES`].
     TooLong,
     /// Begins at the filesystem root.
@@ -32,8 +32,8 @@ pub(super) fn check_prefix(path: &str) -> Result<(), PrefixFault> {
     if path.is_empty() {
         return Ok(());
     }
-    if path.as_bytes().contains(&0) {
-        return Err(PrefixFault::Nul);
+    if path.chars().any(is_control_char) {
+        return Err(PrefixFault::Control);
     }
     if path.len() > MAX_SHARE_PREFIX_BYTES {
         return Err(PrefixFault::TooLong);
@@ -68,6 +68,11 @@ pub(super) fn is_dotgit(name: &str) -> bool {
         .to_ascii_lowercase();
     let trimmed = folded.trim_end_matches(['.', ' ']);
     trimmed == ".git" || trimmed == "git~1"
+}
+
+/// C0 (`U+0000`..=`U+001F`), DEL (`U+007F`), and C1 (`U+0080`..=`U+009F`).
+const fn is_control_char(c: char) -> bool {
+    matches!(c, '\u{0000}'..='\u{001F}' | '\u{007F}' | '\u{0080}'..='\u{009F}')
 }
 
 /// The code points HFS+ drops when comparing names (Git's `next_hfs_char`).
@@ -120,5 +125,22 @@ mod tests {
         }
         assert_eq!(check_prefix("a/b"), Ok(()));
         assert_eq!(check_prefix(""), Ok(()));
+    }
+
+    #[test]
+    fn control_characters_cannot_reach_a_grant() {
+        for path in [
+            "a/\u{0}b",
+            "a/\nb",
+            "a/\u{1b}b",
+            "a/\u{1f}b",
+            "a/\u{7f}b",
+            "a/\u{80}b",
+            "a/\u{85}b",
+            "a/\u{9f}b",
+        ] {
+            assert_eq!(check_prefix(path), Err(PrefixFault::Control), "{path:?}");
+        }
+        assert_eq!(check_prefix("a/\u{a0}b"), Ok(()));
     }
 }
