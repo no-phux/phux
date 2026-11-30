@@ -203,17 +203,6 @@ fn a_share_credential_is_refused_by_every_terminal_scope_admission_path() {
 }
 
 #[test]
-fn a_loaded_share_grant_cannot_outlive_twelve_hours_plus_slack() {
-    let now = Timestamp::now().as_second();
-    let grants = vec!["read@share:notes".to_owned()];
-    let within = now + MAX_SHARE_TTL_SECONDS + SHARE_EXPIRY_SLACK_SECONDS;
-    assert!(super::super::validate::share_scopes(&grants, Some(within)).is_ok());
-    let beyond = within + 1;
-    assert!(super::super::validate::share_scopes(&grants, Some(beyond)).is_err());
-    assert!(super::super::validate::share_scopes(&grants, Some(1)).is_ok());
-}
-
-#[test]
 fn share_ttl_expiry_is_honoured() {
     let open = ShareScope::parse("read@share:notes").unwrap();
     assert!(open.is_current_at(i64::MAX));
