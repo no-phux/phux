@@ -79,7 +79,7 @@ pub(crate) enum ShareAction {
     },
     /// List share grants
     Grants,
-    /// Copy files from a share onto this machine.
+    /// Copy files from a share onto this machine
     ///
     /// Every name is checked with [`SharePath::parse`](phux_protocol::share::SharePath::parse)
     /// before it is placed under DEST. The folder store is not in this build,
@@ -91,7 +91,7 @@ pub(crate) enum ShareAction {
         /// Directory to write into.
         dest: PathBuf,
     },
-    /// Copy files from this machine onto a share.
+    /// Copy files from this machine onto a share
     ///
     /// A stale revision writes a conflict copy beside the file. The folder
     /// store is not in this build, so the transfer returns `not_yet_available`
@@ -419,22 +419,17 @@ pub(crate) fn parse_ttl(text: &str) -> Result<i64, CliError> {
     }
 }
 
-/// Check the share target, then refuse to invent a transfer.
+/// Check the share target, then send it as the uplink's share certificate.
 fn remote_copy(target: &str, _local: &std::path::Path, push: bool) -> Result<Report, CliError> {
     let scope = ShareScope::from_target(ShareAccess::Read, target).map_err(grammar_error)?;
     if !scope.prefix.as_str().is_empty() {
         phux_protocol::share::SharePath::parse(scope.prefix.as_str()).map_err(grammar_error)?;
     }
-    Err(CliError::new(
-        codes::USAGE_ERROR,
-        "not_yet_available",
-        format!(
-            "{} waits for the share store (S04). Grant {} was checked and nothing was written.",
-            if push { "push" } else { "pull" },
-            scope
-        ),
-    ))
+    share_remote::send(&scope, push)
 }
+
+#[path = "share_remote.rs"]
+mod share_remote;
 
 fn grammar_error(error: ShareGrammarError) -> CliError {
     CliError::new(

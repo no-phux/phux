@@ -16,6 +16,8 @@ phux share pull notes/docs ./docs
 phux share push ./docs notes/docs
 ```
 
+`pull` and `push` dial the share uplink's certificate on `phux-share/1`.
+They do not open the owner socket and they do not send `Command::Share`.
 `pull` checks every name the hub returns before joining it onto the
 destination. `../x` and an absolute name are refused on the client. A push
 that finds a newer revision writes `name (conflict <time> <host>).ext`

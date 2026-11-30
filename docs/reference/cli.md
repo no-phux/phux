@@ -7734,8 +7734,8 @@ Usage: phux share [--json] <SUBCOMMAND>
 Commands:
   grant   Mint a folder-scoped share grant
   grants  List share grants
-  pull    Copy files from a share onto this machine.
-  push    Copy files from this machine onto a share.
+  pull    Copy files from a share onto this machine
+  push    Copy files from this machine onto a share
   revoke  Revoke a share grant
   help    Print this message or the help of the given subcommand(s)
 
@@ -7803,7 +7803,7 @@ Global flags:
 ## `phux share pull`
 
 ```text
-Copy files from a share onto this machine.
+Copy files from a share onto this machine
 
 Every name is checked with
 [`SharePath::parse`](phux_protocol::share::SharePath::parse) before it is placed
@@ -7827,7 +7827,7 @@ Global flags:
 ## `phux share push`
 
 ```text
-Copy files from this machine onto a share.
+Copy files from this machine onto a share
 
 A stale revision writes a conflict copy beside the file. The folder store is not
 in this build, so the transfer returns `not_yet_available` (S04) and does not

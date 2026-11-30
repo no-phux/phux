@@ -90,6 +90,32 @@ impl ShareLink {
         &self.name
     }
 
+    /// The ALPN a share key is offered on. Never the terminal ALPN.
+    #[must_use]
+    pub const fn alpn() -> &'static [u8] {
+        SHARE_ALPN
+    }
+
+    /// The dial a share key uses: this uplink's certificate, no bearer token.
+    ///
+    /// `token: None` sends no owner preamble. `identity: Some` presents the
+    /// enrolled certificate and does not read `PHUX_WORKLOAD_CERT`.
+    fn dial_plan(&self, addr: SocketAddr) -> QuicDial {
+        QuicDial {
+            addr,
+            server_name: self.server_name.clone(),
+            token: None,
+            trust: CertTrust::Authority {
+                ca: self.ca.clone(),
+            },
+            identity: Some(TlsClientIdentity::PemFiles {
+                certificate: self.client_cert.clone(),
+                private_key: self.client_key.clone(),
+            }),
+            inner: None,
+        }
+    }
+
     /// Dial `phux-share/1`. Both key kinds use this ALPN.
     ///
     /// # Errors
@@ -104,23 +130,77 @@ impl ShareLink {
                 .next()
                 .ok_or_else(|| format!("resolve {}: no addresses", self.hub))?,
         };
-        let plan = QuicDial {
-            addr,
-            server_name: self.server_name.clone(),
-            token: None,
-            trust: CertTrust::Authority {
-                ca: self.ca.clone(),
-            },
-            identity: Some(TlsClientIdentity::PemFiles {
-                certificate: self.client_cert.clone(),
-                private_key: self.client_key.clone(),
-            }),
-            inner: None,
-        };
-        phux_dial::quic::connect_with_alpn(&plan, SHARE_ALPN)
+        phux_dial::quic::connect_with_alpn(&self.dial_plan(addr), Self::alpn())
             .await
             .map_err(|err| err.to_string())
     }
+
+    /// One share request on `phux-share/1`, using this uplink's certificate.
+    ///
+    /// # Errors
+    ///
+    /// The hub could not be reached, or its reply is not UTF-8.
+    pub fn exchange(&self, line: &str) -> Result<String, String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|err| format!("could not start a runtime: {err}"))?;
+        runtime.block_on(self.call(line))
+    }
+
+    async fn call(&self, line: &str) -> Result<String, String> {
+        let (endpoint, connection) = self.connect().await?;
+        let reply = async {
+            let (mut send, mut recv) = connection
+                .open_bi()
+                .await
+                .map_err(|err| format!("open share stream: {err}"))?;
+            let mut bytes = line.as_bytes().to_vec();
+            if !bytes.ends_with(b"\n") {
+                bytes.push(b'\n');
+            }
+            send.write_all(&bytes)
+                .await
+                .map_err(|err| format!("send share request: {err}"))?;
+            send.finish()
+                .map_err(|err| format!("finish share request: {err}"))?;
+            let reply = recv
+                .read_to_end(1 << 20)
+                .await
+                .map_err(|err| format!("read share reply: {err}"))?;
+            String::from_utf8(reply).map_err(|_| "the hub reply is not UTF-8".to_owned())
+        }
+        .await;
+        connection.close(0_u32.into(), b"done");
+        drop(endpoint);
+        reply
+    }
+}
+
+/// Send `line` on the one enabled share uplink.
+///
+/// A share key is that uplink's certificate on [`SHARE_ALPN`]. There is no
+/// owner-socket fallback.
+///
+/// # Errors
+///
+/// No share uplink, more than one, or the hub call failed.
+///
+/// [`SHARE_ALPN`]: phux_protocol::policy::SHARE_ALPN
+pub fn exchange_configured(line: &str) -> Result<String, String> {
+    let config = phux_config::loader::load().map_err(|err| format!("load hub config: {err}"))?;
+    let mut found = share_links(&config.uplink)?;
+    let chosen = match found.len() {
+        0 => {
+            return Err(
+                "no share uplink; a share key is sent only on phux-share/1, never on the owner socket"
+                    .to_owned(),
+            );
+        }
+        1 => found.remove(0),
+        _ => return Err("multiple share uplinks; name is ambiguous".to_owned()),
+    };
+    chosen.exchange(line)
 }
 
 /// Names a hub returned for `pull`. One escape or absolute name refuses the listing.
@@ -207,5 +287,35 @@ mod tests {
                 .link()
                 .is_full()
         );
+    }
+
+    #[test]
+    fn a_share_key_is_its_certificate_on_share_alpn() {
+        let entry = UplinkConfigEntry {
+            name: "box".to_owned(),
+            hub: "127.0.0.1:8788".to_owned(),
+            server_name: None,
+            ca_fingerprint: format!("sha256:{}", "ab".repeat(32)),
+            client_cert: PathBuf::from("/share.pem"),
+            client_key: PathBuf::from("/share.key"),
+            enabled: true,
+            link: UplinkLink::ShareOnly,
+        };
+        let link = ShareLink::from_entry(&entry).expect("share-only uplink");
+        assert_eq!(ShareLink::alpn(), SHARE_ALPN);
+        assert_ne!(ShareLink::alpn(), phux_protocol::policy::QUIC_ALPN);
+        let plan = link.dial_plan("127.0.0.1:8788".parse().expect("addr"));
+        assert!(plan.token.is_none(), "a share key sends no owner bearer");
+        match plan.identity {
+            Some(TlsClientIdentity::PemFiles {
+                certificate,
+                private_key,
+            }) => {
+                assert_eq!(certificate, PathBuf::from("/share.pem"));
+                assert_eq!(private_key, PathBuf::from("/share.key"));
+            }
+            Some(_) => panic!("a share key is the uplink certificate, not an env workload cert"),
+            None => panic!("a share key must present its certificate"),
+        }
     }
 }
