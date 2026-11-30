@@ -12,6 +12,8 @@ impl RemoteClient {
     ) -> WirePublication {
         let mut events = Vec::new();
         for event in observation.events {
+            // The forwards see every event first; it never consumes one.
+            self.forwarding.handle_event(&event);
             match event {
                 Event::ConnectionLost { message } => {
                     events.push(WireEvent::ConnectionLost { message });

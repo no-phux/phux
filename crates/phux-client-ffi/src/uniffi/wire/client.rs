@@ -185,6 +185,8 @@ impl RemoteClient {
         self.forwarding.rewake();
         let mut projected = Vec::new();
         for event in events {
+            // The forwards see every event first; it never consumes one.
+            self.forwarding.handle_event(&event);
             self.project_event(Some(&client), event, &mut projected);
         }
         projected

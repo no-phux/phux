@@ -127,6 +127,17 @@ impl Forwarding {
         *self.offers.lock().unwrap() = PortOffers::default();
     }
 
+    /// Hand the forwards one of the connection's events: a reconnect
+    /// announces them to the server again, and one another client stopped
+    /// (`phux forward close`) closes here, so `list_forwards` no longer has
+    /// it.
+    pub(super) fn handle_event(&self, event: &phux_client_runtime::control::Event) {
+        let running = self.running.lock().unwrap();
+        if let Some(running) = running.as_ref() {
+            let _ = running.forwards.handle_event(event);
+        }
+    }
+
     /// The running forwards.
     fn list(&self) -> Vec<Forward> {
         let running = self.running.lock().unwrap();
