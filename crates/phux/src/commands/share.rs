@@ -68,7 +68,9 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Remove one file. The bytes stay in the share's trash until they expire.
+    /// Remove one file into the share trash
+    ///
+    /// The bytes stay in `.phux-share/trash` until they expire.
     Rm {
         /// Share name.
         name: String,
@@ -77,7 +79,7 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Put back the newest trash entry for a path.
+    /// Put back the newest trash entry for a path
     Restore {
         /// Share name.
         name: String,
@@ -86,7 +88,9 @@ pub(crate) enum ShareAction {
         #[usage(flatten)]
         json: super::JsonOpt,
     },
-    /// Release one held share removal. The id is a held-action approval.
+    /// Release one held share removal
+    ///
+    /// The id is a held-action approval from `phux approvals`.
     Confirm {
         /// Approval id from `phux approvals` (32 lowercase hex digits).
         id: String,

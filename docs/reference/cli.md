@@ -7658,13 +7658,12 @@ and prints the config lines. It does not edit the config.
 Usage: phux share <SUBCOMMAND>
 
 Commands:
-  confirm  Release one held share removal. The id is a held-action approval.
+  confirm  Release one held share removal
   create   Make a share directory and print the config lines for it
   ls       List one directory in a share
   read     Print one file
-  restore  Put back the newest trash entry for a path.
-  rm       Remove one file. The bytes stay in the share's trash until they
-           expire.
+  restore  Put back the newest trash entry for a path
+  rm       Remove one file into the share trash
   write    Replace one file from a path or from stdin
   help     Print this message or the help of the given subcommand(s)
 
@@ -7678,7 +7677,9 @@ Global flags:
 ## `phux share confirm`
 
 ```text
-Release one held share removal. The id is a held-action approval.
+Release one held share removal
+
+The id is a held-action approval from `phux approvals`.
 
 Usage: phux share confirm [--json] <ID>
 
@@ -7760,7 +7761,7 @@ Global flags:
 ## `phux share restore`
 
 ```text
-Put back the newest trash entry for a path.
+Put back the newest trash entry for a path
 
 Usage: phux share restore [--json] <NAME> <PATH>
 
@@ -7781,7 +7782,9 @@ Global flags:
 ## `phux share rm`
 
 ```text
-Remove one file. The bytes stay in the share's trash until they expire.
+Remove one file into the share trash
+
+The bytes stay in `.phux-share/trash` until they expire.
 
 Usage: phux share rm [--json] <NAME> <PATH>
 

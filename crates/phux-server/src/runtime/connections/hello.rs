@@ -237,7 +237,10 @@ fn server_features_ext2(state: &SharedState) -> phux_protocol::caps::ServerFeatu
     features_ext2(tcp, share)
 }
 
-const fn features_ext2(tcp: bool, share_enabled: bool) -> phux_protocol::caps::ServerFeatureExt2Set {
+const fn features_ext2(
+    tcp: bool,
+    share_enabled: bool,
+) -> phux_protocol::caps::ServerFeatureExt2Set {
     use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
     let mut features = ServerFeatureExt2Set::all();
     if !tcp {
