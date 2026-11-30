@@ -226,6 +226,11 @@ fn server_features_ext(state: &SharedState) -> ServerFeatureExtSet {
     if !agent {
         features = features.without(ServerFeatureExt::ForwardAgent);
     }
+    // Tests set this so a satellite can advertise every other bit and still
+    // refuse GET_FILE with UNSUPPORTED_SATELLITE_ROUTE. Unset, it is a no-op.
+    if std::env::var_os("PHUX_TEST_OMIT_FILE_DOWNLOAD").is_some() {
+        features = features.without(ServerFeatureExt::FileDownload);
+    }
     features
 }
 

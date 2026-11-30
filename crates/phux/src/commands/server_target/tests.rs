@@ -334,7 +334,9 @@ fn a_session_ended_in_the_handshake_reads_as_a_refused_machine() {
 /// something there still may, unless it was asked for JSON.
 #[test]
 fn only_a_verb_that_changes_something_pairs_an_unregistered_host() {
-    for verb in ["ls", "version", "whoami", "doctor", "upload", "download"] {
+    for verb in [
+        "ls", "version", "whoami", "doctor", "upload", "download", "cp",
+    ] {
         assert_eq!(bootstrap_for(verb, false), Bootstrap::Never, "{verb}");
     }
     for verb in ["new", "kill", "rename", "detach", "forward"] {

@@ -69,10 +69,24 @@ phux host ls
 ```
 
 Session commands (`ls`, `new`, `kill`, `rename`, `detach`, `upload`,
-`download`, `whoami`, `forward`) take `--remote NAME`. Pane commands act on
-their own server; to script another machine's panes, run phux there over SSH
-or [link the machines](#linking-machines). Several clients can attach to one
-remote session at once.
+`download`, `cp`, `whoami`, `forward`) take `--remote NAME`. Pane commands
+act on their own server; to script another machine's panes, run phux there
+over SSH or [link the machines](#linking-machines). Several clients can
+attach to one remote session at once.
+
+## Moving files
+
+`phux cp [HOST:]SRC HOST:` copies one file from a host the hub can read to
+another host. `SRC` is an absolute path on the hub, or `HOST:/absolute/path`
+on a satellite. The destination is `HOST:` and has no path. The file lands
+in that host's upload sandbox: the server chooses the directory and the
+name, and the command prints the path. A live terminal on the destination
+host selects the host. Pass `--pane` to name one. With no live terminal the
+command fails with `no live terminal on HOST; open one or pass --pane`.
+
+The copy runs on the client. It reads with `GET_FILE` and writes with
+`PUT_FILE`, and it publishes the file only when the source SHA-256 matches
+the digest the destination verified.
 
 ## Who can connect
 
