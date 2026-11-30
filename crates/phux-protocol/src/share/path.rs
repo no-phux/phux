@@ -7,7 +7,7 @@
 //! `.phux-share` after the same fold [`is_dotgit`] uses.
 
 use std::fmt;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 /// Most bytes [`relative`] accepts. A longer text is refused, not truncated.
 pub const MAX_PATH_BYTES: usize = 4096;
@@ -222,8 +222,11 @@ fn reserved(component: &str) -> bool {
 
 /// Whether `path` may be a share's root directory.
 ///
-/// Refuses the filesystem root, `home` itself, and any path with a `.git`
-/// component. `home` is the caller's home directory, when it knows one.
+/// The check uses the canonical path, so a symlink or `..` that lands on a
+/// refused directory is refused too. Refused: the filesystem root, `home`
+/// and its parents (`/home`, `/Users`, and whatever `home` actually sits
+/// under), system directories, and any `.git` component. `home` is the
+/// caller's home directory, when it knows one.
 ///
 /// # Errors
 ///
@@ -232,37 +235,123 @@ pub fn validate_share_root(path: &Path, home: Option<&Path>) -> Result<(), PathE
     if !path.is_absolute() {
         return Err(PathError::new("is not an absolute path"));
     }
-    let mut normal = 0;
-    for component in path.components() {
-        match component {
-            Component::RootDir => {}
-            Component::Normal(name) => {
-                normal += 1;
-                let Some(name) = name.to_str() else {
-                    return Err(PathError::new("is not UTF-8"));
-                };
-                if name.chars().any(char::is_control) || is_dotgit(name) {
-                    return Err(PathError::new("is inside .git"));
-                }
-            }
-            _ => return Err(PathError::new("is not a plain absolute path")),
-        }
-    }
-    if normal == 0 {
+    let path = canonical_share_root(path);
+    if is_filesystem_root(&path) {
         return Err(PathError::new("is the filesystem root"));
     }
-    if let Some(home) = home
-        && same_path(path, home)
-    {
+    for component in path.components() {
+        let Component::Normal(name) = component else {
+            continue;
+        };
+        let Some(name) = name.to_str() else {
+            return Err(PathError::new("is not UTF-8"));
+        };
+        if name.chars().any(char::is_control) || is_dotgit(name) {
+            return Err(PathError::new("is inside .git"));
+        }
+    }
+    if is_system_path(&path) {
+        return Err(PathError::new("is a system directory"));
+    }
+    if is_home_or_parent(&path, home) {
         return Err(PathError::new("is the home directory"));
     }
     Ok(())
 }
 
-fn same_path(left: &Path, right: &Path) -> bool {
-    let left = left.canonicalize().unwrap_or_else(|_| left.to_path_buf());
-    let right = right.canonicalize().unwrap_or_else(|_| right.to_path_buf());
-    left == right
+/// `path` with symlinks and `..` resolved. A missing tail stays on the
+/// canonical existing ancestor.
+fn canonical_share_root(path: &Path) -> PathBuf {
+    if let Ok(canonical) = path.canonicalize() {
+        return canonical;
+    }
+    let mut missing = Vec::new();
+    let mut cursor = path.to_path_buf();
+    loop {
+        if cursor.exists()
+            && let Ok(base) = cursor.canonicalize()
+        {
+            let mut out = base;
+            for part in missing.iter().rev() {
+                if part == ".." {
+                    out.pop();
+                } else if part != "." {
+                    out.push(part);
+                }
+            }
+            return out;
+        }
+        let Some(name) = cursor.file_name().map(std::ffi::OsStr::to_os_string) else {
+            return path.to_path_buf();
+        };
+        missing.push(name);
+        if !cursor.pop() {
+            return path.to_path_buf();
+        }
+    }
+}
+
+fn is_filesystem_root(path: &Path) -> bool {
+    path.components()
+        .all(|component| matches!(component, Component::RootDir | Component::Prefix(_)))
+}
+
+fn is_home_or_parent(path: &Path, home: Option<&Path>) -> bool {
+    if is_known_home_parent(path) {
+        return true;
+    }
+    let Some(home) = home else {
+        return false;
+    };
+    let home = canonical_share_root(home);
+    path == home || home.starts_with(path)
+}
+
+fn is_known_home_parent(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        path == Path::new("/home") || path == Path::new("/Users")
+    }
+    #[cfg(windows)]
+    {
+        path.file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("Users"))
+            && path.parent().is_some_and(is_filesystem_root)
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+fn is_system_path(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        const ROOTS: &[&str] = &[
+            "/etc", "/usr", "/bin", "/sbin", "/var", "/System", "/Library", "/private", "/proc",
+            "/sys", "/dev", "/boot",
+        ];
+        ROOTS
+            .iter()
+            .any(|root| path == Path::new(root) || path.starts_with(root))
+    }
+    #[cfg(windows)]
+    {
+        let first = path.components().find_map(|component| match component {
+            Component::Normal(name) => Some(name.to_string_lossy().to_ascii_lowercase()),
+            _ => None,
+        });
+        matches!(
+            first.as_deref(),
+            Some("windows" | "program files" | "program files (x86)" | "programdata")
+        )
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = path;
+        false
+    }
 }
 
 #[cfg(test)]
@@ -361,6 +450,50 @@ mod tests {
         assert!(validate_share_root(Path::new("relative"), None).is_err());
         let home = Path::new("/home/example");
         assert!(validate_share_root(home, Some(home)).is_err());
+        assert!(validate_share_root(Path::new("/home"), Some(home)).is_err());
+        assert!(validate_share_root(Path::new("/Users"), Some(home)).is_err());
         assert!(validate_share_root(Path::new("/home/example/shares/notes"), Some(home)).is_ok());
+    }
+
+    #[test]
+    fn system_directories_and_their_children_are_refused() {
+        for path in [
+            "/etc",
+            "/etc/passwd",
+            "/usr",
+            "/usr/bin",
+            "/bin",
+            "/sbin",
+            "/var",
+            "/var/log",
+            "/System",
+            "/Library",
+            "/private",
+            "/private/etc",
+            "/proc",
+            "/sys",
+            "/dev",
+            "/boot",
+            "/tmp/../etc",
+            "/etc/../etc",
+        ] {
+            assert!(
+                validate_share_root(Path::new(path), None).is_err(),
+                "{path}"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_into_a_system_directory_is_refused() {
+        let dir = std::env::temp_dir().join(format!("phux-share-root-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink("/etc", dir.join("link")).unwrap();
+        assert!(validate_share_root(&dir.join("link"), None).is_err());
+        assert!(validate_share_root(&dir.join("link").join("passwd"), None).is_err());
+        assert!(validate_share_root(&dir, None).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

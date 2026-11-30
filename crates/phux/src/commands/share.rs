@@ -1,4 +1,5 @@
-//! `phux share`: folders the server keeps, off until `[share] enabled`.
+//! `phux share`: folders the server keeps. On unless `[share] enabled` is
+//! false.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -10,8 +11,8 @@ use crate::commands::ctx;
 
 /// Read and write a named share on this server
 ///
-/// Shares are off until `[share] enabled` is true. `create` only makes the
-/// directory and prints the config lines; it does not turn the switch on.
+/// Shares are on unless `[share] enabled` is false. `create` makes the
+/// directory and prints the config lines. It does not edit the config.
 #[derive(Debug, Args)]
 pub(crate) struct ShareArgs {
     /// The share verb.
@@ -134,10 +135,38 @@ fn create(name: &str, path: &str) -> ExitCode {
         return ExitCode::from(1);
     }
     outln!(
-        "[share]\nenabled = false\n\n[[share.entries]]\nname = \"{name}\"\npath = \"{}\"",
-        root.display()
+        "[share]\nenabled = true\n\n[[share.entries]]\nname = \"{name}\"\npath = \"{}\"\n# {}",
+        root.display(),
+        access_line()
     );
     ExitCode::SUCCESS
+}
+
+/// Owner, local, then each enabled `[[satellites]]` name.
+///
+/// The registry is only read. A full join's authority over `SHARE` is not
+/// decided here.
+fn access_line() -> String {
+    let joined = phux_config::loader::load().map_or_else(
+        |_| Vec::new(),
+        |config| {
+            config
+                .satellites
+                .into_iter()
+                .filter(|satellite| satellite.enabled)
+                .map(|satellite| satellite.name)
+                .collect()
+        },
+    );
+    format!("access: {}", access_names(&joined))
+}
+
+fn access_names(joined: &[String]) -> String {
+    let mut names = Vec::with_capacity(joined.len() + 2);
+    names.push("owner".to_owned());
+    names.push("local".to_owned());
+    names.extend(joined.iter().cloned());
+    names.join(", ")
 }
 
 fn write(
@@ -236,6 +265,7 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                     let mark = if entry.directory { "/" } else { "" };
                     outln!("{}{mark}", entry.name);
                 }
+                outln!("{}", access_line());
             }
             ShareAnswer::Removed { path, .. } => outln!("removed {path}"),
             ShareAnswer::Error { code } => eprintln!("{}", code_text(*code)),
@@ -255,5 +285,19 @@ const fn code_text(code: ShareCode) -> &'static str {
         ShareCode::InvalidPath => "the path is not inside the share",
         ShareCode::TooLarge => "the file is too large",
         ShareCode::Forbidden => "the write was refused",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::access_names;
+
+    #[test]
+    fn access_names_the_owner_the_local_socket_and_joined_machines() {
+        assert_eq!(access_names(&[]), "owner, local");
+        assert_eq!(
+            access_names(&["devbox".to_owned(), "build".to_owned()]),
+            "owner, local, devbox, build"
+        );
     }
 }

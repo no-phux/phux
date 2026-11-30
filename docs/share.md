@@ -7,13 +7,14 @@ order: 6
 
 A share is a folder on the server, plus a revision database next to the
 server's other state. `phux share` reads and writes files in that folder.
-The server answers only when `[share] enabled` is true. The default is
-false: the server does not advertise `SHARE`, and a `SHARE` command is
-`UNAVAILABLE`.
+`[share] enabled` defaults to true, so the server advertises `SHARE`.
+`enabled = false` clears that advertisement and a `SHARE` command is
+`UNAVAILABLE`. With no `[[share.entries]]` the server lists nothing, every
+path is not found, and it does not create a store directory or a database.
 
 ```toml
 [share]
-enabled = false
+enabled = true
 
 [[share.entries]]
 name = "notes"
@@ -22,14 +23,41 @@ path = "~/phux-shares/notes"
 
 `name` is what commands use. It is letters, digits, `_`, and `-`, at most
 64 characters, and it starts with a letter or a digit. `path` is the
-folder. A leading `~` or `$HOME` is your home directory. The path must not
-be `/`, your home directory itself, or any path with a `.git` component
-(`.GIT`, `git~1`, and the spellings HFS+ treats as `.git` count).
+folder. A leading `~` or `$HOME` is your home directory. The path is
+checked after it is canonicalized, so a symlink or `..` does not get
+around the refusal. Refused: `/`, your home directory and its parents
+(`/home`, `/Users`), system directories (`/etc`, `/usr`, `/bin`, `/sbin`,
+`/var`, `/System`, `/Library`, `/private`, `/proc`, `/sys`, `/dev`,
+`/boot`, and the Windows directories `Windows`, `Program Files`, and
+`ProgramData`), and any path with a `.git` component (`.GIT`, `git~1`,
+and the spellings HFS+ treats as `.git` count).
 
 `phux share create notes --path ~/phux-shares/notes` creates the directory
-and prints those lines. It does not set `enabled`. Add the lines to
-`config.toml` and start the server again. While `enabled` is false, `ls`,
-`read`, `write`, and `rm` do not run.
+and prints those lines, plus who can use the share. It does not edit
+`config.toml`. Add the lines and start the server again. While `enabled`
+is false, `ls`, `read`, `write`, and `rm` do not run.
+
+`SHARE` stays on the server's existing endpoint. There is no new port and
+no new bind.
+
+## Access
+
+adding a [[share]] makes it read-write for all joined machines.
+
+The owner and the local socket can use a share. A hub also names the
+machines in `[[satellites]]`. `phux share ls` and `phux share create`
+print that list: `owner`, `local`, then each enabled satellite. They only
+read the satellite registry. Mapping a full join onto the `SHARE` command
+is a later change; until then the wire command is still the owner socket.
+
+## Threat model
+
+A machine that has fully joined the hub is trusted with every share. If
+that machine is compromised, it can write the shares, including replacing
+and removing files, the same as the owner can from the local socket.
+Shares are not a boundary between joined machines. A share root that is
+the home directory, a parent of home, or a system directory is refused so
+a share cannot be pointed at those trees.
 
 ## Paths
 
