@@ -1,28 +1,35 @@
 //! `phux forward -L`: listen here, carry each connection to a port on the
 //! server's loopback (`docs/ssh.md#forwarding-a-port`) through the shared
-//! [`LocalForwards`]. Runs until Ctrl-C.
-//! `phux forward --agent` is in [`super::forward_agent`].
+//! [`LocalForwards`], which also tells the server about each listener so
+//! `phux forward ls` shows it. `phux forward @N` forwards a pane's ports the
+//! same way. `-R` is in [`super::forward_remote`], and one run serves `-L`,
+//! `@N` and `-R` together until Ctrl-C or until another client closes every
+//! listener it holds. `phux forward --agent` is in [`super::forward_agent`];
+//! `ls` and `close` are in [`super::forward_list`].
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use phux_client_runtime::control::{ControlOptions, Event, Status};
-use phux_client_runtime::local_forward::{Failure, LocalForwards, Remote, Stage};
+use phux_client_runtime::local_forward::{Failure, LocalForwards, Port, Remote, Stage};
 use phux_client_runtime::runtime::{Client, ClientOptions, Listener, Runtime};
 use tokio::sync::Notify;
 
-/// One `-L` argument: where to listen here and what to reach there.
+use super::forward_pane::PaneForward;
+use super::forward_remote::Reverses;
+
+/// One `-L` (or `-R`) argument: where to listen and what to reach.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Spec {
-    bind: String,
-    local_port: u16,
-    host: String,
-    port: u16,
+pub(super) struct Spec {
+    pub(super) bind: String,
+    pub(super) local_port: u16,
+    pub(super) host: String,
+    pub(super) port: u16,
 }
 
 /// Parse `[bind_addr:]local_port:remote_host:remote_port`, with an IPv6
 /// address in brackets as ssh spells it, or a lone `port`, which is
 /// `port:localhost:port`.
-fn parse(spec: &str) -> Result<Spec, String> {
+pub(super) fn parse(spec: &str) -> Result<Spec, String> {
     const USAGE: &str = "expected PORT or [BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT";
     let mut parts = Vec::new();
     let mut rest = spec;
@@ -70,23 +77,72 @@ impl Listener for Activity {
     }
 }
 
-/// Every `-L`, or with none `--agent` (`yes` skips its per-signature ask).
+/// What one run forwards, parsed before anything is dialed.
+struct Plan {
+    local: Vec<Spec>,
+    reverse: Vec<Spec>,
+    pane: Option<PaneForward>,
+    /// The ports the pane listens on, once read.
+    pane_ports: Vec<u16>,
+}
+
+impl Plan {
+    fn parse(args: &crate::commands::ForwardArgs) -> Result<Self, ExitCode> {
+        let usage = |flag: &str, raw: &str, err: String| {
+            error!("{flag} {raw}: {err}");
+            ExitCode::from(2)
+        };
+        let local = args
+            .local
+            .iter()
+            .map(|raw| parse(raw).map_err(|err| usage("-L", raw, err)))
+            .collect::<Result<_, _>>()?;
+        let reverse = args
+            .reverse
+            .iter()
+            .map(|raw| {
+                parse(raw)
+                    .and_then(|spec| super::forward_remote::check(&spec).map(|()| spec))
+                    .map_err(|err| usage("-R", raw, err))
+            })
+            .collect::<Result<_, _>>()?;
+        let pane = args
+            .pane
+            .as_deref()
+            .map(|raw| PaneForward::parse(raw).map_err(|err| usage("forward", raw, err)))
+            .transpose()?;
+        Ok(Self {
+            local,
+            reverse,
+            pane,
+            pane_ports: Vec::new(),
+        })
+    }
+
+    const fn forwards_anything(&self) -> bool {
+        !self.local.is_empty() || !self.reverse.is_empty() || self.pane.is_some()
+    }
+}
+
+/// Every `-L`, `@N` and `-R`, or `--agent` (`yes` skips its per-signature
+/// ask); or `ls` or `close`.
 pub(crate) fn run(
     args: crate::commands::ForwardArgs,
     socket: Option<std::path::PathBuf>,
 ) -> ExitCode {
-    let spec = args.remote.with_socket(socket);
-    let yes = args.yes;
-    let mut forwards = Vec::new();
-    for local in &args.local {
-        match parse(local) {
-            Ok(forward) => forwards.push(forward),
-            Err(err) => {
-                error!("-L {local}: {err}");
-                return ExitCode::from(2);
-            }
-        }
+    if let Some(action) = args.action {
+        return super::forward_list::run(action, args.remote, socket);
     }
+    let mut plan = match Plan::parse(&args) {
+        Ok(plan) => plan,
+        Err(code) => return code,
+    };
+    if !plan.forwards_anything() && !args.agent {
+        error!("nothing to forward: give -L, -R, a pane (@N), or --agent");
+        return ExitCode::from(2);
+    }
+    let spec = args.remote.with_socket(socket);
+    let yes = args.agent.then_some(args.yes);
     let host = spec.remote.clone();
     let (rt, server) = match spec.prepare("forward", false) {
         Ok(value) => value,
@@ -94,9 +150,20 @@ pub(crate) fn run(
     };
     // One bounded dial first: the runtime below would redial a server that is
     // not there for longer than PHUX_TIMEOUT, and without its exit code.
-    if let Err(err) = rt.block_on(server.connect()) {
-        return server.report_unreachable(false, &err, "forward");
+    let mut conn = match rt.block_on(server.connect()) {
+        Ok(conn) => conn,
+        Err(err) => return server.report_unreachable(false, &err, "forward"),
+    };
+    if let Some(pane) = &plan.pane {
+        match rt.block_on(pane.ports(&mut conn)) {
+            Ok(ports) => plan.pane_ports = ports,
+            Err(why) => {
+                error!("{why}");
+                return ExitCode::FAILURE;
+            }
+        }
     }
+    drop(conn);
     let options = ClientOptions {
         control: ControlOptions {
             client_name: "phux-forward".to_owned(),
@@ -122,10 +189,9 @@ pub(crate) fn run(
         if let Err(code) = attached(&client, &activity).await {
             return code;
         }
-        if forwards.is_empty() {
-            super::forward_agent::serve(&client, &activity, host, yes).await
-        } else {
-            serve(&client, &activity, &forwards).await
+        match yes {
+            Some(yes) => super::forward_agent::serve(&client, &activity, host, yes).await,
+            None => serve(&client, &activity, &plan).await,
         }
     });
     client.close();
@@ -145,69 +211,136 @@ async fn attached(client: &Client, activity: &Activity) -> Result<(), ExitCode> 
     }
 }
 
-async fn serve(client: &Arc<Client>, activity: &Activity, specs: &[Spec]) -> ExitCode {
+async fn serve(client: &Arc<Client>, activity: &Activity, plan: &Plan) -> ExitCode {
+    let forwards = match start_local(client, plan) {
+        Ok(forwards) => forwards,
+        Err(code) => return code,
+    };
+    let mut reverses = match Reverses::start(client, &plan.reverse).await {
+        Ok(reverses) => reverses,
+        Err(code) => return code,
+    };
+    if let Some(forwards) = &forwards {
+        for forward in forwards.list() {
+            outln!(
+                "Forwarding {} to {} on the server; Ctrl-C stops",
+                forward.local,
+                forward.remote
+            );
+        }
+    }
+    reverses.print_listening();
+    let mut run = Running {
+        client,
+        forwards: forwards.as_ref(),
+        reverses: &mut reverses,
+        lost: false,
+    };
+    loop {
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => return ExitCode::SUCCESS,
+            () = activity.0.notified() => {}
+        }
+        for event in client.take_events() {
+            if let Err(code) = run.on_event(event).await {
+                return code;
+            }
+        }
+        if run.all_closed() {
+            info!("every listener was closed");
+            return ExitCode::SUCCESS;
+        }
+        if client.status().is_terminal() {
+            return unreachable_server(client);
+        }
+    }
+}
+
+/// The local forwards for every `-L` and pane port, all or none; `None` when
+/// the run has none.
+fn start_local(client: &Arc<Client>, plan: &Plan) -> Result<Option<LocalForwards>, ExitCode> {
+    if plan.local.is_empty() && plan.pane_ports.is_empty() {
+        return Ok(None);
+    }
     if !client.with_control(|control| control.forward_supported()) {
         error!(
             "the server does not advertise FORWARD_TCP: upgrade phux on that host, or set \
              `[forward] tcp = true` in its config"
         );
-        return ExitCode::FAILURE;
+        return Err(ExitCode::FAILURE);
     }
-    let forwards = match LocalForwards::new(Client::clone(client), Arc::new(report)) {
-        Ok(forwards) => forwards,
-        Err(err) => {
-            error!("cannot start forwarding: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
+    let forwards = LocalForwards::new(Client::clone(client), Arc::new(report)).map_err(|err| {
+        error!("cannot start forwarding: {err}");
+        ExitCode::FAILURE
+    })?;
     // One that is taken fails the run; dropping `forwards` stops the rest.
-    for spec in specs {
+    for spec in &plan.local {
         let remote = Remote {
             host: spec.host.clone(),
             port: spec.port,
         };
         if let Err(err) = forwards.listen((spec.bind.as_str(), spec.local_port), remote) {
             error!("cannot listen on {}:{}: {err}", spec.bind, spec.local_port);
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     }
-    for forward in forwards.list() {
-        outln!(
-            "Forwarding {} to {} on the server; Ctrl-C stops",
-            forward.local,
-            forward.remote
-        );
+    // A pane's port keeps its number here when it is free.
+    for &port in &plan.pane_ports {
+        if let Err(err) = forwards.ensure(port, Port::Prefer) {
+            error!("cannot forward the pane's port {port}: {err}");
+            return Err(ExitCode::FAILURE);
+        }
     }
-    until_stopped(client, activity).await
+    Ok(Some(forwards))
 }
 
-/// Report the phux connection's outages until Ctrl-C, or until it is gone
-/// for good.
-async fn until_stopped(client: &Client, activity: &Activity) -> ExitCode {
-    let mut lost = false;
-    loop {
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => return ExitCode::SUCCESS,
-            () = activity.0.notified() => {
-                for event in client.take_events() {
-                    match event {
-                        // Once per outage: every failed redial reports again.
-                        Event::ConnectionLost { .. } if !lost => {
-                            lost = true;
-                            warn!("lost the phux connection; open connections were closed, reconnecting");
-                        }
-                        Event::StatusChanged(Status::Attached) if lost => {
-                            lost = false;
-                            info!("reconnected");
-                        }
-                        _ => {}
-                    }
-                }
-                if client.status().is_terminal() {
-                    return unreachable_server(client);
-                }
-            }
+/// A run's forwards and the outage it is in, if any.
+struct Running<'a> {
+    client: &'a Arc<Client>,
+    forwards: Option<&'a LocalForwards>,
+    reverses: &'a mut Reverses,
+    lost: bool,
+}
+
+impl Running<'_> {
+    /// Act on one client event; `Err` ends the run with that status.
+    async fn on_event(&mut self, event: Event) -> Result<(), ExitCode> {
+        if let Some(closed) = self
+            .forwards
+            .and_then(|forwards| forwards.handle_event(&event))
+        {
+            warn!(
+                "another client closed the forward on {}; nothing more reaches {}",
+                closed.local, closed.remote
+            );
         }
+        self.reverses.on_event(self.client, &event);
+        match event {
+            // Once per outage: every failed redial reports again.
+            Event::ConnectionLost { .. } if !self.lost => {
+                self.lost = true;
+                warn!("lost the phux connection; open connections were closed, reconnecting");
+            }
+            // A new connection holds no server listener: listen again.
+            Event::StatusChanged(Status::Attached) if self.lost => {
+                self.lost = false;
+                self.reverses.relisten(self.client).await.map_err(|why| {
+                    error!("reconnected, but {why}");
+                    ExitCode::FAILURE
+                })?;
+                info!("reconnected");
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Whether another client closed every listener this run held.
+    fn all_closed(&self) -> bool {
+        let local_gone = self
+            .forwards
+            .is_none_or(|forwards| forwards.list().is_empty());
+        !self.lost && local_gone && self.reverses.all_closed()
     }
 }
 

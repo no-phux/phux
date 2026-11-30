@@ -263,3 +263,60 @@ fn attach_viewer_and_take_parse_refuse_each_other_and_map_to_roles() {
         "no flag is the default attach, which writes no role byte"
     );
 }
+
+/// `phux forward` forwards `-L`, `@N` and `-R` together, or `--agent` alone,
+/// and `ls` and `close` dial their own `--remote`, else the one before them.
+#[test]
+fn forward_takes_one_kind_of_forward_or_a_registry_verb() {
+    assert_parses(&[
+        ("phux forward -L 3000:localhost:3000", true),
+        (
+            "phux forward -R 8080:localhost:3000 -R 0:localhost:22",
+            true,
+        ),
+        ("phux forward -R 1:localhost:2 -L 1:localhost:2", true),
+        ("phux forward @3 -R 8080:localhost:3000", true),
+        ("phux forward @3:5173", true),
+        ("phux forward --agent", true),
+        // Nothing to forward is refused when the run starts.
+        ("phux forward", true),
+        ("phux forward -R 1:localhost:2 --agent", false),
+        ("phux forward -L 1:localhost:2 --agent", false),
+        ("phux forward @3 --agent", false),
+        ("phux forward ls", true),
+        ("phux forward ls --json --remote me@mini", true),
+        ("phux forward close 3", true),
+        ("phux forward close", false),
+        ("phux forward close x", false),
+        ("phux forward --remote me@mini ls", true),
+    ]);
+    let cli = parse("phux forward @3:5173").expect("parses");
+    assert!(matches!(
+        cli.command,
+        Some(Command::Forward(crate::commands::ForwardArgs {
+            pane: Some(ref pane),
+            action: None,
+            ..
+        })) if pane == "@3:5173"
+    ));
+    // A flag that starts a forward parses beside `ls` and is refused after.
+    let cli = parse("phux forward -L 1:localhost:2 ls").expect("parses");
+    assert!(crate::refusals::forward_flags_with_action(&cli).is_some());
+    let cli = parse("phux forward --remote me@mini ls").expect("parses");
+    assert!(crate::refusals::forward_flags_with_action(&cli).is_none());
+    let command = cli.command.as_ref().expect("a verb");
+    assert_eq!(crate::commands::verb_remote(command), Some("me@mini"));
+    let cli = parse("phux forward close 3 --remote me@mini").expect("close parses");
+    let command = cli.command.as_ref().expect("a verb");
+    assert_eq!(crate::commands::verb_remote(command), Some("me@mini"));
+    assert!(matches!(
+        command,
+        Command::Forward(crate::commands::ForwardArgs {
+            action: Some(crate::commands::ForwardAction::Close { id: 3, .. }),
+            ..
+        })
+    ));
+    let cli = parse("phux forward -R 8080:localhost:3000 --remote me@mini").expect("-R parses");
+    let command = cli.command.as_ref().expect("a verb");
+    assert_eq!(crate::commands::verb_remote(command), Some("me@mini"));
+}

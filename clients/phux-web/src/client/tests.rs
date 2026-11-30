@@ -260,15 +260,28 @@ async fn cancellation_drops_a_pending_writer_promise() {
     assert!(matches!(outcome, super::PromiseOutcome::Cancelled));
 }
 
+/// How long a test WebSocket to the demo server may take to open. Chrome
+/// delays a page's next WebSocket by a random 1 to 5 s once it has seen 16
+/// times as many failed ones as successful ones (`WebSocketPerProcessThrottler`
+/// in its network service), and many fixtures here dial the refused
+/// `ws://127.0.0.1:1/` on purpose. The test order follows the wasm module's
+/// export order, which any change to a linked crate can reshuffle, so the
+/// first live socket may come after 16 refused ones and wait that long.
+const OPEN_DEADLINE_MS: u32 = 10_000;
+const OPEN_POLL_MS: u32 = 10;
+
 async fn open_websocket() -> WebSocket {
     let ws = WebSocket::new(TEST_WS_URL).expect("create test WebSocket");
-    for _ in 0..200 {
-        if ws.ready_state() == WebSocket::OPEN {
-            return ws;
+    for _ in 0..OPEN_DEADLINE_MS / OPEN_POLL_MS {
+        match ws.ready_state() {
+            WebSocket::OPEN => return ws,
+            WebSocket::CLOSING | WebSocket::CLOSED => {
+                panic!("the demo server refused or closed the test WebSocket")
+            }
+            _ => TimeoutFuture::new(OPEN_POLL_MS).await,
         }
-        TimeoutFuture::new(10).await;
     }
-    panic!("test WebSocket did not open");
+    panic!("test WebSocket did not open within {OPEN_DEADLINE_MS} ms");
 }
 
 async fn closed_websocket() -> WebSocket {

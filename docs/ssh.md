@@ -105,12 +105,60 @@ and carries each connection to `localhost:3000` on `mini`, until Ctrl-C.
 any can't listen, none does. If
 the phux connection drops, open connections close, the listener stays, and
 new connections are served once phux reconnects; a cut-off transfer ends
-early rather than with an error. There is no `-R`, `-D`, or UDP, and a
-forward does not reach a [linked machine](./remote.md#linking-machines)
-behind the server.
+early rather than with an error. There is no `-D` or UDP, and a forward does
+not reach a [linked machine](./remote.md#linking-machines) behind the server.
 
-By default the server dials only its own loopback (`localhost`,
-`127.0.0.1`, `::1`). `[forward]` in the server's
+```sh
+phux forward @3 --remote mini        # every port pane @3 listens on
+phux forward @3:5173 --remote mini   # only that one
+```
+
+A pane's ports come from what the server sees it
+[listen on](./building.md#which-ports-a-pane-listens-on): each one bound to
+loopback or to every address, on the same port here when it is free, else
+another, as the printed line says.
+
+```sh
+phux forward -R 8080:localhost:3000 --remote mini
+```
+
+The reverse, like `ssh -R`: the server on `mini` listens on its own
+`127.0.0.1:8080` and carries each connection there to `localhost:3000` on
+this machine. A leading `localhost:` listens on both loopback families and
+`[::1]:` on IPv6 only; the server never listens beyond its loopback, and
+never on a port another program there holds. When `localhost:` can take only
+`127.0.0.1`, the run says so. Port 0 lets the server pick, and the printed
+line names the port. If the phux connection drops, the server stops
+listening and open connections close; after the reconnect it listens on the
+same port again (also across `phux upgrade`). Each connection to it is one
+of the 32 forwards a phux connection holds, as each `-L` connection is;
+past that, new ones are closed at once.
+
+`-L`, `@N` and `-R` combine in one run, which ends at Ctrl-C or once another
+client has closed every listener it holds.
+
+```sh
+phux forward ls --remote mini     # every forward listener, from every client
+phux forward close 3 --remote mini
+```
+
+`ls` (`--json` for scripts) shows each listener's id, `-L` or `-R`, where it
+listens and what it reaches, the client holding it, since when, and for a
+server listener its open connections and bytes each way. It lists
+`phux forward -L` and `@N`, and the ports Rune forwards for a link, next to
+`-R`. `close` stops one, whichever client holds it: a server listener stops
+accepting and the connections it already took go on until they end; a
+listener on a client stops listening there. Either way the client that held
+it is told, and does not listen on it again after a reconnect. A listener
+ends with its client's connection. Listing needs `inventory@global`;
+listening and closing need `input@global`, like any forward. A phux
+connection registers at most 16 listeners and a server 256, so one holder of
+`input@global` cannot fill the list for everyone; past that, a new one is
+refused.
+
+By default the server dials only its own loopback (`localhost`, names under
+it such as `app.localhost`, `127.0.0.1`, `::1`, in any case and with or
+without the final dot), never looking them up. `[forward]` in the server's
 [config](./reference/config.md) turns forwarding off or adds exact
 `host:port` targets to `allow` (no wildcards), which the server resolves and
 dials as its own user. That default limits mistakes, not a determined holder: forwarding
@@ -178,8 +226,8 @@ asking, which is exactly `ssh -A`. It obeys `forward-agent-keys`.
 phux: let pane @3 on mini sign with SHA256:Xr0... (me@laptop)? [y/N]
 ```
 
-The [audit log](./security.md#audit-log) records each forwarded connection
-and each signature request, never the data. The wire contract (timeouts,
+The [audit log](./security.md#audit-log) records each forwarded connection,
+each listener's start and end, and each signature request, never the data. The wire contract (timeouts,
 windows, limits, errors) is
 [`phux-protocol/src/forward.rs`](../crates/phux-protocol/src/forward.rs);
 tags are in [kinds](./reference/kinds.md).

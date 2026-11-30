@@ -61,6 +61,12 @@ and docs, not a quiet rewrite. Retired records are
   new port or stream type, and need `INPUT` on the server. Forwarding dials
   only loopback plus `[forward] allow` targets and never resolves a client's
   name ([ssh](./ssh.md)).
+- The server is the registry of forward listeners, so any client lists and
+  stops any other's. A reverse forward listens only on the server's loopback,
+  and each accepted connection is an ordinary forward of the listening
+  client, so its slots, limits and reaper are the `-L` ones. Listing is
+  `INVENTORY` on the server: it shows ports and client names, never bytes.
+  Stopping a server listener ends its accepting, not the connections it took.
 - ssh-agent forwarding brokers only key listings and signatures, so nothing
   can add, remove or lock keys. Both sides opt in (`[forward] agent`; the
   host's `forward-agent`, or `phux forward --agent`). Attached clients always

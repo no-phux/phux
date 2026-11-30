@@ -160,6 +160,27 @@ impl Desk {
         items
     }
 
+    /// Hand the forwards one of the connection's events: a reconnect
+    /// announces them to the server again, and a forward another client
+    /// stopped (`phux forward close`) closes here and is said. True when a
+    /// notice went up.
+    pub(super) fn forward_event(&mut self, event: &phux_client_runtime::control::Event) -> bool {
+        let Some(running) = &self.connection.forwards.running else {
+            return false;
+        };
+        let Some(stopped) = running.handle_event(event) else {
+            return false;
+        };
+        let words = format!(
+            "Another client stopped forwarding localhost:{} → {}:{}",
+            stopped.local.port(),
+            self.machines.label(),
+            stopped.remote.port
+        );
+        self.say(NoticeKind::Info, words);
+        true
+    }
+
     /// Stop the forward on `local`, or every one.
     pub(super) fn stop_forward(&mut self, local: Option<SocketAddr>) {
         let Some(running) = &self.connection.forwards.running else {

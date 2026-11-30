@@ -202,7 +202,7 @@ pub(super) async fn negotiate_hello(
             .with_layers(LayerSet::all())
             .with_features(server_features)
             .with_features_ext(server_features_ext(state))
-            .with_features_ext2(phux_protocol::caps::ServerFeatureExt2Set::all())
+            .with_features_ext2(server_features_ext2(state))
             .with_compression(compression),
         server_id: state.with(|server| server.lifecycle().server_incarnation().as_bytes().to_vec()),
         selected_profile,
@@ -227,6 +227,18 @@ fn server_features_ext(state: &SharedState) -> ServerFeatureExtSet {
         features = features.without(ServerFeatureExt::ForwardAgent);
     }
     features
+}
+
+/// The third word: everything, less the forward registry when TCP
+/// forwarding is off.
+fn server_features_ext2(state: &SharedState) -> phux_protocol::caps::ServerFeatureExt2Set {
+    use phux_protocol::caps::{ServerFeatureExt2, ServerFeatureExt2Set};
+    let features = ServerFeatureExt2Set::all();
+    if state.with(|s| s.config().forward.tcp) {
+        features
+    } else {
+        features.without(ServerFeatureExt2::ForwardRegistry)
+    }
 }
 
 /// Explicitly implemented extension support, separate from HELLO negotiation.

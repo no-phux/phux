@@ -195,6 +195,8 @@ pub struct ServerState {
     uplinks: crate::uplink::Uplinks,
     /// The ssh-agent broker (`docs/ssh.md#ssh-agent`).
     forward_agent: crate::runtime::forward::agent::Broker,
+    /// Every connection's forward listeners (`docs/ssh.md#forwarding-a-port`).
+    forward_registry: crate::runtime::forward::registry::Registry,
     /// Links panes asked to open, waiting on a client's answer.
     open_urls: crate::runtime::open_url::OpenUrls,
     /// Event-hook dispatcher; `None` when no hooks are configured (firing
@@ -289,6 +291,18 @@ impl ServerState {
     /// Mutable [`Self::uplinks`], to arm, start, and stop them.
     pub(crate) const fn uplinks_mut(&mut self) -> &mut crate::uplink::Uplinks {
         &mut self.uplinks
+    }
+
+    /// The forward listener registry.
+    pub(crate) const fn forward_registry(&self) -> &crate::runtime::forward::registry::Registry {
+        &self.forward_registry
+    }
+
+    /// Mutable [`Self::forward_registry`].
+    pub(crate) const fn forward_registry_mut(
+        &mut self,
+    ) -> &mut crate::runtime::forward::registry::Registry {
+        &mut self.forward_registry
     }
 
     /// The ssh-agent broker.

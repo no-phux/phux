@@ -2,12 +2,14 @@
 //! reads and writes each lease one half, so a direction has at most one
 //! command in flight. Ids are process-wide, never reused across connections.
 //! [`Forwards::reap`] closes forwards unused within [`UNUSED_REAP`] or idle
-//! for [`IDLE_REAP`].
+//! for [`IDLE_REAP`]. A forward a server listener accepted also counts
+//! toward that listener's [`Traffic`].
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
@@ -45,6 +47,8 @@ struct Slot {
     received: u64,
     /// The client finished its side; further writes are refused.
     fin: bool,
+    /// The listener that accepted it, for a reverse forward.
+    traffic: Option<Accepted>,
 }
 
 impl Slot {
@@ -63,6 +67,46 @@ impl Slot {
             sent: self.sent,
             received: self.received,
         })
+    }
+}
+
+/// What one server listener's accepted connections carry, shared by the
+/// listener's registration and each of its forwards' slots.
+#[derive(Debug, Default)]
+pub(crate) struct Traffic {
+    active: AtomicU32,
+    /// Bytes read from accepted connections.
+    to_target: AtomicU64,
+    /// Bytes written to accepted connections.
+    from_target: AtomicU64,
+}
+
+impl Traffic {
+    /// The counts as `FORWARD_LIST` reports them.
+    pub(crate) fn snapshot(&self) -> phux_protocol::forward::ForwardTraffic {
+        phux_protocol::forward::ForwardTraffic {
+            active: self.active.load(Ordering::Relaxed),
+            to_target: self.to_target.load(Ordering::Relaxed),
+            from_target: self.from_target.load(Ordering::Relaxed),
+        }
+    }
+}
+
+/// A slot's share of its listener's [`Traffic`]: one active connection for
+/// as long as the slot exists, however it ends.
+#[derive(Debug)]
+struct Accepted(Arc<Traffic>);
+
+impl Accepted {
+    fn new(traffic: Arc<Traffic>) -> Self {
+        traffic.active.fetch_add(1, Ordering::Relaxed);
+        Self(traffic)
+    }
+}
+
+impl Drop for Accepted {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -115,6 +159,7 @@ impl Forwards {
                 sent: 0,
                 received: 0,
                 fin: false,
+                traffic: None,
             },
         );
         Ok(Reservation {
@@ -245,13 +290,24 @@ impl Reservation {
 
     /// Store the dialed connection. `false` when the forward was closed
     /// while it dialed; the connection is dropped.
-    pub(super) fn fulfill(mut self, stream: TcpStream) -> bool {
+    pub(super) fn fulfill(self, stream: TcpStream) -> bool {
+        self.store(stream, None)
+    }
+
+    /// Store a connection a server listener accepted, counted in its
+    /// listener's `traffic`.
+    pub(super) fn fulfill_accepted(self, stream: TcpStream, traffic: Arc<Traffic>) -> bool {
+        self.store(stream, Some(Accepted::new(traffic)))
+    }
+
+    fn store(mut self, stream: TcpStream, traffic: Option<Accepted>) -> bool {
         self.fulfilled = true;
         let (rd, wr) = stream.into_split();
         self.forwards.restore(self.id, |slot| {
             slot.rd = Some(rd);
             slot.wr = Some(wr);
             slot.open = true;
+            slot.traffic = traffic;
         })
     }
 }
@@ -301,6 +357,11 @@ impl Lease<OwnedReadHalf> {
             slot.rd = Some(half);
             slot.received += received as u64;
             slot.used = true;
+            if let Some(Accepted(traffic)) = &slot.traffic {
+                traffic
+                    .to_target
+                    .fetch_add(received as u64, Ordering::Relaxed);
+            }
         });
     }
 }
@@ -316,6 +377,11 @@ impl Lease<OwnedWriteHalf> {
             slot.sent += sent as u64;
             slot.fin |= fin;
             slot.used = true;
+            if let Some(Accepted(traffic)) = &slot.traffic {
+                traffic
+                    .from_target
+                    .fetch_add(sent as u64, Ordering::Relaxed);
+            }
         });
     }
 }

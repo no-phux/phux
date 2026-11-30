@@ -6,7 +6,10 @@
 //! forward. The ssh-agent calls (`AGENT_OFFER`, `AGENT_REPLY`, behind
 //! `features_ext.FORWARD_AGENT`) share the plumbing. Forward ids are the server's and live as long as the
 //! connection; after a reconnect every call on an earlier forward is
-//! answered `NOT_FOUND`.
+//! answered `NOT_FOUND`. The listener registry (`-R`, and `-L` listeners
+//! other clients can see, behind `features_ext2.FORWARD_REGISTRY`) is
+//! [`listen`], [`announce`], [`list`], [`stop`], the events
+//! [`listener_event`] reads, and [`serve_accepted`].
 
 use std::future::Future;
 use std::pin::Pin;
@@ -21,6 +24,12 @@ use tokio::sync::oneshot;
 use super::{ControlPlane, Pending};
 use crate::runtime::Client;
 
+mod registry;
+mod reverse;
+
+pub use registry::{ListenerEvent, announce, list, listen, listener_event, stop};
+pub use reverse::serve_accepted;
+
 /// Why a forward call has no value.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ForwardError {
@@ -28,7 +37,8 @@ pub enum ForwardError {
     #[error("not connected")]
     NotConnected,
     /// Nothing was sent: the server does not advertise the feature
-    /// (`FORWARD_TCP`, or `FORWARD_AGENT` for the ssh-agent calls).
+    /// (`FORWARD_TCP`; `FORWARD_AGENT` for the ssh-agent calls;
+    /// `FORWARD_REGISTRY` for the listener calls).
     #[error("this server does not serve that kind of forwarding")]
     Unsupported,
     /// Nothing was sent: the call exceeds the wire bounds.
@@ -149,6 +159,10 @@ impl ControlPlane {
         }
         let supported = match op {
             ForwardOp::AgentOffer | ForwardOp::AgentReply { .. } => self.forward_agent_supported(),
+            ForwardOp::Listen { .. }
+            | ForwardOp::Announce { .. }
+            | ForwardOp::List
+            | ForwardOp::Stop { .. } => self.forward_registry_supported(),
             _ => self.forward_supported(),
         };
         if !supported {
@@ -238,6 +252,16 @@ fn refused(result: CommandResult) -> ForwardError {
             code: ErrorCode::InternalError,
             message: format!("unexpected FORWARD reply: {other:?}"),
         },
+    }
+}
+
+/// `host:port`, with an IPv6 address bracketed.
+#[must_use]
+pub fn target_label(host: &str, port: u16) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
     }
 }
 

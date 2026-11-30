@@ -42,6 +42,10 @@ Addressed to the server or the connection rather than to one resource.
 | `FORWARD_READ` | command `0x45` | INPUT | yes | `forward_tcp` (features_ext) | shipped |
 | `FORWARD_WRITE` | command `0x46` | INPUT | yes | `forward_tcp` (features_ext) | shipped |
 | `FORWARD_CLOSE` | command `0x47` | INPUT | yes | `forward_tcp` (features_ext) | shipped |
+| `FORWARD_LISTEN` | command `0x54` | INPUT | yes | `forward_registry` (features_ext2) | shipped |
+| `FORWARD_ANNOUNCE` | command `0x55` | INPUT | yes | `forward_registry` (features_ext2) | shipped |
+| `FORWARD_LIST` | command `0x56` | INVENTORY | no | `forward_registry` (features_ext2) | shipped |
+| `FORWARD_STOP` | command `0x57` | INPUT | yes | `forward_registry` (features_ext2) | shipped |
 | `AGENT_OFFER` | command `0x4f` | INPUT | yes | `forward_agent` (features_ext) | shipped |
 | `AGENT_REPLY` | command `0x50` | INPUT | yes | `forward_agent` (features_ext) | shipped |
 | `UPGRADE` | command `0x0e` | SIGNAL | yes | none | shipped |
@@ -134,6 +138,8 @@ Answered by every resource kind.
 | `source_gap` | `0x0c` |
 | `document_input` | `0x20` |
 | `agent_request` | `0x21` |
+| `forward_accepted` | `0x23` |
+| `forward_stopped` | `0x24` |
 
 ## Kind `TERMINAL`
 
@@ -359,7 +365,8 @@ Every command nested in `COMMAND` lands on exactly one row; the envelope alone g
 | `GET_FILE` | INPUT | `Global { owner_uds_only: false }` |
 | `CHECKOUT` | INPUT | `NamedTerminal` |
 | `SERVICE_HTTP_OPEN`, `SERVICE_HTTP_READ`, `SERVICE_HTTP_CLOSE` | INPUT | `Global { owner_uds_only: false }` |
-| `FORWARD_OPEN`, `FORWARD_READ`, `FORWARD_WRITE`, `FORWARD_CLOSE`, `AGENT_OFFER`, `AGENT_REPLY` | INPUT | `Global { owner_uds_only: false }` |
+| `FORWARD_OPEN`, `FORWARD_READ`, `FORWARD_WRITE`, `FORWARD_CLOSE`, `FORWARD_LISTEN`, `FORWARD_ANNOUNCE`, `FORWARD_STOP`, `AGENT_OFFER`, `AGENT_REPLY` | INPUT | `Global { owner_uds_only: false }` |
+| `FORWARD_LIST` | INVENTORY | `Global { owner_uds_only: false }` |
 | `OPEN_URL`, `OPEN_URL_REPLY` | INPUT | `NamedTerminal` |
 | `TRANSCRIBE` | INPUT | `NamedTerminal` |
 | `DETACH_CLIENTS { session: Some }` | SIGNAL | `ResolvedGroup` |

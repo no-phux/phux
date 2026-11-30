@@ -13,7 +13,14 @@
 //! to reach a port just to check it, since a sign-in's one-shot callback
 //! server would take that as its one request. A refusal is reported from the
 //! first connection it stops ([`Report`]).
+//!
+//! When the server keeps the forward registry (`FORWARD_REGISTRY`), each
+//! listener is announced to it, so `phux forward ls` on any client lists it
+//! and `phux forward close` stops it. A client feeds the manager its events
+//! ([`LocalForwards::handle_event`]): a reconnect announces every listener
+//! again, and a listener another client stopped closes here.
 
+mod announce;
 mod bind;
 pub mod link;
 pub mod open;
@@ -30,6 +37,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::oneshot;
 use tokio::task::{AbortHandle, JoinSet};
 
+use self::announce::Announced;
 use self::bind::bind_loopback;
 #[cfg(test)]
 use self::bind::{Reuse, bind_both};
@@ -164,6 +172,8 @@ struct Running {
     accepting: AbortHandle,
     /// Disconnects once the task, and with it every listener, is gone.
     closed: mpsc::Receiver<()>,
+    /// Its registration on the server.
+    announced: Arc<Mutex<Announced>>,
 }
 
 impl Drop for Running {
@@ -171,6 +181,7 @@ impl Drop for Running {
         self.accepting.abort();
         // Wakes when the sender drops, which is after the listeners do.
         let _ = self.closed.recv_timeout(STOP_DEADLINE);
+        announce::withdraw(&self.carrier.client, &self.announced);
     }
 }
 
@@ -232,6 +243,7 @@ impl LocalForwards {
             .start(listeners, remote)
             .map_err(|err| EnsureError::Listen(err.to_string()))?;
         let local = started.forward.local;
+        self.announce(&started);
         running.push(started);
         drop(running);
         Ok(local)
@@ -266,6 +278,7 @@ impl LocalForwards {
         };
         let started = self.start(vec![listener], remote)?;
         let local = started.forward.local;
+        self.announce(&started);
         self.lock().push(started);
         Ok(local)
     }
@@ -327,6 +340,7 @@ impl LocalForwards {
             carrier,
             accepting,
             closed,
+            announced: Arc::default(),
         })
     }
 }

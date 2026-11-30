@@ -25,6 +25,26 @@
 //! reused within a server process: a stale id is `NOT_FOUND`. A target
 //! outside loopback and `[forward] allow` is `PERMISSION_DENIED`; a failed or
 //! reset dial is `UNAVAILABLE` and ends the forward.
+//!
+//! The server is also the registry of forwards' listeners
+//! (`features_ext2.FORWARD_REGISTRY`), each a [`ForwardListener`]. With
+//! `FORWARD_LISTEN` (reverse, like `ssh -R`) the server listens on its own
+//! loopback; each connection it accepts becomes a forward on the listening
+//! connection, announced to it with a `forward_accepted` event, which the
+//! client serves by dialing its own target and pumping the forward with
+//! `FORWARD_READ` and `FORWARD_WRITE` as above. With `FORWARD_ANNOUNCE` a
+//! client declares a listener it runs itself (`-L`), so others can see it.
+//! `FORWARD_LIST` lists every listener on the server, and `FORWARD_STOP`
+//! ends one: a server listener stops accepting (its open forwards go on
+//! until they end, but one not yet announced is closed); either way the
+//! owner is sent `forward_stopped`, which waits for room in its mailbox
+//! rather than being dropped, and a client that announced the listener stops
+//! listening. A listener binds only a port nobody else holds. A listener ends
+//! with its connection; a client listens or announces again after a
+//! reconnect, except the listeners that were stopped.
+//! A connection holds at most [`MAX_FORWARD_LISTENERS_PER_CONNECTION`]
+//! listeners and a server [`MAX_FORWARD_LISTENERS`]; a connection already
+//! holding 32 forwards closes what its listeners accept.
 
 /// The most bytes one `FORWARD_READ` may ask for and one `FORWARD_WRITE`
 /// may carry, and so the largest [`ForwardChunk`].
@@ -68,6 +88,31 @@ pub enum ForwardOp {
     Close {
         /// The forward `FORWARD_OPEN` named.
         id: u64,
+    },
+    /// `FORWARD_LISTEN`: listen on the server's loopback and announce each
+    /// accepted connection to this one as a forward (`forward_accepted`).
+    /// Answered with the listener as registered, its bound port included.
+    Listen {
+        /// `listen_host` is `localhost` (both loopback families),
+        /// `127.0.0.1`, or `::1`; `listen_port` 0 asks for any free port.
+        /// The target is the client's own, recorded only to be listed.
+        spec: ForwardSpec,
+    },
+    /// `FORWARD_ANNOUNCE`: register a listener this client runs itself, so
+    /// `FORWARD_LIST` shows it. Answered with the listener as registered.
+    Announce {
+        /// Where the client listens, and the server-side target its
+        /// connections reach.
+        spec: ForwardSpec,
+    },
+    /// `FORWARD_LIST`: every listener registered on this server, from every
+    /// connection, answered with [`ForwardListener`]s in id order.
+    List,
+    /// `FORWARD_STOP`: end listener `listener`, whichever connection holds
+    /// it. Its owner is sent `forward_stopped`.
+    Stop {
+        /// The id `FORWARD_LISTEN` or `FORWARD_ANNOUNCE` answered with.
+        listener: u64,
     },
     /// `AGENT_OFFER`: this connection serves its local ssh-agent to the
     /// server's panes until it ends (`features_ext.FORWARD_AGENT`). The
@@ -120,6 +165,20 @@ pub fn sign_request_key(request: &[u8]) -> Option<&[u8]> {
     rest.get(..usize::try_from(u32::from_be_bytes(*len)).ok()?)
 }
 
+/// Whether `host` is `localhost` or a name under it (`app.localhost`).
+///
+/// Both sides dial such a name (RFC 6761) as this machine's two loopback
+/// addresses without a lookup. DNS names ignore case and may end in the
+/// root's dot, so `App.LOCALHOST.` is one too.
+#[must_use]
+pub fn is_localhost_name(host: &str) -> bool {
+    let host = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
+    host == "localhost"
+        || host
+            .strip_suffix(".localhost")
+            .is_some_and(|name| name.split('.').all(|label| !label.is_empty()))
+}
+
 /// Bytes read from a forward's target (`CommandValue::ForwardChunk`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForwardChunk {
@@ -140,7 +199,126 @@ pub fn op_fits(op: &ForwardOp) -> bool {
             usize::try_from(*max_bytes).is_ok_and(|max| max <= MAX_FORWARD_CHUNK_BYTES)
         }
         ForwardOp::Write { bytes, .. } => bytes.len() <= MAX_FORWARD_CHUNK_BYTES,
-        ForwardOp::Close { .. } | ForwardOp::AgentOffer => true,
+        ForwardOp::Listen { spec } | ForwardOp::Announce { spec } => spec.fits(),
+        ForwardOp::Close { .. }
+        | ForwardOp::AgentOffer
+        | ForwardOp::List
+        | ForwardOp::Stop { .. } => true,
         ForwardOp::AgentReply { message, .. } => message.len() <= MAX_AGENT_MESSAGE_BYTES,
+    }
+}
+
+/// Most listeners one connection registers (`FORWARD_LISTEN` and
+/// `FORWARD_ANNOUNCE` together).
+pub const MAX_FORWARD_LISTENERS_PER_CONNECTION: usize = 16;
+/// Most listeners one server registers, and so the longest `FORWARD_LIST`.
+pub const MAX_FORWARD_LISTENERS: usize = 256;
+/// Most bytes of a listener's client name in `FORWARD_LIST`; the server
+/// shortens a longer `HELLO` name.
+pub const MAX_FORWARD_CLIENT_NAME_BYTES: usize = 255;
+
+/// A listener and the target its connections reach, as `FORWARD_LISTEN`
+/// and `FORWARD_ANNOUNCE` declare it and `FORWARD_LIST` shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForwardSpec {
+    /// The address the listener listens on, on the machine that listens.
+    /// At most [`MAX_FORWARD_ADDR_BYTES`].
+    pub listen_host: String,
+    /// Its port; in a registered listener, the port actually bound.
+    pub listen_port: u16,
+    /// The target's host, as the side that dials names it. At most
+    /// [`MAX_FORWARD_ADDR_BYTES`].
+    pub host: String,
+    /// The target's port.
+    pub port: u16,
+}
+
+impl ForwardSpec {
+    /// Whether both addresses fit [`MAX_FORWARD_ADDR_BYTES`].
+    #[must_use]
+    pub const fn fits(&self) -> bool {
+        self.listen_host.len() <= MAX_FORWARD_ADDR_BYTES
+            && self.host.len() <= MAX_FORWARD_ADDR_BYTES
+    }
+}
+
+/// Which side listens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForwardDirection {
+    /// The client listens and the server dials (`-L`, `FORWARD_ANNOUNCE`).
+    Local,
+    /// The server listens and the client dials (`-R`, `FORWARD_LISTEN`).
+    Remote,
+}
+
+impl ForwardDirection {
+    /// The wire byte.
+    #[must_use]
+    pub const fn to_u8(self) -> u8 {
+        match self {
+            Self::Local => 0,
+            Self::Remote => 1,
+        }
+    }
+
+    /// The direction a wire byte names, if any.
+    #[must_use]
+    pub const fn from_u8(byte: u8) -> Option<Self> {
+        match byte {
+            0 => Some(Self::Local),
+            1 => Some(Self::Remote),
+            _ => None,
+        }
+    }
+
+    /// `local` or `remote`, as `phux forward ls` prints it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Local => "local",
+            Self::Remote => "remote",
+        }
+    }
+}
+
+/// What a server listener's connections have carried. A client's own
+/// listener has none: the server does not see which forwards it opened.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ForwardTraffic {
+    /// Accepted connections still open.
+    pub active: u32,
+    /// Bytes read from accepted connections, on their way to the target.
+    pub to_target: u64,
+    /// Bytes written to accepted connections, from the target.
+    pub from_target: u64,
+}
+
+/// One registered listener (`CommandValue::ForwardListener`, and each entry
+/// of `CommandValue::ForwardListeners`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForwardListener {
+    /// Names the listener in `FORWARD_STOP` and `forward_*` events. Never
+    /// reused within a server process.
+    pub id: u64,
+    /// Which side listens.
+    pub direction: ForwardDirection,
+    /// The server's id for the owning connection.
+    pub client_id: u64,
+    /// The owning connection's `HELLO` name, at most
+    /// [`MAX_FORWARD_CLIENT_NAME_BYTES`]; empty when it gave none.
+    pub client_name: String,
+    /// Where it listens and what it reaches.
+    pub spec: ForwardSpec,
+    /// When it was registered, in Unix milliseconds.
+    pub since_ms: u64,
+    /// For a server listener, what its connections carried.
+    pub traffic: Option<ForwardTraffic>,
+}
+
+impl ForwardListener {
+    /// Whether it fits the wire bounds a decoder enforces.
+    #[must_use]
+    pub const fn fits(&self) -> bool {
+        self.client_name.len() <= MAX_FORWARD_CLIENT_NAME_BYTES && self.spec.fits()
     }
 }

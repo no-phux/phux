@@ -83,7 +83,7 @@ Machines:
   relay         Run a relay, enroll routes, or connect a server to one
   workload      Manage the mTLS workload authority
   download      Download a file from a server or one of its satellites
-  forward       Forward a port or your ssh-agent to the server's machine
+  forward       Forward ports or your ssh-agent to or from the server
 
 Maintain:
   status        Report the running server: pid, uptime, clients
@@ -3376,10 +3376,26 @@ have.
 `-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches
 localhost:8080 there; a leading BIND_ADDR changes the local address, and `-L
 5173` alone is `-L 5173:localhost:5173`. The server dials only its own loopback
-(`localhost`, `127.0.0.1`, `::1`) unless its `[forward] allow` lists the target.
-Runs in the foreground until Ctrl-C. If the phux connection drops, open
+(`localhost`, `127.0.0.1`, `::1`, and names under `localhost`) unless its
+`[forward] allow` lists the target. If the phux connection drops, open
 connections are closed, the listener stays, and new connections are served once
 it reconnects.
+
+`@3` forwards the ports pane @3 listens on, each on the same port here when it
+is free; `@3:5173` only that one.
+
+`-R 8080:localhost:3000` is the reverse, like `ssh -R`: the server listens on
+its own 127.0.0.1:8080 and each connection there reaches localhost:3000 on this
+machine. A leading `localhost:` (both loopback families), `127.0.0.1:` or
+`[::1]:` picks the server's address; it never listens beyond loopback. Port 0
+lets the server pick, and the line printed names the port. After a reconnect it
+listens on the same port again.
+
+`-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C or until
+another client closes every listener it holds. `phux forward ls` lists every
+forward listener on the server, from every client, and `phux forward close ID`
+stops one: a server listener stops accepting and its open connections go on; a
+listener here stops listening.
 
 `--agent` serves this machine's ssh-agent to the panes on that server instead,
 like `ssh -A`, when the server has `[forward] agent = true`: `ssh` and `git` in
@@ -3387,13 +3403,26 @@ a pane there can list your keys and ask for signatures, and every signature is
 shown here for a yes or no first. Nothing can add or remove keys. Runs in the
 foreground until Ctrl-C.
 
-Usage: phux forward [FLAGS]
+Usage: phux forward [FLAGS] [PANE] [SUBCOMMAND]
+
+Commands:
+  close  Stop a forward listener, whichever client holds it
+  ls     List every forward listener on the server, from every client
+  help   Print this message or the help of the given subcommand(s)
+
+Arguments:
+  [PANE]  A pane whose listening ports to forward: `@N`, or `@N:PORT` for one.
 
 Flags:
   -L <SPEC>                       What to forward:
                                   `[BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT`,
                                   or `PORT` for `PORT:localhost:PORT`. Repeat
                                   for more than one.
+  -R <SPEC>                       What to forward back:
+                                  `[BIND_ADDR:]SERVER_PORT:LOCAL_HOST:LOCAL_PORT`,
+                                  or `PORT` for `PORT:localhost:PORT`, listening
+                                  on the server's loopback. Repeat for more than
+                                  one.
       --agent                     Serve this machine's ssh-agent
                                   (`SSH_AUTH_SOCK`) to the server's panes,
                                   asking here before each signature.
@@ -3401,6 +3430,66 @@ Flags:
                                   process in any pane on that server can then
                                   use your keys while this runs, the same risk
                                   as `ssh -A`.
+      --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
+                                  machine instead of the local socket,
+                                  ssh-style: `--remote me@mini`. Same target
+                                  and resolution as `phux attach --remote`: a
+                                  registered host is dialed directly over
+                                  QUIC or WSS, and an unregistered one is
+                                  paired over your ssh trust first and
+                                  remembered (except `ls`, `version`,
+                                  `whoami`, `doctor`, `upload`, `download`,
+                                  and calls with `--json`: these never pair
+                                  and refuse unregistered hosts, naming
+                                  remedies). PORT defaults to 8788. Cannot
+                                  combine with `--socket`.
+  -h, --help                      Print help
+
+Global flags:
+      --socket <PATH>             Server socket to dial (default:
+                                  `$PHUX_SOCKET`)
+```
+
+## `phux forward close`
+
+```text
+Stop a forward listener, whichever client holds it
+
+Usage: phux forward close [--remote <[USER@]HOST[:PORT]>] <ID>
+
+Arguments:
+  <ID>  The listener's ID, as `phux forward ls` prints it.
+
+Flags:
+      --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
+                                  machine instead of the local socket,
+                                  ssh-style: `--remote me@mini`. Same target
+                                  and resolution as `phux attach --remote`: a
+                                  registered host is dialed directly over
+                                  QUIC or WSS, and an unregistered one is
+                                  paired over your ssh trust first and
+                                  remembered (except `ls`, `version`,
+                                  `whoami`, `doctor`, `upload`, `download`,
+                                  and calls with `--json`: these never pair
+                                  and refuse unregistered hosts, naming
+                                  remedies). PORT defaults to 8788. Cannot
+                                  combine with `--socket`.
+  -h, --help                      Print help
+
+Global flags:
+      --socket <PATH>             Server socket to dial (default:
+                                  `$PHUX_SOCKET`)
+```
+
+## `phux forward ls`
+
+```text
+List every forward listener on the server, from every client
+
+Usage: phux forward ls [--json] [--remote <[USER@]HOST[:PORT]>]
+
+Flags:
+      --json                      Print the listeners as JSON on stdout.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
                                   ssh-style: `--remote me@mini`. Same target

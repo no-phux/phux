@@ -118,6 +118,12 @@ impl Desk {
     }
 
     fn apply_view(&mut self, client: &Client, event: Event, tx: &mut Tx) -> bool {
+        // The forwards see every event first; it never consumes one.
+        let forwarded = self.forward_event(&event);
+        forwarded | self.apply_view_event(client, event, tx)
+    }
+
+    fn apply_view_event(&mut self, client: &Client, event: Event, tx: &mut Tx) -> bool {
         match event {
             // A stale wake reads nothing: a newer one follows it.
             Event::DocumentPublished {

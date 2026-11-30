@@ -119,6 +119,15 @@ pub(in crate::wire) fn encode_agent_event(event: &AgentEvent, enc: &mut Encoder<
                 super::forward::encode_agent_request(*id, message, &mut body_enc);
                 crate::wire::frame::EVENT_TAG_AGENT_REQUEST
             }
+            AgentEvent::ForwardAccepted { listener, forward } => {
+                body_enc.write_u64_be(*listener);
+                body_enc.write_u64_be(*forward);
+                crate::wire::frame::EVENT_TAG_FORWARD_ACCEPTED
+            }
+            AgentEvent::ForwardStopped { listener } => {
+                body_enc.write_u64_be(*listener);
+                crate::wire::frame::EVENT_TAG_FORWARD_STOPPED
+            }
             AgentEvent::OpenUrl { id, url } => {
                 body_enc.write_u64_be(*id);
                 body_enc.write_str(url);

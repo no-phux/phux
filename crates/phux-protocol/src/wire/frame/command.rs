@@ -230,6 +230,12 @@ pub enum CommandValue {
     ForwardOpened(u64),
     /// Bytes the forward's target sent (reply to `FORWARD_READ`).
     ForwardChunk(crate::forward::ForwardChunk),
+    /// A registered listener (reply to `FORWARD_LISTEN` and
+    /// `FORWARD_ANNOUNCE`).
+    ForwardListener(Box<crate::forward::ForwardListener>),
+    /// Every listener registered on the server, in id order (reply to
+    /// `FORWARD_LIST`); at most `MAX_FORWARD_LISTENERS`.
+    ForwardListeners(Vec<crate::forward::ForwardListener>),
     /// One page of the organization (reply to `GET_ORGANIZATION`).
     OrganizationPage(Box<OrganizationPage>),
     /// An arrangement and its revision (reply to `ARRANGEMENT_GET`).

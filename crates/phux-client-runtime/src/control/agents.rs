@@ -32,7 +32,11 @@ impl ControlPlane {
             }
             // Only a connection that offered its ssh-agent is sent these;
             // the caller that offered answers them (`forward::agent_reply`).
-            event @ AgentEvent::SshAgentRequest { .. } => {
+            // Likewise the listener events, only to the listener's owner
+            // (`forward::listener_event`).
+            event @ (AgentEvent::SshAgentRequest { .. }
+            | AgentEvent::ForwardAccepted { .. }
+            | AgentEvent::ForwardStopped { .. }) => {
                 self.push_event(Event::Frame(Box::new(super::FrameKind::Event {
                     terminal,
                     event,
