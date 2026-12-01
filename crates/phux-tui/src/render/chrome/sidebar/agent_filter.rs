@@ -227,20 +227,40 @@ pub enum FilterChip {
 /// single spaces between them.
 pub const MIN_FILTER_COLS: u16 = 13;
 
-/// The filter row's chips as `(start, width, chip)`: scope chips at fixed
-/// offsets, then the `@` chip; each label is its click target. Empty below
+/// Narrowest text area that pads every scope chip by a cell each side, so
+/// the active one reads as a pill rather than a highlighted word.
+pub const PILL_FILTER_COLS: u16 = 17;
+
+/// The cells each side of a chip's label.
+///
+/// One when the row fits pills ([`PILL_FILTER_COLS`]) and, when the agents
+/// span machines, a padded `@` chip after them; else none, so padding never
+/// costs the `@`.
+#[must_use]
+pub const fn chip_pad(text_w: u16, host_chip: bool) -> u16 {
+    let need = PILL_FILTER_COLS + if host_chip { 4 } else { 0 };
+    if text_w >= need { 1 } else { 0 }
+}
+
+/// The filter row's chips as `(start, width, chip)`.
+///
+/// Scope chips sit at fixed offsets, then the `@` chip; each chip's padded
+/// label is its click target. Padded chips abut, their padding the gap;
+/// unpadded ones keep a single space between them. Empty below
 /// [`MIN_FILTER_COLS`].
 #[must_use]
 pub fn filter_chips(text_w: u16, host_chip: bool) -> Vec<(u16, u16, FilterChip)> {
     if text_w < MIN_FILTER_COLS {
         return Vec::new();
     }
+    let pad = chip_pad(text_w, host_chip);
+    let gap = 1 - pad;
     let mut chips = Vec::with_capacity(4);
     let mut x = 0u16;
     for scope in AgentScope::ALL {
-        let w = u16::try_from(scope.label().len()).unwrap_or(u16::MAX);
+        let w = u16::try_from(scope.label().len()).unwrap_or(u16::MAX) + 2 * pad;
         chips.push((x, w, FilterChip::Scope(scope)));
-        x = x.saturating_add(w + 1);
+        x = x.saturating_add(w + gap);
     }
     // The `@` chip needs room for `@` and at least two more cells.
     if host_chip && text_w >= x + 3 {
@@ -311,9 +331,8 @@ mod tests {
     /// a row wide enough for it; a narrow row has no chips at all.
     #[test]
     fn chips_lay_out_at_fixed_offsets() {
-        let chips = filter_chips(17, true);
         assert_eq!(
-            chips,
+            filter_chips(17, true),
             vec![
                 (0, 3, FilterChip::Scope(AgentScope::All)),
                 (4, 4, FilterChip::Scope(AgentScope::Session)),
@@ -321,8 +340,34 @@ mod tests {
                 (14, 3, FilterChip::Host),
             ]
         );
-        assert_eq!(filter_chips(17, false).len(), 3);
+        assert_eq!(filter_chips(16, false).len(), 3);
         assert!(filter_chips(MIN_FILTER_COLS - 1, true).is_empty());
+    }
+
+    /// From [`PILL_FILTER_COLS`] each scope chip is padded a cell each side
+    /// and the chips abut, so the active one is a pill and every target is
+    /// wider. Padding never pushes out the `@` chip.
+    #[test]
+    fn a_wide_row_pads_the_chips_into_pills() {
+        assert_eq!(
+            filter_chips(PILL_FILTER_COLS, false),
+            vec![
+                (0, 5, FilterChip::Scope(AgentScope::All)),
+                (5, 6, FilterChip::Scope(AgentScope::Session)),
+                (11, 6, FilterChip::Scope(AgentScope::Attention)),
+            ]
+        );
+        assert_eq!(
+            filter_chips(22, true),
+            vec![
+                (0, 5, FilterChip::Scope(AgentScope::All)),
+                (5, 6, FilterChip::Scope(AgentScope::Session)),
+                (11, 6, FilterChip::Scope(AgentScope::Attention)),
+                (17, 5, FilterChip::Host),
+            ]
+        );
+        let tight = filter_chips(PILL_FILTER_COLS, true);
+        assert_eq!(tight.last(), Some(&(14, 3, FilterChip::Host)), "{tight:?}");
     }
 
     /// A bare request steps the scope; each half otherwise sets or steps only
