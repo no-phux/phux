@@ -236,7 +236,7 @@ pub(super) fn check_server(socket_path: &std::path::Path) -> Check {
         return Check::warn(
             "server",
             format!("no server at {}", socket_path.display()),
-            "start one with `phux` (auto-spawns) or `phux server`",
+            "start one with `phux server --ensure`",
         );
     }
 

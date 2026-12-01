@@ -348,7 +348,8 @@ pub(crate) enum Command {
     ///   phux idea "ship the spool before the post"
     ///   phux idea --private "keep this off the triage model"
     ///   phux idea --flush
-    #[usage(help_heading = "More", display_order = 67)]
+    // Maintainer capture into phux ops; hidden from public help.
+    #[usage(hide)]
     Idea(IdeaArgs),
 
     #[usage(help_heading = "Maintain", display_order = 51)]
