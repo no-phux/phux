@@ -122,7 +122,7 @@ pub(crate) enum ShareAction {
     /// Copy files from a share onto this machine
     ///
     /// Every name is checked before it is placed under DEST. The copy dials
-    /// `phux-share/1` and does not use the owner socket.
+    /// the share channel and does not use the owner socket.
     Pull {
         /// `NAME` or `NAME/prefix`.
         #[usage(value_name = "NAME[/PREFIX]")]
@@ -132,7 +132,7 @@ pub(crate) enum ShareAction {
     },
     /// Copy files from this machine onto a share
     ///
-    /// The copy dials `phux-share/1` and does not use the owner socket.
+    /// The copy dials the share channel and does not use the owner socket.
     Push {
         /// Local file or directory.
         source: PathBuf,

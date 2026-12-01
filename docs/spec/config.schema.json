@@ -530,26 +530,6 @@
       ],
       "type": "object"
     },
-    "JoinedAccess": {
-      "description": "How a full-joined machine may use one configured share.\n\nThe wire values are `rw`, `ro`, and `none`. The default is read-write.",
-      "oneOf": [
-        {
-          "const": "rw",
-          "description": "Read and write the folder.",
-          "type": "string"
-        },
-        {
-          "const": "ro",
-          "description": "Read the folder.",
-          "type": "string"
-        },
-        {
-          "const": "none",
-          "description": "The folder is not part of the implicit full-join grant.",
-          "type": "string"
-        }
-      ]
-    },
     "KeepAwake": {
       "description": "When the server keeps the machine from idle-sleeping\n(`defaults.keep-awake`).",
       "oneOf": [
