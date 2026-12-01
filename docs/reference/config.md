@@ -25,7 +25,7 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[[satellites]]` | Federation satellites a hub routes to: name, endpoint, token-file path, certificate pin, the client certificate a paired satellite requires, and an optional `color` like `[[remote]]`'s. |
 | `[[connector]]` | Outbound relay links this server supervises: relay endpoint, token-file path, and certificate pin. |
 | `[[uplink]]` | Hubs this server dials out to as a satellite, written by `phux host join`: satellite name, hub endpoint, the hub's CA pin, the enrolled identity's paths, and `link` (`full`, `mail-only`, or `share-only`). |
-| `[[share]]` | Share folders this hub serves. `joined` is `rw` (the default), `ro`, or `none`: the access a full join receives. `exclude` drops named machines from that implicit grant. An empty list exposes nothing. |
+| `[share]` | Share folders this hub serves. `enabled` is on unless set false, which refuses the share channel. Each `[[share.entries]]` folder needs `name` and `path`. `joined` is `rw` (the default), `ro`, or `none`: the access a full join receives. `exclude` drops named machines from that implicit grant. An empty list exposes nothing. |
 | `[[mirrors]]` | Displays and windows the server keeps mirrored, each in its own `mirror-*` session, restarted with backoff and live-reloaded (Linux; macOS skips them). |
 | `[[producers]]` | Commands kept running as document producers, each in its own `producer-*` session, like `[[mirrors]]`. |
 | `[[remote]]` | Remote phux servers this machine attaches to, written by `phux host add` and resolved by `phux attach <name>`; `color` overrides a host's automatic colour. |
@@ -104,6 +104,14 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `restore.on-start` | `false` |
 | `restore.program-resume` | `false` |
 | `restore.scrollback` | `0` |
+| `share.bulk-delete-limit` | `20` |
+| `share.bulk-delete-window-secs` | `10` |
+| `share.enabled` | `true` |
+| `share.max-file-bytes` | `1073741824` |
+| `share.max-share-bytes` | `10737418240` |
+| `share.trash-ttl-secs` | `3600` |
+| `share.write-rate-bytes` | `33554432` |
+| `share.write-rate-window-secs` | `10` |
 | `sidebar.agents-share` | `50` |
 | `sidebar.enabled` | `true` |
 | `sidebar.hosts` | `true` |
@@ -269,6 +277,23 @@ lock-size = false
 # still turn off, and closing a laptop lid still puts it to sleep.
 # `phux status` shows whether sleep is being held off. Read at server start.
 keep-awake = "off"
+
+# Share folders this hub serves on the share channel (`phux-share/1`).
+# `enabled = false` refuses the channel and lists nothing. Adding an entry
+# makes it read-write for every machine whose satellite entry says
+# `link = "full"`, unless `joined` narrows that or `exclude` names the
+# machine. A share key is a separate grant and is not widened by `joined`.
+# An empty list exposes nothing and creates nothing. `name` is 1 to 64
+# bytes of a-z, 0-9, and `-`, the same grammar as a share grant.
+#
+# [share]
+# enabled = true
+#
+# [[share.entries]]
+# name = "notes"
+# path = "~/phux-shares/notes"
+# joined = "rw"            # rw (default), ro, or none
+# exclude = ["sandbox"]    # named machines with no implicit grant here
 
 [keybindings]
 # The prefix. Press it, then a key from the prefix table below.
@@ -573,17 +598,6 @@ exclusive = true
 # client-cert = "/home/me/.local/state/phux/uplinks/uplink.sandbox.0123456789abcdef.pem"
 # client-key = "/home/me/.local/state/phux/uplinks/uplink.sandbox.0123456789abcdef.key"
 # link = "full"    # or "mail-only" or "share-only". Only full dials the hub.
-
-# Share folders this hub serves on the share channel (`phux-share/1`).
-# Adding one makes it read-write for every machine whose satellite entry
-# says `link = "full"`, unless `joined` narrows that or `exclude` names the
-# machine. A share key is a separate grant and is not widened by `joined`.
-# An empty list exposes nothing and creates nothing.
-#
-# [[share]]
-# name = "notes"
-# joined = "rw"            # rw (default), ro, or none
-# exclude = ["sandbox"]    # named machines with no implicit grant here
 
 # Standing mirrors: displays and windows this server keeps mirrored, so
 # every client finds the host's screens without anyone running `phux agent

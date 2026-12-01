@@ -202,13 +202,13 @@ grant. The grant lasts one hour by default and twelve at most;
 `--no-expiry` makes a named share-only machine last until it is revoked.
 
 A full join writes `link = "full"` on the hub's satellite entry. That
-marker is an implicit read-write grant on every configured `[[share]]`,
-narrowed by `joined` (`rw`, `ro`, or `none`) and `exclude`. It is not
+marker is an implicit read-write grant on every `[[share.entries]]`
+folder, narrowed by `joined` (`rw`, `ro`, or `none`) and `exclude`. It is not
 owner access: the machine cannot create shares, change config, or mint
 grants. Mail-only satellites are not registered, and a missing or
-unreadable marker grants no share. Adding a `[[share]]` makes it
-read-write for every full-joined machine. A hub with no `[[share]]`
-exposes nothing.
+unreadable marker grants no share. Adding a `[[share.entries]]` folder
+makes it read-write for every full-joined machine. `enabled = false`, or
+a hub with no entries, exposes nothing.
 
 The hub must run `paired`; the satellite can
 stay `local`. A share key and a full join both dial `phux-share/1`.

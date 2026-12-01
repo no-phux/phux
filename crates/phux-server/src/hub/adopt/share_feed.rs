@@ -8,7 +8,8 @@
 use phux_config::JoinedAccess;
 use phux_protocol::share::{SharePath, ShareScope};
 
-use super::{Effective, Principal, ShareView, authority, grant_scope};
+use super::access::grant_scope;
+use super::{Effective, Principal, ShareView, authority};
 use crate::workload::ReloadingWorkloadRegistry;
 
 /// One journal row plus the share database it was read from.

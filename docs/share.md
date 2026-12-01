@@ -34,6 +34,15 @@ in this build: an authorized call returns `not_yet_available` (S04, S05, and
 S06). It does not report success. A path outside the grant, or a write on a
 read-only grant, is `forbidden`.
 
-Adding a `[[share]]` makes it read-write for every machine whose satellite
-entry says `link = "full"`, unless `joined` or `exclude` says otherwise.
-That is not owner access. A share key implies nothing else.
+A `[share]` table lists the folders. `enabled` defaults to on;
+`enabled = false` refuses the share channel and lists nothing. Each
+`[[share.entries]]` folder needs a `name` and a `path`, and is read-write
+for every machine whose satellite entry says `link = "full"`, unless
+`joined` or `exclude` says otherwise. That is not owner access. A share
+key implies nothing else.
+
+`[[share]]` is deprecated in favour of `[share]` plus `[[share.entries]]`
+with a required `path`. A v0.174.0 file still loads: each old entry keeps
+`joined` and `exclude`, gets an empty `path`, and `phux config check`
+warns. Rune 0.1.71 through 0.1.74 refuse settings edits once a config has
+a `[share]` table, so update Rune after this release.

@@ -23,6 +23,55 @@ pub(super) fn semantic_pass(
     status_widget_findings(&config.status, provenance, findings);
     theme_findings(&config.theme, provenance, findings);
     theme_selection_findings(config, path, provenance, findings);
+    share_findings(&config.share, provenance, findings);
+}
+
+fn valid_exclude_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && !name.chars().any(|c| c.is_control() || c == '/' || c == ':')
+}
+
+fn share_findings(
+    share: &crate::ShareCfg,
+    provenance: &ConfigProvenance,
+    findings: &mut Vec<Finding>,
+) {
+    let mut seen = BTreeMap::new();
+    for (index, entry) in share.entries.iter().enumerate() {
+        if !crate::valid_share_name(&entry.name) {
+            push_semantic(
+                findings,
+                provenance,
+                format!("share.entries[{index}].name"),
+                Fault::BadValue,
+                format!(
+                    "{:?} is not a share name: 1 to 64 bytes of a-z, 0-9, and '-'",
+                    entry.name
+                ),
+            );
+        } else if let Some(first) = seen.insert(entry.name.as_str(), index) {
+            push_semantic(
+                findings,
+                provenance,
+                format!("share.entries[{index}].name"),
+                Fault::BadValue,
+                format!("{:?} repeats share.entries[{first}].name", entry.name),
+            );
+        }
+        for (exclude_index, name) in entry.exclude.iter().enumerate() {
+            if valid_exclude_name(name) {
+                continue;
+            }
+            push_semantic(
+                findings,
+                provenance,
+                format!("share.entries[{index}].exclude[{exclude_index}]"),
+                Fault::BadValue,
+                format!("{name:?} is not a satellite name"),
+            );
+        }
+    }
 }
 
 /// `[defaults]` values that parse as any `u32` but have a ceiling. Flagged
@@ -283,20 +332,20 @@ fn hook_findings(
             let entry_path = format!("{table_path}[{index}]");
             let source = array_entry_source(provenance, &table_path, index);
             for key in vocab::unknown_hook_when_keys(context_keys, &entry.when) {
-                findings.push(Finding {
-                    path: crate::layer::child_path(&format!("{entry_path}.when"), key),
-                    fault: Fault::UnknownName,
-                    message: unknown_when_key_message(event, key, context_keys),
-                    source: source.clone(),
-                });
+                findings.push(Finding::error(
+                    crate::layer::child_path(&format!("{entry_path}.when"), key),
+                    Fault::UnknownName,
+                    unknown_when_key_message(event, key, context_keys),
+                    source.clone(),
+                ));
             }
             if let Some(name) = vocab::dead_hook_action(&entry.action) {
-                findings.push(Finding {
-                    path: format!("{entry_path}.action"),
-                    fault: Fault::DeadAction,
-                    message: dead_hook_action_message(name),
+                findings.push(Finding::error(
+                    format!("{entry_path}.action"),
+                    Fault::DeadAction,
+                    dead_hook_action_message(name),
                     source,
-                });
+                ));
             }
         }
     }
@@ -351,12 +400,12 @@ fn status_widget_findings(
                     (Fault::BadValue, invalid.to_string())
                 }
             };
-            findings.push(Finding {
-                path: format!("{table_path}[{index}]"),
+            findings.push(Finding::error(
+                format!("{table_path}[{index}]"),
                 fault,
                 message,
-                source: array_entry_source(provenance, &table_path, index),
-            });
+                array_entry_source(provenance, &table_path, index),
+            ));
         }
     }
 }

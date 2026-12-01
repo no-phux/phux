@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 
 use phux_config::{
     Action, Config, ConnectorConfigEntry, HookEntry, JoinedAccess, RemoteConfigEntry,
-    SatelliteConfigEntry, ShareConfigEntry, UplinkConfigEntry, Widget,
+    SatelliteConfigEntry, UplinkConfigEntry, Widget,
 };
 
 use super::{SECTIONS, default_scalar_rows, page, scalar_rows};
@@ -62,8 +62,9 @@ fn fully_populated_sample() -> Config {
         enabled: true,
         link: phux_config::UplinkLink::Full,
     }];
-    config.share = vec![ShareConfigEntry {
+    config.share.entries = vec![phux_config::ShareEntry {
         name: "notes".to_owned(),
+        path: "~/phux-shares/notes".to_owned(),
         joined: JoinedAccess::Ro,
         exclude: vec!["sandbox".to_owned()],
     }];
