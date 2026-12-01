@@ -99,7 +99,7 @@ fn unreviewed_done_gets_its_own_glyph() {
     unseen.seen = false;
     p.set_agents(vec![unseen.clone()]);
     let row = row_text(&p.compose_buffer(rect, SidebarRule::Trailing, &[]), rect, 2);
-    assert!(row.contains('◆'), "unreviewed done: {row:?}");
+    assert!(row.contains('✓'), "unreviewed done: {row:?}");
 
     let seen = AgentEntry {
         seen: true,
@@ -114,7 +114,7 @@ fn unreviewed_done_gets_its_own_glyph() {
     };
     assert!(text(&seen).contains('○'), "reviewed done relaxes");
     let working = agent(0, "a", "claude", AgentMetaState::Working);
-    assert!(text(&working).contains('◐'), "working");
+    assert!(text(&working).contains('◔'), "working");
 
     p.set_agents(vec![seen, working]);
     assert_eq!(p.counts().needs_you, 2, "`all` lists both");
