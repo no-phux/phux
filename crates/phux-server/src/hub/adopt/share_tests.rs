@@ -190,6 +190,22 @@ fn exclude_matches_without_case() {
 }
 
 #[test]
+fn a_mixed_case_exclude_hides_secret_and_secret() {
+    let folders = vec![folder("notes", JoinedAccess::Rw, &["Secret"])];
+    for (machine, path) in [("secret", "x"), ("SECRET", "y")] {
+        let grants = implicit_grants(machine, &folders);
+        assert!(
+            !access::allows(&grants, "notes", path, false),
+            "exclude Secret hides {machine}/{path}"
+        );
+    }
+    assert!(
+        access::allows(&implicit_grants("other", &folders), "notes", "x", false),
+        "a machine that is not excluded still sees the share"
+    );
+}
+
+#[test]
 fn an_unreadable_marker_source_grants_no_full_join() {
     let door = ShareDoor::default();
     door.set_config_reader(|| Err("config unreadable".to_owned()));
