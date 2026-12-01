@@ -109,10 +109,7 @@ async fn watch(
         limit,
     } = request
     else {
-        return json(&ShareAnswer::Error {
-            code: ShareCode::Forbidden,
-            detail: None,
-        });
+        return share_error(ShareCode::Forbidden);
     };
     let entries = entries.to_vec();
     let state_dir = state_dir.to_path_buf();
@@ -158,9 +155,7 @@ async fn watch(
                     return json(&answer);
                 }
                 Ok((store, _)) => Some(store),
-                Err(code) => {
-                    return json(&ShareAnswer::Error { code, detail: None });
-                }
+                Err(code) => return share_error(code),
             };
         }
         let notified = hub.notified();
@@ -191,10 +186,7 @@ async fn watch(
                 .await
                 {
                     Ok((_, answer)) => json(&answer),
-                    Err(code) => json(&ShareAnswer::Error {
-                        code,
-                        detail: None,
-                    }),
+                    Err(code) => share_error(code),
                 };
             }
         }
@@ -352,6 +344,10 @@ fn empty_hub(entries: &[phux_config::ShareEntry], request: &ShareRequest) -> Opt
 
 const fn pending(answer: &ShareAnswer) -> bool {
     matches!(answer, ShareAnswer::Changes { changes, .. } if changes.is_empty())
+}
+
+fn share_error(code: ShareCode) -> CommandResult {
+    json(&ShareAnswer::Error { code, detail: None })
 }
 
 fn json(answer: &ShareAnswer) -> CommandResult {
