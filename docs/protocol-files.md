@@ -143,19 +143,20 @@ host. `waiting` and `working` both 0 ends the card.
 
 ## Shares
 
-`SHARE` (command tag `0x59`, `features_ext2.SHARE`) reads, writes, lists,
-and removes files in a folder named in `[share]`. The bit is advertised
-by default. `[share] enabled = false` clears it and the command is
-`UNAVAILABLE`. It is the owner socket only, on the server's existing
-endpoint. A hub with no `[[share.entries]]` lists nothing and does not
-create a store. See [shares](./share.md).
+`SHARE` (command tag `0x59`, `features_ext2.SHARE`) reads, writes, edits,
+moves, lists, removes, and searches files in a folder named in `[share]`.
+The bit is advertised by default. `[share] enabled = false` clears it and
+the command is `UNAVAILABLE`. It is the owner socket only, on the server's
+existing endpoint. A hub with no `[[share.entries]]` lists nothing and
+does not create a store. See [shares](./share.md).
 
-The body is JSON, at most 1 MiB. Operations are `read`, `write`, `ls`, and
-`rm`. A write carries at most 64 KiB of `data`. The answer is JSON in
-`CommandValue::Json`: `read`, `write`, `ls`, `removed`, or `error` with
-`stale_revision`, `not_found`, `invalid_path`, `too_large`, or `forbidden`.
-`stale_revision` is reserved and is not returned yet. Unknown fields on a
-request are refused.
+The body is JSON, at most 1 MiB. Operations are `read`, `write`, `edit`,
+`ls`, `rm`, `mv`, and `grep`. A write carries at most 64 KiB of `data`.
+The answer is JSON in `CommandValue::Json`: `read`, `write`, `edited`,
+`ls`, `removed`, `moved`, `grep`, or `error` with `stale_revision`,
+`not_found`, `invalid_path`, `too_large`, `forbidden`, `conflict`, or
+`invalid_pattern`. `stale_revision` includes `current_rev` and
+`current_sha`. Unknown fields on a request are refused.
 
 For multipart writes, send a fresh random UUID encoded as 32 lowercase
 hex digits in `upload_id` on every chunk. `end: false` stages bytes; a

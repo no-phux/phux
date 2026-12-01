@@ -6,12 +6,13 @@
 //! records each file's revision and a change journal.
 
 mod db;
+mod grep;
 mod journal;
 mod journal_wake;
 mod scan;
 mod store;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use phux_protocol::share::{MAX_SHARE_WAIT_SECS, ShareAnswer, ShareCode, ShareRequest};
@@ -44,10 +45,19 @@ pub fn handle(
     }
     let mut store = match prepare(entries, state_dir, name) {
         Ok(store) => store,
-        Err(code) => return json(&ShareAnswer::Error { code }),
+        Err(code) => {
+            return json(&ShareAnswer::Error {
+                code,
+                current_rev: None,
+                current_sha: None,
+            });
+        }
     };
     store.set_actor(actor);
-    json(&store.perform(request))
+    store.set_lens(journal::FeedLens::owner());
+    let answer = store.perform(request);
+    park(store);
+    json(&answer)
 }
 
 /// `changes` with a wait. The answer is sent as soon as a row with
@@ -80,9 +90,7 @@ async fn watch(
         limit,
     } = request
     else {
-        return json(&ShareAnswer::Error {
-            code: ShareCode::Forbidden,
-        });
+        return feed_error(ShareCode::Forbidden);
     };
     let entries = entries.to_vec();
     let state_dir = state_dir.to_path_buf();
@@ -90,8 +98,47 @@ async fn watch(
     let database = state_dir.join("share").join(format!("{name}.db"));
     let hub = journal::wake(&database.to_string_lossy());
     let wait = Duration::from_secs(wait_secs.min(MAX_SHARE_WAIT_SECS));
+    follow_head(
+        FeedWait {
+            entries,
+            state_dir,
+            name,
+            lens,
+            after,
+            limit,
+        },
+        hub,
+        wait,
+        cancel,
+    )
+    .await
+}
+
+struct FeedWait {
+    entries: Vec<phux_config::ShareEntry>,
+    state_dir: PathBuf,
+    name: String,
+    lens: journal::FeedLens,
+    after: u64,
+    limit: u32,
+}
+
+async fn follow_head(
+    wait_for: FeedWait,
+    hub: std::sync::Arc<journal_wake::Hub>,
+    wait: Duration,
+    cancel: &CancellationToken,
+) -> CommandResult {
+    let FeedWait {
+        entries,
+        state_dir,
+        name,
+        lens,
+        after,
+        limit,
+    } = wait_for;
     let deadline = tokio::time::Instant::now() + wait;
-    let mut opened: Option<ShareStore> = None;
+    let mut opened = Pooled::default();
     loop {
         if cancel.is_cancelled() {
             return json(&ShareAnswer::Changes {
@@ -119,17 +166,18 @@ async fn watch(
                 limit,
             )
             .await;
-            opened = match polled {
-                Ok((_store, answer))
+            match polled {
+                Ok((store, answer))
                     if !pending(&answer)
                         || wait.is_zero()
                         || tokio::time::Instant::now() >= deadline =>
                 {
+                    opened.put(store);
                     return json(&answer);
                 }
-                Ok((store, _)) => Some(store),
-                Err(code) => return json(&ShareAnswer::Error { code }),
-            };
+                Ok((store, _)) => opened.put(store),
+                Err(code) => return feed_error(code),
+            }
         }
         let notified = hub.notified();
         tokio::pin!(notified);
@@ -158,8 +206,11 @@ async fn watch(
                 )
                 .await
                 {
-                    Ok((_, answer)) => json(&answer),
-                    Err(code) => json(&ShareAnswer::Error { code }),
+                    Ok((store, answer)) => {
+                        opened.put(store);
+                        json(&answer)
+                    }
+                    Err(code) => feed_error(code),
                 };
             }
         }
@@ -279,6 +330,14 @@ impl Drop for FeedPermit {
     }
 }
 
+fn feed_error(code: ShareCode) -> CommandResult {
+    json(&ShareAnswer::Error {
+        code,
+        current_rev: None,
+        current_sha: None,
+    })
+}
+
 fn prepare(
     entries: &[phux_config::ShareEntry],
     state_dir: &Path,
@@ -289,9 +348,65 @@ fn prepare(
     };
     let root = phux_config::resolve_share_root(&entry.path).map_err(|_| ShareCode::InvalidPath)?;
     let database = state_dir.join("share").join(format!("{name}.db"));
+    let key = database.to_string_lossy().into_owned();
+    if let Some(mut store) = pool()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&key)
+        && store.root_path() == root
+    {
+        store.set_share(name);
+        return Ok(store);
+    }
     let mut store = ShareStore::open(&root, &database).map_err(|_| ShareCode::Forbidden)?;
     store.set_share(name);
     Ok(store)
+}
+
+fn park(store: ShareStore) {
+    let key = store.key().to_owned();
+    let mut pool = pool()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if pool.contains_key(&key) {
+        return;
+    }
+    pool.insert(key, store);
+}
+
+fn pool() -> &'static std::sync::Mutex<std::collections::HashMap<String, ShareStore>> {
+    static POOL: std::sync::LazyLock<
+        std::sync::Mutex<std::collections::HashMap<String, ShareStore>>,
+    > = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    &POOL
+}
+
+/// Returns a store to the pool when a wait ends or the future is dropped.
+#[derive(Default)]
+struct Pooled {
+    store: Option<ShareStore>,
+}
+
+impl Pooled {
+    const fn is_none(&self) -> bool {
+        self.store.is_none()
+    }
+
+    const fn take(&mut self) -> Option<ShareStore> {
+        self.store.take()
+    }
+
+    fn put(&mut self, store: ShareStore) {
+        self.store = Some(store);
+    }
+}
+
+impl Drop for Pooled {
+    fn drop(&mut self) {
+        if let Some(store) = self.store.take() {
+            park(store);
+        }
+    }
 }
 
 /// An empty entry list exposes nothing and does not open a store.
@@ -307,9 +422,14 @@ fn empty_hub(entries: &[phux_config::ShareEntry], request: &ShareRequest) -> Opt
         },
         ShareRequest::Read { .. }
         | ShareRequest::Write { .. }
+        | ShareRequest::Edit { .. }
         | ShareRequest::Rm { .. }
+        | ShareRequest::Mv { .. }
+        | ShareRequest::Grep { .. }
         | ShareRequest::Changes { .. } => ShareAnswer::Error {
             code: ShareCode::NotFound,
+            current_rev: None,
+            current_sha: None,
         },
     })
 }
