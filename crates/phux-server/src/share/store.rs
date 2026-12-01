@@ -18,8 +18,8 @@ use super::db;
 use super::journal;
 
 #[cfg(test)]
-pub(super) fn opens_for(database: &Path) -> usize {
-    open_counts()
+pub(super) fn live_for(database: &Path) -> usize {
+    live_counts()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(&database.to_string_lossy().into_owned())
@@ -28,21 +28,33 @@ pub(super) fn opens_for(database: &Path) -> usize {
 }
 
 #[cfg(test)]
-fn note_open(database: &Path) {
+#[allow(
+    clippy::significant_drop_tightening,
+    reason = "the live count is updated while the map lock is held"
+)]
+fn note_live(database: &Path, delta: isize) {
     let key = database.to_string_lossy().into_owned();
-    *open_counts()
+    let mut counts = live_counts()
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .entry(key)
-        .or_insert(0) += 1;
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let count = counts.entry(key).or_insert(0);
+    if delta.is_negative() {
+        *count = count.saturating_sub(delta.unsigned_abs());
+    } else {
+        *count += usize::try_from(delta).unwrap_or(0);
+    }
 }
 
 #[cfg(test)]
-fn open_counts() -> &'static std::sync::Mutex<std::collections::HashMap<String, usize>> {
-    static OPENS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, usize>>> =
+fn live_counts() -> &'static std::sync::Mutex<std::collections::HashMap<String, usize>> {
+    static LIVE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, usize>>> =
         std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-    &OPENS
+    &LIVE
 }
+
+#[cfg(test)]
+pub(super) static BLOCK_OPEN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 pub(super) struct ShareStore {
     root: std::os::fd::OwnedFd,
@@ -51,6 +63,8 @@ pub(super) struct ShareStore {
     key: String,
     actor: String,
     lens: journal::FeedLens,
+    /// Folder name. Rows are filtered as this share.
+    share: String,
 }
 
 struct WriteChunk<'a> {
@@ -87,6 +101,10 @@ impl WriteChunk<'_> {
 
 impl ShareStore {
     pub(super) fn open(root: &Path, database: &Path) -> Result<Self, String> {
+        #[cfg(test)]
+        if BLOCK_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
         std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
         let root = phux_beneath::open_nofollow_absolute(root).map_err(|error| error.to_string())?;
         let db = db::open(database)?;
@@ -96,17 +114,35 @@ impl ShareStore {
             journal::note_head(&key, head);
         }
         #[cfg(test)]
-        note_open(database);
+        note_live(database, 1);
         Ok(Self {
             root,
             db,
             key,
             actor: String::new(),
             lens: journal::FeedLens::owner(),
+            share: String::new(),
         })
     }
 
+    pub(super) fn set_share(&mut self, share: &str) {
+        share.clone_into(&mut self.share);
+    }
+}
+
+impl Drop for ShareStore {
+    fn drop(&mut self) {
+        #[cfg(test)]
+        note_live(Path::new(&self.key), -1);
+    }
+}
+
+impl ShareStore {
     /// Database path this store waits and wakes on.
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "tests identify a store by its database path")
+    )]
     pub(super) fn key(&self) -> &str {
         &self.key
     }
@@ -152,7 +188,7 @@ impl ShareStore {
     /// it does not retain rows and does not take the write lock.
     pub(super) fn poll_changes(&mut self, after: u64, limit: u32) -> Result<ShareAnswer, String> {
         let lens = self.lens.clone();
-        journal::poll_read(&mut self.db, after, limit, &lens)
+        journal::poll_read(&mut self.db, after, limit, &lens, &self.share)
     }
 
     /// Look for files changed outside phux.

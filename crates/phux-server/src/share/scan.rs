@@ -55,6 +55,23 @@ pub(super) static AFTER_WALK: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>
 #[cfg(test)]
 pub(super) static BEFORE_REMOVE: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
     std::sync::Mutex::new(None);
+/// Runs on the first hash, outside any transaction.
+#[cfg(test)]
+pub(super) static DURING_HASH: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
+    std::sync::Mutex::new(None);
+/// Opens of a child path from the share root. `listed` must not add one.
+#[cfg(test)]
+pub(super) static DESCENTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn descend(
+    root: BorrowedFd<'_>,
+    rel: &phux_protocol::share::path::RelPath,
+    flags: libc::c_int,
+) -> Result<OwnedFd, phux_beneath::Error> {
+    #[cfg(test)]
+    DESCENTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    walk(root, rel, flags)
+}
 
 #[cfg(test)]
 pub(super) static FORCE_INCOMPLETE: std::sync::atomic::AtomicBool =
@@ -104,9 +121,9 @@ pub(super) fn spawn(state: crate::state::SharedState, token: CancellationToken) 
 
 /// Compare `root` with the file table and journal the differences.
 ///
-/// The file table is read before the walk. One immediate transaction then
-/// re-checks each row, re-stats removals, hashes what changed, and appends
-/// the batch with one retention and one wake.
+/// The file table is read before the walk. Hashing and stating happen
+/// outside a transaction. Short immediate transactions then re-check and
+/// append, about [`BATCH`] rows at a time, with one retention and one wake.
 pub(super) fn run(root: BorrowedFd<'_>, conn: &mut Connection, key: &str) -> Result<(), String> {
     let already = journal::baselined(conn)?;
     let known = journal::tracked(conn)?;
@@ -139,6 +156,27 @@ fn held_incomplete(mut walk: Walk) -> Walk {
     walk
 }
 
+const BATCH: usize = 500;
+
+struct Plan {
+    path: String,
+    kind: PlanKind,
+    rev: u64,
+    sha: String,
+    size: u64,
+    mtime: i64,
+    mtime_ns: i64,
+    ctime_ns: i64,
+    ino: u64,
+    changed: bool,
+}
+
+enum PlanKind {
+    Present,
+    New,
+    Gone,
+}
+
 fn apply(
     root: BorrowedFd<'_>,
     conn: &mut Connection,
@@ -147,19 +185,65 @@ fn apply(
     walk: &Walk,
     already: bool,
 ) -> Result<(), String> {
-    let tx = conn
-        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
-        .map_err(|error| error.to_string())?;
-    let mut wake = false;
+    let mut plans = Vec::new();
     for listed in &walk.files {
-        note_present(root, &tx, listed, &mut known, already, &mut wake)?;
+        if let Some(row) = known.remove(&listed.path) {
+            if row.size == listed.size
+                && row.mtime_ns == listed.mtime_ns
+                && row.ctime_ns == listed.ctime_ns
+            {
+                continue;
+            }
+            let sha = digest_of(root, &listed.path, listed.size);
+            let changed =
+                row.size != listed.size || sha.as_ref().is_some_and(|sha| sha != &row.sha256);
+            plans.push(plan_of(
+                &listed.path,
+                PlanKind::Present,
+                row.rev,
+                sha.unwrap_or_else(|| if changed { String::new() } else { row.sha256 }),
+                listed,
+                changed,
+            ));
+        } else {
+            let sha = digest_of(root, &listed.path, listed.size).unwrap_or_default();
+            plans.push(plan_of(
+                &listed.path,
+                PlanKind::New,
+                1,
+                sha,
+                listed,
+                already,
+            ));
+        }
     }
     if walk.complete {
         #[cfg(test)]
         run_hook(&BEFORE_REMOVE);
-        if note_absent(root, &tx, known)? {
-            wake = true;
+        for (path, row) in known {
+            if SharePath::parse(&path).is_err() || still_there(root, &path) {
+                continue;
+            }
+            plans.push(Plan {
+                path,
+                kind: PlanKind::Gone,
+                rev: row.rev,
+                sha: String::new(),
+                size: 0,
+                mtime: 0,
+                mtime_ns: 0,
+                ctime_ns: 0,
+                ino: 0,
+                changed: true,
+            });
         }
+    }
+    let mut wake = false;
+    for chunk in plans.chunks(BATCH) {
+        commit_chunk(conn, chunk, already, &mut wake)?;
+    }
+    let tx = immediate(conn)?;
+    if walk.complete {
         journal::set_baselined(&tx)?;
         journal::set_incomplete(&tx, false)?;
     } else {
@@ -168,114 +252,134 @@ fn apply(
     finish(tx, key, wake)
 }
 
-fn note_present(
-    root: BorrowedFd<'_>,
-    conn: &rusqlite::Connection,
+fn plan_of(
+    path: &str,
+    kind: PlanKind,
+    rev: u64,
+    sha: String,
     listed: &Listed,
-    known: &mut std::collections::HashMap<String, Tracked>,
+    changed: bool,
+) -> Plan {
+    Plan {
+        path: path.to_owned(),
+        kind,
+        rev,
+        sha,
+        size: listed.size,
+        mtime: listed.mtime,
+        mtime_ns: listed.mtime_ns,
+        ctime_ns: listed.ctime_ns,
+        ino: listed.ino,
+        changed,
+    }
+}
+
+fn commit_chunk(
+    conn: &mut Connection,
+    chunk: &[Plan],
     already: bool,
     wake: &mut bool,
 ) -> Result<(), String> {
-    let Some(row) = known.remove(&listed.path) else {
-        return note_new(root, conn, listed, already, wake);
-    };
-    if row.size == listed.size && row.mtime_ns == listed.mtime_ns && row.ctime_ns == listed.ctime_ns
-    {
+    let tx = immediate(conn)?;
+    for plan in chunk {
+        match plan.kind {
+            PlanKind::Present => commit_present(&tx, plan, wake)?,
+            PlanKind::New => commit_new(&tx, plan, already, wake)?,
+            PlanKind::Gone => commit_gone(&tx, plan, wake)?,
+        }
+    }
+    tx.commit().map_err(|error| error.to_string())
+}
+
+fn commit_present(conn: &Connection, plan: &Plan, wake: &mut bool) -> Result<(), String> {
+    let current = journal::tracked_one(conn, &plan.path)?;
+    if current.as_ref().is_some_and(|live| live.rev != plan.rev) {
         return Ok(());
     }
-    let current = journal::tracked_one(conn, &listed.path)?;
-    if current.as_ref().is_some_and(|live| live.rev != row.rev) {
-        return Ok(());
-    }
-    let sha = digest_of(root, &listed.path, listed.size);
-    let changed = row.size != listed.size || sha.as_ref().is_some_and(|sha| sha != &row.sha256);
-    let rev = if changed {
-        row.rev.saturating_add(1)
+    let rev = if plan.changed {
+        plan.rev.saturating_add(1)
     } else {
-        row.rev
+        plan.rev
     };
-    let digest = sha.unwrap_or_else(|| if changed { String::new() } else { row.sha256 });
-    if changed {
+    if plan.changed {
         let _ = journal::append_change(
             conn,
-            &listed.path,
+            &plan.path,
             ShareChangeOp::External,
             rev,
-            &digest,
-            listed.size,
+            &plan.sha,
+            plan.size,
             "",
         )?;
         *wake = true;
     }
-    remember_listed(conn, listed, rev, &digest)
+    remember_plan(conn, plan, rev)
 }
 
-fn note_new(
-    root: BorrowedFd<'_>,
-    conn: &rusqlite::Connection,
-    listed: &Listed,
+fn commit_new(
+    conn: &Connection,
+    plan: &Plan,
     already: bool,
     wake: &mut bool,
 ) -> Result<(), String> {
-    if journal::tracked_one(conn, &listed.path)?.is_some() {
+    if journal::tracked_one(conn, &plan.path)?.is_some() {
         return Ok(());
     }
-    let sha = digest_of(root, &listed.path, listed.size).unwrap_or_default();
     if already {
         let _ = journal::append_change(
             conn,
-            &listed.path,
+            &plan.path,
             ShareChangeOp::External,
             1,
-            &sha,
-            listed.size,
+            &plan.sha,
+            plan.size,
             "",
         )?;
         *wake = true;
     }
-    remember_listed(conn, listed, 1, &sha)
+    remember_plan(conn, plan, 1)
 }
 
-fn remember_listed(
-    conn: &rusqlite::Connection,
-    listed: &Listed,
-    rev: u64,
-    sha: &str,
-) -> Result<(), String> {
+fn commit_gone(conn: &Connection, plan: &Plan, wake: &mut bool) -> Result<(), String> {
+    let Some(live) = journal::tracked_one(conn, &plan.path)? else {
+        return Ok(());
+    };
+    if live.rev != plan.rev {
+        return Ok(());
+    }
+    db_delete(conn, &plan.path)?;
+    let _ = journal::append_change(
+        conn,
+        &plan.path,
+        ShareChangeOp::External,
+        plan.rev,
+        "",
+        0,
+        "",
+    )?;
+    *wake = true;
+    Ok(())
+}
+
+fn remember_plan(conn: &Connection, plan: &Plan, rev: u64) -> Result<(), String> {
     journal::remember(
         conn,
         &super::db::FileStamp {
-            path: &listed.path,
+            path: &plan.path,
             rev,
-            sha256: sha,
-            size: listed.size,
-            mtime: listed.mtime,
-            mtime_ns: listed.mtime_ns,
-            ctime_ns: listed.ctime_ns,
-            ino: listed.ino,
+            sha256: &plan.sha,
+            size: plan.size,
+            mtime: plan.mtime,
+            mtime_ns: plan.mtime_ns,
+            ctime_ns: plan.ctime_ns,
+            ino: plan.ino,
         },
     )
 }
 
-fn note_absent(
-    root: BorrowedFd<'_>,
-    conn: &rusqlite::Connection,
-    known: std::collections::HashMap<String, Tracked>,
-) -> Result<bool, String> {
-    let mut wake = false;
-    for (path, row) in known {
-        if SharePath::parse(&path).is_err() || still_there(root, &path) {
-            continue;
-        }
-        let current = journal::tracked_one(conn, &path)?;
-        if current.as_ref().is_some_and(|live| live.rev != row.rev) {
-            continue;
-        }
-        db_delete(conn, &path)?;
-        let _ = journal::append_change(conn, &path, ShareChangeOp::External, row.rev, "", 0, "")?;
-        wake = true;
-    }
-    Ok(wake)
+fn immediate(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>, String> {
+    conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|error| error.to_string())
 }
 
 fn finish(tx: rusqlite::Transaction<'_>, key: &str, wake: bool) -> Result<(), String> {
@@ -340,6 +444,10 @@ fn push_dir(
     // offset at the end, so rewind before listing or the next scan sees
     // an empty directory and reports every file removed.
     rewind(&dir);
+    let Ok(stat_dir) = dir.try_clone() else {
+        *complete = false;
+        return true;
+    };
     let Ok((found, truncated)) = phux_beneath::list(dir, DIR_CAP) else {
         *complete = false;
         return true;
@@ -360,9 +468,16 @@ fn push_dir(
             push_child(root, &path, stack, complete);
             continue;
         }
-        if let Some(listed) = listed(root, &path) {
+        if let Some(times) = fstat_file(&stat_dir, &item.name) {
             *budget -= 1;
-            files.push(listed);
+            files.push(Listed {
+                path,
+                size: times.size,
+                mtime: times.mtime,
+                mtime_ns: times.mtime_ns,
+                ctime_ns: times.ctime_ns,
+                ino: times.ino,
+            });
         }
     }
     true
@@ -377,7 +492,7 @@ fn push_child(
     let Ok(parsed) = SharePath::parse(path) else {
         return;
     };
-    match walk(root, parsed.as_rel(), DIR_FLAGS) {
+    match descend(root, parsed.as_rel(), DIR_FLAGS) {
         Ok(child) => stack.push((path.to_owned(), child)),
         Err(_) => *complete = false,
     }
@@ -397,20 +512,6 @@ fn child(prefix: &str, name: &str) -> String {
     }
 }
 
-fn listed(root: BorrowedFd<'_>, path: &str) -> Option<Listed> {
-    let parsed = SharePath::parse(path).ok()?;
-    let (dir, name) = parent_dir(root, parsed.as_rel())?;
-    let times = fstat_file(&dir, &name)?;
-    Some(Listed {
-        path: path.to_owned(),
-        size: times.size,
-        mtime: times.mtime,
-        mtime_ns: times.mtime_ns,
-        ctime_ns: times.ctime_ns,
-        ino: times.ino,
-    })
-}
-
 struct Times {
     size: u64,
     mtime: i64,
@@ -425,7 +526,7 @@ fn parent_dir(
 ) -> Option<(OwnedFd, String)> {
     let name = rel.file_name().to_owned();
     let dir = match rel.parent() {
-        Some(parent) => walk(root, &parent, DIR_FLAGS).ok()?,
+        Some(parent) => descend(root, &parent, DIR_FLAGS).ok()?,
         None => root.try_clone_to_owned().ok()?,
     };
     Some((dir, name))
@@ -479,11 +580,13 @@ const fn ctime_nsec(stat: &libc::stat) -> i64 {
 }
 
 fn digest_of(root: BorrowedFd<'_>, path: &str, size: u64) -> Option<String> {
+    #[cfg(test)]
+    run_hook(&DURING_HASH);
     if size > MAX_SHARE_FILE {
         return None;
     }
     let parsed = SharePath::parse(path).ok()?;
-    let fd = walk(root, parsed.as_rel(), FILE_FLAGS).ok()?;
+    let fd = descend(root, parsed.as_rel(), FILE_FLAGS).ok()?;
     let mut file = std::fs::File::from(fd);
     let mut hasher = Sha256::new();
     let mut buf = [0_u8; 8192];
