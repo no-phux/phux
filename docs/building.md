@@ -242,9 +242,10 @@ page is checked by
 
 ## Not shipped
 
-Only `phux-protocol` is on crates.io
-([Releasing](./releasing.md#npm-and-cratesio)); the client and embed crates
-are `publish = false`. There is no Python or JavaScript client package.
+`phux-protocol` is the only crate meant for crates.io, and it is published
+by hand ([Releasing](./releasing.md#npm-and-cratesio)), so the crates.io copy
+can trail the wire this release speaks; depend on it by git tag for the
+current one. The client and embed crates are `publish = false`. There is no Python or JavaScript client package.
 
 There is no JSON socket. A client speaks the binary
 [transports](./protocol.md#transports) or spawns `phux` and reads stdout.

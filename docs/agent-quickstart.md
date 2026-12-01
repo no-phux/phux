@@ -30,7 +30,7 @@ phux wait --idle 1500 --timeout 30 "$pane"
 phux send-keys "$pane" 'fix the login redirect and run the tests' Enter
 phux wait --until 'tests passed' --timeout 600 "$pane"
 phux snapshot --json --tail 200 --unwrap "$pane"
-phux kill --yes "$pane"
+phux kill --yes agent
 ```
 
 - Flags go before the target; arguments after it are keys or text.
