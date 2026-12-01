@@ -78,7 +78,7 @@ impl Counts {
     }
 }
 
-/// A quiet unboxed summary (`● 2  ✕ 1  ◆ 3`), preserving tone, shape and count.
+/// A quiet unboxed summary (`● 2  × 1  ✓ 3`), preserving tone, shape and count.
 pub(in crate::ui) fn histogram(counts: Counts, t: &Tokens) -> El {
     let rungs = [
         (State::NeedsYou, counts.needs_you, "count.needs_you"),

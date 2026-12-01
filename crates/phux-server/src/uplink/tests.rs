@@ -1,5 +1,6 @@
 use super::enroll::ensure_private_dir;
 use super::*;
+use phux_config::UplinkLink;
 
 fn code() -> JoinCode {
     JoinCode {
@@ -8,6 +9,7 @@ fn code() -> JoinCode {
         ca: format!("sha256:{}", "ab".repeat(32)),
         name: "sandbox one".to_owned(),
         ticket: "cd".repeat(32),
+        link: UplinkLink::Full,
     }
 }
 
@@ -57,12 +59,21 @@ fn plans_refuse_relative_identities_and_skip_disabled_entries() {
         client_cert: PathBuf::from(cert),
         client_key: PathBuf::from("/s/u.key"),
         enabled,
-        mail_only: false,
+        link: UplinkLink::Full,
     };
     let plans = plan_uplinks(&[entry(true, "/s/u.pem"), entry(false, "relative")]).unwrap();
     assert_eq!(plans.len(), 1);
     assert_eq!(plans[0].server_name, "hub");
     assert!(plan_uplinks(&[entry(true, "relative.pem")]).is_err());
+
+    let mut mail = entry(true, "relative.pem");
+    mail.link = UplinkLink::MailOnly;
+    let mut share = entry(true, "relative.pem");
+    share.link = UplinkLink::ShareOnly;
+    assert!(
+        plan_uplinks(&[mail, share]).unwrap().is_empty(),
+        "mail-only and share-only entries are not dialed, even with a relative identity"
+    );
 }
 
 #[test]
@@ -92,7 +103,7 @@ fn uplink_entry(name: &str, hub: &str, enabled: bool) -> UplinkConfigEntry {
         client_cert: PathBuf::from("/nonexistent/u.pem"),
         client_key: PathBuf::from("/nonexistent/u.key"),
         enabled,
-        mail_only: false,
+        link: UplinkLink::Full,
     }
 }
 

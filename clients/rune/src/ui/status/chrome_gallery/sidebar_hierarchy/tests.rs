@@ -42,16 +42,16 @@ fn local_rows_are_visible_and_arrow_free_including_terminal_descendants() {
         assert_eq!(row.rect[0], crate::ui::element(&rt, "pane-@2").rect[0]);
         state(&mut rt, "hosts");
         assert!(
-            rt.state
-                .machines
-                .expanded
-                .contains(&Some("build-mini".to_owned()))
+            rt.find("glance-build-mini-Release qualification").is_some(),
+            "an opened machine lists its sessions"
         );
     }
 }
 
+/// On a session header Left folds and Right opens; on a row they move
+/// between members. Either way focus stays and nothing reaches a terminal.
 #[test]
-fn local_horizontal_keys_keep_focus_without_folding_or_terminal_input() {
+fn local_horizontal_keys_keep_focus_fold_sessions_and_send_no_terminal_input() {
     for key in ["select-session-1", "pane-@1"] {
         let mut rt = window((1100, 720), true, "normal");
         super::super::sidebar_focus::focus_sidebar(&mut rt);
@@ -71,15 +71,17 @@ fn local_horizontal_keys_keep_focus_without_folding_or_terminal_input() {
             rune::Key::Left,
             rune::Key::Right,
         ] {
+            let folds = key == "select-session-1" && arrow == rune::Key::Left;
             rt.key(crate::keys::plain(arrow.clone()));
             rt.frame(3.0);
             assert!(crate::ui::element(&rt, key).focused, "{key}");
             assert_eq!(rt.state.connection.layout, layout);
             for id in 1..=3 {
-                assert!(crate::ui::sidebar::tests::focusable(
-                    &rt,
-                    &format!("pane-@{id}")
-                ));
+                assert_eq!(
+                    crate::ui::sidebar::tests::focusable(&rt, &format!("pane-@{id}")),
+                    !folds,
+                    "{key} {arrow:?}"
+                );
             }
         }
         no_terminal_input(&rt);

@@ -4,8 +4,15 @@
 //! `CGPreflightScreenCaptureAccess`, `AXIsProcessTrusted`; on a "no", TCC's
 //! own `TCCAccessPreflight` decides (`AXIsProcessTrusted` caches its first
 //! answer in a daemon, #2280). Off macOS every status is `unknown`.
+//!
+//! The probes open a file and ask `tccd`, either of which can block (an
+//! endpoint-security agent holding `TCC.db`, a wedged `tccd`), so they run
+//! on one blocking worker under a deadline, never on the event loop.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use tokio::sync::Semaphore;
 
 use phux_protocol::policy::TransportType;
 use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
@@ -13,9 +20,16 @@ use tracing::warn;
 
 use crate::state::{ClientId, ServerState, SharedState};
 
+/// How long the probes may take before the answer is `Unavailable`.
+const PROBE_DEADLINE: Duration = Duration::from_secs(3);
+
+/// One probe at a time: a probe stuck in the kernel or `tccd` keeps its
+/// worker, and later requests are refused instead of piling up threads.
+static PROBE_WORKER: Semaphore = Semaphore::const_new(1);
+
 /// Answer `PRIVACY_STATUS` for `client_id`: refused off the Unix socket,
 /// since which grants the host holds says what its panes can read.
-pub(super) fn handle(state: &SharedState, client_id: ClientId) -> CommandResult {
+pub(super) async fn handle(state: &SharedState, client_id: ClientId) -> CommandResult {
     if !state.with(|s| from_local_socket(s, client_id)) {
         warn!(?client_id, "PRIVACY_STATUS refused: local socket only");
         return CommandResult::error(
@@ -23,7 +37,32 @@ pub(super) fn handle(state: &SharedState, client_id: ClientId) -> CommandResult 
             "PRIVACY_STATUS is accepted on the local socket only",
         );
     }
-    CommandResult::OkWith(CommandValue::Json(report().to_string()))
+    match bounded(report, PROBE_DEADLINE).await {
+        Ok(report) => CommandResult::OkWith(CommandValue::Json(report.to_string())),
+        Err(message) => {
+            warn!(%message, "PRIVACY_STATUS unavailable");
+            CommandResult::error(ErrorCode::Unavailable, message)
+        }
+    }
+}
+
+/// Run `probe` on the single probe worker, giving up after `deadline`.
+async fn bounded<T: Send + 'static>(
+    probe: fn() -> T,
+    deadline: Duration,
+) -> Result<T, &'static str> {
+    let Ok(permit) = PROBE_WORKER.try_acquire() else {
+        return Err("an earlier privacy check is still running; retry later");
+    };
+    let task = tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        probe()
+    });
+    match tokio::time::timeout(deadline, task).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(_)) => Err("the privacy check failed"),
+        Err(_) => Err("the privacy check did not answer in time"),
+    }
 }
 
 fn from_local_socket(state: &ServerState, client_id: ClientId) -> bool {
@@ -265,6 +304,35 @@ mod tests {
         );
         assert!(report["executable"].is_string(), "{report}");
         assert!(report.get("responsible_path").is_some(), "{report}");
+    }
+
+    /// A probe that blocks (a held `TCC.db`, a wedged `tccd`) must cost the
+    /// caller a deadline, never the event loop, and must not pile up workers.
+    /// One test, since the worker permit is process-wide.
+    #[tokio::test(flavor = "current_thread")]
+    async fn a_stuck_probe_times_out_and_holds_the_only_worker() {
+        fn stuck() -> u8 {
+            std::thread::sleep(Duration::from_millis(400));
+            1
+        }
+        fn quick() -> u8 {
+            2
+        }
+        let started = std::time::Instant::now();
+        assert_eq!(
+            bounded(stuck, Duration::from_millis(50)).await,
+            Err("the privacy check did not answer in time")
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(300),
+            "waited on the probe"
+        );
+        assert_eq!(
+            bounded(quick, Duration::from_secs(1)).await,
+            Err("an earlier privacy check is still running; retry later")
+        );
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(bounded(quick, Duration::from_secs(1)).await, Ok(2));
     }
 
     #[test]

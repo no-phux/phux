@@ -53,7 +53,6 @@ impl ServerState {
             config,
             credentials: super::credentials::CredentialBroker::default(),
             app_slots: super::app_slots::AppSlots::default(),
-            share: crate::share::ShareHub::default(),
         }
     }
 }

@@ -59,6 +59,7 @@ fn only_a_dial_that_crosses_a_network_leaves_the_machine() {
 fn quic_dial(addr: &str) -> Dial {
     Dial::Quic(QuicDial {
         addr: addr.parse().expect("addr"),
+        alternates: Vec::new(),
         server_name: "localhost".to_owned(),
         token: None,
         trust: CertTrust::SkipVerify,

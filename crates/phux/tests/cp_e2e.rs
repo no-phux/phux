@@ -172,6 +172,10 @@ fn cp_retries_an_exhausted_upload_chunk_and_leaves_no_partial() {
         trace.lines().any(|line| line == "backoff"),
         "a busy chunk was not retried: {trace}"
     );
+    assert!(
+        trace.lines().any(|line| line == "reuse"),
+        "a busy retry read the source again: {trace}"
+    );
     assert_no_parts(&root);
 
     let blocked = dir.path().join("blocked-uploads");
@@ -197,7 +201,14 @@ fn cp_retries_an_exhausted_upload_chunk_and_leaves_no_partial() {
     );
     assert_ne!(code, 0, "{stdout} {stderr}");
     assert!(stdout.is_empty(), "{stdout}");
-    assert!(stderr.contains("retry this chunk"), "{stderr}");
+    assert!(
+        stderr.contains("upload server stayed busy after 8 tries:"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(phux_protocol::UPLOAD_CHUNK_RETRY_TEXT),
+        "{stderr}"
+    );
     assert!(!stderr.contains("\"code\":\"timeout\""), "{stderr}");
     assert_no_parts(&blocked);
 

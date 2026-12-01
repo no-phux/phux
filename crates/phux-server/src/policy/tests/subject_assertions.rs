@@ -284,4 +284,17 @@ fn a_terminal_credential_with_global_input_does_not_get_share() {
     );
     assert!(!admits(&world, &scoped(&["*@global"]), &share));
     assert!(!admits(&world, &scoped(&["input@terminal:1"]), &share));
+    let changes = command(Command::Share {
+        name: "notes".to_owned(),
+        request: phux_protocol::share::ShareRequest::Changes {
+            after: 0,
+            wait_secs: 60,
+            limit: 100,
+        },
+    });
+    assert!(
+        !admits(&world, &scoped(&["input@global"]), &changes),
+        "a credential without SHARE gets no change feed"
+    );
+    assert!(!admits(&world, &scoped(&["*@global"]), &changes));
 }

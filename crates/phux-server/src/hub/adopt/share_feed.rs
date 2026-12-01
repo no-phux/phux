@@ -1,0 +1,185 @@
+//! Which change-feed rows one admitted principal may see.
+//!
+//! #3146's `collect` reads the journal with no scope filter and copies
+//! `actor_credential` through. This is the filter it must run before a row
+//! leaves the hub. `joined` governs a full join only; an explicit share
+//! credential is not narrowed by it.
+
+use phux_config::JoinedAccess;
+use phux_protocol::share::{SharePath, ShareScope};
+
+use super::access::grant_scope;
+use super::{Effective, Principal, ShareView, authority};
+use crate::workload::ReloadingWorkloadRegistry;
+
+/// One journal row plus the share database it was read from.
+///
+/// #3146's `ShareChange` has no folder name. `collect` knows which database
+/// it read; that name is `share` here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct ChangeRow {
+    pub(super) share: String,
+    pub(super) path: String,
+    pub(super) actor_credential: String,
+}
+
+/// The principal admitted on this request, and the scopes just computed for it.
+pub(super) struct ChangePrincipal {
+    id: String,
+    scopes: Vec<ShareScope>,
+    /// Folder `joined` settings for a full join. `None` for a share credential:
+    /// `joined` does not govern an explicit grant.
+    joined: Option<Vec<(String, JoinedAccess)>>,
+}
+
+impl ChangePrincipal {
+    fn admit(principal: &Principal, grants: &[Effective], view: &ShareView) -> Self {
+        let scopes = grants.iter().filter_map(grant_scope).collect();
+        match principal {
+            Principal::Share { id } => Self {
+                id: id.clone(),
+                scopes,
+                joined: None,
+            },
+            Principal::Full { id, .. } => Self {
+                id: id.clone(),
+                scopes,
+                joined: Some(
+                    view.folders
+                        .iter()
+                        .map(|folder| (folder.name.clone(), folder.joined))
+                        .collect(),
+                ),
+            },
+        }
+    }
+}
+
+/// Rows from #3146's `collect`, after scope and redaction.
+///
+/// TODO(#3146): call this on `journal::collect`'s rows before they are
+/// serialized. The list is empty until that journal exists.
+pub(super) fn filter_changes(principal: &ChangePrincipal, rows: Vec<ChangeRow>) -> Vec<ChangeRow> {
+    rows.into_iter()
+        .filter_map(|row| visible_change(principal, row))
+        .collect()
+}
+
+/// The empty stand-in for `collect` on this branch.
+pub(super) fn retained(
+    registry: &ReloadingWorkloadRegistry,
+    principal: &Principal,
+    door: &super::ShareDoor,
+) -> Vec<ChangeRow> {
+    let view = door.view();
+    let grants = authority(registry, principal, &view);
+    filter_changes(
+        &ChangePrincipal::admit(principal, &grants, &view),
+        Vec::new(),
+    )
+}
+
+/// `Some` when `principal` may see `row`. Another caller's credential id is cleared.
+pub(super) fn visible_change(principal: &ChangePrincipal, mut row: ChangeRow) -> Option<ChangeRow> {
+    if full_join_hides(principal, &row.share) {
+        return None;
+    }
+    let path = SharePath::parse(&row.path).ok()?;
+    let covered = principal
+        .scopes
+        .iter()
+        .any(|scope| scope.share.as_str() == row.share && scope.covers(&path));
+    if !covered {
+        return None;
+    }
+    if row.actor_credential != principal.id {
+        row.actor_credential.clear();
+    }
+    Some(row)
+}
+
+/// `joined = none`, or a folder the full join was not given, hides every path.
+/// A share credential is not governed by `joined`.
+fn full_join_hides(principal: &ChangePrincipal, share: &str) -> bool {
+    let Some(joined) = &principal.joined else {
+        return false;
+    };
+    !matches!(
+        joined
+            .iter()
+            .find(|(name, _)| name == share)
+            .map(|(_, access)| *access),
+        Some(JoinedAccess::Rw | JoinedAccess::Ro)
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(share: &str, path: &str, actor: &str) -> ChangeRow {
+        ChangeRow {
+            share: share.to_owned(),
+            path: path.to_owned(),
+            actor_credential: actor.to_owned(),
+        }
+    }
+
+    fn share_key(id: &str, grants: &[&str]) -> ChangePrincipal {
+        ChangePrincipal {
+            id: id.to_owned(),
+            scopes: grants
+                .iter()
+                .map(|grant| ShareScope::parse(grant).expect("grant"))
+                .collect(),
+            joined: None,
+        }
+    }
+
+    fn full_join(id: &str, grant: &str, share: &str, joined: JoinedAccess) -> ChangePrincipal {
+        ChangePrincipal {
+            id: id.to_owned(),
+            scopes: vec![ShareScope::parse(grant).expect("grant")],
+            joined: Some(vec![(share.to_owned(), joined)]),
+        }
+    }
+
+    #[test]
+    fn a_path_outside_the_grant_is_dropped() {
+        let principal = share_key("me", &["rw@share:notes/docs"]);
+        assert!(visible_change(&principal, row("notes", "other/a", "me")).is_none());
+        assert!(visible_change(&principal, row("album", "docs/a", "me")).is_none());
+        let kept = visible_change(&principal, row("notes", "docs/a", "me")).expect("inside");
+        assert_eq!(kept.path, "docs/a");
+        assert_eq!(kept.actor_credential, "me");
+    }
+
+    #[test]
+    fn read_only_keeps_the_row_and_none_hides_the_folder() {
+        let ro = full_join("me", "read@share:notes", "notes", JoinedAccess::Ro);
+        let kept = visible_change(&ro, row("notes", "a", "me")).expect("ro still reads");
+        assert_eq!(kept.actor_credential, "me");
+
+        let hidden = full_join("me", "rw@share:notes", "notes", JoinedAccess::None);
+        assert!(
+            visible_change(&hidden, row("notes", "a", "me")).is_none(),
+            "joined none hides every path in the folder"
+        );
+        assert!(visible_change(&hidden, row("notes", "", "me")).is_none());
+
+        // An explicit share credential is not governed by `joined`.
+        let key = share_key("me", &["rw@share:notes"]);
+        assert!(visible_change(&key, row("notes", "a", "me")).is_some());
+    }
+
+    #[test]
+    fn another_callers_credential_is_cleared() {
+        let principal = share_key("me", &["rw@share:notes"]);
+        let other = visible_change(&principal, row("notes", "a", "sha256:other")).expect("row");
+        assert!(other.actor_credential.is_empty());
+        let own = visible_change(&principal, row("notes", "a", "me")).expect("row");
+        assert_eq!(own.actor_credential, "me");
+        let scanner = visible_change(&principal, row("notes", "a", "")).expect("row");
+        assert!(scanner.actor_credential.is_empty());
+    }
+}

@@ -241,9 +241,18 @@ impl Desk {
     /// synchronous, so closing a field cannot redirect a queued key behind it.
     pub fn soft(&mut self, soft: Soft, tx: &mut Tx) {
         self.stop_coast();
-        if !super::native_input::accessory(self, &soft, tx) {
-            self.soft_to_terminal(&soft);
+        if super::native_input::accessory(self, &soft, tx) {
+            return;
         }
+        // Chrome owns drawn keys too, as it owns physical/native keys.
+        // Consume one-shot latches; never defer a blocked chord to the PTY.
+        if tx.focused().is_some() {
+            if let Some(phone) = &mut self.phone {
+                phone.release();
+            }
+            return;
+        }
+        self.soft_to_terminal(&soft);
     }
 
     fn soft_to_terminal(&mut self, soft: &Soft) {

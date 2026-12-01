@@ -76,6 +76,8 @@
 # client-cert = "/home/me/.local/state/phux/satellites/devbox.client.pem"
 # client-key = "/home/me/.local/state/phux/satellites/devbox.client.key"
 # color = "navy"   # optional palette id; `phux host color --role satellite`
+# link = "full"    # positive full-join marker. Only `full` grants implicit
+#                  # share access. Absent means no share.
 
 # Outbound connectors let this server reach consumers through a self-hosted
 # relay without accepting inbound traffic. Each link is supervised
@@ -101,6 +103,7 @@
 # ca-fingerprint = "sha256:..."
 # client-cert = "/home/me/.local/state/phux/uplinks/uplink.sandbox.0123456789abcdef.pem"
 # client-key = "/home/me/.local/state/phux/uplinks/uplink.sandbox.0123456789abcdef.key"
+# link = "full"    # or "mail-only" or "share-only". Only full dials the hub.
 
 # Standing mirrors: displays and windows this server keeps mirrored, so
 # every client finds the host's screens without anyone running `phux agent

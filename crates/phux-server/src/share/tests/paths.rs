@@ -7,7 +7,7 @@ use std::os::unix::fs::symlink;
 
 use phux_protocol::share::{ShareAnswer, ShareCode, ShareRequest};
 
-use super::{Fixture, write_req};
+use super::cas::{Fixture, write_req};
 
 #[test]
 fn paths_that_leave_the_share_are_refused() {

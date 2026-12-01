@@ -16,14 +16,14 @@ use phux_protocol::share::{
 use regex::Regex;
 
 use super::db;
-use super::store::{Inner, dir_flags, map_walk, share_path};
+use super::store::{dir_flags, map_walk, share_path};
 
 const FILE_FLAGS: libc::c_int =
     libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
 const MAX_LINE: usize = 1024 * 1024;
 
 pub(super) fn search(
-    inner: &mut Inner,
+    root: &OwnedFd,
     prefix: &str,
     pattern: &str,
     fixed: bool,
@@ -52,7 +52,7 @@ pub(super) fn search(
         bytes: 0,
         truncated: false,
     };
-    if let Err(code) = run.start(inner, prefix) {
+    if let Err(code) = run.start(root, prefix) {
         return db::error(code);
     }
     ShareAnswer::Grep {
@@ -114,32 +114,29 @@ struct Pending {
 }
 
 impl Run {
-    fn start(&mut self, inner: &mut Inner, prefix: &str) -> Result<(), ShareCode> {
+    fn start(&mut self, root: &OwnedFd, prefix: &str) -> Result<(), ShareCode> {
         if prefix.is_empty() {
-            let root = inner
-                .root()
-                .try_clone_to_owned()
-                .map_err(|_| ShareCode::Forbidden)?;
-            self.walk(inner, &root, "", 0);
+            let root = root.try_clone().map_err(|_| ShareCode::Forbidden)?;
+            self.walk(&root, "", 0);
             return Ok(());
         }
         let path = share_path(prefix)?;
         let (parent, name) =
-            open_parent(inner.root(), path.as_rel()).map_err(|error| map_walk(error.kind()))?;
+            open_parent(root.as_fd(), path.as_rel()).map_err(|error| map_walk(error.kind()))?;
         let stat = stat_name(parent.as_fd(), &name).map_err(|error| map_walk(error.kind()))?;
         match stat.kind {
             NodeKind::Directory => {
                 let dir = open_child(parent.as_fd(), &name, dir_flags())
                     .map_err(|error| map_walk(error.kind()))?;
-                self.walk(inner, &dir, prefix, 0);
+                self.walk(&dir, prefix, 0);
             }
-            NodeKind::File => self.file(inner, parent.as_fd(), &name, prefix),
+            NodeKind::File => self.file(parent.as_fd(), &name, prefix),
             NodeKind::Symlink | NodeKind::Other => return Err(ShareCode::Forbidden),
         }
         Ok(())
     }
 
-    fn walk(&mut self, inner: &mut Inner, dir: &OwnedFd, prefix: &str, depth: u32) {
+    fn walk(&mut self, dir: &OwnedFd, prefix: &str, depth: u32) {
         if self.truncated || depth > 64 {
             return;
         }
@@ -166,21 +163,15 @@ impl Run {
             };
             if entry.directory {
                 if let Ok(child) = open_child(dir.as_fd(), &entry.name, dir_flags()) {
-                    self.walk(inner, &child, &path, depth.saturating_add(1));
+                    self.walk(&child, &path, depth.saturating_add(1));
                 }
             } else {
-                self.file(inner, dir.as_fd(), &entry.name, &path);
+                self.file(dir.as_fd(), &entry.name, &path);
             }
         }
     }
 
-    fn file(
-        &mut self,
-        inner: &mut Inner,
-        dir: std::os::fd::BorrowedFd<'_>,
-        name: &str,
-        path: &str,
-    ) {
+    fn file(&mut self, dir: std::os::fd::BorrowedFd<'_>, name: &str, path: &str) {
         if self.truncated {
             return;
         }
@@ -196,9 +187,6 @@ impl Run {
         }
         if stat.size > MAX_SHARE_FILE && !self.all {
             return;
-        }
-        if let Ok(parsed) = share_path(path) {
-            let _ = inner.reconcile(&parsed);
         }
         self.scan(&file, stat.size, path);
     }

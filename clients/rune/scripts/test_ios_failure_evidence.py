@@ -186,9 +186,12 @@ class FailureEvidenceTests(FailureEvidenceFixture, unittest.TestCase):
                 (lane.documents / "rune-background.json").write_bytes(b'{"synthetic":"post-seal acknowledgement"}')
             elif kind == "lifecycle":
                 if bundle == "com.apple.springboard":
-                    (lane.documents / "rune-background.json").write_bytes(b'{"schema":1,"background_frames":3}')
+                    (lane.documents / "rune-background.json").write_bytes(
+                        b'{"schema":1,"background_frames":3,"foreground_marker":"14184184-1111-2222-3333-444444444444"}')
                 else:
                     foregrounded = True
+                    (lane.documents / "rune-foreground.json").write_bytes(
+                        b'{"schema":1,"foreground_marker":"14184184-1111-2222-3333-444444444444","input_through_native":true}')
 
         def check_cleanup_boundary(action):
             if action not in ("shutdown", "delete"):

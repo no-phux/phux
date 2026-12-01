@@ -6,7 +6,7 @@ use std::fs;
 
 use phux_protocol::share::{ShareAnswer, ShareCode, ShareRequest};
 
-use super::Fixture;
+use super::cas::Fixture;
 
 fn grep(
     fix: &Fixture,

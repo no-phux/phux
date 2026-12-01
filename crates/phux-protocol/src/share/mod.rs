@@ -14,12 +14,14 @@ mod request;
 mod scope;
 
 pub use request::{
-    GrepHit, MAX_GREP_CONTEXT, MAX_GREP_MATCHES, MAX_GREP_OUTPUT, MAX_SHARE_DATA, MAX_SHARE_FILE,
-    MAX_SHARE_LIST, MAX_SHARE_REQUEST_BYTES, ShareAnswer, ShareCode, ShareEntry, ShareRequest,
+    DEFAULT_SHARE_CHANGES, GrepHit, MAX_GREP_CONTEXT, MAX_GREP_MATCHES, MAX_GREP_OUTPUT,
+    MAX_SHARE_CHANGES, MAX_SHARE_DATA, MAX_SHARE_FILE, MAX_SHARE_LIST, MAX_SHARE_REQUEST_BYTES,
+    MAX_SHARE_WAIT_SECS, ShareAnswer, ShareChange, ShareChangeOp, ShareCode, ShareEntry,
+    ShareRequest,
 };
 pub use scope::{
     MAX_SHARE_NAME_BYTES, MAX_SHARE_PREFIX_BYTES, ShareAccess, ShareError, ShareGrammarError,
-    ShareName, ShareScope,
+    ShareName, SharePath, ShareScope,
 };
 
 /// Encode a request. These records serialize.
@@ -62,12 +64,16 @@ mod tests {
             path: "notes/today".to_owned(),
             if_absent: true,
             idempotency_key: Some("k".to_owned()),
+            upload_id: None,
             offset: 0,
             data: vec![1, 2, 3],
             end: true,
             base_rev: Some(0),
         };
-        let back = decode_request(&encode_request(&request)).expect("round trip");
+        let bytes = encode_request(&request);
+        let value: serde_json::Value = serde_json::from_slice(&bytes).expect("write JSON");
+        assert!(value.get("upload_id").is_none());
+        let back = decode_request(&bytes).expect("round trip");
         assert_eq!(back, request);
         let answer = ShareAnswer::Error {
             code: ShareCode::NotFound,
@@ -77,5 +83,20 @@ mod tests {
         let bytes = serde_json::to_vec(&answer).expect("answer");
         let text = String::from_utf8(bytes).expect("utf-8");
         assert!(text.contains("not_found"), "{text}");
+    }
+
+    #[test]
+    fn a_change_feed_request_round_trips() {
+        let request = ShareRequest::Changes {
+            after: 4,
+            wait_secs: 60,
+            limit: 10,
+        };
+        let back = decode_request(&encode_request(&request)).expect("round trip");
+        assert_eq!(back, request);
+        let answer = ShareAnswer::CursorExpired { oldest: 9 };
+        let text = serde_json::to_string(&answer).expect("answer");
+        assert!(text.contains("cursor_expired"), "{text}");
+        assert!(text.contains("\"oldest\":9"), "{text}");
     }
 }

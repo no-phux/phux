@@ -76,13 +76,14 @@ fn completions_still_carry_socket() {
 fn no_unregistered_hidden_cli_surface() {
     use std::collections::BTreeSet;
 
-    /// Hidden surfaces that are machine plumbing, not deprecations:
-    /// each is hidden because no human should type it, and none has a
-    /// replacement spelling to migrate to.
+    /// Internal machine and maintainer commands. None has a replacement
+    /// spelling to migrate to.
     const INTERNAL: &[&str] = &[
         // The refdocs generator (ADR-0069): machine-only since it
         // shipped.
         "phux gen-reference-docs",
+        // Maintainer-only capture for the phux ops inbox.
+        "phux idea",
         // The SSH remoting shim (`ssh HOST phux stdio-bridge`): machine
         // -invoked by `attach --host`, hidden from humans (phux-06nn),
         // not deprecated.

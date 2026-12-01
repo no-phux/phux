@@ -201,7 +201,7 @@ fn queued_private_chunks_are_fenced_at_drain_and_release_the_next_upload() {
     seed(&mut control, record(1, 1, 2));
     let sent = commands(&mut control);
     assert_eq!(sent.len(), 1);
-    assert!(matches!(&sent[0].1, Command::PutFile { data, .. } if data == b"ordinary"));
+    assert!(matches!(&sent[0].1, Command::PutFile { data, .. } if &data[..] == b"ordinary"));
     let receipts = control.take_file_upload_receipts();
     assert_eq!(receipts.len(), 1);
     assert_eq!(receipts[0].transfer_id, private);

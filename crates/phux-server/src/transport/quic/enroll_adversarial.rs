@@ -108,6 +108,7 @@ async fn enroll_on(
 ) -> Result<String, DialError> {
     let dial = EnrollDial {
         addr,
+        alternates: Vec::new(),
         server_name: "localhost".to_owned(),
         trust,
         inner: None,
@@ -246,6 +247,7 @@ async fn a_certificate_less_terminal_connection_is_refused_before_any_stream() {
     let (listener, addr) = paired.listener(true);
     let plan = phux_dial::QuicDial {
         addr,
+        alternates: Vec::new(),
         server_name: "localhost".to_owned(),
         token: Some(vec![1; 32]),
         trust: paired.trust(),

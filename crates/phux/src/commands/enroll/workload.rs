@@ -223,6 +223,7 @@ pub(crate) fn enroll_with_ticket(
     };
     let enroll_dial = phux_dial::enroll::EnrollDial {
         addr: dial.addr,
+        alternates: dial.alternates,
         server_name: dial.server_name,
         trust: dial.trust,
         inner: dial.inner,

@@ -24,7 +24,8 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[[plugins]]` | Declarative plugin manifests composed into this config; each entry names a `phux-plugin.toml` path and an enabled flag. |
 | `[[satellites]]` | Federation satellites a hub routes to: name, endpoint, token-file path, certificate pin, the client certificate a paired satellite requires, and an optional `color` like `[[remote]]`'s. |
 | `[[connector]]` | Outbound relay links this server supervises: relay endpoint, token-file path, and certificate pin. |
-| `[[uplink]]` | Hubs this server dials out to as a satellite, written by `phux host join`: satellite name, hub endpoint, the hub's CA pin, and the enrolled identity's paths. |
+| `[[uplink]]` | Hubs this server dials out to as a satellite, written by `phux host join`: satellite name, hub endpoint, the hub's CA pin, the enrolled identity's paths, and `link` (`full`, `mail-only`, or `share-only`). |
+| `[share]` | Share folders this hub serves. `enabled` is on unless set false, which refuses the share channel. Each `[[share.entries]]` folder needs `name` and `path`. `joined` is `rw` (the default), `ro`, or `none`: the access a full join receives. `exclude` drops named machines from that implicit grant. An empty list exposes nothing. |
 | `[[mirrors]]` | Displays and windows the server keeps mirrored, each in its own `mirror-*` session, restarted with backoff and live-reloaded (Linux; macOS skips them). |
 | `[[producers]]` | Commands kept running as document producers, each in its own `producer-*` session, like `[[mirrors]]`. |
 | `[[remote]]` | Remote phux servers this machine attaches to, written by `phux host add` and resolved by `phux attach <name>`; `color` overrides a host's automatic colour. |
@@ -34,14 +35,13 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[[icons]]` | An icon drawn before a pane's name, by foreground `process` or `cwd` glob; a program-set icon comes first. |
 | `[theme]` | Free-form color slots (`slot = "color"`) consumed by the renderer. |
 | `[experimental]` | Superseded by `[labs]`; `predictive-echo` here is still read when `[labs]` leaves it unset. |
-| `[developer]` | Developer mode: `mode = true` shows the Labs section in every client's Settings. It hides nothing that runs. |
+| `[developer]` | Developer mode: `mode = true` turns on observability for working on phux, such as Rune's performance overlay. Labs never depend on it. |
 | `[labs]` | Feature flags by lab id (`phux config labs list`), read by the server and every client; an absent id is the lab's default, and a retired id still loads. |
 | `[policy]` | The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch). |
 | `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |
 | `[organize]` | Who judges where panes belong for `phux organize`: `TypeSafe`'s Jev with a key, else repository matching. |
 | `[restore]` | Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with. |
 | `[forward]` | What `phux forward` may reach from this server: whether it serves TCP forwarding at all, the targets a client may reach besides the server's own loopback, and whether it brokers ssh-agent requests from its panes. |
-| `[share]` | Named folders this server serves with `phux share`. On unless `enabled` is false. Each `[[share.entries]]` row is a name and a directory. |
 | `[rune]` | Settings the Rune desktop app reads at launch; a key set here wins over the choice saved in the app. |
 | `[limits]` | Server-enforced ceilings that are not a per-pane spawn default: the largest L3 metadata value the server stores at one key. |
 
@@ -104,7 +104,14 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `restore.on-start` | `false` |
 | `restore.program-resume` | `false` |
 | `restore.scrollback` | `0` |
+| `share.bulk-delete-limit` | `20` |
+| `share.bulk-delete-window-secs` | `10` |
 | `share.enabled` | `true` |
+| `share.max-file-bytes` | `1073741824` |
+| `share.max-share-bytes` | `10737418240` |
+| `share.trash-ttl-secs` | `3600` |
+| `share.write-rate-bytes` | `33554432` |
+| `share.write-rate-window-secs` | `10` |
 | `sidebar.agents-share` | `50` |
 | `sidebar.enabled` | `true` |
 | `sidebar.hosts` | `true` |
@@ -271,11 +278,13 @@ lock-size = false
 # `phux status` shows whether sleep is being held off. Read at server start.
 keep-awake = "off"
 
-# Named folders `phux share` can read and write. On unless enabled is
-# false. While it is off the server does not advertise SHARE and answers
-# the command UNAVAILABLE. With no [[share.entries]] the server exposes
-# nothing. A path may not be `/`, your home directory or its parents,
-# a system directory, or anything inside a `.git` directory.
+# Share folders this hub serves on the share channel (`phux-share/1`).
+# `enabled = false` refuses the channel and lists nothing. Adding an entry
+# makes it read-write for every machine whose satellite entry says
+# `link = "full"`, unless `joined` narrows that or `exclude` names the
+# machine. A share key is a separate grant and is not widened by `joined`.
+# An empty list exposes nothing and creates nothing. `name` is 1 to 64
+# bytes of a-z, 0-9, and `-`, the same grammar as a share grant.
 #
 # [share]
 # enabled = true
@@ -283,6 +292,8 @@ keep-awake = "off"
 # [[share.entries]]
 # name = "notes"
 # path = "~/phux-shares/notes"
+# joined = "rw"            # rw (default), ro, or none
+# exclude = ["sandbox"]    # named machines with no implicit grant here
 
 [keybindings]
 # The prefix. Press it, then a key from the prefix table below.
@@ -559,6 +570,8 @@ exclusive = true
 # client-cert = "/home/me/.local/state/phux/satellites/devbox.client.pem"
 # client-key = "/home/me/.local/state/phux/satellites/devbox.client.key"
 # color = "navy"   # optional palette id; `phux host color --role satellite`
+# link = "full"    # positive full-join marker. Only `full` grants implicit
+#                  # share access. Absent means no share.
 
 # Outbound connectors let this server reach consumers through a self-hosted
 # relay without accepting inbound traffic. Each link is supervised
@@ -584,6 +597,7 @@ exclusive = true
 # ca-fingerprint = "sha256:..."
 # client-cert = "/home/me/.local/state/phux/uplinks/uplink.sandbox.0123456789abcdef.pem"
 # client-key = "/home/me/.local/state/phux/uplinks/uplink.sandbox.0123456789abcdef.key"
+# link = "full"    # or "mail-only" or "share-only". Only full dials the hub.
 
 # Standing mirrors: displays and windows this server keeps mirrored, so
 # every client finds the host's screens without anyone running `phux agent

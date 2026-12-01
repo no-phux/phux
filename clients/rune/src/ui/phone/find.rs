@@ -1,9 +1,9 @@
 //! Find on a phone: docked right above the key bar, under the thumb, never
-//! over the terminal's text. Its field and its count share one capsule;
-//! the older and newer matches and Done are whole touch targets beside it.
+//! over the terminal's text. The query gets the full width; its count,
+//! older/newer matches and Done share the touch row underneath.
 //! It rises from behind the key bar as a sheet does and leaves the same
 //! way. The desktop's toolbar keeps its place over the pane.
-use rune::{El, row, text};
+use rune::{El, col, row, text};
 
 use super::{Look, glyph, icons, round_target, surface, touchable};
 use crate::desk::Desk;
@@ -25,7 +25,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
     let count = if miss { r.status.failed } else { r.text.dim };
     let field_face = row()
         .key("phone-find-field")
-        .grow(1.0)
+        .w_full()
         .min_w(0.0)
         .min_h(s.touch_min)
         .pl(s.s3)
@@ -34,14 +34,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
         .items_center()
         .radius(p.radius.full)
         .child(glyph(&icons::SEARCH, p.icon.size.md, r.text.dim.paint()).a11y_hidden())
-        .child(field)
-        .child(
-            text(find.status(&query.text))
-                .key("phone-find-count")
-                .role("status")
-                .font(p.ty.caption.figures())
-                .color(count.paint()),
-        );
+        .child(field);
     let field_face = surface(field_face, p);
     let field_face = if miss {
         field_face.border(s.hairline, r.status.failed.paint())
@@ -50,8 +43,9 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
     };
     let step = |key: &'static str, name: &'static str, icon, by: isize| {
         round_target(key, name, p)
+            .focusable(true)
             .child(glyph(icon, p.icon.size.lg, r.text.text.paint()))
-            .preserve_focus_on_press(true)
+            .keeps_text_selection()
             .on_press(move |d: &mut Desk| d.step_find(by))
     };
     let steps = surface(
@@ -72,11 +66,42 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
             )),
         p,
     );
+    // With no matches, the arrows cannot navigate. Offer a way out in their
+    // existing slot, without narrowing the query or taking more terminal space.
+    let steps = if miss {
+        surface(
+            touchable(
+                row()
+                    .key("phone-find-clear")
+                    .role("button")
+                    .label("Clear search")
+                    .focusable(true)
+                    .keeps_text_selection()
+                    .w(s.touch_min + s.s2 + s.touch_min)
+                    .min_h(s.touch_min)
+                    .radius(p.radius.full)
+                    .center(),
+                p,
+            )
+            .on_press_tx(Desk::clear_find_search)
+            .child(
+                text("Clear")
+                    .font(p.ty.body.semibold())
+                    .color(r.accent.accent_text.paint())
+                    .a11y_hidden(),
+            ),
+            p,
+        )
+    } else {
+        steps
+    };
     let done = touchable(
         row()
             .key("phone-find-done")
             .role("button")
             .label("Close find")
+            .focusable(true)
+            .keeps_text_selection()
             .min_w(s.touch_min)
             .min_h(s.touch_min)
             .px(s.s2)
@@ -95,17 +120,34 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
             .a11y_hidden(),
     );
     Some(
-        row()
+        col()
             .key("phone-find")
             .w_full()
             .px(s.s3)
             .py(s.s2)
-            .gap(s.s2)
-            .items_center()
+            .gap(s.s1)
             .label("Find in terminal")
+            .on_key(|d: &mut Desk, event, tx| {
+                event.key == rune::Key::Escape && d.find_key(event, tx)
+            })
             .transition(super::motion::sheet(p))
             .child(field_face)
-            .child(steps)
-            .child(done),
+            .child(
+                row()
+                    .w_full()
+                    .gap(s.s2)
+                    .items_center()
+                    .child(
+                        text(find.status(&query.text))
+                            .key("phone-find-count")
+                            .role("status")
+                            .font(p.ty.caption.figures())
+                            .color(count.paint())
+                            .grow(1.0)
+                            .min_w(0.0),
+                    )
+                    .child(steps)
+                    .child(done),
+            ),
     )
 }

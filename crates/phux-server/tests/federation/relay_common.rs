@@ -176,6 +176,7 @@ pub(crate) fn plan(
 ) -> QuicDial {
     QuicDial {
         addr,
+        alternates: Vec::new(),
         server_name: route.to_owned(),
         token,
         trust: CertTrust::Pinned(relay_pin.to_owned()),

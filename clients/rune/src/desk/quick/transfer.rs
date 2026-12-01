@@ -21,53 +21,36 @@ pub(in crate::desk) struct Transfer {
 impl Desk {
     /// Keep the panel usable while main asks the server to move its terminal.
     pub fn move_to_tab(&mut self) {
-        let origin = self.connection.callback_fence();
+        let Some(origin) = self.connection.callback_fence() else {
+            return;
+        };
         let server = self.connection.view_server.clone();
         let (Some(panel), Some(shown)) = (&mut self.quick, &self.connection.shown) else {
             return;
         };
-        if panel.moving {
+        if panel.moving.is_some() {
             return;
         }
-        panel.moving = true;
         self.connection.view_choice += 1;
         let choice = self.connection.view_choice;
+        panel.moving = Some(choice);
         let terminal = shown.resource.clone();
         let view = shown.view;
         let me = panel.me.clone();
         panel.main.update(move |desk, _| {
-            if !origin
-                .as_ref()
-                .is_some_and(|origin| origin.permits_view(view))
-            {
+            let available = origin.permits_view(view);
+            let finish: Completion = Box::new(move |result| {
                 me.update(move |desk, _| {
-                    if origin
-                        .as_ref()
-                        .is_some_and(|origin| origin.same_namespace(&desk.connection))
-                        && desk.connection.view_choice == choice
-                    {
-                        desk.quick_move_finished(Err(
-                            "The original quick terminal view is no longer available.".to_owned(),
-                        ));
-                    }
+                    desk.quick_move_finished(&origin, choice, result);
                 });
+            });
+            if !available {
+                finish(Err(
+                    "The original quick terminal view is no longer available.".to_owned(),
+                ));
                 return;
             }
-            desk.adopt_quick(
-                terminal,
-                server,
-                Box::new(move |result| {
-                    me.update(move |desk, _| {
-                        if origin
-                            .as_ref()
-                            .is_some_and(|origin| origin.is_current(&desk.connection))
-                            && desk.connection.view_choice == choice
-                        {
-                            desk.quick_move_finished(result);
-                        }
-                    });
-                }),
-            );
+            desk.adopt_quick(terminal, server, finish);
         });
     }
 
@@ -205,9 +188,20 @@ impl Desk {
 
     /// Failure stays in the window the person is using, without activating
     /// main (which would also dismiss this nonactivating panel).
-    fn quick_move_finished(&mut self, result: Result<(), String>) {
+    fn quick_move_finished(
+        &mut self,
+        origin: &super::super::connection::CallbackFence,
+        choice: u64,
+        result: Result<(), String>,
+    ) {
         let Some(panel) = &mut self.quick else { return };
-        panel.moving = false;
+        if panel.moving != Some(choice) || !origin.same_namespace(&self.connection) {
+            return;
+        }
+        panel.forget_move();
+        if choice != self.connection.view_choice || !origin.is_current(&self.connection) {
+            return;
+        }
         if let Err(error) = result {
             self.say(NoticeKind::Error, error);
             return;

@@ -1,6 +1,7 @@
 //! Window-level retry scheduling; transport reconnect remains runtime-owned.
 
-use super::{Desk, ENSURE_AFTER, ENSURE_EVERY, Instant, Tx};
+use super::{BANNER_AFTER, Desk, ENSURE_AFTER, ENSURE_EVERY, Instant};
+use rune::Tx;
 use std::time::Duration;
 
 /// The longest wait between automatic attempts on an ended connection.
@@ -10,6 +11,40 @@ fn backoff(tries: u32) -> Duration {
     Duration::from_secs(2u64.saturating_mul(1u64 << tries.min(8))).min(RETRY_CEILING)
 }
 impl Desk {
+    /// Once per poll: keep trying while the connection is down. True when
+    /// the window should redraw.
+    pub(in crate::desk) fn tend_link(&mut self, tx: &mut Tx) -> bool {
+        if self.quick_idle() {
+            return false;
+        }
+        if self.link_is_up() {
+            let was_down = self.link.down_since.is_some();
+            self.link.up();
+            return was_down;
+        }
+        let now = Instant::now();
+        if self.link.down_since.is_none() {
+            self.link.down_since = Some(now);
+            tx.wake_after(BANNER_AFTER);
+        }
+        // The banner has nothing else to redraw it.
+        let due = self.link.is_down_for(BANNER_AFTER);
+        let warn = due && !std::mem::replace(&mut self.link.warned, due);
+        let dead = self
+            .connection
+            .client
+            .as_ref()
+            .is_none_or(|c| c.status().is_terminal());
+        if self.link.finding {
+            warn
+        } else if dead {
+            warn | self.tend_dead(now, tx)
+        } else {
+            self.tend_dialing();
+            warn
+        }
+    }
+
     /// An ended connection: a new one on a widening schedule.
     pub(super) fn tend_dead(&mut self, now: Instant, tx: &mut Tx) -> bool {
         if self.stuck() {

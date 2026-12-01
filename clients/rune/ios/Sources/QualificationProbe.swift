@@ -15,8 +15,8 @@ private final class GlassSignalBox: @unchecked Sendable {
 // from launch arguments or connect to an arbitrary host filesystem socket.
 @MainActor
 final class QualificationProbe {
-    private var composerStep = QualificationComposerStep.open
-    private let composerMarker = QualificationEvidence.composerMarker
+    var composerStep = QualificationComposerStep.open
+    let composerMarker = QualificationEvidence.composerMarker
     weak var surface: RuneView?
     private let glassBox = GlassSignalBox()
     /// The terminal's glass controls when the runner asked, until the tapped
@@ -31,7 +31,10 @@ final class QualificationProbe {
     private let marker: String
     private var progress = QualificationProgress()
     private var backgroundFrames: UInt64?
-    private var resumed = false
+    private var backgroundTerminal: String?
+    private var foregroundMarker = ""
+    private var foregroundInputSent = false
+    private var composerCloseQueued = false
     private var inputContracts: [String] = []
     private var imported = false
     private var keyID: String?
@@ -169,7 +172,7 @@ final class QualificationProbe {
 
     func observe(bridge: NativeBridge, input: RuneInput, surfaceAtScale: Bool, didPresent: Bool) throws {
         guard didPresent else { return }
-        try recordResumedFrame(bridge)
+        try recordResumedFrame(bridge, input: input)
         try recordGlass()
         guard !progress.finished else { return }
         var report = try bridge.report(marker: marker)
@@ -202,61 +205,10 @@ final class QualificationProbe {
         if progress.finished { recordProbe(report, input: input, afterAction: true) }
     }
 
-    /// Exercise the UIKit buttons and editor. The output marker is encoded
-    /// in the draft so shell echo alone cannot match it.
-    private func exerciseComposer(_ input: RuneInput, bridge: NativeBridge, report: [String: Any]) throws -> Bool {
-        switch composerStep {
-        case .open:
-            if queueControl("phone-compose", input: input, report: report) {
-                composerStep = .edit
-                recordProbe(report, input: input, afterAction: true)
-            }
-        case .edit:
-            try editComposer(input, bridge: bridge, report: report)
-        case .receipt:
-            guard input.context?.text.isEmpty == true else { return false }
-            return try bridge.report(marker: composerMarker)["marker_seen"] as? Bool == true
-        }
-        return false
-    }
-
-    private func editComposer(_ input: RuneInput, bridge: NativeBridge, report: [String: Any]) throws {
-        guard input.isFirstResponder, input.context?.label == "Terminal message" else { return }
-        if input.context?.text.isEmpty == true {
-            let octal = "[[\(composerMarker)]]\n".utf8
-                .map { String(format: "\\%03o", Int($0)) }.joined()
-            input.insertText("printf '\(octal)'")
-            recordProbe(report, input: input, afterAction: true)
-            return
-        }
-        let observation = try bridge.report(marker: composerMarker)
-        guard observation["marker_seen"] as? Bool == false else {
-            failure("A terminal draft was delivered before Send."); return
-        }
-        let next = composerStep.afterSend(inputReady: observation["input_ready"] as? Bool == true) {
-            queueControl("phone-compose-send", input: input, report: report)
-        }
-        if next != composerStep {
-            composerStep = next
-            recordProbe(report, input: input, afterAction: true)
-        }
-    }
-
-    private func queueControl(_ id: String, input: RuneInput, report: [String: Any]) -> Bool {
-        switch surface?.tapNativeControl(id) ?? .unavailable {
-        case .unavailable: return false // No action dispatched: ordinary readiness polling.
-        case .queued: return true // Execution and delivery remain unproved.
-        case .rejected:
-            failure("Rune rejected a native qualification control before queueing.")
-            recordProbe(report, input: input, afterAction: true)
-            return false // Failure is latched; never dispatch this action again.
-        }
-    }
-
     /// Bounded, payload-free forensic state, not qualification input. Action
     /// results use the report read BEFORE that action; only a later frame's
     /// observation can witness its pending/cleared composer state.
-    private func recordProbe(_ report: [String: Any], input: RuneInput, afterAction: Bool = false) {
+    func recordProbe(_ report: [String: Any], input: RuneInput, afterAction: Bool = false) {
         #if targetEnvironment(simulator)
         let composer = report["composer"] as? [String: Any]
         var value: [String: Any] = [
@@ -286,14 +238,52 @@ final class QualificationProbe {
         #endif
     }
 
-    private func recordResumedFrame(_ bridge: NativeBridge) throws {
-        guard resumed, let backgroundFrames else { return }
-        let report = try bridge.report(marker: marker)
+    private func recordResumedFrame(_ bridge: NativeBridge, input: RuneInput) throws {
+        guard let backgroundFrames, let backgroundTerminal else { return }
+        let expected = foregroundInputSent ? foregroundMarker : marker
+        let report = try bridge.report(marker: expected)
+        guard report["input_refusals"] as? UInt64 == 0 else {
+            throw NativeFailure.message("Rune refused terminal input during native foreground qualification.")
+        }
         let frames = report["frames"] as? UInt64 ?? 0
-        guard frames > backgroundFrames else { return }
+        guard frames > backgroundFrames, report["session"] as? String == session,
+              report["terminal_id"] as? String == backgroundTerminal,
+              report["marker_seen"] as? Bool == true,
+              QualificationEvidence.presents(expected, terminal: backgroundTerminal,
+                                             tree: try bridge.tree()) else { return }
+        if !foregroundInputSent {
+            try typeForegroundChallenge(bridge, input: input, report: report)
+            return
+        }
         try write(["schema": 1, "background_frames": backgroundFrames, "resumed_frames": frames,
-                   "marker_seen": report["marker_seen"] as? Bool ?? false], name: "rune-lifecycle.json")
+                   "marker_seen": true, "foreground_marker": foregroundMarker], name: "rune-lifecycle.json")
         self.backgroundFrames = nil
+    }
+
+    private func typeForegroundChallenge(_ bridge: NativeBridge, input: RuneInput, report: [String: Any]) throws {
+        // Initial qualification leaves the empty composer open. Dismiss it
+        // once through its own control and wait for the raw terminal editor.
+        if let composer = report["composer"] as? [String: Any] {
+            guard !composerCloseQueued, composer["draft_empty"] as? Bool == true,
+                  composer["pending"] as? Bool == false else { return }
+            switch surface?.tapNativeControl("phone-compose") ?? .unavailable {
+            case .queued: composerCloseQueued = true
+            case .unavailable: break
+            case .rejected: throw NativeFailure.message("Rune rejected the resumed composer toggle.")
+            }
+            return
+        }
+        guard report["input_ready"] as? Bool == true,
+              input.context?.kind == "terminal", input.context?.wanted == true, input.isFirstResponder else { return }
+        foregroundInputSent = true
+        typeCommand(Self.markerCommand(foregroundMarker), input: input, bridge: bridge)
+        try write(["schema": 1, "foreground_marker": foregroundMarker, "input_through_native": true],
+                  name: "rune-foreground.json")
+    }
+
+    static func markerCommand(_ marker: String) -> String {
+        let octal = "[[\(marker)]]\n".utf8.map { String(format: "\\%03o", Int($0)) }.joined()
+        return "printf '\(octal)'"
     }
 
     private func injectInput(_ report: [String: Any], input: RuneInput, bridge: NativeBridge) {
@@ -305,13 +295,17 @@ final class QualificationProbe {
         if shown && !progress.injected { recordInputGate(inputReady) }
         guard progress.claimInput(shown: shown, inputReady: inputReady,
                                   refusals: report["input_refusals"] as? UInt64 ?? 0) else { return }
+        typeCommand(command, input: input, bridge: bridge)
+        recordProbe(report, input: input, afterAction: true)
+    }
+
+    private func typeCommand(_ command: String, input: RuneInput, bridge: NativeBridge) {
         // Same attempt clock as the InputKey send, written before it.
         bridge.traceInputReady()
         // The same UIKit override used by the system keyboard; not an
         // OS-generated keystroke/IME qualification claim.
         input.insertText(command)
         input.insertText("\n")
-        recordProbe(report, input: input, afterAction: true)
     }
 
     /// What the driver names if no report arrives: a frame is shown, and
@@ -323,12 +317,17 @@ final class QualificationProbe {
     }
 
     func active(_ active:Bool, bridge:NativeBridge) {
-        if !active { finishConnectionDiagnosticsIfRequested() }
-        if active { resumed = backgroundFrames != nil }
-        else if let report = try? bridge.report(marker:marker) {
+        guard !active else { return }
+        finishConnectionDiagnosticsIfRequested()
+        foregroundInputSent = false
+        composerCloseQueued = false
+        if let report = try? bridge.report(marker:marker) {
             backgroundFrames = report["frames"] as? UInt64
+            backgroundTerminal = report["terminal_id"] as? String
+            foregroundMarker = UUID().uuidString
             if let backgroundFrames {
-                do { try write(["schema":1,"background_frames":backgroundFrames],name:"rune-background.json") }
+                do { try write(["schema":1,"background_frames":backgroundFrames,
+                                "foreground_marker":foregroundMarker],name:"rune-background.json") }
                 catch { failure(error.localizedDescription) }
             }
         }

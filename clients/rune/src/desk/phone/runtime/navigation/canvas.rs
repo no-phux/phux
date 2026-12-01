@@ -103,7 +103,7 @@ fn boxless_rows_reveal_complete_keyboard_rings_and_keep_pane_selection() {
     }
 }
 
-fn focus_by_tab(rt: &mut Runtime<Desk>, key: &str) {
+pub(super) fn focus_by_tab(rt: &mut Runtime<Desk>, key: &str) {
     // Direct focus does not request scroll reveal; real keyboard traversal does.
     rt.update(|_, tx| tx.focus(key, false));
     settle(rt);
