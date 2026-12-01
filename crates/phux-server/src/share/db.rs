@@ -190,34 +190,6 @@ pub(super) struct Upload<'a> {
 }
 
 impl Upload<'_> {
-    pub(super) fn staged(&self, conn: &Connection) -> Result<Option<(Vec<u8>, bool)>, String> {
-        conn.query_row(
-            "SELECT bytes, if_absent FROM staged_uploads
-             WHERE actor = ?1 AND path = ?2 AND id = ?3",
-            params![self.actor, self.path, self.id],
-            |row| Ok((row.get(0)?, row.get::<_, i64>(1)? != 0)),
-        )
-        .optional()
-        .map_err(|error| error.to_string())
-    }
-
-    pub(super) fn save(
-        &self,
-        conn: &Connection,
-        bytes: &[u8],
-        if_absent: bool,
-    ) -> Result<(), String> {
-        conn.execute(
-            "INSERT INTO staged_uploads (actor, path, id, bytes, if_absent)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(actor, path, id) DO UPDATE SET bytes = excluded.bytes,
-                                                       if_absent = excluded.if_absent",
-            params![self.actor, self.path, self.id, bytes, i64::from(if_absent)],
-        )
-        .map(|_rows| ())
-        .map_err(|error| error.to_string())
-    }
-
     pub(super) fn clear(&self, conn: &Connection) -> Result<(), String> {
         conn.execute(
             "DELETE FROM staged_uploads WHERE actor = ?1 AND path = ?2 AND id = ?3",

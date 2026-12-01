@@ -288,6 +288,158 @@ fn record_move(db: &mut rusqlite::Connection, row: &MoveRow<'_>) -> Result<u64, 
     Ok(seq)
 }
 
+/// One upload being appended. The temporary file is the only copy of the bytes.
+pub(super) struct Pending {
+    file: phux_beneath::StagedWrite,
+    written: u64,
+    if_absent: bool,
+    hasher: Sha256,
+}
+
+impl super::ShareStore {
+    pub(super) fn discard_stage(&mut self, path: &str, id: &str) {
+        let key = stage_key(&self.actor, path, id);
+        self.stages.remove(&key);
+    }
+
+    /// Extend the upload's temporary file. A finished chunk is renamed into place.
+    pub(super) fn append_chunk(
+        &mut self,
+        path: &phux_protocol::share::path::SharePath,
+        chunk: &super::WriteChunk<'_>,
+    ) -> ShareAnswer {
+        let Some(id) = chunk.upload_id else {
+            return db::error(ShareCode::Forbidden);
+        };
+        let key = stage_key(&self.actor, path.as_str(), id);
+        if chunk.offset == 0 && !self.begin_stage(&key, path) {
+            return db::error(ShareCode::Forbidden);
+        }
+        let added = u64::try_from(chunk.data.len()).unwrap_or(u64::MAX);
+        let Some(written) = self.stages.get(&key).map(|pending| pending.written) else {
+            return db::error(ShareCode::Forbidden);
+        };
+        if written != chunk.offset {
+            return db::error(ShareCode::Forbidden);
+        }
+        if written.saturating_add(added) > MAX_SHARE_FILE {
+            return db::error(ShareCode::TooLarge);
+        }
+        if chunk.end
+            && let Some(expected) = chunk.base_rev
+        {
+            let (rev, sha) = self.observed(path.as_str());
+            if rev != expected {
+                return db::stale(rev, sha);
+            }
+        }
+        if !self.extend_stage(&key, chunk.data, chunk.if_absent) {
+            return db::error(ShareCode::Forbidden);
+        }
+        if !chunk.end {
+            let size = self.stages.get(&key).map_or(0, |pending| pending.written);
+            return staged_answer(&self.db, size);
+        }
+        let answer = self.finish_stage(&key, path, chunk.upload_id);
+        if let Some(key) = chunk.key
+            && matches!(answer, ShareAnswer::Write { staged: false, .. })
+        {
+            let _ = db::remember(&self.db, &self.actor, path.as_str(), key, &answer);
+        }
+        answer
+    }
+
+    fn begin_stage(&mut self, key: &str, path: &phux_protocol::share::path::SharePath) -> bool {
+        self.stages.remove(key);
+        let Ok(file) = phux_beneath::stage_in_parent(self.root.as_fd(), path.as_rel()) else {
+            return false;
+        };
+        self.stages.insert(
+            key.to_owned(),
+            Pending {
+                file,
+                written: 0,
+                if_absent: false,
+                hasher: Sha256::new(),
+            },
+        );
+        true
+    }
+
+    fn extend_stage(&mut self, key: &str, data: &[u8], if_absent: bool) -> bool {
+        let Some(pending) = self.stages.get_mut(key) else {
+            return false;
+        };
+        if pending.file.append_at(pending.written, data).is_err() {
+            return false;
+        }
+        pending.hasher.update(data);
+        pending.written = pending
+            .written
+            .saturating_add(u64::try_from(data.len()).unwrap_or(0));
+        pending.if_absent = pending.if_absent || if_absent;
+        true
+    }
+
+    fn finish_stage(
+        &mut self,
+        key: &str,
+        path: &phux_protocol::share::path::SharePath,
+        upload_id: Option<&str>,
+    ) -> ShareAnswer {
+        let Some(pending) = self.stages.remove(key) else {
+            return db::error(ShareCode::Forbidden);
+        };
+        let sha256 = hex::encode(pending.hasher.finalize());
+        let if_absent = pending.if_absent;
+        let written = match pending.file.publish(path.as_rel().file_name(), if_absent) {
+            Ok(written) => written,
+            Err(error) => return db::error(map_write(error.kind())),
+        };
+        let (mtime_ns, ctime_ns) = crate::share::scan::stamp(self.root.as_fd(), path.as_rel());
+        let share_key = self.key.clone();
+        let actor = self.actor.clone();
+        let Ok((rev, seq)) = journal::published(
+            &mut self.db,
+            &share_key,
+            &journal::FileNote {
+                path: path.as_str(),
+                sha256: &sha256,
+                size: written.size,
+                mtime: written.mtime,
+                mtime_ns,
+                ctime_ns,
+                ino: written.ino,
+                actor: &actor,
+                upload_id,
+            },
+        ) else {
+            return db::error(ShareCode::Forbidden);
+        };
+        ShareAnswer::Write {
+            rev,
+            sha256,
+            size: written.size,
+            seq,
+            staged: false,
+        }
+    }
+}
+
+fn stage_key(actor: &str, path: &str, id: &str) -> String {
+    format!("{actor}\0{path}\0{id}")
+}
+
+fn staged_answer(db: &rusqlite::Connection, size: u64) -> ShareAnswer {
+    ShareAnswer::Write {
+        rev: 0,
+        sha256: String::new(),
+        size,
+        seq: db::seq(db).unwrap_or(0),
+        staged: true,
+    }
+}
+
 /// Index of `needle` when it occurs once. More or fewer is `None`.
 fn find_once(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     let mut found = None;

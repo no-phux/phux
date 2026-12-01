@@ -70,9 +70,11 @@ pub(super) struct ShareStore {
     key: String,
     actor: String,
     lens: journal::FeedLens,
+    /// In-progress uploads, appended on disk. Keyed by actor, path, and id.
+    stages: std::collections::HashMap<String, cas::Pending>,
 }
 
-struct WriteChunk<'a> {
+pub(super) struct WriteChunk<'a> {
     path: &'a str,
     if_absent: bool,
     key: Option<&'a str>,
@@ -81,28 +83,6 @@ struct WriteChunk<'a> {
     data: &'a [u8],
     end: bool,
     base_rev: Option<u64>,
-}
-
-impl WriteChunk<'_> {
-    fn assemble(
-        &self,
-        db: &Connection,
-        upload: Option<&db::Upload<'_>>,
-    ) -> Result<(Vec<u8>, bool), ShareCode> {
-        let (mut bytes, staged_absent) = if self.offset == 0 {
-            (Vec::new(), self.if_absent)
-        } else {
-            match upload.and_then(|upload| upload.staged(db).ok().flatten()) {
-                Some((bytes, absent)) if bytes.len() as u64 == self.offset => (bytes, absent),
-                _ => return Err(ShareCode::Forbidden),
-            }
-        };
-        if bytes.len() as u64 + self.data.len() as u64 > MAX_SHARE_FILE {
-            return Err(ShareCode::TooLarge);
-        }
-        bytes.extend_from_slice(self.data);
-        Ok((bytes, staged_absent || self.if_absent))
-    }
 }
 
 impl ShareStore {
@@ -125,6 +105,7 @@ impl ShareStore {
             key,
             actor: String::new(),
             lens: journal::FeedLens::owner(),
+            stages: std::collections::HashMap::new(),
         })
     }
 
@@ -306,6 +287,7 @@ impl ShareStore {
                 Ok(Some(answer)) => {
                     if let Some(upload) = &upload {
                         let _ = upload.clear(&self.db);
+                        self.discard_stage(path_text, upload.id);
                     }
                     return answer;
                 }
@@ -313,20 +295,18 @@ impl ShareStore {
                 Err(_) => return db::error(ShareCode::Forbidden),
             }
         }
-        let (bytes, absent) = match chunk.assemble(&self.db, upload.as_ref()) {
-            Ok(assembled) => assembled,
-            Err(code) => return db::error(code),
-        };
-        if !chunk.end {
-            return self.stage_write(upload.as_ref(), &bytes, absent);
+        if !(chunk.offset == 0 && chunk.end) {
+            return self.append_chunk(&path, chunk);
         }
+        let bytes = chunk.data;
+        let absent = chunk.if_absent;
         if let Some(expected) = chunk.base_rev {
             let (rev, sha) = self.observed(path.as_str());
             if rev != expected {
                 return db::stale(rev, sha);
             }
         }
-        let written = match write_file(self.root.as_fd(), path.as_rel(), &bytes, absent) {
+        let written = match write_file(self.root.as_fd(), path.as_rel(), bytes, absent) {
             Ok(written) => written,
             Err(error) => {
                 if let Some(upload) = &upload {
@@ -335,7 +315,7 @@ impl ShareStore {
                 return db::error(map_write(error.kind()));
             }
         };
-        let sha256 = hex::encode(Sha256::digest(&bytes));
+        let sha256 = hex::encode(Sha256::digest(bytes));
         let (mtime_ns, ctime_ns) = super::scan::stamp(self.root.as_fd(), path.as_rel());
         let share_key = self.key.clone();
         let Ok((rev, seq)) = journal::published(
@@ -366,27 +346,6 @@ impl ShareStore {
             let _ = db::remember(&self.db, &actor, path_text, key, &answer);
         }
         answer
-    }
-
-    fn stage_write(
-        &self,
-        upload: Option<&db::Upload<'_>>,
-        bytes: &[u8],
-        absent: bool,
-    ) -> ShareAnswer {
-        let Some(upload) = upload else {
-            return db::error(ShareCode::Forbidden);
-        };
-        if upload.save(&self.db, bytes, absent).is_err() {
-            return db::error(ShareCode::Forbidden);
-        }
-        ShareAnswer::Write {
-            rev: 0,
-            sha256: String::new(),
-            size: bytes.len() as u64,
-            seq: db::seq(&self.db).unwrap_or(0),
-            staged: true,
-        }
     }
 
     fn ls(&self, prefix: &str) -> ShareAnswer {

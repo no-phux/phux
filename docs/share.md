@@ -107,8 +107,9 @@ One request carries at most 64 KiB. A file is at most 8 MiB. A write with
 `end: false` stages bytes and does not publish them. The next write
 continues at `offset`. All chunks of a multipart write must carry the same
 `upload_id`; the CLI generates a fresh one per upload. Stages are separate
-for each caller, share, and path. An offset-zero write with `end: true`
-(the default) needs no upload ID.
+for each caller, share, and path. Each chunk is written at the end of that
+upload's temporary file. The bytes already there are not read back or copied.
+An offset-zero write with `end: true` (the default) needs no upload ID.
 
 Each published file has a revision. The share has one sequence number in
 `<state>/share/<name>.db`, increased on each publish and each removal.
