@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::attach::connection::Connection;
+use phux_protocol::caps::ServerFeatureExt2;
 use phux_protocol::share::{MAX_SHARE_DATA, ShareAnswer, ShareCode, ShareRequest};
 
 use crate::commands::ctx;
@@ -90,36 +92,62 @@ pub(super) fn write(
         eprintln!("the file is over the share limit");
         return ExitCode::from(1);
     }
-    let mut offset = 0u64;
-    let mut code = ExitCode::SUCCESS;
-    while offset < bytes.len() as u64 || bytes.is_empty() && offset == 0 {
-        let start = usize::try_from(offset).unwrap_or(0);
-        let end = (start + MAX_SHARE_DATA).min(bytes.len());
-        let data = bytes.get(start..end).unwrap_or_default().to_vec();
-        let end_flag = end == bytes.len();
-        code = exchange(
-            socket.cloned(),
-            json,
-            name,
-            ShareRequest::Write {
-                path: path.to_owned(),
-                if_absent: if_absent && offset == 0,
-                idempotency_key: key.filter(|_| end_flag).map(str::to_owned),
-                offset,
-                data,
-                end: end_flag,
-                base_rev: base_rev.filter(|_| end_flag),
-            },
-        );
-        if code != ExitCode::SUCCESS || end_flag {
-            break;
-        }
-        offset = end as u64;
-        if bytes.is_empty() {
-            break;
-        }
-    }
-    code
+    let socket = socket.cloned();
+    let name = name.to_owned();
+    let path = path.to_owned();
+    ctx::run_local(socket, json, move |ctx| {
+        ctx.rt.block_on(async move {
+            let mut conn = Connection::connect(ctx.socket())
+                .await
+                .map_err(|err| ctx.unreachable(&err, "share"))?;
+            if !conn
+                .server_features_ext2()
+                .contains(ServerFeatureExt2::Share)
+            {
+                return Err(ctx.unreachable(
+                    &phux_client::attach::AttachError::Refused(
+                        "this server does not answer SHARE; set [share] enabled = true".to_owned(),
+                    ),
+                    "share",
+                ));
+            }
+            let mut offset = 0u64;
+            let mut request_id = 1u32;
+            let mut code = ExitCode::SUCCESS;
+            while offset < bytes.len() as u64 || bytes.is_empty() && offset == 0 {
+                let start = usize::try_from(offset).unwrap_or(0);
+                let end = (start + MAX_SHARE_DATA).min(bytes.len());
+                let data = bytes.get(start..end).unwrap_or_default().to_vec();
+                let end_flag = end == bytes.len();
+                let answer = phux_client::share::share_request(
+                    &mut conn,
+                    request_id,
+                    &name,
+                    ShareRequest::Write {
+                        path: path.clone(),
+                        if_absent: if_absent && offset == 0,
+                        idempotency_key: key.filter(|_| end_flag).map(str::to_owned),
+                        offset,
+                        data,
+                        end: end_flag,
+                        base_rev: base_rev.filter(|_| end_flag),
+                    },
+                )
+                .await
+                .map_err(|err| ctx.unreachable(&err, "share"))?;
+                request_id = request_id.saturating_add(1);
+                code = report(&answer, json);
+                if code != ExitCode::SUCCESS || end_flag {
+                    break;
+                }
+                offset = end as u64;
+                if bytes.is_empty() {
+                    break;
+                }
+            }
+            Ok(code)
+        })
+    })
 }
 
 fn read_input(from: Option<&std::path::Path>) -> Result<Vec<u8>, String> {
@@ -223,7 +251,7 @@ fn error_text(code: ShareCode, rev: Option<u64>, sha: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::access_names;
+    use super::{WriteOpts, access_names, write};
 
     #[test]
     fn access_names_the_owner_the_local_socket_and_joined_machines() {
@@ -231,6 +259,87 @@ mod tests {
         assert_eq!(
             access_names(&["devbox".to_owned(), "build".to_owned()]),
             "owner, local, devbox, build"
+        );
+    }
+
+    #[test]
+    fn a_chunked_write_dials_once() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::sync::{Arc, mpsc};
+
+        use phux_protocol::wire::frame::{Command, FrameKind};
+
+        let dir = tempfile::tempdir().unwrap();
+        let payload = dir.path().join("payload");
+        std::fs::write(
+            &payload,
+            vec![1_u8; phux_protocol::share::MAX_SHARE_DATA + 1],
+        )
+        .unwrap();
+        let socket = dir.path().join("phux.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let dials = Arc::new(AtomicU64::new(0));
+        let dials_for_server = Arc::clone(&dials);
+        let (recorded, seen) = mpsc::channel();
+        std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async move {
+                let listener = tokio::net::UnixListener::from_std(listener).unwrap();
+                loop {
+                    let (stream, _) = listener.accept().await.unwrap();
+                    dials_for_server.fetch_add(1, Ordering::Relaxed);
+                    let recorded = recorded.clone();
+                    tokio::spawn(async move {
+                        let frames = phux_client::testkit::ScriptedServer::on_stream(
+                            stream,
+                            phux_client::testkit::ScriptSpec::new(),
+                        )
+                        .run()
+                        .await;
+                        let _ = recorded.send(frames);
+                    });
+                }
+            });
+        });
+
+        let code = write(
+            Some(&socket),
+            false,
+            "notes",
+            "note",
+            &WriteOpts {
+                from: Some(&payload),
+                if_absent: false,
+                key: None,
+                base_rev: None,
+            },
+        );
+
+        assert_eq!(code, std::process::ExitCode::SUCCESS);
+        let frames = seen
+            .recv_timeout(std::time::Duration::from_secs(2))
+            .unwrap();
+        let shares = frames
+            .iter()
+            .filter(|frame| {
+                matches!(
+                    frame,
+                    FrameKind::Command {
+                        command: Command::Share { .. },
+                        ..
+                    }
+                )
+            })
+            .count();
+        assert_eq!(shares, 2, "two chunks travel on the one connection");
+        assert_eq!(dials.load(Ordering::Relaxed), 1);
+        assert!(
+            seen.try_recv().is_err(),
+            "a second dial would be a second connection"
         );
     }
 }

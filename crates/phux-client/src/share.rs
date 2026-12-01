@@ -24,17 +24,27 @@ pub async fn share(
     request: ShareRequest,
 ) -> Result<ShareAnswer, AttachError> {
     let mut conn = Connection::connect(socket).await?;
-    if !conn
-        .server_features_ext2()
-        .contains(ServerFeatureExt2::Share)
-    {
-        return Err(AttachError::Refused(
-            "this server does not answer SHARE; set [share] enabled = true".to_owned(),
-        ));
-    }
+    ensure_share(&conn)?;
+    share_request(&mut conn, 1, name, request).await
+}
+
+/// Send one `SHARE` on a connection that is already open.
+///
+/// A transfer of several chunks uses this so it does not dial again.
+///
+/// # Errors
+///
+/// Transport failures, or a command error. A typed share refusal is an
+/// [`Ok`] answer.
+pub async fn share_request(
+    conn: &mut Connection,
+    request_id: u32,
+    name: &str,
+    request: ShareRequest,
+) -> Result<ShareAnswer, AttachError> {
     match conn
         .request(
-            1,
+            request_id,
             Command::Share {
                 name: name.to_owned(),
                 request,
@@ -49,5 +59,18 @@ pub async fn share(
         other => Err(AttachError::Protocol(crate::explain::explain_unexpected(
             "SHARE", &other,
         ))),
+    }
+}
+
+fn ensure_share(conn: &Connection) -> Result<(), AttachError> {
+    if conn
+        .server_features_ext2()
+        .contains(ServerFeatureExt2::Share)
+    {
+        Ok(())
+    } else {
+        Err(AttachError::Refused(
+            "this server does not answer SHARE; set [share] enabled = true".to_owned(),
+        ))
     }
 }
