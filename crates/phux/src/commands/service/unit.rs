@@ -336,3 +336,31 @@ pub(super) fn systemd_quote(value: &str) -> String {
         .replace('%', "%%")
         .replace('$', "$$")
 }
+/// Split `ExecStart=`'s remainder into the first argument and the rest of
+/// the line (including the leading space before remaining args).
+pub(super) fn split_first_exec_arg(rest: &str) -> Option<(String, &str)> {
+    let rest = rest.trim_start();
+    if rest.is_empty() {
+        return None;
+    }
+    if rest.starts_with('"') {
+        let mut escaped = false;
+        for (index, ch) in rest.char_indices().skip(1) {
+            if escaped {
+                escaped = false;
+                continue;
+            }
+            if ch == '\\' {
+                escaped = true;
+                continue;
+            }
+            if ch == '"' {
+                let end = index + ch.len_utf8();
+                return Some((rest[..end].to_owned(), &rest[end..]));
+            }
+        }
+        return None;
+    }
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    Some((rest[..end].to_owned(), &rest[end..]))
+}

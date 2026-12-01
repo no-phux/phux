@@ -799,7 +799,7 @@ fn rewrite_systemd_binary(body: &str, binary: &Path) -> Reconcile {
             continue;
         };
         saw_exec = true;
-        let Some((first, tail)) = split_first_exec_arg(rest) else {
+        let Some((first, tail)) = unit::split_first_exec_arg(rest) else {
             return Reconcile::Unrecognized("its ExecStart= line has no binary path to rewrite");
         };
         if first == wanted || first == RESTORE_SHELL {
@@ -817,35 +817,6 @@ fn rewrite_systemd_binary(body: &str, binary: &Path) -> Reconcile {
     } else {
         Reconcile::Current
     }
-}
-
-/// Split `ExecStart=`'s remainder into the first argument and the rest of
-/// the line (including the leading space before remaining args).
-fn split_first_exec_arg(rest: &str) -> Option<(String, &str)> {
-    let rest = rest.trim_start();
-    if rest.is_empty() {
-        return None;
-    }
-    if rest.starts_with('"') {
-        let mut escaped = false;
-        for (index, ch) in rest.char_indices().skip(1) {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            if ch == '\\' {
-                escaped = true;
-                continue;
-            }
-            if ch == '"' {
-                let end = index + ch.len_utf8();
-                return Some((rest[..end].to_owned(), &rest[end..]));
-            }
-        }
-        return None;
-    }
-    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    Some((rest[..end].to_owned(), &rest[end..]))
 }
 
 /// Build the plan an install will write, resolving every path and default
