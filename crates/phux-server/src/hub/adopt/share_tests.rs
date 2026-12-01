@@ -2,9 +2,10 @@ use phux_config::JoinedAccess;
 
 use super::*;
 
-fn folder(name: &str, joined: JoinedAccess, exclude: &[&str]) -> ShareConfigEntry {
-    ShareConfigEntry {
+fn folder(name: &str, joined: JoinedAccess, exclude: &[&str]) -> phux_config::ShareEntry {
+    phux_config::ShareEntry {
         name: name.to_owned(),
+        path: format!("~/phux-shares/{name}"),
         joined,
         exclude: exclude.iter().map(|name| (*name).to_owned()).collect(),
     }
@@ -15,6 +16,8 @@ fn implicit_grant_follows_joined_and_exclude_and_ignores_a_missing_marker() {
     let folders = vec![
         folder("notes", JoinedAccess::Rw, &[]),
         folder("notes", JoinedAccess::Ro, &[]),
+        folder("my-notes", JoinedAccess::Rw, &[]),
+        folder("My_Notes", JoinedAccess::Rw, &[]),
         folder("album", JoinedAccess::Ro, &["sandbox"]),
         folder("secret", JoinedAccess::None, &[]),
         folder("Bad", JoinedAccess::Rw, &[]),
@@ -29,11 +32,20 @@ fn implicit_grant_follows_joined_and_exclude_and_ignores_a_missing_marker() {
                 write: true,
             },
             Effective {
+                share: "my-notes".to_owned(),
+                prefix: String::new(),
+                write: true,
+            },
+            Effective {
                 share: "album".to_owned(),
                 prefix: String::new(),
                 write: false,
             },
         ]
+    );
+    assert!(
+        grants.iter().all(|grant| grant.share != "My_Notes"),
+        "a name outside the grant grammar is not an implicit grant"
     );
     assert!(
         implicit_grants("sandbox", &folders)
@@ -43,7 +55,13 @@ fn implicit_grant_follows_joined_and_exclude_and_ignores_a_missing_marker() {
     );
     let unmarked = ShareView::unreadable();
     assert!(unmarked.full.is_none());
-    let marked = ShareView::from_config(&folders, &[]);
+    let marked = ShareView::from_config(
+        &phux_config::ShareCfg {
+            entries: folders,
+            ..phux_config::ShareCfg::default()
+        },
+        &[],
+    );
     assert_eq!(marked.full.as_ref().map(BTreeSet::len), Some(0));
 }
 
@@ -51,6 +69,7 @@ fn implicit_grant_follows_joined_and_exclude_and_ignores_a_missing_marker() {
 fn a_revocation_under_the_share_lock_refuses_the_commit() {
     let door = ShareDoor::default();
     door.set_snapshot(ShareView {
+        enabled: true,
         folders: vec![folder("notes", JoinedAccess::Rw, &[])],
         full: Some(BTreeSet::from(["box".to_owned()])),
     });
@@ -87,4 +106,40 @@ fn an_unreadable_marker_source_grants_no_full_join() {
     let view = door.view();
     assert!(view.full.is_none());
     assert!(view.folders.is_empty());
+    assert!(view.enabled, "a read error is not the off switch");
+}
+
+#[test]
+fn enabled_false_refuses_share_calls_and_lists_nothing() {
+    let registry = crate::workload::ReloadingWorkloadRegistry::load(
+        std::env::temp_dir().join(format!("phux-share-b2-missing-{}", std::process::id())),
+    )
+    .expect("a missing registry loads empty");
+    let principal = Principal::Share {
+        id: "cred".to_owned(),
+    };
+    let off = ShareDoor::default();
+    off.set_snapshot(ShareView {
+        enabled: false,
+        folders: vec![folder("notes", JoinedAccess::Rw, &[])],
+        full: Some(BTreeSet::new()),
+    });
+    let ping = answer(br#"{"op":"ping"}"#, &registry, &principal, &off);
+    assert!(ping.contains("unavailable"), "{ping}");
+    let listed = answer(br#"{"op":"ls"}"#, &registry, &principal, &off);
+    assert!(listed.contains("unavailable"), "{listed}");
+    assert!(
+        !listed.contains("notes"),
+        "a disabled share lists nothing: {listed}"
+    );
+
+    let on = ShareDoor::default();
+    on.set_snapshot(ShareView {
+        enabled: true,
+        folders: vec![folder("notes", JoinedAccess::Rw, &[])],
+        full: Some(BTreeSet::new()),
+    });
+    let open = answer(br#"{"op":"ping"}"#, &registry, &principal, &on);
+    assert!(open.contains("unauthorized"), "{open}");
+    assert!(!open.contains("unavailable"), "{open}");
 }

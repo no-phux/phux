@@ -25,7 +25,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use phux_config::{SatelliteConfigEntry, ShareConfigEntry, UplinkLink};
+use phux_config::{SatelliteConfigEntry, ShareCfg, ShareEntry, UplinkLink};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use tracing::{debug, info, warn};
@@ -61,12 +61,16 @@ enum Principal {
 
 /// Configured folders and the positive full-join set.
 ///
-/// `full: None` means the marker could not be read. That is not an empty
-/// set: no satellite receives implicit share access.
+/// `enabled = false` refuses the channel and lists nothing. `full: None`
+/// means the marker could not be read. That is not an empty set: no
+/// satellite receives implicit share access. A read error is that marker,
+/// not the off switch, so share credentials still depend on the registry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ShareView {
+    /// The `[share]` switch. Off refuses the channel.
+    pub enabled: bool,
     /// Folders this hub serves. Empty exposes nothing and creates nothing.
-    pub folders: Vec<ShareConfigEntry>,
+    pub folders: Vec<ShareEntry>,
     /// Satellite names whose registry entry says `link = "full"` and is
     /// enabled. `None` when that list could not be read.
     pub full: Option<BTreeSet<String>>,
@@ -76,44 +80,42 @@ impl ShareView {
     /// The marker is unreadable: implicit share is off, and no folder is served.
     pub(crate) const fn unreadable() -> Self {
         Self {
+            enabled: true,
             folders: Vec::new(),
             full: None,
         }
     }
 
     /// A successful read of the in-memory config. An absent `link` is not
-    /// full, so those satellites are left out of the set.
-    pub(crate) fn from_config(
-        shares: &[ShareConfigEntry],
-        satellites: &[SatelliteConfigEntry],
-    ) -> Self {
+    /// full, so those satellites are left out of the set. `enabled` is the
+    /// table switch: off refuses the channel even when `entries` is non-empty.
+    pub(crate) fn from_config(share: &ShareCfg, satellites: &[SatelliteConfigEntry]) -> Self {
         let full = satellites
             .iter()
             .filter(|entry| entry.enabled && entry.link == Some(UplinkLink::Full))
             .map(|entry| entry.name.clone())
             .collect();
         Self {
-            folders: shares.to_vec(),
+            enabled: share.enabled,
+            folders: share.entries.clone(),
             full: Some(full),
         }
     }
 }
 
 type ShareConfigRead =
-    dyn Fn() -> Result<(Vec<ShareConfigEntry>, Vec<SatelliteConfigEntry>), String> + Send + Sync;
+    dyn Fn() -> Result<(ShareCfg, Vec<SatelliteConfigEntry>), String> + Send + Sync;
 
-/// Live reader of `[[share]]` and the satellite registry, installed by the
-/// server runtime. A read error is an unreadable marker.
+/// Live reader of `[share]` and the satellite registry, installed by the
+/// server runtime. A read error is an unreadable marker. The table's
+/// `enabled` flag is part of the read.
 pub(crate) struct ShareConfigReader {
     read: Arc<ShareConfigRead>,
 }
 
 impl ShareConfigReader {
     pub(crate) fn new(
-        read: impl Fn() -> Result<(Vec<ShareConfigEntry>, Vec<SatelliteConfigEntry>), String>
-        + Send
-        + Sync
-        + 'static,
+        read: impl Fn() -> Result<(ShareCfg, Vec<SatelliteConfigEntry>), String> + Send + Sync + 'static,
     ) -> Self {
         Self {
             read: Arc::new(read),
@@ -197,10 +199,7 @@ impl ShareDoor {
     /// Install a live reader. A read error becomes [`ShareView::unreadable`].
     pub(crate) fn set_config_reader(
         &self,
-        read: impl Fn() -> Result<(Vec<ShareConfigEntry>, Vec<SatelliteConfigEntry>), String>
-        + Send
-        + Sync
-        + 'static,
+        read: impl Fn() -> Result<(ShareCfg, Vec<SatelliteConfigEntry>), String> + Send + Sync + 'static,
     ) {
         let read = Arc::new(read);
         *self.source() = Some(Arc::new(move || match read() {
@@ -251,6 +250,9 @@ pub(crate) fn admit(
         return refuse("no client certificate");
     };
     let view = adopter.share().view();
+    if !view.enabled {
+        return refuse("share is disabled");
+    }
     let Some(principal) = classify(&leaf, registry, &view) else {
         return refuse("not a share credential or a full join");
     };
@@ -291,6 +293,9 @@ fn share_is_active(
     principal: &Principal,
     view: &ShareView,
 ) -> bool {
+    if !view.enabled {
+        return false;
+    }
     match principal {
         Principal::Share { id } => {
             let now = jiff::Timestamp::now().as_second();
@@ -414,6 +419,9 @@ fn answer(
         Ok(request) => request,
         Err(_) => return reply(&Response::bad("bad request")),
     };
+    if !door.view().enabled {
+        return reply(&Response::bad("unavailable"));
+    }
     // TODO(#3146): `journal::collect` has no scope filter and returns every
     // actor_credential. Pass its rows to `feed::filter_changes` instead of
     // the empty list. An empty list changes no reply.

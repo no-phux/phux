@@ -8,7 +8,7 @@
 
 use std::net::SocketAddr;
 
-use phux_config::{JoinedAccess, ShareConfigEntry, UplinkLink};
+use phux_config::{JoinedAccess, ShareCfg, ShareEntry, UplinkLink};
 use phux_dial::{CertTrust, DialError, QuicDial, TlsClientIdentity};
 use phux_protocol::policy::{COORD_ALPN, QUIC_ALPN, SATELLITE_ALPN, SHARE_ALPN};
 use phux_server::uplink::{JoinCode, join};
@@ -18,11 +18,19 @@ use serde_json::{Value, json};
 use super::super::*;
 use super::{PairedHub, code, hub_paths, mint, private_dir};
 
-fn notes() -> ShareConfigEntry {
-    ShareConfigEntry {
+fn notes() -> ShareEntry {
+    ShareEntry {
         name: "notes".to_owned(),
+        path: "~/phux-shares/notes".to_owned(),
         joined: JoinedAccess::Rw,
         exclude: Vec::new(),
+    }
+}
+
+fn sharing(entries: Vec<ShareEntry>) -> ShareCfg {
+    ShareCfg {
+        entries,
+        ..ShareCfg::default()
     }
 }
 
@@ -111,9 +119,14 @@ fn share_only_join_pings_and_reaches_no_terminal() {
         let d = dir.path();
         // No full-join marker: the inbound entry is how the hub would adopt a
         // terminal link, and it never arrives.
-        let hub =
-            PairedHub::boot_sharing(d, 0, None, vec![super::inbound_entry("sat")], vec![notes()])
-                .await;
+        let hub = PairedHub::boot_sharing(
+            d,
+            0,
+            None,
+            vec![super::inbound_entry("sat")],
+            sharing(vec![notes()]),
+        )
+        .await;
         let ticket = share_ticket(d);
         let join_code = share_code(&hub, d, &ticket);
         let joined = join(&join_code, &d.join("sat-state")).await.expect("joins");
@@ -181,7 +194,8 @@ fn a_full_satellite_may_write_and_a_revocation_refuses_the_commit() {
     phux_server_testkit::run_local(async {
         let dir = private_dir();
         let d = dir.path();
-        let hub = PairedHub::boot_sharing(d, 0, None, vec![full_marker()], vec![notes()]).await;
+        let hub =
+            PairedHub::boot_sharing(d, 0, None, vec![full_marker()], sharing(vec![notes()])).await;
         let join_code = code(&hub, d, &mint(d, 600));
         let joined = join(&join_code, &d.join("sat-state"))
             .await
@@ -219,9 +233,14 @@ fn a_mail_only_satellite_is_refused_on_the_share_alpn() {
         let dir = private_dir();
         let d = dir.path();
         // The inbound entry has no `link = "full"` marker.
-        let hub =
-            PairedHub::boot_sharing(d, 0, None, vec![super::inbound_entry("sat")], vec![notes()])
-                .await;
+        let hub = PairedHub::boot_sharing(
+            d,
+            0,
+            None,
+            vec![super::inbound_entry("sat")],
+            sharing(vec![notes()]),
+        )
+        .await;
         let join_code = code(&hub, d, &mint(d, 600));
         let joined = join(&join_code, &d.join("sat-state"))
             .await
@@ -236,9 +255,14 @@ fn a_share_only_grant_bounds_every_share_op() {
     phux_server_testkit::run_local(async {
         let dir = private_dir();
         let d = dir.path();
-        let hub =
-            PairedHub::boot_sharing(d, 0, None, vec![super::inbound_entry("sat")], vec![notes()])
-                .await;
+        let hub = PairedHub::boot_sharing(
+            d,
+            0,
+            None,
+            vec![super::inbound_entry("sat")],
+            sharing(vec![notes()]),
+        )
+        .await;
         let prefixed = tickets::mint_share_ticket(
             &tickets::tickets_path(&hub_paths(d).registry),
             vec!["rw@share:notes/docs".to_owned()],
@@ -297,6 +321,33 @@ fn a_share_only_grant_bounds_every_share_op() {
         )
         .await;
         assert_eq!(read["error"], "not_yet_available", "{read}");
+        hub.stop().await;
+    });
+}
+
+#[test]
+fn a_disabled_share_refuses_the_channel() {
+    phux_server_testkit::run_local(async {
+        let dir = private_dir();
+        let d = dir.path();
+        let hub = PairedHub::boot_sharing(
+            d,
+            0,
+            None,
+            vec![super::inbound_entry("sat")],
+            ShareCfg {
+                enabled: false,
+                entries: vec![notes()],
+                ..ShareCfg::default()
+            },
+        )
+        .await;
+        let ticket = share_ticket(d);
+        let join_code = share_code(&hub, d, &ticket);
+        let joined = join(&join_code, &d.join("sat-state"))
+            .await
+            .expect("a share credential still enrolls");
+        auth_failed(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN).await;
         hub.stop().await;
     });
 }

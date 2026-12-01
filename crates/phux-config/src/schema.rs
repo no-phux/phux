@@ -14,7 +14,7 @@ use crate::{
     IconConfigEntry, OrganizeCfg, RuneCfg, SessionConfigEntry, connector::ConnectorConfigEntry,
     host_color::LocalHostCfg, mirror::MirrorConfigEntry, plugin::PluginConfigEntry,
     producer::ProducerConfigEntry, project::ProjectConfigEntry, remote::RemoteConfigEntry,
-    satellite::SatelliteConfigEntry, share::ShareConfigEntry, uplink::UplinkConfigEntry,
+    satellite::SatelliteConfigEntry, uplink::UplinkConfigEntry,
 };
 
 /// Top-level config (`docs/config.md`).
@@ -44,10 +44,12 @@ pub struct Config {
     /// Hubs this server dials out to as a satellite (ADR-0182), written by
     /// `phux host join`.
     pub uplink: Vec<UplinkConfigEntry>,
-    /// Share folders this hub serves (`[[share]]`). Empty exposes nothing.
-    /// `joined` is the access a full join receives; `exclude` drops named
-    /// machines from that implicit grant.
-    pub share: Vec<ShareConfigEntry>,
+    /// `[share]`: named folders this hub serves (`[[share.entries]]`).
+    /// `enabled` defaults to on. Off, the share channel refuses and lists
+    /// nothing. An empty `entries` list exposes nothing. `joined` is the
+    /// access a full join receives; `exclude` drops named machines from
+    /// that implicit grant.
+    pub share: ShareCfg,
     /// Displays and windows the server keeps mirrored (`[[mirrors]]`).
     pub mirrors: Vec<MirrorConfigEntry>,
     /// Commands the server keeps running as document producers
@@ -94,11 +96,13 @@ mod defaults;
 mod forward;
 mod keybindings;
 mod restore;
+mod share;
 
 pub use defaults::*;
 pub use forward::*;
 pub use keybindings::*;
 pub use restore::*;
+pub use share::*;
 
 // ---------------------------------------------------------------------------
 // [status] / [sidebar] / [chrome]

@@ -147,3 +147,20 @@ lock-size = false
 # `phux status` shows whether sleep is being held off. Read at server start.
 keep-awake = "off"
 
+# Share folders this hub serves on the share channel (`phux-share/1`).
+# `enabled = false` refuses the channel and lists nothing. Adding an entry
+# makes it read-write for every machine whose satellite entry says
+# `link = "full"`, unless `joined` narrows that or `exclude` names the
+# machine. A share key is a separate grant and is not widened by `joined`.
+# An empty list exposes nothing and creates nothing. `name` is 1 to 64
+# bytes of a-z, 0-9, and `-`, the same grammar as a share grant.
+#
+# [share]
+# enabled = true
+#
+# [[share.entries]]
+# name = "notes"
+# path = "~/phux-shares/notes"
+# joined = "rw"            # rw (default), ro, or none
+# exclude = ["sandbox"]    # named machines with no implicit grant here
+

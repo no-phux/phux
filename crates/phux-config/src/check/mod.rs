@@ -126,13 +126,32 @@ pub fn check(user_input: &str, path: &Path) -> Result<CheckReport, ConfigError> 
         let segments: Vec<&Segment> = err.path().iter().collect();
         // serde appends an "in `<table>`" line that `path` already says.
         let raw = err.inner().to_string();
-        let message = raw.lines().next().unwrap_or(&raw).to_owned();
+        let message = raw.lines().next().unwrap_or(&raw);
         let fault = if message.starts_with("unknown field") {
             Fault::UnknownKey
         } else {
             Fault::BadValue
         };
         let key_path = err.path().to_string();
+        if let Some(hint) = old_share_array_hint(&key_path, message, &merged) {
+            // `[[share]]` deserializes as a sequence of fields, so the span
+            // lands on `share[0]` and `remove_at` cannot peel a sequence.
+            // Drop the whole key and say what replaced it.
+            merged.remove("share");
+            push_semantic(
+                &mut findings,
+                &provenance,
+                "share".to_owned(),
+                Fault::BadValue,
+                hint,
+            );
+            if findings.len() >= MAX_FINDINGS {
+                truncated = true;
+                break None;
+            }
+            continue;
+        }
+        let message = message.to_owned();
 
         // An unremovable finding would be rediscovered forever: stop instead.
         if !remove_at(&mut merged, &segments) {
@@ -163,6 +182,24 @@ pub fn check(user_input: &str, path: &Path) -> Result<CheckReport, ConfigError> 
         findings,
         truncated,
     })
+}
+
+/// `[[share]]` used to be the folder list. Toml reports that array as a
+/// sequence of fields (`share[0]` expected a boolean), or as a sequence
+/// where a `ShareCfg` struct was expected.
+fn old_share_array_hint(path: &str, message: &str, merged: &toml::Table) -> Option<String> {
+    let array = matches!(merged.get("share"), Some(toml::Value::Array(_)));
+    let sequence = path == "share"
+        && message.contains("invalid type: sequence")
+        && message.contains("ShareCfg");
+    let field = path == "share[0]" && message.contains("expected a boolean");
+    if array && (sequence || field) {
+        Some(format!(
+            "{message}; `[[share]]` is now `[[share.entries]]` (with a `path`)"
+        ))
+    } else {
+        None
+    }
 }
 
 /// `" (did you mean `x`?)"`, or empty when nothing is close.

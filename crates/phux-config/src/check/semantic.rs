@@ -23,6 +23,55 @@ pub(super) fn semantic_pass(
     status_widget_findings(&config.status, provenance, findings);
     theme_findings(&config.theme, provenance, findings);
     theme_selection_findings(config, path, provenance, findings);
+    share_findings(&config.share, provenance, findings);
+}
+
+fn valid_exclude_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && !name.chars().any(|c| c.is_control() || c == '/' || c == ':')
+}
+
+fn share_findings(
+    share: &crate::ShareCfg,
+    provenance: &ConfigProvenance,
+    findings: &mut Vec<Finding>,
+) {
+    let mut seen = BTreeMap::new();
+    for (index, entry) in share.entries.iter().enumerate() {
+        if !crate::valid_share_name(&entry.name) {
+            push_semantic(
+                findings,
+                provenance,
+                format!("share.entries[{index}].name"),
+                Fault::BadValue,
+                format!(
+                    "{:?} is not a share name: 1 to 64 bytes of a-z, 0-9, and '-'",
+                    entry.name
+                ),
+            );
+        } else if let Some(first) = seen.insert(entry.name.as_str(), index) {
+            push_semantic(
+                findings,
+                provenance,
+                format!("share.entries[{index}].name"),
+                Fault::BadValue,
+                format!("{:?} repeats share.entries[{first}].name", entry.name),
+            );
+        }
+        for (exclude_index, name) in entry.exclude.iter().enumerate() {
+            if valid_exclude_name(name) {
+                continue;
+            }
+            push_semantic(
+                findings,
+                provenance,
+                format!("share.entries[{index}].exclude[{exclude_index}]"),
+                Fault::BadValue,
+                format!("{name:?} is not a satellite name"),
+            );
+        }
+    }
 }
 
 /// `[defaults]` values that parse as any `u32` but have a ceiling. Flagged

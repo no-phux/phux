@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use phux_config::{JoinedAccess, ShareConfigEntry};
+use phux_config::{JoinedAccess, ShareEntry};
 use phux_protocol::share::{ShareAccess, ShareScope};
 
 use super::{Effective, ShareView};
@@ -33,7 +33,7 @@ pub(super) fn share_grants(
 /// Implicit access for one full-joined machine. Not owner-equivalent: the
 /// folder list is the whole authority, `joined` narrows it, and `exclude`
 /// drops a named machine. The first entry for a name wins.
-pub(super) fn implicit_grants(name: &str, folders: &[ShareConfigEntry]) -> Vec<Effective> {
+pub(super) fn implicit_grants(name: &str, folders: &[ShareEntry]) -> Vec<Effective> {
     let mut seen = BTreeSet::new();
     let mut grants = Vec::new();
     for folder in folders {

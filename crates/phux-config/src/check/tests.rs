@@ -306,3 +306,47 @@ fn every_finding_is_reported_in_one_pass() {
 fn unparseable_toml_is_an_error_not_a_clean_report() {
     assert!(check("this is not = = toml\n", Path::new(PATH)).is_err());
 }
+
+#[test]
+fn share_entries_are_checked_for_grammar_uniqueness_and_exclude() {
+    let bad =
+        run("[[share.entries]]\nname = \"My_Notes\"\npath = \"/tmp/a\"\nexclude = [\"a/b\"]\n");
+    let found = paths(&bad);
+    assert!(found.contains(&"share.entries[0].name"), "{found:?}");
+    assert!(found.contains(&"share.entries[0].exclude[0]"), "{found:?}");
+    assert!(
+        bad.findings.iter().any(|finding| {
+            finding.path == "share.entries[0].name" && finding.message.contains("My_Notes")
+        }),
+        "{:?}",
+        bad.findings
+    );
+
+    let dup = run("[[share.entries]]\nname = \"notes\"\npath = \"/tmp/a\"\n\n\
+         [[share.entries]]\nname = \"notes\"\npath = \"/tmp/b\"\n");
+    assert!(
+        paths(&dup).contains(&"share.entries[1].name"),
+        "{:?}",
+        paths(&dup)
+    );
+
+    let clean = run(
+        "[[share.entries]]\nname = \"my-notes\"\npath = \"/tmp/a\"\njoined = \"ro\"\nexclude = [\"box\"]\n",
+    );
+    assert!(
+        !paths(&clean).iter().any(|path| path.starts_with("share.")),
+        "{:?}",
+        paths(&clean)
+    );
+}
+
+#[test]
+fn an_old_share_array_says_to_use_share_entries() {
+    let report = run("[[share]]\nname = \"notes\"\njoined = \"rw\"\n");
+    assert_eq!(paths(&report), vec!["share"], "{:?}", report.findings);
+    let message = &report.findings[0].message;
+    assert!(
+        message.contains("`[[share]]` is now `[[share.entries]]`") && message.contains("`path`"),
+        "{message}"
+    );
+}
