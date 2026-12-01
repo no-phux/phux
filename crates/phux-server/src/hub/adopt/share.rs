@@ -335,6 +335,8 @@ use access::{allows, grant_scope, implicit_grants, probe_scope, share_grants, va
 #[path = "share_feed.rs"]
 mod feed;
 
+pub(crate) use feed::{ChangePrincipal, ChangeRow, visible_change};
+
 async fn watch(
     connection: quinn::Connection,
     registry: Arc<ReloadingWorkloadRegistry>,

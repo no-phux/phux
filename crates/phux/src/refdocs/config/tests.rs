@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use phux_config::{
-    Action, Config, ConnectorConfigEntry, HookEntry, JoinedAccess, RemoteConfigEntry,
-    SatelliteConfigEntry, UplinkConfigEntry, Widget,
+    Action, Config, ConnectorConfigEntry, HookEntry, RemoteConfigEntry, SatelliteConfigEntry,
+    UplinkConfigEntry, Widget,
 };
 
 use super::{SECTIONS, default_scalar_rows, page, scalar_rows};

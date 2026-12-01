@@ -130,9 +130,9 @@ fn one_pass_wakes_once_for_the_batch() {
     store.scan().unwrap();
     std::fs::write(root.join("one"), b"a").unwrap();
     std::fs::write(root.join("two"), b"b").unwrap();
-    let before = journal::POKES.load(std::sync::atomic::Ordering::Relaxed);
+    let before = journal::pokes_for(store.key());
     store.scan().unwrap();
-    let woke = journal::POKES.load(std::sync::atomic::Ordering::Relaxed) - before;
+    let woke = journal::pokes_for(store.key()) - before;
     let external: Vec<_> = rows(&mut store)
         .into_iter()
         .filter(|change| change.op == ShareChangeOp::External)
@@ -168,6 +168,97 @@ fn rows(store: &mut ShareStore) -> Vec<phux_protocol::share::ShareChange> {
 }
 
 #[test]
+fn a_publish_during_hashing_is_not_forbidden() {
+    let _guard = scan_lock();
+    let dir = temp("hash-publish");
+    let root = dir.join("notes");
+    std::fs::create_dir_all(&root).unwrap();
+    let database = dir.join("notes.db");
+    let mut store = ShareStore::open(&root, &database).unwrap();
+    publish(&mut store, "note", b"old");
+    std::fs::write(root.join("note"), b"newer").unwrap();
+    *DURING_HASH
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(move || {
+        let started = std::time::Instant::now();
+        let mut other = ShareStore::open(&root, &database).unwrap();
+        let wrote = other.perform(ShareRequest::Write {
+            path: "side".to_owned(),
+            if_absent: false,
+            idempotency_key: None,
+            offset: 0,
+            data: b"ok".to_vec(),
+            end: true,
+        });
+        assert!(
+            started.elapsed() < Duration::from_millis(1000),
+            "the publish waited on the scan's transaction"
+        );
+        assert!(
+            matches!(wrote, ShareAnswer::Write { staged: false, .. }),
+            "{wrote:?}"
+        );
+    }));
+    store.scan().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_removal_between_snapshot_and_walk_is_not_journaled_twice() {
+    let _guard = scan_lock();
+    let dir = temp("rm-race");
+    let root = dir.join("notes");
+    std::fs::create_dir_all(&root).unwrap();
+    let database = dir.join("notes.db");
+    let mut store = ShareStore::open(&root, &database).unwrap();
+    publish(&mut store, "note", b"one");
+    *AFTER_SNAPSHOT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(move || {
+        let mut other = ShareStore::open(&root, &database).unwrap();
+        let removed = other.perform(ShareRequest::Rm {
+            path: "note".to_owned(),
+        });
+        assert!(
+            matches!(removed, ShareAnswer::Removed { .. }),
+            "{removed:?}"
+        );
+    }));
+    store.scan().unwrap();
+    let note: Vec<_> = rows(&mut store)
+        .into_iter()
+        .filter(|change| change.path == "note")
+        .collect();
+    assert!(
+        note.iter()
+            .all(|change| change.op != ShareChangeOp::External),
+        "{note:?}"
+    );
+    assert_eq!(note.len(), 2, "{note:?}");
+    assert_eq!(note[0].op, ShareChangeOp::Create);
+    assert_eq!(note[1].op, ShareChangeOp::Rm);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_nested_file_is_stat_on_the_open_directory() {
+    let _guard = scan_lock();
+    let dir = temp("dirfd");
+    let root = dir.join("notes");
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
+    publish(&mut store, "sub/note", b"one");
+    DESCENTS.store(0, std::sync::atomic::Ordering::Relaxed);
+    store.scan().unwrap();
+    assert_eq!(
+        DESCENTS.load(std::sync::atomic::Ordering::Relaxed),
+        1,
+        "statting a file must use the directory the walk already opened"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_scanner_does_not_tick_without_a_share() {
     let state = crate::state::SharedState::new();
     assert!(!should_tick(&state));
@@ -182,7 +273,7 @@ fn a_publish_during_the_scan_is_not_journaled_again() {
     let database = dir.join("notes.db");
     let mut store = ShareStore::open(&root, &database).unwrap();
     publish(&mut store, "note", b"one");
-    *AFTER_WALK
+    *AFTER_SNAPSHOT
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(move || {
         let mut other = ShareStore::open(&root, &database).unwrap();

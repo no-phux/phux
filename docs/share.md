@@ -152,7 +152,10 @@ the first walk, and a tracked file that disappeared are `external`. The
 first complete walk records files phux did not write and does not journal
 them. The walk does not follow a symlink. `.git` and `.phux-share` are
 not reported. A path in the feed is a share-relative path; a row that is
-not one is dropped. A credential that cannot call `SHARE` gets no rows.
+not one is dropped. A credential that cannot call `SHARE` gets no rows. The owner principal
+on the local socket is the only reader that sees every path and every
+credential id. Any other principal, including a missing or unknown one,
+sees only paths its grant covers, and nothing when it has no grant.
 
 Dropping the connection abandons a wait. The wait does not remove rows.
 

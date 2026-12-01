@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use phux_protocol::share::path::SharePath;
 use phux_protocol::share::{
-    MAX_SHARE_CHANGES, ShareAccess, ShareAnswer, ShareChange, ShareChangeOp, ShareScope,
+    MAX_SHARE_CHANGES, ShareAnswer, ShareChange, ShareChangeOp, ShareScope,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use tokio::sync::Notify;
@@ -64,16 +64,36 @@ pub(super) fn note_head(key: &str, head: u64) {
     hub.head.fetch_max(head, Ordering::Release);
 }
 
-/// How many times a share was woken. A batched scan wakes once.
+/// How many times one share was woken. A batched scan wakes once.
 #[cfg(test)]
-pub(super) static POKES: AtomicU64 = AtomicU64::new(0);
+pub(super) fn pokes_for(key: &str) -> u64 {
+    poke_counts()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(key)
+        .copied()
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+fn poke_counts() -> &'static Mutex<HashMap<String, u64>> {
+    static POKES: std::sync::LazyLock<Mutex<HashMap<String, u64>>> =
+        std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+    &POKES
+}
 
 /// Wake only the waiters of `key`, after publishing `head`.
 pub(super) fn poke(key: &str, head: u64) {
     #[cfg(test)]
-    POKES.fetch_add(1, Ordering::Relaxed);
+    {
+        *poke_counts()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(key.to_owned())
+            .or_insert(0) += 1;
+    }
     let hub = hub(key);
-    hub.head.store(head, Ordering::Release);
+    hub.head.fetch_max(head, Ordering::Release);
     hub.notify.notify_waiters();
 }
 
@@ -152,68 +172,81 @@ pub(super) struct FileNote<'a> {
     pub actor: &'a str,
 }
 
-/// Who is reading the feed.
+/// Who is reading the feed. This is the seam [`ChangePrincipal`] filters.
+///
+/// [`ChangePrincipal`]: crate::hub::adopt::share::ChangePrincipal
+///
+/// `Full` is only the owner principal on the local socket, and only when
+/// `joined` is true. Every other caller is `Share`. An unknown or missing
+/// principal has no scopes and sees nothing.
 #[derive(Clone)]
 pub(super) enum FeedLens {
-    /// The owner on the local socket. Every path, and every credential id.
-    Owner,
-    /// A share grant. Paths outside its prefix are withheld, and another
-    /// caller's credential id is blank.
-    Scoped {
+    /// The owner on the local socket. `joined` is true only for that principal.
+    Full { joined: bool },
+    /// Scopes from the admitted principal. `joined` is `None` for an explicit
+    /// share credential and `Some` for a full join.
+    Share {
         scopes: Vec<ShareScope>,
         viewer: String,
+        joined: Option<Vec<(String, phux_config::JoinedAccess)>>,
     },
 }
 
 impl FeedLens {
     pub(super) const fn owner() -> Self {
-        Self::Owner
+        Self::Full { joined: true }
     }
 
-    /// `scopes` are the connection's scope strings. Any string that parses
-    /// as a share grant makes this a scoped reader, including a grant on a
-    /// different folder: that reader sees nothing in `share`.
-    pub(super) fn from_scopes(share: &str, viewer: &str, scopes: &[String]) -> Self {
+    /// `local_owner` is the explicit owner principal on the local socket.
+    /// Anything else fails closed, including a missing principal and a scope
+    /// string that is not a share grant.
+    pub(super) fn from_principal(viewer: &str, scopes: &[String], local_owner: bool) -> Self {
+        if local_owner {
+            return Self::Full { joined: true };
+        }
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |elapsed| {
                 i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
             });
-        let mut parsed = Vec::new();
-        let mut share_credential = false;
-        for scope in scopes {
-            if let Ok(scope) = ShareScope::parse(scope) {
-                share_credential = true;
-                if scope.share.as_str() == share && scope.is_current_at(now) {
-                    parsed.push(scope);
-                }
-            }
-        }
-        if share_credential {
-            Self::Scoped {
-                scopes: parsed,
-                viewer: viewer.to_owned(),
-            }
-        } else {
-            Self::Owner
+        let parsed = scopes
+            .iter()
+            .filter_map(|scope| ShareScope::parse(scope).ok())
+            .filter(|scope| scope.is_current_at(now))
+            .collect();
+        Self::Share {
+            scopes: parsed,
+            viewer: viewer.to_owned(),
+            joined: None,
         }
     }
 
-    fn allows(&self, path: &str) -> bool {
+    /// Credential id to show, or `None` when the row is withheld.
+    /// The decision is [`visible_change`] for a share principal.
+    ///
+    /// [`visible_change`]: crate::hub::adopt::share::visible_change
+    fn reveal(&self, share: &str, path: &str, actor: &str) -> Option<String> {
         match self {
-            Self::Owner => true,
-            Self::Scoped { scopes, .. } => scopes.iter().any(|scope| {
-                matches!(scope.access, ShareAccess::Read | ShareAccess::ReadWrite)
-                    && scope.covers_text(path)
-            }),
-        }
-    }
-
-    fn actor<'a>(&self, stored: &'a str) -> &'a str {
-        match self {
-            Self::Owner => stored,
-            Self::Scoped { viewer, .. } if viewer == stored => stored,
-            Self::Scoped { .. } => "",
+            Self::Full { joined: true } => Some(actor.to_owned()),
+            Self::Full { joined: false } => None,
+            Self::Share {
+                scopes,
+                viewer,
+                joined,
+            } => {
+                let principal = crate::hub::adopt::share::ChangePrincipal::admitted(
+                    viewer.clone(),
+                    scopes.clone(),
+                    joined.clone(),
+                );
+                let row = crate::hub::adopt::share::ChangeRow {
+                    share: share.to_owned(),
+                    path: path.to_owned(),
+                    actor_credential: actor.to_owned(),
+                };
+                crate::hub::adopt::share::visible_change(&principal, row)
+                    .map(|row| row.actor_credential)
+            }
         }
     }
 }
@@ -363,6 +396,7 @@ pub(super) fn poll_read(
     after: u64,
     limit: u32,
     lens: &FeedLens,
+    share: &str,
 ) -> Result<ShareAnswer, String> {
     #[cfg(test)]
     if BLOCK_READ.load(Ordering::Relaxed) {
@@ -371,7 +405,7 @@ pub(super) fn poll_read(
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Deferred)
         .map_err(|error| error.to_string())?;
-    let answer = read_changes(&tx, after, limit, lens)?;
+    let answer = read_changes(&tx, after, limit, lens, share)?;
     tx.commit().map_err(|error| error.to_string())?;
     Ok(answer)
 }
@@ -447,6 +481,7 @@ fn read_changes(
     after: u64,
     limit: u32,
     lens: &FeedLens,
+    share: &str,
 ) -> Result<ShareAnswer, String> {
     let oldest = min_seq(conn)?;
     let head = db::seq(conn)?;
@@ -462,7 +497,7 @@ fn read_changes(
     } else if head > 0 && after < head {
         return Ok(ShareAnswer::CursorExpired { oldest: head });
     }
-    let (changes, cursor) = collect(conn, after, limit, lens)?;
+    let (changes, cursor) = collect(conn, after, limit, lens, share)?;
     Ok(ShareAnswer::Changes { changes, cursor })
 }
 
@@ -471,6 +506,7 @@ fn collect(
     after: u64,
     limit: u32,
     lens: &FeedLens,
+    share: &str,
 ) -> Result<(Vec<ShareChange>, u64), String> {
     let limit = limit.min(MAX_SHARE_CHANGES);
     let page = usize::try_from(limit).unwrap_or(0);
@@ -510,19 +546,19 @@ fn collect(
         let n = fetched.len();
         let mut visible = 0usize;
         for (seq, path, op, rev, sha256, size, actor, ts) in fetched {
+            if out.len() >= page {
+                break;
+            }
             cursor = seq;
             let Ok(parsed) = SharePath::parse(&path) else {
                 continue;
             };
-            if !lens.allows(parsed.as_str()) {
-                continue;
-            }
             let Some(op) = ShareChangeOp::parse(&op) else {
                 continue;
             };
-            if out.len() >= page {
+            let Some(actor_credential) = lens.reveal(share, parsed.as_str(), &actor) else {
                 continue;
-            }
+            };
             visible += 1;
             out.push(ShareChange {
                 seq,
@@ -531,7 +567,7 @@ fn collect(
                 rev,
                 sha256,
                 size,
-                actor_credential: lens.actor(&actor).to_owned(),
+                actor_credential,
                 ts,
             });
         }

@@ -119,7 +119,7 @@ pub(super) async fn dispatch_local(
             event_types,
         } => handle_subscribe_terminal_events(state, client_id, &terminal_id, event_types, out_tx),
         Command::Share { name, request } => {
-            let (actor, scopes, enabled, entries) = state.with(|server| {
+            let (local_owner, actor, scopes, enabled, entries) = state.with(|server| {
                 let credential = server.clients().authenticated_credential(client_id);
                 let actor = credential
                     .map(|credential| credential.id.clone())
@@ -127,8 +127,25 @@ pub(super) async fn dispatch_local(
                 let scopes = credential
                     .map(|credential| credential.scopes.clone())
                     .unwrap_or_default();
+                let serving = nix::unistd::geteuid().as_raw();
+                let local_owner = credential.is_none()
+                    && server
+                        .clients()
+                        .peer_identity(client_id)
+                        .is_some_and(|peer| {
+                            matches!(
+                                peer.transport,
+                                phux_protocol::policy::TransportType::UnixSocket
+                            ) && peer.uid == serving
+                        });
                 let share = &server.config().server_env.share;
-                (actor, scopes, share.enabled, share.entries.clone())
+                (
+                    local_owner,
+                    actor,
+                    scopes,
+                    share.enabled,
+                    share.entries.clone(),
+                )
             });
             let state_dir = crate::telemetry::state_dir();
             if matches!(request, phux_protocol::share::ShareRequest::Changes { .. }) {
@@ -140,7 +157,7 @@ pub(super) async fn dispatch_local(
                     &name,
                     request,
                     &token,
-                    (&actor, &scopes),
+                    (local_owner, &actor, &scopes),
                 )
                 .await;
             }

@@ -16,14 +16,14 @@ use crate::workload::ReloadingWorkloadRegistry;
 /// #3146's `ShareChange` has no folder name. `collect` knows which database
 /// it read; that name is `share` here.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ChangeRow {
-    pub(super) share: String,
-    pub(super) path: String,
-    pub(super) actor_credential: String,
+pub(crate) struct ChangeRow {
+    pub(crate) share: String,
+    pub(crate) path: String,
+    pub(crate) actor_credential: String,
 }
 
 /// The principal admitted on this request, and the scopes just computed for it.
-pub(super) struct ChangePrincipal {
+pub(crate) struct ChangePrincipal {
     id: String,
     scopes: Vec<ShareScope>,
     /// Folder `joined` settings for a full join. `None` for a share credential:
@@ -32,6 +32,20 @@ pub(super) struct ChangePrincipal {
 }
 
 impl ChangePrincipal {
+    /// A principal the journal can filter with. `joined` is `None` for an
+    /// explicit share credential and `Some` for a full join.
+    pub(crate) fn admitted(
+        id: impl Into<String>,
+        scopes: Vec<ShareScope>,
+        joined: Option<Vec<(String, phux_config::JoinedAccess)>>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            scopes,
+            joined,
+        }
+    }
+
     fn admit(principal: &Principal, grants: &[Effective], view: &ShareView) -> Self {
         let scopes = grants.iter().filter_map(grant_scope).collect();
         match principal {
@@ -79,7 +93,7 @@ pub(super) fn retained(
 }
 
 /// `Some` when `principal` may see `row`. Another caller's credential id is cleared.
-pub(super) fn visible_change(principal: &ChangePrincipal, mut row: ChangeRow) -> Option<ChangeRow> {
+pub(crate) fn visible_change(principal: &ChangePrincipal, mut row: ChangeRow) -> Option<ChangeRow> {
     if full_join_hides(principal, &row.share) {
         return None;
     }
