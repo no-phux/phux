@@ -2012,6 +2012,10 @@
           ],
           "description": "`full` dials the hub. `mail-only` and `share-only` do not, so the hub\nreaches no terminal here. Absent means `full`."
         },
+        "mail-only": {
+          "description": "v0.114 spelling of a mail-only uplink. `true` loads as `link = \"mail-only\"` and cannot be combined with another link.",
+          "type": "boolean"
+        },
         "name": {
           "description": "The satellite name the hub enrolled this server as: its\n`ResourceId::Satellite.host` on the hub.",
           "type": "string"

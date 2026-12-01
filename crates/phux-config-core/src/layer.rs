@@ -149,6 +149,27 @@ pub fn merged_with_budget(
     Ok((merged, ConfigProvenance { layers, keys }))
 }
 
+/// Every on-disk file a load of `path` reads: each `extends` layer, then the
+/// root. A missing root is just that path.
+///
+/// # Errors
+///
+/// The same layer errors as [`merged_with_budget`]: a bad `extends` value, a
+/// cycle, or a layer that cannot be read.
+pub fn loaded_config_files(path: &Path) -> Result<Vec<PathBuf>, ConfigError> {
+    let user_input = match std::fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(vec![path.to_path_buf()]);
+        }
+        Err(err) => return Err(ConfigError::Io(err)),
+    };
+    Ok(resolve_user_stack(&user_input, path, None)?
+        .into_iter()
+        .map(|(layer, _)| layer)
+        .collect())
+}
+
 /// `(layer path, table)` pairs in merge order, root file last, each with its
 /// `extends` key consumed.
 fn resolve_user_stack(

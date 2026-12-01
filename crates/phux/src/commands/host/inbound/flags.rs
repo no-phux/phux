@@ -103,4 +103,51 @@ mod tests {
         assert_eq!(rejoin(UplinkLink::ShareOnly), UplinkLink::ShareOnly);
         assert_eq!(rejoin(UplinkLink::Full), UplinkLink::Full);
     }
+
+    #[test]
+    fn a_mail_only_rejoin_writes_the_old_key_and_both_forms_load() {
+        let mut doc = legacy_table();
+        let table = doc["uplink"][0].as_table_mut().unwrap();
+        super::super::fill_uplink(
+            table,
+            &phux_config::UplinkConfigEntry {
+                name: "sandbox".to_owned(),
+                hub: "hub.example:8788".to_owned(),
+                server_name: None,
+                ca_fingerprint: "sha256:ab".to_owned(),
+                client_cert: PathBuf::from("/s/u.pem"),
+                client_key: PathBuf::from("/s/u.key"),
+                enabled: true,
+                link: UplinkLink::MailOnly,
+            },
+        );
+        assert!(
+            table.get("mail-only").is_some(),
+            "this release writes the v0.114 key"
+        );
+        assert!(
+            table.get("link").is_none(),
+            "the new link key would break a rollback"
+        );
+        let text = doc.to_string();
+        let loaded = phux_config::parse_str(&text, std::path::Path::new("config.toml")).unwrap();
+        assert_eq!(loaded.uplink[0].link, UplinkLink::MailOnly);
+        let modern = text.replace("mail-only = true", "link = \"mail-only\"");
+        let loaded = phux_config::parse_str(&modern, std::path::Path::new("config.toml")).unwrap();
+        assert_eq!(loaded.uplink[0].link, UplinkLink::MailOnly);
+    }
+
+    #[test]
+    fn run_join_refuses_share_only_before_a_full_code_is_redeemed() {
+        let code = phux_server::uplink::JoinCode {
+            hub: "127.0.0.1:1".to_owned(),
+            server_name: None,
+            ca: format!("sha256:{}", "ab".repeat(32)),
+            name: "box".to_owned(),
+            ticket: "cd".repeat(32),
+            link: UplinkLink::Full,
+        };
+        let exit = super::super::run_join(&code.to_link(), false, true, true);
+        assert_eq!(exit, std::process::ExitCode::from(2));
+    }
 }

@@ -15,6 +15,18 @@ pub fn config_schema() -> String {
         "type": "array",
         "items": { "type": "string" },
     });
+    // Accepted by the uplink deserializer. It is not a struct field, so the
+    // derived schema would otherwise omit the v0.114 key.
+    if let Some(entry) = schema
+        .get_mut("definitions")
+        .and_then(|defs| defs.get_mut("UplinkConfigEntry"))
+    {
+        entry["properties"]["mail-only"] = serde_json::json!({
+            "description": "v0.114 spelling of a mail-only uplink. `true` loads as \
+                            `link = \"mail-only\"` and cannot be combined with another link.",
+            "type": "boolean"
+        });
+    }
     render(&schema)
 }
 

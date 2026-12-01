@@ -447,10 +447,14 @@ fn fill_uplink(table: &mut Table, entry: &phux_config::UplinkConfigEntry) {
     );
     table.insert("client-key", value(entry.client_key.display().to_string()));
     table.insert("enabled", value(entry.enabled));
-    // A v0.114 `mail-only = true` left in place fights the new `link`.
+    // A v0.114 `mail-only = true` left in place fights a new `link`.
     table.remove("mail-only");
     if entry.link.is_full() {
         table.remove("link");
+    } else if entry.link == phux_config::UplinkLink::MailOnly {
+        // One release still writes the v0.114 key, so a rollback loads it.
+        table.remove("link");
+        table.insert("mail-only", value(true));
     } else {
         table.insert("link", value(entry.link.as_str()));
     }

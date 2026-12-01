@@ -201,6 +201,10 @@ fn a_full_satellite_may_write_and_a_revocation_refuses_the_commit() {
         assert_eq!(wrote["ok"], false, "{wrote}");
         assert_eq!(wrote["error"], "not_yet_available", "{wrote}");
 
+        // The satellite is still live: the share channel admitted it, and the
+        // terminal ALPN still refuses that certificate.
+        auth_failed(hub.quic, &join_code.ca, &joined.entry, QUIC_ALPN).await;
+
         // The revocation watch polls once a second. The write below is inside
         // that gap: the connection is still up, and the commit re-check refuses.
         WorkloadRegistry::revoke(&hub_paths(d).registry, &joined.credential).unwrap();
@@ -212,7 +216,6 @@ fn a_full_satellite_may_write_and_a_revocation_refuses_the_commit() {
         assert_eq!(refused["ok"], false, "{refused}");
         assert_eq!(refused["error"], "commit refused", "{refused}");
 
-        auth_failed(hub.quic, &join_code.ca, &joined.entry, QUIC_ALPN).await;
         hub.stop().await;
     });
 }
