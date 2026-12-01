@@ -236,8 +236,37 @@ fn legacy_share(items: Vec<toml::Value>) -> Result<ShareCfg, String> {
 static LEGACY_SHARE_WARNED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-/// One warning for the process.
+/// Serializes the once-flag with tests that reset it. `std::sync::Mutex` is
+/// not re-entrant, so the holder skips a second lock on this thread.
+/// Production does not take this lock: a tracing subscriber that re-enters
+/// config load would deadlock.
+#[cfg(test)]
+static LEGACY_SHARE_WARN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+std::thread_local! {
+    static LEGACY_SHARE_WARN_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+fn legacy_share_warn_lock() -> std::sync::MutexGuard<'static, ()> {
+    LEGACY_SHARE_WARN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// One warning for the process. The test build holds the mutex above; the
+/// library build is only the atomic swap.
 fn warn_legacy_share_once() {
+    #[cfg(test)]
+    let _guard = {
+        let held = LEGACY_SHARE_WARN_HELD.with(std::cell::Cell::get);
+        if held {
+            None
+        } else {
+            Some(legacy_share_warn_lock())
+        }
+    };
     if LEGACY_SHARE_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
     }
@@ -247,6 +276,25 @@ fn warn_legacy_share_once() {
 #[cfg(test)]
 fn reset_legacy_share_warning() {
     LEGACY_SHARE_WARNED.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(test)]
+struct ReleaseLegacyShareWarn;
+
+#[cfg(test)]
+impl Drop for ReleaseLegacyShareWarn {
+    fn drop(&mut self) {
+        LEGACY_SHARE_WARN_HELD.with(|held| held.set(false));
+    }
+}
+
+/// Hold the once-flag lock for `body`, including its parses.
+#[cfg(test)]
+fn with_legacy_share_warning_lock(body: impl FnOnce()) {
+    let _guard = legacy_share_warn_lock();
+    LEGACY_SHARE_WARN_HELD.with(|held| held.set(true));
+    let _release = ReleaseLegacyShareWarn;
+    body();
 }
 
 fn first_line(message: &str) -> String {
@@ -368,17 +416,19 @@ mod tests {
 
     #[test]
     fn a_legacy_share_warning_is_emitted_once_across_reloads() {
-        super::reset_legacy_share_warning();
         let warnings = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let subscriber = WarningCount(std::sync::Arc::clone(&warnings));
         let text = "[[share]]\nname = \"notes\"\njoined = \"ro\"\n";
-        tracing::subscriber::with_default(subscriber, || {
-            for _ in 0..3 {
-                let share = crate::parse_str(text, std::path::Path::new("config.toml"))
-                    .expect("legacy share reloads")
-                    .share;
-                assert_eq!(share.entries.len(), 1);
-            }
+        super::with_legacy_share_warning_lock(|| {
+            super::reset_legacy_share_warning();
+            tracing::subscriber::with_default(subscriber, || {
+                for _ in 0..3 {
+                    let share = crate::parse_str(text, std::path::Path::new("config.toml"))
+                        .expect("legacy share reloads")
+                        .share;
+                    assert_eq!(share.entries.len(), 1);
+                }
+            });
         });
         assert_eq!(
             warnings.load(std::sync::atomic::Ordering::Relaxed),
