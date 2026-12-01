@@ -525,6 +525,14 @@ impl Drop for StopBlockingRead {
     }
 }
 
+struct StopBlockingOpen;
+
+impl Drop for StopBlockingOpen {
+    fn drop(&mut self) {
+        store::BLOCK_OPEN.store(false, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 #[test]
 fn a_connection_holds_at_most_four_feed_waits() {
     let client = crate::state::ClientId(90_001);
@@ -545,14 +553,25 @@ fn a_connection_holds_at_most_four_feed_waits() {
 async fn each_waiter_opens_its_own_store() {
     let (dir, state, entries) = fixture("opens");
     let database = state.join("share").join("notes.db");
-    let before = store::opens_for(&database);
     let cancel = CancellationToken::new();
+    let database_probe = database.clone();
+    let probe = tokio::spawn(async move {
+        let mut peak = 0usize;
+        for _ in 0..40 {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            peak = peak.max(store::live_for(&database_probe));
+            if peak >= 2 {
+                break;
+            }
+        }
+        peak
+    });
     let one = watch(
         true,
         &entries,
         &state,
         "notes",
-        changes_req(0, 1, 10),
+        changes_req(0, 2, 10),
         &cancel,
         journal::FeedLens::owner(),
     );
@@ -561,14 +580,50 @@ async fn each_waiter_opens_its_own_store() {
         &entries,
         &state,
         "notes",
-        changes_req(0, 1, 10),
+        changes_req(0, 2, 10),
         &cancel,
         journal::FeedLens::owner(),
     );
     let _ = tokio::join!(one, two);
-    let opened = store::opens_for(&database) - before;
+    let peak = probe.await.unwrap();
     let _ = std::fs::remove_dir_all(&dir);
-    assert_eq!(opened, 2);
+    assert!(peak >= 2, "two waits held {peak} store; they shared one");
+}
+
+#[test]
+fn a_feed_open_leaves_the_runtime_free() {
+    let _gate = timing_gate_blocking();
+    let _clear = StopBlockingOpen;
+    let (dir, state, entries) = fixture("open-stall");
+    store::BLOCK_OPEN.store(true, std::sync::atomic::Ordering::Relaxed);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let local = tokio::task::LocalSet::new();
+    let progressed = local.block_on(&runtime, async {
+        let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let flag2 = std::sync::Arc::clone(&flag);
+        tokio::task::spawn_local(async move {
+            flag2.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        let _ = watch(
+            true,
+            &entries,
+            &state,
+            "notes",
+            changes_req(0, 0, 10),
+            &CancellationToken::new(),
+            journal::FeedLens::owner(),
+        )
+        .await;
+        flag.load(std::sync::atomic::Ordering::Relaxed)
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(
+        progressed,
+        "opening the share store ran on the runtime thread"
+    );
 }
 
 #[test]

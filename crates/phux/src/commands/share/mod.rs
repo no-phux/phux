@@ -10,14 +10,13 @@ use std::process::ExitCode;
 use phux_protocol::share::{ShareAccess, SharePath, ShareScope};
 use usage::{Args, Subcommands, ValueEnum};
 
-use super::json_err::{CliError, codes};
+use super::json_err::CliError;
 use super::workload::Report;
 
 mod grant;
-pub(crate) use grant::parse_ttl;
-#[path = "../share_remote.rs"]
-mod share_remote;
 mod store;
+
+pub(crate) use grant::parse_ttl;
 
 /// `ro` or `rw` on `phux share grant --access`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -265,5 +264,5 @@ fn remote_copy(target: &str, _local: &std::path::Path, push: bool) -> Result<Rep
     if !scope.prefix.as_str().is_empty() {
         SharePath::parse(scope.prefix.as_str()).map_err(grant::grammar_error)?;
     }
-    share_remote::send(&scope, push)
+    super::share_remote::send(&scope, push)
 }

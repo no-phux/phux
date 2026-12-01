@@ -302,7 +302,7 @@ pub(super) fn try_run(
                     paths: &paths,
                     target: &target,
                     access: access.into(),
-                    ttl: &ttl,
+                    ttl: ttl.as_str(),
                     no_expiry,
                     ticket,
                     file: file.as_deref(),

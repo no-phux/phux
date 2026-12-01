@@ -119,7 +119,7 @@ pub(super) async fn dispatch_local(
             event_types,
         } => handle_subscribe_terminal_events(state, client_id, &terminal_id, event_types, out_tx),
         Command::Share { name, request } => {
-            let (actor, scopes, cfg) = state.with(|server| {
+            let (local_owner, actor, scopes, cfg) = state.with(|server| {
                 let credential = server.clients().authenticated_credential(client_id);
                 // Admission already limits this command to an owner. The empty
                 // actor is the local owner without a credential, not a socket ID.
@@ -129,8 +129,19 @@ pub(super) async fn dispatch_local(
                 let scopes = credential
                     .map(|credential| credential.scopes.clone())
                     .unwrap_or_default();
+                let serving = nix::unistd::geteuid().as_raw();
+                let local_owner = credential.is_none()
+                    && server
+                        .clients()
+                        .peer_identity(client_id)
+                        .is_some_and(|peer| {
+                            matches!(
+                                peer.transport,
+                                phux_protocol::policy::TransportType::UnixSocket
+                            ) && peer.uid == serving
+                        });
                 let share = server.config().server_env.share.clone();
-                (actor, scopes, share)
+                (local_owner, actor, scopes, share)
             });
             let state_dir = crate::telemetry::state_dir();
             if matches!(request, phux_protocol::share::ShareRequest::Changes { .. }) {
@@ -142,7 +153,7 @@ pub(super) async fn dispatch_local(
                     &name,
                     request,
                     &token,
-                    (&actor, &scopes),
+                    (local_owner, &actor, &scopes),
                 )
                 .await;
             }

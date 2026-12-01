@@ -8,6 +8,7 @@
 mod bulk;
 mod db;
 mod journal;
+mod journal_wake;
 mod scan;
 mod store;
 
@@ -113,14 +114,14 @@ async fn watch(
             detail: None,
         });
     };
-    let mut store = match prepare(entries, state_dir, name) {
-        Ok(store) => store,
-        Err(code) => return json(&ShareAnswer::Error { code, detail: None }),
-    };
-    store.set_lens(lens);
+    let entries = entries.to_vec();
+    let state_dir = state_dir.to_path_buf();
+    let name = name.to_owned();
+    let database = state_dir.join("share").join(format!("{name}.db"));
+    let hub = journal::wake(&database.to_string_lossy());
     let wait = Duration::from_secs(wait_secs.min(MAX_SHARE_WAIT_SECS));
     let deadline = tokio::time::Instant::now() + wait;
-    let hub = journal::wake(store.key());
+    let mut opened: Option<ShareStore> = None;
     loop {
         if cancel.is_cancelled() {
             return json(&ShareAnswer::Changes {
@@ -129,13 +130,26 @@ async fn watch(
             });
         }
         // Compare the published head before any database lock. A caught-up
-        // waiter waits. A cursor past the head, or a head that moved, is
-        // read on a blocking thread.
+        // waiter waits. Opening the store, including its migration, is on
+        // the same blocking thread as the read.
         let head = hub.head();
         let caught_up = head == after;
-        if !caught_up || wait.is_zero() || tokio::time::Instant::now() >= deadline {
-            let polled = read_feed(store, after, limit).await;
-            store = match polled {
+        if opened.is_none()
+            || !caught_up
+            || wait.is_zero()
+            || tokio::time::Instant::now() >= deadline
+        {
+            let polled = blocking_read(
+                opened.take(),
+                &entries,
+                &state_dir,
+                &name,
+                &lens,
+                after,
+                limit,
+            )
+            .await;
+            opened = match polled {
                 Ok((_store, answer))
                     if !pending(&answer)
                         || wait.is_zero()
@@ -143,12 +157,9 @@ async fn watch(
                 {
                     return json(&answer);
                 }
-                Ok((store, _)) => store,
-                Err(()) => {
-                    return json(&ShareAnswer::Error {
-                        code: ShareCode::Forbidden,
-                        detail: None,
-                    });
+                Ok((store, _)) => Some(store),
+                Err(code) => {
+                    return json(&ShareAnswer::Error { code, detail: None });
                 }
             };
         }
@@ -168,11 +179,20 @@ async fn watch(
             }
             () = &mut notified => {}
             () = tokio::time::sleep_until(deadline) => {
-                let polled = read_feed(store, after, limit).await;
-                return match polled {
+                return match blocking_read(
+                    opened.take(),
+                    &entries,
+                    &state_dir,
+                    &name,
+                    &lens,
+                    after,
+                    limit,
+                )
+                .await
+                {
                     Ok((_, answer)) => json(&answer),
-                    Err(()) => json(&ShareAnswer::Error {
-                        code: ShareCode::Forbidden,
+                    Err(code) => json(&ShareAnswer::Error {
+                        code,
                         detail: None,
                     }),
                 };
@@ -181,20 +201,44 @@ async fn watch(
     }
 }
 
-async fn read_feed(
-    mut store: ShareStore,
+async fn blocking_read(
+    store: Option<ShareStore>,
+    entries: &[phux_config::ShareEntry],
+    state_dir: &Path,
+    name: &str,
+    lens: &journal::FeedLens,
     after: u64,
     limit: u32,
-) -> Result<(ShareStore, ShareAnswer), ()> {
-    match tokio::task::spawn_blocking(move || {
-        let result = store.poll_changes(after, limit);
-        (store, result)
+) -> Result<(ShareStore, ShareAnswer), ShareCode> {
+    let entries = entries.to_vec();
+    let state_dir = state_dir.to_path_buf();
+    let name = name.to_owned();
+    let lens = lens.clone();
+    tokio::task::spawn_blocking(move || {
+        open_and_read(store, &entries, &state_dir, &name, lens, after, limit)
     })
     .await
-    {
-        Ok((store, Ok(answer))) => Ok((store, answer)),
-        _ => Err(()),
-    }
+    .unwrap_or(Err(ShareCode::Forbidden))
+}
+
+fn open_and_read(
+    store: Option<ShareStore>,
+    entries: &[phux_config::ShareEntry],
+    state_dir: &Path,
+    name: &str,
+    lens: journal::FeedLens,
+    after: u64,
+    limit: u32,
+) -> Result<(ShareStore, ShareAnswer), ShareCode> {
+    let mut store = match store {
+        Some(store) => store,
+        None => prepare(entries, state_dir, name)?,
+    };
+    store.set_lens(lens);
+    store
+        .poll_changes(after, limit)
+        .map(|answer| (store, answer))
+        .map_err(|_| ShareCode::Forbidden)
 }
 
 /// Start the external-change scan. It looks every 30 seconds.
@@ -211,9 +255,9 @@ pub(crate) async fn follow(
     name: &str,
     request: ShareRequest,
     cancel: &CancellationToken,
-    viewer: (&str, &[String]),
+    viewer: (bool, &str, &[String]),
 ) -> CommandResult {
-    let (actor, scopes) = viewer;
+    let (local_owner, actor, scopes) = viewer;
     watch(
         enabled,
         entries,
@@ -221,7 +265,7 @@ pub(crate) async fn follow(
         name,
         request,
         cancel,
-        journal::FeedLens::from_scopes(name, actor, scopes),
+        journal::FeedLens::from_principal(actor, scopes, local_owner),
     )
     .await
 }
@@ -280,7 +324,9 @@ fn prepare(
     };
     let root = phux_config::resolve_share_root(&entry.path).map_err(|_| ShareCode::InvalidPath)?;
     let database = state_dir.join("share").join(format!("{name}.db"));
-    ShareStore::open(&root, &database).map_err(|_| ShareCode::Forbidden)
+    let mut store = ShareStore::open(&root, &database).map_err(|_| ShareCode::Forbidden)?;
+    store.set_share(name);
+    Ok(store)
 }
 
 /// An empty entry list exposes nothing and does not open a store.

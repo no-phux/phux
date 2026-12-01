@@ -123,6 +123,7 @@ pub(crate) mod server;
 pub(crate) mod server_target;
 pub(crate) mod service;
 pub(crate) mod share;
+mod share_remote;
 pub(crate) mod shell_integration;
 pub(crate) mod snapshot;
 pub(crate) mod spatial;
