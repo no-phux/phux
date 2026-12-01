@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use phux_client::attach::connection::Connection;
 use phux_protocol::caps::ServerFeatureExt2;
-use phux_protocol::share::{MAX_SHARE_DATA, ShareAnswer, ShareCode, ShareRequest};
+use phux_protocol::share::{MAX_SHARE_DATA, MAX_SHARE_FILE, ShareAnswer, ShareCode, ShareRequest};
 
 use crate::commands::ctx;
 
@@ -184,7 +184,7 @@ pub(super) fn read(socket: Option<PathBuf>, json: bool, name: &str, path: &str) 
     ctx::run_local(socket, json, |ctx| {
         let endpoint = ctx.socket().to_path_buf();
         ctx.rt.block_on(async {
-            let mut conn = Connection::connect(&endpoint)
+            let conn = Connection::connect(&endpoint)
                 .await
                 .map_err(|err| ctx.unreachable(&err, "share"))?;
             if !conn
