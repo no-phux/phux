@@ -16,11 +16,17 @@ use super::store::{self, ShareStore};
 use store::share_path;
 
 impl ShareStore {
-    pub(super) fn remove(&mut self, path: &str) -> ShareAnswer {
+    pub(super) fn remove(&mut self, path: &str, base_rev: Option<u64>) -> ShareAnswer {
         self.sweep_expired();
         let Ok(path) = share_path(path) else {
             return db::error(ShareCode::InvalidPath);
         };
+        if let Some(expected) = base_rev {
+            let (rev, sha) = self.observed(path.as_str());
+            if rev != expected {
+                return db::stale(rev, sha);
+            }
+        }
         if path_is_excluded(&path, &self.excludes) {
             return db::error(ShareCode::Forbidden);
         }
@@ -32,8 +38,14 @@ impl ShareStore {
         let Some(stat) = lstat(&parent, name) else {
             return db::error(ShareCode::NotFound);
         };
-        if stat.st_mode & libc::S_IFMT == libc::S_IFDIR {
+        let kind = stat.st_mode & libc::S_IFMT;
+        if kind == libc::S_IFDIR {
             return db::error(ShareCode::NotFound);
+        }
+        // A symlink, fifo, or device is not a share file. Renaming it would
+        // take the name out of the tree, including a link to somewhere else.
+        if kind != libc::S_IFREG {
+            return db::error(ShareCode::Forbidden);
         }
         let size = u64::try_from(stat.st_size).unwrap_or(0);
         let tracked = db::tracked(&self.db, path.as_str()).ok().flatten();

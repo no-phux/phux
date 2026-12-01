@@ -5,7 +5,7 @@ use std::io::Read;
 use std::os::fd::AsFd;
 use std::path::Path;
 
-use phux_beneath::{walk, write_file};
+use phux_beneath::{read_at, stat_fd, walk, write_file};
 use phux_protocol::share::path::SharePath;
 use phux_protocol::share::{
     MAX_SHARE_DATA, MAX_SHARE_FILE, MAX_SHARE_LIST, ShareAnswer, ShareCode, ShareEntry,
@@ -15,49 +15,19 @@ use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
 use super::db;
+
+#[path = "cas.rs"]
+mod cas;
+use super::grep;
 use super::journal;
 
 #[cfg(test)]
-pub(super) fn live_for(database: &Path) -> usize {
-    live_counts()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(&database.to_string_lossy().into_owned())
-        .copied()
-        .unwrap_or(0)
-}
-
-#[cfg(test)]
-#[allow(
-    clippy::significant_drop_tightening,
-    reason = "the live count is updated while the map lock is held"
-)]
-fn note_live(database: &Path, delta: isize) {
-    let key = database.to_string_lossy().into_owned();
-    let mut counts = live_counts()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let count = counts.entry(key).or_insert(0);
-    if delta.is_negative() {
-        *count = count.saturating_sub(delta.unsigned_abs());
-    } else {
-        *count += usize::try_from(delta).unwrap_or(0);
-    }
-}
-
-#[cfg(test)]
-fn live_counts() -> &'static std::sync::Mutex<std::collections::HashMap<String, usize>> {
-    static LIVE: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, usize>>> =
-        std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-    &LIVE
-}
-
-#[cfg(test)]
-pub(super) static BLOCK_OPEN: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+pub(super) use super::store_live::{BLOCK_OPEN, full_reads, live_for};
 
 pub(super) struct ShareStore {
     pub(super) root: std::os::fd::OwnedFd,
+    /// Resolved folder this descriptor was opened on.
+    root_path: std::path::PathBuf,
     pub(super) db: Connection,
     /// Database path. Waiters and writers share this key.
     pub(super) key: String,
@@ -74,9 +44,11 @@ pub(super) struct ShareStore {
     lens: journal::FeedLens,
     /// Folder name. Rows are filtered as this share.
     share: String,
+    /// In-progress uploads, appended on disk. Keyed by actor, path, and id.
+    stages: std::collections::HashMap<String, cas::Pending>,
 }
 
-struct WriteChunk<'a> {
+pub(super) struct WriteChunk<'a> {
     path: &'a str,
     if_absent: bool,
     key: Option<&'a str>,
@@ -84,38 +56,17 @@ struct WriteChunk<'a> {
     offset: u64,
     data: &'a [u8],
     end: bool,
-}
-
-impl WriteChunk<'_> {
-    fn assemble(
-        &self,
-        db: &Connection,
-        upload: Option<&db::Upload<'_>>,
-        limit: u64,
-    ) -> Result<(Vec<u8>, bool), ShareCode> {
-        let (mut bytes, staged_absent) = if self.offset == 0 {
-            (Vec::new(), self.if_absent)
-        } else {
-            match upload.and_then(|upload| upload.staged(db).ok().flatten()) {
-                Some((bytes, absent)) if bytes.len() as u64 == self.offset => (bytes, absent),
-                _ => return Err(ShareCode::Forbidden),
-            }
-        };
-        if bytes.len() as u64 + self.data.len() as u64 > limit {
-            return Err(ShareCode::TooLarge);
-        }
-        bytes.extend_from_slice(self.data);
-        Ok((bytes, staged_absent || self.if_absent))
-    }
+    base_rev: Option<u64>,
 }
 
 impl ShareStore {
     pub(super) fn open(root: &Path, database: &Path) -> Result<Self, String> {
         #[cfg(test)]
-        if BLOCK_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
+        if super::store_live::BLOCK_OPEN.load(std::sync::atomic::Ordering::Relaxed) {
             std::thread::sleep(std::time::Duration::from_millis(250));
         }
         std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
+        let root_path = root.to_path_buf();
         let root = phux_beneath::open_nofollow_absolute(root).map_err(|error| error.to_string())?;
         let _ = phux_beneath::sweep_share_root(root.as_fd());
         let db = db::open(database)?;
@@ -125,9 +76,10 @@ impl ShareStore {
             journal::note_head(&key, head);
         }
         #[cfg(test)]
-        note_live(database, 1);
+        super::store_live::note_live(database, 1);
         let store = Self {
             root,
+            root_path,
             db,
             key,
             actor: String::new(),
@@ -144,6 +96,7 @@ impl ShareStore {
                 .collect(),
             lens: journal::FeedLens::owner(),
             share: String::new(),
+            stages: std::collections::HashMap::new(),
         };
         store.sweep_expired();
         Ok(store)
@@ -171,7 +124,7 @@ impl ShareStore {
 impl Drop for ShareStore {
     fn drop(&mut self) {
         #[cfg(test)]
-        note_live(Path::new(&self.key), -1);
+        super::store_live::note_live(Path::new(&self.key), -1);
     }
 }
 
@@ -185,6 +138,12 @@ impl ShareStore {
         &self.key
     }
 
+    /// Folder the store was opened on. A later command reuses the store only
+    /// when the configured path still resolves to this folder.
+    pub(super) fn root_path(&self) -> &Path {
+        &self.root_path
+    }
+
     /// Credential id recorded on journal rows this store writes.
     pub(super) fn set_actor(&mut self, actor: &str) {
         actor.clone_into(&mut self.actor);
@@ -195,6 +154,8 @@ impl ShareStore {
     }
 
     pub(super) fn perform(&mut self, request: ShareRequest) -> ShareAnswer {
+        self.sweep_expired();
+        self.prune_stages();
         match request {
             ShareRequest::Read { path, offset, max } => self.read(&path, offset, max),
             ShareRequest::Write {
@@ -205,6 +166,7 @@ impl ShareStore {
                 offset,
                 data,
                 end,
+                base_rev,
             } => self.write(&WriteChunk {
                 path: &path,
                 if_absent,
@@ -213,9 +175,38 @@ impl ShareStore {
                 offset,
                 data: &data,
                 end,
+                base_rev,
             }),
+            ShareRequest::Edit {
+                path,
+                old,
+                new,
+                base_rev,
+            } => self.edit(&path, &old, &new, base_rev),
+            ShareRequest::Mv {
+                from,
+                to,
+                from_rev,
+                to_rev,
+            } => self.relocate(&from, &to, from_rev, to_rev),
+            ShareRequest::Grep {
+                prefix,
+                pattern,
+                fixed,
+                context,
+                max_matches,
+                all,
+            } => grep::search(
+                &self.root,
+                &prefix,
+                &pattern,
+                fixed,
+                context,
+                max_matches,
+                all,
+            ),
             ShareRequest::Ls { prefix } => self.ls(&prefix),
-            ShareRequest::Rm { path } => self.remove(&path),
+            ShareRequest::Rm { path, base_rev } => self.remove(&path, base_rev),
             ShareRequest::Restore { path } => self.restore(&path),
             ShareRequest::Changes { after, limit, .. } => self
                 .poll_changes(after, limit)
@@ -260,6 +251,11 @@ impl ShareStore {
                 format!("file limit is {} bytes", self.file_limit),
             );
         }
+        if let Some(answer) = self.read_known(&file, path.as_str(), offset, max) {
+            return answer;
+        }
+        #[cfg(test)]
+        super::store_live::note_full_read();
         let mut all = Vec::new();
         let mut file = file;
         if file.read_to_end(&mut all).is_err() {
@@ -279,6 +275,28 @@ impl ShareStore {
         }
     }
 
+    /// A slice of a file whose stored stamp still matches. `None` when the
+    /// file has to be hashed.
+    fn read_known(&self, file: &File, path: &str, offset: u64, max: usize) -> Option<ShareAnswer> {
+        let stat = stat_fd(file.as_fd()).ok()?;
+        let row = db::identity(&self.db, path).ok().flatten()?;
+        let mtime_ns = stat
+            .mtime
+            .saturating_mul(1_000_000_000)
+            .saturating_add(stat.mtime_nsec);
+        if row.size != stat.size || row.mtime_ns != mtime_ns || row.ino != stat.ino {
+            return None;
+        }
+        let data = read_window(file, offset, max, stat.size).ok()?;
+        Some(ShareAnswer::Read {
+            rev: row.rev,
+            sha256: row.sha256,
+            size: stat.size,
+            offset,
+            data,
+        })
+    }
+
     fn write(&mut self, chunk: &WriteChunk<'_>) -> ShareAnswer {
         let Ok(path) = share_path(chunk.path) else {
             return db::error(ShareCode::InvalidPath);
@@ -292,11 +310,11 @@ impl ShareStore {
         if excluded(&path, &self.excludes) {
             return db::error(ShareCode::Forbidden);
         }
-        let actor = &self.actor;
+        let actor = self.actor.clone();
         let path_text = path.as_str();
         let upload = match chunk.upload_id {
             Some(id) if valid_upload_id(id) => Some(db::Upload {
-                actor,
+                actor: &actor,
                 path: path_text,
                 id,
             }),
@@ -304,10 +322,11 @@ impl ShareStore {
             _ => return db::error(ShareCode::Forbidden),
         };
         if let Some(key) = chunk.key {
-            match db::idempotent(&self.db, actor, path_text, key) {
+            match db::idempotent(&self.db, &actor, path_text, key) {
                 Ok(Some(answer)) => {
                     if let Some(upload) = &upload {
                         let _ = upload.clear(&self.db);
+                        self.discard_stage(path_text, upload.id);
                     }
                     return answer;
                 }
@@ -315,30 +334,30 @@ impl ShareStore {
                 Err(_) => return db::error(ShareCode::Forbidden),
             }
         }
-        let (bytes, absent) = match chunk.assemble(&self.db, upload.as_ref(), self.file_limit) {
-            Ok(assembled) => assembled,
-            Err(ShareCode::TooLarge) => {
-                return db::refusal(
-                    ShareCode::TooLarge,
-                    format!("file limit is {} bytes", self.file_limit),
-                );
+        if chunk.offset == 0 && chunk.end && chunk.data.len() as u64 > self.file_limit {
+            return db::refusal(
+                ShareCode::TooLarge,
+                format!("file limit is {} bytes", self.file_limit),
+            );
+        }
+        if let Some(answer) = self.over_share(path.as_str(), chunk.data.len() as u64, 0) {
+            return answer;
+        }
+        if let Some(answer) = self.over_rate(true, chunk.data.len() as u64) {
+            return answer;
+        }
+        if !(chunk.offset == 0 && chunk.end) {
+            return self.append_chunk(&path, chunk);
+        }
+        let bytes = chunk.data;
+        let absent = chunk.if_absent;
+        if let Some(expected) = chunk.base_rev {
+            let (rev, sha) = self.observed(path.as_str());
+            if rev != expected {
+                return db::stale(rev, sha);
             }
-            Err(code) => return db::error(code),
-        };
-        let staged_here = upload
-            .as_ref()
-            .and_then(|upload| upload.staged_len(&self.db).ok())
-            .unwrap_or(0);
-        if let Some(answer) = self.over_share(path.as_str(), bytes.len() as u64, staged_here) {
-            return answer;
         }
-        if let Some(answer) = self.over_rate(chunk.end, bytes.len() as u64) {
-            return answer;
-        }
-        if !chunk.end {
-            return self.stage_write(upload.as_ref(), &bytes, absent);
-        }
-        let written = match write_file(self.root.as_fd(), path.as_rel(), &bytes, absent) {
+        let written = match write_file(self.root.as_fd(), path.as_rel(), bytes, absent) {
             Ok(written) => written,
             Err(error) => {
                 if let Some(upload) = &upload {
@@ -347,7 +366,7 @@ impl ShareStore {
                 return db::error(map_write(error.kind()));
             }
         };
-        let sha256 = hex::encode(Sha256::digest(&bytes));
+        let sha256 = hex::encode(Sha256::digest(bytes));
         let (mtime_ns, ctime_ns) = super::scan::stamp(self.root.as_fd(), path.as_rel());
         let share_key = self.key.clone();
         let Ok((rev, seq)) = journal::published(
@@ -361,7 +380,7 @@ impl ShareStore {
                 mtime_ns,
                 ctime_ns,
                 ino: written.ino,
-                actor,
+                actor: &actor,
                 upload_id: chunk.upload_id,
             },
         ) else {
@@ -375,30 +394,9 @@ impl ShareStore {
             staged: false,
         };
         if let Some(key) = chunk.key {
-            let _ = db::remember(&self.db, actor, path_text, key, &answer);
+            let _ = db::remember(&self.db, &actor, path_text, key, &answer);
         }
         answer
-    }
-
-    fn stage_write(
-        &self,
-        upload: Option<&db::Upload<'_>>,
-        bytes: &[u8],
-        absent: bool,
-    ) -> ShareAnswer {
-        let Some(upload) = upload else {
-            return db::error(ShareCode::Forbidden);
-        };
-        if upload.save(&self.db, bytes, absent).is_err() {
-            return db::error(ShareCode::Forbidden);
-        }
-        ShareAnswer::Write {
-            rev: 0,
-            sha256: String::new(),
-            size: bytes.len() as u64,
-            seq: db::seq(&self.db).unwrap_or(0),
-            staged: true,
-        }
     }
 
     fn ls(&self, prefix: &str) -> ShareAnswer {
@@ -462,6 +460,23 @@ pub(super) fn share_path(path: &str) -> Result<SharePath, ShareCode> {
     SharePath::parse(path).map_err(|_| ShareCode::InvalidPath)
 }
 
+fn read_window(file: &File, offset: u64, max: usize, size: u64) -> Result<Vec<u8>, ()> {
+    let start = offset.min(size);
+    let len = usize::try_from(size - start).unwrap_or(usize::MAX).min(max);
+    let mut buf = vec![0u8; len];
+    let mut filled = 0usize;
+    while filled < len {
+        let at = start + u64::try_from(filled).unwrap_or(u64::MAX);
+        match read_at(file.as_fd(), at, &mut buf[filled..]) {
+            Ok(0) => return Err(()),
+            Ok(n) => filled += n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(()),
+        }
+    }
+    Ok(buf)
+}
+
 fn open_file(root: &std::os::fd::OwnedFd, path: &SharePath) -> Result<File, ShareCode> {
     let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
     let fd = walk(root.as_fd(), path.as_rel(), flags).map_err(|error| match error.kind() {
@@ -472,7 +487,11 @@ fn open_file(root: &std::os::fd::OwnedFd, path: &SharePath) -> Result<File, Shar
     Ok(File::from(fd))
 }
 
-const fn map_write(kind: phux_beneath::ErrorKind) -> ShareCode {
+pub(super) const fn map_walk(kind: phux_beneath::ErrorKind) -> ShareCode {
+    map_write(kind)
+}
+
+pub(super) const fn map_write(kind: phux_beneath::ErrorKind) -> ShareCode {
     match kind {
         phux_beneath::ErrorKind::NotFound => ShareCode::NotFound,
         phux_beneath::ErrorKind::Invalid => ShareCode::InvalidPath,
@@ -512,11 +531,13 @@ impl ShareStore {
             return Some(db::error(ShareCode::Forbidden));
         };
         let old = db::file_size(&self.db, path).unwrap_or(0);
-        // `used` already includes this upload's staged bytes, and `next_len`
-        // is the whole assembled file, so the stage is subtracted once.
+        let live = self.staged_live_bytes();
+        // `staged_here` is a sqlite stage already inside `used`. Live append
+        // stages are only in memory, so they are added once.
         let next = used
             .saturating_sub(old)
             .saturating_sub(staged_here)
+            .saturating_add(live)
             .saturating_add(next_len);
         (next > self.share_limit).then(|| {
             db::refusal(
@@ -527,6 +548,6 @@ impl ShareStore {
     }
 }
 
-const fn dir_flags() -> libc::c_int {
+pub(super) const fn dir_flags() -> libc::c_int {
     libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC
 }

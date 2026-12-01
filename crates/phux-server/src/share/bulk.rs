@@ -132,6 +132,7 @@ mod tests {
             name: "notes".to_owned(),
             request: ShareRequest::Rm {
                 path: "note".to_owned(),
+                base_rev: None,
             },
         };
         let ls = Command::Share {

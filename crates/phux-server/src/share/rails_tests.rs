@@ -69,6 +69,7 @@ fn write(path: &str, data: &[u8]) -> ShareRequest {
         offset: 0,
         data: data.to_vec(),
         end: true,
+        base_rev: None,
     }
 }
 
@@ -207,6 +208,7 @@ fn rm_moves_a_file_to_trash_and_restore_puts_it_back() {
     ));
     let removed = fix.run(ShareRequest::Rm {
         path: "note".to_owned(),
+        base_rev: None,
     });
     assert!(
         matches!(removed, ShareAnswer::Removed { .. }),
@@ -241,6 +243,7 @@ fn restore_refuses_when_the_path_exists() {
     fix.run(write("note", b"old"));
     fix.run(ShareRequest::Rm {
         path: "note".to_owned(),
+        base_rev: None,
     });
     fix.run(write("note", b"new"));
     let answer = fix.run(ShareRequest::Restore {
@@ -257,6 +260,7 @@ fn a_zero_trash_ttl_drops_the_file_on_the_next_open() {
     fix.run(write("note", b"old"));
     fix.run(ShareRequest::Rm {
         path: "note".to_owned(),
+        base_rev: None,
     });
     let trash = fix.root.join(".phux-share").join("trash");
     assert_eq!(std::fs::read_dir(&trash).unwrap().count(), 1);
@@ -302,6 +306,7 @@ fn a_remove_failure_rolls_the_delete_and_the_sequence_back_together() {
     super::db::fail_remove(true);
     let failed = fix.run(ShareRequest::Rm {
         path: "note".to_owned(),
+        base_rev: None,
     });
     super::db::fail_remove(false);
     assert_eq!(code(&failed), Some(ShareCode::Forbidden));
@@ -345,6 +350,7 @@ fn an_expired_stage_frees_its_quota() {
         offset: 0,
         data: b"123456".to_vec(),
         end: false,
+        base_rev: None,
     });
     assert!(
         matches!(staged, ShareAnswer::Write { staged: true, .. }),
@@ -352,11 +358,7 @@ fn an_expired_stage_frees_its_quota() {
     );
     let blocked = fix.run(write("other", b"123456"));
     assert_eq!(code(&blocked), Some(ShareCode::TooLarge), "{blocked:?}");
-    let db = fix.state.join("share").join("notes.db");
-    let conn = rusqlite::Connection::open(&db).unwrap();
-    conn.execute("UPDATE staged_uploads SET created = ?1", [0_i64])
-        .unwrap();
-    drop(conn);
+    super::backdate_parked_stages(&fix.state, "notes");
     let freed = fix.run(write("other", b"123456"));
     assert!(
         matches!(freed, ShareAnswer::Write { staged: false, .. }),
@@ -377,6 +379,7 @@ fn one_actor_cannot_hold_more_than_eight_live_stages() {
             offset: 0,
             data: b"x".to_vec(),
             end: false,
+            base_rev: None,
         });
         assert!(
             matches!(staged, ShareAnswer::Write { staged: true, .. }),
@@ -391,6 +394,7 @@ fn one_actor_cannot_hold_more_than_eight_live_stages() {
         offset: 0,
         data: b"x".to_vec(),
         end: false,
+        base_rev: None,
     });
     assert_eq!(code(&ninth), Some(ShareCode::Forbidden), "{ninth:?}");
     let other = handle(
@@ -405,6 +409,7 @@ fn one_actor_cannot_hold_more_than_eight_live_stages() {
             offset: 0,
             data: b"y".to_vec(),
             end: false,
+            base_rev: None,
         },
         "someone-else",
     );
@@ -431,6 +436,7 @@ fn continuing_a_stage_does_not_count_those_bytes_twice() {
         offset: 0,
         data: b"123456".to_vec(),
         end: false,
+        base_rev: None,
     });
     assert!(
         matches!(staged, ShareAnswer::Write { staged: true, .. }),
@@ -444,6 +450,7 @@ fn continuing_a_stage_does_not_count_those_bytes_twice() {
         offset: 6,
         data: b"7890".to_vec(),
         end: true,
+        base_rev: None,
     });
     assert!(
         matches!(

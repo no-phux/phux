@@ -106,15 +106,6 @@ fn now_secs() -> i64 {
     .unwrap_or(i64::MAX)
 }
 
-fn stage_count(conn: &Connection, actor: &str) -> Result<i64, String> {
-    conn.query_row(
-        "SELECT COUNT(*) FROM staged_uploads WHERE actor = ?1",
-        [actor],
-        |row| row.get(0),
-    )
-    .map_err(|error| error.to_string())
-}
-
 pub(super) fn seq(conn: &Connection) -> Result<u64, String> {
     let value: i64 = conn
         .query_row("SELECT seq FROM meta", [], |row| row.get(0))
@@ -130,6 +121,32 @@ pub(super) fn bump(conn: &Connection) -> Result<u64, String> {
 
 pub(super) struct Row {
     pub rev: u64,
+}
+
+pub(super) struct Identity {
+    pub rev: u64,
+    pub sha256: String,
+    pub size: u64,
+    pub mtime_ns: i64,
+    pub ino: u64,
+}
+
+pub(super) fn identity(conn: &Connection, path: &str) -> Result<Option<Identity>, String> {
+    conn.query_row(
+        "SELECT rev, sha256, size, mtime_ns, ino FROM files WHERE path = ?1",
+        [path],
+        |row| {
+            Ok(Identity {
+                rev: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+                sha256: row.get(1)?,
+                size: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+                mtime_ns: row.get(3)?,
+                ino: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
+            })
+        },
+    )
+    .optional()
+    .map_err(|error| error.to_string())
 }
 
 pub(super) fn file(conn: &Connection, path: &str) -> Result<Option<Row>, String> {
@@ -230,53 +247,6 @@ pub(super) struct Upload<'a> {
 }
 
 impl Upload<'_> {
-    pub(super) fn staged(&self, conn: &Connection) -> Result<Option<(Vec<u8>, bool)>, String> {
-        conn.query_row(
-            "SELECT bytes, if_absent FROM staged_uploads
-             WHERE actor = ?1 AND path = ?2 AND id = ?3",
-            params![self.actor, self.path, self.id],
-            |row| Ok((row.get(0)?, row.get::<_, i64>(1)? != 0)),
-        )
-        .optional()
-        .map_err(|error| error.to_string())
-    }
-
-    pub(super) fn staged_len(&self, conn: &Connection) -> Result<u64, String> {
-        Ok(self
-            .staged(conn)?
-            .map_or(0, |(bytes, _)| bytes.len() as u64))
-    }
-
-    pub(super) fn save(
-        &self,
-        conn: &Connection,
-        bytes: &[u8],
-        if_absent: bool,
-    ) -> Result<(), String> {
-        let now = now_secs();
-        prune_stages(conn, now)?;
-        let continuing = self.staged(conn)?.is_some();
-        if !continuing && stage_count(conn, self.actor)? >= MAX_LIVE_STAGES_PER_ACTOR {
-            return Err("too many staged uploads".to_owned());
-        }
-        conn.execute(
-            "INSERT INTO staged_uploads (actor, path, id, bytes, if_absent, created)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT(actor, path, id) DO UPDATE SET bytes = excluded.bytes,
-                                                       if_absent = excluded.if_absent",
-            params![
-                self.actor,
-                self.path,
-                self.id,
-                bytes,
-                i64::from(if_absent),
-                now
-            ],
-        )
-        .map(|_rows| ())
-        .map_err(|error| error.to_string())
-    }
-
     pub(super) fn clear(&self, conn: &Connection) -> Result<(), String> {
         conn.execute(
             "DELETE FROM staged_uploads WHERE actor = ?1 AND path = ?2 AND id = ?3",
@@ -288,7 +258,12 @@ impl Upload<'_> {
 }
 
 pub(super) const fn error(code: ShareCode) -> ShareAnswer {
-    ShareAnswer::Error { code, detail: None }
+    ShareAnswer::Error {
+        code,
+        detail: None,
+        current_rev: None,
+        current_sha: None,
+    }
 }
 
 pub(super) fn bytes_used(conn: &Connection) -> Result<u64, String> {
@@ -327,6 +302,8 @@ pub(super) fn refusal(code: ShareCode, detail: impl Into<String>) -> ShareAnswer
     ShareAnswer::Error {
         code,
         detail: Some(detail.into()),
+        current_rev: None,
+        current_sha: None,
     }
 }
 
@@ -462,4 +439,13 @@ pub(super) fn delete_trash(conn: &Connection, seq: u64) -> Result<(), String> {
     )
     .map(|_rows| ())
     .map_err(|error| error.to_string())
+}
+
+pub(super) fn stale(rev: u64, sha: impl Into<String>) -> ShareAnswer {
+    ShareAnswer::Error {
+        code: ShareCode::StaleRevision,
+        detail: None,
+        current_rev: Some(rev),
+        current_sha: Some(sha.into()),
+    }
 }

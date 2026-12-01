@@ -59,9 +59,17 @@ pub fn with_share_io<T>(body: impl FnOnce() -> T) -> T {
 }
 
 /// A temporary `write_file` has created and not yet renamed or unlinked.
+#[derive(Debug)]
 pub(super) struct InFlight {
     ino: u64,
     key: String,
+}
+
+impl InFlight {
+    /// Directory inode this temporary is held under.
+    pub(super) const fn directory_ino(&self) -> u64 {
+        self.ino
+    }
 }
 
 impl Drop for InFlight {

@@ -14,13 +14,15 @@ use phux_protocol::share::path::RelPath;
 
 use crate::error::Error;
 
-/// `st_size`, `st_mtime` seconds, and `st_ino` of a file just published.
+/// `st_size`, modification time, and `st_ino` of a file just published.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Written {
     /// Byte length.
     pub size: u64,
     /// Modification time, in seconds since the Unix epoch.
     pub mtime: i64,
+    /// Fractional modification time, in nanoseconds.
+    pub mtime_nsec: i64,
     /// Inode number.
     pub ino: u64,
 }
@@ -84,7 +86,7 @@ fn write_locked(
     bytes: &[u8],
     if_absent: bool,
 ) -> Result<Written, Error> {
-    let (parent, name) = parent_of(root, rel)?;
+    let (parent, name) = parent_of(root, rel, true)?;
     sweep::sweep_parent(&parent);
     let replace_mode = if let Some(stat) = existing(&parent, &name, rel.as_str())? {
         if if_absent {
@@ -133,7 +135,7 @@ pub(crate) fn stage_without_publish(
     bytes: &[u8],
 ) -> Result<String, Error> {
     with_share_io(|| {
-        let (parent, _) = parent_of(root, rel)?;
+        let (parent, _) = parent_of(root, rel, true)?;
         let temp = temp_name();
         let file = create_exclusive(&parent, &temp, rel.as_str())?;
         write_synced(&file, bytes, rel.as_str())?;
@@ -143,7 +145,11 @@ pub(crate) fn stage_without_publish(
     })
 }
 
-fn parent_of(root: BorrowedFd<'_>, rel: &RelPath) -> Result<(OwnedFd, String), Error> {
+pub(super) fn parent_of(
+    root: BorrowedFd<'_>,
+    rel: &RelPath,
+    create: bool,
+) -> Result<(OwnedFd, String), Error> {
     let mut dir = root
         .try_clone_to_owned()
         .map_err(|error| Error::io(rel.as_str(), error))?;
@@ -155,9 +161,88 @@ fn parent_of(root: BorrowedFd<'_>, rel: &RelPath) -> Result<(OwnedFd, String), E
         ));
     };
     for component in dirs {
-        dir = ensure_dir(&dir, component, rel.as_str())?;
+        dir = if create {
+            ensure_dir(&dir, component, rel.as_str())?
+        } else {
+            open_existing_dir(&dir, component, rel.as_str())?
+        };
     }
     Ok((dir, (*name).to_owned()))
+}
+
+fn open_existing_dir(parent: &OwnedFd, name: &str, path: &str) -> Result<OwnedFd, Error> {
+    let c_name = c_name(name, path)?;
+    openat(parent, &c_name, DIR_FLAGS)
+        .map_err(|error| classify_missing(parent, &c_name, path, error))
+}
+
+/// The parent directory of `rel`, which must already exist, and the last component.
+///
+/// # Errors
+///
+/// [`Error::NotFound`] when a parent component is missing, [`Error::Symlink`]
+/// when one is a link, and [`Error::Io`] otherwise.
+pub fn open_parent(root: BorrowedFd<'_>, rel: &RelPath) -> Result<(OwnedFd, String), Error> {
+    parent_of(root, rel, false)
+}
+
+/// The parent directory of `rel`, creating missing directories, and the last component.
+///
+/// # Errors
+///
+/// The same as [`open_parent`], or [`Error::Io`] when a directory cannot be created.
+pub fn ensure_parent(root: BorrowedFd<'_>, rel: &RelPath) -> Result<(OwnedFd, String), Error> {
+    parent_of(root, rel, true)
+}
+
+/// `renameat` from one directory descriptor to another. Neither final
+/// component is followed.
+///
+/// # Errors
+///
+/// [`Error::Io`] when the rename fails. [`Error::Exists`] is not produced:
+/// an existing destination is replaced.
+pub fn rename_at(
+    from_dir: BorrowedFd<'_>,
+    from: &str,
+    to_dir: BorrowedFd<'_>,
+    to: &str,
+    path: &str,
+) -> Result<(), Error> {
+    let from_c = c_name(from, path)?;
+    let to_c = c_name(to, path)?;
+    // SAFETY: both names are NUL-terminated and both descriptors are open
+    // directories. `renameat` does not follow a final symlink.
+    let rc = unsafe {
+        libc::renameat(
+            from_dir.as_raw_fd(),
+            from_c.as_ptr(),
+            to_dir.as_raw_fd(),
+            to_c.as_ptr(),
+        )
+    };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(Error::io(path, io::Error::last_os_error()))
+    }
+}
+
+/// Remove the name `name` from `dir`. A symlink is removed, not followed.
+///
+/// # Errors
+///
+/// [`Error::Io`] when `unlinkat` fails, including when `name` is a directory.
+pub fn unlink_name(dir: BorrowedFd<'_>, name: &str) -> Result<(), Error> {
+    let c_name = c_name(name, name)?;
+    // SAFETY: `c_name` is NUL-terminated and `dir` is an open directory.
+    // The flag is zero, so a symlink is removed and not followed.
+    let rc = unsafe { libc::unlinkat(dir.as_raw_fd(), c_name.as_ptr(), 0) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(Error::io(name, io::Error::last_os_error()))
+    }
 }
 
 fn ensure_dir(parent: &OwnedFd, name: &str, path: &str) -> Result<OwnedFd, Error> {
@@ -192,7 +277,11 @@ fn classify_missing(parent: &OwnedFd, name: &CString, path: &str, error: io::Err
     }
 }
 
-fn existing(parent: &OwnedFd, name: &str, path: &str) -> Result<Option<libc::stat>, Error> {
+pub(super) fn existing(
+    parent: &OwnedFd,
+    name: &str,
+    path: &str,
+) -> Result<Option<libc::stat>, Error> {
     let c_name = c_name(name, path)?;
     match lstat_at(parent, &c_name) {
         Ok(stat) => Ok(Some(stat)),
@@ -201,7 +290,7 @@ fn existing(parent: &OwnedFd, name: &str, path: &str) -> Result<Option<libc::sta
     }
 }
 
-fn refuse_destination(stat: &libc::stat, path: &str) -> Result<(), Error> {
+pub(super) fn refuse_destination(stat: &libc::stat, path: &str) -> Result<(), Error> {
     let kind = stat.st_mode & libc::S_IFMT;
     if kind == libc::S_IFLNK {
         return Err(Error::symlink(path));
@@ -215,7 +304,7 @@ fn refuse_destination(stat: &libc::stat, path: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn create_exclusive(parent: &OwnedFd, name: &str, path: &str) -> Result<OwnedFd, Error> {
+pub(super) fn create_exclusive(parent: &OwnedFd, name: &str, path: &str) -> Result<OwnedFd, Error> {
     let c_name = c_name(name, path)?;
     let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     // SAFETY: `c_name` is NUL-terminated, `parent` is an open directory, and
@@ -255,7 +344,7 @@ fn write_synced(fd: &OwnedFd, bytes: &[u8], path: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn publish(
+pub(super) fn publish(
     parent: &OwnedFd,
     temp: &str,
     dest: &str,
@@ -332,7 +421,7 @@ fn rename_exclusive(parent: &OwnedFd, from: &CString, to: &CString) -> libc::c_i
     }
 }
 
-fn fsync_dir(dir: &OwnedFd, path: &str) -> Result<(), Error> {
+pub(super) fn fsync_dir(dir: &OwnedFd, path: &str) -> Result<(), Error> {
     #[cfg(test)]
     if FAIL_DIR_FSYNC.get() {
         return Err(Error::io(path, io::Error::other("directory fsync failed")));
@@ -346,7 +435,7 @@ fn fsync_dir(dir: &OwnedFd, path: &str) -> Result<(), Error> {
     }
 }
 
-fn unlink_at(dir: &OwnedFd, name: &str) -> io::Result<()> {
+pub(super) fn unlink_at(dir: &OwnedFd, name: &str) -> io::Result<()> {
     let Ok(c_name) = CString::new(name) else {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "NUL in name"));
     };
@@ -359,12 +448,12 @@ fn unlink_at(dir: &OwnedFd, name: &str) -> io::Result<()> {
     }
 }
 
-fn temp_name() -> String {
+pub(super) fn temp_name() -> String {
     let n = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     format!(".phux-tmp-{}-{n}", std::process::id())
 }
 
-fn nlink(stat: &libc::stat) -> u64 {
+pub(super) fn nlink(stat: &libc::stat) -> u64 {
     // `nlink_t` is `u64` here and `u32` on macOS and some aarch64 ABIs.
     #[allow(
         clippy::useless_conversion,
@@ -375,10 +464,11 @@ fn nlink(stat: &libc::stat) -> u64 {
     }
 }
 
-fn written_from(stat: &libc::stat) -> Written {
+pub(super) fn written_from(stat: &libc::stat) -> Written {
     Written {
         size: u64::try_from(stat.st_size).unwrap_or(0),
         mtime: stat.st_mtime,
-        ino: stat.st_ino,
+        mtime_nsec: super::mtime_nsec(stat),
+        ino: super::ino_of(stat),
     }
 }

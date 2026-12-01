@@ -5,6 +5,8 @@ const B: &str = "bbac836e51c542468dcf907cbc7919cb";
 const FORBIDDEN: ShareAnswer = ShareAnswer::Error {
     code: ShareCode::Forbidden,
     detail: None,
+    current_rev: None,
+    current_sha: None,
 };
 
 struct Shares {
@@ -42,6 +44,7 @@ fn chunk(path: &str, id: Option<&str>, offset: u64, data: &[u8], end: bool) -> S
         if_absent: false,
         idempotency_key: None,
         upload_id: id.map(str::to_owned),
+        base_rev: None,
         offset,
         data: data.to_vec(),
         end,
@@ -124,6 +127,7 @@ fn a_failed_publish_and_a_remove_do_not_clear_other_stages() {
         "",
         ShareRequest::Rm {
             path: "note".to_owned(),
+            base_rev: None,
         },
     );
     assert!(matches!(removed, ShareAnswer::Removed { .. }));

@@ -66,7 +66,10 @@ fn the_guard_and_the_store_share_one_owner_key() {
             &entries,
             &state,
             "notes",
-            ShareRequest::Rm { path },
+            ShareRequest::Rm {
+                path,
+                base_rev: None,
+            },
             "",
         ));
         assert!(
@@ -79,6 +82,7 @@ fn the_guard_and_the_store_share_one_owner_key() {
         name: "notes".to_owned(),
         request: ShareRequest::Rm {
             path: "n0".to_owned(),
+            base_rev: None,
         },
     };
     assert!(
@@ -98,6 +102,7 @@ fn owner_connections_hold_the_twenty_first_removal() {
         name: "notes".to_owned(),
         request: ShareRequest::Rm {
             path: "note".to_owned(),
+            base_rev: None,
         },
     };
     for _ in 0..20 {
