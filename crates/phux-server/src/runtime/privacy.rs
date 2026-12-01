@@ -323,7 +323,10 @@ mod tests {
             bounded(stuck, Duration::from_millis(50)).await,
             Err("the privacy check did not answer in time")
         );
-        assert!(started.elapsed() < Duration::from_millis(300), "waited on the probe");
+        assert!(
+            started.elapsed() < Duration::from_millis(300),
+            "waited on the probe"
+        );
         assert_eq!(
             bounded(quick, Duration::from_secs(1)).await,
             Err("an earlier privacy check is still running; retry later")
