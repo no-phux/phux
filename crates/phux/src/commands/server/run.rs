@@ -381,11 +381,12 @@ fn with_config_reload(
     // rings the doorbell, which starts the new uplink without a restart.
     let server = server
         .uplinks(uplinks)
-        .share_config(|| {
-            // `config.share` is the whole `[share]` table, including `enabled`.
-            config_loader::load()
-                .map(|config| (config.share, config.satellites))
-                .map_err(|err| err.to_string())
+        .share_config({
+            let cache = std::sync::Mutex::new(ShareViewCache::default());
+            move || {
+                let path = config_loader::config_path();
+                read_share_config(&cache, &path)
+            }
         })
         .uplink_reload(phux_server::uplink::UplinkSource::new(|| {
             config_loader::load()
@@ -399,6 +400,89 @@ fn with_config_reload(
             .map(|config| (config.mirrors, config.producers))
             .map_err(|err| err.to_string())
     }))
+}
+
+/// The share view, re-read only when the config file's stamp changes.
+#[derive(Debug)]
+struct ShareViewCache<T> {
+    stamp: Option<u128>,
+    value: Option<T>,
+}
+
+impl<T> Default for ShareViewCache<T> {
+    fn default() -> Self {
+        Self {
+            stamp: None,
+            value: None,
+        }
+    }
+}
+
+impl<T: Clone> ShareViewCache<T> {
+    fn get(&mut self, stamp: u128, load: impl FnOnce() -> T) -> T {
+        if self.stamp == Some(stamp)
+            && let Some(value) = &self.value
+        {
+            return value.clone();
+        }
+        let value = load();
+        self.stamp = Some(stamp);
+        self.value = Some(value.clone());
+        value
+    }
+}
+
+type ShareConfigRead = Result<
+    (
+        phux_config::ShareCfg,
+        Vec<phux_config::SatelliteConfigEntry>,
+    ),
+    String,
+>;
+
+/// The `[share]` table the server re-reads. A new stamp loads again; the
+/// same stamp returns the cached table.
+fn read_share_config(
+    cache: &std::sync::Mutex<ShareViewCache<ShareConfigRead>>,
+    path: &Path,
+) -> ShareConfigRead {
+    let stamp = config_stamp(path);
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    cache.get(stamp, || {
+        config_loader::load_from(path)
+            .map(|config| (config.share, config.satellites))
+            .map_err(|err| err.to_string())
+    })
+}
+
+fn config_stamp(path: &Path) -> u128 {
+    let files = phux_config::loaded_config_files(path).unwrap_or_else(|_| vec![path.to_path_buf()]);
+    files.iter().fold(0, |stamp, file| {
+        stamp.wrapping_mul(0x1000_0000_01b3) ^ file_stamp(file)
+    })
+}
+
+fn file_stamp(path: &Path) -> u128 {
+    let Ok(meta) = std::fs::metadata(path) else {
+        return 0;
+    };
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |time| time.as_nanos());
+    // A same-length edit inside one mtime tick must still move the stamp.
+    let bytes = std::fs::read(path).unwrap_or_default();
+    let mut content = 0u128;
+    for (index, byte) in bytes.iter().enumerate() {
+        content = content
+            .wrapping_mul(0x0000_0100_0000_01b3)
+            .wrapping_add(u128::from(*byte))
+            .wrapping_add(index as u128);
+    }
+    modified ^ u128::from(meta.len()) ^ content
 }
 
 /// Resolve on SIGINT or SIGTERM. Both cancel the runtime's root token, the
@@ -447,4 +531,56 @@ pub(super) fn open_server_log(path: &Path) -> std::io::Result<std::fs::File> {
         options.mode(0o600);
     }
     options.open(path)
+}
+
+#[cfg(test)]
+#[path = "run_share.rs"]
+mod share_config_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::ShareViewCache;
+
+    #[test]
+    fn the_same_config_stamp_does_not_parse_again() {
+        let mut cache = ShareViewCache::default();
+        let mut loads = 0;
+        assert_eq!(
+            cache.get(7, || {
+                loads += 1;
+                1
+            }),
+            1
+        );
+        assert_eq!(
+            cache.get(7, || {
+                loads += 1;
+                2
+            }),
+            1
+        );
+        assert_eq!(loads, 1);
+        assert_eq!(
+            cache.get(8, || {
+                loads += 1;
+                3
+            }),
+            3
+        );
+        assert_eq!(loads, 2);
+    }
+
+    #[test]
+    fn config_stamp_changes_when_an_extends_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("base.toml");
+        let root = dir.path().join("config.toml");
+        std::fs::write(&base, "history-limit = 1\n").unwrap();
+        std::fs::write(&root, "extends = [\"base.toml\"]\n").unwrap();
+        let first = super::config_stamp(&root);
+        std::fs::write(&base, "history-limit = 12\n").unwrap();
+        let second = super::config_stamp(&root);
+        assert_ne!(first, second, "the extends file is part of the stamp");
+        assert_eq!(second, super::config_stamp(&root));
+    }
 }

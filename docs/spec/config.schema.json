@@ -2130,7 +2130,7 @@
     },
     "UplinkConfigEntry": {
       "additionalProperties": false,
-      "description": "A hub this server dials out to and serves as a satellite, written by\n`phux host join`.",
+      "description": "A hub this server dials out to and serves as a satellite, written by\n`phux host join`.\n\n`mail-only = true` is the v0.114 spelling. It still loads as\n[`UplinkLink::MailOnly`]. Combining it with `link = \"full\"` is refused.",
       "properties": {
         "ca-fingerprint": {
           "description": "`sha256:` fingerprint of the hub's workload CA: the only trust the\nuplink extends to the hub's certificate.",
@@ -2160,6 +2160,10 @@
             }
           ],
           "description": "`full` dials the hub. `mail-only` and `share-only` do not, so the hub\nreaches no terminal here. Absent means `full`."
+        },
+        "mail-only": {
+          "description": "v0.114 spelling of a mail-only uplink. `true` loads as `link = \"mail-only\"` and cannot be combined with another link.",
+          "type": "boolean"
         },
         "name": {
           "description": "The satellite name the hub enrolled this server as: its\n`ResourceId::Satellite.host` on the hub.",

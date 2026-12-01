@@ -72,7 +72,13 @@ fn validate_plugins(config: &crate::Config, path: &Path) -> Result<(), String> {
 fn validate_config(text: &str, path: &Path) -> Result<crate::Config, String> {
     let config = crate::parse_with_defaults(text, path).map_err(|err| err.to_string())?;
     let report = crate::check::check(text, path).map_err(|err| err.to_string())?;
-    if let Some(finding) = report.findings.first() {
+    // A deprecation warning, such as a legacy `[[share]]` array, still loads.
+    // Only an error stops the switch.
+    if let Some(finding) = report
+        .findings
+        .iter()
+        .find(|finding| finding.severity == crate::Severity::Error)
+    {
         return Err(format!(
             "{}: {}: {}",
             finding.origin(),

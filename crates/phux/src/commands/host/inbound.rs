@@ -42,6 +42,7 @@ use super::hub::{HubReload, add_hub_reload, reload_local_hub};
 /// The `config.toml` key the uplink registry owns.
 const UPLINK_KEY: &str = "uplink";
 
+mod flags;
 mod ticket;
 pub(crate) use ticket::TicketMode;
 
@@ -321,6 +322,17 @@ pub(super) fn run_join(code: &str, mail_only: bool, share_only: bool, json: bool
             return json_err::emit(json, &err, 2);
         }
     };
+    let requested = match flags::requested_link(code.link, mail_only, share_only) {
+        Ok(link) => link,
+        Err(message) => {
+            let err = CliError::new(
+                codes::USAGE_ERROR,
+                message,
+                "pass flags that match the code",
+            );
+            return json_err::emit(json, &err, 2);
+        }
+    };
     let dir = phux_config::instance::state_dir().join("uplinks");
     let joined = match super::super::cli_runtime() {
         Ok(rt) => rt.block_on(phux_server::uplink::join(&code, &dir)),
@@ -338,27 +350,6 @@ pub(super) fn run_join(code: &str, mail_only: bool, share_only: bool, json: bool
             return json_err::emit(json, &err, 1);
         }
     };
-    let requested = match (mail_only, share_only) {
-        (true, true) => {
-            let err = CliError::new(
-                codes::USAGE_ERROR,
-                "--mail-only and --share-only are different joins",
-                "pass one of them",
-            );
-            return json_err::emit(json, &err, 2);
-        }
-        (true, false) => UplinkLink::MailOnly,
-        (false, true) => UplinkLink::ShareOnly,
-        (false, false) => code.link,
-    };
-    if code.link != UplinkLink::Full && code.link != requested {
-        let err = CliError::new(
-            codes::USAGE_ERROR,
-            format!("this code is a {} join", code.link.as_str()),
-            format!("run `phux host join --{}`", code.link.as_str()),
-        );
-        return json_err::emit(json, &err, 2);
-    }
     joined.entry.link = requested;
     if let Err(err) = record_uplink(&joined, &dir) {
         return json_err::emit(json, &unrecorded_uplink(&joined, &err), 1);
@@ -456,8 +447,14 @@ fn fill_uplink(table: &mut Table, entry: &phux_config::UplinkConfigEntry) {
     );
     table.insert("client-key", value(entry.client_key.display().to_string()));
     table.insert("enabled", value(entry.enabled));
+    // A v0.114 `mail-only = true` left in place fights a new `link`.
+    table.remove("mail-only");
     if entry.link.is_full() {
         table.remove("link");
+    } else if entry.link == phux_config::UplinkLink::MailOnly {
+        // One release still writes the v0.114 key, so a rollback loads it.
+        table.remove("link");
+        table.insert("mail-only", value(true));
     } else {
         table.insert("link", value(entry.link.as_str()));
     }

@@ -30,12 +30,6 @@ pub(super) fn answer(
     if !door.view().enabled {
         return reply(&Response::bad("unavailable"));
     }
-    // TODO(#3146): `journal::collect` has no scope filter and returns every
-    // actor_credential. Pass its rows to `feed::filter_changes` instead of
-    // the empty list. An empty list changes no reply.
-    if !super::feed::retained(registry, principal, door).is_empty() {
-        return reply(&Response::bad("not_yet_available"));
-    }
     let response = match request.op.as_str() {
         "ping" => ping(registry, principal, &door.view()),
         "ls" => ls(registry, principal, &door.view()),
@@ -46,8 +40,13 @@ pub(super) fn answer(
         // TODO(S05): edit is a mutation; grep is a read.
         "edit" => pending(registry, principal, door, &request, true, "S05"),
         "grep" => pending(registry, principal, door, &request, false, "S05"),
-        // TODO(S06): changes.
-        "changes" => pending(registry, principal, door, &request, false, "S06"),
+        // TODO(S06/#3146): Filter the journal query before collecting rows.
+        "changes" => super::feed::changes(
+            registry,
+            principal,
+            door,
+            pending(registry, principal, door, &request, false, "S06"),
+        ),
         _ => Response::bad("bad request"),
     };
     reply(&response)
@@ -174,7 +173,7 @@ struct Listed {
 }
 
 #[derive(Debug, Serialize)]
-struct Response {
+pub(super) struct Response {
     ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     op: Option<&'static str>,
@@ -183,7 +182,7 @@ struct Response {
     #[serde(skip_serializing_if = "Option::is_none")]
     committed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<&'static str>,
+    pub(super) error: Option<&'static str>,
 }
 
 impl Response {
@@ -197,7 +196,7 @@ impl Response {
         }
     }
 
-    const fn bad(error: &'static str) -> Self {
+    pub(super) const fn bad(error: &'static str) -> Self {
         Self {
             ok: false,
             op: None,

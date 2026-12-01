@@ -1,6 +1,6 @@
 use phux_config::JoinedAccess;
 
-use super::ops::answer;
+use super::ops::{Response, answer};
 use super::*;
 
 fn folder(name: &str, joined: JoinedAccess, exclude: &[&str]) -> phux_config::ShareEntry {
@@ -102,6 +102,106 @@ fn a_revocation_under_the_share_lock_refuses_the_commit() {
         *door.inner.commits.lock().unwrap(),
         1,
         "a refused re-check does not commit"
+    );
+}
+
+#[test]
+fn an_unmarked_satellite_does_not_get_share_until_patrick_says_so() {
+    assert!(!access::legacy_unmarked_satellite_gets_share());
+    let folders = vec![folder("notes", JoinedAccess::Rw, &[])];
+    let satellites = vec![phux_config::SatelliteConfigEntry {
+        name: "box".to_owned(),
+        endpoint: "ssh://box".to_owned(),
+        enabled: true,
+        token_file: None,
+        cert_fingerprint: None,
+        client_cert: None,
+        client_key: None,
+        color: None,
+        link: None,
+    }];
+    let view = ShareView::from_config(
+        &phux_config::ShareCfg {
+            entries: folders,
+            ..phux_config::ShareCfg::default()
+        },
+        &satellites,
+    );
+    assert!(
+        view.full
+            .as_ref()
+            .is_some_and(|names| !names.contains("box")),
+        "an unmarked satellite gets no share while the legacy rule is false"
+    );
+}
+
+#[test]
+fn a_rejected_certificate_does_not_read_the_view() {
+    let class = access::LeafClass::Reject;
+    let principal = access::view_after_class(class, || panic!("the view was read"));
+    assert!(principal.is_err());
+}
+
+#[test]
+fn disabled_share_refuses_recognized_certificates() {
+    let view = || ShareView {
+        enabled: false,
+        folders: Vec::new(),
+        full: Some(BTreeSet::from(["box".to_owned()])),
+    };
+    for class in [
+        access::LeafClass::Share {
+            id: "share".to_owned(),
+        },
+        access::LeafClass::Satellite {
+            id: "satellite".to_owned(),
+            name: "box".to_owned(),
+        },
+    ] {
+        assert_eq!(
+            access::view_after_class(class, view),
+            Err("share is disabled")
+        );
+    }
+}
+
+#[test]
+fn one_principal_cannot_take_every_feed_slot() {
+    let door = ShareDoor::default();
+    for _ in 0..feed::PER_PRINCIPAL_FEED_WAITERS {
+        assert!(door.acquire_feed("me"));
+    }
+    assert!(!door.acquire_feed("me"));
+    assert!(door.acquire_feed("other"));
+}
+
+#[test]
+fn a_revoked_grant_is_refused_on_the_feed_read() {
+    let pending = Response::bad("not_yet_available");
+    let refused = feed::gate_feed(pending, false);
+    assert_eq!(refused.error, Some("unauthorized"));
+}
+
+#[test]
+fn exclude_matches_without_case() {
+    let folders = vec![folder("notes", JoinedAccess::Rw, &["Box"])];
+    let grants = implicit_grants("box", &folders);
+    assert!(grants.is_empty(), "Box excludes box");
+}
+
+#[test]
+fn a_mixed_case_exclude_hides_secret_and_secret() {
+    let folders = vec![folder("notes", JoinedAccess::Rw, &["Secret"])];
+    for (machine, path) in [("secret", "x"), ("SECRET", "y")] {
+        let grants = implicit_grants(machine, &folders);
+        assert!(
+            !access::allows(&grants, "notes", path, false),
+            "exclude Secret hides {machine}/{path}"
+        );
+    }
+    assert!(
+        access::allows(&implicit_grants("other", &folders), "notes", "x", false),
+        "a machine that is not excluded still sees the share"
     );
 }
 

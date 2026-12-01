@@ -317,6 +317,10 @@ pub(super) fn tracked(conn: &Connection) -> Result<HashMap<String, Tracked>, Str
 #[cfg(test)]
 pub(super) static BLOCK_READ: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+/// Set when a blocked feed read begins, after the store is already open.
+#[cfg(test)]
+pub(super) static READ_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 pub(super) fn poll_read(
     conn: &mut Connection,
@@ -327,6 +331,10 @@ pub(super) fn poll_read(
 ) -> Result<ShareAnswer, String> {
     #[cfg(test)]
     if BLOCK_READ.load(Ordering::Relaxed) {
+        // The runtime test waits for this, then checks that it could run
+        // during the sleep. A read on the runtime thread sleeps before that
+        // waiter is polled.
+        READ_STARTED.store(true, Ordering::Relaxed);
         std::thread::sleep(Duration::from_millis(250));
     }
     let tx = conn
