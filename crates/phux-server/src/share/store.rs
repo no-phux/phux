@@ -50,6 +50,8 @@ fn open_counts() -> &'static std::sync::Mutex<std::collections::HashMap<String, 
 
 pub(super) struct ShareStore {
     root: std::os::fd::OwnedFd,
+    /// Resolved folder this descriptor was opened on.
+    root_path: std::path::PathBuf,
     db: Connection,
     /// Database path. Waiters and writers share this key.
     key: String,
@@ -93,6 +95,7 @@ impl WriteChunk<'_> {
 impl ShareStore {
     pub(super) fn open(root: &Path, database: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
+        let root_path = root.to_path_buf();
         let root = phux_beneath::open_nofollow_absolute(root).map_err(|error| error.to_string())?;
         let db = db::open(database)?;
         journal::migrate(&db)?;
@@ -104,6 +107,7 @@ impl ShareStore {
         note_open(database);
         Ok(Self {
             root,
+            root_path,
             db,
             key,
             actor: String::new(),
@@ -114,6 +118,12 @@ impl ShareStore {
     /// Database path this store waits and wakes on.
     pub(super) fn key(&self) -> &str {
         &self.key
+    }
+
+    /// Folder the store was opened on. A later command reuses the store only
+    /// when the configured path still resolves to this folder.
+    pub(super) fn root_path(&self) -> &Path {
+        &self.root_path
     }
 
     /// Credential id recorded on journal rows this store writes.

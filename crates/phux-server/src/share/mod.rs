@@ -53,7 +53,10 @@ pub fn handle(
         }
     };
     store.set_actor(actor);
-    json(&store.perform(request))
+    store.set_lens(journal::FeedLens::owner());
+    let answer = store.perform(request);
+    park(store);
+    json(&answer)
 }
 
 /// `changes` with a wait. The answer is sent as soon as a row with
@@ -103,9 +106,22 @@ async fn watch(
         }
     };
     store.set_lens(lens);
+    let mut lease = HeldStore::new(store);
     let wait = Duration::from_secs(wait_secs.min(MAX_SHARE_WAIT_SECS));
     let deadline = tokio::time::Instant::now() + wait;
-    let hub = journal::wake(store.key());
+    let hub = journal::wake(lease.key());
+    wait_for_rows(&mut lease, &hub, after, limit, wait, deadline, cancel).await
+}
+
+async fn wait_for_rows(
+    lease: &mut HeldStore,
+    hub: &journal::Hub,
+    after: u64,
+    limit: u32,
+    wait: Duration,
+    deadline: tokio::time::Instant,
+    cancel: &CancellationToken,
+) -> CommandResult {
     loop {
         if cancel.is_cancelled() {
             return json(&ShareAnswer::Changes {
@@ -119,24 +135,22 @@ async fn watch(
         let head = hub.head();
         let caught_up = head == after;
         if !caught_up || wait.is_zero() || tokio::time::Instant::now() >= deadline {
+            let Some(store) = lease.take() else {
+                return refused();
+            };
             let polled = read_feed(store, after, limit).await;
-            store = match polled {
-                Ok((_store, answer))
+            match polled {
+                Ok((store, answer))
                     if !pending(&answer)
                         || wait.is_zero()
                         || tokio::time::Instant::now() >= deadline =>
                 {
+                    lease.put(store);
                     return json(&answer);
                 }
-                Ok((store, _)) => store,
-                Err(()) => {
-                    return json(&ShareAnswer::Error {
-                        code: ShareCode::Forbidden,
-                        current_rev: None,
-                        current_sha: None,
-                    });
-                }
-            };
+                Ok((store, _)) => lease.put(store),
+                Err(()) => return refused(),
+            }
         }
         let notified = hub.notified();
         tokio::pin!(notified);
@@ -154,18 +168,28 @@ async fn watch(
             }
             () = &mut notified => {}
             () = tokio::time::sleep_until(deadline) => {
+                let Some(store) = lease.take() else {
+                    return refused();
+                };
                 let polled = read_feed(store, after, limit).await;
                 return match polled {
-                    Ok((_, answer)) => json(&answer),
-                    Err(()) => json(&ShareAnswer::Error {
-                        code: ShareCode::Forbidden,
-                        current_rev: None,
-                        current_sha: None,
-                    }),
+                    Ok((store, answer)) => {
+                        lease.put(store);
+                        json(&answer)
+                    }
+                    Err(()) => refused(),
                 };
             }
         }
     }
+}
+
+fn refused() -> CommandResult {
+    json(&ShareAnswer::Error {
+        code: ShareCode::Forbidden,
+        current_rev: None,
+        current_sha: None,
+    })
 }
 
 async fn read_feed(
@@ -267,7 +291,65 @@ fn prepare(
     };
     let root = phux_config::resolve_share_root(&entry.path).map_err(|_| ShareCode::InvalidPath)?;
     let database = state_dir.join("share").join(format!("{name}.db"));
+    let key = database.to_string_lossy().into_owned();
+    if let Some(store) = pool()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&key)
+        && store.root_path() == root
+    {
+        return Ok(store);
+    }
     ShareStore::open(&root, &database).map_err(|_| ShareCode::Forbidden)
+}
+
+fn park(store: ShareStore) {
+    let key = store.key().to_owned();
+    let mut pool = pool()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if pool.contains_key(&key) {
+        return;
+    }
+    pool.insert(key, store);
+}
+
+fn pool() -> &'static std::sync::Mutex<std::collections::HashMap<String, ShareStore>> {
+    static POOL: std::sync::LazyLock<
+        std::sync::Mutex<std::collections::HashMap<String, ShareStore>>,
+    > = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    &POOL
+}
+
+/// Puts the store back when a wait ends, including when the future is dropped.
+struct HeldStore {
+    store: Option<ShareStore>,
+}
+
+impl HeldStore {
+    const fn new(store: ShareStore) -> Self {
+        Self { store: Some(store) }
+    }
+
+    fn key(&self) -> &str {
+        self.store.as_ref().map_or("", ShareStore::key)
+    }
+
+    const fn take(&mut self) -> Option<ShareStore> {
+        self.store.take()
+    }
+
+    fn put(&mut self, store: ShareStore) {
+        self.store = Some(store);
+    }
+}
+
+impl Drop for HeldStore {
+    fn drop(&mut self) {
+        if let Some(store) = self.store.take() {
+            park(store);
+        }
+    }
 }
 
 /// An empty entry list exposes nothing and does not open a store.

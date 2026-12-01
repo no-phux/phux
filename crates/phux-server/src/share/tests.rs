@@ -1,6 +1,7 @@
 mod cas;
 mod grep;
 mod paths;
+mod perf;
 mod uploads;
 
 use super::*;
