@@ -446,43 +446,16 @@ fn read_share_config(
     cache: &std::sync::Mutex<ShareViewCache<ShareConfigRead>>,
     path: &Path,
 ) -> ShareConfigRead {
-    let stamp = config_stamp(path);
+    let stamped = share_stamp::stamp(path)?;
     let mut cache = cache
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    cache.get(stamp, || {
-        config_loader::load_from(path)
+    let text = stamped.text;
+    cache.get(stamped.stamp, || {
+        phux_config::parse_with_defaults(&text, path)
             .map(|config| (config.share, config.satellites))
             .map_err(|err| err.to_string())
     })
-}
-
-fn config_stamp(path: &Path) -> u128 {
-    let files = phux_config::loaded_config_files(path).unwrap_or_else(|_| vec![path.to_path_buf()]);
-    files.iter().fold(0, |stamp, file| {
-        stamp.wrapping_mul(0x1000_0000_01b3) ^ file_stamp(file)
-    })
-}
-
-fn file_stamp(path: &Path) -> u128 {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return 0;
-    };
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |time| time.as_nanos());
-    // A same-length edit inside one mtime tick must still move the stamp.
-    let bytes = std::fs::read(path).unwrap_or_default();
-    let mut content = 0u128;
-    for (index, byte) in bytes.iter().enumerate() {
-        content = content
-            .wrapping_mul(0x0000_0100_0000_01b3)
-            .wrapping_add(u128::from(*byte))
-            .wrapping_add(index as u128);
-    }
-    modified ^ u128::from(meta.len()) ^ content
 }
 
 /// Resolve on SIGINT or SIGTERM. Both cancel the runtime's root token, the
@@ -533,6 +506,9 @@ pub(super) fn open_server_log(path: &Path) -> std::io::Result<std::fs::File> {
     options.open(path)
 }
 
+#[path = "share_stamp.rs"]
+mod share_stamp;
+
 #[cfg(test)]
 #[path = "run_share.rs"]
 mod share_config_tests;
@@ -577,10 +553,17 @@ mod tests {
         let root = dir.path().join("config.toml");
         std::fs::write(&base, "history-limit = 1\n").unwrap();
         std::fs::write(&root, "extends = [\"base.toml\"]\n").unwrap();
-        let first = super::config_stamp(&root);
+        let first = super::share_stamp::stamp(&root).expect("first stamp").stamp;
         std::fs::write(&base, "history-limit = 12\n").unwrap();
-        let second = super::config_stamp(&root);
+        let second = super::share_stamp::stamp(&root)
+            .expect("second stamp")
+            .stamp;
         assert_ne!(first, second, "the extends file is part of the stamp");
-        assert_eq!(second, super::config_stamp(&root));
+        assert_eq!(
+            second,
+            super::share_stamp::stamp(&root)
+                .expect("stable stamp")
+                .stamp
+        );
     }
 }

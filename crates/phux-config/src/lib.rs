@@ -46,10 +46,10 @@ pub use mirror::MirrorConfigEntry;
 pub use phux_config_core::guard as production;
 use phux_config_core::layer;
 pub use phux_config_core::{
-    ConfigError, ConfigProvenance, IconConfigEntry, KeyOrigin, LayerSource, MAX_EXTENDS_DEPTH,
-    OrganizeCfg, RemoteConfigEntry, RuneCfg, SessionConfigEntry, byte_offset_to_line_col,
-    host_color, instance, known_authorities, labs, loaded_config_files, pane_icon, remote,
-    server_bundle, session_color, socket,
+    ConfigError, ConfigProvenance, IconConfigEntry, KeyOrigin, LayerSource, LoadedConfigSource,
+    MAX_EXTENDS_DEPTH, OrganizeCfg, RemoteConfigEntry, RuneCfg, SessionConfigEntry,
+    byte_offset_to_line_col, host_color, instance, known_authorities, labs, loaded_config_files,
+    loaded_config_sources, pane_icon, remote, server_bundle, session_color, socket,
 };
 pub use producer::ProducerConfigEntry;
 pub use project::ProjectConfigEntry;
@@ -68,8 +68,9 @@ pub use schema::{
     MAX_APPROVAL_TTL_SECS, MAX_EVENT_JOURNAL_BYTES, MAX_EVENT_JOURNAL_ENTRIES, MAX_HISTORY_BYTES,
     MAX_RETAIN_ON_EXIT_MAX, NotificationsCfg, NotifyMode, NotifyProtocol, ParamAction, PolicyCfg,
     PolicyMode, RESUME_TOKEN_PLACEHOLDER, RestoreCfg, RestoreProgram, RestoreTrust,
-    ScrollbackLimits, ShareCfg, ShareEntry, SidebarCfg, SidebarPosition, StatusCfg, StatusPosition,
-    ThemeCfg, VoiceCfg, Widget, WidgetSpec, WindowSize, resolve_share_root, valid_share_name,
+    SHARE_CONFIG_STAMP_MAX_BYTES, ScrollbackLimits, ShareCfg, ShareEntry, SidebarCfg,
+    SidebarPosition, StatusCfg, StatusPosition, ThemeCfg, VoiceCfg, Widget, WidgetSpec, WindowSize,
+    resolve_share_root, valid_share_name,
 };
 pub use session_name::{
     NameRng, RANDOM_NAME_PLACEHOLDER, random_name, render_session_name_template_with,
