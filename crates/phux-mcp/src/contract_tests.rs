@@ -346,6 +346,54 @@ async fn a_stale_write_returns_stale_revision_and_current_rev() {
 }
 
 #[tokio::test]
+async fn share_ls_reports_whether_the_listing_is_baselined() {
+    for baselined in [false, true] {
+        let document = call_share("phux_share_ls", json!({"name": "notes"}), move || {
+            use phux_protocol::share::{ShareAnswer, ShareRequest};
+            phux_client::testkit::ScriptSpec::new().share_responder(move |_name, request| {
+                let ShareRequest::Ls { prefix } = request else {
+                    panic!("expected ls");
+                };
+                serde_json::to_string(&ShareAnswer::Ls {
+                    prefix: prefix.clone(),
+                    entries: Vec::new(),
+                    baselined,
+                })
+                .expect("share answer")
+            })
+        })
+        .await
+        .expect("ls");
+        assert_eq!(document["baselined"], json!(baselined), "{document}");
+    }
+}
+
+#[tokio::test]
+async fn a_share_error_keeps_current_rev_and_current_sha() {
+    let error = call_share(
+        "phux_share_read",
+        json!({"name": "notes", "path": "note"}),
+        || {
+            use phux_protocol::share::{ShareAnswer, ShareCode};
+            phux_client::testkit::ScriptSpec::new().share_responder(|_name, _request| {
+                serde_json::to_string(&ShareAnswer::Error {
+                    code: ShareCode::StaleRevision,
+                    current_rev: Some(4),
+                    current_sha: Some("abc".to_owned()),
+                })
+                .expect("share answer")
+            })
+        },
+    )
+    .await
+    .expect_err("the server refused the read");
+    let document = error.document();
+    assert_eq!(document["error"]["code"], "stale_revision");
+    assert_eq!(document["error"]["current_rev"], 4);
+    assert_eq!(document["error"]["current_sha"], "abc");
+}
+
+#[tokio::test]
 async fn share_read_pages_by_lines_and_bytes() {
     let lines = call_share(
         "phux_share_read",

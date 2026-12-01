@@ -31,7 +31,9 @@ pub(super) async fn ls(args: &Value) -> Result<Value, ToolError> {
     let socket = socket_arg(args)?;
     let answer = client::exchange(&socket, name, ShareRequest::Ls { prefix }).await?;
     let ShareAnswer::Ls {
-        prefix, entries, ..
+        prefix,
+        entries,
+        baselined,
     } = answer
     else {
         return Err(ToolError::new("share ls returned an unexpected answer"));
@@ -40,6 +42,7 @@ pub(super) async fn ls(args: &Value) -> Result<Value, ToolError> {
         "schema_version": 1,
         "name": name,
         "prefix": prefix,
+        "baselined": baselined,
         "entries": entries.iter().map(entry_json).collect::<Vec<_>>(),
     }))
 }

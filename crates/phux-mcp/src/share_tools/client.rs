@@ -14,7 +14,11 @@ pub(super) async fn exchange(
     request: ShareRequest,
 ) -> Result<ShareAnswer, ToolError> {
     match phux_client::share::share(socket, name, request).await {
-        Ok(ShareAnswer::Error { code, .. }) => Err(from_code(code)),
+        Ok(ShareAnswer::Error {
+            code,
+            current_rev,
+            current_sha,
+        }) => Err(from_code(code, current_rev, current_sha)),
         Ok(answer) => Ok(answer),
         Err(error) => Err(map_transport(&error, socket)),
     }
@@ -30,7 +34,11 @@ pub(super) async fn ensure_enabled(socket: &Path, name: &str) -> Result<(), Tool
     )
     .await
     {
-        Ok(ShareAnswer::Error { code, .. }) => Err(from_code(code)),
+        Ok(ShareAnswer::Error {
+            code,
+            current_rev,
+            current_sha,
+        }) => Err(from_code(code, current_rev, current_sha)),
         Ok(_) => Ok(()),
         Err(error) => Err(map_transport(&error, socket)),
     }
@@ -79,7 +87,11 @@ pub(super) fn not_yet(slice: &str, what: &str) -> ToolError {
     })
 }
 
-pub(super) fn from_code(code: ShareCode) -> ToolError {
+pub(super) fn from_code(
+    code: ShareCode,
+    current_rev: Option<u64>,
+    current_sha: Option<String>,
+) -> ToolError {
     let (name, message) = match code {
         ShareCode::StaleRevision => ("stale_revision", "the revision is stale"),
         ShareCode::NotFound => ("not_found", "not found"),
@@ -89,11 +101,19 @@ pub(super) fn from_code(code: ShareCode) -> ToolError {
         ShareCode::Conflict => ("conflict", "this idempotency key was already used"),
         ShareCode::InvalidPattern => ("invalid_pattern", "the pattern is empty or not a regex"),
     };
-    contract_error(name, message, "see the share tool's structured error", 1)
+    let error = contract_error(name, message, "see the share tool's structured error", 1);
+    enrich(&error, |document| {
+        if let Some(rev) = current_rev {
+            document["error"]["current_rev"] = json!(rev);
+        }
+        if let Some(sha) = current_sha {
+            document["error"]["current_sha"] = json!(sha);
+        }
+    })
 }
 
 pub(super) fn too_large() -> ToolError {
-    from_code(ShareCode::TooLarge)
+    from_code(ShareCode::TooLarge, None, None)
 }
 
 fn enrich(error: &ToolError, edit: impl FnOnce(&mut Value)) -> ToolError {
@@ -173,4 +193,21 @@ fn number_u64(value: &Value, key: &str) -> Result<u64, ToolError> {
     value
         .as_u64()
         .ok_or_else(|| ToolError::new(format!("`{key}` must be a non-negative integer")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn conflict_maps_to_the_conflict_tool_error() {
+        let error = from_code(ShareCode::Conflict, None, None);
+        assert_eq!(error.document()["error"]["code"], "conflict");
+    }
+
+    #[test]
+    fn invalid_pattern_maps_to_the_invalid_pattern_tool_error() {
+        let error = from_code(ShareCode::InvalidPattern, None, None);
+        assert_eq!(error.document()["error"]["code"], "invalid_pattern");
+    }
 }

@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use super::{ReadFail, WriteOpts, access_names, read_all, write};
-use phux_protocol::share::{MAX_SHARE_DATA, ShareAnswer};
+use phux_protocol::share::{MAX_SHARE_DATA, ShareAnswer, ShareRequest};
 
 fn answer(rev: u64, sha: &str, offset: u64, size: u64, data: Vec<u8>) -> ShareAnswer {
     ShareAnswer::Read {
@@ -192,7 +192,19 @@ fn a_chunked_write_dials_once() {
                 tokio::spawn(async move {
                     let frames = phux_client::testkit::ScriptedServer::on_stream(
                         stream,
-                        phux_client::testkit::ScriptSpec::new(),
+                        phux_client::testkit::ScriptSpec::new().share_responder(
+                            |_name, request| {
+                                let end = matches!(request, ShareRequest::Write { end: true, .. });
+                                serde_json::to_string(&ShareAnswer::Write {
+                                    rev: u64::from(end),
+                                    sha256: if end { "aa".to_owned() } else { String::new() },
+                                    size: 1,
+                                    seq: 1,
+                                    staged: !end,
+                                })
+                                .expect("share answer")
+                            },
+                        ),
                     )
                     .run()
                     .await;

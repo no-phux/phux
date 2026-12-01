@@ -254,12 +254,15 @@ fn a_share_key_rejects_a_caller_supplied_socket() {
         r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"phux_share_ls","arguments":{"name":"notes","socket":"/tmp/not-the-owner-socket"}}}"#,
     );
     assert!(status.success(), "{stderr}");
+    assert_eq!(status.code(), Some(0), "{stderr}");
     let response: Value = serde_json::from_str(stdout.trim()).unwrap();
     assert_eq!(response["result"]["isError"], true);
-    let message = response["result"]["structuredContent"]["error"]["message"]
-        .as_str()
-        .unwrap();
-    assert!(message.contains("socket"), "{message}");
+    let error = &response["result"]["structuredContent"]["error"];
+    assert_eq!(error["code"], "tool_error");
+    assert_eq!(
+        error["message"],
+        "a share key cannot set `socket`; share calls use this process's owner socket"
+    );
     assert!(!stdout.contains("phux_kill"));
 }
 

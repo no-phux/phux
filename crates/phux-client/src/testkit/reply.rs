@@ -237,20 +237,14 @@ fn command_reply(request_id: u32, command: &Command, spec: &mut ScriptSpec) -> V
             out.push(command_ok(request_id));
         }
         // `handle` answers `OK_WITH(JSON(ShareAnswer))` (`phux-server` share).
-        // `share::handle` answers JSON. A scripted responder wins. Without
-        // one, a write-shaped answer lets a chunked client finish the call.
+        // A scripted responder supplies that JSON. Without one, `SHARE` is
+        // acked `Ok`, which the share client refuses as a non-JSON answer.
         Command::Share { name, request } => {
             if let Some(responder) = spec.share_answer.as_mut() {
                 let text = responder(name, request);
                 out.push(command_value(request_id, CommandValue::Json(text)));
             } else {
-                out.push(command_value(
-                    request_id,
-                    CommandValue::Json(
-                        r#"{"op":"write","rev":1,"sha256":"aa","size":1,"seq":1,"staged":false}"#
-                            .to_owned(),
-                    ),
-                ));
+                out.push(command_ok(request_id));
             }
         }
         _ => out.push(command_ok(request_id)),
