@@ -55,6 +55,9 @@ pub struct ServerEnv {
     pub upload_max_files: Option<u64>,
     /// `PHUX_SSH`: the program hub links dial SSH satellites with.
     pub ssh_program: Option<OsString>,
+    /// `[share]`, copied from the config file at startup. Not an environment
+    /// variable. Off unless that table sets `enabled`.
+    pub share: phux_config::ShareCfg,
 }
 
 impl ServerEnv {
@@ -91,6 +94,7 @@ impl ServerEnv {
             upload_max_bytes: count(&lookup, "PHUX_UPLOAD_MAX_BYTES"),
             upload_max_files: count(&lookup, "PHUX_UPLOAD_MAX_FILES"),
             ssh_program: lookup("PHUX_SSH"),
+            share: phux_config::ShareCfg::default(),
         }
     }
 

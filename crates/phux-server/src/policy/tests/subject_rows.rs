@@ -406,6 +406,7 @@ fn rows(world: &mut World) -> Vec<Row> {
             }),
             "input",
         ),
+        denied(share_ls()),
         on_global(
             command(Command::ServiceHttpRead {
                 exchange: 1,

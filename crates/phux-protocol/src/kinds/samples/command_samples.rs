@@ -67,10 +67,11 @@ const fn command_variant(command: &Command) -> usize {
         Command::Credentials { .. } => 62,
         Command::OpenUrl { .. } => 63,
         Command::SessionEnsure { .. } => 64,
+        Command::Share { .. } => 65,
     }
 }
 
-const COMMAND_VARIANTS: usize = 65;
+const COMMAND_VARIANTS: usize = 66;
 
 /// One sample per organization command, each on its row.
 #[allow(
@@ -410,6 +411,15 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
                 max_bytes: 1,
             },
             &C_GET_FILE,
+        ),
+        (
+            Command::Share {
+                name: "notes".to_owned(),
+                request: crate::share::ShareRequest::Ls {
+                    prefix: String::new(),
+                },
+            },
+            &C_SHARE,
         ),
         (
             Command::Checkout {

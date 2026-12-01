@@ -120,6 +120,12 @@ pub enum DecodeError {
     /// A `CHECKOUT` request or answer was not JSON matching the typed DTO.
     #[error("invalid CHECKOUT JSON payload")]
     InvalidCheckoutPayload,
+    /// A `SHARE` request exceeded its JSON byte bound.
+    #[error("SHARE payload exceeds protocol limits")]
+    ShareLimitExceeded,
+    /// A `SHARE` request was not JSON matching the typed DTO.
+    #[error("invalid SHARE JSON payload")]
+    InvalidSharePayload,
 
     /// A `SERVICE_HTTP_*` request, head, or chunk exceeded its byte or
     /// header bound (`crate::service_http`).

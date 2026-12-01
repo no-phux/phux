@@ -104,6 +104,7 @@ pub(crate) fn dispatch(
         Some(Command::Cp(args)) => commands::cp::run(args, socket),
         Some(Command::Git(args)) => commands::git_checkout::run(args, socket),
         Some(Command::Forward(args)) => commands::forward::run(args, socket),
+        Some(Command::Share(args)) => commands::share::run(args, socket),
         Some(Command::Paste(args)) => commands::paste::run(args, socket),
         Some(Command::Wait(args)) => commands::wait::run(args, socket),
         Some(Command::Watch(args)) => commands::watch::run(args, socket),
@@ -129,7 +130,6 @@ pub(crate) fn dispatch(
         Some(Command::Relay(args)) => commands::relay::run(args, socket),
         Some(Command::Pair(args)) => commands::pair::run(args, socket),
         Some(Command::Workload(args)) => commands::workload::run(args),
-        Some(Command::Share(args)) => commands::share::run(args.action, args.json),
         Some(Command::Completion(args)) => commands::completion::run(args),
         Some(Command::Man(_)) => commands::man::run(),
         // Returned above, before process-global setup.

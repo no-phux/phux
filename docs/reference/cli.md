@@ -84,8 +84,8 @@ Machines:
   workload      Manage the mTLS workload authority
   cp            Copy one file between hosts
   download      Download a file from a server or one of its satellites
-  share         Mint and revoke folder-scoped share grants
   forward       Forward ports or your ssh-agent to or from the server
+  share         Read and write a share, or mint and revoke a grant
 
 Maintain:
   status        Report the running server: pid, uptime, clients
@@ -7683,22 +7683,27 @@ Global flags:
 ## `phux share`
 
 ```text
-Mint and revoke folder-scoped share grants
+Read and write a share, or mint and revoke a grant
 
-A share grant names one share folder and, optionally, a prefix inside it. It is
-not a terminal credential and not a satellite: nothing here can open a terminal
-or a PTY. Grants expire within 12 hours. These write the workload registry
-directly and never contact a server.
+`create`, `ls`, `read`, `write`, `rm`, and `changes` use the server. Shares are
+on unless `[share] enabled` is false. `grant`, `grants`, and `revoke` write the
+workload registry on this machine and never a terminal scope.
 
 Usage: phux share [--json] <SUBCOMMAND>
 
 Commands:
-  grant   Mint a folder-scoped share grant
-  grants  List share grants
-  pull    Copy files from a share onto this machine
-  push    Copy files from this machine onto a share
-  revoke  Revoke a share grant
-  help    Print this message or the help of the given subcommand(s)
+  changes  Follow changes after a sequence number
+  create   Make a share directory and print the config lines for it
+  grant    Mint a folder-scoped share grant
+  grants   List share grants
+  ls       List one directory in a share
+  pull     Copy files from a share onto this machine
+  push     Copy files from this machine onto a share
+  read     Print one file
+  revoke   Revoke a share grant
+  rm       Remove one file
+  write    Replace one file from a path or from stdin
+  help     Print this message or the help of the given subcommand(s)
 
 Flags:
       --json           Emit the result as JSON on stdout.
@@ -7706,6 +7711,51 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share changes`
+
+```text
+Follow changes after a sequence number
+
+Usage: phux share changes [FLAGS] <NAME>
+
+Arguments:
+  <NAME>  Share name.
+
+Flags:
+      --after <AFTER>  Return rows with a sequence greater than this.
+                       (default: 0)
+      --wait <WAIT>    Seconds to wait for a row. At most 60. Zero returns what
+                       is already there.
+                       (default: 0)
+      --limit <LIMIT>  Most rows to return. At most 1000.
+                       (default: 100)
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share create`
+
+```text
+Make a share directory and print the config lines for it
+
+Usage: phux share create --path <PATH> <NAME>
+
+Arguments:
+  <NAME>  Share name.
+
+Flags:
+      --path <PATH>    Directory. `~` is your home. Not `/`, your home itself,
+                       or a path inside `.git`.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
 ```
 
 ## `phux share grant`
@@ -7729,9 +7779,8 @@ Flags:
       --access <ACCESS>  `ro` or `rw`.
                          [possible values: ro, rw]
       --ttl <DURATION>   Lifetime. `Nh`, `Nm`, `Ns`, or a number of seconds.
-                         Omitted, the grant lasts
-                         [`DEFAULT_SHARE_TTL_SECONDS`](phux_server::workload::DEFAULT_SHARE_TTL_SECONDS).
-                         The maximum is 12h.
+                         Default 1h, maximum 12h.
+                         (default: 1h)
       --no-expiry        Refused. A share grant always expires.
       --ticket           Print a single-use enrollment ticket instead of reading
                          a key.
@@ -7759,6 +7808,26 @@ Flags:
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
       --json           Emit the result as JSON on stdout.
+```
+
+## `phux share ls`
+
+```text
+List one directory in a share
+
+Usage: phux share ls [--prefix <PREFIX>] <NAME>
+
+Arguments:
+  <NAME>  Share name.
+
+Flags:
+      --prefix <PREFIX>  Directory inside the share. Empty lists the top.
+                         (default: )
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket to dial (default: `$PHUX_SOCKET`)
+      --json             Emit the result as JSON on stdout.
 ```
 
 ## `phux share pull`
@@ -7808,6 +7877,25 @@ Global flags:
       --json           Emit the result as JSON on stdout.
 ```
 
+## `phux share read`
+
+```text
+Print one file
+
+Usage: phux share read <NAME> <PATH>
+
+Arguments:
+  <NAME>  Share name.
+  <PATH>  Path inside the share.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
 ## `phux share revoke`
 
 ```text
@@ -7828,6 +7916,49 @@ Flags:
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
       --json           Emit the result as JSON on stdout.
+```
+
+## `phux share rm`
+
+```text
+Remove one file
+
+Usage: phux share rm <NAME> <PATH>
+
+Arguments:
+  <NAME>  Share name.
+  <PATH>  Path inside the share.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share write`
+
+```text
+Replace one file from a path or from stdin
+
+Usage: phux share write [FLAGS] <NAME> <PATH>
+
+Arguments:
+  <NAME>  Share name.
+  <PATH>  Path inside the share.
+
+Flags:
+      --from <FROM>               Read these bytes instead of stdin.
+      --if-absent                 Refuse when the file already exists.
+      --idempotency-key <IDEMPOTENCY_KEY>  Return the first answer again when
+                                  this write is repeated.
+  -h, --help                      Print help
+
+Global flags:
+      --socket <PATH>             Server socket to dial (default:
+                                  `$PHUX_SOCKET`)
+      --json                      Emit the result as JSON on stdout.
 ```
 
 ## `phux signal`

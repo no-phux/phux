@@ -12,6 +12,8 @@
 //! share credential is not governed by either field. An empty `entries`
 //! list exposes nothing.
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 
 use phux_protocol::share::ShareName;
@@ -263,6 +265,46 @@ pub(super) fn share_config_schema(generator: &mut schemars::SchemaGenerator) -> 
         "anyOf": [table, legacy],
     });
     schemars::Schema::try_from(value).unwrap_or(table)
+}
+
+/// Expand a leading `~` or `$HOME` and check the share root.
+///
+/// # Errors
+///
+/// A string naming why the path is refused.
+pub fn resolve_share_root(text: &str) -> Result<PathBuf, String> {
+    let expanded = expand_home(text)?;
+    let candidate = if expanded.exists() {
+        expanded
+            .canonicalize()
+            .map_err(|error| format!("could not resolve {}: {error}", expanded.display()))?
+    } else {
+        expanded
+    };
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    phux_protocol::share::path::validate_share_root(&candidate, home.as_deref())
+        .map_err(|error| error.to_string())?;
+    Ok(candidate)
+}
+
+fn expand_home(text: &str) -> Result<PathBuf, String> {
+    let home = std::env::var_os("HOME");
+    if text == "~" || text == "$HOME" {
+        return home
+            .map(PathBuf::from)
+            .ok_or_else(|| "HOME is not set".to_owned());
+    }
+    if let Some(rest) = text
+        .strip_prefix("~/")
+        .or_else(|| text.strip_prefix("$HOME/"))
+    {
+        let mut path = home
+            .map(PathBuf::from)
+            .ok_or_else(|| "HOME is not set".to_owned())?;
+        path.push(rest);
+        return Ok(path);
+    }
+    Ok(PathBuf::from(text))
 }
 
 #[cfg(test)]

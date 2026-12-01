@@ -16,6 +16,9 @@ workspace = true
 # hooks, config, credentials and ignore rules behave as they do in the
 # terminal.
 [dependencies]
+# `openat(O_NOFOLLOW)` walk. The path check itself is `phux-protocol`.
+phux-beneath.workspace = true
+phux-protocol.workspace = true
 # `kill(2)` on a timed-out child's process group, so hooks and credential
 # helpers it spawned die with it. Already in every consumer's graph.
 libc = "0.2.191"

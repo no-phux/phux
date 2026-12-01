@@ -1,0 +1,541 @@
+//! A periodic look at the share directory for edits phux did not make.
+//!
+//! There is no filesystem watch. Every [`INTERVAL`] the server walks each
+//! configured share from the directory descriptor it holds, and appends an
+//! `external` row when a tracked file's bytes changed, appeared after the
+//! first pass, or disappeared. The first complete pass records files phux
+//! never wrote and does not journal them: there is no earlier byte to
+//! compare. `.git` and `.phux-share` are not walked and not journaled.
+
+use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use phux_beneath::walk;
+use phux_protocol::share::MAX_SHARE_FILE;
+use phux_protocol::share::path::SharePath;
+use rusqlite::Connection;
+use sha2::{Digest, Sha256};
+use tokio_util::sync::CancellationToken;
+
+use phux_protocol::share::ShareChangeOp;
+
+use super::journal::{self, Tracked};
+use super::store::ShareStore;
+
+/// How often the server looks.
+pub(super) const INTERVAL: Duration = Duration::from_secs(30);
+
+const DIR_CAP: usize = 10_000;
+const FILE_CAP: usize = 100_000;
+const FILE_FLAGS: libc::c_int =
+    libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+const DIR_FLAGS: libc::c_int =
+    libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+
+struct Listed {
+    path: String,
+    size: u64,
+    mtime: i64,
+    mtime_ns: i64,
+    ctime_ns: i64,
+    ino: u64,
+}
+
+/// Runs after the file-table snapshot and before the walk. Tests publish
+/// in that window.
+#[cfg(test)]
+pub(super) static AFTER_SNAPSHOT: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
+    std::sync::Mutex::new(None);
+/// Runs after the walk and before the reconcile transaction.
+#[cfg(test)]
+pub(super) static AFTER_WALK: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
+    std::sync::Mutex::new(None);
+/// Runs once, after the walk, before a removal is re-stat'd.
+#[cfg(test)]
+pub(super) static BEFORE_REMOVE: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(test)]
+pub(super) static FORCE_INCOMPLETE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+struct Walk {
+    files: Vec<Listed>,
+    complete: bool,
+}
+
+/// Whether the scanner should arm its timer. Zero shares means no timer.
+pub(super) fn should_tick(state: &crate::state::SharedState) -> bool {
+    !jobs(state).is_empty()
+}
+
+/// Start the scanner on this server's `LocalSet`. A disabled share, or a
+/// server with no folders, does not start the timer.
+pub(super) fn spawn(state: crate::state::SharedState, token: CancellationToken) {
+    if !should_tick(&state) {
+        return;
+    }
+    tokio::task::spawn_local(async move {
+        let mut tick = tokio::time::interval(INTERVAL);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                biased;
+                () = token.cancelled() => break,
+                _ = tick.tick() => {
+                    let jobs = jobs(&state);
+                    if jobs.is_empty() {
+                        continue;
+                    }
+                    let _ = tokio::task::spawn_blocking(move || {
+                        for job in jobs {
+                            if let Err(error) = scan_job(&job) {
+                                tracing::warn!(share = %job.name, error, "share scan failed");
+                            }
+                        }
+                    })
+                    .await;
+                }
+            }
+        }
+    });
+}
+
+/// Compare `root` with the file table and journal the differences.
+///
+/// The file table is read before the walk. One immediate transaction then
+/// re-checks each row, re-stats removals, hashes what changed, and appends
+/// the batch with one retention and one wake.
+pub(super) fn run(root: BorrowedFd<'_>, conn: &mut Connection, key: &str) -> Result<(), String> {
+    let already = journal::baselined(conn)?;
+    let known = journal::tracked(conn)?;
+    #[cfg(test)]
+    run_hook(&AFTER_SNAPSHOT);
+    let walk = walk_tree(root)?;
+    #[cfg(test)]
+    let walk = held_incomplete(walk);
+    #[cfg(test)]
+    run_hook(&AFTER_WALK);
+    apply(root, conn, key, known, &walk, already)
+}
+
+#[cfg(test)]
+fn run_hook(hook: &std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>) {
+    let taken = hook
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let Some(hook) = taken {
+        hook();
+    }
+}
+
+#[cfg(test)]
+fn held_incomplete(mut walk: Walk) -> Walk {
+    if FORCE_INCOMPLETE.load(std::sync::atomic::Ordering::Relaxed) {
+        walk.complete = false;
+    }
+    walk
+}
+
+fn apply(
+    root: BorrowedFd<'_>,
+    conn: &mut Connection,
+    key: &str,
+    mut known: std::collections::HashMap<String, Tracked>,
+    walk: &Walk,
+    already: bool,
+) -> Result<(), String> {
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|error| error.to_string())?;
+    let mut wake = false;
+    for listed in &walk.files {
+        note_present(root, &tx, listed, &mut known, already, &mut wake)?;
+    }
+    if walk.complete {
+        #[cfg(test)]
+        run_hook(&BEFORE_REMOVE);
+        if note_absent(root, &tx, known)? {
+            wake = true;
+        }
+        journal::set_baselined(&tx)?;
+        journal::set_incomplete(&tx, false)?;
+    } else {
+        journal::set_incomplete(&tx, true)?;
+    }
+    finish(tx, key, wake)
+}
+
+fn note_present(
+    root: BorrowedFd<'_>,
+    conn: &rusqlite::Connection,
+    listed: &Listed,
+    known: &mut std::collections::HashMap<String, Tracked>,
+    already: bool,
+    wake: &mut bool,
+) -> Result<(), String> {
+    let Some(row) = known.remove(&listed.path) else {
+        return note_new(root, conn, listed, already, wake);
+    };
+    if row.size == listed.size && row.mtime_ns == listed.mtime_ns && row.ctime_ns == listed.ctime_ns
+    {
+        return Ok(());
+    }
+    let current = journal::tracked_one(conn, &listed.path)?;
+    if current.as_ref().is_some_and(|live| live.rev != row.rev) {
+        return Ok(());
+    }
+    let sha = digest_of(root, &listed.path, listed.size);
+    let changed = row.size != listed.size || sha.as_ref().is_some_and(|sha| sha != &row.sha256);
+    let rev = if changed {
+        row.rev.saturating_add(1)
+    } else {
+        row.rev
+    };
+    let digest = sha.unwrap_or_else(|| if changed { String::new() } else { row.sha256 });
+    if changed {
+        let _ = journal::append_change(
+            conn,
+            &listed.path,
+            ShareChangeOp::External,
+            rev,
+            &digest,
+            listed.size,
+            "",
+        )?;
+        *wake = true;
+    }
+    remember_listed(conn, listed, rev, &digest)
+}
+
+fn note_new(
+    root: BorrowedFd<'_>,
+    conn: &rusqlite::Connection,
+    listed: &Listed,
+    already: bool,
+    wake: &mut bool,
+) -> Result<(), String> {
+    if journal::tracked_one(conn, &listed.path)?.is_some() {
+        return Ok(());
+    }
+    let sha = digest_of(root, &listed.path, listed.size).unwrap_or_default();
+    if already {
+        let _ = journal::append_change(
+            conn,
+            &listed.path,
+            ShareChangeOp::External,
+            1,
+            &sha,
+            listed.size,
+            "",
+        )?;
+        *wake = true;
+    }
+    remember_listed(conn, listed, 1, &sha)
+}
+
+fn remember_listed(
+    conn: &rusqlite::Connection,
+    listed: &Listed,
+    rev: u64,
+    sha: &str,
+) -> Result<(), String> {
+    journal::remember(
+        conn,
+        &super::db::FileStamp {
+            path: &listed.path,
+            rev,
+            sha256: sha,
+            size: listed.size,
+            mtime: listed.mtime,
+            mtime_ns: listed.mtime_ns,
+            ctime_ns: listed.ctime_ns,
+            ino: listed.ino,
+        },
+    )
+}
+
+fn note_absent(
+    root: BorrowedFd<'_>,
+    conn: &rusqlite::Connection,
+    known: std::collections::HashMap<String, Tracked>,
+) -> Result<bool, String> {
+    let mut wake = false;
+    for (path, row) in known {
+        if SharePath::parse(&path).is_err() || still_there(root, &path) {
+            continue;
+        }
+        let current = journal::tracked_one(conn, &path)?;
+        if current.as_ref().is_some_and(|live| live.rev != row.rev) {
+            continue;
+        }
+        db_delete(conn, &path)?;
+        let _ = journal::append_change(conn, &path, ShareChangeOp::External, row.rev, "", 0, "")?;
+        wake = true;
+    }
+    Ok(wake)
+}
+
+fn finish(tx: rusqlite::Transaction<'_>, key: &str, wake: bool) -> Result<(), String> {
+    journal::retain_now(&tx)?;
+    let head = crate::share::db::seq(&tx).unwrap_or(0);
+    tx.commit().map_err(|error| error.to_string())?;
+    if wake {
+        journal::poke(key, head);
+    } else {
+        journal::note_head(key, head);
+    }
+    Ok(())
+}
+
+fn still_there(root: BorrowedFd<'_>, path: &str) -> bool {
+    let Ok(parsed) = SharePath::parse(path) else {
+        return false;
+    };
+    stamp(root, parsed.as_rel()) != (0, 0)
+}
+
+fn db_delete(conn: &rusqlite::Connection, path: &str) -> Result<(), String> {
+    conn.execute("DELETE FROM files WHERE path = ?1", [path])
+        .map(|_rows| ())
+        .map_err(|error| error.to_string())
+}
+
+fn walk_tree(root: BorrowedFd<'_>) -> Result<Walk, String> {
+    let mut files = Vec::new();
+    let mut complete = true;
+    let mut budget = FILE_CAP;
+    let root_dir = root
+        .try_clone_to_owned()
+        .map_err(|error| error.to_string())?;
+    let mut stack = vec![(String::new(), root_dir)];
+    while let Some((prefix, dir)) = stack.pop() {
+        if !push_dir(
+            root,
+            dir,
+            &prefix,
+            &mut files,
+            &mut stack,
+            &mut budget,
+            &mut complete,
+        ) {
+            break;
+        }
+    }
+    Ok(Walk { files, complete })
+}
+
+fn push_dir(
+    root: BorrowedFd<'_>,
+    dir: OwnedFd,
+    prefix: &str,
+    files: &mut Vec<Listed>,
+    stack: &mut Vec<(String, OwnedFd)>,
+    budget: &mut usize,
+    complete: &mut bool,
+) -> bool {
+    // `dup` shares the directory offset. A previous `readdir` leaves that
+    // offset at the end, so rewind before listing or the next scan sees
+    // an empty directory and reports every file removed.
+    rewind(&dir);
+    let Ok((found, truncated)) = phux_beneath::list(dir, DIR_CAP) else {
+        *complete = false;
+        return true;
+    };
+    if truncated {
+        *complete = false;
+    }
+    for item in found {
+        if *budget == 0 {
+            *complete = false;
+            return false;
+        }
+        let path = child(prefix, &item.name);
+        if SharePath::parse(&path).is_err() || item.symlink {
+            continue;
+        }
+        if item.directory {
+            push_child(root, &path, stack, complete);
+            continue;
+        }
+        if let Some(listed) = listed(root, &path) {
+            *budget -= 1;
+            files.push(listed);
+        }
+    }
+    true
+}
+
+fn push_child(
+    root: BorrowedFd<'_>,
+    path: &str,
+    stack: &mut Vec<(String, OwnedFd)>,
+    complete: &mut bool,
+) {
+    let Ok(parsed) = SharePath::parse(path) else {
+        return;
+    };
+    match walk(root, parsed.as_rel(), DIR_FLAGS) {
+        Ok(child) => stack.push((path.to_owned(), child)),
+        Err(_) => *complete = false,
+    }
+}
+
+fn rewind(dir: &OwnedFd) {
+    // SAFETY: `dir` is an open directory. Seeking to the start does not
+    // follow a path.
+    let _ = unsafe { libc::lseek(dir.as_raw_fd(), 0, libc::SEEK_SET) };
+}
+
+fn child(prefix: &str, name: &str) -> String {
+    if prefix.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{prefix}/{name}")
+    }
+}
+
+fn listed(root: BorrowedFd<'_>, path: &str) -> Option<Listed> {
+    let parsed = SharePath::parse(path).ok()?;
+    let (dir, name) = parent_dir(root, parsed.as_rel())?;
+    let times = fstat_file(&dir, &name)?;
+    Some(Listed {
+        path: path.to_owned(),
+        size: times.size,
+        mtime: times.mtime,
+        mtime_ns: times.mtime_ns,
+        ctime_ns: times.ctime_ns,
+        ino: times.ino,
+    })
+}
+
+struct Times {
+    size: u64,
+    mtime: i64,
+    mtime_ns: i64,
+    ctime_ns: i64,
+    ino: u64,
+}
+
+fn parent_dir(
+    root: BorrowedFd<'_>,
+    rel: &phux_protocol::share::path::RelPath,
+) -> Option<(OwnedFd, String)> {
+    let name = rel.file_name().to_owned();
+    let dir = match rel.parent() {
+        Some(parent) => walk(root, &parent, DIR_FLAGS).ok()?,
+        None => root.try_clone_to_owned().ok()?,
+    };
+    Some((dir, name))
+}
+
+/// Nanosecond mtime and ctime of `rel`, via `fstatat` on its parent.
+pub(super) fn stamp(root: BorrowedFd<'_>, rel: &phux_protocol::share::path::RelPath) -> (i64, i64) {
+    parent_dir(root, rel)
+        .and_then(|(dir, name)| fstat_file(&dir, &name))
+        .map_or((0, 0), |times| (times.mtime_ns, times.ctime_ns))
+}
+
+fn fstat_file(dir: &OwnedFd, name: &str) -> Option<Times> {
+    let c_name = std::ffi::CString::new(name).ok()?;
+    let mut stat = unsafe { std::mem::zeroed::<libc::stat>() };
+    let rc = unsafe {
+        libc::fstatat(
+            dir.as_raw_fd(),
+            c_name.as_ptr(),
+            std::ptr::from_mut(&mut stat),
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    };
+    if rc != 0 || stat.st_mode & libc::S_IFMT != libc::S_IFREG {
+        return None;
+    }
+    Some(Times {
+        size: u64::try_from(stat.st_size).unwrap_or(0),
+        mtime: stat.st_mtime,
+        mtime_ns: nsec(mtime_seconds(&stat), mtime_nsec(&stat)),
+        ctime_ns: nsec(ctime_seconds(&stat), ctime_nsec(&stat)),
+        ino: stat.st_ino,
+    })
+}
+
+const fn nsec(seconds: i64, nanos: i64) -> i64 {
+    seconds.saturating_mul(1_000_000_000).saturating_add(nanos)
+}
+
+const fn mtime_seconds(stat: &libc::stat) -> i64 {
+    stat.st_mtime
+}
+const fn mtime_nsec(stat: &libc::stat) -> i64 {
+    stat.st_mtime_nsec
+}
+const fn ctime_seconds(stat: &libc::stat) -> i64 {
+    stat.st_ctime
+}
+const fn ctime_nsec(stat: &libc::stat) -> i64 {
+    stat.st_ctime_nsec
+}
+
+fn digest_of(root: BorrowedFd<'_>, path: &str, size: u64) -> Option<String> {
+    if size > MAX_SHARE_FILE {
+        return None;
+    }
+    let parsed = SharePath::parse(path).ok()?;
+    let fd = walk(root, parsed.as_rel(), FILE_FLAGS).ok()?;
+    let mut file = std::fs::File::from(fd);
+    let mut hasher = Sha256::new();
+    let mut buf = [0_u8; 8192];
+    loop {
+        let read = std::io::Read::read(&mut file, &mut buf).ok()?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
+    }
+    Some(hex::encode(hasher.finalize()))
+}
+
+struct Job {
+    name: String,
+    root: PathBuf,
+    database: PathBuf,
+}
+
+fn jobs(state: &crate::state::SharedState) -> Vec<Job> {
+    let (enabled, entries) = state.with(|server| {
+        let share = &server.config().server_env.share;
+        (share.enabled, share.entries.clone())
+    });
+    if !enabled {
+        return Vec::new();
+    }
+    let state_dir = crate::telemetry::state_dir();
+    entries
+        .iter()
+        .filter_map(|entry| job(entry, &state_dir))
+        .collect()
+}
+
+fn job(entry: &phux_config::ShareEntry, state_dir: &Path) -> Option<Job> {
+    let root = phux_config::resolve_share_root(&entry.path).ok()?;
+    if !root.is_dir() {
+        return None;
+    }
+    Some(Job {
+        name: entry.name.clone(),
+        root,
+        database: state_dir.join("share").join(format!("{}.db", entry.name)),
+    })
+}
+
+fn scan_job(job: &Job) -> Result<(), String> {
+    let mut store = ShareStore::open(&job.root, &job.database)?;
+    store.scan()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+#[path = "scan_tests.rs"]
+mod tests;
