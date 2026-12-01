@@ -241,3 +241,53 @@ fn share_grammar(error: ShareGrammarError) -> CliError {
         "pass --share-only NAME or NAME/prefix: the name is 1 to 64 of a-z, 0-9, and '-', and the prefix stays inside that folder",
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use super::super::HubFiles;
+    use super::{TicketMode, mint_in};
+
+    #[test]
+    fn a_mail_only_ticket_clears_the_full_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let config = dir.path().join("config.toml");
+        std::fs::write(
+            &config,
+            "[policy]\nmode = \"paired\"\n\n[[satellites]]\nname = \"box\"\n\
+             endpoint = \"inbound://\"\nlink = \"full\"\n",
+        )
+        .unwrap();
+        let files = HubFiles {
+            config,
+            workload: phux_server::workload::WorkloadPaths::with_overrides(
+                Some(dir.path().join("workload-ca.pem")),
+                Some(dir.path().join("workload-ca.key")),
+                Some(dir.path().join("workload-keys")),
+            ),
+            cert: dir.path().join("remote-cert.pem"),
+        };
+        let issued = phux_server::workload::issue_server_identity(
+            &files.workload,
+            &["localhost".to_owned()],
+        )
+        .unwrap();
+        std::fs::write(&files.cert, issued.chain_pem()).unwrap();
+        mint_in(
+            "box",
+            Some("hub.example:8788"),
+            5,
+            &files,
+            true,
+            &TicketMode::MailOnly,
+        )
+        .unwrap();
+        let loaded = phux_config::loader::load_from(&files.config).unwrap();
+        assert_eq!(
+            loaded.satellites[0].link, None,
+            "the mail-only ticket path clears link = full"
+        );
+    }
+}

@@ -441,6 +441,13 @@ impl<T: Clone> ShareViewCache<T> {
 }
 
 fn config_stamp(path: &Path) -> u128 {
+    let files = phux_config::loaded_config_files(path).unwrap_or_else(|_| vec![path.to_path_buf()]);
+    files.iter().fold(0, |stamp, file| {
+        stamp.wrapping_mul(0x1000_0000_01b3) ^ file_stamp(file)
+    })
+}
+
+fn file_stamp(path: &Path) -> u128 {
     let Ok(meta) = std::fs::metadata(path) else {
         return 0;
     };
@@ -531,5 +538,19 @@ mod tests {
             3
         );
         assert_eq!(loads, 2);
+    }
+
+    #[test]
+    fn config_stamp_changes_when_an_extends_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().join("base.toml");
+        let root = dir.path().join("config.toml");
+        std::fs::write(&base, "history-limit = 1\n").unwrap();
+        std::fs::write(&root, "extends = [\"base.toml\"]\n").unwrap();
+        let first = super::config_stamp(&root);
+        std::fs::write(&base, "history-limit = 12\n").unwrap();
+        let second = super::config_stamp(&root);
+        assert_ne!(first, second, "the extends file is part of the stamp");
+        assert_eq!(second, super::config_stamp(&root));
     }
 }

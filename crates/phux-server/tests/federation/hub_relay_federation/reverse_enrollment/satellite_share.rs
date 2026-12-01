@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use super::super::*;
 use super::{PairedHub, code, hub_paths, mint, private_dir};
 
-fn notes() -> ShareEntry {
+pub(super) fn notes() -> ShareEntry {
     ShareEntry {
         name: "notes".to_owned(),
         path: "~/phux-shares/notes".to_owned(),
@@ -27,14 +27,14 @@ fn notes() -> ShareEntry {
     }
 }
 
-fn sharing(entries: Vec<ShareEntry>) -> ShareCfg {
+pub(super) fn sharing(entries: Vec<ShareEntry>) -> ShareCfg {
     ShareCfg {
         entries,
         ..ShareCfg::default()
     }
 }
 
-fn full_marker() -> SatelliteConfigEntry {
+pub(super) fn full_marker() -> SatelliteConfigEntry {
     SatelliteConfigEntry {
         link: Some(UplinkLink::Full),
         ..super::inbound_entry("sat")
@@ -51,13 +51,17 @@ fn share_ticket(dir: &std::path::Path) -> tickets::MintedTicket {
     .expect("share ticket")
 }
 
-fn share_code(hub: &PairedHub, dir: &std::path::Path, ticket: &tickets::MintedTicket) -> JoinCode {
+pub(super) fn share_code(
+    hub: &PairedHub,
+    dir: &std::path::Path,
+    ticket: &tickets::MintedTicket,
+) -> JoinCode {
     let mut join_code = code(hub, dir, ticket);
     join_code.link = UplinkLink::ShareOnly;
     join_code
 }
 
-async fn dial(
+pub(super) async fn dial(
     quic: SocketAddr,
     ca: &str,
     entry: &phux_config::UplinkConfigEntry,
@@ -78,7 +82,7 @@ async fn dial(
     phux_dial::quic::connect_with_alpn(&plan, alpn).await
 }
 
-async fn call(conn: &quinn::Connection, request: Value) -> Value {
+pub(super) async fn call(conn: &quinn::Connection, request: Value) -> Value {
     let line = request.to_string();
     let (mut send, mut recv) = conn.open_bi().await.expect("open a share stream");
     send.write_all(line.as_bytes()).await.unwrap();
@@ -90,7 +94,7 @@ async fn call(conn: &quinn::Connection, request: Value) -> Value {
     serde_json::from_slice(&reply).expect("a JSON reply")
 }
 
-async fn auth_failed(
+pub(super) async fn auth_failed(
     quic: SocketAddr,
     ca: &str,
     entry: &phux_config::UplinkConfigEntry,
@@ -211,6 +215,10 @@ fn a_full_satellite_may_write_and_a_revocation_refuses_the_commit() {
         assert_eq!(wrote["ok"], false, "{wrote}");
         assert_eq!(wrote["error"], "not_yet_available", "{wrote}");
 
+        // The satellite is still live: the share channel admitted it, and the
+        // terminal ALPN still refuses that certificate.
+        auth_failed(hub.quic, &join_code.ca, &joined.entry, QUIC_ALPN).await;
+
         // The revocation watch polls once a second. The write below is inside
         // that gap: the connection is still up, and the commit re-check refuses.
         WorkloadRegistry::revoke(&hub_paths(d).registry, &joined.credential).unwrap();
@@ -222,7 +230,6 @@ fn a_full_satellite_may_write_and_a_revocation_refuses_the_commit() {
         assert_eq!(refused["ok"], false, "{refused}");
         assert_eq!(refused["error"], "commit refused", "{refused}");
 
-        auth_failed(hub.quic, &join_code.ca, &joined.entry, QUIC_ALPN).await;
         hub.stop().await;
     });
 }
@@ -354,8 +361,7 @@ fn a_disabled_share_refuses_the_channel() {
             vec![super::inbound_entry("sat")],
             ShareCfg {
                 enabled: false,
-                entries: vec![notes()],
-                ..ShareCfg::default()
+                ..sharing(vec![notes()])
             },
         )
         .await;
