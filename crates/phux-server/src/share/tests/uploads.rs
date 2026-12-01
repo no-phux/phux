@@ -47,9 +47,9 @@ fn chunk(path: &str, id: Option<&str>, offset: u64, data: &[u8], end: bool) -> S
     }
 }
 
-fn assert_write(answer: ShareAnswer, expected_staged: bool) {
+fn assert_write(answer: &ShareAnswer, expected_staged: bool) {
     assert!(
-        matches!(answer, ShareAnswer::Write { staged, .. } if staged == expected_staged),
+        matches!(answer, ShareAnswer::Write { staged, .. } if *staged == expected_staged),
         "{answer:?}"
     );
 }
@@ -60,14 +60,14 @@ fn overlapping_uploads_from_the_same_owner_keep_their_own_bytes() {
     let write = |id, offset, data: &[u8], end| {
         shares.request("notes", "", chunk("note", id, offset, data, end))
     };
-    assert_write(write(Some(A), 0, b"aa", false), true);
-    assert_write(write(Some(B), 0, b"bb", false), true);
-    assert_write(write(None, 0, b"whole", true), false);
+    assert_write(&write(Some(A), 0, b"aa", false), true);
+    assert_write(&write(Some(B), 0, b"bb", false), true);
+    assert_write(&write(None, 0, b"whole", true), false);
     assert_eq!(shares.read("note"), b"whole");
-    assert_write(write(Some(A), 2, b"11", true), false);
+    assert_write(&write(Some(A), 2, b"11", true), false);
     assert_eq!(shares.read("note"), b"aa11");
     assert_eq!(write(Some(A), 2, b"11", true), FORBIDDEN);
-    assert_write(write(Some(B), 2, b"22", true), false);
+    assert_write(&write(Some(B), 2, b"22", true), false);
     assert_eq!(shares.read("note"), b"bb22");
 }
 
@@ -75,7 +75,7 @@ fn overlapping_uploads_from_the_same_owner_keep_their_own_bytes() {
 fn continuation_requires_matching_principal_share_path_and_upload() {
     let shares = Shares::new();
     assert_write(
-        shares.request("notes", "owner-a", chunk("note", Some(A), 0, b"aa", false)),
+        &shares.request("notes", "owner-a", chunk("note", Some(A), 0, b"aa", false)),
         true,
     );
     for (share, actor, path, id) in [
@@ -96,7 +96,7 @@ fn continuation_requires_matching_principal_share_path_and_upload() {
         FORBIDDEN
     );
     assert_write(
-        shares.request("notes", "owner-a", chunk("note", Some(A), 2, b"11", true)),
+        &shares.request("notes", "owner-a", chunk("note", Some(A), 2, b"11", true)),
         false,
     );
     assert_eq!(shares.read("note"), b"aa11");
@@ -108,14 +108,14 @@ fn a_failed_publish_and_a_remove_do_not_clear_other_stages() {
     let write = |id, offset, data: &[u8], end| {
         shares.request("notes", "", chunk("note", id, offset, data, end))
     };
-    assert_write(write(None, 0, b"old", true), false);
+    assert_write(&write(None, 0, b"old", true), false);
     let mut first = chunk("note", Some(A), 0, b"aa", false);
     let ShareRequest::Write { if_absent, .. } = &mut first else {
         unreachable!()
     };
     *if_absent = true;
-    assert_write(shares.request("notes", "", first), true);
-    assert_write(write(Some(B), 0, b"bb", false), true);
+    assert_write(&shares.request("notes", "", first), true);
+    assert_write(&write(Some(B), 0, b"bb", false), true);
     assert_eq!(write(Some(A), 2, b"11", true), FORBIDDEN);
     assert_eq!(shares.read("note"), b"old");
     let removed = shares.request(
@@ -127,7 +127,7 @@ fn a_failed_publish_and_a_remove_do_not_clear_other_stages() {
     );
     assert!(matches!(removed, ShareAnswer::Removed { .. }));
     assert_eq!(write(Some(A), 2, b"11", true), FORBIDDEN);
-    assert_write(write(Some(B), 2, b"22", true), false);
+    assert_write(&write(Some(B), 2, b"22", true), false);
     assert_eq!(shares.read("note"), b"bb22");
 }
 
@@ -172,17 +172,17 @@ fn terminal_idempotency_is_scoped_but_does_not_depend_on_upload_id() {
         *idempotency_key = Some("retry".to_owned());
         shares.request("notes", actor, request)
     };
-    assert_write(write("owner-a", "note", Some(A), 0, b"aa", false), true);
+    assert_write(&write("owner-a", "note", Some(A), 0, b"aa", false), true);
     let published = write("owner-a", "note", Some(A), 2, b"11", true);
-    assert_write(published.clone(), false);
+    assert_write(&published, false);
     assert_eq!(
         write("owner-a", "note", Some(B), 0, b"bb", false),
         published
     );
     assert_eq!(shares.read("note"), b"aa11");
-    assert_write(write("owner-a", "other", None, 0, b"other", true), false);
+    assert_write(&write("owner-a", "other", None, 0, b"other", true), false);
     let one_shot = write("owner-b", "note", None, 0, b"new", true);
-    assert_write(one_shot.clone(), false);
+    assert_write(&one_shot, false);
     assert_eq!(write("owner-b", "note", None, 0, b"repeat", true), one_shot);
     assert_eq!(shares.read("note"), b"new");
     assert_eq!(shares.read("other"), b"other");
