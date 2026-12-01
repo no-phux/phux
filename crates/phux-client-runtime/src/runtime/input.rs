@@ -138,9 +138,22 @@ impl Client {
         terminal_id: &ResourceId,
         text: &str,
     ) -> phux_client_core::input_replay::InputSubmission {
+        self.apply_user_paste_in_epoch(terminal_id, text, None)
+    }
+
+    /// A UI holding a pane handle can require its observed transport epoch.
+    /// Check it under the same lock as admission and submission.
+    pub fn apply_user_paste_in_epoch(
+        &self,
+        terminal_id: &ResourceId,
+        text: &str,
+        epoch: Option<u64>,
+    ) -> phux_client_core::input_replay::InputSubmission {
         use phux_client_core::input_replay::InputSubmission;
         let result = self.inner.with(|control| {
-            if control.input_ready(terminal_id) {
+            if epoch.is_none_or(|epoch| epoch == control.connection_epoch())
+                && control.input_ready(terminal_id)
+            {
                 control.apply_user_paste(terminal_id, text)
             } else {
                 InputSubmission::NotQueued

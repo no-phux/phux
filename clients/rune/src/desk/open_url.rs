@@ -74,12 +74,19 @@ impl Desk {
 
     fn answer_open_url(&self, terminal: &ResourceId, id: u64, opened: bool) {
         if let Some(client) = &self.connection.client {
-            client.open_url_reply(terminal, id, opened);
+            client.with_control(|control| {
+                if control.connection_epoch() == self.connection.epoch {
+                    control.open_url_reply(terminal, id, opened);
+                }
+            });
         }
     }
 
     /// Take down the held link question, declining it. False when none is.
     pub(super) fn decline_open_url(&mut self) -> bool {
+        if self.retire_unobserved_pending() {
+            return true;
+        }
         let Some(Pending::OpenUrl(asked)) = self
             .pending
             .take_if(|pending| matches!(pending, Pending::OpenUrl(_)))
@@ -182,6 +189,7 @@ mod tests {
             None,
             rune::prefs::Prefs::memory(),
         );
+        desk.connection.epoch = replica.client.connection_epoch();
         desk.connection.client = Some(replica.client);
         desk.machines.current = Some("mini".to_owned());
         desk.open_url_asked(id(), 3, url);

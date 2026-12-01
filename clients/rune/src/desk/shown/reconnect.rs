@@ -98,6 +98,45 @@ fn a_reconnect_to_the_same_server_never_takes_the_terminal_off_screen() {
     reconnects_in_place(true, (393.0, 852.0));
 }
 
+#[test]
+fn refreshing_an_unresponsive_stream_opens_the_replacement_without_another_choice() {
+    let old = Arc::new(Runtime::embedded(ControlOptions::default()));
+    let mut desk = Desk::with_preferences(
+        &Resolved::embedded(None),
+        None,
+        rune::prefs::Prefs::memory(),
+    );
+    desk.link.heard = true;
+    desk.connection.client = Some(old.clone());
+    let mut rt = crate::test_support::runtime(
+        desk,
+        crate::ui::view,
+        (1100.0, 720.0),
+        rune::Env::new(true, 1.0),
+    );
+    old.with_control(ControlPlane::connection_opened);
+    greet(&old);
+    step(&mut rt);
+    rt.update(|desk, tx| {
+        desk.poll(12.0, tx);
+    });
+    rt.frame(0.02);
+    assert!(rt.find("placeholder-refresh").is_some());
+    // Embedded launch does not run the installed CLI or dial a real server.
+    assert!(rt.accessibility_action("placeholder-refresh", rune::accesskit::Action::Click, None));
+    rt.frame(0.02);
+    assert!(rt.state.connection.client.is_none());
+    assert!(rt.state.connection.view_intents.is_empty());
+    let replacement = Arc::new(Runtime::embedded(ControlOptions::default()));
+    rt.state.connection.client = Some(replacement.clone());
+    replacement.with_control(ControlPlane::connection_opened);
+    greet(&replacement);
+    step(&mut rt);
+    stream(&replacement, 2, "recovered");
+    step(&mut rt);
+    assert_eq!(on_screen(&rt, &replacement).as_deref(), Some("recovered"));
+}
+
 fn reconnects_in_place(phone: bool, size: (f32, f32)) {
     // The options `sessions::connect` dials with, as far as they matter here.
     let client = Arc::new(Runtime::embedded(ControlOptions {
@@ -119,9 +158,22 @@ fn reconnects_in_place(phone: bool, size: (f32, f32)) {
     greet(&client);
     step(&mut rt);
     assert_eq!(on_screen(&rt, &client), None, "nothing is streamed yet");
+    assert!(rt.find("placeholder-refresh").is_none());
+    rt.update(|desk, tx| {
+        desk.poll(12.0, tx);
+    });
+    rt.frame(1.0 / 60.0);
+    assert!(
+        rt.find("placeholder-refresh").is_some(),
+        "a silent stream offers recovery"
+    );
     stream(&client, 1, "one");
     step(&mut rt);
     assert_eq!(on_screen(&rt, &client).as_deref(), Some("one"));
+    assert!(
+        rt.find("placeholder-refresh").is_none(),
+        "late first frame recovers in place"
+    );
 
     // The socket drops. The screen stays, and input says it can't land.
     client.with_control(|control| control.connection_lost(None));

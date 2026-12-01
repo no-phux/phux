@@ -31,6 +31,26 @@ updater's GPU launch check use headless rendering. Desktop startup opts into
 Rune's orderly exit so window destruction still closes popup commands and
 releases server view leases.
 
+### Client lifecycle
+
+An attached socket, a selected session, a leased view and a frame on screen
+are four different milestones. A window can also show a retained frame while
+its socket is down. When investigating a stuck window, follow the transition
+that stopped:
+
+| Transition | Owner | What settles it |
+| --- | --- | --- |
+| Dial, attach, reconnect | `desk/link.rs`, `desk/events.rs` | A runtime observation for the current connection. A network change probes the transport; replacing the runtime retires its handles. |
+| Select or restore a workspace | `desk/home.rs` | The current authority's inventory resolves a session and, when available, the saved resource. A session name or pane number alone does not identify a saved workspace. |
+| Create a session | `desk/sessions.rs`, `desk/events/receipts.rs` | The operation receipt. Losing the reply is not permission to create again. |
+| Open a terminal | `desk/view_intent.rs`, `desk/shown.rs` | A first publication for the requested source. A rejected subscription ends that request; a fresh user selection starts another. |
+| Show its first frame | `desk/shown/opening.rs` | A frame, a different destination, or a deadline that exposes **Choose terminal** and **Refresh connection**. A late frame can still open normally. |
+| Suspend or replace a window's connection | `mobile.rs`, `desk/link/replacement.rs` | Withdraw visible/focused state, retire connection-specific interactions, and keep window-local navigation where possible. |
+
+For recovery tests, assert something the retained frame cannot prove: fresh
+output after resume, a new selection resolving to its durable key, or a
+rejected request staying quiet until the next explicit choice.
+
 ```sh
 cd clients/rune
 cargo test

@@ -18,6 +18,7 @@ impl Desk {
     }
 
     pub(in crate::desk) fn replace_connection(&mut self, policy: Replacement) {
+        self.retire_pending();
         let returning = self.connection.resources.returning.or_else(|| {
             self.connection
                 .shown
@@ -31,6 +32,7 @@ impl Desk {
         self.end_drag();
         self.cancel_quick_move("the main window's connection was replaced");
         self.release_connection_views();
+        self.retire_session_creation();
         let next = self.connection.successor();
         let mut old = std::mem::replace(&mut self.connection, next);
         old.resources.carry_images(&mut self.connection.resources);
@@ -41,18 +43,32 @@ impl Desk {
         } else {
             self.leave_machine_ui();
         }
-        self.reset_connection_interactions();
+        self.reset_connection_interactions(policy);
         self.generation += 1;
     }
 
-    fn reset_connection_interactions(&mut self) {
+    fn reset_connection_interactions(&mut self, policy: Replacement) {
         if let Some(panel) = self.quick.as_mut() {
             panel.forget_move();
         }
         if let Some(phone) = &mut self.phone {
             phone.reconcile(None, None);
             phone.picker = false;
-            phone.page = None;
+            use crate::desk::phone::navigation::Page;
+            // Sessions and Actions belong to the window. The switcher's
+            // preview and row IDs belong to the retired connection.
+            phone.page = match (policy, phone.page) {
+                (Replacement::Machine, _) => None,
+                (Replacement::Retry, Some(Page::Switcher)) => Some(Page::Sessions),
+                (Replacement::Retry, page) => page,
+            };
+            phone.switcher = None;
+            if policy == Replacement::Machine {
+                phone.return_to = None;
+                phone.query.clear();
+                phone.reveal = None;
+                phone.sessions_scroll = Default::default();
+            }
             phone.menu = None;
             // Session ids are each server's own: another computer's
             // session 1 is not the one folded here.
