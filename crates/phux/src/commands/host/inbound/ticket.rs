@@ -199,6 +199,8 @@ pub(super) fn mint_in(
     };
     let registered = if matches!(mode, TicketMode::Full) {
         satellite_registry::add_or_update_at(&files.config, &entry).map(drop)
+    } else if matches!(mode, TicketMode::MailOnly) {
+        satellite_registry::clear_full_join_marker_at(&files.config, &name).map(drop)
     } else {
         Ok(())
     };

@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use phux_config::{JoinedAccess, ShareConfigEntry};
 use phux_protocol::share::{ShareAccess, ShareScope};
 
-use super::{Effective, ShareView};
+use super::{Effective, Principal, ShareView};
 use crate::workload::ReloadingWorkloadRegistry;
 
 pub(super) fn share_grants(
@@ -40,7 +40,11 @@ pub(super) fn implicit_grants(name: &str, folders: &[ShareConfigEntry]) -> Vec<E
         if !seen.insert(folder.name.clone()) || !valid_share_name(&folder.name) {
             continue;
         }
-        if folder.exclude.iter().any(|excluded| excluded == name) {
+        if folder
+            .exclude
+            .iter()
+            .any(|excluded| excluded.eq_ignore_ascii_case(name))
+        {
             continue;
         }
         let Some(write) = (match folder.joined {
@@ -61,6 +65,59 @@ pub(super) fn implicit_grants(name: &str, folders: &[ShareConfigEntry]) -> Vec<E
 
 pub(super) fn folder_configured(view: &ShareView, name: &str) -> bool {
     view.folders.iter().any(|folder| folder.name == name)
+}
+
+/// Unmarked satellites shipped before `link` existed. Patrick has not
+/// decided whether an upgrade grants them share access. Until then, no.
+pub(super) const fn legacy_unmarked_satellite_gets_share() -> bool {
+    false
+}
+
+pub(super) const fn satellite_has_full_join(link: Option<phux_config::UplinkLink>) -> bool {
+    match link {
+        Some(phux_config::UplinkLink::Full) => true,
+        None => legacy_unmarked_satellite_gets_share(),
+        Some(_) => false,
+    }
+}
+
+/// What the certificate is, before the config view is read.
+pub(super) enum LeafClass {
+    Share { id: String },
+    Satellite { id: String, name: String },
+    Reject,
+}
+
+pub(super) fn class_of_leaf(leaf: &[u8], registry: &ReloadingWorkloadRegistry) -> LeafClass {
+    if let Some((id, _)) = registry.lookup_share_certificate(leaf) {
+        return LeafClass::Share {
+            id: id.as_str().to_owned(),
+        };
+    }
+    if let Some((id, name)) = registry.lookup_satellite_certificate(leaf) {
+        return LeafClass::Satellite { id, name };
+    }
+    LeafClass::Reject
+}
+
+/// A rejected certificate never reads the view. Share and satellite
+/// certificates do, and only a positive full-join marker admits a satellite.
+pub(super) fn view_after_class(
+    class: &LeafClass,
+    view: impl FnOnce() -> ShareView,
+) -> Option<Principal> {
+    match class {
+        LeafClass::Reject => None,
+        LeafClass::Share { id } => Some(Principal::Share { id: id.clone() }),
+        LeafClass::Satellite { id, name } => {
+            let view = view();
+            let full = view.full.as_ref().is_some_and(|names| names.contains(name));
+            full.then_some(Principal::Full {
+                id: id.clone(),
+                name: name.clone(),
+            })
+        }
+    }
 }
 
 pub(super) fn valid_share_name(name: &str) -> bool {

@@ -25,7 +25,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use phux_config::{SatelliteConfigEntry, ShareConfigEntry, UplinkLink};
+use phux_config::{SatelliteConfigEntry, ShareConfigEntry};
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use tracing::{debug, info, warn};
@@ -89,7 +89,7 @@ impl ShareView {
     ) -> Self {
         let full = satellites
             .iter()
-            .filter(|entry| entry.enabled && entry.link == Some(UplinkLink::Full))
+            .filter(|entry| entry.enabled && access::satellite_has_full_join(entry.link))
             .map(|entry| entry.name.clone())
             .collect();
         Self {
@@ -150,6 +150,7 @@ enum Decision {
 struct DoorInner {
     source: Mutex<Option<Arc<dyn Fn() -> ShareView + Send + Sync>>>,
     commits: Mutex<usize>,
+    feed: Mutex<feed::FeedWaiters>,
 }
 
 /// Share-channel state shared by the listener and every share connection.
@@ -167,6 +168,7 @@ impl Default for ShareDoor {
             inner: Arc::new(DoorInner {
                 source: Mutex::new(None),
                 commits: Mutex::new(0),
+                feed: Mutex::new(feed::FeedWaiters::default()),
             }),
         }
     }
@@ -230,6 +232,22 @@ impl ShareDoor {
         }
         decision
     }
+
+    fn acquire_feed(&self, id: &str) -> bool {
+        self.inner
+            .feed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .try_acquire(id)
+    }
+
+    fn release_feed(&self, id: &str) {
+        self.inner
+            .feed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .release(id);
+    }
 }
 
 /// Admit one connection that negotiated the share ALPN and serve its calls,
@@ -250,8 +268,8 @@ pub(crate) fn admit(
     let Some(leaf) = super::peer_leaf(&connection) else {
         return refuse("no client certificate");
     };
-    let view = adopter.share().view();
-    let Some(principal) = classify(&leaf, registry, &view) else {
+    let class = access::class_of_leaf(&leaf, registry);
+    let Some(principal) = access::view_after_class(&class, || adopter.share().view()) else {
         return refuse("not a share credential or a full join");
     };
     info!(%remote, "share channel open");
@@ -263,26 +281,6 @@ pub(crate) fn admit(
         door.clone(),
     ));
     tokio::task::spawn_local(serve(connection, Arc::clone(registry), principal, door));
-}
-
-/// `Share { scopes }` keeps those scopes. `Satellite` with a positive
-/// full-join marker is implicit. Every other leaf is refused.
-fn classify(
-    leaf: &[u8],
-    registry: &ReloadingWorkloadRegistry,
-    view: &ShareView,
-) -> Option<Principal> {
-    if let Some((id, _)) = registry.lookup_share_certificate(leaf) {
-        return Some(Principal::Share {
-            id: id.as_str().to_owned(),
-        });
-    }
-    let (id, name) = registry.lookup_satellite_certificate(leaf)?;
-    let full = view
-        .full
-        .as_ref()
-        .is_some_and(|names| names.contains(&name));
-    full.then_some(Principal::Full { id, name })
 }
 
 /// Whether `principal` may still use the share channel.
@@ -414,12 +412,6 @@ fn answer(
         Ok(request) => request,
         Err(_) => return reply(&Response::bad("bad request")),
     };
-    // TODO(#3146): `journal::collect` has no scope filter and returns every
-    // actor_credential. Pass its rows to `feed::filter_changes` instead of
-    // the empty list. An empty list changes no reply.
-    if !feed::retained(registry, principal, door).is_empty() {
-        return reply(&Response::bad("not_yet_available"));
-    }
     let response = match request.op.as_str() {
         "ping" => ping(registry, principal, &door.view()),
         "ls" => ls(registry, principal, &door.view()),
@@ -430,8 +422,9 @@ fn answer(
         // TODO(S05): edit is a mutation; grep is a read.
         "edit" => pending(registry, principal, door, &request, true, "S05"),
         "grep" => pending(registry, principal, door, &request, false, "S05"),
-        // TODO(S06): changes.
-        "changes" => pending(registry, principal, door, &request, false, "S06"),
+        // TODO(S06): changes. The feed re-checks the live credential before
+        // it answers, and one principal cannot hold every waiter slot.
+        "changes" => feed::changes(registry, principal, door, &request),
         _ => Response::bad("bad request"),
     };
     reply(&response)
