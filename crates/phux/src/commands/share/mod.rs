@@ -1,8 +1,9 @@
 //! `phux share`: the folders this server serves, and folder-scoped grants.
 //!
-//! `create`, `ls`, `read`, `write`, `rm`, and `changes` talk to the server. `grant`,
-//! `grants`, and `revoke` write the workload registry on this machine.
-//! Shares are on unless `[share] enabled` is false.
+//! `create`, `ls`, `read`, `write`, `edit`, `mv`, `rm`, `grep`, and
+//! `changes` talk to the server. `grant`, `grants`, and `revoke` write the
+//! workload registry on this machine. Shares are on unless `[share] enabled`
+//! is false.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -38,8 +39,9 @@ impl From<ShareAccessFlag> for ShareAccess {
 
 /// Read and write a share, or mint and revoke a grant
 ///
-/// `create`, `ls`, `read`, `write`, `rm`, and `changes` use the server. Shares are on
-/// unless `[share] enabled` is false. `grant`, `grants`, and `revoke` write
+/// `create`, `ls`, `read`, `write`, `edit`, `mv`, `rm`, `grep`, and
+/// `changes` use the server. Shares are on unless `[share] enabled` is
+/// false. `grant`, `grants`, and `revoke` write
 /// the workload registry on this machine and never a terminal scope.
 #[derive(Debug, Args)]
 pub(crate) struct ShareArgs {
@@ -90,8 +92,47 @@ pub(crate) enum ShareAction {
         #[usage(long)]
         if_absent: bool,
         /// Return the first answer again when this write is repeated.
+        ///
+        /// The key is sent on the publishing request. The same key with a
+        /// different request is refused.
         #[usage(long)]
         idempotency_key: Option<String>,
+        /// Publish only when the file's revision is this. A missing file
+        /// is revision 0.
+        #[usage(long)]
+        base_rev: Option<u64>,
+    },
+    /// Replace the one occurrence of `--old` with `--new`
+    Edit {
+        /// Share name.
+        name: String,
+        /// Path inside the share.
+        path: String,
+        /// Text that must occur once in the file.
+        #[usage(long)]
+        old: String,
+        /// Text that replaces that occurrence.
+        #[usage(long)]
+        new: String,
+        /// Edit only when the file's revision is this.
+        #[usage(long)]
+        base_rev: Option<u64>,
+    },
+    /// Move one file, replacing the destination only when `--to-rev` matches
+    Mv {
+        /// Share name.
+        name: String,
+        /// Path to move.
+        from: String,
+        /// Path to move it to.
+        to: String,
+        /// Move only when the source revision is this.
+        #[usage(long)]
+        from_rev: Option<u64>,
+        /// Move only when the destination revision is this. A missing
+        /// destination is revision 0. Omitted, the destination must be absent.
+        #[usage(long)]
+        to_rev: Option<u64>,
     },
     /// Remove one file
     Rm {
@@ -99,6 +140,32 @@ pub(crate) enum ShareAction {
         name: String,
         /// Path inside the share.
         path: String,
+        /// Remove only when the file's revision is this.
+        #[usage(long)]
+        base_rev: Option<u64>,
+    },
+    /// Search files in a share
+    Grep {
+        /// Share name.
+        name: String,
+        /// Pattern. A regex unless `--fixed`.
+        pattern: String,
+        /// Directory or file inside the share. Empty searches the top.
+        #[usage(long, default = "")]
+        prefix: String,
+        /// Match the pattern as text, not as a regex.
+        #[usage(long)]
+        fixed: bool,
+        /// Lines to keep before and after a match.
+        #[usage(long, default = "0")]
+        context: u32,
+        /// Most matching lines to return. The server also stops at 10000
+        /// and at 1 MiB of match text.
+        #[usage(long)]
+        max_matches: Option<u32>,
+        /// Search files larger than 8 MiB.
+        #[usage(long)]
+        all: bool,
     },
     /// Follow changes after a sequence number
     Changes {
@@ -188,6 +255,104 @@ pub(crate) enum ShareAction {
     },
 }
 
+fn change(action: ShareAction, socket: Option<PathBuf>, json: bool) -> ExitCode {
+    match action {
+        ShareAction::Write {
+            name,
+            path,
+            from,
+            if_absent,
+            idempotency_key,
+            base_rev,
+        } => store::write(
+            socket.as_ref(),
+            json,
+            &name,
+            &path,
+            &store::WriteOpts {
+                from: from.as_deref(),
+                if_absent,
+                key: idempotency_key.as_deref(),
+                base_rev,
+            },
+        ),
+        ShareAction::Edit {
+            name,
+            path,
+            old,
+            new,
+            base_rev,
+        } => store::exchange(
+            socket,
+            json,
+            &name,
+            phux_protocol::share::ShareRequest::Edit {
+                path,
+                old: old.into_bytes(),
+                new: new.into_bytes(),
+                base_rev,
+            },
+        ),
+        ShareAction::Mv {
+            name,
+            from,
+            to,
+            from_rev,
+            to_rev,
+        } => store::exchange(
+            socket,
+            json,
+            &name,
+            phux_protocol::share::ShareRequest::Mv {
+                from,
+                to,
+                from_rev,
+                to_rev,
+            },
+        ),
+        ShareAction::Rm {
+            name,
+            path,
+            base_rev,
+        } => store::exchange(
+            socket,
+            json,
+            &name,
+            phux_protocol::share::ShareRequest::Rm { path, base_rev },
+        ),
+        ShareAction::Grep {
+            name,
+            pattern,
+            prefix,
+            fixed,
+            context,
+            max_matches,
+            all,
+        } => store::exchange(
+            socket,
+            json,
+            &name,
+            phux_protocol::share::ShareRequest::Grep {
+                prefix,
+                pattern,
+                fixed,
+                context,
+                max_matches: max_matches.unwrap_or(0),
+                all,
+            },
+        ),
+        ShareAction::Create { .. }
+        | ShareAction::Ls { .. }
+        | ShareAction::Read { .. }
+        | ShareAction::Changes { .. }
+        | ShareAction::Pull { .. }
+        | ShareAction::Push { .. }
+        | ShareAction::Grant { .. }
+        | ShareAction::Grants
+        | ShareAction::Revoke { .. } => ExitCode::SUCCESS,
+    }
+}
+
 /// Run `phux share`.
 pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
     let action = match grant::try_run(args.action, args.json) {
@@ -209,27 +374,6 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
             phux_protocol::share::ShareRequest::Ls { prefix },
         ),
         ShareAction::Read { name, path } => store::read(socket, args.json, &name, &path),
-        ShareAction::Write {
-            name,
-            path,
-            from,
-            if_absent,
-            idempotency_key,
-        } => store::write(
-            socket.as_ref(),
-            args.json,
-            &name,
-            &path,
-            from.as_deref(),
-            if_absent,
-            idempotency_key.as_deref(),
-        ),
-        ShareAction::Rm { name, path } => store::exchange(
-            socket,
-            args.json,
-            &name,
-            phux_protocol::share::ShareRequest::Rm { path },
-        ),
         ShareAction::Changes {
             name,
             after,
@@ -248,6 +392,7 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
         ShareAction::Grant { .. } | ShareAction::Grants | ShareAction::Revoke { .. } => {
             ExitCode::SUCCESS
         }
+        other => change(other, socket, args.json),
     }
 }
 

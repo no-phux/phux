@@ -12,7 +12,7 @@ use proptest::prelude::*;
 
 use phux_protocol::share::path::{SharePath, relative};
 
-use super::write::stage_without_publish;
+use super::write::{stage_in_parent, stage_without_publish};
 use super::{open_file, open_nofollow_absolute, write_file};
 use crate::ErrorKind;
 
@@ -136,6 +136,36 @@ fn a_kill_before_rename_leaves_the_old_bytes() {
     assert_eq!(fs::read(scratch.root.join("note")).unwrap(), b"old");
     assert_eq!(fs::read(scratch.root.join(&temp)).unwrap(), b"new");
     scratch.canary_intact();
+}
+
+#[test]
+fn a_later_chunk_extends_the_temporary_file() {
+    let scratch = Scratch::new();
+    let root = open_nofollow_absolute(&scratch.root).unwrap();
+    let rel = relative("note").unwrap();
+    let staged = stage_in_parent(root.as_fd(), &rel).unwrap();
+    staged.append_at(0, b"hello").unwrap();
+    assert_eq!(staged_bytes(&scratch.root), b"hello");
+    staged.append_at(5, b"!!").unwrap();
+    assert_eq!(staged_bytes(&scratch.root), b"hello!!");
+    assert!(staged.append_at(1, b"x").is_err());
+    assert_eq!(staged_bytes(&scratch.root), b"hello!!");
+    let written = staged.publish("note", false).unwrap();
+    assert_eq!(written.size, 7);
+    assert_eq!(fs::read(scratch.root.join("note")).unwrap(), b"hello!!");
+    scratch.canary_intact();
+}
+
+fn staged_bytes(root: &std::path::Path) -> Vec<u8> {
+    let mut found = None;
+    for entry in fs::read_dir(root).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with(".phux-tmp-") {
+            found = Some(fs::read(entry.path()).unwrap());
+        }
+    }
+    found.unwrap()
 }
 
 #[test]

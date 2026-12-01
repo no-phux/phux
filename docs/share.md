@@ -7,7 +7,8 @@ order: 2.5
 
 A share is a folder the hub serves on `phux-share/1`. Share keys and
 full-join satellites both dial that ALPN. The hub reads the live registry
-on every request.
+on every request. The owner socket also edits, moves, and searches that
+folder.
 
 ```sh
 phux host ticket --share-only notes/docs --access rw
@@ -67,8 +68,7 @@ and the characters HFS+ ignores: `.phux-share` and anything starting with
 A grant is compared one component at a time, as exact bytes, not as a
 string prefix and not after case folding. A grant on `a` covers `a/b` and
 does not cover `A/b` or `ab/x`. Case folding is only for the refusals
-above. A move, when one is added, has to pass that check for both the
-source and the destination.
+above. `mv` checks the source and the destination the same way.
 
 The server opens the folder from `/` with `openat(O_NOFOLLOW)` on each
 component, and holds that directory descriptor. A symlink swapped in for a
@@ -85,7 +85,11 @@ chunk. A later chunk that disagrees, a short or empty chunk before that
 size, or a byte count that does not match it, is an error and writes
 nothing. `phux share write notes note` reads stdin, and
 `--from FILE` reads a file. `--if-absent` refuses when the name already
-exists. `phux share rm notes note` removes a file, not a directory.
+exists. `phux share edit notes note --old OLD --new NEW` replaces the one
+occurrence of `OLD`. Zero occurrences, or more than one, are refused and
+the file is left as it was. `phux share mv notes from to` moves a file.
+`phux share rm notes note` removes a file, not a directory.
+`phux share grep notes PATTERN` searches file text.
 
 A write creates a temporary file in the destination's parent directory,
 fsyncs the file, and `renameat`s it onto the name in that same directory.
@@ -103,8 +107,9 @@ One request carries at most 64 KiB. A file is at most 8 MiB. A write with
 `end: false` stages bytes and does not publish them. The next write
 continues at `offset`. All chunks of a multipart write must carry the same
 `upload_id`; the CLI generates a fresh one per upload. Stages are separate
-for each caller, share, and path. An offset-zero write with `end: true`
-(the default) needs no upload ID.
+for each caller, share, and path. Each chunk is written at the end of that
+upload's temporary file. The bytes already there are not read back or copied.
+An offset-zero write with `end: true` (the default) needs no upload ID.
 
 Each published file has a revision. The share has one sequence number in
 `<state>/share/<name>.db`, increased on each publish and each removal.
@@ -115,8 +120,47 @@ inode), `meta` (the sequence), `changes` (the journal below), plus
 the first published answer without appending another journal row. The
 idempotency key is independent of the upload ID.
 
-There is no compare-and-swap in this version. The error `stale_revision`
-is reserved and is not returned yet.
+## Revisions
+
+Each published file has a revision, starting at 1. A missing file is
+revision 0. The share has one sequence number in
+`<state>/share/<name>.db`. The sequence bump and the file-row change
+commit in one transaction, on each publish, edit, removal, move, and
+external change. The server holds one directory descriptor and one
+database connection per share; a command does not open the folder again.
+
+The tables are `files` (path, revision, sha256, size, mtime, mtime
+nanoseconds, inode, and `write` or `external`), `meta` (the sequence),
+and `idem` (credential, share, key, request hash, answer).
+
+`--base-rev N` publishes, edits, or removes only when the file's revision
+is `N`. `--if-absent` publishes only when the file is absent. A mismatch
+answers `stale_revision` with `current_rev` and `current_sha`, and the
+file is unchanged. `mv` checks the source when `--from-rev` is set. The
+destination must be absent unless `--to-rev` is its current revision. A
+mismatch leaves both paths unchanged.
+
+`--idempotency-key` is stored with the caller's credential and the path.
+`phux share write` sends the key on the publishing chunk. The same key
+returns the first answer and does not publish a second revision, including
+when a retry uses another upload id.
+
+On access the server compares the file's size, modification time, and
+inode with the stored row. When any of them differ, it hashes the file
+again and increases the revision. That revision is an external change, so
+a later `--base-rev` sees it.
+
+## Grep
+
+`phux share grep notes PATTERN` searches from the top of the share.
+`--prefix` starts at that directory, or at that file. `--fixed` matches
+the pattern as text. `--context N` keeps N lines before and after a
+matching line. The answer holds at most 10,000 matching lines and 1 MiB
+of path and line text. `truncated` is true when a cap stops the walk.
+Names `.git` (every spelling the path check uses), `node_modules`,
+`target`, `.venv`, and `.env` are skipped. A file larger than 8 MiB is
+skipped unless `--all`. The walk reads each directory through the
+descriptor of its parent and does not follow a symlink.
 
 ## Change feed
 

@@ -4,6 +4,8 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use phux_client::attach::connection::Connection;
+use phux_protocol::caps::ServerFeatureExt2;
 use phux_protocol::share::{MAX_SHARE_DATA, MAX_SHARE_FILE, ShareAnswer, ShareCode, ShareRequest};
 
 use crate::commands::ctx;
@@ -59,15 +61,27 @@ pub(super) fn access_names(joined: &[String]) -> String {
     names.join(", ")
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct WriteOpts<'a> {
+    pub(super) from: Option<&'a std::path::Path>,
+    pub(super) if_absent: bool,
+    pub(super) key: Option<&'a str>,
+    pub(super) base_rev: Option<u64>,
+}
+
 pub(super) fn write(
     socket: Option<&PathBuf>,
     json: bool,
     name: &str,
     path: &str,
-    from: Option<&std::path::Path>,
-    if_absent: bool,
-    key: Option<&str>,
+    opts: &WriteOpts<'_>,
 ) -> ExitCode {
+    let WriteOpts {
+        from,
+        if_absent,
+        key,
+        base_rev,
+    } = *opts;
     let bytes = match read_input(from) {
         Ok(bytes) => bytes,
         Err(error) => {
@@ -81,36 +95,63 @@ pub(super) fn write(
     }
     let upload_id =
         (bytes.len() > MAX_SHARE_DATA).then(|| uuid::Uuid::new_v4().simple().to_string());
-    let mut offset = 0u64;
-    let mut code = ExitCode::SUCCESS;
-    while offset < bytes.len() as u64 || bytes.is_empty() && offset == 0 {
-        let start = usize::try_from(offset).unwrap_or(0);
-        let end = (start + MAX_SHARE_DATA).min(bytes.len());
-        let data = bytes.get(start..end).unwrap_or_default().to_vec();
-        let end_flag = end == bytes.len();
-        code = exchange(
-            socket.cloned(),
-            json,
-            name,
-            ShareRequest::Write {
-                path: path.to_owned(),
-                if_absent: if_absent && offset == 0,
-                idempotency_key: key.map(str::to_owned),
-                upload_id: upload_id.clone(),
-                offset,
-                data,
-                end: end_flag,
-            },
-        );
-        if code != ExitCode::SUCCESS || end_flag {
-            break;
-        }
-        offset = end as u64;
-        if bytes.is_empty() {
-            break;
-        }
-    }
-    code
+    let socket = socket.cloned();
+    let name = name.to_owned();
+    let path = path.to_owned();
+    ctx::run_local(socket, json, move |ctx| {
+        ctx.rt.block_on(async move {
+            let mut conn = Connection::connect(ctx.socket())
+                .await
+                .map_err(|err| ctx.unreachable(&err, "share"))?;
+            if !conn
+                .server_features_ext2()
+                .contains(ServerFeatureExt2::Share)
+            {
+                return Err(ctx.unreachable(
+                    &phux_client::attach::AttachError::Refused(
+                        "this server does not answer SHARE; set [share] enabled = true".to_owned(),
+                    ),
+                    "share",
+                ));
+            }
+            let mut offset = 0u64;
+            let mut request_id = 1u32;
+            let mut code = ExitCode::SUCCESS;
+            while offset < bytes.len() as u64 || bytes.is_empty() && offset == 0 {
+                let start = usize::try_from(offset).unwrap_or(0);
+                let end = (start + MAX_SHARE_DATA).min(bytes.len());
+                let data = bytes.get(start..end).unwrap_or_default().to_vec();
+                let end_flag = end == bytes.len();
+                let answer = phux_client::share::share_request(
+                    &mut conn,
+                    request_id,
+                    &name,
+                    ShareRequest::Write {
+                        path: path.clone(),
+                        if_absent: if_absent && offset == 0,
+                        idempotency_key: key.filter(|_| end_flag).map(str::to_owned),
+                        upload_id: upload_id.clone(),
+                        offset,
+                        data,
+                        end: end_flag,
+                        base_rev: base_rev.filter(|_| end_flag),
+                    },
+                )
+                .await
+                .map_err(|err| ctx.unreachable(&err, "share"))?;
+                request_id = request_id.saturating_add(1);
+                code = report(&answer, json);
+                if code != ExitCode::SUCCESS || end_flag {
+                    break;
+                }
+                offset = end as u64;
+                if bytes.is_empty() {
+                    break;
+                }
+            }
+            Ok(code)
+        })
+    })
 }
 
 /// One file, read in chunks of at most [`MAX_SHARE_DATA`].
@@ -143,13 +184,33 @@ pub(super) fn read(socket: Option<PathBuf>, json: bool, name: &str, path: &str) 
     ctx::run_local(socket, json, |ctx| {
         let endpoint = ctx.socket().to_path_buf();
         ctx.rt.block_on(async {
+            let conn = Connection::connect(&endpoint)
+                .await
+                .map_err(|err| ctx.unreachable(&err, "share"))?;
+            if !conn
+                .server_features_ext2()
+                .contains(ServerFeatureExt2::Share)
+            {
+                return Err(ctx.unreachable(
+                    &phux_client::attach::AttachError::Refused(
+                        "this server does not answer SHARE; set [share] enabled = true".to_owned(),
+                    ),
+                    "share",
+                ));
+            }
+            let request_id = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1));
+            let conn = std::sync::Arc::new(tokio::sync::Mutex::new(conn));
             let read = read_all(|offset, max| {
-                let endpoint = endpoint.clone();
+                let conn = std::sync::Arc::clone(&conn);
+                let request_id = std::sync::Arc::clone(&request_id);
                 let name = name.clone();
                 let path = path.clone();
                 async move {
-                    phux_client::share::share(
-                        &endpoint,
+                    let id = request_id.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let mut conn = conn.lock().await;
+                    phux_client::share::share_request(
+                        &mut conn,
+                        id,
                         &name,
                         ShareRequest::Read { path, offset, max },
                     )
@@ -160,7 +221,14 @@ pub(super) fn read(socket: Option<PathBuf>, json: bool, name: &str, path: &str) 
             match read {
                 Ok(file) => Ok(emit_read(file, json)),
                 Err(ReadFail::Fetch(err)) => Err(ctx.unreachable(&err, "share")),
-                Err(ReadFail::Refused(code)) => Ok(report(&ShareAnswer::Error { code }, json)),
+                Err(ReadFail::Refused(code)) => Ok(report(
+                    &ShareAnswer::Error {
+                        code,
+                        current_rev: None,
+                        current_sha: None,
+                    },
+                    json,
+                )),
                 Err(ReadFail::Expired(oldest)) => {
                     Ok(report(&ShareAnswer::CursorExpired { oldest }, json))
                 }
@@ -238,7 +306,7 @@ where
         } = answer
         else {
             return Err(match answer {
-                ShareAnswer::Error { code } => ReadFail::Refused(code),
+                ShareAnswer::Error { code, .. } => ReadFail::Refused(code),
                 ShareAnswer::CursorExpired { oldest } => ReadFail::Expired(oldest),
                 _ => ReadFail::Unexpected,
             });
@@ -332,6 +400,7 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                     outln!("wrote {size} bytes at revision {rev}");
                 }
             }
+            ShareAnswer::Edited { path, rev, .. } => outln!("edited {path} at revision {rev}"),
             ShareAnswer::Ls {
                 entries, baselined, ..
             } => {
@@ -345,6 +414,17 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                 }
             }
             ShareAnswer::Removed { path, .. } => outln!("removed {path}"),
+            ShareAnswer::Moved { from, to, rev, .. } => {
+                outln!("moved {from} to {to} at revision {rev}");
+            }
+            ShareAnswer::Grep { matches, truncated } => {
+                for hit in matches {
+                    outln!("{}:{}:{}", hit.path, hit.line, hit.text);
+                }
+                if *truncated {
+                    eprintln!("grep output truncated");
+                }
+            }
             ShareAnswer::Changes { changes, cursor } => {
                 for change in changes {
                     outln!("{} {} {}", change.seq, change.op.as_str(), change.path);
@@ -354,7 +434,14 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
             ShareAnswer::CursorExpired { oldest } => {
                 eprintln!("cursor expired; the oldest sequence still held is {oldest}");
             }
-            ShareAnswer::Error { code } => eprintln!("{}", code_text(*code)),
+            ShareAnswer::Error {
+                code,
+                current_rev,
+                current_sha,
+            } => eprintln!(
+                "{}",
+                error_text(*code, *current_rev, current_sha.as_deref())
+            ),
         }
     }
     if failed {
@@ -364,177 +451,23 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
     }
 }
 
-const fn code_text(code: ShareCode) -> &'static str {
+fn error_text(code: ShareCode, rev: Option<u64>, sha: Option<&str>) -> String {
     match code {
-        ShareCode::StaleRevision => "the revision is stale",
-        ShareCode::NotFound => "not found",
-        ShareCode::InvalidPath => "the path is not inside the share",
-        ShareCode::TooLarge => "the file is too large",
-        ShareCode::Forbidden => "the write was refused",
+        ShareCode::StaleRevision => match (rev, sha) {
+            (Some(rev), Some(sha)) => {
+                format!("the revision is stale; current revision {rev} sha256 {sha}")
+            }
+            _ => "the revision is stale".to_owned(),
+        },
+        ShareCode::NotFound => "not found".to_owned(),
+        ShareCode::InvalidPath => "the path is not inside the share".to_owned(),
+        ShareCode::TooLarge => "the file is too large".to_owned(),
+        ShareCode::Forbidden => "the write was refused".to_owned(),
+        ShareCode::Conflict => "the idempotency key was used for a different request".to_owned(),
+        ShareCode::InvalidPattern => "the pattern is not a valid regex".to_owned(),
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-
-    use super::{ReadFail, access_names, read_all};
-    use phux_protocol::share::{MAX_SHARE_DATA, ShareAnswer};
-
-    fn answer(rev: u64, sha: &str, offset: u64, size: u64, data: Vec<u8>) -> ShareAnswer {
-        ShareAnswer::Read {
-            rev,
-            sha256: sha.to_owned(),
-            size,
-            offset,
-            data,
-        }
-    }
-
-    fn slice(offset: u64, size: u64, data: Vec<u8>) -> ShareAnswer {
-        answer(7, "sha", offset, size, data)
-    }
-
-    fn patterned(len: usize) -> Vec<u8> {
-        (0..len)
-            .map(|index| u8::try_from((index * 17 + 3) % 251).unwrap_or(0))
-            .collect()
-    }
-
-    fn take(body: &[u8], offset: u64, max: u32) -> Vec<u8> {
-        let start = usize::try_from(offset).unwrap_or(usize::MAX);
-        let room = usize::try_from(max).unwrap_or(0).min(MAX_SHARE_DATA);
-        body.get(start..)
-            .map_or_else(Vec::new, |tail| tail.iter().copied().take(room).collect())
-    }
-
-    fn drive(
-        mut fetch: impl FnMut(u64, u32) -> ShareAnswer,
-    ) -> Result<super::ReadFile, ReadFail<()>> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .expect("runtime");
-        runtime.block_on(read_all(|offset, max| {
-            let answer = fetch(offset, max);
-            async move { Ok::<_, ()>(answer) }
-        }))
-    }
-
-    #[test]
-    fn a_read_past_one_chunk_returns_every_byte() {
-        let file = patterned(200 * 1024);
-        let got = drive(|offset, max| slice(offset, file.len() as u64, take(&file, offset, max)))
-            .expect("full file");
-        assert_eq!(got.data, file);
-        assert_eq!(got.size, file.len() as u64);
-        assert_eq!(got.rev, 7);
-        assert!(file.len() > MAX_SHARE_DATA);
-    }
-
-    #[test]
-    fn a_shrink_mid_read_is_an_error_and_returns_no_bytes() {
-        let got = drive(|offset, _max| {
-            if offset == 0 {
-                answer(1, "sha", 0, 200 * 1024, vec![1; MAX_SHARE_DATA])
-            } else {
-                answer(1, "sha", offset, 32, vec![2; 32])
-            }
-        });
-        assert!(
-            matches!(got, Err(ReadFail::Changed)),
-            "a shrink must not print a stale prefix: {got:?}"
-        );
-    }
-
-    #[test]
-    fn a_grow_mid_read_is_an_error() {
-        let grown = patterned(300 * 1024);
-        let got = drive(|offset, max| {
-            let size = if offset == 0 {
-                200 * 1024
-            } else {
-                grown.len() as u64
-            };
-            answer(1, "sha", offset, size, take(&grown, offset, max))
-        });
-        assert!(matches!(got, Err(ReadFail::Changed)), "{got:?}");
-    }
-
-    #[test]
-    fn a_revision_change_mid_read_is_an_error() {
-        let file = patterned(200 * 1024);
-        let got = drive(|offset, max| {
-            let rev = if offset == 0 { 1 } else { 2 };
-            answer(
-                rev,
-                "sha",
-                offset,
-                file.len() as u64,
-                take(&file, offset, max),
-            )
-        });
-        assert!(matches!(got, Err(ReadFail::Changed)), "{got:?}");
-    }
-
-    #[test]
-    fn a_sha256_change_mid_read_is_an_error() {
-        let file = patterned(200 * 1024);
-        let got = drive(|offset, max| {
-            let sha = if offset == 0 { "one" } else { "two" };
-            answer(1, sha, offset, file.len() as u64, take(&file, offset, max))
-        });
-        assert!(matches!(got, Err(ReadFail::Changed)), "{got:?}");
-    }
-
-    #[test]
-    fn an_empty_file_reads_as_empty_success() {
-        let got = drive(|offset, _max| answer(4, "empty", offset, 0, Vec::new())).expect("empty");
-        assert!(got.data.is_empty());
-        assert_eq!(got.size, 0);
-        assert_eq!(got.rev, 4);
-        assert_eq!(got.sha256, "empty");
-    }
-
-    #[test]
-    fn a_file_of_exactly_one_chunk_reads_fully() {
-        let file = patterned(MAX_SHARE_DATA);
-        let calls = Cell::new(0u32);
-        let got = drive(|offset, max| {
-            calls.set(calls.get() + 1);
-            if offset == 0 {
-                answer(3, "sha", 0, file.len() as u64, take(&file, 0, max))
-            } else {
-                answer(9, "other", offset, file.len() as u64, Vec::new())
-            }
-        })
-        .expect("one chunk");
-        assert_eq!(got.data, file);
-        assert_eq!(got.size, file.len() as u64);
-        assert_eq!(
-            calls.get(),
-            1,
-            "a full chunk that covers size needs no second read"
-        );
-    }
-
-    #[test]
-    fn a_short_chunk_before_the_file_size_is_an_error() {
-        let got = drive(|offset, _max| slice(offset, 200 * 1024, vec![1, 2, 3]));
-        assert!(matches!(got, Err(ReadFail::Short)), "{got:?}");
-    }
-
-    #[test]
-    fn an_empty_chunk_before_the_file_size_is_an_error() {
-        let got = drive(|offset, _max| slice(offset, 200 * 1024, Vec::new()));
-        assert!(matches!(got, Err(ReadFail::Short)), "{got:?}");
-    }
-
-    #[test]
-    fn access_names_the_owner_the_local_socket_and_joined_machines() {
-        assert_eq!(access_names(&[]), "owner, local");
-        assert_eq!(
-            access_names(&["devbox".to_owned(), "build".to_owned()]),
-            "owner, local, devbox, build"
-        );
-    }
-}
+#[path = "store_tests.rs"]
+mod tests;
