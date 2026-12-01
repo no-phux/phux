@@ -249,3 +249,64 @@ fn enabled_false_refuses_share_calls_and_lists_nothing() {
     assert!(open.contains("unauthorized"), "{open}");
     assert!(!open.contains("unavailable"), "{open}");
 }
+
+#[test]
+fn the_change_feed_follows_enabled_joined_and_exclude() {
+    let entries = vec![
+        folder("notes", JoinedAccess::None, &[]),
+        folder("album", JoinedAccess::Rw, &["sandbox"]),
+    ];
+    let box_satellite = phux_config::SatelliteConfigEntry {
+        name: "box".to_owned(),
+        endpoint: "quic://box.example:8788".to_owned(),
+        enabled: true,
+        token_file: None,
+        cert_fingerprint: None,
+        client_cert: None,
+        client_key: None,
+        color: None,
+        link: Some(phux_config::UplinkLink::Full),
+    };
+    let mut sandbox = box_satellite.clone();
+    sandbox.name = "sandbox".to_owned();
+    let satellites = vec![box_satellite, sandbox];
+    let rows = vec![
+        feed::ChangeRow {
+            share: "notes".to_owned(),
+            path: "a".to_owned(),
+            actor_credential: "box".to_owned(),
+        },
+        feed::ChangeRow {
+            share: "album".to_owned(),
+            path: "a".to_owned(),
+            actor_credential: "box".to_owned(),
+        },
+    ];
+    let off = ShareView::from_config(
+        &phux_config::ShareCfg {
+            enabled: false,
+            entries: entries.clone(),
+            ..phux_config::ShareCfg::default()
+        },
+        &satellites,
+    );
+    assert!(
+        feed::rows_for_full_join(&off, "box", rows.clone()).is_empty(),
+        "enabled = false admits no feed rows"
+    );
+    let on = ShareView::from_config(
+        &phux_config::ShareCfg {
+            enabled: true,
+            entries,
+            ..phux_config::ShareCfg::default()
+        },
+        &satellites,
+    );
+    let kept = feed::rows_for_full_join(&on, "box", rows.clone());
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].share, "album");
+    assert!(
+        feed::rows_for_full_join(&on, "sandbox", rows).is_empty(),
+        "an excluded machine sees no album rows, and joined none hides notes"
+    );
+}

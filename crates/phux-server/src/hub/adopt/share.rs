@@ -338,6 +338,8 @@ mod feed;
 #[path = "share_ops.rs"]
 mod ops;
 
+pub(crate) use feed::{ChangePrincipal, ChangeRow, visible_change};
+
 async fn watch(
     connection: quinn::Connection,
     registry: Arc<ReloadingWorkloadRegistry>,
