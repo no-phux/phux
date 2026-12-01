@@ -1,6 +1,21 @@
 [
   {
     "date": "2026-12-01",
+    "title": "Make empty phone Find results actionable",
+    "body": "In Rune 0.1.75."
+  },
+  {
+    "date": "2026-12-01",
+    "title": "Recover stalled terminals and restore the last workspace",
+    "body": "In Rune 0.1.74."
+  },
+  {
+    "date": "2026-12-01",
+    "title": "One font-safe status ladder across tui, rune and sf symbols",
+    "body": "In Rune 0.1.74."
+  },
+  {
+    "date": "2026-12-01",
     "title": "Give phone Find room to type",
     "body": "In Rune 0.1.73."
   },

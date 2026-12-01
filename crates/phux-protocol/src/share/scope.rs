@@ -118,7 +118,16 @@ impl fmt::Display for ShareAccess {
 pub struct ShareName(String);
 
 impl ShareName {
-    fn parse(name: &str) -> Result<Self, ShareGrammarError> {
+    /// A share folder name: 1 to 64 bytes of `a-z`, `0-9`, and `-`.
+    ///
+    /// A `/` is not a name. Grant targets such as `notes/docs` are
+    /// [`ShareScope::from_target`], which splits the prefix off first.
+    ///
+    /// # Errors
+    ///
+    /// [`ShareGrammarError::InvalidName`] when `name` is empty, longer than
+    /// 64 bytes, or contains any other byte.
+    pub fn parse(name: &str) -> Result<Self, ShareGrammarError> {
         if is_share_name(name) {
             Ok(Self(name.to_owned()))
         } else {

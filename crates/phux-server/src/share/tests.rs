@@ -1,3 +1,5 @@
+mod uploads;
+
 use super::*;
 use phux_protocol::share::{ShareChangeOp, ShareRequest};
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
@@ -6,6 +8,18 @@ fn entry(name: &str, path: &std::path::Path) -> phux_config::ShareEntry {
     phux_config::ShareEntry {
         name: name.to_owned(),
         path: path.display().to_string(),
+        joined: phux_config::JoinedAccess::default(),
+        exclude: Vec::new(),
+    }
+}
+
+// Darwin puts its default temp directory under /private, which is not a
+// permitted configured share root. The test roots must sit outside that tree.
+fn share_test_dir() -> std::path::PathBuf {
+    if cfg!(target_os = "macos") {
+        std::env::home_dir().expect("home for share test fixture")
+    } else {
+        std::env::temp_dir()
     }
 }
 
@@ -29,7 +43,7 @@ fn disabled_share_is_unavailable() {
 
 #[test]
 fn a_write_then_a_staged_chunk_keeps_the_old_bytes() {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = share_test_dir().join(format!(
         "phux-share-store-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
@@ -51,6 +65,7 @@ fn a_write_then_a_staged_chunk_keeps_the_old_bytes() {
                 path: "note".to_owned(),
                 if_absent: false,
                 idempotency_key: None,
+                upload_id: (!end).then(|| "4a8ca9499da140a8900219469c5f2fa1".to_owned()),
                 offset: 0,
                 data: data.to_vec(),
                 end,
@@ -76,7 +91,7 @@ fn fixture(
     std::path::PathBuf,
     Vec<phux_config::ShareEntry>,
 ) {
-    let dir = std::env::temp_dir().join(format!(
+    let dir = share_test_dir().join(format!(
         "phux-share-{label}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
@@ -104,6 +119,7 @@ fn write_req(path: &str, data: &[u8]) -> ShareRequest {
         path: path.to_owned(),
         if_absent: false,
         idempotency_key: None,
+        upload_id: None,
         offset: 0,
         data: data.to_vec(),
         end: true,
@@ -436,6 +452,7 @@ fn a_hub_with_no_entries_exposes_nothing_and_writes_nothing() {
             path: "note".to_owned(),
             if_absent: false,
             idempotency_key: None,
+            upload_id: None,
             offset: 0,
             data: b"x".to_vec(),
             end: true,

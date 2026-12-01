@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use phux_config::{
-    Action, Config, ConnectorConfigEntry, HookEntry, RemoteConfigEntry, SatelliteConfigEntry,
-    UplinkConfigEntry, Widget,
+    Action, Config, ConnectorConfigEntry, HookEntry, JoinedAccess, RemoteConfigEntry,
+    SatelliteConfigEntry, UplinkConfigEntry, Widget,
 };
 
 use super::{SECTIONS, default_scalar_rows, page, scalar_rows};
@@ -62,10 +62,12 @@ fn fully_populated_sample() -> Config {
         enabled: true,
         link: phux_config::UplinkLink::Full,
     }];
-    config.share.entries.push(phux_config::ShareEntry {
+    config.share.entries = vec![phux_config::ShareEntry {
         name: "notes".to_owned(),
         path: "~/phux-shares/notes".to_owned(),
-    });
+        joined: JoinedAccess::Ro,
+        exclude: vec!["sandbox".to_owned()],
+    }];
     config.remote = vec![RemoteConfigEntry {
         name: "mini".to_owned(),
         endpoint: "quic://mini.example:8788".to_owned(),

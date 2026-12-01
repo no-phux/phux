@@ -87,6 +87,12 @@ icon!(
     "phux-keyboard",
     "M2.5 4.5h11a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4.5 7h.01M7 7h.01M9 7h.01M11.5 7h.01M5.5 9.5h5M6 14l2 1.5 2-1.5"
 );
+// The same keyboard with the chevron up: the toggle's "show" state.
+icon!(
+    KEYBOARD_SHOW,
+    "phux-keyboard-show",
+    "M2.5 4.5h11a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM4.5 7h.01M7 7h.01M9 7h.01M11.5 7h.01M5.5 9.5h5M6 15.5l2-1.5 2 1.5"
+);
 icon!(
     PAD,
     "phux-pad",

@@ -8,7 +8,8 @@
 use phux_config::JoinedAccess;
 use phux_protocol::share::{SharePath, ShareScope};
 
-use super::{Effective, Principal, ShareView, authority, grant_scope};
+use super::access::grant_scope;
+use super::{Effective, Principal, ShareView, authority};
 use crate::workload::ReloadingWorkloadRegistry;
 
 /// One journal row plus the share database it was read from.
@@ -66,6 +67,39 @@ impl ChangePrincipal {
             },
         }
     }
+}
+
+/// Change-feed rows a full join may see.
+///
+/// `enabled = false` admits nothing. Otherwise the rows are the implicit
+/// grant: `joined` and `exclude` come from the folder list, not a rewritten
+/// read-write copy of it.
+#[cfg(test)]
+pub(super) fn rows_for_full_join(
+    view: &ShareView,
+    machine: &str,
+    rows: Vec<ChangeRow>,
+) -> Vec<ChangeRow> {
+    if !view.enabled {
+        return Vec::new();
+    }
+    let Some(full) = &view.full else {
+        return Vec::new();
+    };
+    if !full.contains(machine) {
+        return Vec::new();
+    }
+    let grants = super::access::implicit_grants(machine, &view.folders);
+    let scopes = grants.iter().filter_map(grant_scope).collect();
+    let joined = view
+        .folders
+        .iter()
+        .map(|folder| (folder.name.clone(), folder.joined))
+        .collect();
+    filter_changes(
+        &ChangePrincipal::admitted(machine, scopes, Some(joined)),
+        rows,
+    )
 }
 
 /// Rows from #3146's `collect`, after scope and redaction.

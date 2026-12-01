@@ -1,64 +1,60 @@
 ---
-group: build
-order: 6
+group: connect
+order: 2.5
 ---
 
 # Shares
 
-A share is a folder on the server, plus a revision database next to the
-server's other state. `phux share` reads and writes files in that folder.
-`[share] enabled` defaults to true, so the server advertises `SHARE`.
-`enabled = false` clears that advertisement and a `SHARE` command is
-`UNAVAILABLE`. With no `[[share.entries]]` the server lists nothing, every
-path is not found, and it does not create a store directory or a database.
+A share is a folder the hub serves on `phux-share/1`. Share keys and
+full-join satellites both dial that ALPN. The hub reads the live registry
+on every request.
 
-```toml
-[share]
-enabled = true
-
-[[share.entries]]
-name = "notes"
-path = "~/phux-shares/notes"
+```sh
+phux host ticket --share-only notes/docs --access rw
+phux host join --share-only -
+phux share pull notes/docs ./docs
+phux share push ./docs notes/docs
 ```
 
-`name` is what commands use. It is letters, digits, `_`, and `-`, at most
-64 characters, and it starts with a letter or a digit. `path` is the
-folder. A leading `~` or `$HOME` is your home directory. The path is
-checked after it is canonicalized, so a symlink or `..` does not get
-around the refusal. Refused: `/`, your home directory and its parents
-(`/home`, `/Users`), system directories (`/etc`, `/usr`, `/bin`, `/sbin`,
-`/var`, `/System`, `/Library`, `/private`, `/proc`, `/sys`, `/dev`,
-`/boot`, and the Windows directories `Windows`, `Program Files`, and
-`ProgramData`), and any path with a `.git` component (`.GIT`, `git~1`,
-and the spellings HFS+ treats as `.git` count).
+`pull` and `push` dial the share uplink's certificate on `phux-share/1`.
+They do not open the owner socket and they do not send `Command::Share`.
 
-`phux share create notes --path ~/phux-shares/notes` creates the directory
-and prints those lines, plus who can use the share. It does not edit
-`config.toml`. Add the lines and start the server again. While `enabled`
-is false, `ls`, `read`, `write`, `rm`, and `changes` do not run.
+A grant on `a` covers `a` itself and `a/...`. It does not cover `A`, `ab`,
+or `ab/x`. An empty prefix covers the whole folder. That is
+`SharePath::covers`: the prefix itself is inside the grant.
 
-`SHARE` stays on the server's existing endpoint. There is no new port and
-no new bind.
+`pull` checks every name the hub returns before joining it onto the
+destination. `../x` and an absolute name are refused on the client. A push
+that finds a newer revision writes `name (conflict <time> <host>).ext`
+beside the file instead of replacing it.
 
-## Access
+`read`, `write`, `edit`, `grep`, and `changes` over the share channel check
+the grant first. The folder store, edit/grep, and the changes feed are not
+in this build: an authorized call returns `not_yet_available` (S04, S05, and
+S06). It does not report success. A path outside the grant, or a write on a
+read-only grant, is `forbidden`.
 
-adding a [[share]] makes it read-write for all joined machines.
+A `[share]` table lists the folders. `enabled` defaults to on;
+`enabled = false` refuses the share channel and lists nothing. Each
+`[[share.entries]]` folder needs a `name` and a `path`, and is read-write
+for every machine whose satellite entry says `link = "full"`, unless
+`joined` or `exclude` says otherwise. That is not owner access. A share
+key implies nothing else.
 
-The owner and the local socket can use a share. A hub also names the
-machines in `[[satellites]]`. `phux share ls` and `phux share create`
-print that list: `owner`, `local`, then each enabled satellite. They only
-read the satellite registry. Mapping a full join onto the `SHARE` command
-is a later change; until then the wire command is still the owner socket.
-A credential that cannot call `SHARE` gets no change-feed rows.
+`[[share]]` is deprecated in favour of `[share]` plus `[[share.entries]]`
+with a required `path`. A v0.174.0 file still loads: each old entry keeps
+`joined` and `exclude`, gets an empty `path`, and `phux config check`
+warns. Rune 0.1.71 through 0.1.74 refuse settings edits once a config has
+a `[share]` table, so update Rune after this release.
 
-## Threat model
+## Owner-socket store
 
-A machine that has fully joined the hub is trusted with every share. If
-that machine is compromised, it can write the shares, including replacing
-and removing files, the same as the owner can from the local socket.
-Shares are not a boundary between joined machines. A share root that is
-the home directory, a parent of home, or a system directory is refused so
-a share cannot be pointed at those trees.
+Local `phux share create`, `ls`, `read`, `write`, `rm`, and `changes` use
+an owner-socket store. `phux share create notes --path ~/phux-shares/notes`
+creates the directory and prints the entry to add; it does not edit
+`config.toml`. A root cannot be the home directory or one of its parents,
+a system directory, or inside `.git`. Empty legacy paths do not open a store.
+These commands are distinct from `pull` and `push` on the share channel.
 
 ## Paths
 
@@ -101,15 +97,19 @@ replaced.
 
 One request carries at most 64 KiB. A file is at most 8 MiB. A write with
 `end: false` stages bytes and does not publish them. The next write
-continues at `offset`. `end` defaults to true.
+continues at `offset`. All chunks of a multipart write must carry the same
+`upload_id`; the CLI generates a fresh one per upload. Stages are separate
+for each caller, share, and path. An offset-zero write with `end: true`
+(the default) needs no upload ID.
 
 Each published file has a revision. The share has one sequence number in
 `<state>/share/<name>.db`, increased on each publish and each removal.
 The database tables are `files` (path, revision, sha256, size, mtime,
 inode), `meta` (the sequence), `changes` (the journal below), plus
-`staging` for a write that has not been published and `idem` for an
-idempotency key. A repeated write with the same `--idempotency-key`
-returns the first answer and does not append another journal row.
+`staged_uploads` and `write_receipts`. A repeated write with the same
+`--idempotency-key` by the same caller to the same share and path returns
+the first published answer without appending another journal row. The
+idempotency key is independent of the upload ID.
 
 There is no compare-and-swap in this version. The error `stale_revision`
 is reserved and is not returned yet.
@@ -169,24 +169,3 @@ any registry credential from that file. Share state stays in its own table
 and its own database so a share write does not add a field to those
 records. Adding `[share]` to a config file still means an older binary
 will not start from that file until the lines are removed.
-
-## Remote channel
-
-A share key and a full-join satellite dial `phux-share/1`. That channel is
-not the owner socket and it does not send `Command::Share`.
-
-```sh
-phux host ticket --share-only notes/docs --access rw
-phux host join --share-only -
-phux share pull notes/docs ./docs
-phux share push ./docs notes/docs
-```
-
-`pull` and `push` dial the share uplink's certificate. A grant on `a`
-covers `a` and `a/...`, and does not cover `A`, `ab`, or `ab/x`. An empty
-prefix covers the whole folder.
-
-Adding a configured share folder makes it read-write for every machine
-whose satellite entry says `link = "full"`, unless that machine is
-excluded. That is not owner access. A share key implies nothing else.
-A path outside the grant, or a write on a read-only grant, is refused.

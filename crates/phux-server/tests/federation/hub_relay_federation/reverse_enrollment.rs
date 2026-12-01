@@ -59,7 +59,7 @@ impl PairedHub {
             port,
             work_store,
             vec![inbound_entry("sat")],
-            Vec::new(),
+            phux_config::ShareCfg::default(),
         )
         .await
     }
@@ -71,7 +71,7 @@ impl PairedHub {
         port: u16,
         work_store: Option<Box<phux_work::Client>>,
         satellites: Vec<SatelliteConfigEntry>,
-        shares: Vec<phux_config::ShareConfigEntry>,
+        shares: phux_config::ShareCfg,
     ) -> Self {
         let paths = hub_paths(dir);
         let (cert, key) = (dir.join("hub-cert.pem"), dir.join("hub-key.pem"));

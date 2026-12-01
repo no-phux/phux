@@ -7,6 +7,7 @@
 
 mod db;
 mod journal;
+mod journal_wake;
 mod scan;
 mod store;
 

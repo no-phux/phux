@@ -6,6 +6,10 @@ import UIKit
 @MainActor
 final class RuneInput: UITextView, UITextViewDelegate {
     static let sentinel = "\u{200B}"
+    /// The raw capture document: the caret sits between two sentinels, so a
+    /// keyboard can move it either way. Third-party keyboards (Hex and the
+    /// like) move the cursor by `adjustTextPosition`; each step is an arrow.
+    static let rawDocument = sentinel + sentinel
     private(set) var context: InputContext?
     var send: (([String: Any], InputContext) -> [String: Any]?)?
     var didDismiss: ((InputContext) -> Void)?
@@ -17,6 +21,7 @@ final class RuneInput: UITextView, UITextViewDelegate {
     private var composition: InputContext?
     private var dismissedToken: UInt64?
     private var selection = InputSelection(anchor: 0, focus: 0)
+    private var trackpad: Trackpad?
     private var raw: Bool { context?.kind != "field" }
     private var dictating: Bool { textInputMode?.primaryLanguage == "dictation" }
     private var composing: Bool { markedTextRange != nil || dictating }
@@ -80,7 +85,7 @@ final class RuneInput: UITextView, UITextViewDelegate {
     }
 
     private func restoreDocument(_ next: InputContext) {
-        let desired = next.kind == "field" ? next.text : Self.sentinel
+        let desired = next.kind == "field" ? next.text : Self.rawDocument
         selection = next.kind == "field"
             ? InputSelection(anchor: next.anchor, focus: next.focus)
             : InputSelection(anchor: 1, focus: 1)
@@ -170,18 +175,22 @@ final class RuneInput: UITextView, UITextViewDelegate {
 
     private func publishRaw(_ captured: InputContext, finishedComposition: Bool) {
         let value = text ?? ""
-        if value == Self.sentinel, !finishedComposition { return }
-        let hasSentinel = value.hasPrefix(Self.sentinel)
-        let committed = hasSentinel ? String(value.dropFirst()) : value
+        if value == Self.rawDocument, !finishedComposition { return }
+        var body = Substring(value)
+        if body.hasPrefix(Self.sentinel) { body = body.dropFirst() }
+        if body.hasSuffix(Self.sentinel) { body = body.dropLast() }
+        let committed = String(body)
+        // Only the sentinel before the caret went: an actual Backspace.
+        let deleted = value.isEmpty || (value == Self.sentinel && selectedRange.location == 0)
         // Reset before the next key or a reentrant callback can arrive.
-        programmatic { text = Self.sentinel; selectedRange = NSRange(location: 1, length: 0) }
+        programmatic { text = Self.rawDocument; selectedRange = NSRange(location: 1, length: 0) }
         if finishedComposition, committed.isEmpty {
             emit(["op":"cancel"], captured)
             return
         }
-        // An IME/dictation replacement can remove the sentinel itself. Only an
-        // empty document outside a composition means an actual Backspace.
-        if value.isEmpty { emit(["op":"key", "name":"Backspace"], captured) }
+        // An IME/dictation replacement can remove the sentinels themselves.
+        // Only a lost leading sentinel outside a composition is a Backspace.
+        if deleted { emit(["op":"key", "name":"Backspace"], captured) }
         if !committed.isEmpty { emit(["op":"text", "text":committed], captured) }
     }
 
@@ -275,13 +284,33 @@ final class RuneInput: UITextView, UITextViewDelegate {
         guard mutationDepth == 0, !synchronizing, markedTextRange == nil,
               !dictating, composition == nil, let captured = context else { return }
         if raw {
-            programmatic { selectedRange = NSRange(location: (text as NSString).length, length: 0) }
+            // A keyboard moved the caret (a third-party spacebar drag): each
+            // character it moved is an arrow, and the caret goes back.
+            let moved = selectedRange.length == 0 ? selectedRange.location - 1 : 0
+            programmatic { selectedRange = NSRange(location: 1, length: 0) }
+            for _ in 0..<abs(moved) { named(moved < 0 ? "Left" : "Right") }
         } else {
             selection.update(selectedRange)
             emit(["op":"selection", "anchor":selection.anchor,
                   "focus":selection.focus], captured)
         }
     }
+    // The system keyboard's spacebar trackpad. Left to UIKit it would walk
+    // the caret through the two-sentinel document by text geometry; in raw
+    // capture the finger's travel becomes arrows and the caret stays put.
+    override func beginFloatingCursor(at point: CGPoint) {
+        guard raw, !composing else { return super.beginFloatingCursor(at: point) }
+        trackpad = Trackpad(last: point)
+    }
+    override func updateFloatingCursor(at point: CGPoint) {
+        guard trackpad != nil else { return super.updateFloatingCursor(at: point) }
+        for name in trackpad!.keys(to: point) { named(name) }
+    }
+    override func endFloatingCursor() {
+        guard trackpad != nil else { return super.endFloatingCursor() }
+        trackpad = nil
+    }
+
     func textViewDidEndEditing(_ textView: UITextView) {
         guard !synchronizing, !covered, let captured = context else { return }
         dismissedToken = captured.token
@@ -292,5 +321,34 @@ final class RuneInput: UITextView, UITextViewDelegate {
     override var accessibilityValue: String? {
         get { raw ? (text ?? "").replacingOccurrences(of: Self.sentinel, with: "") : text }
         set {}
+    }
+}
+
+/// Spacebar-trackpad travel as arrow keys, as phux-mobile's RawTrackpad did.
+struct Trackpad {
+    /// Points of floating-cursor travel per arrow: about one 13pt mono cell
+    /// (the keyboard already scales the finger up about 2.5x).
+    static let step: CGFloat = 8
+    /// A row is taller than a cell is wide, and a sideways swipe drifts.
+    static let rowStep: CGFloat = 24
+    var last: CGPoint
+    var travel: CGFloat = 0
+    var rise: CGFloat = 0
+
+    /// The arrows the move to `point` is worth. A column step clears the
+    /// vertical travel, so a sideways swipe's drift never adds up to a row.
+    mutating func keys(to point: CGPoint) -> [String] {
+        travel += point.x - last.x
+        rise += point.y - last.y
+        last = point
+        let columns = Int((travel / Self.step).rounded(.towardZero))
+        if columns != 0 {
+            travel -= CGFloat(columns) * Self.step
+            rise = 0
+            return Array(repeating: columns < 0 ? "Left" : "Right", count: abs(columns))
+        }
+        let rows = Int((rise / Self.rowStep).rounded(.towardZero))
+        rise -= CGFloat(rows) * Self.rowStep
+        return Array(repeating: rows < 0 ? "Up" : "Down", count: abs(rows))
     }
 }

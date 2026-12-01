@@ -12,7 +12,7 @@ fn inside(inner: [f32; 4], outer: [f32; 4]) {
     }
 }
 
-fn whole(rt: &Runtime<Desk>, key: &str) {
+pub(super) fn whole(rt: &Runtime<Desk>, key: &str) {
     let control = element(rt, key);
     assert!(!control.inert && !control.exiting, "{control:?}");
     assert!(
@@ -44,7 +44,12 @@ fn phone_find_keeps_query_and_complete_controls_above_the_keyboard() {
                     let field = element(&rt, "find-query");
                     assert!(field.rect[2] >= size.0 as f32 * 0.65, "{field:?}");
                     inside(field.rect, field.visible);
-                    for key in ["phone-find-older", "phone-find-newer", "phone-find-done"] {
+                    let navigation = if value == "permission denied on staging" {
+                        vec!["phone-find-clear"]
+                    } else {
+                        vec!["phone-find-older", "phone-find-newer"]
+                    };
+                    for key in navigation.into_iter().chain(["phone-find-done"]) {
                         whole(&rt, key);
                     }
                     let dock = element(&rt, "phone-find").rect;

@@ -104,11 +104,14 @@ const SECTIONS: &[Section] = &[
     },
     Section {
         key: "share",
-        header: "[[share]]",
-        summary: "Share folders this hub serves. `joined` is `rw` (the \
-                  default), `ro`, or `none`: the access a full join receives. \
-                  `exclude` drops named machines from that implicit grant. \
-                  An empty list exposes nothing.",
+        header: "[share]",
+        summary: "Share folders this hub serves. `enabled` is on unless set \
+                  false, which refuses the share channel. Each \
+                  `[[share.entries]]` folder needs `name` and `path`. \
+                  `joined` is `rw` (the default), `ro`, or `none`: the \
+                  access a full join receives. `exclude` drops named \
+                  machines from that implicit grant. An empty list exposes \
+                  nothing.",
     },
     Section {
         key: "mirrors",
@@ -214,13 +217,6 @@ const SECTIONS: &[Section] = &[
                   it serves TCP forwarding at all, the targets a client \
                   may reach besides the server's own loopback, and whether \
                   it brokers ssh-agent requests from its panes.",
-    },
-    Section {
-        key: "share",
-        header: "[share]",
-        summary: "Named folders this server serves with `phux share`. On \
-                  unless `enabled` is false. Each `[[share.entries]]` row is \
-                  a name and a directory.",
     },
     Section {
         key: "rune",

@@ -78,6 +78,8 @@ pub(super) fn write(
         eprintln!("the file is over the share limit");
         return ExitCode::from(1);
     }
+    let upload_id =
+        (bytes.len() > MAX_SHARE_DATA).then(|| uuid::Uuid::new_v4().simple().to_string());
     let mut offset = 0u64;
     let mut code = ExitCode::SUCCESS;
     while offset < bytes.len() as u64 || bytes.is_empty() && offset == 0 {
@@ -93,6 +95,7 @@ pub(super) fn write(
                 path: path.to_owned(),
                 if_absent: if_absent && offset == 0,
                 idempotency_key: key.map(str::to_owned),
+                upload_id: upload_id.clone(),
                 offset,
                 data,
                 end: end_flag,

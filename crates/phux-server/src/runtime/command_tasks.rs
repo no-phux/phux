@@ -101,8 +101,9 @@ impl CommandTasks {
         }
     }
 
-    /// Returns the retained payload capacity for deliberately selected bulk
+    /// Returns the retained payload size for deliberately selected bulk
     /// commands. `None` means the command must retain ordinary inline ordering.
+    /// A `PUT_FILE` chunk is a shared buffer, so its length is what is counted.
     pub(super) fn retained_bytes(command: &Command) -> Option<usize> {
         match command {
             Command::PutFile {
@@ -111,7 +112,7 @@ impl CommandTasks {
                 terminal_id,
                 ..
             } => Some(
-                data.capacity()
+                data.len()
                     .saturating_add(extension.capacity())
                     .saturating_add(terminal_id.host().map_or(0, |host| host.as_str().len())),
             ),

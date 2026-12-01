@@ -7,8 +7,11 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use phux_protocol::share::{ShareAccess, ShareGrammarError, ShareScope};
+use phux_protocol::share::{ShareAccess, SharePath, ShareScope};
 use usage::{Args, Subcommands, ValueEnum};
+
+use super::json_err::CliError;
+use super::workload::Report;
 
 mod grant;
 mod store;
@@ -43,6 +46,9 @@ pub(crate) struct ShareArgs {
     /// The share verb.
     #[usage(subcommand)]
     pub(crate) action: ShareAction,
+    /// Emit the result as JSON on stdout.
+    #[usage(long, global)]
+    pub(crate) json: bool,
 }
 
 #[derive(Debug, Subcommands)]
@@ -63,8 +69,6 @@ pub(crate) enum ShareAction {
         /// Directory inside the share. Empty lists the top.
         #[usage(long, default = "")]
         prefix: String,
-        #[usage(flatten)]
-        json: super::JsonOpt,
     },
     /// Print one file
     Read {
@@ -72,8 +76,6 @@ pub(crate) enum ShareAction {
         name: String,
         /// Path inside the share.
         path: String,
-        #[usage(flatten)]
-        json: super::JsonOpt,
     },
     /// Replace one file from a path or from stdin
     Write {
@@ -90,8 +92,6 @@ pub(crate) enum ShareAction {
         /// Return the first answer again when this write is repeated.
         #[usage(long)]
         idempotency_key: Option<String>,
-        #[usage(flatten)]
-        json: super::JsonOpt,
     },
     /// Remove one file
     Rm {
@@ -99,8 +99,6 @@ pub(crate) enum ShareAction {
         name: String,
         /// Path inside the share.
         path: String,
-        #[usage(flatten)]
-        json: super::JsonOpt,
     },
     /// Follow changes after a sequence number
     Changes {
@@ -116,29 +114,6 @@ pub(crate) enum ShareAction {
         /// Most rows to return. At most 1000.
         #[usage(long, default = "100", default_value_t = 100)]
         limit: u32,
-        #[usage(flatten)]
-        json: super::JsonOpt,
-    },
-    /// Copy files from a share onto this machine
-    ///
-    /// Every name is checked before it is placed under DEST. The copy dials
-    /// the share channel and does not use the owner socket.
-    Pull {
-        /// `NAME` or `NAME/prefix`.
-        #[usage(value_name = "NAME[/PREFIX]")]
-        target: String,
-        /// Directory to write into.
-        dest: PathBuf,
-    },
-    /// Copy files from this machine onto a share
-    ///
-    /// The copy dials the share channel and does not use the owner socket.
-    Push {
-        /// Local file or directory.
-        source: PathBuf,
-        /// `NAME` or `NAME/prefix`.
-        #[usage(value_name = "NAME[/PREFIX]")]
-        target: String,
     },
     /// Mint a folder-scoped share grant
     ///
@@ -175,15 +150,32 @@ pub(crate) enum ShareAction {
         /// Print the certificate chain issued for a CSR on stdout.
         #[usage(long)]
         cert_stdout: bool,
-        /// Emit the result as JSON on stdout.
-        #[usage(long)]
-        json: bool,
     },
     /// List share grants
-    Grants {
-        /// Emit the result as JSON on stdout.
-        #[usage(long)]
-        json: bool,
+    Grants,
+    /// Copy files from a share onto this machine
+    ///
+    /// Every name is checked with [`SharePath::parse`](phux_protocol::share::SharePath::parse)
+    /// before it is placed under DEST. The folder store is not in this build,
+    /// so an authorized copy returns `not_yet_available` (S04).
+    Pull {
+        /// `NAME` or `NAME/prefix`.
+        #[usage(value_name = "NAME[/PREFIX]")]
+        target: String,
+        /// Directory to write into.
+        dest: PathBuf,
+    },
+    /// Copy files from this machine onto a share
+    ///
+    /// A stale revision writes a conflict copy beside the file. The folder
+    /// store is not in this build, so the transfer returns `not_yet_available`
+    /// (S04) and does not pretend the push landed.
+    Push {
+        /// Local file or directory.
+        source: PathBuf,
+        /// `NAME` or `NAME/prefix`.
+        #[usage(value_name = "NAME[/PREFIX]")]
+        target: String,
     },
     /// Revoke a share grant
     ///
@@ -193,29 +185,32 @@ pub(crate) enum ShareAction {
         /// `sha256:...` from `phux share grants`, or an unspent share ticket.
         #[usage(value_name = "CREDENTIAL_ID")]
         credential_id: String,
-        /// Emit the result as JSON on stdout.
-        #[usage(long)]
-        json: bool,
     },
 }
 
 /// Run `phux share`.
 pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
-    let action = match grant::try_run(args.action) {
+    let action = match grant::try_run(args.action, args.json) {
         Ok(code) => return code,
         Err(action) => action,
     };
     match action {
+        ShareAction::Pull { target, dest } => {
+            grant::finish(remote_copy(&target, &dest, false), args.json)
+        }
+        ShareAction::Push { source, target } => {
+            grant::finish(remote_copy(&target, &source, true), args.json)
+        }
         ShareAction::Create { name, path } => store::create(&name, &path),
-        ShareAction::Ls { name, prefix, json } => store::exchange(
+        ShareAction::Ls { name, prefix } => store::exchange(
             socket,
-            json.json,
+            args.json,
             &name,
             phux_protocol::share::ShareRequest::Ls { prefix },
         ),
-        ShareAction::Read { name, path, json } => store::exchange(
+        ShareAction::Read { name, path } => store::exchange(
             socket,
-            json.json,
+            args.json,
             &name,
             phux_protocol::share::ShareRequest::Read {
                 path,
@@ -229,19 +224,18 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
             from,
             if_absent,
             idempotency_key,
-            json,
         } => store::write(
             socket.as_ref(),
-            json.json,
+            args.json,
             &name,
             &path,
             from.as_deref(),
             if_absent,
             idempotency_key.as_deref(),
         ),
-        ShareAction::Rm { name, path, json } => store::exchange(
+        ShareAction::Rm { name, path } => store::exchange(
             socket,
-            json.json,
+            args.json,
             &name,
             phux_protocol::share::ShareRequest::Rm { path },
         ),
@@ -250,10 +244,9 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
             after,
             wait,
             limit,
-            json,
         } => store::exchange(
             socket,
-            json.json,
+            args.json,
             &name,
             phux_protocol::share::ShareRequest::Changes {
                 after,
@@ -261,36 +254,16 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
                 limit,
             },
         ),
-        ShareAction::Pull { target, dest } => remote_copy(&target, &dest, false),
-        ShareAction::Push { source, target } => remote_copy(&target, &source, true),
-        ShareAction::Grant { .. } | ShareAction::Grants { .. } | ShareAction::Revoke { .. } => {
+        ShareAction::Grant { .. } | ShareAction::Grants | ShareAction::Revoke { .. } => {
             ExitCode::SUCCESS
         }
     }
 }
 
-fn remote_copy(target: &str, _local: &PathBuf, push: bool) -> ExitCode {
-    let scope = match ShareScope::from_target(ShareAccess::Read, target) {
-        Ok(scope) => scope,
-        Err(error) => {
-            return super::json_err::emit(false, &grammar(error), 1);
-        }
-    };
-    if !scope.prefix.as_str().is_empty()
-        && let Err(error) = phux_protocol::share::SharePath::parse(scope.prefix.as_str())
-    {
-        return super::json_err::emit(false, &grammar(error), 1);
+fn remote_copy(target: &str, _local: &std::path::Path, push: bool) -> Result<Report, CliError> {
+    let scope = ShareScope::from_target(ShareAccess::Read, target).map_err(grant::grammar_error)?;
+    if !scope.prefix.as_str().is_empty() {
+        SharePath::parse(scope.prefix.as_str()).map_err(grant::grammar_error)?;
     }
-    match super::share_remote::send(&scope, push) {
-        Ok(report) => report.print(false),
-        Err(error) => super::json_err::emit(false, &error, 1),
-    }
-}
-
-fn grammar(error: ShareGrammarError) -> super::json_err::CliError {
-    super::json_err::CliError::new(
-        super::json_err::codes::USAGE_ERROR,
-        error.to_string(),
-        "pass NAME or NAME/prefix: the name is 1 to 64 of a-z, 0-9, and '-', and the prefix stays inside that folder",
-    )
+    super::share_remote::send(&scope, push)
 }

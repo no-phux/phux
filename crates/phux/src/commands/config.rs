@@ -140,18 +140,23 @@ fn print_check_human(path: &Path, report: &phux_config::CheckReport, missing: bo
         );
         return ExitCode::SUCCESS;
     }
-    if report.is_ok() {
+    if report.findings.is_empty() {
         outln!("{}: ok", path.display());
         return ExitCode::SUCCESS;
     }
 
+    let errors = report
+        .findings
+        .iter()
+        .filter(|finding| finding.severity == phux_config::Severity::Error)
+        .count();
     for finding in &report.findings {
-        outln!(
-            "{}: {}: {}",
-            finding.path,
-            finding.fault.label(),
-            finding.message
-        );
+        let kind = if finding.severity == phux_config::Severity::Warning {
+            "warning"
+        } else {
+            finding.fault.label()
+        };
+        outln!("{}: {kind}: {}", finding.path, finding.message);
         // Only worth a line when it is not the file the user just named;
         // repeating their own path on every finding is noise.
         let origin = finding.origin();
@@ -161,11 +166,16 @@ fn print_check_human(path: &Path, report: &phux_config::CheckReport, missing: bo
     }
 
     let n = report.findings.len();
-    let plural = if n == 1 { "problem" } else { "problems" };
-    if report.truncated {
-        outln!("{n} {plural} (list truncated; fix these and re-run)");
-    } else {
+    if errors == 0 {
+        let plural = if n == 1 { "warning" } else { "warnings" };
         outln!("{n} {plural}");
+        return ExitCode::SUCCESS;
+    }
+    let plural = if errors == 1 { "problem" } else { "problems" };
+    if report.truncated {
+        outln!("{errors} {plural} (list truncated; fix these and re-run)");
+    } else {
+        outln!("{errors} {plural}");
     }
     ExitCode::FAILURE
 }
@@ -179,6 +189,11 @@ fn print_check_json(path: &Path, report: &phux_config::CheckReport, missing: boo
             serde_json::json!({
                 "path": finding.path,
                 "fault": finding.fault.label(),
+                "severity": if finding.severity == phux_config::Severity::Warning {
+                    "warning"
+                } else {
+                    "error"
+                },
                 "message": finding.message,
                 "origin": finding.origin(),
             })

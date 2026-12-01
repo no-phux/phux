@@ -87,6 +87,38 @@ fn a_miss_says_so_and_find_hands_its_match_to_copy_mode() {
 }
 
 #[test]
+fn clearing_find_keeps_the_copy_cursor_and_committed_search_until_return() {
+    let (_, mut rt) = fixture();
+    rt.update(|desk, _| desk.toggle_copy_mode());
+    press(&mut rt, "?");
+    search(&mut rt, "beta");
+    press(&mut rt, "/");
+    let mode = rt.state.connection.copy_mode.as_ref().unwrap();
+    let before = (mode.col, mode.row, mode.back, mode.query.clone());
+    rt.update(|desk, tx| {
+        desk.connection.find_query.replace_text("missing");
+        desk.run_search();
+        desk.clear_find_search(tx);
+    });
+    let mode = rt.state.connection.copy_mode.as_ref().unwrap();
+    assert_eq!((mode.col, mode.row, mode.back, mode.query.clone()), before);
+    assert!(rt.state.connection.find.is_some());
+    assert!(rt.state.connection.find_query.text.is_empty());
+    search(&mut rt, "delta");
+    assert!(rt.state.connection.find.is_none());
+    assert_eq!(
+        rt.state
+            .connection
+            .copy_mode
+            .as_ref()
+            .unwrap()
+            .query
+            .as_deref(),
+        Some("delta")
+    );
+}
+
+#[test]
 fn picks_wrap_and_skip_the_match_under_the_cursor() {
     let at = |row, col| Some((row, col));
     // A pruned match sorts first, where pruning happens.

@@ -204,7 +204,7 @@ fn newer_commands() -> Vec<(&'static str, Vec<u8>)> {
                     terminal_id: ResourceId::local(1),
                     extension: "txt".to_owned(),
                     offset: 0,
-                    data: b"x".to_vec(),
+                    data: bytes::Bytes::from_static(b"x"),
                     final_chunk: true,
                     sha256: None,
                 },

@@ -7,8 +7,8 @@
 //! dropped. A cursor that would skip a dropped row is expired.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+#[cfg(test)]
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use phux_protocol::share::path::SharePath;
@@ -16,9 +16,12 @@ use phux_protocol::share::{
     MAX_SHARE_CHANGES, ShareAnswer, ShareChange, ShareChangeOp, ShareScope,
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use tokio::sync::Notify;
 
 use super::db;
+
+#[cfg(test)]
+pub(super) use super::journal_wake::pokes_for;
+pub(super) use super::journal_wake::{note_head, poke, wake};
 
 /// How long a row is kept.
 #[allow(
@@ -28,89 +31,6 @@ use super::db;
 pub(super) const RETAIN_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 /// How many of the newest rows are kept when the age cap leaves more.
 pub(super) const RETAIN_ROWS: i64 = 100_000;
-
-pub(super) struct Hub {
-    notify: Notify,
-    /// Highest committed sequence. Waiters read this before taking a lock.
-    head: AtomicU64,
-}
-
-static HUBS: Mutex<Option<HashMap<String, std::sync::Arc<Hub>>>> = Mutex::new(None);
-
-fn hubs() -> std::sync::MutexGuard<'static, Option<HashMap<String, std::sync::Arc<Hub>>>> {
-    HUBS.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn hub(key: &str) -> std::sync::Arc<Hub> {
-    let mut guard = hubs();
-    let map = guard.get_or_insert_with(HashMap::new);
-    let hub = map
-        .entry(key.to_owned())
-        .or_insert_with(|| {
-            std::sync::Arc::new(Hub {
-                notify: Notify::new(),
-                head: AtomicU64::new(0),
-            })
-        })
-        .clone();
-    drop(guard);
-    hub
-}
-
-/// Remember `head` without waking anyone. Opening a store does this so a
-/// waiter can see rows that were committed before it subscribed.
-pub(super) fn note_head(key: &str, head: u64) {
-    let hub = hub(key);
-    hub.head.fetch_max(head, Ordering::Release);
-}
-
-/// How many times one share was woken. A batched scan wakes once.
-#[cfg(test)]
-pub(super) fn pokes_for(key: &str) -> u64 {
-    poke_counts()
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .get(key)
-        .copied()
-        .unwrap_or(0)
-}
-
-#[cfg(test)]
-fn poke_counts() -> &'static Mutex<HashMap<String, u64>> {
-    static POKES: std::sync::LazyLock<Mutex<HashMap<String, u64>>> =
-        std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
-    &POKES
-}
-
-/// Wake only the waiters of `key`, after publishing `head`.
-pub(super) fn poke(key: &str, head: u64) {
-    #[cfg(test)]
-    {
-        *poke_counts()
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(key.to_owned())
-            .or_insert(0) += 1;
-    }
-    let hub = hub(key);
-    hub.head.fetch_max(head, Ordering::Release);
-    hub.notify.notify_waiters();
-}
-
-/// The notify for one share. Two keys do not share a notify.
-pub(super) fn wake(key: &str) -> std::sync::Arc<Hub> {
-    hub(key)
-}
-
-impl Hub {
-    pub(super) fn head(&self) -> u64 {
-        self.head.load(Ordering::Acquire)
-    }
-
-    pub(super) fn notified(&self) -> tokio::sync::futures::Notified<'_> {
-        self.notify.notified()
-    }
-}
 
 /// Create the journal tables. Safe to run on every open.
 pub(super) fn migrate(conn: &Connection) -> Result<(), String> {
@@ -170,6 +90,7 @@ pub(super) struct FileNote<'a> {
     pub ctime_ns: i64,
     pub ino: u64,
     pub actor: &'a str,
+    pub upload_id: Option<&'a str>,
 }
 
 /// Who is reading the feed. This is the seam [`ChangePrincipal`] filters.
@@ -297,7 +218,14 @@ pub(super) fn published(
             ino: note.ino,
         },
     )?;
-    db::clear_staged(&tx, note.path)?;
+    if let Some(id) = note.upload_id {
+        db::Upload {
+            actor: note.actor,
+            path: note.path,
+            id,
+        }
+        .clear(&tx)?;
+    }
     let seq = append(&tx, note.path, op, rev, note.sha256, note.size, note.actor)?;
     retain_count(&tx)?;
     tx.commit().map_err(|error| error.to_string())?;
@@ -319,7 +247,6 @@ pub(super) fn removed(
     let tx = immediate(conn)?;
     let previous = tracked_one(&tx, path)?;
     db::delete_file(&tx, path)?;
-    db::clear_staged(&tx, path)?;
     let (rev, sha256, size) =
         previous.map_or((0, String::new(), 0), |row| (row.rev, row.sha256, row.size));
     let seq = append(&tx, path, ShareChangeOp::Rm, rev, &sha256, size, actor)?;

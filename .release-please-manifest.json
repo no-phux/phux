@@ -1,7 +1,7 @@
 {
-  ".": "0.173.3",
-  "integrations/pi": "0.11.2",
-  "integrations/opencode-v2": "0.12.1",
+  ".": "0.174.0",
+  "integrations/pi": "0.11.3",
+  "integrations/opencode-v2": "0.12.2",
   "integrations/claude": "0.8.1",
   "integrations/omp": "0.7.1",
   "integrations/grok": "0.4.0"

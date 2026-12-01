@@ -10,7 +10,7 @@ fn temp(label: &str) -> PathBuf {
             .map_or(0, |elapsed| elapsed.as_nanos())
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    dir
+    dir.canonicalize().unwrap()
 }
 
 #[test]
@@ -30,6 +30,7 @@ fn an_external_edit_is_journaled_and_reserved_names_are_not() {
         path: "note".to_owned(),
         if_absent: false,
         idempotency_key: None,
+        upload_id: None,
         offset: 0,
         data: b"old".to_vec(),
         end: true,
@@ -40,7 +41,8 @@ fn an_external_edit_is_journaled_and_reserved_names_are_not() {
     std::fs::write(root.join(".git").join("config"), b"secret").unwrap();
     std::fs::create_dir_all(root.join(".phux-share")).unwrap();
     std::fs::write(root.join(".phux-share").join("secret"), b"secret").unwrap();
-    std::fs::write(root.join(".PHUX-SHARE"), b"secret").unwrap();
+    std::fs::create_dir_all(root.join("sub")).unwrap();
+    std::fs::write(root.join("sub/.PHUX-SHARE"), b"secret").unwrap();
     std::os::unix::fs::symlink("/etc/passwd", root.join("link")).unwrap();
     store.scan().unwrap();
     let ShareAnswer::Changes { changes, .. } = store.poll_changes(0, 100).unwrap() else {
@@ -153,6 +155,7 @@ fn publish(store: &mut ShareStore, path: &str, data: &[u8]) {
         path: path.to_owned(),
         if_absent: false,
         idempotency_key: None,
+        upload_id: None,
         offset: 0,
         data: data.to_vec(),
         end: true,
@@ -186,6 +189,7 @@ fn a_publish_during_hashing_is_not_forbidden() {
             path: "side".to_owned(),
             if_absent: false,
             idempotency_key: None,
+            upload_id: None,
             offset: 0,
             data: b"ok".to_vec(),
             end: true,

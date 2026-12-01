@@ -111,6 +111,18 @@ mod tests {
     }
 
     #[test]
+    fn the_share_schema_is_a_table_or_a_deprecated_array() {
+        let schema: serde_json::Value =
+            serde_json::from_str(&super::config_schema()).expect("valid JSON");
+        let share = &schema["properties"]["share"];
+        assert!(share["anyOf"].is_array(), "{share}");
+        assert!(
+            share.to_string().contains("deprecated"),
+            "the legacy array must be marked deprecated: {share}"
+        );
+    }
+
+    #[test]
     fn the_config_schema_knows_defaults_keys_and_rejects_unknown_ones() {
         let schema: serde_json::Value =
             serde_json::from_str(&super::config_schema()).expect("valid JSON");

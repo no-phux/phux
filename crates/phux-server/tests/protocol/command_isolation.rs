@@ -1,5 +1,5 @@
-//! `PUT_FILE` / `TRANSCRIBE` over the wire, against real PTYs, the upload
-//! worker, and a transcriber process: the transcript is pasted into the pane,
+//! `PUT_FILE` / `TRANSCRIBE` over the wire, against PTYs, the upload
+//! worker, and a transcriber: the transcript is pasted into the pane,
 //! slow work stalls neither control nor another Terminal, accepted bulk
 //! commands stay FIFO, refusals start no process, and teardown kills work and
 //! releases global admission.
@@ -115,7 +115,7 @@ fn put_file(upload_id: FileUploadId, terminal_id: ResourceId, bytes: &[u8]) -> C
         terminal_id,
         extension: "wav".to_owned(),
         offset: 0,
-        data: bytes.to_vec(),
+        data: bytes.to_vec().into(),
         final_chunk: true,
         sha256: Some(Sha256::digest(bytes).into()),
     }

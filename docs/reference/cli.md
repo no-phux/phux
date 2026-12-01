@@ -112,7 +112,6 @@ More:
   api           Discover and call this server's public operations
   archive       Export sessions to an archive file, or import one
   worktree      Manage git worktrees and their bound sessions
-  idea          Capture an idea
   mcp           Run the bundled MCP stdio adapter
   skill         Print the agent skill this binary ships with
   completion    Print a shell completion script
@@ -4402,44 +4401,6 @@ Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
 ```
 
-## `phux idea`
-
-```text
-Capture an idea
-
-TEXT is written to the local ideas spool first, then signed and posted to
-`https://ingest.phux.sh/ideas/capture`. Success prints the capture id. A network
-failure leaves the idea queued; the next `phux idea` sends it with the same
-idempotency key and a fresh signature. `--flush` sends queued ideas and does not
-capture a new one.
-
-`--private` ensures the body contains the `#private` tag.
-
-`PHUX_IDEAS_KEY_ID` and `PHUX_IDEAS_KEY` are read from
-`$XDG_CONFIG_HOME/phux/ops.env` (`~/.config/phux/ops.env` when `XDG_CONFIG_HOME`
-is unset). `PHUX_IDEAS_KEY_ID` is the key id, for example `cli-mbp`.
-`PHUX_IDEAS_KEY` is 64 hex characters: the 32-byte HMAC secret. The secret is
-never printed.
-
-Examples:
-phux idea "ship the spool before the post"
-phux idea --private "keep this off the triage model"
-phux idea --flush
-
-Usage: phux idea [--private] [--flush] [TEXT]
-
-Arguments:
-  [TEXT]  Idea text. Required unless `--flush`.
-
-Flags:
-      --private        Ensure the body contains the `#private` tag.
-      --flush          Send queued ideas and do not capture a new one.
-  -h, --help           Print help
-
-Global flags:
-      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
-```
-
 ## `phux insert-pane`
 
 ```text
@@ -7728,7 +7689,7 @@ Read and write a share, or mint and revoke a grant
 on unless `[share] enabled` is false. `grant`, `grants`, and `revoke` write the
 workload registry on this machine and never a terminal scope.
 
-Usage: phux share <SUBCOMMAND>
+Usage: phux share [--json] <SUBCOMMAND>
 
 Commands:
   changes  Follow changes after a sequence number
@@ -7745,6 +7706,7 @@ Commands:
   help     Print this message or the help of the given subcommand(s)
 
 Flags:
+      --json           Emit the result as JSON on stdout.
   -h, --help           Print help
 
 Global flags:
@@ -7769,13 +7731,11 @@ Flags:
                        (default: 0)
       --limit <LIMIT>  Most rows to return. At most 1000.
                        (default: 100)
-      --json           Emit stable, versioned JSON on stdout instead of the
-                       human view. On failure, stdout stays empty and stderr
-                       carries one JSON error object.
   -h, --help           Print help
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
 ```
 
 ## `phux share create`
@@ -7795,6 +7755,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
 ```
 
 ## `phux share grant`
@@ -7827,11 +7788,11 @@ Flags:
                          stdin.
       --cert-out <PATH>  New file to write the certificate issued for a CSR to.
       --cert-stdout      Print the certificate chain issued for a CSR on stdout.
-      --json             Emit the result as JSON on stdout.
   -h, --help             Print help
 
 Global flags:
       --socket <PATH>    Server socket to dial (default: `$PHUX_SOCKET`)
+      --json             Emit the result as JSON on stdout.
 ```
 
 ## `phux share grants`
@@ -7839,14 +7800,14 @@ Global flags:
 ```text
 List share grants
 
-Usage: phux share grants [--json]
+Usage: phux share grants
 
 Flags:
-      --json           Emit the result as JSON on stdout.
   -h, --help           Print help
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
 ```
 
 ## `phux share ls`
@@ -7854,7 +7815,7 @@ Global flags:
 ```text
 List one directory in a share
 
-Usage: phux share ls [--prefix <PREFIX>] [--json] <NAME>
+Usage: phux share ls [--prefix <PREFIX>] <NAME>
 
 Arguments:
   <NAME>  Share name.
@@ -7862,13 +7823,11 @@ Arguments:
 Flags:
       --prefix <PREFIX>  Directory inside the share. Empty lists the top.
                          (default: )
-      --json             Emit stable, versioned JSON on stdout instead of the
-                         human view. On failure, stdout stays empty and stderr
-                         carries one JSON error object.
   -h, --help             Print help
 
 Global flags:
       --socket <PATH>    Server socket to dial (default: `$PHUX_SOCKET`)
+      --json             Emit the result as JSON on stdout.
 ```
 
 ## `phux share pull`
@@ -7876,8 +7835,10 @@ Global flags:
 ```text
 Copy files from a share onto this machine
 
-Every name is checked before it is placed under DEST. The copy dials the share
-channel and does not use the owner socket.
+Every name is checked with
+[`SharePath::parse`](phux_protocol::share::SharePath::parse) before it is placed
+under DEST. The folder store is not in this build, so an authorized copy returns
+`not_yet_available` (S04).
 
 Usage: phux share pull <NAME[/PREFIX]> <DEST>
 
@@ -7890,6 +7851,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
 ```
 
 ## `phux share push`
@@ -7897,7 +7859,9 @@ Global flags:
 ```text
 Copy files from this machine onto a share
 
-The copy dials the share channel and does not use the owner socket.
+A stale revision writes a conflict copy beside the file. The folder store is not
+in this build, so the transfer returns `not_yet_available` (S04) and does not
+pretend the push landed.
 
 Usage: phux share push <SOURCE> <NAME[/PREFIX]>
 
@@ -7910,6 +7874,7 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
 ```
 
 ## `phux share read`
@@ -7917,20 +7882,18 @@ Global flags:
 ```text
 Print one file
 
-Usage: phux share read [--json] <NAME> <PATH>
+Usage: phux share read <NAME> <PATH>
 
 Arguments:
   <NAME>  Share name.
   <PATH>  Path inside the share.
 
 Flags:
-      --json           Emit stable, versioned JSON on stdout instead of the
-                       human view. On failure, stdout stays empty and stderr
-                       carries one JSON error object.
   -h, --help           Print help
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
 ```
 
 ## `phux share revoke`
@@ -7941,18 +7904,18 @@ Revoke a share grant
 Refuses a terminal or satellite credential; those stay on `phux workload
 revoke`. A `t-...` id withdraws an unspent share ticket.
 
-Usage: phux share revoke [--json] <CREDENTIAL_ID>
+Usage: phux share revoke <CREDENTIAL_ID>
 
 Arguments:
   <CREDENTIAL_ID>  `sha256:...` from `phux share grants`, or an unspent share
                    ticket.
 
 Flags:
-      --json           Emit the result as JSON on stdout.
   -h, --help           Print help
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
 ```
 
 ## `phux share rm`
@@ -7960,20 +7923,18 @@ Global flags:
 ```text
 Remove one file
 
-Usage: phux share rm [--json] <NAME> <PATH>
+Usage: phux share rm <NAME> <PATH>
 
 Arguments:
   <NAME>  Share name.
   <PATH>  Path inside the share.
 
 Flags:
-      --json           Emit stable, versioned JSON on stdout instead of the
-                       human view. On failure, stdout stays empty and stderr
-                       carries one JSON error object.
   -h, --help           Print help
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
 ```
 
 ## `phux share write`
@@ -7992,15 +7953,12 @@ Flags:
       --if-absent                 Refuse when the file already exists.
       --idempotency-key <IDEMPOTENCY_KEY>  Return the first answer again when
                                   this write is repeated.
-      --json                      Emit stable, versioned JSON on stdout instead
-                                  of the human view. On failure, stdout stays
-                                  empty and stderr carries one JSON error
-                                  object.
   -h, --help                      Print help
 
 Global flags:
       --socket <PATH>             Server socket to dial (default:
                                   `$PHUX_SOCKET`)
+      --json                      Emit the result as JSON on stdout.
 ```
 
 ## `phux signal`

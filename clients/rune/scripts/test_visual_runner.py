@@ -58,7 +58,7 @@ class VisualRunner(unittest.TestCase):
                                 env=environment, cwd=self.root, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         manifest = json.loads((out / "manifest.json").read_text())
-        self.assertEqual(len(manifest["cases"]), 3665)
+        self.assertEqual(len(manifest["cases"]), 3697)
         self.assertEqual(manifest["currentRunePin"], "test-pin")
         self.assertFalse(manifest["dirty"])
         self.assertEqual(len(list((out / "logs").glob("*.log"))), 39)

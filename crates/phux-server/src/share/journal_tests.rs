@@ -12,11 +12,6 @@ fn connection() -> Connection {
                size INTEGER NOT NULL,
                mtime INTEGER NOT NULL,
                ino INTEGER NOT NULL
-             );
-             CREATE TABLE staging (
-               path TEXT PRIMARY KEY,
-               bytes BLOB NOT NULL,
-               if_absent INTEGER NOT NULL
              );",
     )
     .unwrap();
@@ -37,6 +32,7 @@ fn write(conn: &mut Connection, path: &str, actor: &str) {
             ctime_ns: 0,
             ino: 1,
             actor,
+            upload_id: None,
         },
     )
     .unwrap();
