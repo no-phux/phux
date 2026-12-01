@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.2](https://github.com/no-phux/phux/compare/opencode-plugin-v0.12.1...opencode-plugin-v0.12.2) (2026-12-01)
+
+
+### Refactors
+
+* **pi:** share native tool execution mechanics ([#3109](https://github.com/no-phux/phux/issues/3109)) ([614aa3b](https://github.com/no-phux/phux/commit/614aa3b1a2196b172820583f3e9309a8d442f448))
+
 ## [0.12.1](https://github.com/no-phux/phux/compare/opencode-plugin-v0.12.0...opencode-plugin-v0.12.1) (2026-11-29)
 
 
