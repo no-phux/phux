@@ -141,7 +141,7 @@ pub(super) async fn serve(
                     terminal_id,
                     extension,
                     offset,
-                    data,
+                    data: owned_upload_bytes(data),
                     final_chunk,
                     sha256,
                     principal: state.with(|s| {
@@ -184,5 +184,13 @@ pub(super) async fn serve(
             ErrorCode::InvalidCommand,
             "command not supported by this server",
         ),
+    }
+}
+
+/// Recover the chunk's allocation when this server is its only owner.
+fn owned_upload_bytes(data: bytes::Bytes) -> Vec<u8> {
+    match data.try_into_mut() {
+        Ok(buf) => Vec::from(buf),
+        Err(data) => data.to_vec(),
     }
 }

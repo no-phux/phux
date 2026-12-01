@@ -62,17 +62,19 @@ fn an_unsupported_satellite_route_is_named_verbatim() {
 #[test]
 fn a_busy_upload_worker_is_retried_and_a_quota_refusal_is_not() {
     let mut transfer = empty_transfer();
-    let busy = "file upload worker budget exhausted; retry this chunk";
+    let busy = format!("file upload worker budget exhausted; {UPLOAD_CHUNK_RETRY_TEXT}");
     for _ in 1..BUSY_ATTEMPTS {
         assert!(matches!(
-            transfer.on_command_error(ErrorCode::ResourceExhausted, busy),
+            transfer.on_command_error(ErrorCode::ResourceExhausted, &busy),
             Exchange::Backoff
         ));
     }
-    match transfer.on_command_error(ErrorCode::ResourceExhausted, busy) {
+    match transfer.on_command_error(ErrorCode::ResourceExhausted, &busy) {
         Exchange::Finished(Err(CopyError::Refused { message, .. })) => {
-            assert!(message.contains(BUSY_TEXT), "{message}");
-            assert!(!message.contains("copy deadline elapsed"), "{message}");
+            assert_eq!(
+                message,
+                format!("upload server stayed busy after {BUSY_ATTEMPTS} tries: {busy}")
+            );
         }
         other => panic!("busy cap should stop: {other:?}"),
     }
@@ -88,6 +90,18 @@ fn a_busy_upload_worker_is_retried_and_a_quota_refusal_is_not() {
             other => panic!("permanent refusal was retried: {other:?}"),
         }
     }
+}
+
+#[test]
+fn a_reconnect_forgets_the_busy_refusal() {
+    let mut transfer = empty_transfer();
+    transfer.last_refusal = Some((
+        ErrorCode::ResourceExhausted,
+        format!("file upload worker budget exhausted; {UPLOAD_CHUNK_RETRY_TEXT}"),
+    ));
+    transfer.note_reconnect();
+    assert!(transfer.last_refusal.is_none());
+    assert!(transfer.pending.is_none());
 }
 
 #[test]

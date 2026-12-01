@@ -33,6 +33,10 @@ pub const MAX_INPUT_TERMINAL_REPLY_BYTES: usize = 64 * 1024;
 pub const MAX_FILE_UPLOAD_CHUNK: usize = 8 * 1024 * 1024;
 /// Maximum completed file size accepted by [`Command::PutFile`].
 pub const MAX_FILE_UPLOAD_SIZE: u64 = 64 * 1024 * 1024;
+/// Text a `PUT_FILE` refusal includes when the upload worker budget is
+/// exhausted and the same chunk should be sent again. Quota and size
+/// refusals use the same error code without this text.
+pub const UPLOAD_CHUNK_RETRY_TEXT: &str = "retry this chunk";
 /// Maximum payload bytes in one [`Command::AppendResourceOutput`] call: one
 /// or more complete records, never a bulk upload.
 pub const MAX_APPEND_BYTES: usize = 64 * 1024;
