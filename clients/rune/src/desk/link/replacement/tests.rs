@@ -4,6 +4,31 @@ use super::*;
 use crate::launch::Resolved;
 
 #[test]
+fn automatic_retry_keeps_the_page_but_discards_server_scoped_rows() {
+    use crate::desk::phone::navigation::Page;
+    for (page, expected) in [
+        (Page::Sessions, Page::Sessions),
+        (Page::Actions, Page::Actions),
+        (Page::Switcher, Page::Sessions),
+    ] {
+        let mut desk = crate::test_support::window().with_phone(true);
+        let phone = desk.phone.as_mut().unwrap();
+        phone.page = Some(page);
+        phone.query = rune::TextEdit::new("build");
+        phone.folded.insert(1);
+        desk.renew();
+        let phone = desk.phone.as_ref().unwrap();
+        assert_eq!(phone.page, Some(expected));
+        assert_eq!(phone.query.text, "build");
+        assert!(phone.folded.is_empty());
+        desk.replace_connection(Replacement::Machine);
+        let phone = desk.phone.as_ref().unwrap();
+        assert_eq!(phone.page, None);
+        assert!(phone.query.text.is_empty());
+    }
+}
+
+#[test]
 fn reconnect_keeps_settings_navigation_search_return_context_and_phone_form() {
     let mut desk = Desk::with_preferences(
         &Resolved::offline("settings reconnect"),
@@ -99,7 +124,7 @@ fn replacing_a_runtime_does_not_reload_window_preferences_or_geometry() {
         assert!(desk.connection.pastes.is_empty());
         assert!(desk.connection.preedit.is_none());
         assert_eq!(desk.settings_open, policy == Replacement::Retry);
-        assert_eq!(desk.pending.is_some(), policy == Replacement::Retry);
+        assert!(desk.pending.is_none());
         if policy == Replacement::Retry {
             assert_eq!(desk.settings_ui.query.text, "retained search");
             assert_eq!(desk.palette_query.text, "retained palette");

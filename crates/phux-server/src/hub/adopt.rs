@@ -26,6 +26,7 @@ use phux_protocol::ids::SatelliteHost;
 use tokio::sync::Notify;
 
 pub(crate) mod coord;
+pub(crate) mod share;
 use tracing::{debug, info, warn};
 
 /// How often a live adopted connection re-checks its credential.
@@ -61,6 +62,9 @@ pub(crate) struct SatelliteAdopter {
     slots: Arc<Mutex<BTreeMap<SatelliteHost, Slot>>>,
     /// The store satellites' mail and claims go to ([`coord`]).
     work_store: Arc<Mutex<Option<phux_work::Client>>>,
+    /// The share channel: folder config, the full-join marker, and the lock
+    /// a mutation re-checks under ([`share`]).
+    share: share::ShareDoor,
 }
 
 impl SatelliteAdopter {
@@ -82,6 +86,11 @@ impl SatelliteAdopter {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    /// The share channel this adopter serves.
+    pub(crate) const fn share(&self) -> &share::ShareDoor {
+        &self.share
     }
 
     /// Accept connections for `host` from now on (its supervisor started).

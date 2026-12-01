@@ -90,7 +90,7 @@ fn validate_route(route: &ConversationRoute) -> Result<HubLink, String> {
             "conversation credential_id must be a canonical sha256: fingerprint".to_owned(),
         );
     }
-    if !entry.mail_only || !entry.enabled {
+    if entry.link != phux_config::UplinkLink::MailOnly || !entry.enabled {
         return Err("conversation hub route must be enabled and mail-only".to_owned());
     }
     HubLink::from_entry(entry)

@@ -41,6 +41,7 @@ pub(crate) fn mint_mail_invitation(
             ca,
             name: name.to_owned(),
             ticket: ticket.secret_hex,
+            link: phux_config::UplinkLink::MailOnly,
         },
         ticket_id: ticket.id,
         expires_at: ticket.expires_at,

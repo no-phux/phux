@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 use phux_client_runtime::control::Status;
 use phux_client_runtime::{Client, Listener, Target};
 use phux_protocol::ids::SessionKey;
-use rune::Tx;
 
 use super::{Desk, NoticeKind, sessions};
 use crate::launch::Resolved;
@@ -76,13 +75,17 @@ pub struct Link {
     pub incompatible: Option<String>,
     /// The session to return to, across a reconnect.
     pub home: Option<(String, Option<SessionKey>)>,
+    pub(super) home_authority: Option<phux_protocol::ids::AuthorityId>,
+    pub(super) saved_place: Option<(phux_protocol::ids::AuthorityId, super::home::Place)>,
+    pub(super) place_retry_at: Option<Instant>,
+    pub(crate) prefer_remembered: bool,
     /// The connection on which the organization records can't be read.
     pub org_unavailable: Option<u64>,
     /// Exact journaled creation awaiting its retained outcome.
     pub creating: Option<phux_protocol::ids::OperationId>,
     /// A committed create awaiting the inventory's live id for this exact key.
     pub created: Option<SessionKey>,
-    pub uncertain_session: Option<phux_protocol::ids::OperationId>,
+    pub(super) uncertain_session: Option<SessionUncertainty>,
     /// Why this window isn't on the machine it remembered, for after its
     /// first terminal opens.
     pub moved: Option<String>,
@@ -115,6 +118,10 @@ impl Default for Link {
             heard: false,
             incompatible: None,
             home: None,
+            home_authority: None,
+            saved_place: None,
+            place_retry_at: None,
+            prefer_remembered: false,
             org_unavailable: None,
             creating: None,
             created: None,
@@ -125,6 +132,14 @@ impl Default for Link {
             nudged: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SessionUncertainty {
+    Operation(phux_protocol::ids::OperationId),
+    /// The panel must not automatically ensure its session again. The old
+    /// runtime's operation and receipt namespace have already been retired.
+    InterruptedQuick,
 }
 
 impl Link {
@@ -160,6 +175,10 @@ impl Link {
         self.server += 1;
         self.heard = false;
         self.home = None;
+        self.home_authority = None;
+        self.saved_place = None;
+        self.place_retry_at = None;
+        self.prefer_remembered = false;
         self.org_unavailable = None;
         self.creating = None;
         self.created = None;
@@ -256,6 +275,7 @@ impl Desk {
             let _ = self.prefs.set("machine", &String::new());
         }
         self.machines.current = None;
+        self.want_glances();
         self.replace_connection(Replacement::Machine);
         self.link.moved = Some(format!("{machine} isn't available, so this is {LOCAL}."));
         self.dial_local();
@@ -482,40 +502,6 @@ impl Desk {
     /// Note a terminal failure the runtime reported.
     pub(super) fn failed_with(&mut self, error: &str) {
         self.link.incompatible = incompatible(error).filter(|_| !self.link.handing_off());
-    }
-
-    /// Once per poll: keep trying while the connection is down. True when
-    /// the window should redraw.
-    pub(super) fn tend_link(&mut self, tx: &mut Tx) -> bool {
-        if self.quick_idle() {
-            return false;
-        }
-        if self.link_is_up() {
-            let was_down = self.link.down_since.is_some();
-            self.link.up();
-            return was_down;
-        }
-        let now = Instant::now();
-        if self.link.down_since.is_none() {
-            self.link.down_since = Some(now);
-            tx.wake_after(BANNER_AFTER);
-        }
-        // The banner has nothing else to redraw it.
-        let due = self.link.is_down_for(BANNER_AFTER);
-        let warn = due && !std::mem::replace(&mut self.link.warned, due);
-        let dead = self
-            .connection
-            .client
-            .as_ref()
-            .is_none_or(|c| c.status().is_terminal());
-        if self.link.finding {
-            warn
-        } else if dead {
-            warn | self.tend_dead(now, tx)
-        } else {
-            self.tend_dialing();
-            warn
-        }
     }
 
     /// Back at the window: try now, whatever the schedule said.

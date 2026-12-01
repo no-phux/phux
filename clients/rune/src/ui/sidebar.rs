@@ -1,12 +1,12 @@
-//! The sidebar: one list of the work on the server. Each session's rows are
-//! its tabs, then any resource no tab holds: compact rows, led by an identity
-//! for who works there and how it goes, named after the task. What needs
-//! you is counted per session. Local rows are always visible, with no disclosure
-//! gutter; only real tab membership layers an identity. With the sidebar docked these rows are the
-//! tabs, and the title bar has none (`tab-bar = "auto"`). Sessions
-//! of one project sit together, without repeating its matching session name, a linked worktree marked
-//! by a branch glyph. They sit under this window's machine; other machines
-//! follow, folded, each opening to a glance at its sessions.
+//! The sidebar: the work on every machine, organized by a view. What the
+//! list nests by (machine, project, session, state, kind), which machines
+//! and rows it shows, their order, what starts folded and how dense it
+//! draws are `[sidebar.views]` configuration, read by the shared outline
+//! engine (`phux_client_runtime::outline`); `outline` here turns the window's
+//! knowledge into its facts and draws what it returns. Any group folds;
+//! sessions drag to reorder and rows drag onto another session. With the
+//! sidebar docked these rows are the tabs, and the title bar has none
+//! (`tab-bar = "auto"`).
 //!
 //! Rows are phux's own (OWN), drawn only from the window's tokens:
 //! the kit's `SidebarRow` has no inline members on a draggable row, no status
@@ -16,35 +16,32 @@
 use crate::ui::tokens::Voice;
 use std::collections::HashMap;
 
-use phux_client_runtime::control::{SessionDescriptor, Topology};
 use phux_protocol::ids::SessionKey;
 use rune::{El, Key, col, el, memo, row, text};
 
 use super::rows::State as Forced;
 use super::{Paint, Tokens, reveal, tile};
-use crate::addressable::Addressable;
 use crate::desk::{Desk, Grab};
 use crate::host_color;
 use crate::keys::Shortcut;
 
 mod actions;
 mod items;
+use items::Item;
 pub(crate) use items::focus_target;
-use items::{Item, given_name, items};
+pub(crate) use outline::{Drawn, drawn};
 mod row;
 use row::{Member, Row, pane_row};
 mod chrome;
 use chrome::{awake_button, foot, inbox_button, rule, search};
 mod drag;
 mod hosts;
-use hosts::other_machines;
+mod outline;
 mod projects;
 use projects::branch_mark;
 mod marks;
-mod satellites;
 
 pub(super) use marks::{Counts, dot_size, face, histogram, mark_color, state_of};
-use satellites::satellite_list;
 
 /// What a session header draws. Everything its handlers capture is here, so
 /// a memoized header is never stale.
@@ -64,12 +61,16 @@ struct Header<'a> {
     branch: bool,
     /// A dragged session would land here.
     target: bool,
+    /// Its group's fold path and whether it is folded, where the view
+    /// nests by session.
+    fold: Option<(String, bool)>,
 }
 
 fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
     let key = session.key;
     let label = session.name.to_owned();
     let name = label.clone();
+    let fold_state = session.fold.clone();
     let sidebar = t.roles.layer.sidebar.paint();
     let ink = if session.current && !inline {
         t.roles.text.text
@@ -127,9 +128,21 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
                     d.show_session(&name);
                     return_from_sidebar(d, tx);
                 })
-                // Local resources are always visible. Consume horizontal keys
-                // here rather than sending them to a terminal behind the list.
-                .on_key(|_: &mut Desk, event, _| matches!(event.key, Key::Left | Key::Right))
+                // Left folds the session and Right opens it; either is
+                // consumed rather than sent to a terminal behind the list.
+                .on_key(move |d: &mut Desk, event, _| {
+                    let fold = match event.key {
+                        Key::Left => true,
+                        Key::Right => false,
+                        _ => return false,
+                    };
+                    if let Some((path, folded)) = &fold_state
+                        && *folded != fold
+                    {
+                        d.toggle_fold(path, *folded);
+                    }
+                    true
+                })
                 .on_drag(move |d: &mut Desk, drag, _| d.drag_reorder(Grab::Session(key), drag))
                 .on_double_press(move |d: &mut Desk| d.rename_session(key, &label))
         }
@@ -159,6 +172,7 @@ fn session_header(session: &Header, t: &Tokens) -> El {
         .items_center()
         .hover_group()
         .child(session_heading(session, false, t).grow(1.0))
+        .children(session.fold.as_ref().map(|(path, folded)| fold_button(path, *folded, t)))
         .children((session.count == 0).then(|| {
             text(session.count.to_string())
                 .font(t.ty.caption.figures())
@@ -172,41 +186,40 @@ fn session_header(session: &Header, t: &Tokens) -> El {
     drag::reorderable(header, key, session.target, t)
 }
 
-/// Marks that need you, by session: one pass, for every header and the button.
-fn counts_by_session(desk: &Desk, topology: &Topology) -> HashMap<u32, Counts> {
-    let mut counts: HashMap<u32, Counts> = HashMap::new();
-    for pane in &topology.panes {
-        let mark = desk.activities.mark(&pane.terminal_id);
-        if mark.needs_you() {
-            counts.entry(pane.session_id).or_default().add(mark);
-        }
-    }
-    counts
-}
-
-/// The rows' source list (the kit `Sidebar`'s): one Tab stop that lands on
-/// the selected row; Up and Down move the selection, which follows focus,
-/// typing a row's first letters jumps to it, and Esc leaves.
-fn source_list(t: &Tokens) -> El {
-    col()
-        .key("sidebar-list")
-        .role("list")
-        .label("Sessions")
-        .focus_group()
-        .focus_follows()
-        .w_full()
-        .gap(t.space.s0_5)
-        .px(t.space.s2)
+/// A session's fold: shown while folded, else under the pointer.
+fn fold_button(path: &str, folded: bool, t: &Tokens) -> El {
+    let path = path.to_owned();
+    let label = if folded { "Show rows" } else { "Hide rows" };
+    let button = super::pressable(format!("fold-{path}"), t)
+        .size(t.space.pointer_min, t.space.pointer_min)
+        .radius(t.radius.sm)
+        .center()
+        .focusable(false)
+        .label(label)
+        .help(label)
+        .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
+        .child(outline::chevron(folded, t));
+    reveal(button, !folded)
 }
 
 /// A tab's stable lead supplies identity; its remembered target supplies the
 /// press. Keeping that distinction here also keeps both out of the renderer.
-fn item_row(desk: &Desk, item: &Item, name: &str, twin: bool, header: &Header, t: &Tokens) -> El {
+#[allow(clippy::too_many_arguments, reason = "one row's inputs, all distinct")]
+fn item_row(
+    desk: &Desk,
+    item: &Item,
+    name: &str,
+    twin: bool,
+    header: &Header,
+    single: bool,
+    detail: bool,
+    t: &Tokens,
+) -> El {
     let shown = desk.connection.shown.as_ref().map(|s| &s.resource);
     let lead = item.lead(|id| desk.activities.agent_name(id).is_some());
     let id = &lead.id;
     let presentation = lead.presentation(desk);
-    let detail = (!presentation.detail.is_empty() && presentation.detail != header.name)
+    let place = (!presentation.detail.is_empty() && presentation.detail != header.name)
         .then_some(presentation.detail);
     let target = item
         .tab
@@ -219,7 +232,7 @@ fn item_row(desk: &Desk, item: &Item, name: &str, twin: bool, header: &Header, t
         target,
         session: &lead.session,
         name: name.to_owned(),
-        place: twin.then(|| id.to_string()).or(detail),
+        place: twin.then(|| id.to_string()).or(place.filter(|_| detail)),
         key: header.key,
         agent: desk.activities.agent_name(id),
         identity: presentation.identity,
@@ -232,13 +245,17 @@ fn item_row(desk: &Desk, item: &Item, name: &str, twin: bool, header: &Header, t
         color: header.color,
         state: Forced::Rest,
     };
-    memo(format!("pane-{id}"), (&row, header, t.version), || {
-        if header.count == 1 && row.panes == 1 {
-            row::single_row(&row, header, t)
-        } else {
-            pane_row(&row, t)
-        }
-    })
+    memo(
+        format!("pane-{id}"),
+        (&row, header, single, t.version),
+        || {
+            if single && row.panes == 1 {
+                row::single_row(&row, header, t)
+            } else {
+                pane_row(&row, t)
+            }
+        },
+    )
 }
 
 fn inline_members(desk: &Desk, item: &Item) -> Vec<Member> {
@@ -270,81 +287,6 @@ fn inline_members(desk: &Desk, item: &Item) -> Vec<Member> {
         }
     }
     members
-}
-
-/// Every session's header and rows (its terminals, then its documents),
-/// rebuilt only where their inputs moved: the view runs for each frame of
-/// terminal output. A project's sessions stay together without a second gutter.
-fn session_list(desk: &Desk, counts: &HashMap<u32, Counts>, t: &Tokens) -> El {
-    let current = desk.selected_session_name();
-    // Everything a row reads from the tokens: a theme swapped under the
-    // same id (Omarchy) or a contrast change still repaints.
-    let version = t.version;
-    let all = desk.addressable();
-    // One pass, not one scan of every resource per session.
-    let mut by_session: HashMap<u32, Vec<&Addressable>> = HashMap::new();
-    for resource in &all {
-        by_session
-            .entry(resource.session_id)
-            .or_default()
-            .push(resource);
-    }
-    let counts_in = |id: u32| counts.get(&id).copied().unwrap_or_default();
-    let dropping = desk.connection.reorder.target();
-    let session_rows = |session: &SessionDescriptor, branch: bool| {
-        let target = dropping.is_some() && dropping == session.key.map(Grab::Session);
-        let mut out = Vec::new();
-        let rows = by_session.get(&session.id).map_or(&[][..], Vec::as_slice);
-        let tabs = desk.connection.tabs.by_session.get(&session.id);
-        let items = items(tabs.map_or(&[][..], Vec::as_slice), rows);
-        let color = crate::session_color::of(&session.name);
-        let header = Header {
-            id: session.id,
-            name: &session.name,
-            key: session.key,
-            current: current.as_deref() == Some(session.name.as_str()),
-            counts: counts_in(session.id),
-            count: items.len(),
-            host: None,
-            color,
-            branch,
-            target,
-        };
-        let titled: Vec<(&Item, String)> = items
-            .iter()
-            .map(|item| {
-                let lead = item.lead(|id| desk.activities.agent_name(id).is_some());
-                let named = item.tab.and_then(|tab| given_name(&tab.name));
-                (item, named.unwrap_or_else(|| lead.presentation(desk).name))
-            })
-            .collect();
-        let row_for = |index: usize| {
-            let (item, name) = &titled[index];
-            let twin = titled.iter().filter(|(.., other)| other == name).count() > 1;
-            item_row(desk, item, name, twin, &header, t)
-        };
-        if items.len() == 1 && items[0].members.len() == 1 {
-            out.push(row_for(0));
-            return out;
-        }
-        out.push(memo(
-            format!("session-{}", session.id),
-            (&header, version),
-            || session_header(&header, t),
-        ));
-        // Terminal ancestry is not tab membership. No local row waits behind a
-        // disclosure, even if it was formerly hidden by window-only fold state.
-        out.extend((0..items.len()).map(row_for));
-        out
-    };
-    projects::grouped(
-        source_list(t),
-        &desk.ordered_sessions(),
-        |id| counts_in(id).waiting(),
-        version,
-        t,
-        session_rows,
-    )
 }
 
 /// Native controls keep their own band; the machine menu gets a readable row.
@@ -383,14 +325,17 @@ fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize) -> 
 pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
     let t = ink;
     let s = &t.space;
-    let topology = desk.connection.topology.as_ref();
-    let counts = topology.map_or_else(HashMap::new, |top| counts_by_session(desk, top));
-    let list = topology.map_or_else(col, |top| {
-        col()
-            .w_full()
-            .child(session_list(desk, &counts, t))
-            .children((!top.satellite_sessions.is_empty()).then(|| satellite_list(desk, top, t)))
-    });
+    let all = desk.addressable();
+    let model = outline::Model::new(desk, &all);
+    let mut rows = Vec::new();
+    outline::Painter {
+        desk,
+        model: &model,
+        t,
+    }
+    .nodes(&model.outline(desk), &mut rows);
+    let list = outline::list(desk, t).children(rows);
+    let counts: &HashMap<u32, Counts> = &model.counts;
     let waiting = desk.inbox.approvals.len() + counts.values().map(|c| c.waiting()).sum::<usize>();
     let rail = col().key("sidebar-body").w(desk.sidebar_width()).h_full();
     t.sidebar_material(rail, desk.glass())
@@ -405,8 +350,7 @@ pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
                 .scroll(rune::ScrollSpec {
                     stick_bottom: false,
                 })
-                .child(list)
-                .child(other_machines(desk, t)),
+                .child(list),
         ))
         .child(
             row()
@@ -439,3 +383,5 @@ pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
 
 #[cfg(test)]
 pub(in crate::ui) mod tests;
+#[cfg(test)]
+mod views_tests;

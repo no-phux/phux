@@ -4,7 +4,7 @@ import uuid
 SESSION = "rune-ios-native"
 COMPOSER_MARKER = "RUNE_IOS_COMPOSER_OK"
 INPUT_CONTRACTS = ("field-editing", "rejected-edit", "composition-revision", "raw-composition",
-                   "raw-replacement", "hardware-routing", "directional-selection", "dismissal",
+                   "raw-replacement", "raw-cursor", "hardware-routing", "directional-selection", "dismissal",
                    "pairing-import", "pairing-confirmation", "pairing-save-retry", "pairing-cancelled-identity",
                    "tailnet-account", "tailnet-errors", "tailnet-import", "native-control-stability",
                    "native-control-teardown", "earlier-app-scenes",

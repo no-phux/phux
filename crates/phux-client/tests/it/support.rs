@@ -124,6 +124,7 @@ async fn bound_quic_addr(socket: &Path) -> SocketAddr {
 pub async fn dial(addr: SocketAddr) -> Connection {
     let dial = QuicDial {
         addr,
+        alternates: Vec::new(),
         server_name: "localhost".to_owned(),
         token: None,
         trust: CertTrust::SkipVerify,

@@ -32,8 +32,30 @@ pub enum Pending {
 }
 
 impl Desk {
+    /// Drop the question without replying: its terminal and request ids
+    /// belong to the transport that went away.
+    pub(super) fn retire_pending(&mut self) -> bool {
+        self.pending.take().is_some()
+    }
+
+    /// Input can arrive before the window processes a reconnect observation.
+    pub(super) fn retire_unobserved_pending(&mut self) -> bool {
+        if self.pending.is_none() {
+            return false;
+        }
+        let stale = self
+            .connection
+            .client
+            .as_ref()
+            .is_some_and(|client| client.connection_epoch() != self.connection.epoch);
+        stale && self.retire_pending()
+    }
+
     /// The confirm bar's button can reach the clipboard and browser.
     pub fn confirm_pending_tx(&mut self, tx: &mut Tx) {
+        if self.retire_unobserved_pending() {
+            return;
+        }
         match self.pending {
             Some(Pending::ClipboardRead(..) | Pending::ClipboardWrite(..)) => {
                 self.accept_clipboard(false, tx);
@@ -47,6 +69,9 @@ impl Desk {
     }
 
     pub fn confirm_pending(&mut self) {
+        if self.retire_unobserved_pending() {
+            return;
+        }
         match self.pending.take() {
             Some(Pending::Mirror(source, target)) => self.start_mirror(source, &target),
             Some(Pending::Paste(terminal, text)) => self.send_paste(&terminal, &text),

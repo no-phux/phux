@@ -59,10 +59,12 @@ pub struct ClientConfig {
     pub defaults: crate::ClientDefaults,
     /// `[experimental]`: the legacy predictive-echo key `[labs]` replaced.
     pub experimental: crate::ExperimentalCfg,
-    /// `[developer]`: whether this client shows its Labs section.
+    /// `[developer]`: developer mode, this client's observability.
     pub developer: crate::DeveloperCfg,
     /// `[labs]`: the feature flags ([`crate::labs::LABS`]).
     pub labs: crate::LabsCfg,
+    /// `[sidebar]`'s views: how a session list is organized.
+    pub sidebar: crate::views::SidebarViews,
 }
 
 impl ClientConfig {

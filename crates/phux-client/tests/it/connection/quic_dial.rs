@@ -56,6 +56,7 @@ fn server() -> (tempfile::TempDir, quinn::Endpoint, SocketAddr) {
 fn skip_verify(addr: SocketAddr) -> QuicDial {
     QuicDial {
         addr,
+        alternates: Vec::new(),
         server_name: "localhost".to_owned(),
         token: None,
         trust: CertTrust::SkipVerify,
@@ -718,12 +719,8 @@ async fn token_preamble_precedes_frames() {
         let frame = frame.clone();
         async move {
             let dial = QuicDial {
-                addr,
-                server_name: "localhost".to_owned(),
                 token: Some(token),
-                trust: CertTrust::SkipVerify,
-                identity: None,
-                inner: None,
+                ..skip_verify(addr)
             };
             let mut conn = Connection::connect_quic(&dial).await.expect("dial");
             conn.send(&frame).await.expect("send");

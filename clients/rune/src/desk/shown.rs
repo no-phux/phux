@@ -9,6 +9,8 @@ use phux_protocol::ids::ResourceId;
 
 use super::{Desk, NoticeKind, Shown, WANTED_GRACE, input, sessions};
 
+pub(super) mod opening;
+
 // View leases end with their window, including an embedded native host.
 impl Drop for Desk {
     fn drop(&mut self) {
@@ -46,6 +48,7 @@ impl Desk {
             .view_intents
             .insert(terminal.clone(), intent);
         self.connection.view_choice += 1;
+        self.connection.opening.remove(&Some(terminal.clone()));
         self.request_terminal(terminal);
     }
 
@@ -228,6 +231,11 @@ impl Desk {
     }
 
     fn new_session_target(&mut self, client: &Client) -> Option<ResourceId> {
+        // The receipt, rather than the old socket's selection fence, decides
+        // whether a journaled create can still supply a session key.
+        if self.link.creating.is_some() {
+            return None;
+        }
         if !self
             .connection
             .pending_session_origin
@@ -237,9 +245,6 @@ impl Desk {
             self.connection.pending_session = None;
             self.connection.pending_session_origin = None;
             self.link.created = None;
-            return None;
-        }
-        if self.link.creating.is_some() {
             return None;
         }
         let topology = self.connection.topology.as_ref()?;
@@ -314,9 +319,27 @@ impl Desk {
         self.dismiss_notices(|n| n.kind == NoticeKind::Info || n.text == input::INPUT_PAUSED);
     }
 
-    /// Open the target terminal once its replica is ready. Retried on every
-    /// drain until it succeeds; the runtime streams attached terminals on
-    /// its own, so nothing here forces a reconnect.
+    /// Keep the exact target until its first publication. A refused source
+    /// ends that choice; only an explicit selection can qualify a new one.
+    fn await_terminal(&mut self, client: &Client, target: &ResourceId) {
+        if self
+            .connection
+            .view_intents
+            .get(target)
+            .is_some_and(|intent| intent.refused())
+        {
+            self.connection.wanted = None;
+            return;
+        }
+        if self.connection.wanted.is_none() {
+            self.want_automatic(target.clone());
+        }
+        if let Some(intent) = self.connection.view_intents.get(target) {
+            intent.select_terminal_session(client, target);
+        }
+    }
+
+    /// Open the target once its replica is ready.
     pub(super) fn open_wanted(&mut self, client: &Client) -> bool {
         let Some(target) = self.target(client) else {
             return false;
@@ -342,22 +365,7 @@ impl Desk {
             None
         } else {
             let Some(view) = self.create_view(client, &target) else {
-                if self
-                    .connection
-                    .view_intents
-                    .get(&target)
-                    .is_some_and(|intent| intent.refused())
-                {
-                    self.connection.wanted = None;
-                    return false;
-                }
-                // Keep the first asking's clock, or the grace never runs out.
-                if self.connection.wanted.is_none() {
-                    self.want_automatic(target.clone());
-                }
-                if let Some(intent) = self.connection.view_intents.get(&target) {
-                    intent.select_terminal_session(client, &target);
-                }
+                self.await_terminal(client, &target);
                 return false;
             };
             Some(view)

@@ -5,7 +5,7 @@
 
 use phux_client_runtime::Client;
 use phux_client_runtime::control::{SessionDescriptor, Status, Topology};
-use phux_protocol::ids::SessionKey;
+use phux_protocol::ids::{AuthorityId, ResourceId, ResourceKey, SessionKey};
 
 use super::{Desk, link};
 
@@ -45,14 +45,11 @@ pub fn choose(requested: Option<&str>, topology: &Topology, inbox: Option<&str>)
         })
 }
 
-/// Where the phone app last was. It has no launch arguments to name a
-/// session, and should reopen where it left off, not wherever is newest.
-const LAST_SESSION: &str = "last_session";
-
-/// The remembered session, while the server still has it: one that is gone
-/// is never made again, and falls through to the usual choice.
-fn remembered(last: Option<String>, topology: &Topology) -> Option<String> {
-    last.filter(|name| topology.session_named(name).is_some())
+/// Keys survive renames and server restarts, but belong to one authority.
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Place {
+    session: SessionKey,
+    resource: Option<ResourceKey>,
 }
 
 /// The session a reconnect returns to. A persistent key wins over a reused
@@ -69,6 +66,181 @@ fn returning<'a>(
 }
 
 impl Desk {
+    /// A separate atomic file per authority: a background window saving
+    /// unrelated preferences must not undo the front window's selection.
+    fn place_store(&self, authority: AuthorityId) -> Option<rune::prefs::Prefs> {
+        let path = self
+            .prefs
+            .path()?
+            .with_file_name(format!("place-{authority}.json"));
+        Some(rune::prefs::Prefs::at(path))
+    }
+
+    fn place_authority(&self, client: &Client) -> Option<AuthorityId> {
+        client.with_control(|c| {
+            let current = c.status() == Status::Attached
+                && c.connection_epoch() == self.connection.view_epoch
+                && c.server().map(|s| s.id.as_slice()) == self.connection.view_server.as_deref()
+                && c.organization().is_live();
+            current.then(|| c.organization().authority()).flatten()
+        })
+    }
+
+    fn displayed_place(&self, client: &Client) -> Option<Place> {
+        let entry = self.selected_entry(client)?;
+        let session = entry.key?;
+        let resource = match &self.connection.shown {
+            Some(shown) => {
+                let key = self
+                    .connection
+                    .topology
+                    .as_ref()
+                    .and_then(|t| t.pane(&shown.resource))
+                    .filter(|p| p.session_id == entry.id)
+                    .and_then(|p| p.key)
+                    .or_else(|| {
+                        self.connection
+                            .resources
+                            .entries
+                            .get(&shown.resource)
+                            .filter(|d| d.record.session == session)
+                            .map(|d| d.record.key)
+                    });
+                Some(key?)
+            }
+            None if entry.members == 0 => None,
+            None => return None,
+        };
+        Some(Place { session, resource })
+    }
+
+    pub(super) fn remember_place(&mut self, client: &Client) {
+        if self.focused {
+            self.save_displayed_place(client);
+        }
+    }
+
+    fn save_displayed_place(&mut self, client: &Client) {
+        if self.quick.is_some() || self.bare.is_some() {
+            return;
+        }
+        let Some(place) = self.displayed_place(client) else {
+            return;
+        };
+        let Some(authority) = self.place_authority(client) else {
+            return;
+        };
+        if self.link.saved_place == Some((authority, place)) {
+            return;
+        }
+        if self
+            .link
+            .place_retry_at
+            .is_some_and(|at| at > std::time::Instant::now())
+        {
+            return;
+        }
+        if let Some(mut store) = self.place_store(authority)
+            && store.get("place") != Some(place)
+            && store.set("place", &place).is_err()
+        {
+            self.link.place_retry_at =
+                Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+            return;
+        }
+        self.link.place_retry_at = None;
+        self.link.saved_place = Some((authority, place));
+    }
+
+    pub(super) fn place_focus_changed(&mut self, focused: bool) {
+        if self.focused == focused {
+            return;
+        }
+        if focused {
+            // Another window can write the same authority's file while this
+            // one is in the background, even when our pane hasn't changed.
+            self.link.saved_place = None;
+            self.link.place_retry_at = None;
+        }
+        // On a focus edge the window is either taking or relinquishing
+        // the front. UIKit may suspend before another frame.
+        if let Some(client) = self.connection.client.clone() {
+            self.save_displayed_place(&client);
+        }
+    }
+
+    fn saved_place(&self, client: &Client) -> Option<(AuthorityId, Place)> {
+        let authority = self.place_authority(client)?;
+        if let Some(cached) = self
+            .link
+            .saved_place
+            .filter(|(owner, _)| *owner == authority)
+        {
+            return Some(cached);
+        }
+        Some((authority, self.place_store(authority)?.get("place")?))
+    }
+
+    fn restore_place(&mut self, client: &Client, resuming: bool) -> bool {
+        let Some((authority, place)) = self.saved_place(client) else {
+            return false;
+        };
+        // A live window may have moved since its last foreground save.
+        if self
+            .link
+            .home
+            .as_ref()
+            .is_some_and(|(_, key)| *key != Some(place.session))
+        {
+            return false;
+        }
+        // A previously visited computer has a keyed bookmark. Even if the
+        // key is gone, never recreate or attach its old configured name.
+        if resuming {
+            self.launch.session = None;
+        }
+        let listed = self
+            .connection
+            .topology
+            .as_ref()
+            .and_then(|t| t.session_keyed(&place.session));
+        if listed.is_none() || !self.select_home_key(client, &place.session) {
+            return false;
+        }
+        if self.connection.wanted.is_none()
+            && self.connection.shown.is_none()
+            && let Some(id) = self.saved_resource(client, authority, place)
+        {
+            self.want_automatic(id);
+        }
+        true
+    }
+
+    fn saved_resource(
+        &self,
+        client: &Client,
+        authority: AuthorityId,
+        place: Place,
+    ) -> Option<ResourceId> {
+        let live = client.with_control(|c| {
+            let org = c.organization();
+            let record = org.resource(&place.resource?)?;
+            (org.authority() == Some(authority) && record.session == place.session)
+                .then(|| record.live.clone())
+                .flatten()
+        })?;
+        self.lists_resource(&live).then_some(live)
+    }
+
+    fn select_home_key(&self, client: &Client, key: &SessionKey) -> bool {
+        super::view_intent::select_keyed_session(
+            client,
+            self.connection.view_server.as_deref(),
+            self.connection.view_epoch,
+            key,
+        )
+    }
+
     /// Select a session when none is selected. True when that changed
     /// anything on screen.
     pub(super) fn settle_home(&mut self, client: &Client) -> bool {
@@ -84,12 +256,16 @@ impl Desk {
         if self.settle_bare(client) {
             return true;
         }
-        let Some(topology) = &self.connection.topology else {
-            return false;
-        };
         if self.link.creating.is_some() || self.link.uncertain_session.is_some() {
             return false;
         }
+        self.settle_session(client)
+    }
+
+    fn settle_session(&mut self, client: &Client) -> bool {
+        let Some(topology) = &self.connection.topology else {
+            return false;
+        };
         if let Some(key) = self.link.created {
             let Some(session) = topology
                 .sessions
@@ -99,21 +275,13 @@ impl Desk {
                 return false;
             };
             if client.selected_session() != Some(session.id) {
-                return super::view_intent::select_keyed_session(
-                    client,
-                    self.connection.view_server.as_deref(),
-                    self.connection.view_epoch,
-                    &key,
-                );
+                return self.select_home_key(client, &key);
             }
         }
         let selected = client.selected_session();
         if let Some(session) = topology.sessions.iter().find(|s| Some(s.id) == selected) {
-            let moved = self.link.home.as_ref().map(|(name, _)| name) != Some(&session.name);
-            if moved && self.native.is_some() {
-                let _ = self.prefs.set(LAST_SESSION, &session.name);
-            }
             self.link.home = Some((session.name.clone(), session.key));
+            self.link.home_authority = self.place_authority(client);
             return false;
         }
         if self.connection.pending_session.is_some()
@@ -121,26 +289,36 @@ impl Desk {
         {
             return false;
         }
-        let back = self.link.home.as_ref().and_then(|(name, key)| {
-            returning(topology, name, *key).map(|session| session.name.clone())
-        });
-        let home = back.map_or_else(
-            || {
-                // Asked for once: a killed session isn't made again.
-                let last = self.native.as_ref().and(self.prefs.get(LAST_SESSION));
-                // The quick terminal's session is made again whenever it ends.
-                let requested = match self.quick {
-                    Some(_) => Some(super::quick::SESSION.to_owned()),
-                    None => self.launch.session.take(),
-                };
-                let requested = requested.or_else(|| remembered(last, topology));
-                choose(
-                    requested.as_deref(),
-                    topology,
-                    inbox_name(client, topology).as_deref(),
-                )
-            },
-            Home::Existing,
+        self.choose_home(client)
+    }
+
+    fn choose_home(&mut self, client: &Client) -> bool {
+        let resuming = std::mem::take(&mut self.link.prefer_remembered);
+        if (self.launch.session.is_none() || resuming)
+            && self.quick.is_none()
+            && self.restore_place(client, resuming)
+        {
+            return true;
+        }
+        let Some(topology) = &self.connection.topology else {
+            return false;
+        };
+        if let Some(back) = self.returning_session(client, topology) {
+            return match back.key {
+                Some(key) => self.select_home_key(client, &key),
+                None => self.connection.select_named_session(client, &back.name),
+            };
+        }
+        // Asked for once: a killed session isn't made again. The quick
+        // terminal's session is made again whenever it ends.
+        let requested = match self.quick {
+            Some(_) => Some(super::quick::SESSION.to_owned()),
+            None => self.launch.session.take(),
+        };
+        let home = choose(
+            requested.as_deref(),
+            topology,
+            inbox_name(client, topology).as_deref(),
         );
         match home {
             Home::Existing(name) => {
@@ -150,6 +328,20 @@ impl Desk {
             Home::Nothing => return false,
         }
         true
+    }
+
+    fn returning_session<'a>(
+        &self,
+        client: &Client,
+        topology: &'a Topology,
+    ) -> Option<&'a SessionDescriptor> {
+        let (name, key) = self.link.home.as_ref()?;
+        if self.link.home_authority.is_some()
+            && self.link.home_authority != self.place_authority(client)
+        {
+            return None;
+        }
+        returning(topology, name, *key)
     }
 }
 
@@ -308,23 +500,7 @@ mod tests {
         assert!(returning(&graph, "home", Some(other)).is_none());
         assert_eq!(returning(&graph, "home", None).map(|s| s.id), Some(2));
     }
-
-    #[test]
-    fn the_phone_reopens_its_last_session_only_while_it_exists() {
-        let topology = topology(vec![session(1, "work", 10), session(2, "new", 20)]);
-        let last = |name: &str| remembered(Some(name.to_owned()), &topology);
-        assert_eq!(last("work"), Some("work".to_owned()));
-        assert_eq!(last("gone"), None);
-        assert_eq!(remembered(None, &topology), None);
-        // It outranks the newest session as a named launch does, and one
-        // that is gone is not made again.
-        assert_eq!(
-            choose(last("work").as_deref(), &topology, None),
-            Home::Existing("work".to_owned())
-        );
-        assert_eq!(
-            choose(last("gone").as_deref(), &topology, None),
-            Home::Existing("new".to_owned())
-        );
-    }
 }
+
+#[cfg(test)]
+mod reopen;

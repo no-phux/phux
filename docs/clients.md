@@ -111,9 +111,9 @@ WebTransport can't present, so use WebSocket.
 
 ## Phones
 
-The Android app is in open testing on
-[Google Play](https://play.google.com/store/apps/details?id=dev.phux.mobile);
-iOS is in testing. Scan `phux pair --qr`
+The iPhone app is a public beta on
+[TestFlight](https://phux.sh/download/ios); Android is in closed testing and
+not yet on Google Play. Scan `phux pair --qr`
 ([pairing with a link](./remote.md#pairing-with-a-link)). Off your network,
 pair through a [relay](./remote.md#relays) with
 `phux pair --relay-route home`.

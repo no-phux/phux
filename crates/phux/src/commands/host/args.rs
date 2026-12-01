@@ -371,6 +371,27 @@ pub(crate) enum HostAction {
         #[usage(long)]
         mail_only: bool,
 
+        /// For the share channel only: `NAME` is `SHARE` or `SHARE/prefix`.
+        /// The hub registers no `inbound://` entry and enrolls a share
+        /// credential, never a satellite one. Pair with `phux host join
+        /// --share-only` there.
+        #[usage(long)]
+        share_only: bool,
+
+        /// `ro` or `rw` for `--share-only`. Default `rw`.
+        #[usage(long, value_name = "ro|rw")]
+        access: Option<String>,
+
+        /// Lifetime of a `--share-only` grant: `Nh`, `Nm`, `Ns`, or seconds.
+        /// Default 1h, at most 12h. Named machines pass `--no-expiry` instead.
+        #[usage(long, value_name = "TTL")]
+        ttl: Option<String>,
+
+        /// A named `--share-only` machine lasts until revoked. Refused for
+        /// any other ticket.
+        #[usage(long)]
+        no_expiry: bool,
+
         #[usage(flatten)]
         json: JsonOpt,
     },
@@ -392,6 +413,11 @@ pub(crate) enum HostAction {
         /// reaches no terminal here.
         #[usage(long)]
         mail_only: bool,
+
+        /// For the share channel only: record `link = "share-only"` and do
+        /// not dial the hub, so the hub reaches no terminal here.
+        #[usage(long)]
+        share_only: bool,
 
         #[usage(flatten)]
         json: JsonOpt,

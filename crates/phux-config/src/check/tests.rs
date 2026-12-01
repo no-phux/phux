@@ -306,3 +306,74 @@ fn every_finding_is_reported_in_one_pass() {
 fn unparseable_toml_is_an_error_not_a_clean_report() {
     assert!(check("this is not = = toml\n", Path::new(PATH)).is_err());
 }
+
+#[test]
+fn share_entries_are_checked_for_grammar_uniqueness_and_exclude() {
+    let bad = run(
+        "[[share.entries]]\nname = \"My_Notes\"\npath = \"~/phux-check-share-a\"\nexclude = [\"a/b\"]\n",
+    );
+    let found = paths(&bad);
+    assert!(found.contains(&"share.entries[0].name"), "{found:?}");
+    assert!(found.contains(&"share.entries[0].exclude[0]"), "{found:?}");
+    assert!(
+        bad.findings.iter().any(|finding| {
+            finding.path == "share.entries[0].name" && finding.message.contains("My_Notes")
+        }),
+        "{:?}",
+        bad.findings
+    );
+
+    let dup = run(
+        "[[share.entries]]\nname = \"notes\"\npath = \"~/phux-check-share-a\"\n\n\
+         [[share.entries]]\nname = \"notes\"\npath = \"~/phux-check-share-b\"\n",
+    );
+    assert!(
+        paths(&dup).contains(&"share.entries[1].name"),
+        "{:?}",
+        paths(&dup)
+    );
+
+    let clean = run(
+        "[[share.entries]]\nname = \"my-notes\"\npath = \"~/phux-check-share-a\"\njoined = \"ro\"\nexclude = [\"box\"]\n",
+    );
+    assert!(
+        !paths(&clean).iter().any(|path| path.starts_with("share.")),
+        "{:?}",
+        paths(&clean)
+    );
+
+    for name in ["notes/docs", "/notes", "notes/"] {
+        let slash = run(&format!(
+            "[[share.entries]]\nname = \"{name}\"\npath = \"~/phux-check-share-a\"\n"
+        ));
+        assert!(
+            paths(&slash).contains(&"share.entries[0].name"),
+            "{name}: {:?}",
+            paths(&slash)
+        );
+        assert_eq!(slash.findings[0].severity, Severity::Error);
+    }
+}
+
+#[test]
+fn a_legacy_share_array_warns_and_still_loads() {
+    let report = run("[[share]]\nname = \"notes\"\njoined = \"ro\"\nexclude = [\"sandbox\"]\n");
+    assert!(report.is_ok(), "a warning is not an error: {report:?}");
+    assert_eq!(paths(&report), vec!["share"], "{:?}", report.findings);
+    let finding = &report.findings[0];
+    assert_eq!(finding.severity, Severity::Warning);
+    assert!(
+        finding.message.contains("deprecated")
+            && finding.message.contains("[[share.entries]]")
+            && finding.message.contains("path"),
+        "{}",
+        finding.message
+    );
+}
+
+#[test]
+fn a_garbage_share_value_is_an_error() {
+    let report = run("share = 1\n");
+    assert!(!report.is_ok(), "{report:?}");
+    assert_eq!(report.findings[0].severity, Severity::Error, "{report:?}");
+}

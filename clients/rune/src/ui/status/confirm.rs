@@ -61,7 +61,7 @@ pub(super) fn question(
             format!(
                 "{} wants to read your clipboard.{}",
                 called(terminal),
-                keyed("", " A allows it every time.")
+                keyed("", " A allows this pane until reconnect.")
             ),
             keyed("Allow once", "Allow once (Return)"),
         ),

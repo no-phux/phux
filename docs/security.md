@@ -256,6 +256,8 @@ spelling (`a//b`, `a/./b`, a trailing `/`) are refused rather than rewritten.
 
 Once any share grant exists, an older binary refuses the registry and the ticket store (`deny_unknown_fields`): that fails closed, and it takes every remote credential down with it.
 
+Full join implies read-write on configured shares; share keys imply nothing else.
+
 This is not a full join. `phux pair` and `phux host add` enroll a device
 with a terminal scope ceiling: inventory, observe, input, and the rest, on
 sessions and panes. A share grant carries none of those verbs. It is not a

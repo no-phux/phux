@@ -88,6 +88,11 @@ let wrapped: [String: Any] = ["role": "group", "key": "grid-@1", "children": [
 ]]
 let wrappedSaved = try publish(wrapped)
 precondition(wrappedSaved.count == 2, "soft-wrapped marker remains valid")
+let challenge = "FRESH"
+precondition(!QualificationEvidence.presents(challenge, terminal: "@1", tree: tree(witness)))
+precondition(!QualificationEvidence.presents(challenge, terminal: "@1", tree: tree("FRESH")))
+precondition(!QualificationEvidence.presents(challenge, terminal: "@1", tree: tree("[[FRESH]]", grid: "grid-@2")))
+precondition(QualificationEvidence.presents(challenge, terminal: "@1", tree: tree("[[FRESH]]")))
 
 // A live composer receipt can precede its output in the presented tree.
 // Only that same selected grid may close the initial composer claim.

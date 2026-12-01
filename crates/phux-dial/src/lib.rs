@@ -17,6 +17,7 @@
 
 #[cfg(feature = "provision")]
 pub use quictun::cert;
+pub mod addrs;
 pub mod enroll;
 pub mod quic;
 #[cfg(feature = "relay")]

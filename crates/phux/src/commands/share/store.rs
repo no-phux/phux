@@ -1,5 +1,6 @@
 //! Read, write, list, and remove files in a configured share.
 
+use std::future::Future;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -92,6 +93,8 @@ pub(super) fn write(
         eprintln!("the file is over the share limit");
         return ExitCode::from(1);
     }
+    let upload_id =
+        (bytes.len() > MAX_SHARE_DATA).then(|| uuid::Uuid::new_v4().simple().to_string());
     let socket = socket.cloned();
     let name = name.to_owned();
     let path = path.to_owned();
@@ -127,6 +130,7 @@ pub(super) fn write(
                         path: path.clone(),
                         if_absent: if_absent && offset == 0,
                         idempotency_key: key.filter(|_| end_flag).map(str::to_owned),
+                        upload_id: upload_id.clone(),
                         offset,
                         data,
                         end: end_flag,
@@ -147,6 +151,204 @@ pub(super) fn write(
             }
             Ok(code)
         })
+    })
+}
+
+/// One file, read in chunks of at most [`MAX_SHARE_DATA`].
+#[derive(Debug)]
+struct ReadFile {
+    rev: u64,
+    sha256: String,
+    size: u64,
+    data: Vec<u8>,
+}
+
+/// Why a chunked read stopped short of a file.
+#[derive(Debug)]
+enum ReadFail<E> {
+    Fetch(E),
+    Refused(ShareCode),
+    Expired(u64),
+    Unexpected,
+    /// A chunk ended before `size`. Printing what arrived would hide the rest.
+    Short,
+    /// A later chunk disagreed with the first, or the bytes do not match its size.
+    Changed,
+    /// The first chunk's size is above the share cap. It is not buffered.
+    TooLarge,
+}
+
+pub(super) fn read(socket: Option<PathBuf>, json: bool, name: &str, path: &str) -> ExitCode {
+    let name = name.to_owned();
+    let path = path.to_owned();
+    ctx::run_local(socket, json, |ctx| {
+        let endpoint = ctx.socket().to_path_buf();
+        ctx.rt.block_on(async {
+            let mut conn = Connection::connect(&endpoint)
+                .await
+                .map_err(|err| ctx.unreachable(&err, "share"))?;
+            if !conn
+                .server_features_ext2()
+                .contains(ServerFeatureExt2::Share)
+            {
+                return Err(ctx.unreachable(
+                    &phux_client::attach::AttachError::Refused(
+                        "this server does not answer SHARE; set [share] enabled = true".to_owned(),
+                    ),
+                    "share",
+                ));
+            }
+            let request_id = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1));
+            let conn = std::sync::Arc::new(tokio::sync::Mutex::new(conn));
+            let read = read_all(|offset, max| {
+                let conn = std::sync::Arc::clone(&conn);
+                let request_id = std::sync::Arc::clone(&request_id);
+                let name = name.clone();
+                let path = path.clone();
+                async move {
+                    let id = request_id.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let mut conn = conn.lock().await;
+                    phux_client::share::share_request(
+                        &mut conn,
+                        id,
+                        &name,
+                        ShareRequest::Read { path, offset, max },
+                    )
+                    .await
+                }
+            })
+            .await;
+            match read {
+                Ok(file) => Ok(emit_read(file, json)),
+                Err(ReadFail::Fetch(err)) => Err(ctx.unreachable(&err, "share")),
+                Err(ReadFail::Refused(code)) => Ok(report(
+                    &ShareAnswer::Error {
+                        code,
+                        current_rev: None,
+                        current_sha: None,
+                    },
+                    json,
+                )),
+                Err(ReadFail::Expired(oldest)) => {
+                    Ok(report(&ShareAnswer::CursorExpired { oldest }, json))
+                }
+                Err(ReadFail::Unexpected) => {
+                    eprintln!("the server's share answer was not a read");
+                    Ok(ExitCode::from(1))
+                }
+                Err(ReadFail::Short) => {
+                    eprintln!("the read ended before the end of the file");
+                    Ok(ExitCode::from(1))
+                }
+                Err(ReadFail::Changed) => {
+                    eprintln!("the file changed while it was being read");
+                    Ok(ExitCode::from(1))
+                }
+                Err(ReadFail::TooLarge) => {
+                    eprintln!("the file is over the share limit");
+                    Ok(ExitCode::from(1))
+                }
+            }
+        })
+    })
+}
+
+fn emit_read(file: ReadFile, json: bool) -> ExitCode {
+    if json {
+        return report(
+            &ShareAnswer::Read {
+                rev: file.rev,
+                sha256: file.sha256,
+                size: file.size,
+                offset: 0,
+                data: file.data,
+            },
+            true,
+        );
+    }
+    crate::output::bytes(&file.data);
+    ExitCode::SUCCESS
+}
+
+/// Bytes of one file. `rev`, `size`, and `sha256` come from the first chunk.
+struct Pin {
+    rev: u64,
+    sha256: String,
+    size: u64,
+}
+
+/// Buffer one file, then return it only when every chunk matches the first.
+///
+/// A later revision, size, or hash is [`ReadFail::Changed`]. So is a body
+/// whose length is not the pinned size. The buffer is capped at that size
+/// and at [`MAX_SHARE_FILE`]. Nothing is returned for the caller to print
+/// unless the whole pinned file arrived.
+async fn read_all<E, F, Fut>(mut fetch: F) -> Result<ReadFile, ReadFail<E>>
+where
+    F: FnMut(u64, u32) -> Fut,
+    Fut: Future<Output = Result<ShareAnswer, E>>,
+{
+    let max = u32::try_from(MAX_SHARE_DATA).unwrap_or(u32::MAX);
+    let mut offset = 0u64;
+    let mut data = Vec::new();
+    let mut pin: Option<Pin> = None;
+    loop {
+        if pin.as_ref().is_some_and(|pin| offset >= pin.size) {
+            break;
+        }
+        let answer = fetch(offset, max).await.map_err(ReadFail::Fetch)?;
+        let ShareAnswer::Read {
+            rev,
+            sha256,
+            size,
+            offset: chunk_offset,
+            data: chunk,
+        } = answer
+        else {
+            return Err(match answer {
+                ShareAnswer::Error { code, .. } => ReadFail::Refused(code),
+                ShareAnswer::CursorExpired { oldest } => ReadFail::Expired(oldest),
+                _ => ReadFail::Unexpected,
+            });
+        };
+        if chunk_offset != offset {
+            return Err(ReadFail::Changed);
+        }
+        if let Some(seen) = &pin {
+            if rev != seen.rev || size != seen.size || sha256 != seen.sha256 {
+                return Err(ReadFail::Changed);
+            }
+        } else if size > MAX_SHARE_FILE {
+            return Err(ReadFail::TooLarge);
+        } else {
+            data.reserve(usize::try_from(size).unwrap_or(0));
+            pin = Some(Pin { rev, sha256, size });
+        }
+        let pinned = pin.as_ref().map_or(size, |seen| seen.size);
+        let chunk_len = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
+        if offset.saturating_add(chunk_len) > pinned {
+            return Err(ReadFail::Changed);
+        }
+        if chunk.is_empty() && offset < pinned {
+            return Err(ReadFail::Short);
+        }
+        data.extend_from_slice(&chunk);
+        offset = offset.saturating_add(chunk_len);
+        if offset < pinned && chunk.len() < MAX_SHARE_DATA {
+            return Err(ReadFail::Short);
+        }
+    }
+    let Some(pin) = pin else {
+        return Err(ReadFail::Changed);
+    };
+    if u64::try_from(data.len()).unwrap_or(u64::MAX) != pin.size {
+        return Err(ReadFail::Changed);
+    }
+    Ok(ReadFile {
+        rev: pin.rev,
+        sha256: pin.sha256,
+        size: pin.size,
+        data,
     })
 }
 
@@ -178,7 +380,10 @@ pub(super) fn exchange(
 }
 
 fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
-    let failed = matches!(answer, ShareAnswer::Error { .. });
+    let failed = matches!(
+        answer,
+        ShareAnswer::Error { .. } | ShareAnswer::CursorExpired { .. }
+    );
     if json {
         if let Ok(text) = serde_json::to_string(answer) {
             outln!("{text}");
@@ -196,12 +401,17 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                 }
             }
             ShareAnswer::Edited { path, rev, .. } => outln!("edited {path} at revision {rev}"),
-            ShareAnswer::Ls { entries, .. } => {
+            ShareAnswer::Ls {
+                entries, baselined, ..
+            } => {
                 for entry in entries {
                     let mark = if entry.directory { "/" } else { "" };
                     outln!("{}{mark}", entry.name);
                 }
                 outln!("{}", access_line());
+                if !baselined {
+                    eprintln!("warning: this share has not finished a scan");
+                }
             }
             ShareAnswer::Removed { path, .. } => outln!("removed {path}"),
             ShareAnswer::Moved { from, to, rev, .. } => {
@@ -214,6 +424,15 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                 if *truncated {
                     eprintln!("grep output truncated");
                 }
+            }
+            ShareAnswer::Changes { changes, cursor } => {
+                for change in changes {
+                    outln!("{} {} {}", change.seq, change.op.as_str(), change.path);
+                }
+                outln!("cursor {cursor}");
+            }
+            ShareAnswer::CursorExpired { oldest } => {
+                eprintln!("cursor expired; the oldest sequence still held is {oldest}");
             }
             ShareAnswer::Error {
                 code,
@@ -250,96 +469,5 @@ fn error_text(code: ShareCode, rev: Option<u64>, sha: Option<&str>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{WriteOpts, access_names, write};
-
-    #[test]
-    fn access_names_the_owner_the_local_socket_and_joined_machines() {
-        assert_eq!(access_names(&[]), "owner, local");
-        assert_eq!(
-            access_names(&["devbox".to_owned(), "build".to_owned()]),
-            "owner, local, devbox, build"
-        );
-    }
-
-    #[test]
-    fn a_chunked_write_dials_once() {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        use std::sync::{Arc, mpsc};
-
-        use phux_protocol::wire::frame::{Command, FrameKind};
-
-        let dir = tempfile::tempdir().unwrap();
-        let payload = dir.path().join("payload");
-        std::fs::write(
-            &payload,
-            vec![1_u8; phux_protocol::share::MAX_SHARE_DATA + 1],
-        )
-        .unwrap();
-        let socket = dir.path().join("phux.sock");
-        let listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let dials = Arc::new(AtomicU64::new(0));
-        let dials_for_server = Arc::clone(&dials);
-        let (recorded, seen) = mpsc::channel();
-        std::thread::spawn(move || {
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap();
-            runtime.block_on(async move {
-                let listener = tokio::net::UnixListener::from_std(listener).unwrap();
-                loop {
-                    let (stream, _) = listener.accept().await.unwrap();
-                    dials_for_server.fetch_add(1, Ordering::Relaxed);
-                    let recorded = recorded.clone();
-                    tokio::spawn(async move {
-                        let frames = phux_client::testkit::ScriptedServer::on_stream(
-                            stream,
-                            phux_client::testkit::ScriptSpec::new(),
-                        )
-                        .run()
-                        .await;
-                        let _ = recorded.send(frames);
-                    });
-                }
-            });
-        });
-
-        let code = write(
-            Some(&socket),
-            false,
-            "notes",
-            "note",
-            &WriteOpts {
-                from: Some(&payload),
-                if_absent: false,
-                key: None,
-                base_rev: None,
-            },
-        );
-
-        assert_eq!(code, std::process::ExitCode::SUCCESS);
-        let frames = seen
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap();
-        let shares = frames
-            .iter()
-            .filter(|frame| {
-                matches!(
-                    frame,
-                    FrameKind::Command {
-                        command: Command::Share { .. },
-                        ..
-                    }
-                )
-            })
-            .count();
-        assert_eq!(shares, 2, "two chunks travel on the one connection");
-        assert_eq!(dials.load(Ordering::Relaxed), 1);
-        assert!(
-            seen.try_recv().is_err(),
-            "a second dial would be a second connection"
-        );
-    }
-}
+#[path = "store_tests.rs"]
+mod tests;

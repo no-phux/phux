@@ -40,6 +40,7 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
             );
             assert_eq!(first.machines.label(), "private mini");
             assert_eq!(first.launch.session.as_deref(), Some("work"));
+            assert!(!first.link.prefer_remembered);
             assert!(first.phone.is_some());
             assert!(!first.launch.can_ensure());
             assert!(!first.launch.missing_cli());
@@ -59,7 +60,10 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
             );
             first.zoom(Some(16.0));
             drop(first);
-            let reopened = state_with_identity(configured(), None).unwrap();
+            let mut saved = configured();
+            saved.resume = true;
+            let reopened = state_with_identity(saved, None).unwrap();
+            assert!(reopened.link.prefer_remembered);
             assert_eq!(reopened.font_size, 16.0);
             assert_eq!(reopened.prefs.get::<bool>("tour_offered"), Some(false));
             assert_eq!(reopened.prefs.path(), Some(path.as_path()));

@@ -125,7 +125,10 @@ fn native_home_ensure_is_not_a_local_existence_create_and_unknown_blocks_automat
             reason: "receipt expired".into()
         }
     ));
-    assert_eq!(desk.link.uncertain_session, Some(original));
+    assert_eq!(
+        desk.link.uncertain_session,
+        Some(crate::desk::link::SessionUncertainty::Operation(original))
+    );
     desk.connection.topology = Some(crate::desk::topology(Vec::new(), Vec::new()));
     desk.launch.session = Some("work".into());
     desk.connection.status = Status::Attached;
@@ -134,4 +137,147 @@ fn native_home_ensure_is_not_a_local_existence_create_and_unknown_blocks_automat
         sent(&client).is_empty(),
         "unknown never authorizes a fresh ensure/create"
     );
+}
+
+#[test]
+fn deferred_refusal_retires_the_create_before_the_next_hello() {
+    let (client, mut desk) = window();
+    desk.create_session("collision".into());
+    let request = sent(&client)[0].0;
+    client
+        .feed(FrameKind::CommandResult {
+            request_id: request,
+            result: CommandResult::Refused(Refusal::NameTaken),
+        })
+        .unwrap();
+    client.with_control(ControlPlane::connection_opened);
+    desk.observe(&client, client.take_activity(), &mut Tx::default());
+    assert!(desk.link.creating.is_none());
+    assert!(desk.connection.pending_session_origin.is_none());
+    assert!(desk.connection.pending_session.is_none());
+    assert!(
+        desk.connection
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("NameTaken")
+    );
+}
+
+#[test]
+fn deferred_commit_selects_its_key_only_on_the_original_server() {
+    use phux_protocol::ids::{SessionId, WindowId};
+    use phux_protocol::wire::{frame::Committed, info::SessionSnapshot};
+    for server in [0xAB, 0xCD] {
+        let (client, mut desk) = window();
+        desk.connection.seed_view_sources(vec![0xAB; 16], &[]);
+        desk.connection.topology = Some(crate::desk::topology(Vec::new(), Vec::new()));
+        desk.create_session("work".into());
+        let request = sent(&client)[0].0;
+        let operation = desk.link.creating.unwrap();
+        let key = SessionKey::new([7; 16]);
+        crate::wire_fixture::answer(
+            &client,
+            request,
+            CommandValue::Committed(Box::new(
+                Committed::new(operation, Revision::new(2)).with_session(key),
+            )),
+        );
+        client.with_control(ControlPlane::connection_opened);
+        desk.observe(&client, client.take_activity(), &mut Tx::default());
+        assert_eq!(desk.link.creating, Some(operation));
+        assert!(desk.target(&client).is_none());
+        assert_eq!(desk.connection.pending_session.as_deref(), Some("work"));
+        client
+            .feed(crate::wire_fixture::hello(server, true))
+            .unwrap();
+        let frames = crate::wire_fixture::outbound(&client);
+        let request =
+            crate::wire_fixture::request(&frames, |c| matches!(c, Command::GetState { .. }))
+                .unwrap();
+        crate::wire_fixture::answer(
+            &client,
+            request,
+            CommandValue::State(SessionSnapshot::new(
+                SessionId::new(1),
+                WindowId::new(1),
+                ResourceId::local(1),
+            )),
+        );
+        desk.observe(&client, client.take_activity(), &mut Tx::default());
+        assert!(desk.link.creating.is_none());
+        assert_eq!(desk.link.created, if server == 0xAB { key } else { None });
+        assert_eq!(desk.connection.pending_session.is_some(), server == 0xAB);
+        assert_eq!(
+            desk.connection
+                .pending_session_origin
+                .as_ref()
+                .is_some_and(|origin| origin.is_current(&desk.connection)),
+            server == 0xAB
+        );
+        assert!(
+            crate::wire_fixture::request(&crate::wire_fixture::outbound(&client), |c| matches!(
+                c,
+                Command::SessionCreate { .. } | Command::SessionEnsure { .. }
+            ))
+            .is_none()
+        );
+    }
+}
+
+#[test]
+fn replacing_runtime_retires_pending_committed_and_unknown_creations() {
+    let key = SessionKey::new([7; 16]);
+    for receipt in [None, Some(Ok(key)), Some(Err("lost"))] {
+        let (client, mut desk) = window();
+        desk.create_session("retired".into());
+        let _ = sent(&client);
+        let operation = desk.link.creating.unwrap();
+        if let Some(receipt) = receipt {
+            let outcome = match receipt {
+                Ok(key) => OrgOutcome::Committed(Box::new(
+                    phux_protocol::wire::frame::Committed::new(operation, Revision::new(2))
+                        .with_session(key),
+                )),
+                Err(reason) => OrgOutcome::Unknown {
+                    reason: reason.into(),
+                },
+            };
+            desk.session_creation_outcome(&client, operation, &outcome);
+        }
+        desk.replace_connection(crate::desk::link::Replacement::Retry);
+        let replica = crate::test_support::terminal::Replica::new(20, 4, 1);
+        let replacement = replica.client;
+        let _ = replacement.take_outbound();
+        desk.connection.client = Some(replacement.clone());
+        desk.connection.status = replacement.status();
+        desk.connection.topology = replacement.topology();
+        desk.connection
+            .seed_view_sources(vec![1; 16], &replica.sources);
+        assert!(desk.link.creating.is_none() && desk.link.created.is_none());
+        assert!(desk.link.uncertain_session.is_none());
+        assert!(desk.connection.pending_session.is_none());
+        assert!(!desk.session_creation_outcome(&replacement, operation, &OrgOutcome::Accepted));
+        desk.settle_home(&replacement);
+        assert_eq!(
+            desk.link.home.as_ref().map(|(name, _)| name.as_str()),
+            Some("budget")
+        );
+        assert!(sent(&replacement).is_empty());
+    }
+}
+
+#[test]
+fn a_terminal_connection_retires_creation_without_waiting_for_another_socket() {
+    let (client, mut desk) = window();
+    desk.ensure_session("work".into());
+    let operation = desk.link.creating.unwrap();
+    let _ = sent(&client);
+    client.with_control(|control| control.fail("server unavailable"));
+    desk.observe(&client, client.take_activity(), &mut Tx::default());
+    assert!(desk.connection.status.is_terminal());
+    assert!(desk.link.creating.is_none());
+    assert!(desk.connection.pending_session.is_none());
+    assert!(!desk.session_creation_outcome(&client, operation, &OrgOutcome::Accepted));
+    assert!(sent(&client).is_empty());
 }

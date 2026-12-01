@@ -149,8 +149,9 @@ impl Entry {
             }
             Self::PairPhone => super::super::pair::DETAIL,
             Self::DeveloperMode => {
-                "Shows Labs: features still in the works. Saved to config.toml, so the \
-                 terminal UI and phux config labs see it too."
+                "Observability for working on phux: draws the performance overlay over \
+                 the terminals. Saved to config.toml, so the terminal UI and phux config \
+                 labs see it too."
             }
             Self::Diagnostics => "Copy local logs and app state. Nothing is sent anywhere.",
             Self::Lab(lab) => lab.detail,
@@ -233,7 +234,7 @@ impl Entry {
             Self::Notifications => "alerts bell",
             Self::Hosts => "remote ssh connection",
             Self::PairPhone => "mobile iphone android qr code scan link devices revoke tailnet",
-            Self::DeveloperMode => "debug labs feature flags experimental advanced",
+            Self::DeveloperMode => "debug performance overlay perf observability advanced",
             Self::Diagnostics => "logs debug troubleshooting",
             Self::Lab(_) => "labs feature flag experimental preview",
             Self::GetStarted if crate::onboarding::PERMISSIONS => {
@@ -466,7 +467,7 @@ pub(super) fn category_value(category: Category, desk: &Desk) -> String {
 pub(super) fn matching(desk: &Desk) -> Vec<(Category, Vec<Entry>)> {
     let query = desk.settings_ui.query.text.trim().to_lowercase();
     let chosen = desk.settings_ui.category.unwrap_or(Category::Appearance);
-    Category::shown(desk.developer_mode)
+    Category::shown()
         .filter_map(|category| {
             if query.is_empty() && category != chosen {
                 return None;

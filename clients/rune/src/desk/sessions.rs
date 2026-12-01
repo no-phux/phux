@@ -13,6 +13,8 @@ use rune::Tx;
 
 use super::Desk;
 
+mod creation;
+
 impl Desk {
     pub(super) fn wait_for_session(&mut self, name: String) {
         self.connection.view_choice += 1;
@@ -183,150 +185,13 @@ impl Desk {
         cwd(&shown.resource).or_else(|| self.on_screen().iter().find_map(cwd))
     }
 
-    pub fn new_session(&mut self) {
-        let taken: Vec<String> = self
-            .connection
-            .topology
-            .iter()
-            .flat_map(|t| t.sessions.iter().map(|s| s.name.clone()))
-            .collect();
-        let name = loop {
-            self.connection.sessions_seq += 1;
-            let name = format!("rune-{}", self.connection.sessions_seq);
-            if !taken.contains(&name) {
-                break name;
-            }
-        };
-        self.create_session(name);
-    }
-
-    /// Create a new durable session; a name collision is a host refusal.
-    pub(super) fn create_session(&mut self, name: String) {
-        self.create_persistent_session_running(name, None);
-    }
-
-    /// As [`Self::create_session`], its seed pane running `command` rather
-    /// than the shell, and ephemeral: it ends with its last terminal.
-    pub(super) fn create_session_running(&mut self, name: String, command: Option<Vec<String>>) {
-        self.create_session_with_lifetime(
-            name,
-            command,
-            phux_protocol::wire::frame::SessionLifetime::Ephemeral,
-        );
-    }
-
-    pub(super) fn create_persistent_session_running(
-        &mut self,
-        name: String,
-        command: Option<Vec<String>>,
-    ) {
-        self.create_session_with_lifetime(
-            name,
-            command,
-            phux_protocol::wire::frame::SessionLifetime::Persistent,
-        );
-    }
-
-    fn create_session_with_lifetime(
-        &mut self,
-        name: String,
-        command: Option<Vec<String>>,
-        lifetime: phux_protocol::wire::frame::SessionLifetime,
-    ) {
-        let cwd = self.focused_cwd();
-        let Some(client) = &self.connection.client else {
-            return;
-        };
-        let launch =
-            phux_protocol::wire::frame::LaunchSpec::new(command.unwrap_or_default()).with_cwd(cwd);
-        let submission = client.create_session(name.clone(), lifetime, Some(Box::new(launch)));
-        self.select_submitted_session(name, submission);
-    }
-
-    /// The host resolves existence; the replica never decides whether to create.
-    pub(super) fn ensure_session(&mut self, name: String) {
-        let launch =
-            phux_protocol::wire::frame::LaunchSpec::new(Vec::new()).with_cwd(self.focused_cwd());
-        let Some(client) = &self.connection.client else {
-            return;
-        };
-        let submission = client.ensure_session(
-            name.clone(),
-            phux_protocol::wire::frame::SessionLifetime::Persistent,
-            Some(Box::new(launch)),
-        );
-        self.select_submitted_session(name, submission);
-    }
-
-    fn select_submitted_session(
-        &mut self,
-        name: String,
-        submission: phux_client_runtime::control::WorkflowSubmission,
-    ) {
-        match submission {
-            phux_client_runtime::control::WorkflowSubmission::Journaled { operation, .. } => {
-                self.link.creating = Some(operation);
-                self.link.created = None;
-                self.link.uncertain_session = None;
-            }
-            phux_client_runtime::control::WorkflowSubmission::NotQueued { reason } => {
-                self.connection.error = Some(format!("Couldn't create session: {reason}"));
-                return;
-            }
-            phux_client_runtime::control::WorkflowSubmission::Queued { .. } => {
-                unreachable!("session creates are journaled")
-            }
+    /// UIKit can stop delivering frames immediately after focus is lost.
+    /// Flush just the reports that would otherwise wait for the next poll.
+    pub(crate) fn publish_native_focus_loss(&mut self) {
+        if let Some(client) = self.connection.client.clone() {
+            self.sync_focus(&client);
+            self.report_in_view(&client);
         }
-        // Show its seed pane once the topology lists it as selected; the
-        // current terminal stays until then.
-        self.wait_for_session(name);
-    }
-
-    /// Reconcile only the operation this window submitted. A lost receipt stays
-    /// unknown; it never schedules another create or attaches a colliding name.
-    pub(super) fn session_creation_outcome(
-        &mut self,
-        client: &Client,
-        operation: phux_protocol::ids::OperationId,
-        outcome: &phux_client_core::org_ops::OrgOutcome,
-    ) -> bool {
-        if self.link.creating != Some(operation) {
-            return false;
-        }
-        self.link.creating = None;
-        match outcome {
-            phux_client_core::org_ops::OrgOutcome::Committed(receipt) => {
-                self.link.created = receipt.session;
-                if let Some(bare) = &mut self.bare
-                    && self.connection.pending_session.as_ref() == Some(&bare.session)
-                {
-                    bare.key = receipt.session;
-                }
-                if self.link.created.is_none() {
-                    self.link.uncertain_session = Some(operation);
-                    self.connection.pending_session = None;
-                    self.connection.error =
-                        Some("Create committed without a session receipt".into());
-                }
-                let _ = client.refresh_topology();
-            }
-            other => {
-                if matches!(other, phux_client_core::org_ops::OrgOutcome::Unknown { .. }) {
-                    self.link.uncertain_session = Some(operation);
-                }
-                if self.bare.as_ref().is_some_and(|bare| {
-                    self.connection.pending_session.as_ref() == Some(&bare.session)
-                }) {
-                    self.bare = None;
-                }
-                self.link.created = None;
-                self.connection.pending_session = None;
-                self.connection.error = Some(format!(
-                    "Session operation {operation:?} did not settle: {other:?}"
-                ));
-            }
-        }
-        true
     }
 
     /// The focus a terminal hears about (DEC 1004) is also what admits its
@@ -449,6 +314,7 @@ impl Desk {
     }
 
     pub fn focus_changed(&mut self, focused: bool) {
+        self.place_focus_changed(focused);
         self.focused = focused;
         self.chief.disarm();
         if !focused {

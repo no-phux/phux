@@ -10,7 +10,7 @@
 //! environment, so an embedder never inherits a launcher shell's workload
 //! certificate.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -102,7 +102,7 @@ pub(crate) async fn plan_quic_with_token(
     token: Option<String>,
 ) -> Result<QuicDial, PlanError> {
     let name = resolved.name.as_str();
-    let (bare, addr) = resolve_quic_addr(name, authority).await?;
+    let (bare, resolved_addrs) = resolve_quic_addr(name, authority).await?;
     // An in-memory override must not even read a stale/inaccessible token
     // file (Keychain-backed embedders deliberately have no such file).
     let token = match token {
@@ -115,7 +115,7 @@ pub(crate) async fn plan_quic_with_token(
         .as_deref()
         .or(resolved.tls_server_name.as_deref());
     QuicDial::plan(
-        addr,
+        resolved_addrs.addr,
         quic_server_name(bare),
         token.as_deref(),
         resolved.cert_fingerprint.as_deref(),
@@ -123,6 +123,7 @@ pub(crate) async fn plan_quic_with_token(
         route,
         Some(resolved.client_identity.clone()),
     )
+    .map(|dial| dial.with_alternates(resolved_addrs.alternates))
     .map_err(|err| native_refusal(resolved, authority, &err).into())
 }
 
@@ -141,7 +142,8 @@ pub(crate) async fn plan_quic_with_token(
 /// A name off the tailnet, an unreachable server, or one presenting no
 /// authority.
 pub async fn tailnet_authority(authority: &str) -> Result<String, String> {
-    let (bare, addr) = resolve_quic_addr(authority, authority).await?;
+    let (bare, resolved) = resolve_quic_addr(authority, authority).await?;
+    let addr = resolved.addr;
     if !phux_config_core::remote::is_tailnet(addr.ip()) {
         return Err(format!(
             "{bare} is not on your tailnet; pair it with phux pair instead"
@@ -149,6 +151,7 @@ pub async fn tailnet_authority(authority: &str) -> Result<String, String> {
     }
     let dial = QuicDial {
         addr,
+        alternates: Vec::new(),
         server_name: quic_server_name(bare),
         token: None,
         trust: CertTrust::Authority {
@@ -194,27 +197,25 @@ pub fn unpinned_relay_route(name: &str, route: &str) -> String {
     )
 }
 
-/// Split `HOST:PORT` and resolve it to its first address, as the CLI's
-/// `resolve_quic_target` does. Returns the unbracketed host beside it.
+/// Split `HOST:PORT` and resolve it to all of its addresses, as the CLI's
+/// `resolve_quic_target` does. Returns the unbracketed host beside them.
 async fn resolve_quic_addr<'a>(
     name: &str,
     authority: &'a str,
-) -> Result<(&'a str, SocketAddr), PlanError> {
+) -> Result<(&'a str, phux_dial::addrs::Resolved), PlanError> {
     let (host, port) = authority
         .rsplit_once(':')
         .and_then(|(host, port)| Some((host, port.parse::<u16>().ok()?)))
         .ok_or_else(|| format!("{name}: endpoint quic://{authority} needs HOST:PORT"))?;
     let bare = host.trim_matches(['[', ']']);
-    let addr = tokio::net::lookup_host((bare, port))
-        .await
-        .map_err(|err| {
-            PlanError::Unresolved(format!(
-                "{name}: could not resolve {bare}: {err}; is its network connected?"
-            ))
-        })?
-        .next()
+    let addrs = tokio::net::lookup_host((bare, port)).await.map_err(|err| {
+        PlanError::Unresolved(format!(
+            "{name}: could not resolve {bare}: {err}; is its network connected?"
+        ))
+    })?;
+    let resolved = phux_dial::addrs::Resolved::from_addrs(addrs)
         .ok_or_else(|| PlanError::Unresolved(format!("{name}: {bare} resolved to no addresses")))?;
-    Ok((bare, addr))
+    Ok((bare, resolved))
 }
 
 /// Conventional SNI for a DNS name; the historical `localhost` for an IP

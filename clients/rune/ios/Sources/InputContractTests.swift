@@ -61,11 +61,12 @@ enum InputContractTests {
         try compositionRevision()
         try rawComposition()
         try rawReplacement()
+        try rawCursor()
         try hardwareRouting()
         try directionalSelection()
         try dismissal()
         return ["field-editing", "rejected-edit", "composition-revision", "raw-composition",
-                "raw-replacement", "hardware-routing", "directional-selection", "dismissal"]
+                "raw-replacement", "raw-cursor", "hardware-routing", "directional-selection", "dismissal"]
     }
 
     private static func fieldEditing() throws {
@@ -129,7 +130,7 @@ enum InputContractTests {
         try require(committed.count == 1, "CJK commit must be sent exactly once")
         try require(committed.first?["text"] as? String == "日本", "CJK commit lost characters")
         try require(!f.operations.contains { $0["op"] as? String == "copy" }, "Copy escaped composition guard")
-        try require(f.input.text == RuneInput.sentinel, "Raw buffer was not reset")
+        try require(f.input.text == RuneInput.rawDocument, "Raw buffer was not reset")
         let canceled = try Fixture(kind: "terminal", text: "", anchor: 0, focus: 0)
         canceled.input.setMarkedText("日", selectedRange: NSRange(location: 1, length: 0))
         let range = canceled.input.textRange(from: canceled.input.beginningOfDocument,
@@ -162,6 +163,27 @@ enum InputContractTests {
         f.input.textViewDidChange(f.input)
         let phrases = f.operations.filter { $0["text"] as? String == "spoken 日本 🧑‍💻" }
         try require(phrases.count == 1, "Dictation-style phrase delivery was dropped or duplicated")
+    }
+
+    private static func rawCursor() throws {
+        let f = try Fixture(kind: "terminal", text: "", anchor: 0, focus: 0)
+        func keys() -> [String] { f.operations.compactMap { $0["name"] as? String } }
+        // A third-party keyboard's adjustTextPosition moves UIKit's caret.
+        for location in [0, 2] {
+            f.input.selectedRange = NSRange(location: location, length: 0)
+            f.input.textViewDidChangeSelection(f.input)
+        }
+        try require(keys() == ["Left", "Right"], "Keyboard caret moves must become arrows: \(keys())")
+        try require(f.input.selectedRange == NSRange(location: 1, length: 0), "The raw caret must return between sentinels")
+        // The system keyboard's spacebar trackpad: 8pt a column, 24pt a row.
+        f.input.beginFloatingCursor(at: .zero)
+        f.input.updateFloatingCursor(at: CGPoint(x: 17, y: 3))
+        f.input.updateFloatingCursor(at: CGPoint(x: 17, y: 30))
+        f.input.endFloatingCursor()
+        try require(keys() == ["Left", "Right", "Right", "Right", "Down"], "Trackpad travel must become arrows: \(keys())")
+        try require(f.input.text == RuneInput.rawDocument, "The trackpad must not edit the raw buffer")
+        f.input.insertText("x")
+        try require(f.operations.last?["text"] as? String == "x" && keys().count == 5, "Typing after a move must send only its text")
     }
 
     private static func hardwareRouting() throws {

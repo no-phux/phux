@@ -65,7 +65,7 @@ sudo dnf install phux
 The signing key is
 [`packaging/phux.asc`](https://github.com/no-phux/phux/blob/main/packaging/phux.asc),
 fingerprint `0F3D4046E72D0CB23784A58B043A18DFD4D1A4D5`. Each release also
-carries `.deb` and `.rpm` files. On Arch, install `phux-bin` from the AUR.
+carries `.deb` and `.rpm` files.
 
 ## Homebrew
 

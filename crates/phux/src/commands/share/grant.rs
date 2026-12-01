@@ -276,7 +276,10 @@ pub(crate) fn parse_ttl(text: &str) -> Result<i64, CliError> {
     }
 }
 
-pub(super) fn try_run(action: super::ShareAction) -> Result<ExitCode, super::ShareAction> {
+pub(super) fn try_run(
+    action: super::ShareAction,
+    json: bool,
+) -> Result<ExitCode, super::ShareAction> {
     match action {
         super::ShareAction::Grant {
             target,
@@ -287,7 +290,6 @@ pub(super) fn try_run(action: super::ShareAction) -> Result<ExitCode, super::Sha
             file,
             cert_out,
             cert_stdout,
-            json,
         } => {
             let paths = WorkloadPaths::from_env();
             let issued = match cert_out {
@@ -309,11 +311,8 @@ pub(super) fn try_run(action: super::ShareAction) -> Result<ExitCode, super::Sha
                 json,
             ))
         }
-        super::ShareAction::Grants { json } => Ok(run_grants(json)),
-        super::ShareAction::Revoke {
-            credential_id,
-            json,
-        } => Ok(run_revoke(&credential_id, json)),
+        super::ShareAction::Grants => Ok(run_grants(json)),
+        super::ShareAction::Revoke { credential_id } => Ok(run_revoke(&credential_id, json)),
         other => Err(other),
     }
 }
@@ -328,14 +327,14 @@ pub(super) fn run_revoke(id: &str, json: bool) -> ExitCode {
     finish(revoke(&paths, id), json)
 }
 
-fn finish(outcome: Result<Report, CliError>, json: bool) -> ExitCode {
+pub(super) fn finish(outcome: Result<Report, CliError>, json: bool) -> ExitCode {
     match outcome {
         Ok(report) => report.print(json),
         Err(error) => super::super::json_err::emit(json, &error, 1),
     }
 }
 
-fn grammar_error(error: ShareGrammarError) -> CliError {
+pub(super) fn grammar_error(error: ShareGrammarError) -> CliError {
     CliError::new(
         codes::USAGE_ERROR,
         error.to_string(),

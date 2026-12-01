@@ -4,9 +4,10 @@
 //! `[share] enabled` is true.
 
 use std::path::Path;
+use std::time::Duration;
 
 use phux_protocol::caps::ServerFeatureExt2;
-use phux_protocol::share::{ShareAnswer, ShareRequest};
+use phux_protocol::share::{MAX_SHARE_WAIT_SECS, ShareAnswer, ShareRequest};
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue};
 
 use crate::attach::AttachError;
@@ -42,6 +43,10 @@ pub async fn share_request(
     name: &str,
     request: ShareRequest,
 ) -> Result<ShareAnswer, AttachError> {
+    if let ShareRequest::Changes { wait_secs, .. } = &request {
+        let wait = Duration::from_secs((*wait_secs).min(MAX_SHARE_WAIT_SECS).saturating_add(5));
+        conn.cover_reply_deadline(wait);
+    }
     match conn
         .request(
             request_id,

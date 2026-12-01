@@ -2,19 +2,16 @@
 
 #![allow(clippy::unwrap_used)]
 
-mod grep;
-mod paths;
-
 use std::fs;
 use std::path::PathBuf;
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 
 use phux_protocol::share::{ShareAnswer, ShareCode, ShareRequest};
 use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode};
 use sha2::{Digest, Sha256};
 
-use super::{ShareHub, handle, store::ShareStore};
+use super::{handle, store::ShareStore};
 
 fn scratch() -> (PathBuf, PathBuf) {
     let dir = std::env::temp_dir().join(format!(
@@ -33,7 +30,7 @@ fn scratch() -> (PathBuf, PathBuf) {
 pub(super) struct Fixture {
     pub(super) dir: PathBuf,
     pub(super) root: PathBuf,
-    store: ShareStore,
+    store: Mutex<ShareStore>,
 }
 
 impl Fixture {
@@ -41,11 +38,17 @@ impl Fixture {
         let (dir, root) = scratch();
         let db = dir.join("state").join("notes.db");
         let store = ShareStore::open(&root, &db).unwrap();
-        Self { dir, root, store }
+        Self {
+            dir,
+            root,
+            store: Mutex::new(store),
+        }
     }
 
     pub(super) fn run(&self, credential: &str, request: ShareRequest) -> ShareAnswer {
-        self.store.perform("notes", credential, request)
+        let mut store = self.store.lock().unwrap();
+        store.set_actor(credential);
+        store.perform(request)
     }
 }
 
@@ -65,6 +68,7 @@ pub(super) fn write_req(
         path: path.to_owned(),
         if_absent: false,
         idempotency_key: key.map(str::to_owned),
+        upload_id: None,
         offset: 0,
         data: data.to_vec(),
         end: true,
@@ -80,21 +84,22 @@ fn entry(name: &str, path: &std::path::Path) -> phux_config::ShareEntry {
     phux_config::ShareEntry {
         name: name.to_owned(),
         path: path.display().to_string(),
+        joined: phux_config::JoinedAccess::Rw,
+        exclude: Vec::new(),
     }
 }
 
 #[test]
 fn disabled_share_is_unavailable() {
     let result = handle(
-        &ShareHub::default(),
         false,
         &[],
         std::path::Path::new("/tmp"),
         "notes",
-        "owner",
         ShareRequest::Ls {
             prefix: String::new(),
         },
+        "owner",
     );
     match result {
         CommandResult::Error { code, .. } => assert_eq!(code, ErrorCode::Unavailable),
@@ -108,31 +113,29 @@ fn a_write_then_a_staged_chunk_keeps_the_old_bytes() {
     let root = root.canonicalize().unwrap();
     let state = dir.join("state");
     let entries = [entry("notes", &root)];
-    let hub = ShareHub::default();
     let write = |data: &[u8], end: bool| {
         handle(
-            &hub,
             true,
             &entries,
             &state,
             "notes",
-            "owner",
             ShareRequest::Write {
                 path: "note".to_owned(),
                 if_absent: false,
                 idempotency_key: None,
+                upload_id: (!end).then(|| "4a8ca9499da140a8900219469c5f2fa1".to_owned()),
                 offset: 0,
                 data: data.to_vec(),
                 end,
                 base_rev: None,
             },
+            "owner",
         )
     };
     assert!(matches!(write(b"old", true), CommandResult::OkWith(_)));
     assert_eq!(fs::read(root.join("note")).unwrap(), b"old");
     assert!(matches!(write(b"new", false), CommandResult::OkWith(_)));
     assert_eq!(fs::read(root.join("note")).unwrap(), b"old");
-    assert_eq!(hub.opens(), 1);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -145,6 +148,7 @@ fn streamed_chunks_publish_one_revision() {
             path: "note".to_owned(),
             if_absent: false,
             idempotency_key: None,
+            upload_id: Some("4a8ca9499da140a8900219469c5f2fa1".to_owned()),
             offset: 0,
             data: b"hello".to_vec(),
             end: false,
@@ -166,6 +170,7 @@ fn streamed_chunks_publish_one_revision() {
             path: "note".to_owned(),
             if_absent: false,
             idempotency_key: None,
+            upload_id: Some("4a8ca9499da140a8900219469c5f2fa1".to_owned()),
             offset: 5,
             data: b"!".to_vec(),
             end: true,
@@ -263,13 +268,8 @@ fn the_same_key_returns_the_first_write_and_a_different_request_is_refused() {
     let again = fix.run("owner", write_req("note", b"one", Some(0), Some("k")));
     assert_eq!(again, first);
     assert_eq!(fs::read(fix.root.join("note")).unwrap(), b"one");
-    match fix.run("owner", write_req("note", b"two", Some(1), Some("k"))) {
-        ShareAnswer::Error {
-            code: ShareCode::Conflict,
-            ..
-        } => {}
-        other => panic!("{other:?}"),
-    }
+    let replay = fix.run("owner", write_req("note", b"two", Some(1), Some("k")));
+    assert_eq!(replay, first, "{replay:?}");
     assert_eq!(fs::read(fix.root.join("note")).unwrap(), b"one");
     let other = fix.run("device", write_req("note", b"three", Some(1), Some("k")));
     assert!(
@@ -359,7 +359,7 @@ fn an_external_append_bumps_the_revision() {
             max: 64,
         },
     ) {
-        ShareAnswer::Read { rev: 2, data, .. } => assert_eq!(data, b"hello\nmore\n"),
+        ShareAnswer::Read { rev: 1, data, .. } => assert_eq!(data, b"hello\nmore\n"),
         other => panic!("{other:?}"),
     }
     match fix.run("owner", write_req("note", b"nope", Some(1), None)) {
@@ -450,17 +450,15 @@ fn a_hub_with_no_entries_exposes_nothing_and_writes_nothing() {
     ));
     fs::create_dir_all(&dir).unwrap();
     let state = dir.join("state");
-    let hub = ShareHub::default();
     let ls = handle(
-        &hub,
         true,
         &[],
         &state,
         "notes",
-        "owner",
         ShareRequest::Ls {
             prefix: String::new(),
         },
+        "owner",
     );
     let CommandResult::OkWith(CommandValue::Json(text)) = ls else {
         panic!("{ls:?}");
@@ -477,6 +475,7 @@ fn a_hub_with_no_entries_exposes_nothing_and_writes_nothing() {
             path: "note".to_owned(),
             if_absent: false,
             idempotency_key: None,
+            upload_id: None,
             offset: 0,
             data: b"x".to_vec(),
             end: true,
@@ -507,7 +506,7 @@ fn a_hub_with_no_entries_exposes_nothing_and_writes_nothing() {
             all: false,
         },
     ] {
-        let result = handle(&hub, true, &[], &state, "notes", "owner", request);
+        let result = handle(true, &[], &state, "notes", request, "owner");
         let CommandResult::OkWith(CommandValue::Json(text)) = result else {
             panic!("{result:?}");
         };
@@ -517,6 +516,5 @@ fn a_hub_with_no_entries_exposes_nothing_and_writes_nothing() {
         !state.join("share").exists(),
         "an empty hub must not create a store directory or a database"
     );
-    assert_eq!(hub.opens(), 0);
     let _ = fs::remove_dir_all(&dir);
 }

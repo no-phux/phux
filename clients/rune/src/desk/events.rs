@@ -21,6 +21,8 @@ impl Desk {
     ) -> bool {
         let mut changed = observation.status != self.connection.status;
         if observation.connection_epoch != self.connection.epoch {
+            changed |= self.retire_pending();
+            self.connection.resources.clipboard_reads.retire_terminals();
             if let Some(panel) = self.quick.as_mut() {
                 panel.forget_move();
             }
@@ -75,14 +77,20 @@ impl Desk {
         let Some(scope) = scope else {
             return (false, false);
         };
+        let mut changed = false;
         if observation.topology.is_some()
             && observation.status == phux_client_runtime::control::Status::Attached
         {
+            // A question can be raised against the still-displayed old panes
+            // between observing a reconnect and receiving its first topology.
+            if self.connection.view_epoch != observation.connection_epoch {
+                changed |= self.retire_pending();
+            }
             self.connection.view_server = scope;
             self.connection.view_epoch = observation.connection_epoch;
         }
         self.fence_epoch_events(&mut observation.events, observation.connection_epoch);
-        let mut changed = self.follow_connection(client, &mut observation);
+        changed |= self.follow_connection(client, &mut observation);
         changed |= self.reconcile_receipts(client, tx);
         // Output alone can't move anything: no layout pass per keystroke.
         let rearrange = changed || observation.events.iter().any(moves_layout);
@@ -267,6 +275,24 @@ impl Desk {
 
     fn apply_document_subscription(&mut self, client: &Client, event: Event) -> bool {
         match event {
+            Event::TerminalAttached {
+                request_id,
+                terminal_id,
+                error,
+            } => {
+                let answered = self
+                    .connection
+                    .view_intents
+                    .get_mut(&terminal_id)
+                    .is_some_and(|intent| intent.subscription_answer(request_id, error.is_some()));
+                if answered && let Some(reason) = error {
+                    self.say(
+                        NoticeKind::Error,
+                        format!("Couldn't open terminal: {reason}"),
+                    );
+                }
+                answered
+            }
             Event::CommandResult { request_id, result } => {
                 self.session_preview_result(request_id, &result)
                     || self.document_input_result(request_id, &result)

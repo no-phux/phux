@@ -178,6 +178,10 @@ pub struct Configuration {
     pub token: Option<String>,
     #[serde(default)]
     pub session: Option<String>,
+    /// Reopening a saved computer: its configured session is a fallback,
+    /// rather than a fresh request from the connection form or a deep link.
+    #[serde(default)]
+    pub resume: bool,
     #[serde(default)]
     pub authority_ca: Option<String>,
     #[serde(default)]
@@ -407,6 +411,7 @@ pub fn state_with_identity(
     let target = configuration.target_with_identity(signer)?;
     let session = configuration.session.filter(|s| !s.trim().is_empty());
     let mut state = with_target(target, session);
+    state.link.prefer_remembered = configuration.resume;
     if let Some(native) = state.native.as_mut() {
         native.app = configuration.app;
     }
@@ -418,25 +423,6 @@ fn with_target(target: Target, session: Option<String>) -> State {
     state.machines.current = Some(target.name.clone());
     state.native = Some(Platform::new(target));
     state
-}
-
-pub fn set_active(rt: &mut rune::Runtime<State>, active: bool) {
-    rt.finish_composition();
-    rt.update(|state, tx| {
-        state.connection.preedit = None;
-        let now = SystemTime::now();
-        let native = state.native.as_mut();
-        let away = native.and_then(|native| native.set_active(active, now));
-        state.focus_changed(active);
-        if active {
-            state.resume_link(away);
-        } else {
-            // A finger still down will not be heard lifting.
-            state.phone_interrupted();
-        }
-        tx.instant();
-    });
-    before_frame(rt);
 }
 
 /// Qualification log: the probe observed `input_ready` and is about to type.
@@ -501,7 +487,7 @@ mod host;
 mod invite;
 pub use host::{
     attach, before_frame, controls, dictate, edge_srgb, open_link, paste, path_changed, press,
-    set_accessibility, set_live, take_requests, touch, viewport_changed, zoom,
+    set_accessibility, set_active, set_live, take_requests, touch, viewport_changed, zoom,
 };
 pub use invite::parse_pairing_invite;
 

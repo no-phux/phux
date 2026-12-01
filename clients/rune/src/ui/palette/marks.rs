@@ -51,6 +51,7 @@ pub(super) fn glyph(target: &Target, item: &Item) -> &'static Icon {
         Target::MoveToTab => &icons::BRING,
         Target::KeepAwake(_) => &icons::AWAKE,
         Target::SizeLock(_) => &icons::LOCK,
+        Target::SidebarView(_) => &icons::SIDEBAR,
         Target::StopForward(_) | Target::StopForwards | Target::ForwardPort(..) => &icons::MACHINES,
         Target::Popup(_) => &icons::BOLT,
         #[cfg(any(target_os = "linux", target_os = "macos"))]

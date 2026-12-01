@@ -388,11 +388,15 @@ impl Desk {
         if ids.is_empty() {
             return true;
         }
-        let request = self
-            .connection
-            .client
-            .as_ref()
-            .and_then(|client| client.close_terminals(ids));
+        let request = self.connection.client.as_ref().and_then(|client| {
+            client.with_control(|control| {
+                if control.connection_epoch() == self.connection.view_epoch {
+                    control.close_terminals(ids)
+                } else {
+                    None
+                }
+            })
+        });
         self.report_close_submission(request)
     }
 

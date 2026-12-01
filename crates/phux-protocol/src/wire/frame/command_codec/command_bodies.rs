@@ -178,7 +178,7 @@ pub(super) fn decode_put_file_extension(dec: &mut Decoder<'_>) -> Result<String,
 pub(super) fn decode_put_file_chunk(
     dec: &mut Decoder<'_>,
     offset: u64,
-) -> Result<Vec<u8>, DecodeError> {
+) -> Result<bytes::Bytes, DecodeError> {
     let data = dec.read_bytes()?;
     let data_len = u64::try_from(data.len()).map_err(|_| DecodeError::FileUploadLimitExceeded)?;
     if data.len() > MAX_FILE_UPLOAD_CHUNK
@@ -188,7 +188,7 @@ pub(super) fn decode_put_file_chunk(
     {
         return Err(DecodeError::FileUploadLimitExceeded);
     }
-    Ok(data.to_vec())
+    Ok(bytes::Bytes::copy_from_slice(data))
 }
 
 pub(super) fn decode_optional_sha256(

@@ -14,7 +14,7 @@ fn entry() -> phux_config::UplinkConfigEntry {
         client_cert: PathBuf::from("/credentials/participant-a/cert.pem"),
         client_key: PathBuf::from("/credentials/participant-a/key.pem"),
         enabled: true,
-        mail_only: true,
+        link: phux_config::UplinkLink::MailOnly,
     }
 }
 
@@ -132,10 +132,10 @@ fn records_fail_closed_on_versions_threads_addresses_and_route() {
     }
     invalid = record();
     let ConversationRoute::Hub { entry, .. } = &mut invalid.route;
-    entry.mail_only = false;
+    entry.link = phux_config::UplinkLink::Full;
     assert!(invalid.hub_link().is_err());
     let ConversationRoute::Hub { entry, .. } = &mut invalid.route;
-    entry.mail_only = true;
+    entry.link = phux_config::UplinkLink::MailOnly;
     entry.enabled = false;
     assert!(invalid.hub_link().is_err());
 }

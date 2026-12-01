@@ -4,7 +4,7 @@
 //! [`ENROLL_ALPN`] carrying one request, and the checks every client applies
 //! to the reply before it stores anything.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::SocketAddr;
 
 use phux_protocol::enroll::{MAX_REPLY, Reply, Request};
 use phux_protocol::policy::ENROLL_ALPN;
@@ -24,6 +24,9 @@ const CLOSE_DRAIN: std::time::Duration = std::time::Duration::from_secs(1);
 pub struct EnrollDial {
     /// The listener's `HOST:PORT`.
     pub addr: SocketAddr,
+    /// The name's other addresses, dialed too when [`Self::addr`] does not
+    /// answer at once (see [`crate::QuicDial::alternates`]).
+    pub alternates: Vec<SocketAddr>,
     /// TLS server name offered in SNI.
     pub server_name: String,
     /// How to trust the server's certificate (its CA pin when the link
@@ -95,25 +98,12 @@ async fn enroll_direct(
     encoded: &[u8],
     observe: &(impl Fn(EnrollPhase) + Sync),
 ) -> Result<String, DialError> {
-    let bind = if d.addr.is_ipv6() {
-        SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0)
-    } else {
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0)
-    };
-    let mut endpoint = quinn::Endpoint::client(bind)
-        .map_err(|err| DialError::Connect(format!("bind QUIC client socket: {err}")))?;
-    let (config, refusal) =
-        crate::quic::client_config(&d.trust, Some(&TlsClientIdentity::None), ENROLL_ALPN)?;
-    endpoint.set_default_client_config(config);
     observe(EnrollPhase::Connect);
-    let conn = endpoint
-        .connect(d.addr, &d.server_name)
-        .map_err(|err| DialError::Connect(format!("dial {}: {err}", d.addr)))?
-        .await
-        .map_err(|err| {
-            crate::tls::authority_refusal(&refusal)
-                .unwrap_or_else(|| crate::quic::close_error(&err))
-        })?;
+    let order = crate::addrs::attempt_order(d.addr, &d.alternates);
+    let (endpoint, conn) = crate::addrs::race(order, crate::addrs::ATTEMPT_DELAY, |addr| {
+        connect_one(d, addr)
+    })
+    .await?;
     let exchanged = direct_request(&conn, encoded, observe).await;
     let reply = match exchanged {
         Ok(bytes) => bytes,
@@ -128,6 +118,26 @@ async fn enroll_direct(
     let _ = tokio::time::timeout(CLOSE_DRAIN, endpoint.wait_idle()).await;
     observe(EnrollPhase::Decode);
     decoded(&reply)
+}
+
+/// One enrollment handshake attempt to `addr`, on an endpoint of its own.
+async fn connect_one(
+    d: &EnrollDial,
+    addr: SocketAddr,
+) -> Result<(quinn::Endpoint, quinn::Connection), DialError> {
+    let mut endpoint = crate::quic::client_endpoint(addr)?;
+    let (config, refusal) =
+        crate::quic::client_config(&d.trust, Some(&TlsClientIdentity::None), ENROLL_ALPN)?;
+    endpoint.set_default_client_config(config);
+    let conn = endpoint
+        .connect(addr, &d.server_name)
+        .map_err(|err| DialError::Connect(format!("dial {addr}: {err}")))?
+        .await
+        .map_err(|err| {
+            crate::tls::authority_refusal(&refusal)
+                .unwrap_or_else(|| crate::quic::close_error(&err))
+        })?;
+    Ok((endpoint, conn))
 }
 
 async fn direct_request(
@@ -155,6 +165,7 @@ async fn enroll_relayed(
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     let outer = crate::QuicDial {
         addr: d.addr,
+        alternates: d.alternates.clone(),
         server_name: d.server_name.clone(),
         token: None,
         trust: d.trust.clone(),

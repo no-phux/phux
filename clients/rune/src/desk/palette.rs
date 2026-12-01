@@ -231,6 +231,7 @@ impl Desk {
                     self.connection.keep_awake.as_ref(),
                 ));
                 items.push(super::size_lock::item(self.connection.size_locked));
+                items.extend(super::views::items(&self.views));
                 items.extend(self.forward_items());
                 items.extend(self.port_offer_items());
                 items.extend(self.resource_items());
@@ -430,6 +431,7 @@ impl Desk {
             Target::NewWorktree(branch) => self.new_worktree(&branch),
             Target::Popup(line) => self.open_popup(&line),
             Target::KeepAwake(mode) => self.set_keep_awake(mode),
+            Target::SidebarView(name) => self.pick_sidebar_view(&name),
             Target::SizeLock(locked) => self.set_size_lock(locked),
             Target::StopForward(local) => self.stop_forward(Some(local)),
             Target::StopForwards => self.stop_forward(None),
