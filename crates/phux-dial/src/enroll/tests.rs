@@ -6,6 +6,7 @@ async fn exchange(reply: Vec<u8>, observed: bool) -> (Result<String, DialError>,
     let endpoint = crate::testing::quic_server(directory.path(), ENROLL_ALPN);
     let dial = EnrollDial {
         addr: endpoint.local_addr().unwrap(),
+        alternates: Vec::new(),
         server_name: "localhost".to_owned(),
         trust: CertTrust::SkipVerify,
         inner: None,
@@ -75,6 +76,7 @@ async fn invalid_request_never_reaches_the_network() {
     let phases = Mutex::new(Vec::new());
     let dial = EnrollDial {
         addr: "127.0.0.1:1".parse().unwrap(),
+        alternates: Vec::new(),
         server_name: "private-host-sentinel".to_owned(),
         trust: CertTrust::SkipVerify,
         inner: None,

@@ -147,7 +147,7 @@ pub struct Joined {
 /// failure. Never the ticket or the key.
 pub async fn join(code: &JoinCode, dir: &Path) -> Result<Joined, String> {
     let (host, port) = split_host_port(&code.hub)?;
-    let addr = resolve(&host, port).await?;
+    let resolved = resolve(&host, port).await?;
     let request = crate::workload::ClientRequest::generate()
         .map_err(|err| format!("could not generate a key: {err}"))?;
     let csr = match crate::workload::ClientMaterial::from_pem(request.csr_pem().as_bytes()) {
@@ -157,7 +157,8 @@ pub async fn join(code: &JoinCode, dir: &Path) -> Result<Joined, String> {
     let ticket = hex::decode(&code.ticket)
         .map_err(|_| "the join code's ticket is not 64 hex digits".to_owned())?;
     let dial = phux_dial::enroll::EnrollDial {
-        addr,
+        addr: resolved.addr,
+        alternates: resolved.alternates,
         server_name: code.server_name.clone().unwrap_or(host),
         trust: CertTrust::Authority {
             ca: code.ca.clone(),

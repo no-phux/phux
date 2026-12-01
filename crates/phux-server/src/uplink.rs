@@ -11,7 +11,6 @@
 //! changed.
 
 use std::collections::BTreeMap;
-use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -126,15 +125,10 @@ pub fn validate_hub_endpoint(hub: &str) -> Result<(), String> {
     split_host_port(hub).map(drop)
 }
 
-async fn resolve(host: &str, port: u16) -> Result<SocketAddr, String> {
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        return Ok(SocketAddr::new(ip, port));
-    }
-    tokio::net::lookup_host((host, port))
+async fn resolve(host: &str, port: u16) -> Result<phux_dial::addrs::Resolved, String> {
+    phux_dial::addrs::lookup(host, port)
         .await
-        .map_err(|err| format!("resolve {host}:{port}: {err}"))?
-        .next()
-        .ok_or_else(|| format!("resolve {host}:{port}: no addresses"))
+        .map_err(|err| format!("resolve {host}:{port}: {err}"))
 }
 
 /// Re-reads `[[uplink]]` for a config-reload doorbell.
@@ -244,9 +238,10 @@ async fn supervise(spec: UplinkSpec, socket: PathBuf, cancel: CancellationToken)
     loop {
         let attempt = backoff.failures().saturating_add(1);
         let dialed = async {
-            let addr = resolve(&spec.host, spec.port).await?;
+            let resolved = resolve(&spec.host, spec.port).await?;
             let dial = QuicDial {
-                addr,
+                addr: resolved.addr,
+                alternates: resolved.alternates,
                 server_name: spec.server_name.clone(),
                 token: None,
                 trust: CertTrust::Authority {

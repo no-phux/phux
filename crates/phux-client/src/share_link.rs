@@ -5,7 +5,7 @@
 //!
 //! [`SHARE_ALPN`]: phux_protocol::policy::SHARE_ALPN
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use phux_config::{UplinkConfigEntry, UplinkLink};
@@ -103,6 +103,7 @@ impl ShareLink {
     fn dial_plan(&self, addr: SocketAddr) -> QuicDial {
         QuicDial {
             addr,
+            alternates: Vec::new(),
             server_name: self.server_name.clone(),
             token: None,
             trust: CertTrust::Authority {
@@ -122,15 +123,13 @@ impl ShareLink {
     ///
     /// The hub could not be resolved or the handshake failed.
     pub async fn connect(&self) -> Result<(quinn::Endpoint, quinn::Connection), String> {
-        let addr = match self.host.parse::<IpAddr>() {
-            Ok(ip) => SocketAddr::new(ip, self.port),
-            Err(_) => tokio::net::lookup_host((self.host.as_str(), self.port))
-                .await
-                .map_err(|err| format!("resolve {}: {err}", self.hub))?
-                .next()
-                .ok_or_else(|| format!("resolve {}: no addresses", self.hub))?,
-        };
-        phux_dial::quic::connect_with_alpn(&self.dial_plan(addr), Self::alpn())
+        let resolved = phux_dial::addrs::lookup(&self.host, self.port)
+            .await
+            .map_err(|err| format!("resolve {}: {err}", self.hub))?;
+        let dial = self
+            .dial_plan(resolved.addr)
+            .with_alternates(resolved.alternates);
+        phux_dial::quic::connect_with_alpn(&dial, Self::alpn())
             .await
             .map_err(|err| err.to_string())
     }

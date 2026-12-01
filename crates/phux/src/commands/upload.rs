@@ -264,6 +264,7 @@ mod tests {
         }
         let target = managed_target(Dial::Quic(QuicDial {
             addr: "127.0.0.1:8788".parse().unwrap(),
+            alternates: Vec::new(),
             server_name: "relay".into(),
             token: Some(vec![0, 15, 255]),
             trust: CertTrust::Pinned("relay-leaf".into()),
@@ -291,6 +292,7 @@ mod tests {
     fn managed_target_keeps_a_direct_quic_dial_direct() {
         let target = managed_target(Dial::Quic(QuicDial {
             addr: "127.0.0.1:8788".parse().unwrap(),
+            alternates: Vec::new(),
             server_name: "localhost".into(),
             token: Some(vec![0, 15, 255]),
             trust: CertTrust::SkipVerify,
