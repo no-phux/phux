@@ -1,9 +1,7 @@
 //! The collapsed rail: badge, session dots, overflow, and the expand row.
 
 use super::*;
-use crate::render::chrome::sidebar::rail::{
-    ACTIVE_MARK, EXPAND_GLYPH, OVERFLOW_MARK, is_rail, rail_model,
-};
+use crate::render::chrome::sidebar::rail::{EXPAND_GLYPH, OVERFLOW_MARK, is_rail, rail_model};
 
 fn rail_painter() -> SidebarPainter {
     let mut p = SidebarPainter::new(Theme::default());
@@ -27,33 +25,65 @@ fn only_a_glyph_wide_strip_is_the_rail() {
 }
 
 /// Top to bottom: the agents badge, a gap, a dot per session, and the
-/// expand chevron in the rule's bottom cell. The active session is marked
-/// on the outer column.
+/// expand chevron in the rule's bottom cell. The badge is a solid chip
+/// across both columns; the active session sits on the selection bed.
 #[test]
 fn the_rail_keeps_the_badge_and_a_dot_per_session() {
+    let theme = Theme::default();
     let p = rail_painter();
     let rect = r(0, 0, RAIL_WIDTH, 8);
     let buf = p.compose_buffer(rect, SidebarRule::Trailing, &[]);
     assert_eq!(buf[(1, 0)].symbol(), "1", "one agent needs you");
-    assert_eq!(
-        buf[(0, 0)].symbol(),
-        "\u{25cf}",
-        "counted as the status bar does"
-    );
+    for x in 0..2 {
+        assert_eq!(buf[(x, 0)].bg, theme.agent_blocked, "chip fill, column {x}");
+        assert_eq!(buf[(x, 0)].fg, theme.surface, "chip ink, column {x}");
+    }
     for y in 2..5 {
         assert_ne!(buf[(1, y)].symbol(), " ", "session dot on row {y}");
     }
-    assert_eq!(buf[(0, 3)].symbol(), ACTIVE_MARK, "the active session");
-    assert_eq!(buf[(0, 2)].symbol(), " ");
-    assert_eq!(buf[(1, 2)].fg, Theme::default().agent_blocked);
+    for x in 0..2 {
+        assert_eq!(buf[(x, 3)].bg, theme.selection_bg, "active bed, column {x}");
+        assert_ne!(
+            buf[(x, 2)].bg,
+            theme.selection_bg,
+            "inactive row, column {x}"
+        );
+    }
+    assert_eq!(buf[(0, 3)].symbol(), " ", "no stripe beside the dot");
+    assert_eq!(buf[(1, 2)].fg, theme.agent_blocked);
     assert_eq!(buf[(2, 0)].symbol(), "│");
     assert_eq!(buf[(2, 7)].symbol(), EXPAND_GLYPH);
 
     let mirrored = p.compose_buffer(rect, SidebarRule::Leading, &[]);
     assert_eq!(mirrored[(0, 0)].symbol(), "│");
     assert_eq!(mirrored[(1, 0)].symbol(), "1");
-    assert_eq!(mirrored[(2, 3)].symbol(), ACTIVE_MARK);
+    assert_eq!(mirrored[(2, 0)].bg, theme.agent_blocked);
+    assert_eq!(mirrored[(2, 3)].bg, theme.selection_bg);
     assert_eq!(mirrored[(0, 7)].symbol(), COLLAPSE_GLYPH);
+}
+
+/// Without colour the chip and the active bed still read, in reverse video.
+#[test]
+fn a_mono_rail_reverses_the_chip_and_the_active_bed() {
+    use crate::render::theme::{Depth, Outer};
+    use ratatui::style::Modifier;
+    let mut p = rail_painter();
+    p.theme = Theme::house(&Outer {
+        depth: Depth::Mono,
+        ..Outer::default()
+    });
+    let buf = p.compose_buffer(r(0, 0, RAIL_WIDTH, 8), SidebarRule::Trailing, &[]);
+    for x in 0..2 {
+        assert!(
+            buf[(x, 0)].modifier.contains(Modifier::REVERSED),
+            "chip {x}"
+        );
+        assert!(buf[(x, 3)].modifier.contains(Modifier::REVERSED), "bed {x}");
+        assert!(
+            !buf[(x, 2)].modifier.contains(Modifier::REVERSED),
+            "row {x}"
+        );
+    }
 }
 
 /// Clicks resolve through the strip's own targets: the badge opens the
@@ -111,6 +141,6 @@ fn a_short_rail_keeps_the_active_session() {
     p.set_roster((0..8).map(|i| roster(&format!("s{i}"), 0, 0, 0)).collect());
     let buf = p.compose_buffer(r(0, 0, RAIL_WIDTH, 6), SidebarRule::Trailing, &[]);
     assert_eq!(buf[(1, 0)].symbol(), "0", "nothing needs you");
-    assert_eq!(buf[(0, 0)].symbol(), " ", "and no needs-you mark");
+    assert_eq!(buf[(0, 0)].bg, buf[(0, 2)].bg, "and no chip");
     assert_eq!(buf[(1, 4)].symbol(), OVERFLOW_MARK);
 }

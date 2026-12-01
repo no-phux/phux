@@ -1,10 +1,11 @@
 //! The collapsed rail (`[sidebar] rail`): what the strip keeps while hidden.
 //!
 //! [`RAIL_WIDTH`] columns: an outer marker column, the glyph column, and the
-//! separator rule. Top to bottom: how many agents need you, `●2` across the
-//! two columns (opens the agent fleet), one dot per session in the colour its Sessions row draws (the
-//! active session marked on the outer column), an overflow mark (opens the
-//! session picker), and the expand chevron on the last row
+//! separator rule. Top to bottom: how many agents need you, a solid chip
+//! across the two columns (opens the agent fleet), one dot per session in
+//! the colour its Sessions row draws (the active session on the selection
+//! bed, as its expanded row is), an overflow mark (opens the session
+//! picker), and the expand chevron on the last row
 //! (`toggle-sidebar`). It speaks the strip's [`SidebarRow`] vocabulary, so a
 //! click resolves through the same [`SidebarTargets`](super::SidebarTargets).
 
@@ -23,8 +24,6 @@ use super::{MIN_FOOTER_HEIGHT, RAIL_WIDTH, SidebarCounts};
 /// The chevron on a left-docked rail's bottom corner; it points the way
 /// the strip opens. A right-docked rail mirrors it.
 pub const EXPAND_GLYPH: &str = "›";
-/// The outer-column mark beside the active session's dot.
-pub const ACTIVE_MARK: &str = "▌";
 /// The mark under the last dot when more sessions exist than rows.
 pub const OVERFLOW_MARK: &str = "…";
 
@@ -98,13 +97,11 @@ impl SidebarPainter {
             let (glyph, style) = match row {
                 SidebarRow::NeedsYouHeader => {
                     let (count, style) = self.agents_badge();
-                    // `●1`, as the status bar counts them: a bare digit
-                    // could count anything, and in a grey theme the tone
-                    // alone does not say needs you.
+                    // A solid chip, not a bare digit that could count
+                    // anything: its fill (reverse video without colour)
+                    // says needs you where the tone alone cannot.
                     if marks && count != "0" {
-                        let mark =
-                            crate::render::chrome::mark(&self.theme, phux_design::State::NeedsYou);
-                        set(&mut buf, outer_x, y, mark, self.theme.agent_blocked);
+                        paint(&mut buf, outer_x, y, " ", style);
                     }
                     (count, style)
                 }
@@ -115,9 +112,10 @@ impl SidebarPainter {
                     let (dot, color) = self.roster_dot(session);
                     let mut style = Style::default().fg(color);
                     if session.active {
-                        style = style.add_modifier(Modifier::BOLD);
+                        // The bed its expanded Sessions row sits on.
+                        style = self.theme.on_selection(style.add_modifier(Modifier::BOLD));
                         if marks {
-                            set(&mut buf, outer_x, y, ACTIVE_MARK, self.theme.accent);
+                            paint(&mut buf, outer_x, y, " ", style);
                         }
                     }
                     (dot.to_owned(), style)
@@ -145,30 +143,25 @@ impl SidebarPainter {
     }
 
     /// How many agents need a human, whatever the Agents filter admits: a
-    /// digit (`+` past nine) in the blocked tone, or a dim `0`.
+    /// digit (`+` past nine) on the blocked tone's fill, or a dim `0`.
     fn agents_badge(&self) -> (String, Style) {
         let n = self.agents.iter().filter(|a| a.needs_human()).count();
+        let chip = self.theme.chip(self.theme.agent_blocked);
         match n {
             0 => ("0".to_owned(), Style::default().fg(self.theme.dim)),
-            1..=9 => (
-                n.to_string(),
-                Style::default()
-                    .fg(self.theme.agent_blocked)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            _ => (
-                "+".to_owned(),
-                Style::default()
-                    .fg(self.theme.agent_blocked)
-                    .add_modifier(Modifier::BOLD),
-            ),
+            1..=9 => (n.to_string(), chip),
+            _ => ("+".to_owned(), chip),
         }
     }
 }
 
-fn set(buf: &mut Buffer, x: u16, y: u16, symbol: &str, fg: ratatui::style::Color) {
+fn paint(buf: &mut Buffer, x: u16, y: u16, symbol: &str, style: Style) {
     if let Some(cell) = buf.cell_mut((x, y)) {
         cell.set_symbol(symbol);
-        cell.set_style(Style::default().fg(fg));
+        cell.set_style(style);
     }
+}
+
+fn set(buf: &mut Buffer, x: u16, y: u16, symbol: &str, fg: ratatui::style::Color) {
+    paint(buf, x, y, symbol, Style::default().fg(fg));
 }
