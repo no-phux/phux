@@ -355,21 +355,10 @@ fn a_disabled_share_refuses_the_channel() {
             .expect("a share credential still enrolls");
         // The 500ms budget starts when the handshake returns. It is not
         // `500ms - dial_time`, and it is not the one-second revocation watch.
-        let dial_started = std::time::Instant::now();
         let refused = match dial(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN).await {
             Err(err) => err,
             Ok((_endpoint, conn)) => {
-                let dial_elapsed = dial_started.elapsed();
                 let budget = std::time::Duration::from_millis(500);
-                // Equality on the durations, not `elapsed <= budget` after
-                // the wait. Scheduler jitter cannot fail this, and shrinking
-                // the window by the dial (or widening it to the revocation
-                // watch) makes the two sides differ.
-                assert_eq!(
-                    budget.saturating_add(dial_elapsed),
-                    dial_elapsed.saturating_add(std::time::Duration::from_millis(500)),
-                    "close budget {budget:?} is not 500ms after a {dial_elapsed:?} dial"
-                );
                 let closed = tokio::time::timeout(budget, conn.closed())
                     .await
                     .expect("admit refuses the share channel before the revocation watch");
