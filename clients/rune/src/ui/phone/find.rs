@@ -66,6 +66,35 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
             )),
         p,
     );
+    // With no matches, the arrows cannot navigate. Offer a way out in their
+    // existing slot, without narrowing the query or taking more terminal space.
+    let steps = if miss {
+        surface(
+            touchable(
+                row()
+                    .key("phone-find-clear")
+                    .role("button")
+                    .label("Clear search")
+                    .focusable(true)
+                    .keeps_text_selection()
+                    .w(s.touch_min + s.s2 + s.touch_min)
+                    .min_h(s.touch_min)
+                    .radius(p.radius.full)
+                    .center(),
+                p,
+            )
+            .on_press_tx(Desk::clear_find_search)
+            .child(
+                text("Clear")
+                    .font(p.ty.body.semibold())
+                    .color(r.accent.accent_text.paint())
+                    .a11y_hidden(),
+            ),
+            p,
+        )
+    } else {
+        steps
+    };
     let done = touchable(
         row()
             .key("phone-find-done")
