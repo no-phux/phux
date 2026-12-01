@@ -144,7 +144,10 @@ struct ReadFile {
 #[derive(Debug)]
 enum ReadFail<E> {
     Fetch(E),
-    Refused(ShareCode),
+    Refused {
+        code: ShareCode,
+        detail: Option<String>,
+    },
     Expired(u64),
     Unexpected,
     /// A chunk ended before `size`. Printing what arrived would hide the rest.
@@ -178,8 +181,8 @@ pub(super) fn read(socket: Option<PathBuf>, json: bool, name: &str, path: &str) 
             match read {
                 Ok(file) => Ok(emit_read(file, json)),
                 Err(ReadFail::Fetch(err)) => Err(ctx.unreachable(&err, "share")),
-                Err(ReadFail::Refused(code)) => {
-                    Ok(report(&ShareAnswer::Error { code, detail: None }, json))
+                Err(ReadFail::Refused { code, detail }) => {
+                    Ok(report(&ShareAnswer::Error { code, detail }, json))
                 }
                 Err(ReadFail::Expired(oldest)) => {
                     Ok(report(&ShareAnswer::CursorExpired { oldest }, json))
@@ -258,7 +261,7 @@ where
         } = answer
         else {
             return Err(match answer {
-                ShareAnswer::Error { code, .. } => ReadFail::Refused(code),
+                ShareAnswer::Error { code, detail } => ReadFail::Refused { code, detail },
                 ShareAnswer::CursorExpired { oldest } => ReadFail::Expired(oldest),
                 _ => ReadFail::Unexpected,
             });
@@ -365,6 +368,7 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
                 }
             }
             ShareAnswer::Removed { path, .. } => outln!("removed {path}"),
+            ShareAnswer::Restored { path, rev, .. } => outln!("restored {path} at revision {rev}"),
             ShareAnswer::Changes { changes, cursor } => {
                 for change in changes {
                     outln!("{} {} {}", change.seq, change.op.as_str(), change.path);
@@ -374,13 +378,22 @@ fn report(answer: &ShareAnswer, json: bool) -> ExitCode {
             ShareAnswer::CursorExpired { oldest } => {
                 eprintln!("cursor expired; the oldest sequence still held is {oldest}");
             }
-            ShareAnswer::Error { code, .. } => eprintln!("{}", code_text(*code)),
+            ShareAnswer::Error { code, detail } => {
+                eprintln!("{}", describe_error(*code, detail.as_deref()));
+            }
         }
     }
     if failed {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+fn describe_error(code: ShareCode, detail: Option<&str>) -> String {
+    match detail {
+        Some(detail) if !detail.is_empty() => format!("{}: {detail}", code_text(code)),
+        _ => code_text(code).to_owned(),
     }
 }
 
@@ -438,6 +451,28 @@ mod tests {
             let answer = fetch(offset, max);
             async move { Ok::<_, ()>(answer) }
         }))
+    }
+
+    #[test]
+    fn a_refusal_keeps_its_detail() {
+        let text = super::describe_error(
+            phux_protocol::share::ShareCode::TooLarge,
+            Some("file limit is 4 bytes"),
+        );
+        assert!(
+            text.contains("file limit is 4 bytes"),
+            "the refusal text dropped the detail: {text}"
+        );
+        let got = drive(|_offset, _max| ShareAnswer::Error {
+            code: phux_protocol::share::ShareCode::TooLarge,
+            detail: Some("file limit is 4 bytes".to_owned()),
+        });
+        match got {
+            Err(ReadFail::Refused { detail, .. }) => {
+                assert_eq!(detail.as_deref(), Some("file limit is 4 bytes"));
+            }
+            other => panic!("the read dropped the refusal detail: {other:?}"),
+        }
     }
 
     #[test]

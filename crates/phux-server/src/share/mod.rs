@@ -8,9 +8,12 @@
 mod bulk;
 mod db;
 mod journal;
+mod journal_trash;
 mod journal_wake;
+mod rate;
 mod scan;
 mod store;
+mod trash;
 
 use std::path::Path;
 use std::time::Duration;
@@ -40,6 +43,18 @@ pub(crate) fn credential_key(credential_id: Option<&str>, client: u64) -> String
         Some(id) if !id.is_empty() => id.to_owned(),
         _ => "owner".to_owned(),
     }
+}
+
+/// The key the removal guard counts. The store records the same key.
+pub(crate) fn guard_rail_key(credential_id: Option<&str>, client: u64) -> String {
+    credential_key(credential_id, client)
+}
+
+/// The key a share command records. `actor` is the credential id, or empty
+/// for the owner.
+pub(crate) fn store_rail_key(actor: &str) -> String {
+    let id = if actor.is_empty() { None } else { Some(actor) };
+    credential_key(id, 0)
 }
 
 /// Count one removal that finished, under the same key [`credential_key`] uses.
@@ -74,8 +89,8 @@ pub fn handle(
     };
     store.set_actor(actor);
     store.set_limits(cfg);
-    let rail = if actor.is_empty() { "owner" } else { actor };
-    store.set_rail(rail, cfg.bulk_delete_window_secs);
+    let rail = store_rail_key(actor);
+    store.set_rail(&rail, cfg.bulk_delete_window_secs);
     json(&store.perform(request))
 }
 
@@ -335,6 +350,7 @@ fn empty_hub(entries: &[phux_config::ShareEntry], request: &ShareRequest) -> Opt
         ShareRequest::Read { .. }
         | ShareRequest::Write { .. }
         | ShareRequest::Rm { .. }
+        | ShareRequest::Restore { .. }
         | ShareRequest::Changes { .. } => ShareAnswer::Error {
             code: ShareCode::NotFound,
             detail: None,
@@ -361,6 +377,10 @@ fn json(answer: &ShareAnswer) -> CommandResult {
         |text| CommandResult::OkWith(CommandValue::Json(text)),
     )
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod rails_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]

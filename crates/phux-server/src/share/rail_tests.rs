@@ -1,6 +1,8 @@
 use phux_protocol::share::{ShareAnswer, ShareRequest};
 
-use super::super::{credential_key, hold_share_rm, record_share_rm};
+use super::super::{
+    credential_key, guard_rail_key, hold_share_rm, record_share_rm, store_rail_key,
+};
 use super::{feed, fixture, handle, write_req};
 
 #[test]
@@ -36,6 +38,53 @@ fn parallel_publishes_of_one_path_get_distinct_revisions() {
         .collect();
     revs.sort_unstable();
     assert_eq!(revs, (1..=n as u64).collect::<Vec<_>>());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_guard_and_the_store_share_one_owner_key() {
+    assert_eq!(guard_rail_key(None, 1), store_rail_key(""));
+    assert_eq!(guard_rail_key(None, 1), guard_rail_key(None, 21));
+    assert_eq!(
+        guard_rail_key(Some("sha256:abc"), 4),
+        store_rail_key("sha256:abc")
+    );
+    assert_eq!(store_rail_key(""), "owner");
+    let (dir, state, entries) = fixture("rail-key");
+    for index in 0..20 {
+        let path = format!("n{index}");
+        let _ = feed(handle(
+            true,
+            &entries,
+            &state,
+            "notes",
+            write_req(&path, b"x"),
+            "",
+        ));
+        let removed = feed(handle(
+            true,
+            &entries,
+            &state,
+            "notes",
+            ShareRequest::Rm { path },
+            "",
+        ));
+        assert!(
+            matches!(removed, ShareAnswer::Removed { .. }),
+            "{removed:?}"
+        );
+    }
+    let key = guard_rail_key(None, 99);
+    let command = phux_protocol::wire::frame::Command::Share {
+        name: "notes".to_owned(),
+        request: ShareRequest::Rm {
+            path: "n0".to_owned(),
+        },
+    };
+    assert!(
+        hold_share_rm(&command, &key, 20, 60),
+        "the guard must see the removals the store recorded under {key}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

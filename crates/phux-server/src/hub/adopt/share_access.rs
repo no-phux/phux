@@ -40,7 +40,11 @@ pub(super) fn implicit_grants(name: &str, folders: &[ShareEntry]) -> Vec<Effecti
         if !seen.insert(folder.name.clone()) || !valid_share_name(&folder.name) {
             continue;
         }
-        if folder.exclude.iter().any(|excluded| excluded == name) {
+        if folder
+            .exclude
+            .iter()
+            .any(|excluded| excluded.eq_ignore_ascii_case(name))
+        {
             continue;
         }
         let Some(write) = (match folder.joined {

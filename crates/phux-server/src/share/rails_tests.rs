@@ -30,6 +30,8 @@ impl Fix {
             entries: vec![phux_config::ShareEntry {
                 name: "notes".to_owned(),
                 path: root.display().to_string(),
+                joined: phux_config::JoinedAccess::Rw,
+                exclude: Vec::new(),
             }],
             ..phux_config::ShareCfg::default()
         };
@@ -63,6 +65,7 @@ fn write(path: &str, data: &[u8]) -> ShareRequest {
         path: path.to_owned(),
         if_absent: false,
         idempotency_key: None,
+        upload_id: None,
         offset: 0,
         data: data.to_vec(),
         end: true,
@@ -330,6 +333,133 @@ fn open_removes_an_orphaned_temp_including_a_folded_name() {
 }
 
 #[test]
+fn an_expired_stage_frees_its_quota() {
+    let mut fix = Fix::new();
+    fix.cfg.max_share_bytes = 10;
+    let id = "4a8ca9499da140a8900219469c5f2fa1";
+    let staged = fix.run(ShareRequest::Write {
+        path: "held".to_owned(),
+        if_absent: false,
+        idempotency_key: None,
+        upload_id: Some(id.to_owned()),
+        offset: 0,
+        data: b"123456".to_vec(),
+        end: false,
+    });
+    assert!(
+        matches!(staged, ShareAnswer::Write { staged: true, .. }),
+        "{staged:?}"
+    );
+    let blocked = fix.run(write("other", b"123456"));
+    assert_eq!(code(&blocked), Some(ShareCode::TooLarge), "{blocked:?}");
+    let db = fix.state.join("share").join("notes.db");
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute("UPDATE staged_uploads SET created = ?1", [0_i64])
+        .unwrap();
+    drop(conn);
+    let freed = fix.run(write("other", b"123456"));
+    assert!(
+        matches!(freed, ShareAnswer::Write { staged: false, .. }),
+        "an hour-old stage must leave the quota: {freed:?}"
+    );
+}
+
+#[test]
+fn one_actor_cannot_hold_more_than_eight_live_stages() {
+    let fix = Fix::new();
+    for index in 0..8 {
+        let id = format!("{index:032x}");
+        let staged = fix.run(ShareRequest::Write {
+            path: format!("s{index}"),
+            if_absent: false,
+            idempotency_key: None,
+            upload_id: Some(id),
+            offset: 0,
+            data: b"x".to_vec(),
+            end: false,
+        });
+        assert!(
+            matches!(staged, ShareAnswer::Write { staged: true, .. }),
+            "{index}: {staged:?}"
+        );
+    }
+    let ninth = fix.run(ShareRequest::Write {
+        path: "s8".to_owned(),
+        if_absent: false,
+        idempotency_key: None,
+        upload_id: Some("ffffffffffffffffffffffffffffffff".to_owned()),
+        offset: 0,
+        data: b"x".to_vec(),
+        end: false,
+    });
+    assert_eq!(code(&ninth), Some(ShareCode::Forbidden), "{ninth:?}");
+    let other = handle(
+        &fix.cfg,
+        &fix.state,
+        "notes",
+        ShareRequest::Write {
+            path: "theirs".to_owned(),
+            if_absent: false,
+            idempotency_key: None,
+            upload_id: Some("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee".to_owned()),
+            offset: 0,
+            data: b"y".to_vec(),
+            end: false,
+        },
+        "someone-else",
+    );
+    let CommandResult::OkWith(phux_protocol::wire::frame::CommandValue::Json(text)) = other else {
+        panic!("{other:?}");
+    };
+    let answer: ShareAnswer = serde_json::from_str(&text).unwrap();
+    assert!(
+        matches!(answer, ShareAnswer::Write { staged: true, .. }),
+        "another actor still has a stage slot: {answer:?}"
+    );
+}
+
+#[test]
+fn continuing_a_stage_does_not_count_those_bytes_twice() {
+    let mut fix = Fix::new();
+    fix.cfg.max_share_bytes = 10;
+    let id = "4a8ca9499da140a8900219469c5f2fa1";
+    let staged = fix.run(ShareRequest::Write {
+        path: "note".to_owned(),
+        if_absent: false,
+        idempotency_key: None,
+        upload_id: Some(id.to_owned()),
+        offset: 0,
+        data: b"123456".to_vec(),
+        end: false,
+    });
+    assert!(
+        matches!(staged, ShareAnswer::Write { staged: true, .. }),
+        "{staged:?}"
+    );
+    let published = fix.run(ShareRequest::Write {
+        path: "note".to_owned(),
+        if_absent: false,
+        idempotency_key: None,
+        upload_id: Some(id.to_owned()),
+        offset: 6,
+        data: b"7890".to_vec(),
+        end: true,
+    });
+    assert!(
+        matches!(
+            published,
+            ShareAnswer::Write {
+                staged: false,
+                size: 10,
+                ..
+            }
+        ),
+        "the staged six bytes are already inside the ten: {published:?}"
+    );
+    assert_eq!(std::fs::read(fix.root.join("note")).unwrap(), b"1234567890");
+}
+
+#[test]
 fn a_missing_root_under_a_symlink_opens() {
     let n = N.fetch_add(1, Ordering::Relaxed);
     let scratch = std::env::temp_dir().join(format!("phux-share-link-{n}-{}", std::process::id()));
@@ -347,6 +477,8 @@ fn a_missing_root_under_a_symlink_opens() {
         entries: vec![phux_config::ShareEntry {
             name: "notes".to_owned(),
             path: missing.display().to_string(),
+            joined: phux_config::JoinedAccess::Rw,
+            exclude: Vec::new(),
         }],
         ..phux_config::ShareCfg::default()
     };

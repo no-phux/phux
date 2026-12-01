@@ -86,6 +86,13 @@ size, or a byte count that does not match it, is an error and writes
 nothing. `phux share write notes note` reads stdin, and
 `--from FILE` reads a file. `--if-absent` refuses when the name already
 exists. `phux share rm notes note` removes a file, not a directory.
+`phux share restore notes note` puts back the newest copy still in
+`.phux-share/trash`. A removed file stays there for `trash-ttl-secs`
+(one hour when the key is omitted). A write past `write-rate-bytes` in
+one `write-rate-window-secs` is `too_large` and names that limit. A
+staged upload older than an hour is dropped, and one caller can have at
+most eight live stages. The share quota counts live files, those stages,
+and trash once each.
 
 A write creates a temporary file in the destination's parent directory,
 fsyncs the file, and `renameat`s it onto the name in that same directory.

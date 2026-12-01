@@ -232,7 +232,7 @@ fn share_bulk_hold(state: &SharedState, client_id: ClientId, command: &Command) 
         let principal = server
             .connection_grant(client_id)
             .map(|grant| grant.principal().clone());
-        let key = crate::share::credential_key(
+        let key = crate::share::guard_rail_key(
             principal.as_ref().map(crate::policy::principal_name),
             client_id.0,
         );

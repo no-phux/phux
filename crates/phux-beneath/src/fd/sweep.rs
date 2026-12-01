@@ -22,7 +22,9 @@ thread_local! {
 }
 static IN_FLIGHT: LazyLock<Mutex<HashSet<(u64, String)>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
-static SWEPT: LazyLock<Mutex<HashSet<u64>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+type SweepStamp = (u64, u64, i64, i64);
+
+static SWEPT: LazyLock<Mutex<HashSet<SweepStamp>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 static WALKS: LazyLock<Mutex<HashMap<u64, u64>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 struct Release;
@@ -100,15 +102,24 @@ pub fn share_root_walks(ino: u64) -> u64 {
 ///
 /// [`io::Error`] when `root` cannot be statted or swept.
 pub fn sweep_share_root(root: BorrowedFd<'_>) -> io::Result<()> {
-    let ino = fstat(root)?.st_ino;
+    let stat = fstat(root)?;
+    // A deleted directory can reuse an inode. The change time distinguishes
+    // that new directory from the one already swept.
+    let stamp = (
+        stat.st_dev as u64,
+        stat.st_ino as u64,
+        stat.st_ctime,
+        stat.st_ctime_nsec,
+    );
     {
         let mut swept = SWEPT
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !swept.insert(ino) {
+        if !swept.insert(stamp) {
             return Ok(());
         }
     }
+    let ino = stat.st_ino;
     if let Ok(mut walks) = WALKS.lock() {
         *walks.entry(ino).or_insert(0) += 1;
     }

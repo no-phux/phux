@@ -9,24 +9,19 @@ use phux_protocol::share::path::{SharePath, path_is_excluded};
 use phux_protocol::share::{ShareAnswer, ShareCode};
 use sha2::{Digest, Sha256};
 
-use super::bulk;
 use super::db::{self, TrashInsert};
+use super::journal;
 use super::store::{self, ShareStore};
 
 use store::share_path;
 
 impl ShareStore {
-    pub(super) fn remove(
-        &self,
-        path: &str,
-        cfg: &phux_config::ShareCfg,
-        credential: &str,
-    ) -> ShareAnswer {
+    pub(super) fn remove(&mut self, path: &str) -> ShareAnswer {
         self.sweep_expired();
         let Ok(path) = share_path(path) else {
             return db::error(ShareCode::InvalidPath);
         };
-        if path_is_excluded(&path, &cfg.excludes) {
+        if path_is_excluded(&path, &self.excludes) {
             return db::error(ShareCode::Forbidden);
         }
         let parent = match parent_fd(&self.root, &path) {
@@ -64,26 +59,27 @@ impl ShareStore {
             rev,
             sha256: sha,
             size,
-            expires: now_secs()
-                .saturating_add(i64::try_from(cfg.trash_ttl_secs).unwrap_or(i64::MAX)),
+            expires: now_secs().saturating_add(i64::try_from(self.trash_ttl).unwrap_or(i64::MAX)),
         };
-        let Ok(seq) = db::commit_remove(&self.db, path.as_str(), &row) else {
+        let actor = self.actor.clone();
+        let key = self.key.clone();
+        let Ok(seq) = journal::trashed(&mut self.db, &key, &row, &actor) else {
             let _ = rename_at(&trash, &trash_name, &parent, name);
             return db::error(ShareCode::Forbidden);
         };
-        bulk::record_remove(credential, cfg.bulk_delete_window_secs);
+        super::record_share_rm(&self.rail, self.rail_window);
         ShareAnswer::Removed {
             path: path.as_str().to_owned(),
             seq,
         }
     }
 
-    pub(super) fn restore(&self, path: &str, cfg: &phux_config::ShareCfg) -> ShareAnswer {
+    pub(super) fn restore(&mut self, path: &str) -> ShareAnswer {
         self.sweep_expired();
         let Ok(path) = share_path(path) else {
             return db::error(ShareCode::InvalidPath);
         };
-        if path_is_excluded(&path, &cfg.excludes) {
+        if path_is_excluded(&path, &self.excludes) {
             return db::error(ShareCode::Forbidden);
         }
         let parent = match parent_fd(&self.root, &path) {
@@ -91,39 +87,51 @@ impl ShareStore {
             Err(code) => return db::error(code),
         };
         let name = path.as_rel().file_name();
-        if lstat(&parent, name).is_some() {
-            return db::error(ShareCode::Forbidden);
-        }
         let now = now_secs();
         let Some(row) = db::latest_trash(&self.db, path.as_str(), now)
             .ok()
             .flatten()
         else {
-            return db::error(ShareCode::NotFound);
+            return if name_present(&parent, name) {
+                db::error(ShareCode::Forbidden)
+            } else {
+                db::error(ShareCode::NotFound)
+            };
         };
-        let limit = cfg.max_file_bytes.min(phux_protocol::share::MAX_SHARE_FILE);
-        if row.size > limit {
-            return db::refusal(ShareCode::TooLarge, format!("file limit is {limit} bytes"));
+        if row.size > self.file_limit {
+            return db::refusal(
+                ShareCode::TooLarge,
+                format!("file limit is {} bytes", self.file_limit),
+            );
         }
         let Ok(trash) = trash_dir(&self.root) else {
             return db::error(ShareCode::Forbidden);
         };
-        if rename_at(&trash, &row.name, &parent, name).is_err() {
-            return db::error(ShareCode::NotFound);
+        // `RENAME_NOREPLACE` refuses when the name is already there. A prior
+        // `lstat` plus `renameat` would replace a file created in between.
+        if rename_noreplace(&trash, &row.name, &parent, name).is_err() {
+            return db::error(ShareCode::Forbidden);
         }
+        let (mtime_ns, ctime_ns) = super::scan::stamp(self.root.as_fd(), path.as_rel());
         let stat = lstat(&parent, name);
         let (mtime, ino) = stat.map_or((now, 0), |stat| (stat.st_mtime, stat.st_ino));
         let rev = row.rev.saturating_add(1);
-        let Ok(seq) = db::commit_restore(
-            &self.db,
-            &db::RestoreCommit {
+        let actor = self.actor.clone();
+        let key = self.key.clone();
+        let Ok(seq) = journal::restored(
+            &mut self.db,
+            &key,
+            &journal::RestoreNote {
                 path: path.as_str(),
                 rev,
                 sha256: &row.sha256,
                 size: row.size,
                 mtime,
+                mtime_ns,
+                ctime_ns,
                 ino,
                 trash_seq: row.seq,
+                actor: &actor,
             },
         ) else {
             let _ = rename_at(&parent, name, &trash, &row.name);
@@ -193,6 +201,17 @@ fn open_at(dir: &OwnedFd, name: &CStr, flags: libc::c_int) -> io::Result<OwnedFd
     }
 }
 
+fn name_present(dir: &OwnedFd, name: &str) -> bool {
+    let Ok(c_name) = CString::new(name) else {
+        return false;
+    };
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
+    match open_at(dir, &c_name, flags) {
+        Ok(_) => true,
+        Err(error) => error.kind() != io::ErrorKind::NotFound,
+    }
+}
+
 fn lstat(dir: &OwnedFd, name: &str) -> Option<libc::stat> {
     let c_name = CString::new(name).ok()?;
     let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
@@ -233,6 +252,53 @@ fn rename_at(from_dir: &OwnedFd, from: &str, to_dir: &OwnedFd, to: &str) -> io::
     }
 }
 
+/// Move `from` onto `to` only when `to` does not already exist.
+fn rename_noreplace(from_dir: &OwnedFd, from: &str, to_dir: &OwnedFd, to: &str) -> io::Result<()> {
+    let from =
+        CString::new(from).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    let to =
+        CString::new(to).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+    // SAFETY: both names are NUL-terminated and both directories are open.
+    // Linux refuses an existing destination (`RENAME_NOREPLACE`); macOS uses
+    // `RENAME_EXCL` for the same promise.
+    let rc = unsafe {
+        #[cfg(target_os = "linux")]
+        {
+            libc::renameat2(
+                from_dir.as_raw_fd(),
+                from.as_ptr(),
+                to_dir.as_raw_fd(),
+                to.as_ptr(),
+                libc::RENAME_NOREPLACE,
+            )
+        }
+        #[cfg(target_os = "macos")]
+        {
+            libc::renameatx_np(
+                from_dir.as_raw_fd(),
+                from.as_ptr(),
+                to_dir.as_raw_fd(),
+                to.as_ptr(),
+                libc::RENAME_EXCL,
+            )
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        {
+            libc::renameat(
+                from_dir.as_raw_fd(),
+                from.as_ptr(),
+                to_dir.as_raw_fd(),
+                to.as_ptr(),
+            )
+        }
+    };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 fn unlink_at(dir: &OwnedFd, name: &str) -> io::Result<()> {
     let name =
         CString::new(name).map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
@@ -247,9 +313,12 @@ fn unlink_at(dir: &OwnedFd, name: &str) -> io::Result<()> {
 
 fn hash_fd(dir: &OwnedFd, name: &str) -> Option<String> {
     let c_name = CString::new(name).ok()?;
-    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
+    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
     let fd = open_at(dir, &c_name, flags).ok()?;
     let mut file = std::fs::File::from(fd);
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
     let mut hasher = Sha256::new();
     let mut buf = [0_u8; 8192];
     loop {

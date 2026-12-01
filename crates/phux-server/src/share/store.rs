@@ -57,17 +57,20 @@ pub(super) static BLOCK_OPEN: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 pub(super) struct ShareStore {
-    root: std::os::fd::OwnedFd,
-    db: Connection,
+    pub(super) root: std::os::fd::OwnedFd,
+    pub(super) db: Connection,
     /// Database path. Waiters and writers share this key.
-    key: String,
-    actor: String,
+    pub(super) key: String,
+    pub(super) actor: String,
     /// Bulk-delete rail key. The owner shares one key across connections.
-    rail: String,
-    rail_window: u64,
-    file_limit: u64,
+    pub(super) rail: String,
+    pub(super) rail_window: u64,
+    pub(super) file_limit: u64,
     share_limit: u64,
-    excludes: Vec<String>,
+    write_rate: u64,
+    write_rate_window: u64,
+    pub(super) trash_ttl: u64,
+    pub(super) excludes: Vec<String>,
     lens: journal::FeedLens,
     /// Folder name. Rows are filtered as this share.
     share: String,
@@ -123,7 +126,7 @@ impl ShareStore {
         }
         #[cfg(test)]
         note_live(database, 1);
-        Ok(Self {
+        let store = Self {
             root,
             db,
             key,
@@ -132,18 +135,26 @@ impl ShareStore {
             rail_window: phux_config::DEFAULT_SHARE_BULK_DELETE_WINDOW_SECS,
             file_limit: phux_config::DEFAULT_SHARE_FILE_BYTES.min(MAX_SHARE_FILE),
             share_limit: phux_config::DEFAULT_SHARE_BYTES,
+            write_rate: phux_config::DEFAULT_SHARE_WRITE_RATE_BYTES,
+            write_rate_window: phux_config::DEFAULT_SHARE_WRITE_RATE_WINDOW_SECS,
+            trash_ttl: phux_config::DEFAULT_SHARE_TRASH_TTL_SECS,
             excludes: phux_protocol::share::path::DEFAULT_EXCLUDES
                 .iter()
                 .map(|name| (*name).to_owned())
                 .collect(),
             lens: journal::FeedLens::owner(),
             share: String::new(),
-        })
+        };
+        store.sweep_expired();
+        Ok(store)
     }
 
     pub(super) fn set_limits(&mut self, cfg: &phux_config::ShareCfg) {
         self.file_limit = cfg.max_file_bytes.min(MAX_SHARE_FILE);
         self.share_limit = cfg.max_share_bytes;
+        self.write_rate = cfg.write_rate_bytes;
+        self.write_rate_window = cfg.write_rate_window_secs;
+        self.trash_ttl = cfg.trash_ttl_secs;
         self.excludes.clone_from(&cfg.excludes);
     }
 
@@ -205,6 +216,7 @@ impl ShareStore {
             }),
             ShareRequest::Ls { prefix } => self.ls(&prefix),
             ShareRequest::Rm { path } => self.remove(&path),
+            ShareRequest::Restore { path } => self.restore(&path),
             ShareRequest::Changes { after, limit, .. } => self
                 .poll_changes(after, limit)
                 .unwrap_or_else(|_| db::error(ShareCode::Forbidden)),
@@ -313,7 +325,14 @@ impl ShareStore {
             }
             Err(code) => return db::error(code),
         };
-        if let Some(answer) = self.over_share(path.as_str(), bytes.len() as u64) {
+        let staged_here = upload
+            .as_ref()
+            .and_then(|upload| upload.staged_len(&self.db).ok())
+            .unwrap_or(0);
+        if let Some(answer) = self.over_share(path.as_str(), bytes.len() as u64, staged_here) {
+            return answer;
+        }
+        if let Some(answer) = self.over_rate(chunk.end, bytes.len() as u64) {
             return answer;
         }
         if !chunk.end {
@@ -430,38 +449,6 @@ impl ShareStore {
             baselined: journal::listing_baselined(&self.db),
         }
     }
-
-    fn remove(&mut self, path: &str) -> ShareAnswer {
-        let Ok(path) = share_path(path) else {
-            return db::error(ShareCode::InvalidPath);
-        };
-        if excluded(&path, &self.excludes) {
-            return db::error(ShareCode::Forbidden);
-        }
-        let parent = match path.as_rel().parent() {
-            Some(parent) => match walk(self.root.as_fd(), &parent, dir_flags()) {
-                Ok(fd) => fd,
-                Err(_) => return db::error(ShareCode::NotFound),
-            },
-            None => match self.root.try_clone() {
-                Ok(fd) => fd,
-                Err(_) => return db::error(ShareCode::Forbidden),
-            },
-        };
-        if unlink(&parent, path.as_rel().file_name()).is_err() {
-            return db::error(ShareCode::NotFound);
-        }
-        let actor = self.actor.clone();
-        let key = self.key.clone();
-        let Ok(seq) = journal::removed(&mut self.db, &key, path.as_str(), &actor) else {
-            return db::error(ShareCode::Forbidden);
-        };
-        super::record_share_rm(&self.rail, self.rail_window);
-        ShareAnswer::Removed {
-            path: path.as_str().to_owned(),
-            seq,
-        }
-    }
 }
 
 fn valid_upload_id(id: &str) -> bool {
@@ -471,7 +458,7 @@ fn valid_upload_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
-fn share_path(path: &str) -> Result<SharePath, ShareCode> {
+pub(super) fn share_path(path: &str) -> Result<SharePath, ShareCode> {
     SharePath::parse(path).map_err(|_| ShareCode::InvalidPath)
 }
 
@@ -505,12 +492,32 @@ fn excluded(path: &SharePath, excludes: &[String]) -> bool {
 }
 
 impl ShareStore {
-    fn over_share(&self, path: &str, next_len: u64) -> Option<ShareAnswer> {
+    fn over_rate(&self, publishing: bool, bytes: u64) -> Option<ShareAnswer> {
+        if !publishing
+            || super::rate::admit(&self.rail, bytes, self.write_rate, self.write_rate_window)
+        {
+            return None;
+        }
+        Some(db::refusal(
+            ShareCode::TooLarge,
+            format!(
+                "write rate limit is {} bytes per {}s",
+                self.write_rate, self.write_rate_window
+            ),
+        ))
+    }
+
+    fn over_share(&self, path: &str, next_len: u64, staged_here: u64) -> Option<ShareAnswer> {
         let Ok(used) = db::bytes_used(&self.db) else {
             return Some(db::error(ShareCode::Forbidden));
         };
         let old = db::file_size(&self.db, path).unwrap_or(0);
-        let next = used.saturating_sub(old).saturating_add(next_len);
+        // `used` already includes this upload's staged bytes, and `next_len`
+        // is the whole assembled file, so the stage is subtracted once.
+        let next = used
+            .saturating_sub(old)
+            .saturating_sub(staged_here)
+            .saturating_add(next_len);
         (next > self.share_limit).then(|| {
             db::refusal(
                 ShareCode::TooLarge,
@@ -523,15 +530,3 @@ impl ShareStore {
 const fn dir_flags() -> libc::c_int {
     libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC
 }
-
-fn unlink(dir: &std::os::fd::OwnedFd, name: &str) -> Result<(), ()> {
-    let Ok(c_name) = std::ffi::CString::new(name) else {
-        return Err(());
-    };
-    // SAFETY: `c_name` is NUL-terminated and `dir` is an open directory.
-    // The flag is zero, so a symlink is removed and not followed.
-    let rc = unsafe { libc::unlinkat(dir.as_raw_fd(), c_name.as_ptr(), 0) };
-    if rc == 0 { Ok(()) } else { Err(()) }
-}
-
-use std::os::fd::AsRawFd;

@@ -59,6 +59,10 @@ fn implicit_grant_follows_joined_and_exclude_and_ignores_a_missing_marker() {
             .all(|grant| grant.share != "album"),
         "an excluded machine does not receive that folder"
     );
+    assert!(
+        implicit_grants("devbox", &[folder("notes", JoinedAccess::Rw, &["Devbox"])]).is_empty(),
+        "exclude = [\"Devbox\"] drops the machine devbox"
+    );
     let unmarked = ShareView::unreadable();
     assert!(unmarked.full.is_none());
     let marked = ShareView::from_config(

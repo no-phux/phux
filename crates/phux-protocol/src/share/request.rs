@@ -67,6 +67,11 @@ pub enum ShareRequest {
         /// Share-relative path.
         path: String,
     },
+    /// Put back the newest unexpired trash copy of one file.
+    Restore {
+        /// Share-relative path.
+        path: String,
+    },
     /// Changes with `seq` greater than `after`.
     ///
     /// The server answers as soon as such a row exists, or with an empty
@@ -154,6 +159,15 @@ pub enum ShareAnswer {
         path: String,
         /// The share's sequence after the removal.
         seq: u64,
+    },
+    /// A file put back from trash.
+    Restored {
+        /// The path that was restored.
+        path: String,
+        /// The share's sequence after the restore.
+        seq: u64,
+        /// The file's revision after the restore.
+        rev: u64,
     },
     /// Rows newer than the caller's cursor, oldest first.
     Changes {

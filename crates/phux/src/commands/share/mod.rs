@@ -1,6 +1,6 @@
 //! `phux share`: the folders this server serves, and folder-scoped grants.
 //!
-//! `create`, `ls`, `read`, `write`, `rm`, and `changes` talk to the server. `grant`,
+//! `create`, `ls`, `read`, `write`, `rm`, `restore`, and `changes` talk to the server. `grant`,
 //! `grants`, and `revoke` write the workload registry on this machine.
 //! Shares are on unless `[share] enabled` is false.
 
@@ -38,7 +38,7 @@ impl From<ShareAccessFlag> for ShareAccess {
 
 /// Read and write a share, or mint and revoke a grant
 ///
-/// `create`, `ls`, `read`, `write`, `rm`, and `changes` use the server. Shares are on
+/// `create`, `ls`, `read`, `write`, `rm`, `restore`, and `changes` use the server. Shares are on
 /// unless `[share] enabled` is false. `grant`, `grants`, and `revoke` write
 /// the workload registry on this machine and never a terminal scope.
 #[derive(Debug, Args)]
@@ -100,6 +100,13 @@ pub(crate) enum ShareAction {
     },
     /// Remove one file
     Rm {
+        /// Share name.
+        name: String,
+        /// Path inside the share.
+        path: String,
+    },
+    /// Put back the newest unexpired trash copy of one file
+    Restore {
         /// Share name.
         name: String,
         /// Path inside the share.
@@ -237,6 +244,12 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
             args.json,
             &name,
             phux_protocol::share::ShareRequest::Rm { path },
+        ),
+        ShareAction::Restore { name, path } => store::exchange(
+            socket,
+            args.json,
+            &name,
+            phux_protocol::share::ShareRequest::Restore { path },
         ),
         ShareAction::Changes {
             name,

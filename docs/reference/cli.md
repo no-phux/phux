@@ -7685,9 +7685,9 @@ Global flags:
 ```text
 Read and write a share, or mint and revoke a grant
 
-`create`, `ls`, `read`, `write`, `rm`, and `changes` use the server. Shares are
-on unless `[share] enabled` is false. `grant`, `grants`, and `revoke` write the
-workload registry on this machine and never a terminal scope.
+`create`, `ls`, `read`, `write`, `rm`, `restore`, and `changes` use the server.
+Shares are on unless `[share] enabled` is false. `grant`, `grants`, and `revoke`
+write the workload registry on this machine and never a terminal scope.
 
 Usage: phux share [--json] <SUBCOMMAND>
 
@@ -7701,6 +7701,7 @@ Commands:
   pull     Copy files from a share onto this machine
   push     Copy files from this machine onto a share
   read     Print one file
+  restore  Put back the newest unexpired trash copy of one file
   revoke   Revoke a share grant
   rm       Remove one file
   write    Replace one file from a path or from stdin
@@ -7902,6 +7903,25 @@ Global flags:
 Print one file
 
 Usage: phux share read <NAME> <PATH>
+
+Arguments:
+  <NAME>  Share name.
+  <PATH>  Path inside the share.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share restore`
+
+```text
+Put back the newest unexpired trash copy of one file
+
+Usage: phux share restore <NAME> <PATH>
 
 Arguments:
   <NAME>  Share name.

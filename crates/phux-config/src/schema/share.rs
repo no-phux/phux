@@ -285,7 +285,30 @@ pub fn resolve_share_root(text: &str) -> Result<PathBuf, String> {
         {
             return Err("refuses .. in a missing share root".to_owned());
         }
-        expanded
+        // A missing tail under a symlink (`link/notes` when `link` -> `real`)
+        // resolves through the real directory. `..` was already refused.
+        let mut tail = Vec::new();
+        let mut cursor = expanded.clone();
+        while !cursor.exists() {
+            let Some(name) = cursor.file_name().map(std::ffi::OsString::from) else {
+                break;
+            };
+            tail.push(name);
+            if !cursor.pop() {
+                break;
+            }
+        }
+        if cursor.exists() {
+            let mut resolved = cursor
+                .canonicalize()
+                .map_err(|error| format!("could not resolve {}: {error}", cursor.display()))?;
+            for name in tail.into_iter().rev() {
+                resolved.push(name);
+            }
+            resolved
+        } else {
+            expanded
+        }
     };
     let home = std::env::var_os("HOME")
         .filter(|value| !value.is_empty())
