@@ -31,6 +31,7 @@ fn an_external_edit_is_journaled_and_reserved_names_are_not() {
         if_absent: false,
         idempotency_key: None,
         upload_id: None,
+        base_rev: None,
         offset: 0,
         data: b"old".to_vec(),
         end: true,
@@ -156,6 +157,7 @@ fn publish(store: &mut ShareStore, path: &str, data: &[u8]) {
         if_absent: false,
         idempotency_key: None,
         upload_id: None,
+        base_rev: None,
         offset: 0,
         data: data.to_vec(),
         end: true,
@@ -193,6 +195,7 @@ fn a_publish_during_hashing_is_not_forbidden() {
             offset: 0,
             data: b"ok".to_vec(),
             end: true,
+            base_rev: None,
         });
         assert!(
             started.elapsed() < Duration::from_millis(1000),
@@ -222,6 +225,7 @@ fn a_removal_between_snapshot_and_walk_is_not_journaled_twice() {
         let mut other = ShareStore::open(&root, &database).unwrap();
         let removed = other.perform(ShareRequest::Rm {
             path: "note".to_owned(),
+            base_rev: None,
         });
         assert!(
             matches!(removed, ShareAnswer::Removed { .. }),

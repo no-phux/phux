@@ -14,9 +14,10 @@ mod request;
 mod scope;
 
 pub use request::{
-    DEFAULT_SHARE_CHANGES, MAX_SHARE_CHANGES, MAX_SHARE_DATA, MAX_SHARE_FILE, MAX_SHARE_LIST,
-    MAX_SHARE_REQUEST_BYTES, MAX_SHARE_WAIT_SECS, ShareAnswer, ShareChange, ShareChangeOp,
-    ShareCode, ShareEntry, ShareRequest,
+    DEFAULT_SHARE_CHANGES, GrepHit, MAX_GREP_CONTEXT, MAX_GREP_MATCHES, MAX_GREP_OUTPUT,
+    MAX_SHARE_CHANGES, MAX_SHARE_DATA, MAX_SHARE_FILE, MAX_SHARE_LIST, MAX_SHARE_REQUEST_BYTES,
+    MAX_SHARE_WAIT_SECS, ShareAnswer, ShareChange, ShareChangeOp, ShareCode, ShareEntry,
+    ShareRequest,
 };
 pub use scope::{
     MAX_SHARE_NAME_BYTES, MAX_SHARE_PREFIX_BYTES, ShareAccess, ShareError, ShareGrammarError,
@@ -67,6 +68,7 @@ mod tests {
             offset: 0,
             data: vec![1, 2, 3],
             end: true,
+            base_rev: Some(0),
         };
         let bytes = encode_request(&request);
         let value: serde_json::Value = serde_json::from_slice(&bytes).expect("write JSON");
@@ -75,6 +77,8 @@ mod tests {
         assert_eq!(back, request);
         let answer = ShareAnswer::Error {
             code: ShareCode::NotFound,
+            current_rev: None,
+            current_sha: None,
         };
         let bytes = serde_json::to_vec(&answer).expect("answer");
         let text = String::from_utf8(bytes).expect("utf-8");

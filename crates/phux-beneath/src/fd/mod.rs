@@ -13,7 +13,10 @@ use crate::error::Error;
 
 mod write;
 
-pub use write::{Written, write_file};
+pub use write::{
+    StagedWrite, Written, ensure_parent, open_parent, rename_at, stage_in_parent, unlink_name,
+    write_file,
+};
 
 #[cfg(test)]
 mod tests;
@@ -242,6 +245,143 @@ pub(super) fn lstat_at(dir: &OwnedFd, name: &CStr) -> io::Result<libc::stat> {
     }
     // SAFETY: `fstatat` succeeded and filled `stat`.
     Ok(unsafe { stat.assume_init() })
+}
+
+/// What [`stat_fd`] and [`stat_name`] report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FileStat {
+    /// Byte length.
+    pub size: u64,
+    /// Modification time, in seconds since the Unix epoch.
+    pub mtime: i64,
+    /// Fractional modification time, in nanoseconds.
+    pub mtime_nsec: i64,
+    /// Inode number.
+    pub ino: u64,
+    /// File type, from `lstat` when the name was not opened.
+    pub kind: NodeKind,
+    /// Hard-link count.
+    pub nlink: u64,
+}
+
+/// The file type [`FileStat`] carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeKind {
+    /// A regular file.
+    File,
+    /// A directory.
+    Directory,
+    /// A symbolic link. The target was not opened.
+    Symlink,
+    /// A fifo, socket, or device.
+    Other,
+}
+
+/// `fstat` of an open descriptor.
+///
+/// # Errors
+///
+/// [`io::Error`] when `fstat` fails.
+pub fn stat_fd(fd: BorrowedFd<'_>) -> io::Result<FileStat> {
+    fstat(fd).map(|stat| describe(&stat))
+}
+
+/// `fstatat(AT_SYMLINK_NOFOLLOW)` of `name` in `dir`.
+///
+/// # Errors
+///
+/// [`Error::NotFound`] when `name` is missing, and [`Error::Io`] otherwise.
+pub fn stat_name(dir: BorrowedFd<'_>, name: &str) -> Result<FileStat, Error> {
+    let owned = dup_fd(dir, name)?;
+    let c_name = c_name(name, name)?;
+    match lstat_at(&owned, &c_name) {
+        Ok(stat) => Ok(describe(&stat)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Err(Error::not_found(name)),
+        Err(error) => Err(Error::io(name, error)),
+    }
+}
+
+/// Open `name` in `dir` with `flags`. A symlink is not followed.
+///
+/// # Errors
+///
+/// [`Error::Symlink`] when `name` is a symbolic link, [`Error::NotFound`]
+/// when it is missing, and [`Error::Io`] otherwise.
+pub fn open_child(dir: BorrowedFd<'_>, name: &str, flags: libc::c_int) -> Result<OwnedFd, Error> {
+    let owned = dup_fd(dir, name)?;
+    let c_name = c_name(name, name)?;
+    openat(&owned, &c_name, flags).map_err(|error| classify(&owned, &c_name, name, error))
+}
+
+/// Read `buf` from `fd` at `offset`, without moving the file offset.
+///
+/// # Errors
+///
+/// [`io::Error`] when `pread` fails or `offset` does not fit in `off_t`.
+pub fn read_at(fd: BorrowedFd<'_>, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+    let offset = i64::try_from(offset)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "offset does not fit in off_t"))?;
+    // SAFETY: `fd` is open, `buf` is writable for `buf.len()` bytes, and
+    // `pread` does not retain the pointer.
+    let n = unsafe { libc::pread(fd.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len(), offset) };
+    if n < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(usize::try_from(n).unwrap_or(0))
+    }
+}
+
+pub(super) fn describe(stat: &libc::stat) -> FileStat {
+    let kind = match stat.st_mode & libc::S_IFMT {
+        libc::S_IFREG => NodeKind::File,
+        libc::S_IFDIR => NodeKind::Directory,
+        libc::S_IFLNK => NodeKind::Symlink,
+        _ => NodeKind::Other,
+    };
+    FileStat {
+        size: u64::try_from(stat.st_size).unwrap_or(0),
+        mtime: stat.st_mtime,
+        mtime_nsec: mtime_nsec(stat),
+        ino: ino_of(stat),
+        kind,
+        nlink: nlink_of(stat),
+    }
+}
+
+pub(super) const fn mtime_nsec(stat: &libc::stat) -> i64 {
+    #[cfg(target_os = "linux")]
+    {
+        stat.st_mtime_nsec
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        {
+            stat.st_mtimespec.tv_nsec
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        {
+            let _ = stat;
+            0
+        }
+    }
+}
+
+pub(super) fn ino_of(stat: &libc::stat) -> u64 {
+    #[allow(clippy::useless_conversion, reason = "ino_t is not u64 on every Unix")]
+    {
+        u64::from(stat.st_ino)
+    }
+}
+
+fn nlink_of(stat: &libc::stat) -> u64 {
+    #[allow(
+        clippy::useless_conversion,
+        reason = "nlink_t is not u64 on every Unix"
+    )]
+    {
+        u64::from(stat.st_nlink)
+    }
 }
 
 pub(super) fn fstat(fd: BorrowedFd<'_>) -> io::Result<libc::stat> {

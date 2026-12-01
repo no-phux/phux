@@ -1,3 +1,7 @@
+mod cas;
+mod grep;
+mod paths;
+mod perf;
 mod uploads;
 
 use super::*;
@@ -66,6 +70,7 @@ fn a_write_then_a_staged_chunk_keeps_the_old_bytes() {
                 if_absent: false,
                 idempotency_key: None,
                 upload_id: (!end).then(|| "4a8ca9499da140a8900219469c5f2fa1".to_owned()),
+                base_rev: None,
                 offset: 0,
                 data: data.to_vec(),
                 end,
@@ -120,6 +125,7 @@ fn write_req(path: &str, data: &[u8]) -> ShareRequest {
         if_absent: false,
         idempotency_key: None,
         upload_id: None,
+        base_rev: None,
         offset: 0,
         data: data.to_vec(),
         end: true,
@@ -165,6 +171,7 @@ fn a_publish_a_replacement_and_a_removal_are_ordered() {
         "notes",
         ShareRequest::Rm {
             path: "note".to_owned(),
+            base_rev: None,
         },
         "owner",
     ));
@@ -216,7 +223,9 @@ fn changes_for_a_share_the_caller_cannot_name_are_empty() {
     assert_eq!(
         missing,
         ShareAnswer::Error {
-            code: ShareCode::NotFound
+            code: ShareCode::NotFound,
+            current_rev: None,
+            current_sha: None,
         }
     );
     let off = watch_sync_unavailable();
@@ -453,12 +462,14 @@ fn a_hub_with_no_entries_exposes_nothing_and_writes_nothing() {
             if_absent: false,
             idempotency_key: None,
             upload_id: None,
+            base_rev: None,
             offset: 0,
             data: b"x".to_vec(),
             end: true,
         },
         ShareRequest::Rm {
             path: "note".to_owned(),
+            base_rev: None,
         },
         ShareRequest::Changes {
             after: 0,

@@ -66,6 +66,32 @@ pub(super) struct Row {
     pub rev: u64,
 }
 
+pub(super) struct Identity {
+    pub rev: u64,
+    pub sha256: String,
+    pub size: u64,
+    pub mtime_ns: i64,
+    pub ino: u64,
+}
+
+pub(super) fn identity(conn: &Connection, path: &str) -> Result<Option<Identity>, String> {
+    conn.query_row(
+        "SELECT rev, sha256, size, mtime_ns, ino FROM files WHERE path = ?1",
+        [path],
+        |row| {
+            Ok(Identity {
+                rev: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+                sha256: row.get(1)?,
+                size: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+                mtime_ns: row.get(3)?,
+                ino: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
+            })
+        },
+    )
+    .optional()
+    .map_err(|error| error.to_string())
+}
+
 pub(super) fn file(conn: &Connection, path: &str) -> Result<Option<Row>, String> {
     conn.query_row("SELECT rev FROM files WHERE path = ?1", [path], |row| {
         let rev: i64 = row.get(0)?;
@@ -164,34 +190,6 @@ pub(super) struct Upload<'a> {
 }
 
 impl Upload<'_> {
-    pub(super) fn staged(&self, conn: &Connection) -> Result<Option<(Vec<u8>, bool)>, String> {
-        conn.query_row(
-            "SELECT bytes, if_absent FROM staged_uploads
-             WHERE actor = ?1 AND path = ?2 AND id = ?3",
-            params![self.actor, self.path, self.id],
-            |row| Ok((row.get(0)?, row.get::<_, i64>(1)? != 0)),
-        )
-        .optional()
-        .map_err(|error| error.to_string())
-    }
-
-    pub(super) fn save(
-        &self,
-        conn: &Connection,
-        bytes: &[u8],
-        if_absent: bool,
-    ) -> Result<(), String> {
-        conn.execute(
-            "INSERT INTO staged_uploads (actor, path, id, bytes, if_absent)
-             VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(actor, path, id) DO UPDATE SET bytes = excluded.bytes,
-                                                       if_absent = excluded.if_absent",
-            params![self.actor, self.path, self.id, bytes, i64::from(if_absent)],
-        )
-        .map(|_rows| ())
-        .map_err(|error| error.to_string())
-    }
-
     pub(super) fn clear(&self, conn: &Connection) -> Result<(), String> {
         conn.execute(
             "DELETE FROM staged_uploads WHERE actor = ?1 AND path = ?2 AND id = ?3",
@@ -203,5 +201,17 @@ impl Upload<'_> {
 }
 
 pub(super) const fn error(code: ShareCode) -> ShareAnswer {
-    ShareAnswer::Error { code }
+    ShareAnswer::Error {
+        code,
+        current_rev: None,
+        current_sha: None,
+    }
+}
+
+pub(super) fn stale(rev: u64, sha: impl Into<String>) -> ShareAnswer {
+    ShareAnswer::Error {
+        code: ShareCode::StaleRevision,
+        current_rev: Some(rev),
+        current_sha: Some(sha.into()),
+    }
 }

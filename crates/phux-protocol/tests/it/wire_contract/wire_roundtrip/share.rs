@@ -52,6 +52,7 @@ fn share_upload_chunk_round_trips() {
                 if_absent: false,
                 idempotency_key: Some("retry".to_owned()),
                 upload_id: Some("4a8ca9499da140a8900219469c5f2fa1".to_owned()),
+                base_rev: None,
                 offset: 3,
                 data: b"end".to_vec(),
                 end: true,
