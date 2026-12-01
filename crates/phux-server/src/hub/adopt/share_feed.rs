@@ -8,7 +8,9 @@
 use phux_config::JoinedAccess;
 use phux_protocol::share::{SharePath, ShareScope};
 
-use super::{Effective, Principal, ShareView, grant_scope};
+use super::access::grant_scope;
+use super::ops::Response;
+use super::{Effective, Principal, ShareView};
 
 /// One journal row plus the share database it was read from.
 ///
@@ -67,9 +69,8 @@ pub(super) fn changes(
     registry: &crate::workload::ReloadingWorkloadRegistry,
     principal: &Principal,
     door: &super::ShareDoor,
-    request: &super::Request,
-) -> super::Response {
-    let response = super::pending(registry, principal, door, request, false, "S06");
+    response: Response,
+) -> Response {
     if response.error != Some("not_yet_available") {
         return response;
     }
@@ -77,7 +78,7 @@ pub(super) fn changes(
         Principal::Share { id } | Principal::Full { id, .. } => id.as_str(),
     };
     if !door.acquire_feed(id) {
-        return super::Response::bad("busy");
+        return Response::bad("busy");
     }
     let view = door.view();
     let still = super::share_is_active(registry, principal, &view);
@@ -95,9 +96,9 @@ pub(super) fn changes(
 
 /// A feed answer that was authorized when it started. If the credential
 /// is gone now, the row is not returned.
-pub(super) fn gate_feed(response: super::Response, still_active: bool) -> super::Response {
+pub(super) fn gate_feed(response: Response, still_active: bool) -> Response {
     if response.error == Some("not_yet_available") && !still_active {
-        return super::Response::bad("unauthorized");
+        return Response::bad("unauthorized");
     }
     response
 }

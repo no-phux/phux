@@ -117,7 +117,7 @@ def find_inventory(themes):
             zoomed_geometry(width, height, 2) if phone == "false" and large == "true"
             else (width, height, 2)
         for state, theme, large, (width, height, phone, native) in product(
-            ("empty", "matching", "no-match", "done-focused"), themes, ("false", "true"),
+            ("empty", "matching", "no-match", "recovery-focused", "done-focused"), themes, ("false", "true"),
             ((320, 568, "true", "false"), (393, 852, "true", "false"),
              (320, 478, "true", "true"), (393, 759, "true", "true"),
              (320, 340, "true", "true"), (393, 480, "true", "true"),

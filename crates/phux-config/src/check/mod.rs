@@ -27,6 +27,16 @@ use semantic::semantic_pass;
 /// the merged table. Reaching the cap is reported, never silent.
 const MAX_FINDINGS: usize = 64;
 
+/// Whether a finding fails the check or only warns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Severity {
+    /// The config is wrong. `phux config check` exits 1.
+    #[default]
+    Error,
+    /// The config still loads. `phux config check` prints it and exits 0.
+    Warning,
+}
+
 /// What kind of mistake a finding is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
@@ -70,6 +80,39 @@ pub struct Finding {
     pub message: String,
     /// The layer that introduced the key, when it can be attributed.
     pub source: Option<LayerSource>,
+    /// Error fails the check. Warning still loads.
+    pub severity: Severity,
+}
+
+impl Finding {
+    pub(super) fn error(
+        path: impl Into<String>,
+        fault: Fault,
+        message: impl Into<String>,
+        source: Option<LayerSource>,
+    ) -> Self {
+        Self {
+            path: path.into(),
+            fault,
+            message: message.into(),
+            source,
+            severity: Severity::Error,
+        }
+    }
+
+    pub(super) fn warning(
+        path: impl Into<String>,
+        message: impl Into<String>,
+        source: Option<LayerSource>,
+    ) -> Self {
+        Self {
+            path: path.into(),
+            fault: Fault::BadValue,
+            message: message.into(),
+            source,
+            severity: Severity::Warning,
+        }
+    }
 }
 
 impl Finding {
@@ -94,10 +137,13 @@ pub struct CheckReport {
 }
 
 impl CheckReport {
-    /// Whether the config is clean.
+    /// Whether the config has no errors. A warning still loads.
     #[must_use]
-    pub const fn is_ok(&self) -> bool {
-        self.findings.is_empty()
+    pub fn is_ok(&self) -> bool {
+        !self
+            .findings
+            .iter()
+            .any(|finding| finding.severity == Severity::Error)
     }
 }
 
@@ -126,22 +172,18 @@ pub fn check(user_input: &str, path: &Path) -> Result<CheckReport, ConfigError> 
         let segments: Vec<&Segment> = err.path().iter().collect();
         // serde appends an "in `<table>`" line that `path` already says.
         let raw = err.inner().to_string();
-        let message = raw.lines().next().unwrap_or(&raw).to_owned();
+        let message = raw.lines().next().unwrap_or(&raw);
         let fault = if message.starts_with("unknown field") {
             Fault::UnknownKey
         } else {
             Fault::BadValue
         };
         let key_path = err.path().to_string();
+        let message = message.to_owned();
 
         // An unremovable finding would be rediscovered forever: stop instead.
         if !remove_at(&mut merged, &segments) {
-            findings.push(Finding {
-                path: key_path,
-                fault,
-                message,
-                source: None,
-            });
+            findings.push(Finding::error(key_path, fault, message, None));
             break None;
         }
         push_semantic(&mut findings, &provenance, key_path, fault, message);
@@ -152,6 +194,14 @@ pub fn check(user_input: &str, path: &Path) -> Result<CheckReport, ConfigError> 
     };
 
     if let Some(config) = config {
+        if matches!(merged.get("share"), Some(toml::Value::Array(_))) {
+            let source = attribute("share", &provenance);
+            findings.push(Finding::warning(
+                "share",
+                crate::schema::LEGACY_SHARE_WARNING,
+                source,
+            ));
+        }
         semantic_pass(&config, path, &provenance, &mut findings);
         if findings.len() > MAX_FINDINGS {
             findings.truncate(MAX_FINDINGS);
@@ -199,12 +249,7 @@ fn push_semantic(
     message: String,
 ) {
     let source = attribute(&path, provenance);
-    findings.push(Finding {
-        path,
-        fault,
-        message,
-        source,
-    });
+    findings.push(Finding::error(path, fault, message, source));
 }
 
 /// Remove the value addressed by `segments`; returns whether anything was

@@ -7,6 +7,10 @@ their app-owned `TextEdit`, not an unaddressed deferred IME event. Snapshots
 carry target identity, revision and UTF-16 selection; stale owners and split
 surrogates fail closed. Unknown/inert fields never fall through to terminal
 input. Return uses the same palette/search/rename/inbox/question handlers.
+In terminal capture the caret sits between two sentinels: a keyboard that
+moves it (a third-party spacebar drag, `adjustTextPosition`) sends one
+arrow per character and the caret snaps back; the system keyboard's
+spacebar trackpad sends arrows by finger travel and never moves it.
 The terminal accessory's one-shot Ctrl/Alt/Shift latches apply to system
 keyboard input too. Native fields use their system keyboard modifiers;
 their accessory offers Done instead of terminal latches. Tap the field to

@@ -389,6 +389,7 @@ fn with_config_reload(
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 cache.get(stamp, || {
+                    // Include the whole `[share]` table and its `enabled` switch.
                     config_loader::load()
                         .map(|config| (config.share, config.satellites))
                         .map_err(|err| err.to_string())

@@ -9,14 +9,14 @@
 
 use std::sync::{Arc, Mutex};
 
-use phux_config::{JoinedAccess, ShareConfigEntry, UplinkLink};
+use phux_config::{JoinedAccess, ShareEntry, UplinkLink};
 use phux_dial::DialError;
 use phux_protocol::policy::{QUIC_ALPN, SHARE_ALPN};
 use phux_server::uplink::join;
 use phux_server::workload::{CredentialKind, WorkloadRegistry, tickets};
 use serde_json::json;
 
-use super::satellite_share::{auth_failed, call, dial, full_marker, notes, share_code};
+use super::satellite_share::{auth_failed, call, dial, full_marker, notes, share_code, sharing};
 use super::{PairedHub, code, hub_paths, mint, private_dir};
 
 #[test]
@@ -24,7 +24,7 @@ fn a_revoked_share_grant_is_refused_under_the_lock() {
     phux_server_testkit::run_local(async {
         let dir = private_dir();
         let d = dir.path();
-        let hub = PairedHub::boot_sharing(d, 0, None, Vec::new(), vec![notes()]).await;
+        let hub = PairedHub::boot_sharing(d, 0, None, Vec::new(), sharing(vec![notes()])).await;
         let ticket = tickets::mint_share_ticket(
             &tickets::tickets_path(&hub_paths(d).registry),
             vec!["rw@share:notes".to_owned()],
@@ -64,7 +64,8 @@ fn a_live_full_join_closes_when_revoked_or_unmarked() {
     phux_server_testkit::run_local(async {
         let dir = private_dir();
         let d = dir.path();
-        let hub = PairedHub::boot_sharing(d, 0, None, vec![full_marker()], vec![notes()]).await;
+        let hub =
+            PairedHub::boot_sharing(d, 0, None, vec![full_marker()], sharing(vec![notes()])).await;
         let join_code = code(&hub, d, &mint(d, 600));
         let joined = join(&join_code, &d.join("sat-state"))
             .await
@@ -92,7 +93,7 @@ fn removing_the_full_marker_closes_the_live_share_channel() {
         let dir = private_dir();
         let d = dir.path();
         let satellites = Arc::new(Mutex::new(vec![full_marker()]));
-        let shares = Arc::new(Mutex::new(vec![notes()]));
+        let shares = Arc::new(Mutex::new(sharing(vec![notes()])));
         let read_satellites = Arc::clone(&satellites);
         let read_shares = Arc::clone(&shares);
         let hub = PairedHub::boot_sharing_live(d, 0, vec![full_marker()], move || {
@@ -127,7 +128,7 @@ fn an_expired_share_grant_is_auth_failed() {
     phux_server_testkit::run_local(async {
         let dir = private_dir();
         let d = dir.path();
-        let hub = PairedHub::boot_sharing(d, 0, None, Vec::new(), vec![notes()]).await;
+        let hub = PairedHub::boot_sharing(d, 0, None, Vec::new(), sharing(vec![notes()])).await;
         let ticket = tickets::mint_share_ticket(
             &tickets::tickets_path(&hub_paths(d).registry),
             vec!["rw@share:notes".to_owned()],
@@ -150,7 +151,8 @@ fn a_live_satellite_is_refused_on_quic() {
     phux_server_testkit::run_local(async {
         let dir = private_dir();
         let d = dir.path();
-        let hub = PairedHub::boot_sharing(d, 0, None, vec![full_marker()], vec![notes()]).await;
+        let hub =
+            PairedHub::boot_sharing(d, 0, None, vec![full_marker()], sharing(vec![notes()])).await;
         let join_code = code(&hub, d, &mint(d, 600));
         let joined = join(&join_code, &d.join("sat-state"))
             .await
@@ -169,7 +171,7 @@ fn a_terminal_credential_is_auth_failed_on_the_share_alpn() {
     phux_server_testkit::run_local(async {
         let dir = private_dir();
         let d = dir.path();
-        let hub = PairedHub::boot_sharing(d, 0, None, Vec::new(), vec![notes()]).await;
+        let hub = PairedHub::boot_sharing(d, 0, None, Vec::new(), sharing(vec![notes()])).await;
         let ticket = tickets::mint_ticket(
             &tickets::tickets_path(&hub_paths(d).registry),
             vec!["observe@global".to_owned()],
@@ -196,9 +198,10 @@ fn a_terminal_credential_is_auth_failed_on_the_share_alpn() {
     });
 }
 
-fn folder(joined: JoinedAccess, exclude: &[&str]) -> ShareConfigEntry {
-    ShareConfigEntry {
+fn folder(joined: JoinedAccess, exclude: &[&str]) -> ShareEntry {
+    ShareEntry {
         name: "notes".to_owned(),
+        path: "~/phux-shares/notes".to_owned(),
         joined,
         exclude: exclude.iter().map(|name| (*name).to_owned()).collect(),
     }
@@ -225,7 +228,7 @@ fn a_read_only_full_join_cannot_write() {
             0,
             None,
             vec![full_marker()],
-            vec![folder(JoinedAccess::Ro, &[])],
+            sharing(vec![folder(JoinedAccess::Ro, &[])]),
         )
         .await;
         let (join_code, joined) = full_join(&hub, d).await;
@@ -250,7 +253,7 @@ fn a_none_folder_is_hidden_from_ls() {
             0,
             None,
             vec![full_marker()],
-            vec![folder(JoinedAccess::None, &[])],
+            sharing(vec![folder(JoinedAccess::None, &[])]),
         )
         .await;
         let (join_code, joined) = full_join(&hub, d).await;
@@ -277,7 +280,7 @@ fn an_excluded_machine_gets_no_implicit_share() {
             0,
             None,
             vec![full_marker()],
-            vec![folder(JoinedAccess::Rw, &["sat"])],
+            sharing(vec![folder(JoinedAccess::Rw, &["sat"])]),
         )
         .await;
         let (join_code, joined) = full_join(&hub, d).await;
@@ -304,7 +307,8 @@ fn explicit_mail_only_and_share_only_entries_get_no_implicit_share() {
         for link in [UplinkLink::MailOnly, UplinkLink::ShareOnly] {
             let mut entry = full_marker();
             entry.link = Some(link);
-            let hub = PairedHub::boot_sharing(d, 0, None, vec![entry], vec![notes()]).await;
+            let hub =
+                PairedHub::boot_sharing(d, 0, None, vec![entry], sharing(vec![notes()])).await;
             let join_code = code(&hub, d, &mint(d, 600));
             let state = d.join(link.as_str());
             let joined = join(&join_code, &state).await.expect("satellite join");
@@ -330,11 +334,11 @@ fn a_config_file_reload_hides_the_share() {
             let bytes = std::fs::read(&read_path).map_err(|err| err.to_string())?;
             let value: serde_json::Value =
                 serde_json::from_slice(&bytes).map_err(|err| err.to_string())?;
-            let shares =
+            let entries: Vec<ShareEntry> =
                 serde_json::from_value(value["shares"].clone()).map_err(|err| err.to_string())?;
             let satellites = serde_json::from_value(value["satellites"].clone())
                 .map_err(|err| err.to_string())?;
-            Ok((shares, satellites))
+            Ok((sharing(entries), satellites))
         })
         .await;
         let (join_code, joined) = full_join(&hub, d).await;

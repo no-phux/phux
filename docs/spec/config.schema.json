@@ -666,6 +666,45 @@
       "description": "`[labs]`: lab id to on or off. An absent id is the lab's default.",
       "type": "object"
     },
+    "LegacyShareEntry": {
+      "additionalProperties": false,
+      "description": "One `[[share]]` entry from v0.174.0. It has no `path`.",
+      "properties": {
+        "exclude": {
+          "default": [],
+          "description": "Satellite names that do not receive the implicit grant on this folder.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "exclude-append": {
+          "default": [],
+          "description": "Satellite names that do not receive the implicit grant on this folder.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "joined": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/JoinedAccess"
+            }
+          ],
+          "default": "rw",
+          "description": "Access a full join receives on this folder. Default `rw`."
+        },
+        "name": {
+          "description": "Share folder name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "Level": {
       "description": "A level the list nests by, outermost first.",
       "oneOf": [
@@ -1686,9 +1725,114 @@
       ],
       "type": "object"
     },
-    "ShareConfigEntry": {
+    "ShareCfg": {
       "additionalProperties": false,
-      "description": "One configured share folder.",
+      "description": "`[share]`: one switch, the folders it serves, and the safety rails.\n\nOn by default, so the server answers the share channel. `enabled = false`\nrefuses that channel and lists nothing. Omitted quota and trash keys take\nthe shipped defaults; `excludes = []` lists every name.",
+      "properties": {
+        "bulk-delete-limit": {
+          "default": 20,
+          "description": "Removals one credential may complete in `bulk_delete_window_secs`\nbefore the next removal is held.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bulk-delete-window-secs": {
+          "default": 10,
+          "description": "Seconds in one bulk-delete window.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "enabled": {
+          "default": true,
+          "description": "Serve the share channel. Off, the channel refuses and lists nothing.",
+          "type": "boolean"
+        },
+        "entries": {
+          "default": [],
+          "description": "The folders. Each `name` is the name a command uses.",
+          "items": {
+            "$ref": "#/definitions/ShareEntry"
+          },
+          "type": "array"
+        },
+        "entries-append": {
+          "default": [],
+          "description": "The folders. Each `name` is the name a command uses.",
+          "items": {
+            "$ref": "#/definitions/ShareEntry"
+          },
+          "type": "array"
+        },
+        "excludes": {
+          "default": [
+            ".git",
+            ".env",
+            "node_modules",
+            ".venv",
+            "target"
+          ],
+          "description": "Directory and file names that are listed and refused for read,\nwrite, and removal. Compared with the same fold as `.git`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "excludes-append": {
+          "default": [
+            ".git",
+            ".env",
+            "node_modules",
+            ".venv",
+            "target"
+          ],
+          "description": "Directory and file names that are listed and refused for read,\nwrite, and removal. Compared with the same fold as `.git`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max-file-bytes": {
+          "default": 1073741824,
+          "description": "Most bytes one file may hold. The protocol ceiling is\n[`DEFAULT_SHARE_FILE_BYTES`].",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max-share-bytes": {
+          "default": 10737418240,
+          "description": "Most bytes one share may hold, counting live files and trash.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "trash-ttl-secs": {
+          "default": 3600,
+          "description": "Seconds a removed file stays in `.phux-share/trash`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "write-rate-bytes": {
+          "default": 33554432,
+          "description": "Bytes one credential may write during `write_rate_window_secs`.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "write-rate-window-secs": {
+          "default": 10,
+          "description": "Seconds in one write-rate window.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "ShareEntry": {
+      "additionalProperties": false,
+      "description": "One folder, `[[share.entries]]`.",
       "properties": {
         "exclude": {
           "description": "Satellite names that do not receive the implicit grant on this folder.",
@@ -1716,10 +1860,15 @@
         "name": {
           "description": "Share folder name: 1 to 64 bytes of `a-z`, `0-9`, and `-`.",
           "type": "string"
+        },
+        "path": {
+          "description": "The directory, kept as written. `~` is not expanded here.",
+          "type": "string"
         }
       },
       "required": [
-        "name"
+        "name",
+        "path"
       ],
       "type": "object"
     },
@@ -2667,20 +2816,38 @@
       "type": "array"
     },
     "share": {
-      "default": [],
-      "description": "Share folders this hub serves (`[[share]]`). Empty exposes nothing.\n`joined` is the access a full join receives; `exclude` drops named\nmachines from that implicit grant.",
-      "items": {
-        "$ref": "#/definitions/ShareConfigEntry"
+      "anyOf": [
+        {
+          "$ref": "#/definitions/ShareCfg"
+        },
+        {
+          "deprecated": true,
+          "description": "`[[share]]` is deprecated: move entries to `[[share.entries]]` and add `path`",
+          "items": {
+            "$ref": "#/definitions/LegacyShareEntry"
+          },
+          "type": "array"
+        }
+      ],
+      "default": {
+        "bulk-delete-limit": 20,
+        "bulk-delete-window-secs": 10,
+        "enabled": true,
+        "entries": [],
+        "excludes": [
+          ".git",
+          ".env",
+          "node_modules",
+          ".venv",
+          "target"
+        ],
+        "max-file-bytes": 1073741824,
+        "max-share-bytes": 10737418240,
+        "trash-ttl-secs": 3600,
+        "write-rate-bytes": 33554432,
+        "write-rate-window-secs": 10
       },
-      "type": "array"
-    },
-    "share-append": {
-      "default": [],
-      "description": "Share folders this hub serves (`[[share]]`). Empty exposes nothing.\n`joined` is the access a full join receives; `exclude` drops named\nmachines from that implicit grant.",
-      "items": {
-        "$ref": "#/definitions/ShareConfigEntry"
-      },
-      "type": "array"
+      "description": "`[share]`: named folders this hub serves (`[[share.entries]]`).\n`enabled` defaults to on. Off, the share channel refuses and lists\nnothing. An empty `entries` list exposes nothing. `joined` is the\naccess a full join receives; `exclude` drops named machines from\nthat implicit grant."
     },
     "sidebar": {
       "allOf": [

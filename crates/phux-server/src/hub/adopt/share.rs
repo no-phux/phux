@@ -25,8 +25,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use phux_config::{SatelliteConfigEntry, ShareConfigEntry};
-use serde::{Deserialize, Serialize};
+use phux_config::{SatelliteConfigEntry, ShareCfg, ShareEntry};
 use tokio::sync::Semaphore;
 use tracing::{debug, info, warn};
 
@@ -61,12 +60,16 @@ enum Principal {
 
 /// Configured folders and the positive full-join set.
 ///
-/// `full: None` means the marker could not be read. That is not an empty
-/// set: no satellite receives implicit share access.
+/// `enabled = false` refuses the channel and lists nothing. `full: None`
+/// means the marker could not be read. That is not an empty set: no
+/// satellite receives implicit share access. A read error is that marker,
+/// not the off switch, so share credentials still depend on the registry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ShareView {
+    /// The `[share]` switch. Off refuses the channel.
+    pub enabled: bool,
     /// Folders this hub serves. Empty exposes nothing and creates nothing.
-    pub folders: Vec<ShareConfigEntry>,
+    pub folders: Vec<ShareEntry>,
     /// Satellite names whose registry entry says `link = "full"` and is
     /// enabled. `None` when that list could not be read.
     pub full: Option<BTreeSet<String>>,
@@ -76,44 +79,42 @@ impl ShareView {
     /// The marker is unreadable: implicit share is off, and no folder is served.
     pub(crate) const fn unreadable() -> Self {
         Self {
+            enabled: true,
             folders: Vec::new(),
             full: None,
         }
     }
 
     /// A successful read of the in-memory config. An absent `link` is not
-    /// full, so those satellites are left out of the set.
-    pub(crate) fn from_config(
-        shares: &[ShareConfigEntry],
-        satellites: &[SatelliteConfigEntry],
-    ) -> Self {
+    /// full, so those satellites are left out of the set. `enabled` is the
+    /// table switch: off refuses the channel even when `entries` is non-empty.
+    pub(crate) fn from_config(share: &ShareCfg, satellites: &[SatelliteConfigEntry]) -> Self {
         let full = satellites
             .iter()
             .filter(|entry| entry.enabled && access::satellite_has_full_join(entry.link))
             .map(|entry| entry.name.clone())
             .collect();
         Self {
-            folders: shares.to_vec(),
+            enabled: share.enabled,
+            folders: share.entries.clone(),
             full: Some(full),
         }
     }
 }
 
 type ShareConfigRead =
-    dyn Fn() -> Result<(Vec<ShareConfigEntry>, Vec<SatelliteConfigEntry>), String> + Send + Sync;
+    dyn Fn() -> Result<(ShareCfg, Vec<SatelliteConfigEntry>), String> + Send + Sync;
 
-/// Live reader of `[[share]]` and the satellite registry, installed by the
-/// server runtime. A read error is an unreadable marker.
+/// Live reader of `[share]` and the satellite registry, installed by the
+/// server runtime. A read error is an unreadable marker. The table's
+/// `enabled` flag is part of the read.
 pub(crate) struct ShareConfigReader {
     read: Arc<ShareConfigRead>,
 }
 
 impl ShareConfigReader {
     pub(crate) fn new(
-        read: impl Fn() -> Result<(Vec<ShareConfigEntry>, Vec<SatelliteConfigEntry>), String>
-        + Send
-        + Sync
-        + 'static,
+        read: impl Fn() -> Result<(ShareCfg, Vec<SatelliteConfigEntry>), String> + Send + Sync + 'static,
     ) -> Self {
         Self {
             read: Arc::new(read),
@@ -199,10 +200,7 @@ impl ShareDoor {
     /// Install a live reader. A read error becomes [`ShareView::unreadable`].
     pub(crate) fn set_config_reader(
         &self,
-        read: impl Fn() -> Result<(Vec<ShareConfigEntry>, Vec<SatelliteConfigEntry>), String>
-        + Send
-        + Sync
-        + 'static,
+        read: impl Fn() -> Result<(ShareCfg, Vec<SatelliteConfigEntry>), String> + Send + Sync + 'static,
     ) {
         let read = Arc::new(read);
         *self.source() = Some(Arc::new(move || match read() {
@@ -269,8 +267,9 @@ pub(crate) fn admit(
         return refuse("no client certificate");
     };
     let class = access::class_of_leaf(&leaf, registry);
-    let Some(principal) = access::view_after_class(&class, || adopter.share().view()) else {
-        return refuse("not a share credential or a full join");
+    let principal = match access::view_after_class(class, || adopter.share().view()) {
+        Ok(principal) => principal,
+        Err(why) => return refuse(why),
     };
     info!(%remote, "share channel open");
     let door = adopter.share().clone();
@@ -289,6 +288,9 @@ fn share_is_active(
     principal: &Principal,
     view: &ShareView,
 ) -> bool {
+    if !view.enabled {
+        return false;
+    }
     match principal {
         Principal::Share { id } => {
             let now = jiff::Timestamp::now().as_second();
@@ -328,10 +330,13 @@ fn authority(
 #[path = "share_access.rs"]
 mod access;
 
-use access::{allows, grant_scope, implicit_grants, probe_scope, share_grants, valid_share_name};
+use access::{implicit_grants, share_grants};
 
 #[path = "share_feed.rs"]
 mod feed;
+
+#[path = "share_ops.rs"]
+mod ops;
 
 async fn watch(
     connection: quinn::Connection,
@@ -388,208 +393,11 @@ async fn call(
         Ok(line) => line,
         Err(err) => return debug!("share call unread: {err}"),
     };
-    let reply = answer(&line, registry, principal, door);
+    let reply = ops::answer(&line, registry, principal, door);
     if let Err(err) = send.write_all(reply.as_bytes()).await {
         return debug!("share reply unsent: {err}");
     }
     drop(send.finish());
-}
-
-fn answer(
-    line: &[u8],
-    registry: &ReloadingWorkloadRegistry,
-    principal: &Principal,
-    door: &ShareDoor,
-) -> String {
-    let Ok(text) = std::str::from_utf8(line) else {
-        return reply(&Response::bad("bad request"));
-    };
-    let text = text.trim_end_matches(['\r', '\n']);
-    if text.is_empty() || text.contains('\n') {
-        return reply(&Response::bad("bad request"));
-    }
-    let request: Request = match serde_json::from_str(text) {
-        Ok(request) => request,
-        Err(_) => return reply(&Response::bad("bad request")),
-    };
-    let response = match request.op.as_str() {
-        "ping" => ping(registry, principal, &door.view()),
-        "ls" => ls(registry, principal, &door.view()),
-        // TODO(S04): read and write call the share store. Until that crate
-        // is wired, an authorized call is not_yet_available, never a success.
-        "read" => pending(registry, principal, door, &request, false, "S04"),
-        "write" => write(registry, principal, door, request.share, request.path),
-        // TODO(S05): edit is a mutation; grep is a read.
-        "edit" => pending(registry, principal, door, &request, true, "S05"),
-        "grep" => pending(registry, principal, door, &request, false, "S05"),
-        // TODO(S06): changes. The feed re-checks the live credential before
-        // it answers, and one principal cannot hold every waiter slot.
-        "changes" => feed::changes(registry, principal, door, &request),
-        _ => Response::bad("bad request"),
-    };
-    reply(&response)
-}
-
-fn ping(registry: &ReloadingWorkloadRegistry, principal: &Principal, view: &ShareView) -> Response {
-    if share_is_active(registry, principal, view) {
-        Response::ok("ping")
-    } else {
-        Response::bad("unauthorized")
-    }
-}
-
-fn ls(registry: &ReloadingWorkloadRegistry, principal: &Principal, view: &ShareView) -> Response {
-    if !share_is_active(registry, principal, view) {
-        return Response::bad("unauthorized");
-    }
-    let shares = authority(registry, principal, view)
-        .into_iter()
-        .map(|grant| Listed {
-            name: grant.share,
-            prefix: grant.prefix,
-            access: if grant.write { "rw" } else { "ro" }.to_owned(),
-        })
-        .collect();
-    Response {
-        ok: true,
-        op: Some("ls"),
-        shares: Some(shares),
-        committed: None,
-        error: None,
-    }
-}
-
-fn write(
-    registry: &ReloadingWorkloadRegistry,
-    principal: &Principal,
-    door: &ShareDoor,
-    share: Option<String>,
-    path: Option<String>,
-) -> Response {
-    let Some(share) = share.filter(|share| valid_share_name(share)) else {
-        return Response::bad("bad request");
-    };
-    let path = path.unwrap_or_default();
-    if probe_scope(&share, &path).is_err() {
-        return Response::bad("bad request");
-    }
-    let decision = door.decide(|view| {
-        if !share_is_active(registry, principal, view) {
-            return Decision::Refused;
-        }
-        let grants = authority(registry, principal, view);
-        if grants.iter().all(|grant| grant.share != share) {
-            return Decision::Missing;
-        }
-        if allows(&grants, &share, &path, true) {
-            // TODO(S04): audit the actor when the store commits. Do not
-            // count a commit that did not happen.
-            Decision::Pending
-        } else {
-            Decision::Denied
-        }
-    });
-    match decision {
-        Decision::Commit | Decision::Pending => Response::bad("not_yet_available"),
-        Decision::Refused => Response::bad("commit refused"),
-        Decision::Denied => Response::bad("forbidden"),
-        Decision::Missing => Response::bad("not found"),
-    }
-}
-
-/// An authorized read-shaped call whose store op is not on this branch.
-fn pending(
-    registry: &ReloadingWorkloadRegistry,
-    principal: &Principal,
-    door: &ShareDoor,
-    request: &Request,
-    write: bool,
-    _slice: &str,
-) -> Response {
-    let Some(share) = request
-        .share
-        .clone()
-        .filter(|share| valid_share_name(share))
-    else {
-        return Response::bad("bad request");
-    };
-    let path = request.path.clone().unwrap_or_default();
-    if probe_scope(&share, &path).is_err() {
-        return Response::bad("bad request");
-    }
-    let view = door.view();
-    if !share_is_active(registry, principal, &view) {
-        return Response::bad("unauthorized");
-    }
-    let grants = authority(registry, principal, &view);
-    if grants.iter().all(|grant| grant.share != share) {
-        return Response::bad("not found");
-    }
-    if allows(&grants, &share, &path, write) {
-        Response::bad("not_yet_available")
-    } else {
-        Response::bad("forbidden")
-    }
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Request {
-    op: String,
-    #[serde(default)]
-    share: Option<String>,
-    #[serde(default)]
-    path: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-struct Listed {
-    name: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    prefix: String,
-    access: String,
-}
-
-#[derive(Debug, Serialize)]
-struct Response {
-    ok: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    op: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    shares: Option<Vec<Listed>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    committed: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    error: Option<&'static str>,
-}
-
-impl Response {
-    const fn ok(op: &'static str) -> Self {
-        Self {
-            ok: true,
-            op: Some(op),
-            shares: None,
-            committed: None,
-            error: None,
-        }
-    }
-
-    const fn bad(error: &'static str) -> Self {
-        Self {
-            ok: false,
-            op: None,
-            shares: None,
-            committed: None,
-            error: Some(error),
-        }
-    }
-}
-
-fn reply(response: &Response) -> String {
-    let mut line = serde_json::to_string(response)
-        .unwrap_or_else(|_| "{\"ok\":false,\"error\":\"bad request\"}".to_owned());
-    line.push('\n');
-    line
 }
 
 #[cfg(test)]
