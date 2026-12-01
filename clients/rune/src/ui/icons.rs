@@ -222,15 +222,18 @@ icon!(
     "phux-status-failed",
     "M4.75 4.75l6.5 6.5M11.25 4.75l-6.5 6.5"
 );
+// `done` is the check (`✓`), drawn heavier than the window's strokes:
+// the ladder draws it bold.
 shape!(
     STATUS_DONE,
     "phux-status-done",
-    r#"<path d="M8 2.75L13.25 8 8 13.25 2.75 8z" fill="currentColor"/>"#
+    r#"<path d="M3.75 8.25l2.75 2.75 5.75-6.25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>"#
 );
+// `working` is the quarter pie (`◔`): a ring under way.
 shape!(
     STATUS_WORKING,
     "phux-status-working",
-    r#"<circle cx="8" cy="8" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 3.7a4.3 4.3 0 0 0 0 8.6z" fill="currentColor"/>"#
+    r#"<circle cx="8" cy="8" r="4.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 8V3.7a4.3 4.3 0 0 1 4.3 4.3z" fill="currentColor"/>"#
 );
 shape!(
     STATUS_QUIET,

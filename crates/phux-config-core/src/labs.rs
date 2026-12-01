@@ -5,8 +5,8 @@
 //! ready. Each one is a row of [`LABS`]; `[labs]` in `config.toml` holds the
 //! person's choices by id. The server, the CLI, the terminal UI and Rune read
 //! the same file, so one choice reaches the whole system: [`Lab::scope`]
-//! says which part acts on it. Clients only show their Labs section while
-//! `[developer] mode` is on; that hides the switches, never what they do.
+//! says which part acts on it. Every client lists Labs in its Settings;
+//! `[developer] mode` is observability, never a gate on them.
 //!
 //! The table is a map, not a schema struct, so a lab retired from [`LABS`]
 //! stays loadable in an old file: `phux config check` names it instead of
@@ -83,8 +83,8 @@ pub fn lab(id: &str) -> Option<&'static Lab> {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct DeveloperCfg {
-    /// Developer mode: every client shows its Labs section. Off hides the
-    /// switches; labs already set keep their effect.
+    /// Developer mode: observability for working on phux, such as Rune's
+    /// performance overlay. Labs never depend on it.
     pub mode: bool,
 }
 

@@ -62,7 +62,7 @@ impl SidebarPainter {
         let exited_w = exited
             .as_ref()
             .map_or(0, |(marker, _)| display_width(marker));
-        // Reserve the retained-exit ` ✕N` / ` –` marker's cells so a long
+        // Reserve the retained-exit ` ×N` / ` –` marker's cells so a long
         // label can't push it off the strip.
         let label_w = usize::from(text_w)
             .saturating_sub(4) // nested indent + glyph + space
@@ -106,7 +106,7 @@ impl SidebarPainter {
         justify(left, right, text_w)
     }
 
-    /// A retained pane's exit suffix (ADR-0124) on the ladder: ` ✕N` in the
+    /// A retained pane's exit suffix (ADR-0124) on the ladder: ` ×N` in the
     /// failed tone for a nonzero status or a signal, ` –` in faint for a
     /// clean or unreported exit.
     fn exit_suffix(&self, w: &WindowInfo) -> Option<(String, Style)> {
@@ -184,12 +184,12 @@ impl SidebarPainter {
     }
 
     /// One agent row: attention-ladder glyph and locator left, name right. An
-    /// unseen `done` gets the bold diamond; a seen one relaxes to the idle
+    /// unseen `done` gets the bold check; a seen one relaxes to the idle
     /// ring; `working` gets the half ring.
     pub(super) fn agent_line(&self, e: &AgentEntry, text_w: u16) -> Line<'static> {
         // ONE badge vocabulary for the whole chrome: the same call feeds
         // a pane's own title (`render::chrome::dividers`), so a working
-        // agent can never be a `◐` here and something else there.
+        // agent can never be a `◔` here and something else there.
         let badge = crate::render::chrome::agent_badge(&self.theme, e.state, e.attention, e.seen);
         let host_label = e.host.as_deref().unwrap_or("");
         let host_cols = if host_label.is_empty() {
@@ -242,7 +242,7 @@ impl SidebarPainter {
     }
 
     /// One roster line: dot, name, and a histogram of panes that need a
-    /// human (`●1 ◆2`). A satellite session paints a dim dot and no counts; a
+    /// human (`●1 ✓2`). A satellite session paints a dim dot and no counts; a
     /// quiet dot takes the session's `[[sessions]]` colour.
     pub(super) fn roster_line(&self, s: &SessionRosterEntry, text_w: u16) -> Line<'static> {
         let (dot, color) = self.roster_dot(s);

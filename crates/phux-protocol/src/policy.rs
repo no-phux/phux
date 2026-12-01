@@ -58,6 +58,15 @@ pub const SATELLITE_ALPN: &[u8] = b"phux-satellite/1";
 /// grants no terminal, so it MUST never equal any other phux ALPN.
 pub const COORD_ALPN: &[u8] = b"phux-coord/1";
 
+/// ALPN protocol id for the terminal-free share channel.
+///
+/// A share credential, or a satellite credential with a positive full-join
+/// marker, dials the hub's existing QUIC listener under this token. The
+/// connection carries one JSON request line and one reply line per stream
+/// and no phux frame, so it MUST never equal any other phux ALPN. The ALPN
+/// alone decides the role: a share credential is refused on every other token.
+pub const SHARE_ALPN: &[u8] = b"phux-share/1";
+
 /// Transport classification for peer identity.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Hash, Eq, PartialEq)]
 pub enum TransportType {
@@ -90,11 +99,15 @@ mod tests {
         assert_ne!(ENROLL_ALPN, QUIC_RELAY_ALPN);
         assert_eq!(SATELLITE_ALPN, b"phux-satellite/1");
         assert_eq!(COORD_ALPN, b"phux-coord/1");
+        assert_eq!(SHARE_ALPN, b"phux-share/1");
         for other in [QUIC_ALPN, QUIC_RELAY_ALPN, ENROLL_ALPN] {
             assert_ne!(SATELLITE_ALPN, other);
             assert_ne!(COORD_ALPN, other);
+            assert_ne!(SHARE_ALPN, other);
         }
         assert_ne!(COORD_ALPN, SATELLITE_ALPN);
+        assert_ne!(SHARE_ALPN, SATELLITE_ALPN);
+        assert_ne!(SHARE_ALPN, COORD_ALPN);
         assert_ne!(
             QUIC_ALPN, QUIC_RELAY_ALPN,
             "the relay connector leg must never reuse the consumer ALPN \

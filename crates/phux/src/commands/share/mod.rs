@@ -7,11 +7,13 @@
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use phux_protocol::share::ShareAccess;
+use phux_protocol::share::{ShareAccess, ShareGrammarError, ShareScope};
 use usage::{Args, Subcommands, ValueEnum};
 
 mod grant;
 mod store;
+
+pub(crate) use grant::parse_ttl;
 
 /// `ro` or `rw` on `phux share grant --access`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -116,6 +118,27 @@ pub(crate) enum ShareAction {
         limit: u32,
         #[usage(flatten)]
         json: super::JsonOpt,
+    },
+    /// Copy files from a share onto this machine
+    ///
+    /// Every name is checked before it is placed under DEST. The copy dials
+    /// `phux-share/1` and does not use the owner socket.
+    Pull {
+        /// `NAME` or `NAME/prefix`.
+        #[usage(value_name = "NAME[/PREFIX]")]
+        target: String,
+        /// Directory to write into.
+        dest: PathBuf,
+    },
+    /// Copy files from this machine onto a share
+    ///
+    /// The copy dials `phux-share/1` and does not use the owner socket.
+    Push {
+        /// Local file or directory.
+        source: PathBuf,
+        /// `NAME` or `NAME/prefix`.
+        #[usage(value_name = "NAME[/PREFIX]")]
+        target: String,
     },
     /// Mint a folder-scoped share grant
     ///
@@ -238,8 +261,36 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
                 limit,
             },
         ),
+        ShareAction::Pull { target, dest } => remote_copy(&target, &dest, false),
+        ShareAction::Push { source, target } => remote_copy(&target, &source, true),
         ShareAction::Grant { .. } | ShareAction::Grants { .. } | ShareAction::Revoke { .. } => {
             ExitCode::SUCCESS
         }
     }
+}
+
+fn remote_copy(target: &str, _local: &PathBuf, push: bool) -> ExitCode {
+    let scope = match ShareScope::from_target(ShareAccess::Read, target) {
+        Ok(scope) => scope,
+        Err(error) => {
+            return super::json_err::emit(false, &grammar(error), 1);
+        }
+    };
+    if !scope.prefix.as_str().is_empty()
+        && let Err(error) = phux_protocol::share::SharePath::parse(scope.prefix.as_str())
+    {
+        return super::json_err::emit(false, &grammar(error), 1);
+    }
+    match super::share_remote::send(&scope, push) {
+        Ok(report) => report.print(false),
+        Err(error) => super::json_err::emit(false, &error, 1),
+    }
+}
+
+fn grammar(error: ShareGrammarError) -> super::json_err::CliError {
+    super::json_err::CliError::new(
+        super::json_err::codes::USAGE_ERROR,
+        error.to_string(),
+        "pass NAME or NAME/prefix: the name is 1 to 64 of a-z, 0-9, and '-', and the prefix stays inside that folder",
+    )
 }

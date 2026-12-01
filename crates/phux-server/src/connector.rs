@@ -76,12 +76,10 @@ fn read_connector_token(path: Option<&Path>) -> Result<Option<Vec<u8>>, String> 
     Ok(Some(token))
 }
 
-async fn resolve(spec: &ConnectorSpec) -> Result<SocketAddr, String> {
-    tokio::net::lookup_host((spec.host.as_str(), spec.port))
+async fn resolve(spec: &ConnectorSpec) -> Result<phux_dial::addrs::Resolved, String> {
+    phux_dial::addrs::lookup(&spec.host, spec.port)
         .await
-        .map_err(|error| format!("resolve {spec}: {error}"))?
-        .next()
-        .ok_or_else(|| format!("resolve {spec}: no addresses"))
+        .map_err(|error| format!("resolve {spec}: {error}"))
 }
 
 /// One established relay connection exposed as an `Incoming` source.
@@ -402,9 +400,10 @@ async fn supervise(
         let attempt = backoff.failures().saturating_add(1);
         let connected = async {
             let token = read_connector_token(spec.token_file.as_deref())?;
-            let addr = resolve(&spec).await?;
+            let resolved = resolve(&spec).await?;
             let dial = QuicDial {
-                addr,
+                addr: resolved.addr,
+                alternates: resolved.alternates,
                 server_name: spec.host.clone(),
                 token,
                 trust: spec.trust.clone(),

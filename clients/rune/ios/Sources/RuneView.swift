@@ -353,10 +353,12 @@ final class RuneView: UIView {
         if !active {
             for identity in identities.values { bridge?.touch(identity, phase:3, point:.zero, seconds:ProcessInfo.processInfo.systemUptime) }
             identities.removeAll()
+        }
+        bridge?.active(active)
+        if !active {
             timer?.cancel(); timer = nil
             displayLink?.isPaused = true
         }
-        bridge?.active(active)
         if let bridge { qualification?.active(active,bridge:bridge) }
         self.active = active
         if active { cadence.reset(); refresh() }

@@ -21,6 +21,26 @@ fn sha256_hex_is_lowercase() {
 }
 
 #[test]
+fn satellite_link_refusals_are_not_retried() {
+    assert!(retries_copy_refusal(
+        ErrorCode::ResourceExhausted,
+        "retry this chunk"
+    ));
+    assert!(!retries_copy_refusal(
+        ErrorCode::ResourceExhausted,
+        "satellite edge link is saturated; retry"
+    ));
+    assert!(!retries_copy_refusal(
+        ErrorCode::ResourceExhausted,
+        "operation record full"
+    ));
+    assert!(!retries_copy_refusal(
+        ErrorCode::ResourceExhausted,
+        "bulk command capacity"
+    ));
+}
+
+#[test]
 fn an_unsupported_satellite_route_is_named_verbatim() {
     let text = surface(
         ErrorCode::UnsupportedSatelliteRoute,

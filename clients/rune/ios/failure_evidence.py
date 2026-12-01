@@ -12,7 +12,7 @@ STAGING_DIRECTORY = "UNVALIDATED-before-seal"
 MAX_FORENSIC_FILE_BYTES = 16 * 1024 * 1024
 # Only files emitted by the qualification probes, never pairing/preferences.
 NATIVE_FILES = ("rune-qualification.json", "rune-tree.json", "rune-input-gate.json",
-                "rune-glass.json", "rune-background.json", "rune-lifecycle.json",
+                "rune-glass.json", "rune-background.json", "rune-foreground.json", "rune-lifecycle.json",
                 "rune-probe-state.json")
 SEAL_FILES = ("rune-connection-diagnostics.status.json",
               "rune-connection-diagnostics.status.pending")

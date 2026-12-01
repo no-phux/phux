@@ -26,18 +26,17 @@ impl LinkTransport for NetLinkTransport {
                 ..
             } => {
                 let bare = host.trim_matches(['[', ']']);
-                let addr = tokio::net::lookup_host((bare, *port))
+                let resolved = phux_dial::addrs::lookup(bare, *port)
                     .await
-                    .map_err(|err| format!("resolve {host}:{port}: {err}"))?
-                    .next()
-                    .ok_or_else(|| format!("resolve {host}:{port}: no addresses"))?;
+                    .map_err(|err| format!("resolve {host}:{port}: {err}"))?;
                 let token = token
                     .as_deref()
                     .map(phux_dial::quic::parse_token_hex)
                     .transpose()
                     .map_err(|err| err.to_string())?;
                 let dial = QuicDial {
-                    addr,
+                    addr: resolved.addr,
+                    alternates: resolved.alternates,
                     server_name: bare.to_owned(),
                     token,
                     trust: trust.clone(),

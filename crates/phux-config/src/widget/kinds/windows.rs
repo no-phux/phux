@@ -18,7 +18,7 @@ pub const SPEC: WidgetKindSpec = WidgetKindSpec {
               shows that agent's badge glyph before its name. A zoomed \
               active window gets a ` Z` marker, and the status ladder \
               marks the rest as the sidebar does: ` ●` for a window waiting \
-              on a human answer (unless its badge already says so), ` ✕N` \
+              on a human answer (unless its badge already says so), ` ×N` \
               for a retained pane that failed and ` –` for one that exited \
               cleanly (` *`, ` xN` and ` -` in the ASCII column), and every \
               tab is a click target committing `select-window` \

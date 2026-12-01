@@ -478,14 +478,14 @@ fn every_fixture_carries_its_contract() {
         let (needs, failed, ended, done, working, unknown) = if ascii {
             ("*", "x3", "-", "+", "~", ".")
         } else {
-            ("●", "✕3", "–", "◆", "◐", "·")
+            ("●", "×3", "–", "✓", "◔", "·")
         };
         for mark in [needs, failed, ended, done, working, unknown] {
             assert!(text.contains(mark), "{name}: the ladder shows {mark}");
         }
         if ascii {
             // `·` stays as a chip separator; only the ladder switches.
-            for glyph in ["●", "✕", "◆", "◐", "○", "–"] {
+            for glyph in ["●", "×", "✓", "◔", "○", "–"] {
                 assert!(!text.contains(glyph), "{name}: no mixed ladder ({glyph})");
             }
         }

@@ -29,6 +29,7 @@ pub mod scaffold;
 mod schema;
 pub mod session_name;
 pub mod settings;
+pub mod share;
 pub mod shell;
 pub mod tailnet;
 pub mod tailnet_owner;
@@ -75,7 +76,8 @@ pub use session_name::{
 pub use settings::{
     Applies, CATALOG, Edit, EditOutcome, SettingKind, SettingSection, SettingSpec, SettingsSnapshot,
 };
-pub use uplink::UplinkConfigEntry;
+pub use share::{JoinedAccess, ShareConfigEntry};
+pub use uplink::{UplinkConfigEntry, UplinkLink};
 pub use widget::{CellStyle, WidgetError};
 
 use std::path::Path;

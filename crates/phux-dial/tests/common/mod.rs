@@ -153,6 +153,7 @@ pub async fn dial_tunnel_raw(
 > {
     let dial = QuicDial {
         addr: relay_addr,
+        alternates: Vec::new(),
         server_name: server_name.to_owned(),
         token,
         trust: CertTrust::Pinned(fingerprint.to_owned()),
@@ -327,6 +328,7 @@ pub async fn dial_consumer_with_bearer(
 ) -> Result<Consumer, DialError> {
     let dial = QuicDial {
         addr: relay_addr,
+        alternates: Vec::new(),
         server_name: route.to_owned(),
         token: bearer,
         trust: CertTrust::Pinned(fingerprint.to_owned()),

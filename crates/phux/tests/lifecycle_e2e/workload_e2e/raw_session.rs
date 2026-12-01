@@ -12,6 +12,7 @@ impl RawSession {
         let token = std::fs::read_to_string(entry_path(entry, "token-file")).expect("token");
         let dial = phux_dial::quic::QuicDial {
             addr: std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+            alternates: Vec::new(),
             server_name: "localhost".to_owned(),
             token: Some(phux_dial::quic::parse_token_hex(token.trim()).expect("hex token")),
             trust: phux_dial::CertTrust::Pinned(
@@ -95,6 +96,7 @@ impl RawSession {
 
         let dial = phux_dial::quic::QuicDial {
             addr: std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+            alternates: Vec::new(),
             server_name: "localhost".to_owned(),
             token: None,
             trust: phux_dial::CertTrust::SkipVerify,

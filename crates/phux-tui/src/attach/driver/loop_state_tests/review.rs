@@ -47,12 +47,12 @@ fn agent_line(bytes: &[u8], name: &str) -> String {
 }
 
 /// A reviewed done needs no one: nothing on the strip keeps the unread
-/// diamond, and any row still naming `name` (its tab) quiets to a ring.
+/// check, and any row still naming `name` (its tab) quiets to a ring.
 fn assert_reviewed_row(bytes: &[u8], name: &str) {
     let screen = painted_sidebar_text(bytes);
     assert!(
-        !screen.is_empty() && !screen.contains('◆'),
-        "reviewed {name} must not keep the unread diamond (bytes={}):\n{screen}",
+        !screen.is_empty() && !screen.contains('✓'),
+        "reviewed {name} must not keep the unread check (bytes={}):\n{screen}",
         bytes.len()
     );
     for line in screen.lines().filter(|line| line.contains(name)) {
@@ -67,8 +67,8 @@ fn assert_unread_done_row(bytes: &[u8], name: &str) {
     let line = agent_line(bytes, name);
     assert!(line.contains(name), "missing {name}: {line}");
     assert!(
-        line.contains('◆'),
-        "unreviewed done {name} must keep the diamond: {line}"
+        line.contains('✓'),
+        "unreviewed done {name} must keep the check: {line}"
     );
 }
 

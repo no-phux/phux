@@ -363,6 +363,20 @@ pub(crate) fn run_server(
     report_shutdown(rt.block_on(async move { server.run_async(shutdown_signal()).await }))
 }
 
+/// Hub admission folders from the local `[share]` entries. A configured
+/// folder is read-write for a full join until `joined` is narrowed.
+fn admission_folders(share: &phux_config::ShareCfg) -> Vec<phux_config::ShareConfigEntry> {
+    share
+        .entries
+        .iter()
+        .map(|entry| phux_config::ShareConfigEntry {
+            name: entry.name.clone(),
+            joined: phux_config::JoinedAccess::Rw,
+            exclude: Vec::new(),
+        })
+        .collect()
+}
+
 /// Hand the runtime what each config-reload doorbell re-reads.
 fn with_config_reload(
     server: phux_server::ServerRuntime,
@@ -381,6 +395,11 @@ fn with_config_reload(
     // rings the doorbell, which starts the new uplink without a restart.
     let server = server
         .uplinks(uplinks)
+        .share_config(|| {
+            config_loader::load()
+                .map(|config| (admission_folders(&config.share), config.satellites))
+                .map_err(|err| err.to_string())
+        })
         .uplink_reload(phux_server::uplink::UplinkSource::new(|| {
             config_loader::load()
                 .map(|config| config.uplink)

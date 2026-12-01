@@ -99,6 +99,7 @@ impl ServerRuntime {
             .set_work_store(self.cfg.work_store.as_deref().cloned());
 
         let hub_table = install_hub_table(&state, self.hub, &self.satellites)?;
+        install_share_channel(&state, &self);
         // A resume the posture refuses keeps its panes and binds no remote
         // entry point; the flags stay in `runtime_flags`, so the next upgrade
         // after the operator sets a mode binds them again.
@@ -370,4 +371,21 @@ impl ServerRuntime {
 
         result
     }
+}
+
+/// Point the share channel at a live config reader, or at the startup
+/// snapshot when the embedder did not install one. A snapshot is a
+/// successful read: satellites without `link = "full"` are simply absent
+/// from the marker set.
+fn install_share_channel(state: &SharedState, runtime: &ServerRuntime) {
+    let door = state.with(|server| server.federation().adopter());
+    if let Some(source) = &runtime.share_source {
+        source.install(door.share());
+        return;
+    }
+    door.share()
+        .set_snapshot(crate::hub::adopt::share::ShareView::from_config(
+            &runtime.shares,
+            &runtime.satellites,
+        ));
 }

@@ -64,7 +64,7 @@ pub struct Config {
     pub theme: ThemeCfg,
     /// Superseded by `[labs]`; its one key is still honored.
     pub experimental: ExperimentalCfg,
-    /// `[developer]`: developer mode, which shows each client's Labs section.
+    /// `[developer]`: developer mode, observability for working on phux.
     pub developer: DeveloperCfg,
     /// `[labs]`: feature flags by id (`phux_config_core::labs::LABS`).
     pub labs: LabsCfg,
@@ -183,6 +183,15 @@ pub struct SidebarCfg {
     /// order.
     #[serde(rename = "recent-first")]
     pub recent_first: bool,
+    /// The view the sidebar opens with: a built-in (`sessions`,
+    /// `projects`, `machines`, `attention`, `flat`) or a `[sidebar.views]`
+    /// name. `sessions` when unset.
+    pub view: Option<String>,
+    /// `[sidebar.views.<name>]`: how a view nests, filters, orders, folds
+    /// and draws the list ([`phux_config_core::views::ViewSpec`]). One
+    /// named after a built-in replaces it.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub views: std::collections::BTreeMap<String, phux_config_core::views::ViewSpec>,
 }
 
 impl Default for SidebarCfg {
@@ -197,6 +206,8 @@ impl Default for SidebarCfg {
             hosts_provider: Vec::new(),
             hosts_refresh_secs: 10,
             recent_first: false,
+            view: None,
+            views: std::collections::BTreeMap::new(),
         }
     }
 }

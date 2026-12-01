@@ -166,3 +166,24 @@ any registry credential from that file. Share state stays in its own table
 and its own database so a share write does not add a field to those
 records. Adding `[share]` to a config file still means an older binary
 will not start from that file until the lines are removed.
+
+## Remote channel
+
+A share key and a full-join satellite dial `phux-share/1`. That channel is
+not the owner socket and it does not send `Command::Share`.
+
+```sh
+phux host ticket --share-only notes/docs --access rw
+phux host join --share-only -
+phux share pull notes/docs ./docs
+phux share push ./docs notes/docs
+```
+
+`pull` and `push` dial the share uplink's certificate. A grant on `a`
+covers `a` and `a/...`, and does not cover `A`, `ab`, or `ab/x`. An empty
+prefix covers the whole folder.
+
+Adding a configured share folder makes it read-write for every machine
+whose satellite entry says `link = "full"`, unless that machine is
+excluded. That is not owner access. A share key implies nothing else.
+A path outside the grant, or a write on a read-only grant, is refused.

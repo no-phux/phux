@@ -3,8 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-use phux_config::SatelliteConfigEntry;
 use phux_config::loader as config_loader;
+use phux_config::{SatelliteConfigEntry, UplinkLink};
 use toml_edit::{Table, value};
 
 use crate::commands::toml_registry;
@@ -34,6 +34,9 @@ pub(crate) struct NewSatellite {
     enabled: bool,
     token_file: Option<PathBuf>,
     cert_fingerprint: Option<String>,
+    /// Positive full-join marker. Registration writes it; a missing marker
+    /// on an older entry grants no share.
+    link: Option<UplinkLink>,
 }
 
 impl NewSatellite {
@@ -50,6 +53,9 @@ impl NewSatellite {
             enabled,
             token_file: token_file.map(registry_token_file).transpose()?,
             cert_fingerprint: cert_fingerprint.map(registry_fingerprint).transpose()?,
+            // A satellite this hub registers is a full join. Mail-only and
+            // share-only tickets do not call this constructor.
+            link: Some(UplinkLink::Full),
         })
     }
 }
@@ -158,4 +164,5 @@ fn fill_table(table: &mut Table, new: &NewSatellite) {
         .map(|path| path.display().to_string());
     toml_registry::set_or_remove(table, "token-file", token_file);
     toml_registry::set_or_remove(table, "cert-fingerprint", new.cert_fingerprint.as_ref());
+    toml_registry::set_or_remove(table, "link", new.link.map(|link| link.as_str().to_owned()));
 }

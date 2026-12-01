@@ -118,6 +118,10 @@ fn words(standing: &Standing, machine: &str, remote: bool) -> (&'static str, Str
             format!("It ended this session's {n} terminals. Restore starts them again."),
         ),
         Standing::Opening => ("Opening terminal…", String::new()),
+        Standing::OpeningStalled => (
+            "Terminal hasn’t opened",
+            "Refresh the connection or choose a terminal to open.".to_owned(),
+        ),
     }
 }
 
@@ -229,6 +233,7 @@ fn remedy(standing: &Standing, updates: bool) -> Option<Act> {
             Act::new("Try again", "placeholder-install", Desk::install_phux)
         }
         Standing::NoSessions => Act::new("New session", "placeholder-session", Desk::new_session),
+        Standing::OpeningStalled => choose_terminal(),
         Standing::NoTerminals => {
             Act::new("New terminal", "placeholder-terminal", Desk::new_terminal)
         }
@@ -244,6 +249,22 @@ fn remedy(standing: &Standing, updates: bool) -> Option<Act> {
 
 const fn retry() -> Act {
     Act::new("Retry", "placeholder-retry", Desk::reconnect)
+}
+
+const fn choose_terminal() -> Act {
+    Act::new(
+        "Choose terminal…",
+        "placeholder-choose-terminal",
+        Desk::choose_terminal,
+    )
+}
+
+const fn refresh_streams() -> Act {
+    Act::new(
+        "Refresh connection",
+        "placeholder-refresh",
+        Desk::refresh_terminal_streams,
+    )
 }
 
 /// A placeholder's title: a failure leads with its mark and reads in the
@@ -295,6 +316,7 @@ pub fn placeholder(desk: &Desk, p: &Tokens) -> El {
         .then(|| phone::pair_again("placeholder-pair"))
         .into_iter()
         .chain(remedy(&standing, updates))
+        .chain((standing == Standing::OpeningStalled).then(refresh_streams))
         .chain(desk.can_review_raw_relaunch().then(|| {
             Act::new("Review raw recipe…", "placeholder-review-raw", Desk::review_raw_relaunch).secondary()
         }))
@@ -352,14 +374,34 @@ pub fn placeholder(desk: &Desk, p: &Tokens) -> El {
 
 /// A phone's pane whose first frame has not arrived: the stage's calm
 /// opening state, never drawn over terminal text.
-pub fn opening(p: &Tokens) -> El {
+pub fn opening(stalled: bool, phone: bool, p: &Tokens) -> El {
+    if !phone && !stalled {
+        return text("Opening…")
+            .font(p.ty.caption)
+            .color(p.roles.text.dim.paint());
+    }
+    let standing = if stalled {
+        Standing::OpeningStalled
+    } else {
+        Standing::Opening
+    };
+    let (title, detail) = words(&standing, "", false);
+    if !phone {
+        return col()
+            .center()
+            .gap(p.space.s2)
+            .child(text(title).font(p.ty.label))
+            .child(choose_terminal().button(p))
+            .child(refresh_streams().secondary().button(p));
+    }
     let said = phone::Said {
-        standing: &Standing::Opening,
-        title: "Opening terminal…".to_owned(),
-        detail: String::new(),
+        standing: &standing,
+        title: title.to_owned(),
+        detail,
         failed: false,
     };
-    phone::stage(&said, &[], None, p)
+    let actions = [choose_terminal(), refresh_streams().secondary()];
+    phone::stage(&said, if stalled { &actions } else { &[] }, None, p)
 }
 
 /// Over panes that have stopped updating: what happened, and a way to act.

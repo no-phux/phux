@@ -20,7 +20,7 @@ pub use request::{
 };
 pub use scope::{
     MAX_SHARE_NAME_BYTES, MAX_SHARE_PREFIX_BYTES, ShareAccess, ShareError, ShareGrammarError,
-    ShareName, ShareScope,
+    ShareName, SharePath, ShareScope,
 };
 
 /// Encode a request. These records serialize.

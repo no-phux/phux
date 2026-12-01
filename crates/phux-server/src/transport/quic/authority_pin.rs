@@ -85,6 +85,7 @@ async fn dial(
 ) -> Result<(), DialError> {
     let plan = QuicDial {
         addr,
+        alternates: Vec::new(),
         server_name: "localhost".to_owned(),
         token: None,
         trust,
