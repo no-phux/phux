@@ -2843,7 +2843,7 @@
         "write-rate-bytes": 33554432,
         "write-rate-window-secs": 10
       },
-      "description": "`[share]`: named folders this hub serves (`[[share.entries]]`).\n`enabled` defaults to on. Off, the share channel refuses and lists\nnothing. An empty `entries` list exposes nothing. `joined` is the\naccess a full join receives; `exclude` drops named machines from\nthat implicit grant. A v0.174.0 `[[share]]` array still loads, with\nan empty `path` on each entry, and `phux config check` warns."
+      "description": "`[share]`: named folders this hub serves (`[[share.entries]]`).\n`enabled` defaults to on. Off, the share channel refuses and lists\nnothing. An empty `entries` list exposes nothing. `joined` is the\naccess a full join receives; `exclude` drops named machines from\nthat implicit grant."
     },
     "sidebar": {
       "allOf": [
