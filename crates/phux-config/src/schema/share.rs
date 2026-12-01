@@ -238,25 +238,34 @@ static LEGACY_SHARE_WARNED: std::sync::atomic::AtomicBool =
 
 /// Serializes the once-flag with tests that reset it. `std::sync::Mutex` is
 /// not re-entrant, so the holder skips a second lock on this thread.
+/// Production does not take this lock: a tracing subscriber that re-enters
+/// config load would deadlock.
+#[cfg(test)]
 static LEGACY_SHARE_WARN_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+#[cfg(test)]
 std::thread_local! {
     static LEGACY_SHARE_WARN_HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+#[cfg(test)]
 fn legacy_share_warn_lock() -> std::sync::MutexGuard<'static, ()> {
     LEGACY_SHARE_WARN_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// One warning for the process.
+/// One warning for the process. The test build holds the mutex above; the
+/// library build is only the atomic swap.
 fn warn_legacy_share_once() {
-    let held = LEGACY_SHARE_WARN_HELD.with(std::cell::Cell::get);
-    let _guard = if held {
-        None
-    } else {
-        Some(legacy_share_warn_lock())
+    #[cfg(test)]
+    let _guard = {
+        let held = LEGACY_SHARE_WARN_HELD.with(std::cell::Cell::get);
+        if held {
+            None
+        } else {
+            Some(legacy_share_warn_lock())
+        }
     };
     if LEGACY_SHARE_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
         return;
