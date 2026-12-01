@@ -110,6 +110,7 @@ async fn enroll_target(
     let request = Request { ticket, csr };
     let dial = EnrollDial {
         addr: plan.addr,
+        alternates: plan.alternates.clone(),
         server_name: plan.server_name.clone(),
         trust: plan.trust.clone(),
         inner: plan.inner.clone(),

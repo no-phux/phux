@@ -11,7 +11,6 @@
 //!
 //! [`COORD_ALPN`]: phux_protocol::policy::COORD_ALPN
 
-use std::net::{IpAddr, SocketAddr};
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -111,16 +110,12 @@ impl HubLink {
     }
 
     async fn connect(&self) -> Result<(quinn::Endpoint, quinn::Connection), String> {
-        let addr = match self.host.parse::<IpAddr>() {
-            Ok(ip) => SocketAddr::new(ip, self.port),
-            Err(_) => tokio::net::lookup_host((self.host.as_str(), self.port))
-                .await
-                .map_err(|err| format!("resolve {}: {err}", self.hub))?
-                .next()
-                .ok_or_else(|| format!("resolve {}: no addresses", self.hub))?,
-        };
+        let resolved = phux_dial::addrs::lookup(&self.host, self.port)
+            .await
+            .map_err(|err| format!("resolve {}: {err}", self.hub))?;
         let dial = QuicDial {
-            addr,
+            addr: resolved.addr,
+            alternates: resolved.alternates,
             server_name: self.server_name.clone(),
             token: None,
             trust: CertTrust::Authority {

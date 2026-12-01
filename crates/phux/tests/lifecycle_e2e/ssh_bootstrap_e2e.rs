@@ -213,6 +213,7 @@ fn bootstrap_prints_one_line_that_is_enough_to_dial() {
         .expect("runtime");
     let dial = Dial::Quic(QuicDial {
         addr: SocketAddr::from(([127, 0, 0, 1], port)),
+        alternates: Vec::new(),
         server_name: "localhost".to_owned(),
         token: Some(unhex(token)),
         trust: CertTrust::Pinned(fingerprint.to_owned()),

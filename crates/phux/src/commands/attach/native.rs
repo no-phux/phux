@@ -35,22 +35,22 @@ fn split_host_port(target: &str) -> Result<(&str, u16), String> {
     Ok((host, port))
 }
 
-/// Resolve a `--quic` `HOST:PORT` to its first address plus the default TLS
-/// server name. Resolution precedes the trust decision, which keys on the
-/// resolved address.
+/// Resolve a `--quic` `HOST:PORT` to all of its addresses plus the default
+/// TLS server name. Resolution precedes the trust decision, which keys on
+/// the first resolved address.
 fn resolve_quic_target(
     rt: &tokio::runtime::Runtime,
     target: &str,
-) -> Result<(std::net::SocketAddr, String), DialRefusal> {
+) -> Result<(phux_dial::addrs::Resolved, String), DialRefusal> {
     let (host, port) = split_host_port(target).map_err(DialRefusal::Malformed)?;
     let bare_host = host.trim_matches(['[', ']']);
     let host_is_ip_literal = bare_host.parse::<std::net::IpAddr>().is_ok();
 
     let resolved = rt
         .block_on(tokio::net::lookup_host((bare_host, port)))
-        .map(|mut addrs| addrs.next());
+        .map(phux_dial::addrs::Resolved::from_addrs);
     let detail = match resolved {
-        Ok(Some(addr)) => {
+        Ok(Some(addrs)) => {
             // The TLS server name defaults to the dialed hostname when one
             // was given (conventional SNI); an IP-literal target keeps the
             // historical `localhost` default, matching the server's
@@ -60,7 +60,7 @@ fn resolve_quic_target(
             } else {
                 bare_host.to_owned()
             };
-            return Ok((addr, server_name));
+            return Ok((addrs, server_name));
         }
         Ok(None) => "name resolution returned no addresses".to_owned(),
         Err(err) => format!("name resolution failed: {err}"),
@@ -226,7 +226,8 @@ pub(crate) fn plan_quic_dial(
     mut credentials: RemoteCredentials,
     server_name: Option<String>,
 ) -> Result<DialPlan, DialRefusal> {
-    let (addr, default_server_name) = resolve_quic_target(rt, target)?;
+    let (addrs, default_server_name) = resolve_quic_target(rt, target)?;
+    let addr = addrs.addr;
     if credentials.authority.route.is_none() {
         credentials.authority.route = server_name;
     }
@@ -248,7 +249,8 @@ pub(crate) fn plan_quic_dial(
         route,
         identity,
     )
-    .map_err(|error| credentials.refusal(target, false, &error))?;
+    .map_err(|error| credentials.refusal(target, false, &error))?
+    .with_alternates(addrs.alternates);
     Ok(DialPlan {
         dial: Dial::Quic(dial),
         loopback: addr.ip().is_loopback(),

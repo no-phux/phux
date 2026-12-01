@@ -179,6 +179,7 @@ async fn until_unreachable(hub: &mut UnixStream, first_request_id: u32) {
 fn hub_dial(quic: SocketAddr, ca: &str, identity: TlsClientIdentity) -> QuicDial {
     QuicDial {
         addr: quic,
+        alternates: Vec::new(),
         server_name: "127.0.0.1".to_owned(),
         token: None,
         trust: CertTrust::Authority { ca: ca.to_owned() },

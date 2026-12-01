@@ -151,6 +151,7 @@ async fn read_frame(recv: &mut quinn::RecvStream) -> Result<FrameKind, String> {
 async fn dial(opened: &Opened, token: &[u8]) -> Result<Session, String> {
     let dial = QuicDial {
         addr: SocketAddr::from(([127, 0, 0, 1], opened.port)),
+        alternates: Vec::new(),
         server_name: "localhost".to_owned(),
         token: Some(token.to_vec()),
         trust: CertTrust::Pinned(opened.fingerprint.clone()),

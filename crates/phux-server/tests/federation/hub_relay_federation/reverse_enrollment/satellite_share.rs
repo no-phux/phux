@@ -57,6 +57,7 @@ async fn dial(
 ) -> Result<(quinn::Endpoint, quinn::Connection), DialError> {
     let plan = QuicDial {
         addr: quic,
+        alternates: Vec::new(),
         server_name: "127.0.0.1".to_owned(),
         token: None,
         trust: CertTrust::Authority { ca: ca.to_owned() },
