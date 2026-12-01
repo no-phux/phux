@@ -1,3 +1,3 @@
-**Phux Rune 0.1.71**: 1 change since 0.1.70.
+**Phux Rune 0.1.72**: 1 change since 0.1.71.
 
-- Keep phone actions readable at large text (#3150)
+- Config-driven sidebar views and first-class labs (#3153)
