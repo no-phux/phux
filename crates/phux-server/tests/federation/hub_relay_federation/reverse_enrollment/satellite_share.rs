@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use super::super::*;
 use super::{PairedHub, code, hub_paths, mint, private_dir};
 
-fn notes() -> ShareConfigEntry {
+pub(super) fn notes() -> ShareConfigEntry {
     ShareConfigEntry {
         name: "notes".to_owned(),
         joined: JoinedAccess::Rw,
@@ -26,7 +26,7 @@ fn notes() -> ShareConfigEntry {
     }
 }
 
-fn full_marker() -> SatelliteConfigEntry {
+pub(super) fn full_marker() -> SatelliteConfigEntry {
     SatelliteConfigEntry {
         link: Some(UplinkLink::Full),
         ..super::inbound_entry("sat")
@@ -43,13 +43,17 @@ fn share_ticket(dir: &std::path::Path) -> tickets::MintedTicket {
     .expect("share ticket")
 }
 
-fn share_code(hub: &PairedHub, dir: &std::path::Path, ticket: &tickets::MintedTicket) -> JoinCode {
+pub(super) fn share_code(
+    hub: &PairedHub,
+    dir: &std::path::Path,
+    ticket: &tickets::MintedTicket,
+) -> JoinCode {
     let mut join_code = code(hub, dir, ticket);
     join_code.link = UplinkLink::ShareOnly;
     join_code
 }
 
-async fn dial(
+pub(super) async fn dial(
     quic: SocketAddr,
     ca: &str,
     entry: &phux_config::UplinkConfigEntry,
@@ -70,7 +74,7 @@ async fn dial(
     phux_dial::quic::connect_with_alpn(&plan, alpn).await
 }
 
-async fn call(conn: &quinn::Connection, request: Value) -> Value {
+pub(super) async fn call(conn: &quinn::Connection, request: Value) -> Value {
     let line = request.to_string();
     let (mut send, mut recv) = conn.open_bi().await.expect("open a share stream");
     send.write_all(line.as_bytes()).await.unwrap();
@@ -82,7 +86,7 @@ async fn call(conn: &quinn::Connection, request: Value) -> Value {
     serde_json::from_slice(&reply).expect("a JSON reply")
 }
 
-async fn auth_failed(
+pub(super) async fn auth_failed(
     quic: SocketAddr,
     ca: &str,
     entry: &phux_config::UplinkConfigEntry,
