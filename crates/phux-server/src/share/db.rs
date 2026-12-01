@@ -66,6 +66,32 @@ pub(super) struct Row {
     pub rev: u64,
 }
 
+pub(super) struct Identity {
+    pub rev: u64,
+    pub sha256: String,
+    pub size: u64,
+    pub mtime_ns: i64,
+    pub ino: u64,
+}
+
+pub(super) fn identity(conn: &Connection, path: &str) -> Result<Option<Identity>, String> {
+    conn.query_row(
+        "SELECT rev, sha256, size, mtime_ns, ino FROM files WHERE path = ?1",
+        [path],
+        |row| {
+            Ok(Identity {
+                rev: u64::try_from(row.get::<_, i64>(0)?).unwrap_or(0),
+                sha256: row.get(1)?,
+                size: u64::try_from(row.get::<_, i64>(2)?).unwrap_or(0),
+                mtime_ns: row.get(3)?,
+                ino: u64::try_from(row.get::<_, i64>(4)?).unwrap_or(0),
+            })
+        },
+    )
+    .optional()
+    .map_err(|error| error.to_string())
+}
+
 pub(super) fn file(conn: &Connection, path: &str) -> Result<Option<Row>, String> {
     conn.query_row("SELECT rev FROM files WHERE path = ?1", [path], |row| {
         let rev: i64 = row.get(0)?;

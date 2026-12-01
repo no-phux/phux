@@ -5,7 +5,7 @@ use std::io::Read;
 use std::os::fd::AsFd;
 use std::path::Path;
 
-use phux_beneath::{NodeKind, stat_name, walk, write_file};
+use phux_beneath::{NodeKind, read_at, stat_fd, stat_name, walk, write_file};
 use phux_protocol::share::path::SharePath;
 use phux_protocol::share::{
     MAX_SHARE_DATA, MAX_SHARE_FILE, MAX_SHARE_LIST, ShareAnswer, ShareCode, ShareEntry,
@@ -20,6 +20,19 @@ use super::db;
 mod cas;
 use super::grep;
 use super::journal;
+
+#[cfg(test)]
+pub(super) fn full_reads() -> u64 {
+    FULL_READS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+fn note_full_read() {
+    FULL_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(test)]
+static FULL_READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[cfg(test)]
 pub(super) fn opens_for(database: &Path) -> usize {
@@ -224,6 +237,11 @@ impl ShareStore {
         if meta.len() > MAX_SHARE_FILE {
             return db::error(ShareCode::TooLarge);
         }
+        if let Some(answer) = self.read_known(&file, path.as_str(), offset, max) {
+            return answer;
+        }
+        #[cfg(test)]
+        note_full_read();
         let mut all = Vec::new();
         let mut file = file;
         if file.read_to_end(&mut all).is_err() {
@@ -241,6 +259,28 @@ impl ShareStore {
             offset,
             data,
         }
+    }
+
+    /// A slice of a file whose stored stamp still matches. `None` when the
+    /// file has to be hashed.
+    fn read_known(&self, file: &File, path: &str, offset: u64, max: usize) -> Option<ShareAnswer> {
+        let stat = stat_fd(file.as_fd()).ok()?;
+        let row = db::identity(&self.db, path).ok().flatten()?;
+        let mtime_ns = stat
+            .mtime
+            .saturating_mul(1_000_000_000)
+            .saturating_add(stat.mtime_nsec);
+        if row.size != stat.size || row.mtime_ns != mtime_ns || row.ino != stat.ino {
+            return None;
+        }
+        let data = read_window(file, offset, max, stat.size).ok()?;
+        Some(ShareAnswer::Read {
+            rev: row.rev,
+            sha256: row.sha256,
+            size: stat.size,
+            offset,
+            data,
+        })
     }
 
     fn write(&mut self, chunk: &WriteChunk<'_>) -> ShareAnswer {
@@ -445,6 +485,23 @@ fn valid_upload_id(id: &str) -> bool {
 
 pub(super) fn share_path(path: &str) -> Result<SharePath, ShareCode> {
     SharePath::parse(path).map_err(|_| ShareCode::InvalidPath)
+}
+
+fn read_window(file: &File, offset: u64, max: usize, size: u64) -> Result<Vec<u8>, ()> {
+    let start = offset.min(size);
+    let len = usize::try_from(size - start).unwrap_or(usize::MAX).min(max);
+    let mut buf = vec![0u8; len];
+    let mut filled = 0usize;
+    while filled < len {
+        let at = start + u64::try_from(filled).unwrap_or(u64::MAX);
+        match read_at(file.as_fd(), at, &mut buf[filled..]) {
+            Ok(0) => return Err(()),
+            Ok(n) => filled += n,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(()),
+        }
+    }
+    Ok(buf)
 }
 
 fn open_file(root: &std::os::fd::OwnedFd, path: &SharePath) -> Result<File, ShareCode> {
