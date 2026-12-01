@@ -121,6 +121,8 @@ pub(super) async fn dispatch_local(
         Command::Share { name, request } => {
             let (actor, scopes, enabled, entries) = state.with(|server| {
                 let credential = server.clients().authenticated_credential(client_id);
+                // Admission already limits this command to an owner. The empty
+                // actor is the local owner without a credential, not a socket ID.
                 let actor = credential
                     .map(|credential| credential.id.clone())
                     .unwrap_or_default();

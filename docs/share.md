@@ -97,15 +97,19 @@ replaced.
 
 One request carries at most 64 KiB. A file is at most 8 MiB. A write with
 `end: false` stages bytes and does not publish them. The next write
-continues at `offset`. `end` defaults to true.
+continues at `offset`. All chunks of a multipart write must carry the same
+`upload_id`; the CLI generates a fresh one per upload. Stages are separate
+for each caller, share, and path. An offset-zero write with `end: true`
+(the default) needs no upload ID.
 
 Each published file has a revision. The share has one sequence number in
 `<state>/share/<name>.db`, increased on each publish and each removal.
 The database tables are `files` (path, revision, sha256, size, mtime,
 inode), `meta` (the sequence), `changes` (the journal below), plus
-`staging` for a write that has not been published and `idem` for an
-idempotency key. A repeated write with the same `--idempotency-key`
-returns the first answer and does not append another journal row.
+`staged_uploads` and `write_receipts`. A repeated write with the same
+`--idempotency-key` by the same caller to the same share and path returns
+the first published answer without appending another journal row. The
+idempotency key is independent of the upload ID.
 
 There is no compare-and-swap in this version. The error `stale_revision`
 is reserved and is not returned yet.

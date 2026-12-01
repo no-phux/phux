@@ -157,6 +157,14 @@ The body is JSON, at most 1 MiB. Operations are `read`, `write`, `ls`, and
 `stale_revision` is reserved and is not returned yet. Unknown fields on a
 request are refused.
 
+For multipart writes, send a fresh random UUID encoded as 32 lowercase
+hex digits in `upload_id` on every chunk. `end: false` stages bytes; a
+nonzero `offset` must match that upload's staged length for the same
+caller, share, and path. The server refuses unidentified multipart chunks.
+A one-shot write (`offset: 0`, `end: true`) can omit `upload_id`. This is
+independent of the optional `idempotency_key`, which replays a published
+answer within the same caller, share, and path.
+
 ## Host checklist
 
 `HOST_CHECKLIST` answers the `checklist` document of the host's

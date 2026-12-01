@@ -150,6 +150,7 @@ pub(super) struct FileNote<'a> {
     pub ctime_ns: i64,
     pub ino: u64,
     pub actor: &'a str,
+    pub upload_id: Option<&'a str>,
 }
 
 /// Who is reading the feed.
@@ -264,7 +265,14 @@ pub(super) fn published(
             ino: note.ino,
         },
     )?;
-    db::clear_staged(&tx, note.path)?;
+    if let Some(id) = note.upload_id {
+        db::Upload {
+            actor: note.actor,
+            path: note.path,
+            id,
+        }
+        .clear(&tx)?;
+    }
     let seq = append(&tx, note.path, op, rev, note.sha256, note.size, note.actor)?;
     retain_count(&tx)?;
     tx.commit().map_err(|error| error.to_string())?;
@@ -286,7 +294,6 @@ pub(super) fn removed(
     let tx = immediate(conn)?;
     let previous = tracked_one(&tx, path)?;
     db::delete_file(&tx, path)?;
-    db::clear_staged(&tx, path)?;
     let (rev, sha256, size) =
         previous.map_or((0, String::new(), 0), |row| (row.rev, row.sha256, row.size));
     let seq = append(&tx, path, ShareChangeOp::Rm, rev, &sha256, size, actor)?;

@@ -63,11 +63,15 @@ mod tests {
             path: "notes/today".to_owned(),
             if_absent: true,
             idempotency_key: Some("k".to_owned()),
+            upload_id: None,
             offset: 0,
             data: vec![1, 2, 3],
             end: true,
         };
-        let back = decode_request(&encode_request(&request)).expect("round trip");
+        let bytes = encode_request(&request);
+        let value: serde_json::Value = serde_json::from_slice(&bytes).expect("write JSON");
+        assert!(value.get("upload_id").is_none());
+        let back = decode_request(&bytes).expect("round trip");
         assert_eq!(back, request);
         let answer = ShareAnswer::Error {
             code: ShareCode::NotFound,

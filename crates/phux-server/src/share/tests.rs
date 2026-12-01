@@ -1,3 +1,5 @@
+mod uploads;
+
 use super::*;
 use phux_protocol::share::{ShareChangeOp, ShareRequest};
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
@@ -63,6 +65,7 @@ fn a_write_then_a_staged_chunk_keeps_the_old_bytes() {
                 path: "note".to_owned(),
                 if_absent: false,
                 idempotency_key: None,
+                upload_id: (!end).then(|| "4a8ca9499da140a8900219469c5f2fa1".to_owned()),
                 offset: 0,
                 data: data.to_vec(),
                 end,
@@ -116,6 +119,7 @@ fn write_req(path: &str, data: &[u8]) -> ShareRequest {
         path: path.to_owned(),
         if_absent: false,
         idempotency_key: None,
+        upload_id: None,
         offset: 0,
         data: data.to_vec(),
         end: true,
@@ -448,6 +452,7 @@ fn a_hub_with_no_entries_exposes_nothing_and_writes_nothing() {
             path: "note".to_owned(),
             if_absent: false,
             idempotency_key: None,
+            upload_id: None,
             offset: 0,
             data: b"x".to_vec(),
             end: true,

@@ -53,6 +53,16 @@ pub(super) struct ShareStore {
     lens: journal::FeedLens,
 }
 
+struct WriteChunk<'a> {
+    path: &'a str,
+    if_absent: bool,
+    key: Option<&'a str>,
+    upload_id: Option<&'a str>,
+    offset: u64,
+    data: &'a [u8],
+    end: bool,
+}
+
 impl ShareStore {
     pub(super) fn open(root: &Path, database: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
@@ -95,17 +105,19 @@ impl ShareStore {
                 path,
                 if_absent,
                 idempotency_key,
+                upload_id,
                 offset,
                 data,
                 end,
-            } => self.write(
-                &path,
+            } => self.write(WriteChunk {
+                path: &path,
                 if_absent,
-                idempotency_key.as_deref(),
+                key: idempotency_key.as_deref(),
+                upload_id: upload_id.as_deref(),
                 offset,
-                &data,
+                data: &data,
                 end,
-            ),
+            }),
             ShareRequest::Ls { prefix } => self.ls(&prefix),
             ShareRequest::Rm { path } => self.remove(&path),
             ShareRequest::Changes { after, limit, .. } => self
@@ -164,31 +176,52 @@ impl ShareStore {
         }
     }
 
-    fn write(
-        &mut self,
-        path: &str,
-        if_absent: bool,
-        key: Option<&str>,
-        offset: u64,
-        data: &[u8],
-        end: bool,
-    ) -> ShareAnswer {
+    fn write(&mut self, chunk: WriteChunk<'_>) -> ShareAnswer {
+        let WriteChunk {
+            path,
+            if_absent,
+            key,
+            upload_id,
+            offset,
+            data,
+            end,
+        } = chunk;
         let Ok(path) = share_path(path) else {
             return db::error(ShareCode::InvalidPath);
         };
         if data.len() > MAX_SHARE_DATA {
             return db::error(ShareCode::TooLarge);
         }
-        if let Some(key) = key
-            && let Ok(Some(answer)) = db::idempotent(&self.db, key)
-        {
-            return answer;
+        let actor = &self.actor;
+        let path_text = path.as_str();
+        let upload = match upload_id {
+            Some(id) if valid_upload_id(id) => Some(db::Upload {
+                actor,
+                path: path_text,
+                id,
+            }),
+            None if offset == 0 && end => None,
+            _ => return db::error(ShareCode::Forbidden),
+        };
+        if let Some(key) = key {
+            match db::idempotent(&self.db, actor, path_text, key) {
+                Ok(Some(answer)) => {
+                    if let Some(upload) = &upload {
+                        let _ = upload.clear(&self.db);
+                    }
+                    return answer;
+                }
+                Ok(None) => {}
+                Err(_) => return db::error(ShareCode::Forbidden),
+            }
         }
-        let prior = db::staged(&self.db, path.as_str()).ok().flatten();
         let (mut bytes, staged_absent) = if offset == 0 {
             (Vec::new(), if_absent)
         } else {
-            match prior {
+            match upload
+                .as_ref()
+                .and_then(|upload| upload.staged(&self.db).ok().flatten())
+            {
                 Some((bytes, absent)) if bytes.len() as u64 == offset => (bytes, absent),
                 _ => return db::error(ShareCode::Forbidden),
             }
@@ -199,7 +232,10 @@ impl ShareStore {
         bytes.extend_from_slice(data);
         let absent = staged_absent || if_absent;
         if !end {
-            if db::save_staged(&self.db, path.as_str(), &bytes, absent).is_err() {
+            if !upload
+                .as_ref()
+                .is_some_and(|upload| upload.save(&self.db, &bytes, absent).is_ok())
+            {
                 return db::error(ShareCode::Forbidden);
             }
             let seq = db::seq(&self.db).unwrap_or(0);
@@ -214,12 +250,13 @@ impl ShareStore {
         let written = match write_file(self.root.as_fd(), path.as_rel(), &bytes, absent) {
             Ok(written) => written,
             Err(error) => {
-                let _ = db::clear_staged(&self.db, path.as_str());
+                if let Some(upload) = &upload {
+                    let _ = upload.clear(&self.db);
+                }
                 return db::error(map_write(error.kind()));
             }
         };
         let sha256 = hex::encode(Sha256::digest(&bytes));
-        let actor = self.actor.clone();
         let (mtime_ns, ctime_ns) = super::scan::stamp(self.root.as_fd(), path.as_rel());
         let share_key = self.key.clone();
         let Ok((rev, seq)) = journal::published(
@@ -233,7 +270,8 @@ impl ShareStore {
                 mtime_ns,
                 ctime_ns,
                 ino: written.ino,
-                actor: &actor,
+                actor,
+                upload_id,
             },
         ) else {
             return db::error(ShareCode::Forbidden);
@@ -246,7 +284,7 @@ impl ShareStore {
             staged: false,
         };
         if let Some(key) = key {
-            let _ = db::remember(&self.db, key, &answer);
+            let _ = db::remember(&self.db, actor, path_text, key, &answer);
         }
         answer
     }
@@ -324,6 +362,13 @@ impl ShareStore {
             seq,
         }
     }
+}
+
+fn valid_upload_id(id: &str) -> bool {
+    id.len() == 32
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'a'..=b'f'))
 }
 
 fn share_path(path: &str) -> Result<SharePath, ShareCode> {

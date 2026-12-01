@@ -42,6 +42,10 @@ pub enum ShareRequest {
         /// When set, a repeat of the same key returns the first answer.
         #[serde(default)]
         idempotency_key: Option<String>,
+        /// Per-upload random UUID, encoded as 32 lower-case hex digits.
+        /// Required on every multipart chunk, and independent of the retry key.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        upload_id: Option<String>,
         /// Where `data` sits in the file. Zero starts the file over.
         #[serde(default)]
         offset: u64,
