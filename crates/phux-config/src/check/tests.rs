@@ -338,15 +338,39 @@ fn share_entries_are_checked_for_grammar_uniqueness_and_exclude() {
         "{:?}",
         paths(&clean)
     );
+
+    for name in ["notes/docs", "/notes", "notes/"] {
+        let slash = run(&format!(
+            "[[share.entries]]\nname = \"{name}\"\npath = \"/tmp/a\"\n"
+        ));
+        assert!(
+            paths(&slash).contains(&"share.entries[0].name"),
+            "{name}: {:?}",
+            paths(&slash)
+        );
+        assert_eq!(slash.findings[0].severity, Severity::Error);
+    }
 }
 
 #[test]
-fn an_old_share_array_says_to_use_share_entries() {
-    let report = run("[[share]]\nname = \"notes\"\njoined = \"rw\"\n");
+fn a_legacy_share_array_warns_and_still_loads() {
+    let report = run("[[share]]\nname = \"notes\"\njoined = \"ro\"\nexclude = [\"sandbox\"]\n");
+    assert!(report.is_ok(), "a warning is not an error: {report:?}");
     assert_eq!(paths(&report), vec!["share"], "{:?}", report.findings);
-    let message = &report.findings[0].message;
+    let finding = &report.findings[0];
+    assert_eq!(finding.severity, Severity::Warning);
     assert!(
-        message.contains("`[[share]]` is now `[[share.entries]]`") && message.contains("`path`"),
-        "{message}"
+        finding.message.contains("deprecated")
+            && finding.message.contains("[[share.entries]]")
+            && finding.message.contains("path"),
+        "{}",
+        finding.message
     );
+}
+
+#[test]
+fn a_garbage_share_value_is_an_error() {
+    let report = run("share = 1\n");
+    assert!(!report.is_ok(), "{report:?}");
+    assert_eq!(report.findings[0].severity, Severity::Error, "{report:?}");
 }

@@ -666,6 +666,45 @@
       "description": "`[labs]`: lab id to on or off. An absent id is the lab's default.",
       "type": "object"
     },
+    "LegacyShareEntry": {
+      "additionalProperties": false,
+      "description": "One `[[share]]` entry from v0.174.0. It has no `path`.",
+      "properties": {
+        "exclude": {
+          "default": [],
+          "description": "Satellite names that do not receive the implicit grant on this folder.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "exclude-append": {
+          "default": [],
+          "description": "Satellite names that do not receive the implicit grant on this folder.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "joined": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/JoinedAccess"
+            }
+          ],
+          "default": "rw",
+          "description": "Access a full join receives on this folder. Default `rw`."
+        },
+        "name": {
+          "description": "Share folder name.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
     "Level": {
       "description": "A level the list nests by, outermost first.",
       "oneOf": [
@@ -2773,9 +2812,17 @@
       "type": "array"
     },
     "share": {
-      "allOf": [
+      "anyOf": [
         {
           "$ref": "#/definitions/ShareCfg"
+        },
+        {
+          "deprecated": true,
+          "description": "`[[share]]` is deprecated: move entries to `[[share.entries]]` and add `path`",
+          "items": {
+            "$ref": "#/definitions/LegacyShareEntry"
+          },
+          "type": "array"
         }
       ],
       "default": {
@@ -2796,7 +2843,7 @@
         "write-rate-bytes": 33554432,
         "write-rate-window-secs": 10
       },
-      "description": "`[share]`: named folders this hub serves (`[[share.entries]]`).\n`enabled` defaults to on. Off, the share channel refuses and lists\nnothing. An empty `entries` list exposes nothing. `joined` is the\naccess a full join receives; `exclude` drops named machines from\nthat implicit grant."
+      "description": "`[share]`: named folders this hub serves (`[[share.entries]]`).\n`enabled` defaults to on. Off, the share channel refuses and lists\nnothing. An empty `entries` list exposes nothing. `joined` is the\naccess a full join receives; `exclude` drops named machines from\nthat implicit grant. A v0.174.0 `[[share]]` array still loads, with\nan empty `path` on each entry, and `phux config check` warns."
     },
     "sidebar": {
       "allOf": [

@@ -19,6 +19,9 @@ fn implicit_grant_follows_joined_and_exclude_and_ignores_a_missing_marker() {
         folder("notes", JoinedAccess::Ro, &[]),
         folder("my-notes", JoinedAccess::Rw, &[]),
         folder("My_Notes", JoinedAccess::Rw, &[]),
+        folder("notes/docs", JoinedAccess::Rw, &[]),
+        folder("/notes", JoinedAccess::Rw, &[]),
+        folder("notes/", JoinedAccess::Rw, &[]),
         folder("album", JoinedAccess::Ro, &["sandbox"]),
         folder("secret", JoinedAccess::None, &[]),
         folder("Bad", JoinedAccess::Rw, &[]),
@@ -44,10 +47,12 @@ fn implicit_grant_follows_joined_and_exclude_and_ignores_a_missing_marker() {
             },
         ]
     );
-    assert!(
-        grants.iter().all(|grant| grant.share != "My_Notes"),
-        "a name outside the grant grammar is not an implicit grant"
-    );
+    for rejected in ["My_Notes", "notes/docs", "/notes", "notes/"] {
+        assert!(
+            grants.iter().all(|grant| grant.share != rejected),
+            "{rejected} is not an implicit grant"
+        );
+    }
     assert!(
         implicit_grants("sandbox", &folders)
             .iter()

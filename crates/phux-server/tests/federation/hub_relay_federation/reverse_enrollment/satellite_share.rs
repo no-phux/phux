@@ -347,7 +347,26 @@ fn a_disabled_share_refuses_the_channel() {
         let joined = join(&join_code, &d.join("sat-state"))
             .await
             .expect("a share credential still enrolls");
-        auth_failed(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN).await;
+        // The revocation watch sleeps a full second before it looks. A close
+        // inside this budget is the admit refusal, not that watch.
+        let started = std::time::Instant::now();
+        let budget = std::time::Duration::from_millis(500);
+        let refused = match dial(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN).await {
+            Err(err) => err,
+            Ok((_endpoint, conn)) => {
+                let remaining = budget.saturating_sub(started.elapsed());
+                let closed = tokio::time::timeout(remaining, conn.closed())
+                    .await
+                    .expect("admit refuses the share channel before the revocation watch");
+                phux_dial::quic::close_error(&closed)
+            }
+        };
+        assert!(matches!(refused, DialError::AuthRefused(_)), "{refused:?}");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "closed after {:?}; the revocation watch sleeps one second, so this is not admit",
+            started.elapsed()
+        );
         hub.stop().await;
     });
 }

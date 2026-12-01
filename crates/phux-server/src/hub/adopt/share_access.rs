@@ -64,7 +64,7 @@ pub(super) fn folder_configured(view: &ShareView, name: &str) -> bool {
 }
 
 pub(super) fn valid_share_name(name: &str) -> bool {
-    ShareScope::from_target(ShareAccess::Read, name).is_ok()
+    phux_protocol::share::ShareName::parse(name).is_ok()
 }
 
 pub(super) fn allows(grants: &[Effective], share: &str, path: &str, write: bool) -> bool {

@@ -39,7 +39,7 @@ pub mod uplink;
 pub mod vocab;
 pub mod widget;
 
-pub use check::{CheckReport, Fault, Finding};
+pub use check::{CheckReport, Fault, Finding, Severity};
 pub use connector::ConnectorConfigEntry;
 pub use mirror::MirrorConfigEntry;
 /// Kept at its old path; the guard itself lives in `phux_config_core::guard`.

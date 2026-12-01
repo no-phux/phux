@@ -40,3 +40,9 @@ A `[share]` table lists the folders. `enabled` defaults to on;
 for every machine whose satellite entry says `link = "full"`, unless
 `joined` or `exclude` says otherwise. That is not owner access. A share
 key implies nothing else.
+
+`[[share]]` is deprecated in favour of `[share]` plus `[[share.entries]]`
+with a required `path`. A v0.174.0 file still loads: each old entry keeps
+`joined` and `exclude`, gets an empty `path`, and `phux config check`
+warns. Rune 0.1.71 through 0.1.74 refuse settings edits once a config has
+a `[share]` table, so update Rune after this release.

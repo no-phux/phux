@@ -48,7 +48,10 @@ pub struct Config {
     /// `enabled` defaults to on. Off, the share channel refuses and lists
     /// nothing. An empty `entries` list exposes nothing. `joined` is the
     /// access a full join receives; `exclude` drops named machines from
-    /// that implicit grant.
+    /// that implicit grant. A v0.174.0 `[[share]]` array still loads, with
+    /// an empty `path` on each entry, and `phux config check` warns.
+    #[serde(default, deserialize_with = "share::deserialize_share")]
+    #[schemars(schema_with = "share::share_config_schema")]
     pub share: ShareCfg,
     /// Displays and windows the server keeps mirrored (`[[mirrors]]`).
     pub mirrors: Vec<MirrorConfigEntry>,

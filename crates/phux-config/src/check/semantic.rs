@@ -332,20 +332,20 @@ fn hook_findings(
             let entry_path = format!("{table_path}[{index}]");
             let source = array_entry_source(provenance, &table_path, index);
             for key in vocab::unknown_hook_when_keys(context_keys, &entry.when) {
-                findings.push(Finding {
-                    path: crate::layer::child_path(&format!("{entry_path}.when"), key),
-                    fault: Fault::UnknownName,
-                    message: unknown_when_key_message(event, key, context_keys),
-                    source: source.clone(),
-                });
+                findings.push(Finding::error(
+                    crate::layer::child_path(&format!("{entry_path}.when"), key),
+                    Fault::UnknownName,
+                    unknown_when_key_message(event, key, context_keys),
+                    source.clone(),
+                ));
             }
             if let Some(name) = vocab::dead_hook_action(&entry.action) {
-                findings.push(Finding {
-                    path: format!("{entry_path}.action"),
-                    fault: Fault::DeadAction,
-                    message: dead_hook_action_message(name),
+                findings.push(Finding::error(
+                    format!("{entry_path}.action"),
+                    Fault::DeadAction,
+                    dead_hook_action_message(name),
                     source,
-                });
+                ));
             }
         }
     }
@@ -400,12 +400,12 @@ fn status_widget_findings(
                     (Fault::BadValue, invalid.to_string())
                 }
             };
-            findings.push(Finding {
-                path: format!("{table_path}[{index}]"),
+            findings.push(Finding::error(
+                format!("{table_path}[{index}]"),
                 fault,
                 message,
-                source: array_entry_source(provenance, &table_path, index),
-            });
+                array_entry_source(provenance, &table_path, index),
+            ));
         }
     }
 }

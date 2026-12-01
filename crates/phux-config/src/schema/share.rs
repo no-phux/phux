@@ -1,3 +1,8 @@
+#![allow(
+    clippy::redundant_pub_crate,
+    reason = "private module; pub(crate) keeps unreachable_pub quiet"
+)]
+
 //! `[share]`: named folders the server serves to its owner.
 //!
 //! On by default. `enabled = false` refuses the share channel. Each
@@ -9,7 +14,11 @@
 
 use serde::{Deserialize, Serialize};
 
-use phux_protocol::share::{ShareAccess, ShareScope};
+use phux_protocol::share::ShareName;
+
+/// What `phux config check` and the server log say about a v0.174.0 `[[share]]`.
+pub(crate) const LEGACY_SHARE_WARNING: &str =
+    "`[[share]]` is deprecated: move entries to `[[share.entries]]` and add `path`";
 
 /// One gibibyte. The shipped file quota, and the protocol ceiling.
 pub const DEFAULT_SHARE_FILE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -155,12 +164,105 @@ pub struct ShareEntry {
     pub exclude: Vec<String>,
 }
 
-/// Whether `name` is a share-grant name: 1 to 64 bytes of `a-z`, `0-9`, and `-`.
+/// One `[[share]]` entry from v0.174.0. It has no `path`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LegacyShareEntry {
+    /// Share folder name.
+    pub name: String,
+    /// Access a full join receives on this folder. Default `rw`.
+    #[serde(default)]
+    pub joined: JoinedAccess,
+    /// Satellite names that do not receive the implicit grant on this folder.
+    #[serde(default)]
+    pub exclude: Vec<String>,
+}
+
+impl LegacyShareEntry {
+    fn into_entry(self) -> ShareEntry {
+        ShareEntry {
+            name: self.name,
+            path: String::new(),
+            joined: self.joined,
+            exclude: self.exclude,
+        }
+    }
+}
+
+/// Whether `name` is a share name: 1 to 64 bytes of `a-z`, `0-9`, and `-`.
 ///
-/// The same rule as `ShareScope::from_target` in `phux-protocol`.
+/// [`ShareName::parse`], not a grant target: `notes/docs` is a prefix, not a name.
 #[must_use]
 pub fn valid_share_name(name: &str) -> bool {
-    ShareScope::from_target(ShareAccess::Read, name).is_ok()
+    ShareName::parse(name).is_ok()
+}
+
+/// Read `[share]` or a v0.174.0 `[[share]]` array.
+///
+/// A table reports its own error. An array becomes [`ShareCfg`] with
+/// `enabled` on and an empty `path` on every entry. Anything else errors.
+pub(super) fn deserialize_share<'de, D>(deserializer: D) -> Result<ShareCfg, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = toml::Value::deserialize(deserializer).map_err(serde::de::Error::custom)?;
+    match value {
+        toml::Value::Table(table) => ShareCfg::deserialize(toml::Value::Table(table))
+            .map_err(|err| serde::de::Error::custom(first_line(&err.to_string()))),
+        toml::Value::Array(items) => legacy_share(items).map_err(serde::de::Error::custom),
+        other => Err(serde::de::Error::custom(format!(
+            "invalid type: {}, expected a [share] table or a [[share]] array",
+            value_kind(&other)
+        ))),
+    }
+}
+
+fn legacy_share(items: Vec<toml::Value>) -> Result<ShareCfg, String> {
+    let entries = Vec::<LegacyShareEntry>::deserialize(toml::Value::Array(items))
+        .map_err(|err| first_line(&err.to_string()))?;
+    tracing::warn!("{LEGACY_SHARE_WARNING}");
+    Ok(ShareCfg {
+        enabled: true,
+        entries: entries
+            .into_iter()
+            .map(LegacyShareEntry::into_entry)
+            .collect(),
+        ..ShareCfg::default()
+    })
+}
+
+fn first_line(message: &str) -> String {
+    message.lines().next().unwrap_or(message).to_owned()
+}
+
+const fn value_kind(value: &toml::Value) -> &'static str {
+    match value {
+        toml::Value::String(_) => "string",
+        toml::Value::Integer(_) => "integer",
+        toml::Value::Float(_) => "float",
+        toml::Value::Boolean(_) => "boolean",
+        toml::Value::Datetime(_) => "datetime",
+        toml::Value::Array(_) => "array",
+        toml::Value::Table(_) => "table",
+    }
+}
+
+/// JSON Schema for `share`: the table, or the deprecated v0.174.0 array.
+pub(super) fn share_config_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let table = generator.subschema_for::<ShareCfg>();
+    let mut legacy = generator.subschema_for::<Vec<LegacyShareEntry>>();
+    if let Some(object) = legacy.as_object_mut() {
+        object.insert("deprecated".to_owned(), serde_json::Value::Bool(true));
+        object.insert(
+            "description".to_owned(),
+            serde_json::Value::String(LEGACY_SHARE_WARNING.to_owned()),
+        );
+    }
+    let value = serde_json::json!({
+        "description": "A `[share]` table, or the deprecated v0.174.0 `[[share]]` array.",
+        "anyOf": [table, legacy],
+    });
+    schemars::Schema::try_from(value).unwrap_or(table)
 }
 
 #[cfg(test)]
@@ -179,8 +281,44 @@ mod tests {
         assert!(!valid_share_name("My_Notes"));
         assert!(!valid_share_name("Notes"));
         assert!(!valid_share_name("my_notes"));
+        assert!(!valid_share_name("notes/docs"));
+        assert!(!valid_share_name("/notes"));
+        assert!(!valid_share_name("notes/"));
         assert!(!valid_share_name(""));
         assert!(!valid_share_name(&"a".repeat(65)));
+    }
+
+    #[test]
+    fn a_v0_174_share_array_loads_with_an_empty_path() {
+        let text = "[[share]]\nname = \"notes\"\njoined = \"ro\"\nexclude = [\"sandbox\"]\n";
+        let share = crate::parse_str(text, std::path::Path::new("config.toml"))
+            .expect("a v0.174.0 [[share]] still loads")
+            .share;
+        assert!(share.enabled);
+        assert_eq!(share.entries.len(), 1);
+        let entry = &share.entries[0];
+        assert_eq!(entry.name, "notes");
+        assert!(
+            entry.path.is_empty(),
+            "path is empty until the file is migrated"
+        );
+        assert_eq!(entry.joined, JoinedAccess::Ro);
+        assert_eq!(entry.exclude, ["sandbox"]);
+    }
+
+    #[test]
+    fn a_garbage_share_value_is_still_an_error() {
+        for text in [
+            "share = 1\n",
+            "share = \"notes\"\n",
+            "[[share]]\nname = \"notes\"\nroot = \"/tmp\"\n",
+            "[[share]]\nname = \"notes\"\n\n[[share]]\njoined = \"ro\"\n",
+        ] {
+            assert!(
+                crate::parse_str(text, std::path::Path::new("config.toml")).is_err(),
+                "{text}"
+            );
+        }
     }
 
     #[test]
