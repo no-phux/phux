@@ -44,6 +44,11 @@ impl WorkloadRegistry {
         if !is_canonical_credential_id(id) {
             return Err(WorkloadError::InvalidCredentialId);
         }
+        if phux_protocol::share::ShareScope::parse(scope).is_ok() {
+            return Err(WorkloadError::Malformed(
+                "a terminal credential never carries a share grant".to_owned(),
+            ));
+        }
         let grant = ScopeGrant::parse(scope)
             .map_err(|reason| WorkloadError::InvalidScope { index: 1, reason })?;
         secure_file::with_lock(path, |held| {
@@ -54,14 +59,17 @@ impl WorkloadRegistry {
                 .find(|credential| credential.id == id)
                 .ok_or_else(|| WorkloadError::NotFound(id.to_owned()))?;
             if !credential.is_active_at(Timestamp::now().as_second())
-                || credential.satellite.is_some()
+                || !matches!(
+                    credential.kind(),
+                    crate::workload::CredentialKind::Terminal { .. }
+                )
             {
                 return Err(WorkloadError::Malformed(
-                    "only an active device or workload credential takes a scope; a satellite's holds none".to_owned(),
+                    "only an active terminal credential takes a scope; a share grant and a satellite hold none".to_owned(),
                 ));
             }
             let same = |text: &String| ScopeGrant::parse(text).is_ok_and(|have| have == grant);
-            let mut scopes = credential.scopes.clone();
+            let mut scopes = credential.scopes().to_vec();
             if add {
                 if !scopes.iter().any(same) {
                     scopes.push(grant.to_string());
@@ -74,13 +82,13 @@ impl WorkloadRegistry {
                     ));
                 }
             }
-            let updated = scopes != credential.scopes;
+            let updated = scopes != credential.scopes();
             if updated {
                 parse_ceiling(&scopes)?;
                 // A legacy record infers its principal from its ceiling: pin it
                 // before the ceiling changes.
                 credential.recorded_for = Some(credential.enrolled_for());
-                credential.scopes.clone_from(&scopes);
+                credential.replace_terminal_ceiling(scopes.clone())?;
                 registry.commit(path, held)?;
             }
             Ok(ScopeChange {

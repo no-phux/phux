@@ -311,9 +311,18 @@ impl Theme {
     /// colour, reverse video carries the strip.
     #[must_use]
     pub fn alarm(&self) -> Style {
+        self.chip(self.error)
+    }
+
+    /// Bold `surface` ink on a `tone` fill: a badge that reads by its fill
+    /// (the rail's needs-you count, the alarm strip). Every status tone
+    /// clears 4.5:1 against the surface, and contrast is symmetric. Without
+    /// colour, reverse video carries the fill.
+    #[must_use]
+    pub fn chip(&self, tone: Color) -> Style {
         let style = Style::default()
             .fg(self.surface)
-            .bg(self.error)
+            .bg(tone)
             .add_modifier(Modifier::BOLD);
         if self.term.is_mono() {
             style.add_modifier(Modifier::REVERSED)

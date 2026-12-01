@@ -162,11 +162,10 @@ fn state(rt: &mut Runtime<Desk>, state: &str) {
         }
         "hosts" => {
             press(rt, "host-build-mini");
-            assert!(
-                rt.state
-                    .machines
-                    .expanded
-                    .contains(&Some("build-mini".to_owned()))
+            assert_eq!(
+                rt.state.views.fold("host:build-mini"),
+                Some(false),
+                "pressing a folded machine opens its group"
             );
             rt.update(|_, tx| tx.scroll_to_instant("sidebar-scroll", 0.0, 10_000.0));
         }

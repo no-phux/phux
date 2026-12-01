@@ -44,6 +44,8 @@ relay = ["provision", "quictun/relay"]
 testing = ["quictun/testing"]
 
 [dev-dependencies]
+# `test-util`: paused time for the Happy Eyeballs attempt-delay tests.
+tokio = { workspace = true, features = ["test-util"] }
 # Provisioning tests write real cert/key pairs to a scratch directory.
 tempfile.workspace = true
 # The CA-pinning tests issue their own chains.

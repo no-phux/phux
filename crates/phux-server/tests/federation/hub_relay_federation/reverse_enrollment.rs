@@ -14,6 +14,7 @@ use super::mixed_window::spawn_cat;
 use super::*;
 
 mod satellite_mail;
+mod satellite_share;
 
 /// A hub in `paired` mode with a loopback QUIC listener and one
 /// `inbound://` satellite named `sat`; its workload authority lives in `dir`.
@@ -53,6 +54,25 @@ impl PairedHub {
         port: u16,
         work_store: Option<Box<phux_work::Client>>,
     ) -> Self {
+        Self::boot_sharing(
+            dir,
+            port,
+            work_store,
+            vec![inbound_entry("sat")],
+            Vec::new(),
+        )
+        .await
+    }
+
+    /// [`Self::boot_with`] with an explicit satellite list and share folders.
+    /// A satellite without `link = "full"` has no share marker.
+    pub(super) async fn boot_sharing(
+        dir: &std::path::Path,
+        port: u16,
+        work_store: Option<Box<phux_work::Client>>,
+        satellites: Vec<SatelliteConfigEntry>,
+        shares: Vec<phux_config::ShareConfigEntry>,
+    ) -> Self {
         let paths = hub_paths(dir);
         let (cert, key) = (dir.join("hub-cert.pem"), dir.join("hub-key.pem"));
         phux_server::transport::tls::ensure_server_identity(&cert, &key, &[], &paths)
@@ -84,7 +104,8 @@ impl PairedHub {
         let (shutdown, task) = run_runtime(
             terminal_server(cfg)
                 .listen_quic(addr)
-                .hub(vec![inbound_entry("sat")]),
+                .hub(satellites)
+                .shares(shares),
         );
         let quic = bound_listener_addr(&socket, RemoteListenerTransport::Quic).await;
         Self {
@@ -134,6 +155,7 @@ pub(super) fn code(
         ca,
         name: "sat".to_owned(),
         ticket: ticket.secret_hex.clone(),
+        link: phux_config::UplinkLink::Full,
     }
 }
 
@@ -157,6 +179,7 @@ async fn until_unreachable(hub: &mut UnixStream, first_request_id: u32) {
 fn hub_dial(quic: SocketAddr, ca: &str, identity: TlsClientIdentity) -> QuicDial {
     QuicDial {
         addr: quic,
+        alternates: Vec::new(),
         server_name: "127.0.0.1".to_owned(),
         token: None,
         trust: CertTrust::Authority { ca: ca.to_owned() },
@@ -194,8 +217,8 @@ fn a_listenerless_satellite_enrolls_dials_out_and_is_adopted() {
         let record = registry
             .lookup_satellite(&joined.credential)
             .expect("the hub recorded a satellite credential");
-        assert_eq!(record.satellite.as_deref(), Some("sat"));
-        assert!(record.scopes.is_empty(), "a satellite carries no ceiling");
+        assert_eq!(record.satellite(), Some("sat"));
+        assert!(record.scopes().is_empty(), "a satellite carries no ceiling");
         assert!(
             registry.lookup(&joined.credential).is_none(),
             "a satellite credential is never a terminal credential"

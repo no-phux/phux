@@ -84,6 +84,7 @@ Machines:
   workload      Manage the mTLS workload authority
   cp            Copy one file between hosts
   download      Download a file from a server or one of its satellites
+  share         Mint and revoke folder-scoped share grants
   forward       Forward ports or your ssh-agent to or from the server
 
 Maintain:
@@ -2899,8 +2900,8 @@ List, turn on, or turn off labs: the feature flags all of phux reads
 A lab is a feature that is off (or decided for you) until it is ready. Choices
 live under `[labs]` in config.toml, which the server, the terminal UI and Rune
 all read, so one choice reaches every part that acts on the lab (its scope).
-`developer` turns developer mode on or off: clients show their Labs section only
-in developer mode.
+Every client lists Labs. `developer` turns developer mode, observability for
+working on phux, on or off.
 
 Examples:
 phux config labs list
@@ -2910,8 +2911,8 @@ phux config labs developer on
 Usage: phux config labs <SUBCOMMAND>
 
 Commands:
-  developer  Turn developer mode on or off: whether clients show their Labs
-             section
+  developer  Turn developer mode on or off: observability such as Rune's
+             performance overlay
   list       Every lab with its state and scope, and whether developer mode is
              on
   set        Turn a lab on or off, or back to its default
@@ -2927,7 +2928,7 @@ Global flags:
 ## `phux config labs developer`
 
 ```text
-Turn developer mode on or off: whether clients show their Labs section
+Turn developer mode on or off: observability such as Rune's performance overlay
 
 Usage: phux config labs developer [--json] <STATE>
 
@@ -4055,7 +4056,7 @@ dial the hub. The server keeps that connection up, redialing after any drop, and
 needs no listener of its own: the hub reaches this machine's terminals through
 it.
 
-Usage: phux host join [--mail-only] [--json] <CODE>
+Usage: phux host join [FLAGS] <CODE>
 
 Arguments:
   <CODE>  The `phux://satellite?...` code from the hub, or `-` to read it from
@@ -4065,6 +4066,9 @@ Flags:
       --mail-only      For mail and claims only: `phux mail` and `phux claim`
                        here use the hub's store, and the server never dials the
                        hub, so the hub reaches no terminal here.
+      --share-only     For the share channel only: record `link = "share-only"`
+                       and do not dial the hub, so the hub reaches no terminal
+                       here.
       --json           Emit stable, versioned JSON on stdout instead of the
                        human view. On failure, stdout stays empty and stderr
                        carries one JSON error object.
@@ -4350,6 +4354,17 @@ Flags:
                               entry, so this hub never reaches the machine's
                               terminals. Pair with `phux host join --mail-only`
                               there.
+      --share-only            For the share channel only: `NAME` is `SHARE` or
+                              `SHARE/prefix`. The hub registers no `inbound://`
+                              entry and enrolls a share credential, never a
+                              satellite one. Pair with `phux host join
+                              --share-only` there.
+      --access <ro|rw>        `ro` or `rw` for `--share-only`. Default `rw`.
+      --ttl <TTL>             Lifetime of a `--share-only` grant: `Nh`, `Nm`,
+                              `Ns`, or seconds. Default 1h, at most 12h. Named
+                              machines pass `--no-expiry` instead.
+      --no-expiry             A named `--share-only` machine lasts until
+                              revoked. Refused for any other ticket.
       --json                  Emit stable, versioned JSON on stdout instead of
                               the human view. On failure, stdout stays empty and
                               stderr carries one JSON error object.
@@ -7702,6 +7717,156 @@ Flags:
 
 Global flags:
       --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share`
+
+```text
+Mint and revoke folder-scoped share grants
+
+A share grant names one share folder and, optionally, a prefix inside it. It is
+not a terminal credential and not a satellite: nothing here can open a terminal
+or a PTY. Grants expire within 12 hours. These write the workload registry
+directly and never contact a server.
+
+Usage: phux share [--json] <SUBCOMMAND>
+
+Commands:
+  grant   Mint a folder-scoped share grant
+  grants  List share grants
+  pull    Copy files from a share onto this machine
+  push    Copy files from this machine onto a share
+  revoke  Revoke a share grant
+  help    Print this message or the help of the given subcommand(s)
+
+Flags:
+      --json           Emit the result as JSON on stdout.
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+```
+
+## `phux share grant`
+
+```text
+Mint a folder-scoped share grant
+
+NAME is the share folder (1 to 64 of a-z, 0-9, and '-'). An optional /prefix is
+a relative path inside it. The grant is a share credential, not a terminal scope
+and not a satellite. It expires: the default is 1h and the longest is 12h.
+`--no-expiry` is refused. Without `--ticket`, a certificate or CSR is read the
+same way as `phux workload add-key`. `--ticket` prints a single-use enrollment
+secret instead of reading a key.
+
+Usage: phux share grant <FLAGS> <NAME[/PREFIX]>
+
+Arguments:
+  <NAME[/PREFIX]>  `NAME` or `NAME/prefix`.
+
+Flags:
+      --access <ACCESS>  `ro` or `rw`.
+                         [possible values: ro, rw]
+      --ttl <DURATION>   Lifetime. `Nh`, `Nm`, `Ns`, or a number of seconds.
+                         Omitted, the grant lasts
+                         [`DEFAULT_SHARE_TTL_SECONDS`](phux_server::workload::DEFAULT_SHARE_TTL_SECONDS).
+                         The maximum is 12h.
+      --no-expiry        Refused. A share grant always expires.
+      --ticket           Print a single-use enrollment ticket instead of reading
+                         a key.
+      --file <PATH>      Read the certificate or CSR from this file instead of
+                         stdin.
+      --cert-out <PATH>  New file to write the certificate issued for a CSR to.
+      --cert-stdout      Print the certificate chain issued for a CSR on stdout.
+  -h, --help             Print help
+
+Global flags:
+      --socket <PATH>    Server socket to dial (default: `$PHUX_SOCKET`)
+      --json             Emit the result as JSON on stdout.
+```
+
+## `phux share grants`
+
+```text
+List share grants
+
+Usage: phux share grants
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share pull`
+
+```text
+Copy files from a share onto this machine
+
+Every name is checked with
+[`SharePath::parse`](phux_protocol::share::SharePath::parse) before it is placed
+under DEST. The folder store is not in this build, so an authorized copy returns
+`not_yet_available` (S04).
+
+Usage: phux share pull <NAME[/PREFIX]> <DEST>
+
+Arguments:
+  <NAME[/PREFIX]>  `NAME` or `NAME/prefix`.
+  <DEST>           Directory to write into.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share push`
+
+```text
+Copy files from this machine onto a share
+
+A stale revision writes a conflict copy beside the file. The folder store is not
+in this build, so the transfer returns `not_yet_available` (S04) and does not
+pretend the push landed.
+
+Usage: phux share push <SOURCE> <NAME[/PREFIX]>
+
+Arguments:
+  <SOURCE>         Local file or directory.
+  <NAME[/PREFIX]>  `NAME` or `NAME/prefix`.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share revoke`
+
+```text
+Revoke a share grant
+
+Refuses a terminal or satellite credential; those stay on `phux workload
+revoke`. A `t-...` id withdraws an unspent share ticket.
+
+Usage: phux share revoke <CREDENTIAL_ID>
+
+Arguments:
+  <CREDENTIAL_ID>  `sha256:...` from `phux share grants`, or an unspent share
+                   ticket.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
 ```
 
 ## `phux signal`

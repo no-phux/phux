@@ -380,6 +380,11 @@ fn with_config_reload(
     // rings the doorbell, which starts the new uplink without a restart.
     let server = server
         .uplinks(uplinks)
+        .share_config(|| {
+            config_loader::load()
+                .map(|config| (config.share, config.satellites))
+                .map_err(|err| err.to_string())
+        })
         .uplink_reload(phux_server::uplink::UplinkSource::new(|| {
             config_loader::load()
                 .map(|config| config.uplink)

@@ -262,7 +262,7 @@ fn an_exited_pane_wears_failed_or_ended() {
         ..label("build")
     };
     let failed = with_exit(2).badge(&th).expect("badge");
-    assert_eq!((failed.glyph, failed.color), ("✕", th.agent_failed));
+    assert_eq!((failed.glyph, failed.color), ("×", th.agent_failed));
     assert!(failed.emphatic);
     let ended = with_exit(0).badge(&th).expect("badge");
     assert_eq!(ended.glyph, "–");

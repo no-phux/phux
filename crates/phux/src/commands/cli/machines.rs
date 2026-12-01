@@ -1,6 +1,6 @@
 //! The `Machines` verbs that pair, enroll, and reach other machines.
 
-use crate::commands::{RemoteOpt, host, pair::PairAction, workload};
+use crate::commands::{RemoteOpt, host, pair::PairAction, share::ShareAction, workload};
 use usage::Args;
 
 /// Copy one file from one host to another host's upload sandbox.
@@ -327,6 +327,22 @@ pub(crate) struct PairArgs {
 pub(crate) struct WorkloadArgs {
     #[usage(subcommand)]
     pub(crate) action: workload::WorkloadAction,
+
+    /// Emit the result as JSON on stdout.
+    #[usage(long, global)]
+    pub(crate) json: bool,
+}
+
+/// Mint and revoke folder-scoped share grants
+///
+/// A share grant names one share folder and, optionally, a prefix inside
+/// it. It is not a terminal credential and not a satellite: nothing here
+/// can open a terminal or a PTY. Grants expire within 12 hours. These
+/// write the workload registry directly and never contact a server.
+#[derive(Debug, Args)]
+pub(crate) struct ShareArgs {
+    #[usage(subcommand)]
+    pub(crate) action: ShareAction,
 
     /// Emit the result as JSON on stdout.
     #[usage(long, global)]

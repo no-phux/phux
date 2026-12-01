@@ -359,13 +359,28 @@
       },
       "type": "object"
     },
+    "Density": {
+      "description": "How tightly rows draw.",
+      "oneOf": [
+        {
+          "const": "comfortable",
+          "description": "Rows with their detail line.",
+          "type": "string"
+        },
+        {
+          "const": "compact",
+          "description": "One line a row, tighter spacing.",
+          "type": "string"
+        }
+      ]
+    },
     "DeveloperCfg": {
       "additionalProperties": false,
       "description": "`[developer]`: settings for people working on phux or on top of it.",
       "properties": {
         "mode": {
           "default": false,
-          "description": "Developer mode: every client shows its Labs section. Off hides the\nswitches; labs already set keep their effect.",
+          "description": "Developer mode: observability for working on phux, such as Rune's\nperformance overlay. Labs never depend on it.",
           "type": "boolean"
         }
       },
@@ -472,6 +487,21 @@
       ],
       "type": "object"
     },
+    "HostScope": {
+      "description": "Which machines' work a view lists.",
+      "oneOf": [
+        {
+          "const": "here",
+          "description": "The machine this window is on, and a hub's satellites.",
+          "type": "string"
+        },
+        {
+          "const": "all",
+          "description": "Every machine this client knows: other machines list their sessions\nonce their group is open, or always when the view has no host level.",
+          "type": "string"
+        }
+      ]
+    },
     "IconConfigEntry": {
       "additionalProperties": false,
       "description": "One `[[icons]]` entry. Every matcher it names must match.",
@@ -499,6 +529,26 @@
         "icon"
       ],
       "type": "object"
+    },
+    "JoinedAccess": {
+      "description": "How a full-joined machine may use one configured share.\n\nThe wire values are `rw`, `ro`, and `none`. The default is read-write.",
+      "oneOf": [
+        {
+          "const": "rw",
+          "description": "Read and write the folder.",
+          "type": "string"
+        },
+        {
+          "const": "ro",
+          "description": "Read the folder.",
+          "type": "string"
+        },
+        {
+          "const": "none",
+          "description": "The folder is not part of the implicit full-join grant.",
+          "type": "string"
+        }
+      ]
     },
     "KeepAwake": {
       "description": "When the server keeps the machine from idle-sleeping\n(`defaults.keep-awake`).",
@@ -584,12 +634,67 @@
       },
       "type": "object"
     },
+    "Kind": {
+      "description": "A row kind a view may keep.",
+      "oneOf": [
+        {
+          "const": "terminal",
+          "description": "A terminal, or a tab of them.",
+          "type": "string"
+        },
+        {
+          "const": "document",
+          "description": "A document: Markdown, a diff, a web page.",
+          "type": "string"
+        },
+        {
+          "const": "tree",
+          "description": "An accessibility tree mirror.",
+          "type": "string"
+        },
+        {
+          "const": "surface",
+          "description": "A pixel surface mirror.",
+          "type": "string"
+        }
+      ]
+    },
     "LabsCfg": {
       "additionalProperties": {
         "type": "boolean"
       },
       "description": "`[labs]`: lab id to on or off. An absent id is the lab's default.",
       "type": "object"
+    },
+    "Level": {
+      "description": "A level the list nests by, outermost first.",
+      "oneOf": [
+        {
+          "const": "host",
+          "description": "The machine a session runs on.",
+          "type": "string"
+        },
+        {
+          "const": "project",
+          "description": "The project a session works in (a repository, or `phux project link`).\nA project with one session stays ungrouped.",
+          "type": "string"
+        },
+        {
+          "const": "session",
+          "description": "The phux session.",
+          "type": "string"
+        },
+        {
+          "const": "state",
+          "description": "What the work is doing: needs you, working, done, idle.",
+          "type": "string"
+        },
+        {
+          "const": "kind",
+          "description": "What a row is: terminal, document, accessibility tree, pixel surface.",
+          "type": "string"
+        }
+      ]
     },
     "LimitsCfg": {
       "additionalProperties": false,
@@ -826,6 +931,31 @@
         {
           "const": "osc99",
           "description": "`OSC 99` desktop notifications (kitty).",
+          "type": "string"
+        }
+      ]
+    },
+    "Order": {
+      "description": "The order sessions and groups follow.",
+      "oneOf": [
+        {
+          "const": "arranged",
+          "description": "The arranged order: what dragging writes, shared by every client.",
+          "type": "string"
+        },
+        {
+          "const": "recent",
+          "description": "Most recently used first.",
+          "type": "string"
+        },
+        {
+          "const": "name",
+          "description": "By name.",
+          "type": "string"
+        },
+        {
+          "const": "attention",
+          "description": "What needs you first, then the arranged order.",
           "type": "string"
         }
       ]
@@ -1508,6 +1638,17 @@
           "description": "Transport endpoint URI for the satellite server.",
           "type": "string"
         },
+        "link": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/UplinkLink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Positive full-join marker. Only `Some(Full)` grants implicit share\naccess. Absent, unreadable, or any other link means no share: a\nmail-only satellite is not registered here at all."
+        },
         "name": {
           "description": "Hub-local satellite name, used in `ResourceId::Satellite.host`.",
           "type": "string"
@@ -1544,6 +1685,63 @@
         "color"
       ],
       "type": "object"
+    },
+    "ShareConfigEntry": {
+      "additionalProperties": false,
+      "description": "One configured share folder.",
+      "properties": {
+        "exclude": {
+          "description": "Satellite names that do not receive the implicit grant on this folder.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "exclude-append": {
+          "description": "Satellite names that do not receive the implicit grant on this folder.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "joined": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/JoinedAccess"
+            }
+          ],
+          "default": "rw",
+          "description": "Access a full join receives on this folder. Default `rw`."
+        },
+        "name": {
+          "description": "Share folder name: 1 to 64 bytes of `a-z`, `0-9`, and `-`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Show": {
+      "description": "Which rows a view keeps.",
+      "oneOf": [
+        {
+          "const": "all",
+          "description": "Every row.",
+          "type": "string"
+        },
+        {
+          "const": "active",
+          "description": "Rows that are working or need you, and sessions holding one.",
+          "type": "string"
+        },
+        {
+          "const": "attention",
+          "description": "Rows that need you (blocked, asking, a finished agent unseen).",
+          "type": "string"
+        }
+      ]
     },
     "SidebarCfg": {
       "additionalProperties": false,
@@ -1608,6 +1806,21 @@
           "default": false,
           "description": "List sessions most recently used first instead of in the arranged\norder.",
           "type": "boolean"
+        },
+        "view": {
+          "default": null,
+          "description": "The view the sidebar opens with: a built-in (`sessions`,\n`projects`, `machines`, `attention`, `flat`) or a `[sidebar.views]`\nname. `sessions` when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "views": {
+          "additionalProperties": {
+            "$ref": "#/definitions/ViewSpec"
+          },
+          "description": "`[sidebar.views.<name>]`: how a view nests, filters, orders, folds\nand draws the list ([`phux_config_core::views::ViewSpec`]). One\nnamed after a built-in replaces it.",
+          "type": "object"
         },
         "width": {
           "default": 20,
@@ -1791,9 +2004,13 @@
           "description": "The hub's QUIC listener as `HOST:PORT`.",
           "type": "string"
         },
-        "mail-only": {
-          "description": "Joined for mail and claims only (`phux host join --mail-only`): the\nserver never dials this hub, so the hub reaches no terminal here.",
-          "type": "boolean"
+        "link": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/UplinkLink"
+            }
+          ],
+          "description": "`full` dials the hub. `mail-only` and `share-only` do not, so the hub\nreaches no terminal here. Absent means `full`."
         },
         "name": {
           "description": "The satellite name the hub enrolled this server as: its\n`ResourceId::Satellite.host` on the hub.",
@@ -1814,6 +2031,147 @@
         "client-cert",
         "client-key"
       ],
+      "type": "object"
+    },
+    "UplinkLink": {
+      "description": "How this server is linked to a hub (`phux host join`).\n\nOnly [`UplinkLink::Full`] is dialed. Mail-only and share-only entries\nnever dial `phux-satellite/1`, so the hub gains no terminal on this machine.",
+      "oneOf": [
+        {
+          "const": "full",
+          "description": "Dial the hub and serve its terminal streams.",
+          "type": "string"
+        },
+        {
+          "const": "mail-only",
+          "description": "Mail and claims only. The server does not dial the hub.",
+          "type": "string"
+        },
+        {
+          "const": "share-only",
+          "description": "The share channel only. The server does not dial the hub.",
+          "type": "string"
+        }
+      ]
+    },
+    "ViewSpec": {
+      "additionalProperties": false,
+      "description": "`[sidebar.views.<name>]`: one way to organize the list. Every key is\noptional; an unset key is the `sessions` view's.",
+      "properties": {
+        "density": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Density"
+            }
+          ],
+          "default": "comfortable",
+          "description": "`\"comfortable\"` (default) or `\"compact\"`."
+        },
+        "detail": {
+          "default": true,
+          "description": "Show each row's detail (its path, command or what it is doing).\nDefault `true`.",
+          "type": "boolean"
+        },
+        "fold": {
+          "default": [
+            "host"
+          ],
+          "description": "Levels whose groups start folded; the group holding what you are\nlooking at starts open, and the machine you are on never folds. A\ngroup you fold or open stays so. Default `[\"host\"]`: other machines\nstart folded.",
+          "items": {
+            "$ref": "#/definitions/Level"
+          },
+          "type": "array"
+        },
+        "fold-append": {
+          "default": [
+            "host"
+          ],
+          "description": "Levels whose groups start folded; the group holding what you are\nlooking at starts open, and the machine you are on never folds. A\ngroup you fold or open stays so. Default `[\"host\"]`: other machines\nstart folded.",
+          "items": {
+            "$ref": "#/definitions/Level"
+          },
+          "type": "array"
+        },
+        "group": {
+          "default": [
+            "host",
+            "project",
+            "session"
+          ],
+          "description": "Levels to nest by, outermost first: `host`, `project`, `session`,\n`state`, `kind`. `[]` lists every row flat. Default\n`[\"host\", \"project\", \"session\"]`.",
+          "items": {
+            "$ref": "#/definitions/Level"
+          },
+          "type": "array"
+        },
+        "group-append": {
+          "default": [
+            "host",
+            "project",
+            "session"
+          ],
+          "description": "Levels to nest by, outermost first: `host`, `project`, `session`,\n`state`, `kind`. `[]` lists every row flat. Default\n`[\"host\", \"project\", \"session\"]`.",
+          "items": {
+            "$ref": "#/definitions/Level"
+          },
+          "type": "array"
+        },
+        "hosts": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/HostScope"
+            }
+          ],
+          "default": "all",
+          "description": "`\"all\"` machines (default) or only `\"here\"`."
+        },
+        "kinds": {
+          "default": [],
+          "description": "Row kinds to keep: `terminal`, `document`, `tree`, `surface`. `[]`\n(default) keeps every kind.",
+          "items": {
+            "$ref": "#/definitions/Kind"
+          },
+          "type": "array"
+        },
+        "kinds-append": {
+          "default": [],
+          "description": "Row kinds to keep: `terminal`, `document`, `tree`, `surface`. `[]`\n(default) keeps every kind.",
+          "items": {
+            "$ref": "#/definitions/Kind"
+          },
+          "type": "array"
+        },
+        "merge-single": {
+          "default": true,
+          "description": "A session with one row draws as that row, its name beside it,\ninstead of a header over one row. Default `true`.",
+          "type": "boolean"
+        },
+        "order": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Order"
+            }
+          ],
+          "default": "arranged",
+          "description": "`\"arranged\"` (default: the dragged order), `\"recent\"`, `\"name\"` or\n`\"attention\"`."
+        },
+        "show": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Show"
+            }
+          ],
+          "default": "all",
+          "description": "`\"all\"` rows (default), `\"active\"` (working or needs you) or\n`\"attention\"` (needs you)."
+        },
+        "title": {
+          "default": null,
+          "description": "The name the view picker and palette show; the table's name when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "VoiceCfg": {
@@ -1997,7 +2355,7 @@
       "default": {
         "mode": false
       },
-      "description": "`[developer]`: developer mode, which shows each client's Labs section."
+      "description": "`[developer]`: developer mode, observability for working on phux."
     },
     "experimental": {
       "allOf": [
@@ -2304,6 +2662,22 @@
       },
       "type": "array"
     },
+    "share": {
+      "default": [],
+      "description": "Share folders this hub serves (`[[share]]`). Empty exposes nothing.\n`joined` is the access a full join receives; `exclude` drops named\nmachines from that implicit grant.",
+      "items": {
+        "$ref": "#/definitions/ShareConfigEntry"
+      },
+      "type": "array"
+    },
+    "share-append": {
+      "default": [],
+      "description": "Share folders this hub serves (`[[share]]`). Empty exposes nothing.\n`joined` is the access a full join receives; `exclude` drops named\nmachines from that implicit grant.",
+      "items": {
+        "$ref": "#/definitions/ShareConfigEntry"
+      },
+      "type": "array"
+    },
     "sidebar": {
       "allOf": [
         {
@@ -2319,6 +2693,7 @@
         "position": "left",
         "rail": true,
         "recent-first": false,
+        "view": null,
         "width": 20
       },
       "description": "Window sidebar (`[sidebar]`)."

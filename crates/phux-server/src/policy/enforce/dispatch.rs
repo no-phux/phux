@@ -146,6 +146,13 @@ pub fn enforce(
     if grant.revocation().is_some() {
         return Err(Denial::REVOKED);
     }
+    // Command::Share on QUIC_ALPN is owner and local only. Remote
+    // principals use SHARE_ALPN. The wire variant is not in this tree;
+    // the predicate is the gate, and it refuses that command when it lands.
+    let owner_or_local = matches!(grant.authority, Authority::Owner);
+    if quic_share_command(request) && !share_command_on_quic(owner_or_local) {
+        return Err(Denial::UNCLASSIFIED);
+    }
     let Authority::Scoped { effective, .. } = &grant.authority else {
         return Ok(());
     };

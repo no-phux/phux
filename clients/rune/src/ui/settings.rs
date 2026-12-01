@@ -183,11 +183,7 @@ fn category_copy(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El
 }
 
 fn categories(desk: &Desk, t: &Tokens) -> El {
-    let last: &[Category] = if desk.developer_mode {
-        &[Category::Developer, Category::Labs, Category::About]
-    } else {
-        &[Category::Developer, Category::About]
-    };
+    let last: &[Category] = &[Category::Labs, Category::Developer, Category::About];
     let groups: [&[Category]; 3] = [
         &[
             Category::Appearance,
@@ -482,7 +478,7 @@ fn desktop(desk: &Desk, t: &Tokens) -> El {
         .gap(s.s1)
         .role("navigation")
         .label("Settings categories")
-        .children(Category::shown(desk.developer_mode).map(|c| category_row(c, desk, t, false)));
+        .children(Category::shown().map(|c| category_row(c, desk, t, false)));
     let panel = col()
         .key("settings")
         .w_full()

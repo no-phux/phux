@@ -2,9 +2,11 @@
 use super::*;
 
 mod accessory;
+mod actions;
 mod canvas;
 mod connections;
 mod dismiss;
+mod find;
 mod header;
 mod inventory;
 mod menu;

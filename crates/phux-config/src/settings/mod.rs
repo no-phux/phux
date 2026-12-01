@@ -103,15 +103,6 @@ impl SettingSection {
             Self::Limits => "limits",
         }
     }
-
-    /// The sections an editor shows: [`Self::ALL`] without
-    /// [`Self::Labs`] unless developer mode is on.
-    pub fn visible(developer_mode: bool) -> impl Iterator<Item = Self> {
-        Self::ALL
-            .iter()
-            .copied()
-            .filter(move |section| developer_mode || *section != Self::Labs)
-    }
 }
 
 /// How a setting's value is shaped, for an editor choosing a control.
@@ -240,21 +231,28 @@ const FROM_PROGRAMS: &[&str] = &["off", "notes"];
 pub const CATALOG: &[SettingSpec] = &join_catalog();
 
 mod catalog_defaults;
+mod catalog_rest;
 mod catalog_ui;
 
-/// The `[defaults]` rows then the rest, joined at compile time.
-const fn join_catalog() -> [SettingSpec; catalog_defaults::ROWS.len() + catalog_ui::ROWS.len()] {
-    let mut rows =
-        [catalog_defaults::ROWS[0]; catalog_defaults::ROWS.len() + catalog_ui::ROWS.len()];
-    let mut i = 0;
-    while i < catalog_defaults::ROWS.len() {
-        rows[i] = catalog_defaults::ROWS[i];
-        i += 1;
-    }
-    let mut j = 0;
-    while j < catalog_ui::ROWS.len() {
-        rows[catalog_defaults::ROWS.len() + j] = catalog_ui::ROWS[j];
-        j += 1;
+/// Rows in the whole catalogue.
+const CATALOG_LEN: usize =
+    catalog_defaults::ROWS.len() + catalog_ui::ROWS.len() + catalog_rest::ROWS.len();
+
+/// The `[defaults]` rows, then the interface's, then the rest, joined at
+/// compile time.
+const fn join_catalog() -> [SettingSpec; CATALOG_LEN] {
+    let mut rows = [catalog_defaults::ROWS[0]; CATALOG_LEN];
+    let parts: [&[SettingSpec]; 3] = [catalog_defaults::ROWS, catalog_ui::ROWS, catalog_rest::ROWS];
+    let mut at = 0;
+    let mut part = 0;
+    while part < parts.len() {
+        let mut i = 0;
+        while i < parts[part].len() {
+            rows[at] = parts[part][i];
+            at += 1;
+            i += 1;
+        }
+        part += 1;
     }
     rows
 }

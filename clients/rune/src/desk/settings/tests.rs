@@ -138,31 +138,28 @@ fn glass_is_saved_like_the_theme() {
     assert_eq!(super::Settings::load(&desk.prefs).glass, 100, "clamped");
 }
 
-/// Developer mode reveals Labs, whose switches set the flags every part of
-/// phux reads; turning it off from Labs goes back to Developer.
+/// Labs is listed for everyone, and its switches set the flags every part
+/// of phux reads; developer mode is a separate switch that leaves Labs be.
 #[test]
-fn developer_mode_reveals_labs_and_a_lab_switch_takes_effect() {
+fn labs_are_listed_without_developer_mode_and_a_lab_switch_takes_effect() {
     let mut desk = Desk::with_preferences(&Resolved::offline("labs"), None, Prefs::memory());
     desk.settings_open = true;
     desk.settings_category(Category::Developer);
     let mut runtime = runtime(desk);
+    assert!(!runtime.state.developer_mode);
     assert!(
-        runtime.find("settings-labs").is_none(),
-        "hidden until asked"
+        runtime.find("settings-labs").is_some(),
+        "listed for everyone"
     );
-    assert!(runtime.accessibility_action("set-developer-mode", Action::Click, None));
-    runtime.frame(1.0 / 60.0);
-    assert!(runtime.state.developer_mode);
-    assert!(runtime.find("settings-labs").is_some());
 
     assert!(runtime.accessibility_action("settings-labs", Action::Click, None));
-    runtime.frame(2.0 / 60.0);
+    runtime.frame(1.0 / 60.0);
     assert_eq!(runtime.state.settings_ui.category, Some(Category::Labs));
     let key = format!("set-lab-{}", phux_config_core::labs::PREDICTIVE_ECHO);
     assert_eq!(find(&runtime.accessibility_json(), &key)["role"], "switch");
     assert_eq!(runtime.state.predictive_echo, None);
     assert!(runtime.accessibility_action(&key, Action::Click, None));
-    runtime.frame(3.0 / 60.0);
+    runtime.frame(2.0 / 60.0);
     assert_eq!(runtime.state.predictive_echo, Some(true), "applies at once");
     assert_eq!(
         runtime
@@ -173,32 +170,24 @@ fn developer_mode_reveals_labs_and_a_lab_switch_takes_effect() {
     );
 
     runtime.update(|d, _| d.toggle_developer_mode());
-    runtime.frame(4.0 / 60.0);
-    assert_eq!(
-        runtime.state.settings_ui.category,
-        Some(Category::Developer)
-    );
-    assert!(runtime.find("settings-labs").is_none());
-    assert_eq!(
-        runtime.state.predictive_echo,
-        Some(true),
-        "hiding Labs keeps what is set"
-    );
+    runtime.frame(3.0 / 60.0);
+    assert!(runtime.state.developer_mode);
+    assert_eq!(runtime.state.settings_ui.category, Some(Category::Labs));
+    assert!(runtime.find("settings-labs").is_some());
 }
 
 #[test]
-fn labs_is_listed_only_in_developer_mode() {
-    assert!(!Category::shown(false).any(|c| c == Category::Labs));
-    let shown: Vec<_> = Category::shown(true).collect();
+fn labs_is_listed_before_developer() {
+    let shown: Vec<_> = Category::shown().collect();
     let at = shown
         .iter()
         .position(|c| *c == Category::Labs)
         .expect("listed");
-    assert_eq!(shown[at - 1], Category::Developer);
+    assert_eq!(shown[at + 1], Category::Developer);
 }
 
 /// A change made elsewhere (the terminal UI, `phux config labs`) is what
-/// Settings shows next; turning developer mode off there closes Labs here.
+/// Settings shows next; turning developer mode off there keeps Labs open.
 #[test]
 fn labs_follow_the_file_as_it_changes() {
     let echo = phux_config_core::labs::PREDICTIVE_ECHO;
@@ -212,6 +201,7 @@ fn labs_follow_the_file_as_it_changes() {
     assert_eq!(desk.labs.get(echo), Some(false));
 
     desk.adopt_labs(false, phux_config_core::LabsCfg::default(), None);
-    assert_eq!(desk.settings_ui.category, Some(Category::Developer));
+    assert_eq!(desk.settings_ui.category, Some(Category::Labs));
+    assert!(!desk.developer_mode);
     assert_eq!(desk.predictive_echo, None);
 }

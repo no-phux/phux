@@ -256,6 +256,7 @@ impl Desk {
             let _ = self.prefs.set("machine", &String::new());
         }
         self.machines.current = None;
+        self.want_glances();
         self.replace_connection(Replacement::Machine);
         self.link.moved = Some(format!("{machine} isn't available, so this is {LOCAL}."));
         self.dial_local();

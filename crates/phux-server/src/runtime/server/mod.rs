@@ -42,6 +42,11 @@ pub struct ServerRuntime {
     connect_override: Option<String>,
     /// Hubs this server dials out to as a satellite (ADR-0182).
     uplinks: Vec<phux_config::UplinkConfigEntry>,
+    /// Share folders served on `SHARE_ALPN`. Empty exposes nothing.
+    shares: Vec<phux_config::ShareConfigEntry>,
+    /// Live reader of `[[share]]` and the full-join marker. `None` uses
+    /// [`Self::shares`] and [`Self::satellites`] as a startup snapshot.
+    share_source: Option<crate::hub::adopt::share::ShareConfigReader>,
     /// Where a config-reload doorbell re-reads `[[uplink]]`.
     uplink_source: Option<crate::uplink::UplinkSource>,
     /// Where the standing-mirror supervisor reads `[[mirrors]]`.
@@ -94,6 +99,8 @@ impl ServerRuntime {
             connectors: Vec::new(),
             connect_override: None,
             uplinks: Vec::new(),
+            shares: Vec::new(),
+            share_source: None,
             uplink_source: None,
             mirror_source: None,
             overlay_detect: phux_config::overlay::detect,
@@ -237,6 +244,34 @@ impl ServerRuntime {
     #[must_use]
     pub fn uplinks(mut self, entries: Vec<phux_config::UplinkConfigEntry>) -> Self {
         self.uplinks = entries;
+        self
+    }
+
+    /// Serve `entries` on the share ALPN. A full join's implicit access is
+    /// computed from these folders; an empty list exposes nothing.
+    #[must_use]
+    pub fn shares(mut self, entries: Vec<phux_config::ShareConfigEntry>) -> Self {
+        self.shares = entries;
+        self
+    }
+
+    /// Re-read `[[share]]` and the full-join marker on every share request.
+    /// A read error means the marker is unreadable, so no satellite receives
+    /// implicit share access.
+    #[must_use]
+    pub fn share_config(
+        mut self,
+        read: impl Fn() -> Result<
+            (
+                Vec<phux_config::ShareConfigEntry>,
+                Vec<phux_config::SatelliteConfigEntry>,
+            ),
+            String,
+        > + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        self.share_source = Some(crate::hub::adopt::share::ShareConfigReader::new(read));
         self
     }
 

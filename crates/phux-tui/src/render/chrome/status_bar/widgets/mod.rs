@@ -94,7 +94,7 @@ pub struct WindowInfo {
 /// A pre-resolved agent badge for a [`WindowInfo`].
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WindowBadge {
-    /// The single-cell glyph (`●`, `◆`, `◐`, `○`).
+    /// The single-cell glyph (`●`, `✓`, `◔`, `○`).
     pub glyph: String,
     /// Its style, layered over the tab segment's own style.
     pub style: CellStyle,
@@ -112,7 +112,7 @@ impl WindowInfo {
     }
 
     /// Compact chrome suffix for a retained pane, as the sidebar draws it:
-    /// ` ✕3` or ` ✕sig9` for a failure, ` –` for a clean or unreported exit
+    /// ` ×3` or ` ×sig9` for a failure, ` –` for a clean or unreported exit
     /// (` x3` and ` -` in the ASCII column).
     #[must_use]
     pub fn exited_marker(&self) -> Option<String> {

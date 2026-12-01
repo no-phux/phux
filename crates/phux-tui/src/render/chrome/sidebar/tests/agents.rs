@@ -184,7 +184,7 @@ fn the_roster_renders_host_pairs_with_counts() {
     let busy = row_text(&buf, rect, u16::try_from(first).unwrap());
     assert!(busy.contains("feat-auth"), "session name: {busy:?}");
     assert!(
-        busy.contains("●1") && !busy.contains('◐'),
+        busy.contains("●1") && !busy.contains('◔'),
         "histogram counts only what needs a human: {busy:?}"
     );
     // Each machine's header sits directly above its sessions.
