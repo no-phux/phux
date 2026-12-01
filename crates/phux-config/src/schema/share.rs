@@ -220,7 +220,7 @@ where
 fn legacy_share(items: Vec<toml::Value>) -> Result<ShareCfg, String> {
     let entries = Vec::<LegacyShareEntry>::deserialize(toml::Value::Array(items))
         .map_err(|err| first_line(&err.to_string()))?;
-    tracing::warn!("{LEGACY_SHARE_WARNING}");
+    warn_legacy_share_once();
     Ok(ShareCfg {
         enabled: true,
         entries: entries
@@ -229,6 +229,24 @@ fn legacy_share(items: Vec<toml::Value>) -> Result<ShareCfg, String> {
             .collect(),
         ..ShareCfg::default()
     })
+}
+
+/// Set after the first legacy `[[share]]` warning. A config watch re-parses
+/// the file on every tick; one line is enough.
+static LEGACY_SHARE_WARNED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// One warning for the process.
+fn warn_legacy_share_once() {
+    if LEGACY_SHARE_WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    tracing::warn!("{LEGACY_SHARE_WARNING}");
+}
+
+#[cfg(test)]
+fn reset_legacy_share_warning() {
+    LEGACY_SHARE_WARNED.store(false, std::sync::atomic::Ordering::Relaxed);
 }
 
 fn first_line(message: &str) -> String {
@@ -267,11 +285,44 @@ pub(super) fn share_config_schema(generator: &mut schemars::SchemaGenerator) -> 
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use tracing::span::{Attributes, Id, Record};
+    use tracing::{Event, Metadata, Subscriber};
+
     use super::{
         DEFAULT_SHARE_BULK_DELETE_LIMIT, DEFAULT_SHARE_BYTES, DEFAULT_SHARE_FILE_BYTES,
         DEFAULT_SHARE_TRASH_TTL_SECS, DEFAULT_SHARE_WRITE_RATE_BYTES, JoinedAccess,
         valid_share_name,
     };
+
+    /// Counts warning events. Used to prove a reload does not repeat one.
+    struct WarningCount(Arc<AtomicUsize>);
+
+    impl Subscriber for WarningCount {
+        fn enabled(&self, metadata: &Metadata<'_>) -> bool {
+            *metadata.level() <= tracing::Level::WARN
+        }
+
+        fn new_span(&self, _: &Attributes<'_>) -> Id {
+            Id::from_u64(1)
+        }
+
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+
+        fn event(&self, event: &Event<'_>) {
+            if *event.metadata().level() <= tracing::Level::WARN {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+
+        fn enter(&self, _: &Id) {}
+
+        fn exit(&self, _: &Id) {}
+    }
 
     #[test]
     fn share_names_use_the_grant_grammar() {
@@ -304,6 +355,36 @@ mod tests {
         );
         assert_eq!(entry.joined, JoinedAccess::Ro);
         assert_eq!(entry.exclude, ["sandbox"]);
+    }
+
+    #[test]
+    fn an_empty_legacy_share_list_parses_to_no_entries() {
+        let share = crate::parse_str("share = []\n", std::path::Path::new("config.toml"))
+            .expect("an empty [[share]] list is not an error")
+            .share;
+        assert!(share.enabled);
+        assert!(share.entries.is_empty());
+    }
+
+    #[test]
+    fn a_legacy_share_warning_is_emitted_once_across_reloads() {
+        super::reset_legacy_share_warning();
+        let warnings = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let subscriber = WarningCount(std::sync::Arc::clone(&warnings));
+        let text = "[[share]]\nname = \"notes\"\njoined = \"ro\"\n";
+        tracing::subscriber::with_default(subscriber, || {
+            for _ in 0..3 {
+                let share = crate::parse_str(text, std::path::Path::new("config.toml"))
+                    .expect("legacy share reloads")
+                    .share;
+                assert_eq!(share.entries.len(), 1);
+            }
+        });
+        assert_eq!(
+            warnings.load(std::sync::atomic::Ordering::Relaxed),
+            1,
+            "a config watch must not repeat the deprecation warning"
+        );
     }
 
     #[test]
