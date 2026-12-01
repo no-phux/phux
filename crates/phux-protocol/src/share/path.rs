@@ -352,6 +352,9 @@ pub fn validate_share_root(path: &Path, home: Option<&Path>) -> Result<(), PathE
     if is_known_home_parent(&path) {
         return Err(PathError::new("is /home or /Users"));
     }
+    let Some(home) = home.filter(|home| !home.as_os_str().is_empty()) else {
+        return Err(PathError::new("HOME is not set"));
+    };
     if is_home_or_parent(&path, home) {
         return Err(PathError::new("is the home directory"));
     }
@@ -395,13 +398,7 @@ fn is_filesystem_root(path: &Path) -> bool {
         .all(|component| matches!(component, Component::RootDir | Component::Prefix(_)))
 }
 
-fn is_home_or_parent(path: &Path, home: Option<&Path>) -> bool {
-    if is_known_home_parent(path) {
-        return true;
-    }
-    let Some(home) = home else {
-        return false;
-    };
+fn is_home_or_parent(path: &Path, home: &Path) -> bool {
     let home = canonical_share_root(home);
     path == home || home.starts_with(path)
 }
@@ -426,13 +423,48 @@ fn is_known_home_parent(path: &Path) -> bool {
 fn is_system_path(path: &Path) -> bool {
     #[cfg(unix)]
     {
-        const ROOTS: &[&str] = &[
-            "/etc", "/usr", "/bin", "/sbin", "/var", "/System", "/Library", "/private", "/proc",
-            "/sys", "/dev", "/boot",
+        const PREFIX: &[&str] = &[
+            "etc",
+            "usr",
+            "bin",
+            "sbin",
+            "var",
+            "lib",
+            "lib64",
+            "opt",
+            "root",
+            "run",
+            "srv",
+            "nix",
+            "system",
+            "library",
+            "private",
+            "proc",
+            "sys",
+            "dev",
+            "boot",
+            "applications",
         ];
-        ROOTS
-            .iter()
-            .any(|root| path == Path::new(root) || path.starts_with(root))
+        let mut names = Vec::new();
+        for component in path.components() {
+            match component {
+                Component::RootDir | Component::Prefix(_) => {}
+                Component::Normal(name) => {
+                    let Some(name) = name.to_str() else {
+                        return false;
+                    };
+                    names.push(component_key(name));
+                }
+                _ => return false,
+            }
+        }
+        let Some(first) = names.first() else {
+            return false;
+        };
+        if names.len() == 1 && first == "tmp" {
+            return true;
+        }
+        PREFIX.contains(&first.as_str())
     }
     #[cfg(windows)]
     {

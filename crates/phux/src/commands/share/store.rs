@@ -25,8 +25,9 @@ pub(super) fn create(name: &str, path: &str) -> ExitCode {
         return ExitCode::from(1);
     }
     outln!(
-        "[share]\nenabled = true\n\n[[share.entries]]\nname = \"{name}\"\npath = \"{}\"\n# {}",
-        root.display(),
+        "[share]\nenabled = true\n\n[[share.entries]]\nname = {}\npath = {}\n# {}",
+        toml_basic(name),
+        toml_basic(&root.display().to_string()),
         access_line()
     );
     ExitCode::SUCCESS
@@ -37,18 +38,35 @@ pub(super) fn create(name: &str, path: &str) -> ExitCode {
 /// The registry is only read. A full join's authority over `SHARE` is not
 /// decided here.
 pub(super) fn access_line() -> String {
-    let joined = phux_config::loader::load().map_or_else(
-        |_| Vec::new(),
-        |config| {
-            config
-                .satellites
-                .into_iter()
-                .filter(|satellite| satellite.enabled)
-                .map(|satellite| satellite.name)
-                .collect()
-        },
-    );
-    format!("access: {}", access_names(&joined))
+    let loaded = phux_config::loader::load().map(|config| {
+        config
+            .satellites
+            .into_iter()
+            .filter(|satellite| satellite.enabled)
+            .map(|satellite| satellite.name)
+            .collect::<Vec<_>>()
+    });
+    access_line_from(loaded.map_err(|error| error.to_string()))
+}
+
+fn access_line_from(loaded: Result<Vec<String>, String>) -> String {
+    match loaded {
+        Ok(joined) => format!("access: {}", access_names(&joined)),
+        Err(error) => format!("access: configuration could not be loaded: {error}"),
+    }
+}
+
+fn toml_basic(value: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            other => out.push(other),
+        }
+    }
+    out.push('"');
+    out
 }
 
 pub(super) fn access_names(joined: &[String]) -> String {
@@ -160,7 +178,9 @@ pub(super) fn read(socket: Option<PathBuf>, json: bool, name: &str, path: &str) 
             match read {
                 Ok(file) => Ok(emit_read(file, json)),
                 Err(ReadFail::Fetch(err)) => Err(ctx.unreachable(&err, "share")),
-                Err(ReadFail::Refused(code)) => Ok(report(&ShareAnswer::Error { code, detail: None }, json)),
+                Err(ReadFail::Refused(code)) => {
+                    Ok(report(&ShareAnswer::Error { code, detail: None }, json))
+                }
                 Err(ReadFail::Expired(oldest)) => {
                     Ok(report(&ShareAnswer::CursorExpired { oldest }, json))
                 }
@@ -536,5 +556,21 @@ mod tests {
             access_names(&["devbox".to_owned(), "build".to_owned()]),
             "owner, local, devbox, build"
         );
+    }
+
+    #[test]
+    fn a_config_load_error_is_not_reported_as_owner_local() {
+        let text = super::access_line_from(Err("missing config.toml".to_owned()));
+        assert_eq!(
+            text,
+            "access: configuration could not be loaded: missing config.toml"
+        );
+        assert!(!text.contains("owner, local"));
+    }
+
+    #[test]
+    fn a_create_snippet_escapes_quotes_and_backslashes() {
+        let path = super::toml_basic(r#"C:\shares\notes "a""#);
+        assert_eq!(path, r#""C:\\shares\\notes \"a\"""#);
     }
 }

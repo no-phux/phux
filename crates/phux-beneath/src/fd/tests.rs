@@ -173,6 +173,15 @@ fn replacing_a_file_keeps_its_mode() {
         & 0o777;
     assert_eq!(mode, 0o644);
     assert_eq!(fs::read(scratch.root.join("note")).unwrap(), b"new");
+    let c_path = std::ffi::CString::new(scratch.root.join("note").to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::chmod(c_path.as_ptr(), 0o4755) }, 0);
+    write_file(root.as_fd(), &file, b"setuid", false).unwrap();
+    let mode = fs::metadata(scratch.root.join("note"))
+        .unwrap()
+        .permissions()
+        .mode()
+        & 0o7777;
+    assert_eq!(mode, 0o755);
 }
 
 #[test]

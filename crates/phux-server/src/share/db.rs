@@ -205,3 +205,41 @@ impl Upload<'_> {
 pub(super) const fn error(code: ShareCode) -> ShareAnswer {
     ShareAnswer::Error { code, detail: None }
 }
+
+pub(super) fn bytes_used(conn: &Connection) -> Result<u64, String> {
+    let files = one_u64(conn, "SELECT COALESCE(SUM(size), 0) FROM files", &[])?;
+    let staged = one_u64(
+        conn,
+        "SELECT COALESCE(SUM(LENGTH(bytes)), 0) FROM staged_uploads",
+        &[],
+    )?;
+    Ok(files.saturating_add(staged))
+}
+
+pub(super) fn file_size(conn: &Connection, path: &str) -> Result<u64, String> {
+    let value: Option<i64> = conn
+        .query_row("SELECT size FROM files WHERE path = ?1", [path], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(|error| error.to_string())?;
+    Ok(u64::try_from(value.unwrap_or(0).max(0)).unwrap_or(0))
+}
+
+fn one_u64(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn rusqlite::types::ToSql],
+) -> Result<u64, String> {
+    let value: i64 = conn
+        .query_row(sql, params, |row| row.get(0))
+        .map_err(|error| error.to_string())?;
+    u64::try_from(value.max(0)).map_err(|error| error.to_string())
+}
+
+pub(super) fn refusal(code: ShareCode, detail: impl Into<String>) -> ShareAnswer {
+    ShareAnswer::Error {
+        code,
+        detail: Some(detail.into()),
+    }
+}

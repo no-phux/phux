@@ -52,29 +52,29 @@ pub(crate) fn record_share_rm(credential: &str, window_secs: u64) {
 /// folder. Anything else is a JSON [`ShareAnswer`].
 #[must_use]
 pub fn handle(
-    enabled: bool,
-    entries: &[phux_config::ShareEntry],
+    cfg: &phux_config::ShareCfg,
     state_dir: &Path,
     name: &str,
     request: ShareRequest,
     actor: &str,
 ) -> CommandResult {
-    if !enabled {
+    if !cfg.enabled {
         return CommandResult::error(
             ErrorCode::Unavailable,
             "share is off: set [share] enabled = true",
         );
     }
-    if let Some(answer) = empty_hub(entries, &request) {
+    if let Some(answer) = empty_hub(&cfg.entries, &request) {
         return json(&answer);
     }
-    let mut store = match prepare(entries, state_dir, name) {
+    let mut store = match prepare(&cfg.entries, state_dir, name) {
         Ok(store) => store,
         Err(code) => return json(&ShareAnswer::Error { code, detail: None }),
     };
     store.set_actor(actor);
+    store.set_limits(cfg);
     let rail = if actor.is_empty() { "owner" } else { actor };
-    store.set_rail(rail, phux_config::DEFAULT_SHARE_BULK_DELETE_WINDOW_SECS);
+    store.set_rail(rail, cfg.bulk_delete_window_secs);
     json(&store.perform(request))
 }
 

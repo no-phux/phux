@@ -53,6 +53,9 @@ pub(super) struct ShareStore {
     /// Bulk-delete rail key. The owner shares one key across connections.
     rail: String,
     rail_window: u64,
+    file_limit: u64,
+    share_limit: u64,
+    excludes: Vec<String>,
     lens: journal::FeedLens,
 }
 
@@ -71,6 +74,7 @@ impl WriteChunk<'_> {
         &self,
         db: &Connection,
         upload: Option<&db::Upload<'_>>,
+        limit: u64,
     ) -> Result<(Vec<u8>, bool), ShareCode> {
         let (mut bytes, staged_absent) = if self.offset == 0 {
             (Vec::new(), self.if_absent)
@@ -80,7 +84,7 @@ impl WriteChunk<'_> {
                 _ => return Err(ShareCode::Forbidden),
             }
         };
-        if bytes.len() as u64 + self.data.len() as u64 > MAX_SHARE_FILE {
+        if bytes.len() as u64 + self.data.len() as u64 > limit {
             return Err(ShareCode::TooLarge);
         }
         bytes.extend_from_slice(self.data);
@@ -92,6 +96,7 @@ impl ShareStore {
     pub(super) fn open(root: &Path, database: &Path) -> Result<Self, String> {
         std::fs::create_dir_all(root).map_err(|error| error.to_string())?;
         let root = phux_beneath::open_nofollow_absolute(root).map_err(|error| error.to_string())?;
+        let _ = phux_beneath::sweep_share_root(root.as_fd());
         let db = db::open(database)?;
         journal::migrate(&db)?;
         let key = database.to_string_lossy().into_owned();
@@ -107,8 +112,20 @@ impl ShareStore {
             actor: String::new(),
             rail: "owner".to_owned(),
             rail_window: phux_config::DEFAULT_SHARE_BULK_DELETE_WINDOW_SECS,
+            file_limit: phux_config::DEFAULT_SHARE_FILE_BYTES.min(MAX_SHARE_FILE),
+            share_limit: phux_config::DEFAULT_SHARE_BYTES,
+            excludes: phux_protocol::share::path::DEFAULT_EXCLUDES
+                .iter()
+                .map(|name| (*name).to_owned())
+                .collect(),
             lens: journal::FeedLens::owner(),
         })
+    }
+
+    pub(super) fn set_limits(&mut self, cfg: &phux_config::ShareCfg) {
+        self.file_limit = cfg.max_file_bytes.min(MAX_SHARE_FILE);
+        self.share_limit = cfg.max_share_bytes;
+        self.excludes.clone_from(&cfg.excludes);
     }
 
     pub(super) fn set_rail(&mut self, key: &str, window_secs: u64) {
@@ -174,6 +191,9 @@ impl ShareStore {
         let Ok(path) = share_path(path) else {
             return db::error(ShareCode::InvalidPath);
         };
+        if excluded(&path, &self.excludes) {
+            return db::error(ShareCode::Forbidden);
+        }
         let max = usize::try_from(max)
             .unwrap_or(MAX_SHARE_DATA)
             .min(MAX_SHARE_DATA);
@@ -186,8 +206,11 @@ impl ShareStore {
             Ok(_) => return db::error(ShareCode::Forbidden),
             Err(_) => return db::error(ShareCode::NotFound),
         };
-        if meta.len() > MAX_SHARE_FILE {
-            return db::error(ShareCode::TooLarge);
+        if meta.len() > self.file_limit {
+            return db::refusal(
+                ShareCode::TooLarge,
+                format!("file limit is {} bytes", self.file_limit),
+            );
         }
         let mut all = Vec::new();
         let mut file = file;
@@ -213,7 +236,13 @@ impl ShareStore {
             return db::error(ShareCode::InvalidPath);
         };
         if chunk.data.len() > MAX_SHARE_DATA {
-            return db::error(ShareCode::TooLarge);
+            return db::refusal(
+                ShareCode::TooLarge,
+                format!("request limit is {MAX_SHARE_DATA} bytes"),
+            );
+        }
+        if excluded(&path, &self.excludes) {
+            return db::error(ShareCode::Forbidden);
         }
         let actor = &self.actor;
         let path_text = path.as_str();
@@ -238,10 +267,19 @@ impl ShareStore {
                 Err(_) => return db::error(ShareCode::Forbidden),
             }
         }
-        let (bytes, absent) = match chunk.assemble(&self.db, upload.as_ref()) {
+        let (bytes, absent) = match chunk.assemble(&self.db, upload.as_ref(), self.file_limit) {
             Ok(assembled) => assembled,
+            Err(ShareCode::TooLarge) => {
+                return db::refusal(
+                    ShareCode::TooLarge,
+                    format!("file limit is {} bytes", self.file_limit),
+                );
+            }
             Err(code) => return db::error(code),
         };
+        if let Some(answer) = self.over_share(path.as_str(), bytes.len() as u64) {
+            return answer;
+        }
         if !chunk.end {
             return self.stage_write(upload.as_ref(), &bytes, absent);
         }
@@ -318,12 +356,15 @@ impl ShareStore {
             let Ok(path) = share_path(prefix) else {
                 return db::error(ShareCode::InvalidPath);
             };
+            if excluded(&path, &self.excludes) {
+                return db::error(ShareCode::Forbidden);
+            }
             match walk(self.root.as_fd(), path.as_rel(), dir_flags()) {
                 Ok(fd) => fd,
                 Err(_) => return db::error(ShareCode::NotFound),
             }
         };
-        let Ok((found, _)) = phux_beneath::list(dir, MAX_SHARE_LIST) else {
+        let Ok((found, _)) = phux_beneath::list_share(dir, MAX_SHARE_LIST) else {
             return db::error(ShareCode::Forbidden);
         };
         let mut entries = Vec::new();
@@ -358,6 +399,9 @@ impl ShareStore {
         let Ok(path) = share_path(path) else {
             return db::error(ShareCode::InvalidPath);
         };
+        if excluded(&path, &self.excludes) {
+            return db::error(ShareCode::Forbidden);
+        }
         let parent = match path.as_rel().parent() {
             Some(parent) => match walk(self.root.as_fd(), &parent, dir_flags()) {
                 Ok(fd) => fd,
@@ -376,7 +420,7 @@ impl ShareStore {
         let Ok(seq) = journal::removed(&mut self.db, &key, path.as_str(), &actor) else {
             return db::error(ShareCode::Forbidden);
         };
-        super::bulk::record_remove(&self.rail, self.rail_window);
+        super::record_share_rm(&self.rail, self.rail_window);
         ShareAnswer::Removed {
             path: path.as_str().to_owned(),
             seq,
@@ -417,7 +461,27 @@ const fn map_write(kind: phux_beneath::ErrorKind) -> ShareCode {
 }
 
 fn reserved(name: &str) -> bool {
-    SharePath::parse(name).is_err()
+    phux_protocol::share::path::is_store_component(name)
+}
+
+fn excluded(path: &SharePath, excludes: &[String]) -> bool {
+    phux_protocol::share::path::path_is_excluded(path, excludes)
+}
+
+impl ShareStore {
+    fn over_share(&self, path: &str, next_len: u64) -> Option<ShareAnswer> {
+        let Ok(used) = db::bytes_used(&self.db) else {
+            return Some(db::error(ShareCode::Forbidden));
+        };
+        let old = db::file_size(&self.db, path).unwrap_or(0);
+        let next = used.saturating_sub(old).saturating_add(next_len);
+        (next > self.share_limit).then(|| {
+            db::refusal(
+                ShareCode::TooLarge,
+                format!("share limit is {} bytes", self.share_limit),
+            )
+        })
+    }
 }
 
 const fn dir_flags() -> libc::c_int {

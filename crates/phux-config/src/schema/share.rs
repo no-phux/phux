@@ -22,8 +22,8 @@ use phux_protocol::share::ShareName;
 pub(crate) const LEGACY_SHARE_WARNING: &str =
     "`[[share]]` is deprecated: move entries to `[[share.entries]]` and add `path`";
 
-/// One gibibyte. The shipped file quota, and the protocol ceiling.
-pub const DEFAULT_SHARE_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+/// 8 MiB. The shipped file quota, and the protocol ceiling.
+pub const DEFAULT_SHARE_FILE_BYTES: u64 = 8 * 1024 * 1024;
 /// Ten gibibytes. The shipped quota for one share, live files plus trash.
 pub const DEFAULT_SHARE_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 /// Bytes one credential may write during [`DEFAULT_SHARE_WRITE_RATE_WINDOW_SECS`].
@@ -279,9 +279,17 @@ pub fn resolve_share_root(text: &str) -> Result<PathBuf, String> {
             .canonicalize()
             .map_err(|error| format!("could not resolve {}: {error}", expanded.display()))?
     } else {
+        if expanded
+            .components()
+            .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return Err("refuses .. in a missing share root".to_owned());
+        }
         expanded
     };
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = std::env::var_os("HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from);
     phux_protocol::share::path::validate_share_root(&candidate, home.as_deref())
         .map_err(|error| error.to_string())?;
     Ok(candidate)
@@ -312,7 +320,7 @@ mod tests {
     use super::{
         DEFAULT_SHARE_BULK_DELETE_LIMIT, DEFAULT_SHARE_BYTES, DEFAULT_SHARE_FILE_BYTES,
         DEFAULT_SHARE_TRASH_TTL_SECS, DEFAULT_SHARE_WRITE_RATE_BYTES, JoinedAccess,
-        valid_share_name,
+        resolve_share_root, valid_share_name,
     };
 
     #[test]
@@ -400,6 +408,12 @@ mod tests {
         )
         .expect("none parses");
         assert_eq!(closed.share.entries[0].joined, JoinedAccess::None);
+    }
+
+    #[test]
+    fn a_missing_root_refuses_dotdot() {
+        let error = resolve_share_root("/no/such/phux-share/../etc").unwrap_err();
+        assert!(error.contains(".."), "{error}");
     }
 
     #[test]

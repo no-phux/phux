@@ -6,7 +6,7 @@
 //! another live process, is left in place.
 
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ffi::CStr;
 use std::io;
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, IntoRawFd, OwnedFd};
@@ -22,6 +22,8 @@ thread_local! {
 }
 static IN_FLIGHT: LazyLock<Mutex<HashSet<(u64, String)>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
+static SWEPT: LazyLock<Mutex<HashSet<u64>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+static WALKS: LazyLock<Mutex<HashMap<u64, u64>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 struct Release;
 
@@ -76,6 +78,41 @@ pub(super) fn hold(dir: &OwnedFd, name: &str) -> InFlight {
         set.insert((ino, key.clone()));
     }
     InFlight { ino, key }
+}
+
+/// How many full-tree sweeps this process has done for `ino`.
+#[must_use]
+pub fn share_root_walks(ino: u64) -> u64 {
+    WALKS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&ino)
+        .copied()
+        .unwrap_or(0)
+}
+
+/// Sweep orphaned temps under `root` once per directory inode.
+///
+/// A later open of the same root does not walk the tree.
+/// [`sweep_parent`] still runs at each publish.
+///
+/// # Errors
+///
+/// [`io::Error`] when `root` cannot be statted or swept.
+pub fn sweep_share_root(root: BorrowedFd<'_>) -> io::Result<()> {
+    let ino = fstat(root)?.st_ino;
+    {
+        let mut swept = SWEPT
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !swept.insert(ino) {
+            return Ok(());
+        }
+    }
+    if let Ok(mut walks) = WALKS.lock() {
+        *walks.entry(ino).or_insert(0) += 1;
+    }
+    sweep_orphan_temps(root)
 }
 
 /// Delete orphaned `.phux-tmp-*` names under `root`.

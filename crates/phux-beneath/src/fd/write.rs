@@ -239,7 +239,8 @@ fn copy_mode(fd: &OwnedFd, mode: libc::mode_t, path: &str) -> Result<(), Error> 
 }
 
 const fn mode_bits(stat: &libc::stat) -> libc::mode_t {
-    stat.st_mode & 0o7777
+    // Drop setuid, setgid, and sticky. The remaining bits are the mode.
+    stat.st_mode & 0o777
 }
 
 fn write_synced(fd: &OwnedFd, bytes: &[u8], path: &str) -> Result<(), Error> {

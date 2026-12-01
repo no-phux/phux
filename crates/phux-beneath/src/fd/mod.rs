@@ -14,7 +14,7 @@ use crate::error::Error;
 mod sweep;
 mod write;
 
-pub use sweep::{sweep_orphan_temps, with_share_io};
+pub use sweep::{share_root_walks, sweep_orphan_temps, sweep_share_root, with_share_io};
 pub use write::{Written, write_file};
 
 #[cfg(test)]

@@ -166,7 +166,7 @@ and `phux share read`.
 write rate is over its cap. The message names the limit (`file limit is
 N bytes`, `share limit is N bytes`, or `write rate limit is N bytes per
 Ss`). Raise the matching `[share]` key or write less. The file ceiling
-stays 1 GiB. A removal past the bulk-delete rail does not return
+stays 8 MiB. A removal past the bulk-delete rail does not return
 `too_large`; it waits until `phux share confirm ID`.
 
 ## After a crash or reboot

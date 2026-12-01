@@ -7693,6 +7693,7 @@ Usage: phux share [--json] <SUBCOMMAND>
 
 Commands:
   changes  Follow changes after a sequence number
+  confirm  Release one held share removal
   create   Make a share directory and print the config lines for it
   grant    Mint a folder-scoped share grant
   grants   List share grants
@@ -7731,6 +7732,24 @@ Flags:
                        (default: 0)
       --limit <LIMIT>  Most rows to return. At most 1000.
                        (default: 100)
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share confirm`
+
+```text
+Release one held share removal
+
+Usage: phux share confirm <ID>
+
+Arguments:
+  <ID>  Approval id from the hold.
+
+Flags:
   -h, --help           Print help
 
 Global flags:

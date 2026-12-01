@@ -94,6 +94,11 @@ pub(crate) enum ShareAction {
         #[usage(long)]
         idempotency_key: Option<String>,
     },
+    /// Release one held share removal
+    Confirm {
+        /// Approval id from the hold.
+        id: String,
+    },
     /// Remove one file
     Rm {
         /// Share name.
@@ -225,6 +230,9 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
             if_absent,
             idempotency_key.as_deref(),
         ),
+        ShareAction::Confirm { id } => {
+            crate::commands::approvals::confirm_share(&id, args.json, socket)
+        }
         ShareAction::Rm { name, path } => store::exchange(
             socket,
             args.json,

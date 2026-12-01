@@ -41,7 +41,7 @@ for every machine whose satellite entry says `link = "full"`, unless
 `joined` or `exclude` says otherwise. That is not owner access. A share
 key implies nothing else.
 
-`[[share]]` is deprecated in favour of `[share]` plus `[[share.entries]]`
+`[[share.entries]]` is the table of folders. `[[share]]` is deprecated in favour of `[share]` plus `[[share.entries]]`
 with a required `path`. A v0.174.0 file still loads: each old entry keeps
 `joined` and `exclude`, gets an empty `path`, and `phux config check`
 warns. Rune 0.1.71 through 0.1.74 refuse settings edits once a config has
@@ -99,7 +99,12 @@ exclusive rename; the share's lock is what keeps two writers apart. A file
 with more than one name (`nlink > 1`), a symlink, or a fifo is not
 replaced.
 
-One request carries at most 64 KiB. A file is at most 8 MiB. A write with
+A path component `.` is `invalid_path`. `src/.` is not rewritten to `src`.
+
+One request carries at most 64 KiB. A file is at most 8 MiB, which is also
+`max-file-bytes` when that key is omitted. Raising it further waits on
+append-only staging, because a staged upload rewrites one SQLite blob per
+chunk. A write with
 `end: false` stages bytes and does not publish them. The next write
 continues at `offset`. All chunks of a multipart write must carry the same
 `upload_id`; the CLI generates a fresh one per upload. Stages are separate

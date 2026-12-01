@@ -23,6 +23,12 @@ fn every_spelling_of_dotgit_is_refused() {
 }
 
 #[test]
+fn a_dot_component_is_invalid_and_not_rewritten() {
+    assert!(relative("src/.").is_err());
+    assert!(SharePath::parse("src/.").is_err());
+}
+
+#[test]
 fn collapsed_forms_are_refused() {
     for path in ["a//b", "a/./b", "a/", "./a", "a/../b", "/a", "", "a/b/"] {
         assert!(relative(path).is_err(), "{path:?}");
@@ -129,6 +135,16 @@ fn system_directories_and_their_children_are_refused() {
         "/sys",
         "/dev",
         "/boot",
+        "/lib",
+        "/LIB64",
+        "/opt",
+        "/root",
+        "/run",
+        "/srv",
+        "/nix",
+        "/Applications",
+        "/tmp",
+        "/USR",
         "/tmp/../etc",
         "/etc/../etc",
     ] {
@@ -151,10 +167,30 @@ fn a_symlink_into_a_system_directory_is_refused() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::os::unix::fs::symlink("/etc", dir.join("link")).unwrap();
-    assert!(validate_share_root(&dir.join("link"), None).is_err());
-    assert!(validate_share_root(&dir.join("link").join("passwd"), None).is_err());
-    assert!(validate_share_root(&dir, None).is_ok());
+    let home = Some(Path::new("/home/example"));
+    assert!(validate_share_root(&dir.join("link"), home).is_err());
+    assert!(validate_share_root(&dir.join("link").join("passwd"), home).is_err());
+    assert!(validate_share_root(&dir, home).is_ok(), "{}", dir.display());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_missing_home_is_refused_and_tmp_children_are_not_the_tmp_rule() {
+    let path = Path::new("/data/phux/notes");
+    assert_eq!(
+        validate_share_root(path, None).unwrap_err().reason(),
+        "HOME is not set"
+    );
+    assert_eq!(
+        validate_share_root(path, Some(Path::new("")))
+            .unwrap_err()
+            .reason(),
+        "HOME is not set"
+    );
+    assert!(super::is_system_path(Path::new("/tmp")));
+    assert!(super::is_system_path(Path::new("/TMP")));
+    assert!(!super::is_system_path(Path::new("/tmp/phux-share-child")));
+    assert!(super::is_system_path(Path::new("/USR/bin")));
 }
 
 #[test]

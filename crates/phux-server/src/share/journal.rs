@@ -236,6 +236,11 @@ pub(super) fn set_baselined(conn: &Connection) -> Result<(), String> {
 
 /// Record a publish. The revision is one past the row already stored, or
 /// one when the path is new.
+///
+/// The read of the current revision and the upsert share this immediate
+/// transaction, so two publishes of one path cannot both store the same
+/// next revision. Staging of an in-progress upload is serialized by the
+/// share lock in `ShareStore::write`.
 pub(super) fn published(
     conn: &mut Connection,
     key: &str,
