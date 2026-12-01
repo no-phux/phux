@@ -306,3 +306,19 @@ fn every_finding_is_reported_in_one_pass() {
 fn unparseable_toml_is_an_error_not_a_clean_report() {
     assert!(check("this is not = = toml\n", Path::new(PATH)).is_err());
 }
+
+#[test]
+fn an_exclude_name_is_checked_when_the_config_loads() {
+    let report = run("[[share]]\nname = \"notes\"\nexclude = [\"a/b\"]\n");
+    assert!(
+        paths(&report).contains(&"share[0].exclude[0]"),
+        "{:?}",
+        paths(&report)
+    );
+    let clean = run("[[share]]\nname = \"notes\"\nexclude = [\"box\"]\n");
+    assert!(
+        !paths(&clean).iter().any(|path| path.contains("exclude")),
+        "{:?}",
+        paths(&clean)
+    );
+}
