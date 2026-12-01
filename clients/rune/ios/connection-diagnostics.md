@@ -86,7 +86,7 @@ boundary covers initial/resumed reports, Liquid Glass, OS background/foreground
 receipts and final seal acknowledgement; it does not retry any of those steps.
 
 The fixed allowlist is `rune-qualification.json`, `rune-tree.json`,
-`rune-input-gate.json`, `rune-glass.json`, `rune-background.json`,
+`rune-input-gate.json`, `rune-glass.json`, `rune-background.json`, `rune-foreground.json`,
 `rune-lifecycle.json`, `rune-probe-state.json`, and the active connection capture's `.status.json` and
 `.status.pending`. Native files use the active process's initial or `resume-`
 prefix in the forensic directory. Scene files can predate the failed step;

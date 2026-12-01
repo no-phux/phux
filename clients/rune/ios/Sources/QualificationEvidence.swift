@@ -71,8 +71,7 @@ enum QualificationEvidence {
               report["marker_seen"] as? Bool == true,
               let frames = report["frames"] as? UInt64, frames > 0,
               let terminal = report["terminal_id"] as? String, !terminal.isEmpty,
-              let grid = grid(tree, key: "grid-\(terminal)") else { return false }
-        let words = (grid["children"] as? [[String: Any]] ?? []).flatMap { labels($0) }.joined()
+              let words = gridWords(terminal, tree: tree) else { return false }
         guard contains(marker, in: words) else { return false }
         // The live receipt may lead the presented tree. Every composer claim
         // needs its closed output in this same selected-grid snapshot.
@@ -94,6 +93,16 @@ enum QualificationEvidence {
         try write(capturedTree, "rune-tree.json")
         try write(capturedReport, "rune-qualification.json")
         return true
+    }
+
+    static func presents(_ marker: String, terminal: String, tree: [String: Any]) -> Bool {
+        guard let words = gridWords(terminal, tree: tree) else { return false }
+        return contains(marker, in: words)
+    }
+
+    private static func gridWords(_ terminal: String, tree: [String: Any]) -> String? {
+        guard let grid = grid(tree, key: "grid-\(terminal)") else { return nil }
+        return (grid["children"] as? [[String: Any]] ?? []).flatMap { labels($0) }.joined()
     }
 
     private static func grid(_ node: [String: Any], key: String) -> [String: Any]? {

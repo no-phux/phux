@@ -149,7 +149,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     }
     private func reopen() {
         do {
-            if let configuration = try HostSettings.load() { open(configuration) }
+            if let configuration = try HostSettings.load() { open(configuration, resuming: true) }
             else if refusal != nil { showDisconnected() }
             else { showConnection() }
         } catch { showFailure(error.localizedDescription) }
@@ -228,7 +228,7 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
     /// Setup went away without pairing. Opened by a pairing link at launch,
     /// it came before the saved computer did: backing out returns to it.
     private func setupClosed() {
-        if surface == nil, let saved = try? HostSettings.load() { open(saved) }
+        if surface == nil, let saved = try? HostSettings.load() { open(saved, resuming: true) }
         setSceneActive(UIApplication.shared.applicationState == .active)
     }
 
@@ -267,11 +267,12 @@ final class RuneController: UIViewController, UIAdaptivePresentationControllerDe
         alert.addAction(UIAlertAction(title:"OK",style:.default))
         present(alert,animated:true)
     }
-    private func open(_ saved: [String: Any]) {
+    private func open(_ saved: [String: Any], resuming: Bool = false) {
         surface?.close(); surface?.removeFromSuperview()
         // Words only: what banners call the computer. A tailnet name reads
         // best as its first label; an address stays whole.
         var configuration = saved
+        if resuming { configuration["resume"] = true }
         if let name = HostSettings.computerName {
             let label = name.split(separator: ".").first.map(String.init) ?? name
             let hostname = name.contains(where: \.isLetter) && !name.contains(" ")

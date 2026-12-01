@@ -100,6 +100,44 @@ fn terminal_rejects_reconversion_of_text_it_does_not_own() {
 }
 
 #[test]
+fn suspend_withdraws_terminal_focus_and_visibility_without_another_frame() {
+    use phux_protocol::input::focus::FocusEvent;
+    use phux_protocol::wire::frame::{RESOURCE_IN_VIEW_KEY, Scope};
+
+    let (client, mut rt) = crate::test_support::input_fixture();
+    rt.state.native = Some(Platform::test());
+    rt.state.focused = true;
+    let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
+    let session = crate::test_support::server::session(1, "budget", 1);
+    let pane = crate::test_support::server::pane(1, &session, "shell", None);
+    rt.state.connection.topology = Some(crate::desk::topology(vec![session], vec![pane]));
+    rt.state.connection.status = phux_client_runtime::control::Status::Attached;
+    rt.update(|desk, tx| {
+        desk.poll(0.0, tx);
+    });
+    let presence = |focus: FocusEvent, visible: &[u8]| {
+        let frames = crate::wire_fixture::outbound(&client);
+        assert!(
+            frames
+                .iter()
+                .any(|f| matches!(f, FrameKind::InputFocus {terminal_id, event}
+            if terminal_id == &terminal && *event == focus)),
+            "{frames:?}"
+        );
+        assert!(
+            frames.iter().any(
+                |f| matches!(f, FrameKind::SetMetadata {scope: Scope::Resource(id), key, value, ..}
+            if id == &terminal && key == RESOURCE_IN_VIEW_KEY && value == visible)
+            ),
+            "{frames:?}"
+        );
+    };
+    presence(FocusEvent::Gained, b"true");
+    set_active(&mut rt, false);
+    presence(FocusEvent::Lost, b"false");
+}
+
+#[test]
 fn inactivity_finishes_a_runtime_field_composition_once_without_terminal_input() {
     let (client, mut rt) = crate::test_support::input_fixture();
     rt.state.phone = Some(crate::desk::phone::Phone::default());
@@ -167,6 +205,7 @@ fn config(endpoint: &str) -> Configuration {
         certificate_pin: None,
         token: None,
         session: None,
+        resume: false,
         authority_ca: None,
         chain_pem: None,
         key_id: None,
