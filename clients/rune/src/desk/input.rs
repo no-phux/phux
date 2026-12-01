@@ -235,6 +235,9 @@ impl Desk {
     /// A key while the confirm bar holds the keyboard: an answer or nothing,
     /// never an edit to the field underneath or terminal input.
     pub(super) fn confirm_bar_key(&mut self, event: &rune::KeyEvent, tx: &mut Tx) {
+        if self.retire_unobserved_pending() {
+            return;
+        }
         if self.clipboard_key(event, tx).is_none()
             && self.open_url_key(event, tx).is_none()
             && self.agent_sign_key(event, tx).is_none()
@@ -441,7 +444,7 @@ impl Desk {
             return Err(OFFLINE);
         };
         use phux_client_core::input_replay::InputSubmission;
-        match client.apply_user_paste(terminal, text) {
+        match client.apply_user_paste_in_epoch(terminal, text, Some(self.connection.view_epoch)) {
             InputSubmission::NotQueued => return Err(OFFLINE),
             InputSubmission::Refused { .. } => {
                 return Err("Paste refused; nothing was written.");

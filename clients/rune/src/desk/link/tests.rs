@@ -142,6 +142,18 @@ fn a_window_says_where_it_stands() {
 }
 
 #[test]
+fn the_hidden_quick_panel_alone_is_an_empty_main_window() {
+    let replica = crate::test_support::terminal::Replica::new(20, 4, 1);
+    let mut topology = replica.client.topology().unwrap();
+    topology.sessions[0].name = crate::desk::quick::SESSION.to_owned();
+    let mut desk = desk();
+    desk.connection.client = Some(embedded());
+    desk.connection.status = Status::Attached;
+    desk.connection.topology = Some(topology);
+    assert_eq!(desk.standing(), Standing::NoSessions);
+}
+
+#[test]
 fn nothing_retries_what_retrying_cant_change() {
     let mut desk = desk();
     desk.connection.status = Status::Failed;
@@ -289,15 +301,37 @@ fn only_the_first_connection_is_a_replay() {
 }
 
 #[test]
-fn a_replaced_client_keeps_whats_waiting_on_you() {
+fn retry_retires_the_paste_question_but_keeps_the_notice() {
     let mut desk = stale(embedded());
     let held = Pending::Paste(ResourceId::local(1), "a\nb".to_owned());
-    desk.pending = Some(held.clone());
+    desk.pending = Some(held);
     desk.say(NoticeKind::Error, "spawn failed");
     desk.renew();
-    assert_eq!(desk.pending, Some(held));
+    assert_eq!(desk.pending, None);
     let notice = desk.notice.as_ref().map(|notice| notice.text.as_str());
     assert_eq!(notice, Some("spawn failed"));
+}
+
+#[test]
+fn a_new_transport_epoch_retires_the_old_question() {
+    let client = embedded();
+    let mut desk = stale(client.clone());
+    desk.pending = Some(Pending::Close(ResourceId::local(1)));
+    client.with_control(phux_client_runtime::control::ControlPlane::connection_opened);
+    let mut observation = client.take_activity();
+    assert!(desk.follow_connection(&client, &mut observation));
+    assert!(desk.pending.is_none());
+}
+
+#[test]
+fn a_confirm_button_before_the_epoch_observation_retires_the_question() {
+    let client = embedded();
+    let mut desk = stale(client.clone());
+    desk.pending = Some(Pending::Close(ResourceId::local(1)));
+    client.with_control(phux_client_runtime::control::ControlPlane::connection_opened);
+    desk.confirm_pending();
+    assert!(desk.pending.is_none());
+    assert!(desk.notice.is_none(), "no close was attempted");
 }
 
 #[test]

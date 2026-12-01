@@ -216,6 +216,7 @@ fn a_native_connection_replacement_keeps_its_host_and_trust() {
                 certificate_pin: Some("11".repeat(32)),
                 token: Some("22".repeat(32)),
                 session: Some("work".into()),
+                resume: false,
                 authority_ca: None,
                 chain_pem: None,
                 key_id: None,

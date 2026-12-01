@@ -315,13 +315,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
     let Some((frame, view)) = frame else {
         perf::ACQUIRE_REJECTED.incr();
         let ground = t.roles.layer.ground.paint();
-        let words = if desk.phone.is_some() {
-            super::status::opening(t)
-        } else {
-            rune::text("Opening…")
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint())
-        };
+        let words = super::status::opening(desk.opening_stalled(Some(id)), desk.phone.is_some(), t);
         let opening = host.fill(ground).center().child(words);
         return keyed(desk, id, framed(desk, opening, ground, lit, t), t);
     };

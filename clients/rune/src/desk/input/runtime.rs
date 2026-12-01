@@ -261,6 +261,17 @@ fn a_cancelled_selection_drag_copies_nothing() {
 }
 
 #[test]
+fn a_paste_needs_the_epoch_of_the_displayed_pane() {
+    let (client, mut rt) = crate::test_support::input_fixture();
+    let terminal = rt.state.connection.shown.as_ref().unwrap().resource.clone();
+    rt.state.connection.view_epoch = client.connection_epoch() - 1;
+    let _ = client.take_outbound();
+    assert!(rt.state.deliver_paste(&terminal, "text").is_err());
+    assert!(rt.state.connection.pastes.is_empty());
+    assert!(client.take_outbound().is_empty());
+}
+
+#[test]
 fn a_paste_refused_behind_an_unresolved_one_is_not_reported_sent() {
     let (_client, mut rt) = crate::test_support::input_fixture();
     rt.frame(1.0);
