@@ -385,16 +385,7 @@ fn with_config_reload(
             let cache = std::sync::Mutex::new(ShareViewCache::default());
             move || {
                 let path = config_loader::config_path();
-                let stamp = config_stamp(&path);
-                let mut cache = cache
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                cache.get(stamp, || {
-                    // Include the whole `[share]` table and its `enabled` switch.
-                    config_loader::load()
-                        .map(|config| (config.share, config.satellites))
-                        .map_err(|err| err.to_string())
-                })
+                read_share_config(&cache, &path)
             }
         })
         .uplink_reload(phux_server::uplink::UplinkSource::new(|| {
@@ -439,6 +430,31 @@ impl<T: Clone> ShareViewCache<T> {
         self.value = Some(value.clone());
         value
     }
+}
+
+type ShareConfigRead = Result<
+    (
+        phux_config::ShareCfg,
+        Vec<phux_config::SatelliteConfigEntry>,
+    ),
+    String,
+>;
+
+/// The `[share]` table the server re-reads. A new stamp loads again; the
+/// same stamp returns the cached table.
+fn read_share_config(
+    cache: &std::sync::Mutex<ShareViewCache<ShareConfigRead>>,
+    path: &Path,
+) -> ShareConfigRead {
+    let stamp = config_stamp(path);
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    cache.get(stamp, || {
+        config_loader::load_from(path)
+            .map(|config| (config.share, config.satellites))
+            .map_err(|err| err.to_string())
+    })
 }
 
 fn config_stamp(path: &Path) -> u128 {
@@ -507,6 +523,10 @@ pub(super) fn open_server_log(path: &Path) -> std::io::Result<std::fs::File> {
     }
     options.open(path)
 }
+
+#[cfg(test)]
+#[path = "run_share.rs"]
+mod share_config_tests;
 
 #[cfg(test)]
 mod tests {
