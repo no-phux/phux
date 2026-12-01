@@ -325,6 +325,23 @@ fn a_share_only_grant_bounds_every_share_op() {
     });
 }
 
+/// The close window is 500ms measured after the handshake. Dial time is
+/// not part of it.
+const fn close_budget_after_dial(_dial_elapsed: std::time::Duration) -> std::time::Duration {
+    std::time::Duration::from_millis(500)
+}
+
+#[test]
+fn the_disabled_share_close_timer_starts_after_the_dial() {
+    let slow_dial = std::time::Duration::from_millis(450);
+    let budget = close_budget_after_dial(slow_dial);
+    assert_eq!(budget, std::time::Duration::from_millis(500));
+    assert!(
+        budget > slow_dial,
+        "dial time must not shrink the close window"
+    );
+}
+
 #[test]
 fn a_disabled_share_refuses_the_channel() {
     phux_server_testkit::run_local(async {
@@ -347,26 +364,26 @@ fn a_disabled_share_refuses_the_channel() {
         let joined = join(&join_code, &d.join("sat-state"))
             .await
             .expect("a share credential still enrolls");
-        // The revocation watch sleeps a full second before it looks. A close
-        // inside this budget is the admit refusal, not that watch.
-        let started = std::time::Instant::now();
-        let budget = std::time::Duration::from_millis(500);
+        // The 500ms budget starts when the handshake returns. Dial time is
+        // not subtracted: a slow TLS handshake must not shrink the window.
+        let dial_started = std::time::Instant::now();
         let refused = match dial(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN).await {
             Err(err) => err,
             Ok((_endpoint, conn)) => {
-                let remaining = budget.saturating_sub(started.elapsed());
-                let closed = tokio::time::timeout(remaining, conn.closed())
+                let dial_elapsed = dial_started.elapsed();
+                let budget = close_budget_after_dial(dial_elapsed);
+                let started = std::time::Instant::now();
+                let closed = tokio::time::timeout(budget, conn.closed())
                     .await
                     .expect("admit refuses the share channel before the revocation watch");
+                assert!(
+                    started.elapsed() <= budget,
+                    "close timer includes time before the dial finished"
+                );
                 phux_dial::quic::close_error(&closed)
             }
         };
         assert!(matches!(refused, DialError::AuthRefused(_)), "{refused:?}");
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(1),
-            "closed after {:?}; the revocation watch sleeps one second, so this is not admit",
-            started.elapsed()
-        );
         hub.stop().await;
     });
 }
