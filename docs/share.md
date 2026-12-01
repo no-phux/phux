@@ -79,7 +79,9 @@ component does not redirect the read or the write.
 `phux share ls notes` lists the top of the share. Until a scan finishes,
 it warns that the share is not baselined. `phux share ls notes
 --prefix dir` lists that directory. `phux share read notes note` writes
-the bytes to stdout. `phux share write notes note` reads stdin, and
+the bytes to stdout, repeating the read from the next offset until the
+file's size is covered. A short or empty chunk before that size is an
+error. `phux share write notes note` reads stdin, and
 `--from FILE` reads a file. `--if-absent` refuses when the name already
 exists. `phux share rm notes note` removes a file, not a directory.
 

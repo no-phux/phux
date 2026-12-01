@@ -1,5 +1,6 @@
 //! Read, write, list, and remove files in a configured share.
 
+use std::future::Future;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -112,6 +113,142 @@ pub(super) fn write(
     code
 }
 
+/// One file, read in chunks of at most [`MAX_SHARE_DATA`].
+#[derive(Debug)]
+struct ReadFile {
+    rev: u64,
+    sha256: String,
+    size: u64,
+    data: Vec<u8>,
+}
+
+/// Why a chunked read stopped short of a file.
+#[derive(Debug)]
+enum ReadFail<E> {
+    Fetch(E),
+    Refused(ShareCode),
+    Expired(u64),
+    Unexpected,
+    /// A chunk ended before `size`. Printing what arrived would hide the rest.
+    Short,
+}
+
+pub(super) fn read(socket: Option<PathBuf>, json: bool, name: &str, path: &str) -> ExitCode {
+    let name = name.to_owned();
+    let path = path.to_owned();
+    ctx::run_local(socket, json, |ctx| {
+        let endpoint = ctx.socket().to_path_buf();
+        ctx.rt.block_on(async {
+            let read = read_all(|offset, max| {
+                let endpoint = endpoint.clone();
+                let name = name.clone();
+                let path = path.clone();
+                async move {
+                    phux_client::share::share(
+                        &endpoint,
+                        &name,
+                        ShareRequest::Read { path, offset, max },
+                    )
+                    .await
+                }
+            })
+            .await;
+            match read {
+                Ok(file) => Ok(emit_read(file, json)),
+                Err(ReadFail::Fetch(err)) => Err(ctx.unreachable(&err, "share")),
+                Err(ReadFail::Refused(code)) => Ok(report(&ShareAnswer::Error { code }, json)),
+                Err(ReadFail::Expired(oldest)) => {
+                    Ok(report(&ShareAnswer::CursorExpired { oldest }, json))
+                }
+                Err(ReadFail::Unexpected) => {
+                    eprintln!("the server's share answer was not a read");
+                    Ok(ExitCode::from(1))
+                }
+                Err(ReadFail::Short) => {
+                    eprintln!("the read ended before the end of the file");
+                    Ok(ExitCode::from(1))
+                }
+            }
+        })
+    })
+}
+
+fn emit_read(file: ReadFile, json: bool) -> ExitCode {
+    if json {
+        return report(
+            &ShareAnswer::Read {
+                rev: file.rev,
+                sha256: file.sha256,
+                size: file.size,
+                offset: 0,
+                data: file.data,
+            },
+            true,
+        );
+    }
+    crate::output::bytes(&file.data);
+    ExitCode::SUCCESS
+}
+
+/// Read until `offset + len >= size`. A short or empty chunk before `size`
+/// is [`ReadFail::Short`], so a truncated file is not printed as complete.
+async fn read_all<E, F, Fut>(mut fetch: F) -> Result<ReadFile, ReadFail<E>>
+where
+    F: FnMut(u64, u32) -> Fut,
+    Fut: Future<Output = Result<ShareAnswer, E>>,
+{
+    let max = u32::try_from(MAX_SHARE_DATA).unwrap_or(u32::MAX);
+    let mut offset = 0u64;
+    let mut data = Vec::new();
+    let mut rev;
+    let mut sha256;
+    let mut size;
+    loop {
+        let answer = fetch(offset, max).await.map_err(ReadFail::Fetch)?;
+        let ShareAnswer::Read {
+            rev: chunk_rev,
+            sha256: chunk_sha,
+            size: chunk_size,
+            offset: chunk_offset,
+            data: chunk,
+        } = answer
+        else {
+            return Err(match answer {
+                ShareAnswer::Error { code } => ReadFail::Refused(code),
+                ShareAnswer::CursorExpired { oldest } => ReadFail::Expired(oldest),
+                _ => ReadFail::Unexpected,
+            });
+        };
+        if chunk_offset != offset {
+            return Err(ReadFail::Short);
+        }
+        rev = chunk_rev;
+        sha256 = chunk_sha;
+        size = chunk_size;
+        let next = offset.saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
+        if chunk.is_empty() {
+            if offset >= size {
+                break;
+            }
+            return Err(ReadFail::Short);
+        }
+        data.extend_from_slice(&chunk);
+        if next >= size {
+            break;
+        }
+        if chunk.len() < MAX_SHARE_DATA {
+            return Err(ReadFail::Short);
+        }
+        offset = next;
+    }
+    Ok(ReadFile {
+        rev,
+        sha256,
+        size,
+        data,
+    })
+}
+
 fn read_input(from: Option<&std::path::Path>) -> Result<Vec<u8>, String> {
     if let Some(path) = from {
         return std::fs::read(path)
@@ -204,7 +341,67 @@ const fn code_text(code: ShareCode) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::access_names;
+    use super::{ReadFail, access_names, read_all};
+    use phux_protocol::share::{MAX_SHARE_DATA, ShareAnswer};
+
+    fn slice(offset: u64, size: u64, data: Vec<u8>) -> ShareAnswer {
+        ShareAnswer::Read {
+            rev: 7,
+            sha256: "sha".to_owned(),
+            size,
+            offset,
+            data,
+        }
+    }
+
+    #[test]
+    fn a_read_past_one_chunk_returns_every_byte() {
+        let file: Vec<u8> = (0..200 * 1024)
+            .map(|index| u8::try_from((index * 17 + 3) % 251).unwrap_or(0))
+            .collect();
+        let body = file.clone();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        let got = runtime
+            .block_on(read_all(|offset, max| {
+                let body = body.clone();
+                async move {
+                    let start = usize::try_from(offset).unwrap_or(usize::MAX);
+                    let room = usize::try_from(max).unwrap_or(0).min(MAX_SHARE_DATA);
+                    let data = body
+                        .get(start..)
+                        .map_or_else(Vec::new, |tail| tail.iter().copied().take(room).collect());
+                    Ok::<_, ()>(slice(offset, body.len() as u64, data))
+                }
+            }))
+            .expect("full file");
+        assert_eq!(got.data, file);
+        assert_eq!(got.size, file.len() as u64);
+        assert!(file.len() > MAX_SHARE_DATA);
+    }
+
+    #[test]
+    fn a_short_chunk_before_the_file_size_is_an_error() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        let got = runtime.block_on(read_all(|offset, _max| async move {
+            Ok::<_, ()>(slice(offset, 200 * 1024, vec![1, 2, 3]))
+        }));
+        assert!(matches!(got, Err(ReadFail::Short)), "{got:?}");
+    }
+
+    #[test]
+    fn an_empty_chunk_before_the_file_size_is_an_error() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .expect("runtime");
+        let got = runtime.block_on(read_all(|offset, _max| async move {
+            Ok::<_, ()>(slice(offset, 200 * 1024, Vec::new()))
+        }));
+        assert!(matches!(got, Err(ReadFail::Short)), "{got:?}");
+    }
 
     #[test]
     fn access_names_the_owner_the_local_socket_and_joined_machines() {
