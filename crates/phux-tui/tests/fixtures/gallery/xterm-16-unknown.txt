@@ -1,8 +1,8 @@
 == sidebar 30x26
 00| Agents                    6 │|
   1-6 gray/- +b, 29-29 gray/-
-01| all·this·need               │|
-  1-3 cyan/- +br, 4-4 gray/-, 9-9 gray/-, 29-29 gray/-
+01|  all  this  need            │|
+  1-5 cyan/- +br, 29-29 gray/-
 02| ● w1                 claude │|
   1-2 yellow/- +b, 29-29 gray/-
 03| ◔ w0                  codex │|

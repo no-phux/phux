@@ -14,7 +14,7 @@ fn hit_test_maps_the_new_zones() {
         hit_test(rect, c, 3, 1),
         Some(SidebarHit::AgentFilter(FilterChip::Scope(AgentScope::All)))
     );
-    // Each chip is its own target; the space between chips is inert.
+    // Each padded chip is its own target, its padding included.
     assert_eq!(
         hit_test(rect, c, 6, 1),
         Some(SidebarHit::AgentFilter(FilterChip::Scope(
@@ -22,17 +22,27 @@ fn hit_test_maps_the_new_zones() {
         )))
     );
     assert_eq!(
-        hit_test(rect, c, 11, 1),
+        hit_test(rect, c, 12, 1),
         Some(SidebarHit::AgentFilter(FilterChip::Scope(
             AgentScope::Attention
         )))
     );
-    assert_eq!(hit_test(rect, c, 4, 1), None, "between chips");
+    assert_eq!(
+        hit_test(rect, c, 5, 1),
+        Some(SidebarHit::AgentFilter(FilterChip::Scope(AgentScope::All))),
+        "the pill's padding"
+    );
     assert_eq!(hit_test(rect, c, 3, 2), Some(SidebarHit::NeedsYou(0)));
     assert_eq!(hit_test(rect, c, 3, 3), Some(SidebarHit::NeedsYou(1)));
     assert_eq!(hit_test(rect, c, 3, 4), None, "blank row");
-    // The `@` chip only when the agents span machines.
-    assert_eq!(hit_test(rect, c, 16, 1), None);
+    // The `@` chip only when the agents span machines; the scope chips
+    // give up their padding to make room for it.
+    assert_eq!(
+        hit_test(rect, c, 16, 1),
+        Some(SidebarHit::AgentFilter(FilterChip::Scope(
+            AgentScope::Attention
+        )))
+    );
     let hosts = SidebarCounts {
         agent_host_chip: true,
         ..c
