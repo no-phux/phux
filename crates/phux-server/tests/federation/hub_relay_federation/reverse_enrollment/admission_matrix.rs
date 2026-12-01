@@ -129,21 +129,54 @@ fn an_expired_share_grant_is_auth_failed() {
         let dir = private_dir();
         let d = dir.path();
         let hub = PairedHub::boot_sharing(d, 0, None, Vec::new(), sharing(vec![notes()])).await;
+        // `credential_seconds = 1` is not a clock this cell can use. Unix time
+        // is whole seconds, and `validate_share_expiry` requires a remaining
+        // TTL of at least one second when the credential is recorded. Redeem
+        // stamps `now + 1`; if registration falls on the next second the TTL
+        // is 0, enrollment refuses, and "the grant is live at redemption"
+        // panics before any later wait (the main failure, 0.120s in). The
+        // sibling cells' hour cannot expire during enrollment. The expired
+        // state is the registry record, written to the past before the dial.
         let ticket = tickets::mint_share_ticket(
             &tickets::tickets_path(&hub_paths(d).registry),
             vec!["rw@share:notes".to_owned()],
-            1,
+            3600,
             600,
         )
-        .expect("one-second share ticket");
+        .expect("share ticket");
         let join_code = share_code(&hub, d, &ticket);
         let joined = join(&join_code, &d.join("sat-state"))
             .await
             .expect("the grant is live at redemption");
-        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        expire_enrolled_share_grant(&hub_paths(d).registry, &joined.credential);
         auth_failed(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN).await;
         hub.stop().await;
     });
+}
+
+/// Set the enrolled share credential's `expires_at` to Unix time 1.
+///
+/// A spent grant still loads (`share_scopes` keeps an expiry in the past on
+/// the record). Admission must then refuse it. The replacement is a new
+/// owner-only inode, the same way an editor saves the registry.
+fn expire_enrolled_share_grant(registry: &std::path::Path, credential: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let raw = std::fs::read_to_string(registry).expect("the registry is readable");
+    let mut value: serde_json::Value = serde_json::from_str(&raw).expect("the registry is JSON");
+    let credentials = value["credentials"]
+        .as_array_mut()
+        .expect("the registry lists credentials");
+    let record = credentials
+        .iter_mut()
+        .find(|record| record["id"].as_str() == Some(credential))
+        .expect("the enrolled share credential is in the registry");
+    record["expires_at"] = json!(1);
+    let bytes = serde_json::to_vec_pretty(&value).expect("the registry encodes");
+    let tmp = registry.with_extension("expired");
+    std::fs::write(&tmp, bytes).expect("the replacement registry is written");
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
+        .expect("the replacement registry is owner-only");
+    std::fs::rename(&tmp, registry).expect("the registry is replaced");
 }
 
 #[test]
