@@ -209,16 +209,7 @@ pub(crate) fn run(args: ShareArgs, socket: Option<PathBuf>) -> ExitCode {
             &name,
             phux_protocol::share::ShareRequest::Ls { prefix },
         ),
-        ShareAction::Read { name, path } => store::exchange(
-            socket,
-            args.json,
-            &name,
-            phux_protocol::share::ShareRequest::Read {
-                path,
-                offset: 0,
-                max: u32::try_from(phux_protocol::share::MAX_SHARE_DATA).unwrap_or(u32::MAX),
-            },
-        ),
+        ShareAction::Read { name, path } => store::read(socket, args.json, &name, &path),
         ShareAction::Write {
             name,
             path,
