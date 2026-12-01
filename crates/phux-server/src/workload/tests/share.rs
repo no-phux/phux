@@ -321,6 +321,16 @@ fn a_named_share_only_machine_lasts_until_revoked_and_is_not_a_satellite() {
         600,
     )
     .unwrap();
+    let stored = std::fs::read_to_string(tickets::tickets_path(&fx.paths.registry)).unwrap();
+    assert!(
+        stored.contains("\"durable\":true") || stored.contains("\"durable\": true"),
+        "{stored}"
+    );
+    assert!(
+        !stored.contains("\"credential_seconds\":0")
+            && !stored.contains("\"credential_seconds\": 0"),
+        "{stored}"
+    );
     let key = KeyPair::generate().unwrap();
     let csr = CertificateParams::new(vec!["client".to_owned()])
         .unwrap()

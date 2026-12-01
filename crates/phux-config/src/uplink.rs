@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// How this server is linked to a hub (`phux host join`).
 ///
@@ -50,7 +51,10 @@ impl UplinkLink {
 
 /// A hub this server dials out to and serves as a satellite, written by
 /// `phux host join`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+///
+/// `mail-only = true` is the v0.114 spelling. It still loads as
+/// [`UplinkLink::MailOnly`]. Combining it with `link = "full"` is refused.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct UplinkConfigEntry {
     /// The satellite name the hub enrolled this server as: its
@@ -95,6 +99,68 @@ impl UplinkConfigEntry {
     /// The hub's host and port from [`Self::hub`].
     pub fn hub_host_port(&self) -> Result<(String, u16), String> {
         split_host_port(&self.hub)
+    }
+}
+
+/// How `mail-only` (v0.114) and `link` combine.
+///
+/// `mail-only = true` with no `link`, or with `link = "mail-only"`, is
+/// mail-only. `mail-only = true` with `link = "full"` is refused.
+pub(crate) fn resolve_legacy_mail_only(
+    mail_only: Option<bool>,
+    link: Option<UplinkLink>,
+) -> Result<UplinkLink, &'static str> {
+    match (mail_only, link) {
+        (Some(true), Some(UplinkLink::Full)) => {
+            Err("mail-only = true cannot be combined with link = \"full\"")
+        }
+        (Some(true), Some(link)) if link != UplinkLink::MailOnly => {
+            Err("mail-only = true cannot be combined with a different link")
+        }
+        (Some(true), _) => Ok(UplinkLink::MailOnly),
+        (Some(false), Some(UplinkLink::MailOnly)) => {
+            Err("mail-only = false cannot be combined with link = \"mail-only\"")
+        }
+        (_, Some(link)) => Ok(link),
+        (None | Some(false), None) => Ok(UplinkLink::Full),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UplinkDe {
+    name: String,
+    hub: String,
+    #[serde(default, rename = "server-name")]
+    server_name: Option<String>,
+    #[serde(rename = "ca-fingerprint")]
+    ca_fingerprint: String,
+    #[serde(rename = "client-cert")]
+    client_cert: PathBuf,
+    #[serde(rename = "client-key")]
+    client_key: PathBuf,
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default)]
+    link: Option<UplinkLink>,
+    #[serde(default, rename = "mail-only")]
+    mail_only: Option<bool>,
+}
+
+impl<'de> Deserialize<'de> for UplinkConfigEntry {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = UplinkDe::deserialize(deserializer)?;
+        let link = resolve_legacy_mail_only(raw.mail_only, raw.link).map_err(D::Error::custom)?;
+        Ok(Self {
+            name: raw.name,
+            hub: raw.hub,
+            server_name: raw.server_name,
+            ca_fingerprint: raw.ca_fingerprint,
+            client_cert: raw.client_cert,
+            client_key: raw.client_key,
+            enabled: raw.enabled,
+            link,
+        })
     }
 }
 
@@ -152,12 +218,19 @@ mod tests {
         .expect("share-only link parses");
         assert_eq!(share.link, UplinkLink::ShareOnly);
 
-        let err = toml::from_str::<UplinkConfigEntry>(
+        let legacy = toml::from_str::<UplinkConfigEntry>(
             "name = \"s\"\nhub = \"h:1\"\nca-fingerprint = \"x\"\nclient-cert = \"/c\"\n\
              client-key = \"/k\"\nmail-only = true\n",
         )
-        .expect_err("the old mail-only boolean is not a link");
-        assert!(err.to_string().contains("mail-only"), "{err}");
+        .expect("v0.114 mail-only = true still loads");
+        assert_eq!(legacy.link, UplinkLink::MailOnly);
+
+        let conflict = toml::from_str::<UplinkConfigEntry>(
+            "name = \"s\"\nhub = \"h:1\"\nca-fingerprint = \"x\"\nclient-cert = \"/c\"\n\
+             client-key = \"/k\"\nmail-only = true\nlink = \"full\"\n",
+        )
+        .expect_err("mail-only = true with link = full is refused");
+        assert!(conflict.to_string().contains("link"), "{conflict}");
 
         let err = toml::from_str::<UplinkConfigEntry>(
             "name = \"s\"\nhub = \"h:1\"\nca-fingerprint = \"x\"\nclient-cert = \"/c\"\n\
@@ -169,5 +242,33 @@ mod tests {
             toml::from_str::<UplinkConfigEntry>("name = \"s\"\nhub = \"h:1\"\n").is_err(),
             "the CA pin and identity are required"
         );
+    }
+
+    #[test]
+    fn a_v0_114_config_and_chat_record_keep_mail_only() {
+        let config = r#"
+            [[uplink]]
+            name = "sandbox"
+            hub = "hub.example:8788"
+            ca-fingerprint = "sha256:ab"
+            client-cert = "/s/u.pem"
+            client-key = "/s/u.key"
+            mail-only = true
+        "#;
+        let loaded = crate::parse_str(config, std::path::Path::new("config.toml"))
+            .expect("a v0.114 uplink config loads");
+        assert_eq!(loaded.uplink[0].link, UplinkLink::MailOnly);
+
+        let record = r#"{
+            "name": "participant-a",
+            "hub": "hub.example:8788",
+            "ca-fingerprint": "sha256:abab",
+            "client-cert": "/credentials/participant-a/cert.pem",
+            "client-key": "/credentials/participant-a/key.pem",
+            "mail-only": true
+        }"#;
+        let entry: UplinkConfigEntry =
+            serde_json::from_str(record).expect("a v0.167 chat route entry loads");
+        assert_eq!(entry.link, UplinkLink::MailOnly);
     }
 }

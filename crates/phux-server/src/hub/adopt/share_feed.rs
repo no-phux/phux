@@ -9,8 +9,8 @@ use phux_config::JoinedAccess;
 use phux_protocol::share::{SharePath, ShareScope};
 
 use super::access::grant_scope;
-use super::{Effective, Principal, ShareView, authority};
-use crate::workload::ReloadingWorkloadRegistry;
+use super::ops::Response;
+use super::{Effective, Principal, ShareView};
 
 /// One journal row plus the share database it was read from.
 ///
@@ -33,7 +33,7 @@ pub(super) struct ChangePrincipal {
 }
 
 impl ChangePrincipal {
-    fn admit(principal: &Principal, grants: &[Effective], view: &ShareView) -> Self {
+    pub(super) fn admit(principal: &Principal, grants: &[Effective], view: &ShareView) -> Self {
         let scopes = grants.iter().filter_map(grant_scope).collect();
         match principal {
             Principal::Share { id } => Self {
@@ -65,18 +65,76 @@ pub(super) fn filter_changes(principal: &ChangePrincipal, rows: Vec<ChangeRow>) 
         .collect()
 }
 
-/// The empty stand-in for `collect` on this branch.
-pub(super) fn retained(
-    registry: &ReloadingWorkloadRegistry,
+pub(super) fn changes(
+    registry: &crate::workload::ReloadingWorkloadRegistry,
     principal: &Principal,
     door: &super::ShareDoor,
-) -> Vec<ChangeRow> {
+    response: Response,
+) -> Response {
+    if response.error != Some("not_yet_available") {
+        return response;
+    }
+    let id = match principal {
+        Principal::Share { id } | Principal::Full { id, .. } => id.as_str(),
+    };
+    if !door.acquire_feed(id) {
+        return Response::bad("busy");
+    }
     let view = door.view();
-    let grants = authority(registry, principal, &view);
-    filter_changes(
-        &ChangePrincipal::admit(principal, &grants, &view),
-        Vec::new(),
-    )
+    let still = super::share_is_active(registry, principal, &view);
+    if still {
+        let grants = super::authority(registry, principal, &view);
+        let kept = filter_changes(
+            &ChangePrincipal::admit(principal, &grants, &view),
+            Vec::new(),
+        );
+        debug_assert!(kept.is_empty());
+    }
+    door.release_feed(id);
+    gate_feed(response, still)
+}
+
+/// A feed answer that was authorized when it started. If the credential
+/// is gone now, the row is not returned.
+pub(super) fn gate_feed(response: Response, still_active: bool) -> Response {
+    if response.error == Some("not_yet_available") && !still_active {
+        return Response::bad("unauthorized");
+    }
+    response
+}
+
+/// One principal may hold this many feed waits. Eight connections cannot
+/// fill the whole table.
+pub(super) const PER_PRINCIPAL_FEED_WAITERS: usize = 4;
+pub(super) const FEED_SLOTS: usize = 32;
+
+#[derive(Debug, Default)]
+pub(super) struct FeedWaiters {
+    total: usize,
+    by_principal: std::collections::BTreeMap<String, usize>,
+}
+
+impl FeedWaiters {
+    pub(super) fn try_acquire(&mut self, id: &str) -> bool {
+        let held = self.by_principal.get(id).copied().unwrap_or(0);
+        if held >= PER_PRINCIPAL_FEED_WAITERS || self.total >= FEED_SLOTS {
+            return false;
+        }
+        self.by_principal.insert(id.to_owned(), held + 1);
+        self.total += 1;
+        true
+    }
+
+    pub(super) fn release(&mut self, id: &str) {
+        let Some(held) = self.by_principal.get_mut(id) else {
+            return;
+        };
+        *held = held.saturating_sub(1);
+        if *held == 0 {
+            self.by_principal.remove(id);
+        }
+        self.total = self.total.saturating_sub(1);
+    }
 }
 
 /// `Some` when `principal` may see `row`. Another caller's credential id is cleared.
