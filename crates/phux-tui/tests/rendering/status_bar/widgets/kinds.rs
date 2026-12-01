@@ -146,7 +146,7 @@ fn invalid_option_values_are_rejected_naming_the_kind() {
 /// Table-driven tab rendering with the default format/separator:
 /// plain tabs, the ` Z` zoom suffix on a zoomed window (phux-x2hm), the
 /// ladder's ` ●` needs-you suffix (phux-foz.1, ADR-0035) said once, the
-/// ` ✕N` / ` –` retained-exit suffix (phux-fpgl.33, ADR-0124), and the
+/// ` ×N` / ` –` retained-exit suffix (phux-fpgl.33, ADR-0124), and the
 /// empty list.
 #[test]
 fn windows_widget_renders_tabs_and_markers() {
@@ -208,7 +208,7 @@ fn windows_widget_renders_tabs_and_markers() {
                     ..win("b", false)
                 },
             ],
-            "0:a 1:b \u{2715}3",
+            "0:a 1:b \u{d7}3",
         ),
         (
             "signal death fails; an unreported exit ends quietly, as in the sidebar",
@@ -222,7 +222,7 @@ fn windows_widget_renders_tabs_and_markers() {
                     ..win("b", false)
                 },
             ],
-            "0:a \u{2715}sig9 1:b \u{2013}",
+            "0:a \u{d7}sig9 1:b \u{2013}",
         ),
         (
             "the ascii column marks it the way the ascii sidebar does",

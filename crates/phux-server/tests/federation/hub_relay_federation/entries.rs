@@ -12,5 +12,6 @@ pub(super) fn satellite_entry(name: &str, port: u16) -> SatelliteConfigEntry {
         client_cert: None,
         client_key: None,
         color: None,
+        link: None,
     }
 }

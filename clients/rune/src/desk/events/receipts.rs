@@ -68,7 +68,7 @@ impl Desk {
         if self.connection.status.is_terminal() {
             self.connection.receipts.waiting = false;
             self.connection.receipts.deferred.clear();
-            return changed | self.cancel_old_placements(client);
+            return changed | self.retire_session_creation() | self.cancel_old_placements(client);
         }
         // server() still reports the old HELLO while Connecting. Attach is
         // the barrier for both the new identity and its organization replica.
@@ -87,6 +87,7 @@ impl Desk {
                 .as_ref()
                 .is_some_and(|old| *old != server)
         {
+            changed |= self.retire_session_creation();
             changed |= self.cancel_old_placements(client);
             self.connection.receipts.deferred.clear();
         }
@@ -95,6 +96,9 @@ impl Desk {
         for (origin, event) in std::mem::take(&mut self.connection.receipts.deferred) {
             if origin.as_ref() == Some(&server) {
                 changed |= self.apply(client, event, tx);
+            } else if matches!(&event, Event::OrganizationOperation { operation, .. } if self.link.creating == Some(*operation))
+            {
+                changed |= self.retire_session_creation();
             } else if let Event::TerminalSpawned { request_id, .. } = &event
                 && self.connection.popup.owns_request(*request_id)
             {
@@ -131,6 +135,11 @@ impl Desk {
                     terminal_id: None, ..
                 } => {
                     changed |= self.apply(client, event, tx);
+                }
+                Event::OrganizationOperation { operation, outcome }
+                    if !outcome.succeeded() && self.link.creating == Some(operation) =>
+                {
+                    changed |= self.session_creation_outcome(client, operation, &outcome);
                 }
                 Event::OrganizationOperation { operation, outcome }
                     if !outcome.succeeded() && self.connection.status != Status::Attached =>

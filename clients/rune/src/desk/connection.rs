@@ -36,6 +36,7 @@ pub struct Connection {
     pub resources: resources::Resources,
     /// The resource requested by the user, and when its opening began.
     pub wanted: Option<(ResourceId, Instant)>,
+    pub(super) opening: super::shown::opening::Opening,
     /// HELLO identity qualifying the topology last observed by this window.
     pub(super) view_server: Option<Vec<u8>>,
     pub(super) view_epoch: u64,
@@ -142,6 +143,7 @@ impl Default for Connection {
             shown: None,
             resources: resources::Resources::default(),
             wanted: None,
+            opening: Default::default(),
             view_server: None,
             view_epoch: 0,
             view_intents: HashMap::new(),

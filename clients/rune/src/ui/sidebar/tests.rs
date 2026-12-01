@@ -82,7 +82,7 @@ fn the_histogram_counts_only_what_asks_for_you() {
 }
 
 /// A window with one session of four terminals in different states.
-fn listed(dark: bool) -> rune::Runtime<Desk> {
+pub(super) fn listed(dark: bool) -> rune::Runtime<Desk> {
     listed_with(dark, &[])
 }
 

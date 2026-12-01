@@ -54,6 +54,7 @@ pub(crate) mod rows;
 mod settings;
 mod sidebar;
 pub(crate) use sidebar::focus_target as sidebar_focus_target;
+pub(crate) use sidebar::{Drawn as SidebarDrawn, drawn as sidebar_drawn};
 mod spatial;
 mod status;
 mod tabs;

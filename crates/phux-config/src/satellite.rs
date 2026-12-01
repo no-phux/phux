@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::uplink::UplinkLink;
+
 /// A satellite declared in `config.toml`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -58,6 +60,12 @@ pub struct SatelliteConfigEntry {
     /// ([`crate::host_color`]); absent or `"auto"` keeps the hash of `name`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+
+    /// Positive full-join marker. Only `Some(Full)` grants implicit share
+    /// access. Absent, unreadable, or any other link means no share: a
+    /// mail-only satellite is not registered here at all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<UplinkLink>,
 }
 
 impl SatelliteConfigEntry {

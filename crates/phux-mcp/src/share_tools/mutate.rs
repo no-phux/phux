@@ -155,6 +155,8 @@ async fn write_if_absent(
     args: &Value,
 ) -> Result<Value, ToolError> {
     let key = client::optional_string(args, "idempotency_key")?;
+    let upload_id =
+        (bytes.len() > MAX_SHARE_DATA).then(|| uuid::Uuid::new_v4().simple().to_string());
     let mut offset = 0u64;
     loop {
         let start = usize::try_from(offset).map_err(|_| client::too_large())?;
@@ -171,6 +173,7 @@ async fn write_if_absent(
                 path: path.to_owned(),
                 if_absent: offset == 0,
                 idempotency_key: key.clone(),
+                upload_id: upload_id.clone(),
                 offset,
                 data,
                 end: finished,

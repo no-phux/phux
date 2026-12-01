@@ -14,7 +14,7 @@ pub(super) async fn exchange(
     request: ShareRequest,
 ) -> Result<ShareAnswer, ToolError> {
     match phux_client::share::share(socket, name, request).await {
-        Ok(ShareAnswer::Error { code }) => Err(from_code(code)),
+        Ok(ShareAnswer::Error { code, .. }) => Err(from_code(code)),
         Ok(answer) => Ok(answer),
         Err(error) => Err(map_transport(&error, socket)),
     }
@@ -30,7 +30,7 @@ pub(super) async fn ensure_enabled(socket: &Path, name: &str) -> Result<(), Tool
     )
     .await
     {
-        Ok(ShareAnswer::Error { code }) => Err(from_code(code)),
+        Ok(ShareAnswer::Error { code, .. }) => Err(from_code(code)),
         Ok(_) => Ok(()),
         Err(error) => Err(map_transport(&error, socket)),
     }

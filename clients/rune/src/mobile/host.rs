@@ -5,6 +5,26 @@ use serde_json::{Value, json};
 
 use super::State;
 
+pub fn set_active(rt: &mut rune::Runtime<State>, active: bool) {
+    rt.finish_composition();
+    rt.update(|state, tx| {
+        state.connection.preedit = None;
+        let now = std::time::SystemTime::now();
+        let native = state.native.as_mut();
+        let away = native.and_then(|native| native.set_active(active, now));
+        state.focus_changed(active);
+        if active {
+            state.resume_link(away);
+        } else {
+            // A finger still down will not be heard lifting.
+            state.phone_interrupted();
+            state.publish_native_focus_loss();
+        }
+        tx.instant();
+    });
+    before_frame(rt);
+}
+
 /// Retired host touches must leave Rune before a frame can fire their
 /// long-press timer against a reopened page. Call before `LayerHost::frame`.
 pub fn before_frame(rt: &mut rune::Runtime<State>) {

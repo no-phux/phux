@@ -39,7 +39,7 @@ pub mod uplink;
 pub mod vocab;
 pub mod widget;
 
-pub use check::{CheckReport, Fault, Finding};
+pub use check::{CheckReport, Fault, Finding, Severity};
 pub use connector::ConnectorConfigEntry;
 pub use mirror::MirrorConfigEntry;
 /// Kept at its old path; the guard itself lives in `phux_config_core::guard`.
@@ -59,9 +59,12 @@ pub use schema::{
     DEFAULT_AGENT_LOG_BYTES, DEFAULT_APPROVAL_MAX_PENDING, DEFAULT_APPROVAL_MAX_PENDING_TOTAL,
     DEFAULT_APPROVAL_TTL_SECS, DEFAULT_EVENT_JOURNAL_BYTES, DEFAULT_EVENT_JOURNAL_ENTRIES,
     DEFAULT_HISTORY_BYTES, DEFAULT_METADATA_VALUE_BYTES, DEFAULT_RETAIN_ON_EXIT_MAX,
-    DEFAULT_RETAIN_ON_EXIT_MAX_SECS, DEFAULT_RETAIN_ON_EXIT_SECS, DefaultsCfg, DeveloperCfg,
-    ExperimentalCfg, ForwardCfg, FromPrograms, HookEntry, KeepAwake, KeybindingsCfg, LabsCfg,
-    LimitsCfg, MAX_AGENT_LOG_BYTES, MAX_APPROVAL_MAX_PENDING, MAX_APPROVAL_MAX_PENDING_TOTAL,
+    DEFAULT_RETAIN_ON_EXIT_MAX_SECS, DEFAULT_RETAIN_ON_EXIT_SECS, DEFAULT_SHARE_BULK_DELETE_LIMIT,
+    DEFAULT_SHARE_BULK_DELETE_WINDOW_SECS, DEFAULT_SHARE_BYTES, DEFAULT_SHARE_FILE_BYTES,
+    DEFAULT_SHARE_TRASH_TTL_SECS, DEFAULT_SHARE_WRITE_RATE_BYTES,
+    DEFAULT_SHARE_WRITE_RATE_WINDOW_SECS, DefaultsCfg, DeveloperCfg, ExperimentalCfg, ForwardCfg,
+    FromPrograms, HookEntry, JoinedAccess, KeepAwake, KeybindingsCfg, LabsCfg, LimitsCfg,
+    MAX_AGENT_LOG_BYTES, MAX_APPROVAL_MAX_PENDING, MAX_APPROVAL_MAX_PENDING_TOTAL,
     MAX_APPROVAL_TTL_SECS, MAX_EVENT_JOURNAL_BYTES, MAX_EVENT_JOURNAL_ENTRIES, MAX_HISTORY_BYTES,
     MAX_RETAIN_ON_EXIT_MAX, NotificationsCfg, NotifyMode, NotifyProtocol, ParamAction, PolicyCfg,
     PolicyMode, RESUME_TOKEN_PLACEHOLDER, RestoreCfg, RestoreProgram, RestoreTrust,
@@ -75,7 +78,7 @@ pub use session_name::{
 pub use settings::{
     Applies, CATALOG, Edit, EditOutcome, SettingKind, SettingSection, SettingSpec, SettingsSnapshot,
 };
-pub use uplink::UplinkConfigEntry;
+pub use uplink::{UplinkConfigEntry, UplinkLink};
 pub use widget::{CellStyle, WidgetError};
 
 use std::path::Path;

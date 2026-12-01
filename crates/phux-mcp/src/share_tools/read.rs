@@ -30,7 +30,10 @@ pub(super) async fn ls(args: &Value) -> Result<Value, ToolError> {
     };
     let socket = socket_arg(args)?;
     let answer = client::exchange(&socket, name, ShareRequest::Ls { prefix }).await?;
-    let ShareAnswer::Ls { prefix, entries } = answer else {
+    let ShareAnswer::Ls {
+        prefix, entries, ..
+    } = answer
+    else {
         return Err(ToolError::new("share ls returned an unexpected answer"));
     };
     Ok(json!({

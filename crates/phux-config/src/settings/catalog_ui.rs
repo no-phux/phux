@@ -1,13 +1,14 @@
 //! [`CATALOG`](super::CATALOG) rows after `[defaults]`: keybindings,
-//! chrome, notifications, and the remaining scalar tables.
+//! status, sidebar, chrome and notifications. The tables after them are
+//! `catalog_rest`'s.
 
 use super::{
-    Applies, FROM_PROGRAMS, METADATA_VALUE_BYTES_MIN, NOTIFY_MODE, NOTIFY_PROTOCOL,
-    SIDEBAR_POSITION, STATUS_POSITION, SettingKind, SettingSection, SettingSpec, U16_MAX, U32_MAX,
-    VOICE_TIMEOUT_MAX_SECS, WHICH_KEY_DELAY_MAX_MS,
+    Applies, FROM_PROGRAMS, NOTIFY_MODE, NOTIFY_PROTOCOL, SIDEBAR_POSITION, STATUS_POSITION,
+    SettingKind, SettingSection, SettingSpec, U16_MAX, U32_MAX, WHICH_KEY_DELAY_MAX_MS,
 };
 
-/// The rows from `[keybindings]` on, in section then field order.
+/// The rows from `[keybindings]` through `[notifications]`, in section then
+/// field order.
 pub(super) const ROWS: &[SettingSpec] = &[
     // -- [keybindings] ------------------------------------------------------
     SettingSpec {
@@ -162,6 +163,18 @@ pub(super) const ROWS: &[SettingSpec] = &[
                  `sidebar.hosts-provider` (a list, edited in the file).",
         applies: Applies::NextAttach,
     },
+    SettingSpec {
+        key: "sidebar.view",
+        section: SettingSection::Sidebar,
+        kind: SettingKind::OptionalText,
+        summary: "The view the sidebar is organized by",
+        detail: "A built-in (sessions, projects, machines, attention, flat) or a \
+                 [sidebar.views.<name>] table of your own, which says what the list nests \
+                 by, which machines and rows it shows, their order, what starts folded and \
+                 how dense it draws. Rune reads changes live and remembers the view you \
+                 pick from its palette over this one.",
+        applies: Applies::LiveReload,
+    },
     // -- [chrome] -----------------------------------------------------------
     SettingSpec {
         key: "chrome.compact-cols",
@@ -299,95 +312,5 @@ pub(super) const ROWS: &[SettingSpec] = &[
                  notification. notes makes each one the pane's note, as phux notify would, \
                  at most one a second per pane. Read by the server when it starts.",
         applies: Applies::NextSpawn,
-    },
-    // -- [voice] ------------------------------------------------------------
-    SettingSpec {
-        key: "voice.transcriber",
-        section: SettingSection::Voice,
-        kind: SettingKind::Argv,
-        summary: "Transcriber command behind TRANSCRIBE; unset refuses the request",
-        detail: "An argv the server runs on an uploaded clip. The token {path} is replaced \
-                 by the clip's absolute path (appended as a final argument when no argument \
-                 contains it); the command's stdout, trimmed, is the transcript. Unset means \
-                 TRANSCRIBE is refused with a remedy.",
-        applies: Applies::NextSpawn,
-    },
-    SettingSpec {
-        key: "voice.timeout-secs",
-        section: SettingSection::Voice,
-        kind: SettingKind::OptionalInteger {
-            min: 1,
-            max: VOICE_TIMEOUT_MAX_SECS,
-        },
-        summary: "Seconds before the transcriber is killed; unset means 30",
-        detail: "The server waits this long for the transcriber before refusing the \
-                 request and killing the process. Capped here at 3600 (one hour): the \
-                 request is held open the whole time, and an hour is already far past any \
-                 useful clip. 0 would refuse every request, so the editor floor is 1.",
-        applies: Applies::NextSpawn,
-    },
-    // -- [organize] ---------------------------------------------------------
-    SettingSpec {
-        key: "organize.jev-key-command",
-        section: SettingSection::Organize,
-        kind: SettingKind::Argv,
-        summary: "Command that prints the TypeSafe API key for organize's Jev judge",
-        detail: "Run when TYPESAFE_API_KEY is unset; its trimmed stdout is the key. Unset \
-                 means the environment only, and without a key organize decides by \
-                 repository matching.",
-        applies: Applies::NextAttach,
-    },
-    SettingSpec {
-        key: "organize.offline",
-        section: SettingSection::Organize,
-        kind: SettingKind::Bool,
-        summary: "Organize by repository matching only; send nothing off the machine",
-        detail: "true never asks Jev, even with a key: organize places panes by the \
-                 repository their directory is in. Only pane names, titles, directories, \
-                 and repositories are ever sent, never screen contents.",
-        applies: Applies::NextAttach,
-    },
-    // -- [limits] -------------------------------------------------------
-    SettingSpec {
-        key: "limits.metadata-value-bytes",
-        section: SettingSection::Limits,
-        kind: SettingKind::Integer {
-            min: METADATA_VALUE_BYTES_MIN,
-            max: U32_MAX,
-        },
-        summary: "Largest L3 metadata value stored at one key",
-        detail: "A SET_METADATA write over this cap is silently refused — the frame has no \
-                 reply, so the writer is not told; nothing is stored (ADR-0129). The one \
-                 shared metadata store backs every consumer's convention — session names, \
-                 tags, and any named layout projection alike — so the cap is global, not per \
-                 key family. Floored at 4096 bytes: the built-in agent-session record write \
-                 is checked against its own 4096-byte limit only after this cap, so a lower \
-                 cap would silently break session-create, rename, and keep-empty metadata too.",
-        applies: Applies::NextSpawn,
-    },
-    // -- [developer] ------------------------------------------------------
-    SettingSpec {
-        key: "developer.mode",
-        section: SettingSection::Developer,
-        kind: SettingKind::Bool,
-        summary: "Developer mode: show the Labs section in every client",
-        detail: "The terminal UI, Rune and phux config labs read the same key, so one \
-                 switch reveals Labs everywhere. Off hides the switches only: a lab you \
-                 set keeps its effect.",
-        applies: Applies::LiveReload,
-    },
-    // -- [labs] -----------------------------------------------------------
-    // One row per `phux_config_core::labs::LABS` entry; a test pins them.
-    SettingSpec {
-        key: "labs.predictive-echo",
-        section: SettingSection::Labs,
-        kind: SettingKind::OptionalBool,
-        summary: "Mosh-class predictive local echo; unset lets the dial decide",
-        detail: "Unset means the transport decides: on over a remote dial, off over the \
-                 local Unix socket (a loopback QUIC or WebSocket dial counts as local). true \
-                 engages prediction everywhere including UDS; false disables it everywhere \
-                 including remote dials. Replaces experimental.predictive-echo, which is \
-                 still read when this is unset.",
-        applies: Applies::NextAttach,
     },
 ];

@@ -134,7 +134,7 @@ fn agent_record_supplies_name_kind_glyph_and_state_word() {
     );
     agents.insert(tid(2), record("builder", None, AgentMetaState::Blocked));
     let items = local_fleet_items(&workspace, &agents, &HashMap::new());
-    assert_eq!(items[0].label, "◐ 0:main.0 reviewer [claude]");
+    assert_eq!(items[0].label, "◔ 0:main.0 reviewer [claude]");
     assert_eq!(items[0].secondary.as_deref(), Some("working"));
     assert!(!items[0].attention, "working is not high attention");
     assert_eq!(items[1].label, "● 0:main.1 builder");
@@ -179,7 +179,7 @@ fn stream_sessions_outrank_the_record_and_list_one_row_each() {
     assert_eq!(items[0].label, "● 0.0 reviewer [claude]");
     assert_eq!(items[0].secondary.as_deref(), Some("needs you"));
     assert!(items[0].attention, "a blocked stream highlights");
-    assert_eq!(items[1].label, "◐ 0.0 reviewer");
+    assert_eq!(items[1].label, "◔ 0.0 reviewer");
     assert_eq!(items[1].secondary.as_deref(), Some("working"));
     assert!(!items[1].attention);
     assert!(
@@ -207,7 +207,7 @@ fn a_stream_without_a_record_is_named_by_its_provider() {
         },
     );
     let items = local_fleet_items(&workspace, &HashMap::new(), &meta);
-    assert_eq!(items[0].label, "◆ 0.0 codex");
+    assert_eq!(items[0].label, "✓ 0.0 codex");
     assert_eq!(items[0].secondary.as_deref(), Some("done"));
 }
 
@@ -393,7 +393,7 @@ fn foreign_session_with_cached_layout_lists_one_step_pane_rows() {
         assert!(r.action.args.contains_key("pane"));
     }
     // First row addresses window 0 pane 0 and shows the codex agent.
-    assert_eq!(rows[0].label, "◐ 0:main.0 packer [codex]");
+    assert_eq!(rows[0].label, "◔ 0:main.0 packer [codex]");
     assert_eq!(rows[0].secondary.as_deref(), Some("working"));
     assert_eq!(
         rows[0].action.args.get("window"),
@@ -493,7 +493,7 @@ fn satellite_agents_group_by_name_with_a_host_badge() {
             .and_then(|v| v.as_str()),
         Some("edge/@9")
     );
-    assert_eq!(items[2].label, "◐ gpubox");
+    assert_eq!(items[2].label, "◔ gpubox");
     assert!(!items[2].attention);
     assert_eq!(items[2].secondary.as_deref(), Some("working"));
 }

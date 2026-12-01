@@ -34,7 +34,7 @@ async fn refusals_holds_and_decisions_are_audited_without_payload_bytes() {
                 terminal_id: world.alpha.clone(),
                 extension: "txt".to_owned(),
                 offset: 0,
-                data: SECRET.to_vec(),
+                data: bytes::Bytes::copy_from_slice(SECRET),
                 final_chunk: true,
                 sha256: None,
             },

@@ -27,8 +27,19 @@ def validate_cycle(background, resumed):
     recorded = background_frames(resumed)
     frames = resumed.get("resumed_frames")
     if (recorded != baseline or type(frames) is not int or frames <= baseline
-            or resumed.get("marker_seen") is not True):
+            or resumed.get("marker_seen") is not True
+            or resumed.get("foreground_marker") != foreground_marker(background)):
         raise ValueError("native lifecycle did not resume the same live terminal")
+
+
+def foreground_marker(receipt):
+    if not isinstance(receipt, dict) or type(receipt.get("schema")) is not int or receipt["schema"] != 1:
+        raise ValueError("invalid native lifecycle foreground schema")
+    marker = receipt.get("foreground_marker")
+    if not isinstance(marker, str) or not re.fullmatch(
+            r"[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}", marker):
+        raise ValueError("invalid native lifecycle foreground marker")
+    return marker
 
 
 def cycle_scene(self, documents, pid, prefix=""):
@@ -41,14 +52,24 @@ def cycle_scene(self, documents, pid, prefix=""):
     self.simctl("launch", self.udid, "com.apple.springboard", attempts=QUERY_ATTEMPTS)
     self.await_scene_report(background, pid, "native scene did not acknowledge OS backgrounding")
     background_data = background.read_bytes()
-    background_frames(json.loads(background_data))
+    receipt = json.loads(background_data)
+    background_frames(receipt)
+    marker = foreground_marker(receipt)
     retained_background = self.out / (prefix + background.name)
     retained_background.write_bytes(background_data)
     self.require_alive(pid)
     lifecycle = documents / "rune-lifecycle.json"
     lifecycle.unlink(missing_ok=True)
+    foreground = documents / "rune-foreground.json"
+    foreground.unlink(missing_ok=True)
     self.simctl("launch", self.udid, self.bundle_id)
-    self.await_scene_report(lifecycle, pid, "no presented frame after native background/foreground")
+    self.await_scene_report(foreground, pid, "no native terminal input after foregrounding")
+    ready = foreground.read_bytes()
+    submission = json.loads(ready)
+    if foreground_marker(submission) != marker or submission.get("input_through_native") is not True:
+        raise ValueError("no native input for this background transition")
+    (self.out / (prefix + foreground.name)).write_bytes(ready)
+    self.await_scene_report(lifecycle, pid, "no presented frame with fresh post-resume output")
     resumed_data = lifecycle.read_bytes()
     validate_cycle(json.loads(retained_background.read_bytes()), json.loads(resumed_data))
     (self.out / (prefix + lifecycle.name)).write_bytes(resumed_data)

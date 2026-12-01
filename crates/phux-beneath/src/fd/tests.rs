@@ -29,6 +29,8 @@ impl Scratch {
         let dir = std::env::temp_dir().join(format!("phux-beneath-{n}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(dir.join("share")).unwrap();
+        // macOS spells its temp directory through the /var symlink.
+        let dir = dir.canonicalize().unwrap();
         let canary = dir.join("canary");
         fs::write(&canary, b"canary").unwrap();
         Self {

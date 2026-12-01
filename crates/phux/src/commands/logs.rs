@@ -46,7 +46,7 @@ pub(crate) fn run_logs(
         let log = phux_config::instance::server_log_path();
         let missing = format!(
             "logs: no server log at {} yet.\n\
-             A server writes it when it next starts; run `phux` (auto-spawns) or `phux server`.",
+             A server writes it when it next starts; run `phux server --ensure`.",
             log.display()
         );
         return tail_file(&log, follow, lines, &missing);

@@ -215,6 +215,7 @@ fn file_share(
                 ShareRequest::Write { .. } => "write",
                 ShareRequest::Ls { .. } => "ls",
                 ShareRequest::Rm { .. } => "rm",
+                ShareRequest::Changes { .. } => "changes",
             });
             let answer = match request {
                 ShareRequest::Read { offset, max, .. } => {
@@ -235,6 +236,7 @@ fn file_share(
                 }
                 ShareRequest::Ls { prefix } => ShareAnswer::Ls {
                     prefix: prefix.clone(),
+                    baselined: true,
                     entries: vec![ShareEntry {
                         name: "note".to_owned(),
                         directory: false,
@@ -256,6 +258,10 @@ fn file_share(
                 ShareRequest::Rm { path } => ShareAnswer::Removed {
                     path: path.clone(),
                     seq: 2,
+                },
+                ShareRequest::Changes { after, .. } => ShareAnswer::Changes {
+                    changes: Vec::new(),
+                    cursor: *after,
                 },
             };
             serde_json::to_string(&answer).expect("share answer")

@@ -226,6 +226,56 @@ impl WorkloadRegistry {
         })
     }
 
+    /// Register `public_key` as a named share-only credential for `grants`.
+    ///
+    /// The record has no expiry and lasts until it is revoked. It is not a
+    /// terminal credential and not a satellite credential. `phux share grant`
+    /// does not use this path: those grants still expire within twelve hours.
+    ///
+    /// # Errors
+    ///
+    /// An invalid grant, a key that is already enrolled, or any failure to
+    /// read or atomically replace the registry.
+    pub fn register_durable_share(
+        path: &Path,
+        public_key: &[u8],
+        grants: &[String],
+    ) -> Result<RegisteredCredential, WorkloadError> {
+        let scopes = share_scopes(grants, None)?;
+        if public_key.is_empty() {
+            return Err(WorkloadError::Malformed(
+                "public key must be non-empty".to_owned(),
+            ));
+        }
+        let id = credential_id(public_key);
+        secure_file::with_lock(path, |held| {
+            let mut registry = Self::load(path)?;
+            if registry
+                .credentials
+                .iter()
+                .any(|credential| credential.id == id)
+            {
+                return Err(WorkloadError::AlreadyRegistered(id.clone()));
+            }
+            registry.credentials.push(WorkloadCredential {
+                id: id.clone(),
+                public_key: public_key.to_vec(),
+                kind: CredentialKind::Share { scopes },
+                expires_at: None,
+                revoked_at: None,
+                recorded_for: Some(EnrolledFor::Automation),
+                subject: None,
+                managed: None,
+            });
+            registry.commit(path, held)?;
+            Ok(RegisteredCredential {
+                id: id.clone(),
+                generation: registry.generation,
+                replaced: false,
+            })
+        })
+    }
+
     fn revoke_satellite_records(&mut self, name: &str, now: i64) -> usize {
         let mut revoked = 0;
         for credential in &mut self.credentials {

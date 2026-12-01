@@ -236,6 +236,7 @@ fn assert_no_terminal_access(record: &str) {
     let ConversationRoute::Hub { entry, .. } = conversation.route;
     let dial = phux_dial::QuicDial {
         addr: entry.hub.parse().unwrap(),
+        alternates: Vec::new(),
         server_name: entry
             .server_name
             .clone()

@@ -1,0 +1,191 @@
+//! First-frame waits have a deadline even when nothing else wakes the window.
+//! The deadline changes the offered recovery, never the identity of a view.
+
+use phux_client_core::layout::LayoutNode;
+use phux_client_runtime::Client;
+use phux_protocol::ids::ResourceId;
+use rune::Tx;
+use std::collections::HashMap;
+use std::time::Duration;
+
+use super::super::{Desk, NoticeKind, link::Standing};
+
+const PATIENCE: f64 = 8.0;
+
+pub(in crate::desk) type Opening = HashMap<Option<ResourceId>, FirstFrame>;
+
+pub(in crate::desk) enum FirstFrame {
+    WaitingUntil(f64),
+    Stalled,
+}
+
+impl Desk {
+    fn missing_frames(
+        &self,
+        client: &Client,
+        tree: &LayoutNode,
+        missing: &mut Vec<Option<ResourceId>>,
+    ) {
+        match tree {
+            LayoutNode::Split { left, right, .. } => {
+                self.missing_frames(client, left, missing);
+                self.missing_frames(client, right, missing);
+            }
+            LayoutNode::Leaf(id) => {
+                if self.is_document(id) {
+                    return;
+                }
+                let generation = self.view_of(id).and_then(|v| client.view_generation(v));
+                if generation.unwrap_or(0) == 0 {
+                    missing.push(Some(id.clone()));
+                }
+            }
+        }
+    }
+
+    fn awaiting_frames(&self, client: &Client) -> Vec<Option<ResourceId>> {
+        let mut missing = Vec::new();
+        if !self.link_is_up() {
+            return missing;
+        }
+        if let Some(tree) = &self.connection.layout {
+            self.missing_frames(client, tree, &mut missing);
+        }
+        if let Some((target, _)) = &self.connection.wanted {
+            missing.push(Some(target.clone()));
+        }
+        if missing.is_empty()
+            && self.connection.shown.is_none()
+            && self.inventory() == Standing::Opening
+        {
+            missing.push(None);
+        }
+        missing
+    }
+
+    pub(in crate::desk) fn tend_opening(&mut self, client: &Client, tx: &mut Tx) -> bool {
+        let missing = self.awaiting_frames(client);
+        let opening = &mut self.connection.opening;
+        let before = opening.len();
+        opening.retain(|id, _| missing.contains(id));
+        let mut changed = before != opening.len();
+        for id in missing {
+            changed |= self.await_first_frame(id, tx);
+        }
+        changed
+    }
+
+    fn await_first_frame(&mut self, id: Option<ResourceId>, tx: &mut Tx) -> bool {
+        let refused = id.as_ref().is_some_and(|id| self.view_refused(id));
+        let phase = self
+            .connection
+            .opening
+            .entry(id.clone())
+            .or_insert_with(|| {
+                tx.wake_after(Duration::from_secs_f64(PATIENCE));
+                FirstFrame::WaitingUntil(self.clock + PATIENCE)
+            });
+        let FirstFrame::WaitingUntil(until) = phase else {
+            return false;
+        };
+        if !refused && self.clock < *until {
+            return false;
+        }
+        *phase = FirstFrame::Stalled;
+        if self.connection.shown.is_some()
+            && id.as_ref().is_some_and(|id| {
+                self.connection
+                    .wanted
+                    .as_ref()
+                    .is_some_and(|(wanted, _)| wanted == id)
+            })
+        {
+            self.say(
+                NoticeKind::Error,
+                "That terminal hasn't opened. Choose it again or open another terminal.",
+            );
+        }
+        true
+    }
+
+    fn view_refused(&self, pane: &ResourceId) -> bool {
+        self.connection
+            .view_intents
+            .get(pane)
+            .is_some_and(|intent| intent.refused())
+    }
+
+    pub(crate) fn opening_stalled(&self, pane: Option<&ResourceId>) -> bool {
+        match pane {
+            Some(id) if self.view_refused(id) => true,
+            Some(id) => matches!(
+                self.connection.opening.get(&Some(id.clone())),
+                Some(FirstFrame::Stalled)
+            ),
+            None => self
+                .connection
+                .opening
+                .values()
+                .any(|phase| matches!(phase, FirstFrame::Stalled)),
+        }
+    }
+
+    pub(crate) fn choose_terminal(&mut self) {
+        if self.phone.is_some() {
+            self.open_phone_sessions();
+        } else {
+            self.open_palette(crate::palette::Mode::All);
+        }
+    }
+
+    /// Start a fresh attach. Nudging the old socket can succeed even when
+    /// its stream never produced a frame; resyncing it would retain the
+    /// refused view intent. Only durable workspace identity carries over.
+    pub(crate) fn refresh_terminal_streams(&mut self) {
+        if self.link_is_up() {
+            self.replace_connection(super::super::link::Replacement::Retry);
+            self.dial();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::{self, terminal::Replica};
+    use phux_client_core::layout::SplitDir;
+
+    #[test]
+    fn each_missing_split_gets_its_own_deadline_and_retires_on_removal() {
+        let replica = Replica::new(80, 24, 1);
+        let mut rt = test_support::runtime(
+            replica.window(),
+            crate::ui::view,
+            test_support::SIZE,
+            rune::Env::new(true, 1.0),
+        );
+        let left = ResourceId::local(2);
+        let right = ResourceId::local(3);
+        rt.update(|desk, tx| {
+            desk.connection.layout = Some(LayoutNode::Leaf(left.clone()));
+            desk.clock = 1.0;
+            desk.tend_opening(&replica.client, tx);
+            desk.clock += PATIENCE;
+            desk.connection.layout = Some(LayoutNode::Split {
+                dir: SplitDir::Horizontal,
+                ratio: 0.5,
+                left: Box::new(LayoutNode::Leaf(left.clone())),
+                right: Box::new(LayoutNode::Leaf(right.clone())),
+            });
+            desk.tend_opening(&replica.client, tx);
+            assert!(desk.opening_stalled(Some(&left)));
+            assert!(!desk.opening_stalled(Some(&right)));
+            desk.clock += PATIENCE;
+            desk.tend_opening(&replica.client, tx);
+            assert!(desk.opening_stalled(Some(&right)));
+            desk.connection.layout = Some(LayoutNode::Leaf(right));
+            desk.tend_opening(&replica.client, tx);
+            assert!(!desk.opening_stalled(Some(&left)));
+        });
+    }
+}

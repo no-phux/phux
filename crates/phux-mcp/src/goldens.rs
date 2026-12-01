@@ -310,6 +310,7 @@ fn share_ls_spec() -> ScriptSpec {
         let answer = match request {
             ShareRequest::Ls { prefix } => ShareAnswer::Ls {
                 prefix: prefix.clone(),
+                baselined: true,
                 entries: vec![ShareEntry {
                     name: "note".to_owned(),
                     directory: false,

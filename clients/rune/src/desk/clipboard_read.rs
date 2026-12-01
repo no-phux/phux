@@ -3,7 +3,7 @@
 //! `defaults.clipboard-read` in `config.toml` decides for this window:
 //! `deny` (the default) drops every read, `allow` answers with this
 //! machine's clipboard, `ask` holds the read as a question (Return allows
-//! once, A allows that terminal for as long as the window is open, Escape
+//! once, A allows that terminal until the window closes or reconnects, Escape
 //! denies; allowing waits out [`PROMPT_ARMING`]). Only the terminal with the keyboard, in a focused window, may
 //! read, and one terminal asks at most once per [`PROMPT_COOLDOWN`]. This
 //! machine has no primary selection, so a read of `p` is never answered.
@@ -30,13 +30,19 @@ pub const PROMPT_ARMING: Duration = Duration::from_millis(500);
 pub struct ClipboardReads {
     /// `defaults.clipboard-read`, read from `config.toml` at the first read.
     policy: Option<ClipboardRead>,
-    /// Terminals allowed for as long as the window is open.
+    /// Terminals allowed on this transport epoch.
     granted: HashSet<ResourceId>,
     /// When each terminal last asked.
     asked: HashMap<ResourceId, Instant>,
 }
 
 impl ClipboardReads {
+    /// Both maps name terminals in the old transport's numeric namespace.
+    pub(super) fn retire_terminals(&mut self) {
+        self.granted.clear();
+        self.asked.clear();
+    }
+
     /// A window that applies `policy`, for tests.
     #[cfg(test)]
     pub(super) fn with_policy(policy: ClipboardRead) -> Self {
@@ -141,6 +147,7 @@ impl Desk {
         tx: &mut Tx,
     ) {
         let fence = self.connection.callback_fence();
+        let epoch = self.connection.view_epoch;
         tx.read_clipboard(move |desk: &mut Self, content, _| {
             if !fence
                 .as_ref()
@@ -150,8 +157,15 @@ impl Desk {
                 return;
             }
             if let Some(client) = &desk.connection.client {
-                let _ =
-                    client.send_clipboard_reply(&terminal, selection, content.text().to_owned());
+                client.with_control(|control| {
+                    if control.connection_epoch() == epoch {
+                        control.send_clipboard_reply(
+                            &terminal,
+                            selection,
+                            content.text().to_owned(),
+                        );
+                    }
+                });
             }
         });
     }
@@ -250,5 +264,22 @@ mod tests {
                 .contains(&id(1))
         );
         assert_eq!(rt.state.pending, None);
+    }
+
+    #[test]
+    fn reconnect_retires_grants_and_cooldowns_but_keeps_the_ask_policy() {
+        use phux_client_runtime::control::ControlPlane;
+
+        let mut rt = window(ClipboardRead::Ask);
+        let client = phux_client_runtime::Runtime::embedded(Default::default());
+        let reads = &mut rt.state.connection.resources.clipboard_reads;
+        reads.granted.insert(id(1));
+        reads.asked.insert(id(1), Instant::now());
+        client.with_control(ControlPlane::connection_opened);
+        rt.state
+            .follow_connection(&client, &mut client.take_activity());
+        let reads = &rt.state.connection.resources.clipboard_reads;
+        assert!(reads.granted.is_empty() && reads.asked.is_empty());
+        assert_eq!(reads.policy, Some(ClipboardRead::Ask));
     }
 }

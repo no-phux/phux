@@ -97,3 +97,24 @@ pub(crate) const fn icon(state: State) -> &'static Icon {
         State::Ended => &icons::STATUS_ENDED,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use phux_design::State;
+
+    use super::icon;
+
+    /// The tokens are the one source of a state's shape: each vector mark
+    /// is the token's `icon`, so Rune cannot keep a shape the TUI's glyph
+    /// and the SF symbol have left.
+    #[test]
+    fn every_state_draws_the_tokens_icon() {
+        for state in State::ALL {
+            assert_eq!(
+                icon(state).name,
+                format!("phux-{}", state.mark().icon),
+                "{state:?}"
+            );
+        }
+    }
+}

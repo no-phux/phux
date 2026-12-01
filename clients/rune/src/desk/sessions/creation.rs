@@ -1,0 +1,191 @@
+//! Journaled session creation and selection of its receipted session.
+
+use phux_client_runtime::Client;
+
+use crate::desk::{Desk, NoticeKind, link::SessionUncertainty};
+
+impl Desk {
+    pub fn new_session(&mut self) {
+        let taken: Vec<String> = self
+            .connection
+            .topology
+            .iter()
+            .flat_map(|t| t.sessions.iter().map(|s| s.name.clone()))
+            .collect();
+        let name = loop {
+            self.connection.sessions_seq += 1;
+            let name = format!("rune-{}", self.connection.sessions_seq);
+            if !taken.contains(&name) {
+                break name;
+            }
+        };
+        self.create_session(name);
+    }
+
+    /// Create a new durable session; a name collision is a host refusal.
+    pub(in crate::desk) fn create_session(&mut self, name: String) {
+        self.create_persistent_session_running(name, None);
+    }
+
+    /// As [`Self::create_session`], its seed pane running `command` rather
+    /// than the shell, and ephemeral: it ends with its last terminal.
+    pub(in crate::desk) fn create_session_running(
+        &mut self,
+        name: String,
+        command: Option<Vec<String>>,
+    ) {
+        self.create_session_with_lifetime(
+            name,
+            command,
+            phux_protocol::wire::frame::SessionLifetime::Ephemeral,
+        );
+    }
+
+    pub(in crate::desk) fn create_persistent_session_running(
+        &mut self,
+        name: String,
+        command: Option<Vec<String>>,
+    ) {
+        self.create_session_with_lifetime(
+            name,
+            command,
+            phux_protocol::wire::frame::SessionLifetime::Persistent,
+        );
+    }
+
+    fn create_session_with_lifetime(
+        &mut self,
+        name: String,
+        command: Option<Vec<String>>,
+        lifetime: phux_protocol::wire::frame::SessionLifetime,
+    ) {
+        let cwd = self.focused_cwd();
+        let Some(client) = &self.connection.client else {
+            return;
+        };
+        let launch =
+            phux_protocol::wire::frame::LaunchSpec::new(command.unwrap_or_default()).with_cwd(cwd);
+        let submission = client.create_session(name.clone(), lifetime, Some(Box::new(launch)));
+        self.select_submitted_session(name, submission);
+    }
+
+    /// The host resolves existence; the replica never decides whether to create.
+    pub(in crate::desk) fn ensure_session(&mut self, name: String) {
+        let launch =
+            phux_protocol::wire::frame::LaunchSpec::new(Vec::new()).with_cwd(self.focused_cwd());
+        let Some(client) = &self.connection.client else {
+            return;
+        };
+        let submission = client.ensure_session(
+            name.clone(),
+            phux_protocol::wire::frame::SessionLifetime::Persistent,
+            Some(Box::new(launch)),
+        );
+        self.select_submitted_session(name, submission);
+    }
+
+    fn select_submitted_session(
+        &mut self,
+        name: String,
+        submission: phux_client_runtime::control::WorkflowSubmission,
+    ) {
+        match submission {
+            phux_client_runtime::control::WorkflowSubmission::Journaled { operation, .. } => {
+                self.link.creating = Some(operation);
+                self.link.created = None;
+                self.link.uncertain_session = None;
+            }
+            phux_client_runtime::control::WorkflowSubmission::NotQueued { reason } => {
+                self.connection.error = Some(format!("Couldn't create session: {reason}"));
+                return;
+            }
+            phux_client_runtime::control::WorkflowSubmission::Queued { .. } => {
+                unreachable!("session creates are journaled")
+            }
+        }
+        // Show its seed pane once the topology lists it as selected; the
+        // current terminal stays until then.
+        self.wait_for_session(name);
+    }
+
+    /// Forget a selection whose receipt or committed key belongs to a retired
+    /// namespace. The quick panel needs a fresh opening gesture before another
+    /// automatic ensure; an ordinary launch request was already consumed.
+    pub(in crate::desk) fn retire_session_creation(&mut self) -> bool {
+        if self.link.creating.is_none()
+            && self.link.created.is_none()
+            && self.link.uncertain_session.is_none()
+        {
+            return false;
+        }
+        if self.link.uncertain_session == Some(SessionUncertainty::InterruptedQuick) {
+            return false;
+        }
+        self.link.creating = None;
+        self.link.created = None;
+        self.link.uncertain_session = self
+            .quick
+            .as_ref()
+            .map(|_| SessionUncertainty::InterruptedQuick);
+        self.drop_creation_selection();
+        self.say(NoticeKind::Error, "Session selection interrupted by a connection change. Check the server’s sessions before retrying.");
+        true
+    }
+
+    fn drop_creation_selection(&mut self) {
+        if self
+            .bare
+            .as_ref()
+            .is_some_and(|bare| self.connection.pending_session.as_ref() == Some(&bare.session))
+        {
+            self.bare = None;
+        }
+        self.connection.pending_session = None;
+        self.connection.pending_session_origin = None;
+    }
+
+    /// Reconcile only the operation this window submitted. A lost receipt stays
+    /// unknown; it never schedules another create or attaches a colliding name.
+    pub(in crate::desk) fn session_creation_outcome(
+        &mut self,
+        client: &Client,
+        operation: phux_protocol::ids::OperationId,
+        outcome: &phux_client_core::org_ops::OrgOutcome,
+    ) -> bool {
+        if self.link.creating != Some(operation) {
+            return false;
+        }
+        self.link.creating = None;
+        match outcome {
+            phux_client_core::org_ops::OrgOutcome::Committed(receipt) => {
+                self.link.created = receipt.session;
+                self.connection.pending_session_origin = self.connection.callback_fence();
+                if let Some(bare) = &mut self.bare
+                    && self.connection.pending_session.as_ref() == Some(&bare.session)
+                {
+                    bare.key = receipt.session;
+                }
+                if self.link.created.is_none() {
+                    self.link.uncertain_session = Some(SessionUncertainty::Operation(operation));
+                    self.drop_creation_selection();
+                    self.connection.error =
+                        Some("Create committed without a session receipt".into());
+                }
+                let _ = client.refresh_topology();
+            }
+            other => {
+                if matches!(other, phux_client_core::org_ops::OrgOutcome::Unknown { .. }) {
+                    self.link.uncertain_session = Some(SessionUncertainty::Operation(operation));
+                } else if self.quick.is_some() {
+                    self.link.uncertain_session = Some(SessionUncertainty::InterruptedQuick);
+                }
+                self.link.created = None;
+                self.drop_creation_selection();
+                self.connection.error = Some(format!(
+                    "Session operation {operation:?} did not settle: {other:?}"
+                ));
+            }
+        }
+        true
+    }
+}

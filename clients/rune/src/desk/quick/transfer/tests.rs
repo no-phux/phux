@@ -204,25 +204,30 @@ fn the_panel_keeps_its_terminal_and_renders_a_visible_error_without_native_windo
     // Handles belong to apps that never run: no desktop or global chord.
     let panel = rune::App::new(crate::app_spec((320.0, 160.0), (320.0, 160.0)));
     let main = rune::App::new(crate::app_spec((320.0, 160.0), (320.0, 160.0)));
-    let mut desk = crate::test_support::settings_window();
+    let (_client, mut desk) = connected();
     desk.quick = Some(Panel {
         me: panel.handle(),
         main: main.handle(),
         dialed: true,
-        moving: true,
+        moving: Some(desk.connection.view_choice),
     });
     desk.connection.shown = Some(Shown {
         resource: terminal(),
         view: None,
     });
-    desk.quick_move_finished(Err("move refused".to_owned()));
+    let origin = desk.connection.callback_fence().unwrap();
+    desk.quick_move_finished(
+        &origin,
+        desk.connection.view_choice,
+        Err("move refused".to_owned()),
+    );
     assert_eq!(desk.connection.shown.as_ref().unwrap().resource, terminal());
     assert!(
         desk.connection.pending_spawns.is_empty(),
         "failure never refills"
     );
     assert!(
-        !desk.quick.as_ref().unwrap().moving,
+        desk.quick.as_ref().unwrap().moving.is_none(),
         "the panel can try again"
     );
     assert_eq!(desk.notice.as_ref().unwrap().kind, NoticeKind::Error);
@@ -311,13 +316,49 @@ fn a_successful_panel_completion_refills_only_after_the_move_receipt() {
         me: panel.handle(),
         main: main.handle(),
         dialed: true,
-        moving: true,
+        moving: Some(desk.connection.view_choice),
     });
     assert!(desk.connection.pending_spawns.is_empty());
     // Apps never run: hide/open only queue requests, never touch the desktop.
-    desk.quick_move_finished(Ok(()));
+    let origin = desk.connection.callback_fence().unwrap();
+    desk.quick_move_finished(&origin, desk.connection.view_choice, Ok(()));
     assert_eq!(desk.connection.pending_spawns.len(), 1);
-    assert!(!desk.quick.as_ref().unwrap().moving);
+    assert!(desk.quick.as_ref().unwrap().moving.is_none());
+}
+
+#[test]
+fn a_superseded_panel_move_releases_only_its_own_request() {
+    let (client, mut desk) = connected();
+    client.attach_session(AttachTarget::ById(SessionId::new(2)));
+    let panel = rune::App::new(crate::app_spec((320.0, 160.0), (320.0, 160.0)));
+    let main = rune::App::new(crate::app_spec((320.0, 160.0), (320.0, 160.0)));
+    desk.connection.shown = Some(Shown {
+        resource: terminal(),
+        view: None,
+    });
+    desk.quick = Some(Panel {
+        me: panel.handle(),
+        main: main.handle(),
+        dialed: true,
+        moving: None,
+    });
+    let origin = desk.connection.callback_fence().unwrap();
+    desk.move_to_tab();
+    let first = desk.connection.view_choice;
+    desk.want(ResourceId::local(8));
+    desk.quick_move_finished(&origin, first, Ok(()));
+    assert!(desk.quick.as_ref().unwrap().moving.is_none());
+    assert!(desk.connection.pending_spawns.is_empty(), "no refill");
+    assert_eq!(
+        desk.connection.wanted.as_ref().unwrap().0,
+        ResourceId::local(8)
+    );
+
+    desk.move_to_tab();
+    let second = desk.connection.view_choice;
+    assert!(second > first, "a new move is admitted");
+    desk.quick_move_finished(&origin, first, Err("late result".into()));
+    assert_eq!(desk.quick.as_ref().unwrap().moving, Some(second));
 }
 
 #[test]

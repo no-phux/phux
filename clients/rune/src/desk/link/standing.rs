@@ -93,6 +93,8 @@ pub enum Standing {
     Ended(usize),
     /// Nothing is wrong; a terminal is on its way.
     Opening,
+    /// No first frame arrived, or the original view is no longer available.
+    OpeningStalled,
 }
 
 /// What goes over panes that have stopped updating.
@@ -133,7 +135,10 @@ impl Desk {
             (Some(_), Status::Closed) => {
                 Standing::Closed(self.link.ended.clone().unwrap_or_default())
             }
-            (Some(_), Status::Attached) if self.link.ended.is_none() => self.inventory(),
+            (Some(_), Status::Attached) if self.link.ended.is_none() => match self.inventory() {
+                Standing::Opening if self.opening_stalled(None) => Standing::OpeningStalled,
+                other => other,
+            },
             (Some(_), _) => {
                 Standing::Connecting(self.hinted(why(), self.link.is_down_for(BANNER_AFTER)))
             }
@@ -159,7 +164,7 @@ impl Desk {
     }
 
     /// Connected, with nothing on screen: is there anything to show?
-    fn inventory(&self) -> Standing {
+    pub(in crate::desk) fn inventory(&self) -> Standing {
         let selected = self
             .connection
             .client
@@ -173,8 +178,17 @@ impl Desk {
             self.connection.pending_session.is_some() || !self.connection.pending_spawns.is_empty();
         match session {
             _ if waiting => Standing::Opening,
-            None if topology.sessions.is_empty() => Standing::NoSessions,
-            Some(s) if !topology.panes.iter().any(|p| p.session_id == s.id) => {
+            None if topology
+                .sessions
+                .iter()
+                .all(|s| s.name == crate::desk::quick::SESSION) =>
+            {
+                Standing::NoSessions
+            }
+            Some(s)
+                if !topology.panes.iter().any(|p| p.session_id == s.id)
+                    && self.default_document(s.id).is_none() =>
+            {
                 match self.ended_by_restart().len() {
                     0 => Standing::NoTerminals,
                     ended => Standing::Ended(ended),

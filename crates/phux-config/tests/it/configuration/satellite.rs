@@ -36,6 +36,7 @@ cert-fingerprint = "AB:CD:EF:01"
                 client_cert: None,
                 client_key: None,
                 color: None,
+                link: None,
             },
             SatelliteConfigEntry {
                 name: "lab".to_owned(),
@@ -46,6 +47,7 @@ cert-fingerprint = "AB:CD:EF:01"
                 client_cert: None,
                 client_key: None,
                 color: None,
+                link: None,
             },
         ]
     );

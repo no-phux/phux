@@ -118,7 +118,16 @@ impl fmt::Display for ShareAccess {
 pub struct ShareName(String);
 
 impl ShareName {
-    fn parse(name: &str) -> Result<Self, ShareGrammarError> {
+    /// A share folder name: 1 to 64 bytes of `a-z`, `0-9`, and `-`.
+    ///
+    /// A `/` is not a name. Grant targets such as `notes/docs` are
+    /// [`ShareScope::from_target`], which splits the prefix off first.
+    ///
+    /// # Errors
+    ///
+    /// [`ShareGrammarError::InvalidName`] when `name` is empty, longer than
+    /// 64 bytes, or contains any other byte.
+    pub fn parse(name: &str) -> Result<Self, ShareGrammarError> {
         if is_share_name(name) {
             Ok(Self(name.to_owned()))
         } else {
@@ -160,7 +169,17 @@ fn is_share_name(name: &str) -> bool {
 pub struct SharePath(String);
 
 impl SharePath {
-    fn parse(path: &str) -> Result<Self, ShareGrammarError> {
+    /// A checked prefix. Empty names the share folder itself.
+    ///
+    /// The path must already be canonical: `a//b`, `a/./b`, and a trailing
+    /// `/` are refused, not rewritten. Callers that compare with
+    /// [`ShareScope::covers`] pass this value; containment is component by
+    /// component.
+    ///
+    /// # Errors
+    ///
+    /// The first [`ShareGrammarError`] rule `path` breaks.
+    pub fn parse(path: &str) -> Result<Self, ShareGrammarError> {
         path::check_prefix(path).map_err(grammar_fault)?;
         Ok(Self(path.to_owned()))
     }
@@ -177,6 +196,21 @@ impl SharePath {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Whether `path` is this prefix or a path inside it.
+    ///
+    /// Comparison is component by component, and the prefix itself is
+    /// inside. A prefix `a` covers `a` and `a/b`. It does not cover `A`,
+    /// `ab`, or `ab/x`. An empty prefix is the share root and covers every
+    /// path in the folder, including the empty path. This is the one
+    /// boundary rule; a store check must use it rather than a stricter
+    /// "strictly inside" test.
+    #[must_use]
+    pub fn covers(&self, path: &Self) -> bool {
+        let grant = components(self.as_str());
+        let target = components(path.as_str());
+        target.len() >= grant.len() && target[..grant.len()] == grant[..]
     }
 }
 
@@ -271,14 +305,17 @@ impl ShareScope {
 
     /// Whether `path` is this grant's prefix or a path inside it.
     ///
-    /// Comparison is component by component, so a grant on `a` covers `a/b`
-    /// and does not cover `ab` or `ab/x`. The share root covers every path
-    /// in the folder.
+    /// Same boundary as [`SharePath::covers`]: the prefix itself is inside.
     #[must_use]
     pub fn covers(&self, path: &SharePath) -> bool {
-        let grant = components(self.prefix.as_str());
-        let target = components(path.as_str());
-        target.starts_with(grant.as_slice())
+        self.prefix.covers(path)
+    }
+
+    /// Whether `path` is inside this grant. A path the share grammar
+    /// refuses is not covered.
+    #[must_use]
+    pub fn covers_text(&self, path: &str) -> bool {
+        SharePath::parse(path).is_ok_and(|path| self.covers(&path))
     }
 
     /// The canonical bytes.
@@ -414,148 +451,5 @@ impl<'a> Reader<'a> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn grant(text: &str) -> ShareScope {
-        ShareScope::parse(text).expect("grant")
-    }
-
-    #[test]
-    fn grammar_round_trips_and_malformed_images_are_refused() {
-        let read = grant("read@share:notes");
-        assert_eq!(read.to_string(), "read@share:notes");
-        assert_eq!(ShareScope::parse(&read.to_string()).unwrap(), read);
-        assert!(read.expires_at.is_none());
-        let rw = grant("rw@share:notes/docs/a");
-        assert_eq!(rw.prefix.as_str(), "docs/a");
-        assert!(rw.encode().len() > 4);
-
-        let timed = read.clone().with_expiry(Some(1_700_000_000));
-        let bytes = timed.encode();
-        assert_eq!(ShareScope::decode(&bytes).unwrap(), timed);
-        assert_eq!(ShareScope::decode(&bytes).unwrap().encode(), bytes);
-
-        let open = read.encode();
-        assert_eq!(ShareScope::decode(&open).unwrap(), read);
-
-        let mut truncated = bytes.clone();
-        truncated.pop();
-        assert_eq!(ShareScope::decode(&truncated), Err(ShareError::Truncated));
-        assert_eq!(ShareScope::decode(&[]), Err(ShareError::Truncated));
-
-        let mut trailing = bytes.clone();
-        trailing.push(0xff);
-        assert_eq!(
-            ShareScope::decode(&trailing),
-            Err(ShareError::TrailingBytes)
-        );
-
-        let mut unknown = bytes;
-        unknown[0] = 0x02;
-        assert_eq!(ShareScope::decode(&unknown), Err(ShareError::UnknownTag));
-        unknown[0] = VERSION;
-        unknown[1] = 0x03;
-        assert_eq!(ShareScope::decode(&unknown), Err(ShareError::UnknownTag));
-        unknown[1] = TAG_READ;
-        unknown[2] = 0x7f;
-        assert_eq!(ShareScope::decode(&unknown), Err(ShareError::UnknownTag));
-
-        let non_minimal =
-            ShareScope::from_target(ShareAccess::Read, "notes/docs/").expect_err("trailing slash");
-        assert_eq!(non_minimal, ShareGrammarError::NonCanonical);
-        let image = canonical_with_prefix("notes", "docs/");
-        assert_eq!(ShareScope::decode(&image), Err(ShareError::NonMinimal));
-        let dotted = canonical_with_prefix("notes", "a/./b");
-        assert_eq!(ShareScope::decode(&dotted), Err(ShareError::NonMinimal));
-        let doubled = canonical_with_prefix("notes", "a//b");
-        assert_eq!(ShareScope::decode(&doubled), Err(ShareError::NonMinimal));
-        let control = canonical_with_prefix("notes", "a\u{1b}b");
-        assert_eq!(ShareScope::decode(&control), Err(ShareError::InvalidPrefix));
-    }
-
-    #[test]
-    fn grammar_refusals_cover_escape_and_length() {
-        let refusals = [
-            ("", ShareGrammarError::Shape),
-            ("read", ShareGrammarError::Shape),
-            ("observe@share:notes", ShareGrammarError::UnknownAccess),
-            ("read@notes", ShareGrammarError::Shape),
-            ("read@share:", ShareGrammarError::InvalidName),
-            ("read@share:Notes", ShareGrammarError::InvalidName),
-            ("read@share:notes/", ShareGrammarError::NonCanonical),
-            ("read@share:notes/a//b", ShareGrammarError::NonCanonical),
-            ("read@share:notes/a/./b", ShareGrammarError::NonCanonical),
-            ("read@share:notes/..", ShareGrammarError::DotDot),
-            ("read@share:notes/a/../b", ShareGrammarError::DotDot),
-            ("read@share:/notes", ShareGrammarError::Absolute),
-            ("read@share:notes/.git", ShareGrammarError::DotGit),
-            ("read@share:notes/.GIT", ShareGrammarError::DotGit),
-            ("read@share:notes/git~1", ShareGrammarError::DotGit),
-            ("read@share:notes/.g\u{200c}it", ShareGrammarError::DotGit),
-            ("read@share:notes/a\u{0}b", ShareGrammarError::Control),
-            ("read@share:notes/a\nb", ShareGrammarError::Control),
-            ("read@share:notes/a\u{1b}b", ShareGrammarError::Control),
-            ("read@share:notes/a\u{7f}b", ShareGrammarError::Control),
-            ("read@share:notes/a\u{85}b", ShareGrammarError::Control),
-            ("read@share:notes/a\u{9f}b", ShareGrammarError::Control),
-        ];
-        for (text, expected) in refusals {
-            assert_eq!(ShareScope::parse(text), Err(expected), "{text:?}");
-        }
-        let long_name = format!("read@share:{}", "a".repeat(MAX_SHARE_NAME_BYTES + 1));
-        assert_eq!(
-            ShareScope::parse(&long_name),
-            Err(ShareGrammarError::InvalidName)
-        );
-        let long_prefix = format!(
-            "read@share:notes/{}",
-            "a".repeat(MAX_SHARE_PREFIX_BYTES + 1)
-        );
-        assert_eq!(
-            ShareScope::parse(&long_prefix),
-            Err(ShareGrammarError::TooLong)
-        );
-        let exact = format!("read@share:{}", "b".repeat(MAX_SHARE_NAME_BYTES));
-        assert!(ShareScope::parse(&exact).is_ok());
-    }
-
-    #[test]
-    fn a_grant_covers_its_prefix_component_wise() {
-        let nested = grant("read@share:notes/a");
-        assert!(nested.covers(&SharePath::parse("a").unwrap()));
-        assert!(nested.covers(&SharePath::parse("a/b").unwrap()));
-        assert!(!nested.covers(&SharePath::parse("ab").unwrap()));
-        assert!(!nested.covers(&SharePath::parse("ab/x").unwrap()));
-        assert!(!nested.covers(&SharePath::parse("").unwrap()));
-        let root = grant("rw@share:notes");
-        assert!(root.covers(&SharePath::parse("ab/x").unwrap()));
-        assert!(root.covers(&SharePath::parse("").unwrap()));
-    }
-
-    #[test]
-    fn expiry_is_honoured_and_not_invented() {
-        let open = grant("rw@share:notes/docs");
-        assert!(open.is_current_at(i64::MAX));
-        let timed = open.with_expiry(Some(50));
-        assert!(timed.is_current_at(49));
-        assert!(!timed.is_current_at(50));
-        assert!(!timed.is_current_at(51));
-        assert_eq!(
-            ShareScope::decode(&timed.encode()).unwrap().expires_at,
-            Some(50)
-        );
-    }
-
-    /// Build a version-1 read image whose prefix bytes are exactly `prefix`,
-    /// including spellings the decoder must refuse.
-    fn canonical_with_prefix(name: &str, prefix: &str) -> Vec<u8> {
-        let mut out = vec![VERSION, TAG_READ, TAG_NO_EXPIRY];
-        out.push(u8::try_from(name.len()).unwrap());
-        out.extend_from_slice(name.as_bytes());
-        let len = u16::try_from(prefix.len()).unwrap();
-        out.extend_from_slice(&len.to_be_bytes());
-        out.extend_from_slice(prefix.as_bytes());
-        out
-    }
-}
+#[path = "scope_tests.rs"]
+mod tests;
