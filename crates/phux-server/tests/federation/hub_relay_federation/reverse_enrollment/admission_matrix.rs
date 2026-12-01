@@ -9,6 +9,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use phux_config::{JoinedAccess, ShareConfigEntry, UplinkLink};
 use phux_dial::DialError;
 use phux_protocol::policy::{QUIC_ALPN, SHARE_ALPN};
 use phux_server::uplink::join;
@@ -191,6 +192,168 @@ fn a_terminal_credential_is_auth_failed_on_the_share_alpn() {
             "a device ticket is a terminal credential"
         );
         auth_failed(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN).await;
+        hub.stop().await;
+    });
+}
+
+fn folder(joined: JoinedAccess, exclude: &[&str]) -> ShareConfigEntry {
+    ShareConfigEntry {
+        name: "notes".to_owned(),
+        joined,
+        exclude: exclude.iter().map(|name| (*name).to_owned()).collect(),
+    }
+}
+
+async fn full_join(
+    hub: &PairedHub,
+    dir: &std::path::Path,
+) -> (phux_server::uplink::JoinCode, phux_server::uplink::Joined) {
+    let join_code = code(hub, dir, &mint(dir, 600));
+    let joined = join(&join_code, &dir.join("sat-state"))
+        .await
+        .expect("full join");
+    (join_code, joined)
+}
+
+#[test]
+fn a_read_only_full_join_cannot_write() {
+    phux_server_testkit::run_local(async {
+        let dir = private_dir();
+        let d = dir.path();
+        let hub = PairedHub::boot_sharing(
+            d,
+            0,
+            None,
+            vec![full_marker()],
+            vec![folder(JoinedAccess::Ro, &[])],
+        )
+        .await;
+        let (join_code, joined) = full_join(&hub, d).await;
+        let (_endpoint, conn) = dial(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN)
+            .await
+            .expect("ro still opens the share channel");
+        let listed = call(&conn, json!({"op": "ls"})).await;
+        assert_eq!(listed["shares"][0]["access"], "ro", "{listed}");
+        let wrote = call(&conn, json!({"op": "write", "share": "notes", "path": "a"})).await;
+        assert_eq!(wrote["error"], "forbidden", "{wrote}");
+        hub.stop().await;
+    });
+}
+
+#[test]
+fn a_none_folder_is_hidden_from_ls() {
+    phux_server_testkit::run_local(async {
+        let dir = private_dir();
+        let d = dir.path();
+        let hub = PairedHub::boot_sharing(
+            d,
+            0,
+            None,
+            vec![full_marker()],
+            vec![folder(JoinedAccess::None, &[])],
+        )
+        .await;
+        let (join_code, joined) = full_join(&hub, d).await;
+        let (_endpoint, conn) = dial(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN)
+            .await
+            .expect("the full join is still admitted");
+        let listed = call(&conn, json!({"op": "ls"})).await;
+        let names = listed["shares"].as_array().cloned().unwrap_or_default();
+        assert!(
+            names.iter().all(|share| share["name"] != "notes"),
+            "joined none is hidden from ls: {listed}"
+        );
+        hub.stop().await;
+    });
+}
+
+#[test]
+fn an_excluded_machine_gets_no_implicit_share() {
+    phux_server_testkit::run_local(async {
+        let dir = private_dir();
+        let d = dir.path();
+        let hub = PairedHub::boot_sharing(
+            d,
+            0,
+            None,
+            vec![full_marker()],
+            vec![folder(JoinedAccess::Rw, &["sat"])],
+        )
+        .await;
+        let (join_code, joined) = full_join(&hub, d).await;
+        let (_endpoint, conn) = dial(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN)
+            .await
+            .expect("the full join is still admitted");
+        let listed = call(&conn, json!({"op": "ls"})).await;
+        let names = listed["shares"].as_array().cloned().unwrap_or_default();
+        assert!(
+            names.iter().all(|share| share["name"] != "notes"),
+            "exclude hides the folder: {listed}"
+        );
+        let wrote = call(&conn, json!({"op": "write", "share": "notes", "path": "a"})).await;
+        assert_eq!(wrote["error"], "not found", "{wrote}");
+        hub.stop().await;
+    });
+}
+
+#[test]
+fn explicit_mail_only_and_share_only_entries_get_no_implicit_share() {
+    phux_server_testkit::run_local(async {
+        let dir = private_dir();
+        let d = dir.path();
+        for link in [UplinkLink::MailOnly, UplinkLink::ShareOnly] {
+            let mut entry = full_marker();
+            entry.link = Some(link);
+            let hub = PairedHub::boot_sharing(d, 0, None, vec![entry], vec![notes()]).await;
+            let join_code = code(&hub, d, &mint(d, 600));
+            let state = d.join(link.as_str());
+            let joined = join(&join_code, &state).await.expect("satellite join");
+            auth_failed(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN).await;
+            hub.stop().await;
+        }
+    });
+}
+
+#[test]
+fn a_config_file_reload_hides_the_share() {
+    phux_server_testkit::run_local(async {
+        let dir = private_dir();
+        let d = dir.path();
+        let path = d.join("share-view.json");
+        let snap = serde_json::json!({
+            "shares": [notes()],
+            "satellites": [full_marker()],
+        });
+        std::fs::write(&path, serde_json::to_vec(&snap).unwrap()).unwrap();
+        let read_path = path.clone();
+        let hub = PairedHub::boot_sharing_live(d, 0, vec![full_marker()], move || {
+            let bytes = std::fs::read(&read_path).map_err(|err| err.to_string())?;
+            let value: serde_json::Value =
+                serde_json::from_slice(&bytes).map_err(|err| err.to_string())?;
+            let shares =
+                serde_json::from_value(value["shares"].clone()).map_err(|err| err.to_string())?;
+            let satellites = serde_json::from_value(value["satellites"].clone())
+                .map_err(|err| err.to_string())?;
+            Ok((shares, satellites))
+        })
+        .await;
+        let (join_code, joined) = full_join(&hub, d).await;
+        let (_endpoint, conn) = dial(hub.quic, &join_code.ca, &joined.entry, SHARE_ALPN)
+            .await
+            .expect("the file on disk admits the full join");
+        let listed = call(&conn, json!({"op": "ls"})).await;
+        assert_eq!(listed["shares"][0]["name"], "notes", "{listed}");
+        let hidden = serde_json::json!({
+            "shares": [folder(JoinedAccess::None, &[])],
+            "satellites": [full_marker()],
+        });
+        std::fs::write(&path, serde_json::to_vec(&hidden).unwrap()).unwrap();
+        let again = call(&conn, json!({"op": "ls"})).await;
+        let names = again["shares"].as_array().cloned().unwrap_or_default();
+        assert!(
+            names.iter().all(|share| share["name"] != "notes"),
+            "reloading the file must hide the folder: {again}"
+        );
         hub.stop().await;
     });
 }
