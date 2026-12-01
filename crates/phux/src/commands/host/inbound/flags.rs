@@ -40,6 +40,8 @@ fn check_then_redeem<T>(
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     #[test]
@@ -54,5 +56,51 @@ mod tests {
             requested_link(UplinkLink::ShareOnly, false, true).unwrap(),
             UplinkLink::ShareOnly
         );
+    }
+
+    fn legacy_table() -> toml_edit::DocumentMut {
+        r#"
+            [[uplink]]
+            name = "sandbox"
+            hub = "hub.example:8788"
+            ca-fingerprint = "sha256:ab"
+            client-cert = "/s/u.pem"
+            client-key = "/s/u.key"
+            mail-only = true
+        "#
+        .parse()
+        .unwrap()
+    }
+
+    fn rejoin(link: UplinkLink) -> phux_config::UplinkLink {
+        let mut doc = legacy_table();
+        let table = doc["uplink"][0].as_table_mut().unwrap();
+        super::super::fill_uplink(
+            table,
+            &phux_config::UplinkConfigEntry {
+                name: "sandbox".to_owned(),
+                hub: "hub.example:8788".to_owned(),
+                server_name: None,
+                ca_fingerprint: "sha256:ab".to_owned(),
+                client_cert: PathBuf::from("/s/u.pem"),
+                client_key: PathBuf::from("/s/u.key"),
+                enabled: true,
+                link,
+            },
+        );
+        let text = doc.to_string();
+        assert!(
+            !text.contains("mail-only"),
+            "the legacy key must not survive a re-join: {text}"
+        );
+        let loaded = phux_config::parse_str(&text, std::path::Path::new("config.toml"))
+            .expect("the re-joined table loads");
+        loaded.uplink[0].link
+    }
+
+    #[test]
+    fn rejoining_a_v0_114_uplink_with_share_only_or_full_loads() {
+        assert_eq!(rejoin(UplinkLink::ShareOnly), UplinkLink::ShareOnly);
+        assert_eq!(rejoin(UplinkLink::Full), UplinkLink::Full);
     }
 }

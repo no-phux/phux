@@ -447,6 +447,8 @@ fn fill_uplink(table: &mut Table, entry: &phux_config::UplinkConfigEntry) {
     );
     table.insert("client-key", value(entry.client_key.display().to_string()));
     table.insert("enabled", value(entry.enabled));
+    // A v0.114 `mail-only = true` left in place fights the new `link`.
+    table.remove("mail-only");
     if entry.link.is_full() {
         table.remove("link");
     } else {
