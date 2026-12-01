@@ -473,7 +473,16 @@ fn file_stamp(path: &Path) -> u128 {
         .ok()
         .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |time| time.as_nanos());
-    modified ^ u128::from(meta.len())
+    // A same-length edit inside one mtime tick must still move the stamp.
+    let bytes = std::fs::read(path).unwrap_or_default();
+    let mut content = 0u128;
+    for (index, byte) in bytes.iter().enumerate() {
+        content = content
+            .wrapping_mul(0x0000_0100_0000_01b3)
+            .wrapping_add(u128::from(*byte))
+            .wrapping_add(index as u128);
+    }
+    modified ^ u128::from(meta.len()) ^ content
 }
 
 /// Resolve on SIGINT or SIGTERM. Both cancel the runtime's root token, the
