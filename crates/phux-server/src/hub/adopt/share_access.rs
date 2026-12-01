@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use phux_config::{JoinedAccess, ShareEntry};
 use phux_protocol::share::{ShareAccess, ShareScope};
 
-use super::{Effective, ShareView};
+use super::{Effective, Principal, ShareView};
 use crate::workload::ReloadingWorkloadRegistry;
 
 pub(super) fn share_grants(
@@ -65,6 +65,67 @@ pub(super) fn implicit_grants(name: &str, folders: &[ShareEntry]) -> Vec<Effecti
 
 pub(super) fn folder_configured(view: &ShareView, name: &str) -> bool {
     view.folders.iter().any(|folder| folder.name == name)
+}
+
+/// Unmarked satellites shipped before `link` existed. Patrick has not
+/// decided whether an upgrade grants them share access. Until then, no.
+pub(super) const fn legacy_unmarked_satellite_gets_share() -> bool {
+    false
+}
+
+pub(super) const fn satellite_has_full_join(link: Option<phux_config::UplinkLink>) -> bool {
+    match link {
+        Some(phux_config::UplinkLink::Full) => true,
+        None => legacy_unmarked_satellite_gets_share(),
+        Some(_) => false,
+    }
+}
+
+/// What the certificate is, before the config view is read.
+pub(super) enum LeafClass {
+    Share { id: String },
+    Satellite { id: String, name: String },
+    Reject,
+}
+
+pub(super) fn class_of_leaf(leaf: &[u8], registry: &ReloadingWorkloadRegistry) -> LeafClass {
+    if let Some((id, _)) = registry.lookup_share_certificate(leaf) {
+        return LeafClass::Share {
+            id: id.as_str().to_owned(),
+        };
+    }
+    if let Some((id, name)) = registry.lookup_satellite_certificate(leaf) {
+        return LeafClass::Satellite { id, name };
+    }
+    LeafClass::Reject
+}
+
+/// A rejected certificate never reads the view. Both recognized kinds must
+/// pass the enabled switch; a satellite also needs a positive full-join marker.
+pub(super) fn view_after_class(
+    class: LeafClass,
+    view: impl FnOnce() -> ShareView,
+) -> Result<Principal, &'static str> {
+    const NOT_ADMITTED: &str = "not a share credential or a full join";
+    if matches!(class, LeafClass::Reject) {
+        return Err(NOT_ADMITTED);
+    }
+    let view = view();
+    if !view.enabled {
+        return Err("share is disabled");
+    }
+    match class {
+        LeafClass::Share { id } => Ok(Principal::Share { id }),
+        LeafClass::Satellite { id, name }
+            if view
+                .full
+                .as_ref()
+                .is_some_and(|names| names.contains(&name)) =>
+        {
+            Ok(Principal::Full { id, name })
+        }
+        _ => Err(NOT_ADMITTED),
+    }
 }
 
 pub(super) fn valid_share_name(name: &str) -> bool {

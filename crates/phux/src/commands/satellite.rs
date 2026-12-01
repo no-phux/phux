@@ -78,6 +78,27 @@ pub(crate) fn load_registry_from(path: &Path) -> Result<Vec<SatelliteEntry>, Str
         .collect())
 }
 
+/// A mail-only re-ticket of a name that was `link = "full"` drops that marker.
+pub(crate) fn clear_full_join_marker_at(path: &Path, name: &str) -> Result<bool, String> {
+    let cfg = config_loader::load_from(path).map_err(|err| err.to_string())?;
+    let Some(sat) = cfg.satellites.iter().find(|entry| entry.name == name) else {
+        return Ok(false);
+    };
+    if sat.link != Some(UplinkLink::Full) {
+        return Ok(false);
+    }
+    let cleared = NewSatellite {
+        name: sat.name.clone(),
+        endpoint: sat.endpoint.clone(),
+        enabled: sat.enabled,
+        token_file: sat.token_file.clone(),
+        cert_fingerprint: sat.cert_fingerprint.clone(),
+        link: None,
+    };
+    add_or_update_at(path, &cleared)?;
+    Ok(true)
+}
+
 pub(crate) fn add_or_update(new: &NewSatellite) -> Result<SatelliteEntry, String> {
     add_or_update_at(&config_loader::config_path(), new)
 }
@@ -165,4 +186,24 @@ fn fill_table(table: &mut Table, new: &NewSatellite) {
     toml_registry::set_or_remove(table, "token-file", token_file);
     toml_registry::set_or_remove(table, "cert-fingerprint", new.cert_fingerprint.as_ref());
     toml_registry::set_or_remove(table, "link", new.link.map(|link| link.as_str().to_owned()));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mail_only_reticket_clears_a_full_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[[satellites]]\nname = \"box\"\nendpoint = \"ssh://box\"\nlink = \"full\"\n",
+        )
+        .unwrap();
+        assert!(clear_full_join_marker_at(&path, "box").unwrap());
+        let cfg = config_loader::load_from(&path).unwrap();
+        assert_eq!(cfg.satellites[0].link, None);
+        assert!(!clear_full_join_marker_at(&path, "box").unwrap());
+    }
 }

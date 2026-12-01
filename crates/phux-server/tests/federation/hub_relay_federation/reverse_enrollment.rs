@@ -13,6 +13,7 @@ use phux_server::workload::{WorkloadPaths, WorkloadRegistry, tickets};
 use super::mixed_window::spawn_cat;
 use super::*;
 
+mod admission_matrix;
 mod satellite_mail;
 mod satellite_share;
 
@@ -106,6 +107,51 @@ impl PairedHub {
                 .listen_quic(addr)
                 .hub(satellites)
                 .shares(shares),
+        );
+        let quic = bound_listener_addr(&socket, RemoteListenerTransport::Quic).await;
+        Self {
+            shutdown,
+            task,
+            quic,
+        }
+    }
+
+    /// Like [`Self::boot_sharing`], but every share request re-reads `read`.
+    /// Changing what `read` returns is a config reload.
+    pub(super) async fn boot_sharing_live(
+        dir: &std::path::Path,
+        port: u16,
+        satellites: Vec<SatelliteConfigEntry>,
+        read: impl Fn() -> Result<(phux_config::ShareCfg, Vec<SatelliteConfigEntry>), String>
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        let paths = hub_paths(dir);
+        let (cert, key) = (dir.join("hub-cert.pem"), dir.join("hub-key.pem"));
+        phux_server::transport::tls::ensure_server_identity(&cert, &key, &[], &paths)
+            .expect("hub identity");
+        let socket = dir.join("hub.sock");
+        let cfg = ServerConfig {
+            socket_path: socket.clone(),
+            policy_mode: Some(phux_config::PolicyMode::Paired),
+            env: phux_server::ServerEnv {
+                ws_tokens: Some(dir.join("remote-tokens")),
+                tls_cert: Some(cert),
+                tls_key: Some(key),
+                workload_ca: Some(paths.ca_cert),
+                workload_ca_key: Some(paths.ca_key),
+                workload_keys: Some(paths.registry),
+                ..phux_server::ServerEnv::default()
+            },
+            ..ServerConfig::with_default_socket()
+        };
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        let (shutdown, task) = run_runtime(
+            terminal_server(cfg)
+                .listen_quic(addr)
+                .hub(satellites)
+                .share_config(read),
         );
         let quic = bound_listener_addr(&socket, RemoteListenerTransport::Quic).await;
         Self {
