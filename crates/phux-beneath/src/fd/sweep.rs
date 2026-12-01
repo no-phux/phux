@@ -93,8 +93,8 @@ pub fn share_root_walks(ino: u64) -> u64 {
 
 /// Sweep orphaned temps under `root` once per directory inode.
 ///
-/// A later open of the same root does not walk the tree.
-/// [`sweep_parent`] still runs at each publish.
+/// A later open of the same root does not walk the tree. A publish still
+/// sweeps only the destination's parent directory.
 ///
 /// # Errors
 ///
