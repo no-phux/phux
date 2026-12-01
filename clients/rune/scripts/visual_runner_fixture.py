@@ -32,6 +32,7 @@ filters = {
     "session_browser_renders_realistic_dark_light_and_search_states": "RUNE_NAVIGATION_SNAP",
     "phone_native_inventory_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "phone_actions_visual_review_frames": "RUNE_NAVIGATION_SNAP",
+    "terminal_find_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "phone_session_canvas_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "phone_session_search_visual_review_frames": "RUNE_NAVIGATION_SNAP",
     "retina_navigation_renders_in_native_safe_area_and_desktop_phone_viewports": "RUNE_NAVIGATION_SNAP",
