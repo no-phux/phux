@@ -615,6 +615,7 @@ fn a_feed_read_leaves_the_runtime_free() {
     let _clear = StopBlockingRead;
     let (dir, state, entries) = fixture("stall");
     journal::BLOCK_READ.store(true, std::sync::atomic::Ordering::Relaxed);
+    journal::READ_STARTED.store(false, std::sync::atomic::Ordering::Relaxed);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -623,7 +624,13 @@ fn a_feed_read_leaves_the_runtime_free() {
     let progressed = local.block_on(&runtime, async {
         let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let flag2 = std::sync::Arc::clone(&flag);
+        // The open may await on a blocking thread before the read. This task
+        // only records progress once that read has started, so a poll_changes
+        // that then blocks this thread leaves the flag unset.
         tokio::task::spawn_local(async move {
+            while !journal::READ_STARTED.load(std::sync::atomic::Ordering::Relaxed) {
+                tokio::task::yield_now().await;
+            }
             flag2.store(true, std::sync::atomic::Ordering::Relaxed);
         });
         let _ = watch(
@@ -639,5 +646,8 @@ fn a_feed_read_leaves_the_runtime_free() {
         flag.load(std::sync::atomic::Ordering::Relaxed)
     });
     let _ = std::fs::remove_dir_all(&dir);
-    assert!(progressed);
+    assert!(
+        progressed,
+        "reading the share feed ran on the runtime thread"
+    );
 }
