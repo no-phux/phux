@@ -14,7 +14,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use phux_protocol::ids::{FileUploadId, ResourceId};
-use phux_protocol::wire::frame::{CommandResult, CommandValue, ErrorCode, MAX_FILE_UPLOAD_SIZE};
+use phux_protocol::wire::frame::{
+    CommandResult, CommandValue, ErrorCode, MAX_FILE_UPLOAD_SIZE, UPLOAD_CHUNK_RETRY_TEXT,
+};
 use sha2::{Digest, Sha256};
 use tokio::sync::{Semaphore, SemaphorePermit};
 
@@ -129,7 +131,7 @@ impl UploadBudget {
 fn upload_busy() -> CommandResult {
     CommandResult::error(
         ErrorCode::ResourceExhausted,
-        "file upload worker budget exhausted; retry this chunk",
+        format!("file upload worker budget exhausted; {UPLOAD_CHUNK_RETRY_TEXT}"),
     )
 }
 

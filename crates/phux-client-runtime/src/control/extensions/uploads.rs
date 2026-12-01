@@ -158,7 +158,7 @@ impl ControlPlane {
                 terminal_id: upload.terminal_id.clone(),
                 extension: upload.extension.clone(),
                 offset: upload.next_offset,
-                data: upload.data[start..end].to_vec(),
+                data: bytes::Bytes::copy_from_slice(&upload.data[start..end]),
                 final_chunk,
                 sha256: final_chunk.then_some(upload.sha256),
             };

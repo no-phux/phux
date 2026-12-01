@@ -463,7 +463,7 @@ fn samples(world: &World, agent: &WireResourceId) -> Vec<FrameKind> {
             terminal_id: t.clone(),
             extension: "wav".to_owned(),
             offset: 0,
-            data: vec![1],
+            data: bytes::Bytes::from_static(&[1]),
             final_chunk: false,
             sha256: None,
         }),

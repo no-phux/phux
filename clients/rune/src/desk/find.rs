@@ -141,6 +141,21 @@ impl Desk {
         self.run_search();
     }
 
+    /// Recover an empty result in place, ready to type a replacement query.
+    pub fn clear_find_search(&mut self, tx: &mut Tx) {
+        if self.connection.find.is_none()
+            || self
+                .modal()
+                .is_some_and(|owner| owner != super::input::Modal::FindField)
+        {
+            return;
+        }
+        self.connection.find_query.clear();
+        self.connection.find_query.focused = true;
+        self.run_search();
+        tx.focus("find-query", false);
+    }
+
     fn show_match(&mut self) {
         let (Some(client), Some(find)) = (&self.connection.client, &self.connection.find) else {
             return;

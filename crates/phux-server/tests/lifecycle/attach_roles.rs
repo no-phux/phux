@@ -160,7 +160,7 @@ fn viewer_input_of_every_kind_is_permission_denied() {
                 terminal_id: pane.clone(),
                 extension: "txt".to_owned(),
                 offset: 0,
-                data: b"x".to_vec(),
+                data: bytes::Bytes::from_static(b"x"),
                 final_chunk: true,
                 sha256: None,
             },

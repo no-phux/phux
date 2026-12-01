@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use phux_config::{JoinedAccess, ShareConfigEntry};
+use phux_config::{JoinedAccess, ShareEntry};
 use phux_protocol::share::{ShareAccess, ShareScope};
 
 use super::{Effective, Principal, ShareView};
@@ -33,7 +33,7 @@ pub(super) fn share_grants(
 /// Implicit access for one full-joined machine. Not owner-equivalent: the
 /// folder list is the whole authority, `joined` narrows it, and `exclude`
 /// drops a named machine. The first entry for a name wins.
-pub(super) fn implicit_grants(name: &str, folders: &[ShareConfigEntry]) -> Vec<Effective> {
+pub(super) fn implicit_grants(name: &str, folders: &[ShareEntry]) -> Vec<Effective> {
     let mut seen = BTreeSet::new();
     let mut grants = Vec::new();
     for folder in folders {
@@ -100,28 +100,36 @@ pub(super) fn class_of_leaf(leaf: &[u8], registry: &ReloadingWorkloadRegistry) -
     LeafClass::Reject
 }
 
-/// A rejected certificate never reads the view. Share and satellite
-/// certificates do, and only a positive full-join marker admits a satellite.
+/// A rejected certificate never reads the view. Both recognized kinds must
+/// pass the enabled switch; a satellite also needs a positive full-join marker.
 pub(super) fn view_after_class(
-    class: &LeafClass,
+    class: LeafClass,
     view: impl FnOnce() -> ShareView,
-) -> Option<Principal> {
+) -> Result<Principal, &'static str> {
+    const NOT_ADMITTED: &str = "not a share credential or a full join";
+    if matches!(class, LeafClass::Reject) {
+        return Err(NOT_ADMITTED);
+    }
+    let view = view();
+    if !view.enabled {
+        return Err("share is disabled");
+    }
     match class {
-        LeafClass::Reject => None,
-        LeafClass::Share { id } => Some(Principal::Share { id: id.clone() }),
-        LeafClass::Satellite { id, name } => {
-            let view = view();
-            let full = view.full.as_ref().is_some_and(|names| names.contains(name));
-            full.then_some(Principal::Full {
-                id: id.clone(),
-                name: name.clone(),
-            })
+        LeafClass::Share { id } => Ok(Principal::Share { id }),
+        LeafClass::Satellite { id, name }
+            if view
+                .full
+                .as_ref()
+                .is_some_and(|names| names.contains(&name)) =>
+        {
+            Ok(Principal::Full { id, name })
         }
+        _ => Err(NOT_ADMITTED),
     }
 }
 
 pub(super) fn valid_share_name(name: &str) -> bool {
-    ShareScope::from_target(ShareAccess::Read, name).is_ok()
+    phux_protocol::share::ShareName::parse(name).is_ok()
 }
 
 pub(super) fn allows(grants: &[Effective], share: &str, path: &str, write: bool) -> bool {

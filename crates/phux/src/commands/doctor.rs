@@ -171,8 +171,17 @@ fn check_config() -> Check {
     };
 
     match phux_config::check::check(&body, &path) {
-        Ok(report) if report.is_ok() => {
+        Ok(report) if report.findings.is_empty() => {
             Check::pass("config", format!("{} is valid", path.display()))
+        }
+        Ok(report) if report.is_ok() => {
+            let n = report.findings.len();
+            let plural = if n == 1 { "warning" } else { "warnings" };
+            Check::warn(
+                "config",
+                format!("{n} {plural} in {}", path.display()),
+                "run `phux config check` for the full list with key paths",
+            )
         }
         Ok(report) => {
             let n = report.findings.len();
@@ -236,7 +245,7 @@ pub(super) fn check_server(socket_path: &std::path::Path) -> Check {
         return Check::warn(
             "server",
             format!("no server at {}", socket_path.display()),
-            "start one with `phux` (auto-spawns) or `phux server`",
+            "start one with `phux server --ensure`",
         );
     }
 

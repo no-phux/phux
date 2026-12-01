@@ -9,7 +9,7 @@ class FindInventory(unittest.TestCase):
     def test_find_retains_query_status_and_final_keyboard_target(self):
         cases = review.required_inventory()
         selected = {}
-        for state in ("empty", "matching", "no-match", "done-focused"):
+        for state in ("empty", "matching", "no-match", "recovery-focused", "done-focused"):
             for theme in ("dark", "light"):
                 for large in ("false", "true"):
                     for width, height, phone, native in (
@@ -27,7 +27,7 @@ class FindInventory(unittest.TestCase):
                         self.assertEqual(cases[f"navigation/{stem}.png"], geometry)
                         self.assertEqual(review.exporter_for("navigation", stem),
                                          "terminal_find_visual_review_frames")
-        self.assertEqual(len(selected), 128)
+        self.assertEqual(len(selected), 160)
 
 
 if __name__ == "__main__":

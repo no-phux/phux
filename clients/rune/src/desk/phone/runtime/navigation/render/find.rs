@@ -2,6 +2,7 @@
 use super::*;
 
 mod behavior;
+mod recovery;
 
 const SIZES: [((u32, u32), bool, bool); 8] = [
     ((320, 568), true, false),
@@ -99,9 +100,23 @@ fn frames(
         ("empty", ""),
         ("matching", "permission denied"),
         ("no-match", "permission denied on staging"),
+        ("recovery-focused", "permission denied on staging"),
         ("done-focused", "permission denied"),
     ] {
         query(&mut rt, value);
+        if state == "recovery-focused" {
+            // An attempted focus on the baseline, which has no Clear action.
+            rt.accessibility_action(
+                if phone {
+                    "phone-find-clear"
+                } else {
+                    "find-close"
+                },
+                rune::accesskit::Action::Focus,
+                None,
+            );
+            settle_for_snapshot(&mut rt);
+        }
         if state == "done-focused" {
             // Keep the attempted focus on the baseline too, where the
             // phone controls are not yet keyboard focus targets.

@@ -31,7 +31,7 @@ pub(super) fn check_remote_listeners(socket_path: &std::path::Path) -> Check {
         return Check::warn(
             "remote-listeners",
             "no server to ask about remote listeners",
-            "start one with `phux` (auto-spawns) or `phux server`",
+            "start one with `phux server --ensure`",
         );
     }
     let Ok(rt) = cli_runtime() else {

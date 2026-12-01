@@ -132,7 +132,7 @@ fn file_upload_replays_the_same_chunk_after_a_reconnect() {
         panic!("upload command");
     };
     assert_eq!(offset, 0);
-    assert_eq!(data, b"image");
+    assert_eq!(&data[..], b"image");
     assert!(final_chunk);
 
     plane.connection_lost(Some("reset".to_owned()));
@@ -154,7 +154,7 @@ fn file_upload_replays_the_same_chunk_after_a_reconnect() {
     assert_ne!(first_request, replay_request);
     assert_eq!(upload_id, replay_id, "retry-stable secret upload id");
     assert_eq!(replay_offset, 0);
-    assert_eq!(replay_data, b"image");
+    assert_eq!(&replay_data[..], b"image");
 
     plane
         .feed(FrameKind::CommandResult {

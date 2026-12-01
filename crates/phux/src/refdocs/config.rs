@@ -104,11 +104,14 @@ const SECTIONS: &[Section] = &[
     },
     Section {
         key: "share",
-        header: "[[share]]",
-        summary: "Share folders this hub serves. `joined` is `rw` (the \
-                  default), `ro`, or `none`: the access a full join receives. \
-                  `exclude` drops named machines from that implicit grant. \
-                  An empty list exposes nothing.",
+        header: "[share]",
+        summary: "Share folders this hub serves. `enabled` is on unless set \
+                  false, which refuses the share channel. Each \
+                  `[[share.entries]]` folder needs `name` and `path`. \
+                  `joined` is `rw` (the default), `ro`, or `none`: the \
+                  access a full join receives. `exclude` drops named \
+                  machines from that implicit grant. An empty list exposes \
+                  nothing.",
     },
     Section {
         key: "mirrors",
