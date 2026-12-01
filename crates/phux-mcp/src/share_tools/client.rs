@@ -86,6 +86,8 @@ pub(super) fn from_code(code: ShareCode) -> ToolError {
         ShareCode::InvalidPath => ("invalid_path", "the path is not inside the share"),
         ShareCode::TooLarge => ("too_large", "the file is too large"),
         ShareCode::Forbidden => ("forbidden", "the write was refused"),
+        ShareCode::Conflict => ("conflict", "this idempotency key was already used"),
+        ShareCode::InvalidPattern => ("invalid_pattern", "the pattern is empty or not a regex"),
     };
     contract_error(name, message, "see the share tool's structured error", 1)
 }

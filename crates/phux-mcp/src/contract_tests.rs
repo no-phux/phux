@@ -213,8 +213,11 @@ fn file_share(
             seen.0.lock().expect("seen").push(match request {
                 ShareRequest::Read { .. } => "read",
                 ShareRequest::Write { .. } => "write",
+                ShareRequest::Edit { .. } => "edit",
                 ShareRequest::Ls { .. } => "ls",
                 ShareRequest::Rm { .. } => "rm",
+                ShareRequest::Mv { .. } => "mv",
+                ShareRequest::Grep { .. } => "grep",
                 ShareRequest::Changes { .. } => "changes",
             });
             let answer = match request {
@@ -255,7 +258,7 @@ fn file_share(
                     seq: 1,
                     staged: !*end,
                 },
-                ShareRequest::Rm { path } => ShareAnswer::Removed {
+                ShareRequest::Rm { path, .. } => ShareAnswer::Removed {
                     path: path.clone(),
                     seq: 2,
                 },
@@ -263,6 +266,13 @@ fn file_share(
                     changes: Vec::new(),
                     cursor: *after,
                 },
+                ShareRequest::Edit { .. } | ShareRequest::Mv { .. } | ShareRequest::Grep { .. } => {
+                    ShareAnswer::Error {
+                        code: phux_protocol::share::ShareCode::NotFound,
+                        current_rev: None,
+                        current_sha: None,
+                    }
+                }
             };
             serde_json::to_string(&answer).expect("share answer")
         })

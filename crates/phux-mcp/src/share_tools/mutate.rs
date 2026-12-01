@@ -112,6 +112,7 @@ pub(super) async fn rm(args: &Value) -> Result<Value, ToolError> {
         name,
         ShareRequest::Rm {
             path: path.to_owned(),
+            base_rev: None,
         },
     )
     .await?;
@@ -174,6 +175,7 @@ async fn write_if_absent(
                 if_absent: offset == 0,
                 idempotency_key: key.clone(),
                 upload_id: upload_id.clone(),
+                base_rev: None,
                 offset,
                 data,
                 end: finished,

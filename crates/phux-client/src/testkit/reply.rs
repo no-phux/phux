@@ -221,17 +221,6 @@ fn command_reply(request_id: u32, command: &Command, spec: &mut ScriptSpec) -> V
             let message = spec.upgrade_error.clone().unwrap_or_default();
             out.push(command_err(request_id, ErrorCode::InternalError, &message));
         }
-        // `share::handle` answers JSON. A write-shaped answer lets a chunked
-        // client keep the connection and send the next chunk.
-        Command::Share { .. } => {
-            out.push(command_value(
-                request_id,
-                CommandValue::Json(
-                    r#"{"op":"write","rev":1,"sha256":"aa","size":1,"seq":1,"staged":false}"#
-                        .to_owned(),
-                ),
-            ));
-        }
         // A wedged server, on purpose: see `ScriptSpec::wedge_screen_reads`.
         Command::GetScreen { .. } if spec.wedge_screen_reads => {}
         // `handle_get_screen` answers `OK_WITH(JSON(ScreenState))`.
@@ -248,12 +237,20 @@ fn command_reply(request_id: u32, command: &Command, spec: &mut ScriptSpec) -> V
             out.push(command_ok(request_id));
         }
         // `handle` answers `OK_WITH(JSON(ShareAnswer))` (`phux-server` share).
+        // `share::handle` answers JSON. A scripted responder wins. Without
+        // one, a write-shaped answer lets a chunked client finish the call.
         Command::Share { name, request } => {
             if let Some(responder) = spec.share_answer.as_mut() {
                 let text = responder(name, request);
                 out.push(command_value(request_id, CommandValue::Json(text)));
             } else {
-                out.push(command_ok(request_id));
+                out.push(command_value(
+                    request_id,
+                    CommandValue::Json(
+                        r#"{"op":"write","rev":1,"sha256":"aa","size":1,"seq":1,"staged":false}"#
+                            .to_owned(),
+                    ),
+                ));
             }
         }
         _ => out.push(command_ok(request_id)),

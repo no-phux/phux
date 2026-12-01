@@ -320,6 +320,8 @@ fn share_ls_spec() -> ScriptSpec {
             },
             _ => ShareAnswer::Error {
                 code: phux_protocol::share::ShareCode::NotFound,
+                current_rev: None,
+                current_sha: None,
             },
         };
         serde_json::to_string(&answer).expect("share answer")
