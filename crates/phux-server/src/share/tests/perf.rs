@@ -16,10 +16,10 @@ fn a_second_command_reuses_the_open_store() {
         "owner",
     ));
     let database = dir.path().join("share").join("notes.db");
-    assert_eq!(super::super::store::opens_for(&database), 1);
+    assert_eq!(super::super::store::live_for(&database), 1);
     let _ = feed(handle(true, &entries, dir.path(), "notes", list, "owner"));
     assert_eq!(
-        super::super::store::opens_for(&database),
+        super::super::store::live_for(&database),
         1,
         "a second command must not open the store again"
     );

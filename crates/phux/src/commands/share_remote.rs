@@ -6,7 +6,8 @@
 use phux_protocol::share::ShareScope;
 use serde_json::Value;
 
-use super::{CliError, Report, codes};
+use super::json_err::{CliError, codes};
+use super::workload::Report;
 
 pub(super) fn send(scope: &ShareScope, push: bool) -> Result<Report, CliError> {
     let line = serde_json::json!({

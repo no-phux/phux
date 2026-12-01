@@ -8,10 +8,11 @@
 mod db;
 mod grep;
 mod journal;
+mod journal_wake;
 mod scan;
 mod store;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use phux_protocol::share::{MAX_SHARE_WAIT_SECS, ShareAnswer, ShareCode, ShareRequest};
@@ -89,39 +90,55 @@ async fn watch(
         limit,
     } = request
     else {
-        return json(&ShareAnswer::Error {
-            code: ShareCode::Forbidden,
-            current_rev: None,
-            current_sha: None,
-        });
+        return feed_error(ShareCode::Forbidden);
     };
-    let mut store = match prepare(entries, state_dir, name) {
-        Ok(store) => store,
-        Err(code) => {
-            return json(&ShareAnswer::Error {
-                code,
-                current_rev: None,
-                current_sha: None,
-            });
-        }
-    };
-    store.set_lens(lens);
-    let mut lease = HeldStore::new(store);
+    let entries = entries.to_vec();
+    let state_dir = state_dir.to_path_buf();
+    let name = name.to_owned();
+    let database = state_dir.join("share").join(format!("{name}.db"));
+    let hub = journal::wake(&database.to_string_lossy());
     let wait = Duration::from_secs(wait_secs.min(MAX_SHARE_WAIT_SECS));
-    let deadline = tokio::time::Instant::now() + wait;
-    let hub = journal::wake(lease.key());
-    wait_for_rows(&mut lease, &hub, after, limit, wait, deadline, cancel).await
+    follow_head(
+        FeedWait {
+            entries,
+            state_dir,
+            name,
+            lens,
+            after,
+            limit,
+        },
+        hub,
+        wait,
+        cancel,
+    )
+    .await
 }
 
-async fn wait_for_rows(
-    lease: &mut HeldStore,
-    hub: &journal::Hub,
+struct FeedWait {
+    entries: Vec<phux_config::ShareEntry>,
+    state_dir: PathBuf,
+    name: String,
+    lens: journal::FeedLens,
     after: u64,
     limit: u32,
+}
+
+async fn follow_head(
+    wait_for: FeedWait,
+    hub: std::sync::Arc<journal_wake::Hub>,
     wait: Duration,
-    deadline: tokio::time::Instant,
     cancel: &CancellationToken,
 ) -> CommandResult {
+    let FeedWait {
+        entries,
+        state_dir,
+        name,
+        lens,
+        after,
+        limit,
+    } = wait_for;
+    let deadline = tokio::time::Instant::now() + wait;
+    let mut opened = Pooled::default();
     loop {
         if cancel.is_cancelled() {
             return json(&ShareAnswer::Changes {
@@ -130,26 +147,36 @@ async fn wait_for_rows(
             });
         }
         // Compare the published head before any database lock. A caught-up
-        // waiter waits. A cursor past the head, or a head that moved, is
-        // read on a blocking thread.
+        // waiter waits. Opening the store, including its migration, is on
+        // the same blocking thread as the read.
         let head = hub.head();
         let caught_up = head == after;
-        if !caught_up || wait.is_zero() || tokio::time::Instant::now() >= deadline {
-            let Some(store) = lease.take() else {
-                return refused();
-            };
-            let polled = read_feed(store, after, limit).await;
+        if opened.is_none()
+            || !caught_up
+            || wait.is_zero()
+            || tokio::time::Instant::now() >= deadline
+        {
+            let polled = blocking_read(
+                opened.take(),
+                &entries,
+                &state_dir,
+                &name,
+                &lens,
+                after,
+                limit,
+            )
+            .await;
             match polled {
                 Ok((store, answer))
                     if !pending(&answer)
                         || wait.is_zero()
                         || tokio::time::Instant::now() >= deadline =>
                 {
-                    lease.put(store);
+                    opened.put(store);
                     return json(&answer);
                 }
-                Ok((store, _)) => lease.put(store),
-                Err(()) => return refused(),
+                Ok((store, _)) => opened.put(store),
+                Err(code) => return feed_error(code),
             }
         }
         let notified = hub.notified();
@@ -168,44 +195,66 @@ async fn wait_for_rows(
             }
             () = &mut notified => {}
             () = tokio::time::sleep_until(deadline) => {
-                let Some(store) = lease.take() else {
-                    return refused();
-                };
-                let polled = read_feed(store, after, limit).await;
-                return match polled {
+                return match blocking_read(
+                    opened.take(),
+                    &entries,
+                    &state_dir,
+                    &name,
+                    &lens,
+                    after,
+                    limit,
+                )
+                .await
+                {
                     Ok((store, answer)) => {
-                        lease.put(store);
+                        opened.put(store);
                         json(&answer)
                     }
-                    Err(()) => refused(),
+                    Err(code) => feed_error(code),
                 };
             }
         }
     }
 }
 
-fn refused() -> CommandResult {
-    json(&ShareAnswer::Error {
-        code: ShareCode::Forbidden,
-        current_rev: None,
-        current_sha: None,
-    })
-}
-
-async fn read_feed(
-    mut store: ShareStore,
+async fn blocking_read(
+    store: Option<ShareStore>,
+    entries: &[phux_config::ShareEntry],
+    state_dir: &Path,
+    name: &str,
+    lens: &journal::FeedLens,
     after: u64,
     limit: u32,
-) -> Result<(ShareStore, ShareAnswer), ()> {
-    match tokio::task::spawn_blocking(move || {
-        let result = store.poll_changes(after, limit);
-        (store, result)
+) -> Result<(ShareStore, ShareAnswer), ShareCode> {
+    let entries = entries.to_vec();
+    let state_dir = state_dir.to_path_buf();
+    let name = name.to_owned();
+    let lens = lens.clone();
+    tokio::task::spawn_blocking(move || {
+        open_and_read(store, &entries, &state_dir, &name, lens, after, limit)
     })
     .await
-    {
-        Ok((store, Ok(answer))) => Ok((store, answer)),
-        _ => Err(()),
-    }
+    .unwrap_or(Err(ShareCode::Forbidden))
+}
+
+fn open_and_read(
+    store: Option<ShareStore>,
+    entries: &[phux_config::ShareEntry],
+    state_dir: &Path,
+    name: &str,
+    lens: journal::FeedLens,
+    after: u64,
+    limit: u32,
+) -> Result<(ShareStore, ShareAnswer), ShareCode> {
+    let mut store = match store {
+        Some(store) => store,
+        None => prepare(entries, state_dir, name)?,
+    };
+    store.set_lens(lens);
+    store
+        .poll_changes(after, limit)
+        .map(|answer| (store, answer))
+        .map_err(|_| ShareCode::Forbidden)
 }
 
 /// Start the external-change scan. It looks every 30 seconds.
@@ -222,9 +271,9 @@ pub(crate) async fn follow(
     name: &str,
     request: ShareRequest,
     cancel: &CancellationToken,
-    viewer: (&str, &[String]),
+    viewer: (bool, &str, &[String]),
 ) -> CommandResult {
-    let (actor, scopes) = viewer;
+    let (local_owner, actor, scopes) = viewer;
     watch(
         enabled,
         entries,
@@ -232,7 +281,7 @@ pub(crate) async fn follow(
         name,
         request,
         cancel,
-        journal::FeedLens::from_scopes(name, actor, scopes),
+        journal::FeedLens::from_principal(actor, scopes, local_owner),
     )
     .await
 }
@@ -281,6 +330,14 @@ impl Drop for FeedPermit {
     }
 }
 
+fn feed_error(code: ShareCode) -> CommandResult {
+    json(&ShareAnswer::Error {
+        code,
+        current_rev: None,
+        current_sha: None,
+    })
+}
+
 fn prepare(
     entries: &[phux_config::ShareEntry],
     state_dir: &Path,
@@ -292,15 +349,18 @@ fn prepare(
     let root = phux_config::resolve_share_root(&entry.path).map_err(|_| ShareCode::InvalidPath)?;
     let database = state_dir.join("share").join(format!("{name}.db"));
     let key = database.to_string_lossy().into_owned();
-    if let Some(store) = pool()
+    if let Some(mut store) = pool()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(&key)
         && store.root_path() == root
     {
+        store.set_share(name);
         return Ok(store);
     }
-    ShareStore::open(&root, &database).map_err(|_| ShareCode::Forbidden)
+    let mut store = ShareStore::open(&root, &database).map_err(|_| ShareCode::Forbidden)?;
+    store.set_share(name);
+    Ok(store)
 }
 
 fn park(store: ShareStore) {
@@ -321,18 +381,15 @@ fn pool() -> &'static std::sync::Mutex<std::collections::HashMap<String, ShareSt
     &POOL
 }
 
-/// Puts the store back when a wait ends, including when the future is dropped.
-struct HeldStore {
+/// Returns a store to the pool when a wait ends or the future is dropped.
+#[derive(Default)]
+struct Pooled {
     store: Option<ShareStore>,
 }
 
-impl HeldStore {
-    const fn new(store: ShareStore) -> Self {
-        Self { store: Some(store) }
-    }
-
-    fn key(&self) -> &str {
-        self.store.as_ref().map_or("", ShareStore::key)
+impl Pooled {
+    const fn is_none(&self) -> bool {
+        self.store.is_none()
     }
 
     const fn take(&mut self) -> Option<ShareStore> {
@@ -344,7 +401,7 @@ impl HeldStore {
     }
 }
 
-impl Drop for HeldStore {
+impl Drop for Pooled {
     fn drop(&mut self) {
         if let Some(store) = self.store.take() {
             park(store);
