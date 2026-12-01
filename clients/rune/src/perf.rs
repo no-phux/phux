@@ -9,7 +9,7 @@
 //!
 //! Everything is a `static` from [`phux_perf`], always on, one relaxed atomic
 //! add per sample. Three environment variables read it out, none on by
-//! default: `RUNE_PERF_HUD` draws a line over the terminal area,
+//! default: `RUNE_PERF_HUD` (or developer mode) draws a line over the terminal area,
 //! `RUNE_PERF_JSON=FILE` keeps a report in `FILE`, and `RUNE_PERF_DIR=DIR`
 //! records every frame's timing there with `rune-perf`. `PHUX_ECHO_HOPS`
 //! adds Rune's hops to the keystroke-echo trace (DEVELOP.md).
@@ -57,6 +57,19 @@ pub static TABLE: &[Metric] = &[
 
 static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
 static HUD: LazyLock<bool> = LazyLock::new(|| std::env::var_os("RUNE_PERF_HUD").is_some());
+/// Developer mode's overlay, beside `RUNE_PERF_HUD`.
+static DEVELOPER: AtomicBool = AtomicBool::new(false);
+
+/// Draw the overlay while developer mode is on (`RUNE_PERF_HUD` draws it
+/// regardless).
+pub fn show_hud(on: bool) {
+    // Process-wide: a test that flips developer mode must not draw the
+    // overlay into every other test's window.
+    if cfg!(test) {
+        return;
+    }
+    DEVELOPER.store(on, Ordering::Relaxed);
+}
 
 fn path_from(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
@@ -136,7 +149,7 @@ fn frame_recorder() -> Option<rune_perf::Recorder> {
 /// What the last view build came to, for `RUNE_PERF_HUD`. It redraws only
 /// with the view, so it never keeps an idle window awake.
 pub fn hud(t: &crate::ui::Tokens) -> Option<El> {
-    if !*HUD {
+    if !*HUD && !DEVELOPER.load(Ordering::Relaxed) {
         return None;
     }
     let prepare = PREPARE.snapshot().mean();

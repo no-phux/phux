@@ -153,7 +153,7 @@ fn latest_roster_cell<'a>(painted: &'a str, name: &str) -> Option<&'a str> {
         .rsplit(['│', '├', '┤', '‹'])
         .map(str::trim)
         .find(|cell| {
-            ["● ", "○ ", "◆ ", "◐ "].iter().any(|badge| {
+            ["● ", "○ ", "✓ ", "◔ "].iter().any(|badge| {
                 let Some(suffix) = cell
                     .strip_prefix(badge)
                     .and_then(|rest| rest.strip_prefix(name))
@@ -164,7 +164,7 @@ fn latest_roster_cell<'a>(painted: &'a str, name: &str) -> Option<&'a str> {
                     && suffix.chars().all(|c| {
                         c.is_whitespace()
                             || c.is_ascii_digit()
-                            || matches!(c, '●' | '◆' | '◐' | '?')
+                            || matches!(c, '●' | '✓' | '◔' | '?')
                     })
             })
         })

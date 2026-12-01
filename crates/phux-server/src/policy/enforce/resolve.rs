@@ -497,3 +497,5 @@ const fn metadata_scope(request: Request<'_>) -> Option<&Scope> {
         _ => None,
     }
 }
+
+include!("share_command.rs");

@@ -377,5 +377,13 @@ fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
         "Show keyboard"
     })
     .on_press_tx(Desk::toggle_keyboard)
-    .child(glyph(&icons::KEYBOARD, p.icon.size.lg, ink))
+    .child(glyph(
+        if shown {
+            &icons::KEYBOARD
+        } else {
+            &icons::KEYBOARD_SHOW
+        },
+        p.icon.size.lg,
+        ink,
+    ))
 }

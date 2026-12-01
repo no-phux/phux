@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use phux_config::{
-    Action, Config, ConnectorConfigEntry, HookEntry, RemoteConfigEntry, SatelliteConfigEntry,
-    UplinkConfigEntry, Widget,
+    Action, Config, ConnectorConfigEntry, HookEntry, JoinedAccess, RemoteConfigEntry,
+    SatelliteConfigEntry, UplinkConfigEntry, Widget,
 };
 
 use super::{SECTIONS, default_scalar_rows, page, scalar_rows};
@@ -45,6 +45,7 @@ fn fully_populated_sample() -> Config {
         client_cert: None,
         client_key: None,
         color: None,
+        link: None,
     }];
     config.connector = vec![ConnectorConfigEntry {
         relay: "relay.example:4433".to_owned(),
@@ -59,7 +60,13 @@ fn fully_populated_sample() -> Config {
         client_cert: PathBuf::from("/state/uplinks/uplink.sandbox.pem"),
         client_key: PathBuf::from("/state/uplinks/uplink.sandbox.key"),
         enabled: true,
-        mail_only: false,
+        link: phux_config::UplinkLink::Full,
+    }];
+    config.share.entries = vec![phux_config::ShareEntry {
+        name: "notes".to_owned(),
+        path: "~/phux-shares/notes".to_owned(),
+        joined: JoinedAccess::Ro,
+        exclude: vec!["sandbox".to_owned()],
     }];
     config.remote = vec![RemoteConfigEntry {
         name: "mini".to_owned(),

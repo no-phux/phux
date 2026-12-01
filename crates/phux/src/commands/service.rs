@@ -727,6 +727,9 @@ pub(crate) fn reconcile_after_update(print: bool) {
     report_policy_reach(manager, &unit_path, live, print);
 }
 
+/// The interpreter a `--restore` unit execs its wrapper with.
+const RESTORE_SHELL: &str = "/bin/sh";
+
 /// Rewrite the supervised binary path in an installed unit, leaving every
 /// other byte (including flags a reinstall would drop) alone.
 pub(crate) fn rewrite_unit_binary(manager: Manager, body: &str, binary: &Path) -> Reconcile {
@@ -762,7 +765,9 @@ fn rewrite_launchd_binary(body: &str, binary: &Path) -> Reconcile {
                 .and_then(|rest| rest.strip_suffix("</string>"))
         {
             saw_first = true;
-            if old == wanted {
+            // A `--restore` unit execs the wrapper through `/bin/sh`; the
+            // wrapper names phux, so the shell is not ours to replace.
+            if old == wanted || old == RESTORE_SHELL {
                 out.push((*line).to_owned());
                 continue;
             }
@@ -794,10 +799,10 @@ fn rewrite_systemd_binary(body: &str, binary: &Path) -> Reconcile {
             continue;
         };
         saw_exec = true;
-        let Some((first, tail)) = split_first_exec_arg(rest) else {
+        let Some((first, tail)) = unit::split_first_exec_arg(rest) else {
             return Reconcile::Unrecognized("its ExecStart= line has no binary path to rewrite");
         };
-        if first == wanted {
+        if first == wanted || first == RESTORE_SHELL {
             out.push(line.to_owned());
             continue;
         }
@@ -812,35 +817,6 @@ fn rewrite_systemd_binary(body: &str, binary: &Path) -> Reconcile {
     } else {
         Reconcile::Current
     }
-}
-
-/// Split `ExecStart=`'s remainder into the first argument and the rest of
-/// the line (including the leading space before remaining args).
-fn split_first_exec_arg(rest: &str) -> Option<(String, &str)> {
-    let rest = rest.trim_start();
-    if rest.is_empty() {
-        return None;
-    }
-    if rest.starts_with('"') {
-        let mut escaped = false;
-        for (index, ch) in rest.char_indices().skip(1) {
-            if escaped {
-                escaped = false;
-                continue;
-            }
-            if ch == '\\' {
-                escaped = true;
-                continue;
-            }
-            if ch == '"' {
-                let end = index + ch.len_utf8();
-                return Some((rest[..end].to_owned(), &rest[end..]));
-            }
-        }
-        return None;
-    }
-    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    Some((rest[..end].to_owned(), &rest[end..]))
 }
 
 /// Build the plan an install will write, resolving every path and default

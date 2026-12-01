@@ -298,6 +298,26 @@ fn rewrite_unit_binary_points_launchd_and_systemd_at_the_new_install() {
     );
 }
 
+/// A `--restore` unit execs `/bin/sh` on the wrapper, which names phux
+/// itself; swapping `/bin/sh` for phux makes the unit run
+/// `phux <wrapper>`, which exits 2 on every launch.
+#[test]
+fn rewrite_unit_binary_leaves_the_restore_wrappers_shell_alone() {
+    let restore = super::unit::ServicePlan {
+        restore: Some(PathBuf::from("/home/u/.local/state/phux/workspace.json")),
+        ..plan()
+    };
+    let next = Path::new("/Users/me/.local/bin/phux");
+    for manager in [Manager::Launchd, Manager::Systemd] {
+        let unit = render_unit(manager, &restore);
+        assert_eq!(
+            rewrite_unit_binary(manager, &unit, next),
+            Reconcile::Current,
+            "{manager:?} rewrote /bin/sh in a restore unit:\n{unit}"
+        );
+    }
+}
+
 #[test]
 fn rewrite_unit_binary_is_a_fixed_point_when_the_path_already_matches() {
     let already = Path::new("/usr/local/bin/phux");

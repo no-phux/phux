@@ -99,7 +99,19 @@ const SECTIONS: &[Section] = &[
         header: "[[uplink]]",
         summary: "Hubs this server dials out to as a satellite, written by \
                   `phux host join`: satellite name, hub endpoint, the hub's \
-                  CA pin, and the enrolled identity's paths.",
+                  CA pin, the enrolled identity's paths, and `link` \
+                  (`full`, `mail-only`, or `share-only`).",
+    },
+    Section {
+        key: "share",
+        header: "[share]",
+        summary: "Share folders this hub serves. `enabled` is on unless set \
+                  false, which refuses the share channel. Each \
+                  `[[share.entries]]` folder needs `name` and `path`. \
+                  `joined` is `rw` (the default), `ro`, or `none`: the \
+                  access a full join receives. `exclude` drops named \
+                  machines from that implicit grant. An empty list exposes \
+                  nothing.",
     },
     Section {
         key: "mirrors",
@@ -160,8 +172,9 @@ const SECTIONS: &[Section] = &[
     Section {
         key: "developer",
         header: "[developer]",
-        summary: "Developer mode: `mode = true` shows the Labs section in \
-                  every client's Settings. It hides nothing that runs.",
+        summary: "Developer mode: `mode = true` turns on observability for \
+                  working on phux, such as Rune's performance overlay. Labs \
+                  never depend on it.",
     },
     Section {
         key: "labs",
@@ -204,14 +217,6 @@ const SECTIONS: &[Section] = &[
                   it serves TCP forwarding at all, the targets a client \
                   may reach besides the server's own loopback, and whether \
                   it brokers ssh-agent requests from its panes.",
-    },
-    Section {
-        key: "share",
-        header: "[share]",
-        summary: "Named folders this server serves with `phux share`. On \
-                  unless `enabled` is false. Quotas, trash, write rate, and \
-                  excludes have shipped defaults. Each `[[share.entries]]` \
-                  row is a name and a directory.",
     },
     Section {
         key: "rune",

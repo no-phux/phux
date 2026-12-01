@@ -196,13 +196,17 @@ class QualificationTests(unittest.TestCase):
             lane = self.lane(root)
             lane.documents = documents
             lane.require_alive = Mock()
+            challenge = "14184184-1111-2222-3333-444444444444"
 
             def simctl(*args, **kwargs):
                 if args[0] == "launch" and args[-1] == "com.apple.springboard":
-                    (documents / "rune-background.json").write_text('{"schema":1,"background_frames":4}')
+                    (documents / "rune-background.json").write_text(json.dumps({"schema":1,
+                        "background_frames":4, "foreground_marker":challenge}))
                 if args[0] == "launch" and args[-1] == qualify.BUNDLE_ID:
+                    (documents / "rune-foreground.json").write_text(json.dumps({
+                        "schema":1,"foreground_marker":challenge,"input_through_native":True}))
                     (documents / "rune-lifecycle.json").write_text(json.dumps({"schema":1,"background_frames":4,
-                        "resumed_frames":5,"marker_seen":True}))
+                        "resumed_frames":5,"marker_seen":True, "foreground_marker":challenge}))
                 if args[0] == "io":
                     Path(args[-1]).write_bytes(b"screenshot")
                 return ""

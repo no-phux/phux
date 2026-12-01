@@ -31,17 +31,18 @@ pub enum Category {
     Notifications,
     RemoteHosts,
     Developer,
-    /// Feature flags; listed only in developer mode, so not in [`Self::ALL`].
+    /// Feature flags still in the works: listed for everyone.
     Labs,
     About,
 }
 
 impl Category {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Appearance,
         Self::Terminal,
         Self::Notifications,
         Self::RemoteHosts,
+        Self::Labs,
         Self::Developer,
         Self::About,
     ];
@@ -84,13 +85,9 @@ impl Category {
         }
     }
 
-    /// The destinations Settings lists: [`Self::ALL`], with Labs after
-    /// Developer while developer mode is on.
-    pub fn shown(developer_mode: bool) -> impl Iterator<Item = Self> {
-        Self::ALL.into_iter().flat_map(move |category| {
-            let labs = (developer_mode && category == Self::Developer).then_some(Self::Labs);
-            std::iter::once(category).chain(labs)
-        })
+    /// The destinations Settings lists: every one, Labs included.
+    pub fn shown() -> impl Iterator<Item = Self> {
+        Self::ALL.into_iter()
     }
 }
 

@@ -79,6 +79,7 @@ async fn dial_and_get_closed(code: u32, reason: &'static [u8]) -> DialError {
 
     let dialed = dial(&QuicDial {
         addr,
+        alternates: Vec::new(),
         server_name: "localhost".to_owned(),
         token: Some(vec![0xAB; 32]),
         trust: CertTrust::SkipVerify,
@@ -127,6 +128,7 @@ async fn require_paired_refuses_a_quic_listener_that_did_not_ask() {
 
     let dialed = dial(&QuicDial {
         addr,
+        alternates: Vec::new(),
         server_name: "localhost".to_owned(),
         token: Some(vec![0xAB; 32]),
         trust: CertTrust::Pinned(
@@ -256,6 +258,7 @@ async fn relayed_dial_to_a_routable_relay_starts_with_the_client_hello() {
     assert!(!addr.ip().is_loopback());
     let plan = QuicDial {
         addr,
+        alternates: Vec::new(),
         server_name: "localhost".to_owned(),
         token: None,
         trust: CertTrust::SkipVerify,

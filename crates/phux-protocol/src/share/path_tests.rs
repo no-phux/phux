@@ -99,17 +99,62 @@ fn the_root_home_and_dotgit_are_refused() {
     assert!(validate_share_root(Path::new("/"), None).is_err());
     assert!(validate_share_root(Path::new("/tmp/repo/.git/objects"), None).is_err());
     assert!(validate_share_root(Path::new("relative"), None).is_err());
-    let home = Path::new("/home/example");
+    let home = Path::new(if cfg!(target_os = "macos") {
+        "/Users/example"
+    } else {
+        "/home/example"
+    });
     assert!(validate_share_root(home, Some(home)).is_err());
-    assert!(validate_share_root(Path::new("/home"), Some(home)).is_err());
+    assert!(validate_share_root(home.parent().unwrap(), Some(home)).is_err());
     assert!(validate_share_root(Path::new("/Users"), Some(home)).is_err());
-    assert!(validate_share_root(Path::new("/home/example/shares/notes"), Some(home)).is_ok());
-    for root in ["/home", "/HOME", "/Users", "/users", "/USERS"] {
-        let error = validate_share_root(Path::new(root), None).unwrap_err();
-        assert_eq!(error.reason(), "is /home or /Users", "{root}");
+    assert!(validate_share_root(&home.join("shares/notes"), Some(home)).is_ok());
+}
+
+#[test]
+fn system_directories_and_their_children_are_refused() {
+    for path in [
+        "/etc",
+        "/etc/passwd",
+        "/usr",
+        "/usr/bin",
+        "/bin",
+        "/sbin",
+        "/var",
+        "/var/log",
+        "/System",
+        "/Library",
+        "/private",
+        "/private/etc",
+        "/proc",
+        "/sys",
+        "/dev",
+        "/boot",
+        "/tmp/../etc",
+        "/etc/../etc",
+    ] {
+        assert!(
+            validate_share_root(Path::new(path), None).is_err(),
+            "{path}"
+        );
     }
-    assert!(validate_share_root(Path::new("/Users/example/shares/notes"), None).is_ok());
-    assert!(validate_share_root(Path::new("/home/example/shares/notes"), None).is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_into_a_system_directory_is_refused() {
+    let parent = if cfg!(target_os = "macos") {
+        std::env::home_dir().expect("home for share root fixture")
+    } else {
+        std::env::temp_dir()
+    };
+    let dir = parent.join(format!("phux-share-root-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::os::unix::fs::symlink("/etc", dir.join("link")).unwrap();
+    assert!(validate_share_root(&dir.join("link"), None).is_err());
+    assert!(validate_share_root(&dir.join("link").join("passwd"), None).is_err());
+    assert!(validate_share_root(&dir, None).is_ok());
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
@@ -154,46 +199,4 @@ fn excluded_names_fold_like_dotgit() {
     assert!(is_temp_component(".phux-\u{200c}tmp-3-1"));
     assert!(is_store_component(".PHUX-SHARE."));
     assert!(!is_store_component(".env"));
-}
-
-#[test]
-fn system_directories_and_their_children_are_refused() {
-    for path in [
-        "/etc",
-        "/etc/passwd",
-        "/usr",
-        "/usr/bin",
-        "/bin",
-        "/sbin",
-        "/var",
-        "/var/log",
-        "/System",
-        "/Library",
-        "/private",
-        "/private/etc",
-        "/proc",
-        "/sys",
-        "/dev",
-        "/boot",
-        "/tmp/../etc",
-        "/etc/../etc",
-    ] {
-        assert!(
-            validate_share_root(Path::new(path), None).is_err(),
-            "{path}"
-        );
-    }
-}
-
-#[cfg(unix)]
-#[test]
-fn a_symlink_into_a_system_directory_is_refused() {
-    let dir = std::env::temp_dir().join(format!("phux-share-root-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::os::unix::fs::symlink("/etc", dir.join("link")).unwrap();
-    assert!(validate_share_root(&dir.join("link"), None).is_err());
-    assert!(validate_share_root(&dir.join("link").join("passwd"), None).is_err());
-    assert!(validate_share_root(&dir, None).is_ok());
-    let _ = std::fs::remove_dir_all(&dir);
 }

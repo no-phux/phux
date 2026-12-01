@@ -171,7 +171,7 @@ fn runs_reanchor_where_widths_could_drift() {
     let s = render_label(&layout, content, Some(working));
     let badge = painted_cells(&s)
         .into_iter()
-        .find(|(_, _, sym)| sym == "◐")
+        .find(|(_, _, sym)| sym == "◔")
         .unwrap();
     assert!(extract_cups(&s).contains(&(badge.1 + 1, badge.0 + 2)));
     assert_chrome_only(&layout, content, &s);

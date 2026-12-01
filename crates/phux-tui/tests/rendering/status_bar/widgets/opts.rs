@@ -195,7 +195,7 @@ fn windows_widget_paints_the_badge_before_the_name() {
     let active = style_table(&[("bg", toml::Value::String("#293628".to_owned()))]);
     let window = WindowInfo {
         badge: Some(WindowBadge {
-            glyph: "\u{25d0}".to_owned(),
+            glyph: "\u{25d4}".to_owned(),
             style: CellStyle {
                 fg: Some("#86efac".to_owned()),
                 ..CellStyle::default()
@@ -210,7 +210,7 @@ fn windows_widget_paints_the_badge_before_the_name() {
         ],
         &[window],
     );
-    assert_eq!(text_of(&cells), " 0 \u{25d0} claude ");
+    assert_eq!(text_of(&cells), " 0 \u{25d4} claude ");
     let glyph = &cells.cells[3];
     let style = glyph.style.as_ref().expect("badge styled");
     assert_eq!(style.fg.as_deref(), Some("#86efac"));

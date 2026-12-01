@@ -178,6 +178,7 @@ fn under_paired_only_an_enrolled_certificate_crosses_the_relay() {
         let ticket = ticket(&t.server.paths);
         let enroll_dial = phux_dial::enroll::EnrollDial {
             addr: t.relay.addr,
+            alternates: Vec::new(),
             server_name: ROUTE.to_owned(),
             trust: CertTrust::Pinned(t.relay_pin.clone()),
             inner: Some(inner(&t.server.authority, TlsClientIdentity::None)),

@@ -15,6 +15,7 @@ const OPTIONAL_KEYS: &[&str] = &[
     "voice.transcriber",
     "voice.timeout-secs",
     "organize.jev-key-command",
+    "sidebar.view",
 ];
 
 /// Composite subtrees under the section tables: composition, not knobs.
@@ -26,6 +27,7 @@ const COMPOSITE_KEYS: &[&str] = &[
     "keybindings.global",
     "keybindings.modes",
     "keybindings.mode-options",
+    "sidebar.views",
     "theme",
 ];
 
@@ -207,9 +209,9 @@ fn labs_section_matches_the_registry() {
     assert_eq!(rows, labs);
 }
 
+/// Labs is a section like any other; developer mode gates nothing.
 #[test]
-fn labs_hide_until_developer_mode() {
-    assert!(!SettingSection::visible(false).any(|s| s == SettingSection::Labs));
-    assert!(SettingSection::visible(true).any(|s| s == SettingSection::Labs));
-    assert!(SettingSection::visible(false).any(|s| s == SettingSection::Developer));
+fn labs_and_developer_are_both_sections() {
+    assert!(SettingSection::ALL.contains(&SettingSection::Labs));
+    assert!(SettingSection::ALL.contains(&SettingSection::Developer));
 }

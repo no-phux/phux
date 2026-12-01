@@ -45,13 +45,13 @@ pub struct Panel {
     /// nobody set never makes the session.
     dialed: bool,
     /// A move requested from this panel, until the main window's receipt.
-    moving: bool,
+    moving: Option<u64>,
 }
 
 impl Panel {
     /// Forget a move whose receipt can no longer arrive on this connection.
     pub(in crate::desk) const fn forget_move(&mut self) {
-        self.moving = false;
+        self.moving = None;
     }
 }
 
@@ -71,7 +71,7 @@ impl Desk {
             me,
             main,
             dialed,
-            moving: false,
+            moving: None,
         });
         // It opens hidden, so nothing of it has the keyboard yet.
         desk.focused = false;
@@ -89,6 +89,14 @@ impl Desk {
             self.new_terminal();
         }
     }
+
+    /// Rune also draws the hidden launcher's cached frames. Only a visible
+    /// draw can establish that the person saw an uncertain input's result.
+    fn quick_drawn(&self, visible: bool) {
+        if visible {
+            self.drawn();
+        }
+    }
 }
 
 /// Add the panel to `app`. The main window registers its chord.
@@ -96,9 +104,11 @@ pub fn add(app: &mut rune::App<Desk>, resolved: Resolved) -> AppHandle<Desk> {
     let main = app.handle();
     let panel = rune::App::new(crate::app_spec(SIZE, MIN_SIZE)).windowless();
     let me = panel.handle();
+    let presenting = me.clone();
     let panel = panel
         .init(move || Desk::quick(&resolved, me, main))
         .modifier_keys()
+        .on_frame_drawn(move |rt| rt.state.quick_drawn(presenting.is_visible()))
         .on_ime(|desk: &mut Desk, event, tx| desk.runtime_ime(event, tx))
         .on_focus(|desk: &mut Desk, focused, tx| {
             desk.focus_changed(focused);
@@ -121,6 +131,9 @@ fn toggle(desk: &mut Desk, _: &mut Tx) {
         return;
     }
     let dial = !std::mem::replace(&mut panel.dialed, true);
+    if desk.link.uncertain_session == Some(super::link::SessionUncertainty::InterruptedQuick) {
+        desk.link.uncertain_session = None;
+    }
     let area = visible_area_under_pointer();
     panel
         .me
@@ -202,6 +215,71 @@ fn visible_area_under_pointer() -> Option<[f32; 4]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacing_a_quick_runtime_does_not_repeat_its_pending_ensure() {
+        use phux_client_runtime::{Runtime, control::Status};
+        use phux_protocol::ids::OperationId;
+        use std::sync::Arc;
+
+        let app = rune::App::new(crate::app_spec(SIZE, MIN_SIZE));
+        let mut desk = crate::test_support::window();
+        desk.quick = Some(Panel {
+            me: app.handle(),
+            main: app.handle(),
+            dialed: true,
+            moving: None,
+        });
+        desk.link.creating = OperationId::new([9; 16]);
+        desk.wait_for_session(SESSION.into());
+        desk.replace_connection(crate::desk::link::Replacement::Retry);
+        let client = Arc::new(Runtime::embedded(Default::default()));
+        desk.connection.client = Some(client.clone());
+        desk.connection.status = Status::Attached;
+        desk.connection.topology = Some(crate::desk::topology(Vec::new(), Vec::new()));
+        desk.link.org_unavailable = Some(client.connection_epoch());
+        assert!(desk.link.creating.is_none());
+        assert_eq!(
+            desk.link.uncertain_session,
+            Some(crate::desk::link::SessionUncertainty::InterruptedQuick)
+        );
+        assert!(!desk.settle_home(&client));
+        assert!(client.take_outbound().is_empty());
+    }
+
+    #[test]
+    fn only_the_visible_quick_panel_draw_releases_uncertain_input() {
+        use phux_client_runtime::control::Status;
+        use phux_protocol::caps::{ServerCapabilities, ServerFeature, ServerFeatureSet};
+        use phux_protocol::wire::frame::{Command, ErrorCode};
+
+        let mut replica = crate::test_support::terminal::Replica::with_capabilities(
+            20,
+            4,
+            1,
+            ServerCapabilities::new()
+                .with_features(ServerFeatureSet::with(&[ServerFeature::AcknowledgedInput])),
+        );
+        let client = replica.client.clone();
+        let _ = client.apply_line(&replica.terminal, "possibly written");
+        let sent = crate::wire_fixture::outbound(&client);
+        let request =
+            crate::wire_fixture::request(&sent, |cmd| matches!(cmd, Command::ApplyInput { .. }))
+                .unwrap();
+        crate::wire_fixture::refuse(&client, request, ErrorCode::InputDeliveryUnknown, "unknown");
+        replica.feed("\r\nupdated".into());
+
+        let mut desk = crate::test_support::window();
+        desk.connection.client = Some(client.clone());
+        desk.connection.status = Status::Attached;
+        let view = replica.views[0];
+        let frame = client.acquire_view(view).unwrap();
+        desk.painting(view, &frame);
+        desk.quick_drawn(false);
+        assert!(client.delivery_fenced(&replica.terminal));
+        desk.quick_drawn(true);
+        assert!(!client.delivery_fenced(&replica.terminal));
+    }
 
     fn rect(file: &RuneCfg, area: [f32; 4]) -> [f32; 4] {
         match placement(file, Some(area)) {

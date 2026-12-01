@@ -63,8 +63,13 @@ fn tunnel_cid() -> Result<quinn::ConnectionId, DialError> {
 /// Everything the dialer needs to reach a `phux server --quic` listener.
 #[derive(Debug, Clone)]
 pub struct QuicDial {
-    /// The listener's `HOST:PORT`.
+    /// The listener's `HOST:PORT`: the name's first address, which trust
+    /// keys on.
     pub addr: SocketAddr,
+    /// The name's other addresses, of the same loopback class, dialed too,
+    /// Happy Eyeballs style, when [`Self::addr`] does not answer at once
+    /// (see [`crate::addrs`]).
+    pub alternates: Vec<SocketAddr>,
     /// TLS server name offered in SNI.
     pub server_name: String,
     /// Raw bearer-token bytes for the auth preamble, or `None` for an
@@ -124,12 +129,23 @@ impl QuicDial {
         };
         Ok(Self {
             addr,
+            alternates: Vec::new(),
             server_name: route.map_or(server_name, str::to_owned),
             token,
             trust,
             inner,
             identity,
         })
+    }
+}
+
+impl QuicDial {
+    /// This dial, also trying `alternates` (the rest of the name's
+    /// addresses) when [`Self::addr`] does not answer at once.
+    #[must_use]
+    pub fn with_alternates(mut self, alternates: Vec<SocketAddr>) -> Self {
+        self.alternates = alternates;
+        self
     }
 }
 
@@ -345,14 +361,21 @@ async fn handshake(
                 .to_owned(),
         ));
     }
-    // A v4 client socket cannot reach a v6 listener and vice versa.
-    let bind = if d.addr.is_ipv6() {
-        SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0)
-    } else {
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0)
-    };
-    let mut endpoint = quinn::Endpoint::client(bind)
-        .map_err(|err| DialError::Connect(format!("bind QUIC client socket: {err}")))?;
+    let order = crate::addrs::attempt_order(d.addr, &d.alternates);
+    crate::addrs::race(order, crate::addrs::ATTEMPT_DELAY, |addr| {
+        handshake_one(d, addr, alpn, identity)
+    })
+    .await
+}
+
+/// One handshake attempt to `addr`, on an endpoint of its own.
+async fn handshake_one(
+    d: &QuicDial,
+    addr: SocketAddr,
+    alpn: &[u8],
+    identity: Option<&TlsClientIdentity>,
+) -> Result<(quinn::Endpoint, quinn::Connection), DialError> {
+    let mut endpoint = client_endpoint(addr)?;
     let (mut config, refusal) = client_config(&d.trust, identity, alpn)?;
     if alpn == QUIC_RELAY_ALPN {
         // One endpoint per dial, so one tagged ID serves its one connection.
@@ -362,13 +385,25 @@ async fn handshake(
     endpoint.set_default_client_config(config);
 
     let conn = endpoint
-        .connect(d.addr, &d.server_name)
-        .map_err(|err| DialError::Connect(format!("dial {}: {err}", d.addr)))?
+        .connect(addr, &d.server_name)
+        .map_err(|err| DialError::Connect(format!("dial {addr}: {err}")))?
         .await
         .map_err(|err| {
-            crate::tls::authority_refusal(&refusal).unwrap_or_else(|| handshake_error(d.addr, &err))
+            crate::tls::authority_refusal(&refusal).unwrap_or_else(|| handshake_error(addr, &err))
         })?;
     Ok((endpoint, conn))
+}
+
+/// A client endpoint able to reach `addr`: a v4 client socket cannot reach
+/// a v6 listener and vice versa.
+pub(crate) fn client_endpoint(addr: SocketAddr) -> Result<quinn::Endpoint, DialError> {
+    let bind = if addr.is_ipv6() {
+        SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0)
+    } else {
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0)
+    };
+    quinn::Endpoint::client(bind)
+        .map_err(|err| DialError::Connect(format!("bind QUIC client socket: {err}")))
 }
 
 /// Classify a failed handshake like [`close_error`], naming the address.

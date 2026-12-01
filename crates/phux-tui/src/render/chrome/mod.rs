@@ -122,8 +122,8 @@ pub fn state_badge(theme: &Theme, state: State) -> AgentBadge {
 }
 
 /// Resolve the badge for one pane from its facts through
-/// [`phux_design::tone_of`]: `●` needs you, `✕` failed, `◆` done and
-/// unread, `◐` working, `○` idle or done and seen, `·` unknown, `–` ended.
+/// [`phux_design::tone_of`]: `●` needs you, `×` failed, `✓` done and
+/// unread, `◔` working, `○` idle or done and seen, `·` unknown, `–` ended.
 #[must_use]
 pub fn pane_badge(theme: &Theme, facts: &ToneInput) -> AgentBadge {
     state_badge(theme, tone_of(facts))
@@ -200,10 +200,10 @@ mod tests {
         };
         let expect = [
             (State::NeedsYou, "●", "*"),
-            (State::Failed, "✕", "x"),
-            (State::Lost, "✕", "x"),
-            (State::Done, "◆", "+"),
-            (State::Working, "◐", "~"),
+            (State::Failed, "×", "x"),
+            (State::Lost, "×", "x"),
+            (State::Done, "✓", "+"),
+            (State::Working, "◔", "~"),
             (State::DoneSeen, "○", "o"),
             (State::Idle, "○", "o"),
             (State::Unknown, "·", "."),

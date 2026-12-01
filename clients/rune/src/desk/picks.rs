@@ -41,15 +41,28 @@ impl Desk {
     }
 
     /// Hand the keyboard to the row containing the shown resource, revealing
-    /// the sidebar first when it is folded. Local resource rows are always visible.
+    /// the sidebar first when it is folded. A row a fold or the view's filter
+    /// hides hands it to its session's header instead, when that is drawn.
     pub(super) fn focus_sidebar(&mut self, tx: &mut Tx) {
         if !self.sidebar_shown() {
             self.toggle_sidebar();
         }
-        if let Some(shown) = &self.connection.shown
-            && let Some((row, _)) = crate::ui::sidebar_focus_target(self, &shown.resource)
-        {
+        let Some(shown) = &self.connection.shown else {
+            return;
+        };
+        let Some((row, _)) = crate::ui::sidebar_focus_target(self, &shown.resource) else {
+            return;
+        };
+        let drawn = crate::ui::sidebar_drawn(self);
+        if drawn.rows.contains(&row) {
             self.focus_chrome(format!("pane-{row}"), tx);
+            return;
+        }
+        let session = (self.connection.topology.as_ref())
+            .and_then(|t| t.pane(&row).map(|p| p.session_id))
+            .filter(|id| drawn.session(*id));
+        if let Some(session) = session {
+            self.focus_chrome(format!("select-session-{session}"), tx);
         }
     }
 

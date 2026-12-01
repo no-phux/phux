@@ -22,8 +22,9 @@ macro_rules! host_commands {
         extension: String,
         /// Byte offset at which this chunk begins.
         offset: u64,
-        /// Raw file bytes for this chunk.
-        data: Vec<u8>,
+        /// Raw file bytes for this chunk. A shared buffer so a retry does
+        /// not keep a second copy.
+        data: bytes::Bytes,
         /// Whether this is the final chunk.
         final_chunk: bool,
         /// Expected whole-file SHA-256 digest; required on the final chunk.

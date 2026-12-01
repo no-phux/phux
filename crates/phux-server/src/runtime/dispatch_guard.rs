@@ -229,12 +229,11 @@ pub(super) async fn guard_command(
 fn share_bulk_hold(state: &SharedState, client_id: ClientId, command: &Command) -> bool {
     state.with(|server| {
         let share = &server.config().server_env.share;
+        let principal = server
+            .connection_grant(client_id)
+            .map(|grant| grant.principal().clone());
         let key = crate::share::credential_key(
-            server
-                .clients()
-                .actor_ref(client_id)
-                .credential_id
-                .as_deref(),
+            principal.as_ref().map(crate::policy::principal_name),
             client_id.0,
         );
         crate::share::hold_share_rm(

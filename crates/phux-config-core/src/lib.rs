@@ -29,6 +29,7 @@ pub mod rune;
 pub mod server_bundle;
 pub mod session_color;
 pub mod socket;
+pub mod views;
 
 pub use clipboard::{ClientDefaults, ClipboardRead, ClipboardWrite};
 pub use error::{ConfigError, byte_offset_to_line_col};

@@ -185,9 +185,14 @@ impl SidebarPainter {
     /// The Agents filter row: each scope chip, the active one in the focus
     /// register on the selection bed, then the `@` machine chip when the
     /// agents span machines. Laid from [`agent_filter::filter_chips`], the
-    /// same layout the hit test reads.
+    /// same layout the hit test reads: on a wide row each label carries a
+    /// cell of padding each side, so the bed is a pill.
     fn agent_filter_line(&self, text_w: u16) -> Line<'static> {
         let chips = agent_filter::filter_chips(text_w, self.counts().agent_host_chip);
+        let pad = " ".repeat(usize::from(agent_filter::chip_pad(
+            text_w,
+            self.counts().agent_host_chip,
+        )));
         let active = self.theme.on_selection(
             Style::default()
                 .fg(self.theme.accent)
@@ -197,13 +202,8 @@ impl SidebarPainter {
         let mut spans = Vec::with_capacity(chips.len() * 2);
         let mut x = 0u16;
         for (start, w, chip) in chips {
-            // A quiet dot in each one-cell gap, so the chips read as a
-            // segmented control rather than the words "all this need".
             if start > x {
-                spans.push(Span::styled(
-                    "\u{b7}".repeat(usize::from(start - x)),
-                    Style::default().fg(self.theme.border),
-                ));
+                spans.push(Span::raw(" ".repeat(usize::from(start - x))));
             }
             let (label, on) = match chip {
                 FilterChip::Scope(scope) => {
@@ -213,6 +213,11 @@ impl SidebarPainter {
                     self.agent_filter.host.label(),
                     self.agent_filter.host != HostFilter::Any,
                 ),
+            };
+            let label = match chip {
+                // The `@` chip runs to the row's end: lead with the pad only.
+                FilterChip::Host => format!("{pad}{label}"),
+                FilterChip::Scope(_) => format!("{pad}{label}{pad}"),
             };
             let label = clip_text(&label, usize::from(w));
             x = start + u16::try_from(display_width(&label)).unwrap_or(w);

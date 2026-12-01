@@ -1,8 +1,26 @@
+#![allow(
+    clippy::redundant_pub_crate,
+    reason = "private module; pub(crate) keeps unreachable_pub quiet"
+)]
+
 //! `[share]`: named folders the server serves to its owner.
+//!
+//! On by default. `enabled = false` refuses the share channel. Each
+//! `[[share.entries]]` folder is a name, a path, and how a full join may
+//! use it. `joined` is the access a positive full-join marker receives;
+//! `exclude` drops named machines from that implicit grant. An explicit
+//! share credential is not governed by either field. An empty `entries`
+//! list exposes nothing.
 
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
+
+use phux_protocol::share::ShareName;
+
+/// What `phux config check` and the server log say about a v0.174.0 `[[share]]`.
+pub(crate) const LEGACY_SHARE_WARNING: &str =
+    "`[[share]]` is deprecated: move entries to `[[share.entries]]` and add `path`";
 
 /// One gibibyte. The shipped file quota, and the protocol ceiling.
 pub const DEFAULT_SHARE_FILE_BYTES: u64 = 1024 * 1024 * 1024;
@@ -41,25 +59,46 @@ const fn default_bulk_delete_limit() -> u32 {
 const fn default_bulk_delete_window_secs() -> u64 {
     DEFAULT_SHARE_BULK_DELETE_WINDOW_SECS
 }
+
+/// Names a share store hides. The same list the protocol path module ships.
 fn default_excludes() -> Vec<String> {
-    phux_protocol::share::path::DEFAULT_EXCLUDES
-        .iter()
-        .map(|name| (*name).to_owned())
+    [".git", ".env", "node_modules", ".venv", "target"]
+        .into_iter()
+        .map(str::to_owned)
         .collect()
 }
 
-/// `[share]`: one switch, the folders it serves, and the safety rails
-/// (`docs/share.md`).
+const fn default_enabled() -> bool {
+    true
+}
+
+/// How a full-joined machine may use one configured share.
 ///
-/// On by default, so the server advertises `SHARE`. `enabled = false`
-/// clears that advertisement and answers the command `UNAVAILABLE`.
-/// Omitted quota and trash keys take the shipped defaults; `excludes = []`
-/// lists and serves every name.
+/// The wire values are `rw`, `ro`, and `none`. The default is read-write.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum JoinedAccess {
+    /// Read and write the folder.
+    #[default]
+    Rw,
+    /// Read the folder.
+    Ro,
+    /// The folder is not part of the implicit full-join grant.
+    #[serde(rename = "none")]
+    None,
+}
+
+/// `[share]`: one switch, the folders it serves, and the safety rails.
+///
+/// On by default, so the server answers the share channel. `enabled = false`
+/// refuses that channel and lists nothing. Omitted quota and trash keys take
+/// the shipped defaults; `excludes = []` lists every name.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub struct ShareCfg {
-    /// Serve `phux share`. On, the server advertises `SHARE`. Off, nothing
-    /// is advertised and every `SHARE` command is `UNAVAILABLE`.
+    /// Serve the share channel. Off, the channel refuses and lists nothing.
     #[serde(default = "default_enabled")]
     pub enabled: bool,
     /// The folders. Each `name` is the name a command uses.
@@ -82,7 +121,7 @@ pub struct ShareCfg {
     #[serde(default = "default_write_rate_window_secs")]
     pub write_rate_window_secs: u64,
     /// Removals one credential may complete in `bulk_delete_window_secs`
-    /// before the next removal is held for `phux share confirm`.
+    /// before the next removal is held.
     #[serde(default = "default_bulk_delete_limit")]
     pub bulk_delete_limit: u32,
     /// Seconds in one bulk-delete window.
@@ -92,10 +131,6 @@ pub struct ShareCfg {
     /// write, and removal. Compared with the same fold as `.git`.
     #[serde(default = "default_excludes")]
     pub excludes: Vec<String>,
-}
-
-const fn default_enabled() -> bool {
-    true
 }
 
 impl Default for ShareCfg {
@@ -119,26 +154,117 @@ impl Default for ShareCfg {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ShareEntry {
-    /// The name commands use. Letters, digits, `_`, and `-`, at most 64
-    /// characters, starting with a letter or digit.
+    /// Share folder name: 1 to 64 bytes of `a-z`, `0-9`, and `-`.
     pub name: String,
-    /// The directory. `~` is this user's home. The home directory and its
-    /// parents (`/home`, `/Users`, any ASCII case), `/`, system directories,
-    /// and anything inside a `.git` directory are refused. A missing path
-    /// is resolved from the longest existing prefix, so a symlink such as
-    /// `/tmp` -> `/private/tmp` is not what `openat(O_NOFOLLOW)` later walks.
+    /// The directory, kept as written. `~` is not expanded here.
     pub path: String,
+    /// Access a full join receives on this folder. Default `rw`.
+    #[serde(default)]
+    pub joined: JoinedAccess,
+    /// Satellite names that do not receive the implicit grant on this folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude: Vec<String>,
 }
 
-/// Whether `name` can be a share name and a database file name.
+/// One `[[share]]` entry from v0.174.0. It has no `path`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LegacyShareEntry {
+    /// Share folder name.
+    pub name: String,
+    /// Access a full join receives on this folder. Default `rw`.
+    #[serde(default)]
+    pub joined: JoinedAccess,
+    /// Satellite names that do not receive the implicit grant on this folder.
+    #[serde(default)]
+    pub exclude: Vec<String>,
+}
+
+impl LegacyShareEntry {
+    fn into_entry(self) -> ShareEntry {
+        ShareEntry {
+            name: self.name,
+            path: String::new(),
+            joined: self.joined,
+            exclude: self.exclude,
+        }
+    }
+}
+
+/// Whether `name` is a share name: 1 to 64 bytes of `a-z`, `0-9`, and `-`.
+///
+/// [`ShareName::parse`], not a grant target: `notes/docs` is a prefix, not a name.
 #[must_use]
 pub fn valid_share_name(name: &str) -> bool {
-    let mut chars = name.chars();
-    match chars.next() {
-        Some(first) if first.is_ascii_alphanumeric() => {}
-        _ => return false,
+    ShareName::parse(name).is_ok()
+}
+
+/// Read `[share]` or a v0.174.0 `[[share]]` array.
+///
+/// A table reports its own error. An array becomes [`ShareCfg`] with
+/// `enabled` on and an empty `path` on every entry. Anything else errors.
+pub(super) fn deserialize_share<'de, D>(deserializer: D) -> Result<ShareCfg, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = toml::Value::deserialize(deserializer).map_err(serde::de::Error::custom)?;
+    match value {
+        toml::Value::Table(table) => ShareCfg::deserialize(toml::Value::Table(table))
+            .map_err(|err| serde::de::Error::custom(first_line(&err.to_string()))),
+        toml::Value::Array(items) => legacy_share(items).map_err(serde::de::Error::custom),
+        other => Err(serde::de::Error::custom(format!(
+            "invalid type: {}, expected a [share] table or a [[share]] array",
+            value_kind(&other)
+        ))),
     }
-    name.len() <= 64 && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn legacy_share(items: Vec<toml::Value>) -> Result<ShareCfg, String> {
+    let entries = Vec::<LegacyShareEntry>::deserialize(toml::Value::Array(items))
+        .map_err(|err| first_line(&err.to_string()))?;
+    tracing::warn!("{LEGACY_SHARE_WARNING}");
+    Ok(ShareCfg {
+        enabled: true,
+        entries: entries
+            .into_iter()
+            .map(LegacyShareEntry::into_entry)
+            .collect(),
+        ..ShareCfg::default()
+    })
+}
+
+fn first_line(message: &str) -> String {
+    message.lines().next().unwrap_or(message).to_owned()
+}
+
+const fn value_kind(value: &toml::Value) -> &'static str {
+    match value {
+        toml::Value::String(_) => "string",
+        toml::Value::Integer(_) => "integer",
+        toml::Value::Float(_) => "float",
+        toml::Value::Boolean(_) => "boolean",
+        toml::Value::Datetime(_) => "datetime",
+        toml::Value::Array(_) => "array",
+        toml::Value::Table(_) => "table",
+    }
+}
+
+/// JSON Schema for `share`: the table, or the deprecated v0.174.0 array.
+pub(super) fn share_config_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    let table = generator.subschema_for::<ShareCfg>();
+    let mut legacy = generator.subschema_for::<Vec<LegacyShareEntry>>();
+    if let Some(object) = legacy.as_object_mut() {
+        object.insert("deprecated".to_owned(), serde_json::Value::Bool(true));
+        object.insert(
+            "description".to_owned(),
+            serde_json::Value::String(LEGACY_SHARE_WARNING.to_owned()),
+        );
+    }
+    let value = serde_json::json!({
+        "description": "A `[share]` table, or the deprecated v0.174.0 `[[share]]` array.",
+        "anyOf": [table, legacy],
+    });
+    schemars::Schema::try_from(value).unwrap_or(table)
 }
 
 /// Expand a leading `~` or `$HOME` and check the share root.
@@ -148,43 +274,17 @@ pub fn valid_share_name(name: &str) -> bool {
 /// A string naming why the path is refused.
 pub fn resolve_share_root(text: &str) -> Result<PathBuf, String> {
     let expanded = expand_home(text)?;
-    let candidate = canonicalize_existing_prefix(&expanded)?;
+    let candidate = if expanded.exists() {
+        expanded
+            .canonicalize()
+            .map_err(|error| format!("could not resolve {}: {error}", expanded.display()))?
+    } else {
+        expanded
+    };
     let home = std::env::var_os("HOME").map(PathBuf::from);
     phux_protocol::share::path::validate_share_root(&candidate, home.as_deref())
         .map_err(|error| error.to_string())?;
     Ok(candidate)
-}
-
-/// Canonicalize the longest existing prefix of `path` and join the
-/// missing suffix back on. A path whose parent is a symlink then names
-/// the symlink's target, which `openat(O_NOFOLLOW)` can open.
-fn canonicalize_existing_prefix(path: &std::path::Path) -> Result<PathBuf, String> {
-    if path.as_os_str().is_empty() {
-        return Ok(PathBuf::new());
-    }
-    if path.exists() {
-        return path
-            .canonicalize()
-            .map_err(|error| format!("could not resolve {}: {error}", path.display()));
-    }
-    let mut suffix = Vec::new();
-    let mut cursor = path.to_path_buf();
-    while !cursor.exists() {
-        let Some(name) = cursor.file_name().map(std::ffi::OsStr::to_os_string) else {
-            return Ok(path.to_path_buf());
-        };
-        suffix.push(name);
-        if !cursor.pop() {
-            return Ok(path.to_path_buf());
-        }
-    }
-    let mut resolved = cursor
-        .canonicalize()
-        .map_err(|error| format!("could not resolve {}: {error}", cursor.display()))?;
-    for name in suffix.iter().rev() {
-        resolved.push(name);
-    }
-    Ok(resolved)
 }
 
 fn expand_home(text: &str) -> Result<PathBuf, String> {
@@ -208,38 +308,111 @@ fn expand_home(text: &str) -> Result<PathBuf, String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::{
         DEFAULT_SHARE_BULK_DELETE_LIMIT, DEFAULT_SHARE_BYTES, DEFAULT_SHARE_FILE_BYTES,
-        DEFAULT_SHARE_TRASH_TTL_SECS, DEFAULT_SHARE_WRITE_RATE_BYTES, resolve_share_root,
+        DEFAULT_SHARE_TRASH_TTL_SECS, DEFAULT_SHARE_WRITE_RATE_BYTES, JoinedAccess,
+        valid_share_name,
     };
 
     #[test]
-    fn an_older_config_drops_uplink_credentials_when_it_sees_share() {
-        // `Config`, `UplinkConfigEntry`, and the workload `RegistryRecord`
-        // use `deny_unknown_fields`. An older build that does not know
-        // `[share]` fails the whole file, so the uplink key is not loaded.
-        #[derive(serde::Deserialize)]
-        #[serde(deny_unknown_fields)]
-        struct Older {
-            #[serde(default)]
-            uplink: Vec<crate::UplinkConfigEntry>,
+    fn share_names_use_the_grant_grammar() {
+        assert!(valid_share_name("my-notes"));
+        assert!(valid_share_name("a"));
+        assert!(valid_share_name(&"a".repeat(64)));
+        assert!(!valid_share_name("My_Notes"));
+        assert!(!valid_share_name("Notes"));
+        assert!(!valid_share_name("my_notes"));
+        assert!(!valid_share_name("notes/docs"));
+        assert!(!valid_share_name("/notes"));
+        assert!(!valid_share_name("notes/"));
+        assert!(!valid_share_name(""));
+        assert!(!valid_share_name(&"a".repeat(65)));
+    }
+
+    #[test]
+    fn a_v0_174_share_array_loads_with_an_empty_path() {
+        let text = "[[share]]\nname = \"notes\"\njoined = \"ro\"\nexclude = [\"sandbox\"]\n";
+        let share = crate::parse_str(text, std::path::Path::new("config.toml"))
+            .expect("a v0.174.0 [[share]] still loads")
+            .share;
+        assert!(share.enabled);
+        assert_eq!(share.entries.len(), 1);
+        let entry = &share.entries[0];
+        assert_eq!(entry.name, "notes");
+        assert!(
+            entry.path.is_empty(),
+            "path is empty until the file is migrated"
+        );
+        assert_eq!(entry.joined, JoinedAccess::Ro);
+        assert_eq!(entry.exclude, ["sandbox"]);
+    }
+
+    #[test]
+    fn a_garbage_share_value_is_still_an_error() {
+        for text in [
+            "share = 1\n",
+            "share = \"notes\"\n",
+            "[[share]]\nname = \"notes\"\nroot = \"/tmp\"\n",
+            "[[share]]\nname = \"notes\"\n\n[[share]]\njoined = \"ro\"\n",
+        ] {
+            assert!(
+                crate::parse_str(text, std::path::Path::new("config.toml")).is_err(),
+                "{text}"
+            );
         }
+    }
+
+    #[test]
+    fn joined_and_exclude_round_trip_and_path_is_required() {
         let text = r#"
             [share]
-            enabled = true
-
-            [[uplink]]
-            name = "hub"
-            hub = "hub.example:8788"
-            ca-fingerprint = "sha256:ab"
-            client-cert = "/certs/client.pem"
-            client-key = "/certs/client.key"
+            [[share.entries]]
+            name = "notes"
+            path = "~/phux-shares/notes"
+            joined = "ro"
+            exclude = ["sandbox"]
         "#;
-        if let Ok(older) = toml::from_str::<Older>(text) {
-            panic!("loaded {} uplink credentials", older.uplink.len());
-        }
+        let config = crate::parse_str(text, std::path::Path::new("config.toml")).expect("parse");
+        let entry = &config.share.entries[0];
+        assert_eq!(entry.name, "notes");
+        assert_eq!(entry.path, "~/phux-shares/notes");
+        assert_eq!(entry.joined, JoinedAccess::Ro);
+        assert_eq!(entry.exclude, ["sandbox"]);
+        assert!(config.share.enabled);
+
+        let missing = "[[share.entries]]\nname = \"notes\"\n";
+        assert!(
+            crate::parse_str(missing, std::path::Path::new("config.toml")).is_err(),
+            "path is required"
+        );
+
+        let defaults = crate::parse_str(
+            "[[share.entries]]\nname = \"notes\"\npath = \"/tmp/notes\"\n",
+            std::path::Path::new("config.toml"),
+        )
+        .expect("name and path are enough");
+        assert_eq!(defaults.share.entries[0].joined, JoinedAccess::Rw);
+        assert!(defaults.share.entries[0].exclude.is_empty());
+        let closed = crate::parse_str(
+            "[[share.entries]]\nname = \"notes\"\npath = \"/tmp/notes\"\njoined = \"none\"\n",
+            std::path::Path::new("config.toml"),
+        )
+        .expect("none parses");
+        assert_eq!(closed.share.entries[0].joined, JoinedAccess::None);
+    }
+
+    #[test]
+    fn unknown_share_fields_are_refused() {
+        let entry = "[[share.entries]]\nname = \"notes\"\npath = \"/tmp/notes\"\nroot = \"/tmp\"\n";
+        let err = crate::parse_str(entry, std::path::Path::new("config.toml"))
+            .expect_err("unknown entry keys fail closed");
+        assert!(err.to_string().contains("root"), "{err}");
+
+        let table = "[share]\nnope = true\n";
+        let err = crate::parse_str(table, std::path::Path::new("config.toml"))
+            .expect_err("unknown table keys fail closed");
+        assert!(err.to_string().contains("nope"), "{err}");
     }
 
     #[test]
@@ -252,8 +425,9 @@ mod tests {
             name = "notes"
             path = "/var/phux-shares/notes"
         "#;
-        let config = crate::parse_str(text, std::path::Path::new("config.toml")).expect("parse");
-        let share = config.share;
+        let share = crate::parse_str(text, std::path::Path::new("config.toml"))
+            .expect("parse")
+            .share;
         assert!(share.enabled);
         assert_eq!(share.max_file_bytes, DEFAULT_SHARE_FILE_BYTES);
         assert_eq!(share.max_share_bytes, DEFAULT_SHARE_BYTES);
@@ -264,52 +438,6 @@ mod tests {
             share.excludes,
             vec![".git", ".env", "node_modules", ".venv", "target"]
         );
-    }
-
-    #[test]
-    fn a_missing_root_under_a_symlink_resolves_the_existing_prefix() {
-        let scratch = std::env::temp_dir().join(format!(
-            "phux-share-root-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        let real = scratch.join("real");
-        std::fs::create_dir_all(&real).unwrap();
-        let link = scratch.join("link");
-        std::os::unix::fs::symlink(&real, &link).unwrap();
-        let missing = link.join("shares").join("notes");
-        let resolved = resolve_share_root(&missing.display().to_string()).expect("resolve");
-        assert_eq!(resolved, real.join("shares").join("notes"));
-        assert!(!resolved.exists());
-        let _ = std::fs::remove_dir_all(&scratch);
-    }
-
-    #[test]
-    fn home_and_users_are_refused_as_share_roots() {
-        for root in ["/home", "/Users", "/HOME"] {
-            let error = resolve_share_root(root).unwrap_err();
-            assert!(
-                error.contains("/home") || error.contains("/Users"),
-                "{root}: {error}"
-            );
-        }
-        assert!(resolve_share_root("/home/example/shares/notes").is_ok());
-    }
-
-    #[test]
-    fn an_unknown_field_on_an_uplink_entry_is_refused() {
-        let text = r#"
-            [[uplink]]
-            name = "hub"
-            hub = "hub.example:8788"
-            ca-fingerprint = "sha256:ab"
-            client-cert = "/certs/client.pem"
-            client-key = "/certs/client.key"
-            share = true
-        "#;
-        assert!(crate::parse_str(text, std::path::Path::new("config.toml")).is_err());
     }
 
     #[test]

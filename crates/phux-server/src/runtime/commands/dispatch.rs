@@ -62,7 +62,7 @@ pub(super) async fn dispatch_local(
         }
         Command::GetPerf { reset } => handle_get_perf(state, reset),
         Command::DescribeApi => super::super::api::describe(state),
-        Command::PrivacyStatus => super::super::privacy::handle(state, client_id),
+        Command::PrivacyStatus => super::super::privacy::handle(state, client_id).await,
         Command::Credentials { op } => super::super::credentials::handle(ctx, op).await,
         Command::HostChecklist => super::super::checklist::handle(state).await,
         Command::PerfControl { op } => super::super::perf_control::handle(state, op).await,
@@ -119,20 +119,35 @@ pub(super) async fn dispatch_local(
             event_types,
         } => handle_subscribe_terminal_events(state, client_id, &terminal_id, event_types, out_tx),
         Command::Share { name, request } => {
-            let (cfg, credential) = state.with(|server| {
-                let credential = crate::share::credential_key(
-                    server
-                        .clients()
-                        .actor_ref(client_id)
-                        .credential_id
-                        .as_deref(),
-                    client_id.0,
-                );
-                (server.config().server_env.share.clone(), credential)
+            let (actor, scopes, enabled, entries) = state.with(|server| {
+                let credential = server.clients().authenticated_credential(client_id);
+                // Admission already limits this command to an owner. The empty
+                // actor is the local owner without a credential, not a socket ID.
+                let actor = credential
+                    .map(|credential| credential.id.clone())
+                    .unwrap_or_default();
+                let scopes = credential
+                    .map(|credential| credential.scopes.clone())
+                    .unwrap_or_default();
+                let share = &server.config().server_env.share;
+                (actor, scopes, share.enabled, share.entries.clone())
             });
             let state_dir = crate::telemetry::state_dir();
+            if matches!(request, phux_protocol::share::ShareRequest::Changes { .. }) {
+                let token = ctx.token.clone();
+                return crate::share::follow(
+                    enabled,
+                    &entries,
+                    &state_dir,
+                    &name,
+                    request,
+                    &token,
+                    (&actor, &scopes),
+                )
+                .await;
+            }
             match tokio::task::spawn_blocking(move || {
-                crate::share::handle(&cfg, &state_dir, &name, request, &credential)
+                crate::share::handle(enabled, &entries, &state_dir, &name, request, &actor)
             })
             .await
             {

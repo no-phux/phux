@@ -53,6 +53,18 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
         }
         list = list.child(card(rows, p));
     }
+    let close = super::dock::close(desk, p);
+    // As on Sessions, accessibility-sized controls scroll together instead
+    // of pinning a tall footer over a viewport smaller than one complete row.
+    // The shared header's Close remains outside the list.
+    let (list, foot) = if p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale {
+        (list.child(close), None)
+    } else {
+        (
+            list,
+            Some(el().w_full().px(grid::margin()).pt(s.s2).child(close)),
+        )
+    };
     let scroller = col()
         .key("phone-actions-list")
         .w_full()
@@ -62,6 +74,7 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
             stick_bottom: false,
         })
         .scroll_edge_fade(s.s4)
+        .scroll_margin(s.s6)
         .child(list);
     col()
         .w_full()
@@ -73,12 +86,7 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
             scroller,
             crate::desk::phone::dismiss::Away::Sheet(crate::desk::phone::navigation::Page::Actions),
         ))
-        .child(
-            el().w_full()
-                .px(grid::margin())
-                .pt(s.s2)
-                .child(super::dock::close(desk, p)),
-        )
+        .children(foot)
 }
 
 /// An action's icon in the rows' leading column.
@@ -104,6 +112,7 @@ fn news_row(desk: &Desk, p: &Look) -> El {
     .w_full()
     .gap(s.s2)
     .px(grid::inset(p))
+    .py(s.s1)
     .child(lead_icon(&icons::BELL, p.roles.text.dim.paint(), p))
     .child(
         text("What's new")
@@ -111,7 +120,8 @@ fn news_row(desk: &Desk, p: &Look) -> El {
             .min_w(0.0)
             .font(p.ty.label.medium())
             .color(p.roles.text.text.paint())
-            .truncate()
+            .wrap()
+            .shrink()
             .a11y_hidden(),
     )
     // The unread dot sits where a row's chevron or check would.
@@ -159,12 +169,16 @@ fn action_row(desk: &Desk, action: Shortcut, icon: &'static rune::Icon, p: &Look
     .w_full()
     .gap(p.space.s2)
     .px(grid::inset(p))
+    .py(p.space.s1)
     .child(lead_icon(icon, glyph_ink, p))
     .child(
         text(command.title.to_owned())
+            .grow(1.0)
+            .min_w(0.0)
+            .shrink()
             .font(p.ty.label.medium())
             .color(ink)
-            .truncate()
+            .wrap()
             .a11y_hidden(),
     );
     if disabled { row.inert() } else { row }

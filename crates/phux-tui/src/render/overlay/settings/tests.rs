@@ -393,21 +393,23 @@ fn tab_steps_sections_and_shift_tab_steps_back() {
     page.handle_key(&back);
     assert_eq!(
         SettingSection::ALL[page.section],
-        SettingSection::Developer,
-        "wraps past the hidden Labs tab"
+        SettingSection::Labs,
+        "wraps to Labs, listed like any section"
     );
 }
 
+/// Labs are a first-class section: listed and searchable with developer
+/// mode off, and still there after it is switched on and off.
 #[test]
-fn labs_show_only_in_developer_mode() {
+fn labs_show_whatever_developer_mode_says() {
     let (dir, mut page) = page_over("");
-    assert!(!page.sections().contains(&SettingSection::Labs));
+    assert!(page.sections().contains(&SettingSection::Labs));
     type_text(&mut page, "predictive");
     assert!(
         page.visible_specs()
             .iter()
-            .all(|s| s.section != SettingSection::Labs),
-        "a search does not reach a hidden section"
+            .any(|s| s.section == SettingSection::Labs),
+        "a search reaches Labs"
     );
     page.query.clear();
 
@@ -417,18 +419,15 @@ fn labs_show_only_in_developer_mode() {
         OverlayCommand::ReloadConfig
     );
     assert!(file(&dir).contains("[developer]\nmode = true"));
-    assert!(page.sections().contains(&SettingSection::Labs));
     page.focus("labs.predictive-echo");
     assert_eq!(page.current_section(), SettingSection::Labs);
-
-    // Off again from the Labs tab: the tab goes, the index stays in range.
     std::fs::write(
         dir.path().join("config.toml"),
         "[developer]\nmode = false\n",
     )
     .expect("write");
     page.reload_snapshot();
-    assert_eq!(page.current_section(), SettingSection::Developer);
+    assert_eq!(page.current_section(), SettingSection::Labs);
 }
 
 #[test]

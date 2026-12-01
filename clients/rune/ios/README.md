@@ -118,8 +118,10 @@ publishes success only while the terminal is currently input-ready, with zero ra
 refusals and any claimed composer receipt empty and nonpending. Retained traces
 validate every raw injection's same-attempt readiness; lifecycle receipts require
 strict types and the exact fresh background-frame baseline. It
-backgrounds/resumes the app through the
-OS before checking continued rendering. The report must also say the surface
+backgrounds/resumes the app through the OS. Once the retained grid is visible,
+the probe types an encoded `printf` and Enter through the resumed UIKit editor.
+The selected terminal's presented grid must show the closed
+marker generated for that background transition. The report must also say the surface
 shows its drawable at the screen's scale: Rune reports its own geometry, not
 how the layer presents it. A fresh process then reconnects from
 saved settings and the same Keychain key, with no ticket or pairing payload.
@@ -312,7 +314,8 @@ are never included in qualification reports.
 No native path starts `phux server --ensure`, discovers a phone-local CLI, or
 runs the desktop binary updater. The SSH setup step locates the CLI only on
 the explicitly selected computer. Reconnect retains the native target and trust.
-The scene pauses all rendering before backgrounding; worker wakes dispatch
+Before pausing rendering, the scene withdraws terminal focus and reports
+previously visible panes out of view. Worker wakes dispatch
 onto the main queue, and display scheduling honors Rune's motion/deadlines.
 Qualification waits for explicit native background/resumed-frame reports,
 not a guessed delay after switching apps.

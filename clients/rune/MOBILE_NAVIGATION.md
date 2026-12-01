@@ -14,6 +14,13 @@ gesture admits one finger. Reconnects, foreground interruptions and a closed
 or replaced page retire that stream, even when its release never arrives.
 Settings keeps its navigation parent while the theme picker is open.
 
+Terminal actions keeps complete, wrapping action names at the requested text
+size. Its heading uses the shared sheet title policy. At accessibility text
+sizes, Back to terminal scrolls after the actions rather than taking room from
+them; the header's Close stays reachable. At ordinary sizes Back to terminal
+keeps the dedicated footer described below. Icons, action handlers and keyboard
+ownership are unchanged.
+
 | Piece | Where |
 | --- | --- |
 | Top bar: back opens the searchable Sessions list, carrying the needs-you dot (and naming the count) while a pane other than the one on screen asks; tap the title to open the session switcher (Connections when there is no pane). Its subtitle names the session, the pane's state and, on iOS, the computer. The switcher leads with its title, then All sessions and its round ✕ at the trailing edge, as every sheet keeps its close. Its computer pill opens Connections: on iOS UIKit's sheet over the switcher, which waits under it. Swipe its terminal preview or use the arrows to browse: the card follows the finger one to one and pages as the terminal does (a third of the stage or a flick, with a detent as it crosses, a rubber band before the first and after the last session), the next card coming in from the side the last one left by; tap the preview or session name to switch; swipe it down to close. All sessions lowers the switcher as Sessions comes in from the left. Previewing reads one pane's screen without attaching, resizing, or typing into it. Close returns to the original terminal. One touch-target row: back, a plain title, and ⋯ (terminal actions, What's new's unread dot). Split tabs retain their pane map and pane picker | `src/ui/phone/bars.rs`, `src/ui/phone/navigation/switcher.rs`, `src/desk/phone/switcher.rs` |

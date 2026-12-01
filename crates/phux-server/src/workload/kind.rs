@@ -19,13 +19,15 @@ pub enum CredentialKind {
         ceiling: Vec<String>,
     },
     /// A satellite credential (`docs/remote.md#linking-machines`, ADR-0182).
-    /// Admitted only on the satellite and coordination ALPNs.
+    /// Admitted on the satellite and coordination ALPNs. A positive full-join
+    /// marker also admits it on the share ALPN; mail-only has no marker.
     Satellite {
         /// The satellite name.
         name: String,
     },
     /// A folder-scoped share grant. Every scope names the same share folder.
-    /// Admitted on no terminal, satellite, or coordination path.
+    /// Admitted on the share ALPN only: the terminal, satellite, and
+    /// coordination ALPNs refuse it.
     Share {
         /// The grants, each already checked against the share grammar.
         scopes: Vec<ShareScope>,
@@ -69,7 +71,8 @@ pub struct WorkloadCredential {
     pub public_key: Vec<u8>,
     /// Terminal ceiling, satellite name, or share grants. Never more than one.
     pub kind: CredentialKind,
-    /// Absolute Unix expiry, if any. A share credential always has one.
+    /// Absolute Unix expiry, if any. A share grant has one, within twelve
+    /// hours. A named share-only machine lasts until revoked and has none.
     pub expires_at: Option<i64>,
     /// Revocation time, if revoked.
     pub revoked_at: Option<i64>,
