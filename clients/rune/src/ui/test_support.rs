@@ -10,6 +10,27 @@ pub fn element(rt: &rune::Runtime<Desk>, key: &str) -> rune::ElementInfo {
         .unwrap_or_else(|| panic!("no {key}"))
 }
 
+/// Whether any element of `rt`'s last frame says `words`.
+pub fn shows(rt: &rune::Runtime<Desk>, words: &str) -> bool {
+    rt.elements()
+        .iter()
+        .any(|e| e.text.as_deref().is_some_and(|t| t.contains(words)))
+}
+
+/// The node keyed `key` in an accessibility tree.
+pub fn keyed<'a>(tree: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    match tree {
+        serde_json::Value::Object(fields)
+            if fields.get("key").is_some_and(|value| value == key) =>
+        {
+            Some(tree)
+        }
+        serde_json::Value::Object(fields) => fields.values().find_map(|value| keyed(value, key)),
+        serde_json::Value::Array(values) => values.iter().find_map(|value| keyed(value, key)),
+        _ => None,
+    }
+}
+
 /// The glass panels `rt`'s last frame draws (`Tokens::glass_panel`),
 /// asserting none sits inside a one-layer ancestor: a faded group or a
 /// card still scaling in, which would flatten its backdrop.

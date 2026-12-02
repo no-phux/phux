@@ -9,45 +9,17 @@ pub(super) enum Change {
 }
 
 pub(super) fn replace_owner(d: &mut Desk, change: Change) {
-    let terminal = d.connection.shown.as_ref().unwrap().resource.clone();
-    let original = d.inbox.questions.views[&terminal].1.questions[0].clone();
+    fn view(d: &mut Desk) -> &mut NativeView {
+        let terminal = d.connection.shown.as_ref().unwrap().resource.clone();
+        &mut d.inbox.questions.views.get_mut(&terminal).unwrap().1
+    }
     match change {
-        Change::Activation => d
-            .inbox
-            .questions
-            .views
-            .get_mut(&terminal)
-            .unwrap()
-            .1
-            .activation
-            .push_str("-new"),
-        Change::Content => d
-            .inbox
-            .questions
-            .views
-            .get_mut(&terminal)
-            .unwrap()
-            .1
-            .questions[0]
-            .message
-            .push_str(" revised"),
+        Change::Activation => view(d).activation.push_str("-new"),
+        Change::Content => view(d).questions[0].message.push_str(" revised"),
         Change::Reopen => {
-            d.inbox
-                .questions
-                .views
-                .get_mut(&terminal)
-                .unwrap()
-                .1
-                .questions
-                .clear();
+            let original = std::mem::take(&mut view(d).questions);
             d.inbox.questions.reconcile();
-            d.inbox
-                .questions
-                .views
-                .get_mut(&terminal)
-                .unwrap()
-                .1
-                .questions = vec![original];
+            view(d).questions = original;
         }
     }
     d.inbox.questions.reconcile();
@@ -87,90 +59,65 @@ fn path_addressed_input_edit_uses_the_live_widgets_owner() {
     no_input(&client);
 }
 
+/// Queued through the old widget's own path, or as global IME input and
+/// real activation: neither reaches the question that replaced its owner.
 #[test]
-fn queued_path_addressed_widget_edits_choices_and_answers_cannot_retarget_a_replacement() {
-    for change in [Change::Activation, Change::Content, Change::Reopen] {
-        for (kind, control) in [
-            ("input", Widget::Field("text")),
-            ("ask", Widget::Choice("false", "one")),
-            ("confirm", Widget::Action("yes")),
-        ] {
-            let (client, mut rt) = fixture((393.0, 852.0), kind);
-            let old = owner(&rt.state).clone();
-            let widget = old.widget(control);
-            reveal(&mut rt, &widget);
-            if kind == "input" {
-                assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Focus, None));
+fn queued_widget_edits_choices_and_answers_cannot_retarget_a_replacement() {
+    for path_addressed in [true, false] {
+        for change in [Change::Activation, Change::Content, Change::Reopen] {
+            for (kind, control) in [
+                ("input", Widget::Field("text")),
+                ("ask", Widget::Choice("false", "one")),
+                ("confirm", Widget::Action("yes")),
+            ] {
+                let case = format!("{kind} {change:?} path_addressed={path_addressed}");
+                let (client, mut rt) = fixture((393.0, 852.0), kind);
+                let old = owner(&rt.state).clone();
+                let widget = old.widget(control);
+                reveal(&mut rt, &widget);
+                if kind != "input" {
+                    assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Click, None));
+                } else {
+                    assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Focus, None));
+                    settle(&mut rt);
+                    if path_addressed {
+                        queue_widget_edit(&mut rt, &widget, "stale widget edit");
+                    } else {
+                        // Global IME is routed to whichever field is focused
+                        // when it executes, after the replacement commits.
+                        // Retired editor focus must not move into a new question.
+                        rt.ime(rune::Ime::Commit("stale widget edit".into()));
+                    }
+                }
+                replace_owner(&mut rt.state, change);
+                let current = owner(&rt.state).clone();
+                assert_ne!(old, current, "{case}");
+                if path_addressed {
+                    let mounted = rt.elements();
+                    assert!(mounted.iter().any(|e| {
+                        e.key.as_deref() == Some(widget.as_str()) && !e.exiting && !e.inert
+                    }));
+                    let replacement = current.widget(control);
+                    assert!(
+                        !mounted
+                            .iter()
+                            .any(|e| e.key.as_deref() == Some(replacement.as_str()) && !e.exiting)
+                    );
+                    // Dispatch the still-mounted captured callback before a host
+                    // settle can rebuild the tree and replace focus. No
+                    // invalidation/update or poll is interposed in this
+                    // deliberately controlled fixture.
+                    rt.frame(0.0);
+                }
                 settle(&mut rt);
-                queue_widget_edit(&mut rt, &widget, "stale widget edit");
-            } else {
-                assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Click, None));
+                let current_draft = rt.state.inbox.questions.draft(&current).unwrap();
+                assert!(current_draft.choices.is_empty(), "{case}");
+                assert_eq!(current_draft.text("text"), "", "{case}");
+                assert!(!rt.state.inbox.questions.status.contains_key(&current));
+                assert!(!rt.state.inbox.questions.error.contains_key(&current));
+                assert!(rt.state.inbox.questions.pending.is_empty());
+                no_input(&client);
             }
-            // These actions address the old widget, unlike global IME input,
-            // which is routed to whichever field is focused when it executes.
-            replace_owner(&mut rt.state, change);
-            let current = owner(&rt.state).clone();
-            assert_ne!(old, current, "{kind} {change:?}");
-            let mounted = rt.elements();
-            assert!(
-                mounted.iter().any(|e| {
-                    e.key.as_deref() == Some(widget.as_str()) && !e.exiting && !e.inert
-                })
-            );
-            let replacement = current.widget(control);
-            assert!(
-                !mounted
-                    .iter()
-                    .any(|e| { e.key.as_deref() == Some(replacement.as_str()) && !e.exiting })
-            );
-            // Dispatch the still-mounted captured callback before a host settle
-            // can rebuild the tree and replace focus. No invalidation/update or
-            // poll is interposed in this deliberately controlled fixture.
-            rt.frame(0.0);
-            settle(&mut rt);
-            let current_draft = rt.state.inbox.questions.draft(&current).unwrap();
-            assert!(current_draft.choices.is_empty(), "{kind} {change:?}");
-            assert_eq!(current_draft.text("text"), "", "{kind} {change:?}");
-            assert!(!rt.state.inbox.questions.status.contains_key(&current));
-            assert!(!rt.state.inbox.questions.error.contains_key(&current));
-            assert!(rt.state.inbox.questions.pending.is_empty());
-            no_input(&client);
-        }
-    }
-}
-
-#[test]
-fn queued_real_widget_edits_choices_and_answers_cannot_retarget_a_replacement() {
-    for change in [Change::Activation, Change::Content, Change::Reopen] {
-        for (kind, control) in [
-            ("input", Widget::Field("text")),
-            ("ask", Widget::Choice("false", "one")),
-            ("confirm", Widget::Action("yes")),
-        ] {
-            let (client, mut rt) = fixture((393.0, 852.0), kind);
-            let old = owner(&rt.state).clone();
-            let widget = old.widget(control);
-            reveal(&mut rt, &widget);
-            if kind == "input" {
-                assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Focus, None));
-                settle(&mut rt);
-                rt.ime(rune::Ime::Commit("stale widget edit".into()));
-            } else {
-                assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Click, None));
-            }
-            // Global IME is routed after this helper's pre-input replacement
-            // commit. Retired editor focus must not move into a new question.
-            replace_owner(&mut rt.state, change);
-            let current = owner(&rt.state).clone();
-            assert_ne!(old, current, "{kind} {change:?}");
-            settle(&mut rt);
-            let current_draft = rt.state.inbox.questions.draft(&current).unwrap();
-            assert!(current_draft.choices.is_empty(), "{kind} {change:?}");
-            assert_eq!(current_draft.text("text"), "", "{kind} {change:?}");
-            assert!(!rt.state.inbox.questions.status.contains_key(&current));
-            assert!(!rt.state.inbox.questions.error.contains_key(&current));
-            assert!(rt.state.inbox.questions.pending.is_empty());
-            no_input(&client);
         }
     }
 }

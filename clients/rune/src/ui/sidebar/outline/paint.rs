@@ -111,7 +111,7 @@ impl Painter<'_, '_> {
         // waits under the pointer unless it is folded.
         let project = group.level == Level::Project;
         let lead = if project && group.children.is_empty() && !folded {
-            super::super::projects::branch_mark(t)
+            super::super::branch_mark(t)
         } else if project {
             rune::icon(&crate::ui::icons::FOLDER, t.icon.size.sm)
                 .color(t.roles.text.dim.paint())

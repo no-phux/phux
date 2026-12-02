@@ -31,15 +31,7 @@ impl<'a> Capture<'a> {
         assert_eq!(rt.env.scale, scale as f32, "true runtime scale");
         assert_eq!(rgba.len(), (pixels.0 * pixels.1 * 4) as usize);
         let name = format!("{}-{stage}-{}x{}-{scale}x", self.prefix, size.0, size.1);
-        if let Some(directory) = std::env::var_os("RUNE_INBOX_SNAP") {
-            crate::test_support::visual::write(
-                &std::path::PathBuf::from(directory).join(format!("{name}.png")),
-                rt,
-                pixels,
-                &rgba,
-                &name,
-            );
-        }
+        crate::test_support::visual::snap("RUNE_INBOX_SNAP", rt, pixels, &rgba, &name);
         1
     }
 }

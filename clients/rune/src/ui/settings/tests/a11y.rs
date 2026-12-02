@@ -1,18 +1,6 @@
 //! Rune owns repeated switch-label suppression; descriptions stay explicit.
 use super::*;
-
-fn keyed<'a>(tree: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
-    match tree {
-        serde_json::Value::Object(fields)
-            if fields.get("key").is_some_and(|value| value == key) =>
-        {
-            Some(tree)
-        }
-        serde_json::Value::Object(fields) => fields.values().find_map(|value| keyed(value, key)),
-        serde_json::Value::Array(values) => values.iter().find_map(|value| keyed(value, key)),
-        _ => None,
-    }
-}
+use crate::ui::keyed;
 
 #[test]
 fn settings_switches_expose_one_name_and_keep_description_state_and_action() {

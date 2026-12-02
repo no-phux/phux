@@ -1,18 +1,6 @@
 //! Actual ACP choices rely on upstream's presentational repeated captions.
 use super::*;
-
-fn keyed<'a>(tree: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
-    match tree {
-        serde_json::Value::Object(fields)
-            if fields.get("key").is_some_and(|value| value == key) =>
-        {
-            Some(tree)
-        }
-        serde_json::Value::Object(fields) => fields.values().find_map(|value| keyed(value, key)),
-        serde_json::Value::Array(values) => values.iter().find_map(|value| keyed(value, key)),
-        _ => None,
-    }
-}
+use crate::ui::keyed;
 
 #[test]
 fn acp_choices_expose_one_name_and_keep_checkbox_radio_activation() {

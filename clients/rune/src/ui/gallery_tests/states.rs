@@ -1,5 +1,5 @@
-//! The forced-state page: every primitive in each state, kit and
-//! phux's own, and the status ladder's marks and words.
+//! The forced-state page: every kit primitive in each state, and the
+//! status ladder's marks and words.
 
 use rune::{Cx, El, Env, Runtime, col, el, row, text};
 use rune_kit::{
@@ -9,7 +9,6 @@ use rune_kit::{
 use super::SCALE;
 use crate::desk::Desk;
 use crate::theme::Theme;
-use crate::ui::rows::{Row, State};
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{badge, icons};
 
@@ -27,34 +26,6 @@ fn heading(t: &Tokens, words: &str) -> El {
     text(words.to_owned())
         .font(t.ty.caption)
         .color(t.roles.text.dim.paint())
-}
-
-/// Each OWN row state, plain, current and selected.
-fn rows(t: &Tokens) -> El {
-    let column = |tag: &str, selected: bool, current: bool| {
-        col()
-            .w(t.space.sidebar_w)
-            .gap(t.space.s1)
-            .child(heading(t, tag))
-            .children(State::ALL.map(|s| {
-                Row::new(
-                    format!("state-row-{tag}-{}", s.key()),
-                    format!("{} row", s.key()),
-                )
-                .detail("2m · ~/phux")
-                .leading(badge::mark(t, phux_design::State::Working, t.icon.size.sm))
-                .selected(selected)
-                .current(current)
-                .state(s)
-                .on_press(|_| {})
-                .build(t)
-            }))
-    };
-    row()
-        .gap(t.space.s6)
-        .child(column("plain", false, false))
-        .child(column("current", false, true))
-        .child(column("selected", true, false))
 }
 
 /// The status ladder: each state's mark, word and badge.
@@ -169,14 +140,6 @@ fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
         .padding(t.space.s6)
         .gap(t.space.s6)
         .fill(t.roles.layer.ground.paint())
-        .child(
-            col()
-                .padding(t.space.card_inset)
-                .gap(t.space.s4)
-                .radius(t.radius.lg)
-                .fill(t.roles.layer.raised.paint())
-                .child(rows(t)),
-        )
         .child(ladder(t))
         .child(kit(t))
 }
@@ -193,37 +156,6 @@ pub(super) fn focus_page(dark: bool, theme: Option<&'static Theme>) -> Runtime<D
     let rt = page(dark, theme);
     FORCE_RINGS.set(true);
     rt
-}
-
-/// A selection never masks an invalid row: the selected invalid row's
-/// edge is nearer `status.failed` than the selected resting row's is.
-pub(super) fn assert_invalid_shows(rt: &Runtime<Desk>, pixels: &[u8], t: &Tokens) {
-    let failed = t.roles.status.failed.rgb();
-    let edge = |key: &str| {
-        let r = crate::ui::element(rt, key).rect;
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "on screen"
-        )]
-        let (x, y) = (
-            ((r[0] + r[2] / 2.0) * SCALE) as usize,
-            (r[1] * SCALE) as usize,
-        );
-        let at = (y * (SIZE.0 * SCALE) as usize + x) * 4;
-        let p = &pixels[at..at + 3];
-        [failed.r, failed.g, failed.b]
-            .iter()
-            .zip(p)
-            .map(|(a, b)| (i32::from(*a) - i32::from(*b)).abs())
-            .sum::<i32>()
-    };
-    let invalid = edge("state-row-selected-invalid");
-    let rest = edge("state-row-selected-rest");
-    assert!(
-        invalid < rest,
-        "the selected invalid row lost its failed edge ({invalid} vs {rest})"
-    );
 }
 
 /// Every mark is named by its word, and the quiet pair by different words.

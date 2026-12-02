@@ -4,12 +4,7 @@
 use rune::{PhysicalInput, PhysicalKeyCode, ShortcutError};
 
 use super::*;
-
-fn shows(rt: &Runtime<Desk>, words: &str) -> bool {
-    rt.elements()
-        .iter()
-        .any(|e| e.text.as_deref().is_some_and(|t| t.contains(words)))
-}
+use crate::ui::shows;
 
 fn press(rt: &mut Runtime<Desk>, key: &str) {
     rt.update(|_, tx| tx.scroll_into_view("set-quick-chord"));

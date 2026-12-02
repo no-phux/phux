@@ -102,7 +102,7 @@ fn nested_single_close_cancels_and_keeps_its_accessibility_action() {
     assert_eq!(rt.state.connection.layout, layout);
     assert!(rt.state.connection.tabs.renaming.is_none());
     assert!(rt.state.connection.reorder.held.is_none());
-    super::tests::no_terminal_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
 }
 
 #[test]

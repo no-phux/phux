@@ -100,17 +100,8 @@ fn scene(case: Case, light: bool) -> (Arc<Client>, Runtime<Desk>) {
     let replica = crate::test_support::terminal::Replica::new(120, 40, 2);
     let client = replica.client.clone();
     let mut d = crate::test_support::window();
-    d.connection.client = Some(client.clone());
-    d.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
+    replica.show(&mut d);
     d.connection.topology = client.with_control(|c| c.topology().cloned());
-    d.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
-        replica.terminal.clone(),
-    ));
-    d.connection.shown = Some(crate::desk::Shown {
-        resource: replica.terminal,
-        view: Some(replica.views[0]),
-    });
     d.phone = case.phone.then(crate::desk::phone::Phone::default);
     d.native = (case.phone && case.scale == 2).then(crate::mobile::Platform::test);
     d.settings.theme = crate::theme::find(if light { "phux-light" } else { "phux" });

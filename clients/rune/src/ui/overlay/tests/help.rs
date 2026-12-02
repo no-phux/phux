@@ -1,6 +1,5 @@
 //! The real Find toolbar's pointer and keyboard tooltip contracts.
 use super::*;
-use phux_protocol::wire::frame::FrameKind;
 
 fn toolbar() -> Runtime<Desk> {
     let mut rt = window(true, None, false);
@@ -26,18 +25,6 @@ fn tab_to(rt: &mut Runtime<Desk>, key: &str) {
     assert_eq!(focused(rt).as_deref(), Some(key), "actual Tab traversal");
 }
 
-fn no_input(rt: &Runtime<Desk>) {
-    for bytes in rt.state.connection.client.as_ref().unwrap().take_outbound() {
-        assert!(
-            !matches!(
-                FrameKind::decode(&bytes).unwrap().0,
-                FrameKind::InputKey { .. } | FrameKind::InputPaste { .. }
-            ),
-            "toolbar keys must not type behind Find"
-        );
-    }
-}
-
 #[test]
 fn find_keyboard_help_follows_focus_and_dismisses_without_terminal_input() {
     let mut rt = toolbar();
@@ -53,7 +40,7 @@ fn find_keyboard_help_follows_focus_and_dismisses_without_terminal_input() {
     assert!(rt.help_tooltip().is_none());
     rt.frame(1.0);
     assert!(rt.help_tooltip().is_none(), "no immediate resurrection");
-    no_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
 }
 
 #[test]
@@ -64,7 +51,7 @@ fn find_toolbar_escape_closes_find_without_terminal_input() {
         let _ = rt.state.connection.client.as_ref().unwrap().take_outbound();
         rt.key(crate::keys::plain(Key::Escape));
         rt.frame(0.15);
-        no_input(&rt);
+        crate::test_support::no_terminal_input(&rt.state);
         assert!(
             rt.state.connection.find.is_none(),
             "Escape closes the toolbar from {key}"
@@ -144,9 +131,9 @@ fn a_confirmation_over_find_swallows_keys_that_do_not_answer_it() {
         "the query is not edited"
     );
     assert!(rt.state.pending.is_some(), "x does not answer the bar");
-    no_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
     rt.key(crate::keys::plain(Key::Escape));
     settle(&mut rt);
     assert_eq!(rt.state.pending, None, "Escape still answers it");
-    no_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
 }

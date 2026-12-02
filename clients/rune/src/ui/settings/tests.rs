@@ -330,17 +330,17 @@ struct Camera<'g> {
     gpu: &'g rune::render::Gpu,
     renderer: rune::render::Renderer,
     size: (u32, u32),
-    name: &'static str,
+    name: String,
 }
 
 impl<'g> Camera<'g> {
-    fn new(gpu: &'g rune::render::Gpu, size: (u32, u32), name: &'static str) -> Self {
+    fn new(gpu: &'g rune::render::Gpu, size: (u32, u32), name: impl Into<String>) -> Self {
         let renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
         Self {
             gpu,
             renderer,
             size,
-            name,
+            name: name.into(),
         }
     }
 
@@ -360,10 +360,7 @@ impl<'g> Camera<'g> {
                 .iter()
                 .any(|pixel| pixel[0] != pixel[1])
         );
-        if let Some(directory) = std::env::var_os("RUNE_SETTINGS_SNAP") {
-            let path = std::path::PathBuf::from(directory).join(format!("{name}.png"));
-            crate::test_support::visual::write(&path, rt, size, &pixels, &name);
-        }
+        crate::test_support::visual::snap("RUNE_SETTINGS_SNAP", rt, size, &pixels, &name);
     }
 }
 

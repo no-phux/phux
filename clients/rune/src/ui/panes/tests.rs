@@ -84,9 +84,7 @@ fn find_stays_clickable_when_a_real_split_is_too_narrow_to_hold_it() {
     use crate::test_support::server::settle;
     let replica = crate::test_support::terminal::Replica::new(120, 40, 4);
     let mut desk = crate::test_support::window();
-    desk.connection.client = Some(std::sync::Arc::clone(&replica.client));
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
+    replica.show(&mut desk);
     for (id, view) in (2..=4).zip(replica.views.iter().skip(1)) {
         desk.connection
             .others
@@ -94,10 +92,6 @@ fn find_stays_clickable_when_a_real_split_is_too_narrow_to_hold_it() {
     }
     let across = |a, b| split(SplitDir::Horizontal, a, b);
     desk.connection.layout = Some(across(across(leaf(1), leaf(2)), across(leaf(3), leaf(4))));
-    desk.connection.shown = Some(crate::desk::Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
     let mut rt = crate::test_support::runtime(
         desk,
         crate::ui::view,

@@ -1,10 +1,39 @@
 //! Settings' actual integrated type scaling, not the unscaled isolated sheet.
 use super::*;
 
-fn scene(phone: bool, size: (u32, u32), scale: u32, large: bool, dark: bool) -> Runtime<Desk> {
+/// Every form the integrated type-scaling frames cover: phone, window
+/// size in points, pixel scale and file tag.
+pub(super) const FORMS: [(bool, (u32, u32), u32, &str); 6] = [
+    (false, (1100, 720), 1, "desktop"),
+    (false, (640, 360), 1, "desktop-min"),
+    (true, (393, 852), 1, "phone"),
+    (true, (320, 568), 1, "small"),
+    (true, (393, 480), 2, "native"),
+    (true, (320, 340), 2, "native-small"),
+];
+
+/// Dark and large, in the order the frames are exported.
+pub(super) const LOOKS: [(bool, bool); 4] =
+    [(true, false), (true, true), (false, false), (false, true)];
+
+pub(super) fn look(dark: bool, large: bool) -> String {
+    let mode = if dark { "dark" } else { "light" };
+    let type_size = if large { "ax5" } else { "standard" };
+    format!("{mode}-{type_size}")
+}
+
+/// The real window on `category` at an integrated text size.
+pub(super) fn scene(
+    category: Category,
+    phone: bool,
+    size: (u32, u32),
+    scale: u32,
+    large: bool,
+    dark: bool,
+) -> Runtime<Desk> {
     let mut desk = crate::test_support::settings_window().with_phone(phone);
     desk.settings.theme = crate::theme::find(if dark { "phux-dark" } else { "phux-light" });
-    desk.settings_category(Category::Terminal);
+    desk.settings_category(category);
     if phone && scale == 2 {
         desk.native = Some(crate::mobile::Platform::test());
     }
@@ -31,45 +60,27 @@ fn scene(phone: bool, size: (u32, u32), scale: u32, large: bool, dark: bool) -> 
 #[test]
 fn settings_size_visual_review_frames() {
     let gpu = rune::render::Gpu::headless();
-    for (phone, size, scale, tag) in [
-        (false, (1100, 720), 1, "desktop"),
-        (false, (640, 360), 1, "desktop-min"),
-        (true, (393, 852), 1, "phone"),
-        (true, (320, 568), 1, "small"),
-        (true, (393, 480), 2, "native"),
-        (true, (320, 340), 2, "native-small"),
-    ] {
-        for dark in [true, false] {
-            for large in [false, true] {
-                let mut rt = scene(phone, size, scale, large, dark);
-                let mode = if dark { "dark" } else { "light" };
-                let type_size = if large { "ax5" } else { "standard" };
-                let mut renderer =
-                    rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
-                for (category, control) in [
-                    (Category::Terminal, "text-bigger"),
-                    (Category::Appearance, "interface-bigger"),
-                ] {
-                    rt.update(|d, tx| {
-                        d.settings_category(category);
-                        tx.instant();
-                    });
-                    rt.frame(1.0);
-                    assert!(rt.accessibility_action(control, Action::Focus, None));
-                    rt.update(|_, tx| {
-                        tx.scroll_into_view(control);
-                        tx.instant();
-                    });
-                    rt.frame(1.0);
-                    rt.frame(1.0);
-                    let pixels_size = (size.0 * scale, size.1 * scale);
-                    let pixels = crate::ui::offscreen(&gpu, &mut renderer, &mut rt, pixels_size);
-                    if let Some(directory) = std::env::var_os("RUNE_SETTINGS_SNAP") {
-                        let name = format!("size-{tag}-{mode}-{type_size}-{control}-{scale}x");
-                        let path = std::path::PathBuf::from(directory).join(format!("{name}.png"));
-                        crate::test_support::visual::write(&path, &rt, pixels_size, &pixels, &name);
-                    }
-                }
+    for (phone, size, scale, tag) in FORMS {
+        for (dark, large) in LOOKS {
+            let mut rt = scene(Category::Terminal, phone, size, scale, large, dark);
+            let pixels = (size.0 * scale, size.1 * scale);
+            let name = format!("size-{tag}-{}", look(dark, large));
+            let mut camera = Camera::new(&gpu, pixels, name);
+            for (category, control) in [
+                (Category::Terminal, "text-bigger"),
+                (Category::Appearance, "interface-bigger"),
+            ] {
+                rt.update(|d, tx| {
+                    d.settings_category(category);
+                    tx.instant();
+                });
+                rt.frame(1.0);
+                assert!(rt.accessibility_action(control, Action::Focus, None));
+                rt.update(|_, tx| {
+                    tx.scroll_into_view(control);
+                    tx.instant();
+                });
+                camera.shoot(&mut rt, &format!("-{control}-{scale}x"));
             }
         }
     }
@@ -79,7 +90,7 @@ fn settings_size_visual_review_frames() {
 fn phone_size_controls_keep_their_full_targets_inside_the_card_at_ax5() {
     for size in [(393, 852), (320, 568), (393, 480), (320, 340)] {
         for dark in [true, false] {
-            let mut rt = scene(true, size, 2, true, dark);
+            let mut rt = scene(Category::Terminal, true, size, 2, true, dark);
             for (font, interface) in [(8.0, 80), (32.0, 200)] {
                 rt.update(|d, _| {
                     d.settings.font_size = font;
@@ -160,7 +171,7 @@ fn assert_inside_card(rect: [f32; 4], width: u32, name: &str) {
 #[test]
 fn phone_size_controls_still_step_both_values_and_keep_adjustable_semantics() {
     for size in [(393, 480), (320, 340)] {
-        let mut rt = scene(true, size, 2, true, true);
+        let mut rt = scene(Category::Terminal, true, size, 2, true, true);
         let original = rt.state.settings.font_size;
         reveal(&mut rt, "text-bigger");
         let [x, y, w, h] = rect(&rt, "text-bigger");
@@ -217,7 +228,7 @@ fn phone_size_controls_still_step_both_values_and_keep_adjustable_semantics() {
 #[test]
 fn tab_reveals_phone_size_buttons_without_a_manual_scroll_request() {
     for size in [(393, 480), (320, 340)] {
-        let mut rt = scene(true, size, 2, true, true);
+        let mut rt = scene(Category::Terminal, true, size, 2, true, true);
         rt.update(|d, tx| {
             d.settings_category(Category::Appearance);
             tx.instant();
