@@ -108,12 +108,7 @@ fn refreshing_an_unresponsive_stream_opens_the_replacement_without_another_choic
     );
     desk.link.heard = true;
     desk.connection.client = Some(old.clone());
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        (1100.0, 720.0),
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = crate::test_support::app(desk, (1100.0, 720.0), 1.0);
     old.with_control(ControlPlane::connection_opened);
     greet(&old);
     step(&mut rt);

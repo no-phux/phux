@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use phux_protocol::caps::ServerCapabilities;
-use rune::{Env, Runtime};
+use rune::Runtime;
 
 use super::{SCALE, SIZE, phase, scroll_line};
 use crate::desk::{Desk, Shown};
@@ -49,8 +49,7 @@ fn stream(name: &str, terminals: u32, sessions: u32) {
         resource: replica.terminal.clone(),
         view: Some(replica.views[0]),
     });
-    let mut runtime =
-        crate::test_support::runtime(desk, crate::ui::view, SIZE, Env::new(true, SCALE));
+    let mut runtime = crate::test_support::app(desk, SIZE, SCALE);
     let mut clock = 0.0;
     // The poll's and the frame's CPU microseconds.
     let mut tick = |runtime: &mut Runtime<Desk>| {

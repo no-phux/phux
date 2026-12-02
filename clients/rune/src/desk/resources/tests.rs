@@ -19,7 +19,7 @@ use phux_protocol::{
         info::{ResourceInfo, SessionInfo, SessionSnapshot},
     },
 };
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Key, KeyEvent, Mods, Runtime};
 
 use crate::wire_fixture::{answer, attach_id, bootstrap_frames, organization_request, outbound};
 mod decoding;
@@ -142,8 +142,7 @@ fn fixture(records: &[ResourceRecord], doc: &ArrangementDoc) -> (Arc<Client>, Ru
     desk.link.heard = true; // no first-run preferences write
     desk.connection.client = Some(Arc::clone(&client));
     desk.connection.resources.images = Some(rune::ImageCache::new(Arc::new(|| {})));
-    let mut rt =
-        crate::test_support::runtime(desk, crate::ui::view, (800.0, 600.0), Env::new(true, 1.0));
+    let mut rt = crate::test_support::app(desk, (800.0, 600.0), 1.0);
     rt.on_key = Some(Desk::key);
     step(&mut rt);
     (client, rt)

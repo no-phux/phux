@@ -32,6 +32,11 @@ pub fn runtime<S: 'static>(
     )
 }
 
+/// The app's own view of `desk`, dark, in `viewport` at `scale`.
+pub fn app(desk: Desk, viewport: (f32, f32), scale: f32) -> Runtime<Desk> {
+    runtime(desk, crate::ui::view, viewport, Env::new(true, scale))
+}
+
 #[test]
 fn runtime_shapes_with_the_app_families_and_embedded_inter() {
     let style = crate::ui::Tokens::resolve(&crate::ui::tokens::Inputs::system(false))
@@ -136,7 +141,7 @@ pub fn input_fixture_showing(output: &str) -> (Arc<Client>, Runtime<Desk>) {
         resource: replica.terminal,
         view: Some(replica.views[0]),
     });
-    let mut rt = crate::test_support::runtime(desk, crate::ui::view, SIZE, Env::new(true, SCALE));
+    let mut rt = crate::test_support::app(desk, SIZE, SCALE);
     rt.on_key = Some(Desk::key);
     (replica.client, rt)
 }

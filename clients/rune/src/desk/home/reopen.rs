@@ -100,12 +100,7 @@ fn relaunch_follows_authority_session_and_pane_on_phone_and_desktop() {
             reopened.launch.session = Some("newest".into());
             reopened.link.prefer_remembered = true;
         }
-        let mut runtime = crate::test_support::runtime(
-            reopened,
-            crate::ui::view,
-            (800.0, 600.0),
-            rune::Env::new(true, 1.0),
-        );
+        let mut runtime = crate::test_support::app(reopened, (800.0, 600.0), 1.0);
         runtime.update(|desk, tx| {
             desk.poll(1.0, tx);
         });

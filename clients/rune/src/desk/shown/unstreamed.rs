@@ -20,12 +20,7 @@ fn showing_a_terminal_nothing_streams_asks_for_it() {
     }));
     let mut desk = crate::test_support::window();
     desk.connection.client = Some(Arc::clone(&client));
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        (1100.0, 720.0),
-        rune::Env::new(true, 2.0),
-    );
+    let mut rt = crate::test_support::app(desk, (1100.0, 720.0), 2.0);
     let step = |rt: &mut rune::Runtime<Desk>| {
         rt.update(|desk, tx| {
             desk.poll(1.0, tx);

@@ -78,7 +78,7 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use rune::{Env, Key, Runtime};
+    use rune::{Key, Runtime};
 
     use super::*;
     use crate::desk::clipboard_read::PROMPT_ARMING;
@@ -96,7 +96,7 @@ mod tests {
             view: phux_client_runtime::ViewId::from_raw(1),
         });
         desk.focused = true;
-        crate::test_support::runtime(desk, crate::ui::view, (800.0, 600.0), Env::new(true, 1.0))
+        crate::test_support::app(desk, (800.0, 600.0), 1.0)
     }
 
     #[test]

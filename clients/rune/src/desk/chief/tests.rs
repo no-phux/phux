@@ -1,6 +1,6 @@
 use phux_client_runtime::control::{AgentSessionDescriptor, PaneDescriptor};
 use phux_protocol::native_agent::NativeCapabilities;
-use rune::{Env, Mods, PhysicalInput, Runtime};
+use rune::{Mods, PhysicalInput, Runtime};
 
 use super::*;
 use crate::desk::input::Modal;
@@ -156,8 +156,7 @@ fn sending_without_a_chief_says_why_and_sends_nothing() {
 fn runtime() -> Runtime<Desk> {
     let mut desk = crate::test_support::window();
     desk.focused = true;
-    let mut rt =
-        crate::test_support::runtime(desk, crate::ui::view, (900.0, 700.0), Env::new(true, 1.0));
+    let mut rt = crate::test_support::app(desk, (900.0, 700.0), 1.0);
     rt.on_key = Some(Desk::key);
     // As the app builds its window (`lib.rs`).
     rt.set_modifier_keys(true);
@@ -206,10 +205,7 @@ fn a_right_command_tap_opens_the_composer_and_escape_keeps_the_draft() {
     rt.paste("dictated words");
     rt.frame(0.1);
     assert_eq!(rt.state.chief.draft.text, "dictated words");
-    rt.key(KeyEvent {
-        key: Key::Escape,
-        mods: Mods::default(),
-    });
+    rt.key(crate::keys::plain(Key::Escape));
     rt.frame(0.1);
     assert!(!rt.state.chief.open);
     assert_eq!(rt.state.chief.draft.text, "dictated words");

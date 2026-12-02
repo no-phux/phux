@@ -1,6 +1,6 @@
+use rune::Runtime;
 use rune::accesskit::{Action, ActionData};
 use rune::prefs::Prefs;
-use rune::{Env, Runtime};
 use serde_json::{Value, json};
 
 use crate::desk::SettingsCategory as Category;
@@ -26,8 +26,7 @@ fn find<'a>(node: &'a Value, key: &str) -> &'a Value {
 }
 
 fn runtime(desk: Desk) -> Runtime<Desk> {
-    let mut runtime =
-        crate::test_support::runtime(desk, crate::ui::view, (1100.0, 720.0), Env::new(true, 2.0));
+    let mut runtime = crate::test_support::app(desk, (1100.0, 720.0), 2.0);
     runtime.on_key = Some(Desk::key);
     runtime.frame(0.0);
     runtime

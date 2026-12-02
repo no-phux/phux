@@ -88,15 +88,10 @@ fn an_unavailable_terminal_close_is_visible_and_sends_nothing() {
 #[test]
 fn a_partial_terminal_close_result_is_visible() {
     use phux_client_runtime::control::Event;
-    use rune::Env;
 
     let (client, desk) = fixture();
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        crate::test_support::SIZE,
-        Env::new(true, crate::test_support::SCALE),
-    );
+    let mut rt =
+        crate::test_support::app(desk, crate::test_support::SIZE, crate::test_support::SCALE);
     rt.update(|desk, tx| {
         assert!(desk.apply(
             &client,

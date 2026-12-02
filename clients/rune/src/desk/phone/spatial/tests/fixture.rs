@@ -21,7 +21,7 @@ use phux_protocol::{
         info::{ResourceInfo, SessionInfo, SessionSnapshot},
     },
 };
-use rune::{Env, Runtime};
+use rune::Runtime;
 use std::sync::Arc;
 
 use super::*;
@@ -186,8 +186,7 @@ pub fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
     if let Some(phone) = desk.phone.as_mut() {
         phone.keyboard = false;
     }
-    let mut rt =
-        crate::test_support::runtime(desk, crate::ui::view, (393.0, 852.0), Env::new(true, 2.0));
+    let mut rt = crate::test_support::app(desk, (393.0, 852.0), 2.0);
     rt.on_key = Some(Desk::key);
     poll(&mut rt);
     settle(&mut rt);
