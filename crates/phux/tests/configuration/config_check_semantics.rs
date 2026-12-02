@@ -1,5 +1,5 @@
-//! End-to-end coverage for the semantic pass of `phux config check`
-//! (phux-i0e8.3.2): a typo'd action name must exit 1 with a did-you-mean
+//! End-to-end coverage for the semantic pass of `phux config check`:
+//! a typo'd action name must exit 1 with a did-you-mean
 //! suggestion on the human surface, and `--json` must carry the new
 //! fault labels (`unknown name`, `bad chord`) for scripts and CI.
 
@@ -29,8 +29,6 @@ fn run_check(tmp: &TempDir, config: &str, json: bool) -> (i32, String) {
     )
 }
 
-/// `--json` carries the new fault labels so a dotfiles CI job can react
-/// to semantic findings the same way it reacts to schema ones.
 #[test]
 fn json_output_carries_the_new_fault_labels() {
     let tmp = TempDir::new().expect("tempdir");
@@ -56,9 +54,6 @@ fn json_output_carries_the_new_fault_labels() {
     );
 }
 
-/// A PATH the caller names must exist: a typo'd path in a dotfiles CI gate
-/// cannot pass as "clean". Exit 2 (the check could not run), on both
-/// surfaces.
 #[test]
 fn a_named_path_that_does_not_exist_cannot_pass() {
     let tmp = TempDir::new().expect("tempdir");
@@ -83,9 +78,6 @@ fn a_named_path_that_does_not_exist_cannot_pass() {
     }
 }
 
-/// Key modes end to end: an `enter-mode` naming no mode, a typo inside a
-/// mode, and options for a mode no table defines each get a located
-/// finding; the shipped resize mode itself checks clean.
 #[test]
 fn key_mode_mistakes_are_located() {
     let tmp = TempDir::new().expect("tempdir");

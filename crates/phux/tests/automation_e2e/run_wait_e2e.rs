@@ -13,7 +13,6 @@ use std::time::{Duration, Instant};
 
 use common::ServerGuard;
 
-/// The pre-seeded session name every test drives against.
 const SESSION: &str = "work";
 
 /// A headless `phux watch --json` subprocess with its stdout decoded by a
@@ -104,7 +103,6 @@ fn phux_command(socket: &Path, args: &[&str]) -> Command {
     command
 }
 
-/// Run a verb to completion and return its exit code.
 fn run_status(server: &ServerGuard, args: &[&str]) -> i32 {
     let status = phux_command(&server.socket, args)
         .stdout(Stdio::null())
@@ -115,7 +113,6 @@ fn run_status(server: &ServerGuard, args: &[&str]) -> i32 {
         .unwrap_or_else(|| panic!("phux {args:?} terminated by signal: {status:?}"))
 }
 
-/// Run a verb capturing stdout, asserting it exited 0, and return stdout.
 fn run_stdout(server: &ServerGuard, args: &[&str]) -> String {
     let out = phux_command(&server.socket, args)
         .output()
@@ -129,9 +126,6 @@ fn run_stdout(server: &ServerGuard, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// `run` mirrors the command's exit code (a subshell keeps the pane's shell
-/// alive), resolves every selector form to the one seeded pane, and reports
-/// an unknown session as `no such target`.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn run_mirrors_exit_codes_and_resolves_selectors() {
@@ -158,8 +152,6 @@ fn run_mirrors_exit_codes_and_resolves_selectors() {
     assert!(stderr.contains("no such target"), "{stderr}");
 }
 
-/// `send-keys` to a pane selector lands on that pane, and `wait --until` on
-/// its `@id` exits 0 once the marker shows and 124 on timeout.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn wait_until_meets_the_marker_or_times_out() {
@@ -249,8 +241,7 @@ fn tag_round_trips_and_drives_the_hash_selector() {
     // Tag the seed pane (resolving the whole session to its panes).
     assert_eq!(
         run_status(&server, &["tag", "add", SESSION, "build", "ci"]),
-        0,
-        "`phux tag add work build ci` should succeed",
+        0
     );
 
     // `tag ls` reflects the stored tags.
@@ -281,11 +272,7 @@ fn tag_round_trips_and_drives_the_hash_selector() {
         "the stored tags come back sorted; document: {doc}"
     );
 
-    assert_eq!(
-        run_status(&server, &["tag", "ls", "#build"]),
-        0,
-        "`phux tag ls #build` should resolve via the tag index",
-    );
+    assert_eq!(run_status(&server, &["tag", "ls", "#build"]), 0);
 
     // Removing a tag drops it from the set.
     assert_eq!(run_status(&server, &["tag", "rm", "#build", "ci"]), 0);
@@ -296,16 +283,9 @@ fn tag_round_trips_and_drives_the_hash_selector() {
     );
 
     // `#tag` drives a mutating verb: kill every Terminal tagged `build`.
-    assert_eq!(
-        run_status(&server, &["kill", "--yes", "#build"]),
-        0,
-        "`phux kill #build` should tear down the tagged Terminal",
-    );
+    assert_eq!(run_status(&server, &["kill", "--yes", "#build"]), 0);
 }
 
-/// `snapshot --format html|vt` through libghostty's Formatter (D9): HTML is a
-/// markup document with the text, VT a raw capture re-emitting SGR, and
-/// `--json` carries it under `rendered`.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn snapshot_format_html_writes_a_document() {
@@ -321,8 +301,7 @@ fn snapshot_format_html_writes_a_document() {
                 "Enter",
             ],
         ),
-        0,
-        "send-keys should deliver the styled marker",
+        0
     );
     assert_eq!(
         run_status(
@@ -336,8 +315,7 @@ fn snapshot_format_html_writes_a_document() {
                 "5",
             ],
         ),
-        0,
-        "the marker should appear before snapshotting",
+        0
     );
 
     let html = run_stdout(&server, &["snapshot", "--format", "html", SESSION]);
@@ -351,10 +329,7 @@ fn snapshot_format_html_writes_a_document() {
     );
 
     let vt = run_stdout(&server, &["snapshot", "--format", "vt", SESSION]);
-    assert!(
-        !vt.is_empty(),
-        "`--format vt` must write a non-empty raw VT capture",
-    );
+    assert!(!vt.is_empty());
     assert!(
         vt.contains("SNAPSHOT_FORMAT_MARK"),
         "the VT capture must carry the pane's text, got: {vt:?}",
@@ -379,10 +354,6 @@ fn snapshot_format_html_writes_a_document() {
     );
 }
 
-/// ADR-0075 point 3 on the set-valued verbs against a real server: `%name`
-/// reaches `tag` and `kill` through the agent resolver (a live name used to
-/// be a plain "no such target"), refusals keep their exit codes, and
-/// `agent list` marks which names `%` cannot address (point 4).
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn percent_name_reaches_tag_and_kill_and_agent_list_marks_it() {
@@ -403,20 +374,12 @@ fn percent_name_reaches_tag_and_kill_and_agent_list_marks_it() {
         address_of(&server),
         (serde_json::json!("%build"), serde_json::Value::Null)
     );
-    assert_eq!(
-        run_status(&server, &["tag", "add", "%build", "ci"]),
-        0,
-        "`phux tag add %build ci` should resolve the named pane",
-    );
+    assert_eq!(run_status(&server, &["tag", "add", "%build", "ci"]), 0);
     let listed = run_stdout(&server, &["tag", "ls", "%build", "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&listed).expect("tag ls --json");
     assert_eq!(doc["terminals"][0]["tags"], serde_json::json!(["ci"]));
     assert_eq!(run_status(&server, &["tag", "ls", "%ghost"]), 1, "a miss");
-    assert_eq!(
-        run_status(&server, &["kill", "--yes", "%ghost"]),
-        1,
-        "a miss"
-    );
+    assert_eq!(run_status(&server, &["kill", "--yes", "%ghost"]), 1);
 
     // A name equal to its kind addresses the pane like any other name.
     assert_eq!(
@@ -439,9 +402,5 @@ fn percent_name_reaches_tag_and_kill_and_agent_list_marks_it() {
         run_status(&server, &["agent", "set", SESSION, "--name", "build"]),
         0
     );
-    assert_eq!(
-        run_status(&server, &["kill", "--yes", "%build"]),
-        0,
-        "`phux kill %build` should tear down the named pane",
-    );
+    assert_eq!(run_status(&server, &["kill", "--yes", "%build"]), 0);
 }

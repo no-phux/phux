@@ -1,16 +1,9 @@
-//! `phux config init --distro` end to end (phux-r82.9).
-//!
-//! Drives the real binary: scaffold a fresh config on top of the
-//! bundled starter distribution, confirm the file validates (`config
-//! show` re-parses the whole stack) and that the shown effective config
-//! carries distro values. Also pins the failure modes: unknown bundled
-//! name, broken distro layer, and the refuse-to-overwrite contract.
+//! `phux config init --distro` end to end.
 
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-/// Repo-checkout distros directory (the bundled-name fallback).
 fn repo_distros_dir() -> PathBuf {
     crate::runner::manifest_dir()
         .join("../..")
@@ -114,10 +107,7 @@ fn init_distro_broken_layer_fails_before_writing() {
         stderr.contains("broken.toml"),
         "stderr names the offending layer: {stderr}"
     );
-    assert!(
-        !xdg.join("phux").join("config.toml").exists(),
-        "validation failure must not leave a config behind"
-    );
+    assert!(!xdg.join("phux").join("config.toml").exists());
 }
 
 #[test]
@@ -139,8 +129,7 @@ fn init_distro_refuses_to_overwrite_without_force() {
     );
     assert_eq!(
         std::fs::read_to_string(&config_path).expect("read back"),
-        "# user edits\n",
-        "refused init must not clobber"
+        "# user edits\n"
     );
 
     let (code, _, stderr) = run(
@@ -152,8 +141,7 @@ fn init_distro_refuses_to_overwrite_without_force() {
     assert!(
         std::fs::read_to_string(&config_path)
             .expect("read back")
-            .contains("extends = ["),
-        "forced init rewrites the distro scaffold"
+            .contains("extends = [")
     );
 }
 

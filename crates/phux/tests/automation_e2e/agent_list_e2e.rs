@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 
 use common::ServerGuard;
 
-/// How long to wait for the shell's live pane fields to agree on both reads.
 const PANE_SETTLE_DEADLINE: Duration = Duration::from_secs(5);
 const PANE_SETTLE_POLL: Duration = Duration::from_millis(50);
 

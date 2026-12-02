@@ -2,11 +2,6 @@
 //! the fleet (one `ERROR` per unreachable satellite ahead of the merged ack,
 //! served by [`phux_client::testkit`]). Black-box on the exact stderr, JSON
 //! key, and exit status:
-//!
-//! - `ls` warns, exits 0, and records it in the `--json` document.
-//! - `kill` / `tag` treat a miss under degradation as unresolved (exit 3),
-//!   never "no such target".
-//! - `rename` resolves sessions, which hubs never aggregate: warn, exit 0.
 
 use std::os::unix::net::UnixListener as StdUnixListener;
 use std::process::{Command, Output};
@@ -16,7 +11,6 @@ use phux_protocol::ids::{ResourceId, SessionId, WindowId};
 use phux_protocol::wire::frame::SessionLifetime;
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
 
-/// One satellite's worth of prose, in the shape `hub::relay` writes it.
 const OUTAGE: &str = "satellite build-box is unreachable: link is down";
 
 /// A one-session, one-pane hub — the panes the hub can still see. The
@@ -50,10 +44,7 @@ fn run_verb(spec: ScriptSpec, args: &[&str]) -> Output {
     let std_listener = StdUnixListener::bind(&socket).expect("bind scripted socket");
     std_listener.set_nonblocking(true).expect("nonblocking");
     let server = std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("scripted runtime");
+        let runtime = crate::common::runtime();
         runtime.block_on(async move {
             let listener =
                 tokio::net::UnixListener::from_std(std_listener).expect("tokio listener");
@@ -99,27 +90,18 @@ fn partial_fleet() -> ScriptSpec {
     whole_fleet().degradation_notice(OUTAGE)
 }
 
-/// `ls` answers a whole fleet with no warning and `unreachable: []` (present,
-/// not absent); a partial fleet still lists and exits 0, naming the missing
-/// satellite on stderr and in the `--json` document (`schema_version` 3).
 #[test]
 fn ls_answers_and_reports_completeness() {
     let output = run_verb(whole_fleet(), &["ls"]);
     assert!(output.status.success());
     assert!(stdout_of(&output).contains("work"));
-    assert!(
-        !stderr_of(&output).contains("saw only part of the fleet"),
-        "a complete listing must not cry partial"
-    );
+    assert!(!stderr_of(&output).contains("saw only part of the fleet"));
     let output = run_verb(whole_fleet(), &["ls", "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&stdout_of(&output)).expect("ls --json");
     assert_eq!(doc["unreachable"], serde_json::json!([]));
 
     let output = run_verb(partial_fleet(), &["ls"]);
-    assert!(
-        output.status.success(),
-        "a dead satellite must not fail the listing"
-    );
+    assert!(output.status.success());
     assert!(stdout_of(&output).contains("work"));
     assert!(
         stderr_of(&output).contains(OUTAGE),
@@ -133,9 +115,6 @@ fn ls_answers_and_reports_completeness() {
     assert_eq!(doc["unreachable"], serde_json::json!([OUTAGE]));
 }
 
-/// Terminal resolvers: a miss on a whole fleet is `no such target` (exit 1);
-/// on a partial fleet it is unresolved (exit 3), names the outage, and never
-/// claims the pane is gone.
 #[test]
 fn kill_and_tag_never_call_an_unsearchable_pane_absent() {
     for args in [&["kill", "--yes", "@999"][..], &["tag", "ls", "@999"][..]] {
@@ -171,10 +150,7 @@ fn rename_warns_but_still_renames_under_a_partial_fleet() {
         stderr_of(&output)
     );
     assert!(stdout_of(&output).contains("renamed"));
-    assert!(
-        stderr_of(&output).contains(OUTAGE),
-        "still worth saying; it just does not change the answer"
-    );
+    assert!(stderr_of(&output).contains(OUTAGE));
 }
 
 #[test]

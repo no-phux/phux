@@ -1,22 +1,4 @@
 //! Conformance: the three split-tree encodings must describe the same tree.
-//!
-//! The ADR-0012 split tree exists as `phux_core::arrangement::LayoutNode`
-//! (the generic tree a session arrangement's groups are made of,
-//! ADR-0160), `phux_client::layout::LayoutNode` (the client tree every
-//! consumer persists as the L3 `phux.tui.layout/v1` CBOR envelope,
-//! `docs/organization.md`), and `phux_server::upgrade::blob::LayoutBlob` (the
-//! window layout an upgrade blob from an older image carries, keyed by wire
-//! id, which the resuming server reads into an arrangement). Each has its own
-//! round-trip test; this file builds one corpus into all three and projects
-//! them back to a shared normal form so a drift in axis convention, child
-//! order, or ratio domain fails on the commit that caused it.
-//!
-//! The encodings are compared as independently built shapes: core leaves are
-//! the corpus indices themselves, L3 and blob leaves are wire ids.
-//!
-//! None of the encodings imposes a depth bound of its own; the depth map
-//! found a real bug: `serde_json`'s recursion limit made a 63-pane window's
-//! upgrade blob writable but unreadable.
 
 use phux_client::layout::{ArrangementDoc, LayoutDecodeError, LayoutNode as L3Node, leaves};
 use phux_core::arrangement::SplitDir as CoreDir;
@@ -31,9 +13,6 @@ use encodings::{
     project_l3,
 };
 
-/// One abstract corpus, built independently into all three encodings and
-/// projected back. Any drift in axis vocabulary, child order, ratio placement,
-/// or leaf ordering shows up as an inequality naming the corpus entry.
 #[test]
 fn all_three_encodings_describe_the_same_tree() {
     for (name, shape) in corpus() {
@@ -72,8 +51,6 @@ fn all_three_encodings_describe_the_same_tree() {
     }
 }
 
-/// L3 and blob each survive their own round trip and still equal the corpus
-/// shape, so a self-consistent codec bug cannot hide (core never serializes).
 #[test]
 fn l3_and_blob_round_trips_land_back_on_the_corpus_shape() {
     for (name, shape) in corpus() {
@@ -147,8 +124,6 @@ fn one_window_blob_bytes(layout: &LayoutBlob, panes: u32) -> Vec<u8> {
     serde_json::to_vec(&blob).expect("a deep blob still serializes")
 }
 
-/// None of the three encodings imposes a depth bound of its own, so a
-/// spine past `serde_json`'s 62-pane recursion ceiling survives each.
 #[test]
 fn depth_bounds_diverge_by_design_and_here_is_the_map() {
     // One pane past the deep-spine corpus entry.
@@ -162,12 +137,7 @@ fn depth_bounds_diverge_by_design_and_here_is_the_map() {
         core.split(&0, pane, CoreDir::Horizontal, 0.5)
             .expect("pane 0 is in the tree");
     }
-    assert_eq!(
-        project_core(&core),
-        too_deep,
-        "phux_core imposes no depth bound; if it grows one, this is \
-         where to record it"
-    );
+    assert_eq!(project_core(&core), too_deep);
 
     // --- L3 envelope: no cap of its own; the CBOR reader's recursion
     // limit is what keeps a hostile peer's value off the stack.
@@ -176,8 +146,7 @@ fn depth_bounds_diverge_by_design_and_here_is_the_map() {
             &round_trip_layout_through_the_envelope(&build_l3(&too_deep))
                 .expect("the envelope carries a spine this deep")
         ),
-        too_deep,
-        "the envelope must carry the deep spine unchanged"
+        too_deep
     );
 
     // --- upgrade blob: no cap of its own. It never crosses a trust
@@ -192,7 +161,6 @@ fn depth_bounds_diverge_by_design_and_here_is_the_map() {
                 .expect("the restored window has a layout"),
             &blob_index_map(&too_deep),
         ),
-        too_deep,
-        "the blob must carry the deep spine unchanged"
+        too_deep
     );
 }

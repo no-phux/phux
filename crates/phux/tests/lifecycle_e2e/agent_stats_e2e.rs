@@ -15,10 +15,7 @@ use crate::hermetic::{phux, prepare_dirs, start_server};
 const DEADLINE: Duration = Duration::from_secs(30);
 
 fn stored(socket: &Path) -> Option<Value> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let runtime = crate::common::runtime();
     let bytes = runtime.block_on(async {
         let mut conn = phux_client::attach::connection::Connection::connect(socket)
             .await

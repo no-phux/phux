@@ -1,4 +1,4 @@
-//! `phux server --exit-after-idle` (ADR-0063) as a real process: the flag
+//! `phux server --exit-after-idle` as a real process: the flag
 //! reaches `ServerConfig`, the daemon process exits, and the pane's PTY child
 //! dies with it. The seed pane writes a heartbeat counter to a file; after the
 //! server exits the counter is read twice to prove the child stopped (and that
@@ -12,7 +12,6 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-/// The pre-seeded session name every server here starts with.
 const SESSION: &str = "work";
 
 /// The lifetime under test, in seconds. Not 1: the idle clock starts with the
@@ -31,7 +30,6 @@ const NO_LIFETIME_OBSERVATION: Duration = Duration::from_secs(3 * IDLE_SECS);
 /// server about to leave never will speak.
 const PANE_LIVE_DEADLINE: Duration = Duration::from_secs(10);
 
-/// Poll cadence for every wait loop in this file.
 const POLL: Duration = Duration::from_millis(50);
 
 /// Seed-pane heartbeat period. Fast enough that the post-exit sample window
@@ -246,16 +244,11 @@ impl AutoSpawned {
     }
 }
 
-/// An auto-spawned daemon honours the idle limit it is given, so a suite
-/// killed mid-run cannot leave an immortal daemon.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn an_auto_spawned_server_honours_the_environment_idle_limit() {
     let server = AutoSpawned::start(Some(IDLE_SECS));
-    assert!(
-        server.is_answering(),
-        "phux new reported success but nothing is listening on the socket",
-    );
+    assert!(server.is_answering());
 
     server
         .wait_until_gone(EXIT_HANG_CEILING)
@@ -269,8 +262,6 @@ fn an_auto_spawned_server_honours_the_environment_idle_limit() {
         });
 }
 
-/// Without the variable, auto-spawn has no lifetime: a default would end a
-/// human's sessions while they were away.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn auto_spawn_has_no_idle_limit_unless_asked() {
@@ -285,8 +276,5 @@ fn auto_spawn_has_no_idle_limit_unless_asked() {
 
     // Still serving, not merely still resident — and the one connection this
     // costs is spent after the observation window, never inside it.
-    assert!(
-        server.is_answering(),
-        "the socket file survived but nothing is listening on it",
-    );
+    assert!(server.is_answering());
 }

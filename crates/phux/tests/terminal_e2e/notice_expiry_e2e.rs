@@ -6,7 +6,6 @@ use crate::common;
 use std::time::{Duration, Instant};
 
 const DEADLINE: Duration = Duration::from_secs(20);
-/// Past the notice's seven seconds, with room for a loaded machine.
 const EXPIRY: Duration = Duration::from_secs(15);
 const NOTICE: &str = "typing goes to the focused pane only";
 

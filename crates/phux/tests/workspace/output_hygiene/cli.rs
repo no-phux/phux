@@ -189,18 +189,12 @@ fn capabilities_are_clean_machine_readable_and_socketless() {
     assert!(stderr.contains("standalone endpoint"));
 }
 
-/// `phux --socket X ls` and `phux ls --socket X` are the same invocation:
-/// same exit code, same stdout, same stderr. Pointed at a dead socket so
-/// both take the identical "no server" path.
 #[test]
 fn socket_before_and_after_the_verb_behave_identically() {
     let sock = dead_socket();
     let before = run(&["--socket", &sock, "ls"]);
     let after = run(&["ls", "--socket", &sock]);
-    assert_eq!(
-        before, after,
-        "the two --socket positions must be indistinguishable"
-    );
+    assert_eq!(before, after);
     assert_ne!(before.0, 0, "no server means a nonzero exit");
     assert!(
         before.2.contains("no server"),

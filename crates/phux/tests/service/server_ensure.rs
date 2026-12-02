@@ -30,7 +30,7 @@ const ENSURE_TIMEOUT_RENDERED: &str = "within 1s";
 /// cancelled descendant being reaped.
 ///
 /// The idle path is milliseconds. A starved host has been observed past 5s
-/// (phux-rt87) while the same 17 tests pass alone. Matches `bounded_output`:
+/// while the same 17 tests pass alone. Matches `bounded_output`:
 /// the assertions are cleanup and reap, not speed, so the ceiling only
 /// elapses if the helper never starts or ensure never exits. The helper
 /// fixtures keep the shipped 10s `--ensure` ceiling — a 3s override raced
@@ -116,14 +116,10 @@ impl Fixture {
     }
 }
 
-/// Kill and reap even a regressed helper that fails to enforce its own deadline.
 fn bounded_output(cmd: &mut Command) -> Output {
     let child = cmd.spawn().expect("spawn CLI with no terminal");
     let mut guard = common::ServerProcess::from_child(child, PathBuf::new());
-    assert!(
-        guard.wait_for_exit(Duration::from_secs(15)).is_some(),
-        "one-shot CLI hung"
-    );
+    assert!(guard.wait_for_exit(Duration::from_secs(15)).is_some());
     let child = guard.child_mut();
     let status = child.try_wait().expect("wait").expect("exited");
     let mut stdout = Vec::new();
@@ -166,10 +162,7 @@ fn cold_profile_start_obeys_seed_policy_and_reuses_the_same_coordinator() {
     assert_eq!(first["sessions"][0]["name"], "bootstrap-seed", "{first}");
     let deadline = Instant::now() + Duration::from_secs(3);
     while !fixture.dir.path().join("seed-marker").exists() {
-        assert!(
-            Instant::now() < deadline,
-            "configured seed command did not run"
-        );
+        assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(25));
     }
     assert_success(&fixture.ensure());
@@ -179,8 +172,6 @@ fn cold_profile_start_obeys_seed_policy_and_reuses_the_same_coordinator() {
     fixture.assert_cleaned_up();
 }
 
-/// The seed session's first pane starts in the directory the server was
-/// started from (bare `phux` in a project opens there), not in `$HOME`.
 #[test]
 fn the_seed_pane_starts_in_the_launching_directory() {
     let mut fixture = Fixture::new();
@@ -267,9 +258,6 @@ fn stale_socket_is_recovered_and_explicit_socket_overrides_environment() {
     fixture.assert_cleaned_up();
 }
 
-/// An auto-spawned server writes its stderr into `server.log`, a file: its
-/// tracing lines must carry no ANSI color escapes, or `grep` and `phux
-/// logs --server` show `^[[2m` noise around every field.
 #[test]
 fn server_log_from_an_auto_spawned_server_has_no_ansi_escapes() {
     let mut fixture = Fixture::new();
@@ -310,11 +298,7 @@ fn foreign_version_coordinator_is_reused_without_reexecution() {
             !String::from_utf8_lossy(&output.stderr).contains("upgrading"),
             "{output:?}"
         );
-        assert_eq!(
-            std::fs::read_to_string(&history).expect("history"),
-            foreign,
-            "availability checks must not re-exec a foreign coordinator"
-        );
+        assert_eq!(std::fs::read_to_string(&history).expect("history"), foreign);
     }
     assert_eq!(fixture.status()["pid"], first["pid"]);
     let log = std::fs::read_to_string(state.join("server.log")).expect("log");
@@ -358,8 +342,6 @@ fn impossible_socket_path_fails_before_startup() {
     assert!(!fixture.socket.exists());
 }
 
-/// A server that cannot bind exits at once; the wait notices the exit instead
-/// of polling out the 2s auto-spawn deadline, and reports the bind error.
 #[test]
 fn unbindable_socket_fails_fast_with_the_bind_error() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -396,8 +378,6 @@ fn unbindable_socket_fails_fast_with_the_bind_error() {
     assert!(!log.contains("listening"), "{log}");
 }
 
-/// A JSON verb that auto-starts the server carries the server's own bind
-/// error in its `no_server` document, not just the log path.
 #[test]
 fn json_new_reports_the_auto_started_servers_bind_error() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -474,8 +454,6 @@ fn blocked_log_open_is_bounded_by_the_overall_deadline() {
     assert!(stderr.contains(ENSURE_TIMEOUT_RENDERED), "{stderr}");
 }
 
-/// `phux chat` refuses a state dir others can open, and older releases left
-/// it 0755, so a start repairs it.
 #[test]
 fn a_server_start_makes_the_state_dir_owner_only() {
     use std::os::unix::fs::PermissionsExt as _;

@@ -1,8 +1,5 @@
 //! `phux agent usage --publish` against a real server: the snapshot lands as the
 //! `phux.usage/v1` Global key and an unchanged run does not rewrite it.
-//!
-//! Hermetic: a private home with no vendor credentials, so the collector
-//! finds no plans and makes no request.
 
 use crate::common;
 
@@ -17,7 +14,6 @@ fn home(dir: &Path) -> String {
     dir.join("home").to_str().expect("utf-8 path").to_owned()
 }
 
-/// `phux ARGS` with no vendor credential location but the private home.
 fn phux(dir: &Path, args: &[&str]) -> Out {
     Out::of(
         common::phux_cmd(crate::runner::phux_bin())
@@ -30,10 +26,7 @@ fn phux(dir: &Path, args: &[&str]) -> Out {
 }
 
 fn read_key(socket: &Path) -> Option<Vec<u8>> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let runtime = crate::common::runtime();
     runtime.block_on(async {
         let mut conn = phux_client::attach::connection::Connection::connect(socket)
             .await
@@ -46,7 +39,6 @@ fn read_key(socket: &Path) -> Option<Vec<u8>> {
     })
 }
 
-/// `phux --socket SOCKET agent usage FLAGS...`.
 fn usage(dir: &Path, socket: &str, flags: &[&str]) -> Out {
     let mut args = vec!["--socket", socket, "agent", "usage"];
     args.extend_from_slice(flags);
@@ -75,11 +67,7 @@ fn publish_writes_the_usage_key_once_per_change() {
     })
     .unwrap_or_else(|| panic!("publish never succeeded: {stderr}"));
     assert_eq!(printed["schema"], "phux.usage/v1", "{printed}");
-    assert_eq!(
-        printed["plans"],
-        serde_json::json!([]),
-        "no credentials, no plans"
-    );
+    assert_eq!(printed["plans"], serde_json::json!([]));
     let first = stored(&socket);
     assert_eq!(first, printed, "the server holds exactly what was printed");
 

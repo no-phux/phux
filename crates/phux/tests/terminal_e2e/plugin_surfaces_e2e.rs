@@ -1,12 +1,6 @@
 //! Real-server coverage for the plugin TUI surfaces: an `overlay` pane
-//! (ADR-0147) and a `[[sidebar]]` section (ADR-0148), driven through a real
+//! and a `[[sidebar]]` section, driven through a real
 //! attached TUI on a pseudo-terminal.
-//!
-//! The overlay must paint its own output in a titled box, take the keyboard
-//! while open, and hand it back to the layout pane both when `kill-pane`
-//! dismisses it and when its process exits, without ending the attach.
-//! Markers are typed as `$((…))` arithmetic so the painted transcript holds
-//! the shell's answer only when the keystrokes reached that shell.
 
 use crate::common;
 
@@ -15,7 +9,6 @@ use std::time::{Duration, Instant};
 const SESSION: &str = "work";
 const DEADLINE: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(100);
-/// The prefix chord, `C-a`.
 const PREFIX: &[u8] = b"\x01";
 
 const MANIFEST: &str = r#"
@@ -59,7 +52,6 @@ manifest = "plugin/phux-plugin.toml"
 x = "kill-pane"
 "#;
 
-/// A TUI attached at 120x40 with the plugin linked and onboarding done.
 fn attach(server: &common::ServerGuard) -> common::PtyAttach {
     common::PtyAttach::start_with(&server.socket, &[SESSION], (120, 40), |config, command| {
         let phux = config.join("phux");
@@ -197,10 +189,7 @@ fn plugin_overlay_and_sidebar_section_drive_a_real_tui() {
     std::thread::sleep(Duration::from_millis(300));
     client.send(b"echo BACK-$((6+6))\r");
     client.await_painted(&["BACK-12"], DEADLINE);
-    assert!(
-        client.is_running(),
-        "dismissing the overlay ended the attach"
-    );
+    assert!(client.is_running());
     // The dismissal killed the overlay's Terminal, and its process with it.
     let deadline = Instant::now() + DEADLINE;
     while overlay_running(&client) {

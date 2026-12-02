@@ -1,4 +1,4 @@
-//! The `--remote` CLI surface (ADR-0093) without a terminal: malformed
+//! The `--remote` CLI surface without a terminal: malformed
 //! targets, root flags before a verb, and `--socket`/`--remote` collisions
 //! must exit 2 with their own message, never the TTY-preflight error. The
 //! resolution ladder lives in `remote_target_e2e.rs`.
@@ -43,8 +43,6 @@ const SESSION_VERBS: [&[&str]; 5] = [
     &["detach", "--yes"],
 ];
 
-/// The session verbs share attach's usage rules: a malformed target is exit
-/// 2 before any dial, and so is `--socket` in either position.
 #[test]
 fn session_verbs_share_the_remote_usage_rules() {
     for verb in SESSION_VERBS {
@@ -73,9 +71,6 @@ fn session_verbs_share_the_remote_usage_rules() {
     }
 }
 
-/// An unregistered host the ssh rung cannot pair fails exactly as attach's
-/// ladder does, naming both remedies. Under `--json` the ssh rung is skipped
-/// and the refusal is the one-line contract document.
 #[test]
 fn an_unregistered_host_is_refused_with_the_ladder_remedies() {
     let (code, stderr) = run(&["kill", "--yes", "--remote", "me@mini", "x"]);
@@ -97,8 +92,6 @@ fn an_unregistered_host_is_refused_with_the_ladder_remedies() {
     );
 }
 
-/// An `ssh://` entry carries an interactive attach only; the session verbs
-/// refuse it and name the verb that gives the host a dialable endpoint.
 #[test]
 fn an_ssh_entry_is_refused_for_session_verbs() {
     let config = "[[remote]]\nname = \"mini\"\nendpoint = \"ssh://mini\"\n";
@@ -125,9 +118,6 @@ fn sole_json_error(stdout: &str, stderr: &str) -> serde_json::Value {
     serde_json::from_str(stderr).expect("stderr is one JSON document")
 }
 
-/// A registered host whose name does not resolve is a reachability failure
-/// on the `--json` contract: exactly one JSON line, code `transport`, exit 1,
-/// and a remedy that names the registry entry rather than attach's flags.
 #[test]
 fn an_unresolvable_entry_is_one_json_line_under_json() {
     let config = "[[remote]]\nname = \"ghost\"\nendpoint = \"quic://ghost.invalid:8788\"\n";
@@ -145,9 +135,6 @@ fn an_unresolvable_entry_is_one_json_line_under_json() {
     );
 }
 
-/// A routable entry with no certificate pin cannot be dialed as registered:
-/// one JSON line, code `remote_unresolved`, exit 1. Network-free (an IP
-/// literal never touches DNS and the refusal precedes any dial).
 #[test]
 fn an_unpinned_routable_entry_is_one_json_line_under_json() {
     let config = "[[remote]]\nname = \"bare\"\nendpoint = \"quic://203.0.113.7:8788\"\n";
@@ -199,7 +186,6 @@ fn a_malformed_target_is_a_usage_error_not_a_tty_error() {
     }
 }
 
-/// Flag combinations the CLI refuses with exit 2, each naming every needle.
 const FLAG_REFUSALS: &[(&[&str], &[&str])] = &[
     // The server refuses SHUTDOWN from a remote connection, so this is
     // refused up front with the reason, not after a dial.
@@ -208,7 +194,7 @@ const FLAG_REFUSALS: &[(&[&str], &[&str])] = &[
         &["local-socket only"],
     ),
     // The root copy belongs to the naked attach, exactly like the root
-    // `--rec` (ADR-0065). Silently ignoring it in front of a verb would be
+    // `--rec`. Silently ignoring it in front of a verb would be
     // worse than either accepting or refusing it.
     (
         &["--remote", "mini", "ls"],
@@ -269,8 +255,6 @@ fn remote_flag_combinations_are_refused_with_their_reason() {
     }
 }
 
-/// Reading from a machine nobody added refuses it, naming both remedies, and
-/// never reaches for ssh: asking what runs there must not set it up.
 #[test]
 fn reading_an_unregistered_host_never_runs_ssh() {
     let dir = TempDir::new().expect("tempdir");
@@ -300,8 +284,6 @@ fn reading_an_unregistered_host_never_runs_ssh() {
     }
 }
 
-/// A machine ssh gets no answer from is unreachable (exit 4); one that
-/// answered and refused the login is a failure (exit 1).
 #[test]
 fn an_ssh_host_that_never_answers_is_exit_four() {
     for (said, expected) in [

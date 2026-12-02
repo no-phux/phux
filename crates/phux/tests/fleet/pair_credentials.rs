@@ -1,5 +1,5 @@
 //! Real-CLI credential lifecycle and custom-store integrity coverage, plus
-//! the live-listener gate every mint passes first (ADR-0141).
+//! the live-listener gate every mint passes first.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -13,12 +13,11 @@ fn socket_path(state: &Path) -> PathBuf {
 
 /// A real `phux server` on the test's socket with a secure loopback wss
 /// listener: the bound remote listener a mint requires. It runs `paired`,
-/// the only mode that serves a remote listener (ADR-0179), from a config
+/// the only mode that serves a remote listener, from a config
 /// beside the state dir. Killed on drop.
 struct Server {
     child: Child,
     socket: PathBuf,
-    /// The wss listener's `127.0.0.1:PORT`.
     wss_addr: String,
 }
 
@@ -238,8 +237,6 @@ fn credential_count(state: &Path, tokens: &Path) -> usize {
     listed["credentials"].as_array().unwrap().len()
 }
 
-/// With no server on the socket, a mint refuses before touching the store:
-/// no token, no link, no QR for a door that is not there.
 #[test]
 fn a_mint_with_no_live_server_mints_nothing() {
     let dir = tempfile::tempdir().unwrap();
@@ -275,8 +272,6 @@ fn a_mint_with_no_live_server_mints_nothing() {
     assert!(!tokens.exists(), "nothing was written to the store");
 }
 
-/// Against a live listener the document reports what the server actually
-/// bound, and a loopback bind yields no link a device could not use.
 #[test]
 fn a_mint_reports_the_listener_the_server_bound() {
     let dir = tempfile::tempdir().unwrap();

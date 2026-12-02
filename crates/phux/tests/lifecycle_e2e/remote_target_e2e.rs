@@ -1,4 +1,4 @@
-//! The `--remote` resolution ladder (ADR-0093) through the real binary on a
+//! The `--remote` resolution ladder through the real binary on a
 //! PTY (attach sits behind the TTY preflight). Pins the pairing half of each
 //! rung: which entry is written, where the token lands, what the operator is
 //! told; the dial afterwards is not re-tested. Network-free: fake `ssh` via
@@ -15,9 +15,7 @@ use tempfile::TempDir;
 /// machine and cannot succeed.
 const OVERLAY: &str = "203.0.113.7";
 
-/// A 64-hex pairing token for the fake remote to mint.
 const TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-/// A well-formed SHA-256 certificate fingerprint.
 const FINGERPRINT: &str = "abababababababababababababababababababababababababababababababab";
 
 /// How long to wait for the pairing line before declaring the run stuck.
@@ -27,7 +25,6 @@ const DEADLINE: Duration = Duration::from_secs(20);
 /// spans several PTY reads is captured whole.
 const SETTLE: Duration = Duration::from_millis(750);
 
-/// One scratch home per run: private config, private state, and a fake ssh.
 struct RemoteHome {
     dir: TempDir,
 }
@@ -83,7 +80,7 @@ impl RemoteHome {
                 // The probe dials a TEST-NET address: fail it fast.
                 cmd.env("PHUX_DIRECT_PROBE_TIMEOUT_MS", "300");
                 // The default profile would otherwise use the operator's
-                // socket and auto-bind the overlay port (ADR-0081).
+                // socket and auto-bind the overlay port.
                 cmd.env("PHUX_SOCKET", self.dir.path().join("phux.sock"));
                 cmd.env("PHUX_NO_AUTO_LISTEN", "1");
             },
@@ -127,12 +124,10 @@ impl RemoteHome {
     }
 }
 
-/// Assert a bearer token landed verbatim and owner-only.
 fn assert_token(path: &Path) {
     assert_eq!(
         std::fs::read_to_string(path).expect("read token"),
-        format!("{TOKEN}\n"),
-        "the minted token must be stored verbatim"
+        format!("{TOKEN}\n")
     );
     #[cfg(unix)]
     {
@@ -145,10 +140,6 @@ fn assert_token(path: &Path) {
     }
 }
 
-/// The ssh rung on a host that advertises an overlay address: register the
-/// entry under the `user@host` spelling with the pinned `quic://` candidate
-/// kept as `direct` (nothing answers here), store the token owner-only,
-/// and narrate every step as it happens.
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
 fn ssh_rung_registers_a_pinned_entry_under_the_typed_name() {
@@ -184,10 +175,6 @@ fn ssh_rung_registers_a_pinned_entry_under_the_typed_name() {
     assert_token(&home.token_path("me@mini"));
 }
 
-/// A registered entry can name a server that is not running. The ordinary
-/// `--remote` spelling walks the repair ladder over ssh: start the server
-/// and retry the saved route first, and only when that still fails re-pair
-/// and rewrite the entry. `phux attach NAME` takes the same ladder.
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
 fn registered_but_unreachable_host_is_started_then_repaired_over_ssh() {
@@ -228,8 +215,6 @@ fn registered_but_unreachable_host_is_started_then_repaired_over_ssh() {
     }
 }
 
-/// `--no-enroll` is also the no-repair boundary for an existing dead entry:
-/// it may attempt the saved endpoint, but it must not shell into the host.
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
 fn no_enroll_does_not_repair_an_unreachable_registered_host() {
@@ -246,16 +231,9 @@ fn no_enroll_does_not_repair_an_unreachable_registered_host() {
         seen.contains("failed"),
         "the saved dead endpoint should fail without repair; got: {seen}"
     );
-    assert_eq!(
-        home.ssh_calls(),
-        "",
-        "--no-enroll must not invoke ssh for repair"
-    );
+    assert_eq!(home.ssh_calls(), "");
 }
 
-/// `--code` pairs from the same `https://phux.sh/connect` link
-/// `phux pair --qr` renders — contacting nothing. The fake ssh here is a path that does not
-/// exist, so any ssh attempt fails the run.
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
 fn code_rung_registers_from_a_connect_link_without_ssh() {
@@ -283,9 +261,6 @@ fn code_rung_registers_from_a_connect_link_without_ssh() {
     );
 }
 
-/// A link that also carries `quic=` keeps that route beside its `wss://`
-/// url, so the attach (and every later one) promotes it once it answers.
-/// Nothing answers on TEST-NET, so the entry stays on WebSocket here.
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
 fn code_rung_keeps_the_links_quic_route_for_promotion() {
@@ -310,8 +285,6 @@ fn code_rung_keeps_the_links_quic_route_for_promotion() {
     );
 }
 
-/// A malformed code is refused before anything is written. A half-registered
-/// host with an orphaned bearer token would be worse than a clean failure.
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
 fn a_bad_code_registers_nothing() {
@@ -338,14 +311,9 @@ fn a_bad_code_registers_nothing() {
         "a rejected code must not leave a registry entry; config={}",
         home.config()
     );
-    assert!(
-        !home.token_path("mini").exists(),
-        "a rejected code must not leave a bearer token"
-    );
+    assert!(!home.token_path("mini").exists());
 }
 
-/// `--no-enroll` refuses an unregistered host outright, and names both
-/// remedies rather than failing bare.
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
 fn no_enroll_refuses_an_unregistered_host_with_both_remedies() {

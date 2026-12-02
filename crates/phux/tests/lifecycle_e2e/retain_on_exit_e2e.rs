@@ -1,12 +1,9 @@
-//! Binary-level acceptance for retain on exit (ADR-0124, PHA-406 D2/D3): a
+//! Binary-level acceptance for retain on exit: a
 //! real `phux server`, a Terminal spawned with `retain_secs`, and a waiter
 //! that arrives after the process has already exited. Without retention that
 //! waiter reads `TERMINAL_NOT_FOUND` and cannot tell "exited 42" from "never
 //! existed"; with it, the wait is a level read of retained state: subscribe,
 //! then `GET_STATE`, on one connection.
-//!
-//! `#[ignore]`: it spawns a real server. Run via `just e2e` (or
-//! `cargo test -p phux --test lifecycle_e2e retain_on_exit_e2e:: -- --ignored`).
 
 use crate::common;
 
@@ -25,7 +22,6 @@ use phux_protocol::wire::info::{ResourceInfo, SessionSnapshot};
 const DEADLINE: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(50);
 
-/// A `phux server` child with a long-lived seed pane, killed on drop.
 fn start_server() -> common::ServerGuard {
     common::ServerGuard::builder("retain")
         .seed_command("exec sleep 600")
@@ -55,24 +51,18 @@ fn pty_fds(pid: u32) -> Option<usize> {
 }
 
 /// Wait until `pid` holds no more pseudoterminal descriptors than
-/// `baseline` (ADR-0124: a retained pane lets go of its PTY). Nothing to
+/// `baseline` (a retained pane lets go of its PTY). Nothing to
 /// check where `lsof` is unavailable.
 fn assert_ptys_released(pid: u32, baseline: Option<usize>) {
     let Some(baseline) = baseline else {
         return;
     };
-    let deadline = Instant::now() + DEADLINE;
-    loop {
-        let held = pty_fds(pid).expect("lsof answered for the baseline");
-        if held <= baseline {
-            return;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "a retained pane still holds its PTY: {held} descriptors, baseline {baseline}"
-        );
-        std::thread::sleep(POLL);
-    }
+    common::await_value(
+        "release of the retained pane's PTY",
+        DEADLINE,
+        || pty_fds(pid).expect("lsof answered for the baseline"),
+        |held| *held <= baseline,
+    );
 }
 
 async fn connect(socket: &Path) -> Connection {
@@ -188,10 +178,7 @@ async fn wait_for(
 fn spawn_retain_then_wait_exit_after_the_fact_reads_status() {
     let server = start_server();
     let pid = server.pid();
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("runtime");
+    let runtime = crate::common::runtime();
     runtime.block_on(async {
         // The seed pane's PTY is the baseline a retained pane must return to
         // once its process has exited.

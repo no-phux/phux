@@ -6,7 +6,6 @@
 
 use crate::common::Out;
 
-/// Run `phux <args...>` and return `(exit_code, stdout, stderr)`.
 fn run(args: &[&str]) -> (i32, String, String) {
     Out::of(
         crate::common::phux_cmd(crate::runner::phux_bin())
@@ -17,7 +16,6 @@ fn run(args: &[&str]) -> (i32, String, String) {
     .into_parts()
 }
 
-/// Parse the single JSON line the `--json` error contract puts on stderr.
 fn json_error(stderr: &str) -> serde_json::Value {
     let line = stderr
         .lines()
@@ -27,8 +25,6 @@ fn json_error(stderr: &str) -> serde_json::Value {
         .unwrap_or_else(|err| panic!("stderr line is not JSON ({err}):\n{line}"))
 }
 
-/// The same refusal as the JSON contract, also for `--rollback` (before it
-/// looks for a backup) and `--channel next`.
 #[test]
 fn the_unknown_source_refusal_follows_the_json_error_contract() {
     for args in [
@@ -50,8 +46,6 @@ fn the_unknown_source_refusal_follows_the_json_error_contract() {
     }
 }
 
-/// A bad `--version` is diagnosed offline: tag validation runs before the
-/// release manifest is consulted, so a typo costs one message and no round trip.
 #[test]
 fn a_tag_that_is_not_a_release_tag_is_refused_without_network() {
     for bad in ["nightly", "1.2.3", "v1.2.3/../evil", "latest"] {
@@ -72,8 +66,6 @@ fn a_tag_that_is_not_a_release_tag_is_refused_without_network() {
     }
 }
 
-/// `--check` reports; `--dry-run` and `--rollback` act. Combining them is a
-/// usage error caught by clap rather than a silently-ignored flag.
 #[test]
 fn contradictory_flag_combinations_are_usage_errors() {
     for args in [

@@ -1,5 +1,5 @@
-//! `phux launch` end-to-end against the checked-in agent-tools plugin
-//! (phux-ark7, ADR-0042). The `--print` dry run resolves a template's
+//! `phux launch` end-to-end against the checked-in agent-tools plugin.
+//! The `--print` dry run resolves a template's
 //! `[launch]` command into a spawnable argv without needing a server, so it
 //! exercises the whole resolution path (config -> enabled plugin ->
 //! integration template -> `${PHUX_PLUGIN_ROOT}` expansion) in one shot.

@@ -1,4 +1,4 @@
-//! End-to-end coverage for `phux config show --layers` (phux-r82.4):
+//! End-to-end coverage for `phux config show --layers`:
 //! the provenance view over a real on-disk `extends` stack, in its
 //! `--json` form.
 
@@ -76,8 +76,7 @@ fn config_show_layers_json_is_a_stable_document() {
     assert_eq!(entry("keybindings.prefix")["layer"], 3);
     assert_eq!(
         entry("keybindings.prefix")["element_layers"],
-        serde_json::Value::Null,
-        "scalars carry no element attribution"
+        serde_json::Value::Null
     );
     assert_eq!(entry("defaults.history-limit")["layer"], 2);
     assert_eq!(entry("defaults.term")["layer"], 1);
@@ -103,8 +102,5 @@ fn config_show_layers_without_a_config_file_is_all_defaults() {
     assert_eq!(layers.len(), 2, "defaults + (empty) user file");
     let keys = value["keys"].as_array().expect("keys array");
     assert!(!keys.is_empty());
-    assert!(
-        keys.iter().all(|entry| entry["layer"] == 1),
-        "every key comes from the defaults layer"
-    );
+    assert!(keys.iter().all(|entry| entry["layer"] == 1));
 }

@@ -94,8 +94,7 @@ exec sleep 600
         std::fs::read_to_string(&env_file)
             .expect("token env")
             .trim(),
-        "unset",
-        "program-resume off must not set OSC7577_TOKEN"
+        "unset"
     );
     server.sigkill();
     drop(server);

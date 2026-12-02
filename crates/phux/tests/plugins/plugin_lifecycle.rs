@@ -191,8 +191,6 @@ enabled = true
     assert!(stderr.contains(r#"duplicate plugin id "example.duplicate""#));
 }
 
-/// An `[[events]]` hook whose `on` is not a hook event loads but never
-/// fires, so `validate` refuses it, for one manifest and for the registry.
 #[test]
 fn validate_rejects_an_event_that_names_no_hook_event() {
     let tmp = TempDir::new().expect("tempdir");

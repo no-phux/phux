@@ -15,7 +15,6 @@ use crate::runner;
 const SESSION: &str = "work";
 const DEADLINE: Duration = Duration::from_secs(20);
 
-/// `phux watch --json` lines, killed on drop.
 struct Watch {
     child: Child,
     lines: Receiver<String>,
@@ -50,7 +49,6 @@ impl Watch {
     }
 }
 
-/// One `phux-mcp` process speaking newline JSON-RPC.
 struct Mcp {
     child: Child,
     stdin: std::process::ChildStdin,

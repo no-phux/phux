@@ -1,11 +1,5 @@
 //! A development build refuses production state end to end
 //! (`phux_config::production::refuse_dev_on_production_state`).
-//!
-//! The guard treats a `HOME` outside the temp directory as production, so
-//! each case builds a sandbox whose `TMPDIR` is a sibling of its `HOME`:
-//! the sandbox's own `HOME` is then production-shaped, and nothing here
-//! can reach the operator's real one. The positive controls move `HOME`
-//! inside that `TMPDIR`, the layout test harnesses use, and succeed.
 
 use std::path::{Path, PathBuf};
 use std::process::Output;
@@ -29,12 +23,10 @@ impl Sandbox {
         self.root.path().join("tmp")
     }
 
-    /// A production-shaped home, as far as the child can tell.
     fn home(&self) -> PathBuf {
         self.root.path().join("home")
     }
 
-    /// The default profile's locations under [`Self::home`].
     fn production_dirs(&self) -> [PathBuf; 3] {
         let home = self.home();
         [
@@ -94,8 +86,6 @@ fn assert_refused(out: &Output) {
     );
 }
 
-/// The incident: a dev build inherits a pane's `PHUX_WS_TOKENS` naming the
-/// production credential store.
 #[test]
 fn an_inherited_production_token_store_is_refused() {
     let sandbox = Sandbox::new();
@@ -108,7 +98,6 @@ fn an_inherited_production_token_store_is_refused() {
     sandbox.assert_production_untouched();
 }
 
-/// `PHUX_PROFILE=default` aims every default at production; nothing runs.
 #[test]
 fn a_production_state_directory_refuses_every_verb() {
     let sandbox = Sandbox::new();
@@ -117,7 +106,6 @@ fn a_production_state_directory_refuses_every_verb() {
     sandbox.assert_production_untouched();
 }
 
-/// The relay's state is not profile-scoped, so its guard is its own.
 #[test]
 fn relay_enrollment_into_production_is_refused_and_a_sandbox_is_not() {
     let sandbox = Sandbox::new();
@@ -141,7 +129,6 @@ fn relay_enrollment_into_production_is_refused_and_a_sandbox_is_not() {
     sandbox.assert_production_untouched();
 }
 
-/// The machine registry in the production config is refused.
 #[test]
 fn registering_a_host_in_the_production_config_is_refused() {
     let sandbox = Sandbox::new();
@@ -150,8 +137,6 @@ fn registering_a_host_in_the_production_config_is_refused() {
     sandbox.assert_production_untouched();
 }
 
-/// A connect link's ticket is single-use, so the registry refusal comes
-/// before any dial: nothing is enrolled that the retry would need again.
 #[test]
 fn a_code_registration_is_refused_before_its_ticket_is_spent() {
     let sandbox = Sandbox::new();

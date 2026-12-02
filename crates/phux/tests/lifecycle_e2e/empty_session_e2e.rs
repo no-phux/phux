@@ -1,16 +1,12 @@
-//! Binary-level tests for `phux new --empty` with no server running
-//! (ADR-0105). The server it starts carries no seed session, so the only
+//! Binary-level tests for `phux new --empty` with no server running.
+//! The server it starts carries no seed session, so the only
 //! session is the empty one that was asked for, including when that session
 //! is named `default`, the name an ordinary auto-spawn would have seeded.
-//!
-//! Like the other binary e2e tests these are `#[ignore]`: each spawns a real
-//! daemon. Run via `just e2e`.
 
 use crate::common;
 
 use std::path::{Path, PathBuf};
 
-/// The session names `phux ls --json` reports.
 fn session_names(socket: &Path) -> Vec<String> {
     let out = common::backstopped(socket, &["ls", "--json"]);
     assert!(
@@ -57,27 +53,18 @@ fn new_empty_starts_only(name: &str) {
     assert_eq!(doc["session"], name);
     assert_eq!(doc["empty"], true);
     assert!(doc["terminal_id"].is_null());
-    assert_eq!(
-        session_names(&socket),
-        [name],
-        "the auto-started server must not seed a session of its own"
-    );
+    assert_eq!(session_names(&socket), [name]);
 
     drop(server);
     drop(dir);
 }
 
-/// Named `default`, the name an ordinary auto-spawn seeds: a seeded
-/// session would collide with it or sit beside it.
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
 fn new_empty_named_default_without_a_server_succeeds() {
     new_empty_starts_only("default");
 }
 
-/// A second `phux new --json` for a name in use fails with the `--json`
-/// contract: empty stdout and one JSON error line (`session_exists`) on
-/// stderr, for the empty and the seeded create alike.
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
 fn new_json_for_a_taken_name_is_a_json_error() {

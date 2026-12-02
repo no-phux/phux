@@ -1,9 +1,3 @@
-/// ADR-0116 two-phase re-enrollment. A reply the client refuses after the
-/// far host committed leaves the entry on its working certificate and
-/// revokes only the orphan; a good one rewrites the entry first and revokes
-/// the old credential after. An entry naming only its certificate, or only
-/// its key, still revokes the credential it held, through the enrolled pair
-/// on disk, and leaves neither file behind.
 #[test]
 #[ignore = "spawns a real server with a paired QUIC listener; runs in the e2e lane"]
 fn reenrollment_revokes_the_old_certificate_only_after_the_entry_moves() {
@@ -77,10 +71,6 @@ fn reenrollment_revokes_the_old_certificate_only_after_the_entry_moves() {
     assert!(!cert.exists() && !key.exists(), "both halves are removed");
 }
 
-/// Renewal: a certificate inside the renewal window makes every dial warn
-/// and `phux doctor` report it; `host add` on a host that answers renews it
-/// instead of calling it done, and `host renew` replaces a certificate on
-/// demand without touching the rest of the entry.
 #[test]
 #[ignore = "spawns a real server with a paired QUIC listener; runs in the e2e lane"]
 #[expect(
@@ -138,10 +128,7 @@ fn a_certificate_due_for_renewal_warns_and_is_renewed() {
     for key in ["endpoint", "token-file", "cert-fingerprint", "ssh"] {
         assert_eq!(before.get(key), after.get(key), "{key}");
     }
-    assert!(
-        !host.calls().contains("phux pair"),
-        "renew does not re-pair"
-    );
+    assert!(!host.calls().contains("phux pair"));
     assert!(!entry_path(&before, "client-cert").exists());
     assert!(!entry_path(&before, "client-key").exists());
     assert_eq!(

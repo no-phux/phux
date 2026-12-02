@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use common::ServerGuard;
 
-/// The pre-seeded session name every test drives against.
 const SESSION: &str = "work";
 
 /// The grid a pane gets with nobody attached. Every assertion below is
@@ -17,7 +16,6 @@ const SESSION: &str = "work";
 /// coincidence.
 const NO_TTY_DEFAULT: (u64, u64) = (80, 24);
 
-/// Poll cadence for the chrome-reservation wait.
 const POLL: Duration = Duration::from_millis(50);
 
 fn start_server() -> ServerGuard {
@@ -40,10 +38,8 @@ fn pane_size(server: &ServerGuard) -> (u64, u64) {
     )
 }
 
-/// The PTY the attached client in this file's chrome test runs in.
 const ATTACH_PTY: (u16, u16) = (100, 24);
 
-/// How long an attach gets to hand the server its post-chrome pane size.
 const ATTACH_DEADLINE: Duration = Duration::from_secs(20);
 
 #[test]
@@ -52,18 +48,13 @@ fn attach_sizes_the_pane_to_the_viewport_minus_the_status_bar() {
     // `ATTACH.viewport` is the outer terminal; the client must resize the
     // pane to the content rect, one row shorter for the status bar.
     let server = start_server();
-    assert_eq!(
-        pane_size(&server),
-        NO_TTY_DEFAULT,
-        "the seeded pane must start at the no-TTY default, or the assertion \
-         below could pass without the attach doing anything"
-    );
+    assert_eq!(pane_size(&server), NO_TTY_DEFAULT);
 
     // An empty config runs the embedded defaults, which ship the status bar.
     let _client = common::PtyAttach::start(&server.socket, &[SESSION], ATTACH_PTY, &[]);
 
     let (cols, rows) = ATTACH_PTY;
-    // phux-k0cw: the content rect is narrower as well as shorter now — the
+    // The content rect is narrower as well as shorter now — the
     // window sidebar ships enabled, so it reserves its columns on the same
     // attach. Both axes are the same reconciliation, so assert the whole
     // content rect rather than only the row this test was written for.
@@ -76,8 +67,7 @@ fn attach_sizes_the_pane_to_the_viewport_minus_the_status_bar() {
         sidebar.width
     };
     // Two rows come off the top and bottom of the viewport: the status bar
-    // and the pane-title rail the chrome draws above every pane grid
-    // (phux-l96p.8).
+    // and the pane-title rail the chrome draws above every pane grid.
     let want = (
         u64::from(cols) - u64::from(sidebar_width),
         u64::from(rows) - 2,
@@ -105,29 +95,11 @@ fn attach_sizes_the_pane_to_the_viewport_minus_the_status_bar() {
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn resize_changes_the_panes_real_grid() {
     let server = start_server();
-    assert_eq!(
-        pane_size(&server),
-        NO_TTY_DEFAULT,
-        "a freshly seeded pane must start at the no-TTY default, or the \
-         assertions below could pass without the resize doing anything"
-    );
+    assert_eq!(pane_size(&server), NO_TTY_DEFAULT);
 
     let stdout = server.success(&["resize", SESSION, "120x40"]);
-    assert_eq!(
-        stdout.trim(),
-        "120x40",
-        "the plain output is the size the server holds, so a script can read \
-         it without --json"
-    );
-    assert_eq!(
-        pane_size(&server),
-        (120, 40),
-        "`phux resize` reported success but the pane actor's own grid did \
-         not move. The registry `dims` the verb reads back and the \
-         libghostty `Terminal` the snapshot projects have diverged: look for \
-         a dropped ResizeRequest on the actor's resize mailbox, or a \
-         clamp applied on one side of that boundary and not the other."
-    );
+    assert_eq!(stdout.trim(), "120x40");
+    assert_eq!(pane_size(&server), (120, 40));
 
     // Shrinking is the direction that historically broke libghostty's
     // `PageList` reflow, and it is also the direction a caller uses to undo
@@ -155,10 +127,6 @@ fn resize_json_reports_requested_and_applied() {
     assert_eq!(pane_size(&server), (200, 50));
 }
 
-/// A rendered snapshot is a read: it attaches to compose the frame but must
-/// not vote on the window size. It used to send its (non-TTY: 80x24)
-/// viewport, which the default `smallest` policy applied to the live panes
-/// and the detach then re-resolved.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn rendered_snapshot_does_not_resize_the_panes() {
@@ -177,12 +145,7 @@ fn rendered_snapshot_does_not_resize_the_panes() {
         rendered.contains("40x10"),
         "the composite is the requested size:\n{rendered}"
     );
-    assert_eq!(
-        pane_size(&server),
-        (140, 45),
-        "`snapshot --rendered` resized the session's panes: its headless \
-         attach cast a window-size vote instead of a zero viewport"
-    );
+    assert_eq!(pane_size(&server), (140, 45));
 }
 
 #[test]
@@ -201,9 +164,5 @@ fn resize_refuses_an_unknown_target_without_touching_any_pane() {
         stderr.contains("no such target"),
         "the diagnostic must name the miss: {stderr}"
     );
-    assert_eq!(
-        pane_size(&server),
-        (110, 35),
-        "a failed resize must not have moved some other pane"
-    );
+    assert_eq!(pane_size(&server), (110, 35));
 }

@@ -1,14 +1,4 @@
 //! A QUIC attach restoring a persisted layout that names a dead pane.
-//!
-//! The persisted `phux.tui.layout/v1/<session>` tree outlives the panes it
-//! names: a pane can exit, or be killed from the CLI, while no TUI is
-//! attached to fold it out. Over QUIC multistream every Terminal frame rides
-//! that Terminal's own stream, so a bootstrap reflow that sized the dead
-//! leaf before any stream was bound ended the attach with "Terminal frame
-//! requires a live QUIC binding". This drives the real binary: a real
-//! `paired` server with a loopback QUIC listener (the only mode that serves
-//! one, ADR-0179), a two-pane layout whose second leaf is already gone, and
-//! `phux attach --quic` on a PTY presenting an enrolled certificate.
 
 use crate::{common, listeners, paired};
 
@@ -24,10 +14,8 @@ const SESSION: &str = "work";
 const POLL: Duration = Duration::from_millis(50);
 const DEADLINE: Duration = Duration::from_secs(20);
 
-/// The PTY the QUIC-attached client runs in.
 const ATTACH_PTY: (u16, u16) = (100, 24);
 
-/// The message the attach died with when the reflow reached the dead leaf.
 const UNBOUND_TERMINAL: &str = "requires a live QUIC binding";
 
 /// A real server on a private UDS plus a loopback QUIC listener, with every
@@ -111,7 +99,7 @@ impl QuicServer {
     /// would have before the pane died. The ordered GET is a barrier proving
     /// the fire-and-forget SET landed before the attach starts.
     fn write_layout(&self, workspace: &ArrangementDoc) {
-        let runtime = runtime();
+        let runtime = common::runtime();
         runtime.block_on(async {
             let mut conn = Connection::connect(&self.inner.socket)
                 .await
@@ -144,7 +132,7 @@ impl QuicServer {
     }
 
     fn read_layout(&self) -> Result<ArrangementDoc, LayoutOpsError> {
-        runtime().block_on(async {
+        common::runtime().block_on(async {
             let mut conn = Connection::connect(&self.inner.socket).await?;
             let result = LayoutOps::new(&mut conn, SessionId::new(1), 1).read().await;
             drop(conn);
@@ -170,13 +158,6 @@ impl QuicServer {
             }
         })
     }
-}
-
-fn runtime() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("tokio runtime")
 }
 
 fn local_pane(id: &serde_json::Value) -> ResourceId {
@@ -270,8 +251,6 @@ fn assert_attach_up(client: &mut common::PtyAttach) {
     );
 }
 
-/// Creating tabs must save their arrangement before detach; a fresh client
-/// must restore the same tabs with the original terminal resource identities.
 #[test]
 #[ignore = "spawns a real server with a QUIC listener and attached PTY clients; run in the e2e lane"]
 fn quic_tui_created_tabs_survive_detach_and_reattach() {
@@ -343,13 +322,6 @@ fn quic_tui_created_tabs_survive_detach_and_reattach() {
         std::thread::sleep(POLL);
     }
     let after = server.read_layout().expect("restored arrangement");
-    assert_eq!(
-        before.groups, after.groups,
-        "tab identities, names and trees changed"
-    );
-    assert_eq!(
-        members,
-        server.inner.json(&["ls", "--json"])["terminals"],
-        "reattach changed terminal records"
-    );
+    assert_eq!(before.groups, after.groups);
+    assert_eq!(members, server.inner.json(&["ls", "--json"])["terminals"]);
 }

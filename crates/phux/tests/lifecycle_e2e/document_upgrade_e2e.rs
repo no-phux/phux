@@ -1,4 +1,4 @@
-//! phux-g12pw: documents survive a graceful server upgrade. A typed
+//! Documents survive a graceful server upgrade. A typed
 //! document keeps its id and newest document, and a running surface mirror
 //! redials and re-adopts its surface, so viewers keep the same resource.
 
@@ -31,26 +31,16 @@ fn producer(server: &ServerGuard, resource: &str) -> Option<String> {
     json["producer"].as_str().map(str::to_owned)
 }
 
-fn upgrade(server: &ServerGuard) {
-    let pid = server.pid();
-    assert!(ok(server, &["upgrade"]), "`phux upgrade` should ack");
-    assert!(
-        common::eventually(Duration::from_secs(15), || common::process_exists(pid)
-            && ok(server, &["ls"])),
-        "the resumed server should accept connections again"
-    );
-}
-
 #[test]
 #[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
 fn a_document_and_a_running_mirror_survive_graceful_upgrade() {
     let server = ServerGuard::builder("docupg")
         .seed_command("exec sleep 600")
         .start();
-    assert!(
-        common::eventually(Duration::from_secs(10), || ok(&server, &["ls"])),
-        "the server should accept connections"
-    );
+    assert!(common::eventually(Duration::from_secs(10), || ok(
+        &server,
+        &["ls"]
+    )));
 
     // A typed document, published once by a producer that then exits.
     let open = server
@@ -96,14 +86,13 @@ fn a_document_and_a_running_mirror_survive_graceful_upgrade() {
         .expect("the mirror names its surface");
     let line: serde_json::Value = serde_json::from_str(&line).expect("JSON line");
     let surface = line["resource"].as_str().expect("resource").to_owned();
-    assert!(
-        common::eventually(Duration::from_secs(10), || producer(&server, &surface)
-            .as_deref()
-            == Some("connected")),
-        "the mirror produces its surface"
-    );
+    assert!(common::eventually(Duration::from_secs(10), || producer(
+        &server, &surface
+    )
+    .as_deref()
+        == Some("connected")));
 
-    upgrade(&server);
+    server.upgrade();
 
     let snapshot = server
         .cmd(&["agent", "doc", "snapshot", &doc])
@@ -111,19 +100,14 @@ fn a_document_and_a_running_mirror_survive_graceful_upgrade() {
         .expect("doc snapshot");
     assert_eq!(
         String::from_utf8_lossy(&snapshot.stdout),
-        "# before the upgrade\n",
-        "the document crossed with its id and newest document"
+        "# before the upgrade\n"
     );
-    assert!(
-        common::eventually(Duration::from_secs(20), || producer(&server, &surface)
-            .as_deref()
-            == Some("connected")),
-        "the mirror redialed and re-adopted the same surface"
-    );
-    assert!(
-        mirror.try_wait().unwrap().is_none(),
-        "the mirror is still running"
-    );
+    assert!(common::eventually(Duration::from_secs(20), || producer(
+        &server, &surface
+    )
+    .as_deref()
+        == Some("connected")));
+    assert!(mirror.try_wait().unwrap().is_none());
     mirror.kill().ok();
     mirror.wait().ok();
 }

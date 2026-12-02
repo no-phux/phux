@@ -3,16 +3,12 @@
 
 use crate::common;
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::support::{LiveServer, phux_on};
 
 const DEADLINE: Duration = Duration::from_secs(30);
-const POLL: Duration = Duration::from_millis(50);
 
-/// A headless create on a cold socket starts an unseeded server: the
-/// requested session is the only one, and asking for `default` (the seed's
-/// name) succeeds rather than colliding with a seed the CLI itself made.
 #[test]
 fn headless_new_on_a_cold_socket_creates_only_the_requested_session() {
     let (dir, socket) = LiveServer::cold();
@@ -64,14 +60,8 @@ fn sigterm_unlinks_the_socket_instead_of_leaving_a_stale_entry() {
 
     // The socket FILE must go, not merely stop accepting: a file that outlives
     // its listener is precisely the stale entry.
-    let deadline = Instant::now() + DEADLINE;
-    while Instant::now() < deadline {
-        if !socket.exists() {
-            return;
-        }
-        std::thread::sleep(POLL);
-    }
-    panic!(
+    assert!(
+        common::eventually(DEADLINE, || !socket.exists()),
         "SIGTERM left {} behind; the graceful shutdown path did not run",
         socket.display()
     );

@@ -3,13 +3,9 @@
 /// One corpus entry: a grid size plus the VT bytes to feed it (a `&str` so
 /// escapes and non-ASCII cases share one literal).
 pub(super) struct Case {
-    /// Names the failure. Printed in every assertion message.
     pub(super) name: &'static str,
-    /// Grid width in cells.
     pub(super) cols: u16,
-    /// Grid height in cells.
     pub(super) rows: u16,
-    /// The VT sequence written into each projection's private terminal.
     pub(super) bytes: &'static str,
 }
 

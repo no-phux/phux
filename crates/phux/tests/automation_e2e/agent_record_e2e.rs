@@ -1,4 +1,4 @@
-//! The ADR-0040 agent-identity record end to end: `agent set` writes
+//! The agent-identity record end to end: `agent set` writes
 //! `phux.agent/v1` over `SET_METADATA`, `agent show` reports it with
 //! `agent_record` authority, and `agent clear` falls back to the other
 //! sources. Also drives the wrapper `agent install-claude` generates, through

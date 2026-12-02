@@ -8,10 +8,8 @@ use tempfile::TempDir;
 
 use crate::common::Out;
 
-/// The checked-in demo plugin's id.
 pub const PLUGIN_ID: &str = "com.phux.demo.agent-tools";
 
-/// The repository root, canonicalized.
 pub fn repo_root() -> PathBuf {
     crate::runner::manifest_dir()
         .join("../..")
@@ -19,7 +17,6 @@ pub fn repo_root() -> PathBuf {
         .expect("canonical repo root")
 }
 
-/// The `XDG_CONFIG_HOME` that enables the checked-in demo plugin.
 pub fn demo_xdg() -> PathBuf {
     repo_root().join("plugins/agent-tools/config")
 }
@@ -46,12 +43,10 @@ impl TestHome {
         }
     }
 
-    /// `phux <args...>` in the scratch directory.
     pub fn run(&self, args: &[&str]) -> (i32, String, String) {
         self.run_with(args, |_| {})
     }
 
-    /// [`Self::run`] with `edit` applied to the command last.
     pub fn run_with(
         &self,
         args: &[&str],
@@ -97,7 +92,6 @@ pub fn git(repo: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} should succeed");
 }
 
-/// Stage everything in `repo` and commit it as `message`.
 pub fn commit_all(repo: &Path, message: &str) {
     git(repo, &["add", "."]);
     git(repo, &["commit", "--quiet", "-m", message]);

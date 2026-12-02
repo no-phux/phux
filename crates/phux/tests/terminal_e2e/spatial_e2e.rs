@@ -1,10 +1,4 @@
 //! Real-server end-to-end coverage for the existing-pane spatial CLI.
-//!
-//! A real `phux server` runs on a private UDS and a real TUI client remains
-//! attached through a pseudo-terminal while separate CLI subprocesses insert,
-//! move, and swap panes. Persisted trees are decoded back through `LayoutOps`,
-//! and marker commands typed through the attached client prove metadata
-//! reconciliation preserves that client's local focus.
 
 use crate::common;
 
@@ -70,10 +64,7 @@ impl IsolatedServer {
     }
 
     fn seed_layout(&self, pane: &ResourceId) {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("tokio runtime");
+        let runtime = crate::common::runtime();
         runtime.block_on(async {
             let mut conn = Connection::connect(&self.socket)
                 .await
@@ -113,10 +104,7 @@ impl IsolatedServer {
     }
 
     fn read_layout_for(&self, session_name: &str) -> Result<ArrangementDoc, LayoutOpsError> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("tokio runtime");
+        let runtime = crate::common::runtime();
         runtime.block_on(async {
             let mut conn = Connection::connect(&self.socket).await?;
             let snapshot = phux_client::state::get_state_on(&mut conn)
@@ -135,10 +123,7 @@ impl IsolatedServer {
     }
 
     fn write_layout_bytes(&self, session_name: &str, value: Vec<u8>) {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("tokio runtime");
+        let runtime = crate::common::runtime();
         runtime.block_on(async {
             let mut conn = Connection::connect(&self.socket)
                 .await
@@ -208,16 +193,12 @@ impl IsolatedServer {
     }
 
     fn wait_for_pane_size(&self, pane: &ResourceId, expected: (u64, u64)) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
-            if self.pane_size(pane) == expected {
-                return;
-            }
-            std::thread::sleep(POLL);
-        }
-        panic!(
-            "pane {pane:?} did not reach {expected:?}; last size {:?}",
-            self.pane_size(pane)
+        let size = || self.pane_size(pane);
+        common::await_value(
+            "expected pane size",
+            Duration::from_secs(10),
+            size,
+            |seen| *seen == expected,
         );
     }
 
@@ -247,22 +228,17 @@ impl IsolatedServer {
     ///
     /// The spatial CLI persists topology and returns; the attached client
     /// adopts the tree on `METADATA_CHANGED` and only then resizes. A fixed
-    /// 300ms sleep after the CLI verb is a load-dependent bet (phux-5wxp.1):
+    /// 300ms sleep after the CLI verb is a load-dependent bet:
     /// under contention the broadcast loses to the next typed marker, so
     /// focus probes land on the pre-reconcile tree (or the PTY write fails
     /// because the client tore down mid-interleave). Snapshot cols/rows are
     /// the pane actor's own grid, so a change is proof the client consumed
     /// the update — the same "reply, not send" distinction the family uses.
     fn wait_for_applied_grid(&self, pane: &ResourceId, before: (u64, u64)) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
-            let seen = self.pane_size(pane);
-            if seen != before {
-                return;
-            }
-            std::thread::sleep(POLL);
-        }
-        panic!("attached client did not apply a new grid for {pane:?} (still {before:?})");
+        let size = || self.pane_size(pane);
+        common::await_value("new grid", Duration::from_secs(10), size, |seen| {
+            *seen != before
+        });
     }
 
     fn pane_lines(&self, pane: &ResourceId) -> Vec<String> {
@@ -282,18 +258,14 @@ impl IsolatedServer {
     }
 
     /// Chrome resize proves the client attached and reflowed; it does not
-    /// prove the seed pane's `/bin/sh` has been scheduled (phux-5wxp shape
-    /// 5). Typed markers ride INPUT to that shell, so a blank grid here is
+    /// prove the seed pane's `/bin/sh` has been scheduled.
+    /// Typed markers ride INPUT to that shell, so a blank grid here is
     /// an ambient miss, not a focus regression.
     fn wait_for_shell_output(&self, pane: &ResourceId) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
-            if self.pane_has_output(pane) {
-                return;
-            }
-            std::thread::sleep(POLL);
-        }
-        panic!("pane {pane:?} never painted shell output");
+        assert!(
+            common::eventually(Duration::from_secs(10), || self.pane_has_output(pane)),
+            "pane {pane:?} never painted shell output"
+        );
     }
 
     fn pane_contains(&self, pane: &ResourceId, marker: &str) -> bool {
@@ -303,17 +275,11 @@ impl IsolatedServer {
     }
 
     fn wait_for_marker(&self, pane: &ResourceId, marker: &str) {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while Instant::now() < deadline {
-            if self.pane_contains(pane, marker) {
-                return;
-            }
-            std::thread::sleep(POLL);
-        }
-        panic!(
-            "marker {marker:?} did not reach {pane:?} (grid {:?}, lines {:?})",
-            self.pane_size(pane),
-            self.pane_lines(pane)
+        common::await_value(
+            &format!("marker {marker:?} in {pane:?}"),
+            Duration::from_secs(10),
+            || (self.pane_size(pane), self.pane_lines(pane)),
+            |(_, lines)| lines.iter().any(|line| line.contains(marker)),
         );
     }
 }
@@ -339,7 +305,6 @@ impl AttachedClient {
         ))
     }
 
-    /// Applied in the same input turn as a following `type_marker`.
     fn next_pane(&mut self) {
         self.0.send(b"\x01o");
     }
@@ -413,7 +378,7 @@ fn spatial_cli_persists_topology_and_preserves_attached_focus() {
     assert!(!server.pane_contains(&second, "FOCUS_AFTER_VERTICAL_INSERT"));
 
     // Move local focus to pane two. The next metadata writer focuses pane
-    // three in its serialized envelope, but ADR-0049 reconciliation must keep
+    // three in its serialized envelope, but reconciliation must keep
     // this attached client on pane two.
     attached.next_pane();
     attached.type_marker("FOCUS_ON_SECOND");
@@ -562,8 +527,7 @@ fn json_created_sessions_are_immediately_layout_ready_for_cross_session_move() {
     let after = run_in_pane(&server, &source, "printf 'ALF7_AFTER:%s\\n' \"$$\"");
     assert_eq!(
         after["output"].as_str().expect("after output").trim(),
-        format!("ALF7_AFTER:{shell_pid}"),
-        "the same shell process must survive the ownership/layout move"
+        format!("ALF7_AFTER:{shell_pid}")
     );
     let screen = server.pane_snapshot(&source);
     let retained = screen["lines"]

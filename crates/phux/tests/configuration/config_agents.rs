@@ -73,7 +73,7 @@ enabled = true
     assert_eq!(value["agents"][0]["state"], "working");
     assert_eq!(value["agents"][0]["attention"], "normal");
     assert_eq!(value["agents"][0]["contexts"][0], "workspace");
-    // phux-r82.10: schema_version 2 carries merge provenance — with no
+    // Schema_version 2 carries merge provenance — with no
     // server the effective values fall back to the declared baseline.
     assert_eq!(value["agents"][0]["source"], "manifest");
     assert_eq!(value["agents"][0]["declared"]["state"], "working");

@@ -1,13 +1,4 @@
-//! `phux bootstrap` and `phux attach --ssh` through the real binary
-//! (ADR-0120).
-//!
-//! Hermetic: private config, state, and runtime dirs, no overlay detection,
-//! and a fake `ssh` via `$PHUX_SSH` that runs the remote half on this machine,
-//! the way sshd would run it on the far end. `ssh -G` answers
-//! `hostname 127.0.0.1`, so the QUIC dial that follows is a real loopback dial
-//! to a real on-demand listener on a real auto-spawned server. That server
-//! runs `paired` (with no mode it is `local` and opens no door, ADR-0179),
-//! and the client presents a certificate enrolled into it.
+//! `phux bootstrap` and `phux attach --ssh` through the real binary.
 
 use crate::{common, paired};
 
@@ -21,18 +12,14 @@ use phux_client::attach::{CertTrust, Dial, QuicDial};
 use phux_protocol::caps::ServerFeature;
 use tempfile::TempDir;
 
-/// How long a run has to reach the line a test waits for.
 const DEADLINE: Duration = Duration::from_secs(30);
 
 /// How long to keep reading after that line, so what follows it is captured.
 const SETTLE: Duration = Duration::from_millis(750);
 
-/// What the fake ssh does when asked to run `phux bootstrap`.
 #[derive(Clone, Copy)]
 enum Remote {
-    /// Run it, as a host with a current phux would.
     Current,
-    /// Fail the way an older phux does on an unknown subcommand.
     TooOld,
     /// Fail the way ssh itself does when it cannot reach the host.
     Unreachable,
@@ -82,12 +69,7 @@ impl Home {
              echo \"FAKE SSH FALLBACK: $*\"\n"
         );
         let ssh = root.join("fake-ssh");
-        std::fs::write(&ssh, script).expect("write fake ssh");
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755))
-                .expect("chmod fake ssh");
-        }
+        common::write_executable(&ssh, script);
         paired::write_paired_policy(&root.join("config/phux/config.toml"));
         let mut home = Self {
             dir,
@@ -147,7 +129,6 @@ impl Home {
 }
 
 impl Drop for Home {
-    /// Stop the server `phux bootstrap` auto-spawned, if any.
     fn drop(&mut self) {
         let _ = common::phux_cmd(crate::runner::phux_bin())
             .envs(self.env())
@@ -159,7 +140,6 @@ impl Drop for Home {
     }
 }
 
-/// Decode the token's hex into the bytes the QUIC preamble carries.
 fn unhex(text: &str) -> Vec<u8> {
     (0..text.len())
         .step_by(2)
@@ -167,8 +147,6 @@ fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
-/// `phux bootstrap` starts the server, prints exactly one line, and that line
-/// is everything a pinned QUIC dial needs.
 #[test]
 #[ignore = "spawns a real server; runs in the e2e lane"]
 fn bootstrap_prints_one_line_that_is_enough_to_dial() {
@@ -204,10 +182,7 @@ fn bootstrap_prints_one_line_that_is_enough_to_dial() {
     assert_eq!(token.len(), 64);
     let fingerprint = doc["cert_fingerprint"].as_str().expect("fingerprint");
 
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("runtime");
+    let rt = crate::common::runtime();
     let dial = Dial::Quic(QuicDial {
         addr: SocketAddr::from(([127, 0, 0, 1], port)),
         alternates: Vec::new(),
@@ -234,7 +209,6 @@ fn bootstrap_prints_one_line_that_is_enough_to_dial() {
     assert!(features.is_some_and(|caps| caps.contains(ServerFeature::OpenListener)));
 }
 
-/// A host whose phux predates `bootstrap` still gets an attach, the old way.
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
 fn attach_over_ssh_falls_back_when_the_host_cannot_bootstrap() {
@@ -271,9 +245,6 @@ fn attach_over_ssh_rides_the_stdio_bridge_when_udp_does_not_connect() {
     assert!(memory.contains(" 192.0.2.1\n"), "remembered: {memory:?}");
 }
 
-/// A host whose UDP went unanswered on a recent attach rides the stdio
-/// bridge at once instead of waiting out another probe, and the probe that
-/// runs in the background meanwhile forgets the host once UDP answers.
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
 fn attach_over_ssh_skips_the_probe_for_a_host_udp_left_unanswered() {
@@ -308,8 +279,6 @@ fn attach_over_ssh_skips_the_probe_for_a_host_udp_left_unanswered() {
     assert!(seen.contains("attaching over QUIC to 127.0.0.1:"), "{seen}");
 }
 
-/// ssh itself failing is reported, not papered over with a fallback that
-/// would fail the same way.
 #[test]
 #[ignore = "spawns a PTY-backed binary; runs in the e2e lane"]
 fn attach_over_ssh_reports_an_unreachable_host_without_falling_back() {

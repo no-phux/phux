@@ -7,7 +7,6 @@ use tempfile::TempDir;
 
 use crate::hermetic::{NO_ENV, await_success, json_doc, phux, prepare_dirs, start_server, text};
 
-/// The org store a server on `dir/s.sock` keeps.
 fn store(dir: &Path) -> PathBuf {
     fn walk(at: &Path, out: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(at).into_iter().flatten().flatten() {
@@ -37,7 +36,6 @@ fn stored_arrangements(dir: &Path) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// Every stored slot with tabs, as (tab count, `shown_at`).
 fn stored_slots(dir: &Path) -> Vec<(usize, u64)> {
     fn collect(node: &serde_json::Value, out: &mut Vec<(usize, u64)>) {
         if let Some(leaf) = node.get("leaf") {
@@ -58,7 +56,6 @@ fn stored_slots(dir: &Path) -> Vec<(usize, u64)> {
     slots
 }
 
-/// `args` aimed at the test's own server.
 fn on<'a>(socket: &'a str, args: &[&'a str]) -> Vec<&'a str> {
     [&["--socket", socket][..], args].concat()
 }
@@ -178,9 +175,5 @@ fn swapping_a_hidden_tab_moves_its_whole_slot() {
             "{command} targeted the same slot",
         );
     }
-    assert_eq!(
-        stored_arrangements(dir),
-        after,
-        "refusal leaves storage unchanged"
-    );
+    assert_eq!(stored_arrangements(dir), after);
 }

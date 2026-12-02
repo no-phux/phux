@@ -122,8 +122,5 @@ fn relocated_continuum_restores_an_archive_from_retained_state() {
     ]);
     let inventory = target.success(&["ls", "--json"]);
     assert!(inventory.contains("retained-project"), "{inventory}");
-    assert!(
-        old.join("default.json").is_file(),
-        "migration must not delete the old archive"
-    );
+    assert!(old.join("default.json").is_file());
 }

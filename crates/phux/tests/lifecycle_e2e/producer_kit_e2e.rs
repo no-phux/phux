@@ -41,10 +41,10 @@ fn started(name: &str) -> ServerGuard {
     let server = ServerGuard::builder(name)
         .seed_command("exec sleep 600")
         .start();
-    assert!(
-        common::eventually(Duration::from_secs(10), || ok(&server, &["ls"])),
-        "the server should accept connections"
-    );
+    assert!(common::eventually(Duration::from_secs(10), || ok(
+        &server,
+        &["ls"]
+    )));
     server
 }
 
@@ -75,11 +75,9 @@ fn serve_publishes_lines_relays_intents_and_readopts_across_upgrade() {
     let doc = opened["resource"].as_str().expect("resource").to_owned();
 
     writeln!(stdin, r#"{{"text": "first"}}"#).unwrap();
-    assert!(
-        common::eventually(Duration::from_secs(10), || snapshot(&server, &doc)
-            == "first\n"),
-        "a stdin line replaces the document"
-    );
+    assert!(common::eventually(Duration::from_secs(10), || snapshot(
+        &server, &doc
+    ) == "first\n"));
     assert!(ok(&server, &["agent", "page", "navigate", &doc, "next"]));
     let input = json_line(&mut stdout);
     assert_eq!(
@@ -90,17 +88,14 @@ fn serve_publishes_lines_relays_intents_and_readopts_across_upgrade() {
 
     let pid = server.pid();
     assert!(ok(&server, &["upgrade"]), "`phux upgrade` should ack");
-    assert!(
-        common::eventually(Duration::from_secs(15), || common::process_exists(pid)
-            && ok(&server, &["ls"])),
-        "the resumed server should accept connections again"
-    );
+    assert!(common::eventually(
+        Duration::from_secs(15),
+        || common::process_exists(pid) && ok(&server, &["ls"])
+    ));
     writeln!(stdin, r#"{{"base64": "c2Vjb25k"}}"#).unwrap();
-    assert!(
-        common::eventually(Duration::from_secs(20), || snapshot(&server, &doc)
-            == "second\n"),
-        "serve redialed and published to the same document"
-    );
+    assert!(common::eventually(Duration::from_secs(20), || snapshot(
+        &server, &doc
+    ) == "second\n"));
     assert!(ok(&server, &["agent", "page", "key", &doc, "Enter"]));
     let input = json_line(&mut stdout);
     assert_eq!(
@@ -135,20 +130,16 @@ fn folder_lists_a_directory_and_navigates_into_a_subdirectory() {
         .expect("doc folder");
     let opened = json_line(&mut BufReader::new(folder.stdout.take().unwrap()));
     let doc = opened["resource"].as_str().expect("resource").to_owned();
-    assert!(
-        common::eventually(Duration::from_secs(10), || {
-            let listing = snapshot(&server, &doc);
-            listing.contains("| inner/ |") && listing.contains("| top.txt | 2 B |")
-        }),
-        "the listing names both entries"
-    );
+    assert!(common::eventually(Duration::from_secs(10), || {
+        let listing = snapshot(&server, &doc);
+        listing.contains("| inner/ |") && listing.contains("| top.txt | 2 B |")
+    }));
     std::fs::write(dir.path().join("inner/deep.txt"), b"x").unwrap();
     assert!(ok(&server, &["agent", "page", "navigate", &doc, "inner"]));
-    assert!(
-        common::eventually(Duration::from_secs(10), || snapshot(&server, &doc)
-            .contains("| deep.txt |")),
-        "navigate opens the subdirectory"
-    );
+    assert!(common::eventually(Duration::from_secs(10), || snapshot(
+        &server, &doc
+    )
+    .contains("| deep.txt |")));
     folder.kill().ok();
     folder.wait().ok();
 }
