@@ -250,7 +250,7 @@ describe("native setup and rust icount", () => {
     // The baseline is not a setup input, so native setup stays off.
     expect(lanes(["benchmarks/icount-baseline.json"], "pull_request")).not.toContain("native");
     // Another bench is not this job's bench.
-    expect(lanes(["crates/phux-terminal/benches/capture.rs"], "pull_request")).not.toContain(
+    expect(lanes(["crates/phux-terminal/benches/measure.rs"], "pull_request")).not.toContain(
       "icount",
     );
   });
