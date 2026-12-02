@@ -4,15 +4,27 @@
 
 use phux_design::tokens::{LAYOUT, SPACE};
 
-/// Keep the rail compact in a short window, and give readable names more
-/// room in a wide one. Round to the same four-point grid as its insets.
-pub(crate) fn sidebar_width(window: f32) -> f32 {
+/// The sidebar's width when it follows the window: this share of it,
+/// never narrower or wider than the two bounds.
+const SIDEBAR_SHARE: f32 = 0.24;
+const SIDEBAR_FOLLOWS: (f32, f32) = (208.0, 264.0);
+/// The widths `[rune] sidebar-width` is held to.
+pub(crate) const SIDEBAR_SET: (f32, f32) = (160.0, 480.0);
+
+/// The sidebar's width: `set` (`[rune] sidebar-width`) when there is one.
+/// Otherwise keep the rail compact in a narrow window and give readable
+/// names more room in a wide one, rounded to the four-point grid of its
+/// insets.
+pub(crate) fn sidebar_width(window: f32, set: Option<f32>) -> f32 {
+    if let Some(width) = set {
+        return width.clamp(SIDEBAR_SET.0, SIDEBAR_SET.1);
+    }
     if window <= 0.0 {
         return SPACE.sidebar_w;
     }
     let grid = SPACE.s1;
-    let width = (window * 0.24 / grid).round() * grid;
-    width.clamp(208.0, 264.0)
+    let width = (window * SIDEBAR_SHARE / grid).round() * grid;
+    width.clamp(SIDEBAR_FOLLOWS.0, SIDEBAR_FOLLOWS.1)
 }
 
 /// How large the overlays are.

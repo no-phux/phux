@@ -32,7 +32,7 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
             };
             let mut first = state(configured()).unwrap();
             assert_eq!(first.prefs.path(), Some(path.as_path()));
-            assert_eq!(first.font_size, 15.0);
+            assert_eq!(first.settings.font_size, 15.0);
             assert_eq!(
                 std::fs::read(&path).unwrap(),
                 before,
@@ -64,7 +64,7 @@ fn public_native_factories_load_save_and_reopen_only_private_preferences() {
             saved.resume = true;
             let reopened = state_with_identity(saved, None).unwrap();
             assert!(reopened.link.prefer_remembered);
-            assert_eq!(reopened.font_size, 16.0);
+            assert_eq!(reopened.settings.font_size, 16.0);
             assert_eq!(reopened.prefs.get::<bool>("tour_offered"), Some(false));
             assert_eq!(reopened.prefs.path(), Some(path.as_path()));
         },
@@ -90,7 +90,7 @@ fn invalid_native_configuration_does_not_open_or_quarantine_preferences() {
             );
             // A valid factory really does open this file: malformed data is quarantined.
             let valid = state(configuration("quic://localhost:8788")).unwrap();
-            assert_eq!(valid.font_size, crate::grid::DEFAULT_FONT_SIZE);
+            assert_eq!(valid.settings.font_size, crate::grid::DEFAULT_FONT_SIZE);
             assert_eq!(valid.prefs.path(), Some(path.as_path()));
             assert!(!path.exists());
             assert_eq!(

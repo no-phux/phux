@@ -73,7 +73,7 @@ fn settings_read_and_change_through_a_screen_reader() {
             .contains(&json!(checked(!on)))
     );
 
-    let size = runtime.state.font_size;
+    let size = runtime.state.settings.font_size;
     let stepper = find(&tree, "text-size");
     assert_eq!(stepper["role"], "slider");
     assert_eq!(stepper["value"], format!("{size:.0} pt"));
@@ -90,7 +90,7 @@ fn settings_read_and_change_through_a_screen_reader() {
     let data = Some(ActionData::NumericValue(f64::from(want)));
     assert!(runtime.accessibility_action("text-size", Action::SetValue, data));
     runtime.frame(2.0 / 60.0);
-    assert_eq!(runtime.state.font_size, want);
+    assert_eq!(runtime.state.settings.font_size, want);
 }
 
 /// A tip's offer is a named button; pressing it runs the action and

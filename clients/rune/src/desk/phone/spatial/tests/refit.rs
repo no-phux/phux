@@ -192,7 +192,7 @@ fn native_sub_threshold_and_scale_only_changes_keep_a_usable_measurement() {
 
     // A later pinch/font change still has an area to fit, even without
     // another viewport layout. Never leave the terminal permanently stuck.
-    rt.update(|d, _| d.zoom(Some(d.font_size + 2.0)));
+    rt.update(|d, _| d.zoom(Some(d.settings.font_size + 2.0)));
     assert!(!resizes(&client).is_empty());
 }
 

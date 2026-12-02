@@ -44,7 +44,7 @@ fn scene(
     rt.update(|d, tx| {
         if !phone {
             d.phone = None;
-            d.interface_size = if large { 140 } else { 100 };
+            d.settings.interface_size = if large { 140 } else { 100 };
         }
         if native {
             d.native = Some(crate::mobile::Platform::test());

@@ -80,7 +80,7 @@ fn theme_name(desk: &Desk) -> String {
 }
 
 fn font_size(desk: &Desk) -> String {
-    format!("{:.0} pt", desk.font_size)
+    format!("{:.0} pt", desk.settings.font_size)
 }
 
 const THEME: Spec = Spec {
@@ -141,7 +141,7 @@ const INTERFACE_SIZE: Spec = Spec {
     shown: always,
     managed: never,
     row: Row::Own {
-        value: |d| format!("{}%", d.interface_size),
+        value: |d| format!("{}%", d.settings.interface_size),
         view: |_, d, t| controls::interface_size(d, t),
     },
 };
@@ -169,7 +169,7 @@ const FONT: Spec = Spec {
     // Font cycles in place, so it has nowhere to point.
     row: Row::Link {
         key: "settings-font",
-        value: |d| match d.font_family.as_str() {
+        value: |d| match d.settings.font_family.as_str() {
             "" => "System".to_owned(),
             family => family.to_owned(),
         },

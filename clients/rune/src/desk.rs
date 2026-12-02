@@ -14,7 +14,7 @@ use phux_client_runtime::runtime::PresentationEvidence;
 use phux_protocol::ids::ResourceId;
 use rune::{Tx, Waker};
 
-use crate::grid::{self, Metrics};
+use crate::grid::Metrics;
 use crate::launch::Resolved;
 
 pub mod accessibility;
@@ -234,15 +234,9 @@ pub struct Desk {
     clock: f64,
     /// Bumped by every frame change of the shown terminal, so the view runs.
     pub generation: u64,
-    pub font_size: f32,
-    /// The chrome's size in percent (`settings::INTERFACE_SIZES`): the
-    /// view's zoom, which the terminal's text is held against.
-    pub interface_size: u16,
     /// Which control has the keyboard instead of the terminal.
     focus: input::focus::Focus,
-    /// The terminal font family; empty is the default.
-    pub font_family: String,
-    /// `font_family` is not behind Rune's mono slot yet.
+    /// `settings.font_family` is not behind Rune's mono slot yet.
     font_due: bool,
     /// `rune::text::font_epoch` when the panes were last fitted.
     font_epoch: u64,
@@ -316,22 +310,10 @@ impl Desk {
         let file_error = file_error.or_else(|| {
             (!key_problems.is_empty()).then(|| format!("[rune.keys] {}", key_problems.join("; ")))
         });
-        let font_size = file
-            .font_size
-            .or_else(|| prefs.get::<f32>("font_size"))
-            .map_or(grid::DEFAULT_FONT_SIZE, |s| {
-                s.clamp(grid::MIN_FONT_SIZE, grid::MAX_FONT_SIZE)
-            });
-        let interface_size = settings::interface_size(
-            file.interface_size
-                .or_else(|| prefs.get::<u16>("interface_size")),
-        );
-        let font_family: String = (file.font_family.clone())
-            .or_else(|| prefs.get("font_family"))
-            .unwrap_or_default();
         let sidebar_open = prefs.get("sidebar_open").unwrap_or(true);
         let views = views::Views::new(sidebar_views, &prefs);
         let settings = settings::Settings::load(&prefs).over(&file);
+        let font_due = !settings.font_family.is_empty();
         let mut desk = Self {
             connection: connection::Connection::default(),
             pending: None,
@@ -387,11 +369,8 @@ impl Desk {
             size_was_shown: false,
             clock: 0.0,
             generation: 0,
-            font_size,
-            interface_size,
             focus: input::focus::Focus::default(),
-            font_due: !font_family.is_empty(),
-            font_family,
+            font_due,
             font_epoch: rune::text::font_epoch(),
             scale: Cell::new(2.0),
             system_dark: Cell::new(None),
@@ -418,14 +397,14 @@ impl Desk {
         if self.phone.is_some() {
             return 1.0;
         }
-        f32::from(self.interface_size) / 100.0
+        f32::from(self.settings.interface_size) / 100.0
     }
 
     /// The terminal's cells. `scale` is the zoomed view's, so the cells are
     /// measured at the window's and carried into the zoom unchanged.
     pub fn metrics(&self) -> Metrics {
         let k = self.ui_zoom();
-        Metrics::new(self.font_size, self.scale.get() / k).zoomed(k)
+        Metrics::new(self.settings.font_size, self.scale.get() / k).zoomed(k)
     }
 
     /// Drain the runtime once. True when anything on screen may have changed.

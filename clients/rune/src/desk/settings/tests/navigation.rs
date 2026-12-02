@@ -64,8 +64,8 @@ fn arrows_outside_a_control_never_change_the_theme() {
 #[test]
 fn useful_search_aliases_find_real_controls_without_changing_preferences() {
     let mut runtime = runtime(settings_desk());
-    let before = runtime.state.settings;
-    let font_size = runtime.state.font_size;
+    let before = runtime.state.settings.clone();
+    let font_size = runtime.state.settings.font_size;
     for (query, key) in [
         ("font", "text-size"),
         ("zoom", "text-size"),
@@ -84,7 +84,7 @@ fn useful_search_aliases_find_real_controls_without_changing_preferences() {
         assert!(runtime.find("set-option-meta").is_some());
     }
     assert_eq!(runtime.state.settings, before);
-    assert_eq!(runtime.state.font_size, font_size);
+    assert_eq!(runtime.state.settings.font_size, font_size);
 }
 
 #[test]
@@ -138,10 +138,10 @@ fn preferences_persist_immediately_and_font_limits_remain() {
     desk.toggle_confirm_close();
     assert_eq!(Settings::load(&desk.prefs), desk.settings);
     desk.zoom(Some(100.0));
-    assert_eq!(desk.font_size, MAX_FONT_SIZE);
+    assert_eq!(desk.settings.font_size, MAX_FONT_SIZE);
     assert_eq!(desk.prefs.get::<f32>("font_size"), Some(MAX_FONT_SIZE));
     desk.zoom(Some(-10.0));
-    assert_eq!(desk.font_size, MIN_FONT_SIZE);
+    assert_eq!(desk.settings.font_size, MIN_FONT_SIZE);
 }
 
 #[test]
@@ -241,6 +241,43 @@ fn config_file_keys_win_and_cannot_be_changed_in_the_app() {
     assert_eq!(desk.prefs.get::<bool>("confirm_close"), Some(true));
 }
 
+/// Text, interface size, font, glass and the sidebar's width take the
+/// same path as every other key: the file over the saved choice, held to
+/// the saved choice's range.
+#[test]
+fn appearance_keys_in_the_file_win_over_saved_choices() {
+    let mut desk = crate::test_support::settings_window();
+    desk.zoom(Some(15.0));
+    desk.set_interface_size(Some(110));
+    desk.set_glass(20);
+    let saved = Settings::load(&desk.prefs);
+    assert_eq!(
+        (saved.font_size, saved.interface_size, saved.glass),
+        (15.0, 110, 20)
+    );
+    assert_eq!(saved.sidebar_width, None, "the window sets it");
+    desk.file = phux_config_core::RuneCfg {
+        font_size: Some(99.0),
+        interface_size: Some(125),
+        font_family: Some("Berkeley Mono".into()),
+        glass: Some(200),
+        sidebar_width: Some(300.0),
+        ..Default::default()
+    };
+    desk.settings = Settings::load(&desk.prefs).over(&desk.file);
+    let s = &desk.settings;
+    assert_eq!(s.font_size, MAX_FONT_SIZE, "held to the zoom range");
+    assert_eq!((s.interface_size, s.glass), (125, 100));
+    assert_eq!(s.font_family, "Berkeley Mono");
+    assert_eq!(desk.sidebar_width(), 300.0);
+    desk.set_glass(10);
+    assert_eq!(desk.settings.glass, 100, "the file owns glass");
+    assert_eq!(desk.prefs.get::<u8>("glass"), Some(20));
+    desk.file.sidebar_width = Some(9000.0);
+    desk.settings = Settings::load(&desk.prefs).over(&desk.file);
+    assert_eq!(desk.sidebar_width(), 480.0, "held to its range");
+}
+
 /// A stray close cannot end an agent: its terminal asks first until the
 /// setting is chosen, and turning it off by hand stops the asking.
 #[test]
@@ -318,17 +355,17 @@ fn interface_size_zooms_the_chrome_and_not_the_terminal() {
     let (_, row_before) = runtime.find("interface-size").unwrap();
     runtime.update(|d, tx| d.shortcut(crate::keys::Shortcut::InterfaceBigger, tx));
     runtime.frame(0.1);
-    assert_eq!(runtime.state.interface_size, 110);
+    assert_eq!(runtime.state.settings.interface_size, 110);
     assert_eq!(runtime.state.prefs.get::<u16>("interface_size"), Some(110));
     runtime.update(|d, _| d.step_interface_size(20));
     runtime.frame(0.2);
-    assert_eq!(runtime.state.interface_size, 200);
+    assert_eq!(runtime.state.settings.interface_size, 200);
     assert_eq!(runtime.state.scale.get(), 4.0);
     assert_eq!(runtime.state.metrics().cell_px(), cell);
     let (_, row_after) = runtime.find("interface-size").unwrap();
     assert_ne!(row_before, row_after);
     runtime.update(|d, _| d.step_interface_size(-20));
-    assert_eq!(runtime.state.interface_size, 80);
+    assert_eq!(runtime.state.settings.interface_size, 80);
     runtime.update(|d, tx| d.shortcut(crate::keys::Shortcut::InterfaceReset, tx));
-    assert_eq!(runtime.state.interface_size, 100);
+    assert_eq!(runtime.state.settings.interface_size, 100);
 }

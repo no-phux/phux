@@ -82,8 +82,8 @@ fn phone_size_controls_keep_their_full_targets_inside_the_card_at_ax5() {
             let mut rt = scene(true, size, 2, true, dark);
             for (font, interface) in [(8.0, 80), (32.0, 200)] {
                 rt.update(|d, _| {
-                    d.font_size = font;
-                    d.interface_size = interface;
+                    d.settings.font_size = font;
+                    d.settings.interface_size = interface;
                 });
                 for (category, stem, title, value) in [
                     (
@@ -161,16 +161,16 @@ fn assert_inside_card(rect: [f32; 4], width: u32, name: &str) {
 fn phone_size_controls_still_step_both_values_and_keep_adjustable_semantics() {
     for size in [(393, 480), (320, 340)] {
         let mut rt = scene(true, size, 2, true, true);
-        let original = rt.state.font_size;
+        let original = rt.state.settings.font_size;
         reveal(&mut rt, "text-bigger");
         let [x, y, w, h] = rect(&rt, "text-bigger");
         rt.touch(1, rune::TouchPhase::Started, x + w / 2.0, y + h / 2.0, 0.0);
         rt.touch(1, rune::TouchPhase::Ended, x + w / 2.0, y + h / 2.0, 0.05);
         rt.frame(1.0);
-        assert_eq!(rt.state.font_size, original + 1.0);
+        assert_eq!(rt.state.settings.font_size, original + 1.0);
         assert!(rt.accessibility_action("text-size", Action::Decrement, None));
         rt.frame(1.0);
-        assert_eq!(rt.state.font_size, original);
+        assert_eq!(rt.state.settings.font_size, original);
         rt.update(|d, tx| {
             d.settings_category(Category::Appearance);
             tx.instant();
@@ -179,10 +179,10 @@ fn phone_size_controls_still_step_both_values_and_keep_adjustable_semantics() {
         reveal(&mut rt, "interface-bigger");
         assert!(rt.accessibility_action("interface-bigger", Action::Click, None));
         rt.frame(1.0);
-        assert_eq!(rt.state.interface_size, 110);
+        assert_eq!(rt.state.settings.interface_size, 110);
         assert!(rt.accessibility_action("interface-size", Action::Decrement, None));
         rt.frame(1.0);
-        assert_eq!(rt.state.interface_size, 100);
+        assert_eq!(rt.state.settings.interface_size, 100);
         assert!(!rt.state.settings_search_focused());
         for (value, key) in [(80, "interface-smaller"), (200, "interface-bigger")] {
             rt.update(|d, _| d.set_interface_size(Some(value)));
@@ -190,7 +190,10 @@ fn phone_size_controls_still_step_both_values_and_keep_adjustable_semantics() {
             reveal(&mut rt, key);
             assert!(rt.accessibility_action(key, Action::Click, None));
             rt.frame(1.0);
-            assert_eq!(rt.state.interface_size, value, "the limit remains clamped");
+            assert_eq!(
+                rt.state.settings.interface_size, value,
+                "the limit remains clamped"
+            );
         }
         rt.update(|d, tx| {
             d.settings_category(Category::Terminal);
@@ -203,7 +206,10 @@ fn phone_size_controls_still_step_both_values_and_keep_adjustable_semantics() {
             reveal(&mut rt, key);
             assert!(rt.accessibility_action(key, Action::Click, None));
             rt.frame(1.0);
-            assert_eq!(rt.state.font_size, value, "the limit remains clamped");
+            assert_eq!(
+                rt.state.settings.font_size, value,
+                "the limit remains clamped"
+            );
         }
     }
 }

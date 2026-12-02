@@ -178,7 +178,7 @@ pub fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
         Desk::with_preferences(&Resolved::offline("spatial fixture"), None, Prefs::memory())
             .with_phone(phone);
     assert_eq!(
-        desk.font_size,
+        desk.settings.font_size,
         crate::grid::DEFAULT_FONT_SIZE,
         "isolated before the first frame"
     );

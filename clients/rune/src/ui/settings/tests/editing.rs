@@ -110,7 +110,7 @@ fn assert_short_search(rt: &Runtime<Desk>, expected: &str) {
 fn empty_search_first_unicode_character_clear_and_retype_keep_valid_accessibility() {
     for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
         let mut rt = runtime(size, phone);
-        let before = rt.state.settings;
+        let before = rt.state.settings.clone();
         assert!(rt.accessibility_action("settings-query", Action::Focus, None));
         rt.frame(0.0);
         assert_short_search(&rt, "");
@@ -130,7 +130,7 @@ fn empty_search_first_unicode_character_clear_and_retype_keep_valid_accessibilit
 fn long_unicode_search_paste_replacement_undo_and_redo_keep_the_editor() {
     for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
         let mut rt = runtime(size, phone);
-        let before = rt.state.settings;
+        let before = rt.state.settings.clone();
         assert!(rt.accessibility_action("settings-query", Action::Focus, None));
         rt.frame(0.0);
         let pasted = "font 日本語 🦀 e\u{301}\r\n".repeat(256);
@@ -162,7 +162,7 @@ fn long_unicode_search_paste_replacement_undo_and_redo_keep_the_editor() {
 fn a_search_past_64_kib_keeps_accessible_selection_and_replacement() {
     for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
         let mut rt = runtime(size, phone);
-        let before = rt.state.settings;
+        let before = rt.state.settings.clone();
         assert!(rt.accessibility_action("settings-query", Action::Focus, None));
         rt.frame(0.0);
         let pasted = "font 🦀 日本語 e\u{301} ".repeat(3072);

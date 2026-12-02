@@ -147,6 +147,8 @@ values are in the [config schema](./spec/config.schema.json) (`RuneCfg`).
 theme = "nord"                    # "" follows the system
 font-family = ["Berkeley Mono", "Symbols Nerd Font"]
 tab-bar = "bottom"                # "auto" (default), "top", "bottom", "hidden"
+glass = 40                        # macOS Liquid Glass behind the chrome, 0 to 100
+sidebar-width = 280               # points, 160 to 480; unset follows the window
 quick-terminal = "ctrl+backquote" # global drop-down terminal; "none" is off
 chief = "staff"                   # session the right-Cmd tap prompts; "none" is off
 ssh-agent = "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
@@ -197,7 +199,7 @@ kinds = []                     # terminal, document, tree, surface; [] keeps all
 order = "arranged"             # or "recent", "name", "attention"
 fold = ["project"]             # levels that start folded
 merge-single = false           # true: a one-row session draws as that row
-density = "comfortable"        # or "compact"
+density = "comfortable"        # or "compact": shorter rows, no gap, no detail line
 detail = true                  # each row's path or command line
 ```
 

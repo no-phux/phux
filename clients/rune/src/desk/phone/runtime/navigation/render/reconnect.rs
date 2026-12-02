@@ -16,7 +16,7 @@ fn arrange(rt: &mut Runtime<Desk>, native: bool, phone: bool, large: bool, state
     rt.update(|d, tx| {
         if !phone {
             d.phone = None;
-            d.interface_size = if large { 140 } else { 100 };
+            d.settings.interface_size = if large { 140 } else { 100 };
         } else {
             d.phone.as_mut().unwrap().keyboard = false;
             if native {

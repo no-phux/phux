@@ -154,10 +154,10 @@ pub(super) fn text_size(desk: &Desk, t: &Tokens) -> El {
         Stepper {
             key: "text",
             title: "Text size",
-            shown: format!("{:.0} pt", desk.font_size),
-            value: f64::from(desk.font_size),
+            shown: format!("{:.0} pt", desk.settings.font_size),
+            value: f64::from(desk.settings.font_size),
             range: (f64::from(MIN_FONT_SIZE), f64::from(MAX_FONT_SIZE)),
-            step: |d, steps| d.zoom(Some(d.font_size + steps as f32)),
+            step: |d, steps| d.zoom(Some(d.settings.font_size + steps as f32)),
             limit: |d, max| d.zoom(Some(if max { MAX_FONT_SIZE } else { MIN_FONT_SIZE })),
         },
     )
@@ -171,8 +171,8 @@ pub(super) fn interface_size(desk: &Desk, t: &Tokens) -> El {
         Stepper {
             key: "interface",
             title: "Interface size",
-            shown: format!("{}%", desk.interface_size),
-            value: f64::from(desk.interface_size),
+            shown: format!("{}%", desk.settings.interface_size),
+            value: f64::from(desk.settings.interface_size),
             range: (f64::from(sizes[0]), f64::from(sizes[sizes.len() - 1])),
             step: Desk::step_interface_size,
             limit: |d, max| {

@@ -1472,6 +1472,17 @@
             "null"
           ]
         },
+        "glass": {
+          "default": null,
+          "description": "How much Liquid Glass shows through the window chrome on macOS, in\npercent: 0 is solid, 100 the most the chrome allows. 0 when unset.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "interface-size": {
           "default": null,
           "description": "Size of the sidebar, tabs, palette and Settings in percent, 80 to\n200; the terminal's text keeps `font-size`. 100 when unset.",
@@ -1582,6 +1593,15 @@
           "description": "List the session used last first, instead of in the arranged order.",
           "type": [
             "boolean",
+            "null"
+          ]
+        },
+        "sidebar-width": {
+          "default": null,
+          "description": "The sidebar's width in points, 160 to 480. Unset, it follows the\nwindow: about a quarter of its width, 208 to 264.",
+          "format": "float",
+          "type": [
+            "number",
             "null"
           ]
         },
@@ -2765,6 +2785,7 @@
         "copy-on-select": null,
         "font-family": null,
         "font-size": null,
+        "glass": null,
         "interface-size": null,
         "key-defaults": null,
         "markdown-viewer": null,
@@ -2775,6 +2796,7 @@
         "quick-terminal-edge": null,
         "quick-terminal-size": null,
         "recent-first": null,
+        "sidebar-width": null,
         "ssh-agent": null,
         "tab-bar": null,
         "theme": null,

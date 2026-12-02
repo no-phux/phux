@@ -206,6 +206,19 @@ fn density_sets_the_list_rhythm() {
     assert!(compact.list.gap < comfortable.list.gap);
 }
 
+/// Unset, the sidebar takes about a quarter of the window between its two
+/// bounds; `[rune] sidebar-width` fixes it, within its own.
+#[test]
+fn the_sidebar_follows_the_window_unless_set() {
+    use super::layout::sidebar_width;
+    assert_eq!(sidebar_width(0.0, None), tok::SPACE.sidebar_w);
+    assert_eq!(sidebar_width(500.0, None), 208.0);
+    assert_eq!(sidebar_width(1000.0, None), 240.0);
+    assert_eq!(sidebar_width(2000.0, None), 264.0);
+    assert_eq!(sidebar_width(2000.0, Some(320.0)), 320.0);
+    assert_eq!(sidebar_width(0.0, Some(20.0)), 160.0);
+}
+
 #[test]
 fn every_state_has_a_mark_and_the_quiet_pair_differ_by_word() {
     let t = system(true);

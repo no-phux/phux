@@ -181,7 +181,7 @@ fn ax5_phone_settings_stack_category_values_and_fit_the_search_line() {
 #[test]
 fn native_search_editing_and_tab_do_not_change_preferences() {
     let mut rt = runtime((1100.0, 720.0), false);
-    let before = rt.state.settings;
+    let before = rt.state.settings.clone();
     assert!(rt.accessibility_action("settings-query", Action::Focus, None));
     rt.key(crate::keys::plain(Key::Text("clipboard".into())));
     rt.frame(0.0);

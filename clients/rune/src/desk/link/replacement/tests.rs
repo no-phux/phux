@@ -89,8 +89,8 @@ fn replacing_a_machine_keeps_phone_preferences_not_old_panes_or_latches() {
 fn replacing_a_runtime_does_not_reload_window_preferences_or_geometry() {
     for policy in [Replacement::Retry, Replacement::Machine] {
         let mut desk = crate::test_support::window().with_phone(true);
-        desk.font_size = 19.0;
-        desk.font_family = "test font".into();
+        desk.settings.font_size = 19.0;
+        desk.settings.font_family = "test font".into();
         desk.scale.set(1.5);
         desk.window_w = 777.0;
         desk.sidebar_open = false;
@@ -111,8 +111,8 @@ fn replacing_a_runtime_does_not_reload_window_preferences_or_geometry() {
         desk.connection.pastes.insert(9);
         desk.connection.preedit = Some("composition".into());
         desk.replace_connection(policy);
-        assert_eq!(desk.font_size, 19.0);
-        assert_eq!(desk.font_family, "test font");
+        assert_eq!(desk.settings.font_size, 19.0);
+        assert_eq!(desk.settings.font_family, "test font");
         assert_eq!(desk.scale.get(), 1.5);
         assert_eq!(desk.window_w, 777.0);
         assert!(!desk.sidebar_open);
