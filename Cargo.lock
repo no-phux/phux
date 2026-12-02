@@ -1066,7 +1066,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3479,7 +3479,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3837,7 +3837,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4437,7 +4437,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5053,15 +5053,15 @@ dependencies = [
 
 [[package]]
 name = "usage-argv"
-version = "7.1.4"
+version = "7.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "efe46853f97c3d98dfd2eaafc6f45a024cfe13ff0d3cd45917def41ba1553b05"
+checksum = "f0f188d44766f653bd4b97770ffa2c74ed6b92ce68f347d1f979384b5fdbe277"
 
 [[package]]
 name = "usage-derive"
-version = "7.1.4"
+version = "7.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8493ece72a0823c6dd994f95ae27d8323133b8d63f3fb83c628b361ab68ab1bc"
+checksum = "d19abd6999d698bcb7ab26550ce9b7acb0a8753903e494a89c931dc257b31319"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -5070,9 +5070,9 @@ dependencies = [
 
 [[package]]
 name = "usage-rs"
-version = "7.1.4"
+version = "7.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65e8d1988254f73031f4248dd7ae322f98e11b66b965e432f059c6b39457b89b"
+checksum = "0583dcaf723c923d6ff15dc024531bfe23690ba431bdbe840dd733796f4a9888"
 dependencies = [
  "usage-argv",
  "usage-derive",
@@ -5082,18 +5082,18 @@ dependencies = [
 
 [[package]]
 name = "usage-test"
-version = "7.1.4"
+version = "7.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87d6e5859e58321ecb1a2cd7483493a214bedd69a6384920beef6d1f4fef6905"
+checksum = "697547de5612cb2985d7abe890ec67e99705de5ea6f5ac94a5fc05497b026adf"
 dependencies = [
  "usage-argv",
 ]
 
 [[package]]
 name = "usage-validation"
-version = "7.1.4"
+version = "7.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab4d025d63965c387107fb96c6d96315e978da165275bd4785a99bd15902c6ca"
+checksum = "6f14659fbc5c9024c1b640242fada85ead10f0bea4d65151fafc0048267ae7a8"
 dependencies = [
  "expr-lang",
 ]

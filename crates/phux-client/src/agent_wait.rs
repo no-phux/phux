@@ -46,13 +46,7 @@ const POLL_FAILURE_LIMIT: u32 = 3;
 /// (and the decode of any newer word), not a state to wait for.
 #[must_use]
 pub fn parse_until(word: &str) -> Option<AgentMetaState> {
-    match word {
-        "idle" => Some(AgentMetaState::Idle),
-        "working" => Some(AgentMetaState::Working),
-        "blocked" => Some(AgentMetaState::Blocked),
-        "done" => Some(AgentMetaState::Done),
-        _ => None,
-    }
+    AgentMetaState::from_word(word).filter(|state| *state != AgentMetaState::Unknown)
 }
 
 /// How the agent left, when it left rather than settled.

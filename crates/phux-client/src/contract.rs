@@ -101,24 +101,7 @@ impl Refusal {
 /// consumer reading stderr may not see the process status.
 #[must_use]
 pub fn error_document(err: &Refusal, exit_code: u8) -> serde_json::Value {
-    let mut error = serde_json::json!({ "code": err.code, "message": err.message });
-    if let Some(auto_start_error) = &err.auto_start_error {
-        error["auto_start_error"] = serde_json::Value::from(auto_start_error.as_str());
-    }
-    if let Some(context) = &err.context {
-        if let Some(recovery) = &context.recovery {
-            error["recovery"] = serde_json::json!(recovery);
-        }
-        if let Some(code) = context.cause_code {
-            error["cause_code"] = serde_json::json!(code);
-        }
-    }
-    serde_json::json!({
-        "schema_version": ERROR_SCHEMA_VERSION,
-        "error": error,
-        "remedy": err.remedy,
-        "exit_code": exit_code,
-    })
+    serde_json::to_value(ErrorLine::of(err, exit_code)).unwrap_or_default()
 }
 
 /// [`error_document`] as the one line the CLI prints on stderr, keys in the
@@ -126,25 +109,28 @@ pub fn error_document(err: &Refusal, exit_code: u8) -> serde_json::Value {
 /// whatever `serde_json` features the build unified.
 #[must_use]
 pub fn error_line(err: &Refusal, exit_code: u8) -> String {
-    let context = err.context.as_deref();
-    let line = ErrorLine {
-        schema_version: ERROR_SCHEMA_VERSION,
-        error: ErrorBody {
-            code: err.code,
-            message: &err.message,
-            auto_start_error: err.auto_start_error.as_deref(),
-            recovery: context.and_then(|context| context.recovery.as_ref()),
-            cause_code: context.and_then(|context| context.cause_code),
-        },
-        remedy: &err.remedy,
-        exit_code,
-    };
-    // Strings, numbers, and a derived struct cannot fail to serialize; the
-    // unordered document keeps the failure visible rather than silent.
-    serde_json::to_string(&line).unwrap_or_else(|_| error_document(err, exit_code).to_string())
+    serde_json::to_string(&ErrorLine::of(err, exit_code)).unwrap_or_default()
 }
 
-/// The top level of [`error_line`], in document order.
+impl<'a> ErrorLine<'a> {
+    fn of(err: &'a Refusal, exit_code: u8) -> Self {
+        let context = err.context.as_deref();
+        Self {
+            schema_version: ERROR_SCHEMA_VERSION,
+            error: ErrorBody {
+                code: err.code,
+                message: &err.message,
+                auto_start_error: err.auto_start_error.as_deref(),
+                recovery: context.and_then(|context| context.recovery.as_ref()),
+                cause_code: context.and_then(|context| context.cause_code),
+            },
+            remedy: &err.remedy,
+            exit_code,
+        }
+    }
+}
+
+/// The error document, in document order.
 #[derive(serde::Serialize)]
 struct ErrorLine<'a> {
     schema_version: u8,
@@ -153,7 +139,7 @@ struct ErrorLine<'a> {
     exit_code: u8,
 }
 
-/// The `error` object of [`error_line`], in document order.
+/// The `error` object of the document, in document order.
 #[derive(serde::Serialize)]
 struct ErrorBody<'a> {
     code: &'a str,

@@ -108,11 +108,11 @@
           aarch64-linux = "usage-aarch64-unknown-linux-musl.tar.gz";
         };
         usageDigests = {
-          "7.1.4" = {
-            aarch64-darwin = "sha256-yuGGWyu064wiCHOB1PvCk0SDeWDHHb+GXcVSlsGdU10=";
-            x86_64-darwin = "sha256-yuGGWyu064wiCHOB1PvCk0SDeWDHHb+GXcVSlsGdU10=";
-            x86_64-linux = "sha256-Zi/gSiobeUfnO3rU1gj1C5alAOW8LJ0ZYeKIlKjIf10=";
-            aarch64-linux = "sha256-yCVsOOyCooKIMm1I08j8+lbh+xx26C9mxYrV+hiWXhs=";
+          "7.5.0" = {
+            aarch64-darwin = "sha256-8mjMxEr7WF/0UjXhTywa2+dM7A0G/M39wSvmDGz7cPA=";
+            x86_64-darwin = "sha256-8mjMxEr7WF/0UjXhTywa2+dM7A0G/M39wSvmDGz7cPA=";
+            x86_64-linux = "sha256-RV4VGFoHH7S/fqRdk5asKy6Lshqv6ez/+3PAGQMj53w=";
+            aarch64-linux = "sha256-8aMzXuoEDmMxp7vSgOVLFaA6hO3TefjS7Q9OTpNls08=";
           };
         };
         usagePinned =
