@@ -431,7 +431,7 @@ fn swiping_native_keys_reveals_more_without_activating_escape_or_typing() {
         rt.touch(103, phase, x + dx, y, at);
         rt.frame(1.0 / 60.0);
     }
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(element(&rt, "phone-key-Escape").scrolled[0] > before + 8.0);
     assert!(rt.state.settings_open, "a swipe must not dismiss Settings");
     assert!(rt.state.settings_search_focused());

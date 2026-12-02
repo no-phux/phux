@@ -47,16 +47,13 @@ fn question_textboxes_keep_their_drags_in_the_inbox() {
             );
             d.inbox.questions.reconcile();
             d.activities.apply(
-                &phux_client_runtime::control::Event::AgentMetadata {
-                    terminal_id: terminal.clone(),
-                    value: Some(br#"{"name":"Reviewer","state":"blocked"}"#.to_vec()),
-                },
+                &crate::test_support::server::agent_named(terminal.clone(), "Reviewer", "blocked"),
                 &[],
             );
             d.toggle_inbox();
             tx.instant();
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         let owner = rt
             .state
             .inbox
@@ -70,7 +67,7 @@ fn question_textboxes_keep_their_drags_in_the_inbox() {
         host(&mut rt, 7, Moved, [from[0], from[1] + 40.0], 1.1);
         assert_eq!(shift(&rt), [0.0; 2], "{kind}: editing moved the sheet");
         host(&mut rt, 7, Ended, [from[0], from[1] + 300.0], 1.3);
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(rt.state.inbox.open, "{kind}: editing dismissed the Inbox");
         assert!(
             rt.state
@@ -90,16 +87,16 @@ fn a_secondary_finger_cannot_activate_a_row_while_a_page_is_swiped() {
     page(&mut rt, Page::Sessions);
     host(&mut rt, 7, Started, [300.0, 500.0], 1.0);
     host(&mut rt, 7, Moved, [260.0, 500.0], 1.1);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(shift(&rt), [-40.0, 0.0]);
     let row = centre(&rt, "phone-session-pane-@3");
     host(&mut rt, 8, Started, row, 1.12);
     host(&mut rt, 8, Ended, row, 1.16);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
     assert_eq!(shift(&rt), [-40.0, 0.0]);
     host(&mut rt, 7, Cancelled, [260.0, 500.0], 1.2);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     no_terminal_input(&client);
 }
 
@@ -112,11 +109,11 @@ fn a_primary_editor_touch_does_not_let_another_finger_swipe_its_page() {
     host(&mut rt, 8, Started, [300.0, 500.0], 1.01);
     host(&mut rt, 8, Moved, [100.0, 500.0], 1.1);
     host(&mut rt, 8, Ended, [100.0, 500.0], 1.2);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
     assert_eq!(shift(&rt), [0.0; 2]);
     host(&mut rt, 7, Ended, field, 1.3);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     no_terminal_input(&client);
 }
 
@@ -146,7 +143,7 @@ fn interruption_retires_pending_and_claimed_dismissals_before_a_new_finger() {
             assert_eq!(shift(&rt), [0.0; 2]);
             host(&mut rt, 8, Moved, [100.0, 500.0], 2.1);
             host(&mut rt, 8, Ended, [100.0, 500.0], 2.6);
-            settle(&mut rt);
+            settle_ticks(&mut rt);
             assert_eq!(rt.state.phone_page(), None);
             no_terminal_input(&client);
         }
@@ -164,10 +161,10 @@ fn a_replaced_modal_does_not_inherit_an_old_dismissal() {
         d.toggle_inbox();
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     host(&mut rt, 7, Moved, [100.0, 500.0], 1.2);
     host(&mut rt, 7, Ended, [100.0, 500.0], 1.6);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.state.inbox.open);
     assert_eq!(shift(&rt), [0.0; 2], "the replacement sheet is at rest");
     no_terminal_input(&client);
@@ -202,7 +199,7 @@ fn a_settings_theme_excursion_keeps_its_navigation_parent() {
 fn an_interrupted_editor_or_terminal_does_not_hold_the_next_primary_touch() {
     for editor in [false, true] {
         let (client, mut rt) = detailed();
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         if editor {
             page(&mut rt, Page::Sessions);
         }
@@ -221,7 +218,7 @@ fn an_interrupted_editor_or_terminal_does_not_hold_the_next_primary_touch() {
         host(&mut rt, 8, Started, [300.0, 500.0], 2.0);
         host(&mut rt, 8, Moved, [100.0, 500.0], 2.1);
         host(&mut rt, 8, Ended, [100.0, 500.0], 2.6);
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert_eq!(
             rt.state.phone_page(),
             None,
@@ -246,7 +243,7 @@ fn a_reopened_inbox_or_palette_is_a_new_modal_visit() {
             open(d);
             tx.instant();
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         host(&mut rt, 7, Started, [200.0, 180.0], 1.0);
         host(&mut rt, 7, Moved, [200.0, 220.0], 1.1);
         assert_eq!(
@@ -262,10 +259,10 @@ fn a_reopened_inbox_or_palette_is_a_new_modal_visit() {
             open(d);
             tx.instant();
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         host(&mut rt, 7, Moved, [200.0, 500.0], 1.2);
         host(&mut rt, 7, Ended, [200.0, 500.0], 1.6);
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert_eq!(rt.state.swipe_away(), Some(away));
         assert_eq!(shift(&rt), [0.0; 2]);
         no_terminal_input(&client);
@@ -282,7 +279,7 @@ fn a_new_settings_level_cannot_inherit_the_previous_levels_back_swipe() {
         d.settings_category(Category::Appearance);
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     host(&mut rt, 7, Started, [10.0, 400.0], 1.0);
     host(&mut rt, 7, Moved, [50.0, 400.0], 1.1);
     assert_eq!(shift(&rt), [40.0, 0.0]);
@@ -290,10 +287,10 @@ fn a_new_settings_level_cannot_inherit_the_previous_levels_back_swipe() {
         d.settings_category(Category::Terminal);
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     host(&mut rt, 7, Moved, [210.0, 400.0], 1.2);
     host(&mut rt, 7, Ended, [210.0, 400.0], 1.6);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.settings_ui.category, Some(Category::Terminal));
     assert_eq!(shift(&rt), [0.0; 2]);
     no_terminal_input(&client);
@@ -310,7 +307,7 @@ fn a_settings_scene_excursion_retires_the_old_visits_back_swipe() {
             d.settings_category(crate::desk::settings::Category::Appearance);
             tx.instant();
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         host(&mut rt, 7, Started, [10.0, 400.0], 1.0);
         host(&mut rt, 7, Moved, [50.0, 400.0], 1.1);
         assert_eq!(shift(&rt), [40.0, 0.0]);
@@ -319,10 +316,10 @@ fn a_settings_scene_excursion_retires_the_old_visits_back_swipe() {
             d.toggle_settings();
             tx.instant();
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         host(&mut rt, 7, Moved, [210.0, 400.0], 1.2);
         host(&mut rt, 7, Ended, [210.0, 400.0], 1.6);
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(rt.state.settings_open);
         assert_eq!(
             rt.state.settings_ui.category,

@@ -6,17 +6,12 @@ rune-check: worktree-claim
     bash clients/rune/scripts/check.sh
 
 [group('rune')]
-[doc('Paint every snapshot gallery into DIR: chrome, settings, onboarding, phone navigation, resources')]
-rune-gallery DIR: worktree-claim
+[doc('Paint every review frame into DIR/<family>/, or only tests matching FILTER')]
+rune-snap DIR FILTER="visual_review_frames": worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
     dir="$(mkdir -p "{{DIR}}" && cd "{{DIR}}" && pwd)"
-    mkdir -p "$dir/gallery" "$dir/settings" "$dir/onboarding" "$dir/navigation"
-    cd clients/rune
-    RUNE_GALLERY_SNAP="$dir/gallery" RUNE_SETTINGS_SNAP="$dir/settings" \
-        RUNE_ONBOARDING_SNAP="$dir/onboarding" RUNE_NAVIGATION_SNAP="$dir/navigation" \
-        RUNE_RESOURCE_SNAP="$dir/resource.png" \
-        cargo test --locked --all-features -- gallery settings_native_render_frames every_step_renders_its_parts navigation resource
+    bash clients/rune/scripts/snap.sh "$dir" "{{FILTER}}"
 
 [group('rune')]
 [doc('Film the themes demo headless into clients/rune/demo/themes.mp4 (needs ffmpeg)')]

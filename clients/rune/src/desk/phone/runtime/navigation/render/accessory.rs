@@ -5,7 +5,7 @@ mod behavior;
 
 #[test]
 fn phone_accessory_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, native, scale) in [
         ((393, 852), false, 1),
         ((320, 568), false, 1),
@@ -27,7 +27,7 @@ fn phone_accessory_visual_review_frames() {
                         editing_fixture(size, native, scale, theme, category, field);
                     rt.key(crate::keys::plain(Key::Text(query.into())));
                     settle_for_snapshot(&mut rt);
-                    let mut renderer = app_renderer(&gpu);
+                    let mut renderer = app_renderer(gpu);
                     let name = format!(
                         "accessory-{flow}-{text_size}-{appearance}-native-{native}-{}x{}-{scale}x",
                         size.0, size.1,
@@ -82,11 +82,11 @@ fn editing_fixture(
 
 #[test]
 fn phone_accessory_resize_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for size in [(320, 340), (393, 480)] {
         for (appearance, theme) in [("dark", None), ("light", crate::theme::find("phux-light"))] {
             for settings in [false, true] {
-                resize_frames(&gpu, size, appearance, theme, settings);
+                resize_frames(gpu, size, appearance, theme, settings);
             }
         }
     }
@@ -156,9 +156,9 @@ fn save_resize_frame(
     let size = (size.0 * 2, size.1 * 2);
     let pixels = renderer.as_app(rt, size);
     touch_targets(&rt.accessibility_json(), name);
-    if let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") {
-        let path = std::path::PathBuf::from(directory).join(format!("{name}-{stage}.png"));
-        crate::test_support::visual::write(&path, rt, size, &pixels, name);
+    if let Some(directory) = crate::test_support::snap::dir("navigation") {
+        let path = directory.join(format!("{name}-{stage}.png"));
+        crate::test_support::snap::write(&path, rt, size, &pixels, name);
         std::fs::write(
             path.with_extension("motion.json"),
             serde_json::to_vec_pretty(&serde_json::json!({

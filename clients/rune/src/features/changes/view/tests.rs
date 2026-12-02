@@ -1,6 +1,6 @@
 //! The changes sheet painted over a real window: file rows on the tokens,
-//! the diff on the `diff.*` roles. `RUNE_GALLERY_SNAP=DIR` writes
-//! `DIR/overlay-changes-LOOK.png`.
+//! the diff on the `diff.*` roles. Each frame is
+//! `gallery/overlay-changes-LOOK` (`test_support::snap`).
 
 use phux_protocol::checkout::{CheckoutArea, CheckoutDiff, CheckoutEntry, CheckoutStatus};
 use rune::{Env, Runtime};
@@ -9,10 +9,9 @@ use super::super::presentation;
 use crate::desk::Desk;
 use crate::ui::element;
 
-const SIZE: (f32, f32) = (1280.0, 800.0);
 const RENAMED_FROM: &str = "clients/rune/src/ui/legacy/overlay_cases.rs";
 const RENAMED_TO: &str = "clients/rune/src/ui/overlay/tests.rs";
-use crate::test_support::SCALE;
+use crate::test_support::{GALLERY, SCALE};
 
 fn entry(path: &str, code: &str, area: CheckoutArea) -> CheckoutEntry {
     CheckoutEntry {
@@ -39,7 +38,7 @@ fn sheet(dark: bool) -> Runtime<Desk> {
     let mut rt = crate::test_support::runtime(
         crate::test_support::window(),
         crate::ui::view,
-        SIZE,
+        GALLERY,
         Env::new(dark, SCALE),
     );
     rt.on_key = Some(Desk::key);
@@ -80,9 +79,10 @@ fn sheet(dark: bool) -> Runtime<Desk> {
     rt
 }
 
+/// The changes sheet paints its rows and diff on tokens.
 #[test]
-fn the_changes_sheet_paints_its_rows_and_diff_on_tokens() {
-    let gpu = rune::render::Gpu::headless();
+fn changes_sheet_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for (tag, dark) in [("dark", true), ("light", false)] {
         let mut rt = sheet(dark);
         for key in [
@@ -103,24 +103,24 @@ fn the_changes_sheet_paints_its_rows_and_diff_on_tokens() {
         );
         assert_eq!(element(&rt, "changes-refresh").role, "button");
         rt.set_srgb_blend(true);
-        let (w, h) = ((SIZE.0 * SCALE) as u32, (SIZE.1 * SCALE) as u32);
-        let pixels = crate::ui::offscreen_as_app(&gpu, &mut rt, (w, h));
+        let (w, h) = ((GALLERY.0 * SCALE) as u32, (GALLERY.1 * SCALE) as u32);
+        let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, (w, h));
         assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
-        if let Some(dir) = std::env::var_os("RUNE_GALLERY_SNAP") {
-            let dir = std::path::Path::new(&dir);
-            std::fs::create_dir_all(dir).unwrap();
-            let path = dir.join(format!("overlay-changes-{tag}.png"));
-            rune::render::write_png(&path, w, h, &pixels).unwrap();
-        }
+        crate::test_support::snap::png(
+            "gallery",
+            &format!("overlay-changes-{tag}"),
+            (w, h),
+            &pixels,
+        );
     }
 }
 
 #[test]
 fn changes_visual_review_frames() {
-    let Some(out) = std::env::var_os("RUNE_NAVIGATION_SNAP") else {
+    if crate::test_support::snap::dir("navigation").is_none() {
         return;
-    };
-    let gpu = rune::render::Gpu::headless();
+    }
+    let gpu = crate::test_support::gpu();
     for (width, height) in [(1100_u16, 720_u16), (640, 360)] {
         for (dark, theme) in [(true, "dark"), (false, "light")] {
             for mode in ["normal", "forced"] {
@@ -131,17 +131,11 @@ fn changes_visual_review_frames() {
                 if mode == "forced" {
                     rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
                 }
-                crate::test_support::server::settle(&mut rt);
+                crate::test_support::drive::settle(&mut rt);
                 let size = (u32::from(width) * 2, u32::from(height) * 2);
-                let pixels = crate::ui::offscreen_as_app(&gpu, &mut rt, size);
+                let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, size);
                 let name = format!("workspace-changes-{theme}-{mode}-{width}x{height}-2x");
-                crate::test_support::visual::write(
-                    &std::path::Path::new(&out).join(format!("{name}.png")),
-                    &rt,
-                    size,
-                    &pixels,
-                    &name,
-                );
+                crate::test_support::snap::frame("navigation", &name, &rt, size, &pixels, &name);
             }
         }
     }

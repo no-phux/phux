@@ -1,18 +1,17 @@
 //! Every playground view over a populated fleet, painted through Rune's
 //! real renderer in both house modes and increased contrast, with an agent
-//! that needs you picked so the whole HUD shows. `RUNE_PLAYGROUND_SNAP=DIR`
-//! writes each as `DIR/NAME.png`; without it the frames are still built and
-//! painted, so a view that stops drawing fails here.
+//! that needs you picked so the whole HUD shows. Each frame is in
+//! the `playground` family (`test_support::snap`).
 
 use rune::{Env, Runtime};
 
 use crate::desk::Desk;
 use crate::desk::surfaces::Playground;
-use crate::test_support::server::{self, agent, pane, session, settle};
+use crate::test_support::drive::settle;
+use crate::test_support::server::{self, agent, pane, session};
 
 /// Pixels per point: a Retina window.
-const SCALE: f32 = 2.0;
-const SIZE: (f32, f32) = (1280.0, 800.0);
+use crate::test_support::{GALLERY, SCALE};
 
 /// A window on a server with agents in every state, `open` showing.
 fn window(dark: bool, open: fn(&mut Desk)) -> Runtime<Desk> {
@@ -29,7 +28,8 @@ fn window(dark: bool, open: fn(&mut Desk)) -> Runtime<Desk> {
     ];
     let mut topology = crate::desk::topology(vec![phux, site], panes);
     server::terminal_resources(&mut topology);
-    let mut rt = crate::test_support::runtime(desk, crate::ui::view, SIZE, Env::new(dark, SCALE));
+    let mut rt =
+        crate::test_support::runtime(desk, crate::ui::view, GALLERY, Env::new(dark, SCALE));
     rt.on_key = Some(Desk::key);
     rt.frame(0.0);
     rt.update(move |d, _| {
@@ -49,16 +49,17 @@ fn window(dark: bool, open: fn(&mut Desk)) -> Runtime<Desk> {
 }
 
 fn paint(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, name: &str) {
-    server::paint(gpu, rt, SIZE, SCALE, "RUNE_PLAYGROUND_SNAP", name);
+    server::paint(gpu, rt, GALLERY, SCALE, "playground", name);
 }
 
 fn has(rt: &Runtime<Desk>, key: &str) -> bool {
     rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
 }
 
+/// Every playground paints its hud.
 #[test]
-fn every_playground_paints_its_hud() {
-    let gpu = rune::render::Gpu::headless();
+fn playground_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for scene in Playground::ALL {
         let key = scene.key;
         for (dark, more, tag) in [
@@ -79,7 +80,7 @@ fn every_playground_paints_its_hud() {
                 .unwrap_or_else(|| panic!("{key}: one agent needs you"));
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
-            paint(&gpu, &mut rt, &format!("{key}-{tag}"));
+            paint(gpu, &mut rt, &format!("{key}-{tag}"));
             if scene.playground == Playground::Galaxy {
                 assert!(rt.state.galaxy.picked.is_some(), "{key}: picked an agent");
             } else {

@@ -3,12 +3,13 @@
 
 use super::*;
 
+/// Pair a phone shows a code devices and the explicit choice.
 #[test]
-fn pair_a_phone_shows_a_code_devices_and_the_explicit_choice() {
-    let gpu = rune::render::Gpu::headless();
+fn settings_pair_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for (size, name) in [((1100, 720), "pair"), ((640, 360), "pair-min")] {
         let mut rt = runtime((size.0 as f32, size.1 as f32), false);
-        let mut camera = Camera::new(&gpu, size, name);
+        let mut camera = Camera::new(gpu, size, name);
         rt.update(|d, tx| {
             tx.instant();
             d.connection.resources.images = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));

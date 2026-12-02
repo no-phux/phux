@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn phone_connections_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, native, scale) in [
         ((393, 852), false, 1),
         ((320, 568), false, 1),
@@ -28,7 +28,7 @@ fn phone_connections_visual_review_frames() {
                     d.open_phone_sessions();
                 });
                 settle_for_snapshot(&mut rt);
-                let mut renderer = app_renderer(&gpu);
+                let mut renderer = app_renderer(gpu);
                 let name = format!("connections-{case}-{appearance}-{scale}x-native-{native}");
                 renderer.paint(&mut rt, (size.0 * scale, size.1 * scale), &name);
                 rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
@@ -57,7 +57,7 @@ fn phone_connections_visual_review_frames() {
 
 #[test]
 fn phone_connections_keyboard_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for size in [(320, 340), (393, 480)] {
         for (appearance, theme) in [("dark", None), ("light", crate::theme::find("phux-light"))] {
             let (_, mut rt) = detailed_at(size, 2.0);
@@ -72,7 +72,7 @@ fn phone_connections_keyboard_visual_review_frames() {
             tap(&mut rt, "phone-session-query", 0.1);
             rt.key(crate::keys::plain(Key::Text("review".into())));
             settle_for_snapshot(&mut rt);
-            let mut renderer = app_renderer(&gpu);
+            let mut renderer = app_renderer(gpu);
             let name = format!("connections-keyboard-{appearance}");
             renderer.paint(&mut rt, (size.0 * 2, size.1 * 2), &format!("{name}-top"));
             rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));

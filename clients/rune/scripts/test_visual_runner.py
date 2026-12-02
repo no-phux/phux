@@ -23,11 +23,11 @@ class VisualRunner(unittest.TestCase):
                 self.assertEqual(result.returncode, 2)
         self.assertFalse((self.root / "logs").exists())
 
-    def test_runner_uses_serial_release_tests_sanitizes_env_and_packages(self):
+    def test_runner_uses_one_serial_snap_run_sanitizes_env_and_packages(self):
         repo = self.root / "repo"
         scripts = repo / "clients/rune/scripts"
         scripts.mkdir(parents=True)
-        for name in ("visual-review.sh", "visual_review.py", "visual_motion.py",
+        for name in ("visual-review.sh", "snap.sh", "visual_review.py", "visual_motion.py",
                      "visual_navigation.py", "visual_palette.py", "visual_states.py", "visual_themes.py", "visual_acp.py",
                      "visual_machines.py"):
             shutil.copyfile(Path(__file__).with_name(name), scripts / name)
@@ -61,7 +61,9 @@ class VisualRunner(unittest.TestCase):
         self.assertEqual(len(manifest["cases"]), 3697)
         self.assertEqual(manifest["currentRunePin"], "test-pin")
         self.assertFalse(manifest["dirty"])
-        self.assertEqual(len(list((out / "logs").glob("*.log"))), 39)
+        self.assertEqual(sorted(path.name for path in (out / "logs").glob("*.log")),
+                         ["manifest.log", "snap.log"])
+        self.assertNotIn("gallery", {case["family"] for case in manifest["cases"]})
         self.assertEqual(seed.read_bytes(), seed_bytes)
         self.assertEqual({path.relative_to(private_seed).as_posix(): path.read_bytes()
                           for path in private_seed.rglob("*") if path.is_file()},

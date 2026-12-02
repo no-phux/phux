@@ -177,7 +177,7 @@ fn sustained_unique_png_wire_bursts_render_first_and_subsequent_complete_frames(
             }
         }
     });
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
     let mut rendered = Vec::new();
     let mut markers = Vec::new();
@@ -191,7 +191,7 @@ fn sustained_unique_png_wire_bursts_render_first_and_subsequent_complete_frames(
         if let Some(image) = ready(&rt)
             && rendered.last() != Some(&image)
         {
-            let pixels = render(&mut rt, &gpu, &mut renderer);
+            let pixels = render(&mut rt, gpu, &mut renderer);
             markers.push(marker(&pixels));
             for channel in [0, 2] {
                 assert!(

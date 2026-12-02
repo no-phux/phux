@@ -1,11 +1,13 @@
 //! The delegated ACP panel uses real Inbox layout and touch dispatch.
 use std::sync::Arc;
 
-use phux_client_runtime::{Client, control::Event};
+use phux_client_runtime::Client;
 use phux_protocol::native_agent::{NativeCapabilities, NativeQuestionItem, NativeView};
 use rune::{Runtime, TouchPhase};
 
 use super::*;
+use crate::test_support::assert_no_input;
+use crate::test_support::drive::{press, reveal, settle_animations};
 
 mod a11y;
 mod ask_flow;
@@ -79,10 +81,7 @@ fn fixture(size: (f32, f32), kind: &str) -> (Arc<Client>, Runtime<Desk>) {
         d.connection.topology = client.with_control(|c| c.topology().cloned());
         let terminal = d.connection.shown.as_ref().unwrap().resource.clone();
         d.activities.apply(
-            &Event::AgentMetadata {
-                terminal_id: terminal.clone(),
-                value: Some(br#"{"name":"ACP reviewer","state":"blocked"}"#.to_vec()),
-            },
+            &crate::test_support::server::agent_named(terminal.clone(), "ACP reviewer", "blocked"),
             &[],
         );
         let question = question(kind);
@@ -94,15 +93,9 @@ fn fixture(size: (f32, f32), kind: &str) -> (Arc<Client>, Runtime<Desk>) {
         d.toggle_inbox();
         d.inbox.reply.focused = false;
     });
-    settle(&mut rt);
+    settle_animations(&mut rt);
     let _ = client.take_outbound();
     (client, rt)
-}
-
-fn settle(rt: &mut Runtime<Desk>) {
-    rt.settle_all();
-    rt.frame(1.0);
-    rt.frame(1.0);
 }
 
 fn owner(d: &Desk) -> &Owner {
@@ -120,44 +113,7 @@ fn key(rt: &Runtime<Desk>, part: Widget<'_>) -> String {
 
 fn touch_part(rt: &mut Runtime<Desk>, part: Widget<'_>, finish: TouchPhase) {
     let key = key(rt, part);
-    touch(rt, &key, finish);
-}
-
-fn reveal(rt: &mut Runtime<Desk>, key: &str) {
-    rt.update(|_, tx| tx.scroll_into_view(key));
-    settle(rt);
-    let element = crate::ui::element(rt, key);
-    let [x, y, w, h] = element.visible;
-    assert!(w >= 44.0 && h >= 44.0, "{key}: {:?}", element.visible);
-    assert!(x >= 0.0 && x + w <= rt.viewport.0 + 0.5, "{key} width");
-    assert!(y >= 0.0 && y + h <= rt.viewport.1 + 0.5, "{key} height");
-}
-
-fn touch(rt: &mut Runtime<Desk>, key: &str, finish: TouchPhase) {
-    reveal(rt, key);
-    let (x, y) = rt.find(key).unwrap();
-    rt.touch(1, TouchPhase::Started, x, y, 0.1);
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
-    rt.touch(1, finish, x, y, 0.15);
-    settle(rt);
-}
-
-fn no_input(client: &Client) {
-    use phux_protocol::wire::frame::{Command, FrameKind};
-    for bytes in client.take_outbound() {
-        let frame = FrameKind::decode(&bytes).unwrap().0;
-        match frame {
-            FrameKind::InputKey { .. }
-            | FrameKind::InputPaste { .. }
-            | FrameKind::SetMetadata { .. }
-            | FrameKind::Command {
-                command: Command::ApplyInput { .. } | Command::NativeAgent { .. },
-                ..
-            } => panic!("unintended input: {frame:?}"),
-            _ => {}
-        }
-    }
+    press(rt, &key, finish);
 }
 
 #[test]
@@ -174,7 +130,7 @@ fn phone_acp_controls_wrap_and_scroll_to_full_touch_targets() {
                 .collect();
             assert!(keys.len() >= 2, "{kind} exposes its controls");
             for key in keys {
-                touch(&mut rt, &key, TouchPhase::Cancelled);
+                press(&mut rt, &key, TouchPhase::Cancelled);
             }
             // Terminal draw-text remains in the tree behind the modal. Its
             // unwrapped grid rows aren't ACP controls or phone sheet content.
@@ -194,8 +150,8 @@ fn phone_acp_controls_wrap_and_scroll_to_full_touch_targets() {
             assert!(rt.state.inbox.questions.error.is_empty());
             assert!(rt.state.inbox.questions.pending.is_empty());
             rt.ime(rune::Ime::Commit("never type behind the modal".into()));
-            settle(&mut rt);
-            no_input(&client);
+            settle_animations(&mut rt);
+            assert_no_input(&client);
         }
     }
 }
@@ -209,23 +165,23 @@ fn phone_acp_finished_touch_selects_explicitly_and_centers_the_input_caret() {
     let selected = draft(&rt.state);
     assert_eq!(selected.choices["false"], ["two"]);
     assert_eq!(selected.choices["true"], ["one", "two"]);
-    no_input(&client);
+    assert_no_input(&client);
     let (client, mut rt) = fixture((320.0, 280.0), "input");
     let key = key(&rt, Widget::Field("text"));
-    touch(&mut rt, &key, TouchPhase::Ended);
+    press(&mut rt, &key, TouchPhase::Ended);
     rt.ime(rune::Ime::Commit("reviewed".into()));
-    settle(&mut rt);
+    settle_animations(&mut rt);
     let field = crate::ui::element(&rt, &key);
     let [_, y, _, h] = field.rect;
     let [_, cy, _, ch] = field.caret.expect("touch focuses the native ACP field");
     assert!((cy + ch / 2.0 - y - h / 2.0).abs() <= 1.0);
     assert_eq!(draft(&rt.state).text("text"), "reviewed");
-    no_input(&client);
+    assert_no_input(&client);
 }
 
 #[test]
 fn phone_acp_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for kind in ["select", "ask", "form", "input"] {
         for size in [(393, 852), (320, 568), (320, 280)] {
             for light in [false, true] {
@@ -238,7 +194,7 @@ fn phone_acp_visual_review_frames() {
                         "catppuccin-mocha"
                     });
                 });
-                settle(&mut rt);
+                settle_animations(&mut rt);
                 assert_eq!(rt.state.inbox_items().len(), 1);
                 assert_eq!(draft(&rt.state).question.kind, kind);
                 assert!(
@@ -261,25 +217,18 @@ fn phone_acp_visual_review_frames() {
                     };
                     let control = key(&rt, control);
                     rt.update(|_, tx| tx.scroll_into_view(control));
-                    settle(&mut rt);
+                    settle_animations(&mut rt);
                 }
                 // A renderer owns its runtime's glyph atlas; never reuse it for
                 // a fresh TextSystem, including the baseline's smaller fonts.
                 let mut renderer =
                     rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
-                let rgba = crate::ui::offscreen(&gpu, &mut renderer, &mut rt, size);
+                let rgba = crate::ui::offscreen(gpu, &mut renderer, &mut rt, size);
                 assert_eq!(rgba.len(), (size.0 * size.1 * 4) as usize);
-                if let Some(directory) = std::env::var_os("RUNE_INBOX_SNAP") {
-                    let theme = if light { "light" } else { "dark" };
-                    let name = format!("phone-acp-{kind}-{theme}-{}x{}-1x.png", size.0, size.1);
-                    crate::test_support::visual::write(
-                        &std::path::PathBuf::from(directory).join(name),
-                        &rt,
-                        size,
-                        &rgba,
-                        &format!("acp-{kind}"),
-                    );
-                }
+                let theme = if light { "light" } else { "dark" };
+                let name = format!("phone-acp-{kind}-{theme}-{}x{}-1x", size.0, size.1);
+                let scenario = format!("acp-{kind}");
+                crate::test_support::snap::frame("inbox", &name, &rt, size, &rgba, &scenario);
             }
         }
     }

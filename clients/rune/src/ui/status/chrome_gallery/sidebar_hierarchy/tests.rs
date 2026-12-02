@@ -102,7 +102,7 @@ fn a_single_session_keeps_separate_session_and_resource_drag_ownership() {
     ] {
         let mut rt = window((1100, 720), true, "normal");
         state(&mut rt, "single");
-        server::settle(&mut rt);
+        crate::test_support::drive::settle(&mut rt);
         let layout = rt.state.connection.layout.clone();
         let client = rt.state.connection.client.as_ref().unwrap().clone();
         let _ = client.take_outbound();
@@ -148,7 +148,7 @@ fn a_flat_single_keeps_close_confirmation_without_selecting_or_dragging() {
         .find(&crate::ui::element_keys::sidebar_row(&ResourceId::local(1)))
         .unwrap();
     rt.pointer_move(x, y);
-    server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     press(&mut rt, &crate::ui::element_keys::session_close(key));
     assert_eq!(
         rt.state.pending,
@@ -165,7 +165,7 @@ fn real_split_members_are_inline_and_attention_is_not_hidden_by_the_lead() {
     for dark in [true, false] {
         let mut rt = window((1100, 720), dark, "normal");
         state(&mut rt, "split");
-        server::settle(&mut rt);
+        crate::test_support::drive::settle(&mut rt);
         let t = crate::ui::tokens_for(dark, None);
         let expected = t.roles.text.dim.paint();
         for id in 1..=3 {
@@ -233,12 +233,12 @@ fn crowded_split_targets_wrap_before_squeezing_and_keep_trailing_context() {
                 d.connection.topology.as_mut().unwrap().panes[0].cwd =
                     Some(format!("/workspace/{PLACE}"));
             });
-            server::settle(&mut rt);
+            crate::test_support::drive::settle(&mut rt);
             // A small window with large text puts the row below the fold.
             rt.update(|_, tx| {
                 tx.scroll_into_view(crate::ui::element_keys::sidebar_row(&ResourceId::local(1)))
             });
-            server::settle(&mut rt);
+            crate::test_support::drive::settle(&mut rt);
             let row = crate::ui::element(
                 &rt,
                 &crate::ui::element_keys::sidebar_row(&ResourceId::local(1)),
@@ -386,7 +386,7 @@ fn machine_header_keeps_native_clearance_and_room_for_every_action() {
                     br#"{"state":"on","working":2,"mode":"while-agents-work"}"#,
                 ));
             });
-            server::settle(&mut rt);
+            crate::test_support::drive::settle(&mut rt);
             let top = if rt.state.sidebar_docked() {
                 let band = crate::ui::element(&rt, "sidebar-native-titlebar").rect;
                 band[1] + band[3]
@@ -434,7 +434,7 @@ fn long_current_machine_names_do_not_cover_header_actions() {
                     br#"{"state":"on","working":2,"mode":"while-agents-work"}"#,
                 ));
             });
-            server::settle(&mut rt);
+            crate::test_support::drive::settle(&mut rt);
             let machine = crate::ui::element(&rt, "machine-switch");
             let name = crate::ui::element(&rt, "machine-switch-name");
             assert_eq!(machine.label, Some(format!("Machine: {host}")));

@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn phone_session_search_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, native) in [
         ((320, 568), false),
         ((393, 852), false),
@@ -18,7 +18,7 @@ fn phone_session_search_visual_review_frames() {
         ] {
             for (appearance, theme) in [("dark", None), ("light", crate::theme::find("phux-light"))]
             {
-                search_frames(&gpu, size, native, text, category, appearance, theme);
+                search_frames(gpu, size, native, text, category, appearance, theme);
             }
         }
     }

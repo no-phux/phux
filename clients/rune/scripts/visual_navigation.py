@@ -245,8 +245,8 @@ def navigation_exporter(stem):
         ("composer-", "phone_composer_visual_review_frames"),
         ("header-", "phone_header_visual_review_frames"),
         ("states-", "phone_states_visual_review_frames"),
-        ("retina-", "retina_navigation_renders_in_native_safe_area_and_desktop_phone_viewports"),
+        ("retina-", "retina_navigation_visual_review_frames"),
     ):
         if stem.startswith(prefix):
             return exporter
-    return "session_browser_renders_realistic_dark_light_and_search_states"
+    return "session_browser_visual_review_frames"

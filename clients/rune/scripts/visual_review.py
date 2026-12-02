@@ -266,14 +266,14 @@ def exporter_for(family, stem):
         if stem.startswith("theme-"):
             return "settings_theme_visual_review_frames"
         if "-appearance-" in stem:
-            return "mobile_appearance_and_real_theme_palette_render_accept_and_cancel"
-        return "settings_native_render_frames"
+            return "settings_appearance_visual_review_frames"
+        return "settings_native_visual_review_frames"
     if family == "navigation":
         return navigation_exporter(stem)
     return {
         "inbox": inbox_exporter_for(stem),
         "palette": PALETTE_EXPORTER,
-        "resources": "native_png_headless_renderer_smoke",
+        "resources": "native_resources_visual_review_frames",
     }[family]
 
 
@@ -330,7 +330,8 @@ def validate_required_geometry(case, expected):
 
 def collect_cases(root):
     inventory = required_inventory()
-    paths = sorted(root.rglob("*.png"))
+    # snap.sh paints every family; only these are packaged for review.
+    paths = sorted(path for family in FAMILIES for path in (root / family).rglob("*.png"))
     missing = set(inventory) - {path.relative_to(root).as_posix() for path in paths}
     require(not missing, f"missing required cases: {', '.join(sorted(missing))}")
     cases = [case_record(root, path) for path in paths]

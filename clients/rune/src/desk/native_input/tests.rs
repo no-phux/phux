@@ -11,6 +11,8 @@ fn native(d: &mut Desk) {
     d.native = Some(crate::mobile::Platform::test());
 }
 
+/// [`crate::test_support::drive::tap`] on a drawn accessory key, which must
+/// be on the phone's screen.
 fn tap(rt: &mut Runtime<Desk>, key: &str, at: f64) {
     let (x, y) = rt.find(key).unwrap_or_else(|| {
         panic!(
@@ -26,10 +28,7 @@ fn tap(rt: &mut Runtime<Desk>, key: &str, at: f64) {
         (0.0..393.0).contains(&x) && (0.0..852.0).contains(&y),
         "off-screen accessory {key}: {x},{y}"
     );
-    rt.touch(12, rune::TouchPhase::Started, x, y, at);
-    rt.frame(0.0);
-    rt.touch(12, rune::TouchPhase::Ended, x, y, at + 0.05);
-    rt.frame(0.0);
+    crate::test_support::drive::tap(rt, key, at);
 }
 
 #[test]

@@ -189,7 +189,7 @@ pub fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
     let mut rt = crate::test_support::app(desk, (393.0, 852.0), 2.0);
     rt.on_key = Some(Desk::key);
     poll(&mut rt);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     outbound(&client);
     (client, rt)
 }
@@ -201,11 +201,7 @@ pub fn poll(rt: &mut Runtime<Desk>) {
     rt.frame(1.0 / 60.0);
 }
 
-pub fn settle(rt: &mut Runtime<Desk>) {
-    for _ in 0..90 {
-        rt.frame(1.0 / 60.0);
-    }
-}
+pub use crate::test_support::drive::settle_springs;
 
 pub fn focus(rt: &Runtime<Desk>) -> ResourceId {
     rt.state.connection.shown.as_ref().unwrap().resource.clone()
@@ -216,14 +212,10 @@ pub use crate::ui::element as geometry;
 /// Lower the keyboard so the tab strip shows: typing tucks it away.
 pub fn show_tabs(rt: &mut Runtime<Desk>) {
     rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
-    settle(rt);
+    settle_springs(rt);
 }
 
-pub fn tap(rt: &mut Runtime<Desk>, key: &str) {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
-    touch(rt, rune::TouchPhase::Started, x, y);
-    touch(rt, rune::TouchPhase::Ended, x, y);
-}
+pub use crate::test_support::drive::tap;
 
 pub fn touch(rt: &mut Runtime<Desk>, phase: rune::TouchPhase, x: f32, y: f32) {
     rt.touch(1, phase, x, y, 1.0);

@@ -4,17 +4,34 @@
 use std::sync::Arc;
 
 use phux_client_runtime::Client;
+use phux_protocol::wire::frame::FrameKind;
 use rune::{Env, Runtime};
 
 use crate::desk::Desk;
 use crate::launch::Resolved;
 
+pub mod drive;
 pub mod server;
+pub mod snap;
 pub mod terminal;
 pub mod visual;
 
+/// The pixel scale every fixture window paints at.
 pub const SCALE: f32 = 2.0;
+/// The fixture window, in points.
 pub const SIZE: (f32, f32) = (1100.0, 720.0);
+/// The galleries' desktop window, in points: room for the sidebar, a split
+/// and an overlay at once.
+pub const GALLERY: (f32, f32) = (1280.0, 800.0);
+/// The galleries' phone, in points.
+pub const PHONE: (f32, f32) = (393.0, 852.0);
+
+/// The test process's one headless GPU: a device per test, built some
+/// seventy times over, costs more than the frames it paints.
+pub fn gpu() -> &'static rune::render::Gpu {
+    static GPU: std::sync::OnceLock<rune::render::Gpu> = std::sync::OnceLock::new();
+    GPU.get_or_init(rune::render::Gpu::headless)
+}
 
 /// Shape fixtures with the same embedded fonts and family slots as `AppSpec`.
 pub fn runtime<S: 'static>(
@@ -39,9 +56,7 @@ pub fn app(desk: Desk, viewport: (f32, f32), scale: f32) -> Runtime<Desk> {
 
 #[test]
 fn runtime_shapes_with_the_app_families_and_embedded_inter() {
-    let style = crate::ui::Tokens::resolve(&crate::ui::tokens::Inputs::system(false))
-        .ty
-        .body;
+    let style = crate::ui::tokens_for(false, None).ty.body;
     let mut rt = runtime(
         style,
         |style, _| rune::text("Inter").font(*style),
@@ -144,10 +159,8 @@ pub fn notice(desk: &Desk) -> &str {
 
 /// Nothing the window's client queued types into a terminal; drains the queue.
 pub fn no_terminal_input(desk: &Desk) {
-    use phux_protocol::wire::frame::FrameKind;
     let client = desk.connection.client.as_ref().expect("a client");
-    for bytes in client.take_outbound() {
-        let frame = FrameKind::decode(&bytes).unwrap().0;
+    for frame in sent(client) {
         assert!(
             !matches!(
                 frame,
@@ -156,4 +169,49 @@ pub fn no_terminal_input(desk: &Desk) {
             "terminal input leaked: {frame:?}"
         );
     }
+}
+
+/// Assert `client` sent nothing that types, points, focuses, writes
+/// metadata or decides: a gesture that only looks or navigates.
+pub fn assert_no_input(client: &Client) {
+    for frame in sent(client) {
+        assert!(!is_input(&frame), "unintended input: {frame:?}");
+    }
+}
+
+/// [`assert_no_input`], letting the panes report focus and leaving view,
+/// as they do while a sheet covers them and after it closes.
+pub fn assert_no_typing(client: &Client) {
+    for frame in sent(client) {
+        let pane = match &frame {
+            FrameKind::SetMetadata { key, .. } => {
+                key == phux_protocol::wire::frame::RESOURCE_IN_VIEW_KEY
+            }
+            FrameKind::InputFocus { .. } => true,
+            _ => false,
+        };
+        assert!(pane || !is_input(&frame), "unintended input: {frame:?}");
+    }
+}
+
+fn sent(client: &Client) -> Vec<FrameKind> {
+    (client.take_outbound().iter())
+        .map(|bytes| FrameKind::decode(bytes).expect("an outbound frame").0)
+        .collect()
+}
+
+fn is_input(frame: &FrameKind) -> bool {
+    matches!(
+        frame,
+        FrameKind::InputKey { .. }
+            | FrameKind::InputPaste { .. }
+            | FrameKind::InputMouse { .. }
+            | FrameKind::InputFocus { .. }
+            | FrameKind::SetMetadata { .. }
+            | FrameKind::Command {
+                command: phux_protocol::wire::frame::Command::ApplyInput { .. }
+                    | phux_protocol::wire::frame::Command::NativeAgent { .. },
+                ..
+            }
+    )
 }

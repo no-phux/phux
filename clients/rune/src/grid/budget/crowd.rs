@@ -10,7 +10,7 @@ use phux_protocol::caps::ServerCapabilities;
 use rune::Runtime;
 
 use super::{SCALE, SIZE, phase, scroll_line};
-use crate::desk::{Desk, Shown};
+use crate::desk::Desk;
 use crate::test_support::terminal::Replica;
 
 /// This thread's CPU time, in microseconds.
@@ -45,10 +45,7 @@ fn stream(name: &str, terminals: u32, sessions: u32) {
     desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
         replica.terminal.clone(),
     ));
-    desk.connection.shown = Some(Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
+    desk.connection.shown = Some(replica.shown());
     let mut runtime = crate::test_support::app(desk, SIZE, SCALE);
     let mut clock = 0.0;
     // The poll's and the frame's CPU microseconds.

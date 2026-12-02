@@ -34,7 +34,7 @@ fn paint(gpu: &rune::render::Gpu, ch: char, cell: Cell, scale: f32) -> (Piece, V
 
 #[test]
 fn rounded_corners_end_square_on_their_open_edges() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for scale in [1.0_f32, 1.25, 1.5, 2.0, 3.0] {
         // A thin cell, an ordinary one and a large one, in points.
         for (w, h) in [(4.0_f32, 9.0_f32), (7.8, 17.0), (12.0, 26.0)] {
@@ -46,7 +46,7 @@ fn rounded_corners_end_square_on_their_open_edges() {
                 bottom: device(h),
             };
             for (corner, ch) in ['╭', '╮', '╯', '╰'].into_iter().enumerate() {
-                let (piece, alpha, width) = paint(&gpu, ch, cell, scale);
+                let (piece, alpha, width) = paint(gpu, ch, cell, scale);
                 let at = |x: i32, y: i32| alpha[y as usize * width + x as usize];
                 let (left, top, right, bottom) = piece.rect;
                 let line = piece.bend.expect("a bend");

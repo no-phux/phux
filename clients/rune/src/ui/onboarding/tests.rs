@@ -3,12 +3,11 @@
 use rune::accesskit::Action;
 use rune::{Env, Key, Runtime};
 
+use crate::test_support::drive::settle;
+use crate::test_support::{SCALE, SIZE};
+
 use super::*;
 use crate::onboarding::{AgentSkill, KEEP_ALIVE, Permissions};
-
-const SIZE: (f32, f32) = (1100.0, 720.0);
-/// Snapshots render at the Retina scale.
-const SCALE: u8 = 2;
 
 fn skill(agent: &str, state: &str) -> AgentSkill {
     AgentSkill {
@@ -26,12 +25,7 @@ fn window(step: Step) -> Runtime<Desk> {
     desk.connection.resources.images = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
     desk.settings_open = false;
     desk.settings.theme = theme::find("midnight");
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        SIZE,
-        Env::new(true, f32::from(SCALE)),
-    );
+    let mut rt = crate::test_support::app(desk, SIZE, SCALE);
     rt.on_key = Some(Desk::key);
     rt.update(|d, tx| {
         d.open_onboarding();
@@ -53,35 +47,25 @@ fn window(step: Step) -> Runtime<Desk> {
     rt
 }
 
-fn settle(rt: &mut Runtime<Desk>) {
-    for t in [0.0, 0.5, 1.0, 2.0] {
-        rt.frame(t);
-    }
-}
-
 fn has(rt: &Runtime<Desk>, key: &str) -> bool {
     rt.find(key).is_some()
 }
 
-/// `RUNE_ONBOARDING_SNAP=DIR` writes each frame as `DIR/NAME.png`.
+/// Painted, as `onboarding/<name>.png`, only under `RUNE_SNAP_DIR`.
 fn snap(rt: &mut Runtime<Desk>, name: &str) {
-    let Some(dir) = std::env::var_os("RUNE_ONBOARDING_SNAP") else {
+    if crate::test_support::snap::dir("onboarding").is_none() {
         return;
-    };
-    let (w, h) = (
-        (SIZE.0 * f32::from(SCALE)) as u32,
-        (SIZE.1 * f32::from(SCALE)) as u32,
-    );
-    let gpu = rune::render::Gpu::headless();
+    }
+    let (w, h) = ((SIZE.0 * SCALE) as u32, (SIZE.1 * SCALE) as u32);
+    let gpu = crate::test_support::gpu();
     let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
-    let pixels = crate::ui::offscreen(&gpu, &mut renderer, rt, (w, h));
-    let path = std::path::Path::new(&dir).join(format!("{name}.png"));
-    std::fs::create_dir_all(&dir).unwrap();
-    rune::render::write_png(&path, w, h, &pixels).unwrap();
+    let pixels = crate::ui::offscreen(gpu, &mut renderer, rt, (w, h));
+    crate::test_support::snap::png("onboarding", name, (w, h), &pixels);
 }
 
+/// Every step renders its parts.
 #[test]
-fn every_step_renders_its_parts() {
+fn onboarding_steps_visual_review_frames() {
     let mut rt = window(Step::Welcome);
     assert!(has(&rt, "onboarding-continue") && has(&rt, "onboarding-skip"));
     assert!(rt.state.fox_image().is_some(), "the brand fox, not a glyph");
@@ -234,8 +218,9 @@ fn start_using_phux_closes_it() {
     assert!(!has(&rt, "onboarding"));
 }
 
+/// The glass slider steps and clamps.
 #[test]
-fn the_glass_slider_steps_and_clamps() {
+fn onboarding_glass_slider_visual_review_frames() {
     let mut rt = window(Step::Look);
     assert_eq!(
         has(&rt, "look-glass"),
@@ -292,8 +277,9 @@ fn skill_shows_installed_with_no_agent_found() {
     );
 }
 
+/// The machines step offers ssh and tailnet hosts to tick.
 #[test]
-fn the_machines_step_offers_ssh_and_tailnet_hosts_to_tick() {
+fn onboarding_machines_visual_review_frames() {
     let mut rt = window(Step::Machines);
     rt.update(|d, _| {
         let list = &mut d.machines;
@@ -359,8 +345,8 @@ fn house(step: Step, size: (f32, f32), dark: bool, more: bool, scale: f32) -> Ru
 /// at the largest text, at the desktop and minimum window sizes. Onboarding
 /// is a desktop window's; the phone has its own (iOS) flow.
 #[test]
-fn every_step_renders_in_every_mode() {
-    let gpu = rune::render::Gpu::headless();
+fn onboarding_modes_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     let steps = [
         Step::Welcome,
         Step::Look,
@@ -389,12 +375,8 @@ fn every_step_renders_in_every_mode() {
                     );
                     assert!(has(&rt, &format!("onboarding-{}", step.id())), "{tag}");
                     let (w, h) = (size.0 as u32, size.1 as u32);
-                    let pixels = crate::ui::offscreen_as_app(&gpu, &mut rt, (w, h));
-                    if let Some(dir) = std::env::var_os("RUNE_ONBOARDING_SNAP") {
-                        let path = std::path::Path::new(&dir).join(format!("{tag}.png"));
-                        std::fs::create_dir_all(&dir).unwrap();
-                        rune::render::write_png(&path, w, h, &pixels).unwrap();
-                    }
+                    let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, (w, h));
+                    crate::test_support::snap::png("onboarding", &tag, (w, h), &pixels);
                 }
             }
         }

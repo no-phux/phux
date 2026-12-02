@@ -29,7 +29,7 @@ fn bottom_sheets_lower_on_a_downward_swipe_as_their_close_does() {
             open(d);
             tx.instant();
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert_eq!(rt.state.swipe_away(), Some(Away::Bottom(sheet)));
         // The grabber says it pulls down; its header is the handle.
         assert!(rt.find("phone-sheet-grabber").is_some());
@@ -64,9 +64,9 @@ fn an_edited_rename_stays_under_a_downward_swipe() {
         d.rename_session(key, "phux");
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.update(|d, _| d.connection.tabs.rename_field.replace_text("phux mobile"));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.swipe_away(), None);
     let panel = crate::ui::element(&rt, Bottom::Rename.key()).rect;
     let header = [panel[0] + panel[2] / 3.0, panel[1] + 24.0];
@@ -74,7 +74,7 @@ fn an_edited_rename_stays_under_a_downward_swipe() {
     assert!(rt.state.modal().is_some(), "the edited name stays");
     assert_eq!(rt.state.connection.tabs.rename_field.text, "phux mobile");
     rt.update(|d, _| d.connection.tabs.rename_field.replace_text("phux"));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.swipe_away(), Some(Away::Bottom(Bottom::Rename)));
     no_terminal_input(&client);
 }

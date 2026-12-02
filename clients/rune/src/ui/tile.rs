@@ -259,8 +259,8 @@ mod tests {
     /// Fixed bundled SVGs exercise Rune's actual rasterizer in both appearances.
     /// Unknown is deliberately only an identity fixture, never a screen target.
     #[test]
-    fn native_resource_identity_render_frames() {
-        let gpu = rune::render::Gpu::headless();
+    fn native_identity_visual_review_frames() {
+        let gpu = crate::test_support::gpu();
         for dark in [true, false] {
             let mut desk = crate::test_support::window();
             desk.sidebar_open = dark;
@@ -270,11 +270,11 @@ mod tests {
                 (320.0, 260.0),
                 rune::Env::new(dark, 2.0),
             );
-            crate::test_support::server::settle(&mut rt);
+            crate::test_support::drive::settle(&mut rt);
             assert!(rt.find("phux-identity-claude").is_some());
             assert!(rt.find("phux-identity-codex").is_some());
             assert!(rt.find("phux-identity-opencode").is_some());
-            let pixels = crate::ui::offscreen_as_app(&gpu, &mut rt, (640, 520));
+            let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, (640, 520));
             let ground = pixels[..4].to_vec();
             assert!(
                 pixels
@@ -285,18 +285,9 @@ mod tests {
                     .count()
                     > 300
             );
-            if let Some(dir) = std::env::var_os("RUNE_IDENTITY_SNAP") {
-                let dir = std::path::Path::new(&dir);
-                std::fs::create_dir_all(dir).unwrap();
-                let mode = if dark { "dark" } else { "light" };
-                rune::render::write_png(
-                    &dir.join(format!("native-identities-{mode}.png")),
-                    640,
-                    520,
-                    &pixels,
-                )
-                .unwrap();
-            }
+            let mode = if dark { "dark" } else { "light" };
+            let name = format!("native-identities-{mode}");
+            crate::test_support::snap::png("identity", &name, (640, 520), &pixels);
         }
     }
 }

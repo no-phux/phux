@@ -9,7 +9,7 @@ fn phone_colour_choices_have_complete_reachable_touch_targets() {
                 d.phone.as_mut().unwrap().keyboard = keyboard;
                 d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
             });
-            settle(&mut rt);
+            settle_animations(&mut rt);
             let keys = phux_config_core::host_color::PALETTE
                 .iter()
                 .map(|(name, _)| format!("machine-swatch-{LOCAL}-{name}"))
@@ -57,7 +57,7 @@ fn keyboard_reveal_keeps_auto_clear_of_the_sheet_fade() {
             d.phone.as_mut().unwrap().keyboard = true;
             d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
         });
-        settle(&mut rt);
+        settle_animations(&mut rt);
         keyboard_focus(&mut rt, &format!("machine-swatch-{LOCAL}-auto"));
         let auto = crate::ui::element(&rt, &format!("machine-swatch-{LOCAL}-auto"));
         // The phone's bottom sheet keys its scrolling body.
@@ -80,7 +80,7 @@ fn input_fixture() -> (std::sync::Arc<phux_client_runtime::Client>, Runtime<Desk
         d.machines.picking = Some(LOCAL.to_owned());
         d.machines.field.replace_text("draft@computer");
     });
-    settle(&mut rt);
+    settle_animations(&mut rt);
     (client, rt)
 }
 
@@ -95,22 +95,22 @@ fn extended_colour_targets_support_touch_keyboard_and_accessibility() {
     rt.touch(7, rune::TouchPhase::Started, x + w - 2.0, y + h / 2.0, 2.0);
     rt.frame(0.01);
     rt.touch(7, rune::TouchPhase::Ended, x + w - 2.0, y + h / 2.0, 2.05);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     assert!(rt.state.machines.picking.is_none());
 
     rt.update(|d, tx| {
         d.machines.picking = Some(LOCAL.to_owned());
         tx.focus(format!("machine-swatch-{LOCAL}-auto"), true);
     });
-    settle(&mut rt);
+    settle_animations(&mut rt);
     rt.key(crate::keys::plain(rune::Key::Text(" ".into())));
-    settle(&mut rt);
+    settle_animations(&mut rt);
     assert!(rt.state.machines.picking.is_none());
 
     rt.update(|d, _| d.machines.picking = Some(LOCAL.to_owned()));
-    settle(&mut rt);
+    settle_animations(&mut rt);
     assert!(rt.accessibility_action(&key, rune::accesskit::Action::Click, None));
-    settle(&mut rt);
+    settle_animations(&mut rt);
     assert!(rt.state.machines.picking.is_none());
     assert_eq!(rt.state.machines.field.text, "draft@computer");
     assert!(!rt.state.phone.as_ref().unwrap().keyboard);
@@ -128,7 +128,7 @@ fn cancelled_colour_press_does_not_choose_or_type() {
     rt.touch(7, rune::TouchPhase::Started, x, y, 2.0);
     rt.frame(0.01);
     rt.touch(7, rune::TouchPhase::Cancelled, x, y, 2.05);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     assert_eq!(rt.state.machines.picking.as_deref(), Some(LOCAL));
     assert_eq!(rt.state.machines.field.text, "draft@computer");
     crate::test_support::no_terminal_input(&rt.state);

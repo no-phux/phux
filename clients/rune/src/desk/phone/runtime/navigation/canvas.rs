@@ -10,7 +10,7 @@ fn session_headers_sit_on_ground_over_grouped_cards_of_their_panes() {
             rt.set_viewport((width, 852.0), 2.0);
             rt.set_system_increased_contrast(contrast);
             rt.update(|d, _| d.open_phone_sessions());
-            settle(&mut rt);
+            settle_ticks(&mut rt);
             let title = element(&rt, "phone-session-title-1");
             let pane = element(&rt, "phone-session-pane-title-@1");
             let search = element(&rt, "phone-session-search").rect;
@@ -74,7 +74,7 @@ fn boxless_rows_reveal_complete_keyboard_rings_and_keep_pane_selection() {
         // Quiet shown, so its empty session's header is reached too.
         rt.update(|d, _| show_quiet(d));
         rt.update(|d, _| d.open_phone_sessions());
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         for key in [
             "phone-session-1",
             "phone-session-pane-@2",
@@ -89,7 +89,7 @@ fn boxless_rows_reveal_complete_keyboard_rings_and_keep_pane_selection() {
         no_terminal_input(&client);
         focus_by_tab(&mut rt, "phone-session-pane-@2");
         rt.key(crate::keys::plain(Key::Enter));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(rt.state.phone_page().is_none());
         // Inventory advertises @2 but has not attached its terminal replica.
         // The same request as a touch must wait for that real attachment.
@@ -104,7 +104,7 @@ fn boxless_rows_reveal_complete_keyboard_rings_and_keep_pane_selection() {
 pub(super) fn focus_by_tab(rt: &mut Runtime<Desk>, key: &str) {
     // Direct focus does not request scroll reveal; real keyboard traversal does.
     rt.update(|_, tx| tx.focus(key, false));
-    settle(rt);
+    settle_ticks(rt);
     rt.key(rune::KeyEvent {
         key: Key::Tab,
         mods: rune::Mods {
@@ -112,10 +112,10 @@ pub(super) fn focus_by_tab(rt: &mut Runtime<Desk>, key: &str) {
             ..rune::Mods::default()
         },
     });
-    settle(rt);
+    settle_ticks(rt);
     rt.key(crate::keys::plain(Key::Tab));
     rt.settle_all();
-    settle(rt);
+    settle_ticks(rt);
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn large_connections_give_text_the_full_measure_and_remain_one_destination() {
             tx.instant();
         });
         rt.settle_all();
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         let destination = element(&rt, "phone-session-connections");
         let title = element(&rt, "phone-connections-title");
         let detail = element(&rt, "phone-connections-detail");
@@ -149,11 +149,11 @@ fn large_connections_give_text_the_full_measure_and_remain_one_destination() {
                 tx.instant();
             });
             rt.settle_all();
-            settle(&mut rt);
+            settle_ticks(&mut rt);
             assert_ring_inside(&rt, key);
         }
         rt.key(crate::keys::plain(Key::Enter));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(rt.state.native.as_ref().unwrap().connection_requested);
         // UIKit's sheet comes up over Sessions, which waits under it.
         assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
@@ -196,7 +196,7 @@ fn the_sessions_page_keeps_one_grid_at_every_width_and_text_size() {
                     d.set_accessibility(false, category);
                     d.open_phone_sessions();
                 });
-                settle(&mut rt);
+                settle_ticks(&mut rt);
                 assert_one_grid(&rt);
             }
         }
@@ -215,7 +215,7 @@ fn sessions_marks_follow_the_largest_text() {
             d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
             d.open_phone_sessions();
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         let at = |key: &str| element(&rt, key).rect;
         let line = at("phone-needs-you-pane-title-@4")[3];
         let glyph = at("phone-needs-you-pane-glyph-@4");

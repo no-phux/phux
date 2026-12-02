@@ -16,9 +16,10 @@ mod search;
 mod states;
 mod swipe;
 
+/// Session browser renders realistic dark light and search states.
 #[test]
-fn session_browser_renders_realistic_dark_light_and_search_states() {
-    let gpu = rune::render::Gpu::headless();
+fn session_browser_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     let light = crate::theme::all().find(|theme| !theme.dark).unwrap();
     for size in [(393, 852), (320, 568), (768, 1024)] {
         for (appearance, theme) in [("dark", None), ("light", Some(light))] {
@@ -29,7 +30,7 @@ fn session_browser_renders_realistic_dark_light_and_search_states() {
                 tx.instant();
             });
             settle_for_snapshot(&mut rt);
-            let mut renderer = app_renderer(&gpu);
+            let mut renderer = app_renderer(gpu);
             renderer.paint(&mut rt, size, &format!("inventory-{appearance}"));
             tap(&mut rt, "phone-session-1", 0.1);
             settle_for_snapshot(&mut rt);
@@ -81,9 +82,7 @@ fn session_browser_renders_realistic_dark_light_and_search_states() {
 
 fn settle_for_snapshot(rt: &mut Runtime<Desk>) {
     rt.set_srgb_blend(true);
-    rt.settle_all();
-    rt.frame(1.0);
-    rt.frame(1.0);
+    crate::test_support::drive::settle_animations(rt);
 }
 
 /// A renderer that paints as the app does, so translucent washes land at
@@ -127,10 +126,8 @@ impl Painter<'_> {
             crate::ui::glass_panels(rt) <= 1,
             "{name}: more than one blur on the phone"
         );
-        if let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") {
-            let path = std::path::PathBuf::from(directory).join(format!("{name}-{}.png", size.0));
-            crate::test_support::visual::write(&path, rt, size, &pixels, name);
-        }
+        let file = format!("{name}-{}", size.0);
+        crate::test_support::snap::frame("navigation", &file, rt, size, &pixels, name);
         pixels
     }
 
@@ -182,13 +179,13 @@ fn touch_targets(node: &serde_json::Value, name: &str) {
 }
 
 #[test]
-fn phone_navigation_native_render_frames() {
-    let gpu = rune::render::Gpu::headless();
+fn phone_navigation_native_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for size in [(393, 852), (320, 568)] {
         let (_, mut rt) = fixture();
         inventory(&mut rt);
         rt.set_viewport((size.0 as f32, size.1 as f32), 1.0);
-        let mut renderer = app_renderer(&gpu);
+        let mut renderer = app_renderer(gpu);
         for (page, name) in [(Page::Sessions, "sessions"), (Page::Actions, "actions")] {
             rt.update(|d, tx| {
                 d.close_phone_navigation();
@@ -207,9 +204,10 @@ fn phone_navigation_native_render_frames() {
     }
 }
 
+/// Retina navigation renders in native safe area and desktop phone viewports.
 #[test]
-fn retina_navigation_renders_in_native_safe_area_and_desktop_phone_viewports() {
-    let gpu = rune::render::Gpu::headless();
+fn retina_navigation_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for (size, scale, native) in [
         ((320, 568), 2, false),
         ((393, 852), 3, false),
@@ -240,7 +238,7 @@ fn retina_navigation_renders_in_native_safe_area_and_desktop_phone_viewports() {
         assert!(pane[1] >= list[1] && pane[1] + pane[3] <= dock[1]);
         assert!(dock[1] + dock[3] <= size.1 as f32);
         assert_eq!(rt.find("phone-keyboard").is_none(), native);
-        let mut renderer = app_renderer(&gpu);
+        let mut renderer = app_renderer(gpu);
         renderer.paint(
             &mut rt,
             (size.0 * scale, size.1 * scale),
@@ -254,8 +252,8 @@ fn retina_navigation_renders_in_native_safe_area_and_desktop_phone_viewports() {
 /// and at the largest text size, over the terminal and the session page.
 /// The Sessions drawer is the phone's one glass, and only where glass may draw.
 #[test]
-fn the_phone_paints_the_design_fixture() {
-    let gpu = rune::render::Gpu::headless();
+fn phone_design_fixture_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     let themes = [
         ("dark", None),
         ("light", crate::theme::find("phux-light")),
@@ -271,7 +269,7 @@ fn the_phone_paints_the_design_fixture() {
             "largest-text",
         ] {
             let (_, mut rt) = detailed();
-            let mut renderer = app_renderer(&gpu);
+            let mut renderer = app_renderer(gpu);
             rt.set_viewport((393.0, 852.0), 1.0);
             rt.set_system_increased_contrast(mode == "contrast-more");
             rt.update(|d, tx| {

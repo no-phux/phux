@@ -26,7 +26,7 @@ fn phone_header_allocates_its_inner_width_to_the_current_pane_name() {
 
 #[test]
 fn phone_header_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, scale, native) in [
         ((393, 852), 1, false),
         ((320, 568), 1, false),
@@ -76,10 +76,11 @@ fn phone_header_visual_review_frames() {
                     topology.panes[0].title = Some("Review authentication".into());
                     if state == "waiting" {
                         d.activities.apply(
-                            &phux_client_runtime::control::Event::AgentMetadata {
-                                terminal_id: ResourceId::local(1),
-                                value: Some(br#"{"name":"Claude","state":"blocked"}"#.to_vec()),
-                            },
+                            &crate::test_support::server::agent_named(
+                                ResourceId::local(1),
+                                "Claude",
+                                "blocked",
+                            ),
                             &[],
                         );
                     }
@@ -110,7 +111,7 @@ fn phone_header_visual_review_frames() {
                     appearance == "dark",
                     "the selected composition really uses its named ground"
                 );
-                let mut renderer = app_renderer(&gpu);
+                let mut renderer = app_renderer(gpu);
                 renderer.paint(
                     &mut rt,
                     (size.0 * scale, size.1 * scale),

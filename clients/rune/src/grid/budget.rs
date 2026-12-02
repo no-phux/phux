@@ -29,10 +29,8 @@ use crate::perf;
 
 mod crowd;
 
-use crate::test_support::input_fixture;
 use crate::test_support::terminal::{FILL, Replica};
-const SCALE: f32 = 2.0;
-const SIZE: (f32, f32) = (1100.0, 720.0);
+use crate::test_support::{SCALE, SIZE, input_fixture};
 
 /// The bench's whole view: panes side by side, nothing else.
 struct Panes {

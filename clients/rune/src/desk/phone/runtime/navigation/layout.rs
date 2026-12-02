@@ -9,7 +9,7 @@ fn long_names_and_attention_fit_without_displacing_the_pane_column() {
         let (_, mut rt) = detailed();
         rt.set_viewport((width, 852.0), 2.0);
         rt.update(|d, _| d.open_phone_sessions());
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         for key in [
             "phone-session-1",
             "phone-session-2",
@@ -61,7 +61,7 @@ fn search_chrome_stays_fixed_and_the_last_row_clears_the_footer() {
     // Nineteen empty sessions are quiet; shown, they make the long list.
     rt.update(|d, _| show_quiet(d));
     rt.update(|d, _| d.open_phone_sessions());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let query = element(&rt, "phone-session-query").rect;
     let connections = element(&rt, "phone-session-connections").rect;
     let dock = element(&rt, "phone-session-new").rect;
@@ -69,7 +69,7 @@ fn search_chrome_stays_fixed_and_the_last_row_clears_the_footer() {
         tx.scroll_to("phone-session-list", 0.0, 100_000.0);
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     // Title and search stay put; Connections leads the list and scrolls.
     assert_eq!(element(&rt, "phone-session-query").rect, query);
     assert!(element(&rt, "phone-session-connections").rect[1] < connections[1]);
@@ -88,7 +88,7 @@ fn search_chrome_stays_fixed_and_the_last_row_clears_the_footer() {
             .query
             .replace_text("long name ".repeat(20))
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let create = element(&rt, "phone-session-new");
     assert!(create.visible[3] >= 44.0);
     assert!(create.rect[0] + create.rect[2] <= 320.5);
@@ -102,15 +102,15 @@ fn a_matching_pane_fits_whole_above_the_footer_with_the_search_keyboard_open() {
     let (_, mut rt) = detailed();
     rt.set_viewport((320.0, 568.0), 2.0);
     rt.update(|d, _| d.open_phone_sessions());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     tap(&mut rt, "phone-session-query", 0.1);
     for c in "review".chars() {
         rt.update(|d, tx| d.soft(Soft::Char(c), tx));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
     }
     rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
     rt.settle_all();
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.state.phone_keyboard_visible());
     assert!(rt.find("phone-session-connections").is_none());
     let list = element(&rt, "phone-session-list").rect;
@@ -131,13 +131,13 @@ fn editing_a_filter_resets_the_old_scroll_offset_to_the_first_result() {
     let (_, mut rt) = detailed();
     rt.set_viewport((320.0, 568.0), 2.0);
     rt.update(|d, _| d.open_phone_sessions());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     tap(&mut rt, "phone-session-query", 0.1);
     rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 150.0));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.update(|d, tx| d.soft(Soft::Char('p'), tx));
     rt.settle_all();
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let list = element(&rt, "phone-session-list").rect;
     let first = element(&rt, "phone-session-1").rect;
     // The list's top inset, and nothing of the old offset.
@@ -165,7 +165,7 @@ fn ungrouped_satellite_panes_keep_their_owning_host_visible() {
             ]),
     );
     rt.update(|d, _| d.open_phone_sessions());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.find("phone-session-pane-build-box/@7").is_some());
     assert!(
         rt.elements()
@@ -189,7 +189,7 @@ fn connections_names_the_destination_and_keeps_long_context_inside_its_button() 
                 d.connection.status = phux_client_runtime::control::Status::Closed;
                 d.open_phone_sessions();
             });
-            settle(&mut rt);
+            settle_ticks(&mut rt);
             let button = element(&rt, "phone-session-connections");
             assert_eq!(
                 button.label.as_deref(),
@@ -226,7 +226,7 @@ fn large_connections_and_search_scroll_without_covering_the_last_action() {
             d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
             d.open_phone_sessions();
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         let connections = element(&rt, "phone-session-connections").rect;
         let list = element(&rt, "phone-session-list").rect;
         let search = element(&rt, "phone-session-query").rect;
@@ -234,7 +234,7 @@ fn large_connections_and_search_scroll_without_covering_the_last_action() {
         assert!(list[3] >= connections[3], "{list:?} vs {connections:?}");
         rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
         rt.settle_all();
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(element(&rt, "phone-session-connections").rect[1] < connections[1] - 44.0);
         assert!(element(&rt, "phone-session-query").rect[1] < search[1] - 44.0);
         let last = element(&rt, "phone-session-new");
@@ -260,15 +260,15 @@ fn keyboard_reduced_large_search_keeps_the_whole_create_action_reachable() {
             d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");
             d.open_phone_sessions();
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         tap(&mut rt, "phone-session-query", 0.1);
         rt.key(crate::keys::plain(rune::Key::Text("review".into())));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         let editor = element(&rt, "phone-session-query");
         assert!(editor.visible[3] >= editor.rect[3] - 0.5, "{editor:?}");
         rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
         rt.settle_all();
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         let list = element(&rt, "phone-session-list");
         let action = element(&rt, "phone-session-new");
         assert!(

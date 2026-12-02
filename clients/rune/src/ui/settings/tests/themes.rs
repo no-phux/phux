@@ -14,13 +14,13 @@ fn reveal(rt: &mut Runtime<Desk>) {
 
 #[test]
 fn settings_theme_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (phone, size, scale, tag) in FORMS {
         for (dark, large) in LOOKS {
             let mut rt = scene(Category::Appearance, phone, size, scale, large, dark);
             let pixels = (size.0 * scale, size.1 * scale);
             let name = format!("theme-{tag}-{}", look(dark, large));
-            let mut camera = Camera::new(&gpu, pixels, name);
+            let mut camera = Camera::new(gpu, pixels, name);
             reveal(&mut rt);
             camera.shoot(&mut rt, &format!("-revealed-{scale}x"));
             // A row taller than the viewport reveals its bottom on focus.

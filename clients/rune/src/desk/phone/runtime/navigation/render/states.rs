@@ -72,7 +72,7 @@ fn arrange(d: &mut Desk, state: &str, tx: &mut rune::Tx) {
 
 #[test]
 fn phone_states_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, scale, native) in SIZES {
         for (appearance, theme) in [
             ("dark", crate::theme::find("phux")),
@@ -108,7 +108,7 @@ fn phone_states_visual_review_frames() {
                     arrange(d, state, tx);
                 });
                 settle_for_snapshot(&mut rt);
-                let mut renderer = app_renderer(&gpu);
+                let mut renderer = app_renderer(gpu);
                 renderer.paint(
                     &mut rt,
                     (size.0 * scale, size.1 * scale),

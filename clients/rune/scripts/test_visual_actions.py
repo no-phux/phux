@@ -8,7 +8,7 @@ class ActionInventory(unittest.TestCase):
     def test_actions_matrix_keeps_complete_names_focus_bottom_and_disabled(self):
         cases = review.required_inventory()
         self.assertEqual(review.exporter_for("navigation", "actions-dark-320"),
-                         "session_browser_renders_realistic_dark_light_and_search_states")
+                         "session_browser_visual_review_frames")
         selected = {}
         for state in ("top", "find", "rename", "machine", "news", "close", "back", "bottom", "disabled"):
             for theme in ("dark", "light"):

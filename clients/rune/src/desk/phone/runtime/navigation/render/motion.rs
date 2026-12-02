@@ -217,7 +217,7 @@ const STAGES: [(&str, u32); 5] = [
 
 #[test]
 fn page_motion_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     let light = crate::theme::find("phux-light");
     let cases = [
         ((393, 852), "dark", None, false, false),
@@ -227,7 +227,7 @@ fn page_motion_visual_review_frames() {
     ];
     for change in &CHANGES {
         for (size, tag, theme, reduced, large) in cases {
-            frames(&gpu, change, size, (tag, theme), reduced, large);
+            frames(gpu, change, size, (tag, theme), reduced, large);
         }
     }
 }
@@ -272,9 +272,9 @@ fn frames(
         let image = renderer.as_app(rt, pixels);
         touch_targets(&rt.accessibility_json(), &name);
         let glass_ok = glass_whole(rt);
-        if let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") {
-            let path = std::path::PathBuf::from(directory).join(format!("{name}-{stage}.png"));
-            crate::test_support::visual::write(&path, rt, pixels, &image, &name);
+        if let Some(directory) = crate::test_support::snap::dir("navigation") {
+            let path = directory.join(format!("{name}-{stage}.png"));
+            crate::test_support::snap::write(&path, rt, pixels, &image, &name);
             let motion = serde_json::json!({
                 "schema": 1, "scenario": name, "stage": stage, "frame": frame,
                 "elapsed_ms": f64::from(frame) * 1000.0 / 60.0,
@@ -439,11 +439,11 @@ fn goes_its_way(
 /// session previewed and the haptic the frame played.
 #[test]
 fn switcher_swipe_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     let light = crate::theme::find("phux-light");
     for (size, tag, theme) in [((393, 852), "dark", None), ((320, 568), "light", light)] {
         for reduced in [false, true] {
-            switcher_frames(&gpu, size, (tag, theme), reduced);
+            switcher_frames(gpu, size, (tag, theme), reduced);
         }
     }
 }
@@ -479,11 +479,11 @@ fn switcher_frames(
         let feedback = rt.state.phone.as_mut().unwrap().feedback.take();
         let image = renderer.as_app(rt, pixels);
         touch_targets(&rt.accessibility_json(), &name);
-        let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") else {
+        let Some(directory) = crate::test_support::snap::dir("navigation") else {
             return;
         };
-        let path = std::path::PathBuf::from(directory).join(format!("{name}-{stage}.png"));
-        crate::test_support::visual::write(&path, rt, pixels, &image, &name);
+        let path = directory.join(format!("{name}-{stage}.png"));
+        crate::test_support::snap::write(&path, rt, pixels, &image, &name);
         let page = rt.state.phone.as_ref().unwrap().switcher.as_ref().unwrap();
         std::fs::write(
             path.with_extension("motion.json"),

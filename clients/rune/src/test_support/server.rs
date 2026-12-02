@@ -83,13 +83,25 @@ pub fn pane(
     }
 }
 
-/// An agent of `kind` reporting `state` in terminal `id`.
+/// An agent of `kind`, named for it, reporting `state` in terminal `id`.
 pub fn agent(id: u32, kind: &str, state: &str) -> Event {
+    let record = serde_json::json!({"name": kind, "kind": kind, "state": state});
+    agent_metadata(ResourceId::local(id), Some(&record))
+}
+
+/// An agent named `name`, of no known kind, reporting `state` in `terminal`.
+pub fn agent_named(terminal: ResourceId, name: &str, state: &str) -> Event {
+    agent_metadata(
+        terminal,
+        Some(&serde_json::json!({"name": name, "state": state})),
+    )
+}
+
+/// `terminal`'s agent metadata: `record`, or `None` when the agent clears it.
+pub fn agent_metadata(terminal: ResourceId, record: Option<&serde_json::Value>) -> Event {
     Event::AgentMetadata {
-        terminal_id: ResourceId::local(id),
-        value: Some(
-            format!(r#"{{"name":"{kind}","kind":"{kind}","state":"{state}"}}"#).into_bytes(),
-        ),
+        terminal_id: terminal,
+        value: record.map(|record| serde_json::to_vec(record).expect("an agent record")),
     }
 }
 
@@ -107,41 +119,55 @@ pub fn terminal_resources(topology: &mut Topology) {
         .collect();
 }
 
-/// Let the window's transitions finish.
-pub fn settle(rt: &mut Runtime<Desk>) {
-    for t in [0.0, 0.5, 1.0, 2.0, 3.0] {
-        rt.frame(t);
-    }
-}
-
 /// The settled frame as the app shows it, blended in sRGB, at `size`
-/// points times `scale`: it must paint more than grey, and it is written
-/// to `$<snap_var>/<file>.png` when that variable is set.
+/// points times `scale`: it must paint more than grey. Written as
+/// `family/<file>.png` under `RUNE_SNAP_DIR` ([`super::snap`]).
 pub fn paint(
     gpu: &rune::render::Gpu,
     rt: &mut Runtime<Desk>,
     size: (f32, f32),
     scale: f32,
-    snap_var: &str,
+    family: &str,
     file: &str,
 ) -> Vec<u8> {
+    let (pixels, px) = settled_pixels(gpu, rt, size, scale, file);
+    super::snap::png(family, file, px, &pixels);
+    pixels
+}
+
+/// [`paint`], with the frame's review projection beside its PNG.
+pub fn paint_frame(
+    gpu: &rune::render::Gpu,
+    rt: &mut Runtime<Desk>,
+    size: (f32, f32),
+    scale: f32,
+    family: &str,
+    (file, scenario): (&str, &str),
+) -> Vec<u8> {
+    let (pixels, px) = settled_pixels(gpu, rt, size, scale, file);
+    super::snap::frame(family, file, rt, px, &pixels, scenario);
+    pixels
+}
+
+fn settled_pixels(
+    gpu: &rune::render::Gpu,
+    rt: &mut Runtime<Desk>,
+    size: (f32, f32),
+    scale: f32,
+    file: &str,
+) -> (Vec<u8>, (u32, u32)) {
     rt.set_srgb_blend(true);
-    settle(rt);
+    super::drive::settle(rt);
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "a fixed size"
     )]
-    let (w, h) = ((size.0 * scale) as u32, (size.1 * scale) as u32);
-    let pixels = crate::ui::offscreen_as_app(gpu, rt, (w, h));
+    let px = ((size.0 * scale) as u32, (size.1 * scale) as u32);
+    let pixels = crate::ui::offscreen_as_app(gpu, rt, px);
     assert!(
         pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]),
         "{file} painted nothing but grey"
     );
-    if let Some(dir) = std::env::var_os(snap_var) {
-        let dir = std::path::Path::new(&dir);
-        std::fs::create_dir_all(dir).unwrap();
-        rune::render::write_png(&dir.join(format!("{file}.png")), w, h, &pixels).unwrap();
-    }
-    pixels
+    (pixels, px)
 }

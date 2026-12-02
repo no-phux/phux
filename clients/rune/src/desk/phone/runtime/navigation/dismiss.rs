@@ -22,7 +22,7 @@ fn drag(rt: &mut Runtime<Desk>, from: [f32; 2], by: [f32; 2], at: f64) {
         finger(rt, Moved, step(k), at + 0.05 * (i + 1) as f64);
     }
     finger(rt, Ended, step(1.0), at + 0.6);
-    settle(rt);
+    settle_ticks(rt);
 }
 
 /// The app's poll, which a frame runs before it draws: where a closed child
@@ -32,7 +32,7 @@ fn poll(rt: &mut Runtime<Desk>) {
         let clock = d.clock + 1.0 / 60.0;
         d.poll(clock, tx);
     });
-    settle(rt);
+    settle_ticks(rt);
 }
 
 fn page(rt: &mut Runtime<Desk>, page: Page) {
@@ -45,7 +45,7 @@ fn page(rt: &mut Runtime<Desk>, page: Page) {
         }
         tx.instant();
     });
-    settle(rt);
+    settle_ticks(rt);
 }
 
 fn centre(rt: &Runtime<Desk>, key: &str) -> [f32; 2] {
@@ -85,7 +85,7 @@ fn a_left_swipe_anywhere_on_sessions_closes_it_without_pressing_the_row_under_it
     assert!((shown - (1.0 - 90.0 / 393.0)).abs() < 1e-4, "{shown}");
     finger(&mut rt, Moved, [from[0] - 160.0, from[1] + 3.0], 1.2);
     finger(&mut rt, Ended, [from[0] - 160.0, from[1] + 3.0], 1.6);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
     assert_eq!(
         rt.state
@@ -116,7 +116,7 @@ fn a_short_sessions_swipe_springs_home_and_a_flick_closes_it() {
     finger(&mut rt, Moved, [280.0, 500.0], 3.016);
     finger(&mut rt, Moved, [250.0, 500.0], 3.032);
     finger(&mut rt, Ended, [250.0, 500.0], 3.04);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
 }
 
@@ -135,7 +135,7 @@ fn a_swipe_past_its_point_ticks_once_on_the_way_in() {
     finger(&mut rt, Moved, [180.0, 500.0], 1.15);
     assert_eq!(rt.state.phone.as_mut().unwrap().feedback.take(), None);
     finger(&mut rt, Cancelled, [180.0, 500.0], 1.2);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions), "cancelled");
 }
 
@@ -154,7 +154,7 @@ fn vertical_drags_scroll_sessions_taps_still_open_rows_and_fields_keep_their_dra
         tx.scroll_to_instant("phone-session-list", 0.0, 0.0);
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let field = centre(&rt, "phone-session-query");
     drag(&mut rt, field, [-150.0, 0.0], 2.0);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
@@ -165,11 +165,11 @@ fn a_tap_through_the_swipe_path_still_opens_a_row() {
     let (_, mut rt) = detailed();
     page(&mut rt, Page::Sessions);
     rt.update(|d, _| d.phone.as_mut().unwrap().query.replace_text("build"));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let row = centre(&rt, "phone-session-pane-@3");
     finger(&mut rt, Started, row, 4.0);
     finger(&mut rt, Ended, row, 4.05);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
     assert!(
         rt.state.phone.as_ref().unwrap().query.text.is_empty(),
@@ -185,7 +185,7 @@ fn a_held_row_opens_its_menu_and_a_later_move_never_swipes() {
     finger(&mut rt, Started, row, 1.0);
     finger(&mut rt, Moved, [row[0] - 120.0, row[1]], 1.7);
     finger(&mut rt, Ended, [row[0] - 120.0, row[1]], 1.8);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
     assert_eq!(shift(&rt), [0.0, 0.0]);
 }
@@ -200,7 +200,7 @@ fn sheets_lower_on_a_downward_swipe_from_their_top_and_lists_keep_theirs() {
         tx.scroll_to_instant("phone-actions-list", 0.0, 120.0);
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(actions_top(&rt) > 1.0);
     let list = centre(&rt, "phone-actions-list");
     drag(&mut rt, list, [0.0, 220.0], 1.0);
@@ -224,7 +224,7 @@ fn the_inbox_lowers_unless_a_reply_is_typed_and_the_palette_lowers_as_cancel_doe
         d.toggle_inbox();
         d.inbox.reply.replace_text("half a thought");
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let title = crate::ui::element(&rt, "inbox").rect;
     let top = [title[0] + 120.0, title[1] + 30.0];
     // A typed reply holds the sheet: a swipe never discards it.
@@ -233,12 +233,12 @@ fn the_inbox_lowers_unless_a_reply_is_typed_and_the_palette_lowers_as_cancel_doe
     assert!(rt.state.inbox.open);
     assert_eq!(rt.state.inbox.reply.text, "half a thought");
     rt.update(|d, _| d.inbox.reply.replace_text(""));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.swipe_away(), Some(Away::Inbox));
     drag(&mut rt, top, [0.0, 300.0], 2.0);
     assert!(!rt.state.inbox.open);
     rt.update(|d, _| d.toggle_palette());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.swipe_away(), Some(Away::Palette));
     // Not from its field, whose drags edit.
     let field = centre(&rt, "palette-search");
@@ -257,7 +257,7 @@ fn a_swipe_in_from_the_left_edge_goes_back_a_level_in_settings() {
         d.toggle_settings();
         d.settings_category(crate::desk::settings::Category::Appearance);
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.swipe_away(), Some(Away::Settings));
     // Away from the edge it is the page's own drag.
     drag(&mut rt, [120.0, 400.0], [200.0, 0.0], 1.0);
@@ -310,7 +310,7 @@ fn needs_you_opens_the_inbox_in_one_tap_and_comes_back_to_sessions() {
     tap(&mut rt, "phone-needs-you-heading", 1.3);
     assert!(rt.state.inbox.open);
     rt.key(crate::keys::plain(Key::Escape));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(!rt.state.inbox.open);
     poll(&mut rt);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
@@ -387,12 +387,12 @@ fn sessions_keeps_its_search_and_place_until_a_row_is_picked() {
         d.phone.as_mut().unwrap().query.replace_text("workspace");
         d.phone_search_edited(tx);
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.update(|_, tx| {
         tx.scroll_to_instant("phone-session-list", 0.0, 140.0);
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let kept = rt.state.phone.as_ref().unwrap().sessions_scroll.get();
     assert!(kept > 100.0, "{kept}");
     tap(&mut rt, "phone-navigation-close", 0.1);
@@ -407,7 +407,7 @@ fn sessions_keeps_its_search_and_place_until_a_row_is_picked() {
     let (x, y) = rt.find("phone-session-pane-@5").unwrap();
     rt.touch(1, Started, x, y, 2.0);
     rt.touch(1, Ended, x, y, 2.05);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
     assert!(rt.state.phone.as_ref().unwrap().query.text.is_empty());
 }
@@ -439,7 +439,7 @@ fn sessions_opens_on_the_pane_on_screen() {
     // its top, Connections and Needs you whole, though the last visit left
     // it scrolled down.
     rt.update(|d, _| d.close_phone_navigation());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.set_viewport((320.0, 568.0), 2.0);
     page(&mut rt, Page::Sessions);
     let list = crate::ui::element(&rt, "phone-session-list");
@@ -478,7 +478,7 @@ fn a_session_headers_more_opens_its_menu_in_one_tap() {
 #[test]
 fn back_carries_a_dot_while_a_pane_elsewhere_needs_you() {
     let (_, mut rt) = fixture();
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let label = |rt: &Runtime<Desk>| {
         crate::ui::element(rt, "phone-back")
             .label
@@ -486,6 +486,6 @@ fn back_carries_a_dot_while_a_pane_elsewhere_needs_you() {
     };
     assert_eq!(label(&rt), "Sessions");
     detailed_inventory(&mut rt);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(label(&rt), "Sessions, 2 need you");
 }

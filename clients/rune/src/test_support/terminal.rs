@@ -144,6 +144,7 @@ impl Replica {
         seed(&self.client, server, attaches, shape);
     }
 
+    /// A test window connected to this replica, with its status and graph.
     pub fn window(&self) -> crate::desk::Desk {
         let mut desk = super::window();
         self.attach(&mut desk);
@@ -165,10 +166,15 @@ impl Replica {
         desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
             self.terminal.clone(),
         ));
-        desk.connection.shown = Some(crate::desk::Shown {
+        desk.connection.shown = Some(self.shown());
+    }
+
+    /// The first terminal, through its first view.
+    pub fn shown(&self) -> crate::desk::Shown {
+        crate::desk::Shown {
             resource: self.terminal.clone(),
             view: Some(self.views[0]),
-        });
+        }
     }
 
     pub fn feed(&mut self, bytes: String) {

@@ -102,12 +102,12 @@ const HEADER: f32 = -1.0;
 
 #[test]
 fn dismiss_motion_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for gesture in &GESTURES {
         for size in [(393, 852), (320, 568)] {
             for (tag, theme) in [("dark", None), ("light", crate::theme::find("phux-light"))] {
                 for reduced in [false, true] {
-                    frames(&gpu, gesture, size, tag, theme, reduced);
+                    frames(gpu, gesture, size, tag, theme, reduced);
                 }
             }
         }
@@ -163,11 +163,11 @@ fn frames(
         let image = renderer.as_app(rt, pixels);
         touch_targets(&rt.accessibility_json(), &name);
         assert!(crate::ui::glass_panels(rt) <= 1, "{name}: one blur");
-        let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") else {
+        let Some(directory) = crate::test_support::snap::dir("navigation") else {
             return;
         };
-        let path = std::path::PathBuf::from(directory).join(format!("{name}-{stage}.png"));
-        crate::test_support::visual::write(&path, rt, pixels, &image, &name);
+        let path = directory.join(format!("{name}-{stage}.png"));
+        crate::test_support::snap::write(&path, rt, pixels, &image, &name);
         let dismiss = &rt.state.phone.as_ref().unwrap().dismiss;
         std::fs::write(
             path.with_extension("motion.json"),

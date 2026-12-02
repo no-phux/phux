@@ -68,11 +68,11 @@ fn query(rt: &mut Runtime<Desk>, value: &str) {
 
 #[test]
 fn terminal_find_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, phone, native) in SIZES {
         for large in [false, true] {
             for (appearance, light) in [("dark", false), ("light", true)] {
-                frames(&gpu, size, phone, native, large, appearance, light);
+                frames(gpu, size, phone, native, large, appearance, light);
             }
         }
     }

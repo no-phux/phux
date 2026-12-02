@@ -189,7 +189,7 @@ fn phone_actions_cancel_and_disabled_rows_never_activate_or_type() {
     focus(&mut rt, "phone-action-Settings");
     let (x, y) = rt.find("phone-action-Settings").unwrap();
     rt.touch(44, TouchPhase::Started, x, y, 1.0);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.touch(44, TouchPhase::Cancelled, x, y, 1.05);
     settle_for_snapshot(&mut rt);
     assert!(!rt.state.settings_open);

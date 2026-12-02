@@ -169,7 +169,7 @@ fn a_narrow_window_folds_the_sidebar_and_the_toggle_peeks() {
     let (client, mut rt) = crate::test_support::input_fixture();
     rt.state.sidebar_open = true;
     rt.set_viewport((500.0, 700.0), 1.0);
-    crate::test_support::server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     assert!(rt.state.sidebar_narrow());
     assert_eq!(width(&rt), 0.0);
     assert!(!rt.accessibility_action("machine-switch", Action::Focus, None));
@@ -181,7 +181,7 @@ fn a_narrow_window_folds_the_sidebar_and_the_toggle_peeks() {
     let (x, y) = rt.find("sidebar-toggle").unwrap();
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    crate::test_support::server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     assert!(width(&rt) > 0.0, "the toggle peeks");
     assert_eq!(rt.presented("stage").unwrap().0, stage);
     assert_eq!(rt.presented("sidebar-toggle").unwrap().0, toggle);
@@ -195,15 +195,15 @@ fn a_narrow_window_folds_the_sidebar_and_the_toggle_peeks() {
     );
     assert!(!crate::ui::element(&rt, "machine-switch").focused);
     rt.key(crate::keys::plain(rune::Key::Escape));
-    crate::test_support::server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     assert_eq!(width(&rt), 0.0, "Escape works after a pointer-opened peek");
     assert!(rt.accessibility_action("sidebar-toggle", Action::Click, None));
-    crate::test_support::server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     rt.update(|_, tx| tx.focus("machine-switch", true));
-    crate::test_support::server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     assert!(crate::ui::element(&rt, "machine-switch").focused);
     rt.key(crate::keys::plain(rune::Key::Escape));
-    crate::test_support::server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     assert_eq!(width(&rt), 0.0);
     assert_eq!(rt.presented("stage").unwrap().0, stage);
     assert!(!client.take_outbound().iter().any(|bytes| matches!(
@@ -231,11 +231,11 @@ fn hidden_and_hover_chrome_keep_terminals_below_native_buttons() {
                 d.settings.title_bar = mode;
                 d.set_interface_size(Some(zoom));
             });
-            crate::test_support::server::settle(&mut rt);
+            crate::test_support::drive::settle(&mut rt);
             let stage_top = rt.presented("stage").unwrap().0[1] * rt.zoom();
             assert!(stage_top >= caption_bottom - 0.01, "{mode:?} at {zoom}%");
             rt.set_titlebar_inset(0.0);
-            crate::test_support::server::settle(&mut rt);
+            crate::test_support::drive::settle(&mut rt);
             if mode == TitleBar::Hover {
                 assert_eq!(rt.presented("stage").unwrap().0[1], 0.0);
             }

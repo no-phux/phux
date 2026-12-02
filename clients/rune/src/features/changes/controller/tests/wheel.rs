@@ -44,20 +44,12 @@ fn short_sheet() -> (Arc<Client>, Runtime<Desk>) {
     (client, rt)
 }
 
-fn rect(rt: &Runtime<Desk>, key: &str) -> [f32; 4] {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("missing {key}"))
-        .rect
-}
-
 /// The viewport's window y follows the outer sheet; the child's relative y
 /// follows only the inner scroll. This distinguishes handoff from inner motion.
 fn positions(rt: &Runtime<Desk>, pane: &str) -> (f32, f32) {
-    let viewport = rect(rt, pane);
+    let viewport = crate::ui::element(rt, pane).rect;
     let child = if pane == "changes-files" {
-        rect(rt, "changes-row-0")
+        crate::ui::element(rt, "changes-row-0").rect
     } else {
         rt.elements()
             .into_iter()

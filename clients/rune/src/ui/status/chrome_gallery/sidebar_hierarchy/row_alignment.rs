@@ -14,7 +14,7 @@ fn long_single(size: (u16, u16), dark: bool, mode: &str) -> Runtime<Desk> {
         server::terminal_resources(&mut topology);
         d.connection.topology = Some(topology);
     });
-    server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     rt
 }
 
@@ -28,7 +28,7 @@ fn single_resource_titles_do_not_reserve_session_close_space() {
                     d.connection.topology.as_mut().unwrap().panes[0].cwd =
                         Some("~/workspace/release-engineering/nightly-qualification".to_owned());
                 });
-                server::settle(&mut rt);
+                crate::test_support::drive::settle(&mut rt);
                 let title = rt
                     .elements()
                     .into_iter()
@@ -80,7 +80,7 @@ fn nested_single_close_cancels_and_keeps_its_accessibility_action() {
     let _ = client.take_outbound();
     let (x, y) = rt.find(&close).unwrap();
     rt.pointer_move(x, y);
-    server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     assert!(rt.element_at(x, y).unwrap().path().contains(&close));
     rt.pointer_down(x, y);
     rt.pointer_move(x + 80.0, y + 80.0);
@@ -109,7 +109,7 @@ fn nested_single_close_cancels_and_keeps_its_accessibility_action() {
 fn a_keyless_single_has_no_close_slot_or_session_mutation() {
     let mut rt = long_single((1100, 720), true, "normal");
     rt.update(|d, _| d.connection.topology.as_mut().unwrap().sessions[0].key = None);
-    server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     assert!(!crate::ui::element(&rt, "select-session-1").focusable);
     assert!(rt.elements().iter().all(|e| {
         !e.key
@@ -120,7 +120,7 @@ fn a_keyless_single_has_no_close_slot_or_session_mutation() {
 
 #[test]
 fn sidebar_hierarchy_visual_review_frames_with_long_single_rows() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for size in [(1100, 720), (640, 360)] {
         for (dark, theme) in [(true, "dark"), (false, "light")] {
             for mode in ["normal", "large", "forced"] {
@@ -147,7 +147,7 @@ fn sidebar_hierarchy_visual_review_frames_with_long_single_rows() {
                         "sidebar-hierarchy-{theme}-{mode}-single-long-{state}-{}x{}-2x",
                         size.0, size.1
                     );
-                    super::super::sidebar_focus::capture(&gpu, &mut renderer, &mut rt, size, &name);
+                    super::super::sidebar_focus::capture(gpu, &mut renderer, &mut rt, size, &name);
                 }
             }
         }

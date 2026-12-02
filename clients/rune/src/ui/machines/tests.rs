@@ -5,6 +5,7 @@ use rune::{Env, Runtime};
 
 use crate::desk::Desk;
 use crate::machines::LOCAL;
+use crate::test_support::drive::settle_animations;
 
 fn sheet(dark: bool) -> Runtime<Desk> {
     let mut desk = crate::test_support::window();
@@ -46,18 +47,16 @@ fn swatches_are_a_radio_group_of_focusable_radios() {
     assert!(json.contains("\"radio-button\""), "each swatch is a radio");
 }
 
+/// The sheet paints in both modes.
 #[test]
-fn the_sheet_paints_in_both_modes() {
-    let gpu = rune::render::Gpu::headless();
+fn machines_sheet_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for dark in [false, true] {
         let mut rt = sheet(dark);
-        let pixels = crate::ui::offscreen_as_app(&gpu, &mut rt, (1100, 720));
+        let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, (1100, 720));
         assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
-        if let Some(dir) = std::env::var_os("RUNE_SETTINGS_SNAP") {
-            let name = format!("machines-{}.png", if dark { "dark" } else { "light" });
-            let path = std::path::Path::new(&dir).join(name);
-            rune::render::write_png(&path, 1100, 720, &pixels).unwrap();
-        }
+        let name = format!("machines-{}", if dark { "dark" } else { "light" });
+        crate::test_support::snap::frame("settings", &name, &rt, (1100, 720), &pixels, &name);
     }
 }
 
@@ -79,32 +78,17 @@ fn fixture(size: (u32, u32), phone: bool, dark: bool, scale: f32) -> Runtime<Des
     );
     rt.set_srgb_blend(true);
     rt.set_system_reduced_motion(true);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     let key = format!("machine-color-{LOCAL}");
-    tap(&mut rt, &key);
+    crate::test_support::drive::tap(&mut rt, &key, 0.1);
+    settle_animations(&mut rt);
     rt
-}
-
-fn settle(rt: &mut Runtime<Desk>) {
-    rt.settle_all();
-    rt.frame(1.0);
-    rt.frame(1.0);
-}
-
-fn tap(rt: &mut Runtime<Desk>, key: &str) {
-    let e = crate::ui::element(rt, key);
-    let [x, y, w, h] = e.rect;
-    let point = (x + w / 2.0, y + h / 2.0);
-    rt.touch(1, rune::TouchPhase::Started, point.0, point.1, 0.1);
-    rt.frame(0.1);
-    rt.touch(1, rune::TouchPhase::Ended, point.0, point.1, 0.2);
-    settle(rt);
 }
 
 fn keyboard_focus(rt: &mut Runtime<Desk>, key: &str) {
     // As in reconnect's regressions: Tx::focus alone does not request reveal.
     rt.update(|_, tx| tx.focus(key, false));
-    settle(rt);
+    settle_animations(rt);
     rt.key(rune::KeyEvent {
         key: rune::Key::Tab,
         mods: rune::Mods {
@@ -112,9 +96,9 @@ fn keyboard_focus(rt: &mut Runtime<Desk>, key: &str) {
             ..rune::Mods::default()
         },
     });
-    settle(rt);
+    settle_animations(rt);
     rt.key(crate::keys::plain(rune::Key::Tab));
-    settle(rt);
+    settle_animations(rt);
 }
 
 fn save(
@@ -125,12 +109,12 @@ fn save(
     stem: &str,
 ) {
     let pixels = crate::ui::offscreen_as_app_with_renderer(gpu, renderer, rt, size);
-    crate::test_support::visual::snap("RUNE_SETTINGS_SNAP", rt, size, &pixels, stem);
+    crate::test_support::snap::frame("settings", stem, rt, size, &pixels, stem);
 }
 
 #[test]
 fn machine_colour_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (form, size, phone, scale) in [
         ("desktop", (1100, 720), false, 1),
         ("desktop-min", (640, 360), false, 1),
@@ -164,7 +148,7 @@ fn machine_colour_visual_review_frames() {
                         phone.keyboard = keyboard;
                     }
                 });
-                settle(&mut rt);
+                settle_animations(&mut rt);
                 let mut renderer = rune::render::Renderer::new(
                     &gpu.device,
                     rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix(),
@@ -172,10 +156,10 @@ fn machine_colour_visual_review_frames() {
                 renderer.set_srgb_blend(true);
                 let stem = format!("machine-colour-{form}-{case}-{theme}-{scale}x");
                 let pixels = (size.0 * scale, size.1 * scale);
-                save(&gpu, &mut renderer, &mut rt, pixels, &stem);
+                save(gpu, &mut renderer, &mut rt, pixels, &stem);
                 keyboard_focus(&mut rt, &format!("machine-swatch-{LOCAL}-auto"));
                 save(
-                    &gpu,
+                    gpu,
                     &mut renderer,
                     &mut rt,
                     pixels,

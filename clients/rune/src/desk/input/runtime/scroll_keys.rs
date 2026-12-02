@@ -1,14 +1,10 @@
 //! Upstream focused-scroller keys must not steal the app's input ownership.
 
 use super::*;
+use crate::test_support::drive::settle_frames;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::input::key::PhysicalKey;
 use phux_protocol::wire::frame::FrameKind;
-
-fn settle(rt: &mut rune::Runtime<crate::desk::Desk>) {
-    rt.frame(1.0);
-    rt.frame(1.0);
-}
 
 #[test]
 fn clicking_desktop_chrome_returns_typing_to_the_terminal() {
@@ -33,23 +29,23 @@ fn clicking_desktop_chrome_returns_typing_to_the_terminal() {
             },
         ];
     });
-    settle(&mut rt);
+    settle_frames(&mut rt, 2, 1.0);
     for control in ["tab-0", "tab-new", "sidebar-toggle", "settings-button"] {
         let (x, y) = rt.find(control).expect(control);
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
-        settle(&mut rt);
+        settle_frames(&mut rt, 2, 1.0);
         if control == "settings-button" {
             assert!(rt.state.settings_open);
             rt.key(crate::keys::plain(Key::Escape));
-            settle(&mut rt);
+            settle_frames(&mut rt, 2, 1.0);
             assert!(!rt.state.settings_open);
         }
         rt.update(|_, tx| assert_eq!(tx.focused(), None, "{control} kept focus"));
         let _ = client.take_outbound();
         for key in [Key::Text(" ".into()), Key::Down] {
             rt.key(crate::keys::plain(key));
-            settle(&mut rt);
+            settle_frames(&mut rt, 2, 1.0);
         }
         let events: Vec<_> = client
             .take_outbound()
@@ -74,13 +70,13 @@ fn clicking_desktop_chrome_returns_typing_to_the_terminal() {
 #[test]
 fn intentionally_focused_chrome_does_not_share_keys_with_the_terminal() {
     let (client, mut rt) = crate::test_support::input_fixture();
-    settle(&mut rt);
+    settle_frames(&mut rt, 2, 1.0);
     assert!(rt.accessibility_action("sidebar-toggle", rune::accesskit::Action::Focus, None));
-    settle(&mut rt);
+    settle_frames(&mut rt, 2, 1.0);
     let _ = client.take_outbound();
 
     rt.key(crate::keys::plain(Key::Text("never type this".into())));
-    settle(&mut rt);
+    settle_frames(&mut rt, 2, 1.0);
     rt.update(|d, tx| {
         assert_eq!(tx.focused(), Some("sidebar-toggle"));
         assert!(!d.runtime_ime(&rune::Ime::Commit("IME should not leak either".into()), tx));
@@ -89,7 +85,7 @@ fn intentionally_focused_chrome_does_not_share_keys_with_the_terminal() {
 
     let sidebar = rt.state.sidebar_shown();
     rt.key(crate::keys::plain(Key::Text(" ".into())));
-    settle(&mut rt);
+    settle_frames(&mut rt, 2, 1.0);
     assert_ne!(
         rt.state.sidebar_shown(),
         sidebar,
@@ -98,7 +94,7 @@ fn intentionally_focused_chrome_does_not_share_keys_with_the_terminal() {
     rt.update(|_, tx| assert_eq!(tx.focused(), Some("sidebar-toggle")));
 
     rt.key(crate::keys::plain(Key::Escape));
-    settle(&mut rt);
+    settle_frames(&mut rt, 2, 1.0);
     rt.update(|_, tx| assert_eq!(tx.focused(), None, "Escape returns to the terminal"));
     assert!(client.take_outbound().iter().all(|bytes| !matches!(
         FrameKind::decode(bytes).unwrap().0,
@@ -112,7 +108,7 @@ fn scroller_keys_still_reach_the_terminal_in_both_forms() {
         let (client, mut rt) = crate::test_support::input_fixture();
         rt.state.phone = phone.then(crate::desk::phone::Phone::default);
         rt.set_viewport(size, 2.0);
-        settle(&mut rt);
+        settle_frames(&mut rt, 2, 1.0);
         let (x, y) = rt
             .find(&crate::ui::element_keys::pane_card(
                 &phux_protocol::ids::ResourceId::local(1),
@@ -120,7 +116,7 @@ fn scroller_keys_still_reach_the_terminal_in_both_forms() {
             .expect("real terminal");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
-        settle(&mut rt);
+        settle_frames(&mut rt, 2, 1.0);
         let _ = client.take_outbound();
         for (key, expected, text, shift) in [
             (Key::Up, PhysicalKey::ArrowUp, None, false),
@@ -137,7 +133,7 @@ fn scroller_keys_still_reach_the_terminal_in_both_forms() {
                     ..Mods::default()
                 },
             });
-            settle(&mut rt);
+            settle_frames(&mut rt, 2, 1.0);
             let events: Vec<_> = client
                 .take_outbound()
                 .iter()
@@ -165,9 +161,9 @@ fn scroller_keys_in_settings_edit_the_field_without_typing_behind_it() {
             d.settings_open = true;
             d.settings_ui.query = rune::TextEdit::new("a");
         });
-        settle(&mut rt);
+        settle_frames(&mut rt, 2, 1.0);
         assert!(rt.accessibility_action("settings-query", rune::accesskit::Action::Focus, None));
-        settle(&mut rt);
+        settle_frames(&mut rt, 2, 1.0);
         let _ = client.take_outbound();
         for (key, shift) in [
             (Key::Up, false),
@@ -184,7 +180,7 @@ fn scroller_keys_in_settings_edit_the_field_without_typing_behind_it() {
                     ..Mods::default()
                 },
             });
-            settle(&mut rt);
+            settle_frames(&mut rt, 2, 1.0);
         }
         assert_eq!(rt.state.settings_ui.query.text, "a  ");
         assert!(rt.state.settings_ui.query.focused);

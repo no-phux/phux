@@ -36,7 +36,7 @@ fn split_window(size: (u16, u16), dark: bool, mode: &str) -> Runtime<Desk> {
     rt.on_key = Some(Desk::key);
     rt.poll = Some(|d, _, tx| d.return_keyboard(tx));
     rt.set_system_reduced_motion(true);
-    rt.set_viewport((f32::from(size.0), f32::from(size.1)), scale());
+    rt.set_viewport((f32::from(size.0), f32::from(size.1)), SCALE);
     rt.update(|d, _| {
         d.pending = None;
         // The attached terminal is @1, but the containing row is led by @2.
@@ -57,7 +57,7 @@ fn split_window(size: (u16, u16), dark: bool, mode: &str) -> Runtime<Desk> {
     if mode == "forced" {
         rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
     }
-    server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     rt
 }
 
@@ -69,16 +69,16 @@ pub(super) fn capture(
     name: &str,
 ) {
     rt.set_srgb_blend(true);
-    server::settle(rt);
+    crate::test_support::drive::settle(rt);
     let pixel_size = (u32::from(size.0) * 2, u32::from(size.1) * 2);
     let pixels = crate::ui::offscreen_as_app_with_renderer(gpu, renderer, rt, pixel_size);
     assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
-    crate::test_support::visual::snap("RUNE_NAVIGATION_SNAP", rt, pixel_size, &pixels, name);
+    crate::test_support::snap::frame("navigation", name, rt, pixel_size, &pixels, name);
 }
 
 #[test]
 fn sidebar_focus_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for size in [(1100, 720), (640, 360)] {
         for (dark, theme) in [(true, "dark"), (false, "light")] {
             for mode in ["normal", "forced", "large"] {
@@ -90,7 +90,7 @@ fn sidebar_focus_visual_review_frames() {
                 let prefix = format!("sidebar-focus-{theme}-{mode}");
                 let suffix = format!("{}x{}-2x", size.0, size.1);
                 capture(
-                    &gpu,
+                    gpu,
                     &mut renderer,
                     &mut rt,
                     size,
@@ -98,7 +98,7 @@ fn sidebar_focus_visual_review_frames() {
                 );
                 focus_sidebar(&mut rt);
                 capture(
-                    &gpu,
+                    gpu,
                     &mut renderer,
                     &mut rt,
                     size,
@@ -106,7 +106,7 @@ fn sidebar_focus_visual_review_frames() {
                 );
                 previous(&mut rt);
                 capture(
-                    &gpu,
+                    gpu,
                     &mut renderer,
                     &mut rt,
                     size,
@@ -115,7 +115,7 @@ fn sidebar_focus_visual_review_frames() {
                 rt.key(crate::keys::plain(rune::Key::Text(" ".into())));
                 rt.frame(3.0);
                 capture(
-                    &gpu,
+                    gpu,
                     &mut renderer,
                     &mut rt,
                     size,
@@ -143,7 +143,7 @@ fn sidebar_focus_reaches_grouped_row_and_inbox_without_changing_panes() {
             let tab_ids: Vec<_> = rt.state.connection.tabs.list.iter().map(|t| t.id).collect();
             let _ = rt.state.connection.client.as_ref().unwrap().take_outbound();
             focus_sidebar(&mut rt);
-            server::settle(&mut rt);
+            crate::test_support::drive::settle(&mut rt);
             let row = crate::ui::element(
                 &rt,
                 &crate::ui::element_keys::sidebar_row(&ResourceId::local(2)),
@@ -185,10 +185,10 @@ fn the_palettes_sidebar_focus_outlives_the_palette() {
         rt.update(|d, _| d.sidebar_open = !closed);
         rt.frame(3.0);
         rt.update(|d, _| d.toggle_palette());
-        server::settle(&mut rt);
+        crate::test_support::drive::settle(&mut rt);
         let action = crate::palette::Target::Action(crate::keys::Shortcut::FocusSidebar);
         rt.update(|d, tx| d.palette_run_target(action, tx));
-        server::settle(&mut rt);
+        crate::test_support::drive::settle(&mut rt);
         assert!(!rt.state.palette_open);
         let row = crate::ui::element(
             &rt,
@@ -226,7 +226,7 @@ fn sidebar_focus_keeps_the_shown_child_row_without_unfolding_its_parent() {
             let layout = rt.state.connection.layout.clone();
             let _ = rt.state.connection.client.as_ref().unwrap().take_outbound();
             focus_sidebar(&mut rt);
-            server::settle(&mut rt);
+            crate::test_support::drive::settle(&mut rt);
             let lead = ResourceId::local(if grouped { 2 } else { 1 });
             let row = crate::ui::element(&rt, &crate::ui::element_keys::sidebar_row(&lead));
             assert!(row.focused && row.focus_visible);
@@ -260,10 +260,7 @@ fn sidebar_focus_uses_available_members_and_agent_precedence() {
     rt.update(|d, _| {
         // @1 is first, but only the later @2 has an agent.
         d.activities.apply(
-            &Event::AgentMetadata {
-                terminal_id: ResourceId::local(1),
-                value: None,
-            },
+            &crate::test_support::server::agent_metadata(ResourceId::local(1), None),
             &[],
         );
         d.connection.tabs.by_session.get_mut(&1).unwrap()[0].resources =
@@ -272,10 +269,7 @@ fn sidebar_focus_uses_available_members_and_agent_precedence() {
     assert_eq!(target(&rt, 1), Some((ResourceId::local(2), key)));
     rt.update(|d, _| {
         d.activities.apply(
-            &Event::AgentMetadata {
-                terminal_id: ResourceId::local(2),
-                value: None,
-            },
+            &crate::test_support::server::agent_metadata(ResourceId::local(2), None),
             &[],
         );
     });

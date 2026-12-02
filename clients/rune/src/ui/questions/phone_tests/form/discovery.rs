@@ -51,7 +51,7 @@ fn choose_in_place(rt: &mut Runtime<Desk>, part: Widget<'_>) {
     rt.frame(1.0 / 60.0);
     rt.frame(1.0 / 60.0);
     rt.touch(1, TouchPhase::Ended, x, y, 0.15);
-    settle(rt);
+    settle_animations(rt);
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn standard_phone_form_discloses_both_action_names_before_scrolling() {
             assert!(rt.state.inbox.questions.error.is_empty());
             assert!(rt.state.inbox.questions.pending.is_empty());
             assert!(rt.state.inbox.open);
-            no_input(&client);
+            assert_no_input(&client);
         }
     }
 }

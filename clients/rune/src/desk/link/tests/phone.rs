@@ -40,7 +40,7 @@ fn drawn(desk: Desk, size: (f32, f32)) -> rune::Runtime<Desk> {
     rt
 }
 
-const PHONE: (f32, f32) = (393.0, 852.0);
+use crate::test_support::PHONE;
 
 #[test]
 fn the_phone_reads_failures_without_transport_text_or_commands() {

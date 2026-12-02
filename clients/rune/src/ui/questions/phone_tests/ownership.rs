@@ -40,10 +40,10 @@ fn path_addressed_input_edit_uses_the_live_widgets_owner() {
     let widget = current.field_key("text");
     reveal(&mut rt, &widget);
     assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Focus, None));
-    settle(&mut rt);
+    settle_animations(&mut rt);
     queue_widget_edit(&mut rt, &widget, "current widget edit");
     rt.frame(0.0);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     assert_eq!(
         rt.state
             .inbox
@@ -56,7 +56,7 @@ fn path_addressed_input_edit_uses_the_live_widgets_owner() {
     assert!(rt.state.inbox.questions.pending.is_empty());
     assert!(!rt.state.inbox.questions.status.contains_key(&current));
     assert!(!rt.state.inbox.questions.error.contains_key(&current));
-    no_input(&client);
+    assert_no_input(&client);
 }
 
 /// Queued through the old widget's own path, or as global IME input and
@@ -79,7 +79,7 @@ fn queued_widget_edits_choices_and_answers_cannot_retarget_a_replacement() {
                     assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Click, None));
                 } else {
                     assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Focus, None));
-                    settle(&mut rt);
+                    settle_animations(&mut rt);
                     if path_addressed {
                         queue_widget_edit(&mut rt, &widget, "stale widget edit");
                     } else {
@@ -109,21 +109,21 @@ fn queued_widget_edits_choices_and_answers_cannot_retarget_a_replacement() {
                     // deliberately controlled fixture.
                     rt.frame(0.0);
                 }
-                settle(&mut rt);
+                settle_animations(&mut rt);
                 let current_draft = rt.state.inbox.questions.draft(&current).unwrap();
                 assert!(current_draft.choices.is_empty(), "{case}");
                 assert_eq!(current_draft.text("text"), "", "{case}");
                 assert!(!rt.state.inbox.questions.status.contains_key(&current));
                 assert!(!rt.state.inbox.questions.error.contains_key(&current));
                 assert!(rt.state.inbox.questions.pending.is_empty());
-                no_input(&client);
+                assert_no_input(&client);
             }
         }
     }
 }
 
 fn paired(d: &Desk, _: &mut rune::Cx<Desk>) -> El {
-    let t = Tokens::resolve(&crate::ui::tokens::Inputs::system(true));
+    let t = crate::ui::tokens_for(true, None);
     let mut panels = col().w_full();
     for terminal in [ResourceId::local(10), ResourceId::local(20)] {
         panels = panels.child(panel(
@@ -161,7 +161,7 @@ fn coexisting_same_id_widgets_have_distinct_keys_and_choose_only_their_owner() {
         .clone();
     let mut rt =
         crate::test_support::runtime(d, paired, (800.0, 4000.0), rune::Env::new(true, 1.0));
-    settle(&mut rt);
+    settle_animations(&mut rt);
     let keys: Vec<_> = rt
         .elements()
         .into_iter()
@@ -187,7 +187,7 @@ fn coexisting_same_id_widgets_have_distinct_keys_and_choose_only_their_owner() {
         rune::accesskit::Action::Click,
         None
     ));
-    settle(&mut rt);
+    settle_animations(&mut rt);
     assert_eq!(
         rt.state.inbox.questions.draft(&first).unwrap().choices["false"],
         ["one"]

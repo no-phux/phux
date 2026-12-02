@@ -321,10 +321,8 @@ mod tests {
     fn a_jump_takes_urgency_then_the_newest_and_walks_on() {
         let panes = [pane(1), pane(2), pane(3), pane(4)];
         let mut a = Activities::default();
-        let blocked = |n: u32| Event::AgentMetadata {
-            terminal_id: ResourceId::local(n),
-            value: Some(br#"{"name":"c","state":"blocked"}"#.to_vec()),
-        };
+        let blocked =
+            |n| crate::test_support::server::agent_named(ResourceId::local(n), "c", "blocked");
         let bell = Event::Bell {
             terminal_id: ResourceId::local(1),
         };
@@ -352,10 +350,7 @@ mod tests {
         far.terminal_id = ResourceId::satellite("mini", 3);
         let topology = crate::desk::topology(Vec::new(), vec![pane(1), pane(2), far]);
         let mut a = Activities::default();
-        let blocked = |id: ResourceId| Event::AgentMetadata {
-            terminal_id: id,
-            value: Some(br#"{"name":"c","state":"blocked"}"#.to_vec()),
-        };
+        let blocked = |id| crate::test_support::server::agent_named(id, "c", "blocked");
         a.apply(&blocked(ResourceId::local(2)), &[]);
         std::thread::sleep(std::time::Duration::from_millis(2));
         a.apply(&blocked(ResourceId::satellite("mini", 3)), &[]);

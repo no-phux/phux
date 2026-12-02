@@ -123,7 +123,7 @@ fn scene(view: View, stress: bool, large: bool, light: bool) -> (Arc<Client>, Ru
         d.inbox.questions.reconcile();
         tx.instant();
     });
-    settle(&mut rt);
+    settle_animations(&mut rt);
     assert_eq!(rt.state.inbox_items().len(), 1);
     assert!(draft(&rt.state).choices.is_empty());
     (client, rt)
@@ -160,7 +160,7 @@ fn show(rt: &mut Runtime<Desk>, part: Widget<'_>, phone: bool) {
         tx.scroll_into_view(&key);
         tx.instant();
     });
-    settle(rt);
+    settle_animations(rt);
     whole(rt, &key, phone);
 }
 
@@ -182,12 +182,12 @@ fn edit(rt: &mut Runtime<Desk>, view: View) {
     let keyboard = rt.state.phone.as_ref().map(|phone| phone.keyboard);
     show(rt, NOTE_KEY, view.phone);
     assert!(rt.accessibility_action(&key(rt, NOTE_KEY), rune::accesskit::Action::Focus, None));
-    settle(rt);
+    settle_animations(rt);
     if let Some(size) = view.editing {
         rt.set_viewport((size.0 as f32, size.1 as f32), view.scale as f32);
     }
     rt.ime(rune::Ime::Commit(NOTE.into()));
-    settle(rt);
+    settle_animations(rt);
     show(rt, NOTE_KEY, view.phone);
     assert!(crate::ui::element(rt, &key(rt, NOTE_KEY)).focused);
     assert_eq!(draft(&rt.state).text("note"), NOTE);
@@ -209,7 +209,7 @@ fn edit(rt: &mut Runtime<Desk>, view: View) {
 /// assert that showing the editor also showed the complete heading.
 fn heading(rt: &mut Runtime<Desk>) {
     rt.update(|_, tx| tx.scroll_to_instant("inbox-scroll", 0.0, 0.0));
-    settle(rt);
+    settle_animations(rt);
     let fast = crate::ui::element(rt, &key(rt, Widget::Choice("mode", "\"fast\""))).rect;
     let field = crate::ui::element(rt, &key(rt, NOTE_KEY)).rect;
     let title = rt
@@ -224,7 +224,7 @@ fn heading(rt: &mut Runtime<Desk>) {
         .expect("the note heading, not the identical message or description");
     let scroll = crate::ui::element(rt, "inbox-scroll").rect;
     rt.update(|_, tx| tx.scroll_to_instant("inbox-scroll", 0.0, title.rect[1] - scroll[1]));
-    settle(rt);
+    settle_animations(rt);
     let shown = rt
         .elements()
         .into_iter()
@@ -258,7 +258,7 @@ fn acp_form_fixture_choices_draft_and_final_controls_keep_ownership() {
         for keyboard in [false, true] {
             let (client, mut rt) = scene(view, false, true, false);
             rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = keyboard);
-            settle(&mut rt);
+            settle_animations(&mut rt);
             activate(&mut rt, Widget::Choice("mode", "\"fast\""));
             activate(&mut rt, Widget::Choice("mode", "\"safe\""));
             activate(&mut rt, Widget::Choice("tags", "\"input\""));
@@ -280,7 +280,7 @@ fn acp_form_fixture_choices_draft_and_final_controls_keep_ownership() {
                 keyboard,
                 "choices and final controls preserve the terminal preference"
             );
-            no_input(&client);
+            assert_no_input(&client);
         }
     }
 }

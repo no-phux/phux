@@ -242,10 +242,10 @@ fn a_waiting_tab_names_its_state() {
     ));
     desk.connection.tabs.list[1].resources = vec![id.clone()];
     desk.activities.apply(
-        &phux_client_runtime::control::Event::AgentMetadata {
-            terminal_id: id,
-            value: Some(br#"{"name":"claude","kind":"claude","state":"blocked"}"#.to_vec()),
-        },
+        &crate::test_support::server::agent_metadata(
+            id,
+            Some(&serde_json::json!({"name": "claude", "kind": "claude", "state": "blocked"})),
+        ),
         &[],
     );
     let rt = runtime(desk, (393.0, 852.0));

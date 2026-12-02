@@ -5,6 +5,7 @@ use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::*;
 use crate::desk::updates::Work;
+use crate::test_support::drive::rect;
 
 mod a11y;
 mod editing;
@@ -38,12 +39,6 @@ fn runtime(size: (f32, f32), phone: bool) -> Runtime<Desk> {
     rt.on_key = Some(Desk::key);
     rt.frame(0.0);
     rt
-}
-
-fn rect(rt: &Runtime<Desk>, key: &str) -> [f32; 4] {
-    rt.presented(key)
-        .unwrap_or_else(|| panic!("missing {key}"))
-        .0
 }
 
 #[test]
@@ -345,7 +340,7 @@ impl<'g> Camera<'g> {
     }
 
     /// Paint `rt`, assert the frame is not blank, and keep it under
-    /// `RUNE_SETTINGS_SNAP` when that is set.
+    /// `settings` under `RUNE_SNAP_DIR`.
     fn shoot(&mut self, rt: &mut Runtime<Desk>, suffix: &str) {
         let (size, name) = (self.size, format!("{}{suffix}", self.name));
         // A focus reveal commits its scroll after layout. Paint the following
@@ -360,13 +355,13 @@ impl<'g> Camera<'g> {
                 .iter()
                 .any(|pixel| pixel[0] != pixel[1])
         );
-        crate::test_support::visual::snap("RUNE_SETTINGS_SNAP", rt, size, &pixels, &name);
+        crate::test_support::snap::frame("settings", &name, rt, size, &pixels, &name);
     }
 }
 
 #[test]
-fn settings_native_render_frames() {
-    let gpu = rune::render::Gpu::headless();
+fn settings_native_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for (phone, size, name) in [
         (false, (1100, 720), "desktop"),
         (false, (640, 360), "desktop-min"),
@@ -374,7 +369,7 @@ fn settings_native_render_frames() {
         (true, (320, 568), "small"),
     ] {
         let mut rt = runtime((size.0 as f32, size.1 as f32), phone);
-        let mut camera = Camera::new(&gpu, size, name);
+        let mut camera = Camera::new(gpu, size, name);
         camera.shoot(&mut rt, "");
         rt.update(|d, tx| {
             tx.instant();
@@ -440,9 +435,10 @@ fn theme_query(rt: &mut Runtime<Desk>) {
     assert_eq!(rt.state.settings.theme, crate::theme::find("nord"));
 }
 
+/// Mobile appearance and real theme palette render accept and cancel.
 #[test]
-fn mobile_appearance_and_real_theme_palette_render_accept_and_cancel() {
-    let gpu = rune::render::Gpu::headless();
+fn settings_appearance_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for (size, name) in [((393, 852), "phone"), ((320, 568), "small")] {
         let mut desk = crate::test_support::settings_window().with_phone(true);
         desk.settings_category(Category::Appearance);
@@ -456,7 +452,7 @@ fn mobile_appearance_and_real_theme_palette_render_accept_and_cancel() {
         );
         rt.on_key = Some(Desk::key);
         rt.frame(1.0);
-        let mut camera = Camera::new(&gpu, size, name);
+        let mut camera = Camera::new(gpu, size, name);
         camera.shoot(&mut rt, "-appearance-before");
         theme_query(&mut rt);
         camera.shoot(&mut rt, "-appearance-chooser");

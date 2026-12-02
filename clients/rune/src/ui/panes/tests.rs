@@ -59,7 +59,7 @@ fn the_folded_single_pane_keeps_its_actual_ground_without_rounded_corners() {
 
 #[test]
 fn forced_focus_reads_when_a_program_uses_the_system_text_colour_as_background() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for dark in [true, false] {
         let mut rt = crate::test_support::runtime(
             crate::test_support::settings_window(),
@@ -73,7 +73,7 @@ fn forced_focus_reads_when_a_program_uses_the_system_text_colour_as_background()
         rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
         rt.set_srgb_blend(true);
         rt.frame(0.0);
-        let pixels = crate::ui::offscreen_as_app(&gpu, &mut rt, (160, 96));
+        let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, (160, 96));
         let red_at = |x: usize| pixels[(48 * 160 + x) * 4];
         assert!(red_at(5).abs_diff(red_at(20)) > 127, "{dark}");
     }
@@ -81,7 +81,7 @@ fn forced_focus_reads_when_a_program_uses_the_system_text_colour_as_background()
 
 #[test]
 fn find_stays_clickable_when_a_real_split_is_too_narrow_to_hold_it() {
-    use crate::test_support::server::settle;
+    use crate::test_support::drive::settle;
     let replica = crate::test_support::terminal::Replica::new(120, 40, 4);
     let mut desk = crate::test_support::window();
     replica.show(&mut desk);

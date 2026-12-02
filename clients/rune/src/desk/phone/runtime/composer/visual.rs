@@ -4,12 +4,10 @@ mod offers;
 
 #[test]
 fn phone_composer_visual_review_frames() {
-    let Some(out) = std::env::var_os("RUNE_NAVIGATION_SNAP") else {
+    let Some(out) = crate::test_support::snap::dir("navigation") else {
         return;
     };
-    let out = std::path::PathBuf::from(out);
-    std::fs::create_dir_all(&out).unwrap();
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (width, height) in [(393, 852), (320, 568), (393, 480), (320, 340)] {
         for light in [false, true] {
             for large in [false, true] {
@@ -33,16 +31,16 @@ fn phone_composer_visual_review_frames() {
                         },
                     );
                 });
-                settle(&mut rt);
+                settle_ticks(&mut rt);
                 let mut bridge = Bridge::default();
                 press_host_button(&mut rt, "phone-compose");
-                capture(&gpu, &mut renderer, &mut rt, &out, light, large, "empty");
+                capture(gpu, &mut renderer, &mut rt, &out, light, large, "empty");
                 write(
                     &mut bridge,
                     &mut rt,
                     "Check the failing test, then explain what changed. 🦊",
                 );
-                capture(&gpu, &mut renderer, &mut rt, &out, light, large, "draft");
+                capture(gpu, &mut renderer, &mut rt, &out, light, large, "draft");
                 press_host_button(&mut rt, "phone-compose-send");
                 let owner = rt.state.composer_owner().unwrap();
                 let delivery = rt
@@ -53,16 +51,16 @@ fn phone_composer_visual_review_frames() {
                     .as_ref()
                     .unwrap()
                     .0;
-                capture(&gpu, &mut renderer, &mut rt, &out, light, large, "sending");
+                capture(gpu, &mut renderer, &mut rt, &out, light, large, "sending");
                 rt.update(|d, _| {
                     assert!(d.composer_delivered(delivery, DeliveryOutcome::Unknown, ""))
                 });
-                settle(&mut rt);
-                capture(&gpu, &mut renderer, &mut rt, &out, light, large, "unknown");
+                settle_ticks(&mut rt);
+                capture(gpu, &mut renderer, &mut rt, &out, light, large, "unknown");
                 rt.update(|_, tx| tx.scroll_to_instant("toast-words", 0.0, 100_000.0));
-                settle(&mut rt);
+                settle_ticks(&mut rt);
                 capture(
-                    &gpu,
+                    gpu,
                     &mut renderer,
                     &mut rt,
                     &out,
@@ -79,9 +77,9 @@ fn phone_composer_visual_review_frames() {
                     },
                 });
                 rt.key(crate::keys::plain(rune::Key::Tab));
-                settle(&mut rt);
+                settle_ticks(&mut rt);
                 capture(
-                    &gpu,
+                    gpu,
                     &mut renderer,
                     &mut rt,
                     &out,
@@ -93,7 +91,7 @@ fn phone_composer_visual_review_frames() {
                     tx.scroll_to_instant("toast-words", 0.0, 0.0);
                     tx.focus(crate::desk::phone::composer::FIELD, true);
                 });
-                settle(&mut rt);
+                settle_ticks(&mut rt);
                 press_host_button(&mut rt, "phone-compose-send");
                 let delivery = rt
                     .state
@@ -106,17 +104,9 @@ fn phone_composer_visual_review_frames() {
                 rt.update(|d, _| {
                     assert!(d.composer_delivered(delivery, DeliveryOutcome::Delivered, ""))
                 });
-                settle(&mut rt);
+                settle_ticks(&mut rt);
                 assert!(bridge.snapshot(&rt).text.is_empty());
-                capture(
-                    &gpu,
-                    &mut renderer,
-                    &mut rt,
-                    &out,
-                    light,
-                    large,
-                    "delivered",
-                );
+                capture(gpu, &mut renderer, &mut rt, &out, light, large, "delivered");
             }
         }
     }
@@ -131,13 +121,13 @@ fn capture(
     large: bool,
     state: &str,
 ) {
-    crate::test_support::server::settle(rt);
+    crate::test_support::drive::settle(rt);
     let (width, height) = rt.viewport;
     let size = (width as u32 * 2, height as u32 * 2);
     let pixels = crate::ui::offscreen_as_app_with_renderer(gpu, renderer, rt, size);
     let theme = if light { "light" } else { "dark" };
     let text = if large { "ax5" } else { "standard" };
-    crate::test_support::visual::write(
+    crate::test_support::snap::write(
         &out.join(format!(
             "composer-{theme}-{text}-{state}-{width}x{height}-2x.png"
         )),

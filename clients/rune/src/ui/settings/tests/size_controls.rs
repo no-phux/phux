@@ -59,13 +59,13 @@ pub(super) fn scene(
 
 #[test]
 fn settings_size_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (phone, size, scale, tag) in FORMS {
         for (dark, large) in LOOKS {
             let mut rt = scene(Category::Terminal, phone, size, scale, large, dark);
             let pixels = (size.0 * scale, size.1 * scale);
             let name = format!("size-{tag}-{}", look(dark, large));
-            let mut camera = Camera::new(&gpu, pixels, name);
+            let mut camera = Camera::new(gpu, pixels, name);
             for (category, control) in [
                 (Category::Terminal, "text-bigger"),
                 (Category::Appearance, "interface-bigger"),

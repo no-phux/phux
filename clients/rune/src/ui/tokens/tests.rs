@@ -5,7 +5,7 @@ use phux_design::{Mode, Roles};
 use super::*;
 
 fn system(dark: bool) -> Rc<Tokens> {
-    Tokens::resolve(&Inputs::system(dark))
+    crate::ui::tokens_for(dark, None)
 }
 
 /// Nesting, as the chrome's surfaces nest: a menu's items inside its

@@ -108,12 +108,7 @@ fn scene(case: Case, light: bool) -> (Arc<Client>, Runtime<Desk>) {
     for (terminal, session, name) in [(1, 11, "Agent A"), (2, 21, "Agent B")] {
         let terminal = ResourceId::local(terminal);
         d.activities.apply(
-            &Event::AgentMetadata {
-                terminal_id: terminal.clone(),
-                value: Some(
-                    serde_json::to_vec(&json!({"name": name, "state": "blocked"})).unwrap(),
-                ),
-            },
+            &crate::test_support::server::agent_named(terminal.clone(), name, "blocked"),
             &[],
         );
         d.inbox.questions.views.insert(
@@ -138,9 +133,9 @@ fn scene(case: Case, light: bool) -> (Arc<Client>, Runtime<Desk>) {
     );
     rt.set_system_reduced_motion(true);
     rt.set_srgb_blend(true);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     assert_eq!(rt.state.inbox_items().len(), 2);
-    no_sends(&client);
+    assert_no_input(&client);
     (client, rt)
 }
 
@@ -186,7 +181,7 @@ fn show(rt: &mut Runtime<Desk>, terminal: u32, option: usize) -> String {
     let card = card_key(rt, terminal);
     // Invoke the existing row-selection handler through its mounted callback.
     assert!(rt.accessibility_action(&card, rune::accesskit::Action::Click, None));
-    settle(rt);
+    settle_animations(rt);
     assert_eq!(
         rt.state.inbox.picked,
         Some(crate::inbox::Key::Terminal(
@@ -196,7 +191,7 @@ fn show(rt: &mut Runtime<Desk>, terminal: u32, option: usize) -> String {
     );
     let path = choice_path(rt, terminal, option);
     rt.update(|_, tx| tx.scroll_into_view(path.clone()));
-    settle(rt);
+    settle_animations(rt);
     let e = at_path(rt, &path);
     for (full, visible) in e.rect.into_iter().zip(e.visible) {
         assert!(
@@ -223,7 +218,7 @@ fn select(rt: &mut Runtime<Desk>, case: Case, terminal: u32, option: usize) {
         rt.frame(1.0 / 60.0);
         rt.pointer_up(x, y);
     }
-    settle(rt);
+    settle_animations(rt);
 }
 
 fn selected(rt: &Runtime<Desk>, terminal: u32) -> Vec<String> {
@@ -238,28 +233,6 @@ fn selected(rt: &Runtime<Desk>, terminal: u32) -> Vec<String> {
         "real Cursor asks do not offer custom input"
     );
     draft.choices.get(ITEM).cloned().unwrap_or_default()
-}
-
-fn no_sends(client: &Client) {
-    use phux_protocol::wire::frame::{Command, FrameKind};
-    for bytes in client.take_outbound() {
-        let frame = FrameKind::decode(&bytes).unwrap().0;
-        assert!(
-            !matches!(
-                frame,
-                FrameKind::InputKey { .. }
-                    | FrameKind::InputPaste { .. }
-                    | FrameKind::InputMouse { .. }
-                    | FrameKind::InputFocus { .. }
-                    | FrameKind::SetMetadata { .. }
-                    | FrameKind::Command {
-                        command: Command::ApplyInput { .. } | Command::NativeAgent { .. },
-                        ..
-                    }
-            ),
-            "choice-only review sent unintended input: {frame:?}"
-        );
-    }
 }
 
 struct Capture<'a> {
@@ -293,7 +266,7 @@ impl<'a> Capture<'a> {
         stage: &str,
         expected: [Vec<String>; 2],
     ) -> Option<String> {
-        no_sends(client);
+        assert_no_input(client);
         assert!(rt.state.inbox.questions.pending.is_empty());
         assert!(rt.state.inbox.questions.status.is_empty());
         assert!(rt.state.inbox.questions.error.is_empty());
@@ -310,9 +283,9 @@ impl<'a> Capture<'a> {
             "{}-{stage}-{}x{}-{}x",
             self.prefix, self.case.size.0, self.case.size.1, self.case.scale
         );
-        if let Some(directory) = std::env::var_os("RUNE_INBOX_SNAP") {
-            let path = std::path::PathBuf::from(directory).join(format!("{name}.png"));
-            crate::test_support::visual::write(&path, rt, pixels, &rgba, &name);
+        if let Some(directory) = crate::test_support::snap::dir("inbox") {
+            let path = directory.join(format!("{name}.png"));
+            crate::test_support::snap::write(&path, rt, pixels, &rgba, &name);
             std::fs::write(path.with_extension("state.json"), serde_json::to_vec_pretty(&json!({
                 "schema": 1, "scenario": name, "callback": CALLBACK,
                 "owners": [{"terminal": 1, "session": 11}, {"terminal": 2, "session": 21}],
@@ -321,7 +294,7 @@ impl<'a> Capture<'a> {
                 "limits": "Controlled supported ask contract; no live provider, submission, or native keyboard qualification."
             })).unwrap()).unwrap();
         }
-        no_sends(client);
+        assert_no_input(client);
         (actual != expected).then(|| format!("{name}: expected {expected:?}; observed {actual:?}"))
     }
 }
@@ -365,11 +338,11 @@ fn replay(gpu: &rune::render::Gpu, case: Case, light: bool) -> Vec<String> {
 
 #[test]
 fn acp_ask_owner_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     let mut errors = Vec::new();
     for light in [false, true] {
         for case in CASES {
-            errors.extend(replay(&gpu, case, light));
+            errors.extend(replay(gpu, case, light));
         }
     }
     // Retain every observed frame before failing the unchanged isolation

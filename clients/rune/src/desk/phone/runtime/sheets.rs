@@ -66,7 +66,7 @@ fn rename_accepts_drawn_text_submit_and_cancel_without_terminal_input() {
             d.rename_session(phux_protocol::ids::SessionKey::new([1; 16]).unwrap(), "old");
             tx.instant();
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         tap(&mut rt, "phone-key-Escape", 1.1);
         assert!(rt.state.connection.tabs.renaming.is_none());
         no_terminal_input(&client);
@@ -122,7 +122,7 @@ fn inbox_reply_types_and_stale_or_missing_editors_fail_closed() {
         assert_eq!(rt.state.inbox.reply.text, "x");
         assert!(rt.state.inbox.answers.is_empty());
         rt.state.activities = Default::default();
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         tap(&mut rt, "phone-cap-120", 0.3);
         assert_eq!(rt.state.inbox.reply.text, "x");
         tap(&mut rt, "phone-key-Escape", 0.5);

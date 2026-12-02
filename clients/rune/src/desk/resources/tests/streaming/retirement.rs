@@ -293,11 +293,11 @@ fn run_case(mode: &str, latest: &str) {
         "the presented image is exactly the latest encoded cut"
     );
     step(&mut rt); // a renewed window also needs its normal focus/layout pass.
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
     rt.frame(1.0);
     rt.frame(1.0);
-    let pixels = render(&mut rt, &gpu, &mut renderer);
+    let pixels = render(&mut rt, gpu, &mut renderer);
     // The pane's focus glass tints these pixels slightly. Retired cuts have
     // red=0; the current cut's marker has red=173/197, also checked by exact
     // image identity above. Verify the real painter displays the new marker.

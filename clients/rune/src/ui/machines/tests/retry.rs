@@ -43,7 +43,7 @@ fn fixture(size: (u32, u32), native: bool, dark: bool, large: bool, remote: bool
     );
     rt.set_system_reduced_motion(true);
     rt.set_srgb_blend(true);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     rt
 }
 
@@ -120,7 +120,7 @@ fn phone_machine_recovery_actions_are_complete_after_keyboard_reveal() {
                     }
                     if remote {
                         rt.update(|d, _| d.machines.removing = None);
-                        settle(&mut rt);
+                        settle_animations(&mut rt);
                         let key = format!("machine-remove-{REMOTE}");
                         keyboard_focus(&mut rt, &key);
                         complete(&rt, &key);
@@ -133,7 +133,7 @@ fn phone_machine_recovery_actions_are_complete_after_keyboard_reveal() {
 
 #[test]
 fn machine_retry_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, native) in SIZES {
         for (theme, dark) in [("light", false), ("dark", true)] {
             for large in [false, true] {
@@ -149,10 +149,10 @@ fn machine_retry_visual_review_frames() {
                         size.0, size.1
                     );
                     let pixels = (size.0 * 2, size.1 * 2);
-                    save(&gpu, &mut renderer, &mut rt, pixels, &stem);
+                    save(gpu, &mut renderer, &mut rt, pixels, &stem);
                     keyboard_focus(&mut rt, "machine-retry");
                     save(
-                        &gpu,
+                        gpu,
                         &mut renderer,
                         &mut rt,
                         pixels,
@@ -162,7 +162,7 @@ fn machine_retry_visual_review_frames() {
                         for (action, phase) in [("yes", "confirm"), ("no", "keep")] {
                             keyboard_focus(&mut rt, &format!("machine-remove-{action}-{REMOTE}"));
                             save(
-                                &gpu,
+                                gpu,
                                 &mut renderer,
                                 &mut rt,
                                 pixels,
@@ -170,10 +170,10 @@ fn machine_retry_visual_review_frames() {
                             );
                         }
                         rt.update(|d, _| d.machines.removing = None);
-                        settle(&mut rt);
+                        settle_animations(&mut rt);
                         keyboard_focus(&mut rt, &format!("machine-remove-{REMOTE}"));
                         save(
-                            &gpu,
+                            gpu,
                             &mut renderer,
                             &mut rt,
                             pixels,
@@ -218,7 +218,7 @@ fn retry_activations(remote: bool) {
             d.link.incompatible = Some("retry observation".into());
             d.connection.status = phux_client_runtime::control::Status::Failed;
         });
-        settle(&mut rt);
+        settle_animations(&mut rt);
         let current = rt.state.machines.current.clone();
         let hosts = rt.state.machines.hosts.clone();
         let removing = rt.state.machines.removing.clone();
@@ -246,7 +246,7 @@ fn retry_activations(remote: bool) {
             "cancel" => press_retry(&mut rt, rune::TouchPhase::Cancelled),
             _ => unreachable!(),
         }
-        settle(&mut rt);
+        settle_animations(&mut rt);
         assert_eq!(
             rt.state.link.incompatible.is_some(),
             activation == "cancel",
@@ -299,6 +299,6 @@ fn touch_reveal(rt: &mut Runtime<Desk>) {
         rt.touch(1, rune::TouchPhase::Started, x, start, at);
         rt.touch(1, rune::TouchPhase::Moved, x, end, at + 0.1);
         rt.touch(1, rune::TouchPhase::Ended, x, end, at + 0.2);
-        settle(rt);
+        settle_animations(rt);
     }
 }

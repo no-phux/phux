@@ -72,10 +72,7 @@ fn window_with_replica(
 ) -> Runtime<Desk> {
     replica.feed("\x1b[2J\x1b[H$ cargo test --locked\r\n   Compiling phux-rune\r\n".to_owned());
     let mut desk = replica.window();
-    desk.connection.shown = Some(crate::desk::Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
+    desk.connection.shown = Some(replica.shown());
     desk.connection.layout = Some(LayoutNode::Leaf(replica.terminal));
     desk.connection.topology = Some(inventory());
     desk.connection.status = phux_client_runtime::control::Status::Attached;
@@ -98,7 +95,7 @@ fn window_with_replica(
         desk,
         crate::ui::view,
         (f32::from(size.0), f32::from(size.1)),
-        Env::new(dark, scale()),
+        Env::new(dark, SCALE),
     );
     rt.on_key = Some(Desk::key);
     rt.poll = Some(|d, _, tx| d.return_keyboard(tx));
@@ -107,12 +104,12 @@ fn window_with_replica(
     if mode == "forced" {
         rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
     }
-    server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     // First layout folds a narrow window. Open its actual drawer afterward,
     // rather than trying to press retained elements behind the terminal.
     if !rt.state.sidebar_shown() {
         rt.update(|d, _| d.toggle_sidebar());
-        server::settle(&mut rt);
+        crate::test_support::drive::settle(&mut rt);
     }
     assert!(rt.state.sidebar_shown());
     assert!(rt.find("machine-switch").is_some());
@@ -121,7 +118,7 @@ fn window_with_replica(
 
 fn press(rt: &mut Runtime<Desk>, key: &str) {
     rt.update(|_, tx| tx.scroll_into_view(key));
-    server::settle(rt);
+    crate::test_support::drive::settle(rt);
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("missing {key}"));
     let picked = rt.element_at(x, y).expect("a visible hierarchy target");
     assert!(
@@ -133,7 +130,7 @@ fn press(rt: &mut Runtime<Desk>, key: &str) {
     rt.frame(3.0);
     // A completed disclosure scene is not a hover-tooltip scene.
     rt.pointer_move(0.0, 0.0);
-    server::settle(rt);
+    crate::test_support::drive::settle(rt);
 }
 
 fn state(rt: &mut Runtime<Desk>, state: &str) {
@@ -202,12 +199,12 @@ fn state(rt: &mut Runtime<Desk>, state: &str) {
         "expanded" => {}
         other => panic!("unknown hierarchy scene {other}"),
     }
-    server::settle(rt);
+    crate::test_support::drive::settle(rt);
 }
 
 #[test]
 fn sidebar_hierarchy_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for size in [(1100, 720), (640, 360)] {
         for (dark, theme) in [(true, "dark"), (false, "light")] {
             for mode in ["normal", "large", "forced"] {
@@ -223,7 +220,7 @@ fn sidebar_hierarchy_visual_review_frames() {
                         "sidebar-hierarchy-{theme}-{mode}-{scene}-{}x{}-2x",
                         size.0, size.1
                     );
-                    super::sidebar_focus::capture(&gpu, &mut renderer, &mut rt, size, &name);
+                    super::sidebar_focus::capture(gpu, &mut renderer, &mut rt, size, &name);
                 }
             }
         }

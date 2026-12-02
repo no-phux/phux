@@ -52,11 +52,11 @@ fn scene(
 
 #[test]
 fn phone_actions_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, native) in SIZES {
         for (text, category) in TEXT {
             for (appearance, light) in [("dark", false), ("light", true)] {
-                action_frames(&gpu, size, native, text, category, appearance, light);
+                action_frames(gpu, size, native, text, category, appearance, light);
             }
         }
     }

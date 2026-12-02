@@ -9,14 +9,14 @@ fn closing_from_actions_confirms_the_exact_pane_and_cancel_sends_no_close() {
         d.settings.confirm_close = true;
         d.open_phone_actions();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let _ = client.take_outbound();
     assert!(rt.accessibility_action(
         "phone-action-CloseTerminal",
         rune::accesskit::Action::Click,
         None,
     ));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.state.phone_page().is_none());
     assert_eq!(
         rt.state.pending,
@@ -50,16 +50,16 @@ fn hardware_search_and_escape_release_focus_without_typing_behind_navigation() {
     let (client, mut rt) = detailed();
     rt.set_system_reduced_motion(true);
     rt.update(|d, _| d.open_phone_sessions());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     tap(&mut rt, "phone-session-query", 0.1);
     let _ = client.take_outbound();
     rt.key(crate::keys::plain(Key::Text("review".into())));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "review");
     assert!(rt.find("phone-session-pane-@2").is_some());
     assert!(rt.find("phone-session-pane-@1").is_none());
     rt.key(crate::keys::plain(Key::Escape));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.state.phone_page().is_none());
     assert!(!rt.state.phone.as_ref().unwrap().query.focused);
     assert!(!rt.has_focus());
@@ -71,14 +71,14 @@ fn desktop_pointer_and_touch_select_the_same_resource_without_terminal_input() {
     for pointer in [false, true] {
         let (client, mut rt) = detailed();
         rt.update(|d, _| d.open_phone_sessions());
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         let _ = client.take_outbound();
         let key = "phone-session-pane-@2";
         if pointer {
             let (x, y) = rt.find(key).unwrap();
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
-            settle(&mut rt);
+            settle_ticks(&mut rt);
         } else {
             tap(&mut rt, key, 0.1);
         }
@@ -100,10 +100,10 @@ fn connections_keyboard_activation_requests_native_setup_without_terminal_input(
             d.open_phone_sessions();
             tx.focus("phone-session-connections", true);
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         let _ = client.take_outbound();
         rt.key(crate::keys::plain(key));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(rt.state.native.as_ref().unwrap().connection_requested);
         // UIKit's sheet comes up over Sessions, which waits under it.
         assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
@@ -121,7 +121,7 @@ fn native_session_search_retains_its_editor_across_large_text_layout_changes() {
         d.native = Some(crate::mobile::Platform::test());
         d.open_phone_sessions();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     tap(&mut rt, "phone-session-query", 0.1);
     let _ = client.take_outbound();
     let mut bridge = Bridge::default();
@@ -132,7 +132,7 @@ fn native_session_search_retains_its_editor_across_large_text_layout_changes() {
         rt.update(|d, _| {
             d.set_accessibility(false, size);
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         let snap = bridge.snapshot(&rt);
         assert_eq!(snap.kind, "field");
         assert!(
@@ -153,7 +153,7 @@ fn native_session_search_retains_its_editor_across_large_text_layout_changes() {
                 .unwrap()
         );
         rt.settle_all();
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert_eq!(bridge.snapshot(&rt).text, text);
         assert!(rt.find("phone-session-connections").is_none());
         let editor = crate::ui::element(&rt, "phone-session-query");
@@ -161,7 +161,7 @@ fn native_session_search_retains_its_editor_across_large_text_layout_changes() {
         no_terminal_input(&client);
     }
     rt.update(|d, tx| d.blur_phone_search(tx));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "build");
     assert!(rt.find("phone-session-connections").is_some());
     no_terminal_input(&client);

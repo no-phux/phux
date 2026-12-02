@@ -101,9 +101,9 @@ class VisualReview(unittest.TestCase):
                          "phone_acp_visual_review_frames")
 
         self.assertEqual(review.exporter_for("settings", "phone-appearance-before"),
-                         "mobile_appearance_and_real_theme_palette_render_accept_and_cancel")
+                         "settings_appearance_visual_review_frames")
         self.assertEqual(review.exporter_for("navigation", "retina-2x-native-false-640"),
-                         "retina_navigation_renders_in_native_safe_area_and_desktop_phone_viewports")
+                         "retina_navigation_visual_review_frames")
         self.assertEqual(review.exporter_for(
             "navigation", "sidebar-focus-dark-normal-row-1100x720-2x"),
             "sidebar_focus_visual_review_frames")
@@ -122,15 +122,15 @@ class VisualReview(unittest.TestCase):
         self.assertEqual(review.exporter_for("navigation", "connections-keyboard-dark-bottom-640"),
                          "phone_connections_keyboard_visual_review_frames")
         self.assertEqual(review.exporter_for("settings", "desktop"),
-                          "settings_native_render_frames")
+                          "settings_native_visual_review_frames")
         self.assertEqual(review.exporter_for("settings", "size-small-dark-ax5-text-bigger-1x"),
                          "settings_size_visual_review_frames")
         self.assertEqual(review.exporter_for("settings", "theme-native-small-light-ax5-revealed-2x"),
                          "settings_theme_visual_review_frames")
         self.assertEqual(review.exporter_for("navigation", "inventory-light-393"),
-                         "session_browser_renders_realistic_dark_light_and_search_states")
+                         "session_browser_visual_review_frames")
         self.assertEqual(review.exporter_for("resources", "mixed"),
-                          "native_png_headless_renderer_smoke")
+                          "native_resources_visual_review_frames")
 
     def test_session_search_matrix_keeps_matching_and_no_match_at_both_text_sizes(self):
         self.inventory.stop()

@@ -206,10 +206,7 @@ mod tests {
 
     fn declared(activities: &mut Activities, id: u32) {
         activities.apply(
-            &Event::AgentMetadata {
-                terminal_id: ResourceId::local(id),
-                value: Some(br#"{"name":"claude","kind":"claude","state":"working"}"#.to_vec()),
-            },
+            &crate::test_support::server::agent(id, "claude", "working"),
             &[],
         );
     }

@@ -78,7 +78,7 @@ fn find_pointer_help_waits_for_the_upstream_six_hundred_milliseconds() {
 
 #[test]
 fn find_help_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for size in [(1100.0, 720.0), (640.0, 360.0)] {
         for (tag, dark) in [("dark", true), ("light", false)] {
             let mut rt = window(dark, None, false);
@@ -87,24 +87,15 @@ fn find_help_visual_review_frames() {
             settle(&mut rt);
             rt.pointer_move(0.0, 0.0);
             tab_to(&mut rt, "find-close");
-            let pixels = server::paint(
-                &gpu,
+            let name = format!("help-{tag}-{}", size.0);
+            server::paint_frame(
+                gpu,
                 &mut rt,
                 size,
                 2.0,
-                "RUNE_HELP_SNAP",
-                &format!("help-{tag}-{}", size.0),
+                "help",
+                (&name, "Find keyboard help"),
             );
-            if let Some(dir) = std::env::var_os("RUNE_HELP_SNAP") {
-                let path = std::path::PathBuf::from(dir).join(format!("help-{tag}-{}.png", size.0));
-                crate::test_support::visual::write(
-                    &path,
-                    &rt,
-                    (size.0 as u32 * 2, size.1 as u32 * 2),
-                    &pixels,
-                    "Find keyboard help",
-                );
-            }
         }
     }
 }

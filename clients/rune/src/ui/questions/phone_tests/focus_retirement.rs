@@ -36,7 +36,7 @@ fn global_ime_and_return_retire_to_a_nonanswering_region_until_explicit_focus() 
             let old = owner(&rt.state).clone();
             let old_key = old.field_key("text");
             assert!(rt.accessibility_action(&old_key, rune::accesskit::Action::Focus, None));
-            settle(&mut rt);
+            settle_animations(&mut rt);
             let _ = client.take_outbound();
             rt.ime(rune::Ime::Commit("retired batch text".into()));
             rt.key(crate::keys::plain(rune::Key::Enter));
@@ -48,7 +48,7 @@ fn global_ime_and_return_retire_to_a_nonanswering_region_until_explicit_focus() 
             });
             let current = owner(&rt.state).clone();
             assert_ne!(old, current);
-            settle(&mut rt);
+            settle_animations(&mut rt);
             let draft = rt.state.inbox.questions.draft(&current).unwrap();
             assert_eq!(draft.text("text"), "");
             assert!(draft.choices.is_empty());
@@ -68,16 +68,16 @@ fn global_ime_and_return_retire_to_a_nonanswering_region_until_explicit_focus() 
                 // the actual app fallback with its real focused transaction.
                 assert!(!d.runtime_ime(&rune::Ime::Commit("must not enter terminal".into()), tx));
             });
-            no_input(&client);
+            assert_no_input(&client);
             // Tab remains explicit navigation, not a permanent keyboard trap.
             rt.key(crate::keys::plain(rune::Key::Tab));
-            settle(&mut rt);
+            settle_animations(&mut rt);
             rt.update(|_, tx| assert_ne!(tx.focused(), Some(rest.as_str())));
             let current_key = current.field_key("text");
             assert!(rt.accessibility_action(&current_key, rune::accesskit::Action::Focus, None));
-            settle(&mut rt);
+            settle_animations(&mut rt);
             rt.ime(rune::Ime::Commit("fresh explicit input".into()));
-            settle(&mut rt);
+            settle_animations(&mut rt);
             assert_eq!(
                 rt.state
                     .inbox
@@ -88,7 +88,7 @@ fn global_ime_and_return_retire_to_a_nonanswering_region_until_explicit_focus() 
                 "fresh explicit input"
             );
             assert!(rt.state.inbox.questions.pending.is_empty());
-            no_input(&client);
+            assert_no_input(&client);
         }
     }
 }
@@ -106,7 +106,7 @@ fn closing_the_request_also_keeps_the_retirement_target_out_of_terminal_input() 
         } else {
             assert!(rt.accessibility_action(&field, rune::accesskit::Action::Focus, None));
         }
-        settle(&mut rt);
+        settle_animations(&mut rt);
         let _ = client.take_outbound();
         rt.ime(rune::Ime::Commit("closed request text".into()));
         rt.key(crate::keys::plain(rune::Key::Enter));
@@ -122,7 +122,7 @@ fn closing_the_request_also_keeps_the_retirement_target_out_of_terminal_input() 
             d.inbox.questions.reconcile();
             tx.instant();
         });
-        settle(&mut rt);
+        settle_animations(&mut rt);
         let rest = target(&rt.state, inline);
         rt.update(|d, tx| {
             assert_eq!(tx.focused(), Some(rest.as_str()));
@@ -130,7 +130,7 @@ fn closing_the_request_also_keeps_the_retirement_target_out_of_terminal_input() 
         });
         assert!(rt.state.inbox.questions.draft(&old).is_none());
         assert!(rt.state.inbox.questions.pending.is_empty());
-        no_input(&client);
+        assert_no_input(&client);
     }
 }
 
@@ -151,7 +151,7 @@ fn secondary_mouse_reporting_releases_retired_focus_and_restores_terminal_typing
         ))
         .expect("enable real terminal mouse reporting");
     assert!(rt.accessibility_action(&old.field_key("text"), rune::accesskit::Action::Focus, None));
-    settle(&mut rt);
+    settle_animations(&mut rt);
     let _ = client.take_outbound();
     rt.ime(rune::Ime::Commit("retired batch text".into()));
     rt.key(crate::keys::plain(rune::Key::Enter));
@@ -160,7 +160,7 @@ fn secondary_mouse_reporting_releases_retired_focus_and_restores_terminal_typing
         tx.instant();
     });
     let current = owner(&rt.state).clone();
-    settle(&mut rt);
+    settle_animations(&mut rt);
     let rest = target(&rt.state, true);
     rt.update(|d, tx| {
         assert_eq!(tx.focused(), Some(rest.as_str()));
@@ -177,7 +177,7 @@ fn secondary_mouse_reporting_releases_retired_focus_and_restores_terminal_typing
     );
     assert!(rt.state.inbox.questions.pending.is_empty());
     assert!(!rt.state.inbox.questions.error.contains_key(&current));
-    no_input(&client);
+    assert_no_input(&client);
 
     // The grid's left edge is outside the inline card at its right corner.
     let [left, top] = rt.state.connection.origins[&terminal];
@@ -185,7 +185,7 @@ fn secondary_mouse_reporting_releases_retired_focus_and_restores_terminal_typing
     let (x, y) = (left + metrics.cell_w * 1.5, top + metrics.cell_h * 1.5);
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     assert!(
         rt.state.pointer.menu.is_none(),
         "the tracking program owns this secondary click"
@@ -217,7 +217,7 @@ fn secondary_mouse_reporting_releases_retired_focus_and_restores_terminal_typing
     );
 
     rt.key(crate::keys::plain(rune::Key::Down));
-    settle(&mut rt);
+    settle_animations(&mut rt);
     // Same actual AppSpec IME fallback checked above, now with restored
     // terminal ownership. The public test Runtime has no app-IME hook setter.
     rt.update(|d, tx| {

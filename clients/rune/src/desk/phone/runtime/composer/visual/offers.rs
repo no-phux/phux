@@ -3,16 +3,14 @@ use super::*;
 
 #[test]
 fn phone_offer_visual_review_frames() {
-    let Some(out) = std::env::var_os("RUNE_TOAST_SNAP") else {
+    let Some(out) = crate::test_support::snap::dir("toast") else {
         return;
     };
-    let out = std::path::PathBuf::from(out);
-    std::fs::create_dir_all(&out).unwrap();
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for size in [(393, 852), (320, 568), (393, 480), (320, 340)] {
         for light in [false, true] {
             for large in [false, true] {
-                render_offer(&gpu, &out, size, light, large);
+                render_offer(gpu, &out, size, light, large);
             }
         }
     }

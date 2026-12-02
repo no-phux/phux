@@ -25,9 +25,9 @@ fn write_field(rt: &mut Runtime<Desk>, id: &str) {
     let key = key(rt, part);
     show(rt, part, true);
     assert!(rt.accessibility_action(&key, rune::accesskit::Action::Focus, None));
-    settle(rt);
+    settle_animations(rt);
     rt.ime(rune::Ime::Commit(NOTE.into()));
-    settle(rt);
+    settle_animations(rt);
     assert_eq!(draft(&rt.state).text(id), NOTE);
 }
 
@@ -50,7 +50,7 @@ fn ready(view: View, kind: &str) -> (Arc<Client>, Runtime<Desk>) {
     }
     assert!(rt.state.inbox.questions.error.is_empty());
     assert!(rt.state.inbox.questions.pending.is_empty());
-    no_input(&client);
+    assert_no_input(&client);
     (client, rt)
 }
 
@@ -79,7 +79,7 @@ fn hold(rt: &mut Runtime<Desk>, reason: Held) {
         }
         tx.instant();
     });
-    settle(rt);
+    settle_animations(rt);
     let terminal = &rt.state.connection.shown.as_ref().unwrap().resource;
     rt.state.inbox.questions.open(terminal, ID).unwrap();
     assert!(rt.state.inbox.questions.held(owner(&rt.state)));
@@ -140,10 +140,10 @@ fn held_touch(view: View, kind: &str, action: &str, reason: Held, keyboard: bool
     let pending = rt.state.inbox.questions.pending.clone();
     let status = rt.state.inbox.questions.status.clone();
     let error = rt.state.inbox.questions.error.clone();
-    touch(&mut rt, &key, TouchPhase::Ended);
+    press(&mut rt, &key, TouchPhase::Ended);
     // Check wire/state invariants before the error equality that is known red
     // on the old product. No callback is invoked directly.
-    no_input(&client);
+    assert_no_input(&client);
     assert_eq!(rt.state.inbox.questions.pending, pending, "{context}");
     assert_eq!(rt.state.inbox.questions.status, status, "{context}");
     assert_eq!(
@@ -202,7 +202,7 @@ fn desktop() -> (Arc<Client>, Runtime<Desk>) {
         d.native = None;
         tx.instant();
     });
-    settle(&mut rt);
+    settle_animations(&mut rt);
     let _ = client.take_outbound();
     (client, rt)
 }
@@ -241,26 +241,26 @@ fn held_desktop_action(action: &str, reason: Held) {
     let (x, y) = rt.find(&key).expect("the actual desktop button");
     rt.pointer_move(x, y);
     rt.pointer_down(x, y);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     unchanged(&rt, "pointer down");
     rt.pointer_up(x, y);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     unchanged(&rt, "pointer up");
     rt.touch(1, TouchPhase::Started, x, y, 0.1);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     unchanged(&rt, "touch down");
     rt.touch(1, TouchPhase::Cancelled, x, y, 0.15);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     unchanged(&rt, "cancelled touch");
     rt.touch(2, TouchPhase::Started, x, y, 0.2);
     rt.touch(2, TouchPhase::Ended, x, y, 0.25);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     unchanged(&rt, "finished touch");
     rt.accessibility_action(&key, rune::accesskit::Action::Click, None);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     unchanged(&rt, "accessibility click");
     rt.accessibility_action(&key, rune::accesskit::Action::Focus, None);
-    settle(&mut rt);
+    settle_animations(&mut rt);
     unchanged(&rt, "accessibility focus");
 }
 
@@ -348,7 +348,7 @@ fn desktop_available_acp_submit_and_cancel_send_one_native_answer() {
                 .seed_view_sources(vec![1; 16], &replica.sources);
             d.connection.shown.as_mut().unwrap().view = Some(replica.views[0]);
         });
-        settle(&mut rt);
+        settle_animations(&mut rt);
         publish(&client, &rt);
         let widget = Widget::Action(action);
         show(&mut rt, widget, false);
@@ -359,7 +359,7 @@ fn desktop_available_acp_submit_and_cancel_send_one_native_answer() {
         rt.frame(1.0 / 60.0);
         assert!(rt.state.inbox.questions.pending.is_empty());
         rt.pointer_up(x, y);
-        settle(&mut rt);
+        settle_animations(&mut rt);
         assert!(
             rt.state.inbox.questions.error.is_empty(),
             "{action}: {:?}",

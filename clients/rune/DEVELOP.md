@@ -83,20 +83,11 @@ use `--realtime` against a live server so frames keep pace with replies,
 and wait for the attached terminal before measuring an interaction. Packaged
 desktop and phone qualification uses this wall-clock pacing.
 
-The resource smoke test also reads back a genuine Rune GPU frame containing
-PNG and JSON panes together. Export that frame and its native accessibility
-tree without starting any server or touching installed phux:
-
-```sh
-RUNE_RESOURCE_SNAP="$PWD/target/resource-native.png" \
-  cargo test --locked native_png_headless_renderer_smoke -- --nocapture
-```
-
-The test checks decoded PNG pixels, native image draw commands, JSON text,
-and the Read-only mirror label; `target/resource-native.json` is the tree.
-
-`RUNE_ONBOARDING_SNAP=DIR cargo test --locked every_step_renders` writes
-each onboarding step as a PNG under `DIR`.
+The native resources review test also reads back a genuine Rune GPU frame
+containing PNG and JSON panes together; it checks decoded PNG pixels, native
+image draw commands, JSON text, and the Read-only mirror label. Its frame
+and native accessibility tree are `resources/mixed.png` and `.json` among
+the review frames below; no server or installed phux is involved.
 
 ## Keystroke latency
 
@@ -214,8 +205,15 @@ theme id: Omarchy swaps palettes under one id.
 - Kit overlays mount above the window through `ui::kit_overlay`, and their
   open state is a `Surface` (`Menu`, `Select`, `Toasts`).
 
-`just rune-gallery DIR` paints every snapshot suite, the design fixture
-included, blended in sRGB as the app is.
+`just rune-snap DIR` paints every review frame, the design fixture
+included, blended in sRGB as the app is: each test named
+`*_visual_review_frames` writes under `DIR/<family>/` (`gallery`,
+`settings`, `navigation`, `inbox`, `onboarding`, …) through
+`test_support::snap`, and `RUNE_SNAP_DIR` is the one variable they read.
+`just rune-snap DIR palette` paints only the tests whose names match.
+A new review test takes that suffix and writes through `snap`, never its
+own variable or path. Without `RUNE_SNAP_DIR` most still paint and check
+their frames; nothing is written.
 
 Idioms the audit's literal checks would otherwise flag, each with its
 reason:

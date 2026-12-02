@@ -15,7 +15,7 @@ const TEXT_SIZES: [(&str, &str); 2] = [
 
 #[test]
 fn phone_native_inventory_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, scale) in NATIVE_SIZES {
         for (appearance, theme) in [("dark", None), ("light", crate::theme::find("phux-light"))] {
             for (text, category) in TEXT_SIZES {
@@ -28,7 +28,7 @@ fn phone_native_inventory_visual_review_frames() {
                     d.open_phone_sessions();
                 });
                 settle_for_snapshot(&mut rt);
-                let mut renderer = app_renderer(&gpu);
+                let mut renderer = app_renderer(gpu);
                 let pixels = (size.0 * scale, size.1 * scale);
                 let name = format!("native-{text}-{appearance}");
                 renderer.paint(&mut rt, pixels, &format!("{name}-sessions"));

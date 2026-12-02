@@ -135,10 +135,10 @@ mod tests {
         let (_, mut rt) = input_fixture_showing(direct);
         rt.frame(0.0);
         rt.frame(1.0 / 60.0);
-        let gpu = rune::render::Gpu::headless();
+        let gpu = crate::test_support::gpu();
         let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
         let size = ((SIZE.0 * SCALE) as u32, (SIZE.1 * SCALE) as u32);
-        let rgba = crate::ui::offscreen(&gpu, &mut renderer, &mut rt, size);
+        let rgba = crate::ui::offscreen(gpu, &mut renderer, &mut rt, size);
         let [x, y] = rt.state.connection.origins[&ResourceId::local(1)];
         let m = rt.state.metrics();
         let at = (

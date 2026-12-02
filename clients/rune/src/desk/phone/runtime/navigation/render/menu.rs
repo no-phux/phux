@@ -4,7 +4,7 @@ use crate::desk::phone::runtime::navigation::organize::hold;
 
 #[test]
 fn phone_session_menu_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     let light = crate::theme::all().find(|theme| !theme.dark).unwrap();
     for size in [(393, 852), (320, 568)] {
         for (appearance, theme) in [("dark", None), ("light", Some(light))] {
@@ -16,7 +16,7 @@ fn phone_session_menu_visual_review_frames() {
                 tx.instant();
             });
             settle_for_snapshot(&mut rt);
-            let mut renderer = app_renderer(&gpu);
+            let mut renderer = app_renderer(gpu);
             hold(&mut rt, "phone-session-pane-@3", 10.0);
             settle_for_snapshot(&mut rt);
             let menu = crate::ui::element(&rt, "phone-menu").rect;

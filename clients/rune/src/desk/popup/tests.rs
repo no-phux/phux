@@ -170,14 +170,9 @@ fn replacing_the_runtime_releases_its_popup_view_without_terminating_execution()
     );
     let client = replica.client.clone();
     let mut desk = crate::test_support::window();
-    desk.connection.client = Some(client.clone());
+    replica.attach(&mut desk);
     desk.connection.status = Status::Attached;
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
-    desk.connection.shown = Some(crate::desk::Shown {
-        resource: id(1),
-        view: Some(replica.views[0]),
-    });
+    desk.connection.shown = Some(replica.shown());
     desk.open_popup("test command");
     desk.popup_laid_out([600.0, 400.0]);
     let request = desk.connection.popup.request.unwrap();

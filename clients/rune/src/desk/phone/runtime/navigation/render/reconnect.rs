@@ -56,7 +56,7 @@ fn arrange(rt: &mut Runtime<Desk>, native: bool, phone: bool, large: bool, state
 
 #[test]
 fn reconnect_feedback_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, scale, phone, native) in SIZES {
         for large in [false, true] {
             for (appearance, theme) in [
@@ -70,7 +70,7 @@ fn reconnect_feedback_visual_review_frames() {
                     arrange(&mut rt, native, phone, large, state);
                     settle_for_snapshot(&mut rt);
                     assert!(rt.find("reconnect-banner").is_some());
-                    let mut renderer = app_renderer(&gpu);
+                    let mut renderer = app_renderer(gpu);
                     let name = format!(
                         "reconnect-{state}-{appearance}-large-{large}-phone-{phone}-native-{native}-{scale}x"
                     );

@@ -9,8 +9,10 @@ bash clients/rune/scripts/visual-review.sh /absolute/fresh/before
 bash clients/rune/scripts/visual-review.sh /absolute/fresh/after
 ```
 
-The runner renders the maintained gallery through the real Rune
-`Runtime<Desk>`/GPU exporters and writes PNGs, element/accessibility trees,
+The runner paints every review frame with the same run as `just rune-snap`
+(each `*_visual_review_frames` test, through the real Rune
+`Runtime<Desk>`/GPU exporters), then packages the reviewed families (inbox,
+settings, navigation, palette, resources): PNGs, element/accessibility trees,
 `manifest.json`, `index.html` and a `judgments.md` to fill in. It refuses an
 existing output or one inside the Git worktree, and fails on any missing,
 malformed or mis-sized case. `required_inventory()` in
@@ -18,8 +20,9 @@ malformed or mis-sized case. `required_inventory()` in
 exporter when a flow lacks one. Behavior (focus, hit bounds, input ownership,
 drafts) is asserted by the Rust tests beside each exporter.
 
-Shared phone notice layout has supplementary frames outside the gallery:
-`RUNE_TOAST_SNAP=/absolute/fresh/dir cargo test --locked --lib phone_offer_visual_review_frames`.
+Families outside the package (gallery, onboarding, toast, composer, …) are
+in the same output directory, unpackaged: shared phone notice layout, for
+one, is `toast/`.
 
 ## Judging
 

@@ -5,6 +5,8 @@ use phux_protocol::wire::frame::FrameKind;
 use rune::{Runtime, TouchPhase};
 
 use super::*;
+// Two ticks flush the next frame too: no deferred input may outlive its field.
+use crate::test_support::drive::{run_frames, settle_ticks, tap};
 
 mod composer;
 mod dictation;
@@ -20,27 +22,6 @@ fn fixture() -> (std::sync::Arc<Client>, Runtime<Desk>) {
     (client, rt)
 }
 
-/// Run `frames` frames at the display's rate.
-fn run_frames(rt: &mut Runtime<Desk>, frames: u32) {
-    for _ in 0..frames {
-        rt.frame(1.0 / 60.0);
-    }
-}
-
-/// Flush the next frame too: no deferred input may outlive its field.
-fn settle(rt: &mut Runtime<Desk>) {
-    rt.frame(1.0 / 60.0);
-    rt.frame(1.0 / 60.0);
-}
-
-fn tap(rt: &mut Runtime<Desk>, key: &str, at: f64) {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
-    rt.touch(1, TouchPhase::Started, x, y, at);
-    settle(rt);
-    rt.touch(1, TouchPhase::Ended, x, y, at + 0.05);
-    settle(rt);
-}
-
 /// A phone has no ⌘: a tap that lifts where it landed opens the URL under it,
 /// while a drag across the same URL selects and opens nothing. Driven as the
 /// pane's drag handler drives it, in grid points over a real frame.
@@ -50,7 +31,7 @@ fn a_tap_on_a_url_opens_it_and_a_drag_across_it_does_not() {
         crate::test_support::input_fixture_showing("\x1b[2J\x1b[Hsee https://phux.sh/docs now");
     rt.state.phone = Some(Phone::default());
     rt.set_viewport((393.0, 852.0), 2.0);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let id = rt
         .state
         .connection
@@ -67,7 +48,7 @@ fn a_tap_on_a_url_opens_it_and_a_drag_across_it_does_not() {
                 d.press_link(&id, phase, x, y, false, tx);
             });
         }
-        settle(rt);
+        settle_ticks(rt);
         rt.take_url_requests()
     };
     let on_url = cell(8.0);
@@ -112,7 +93,7 @@ fn the_drawn_keyboard_keeps_palette_focus_and_field_editing() {
     assert_eq!(rt.state.palette_picked, 0, "query change callback ran");
     assert!(!rt.state.phone.as_ref().unwrap().capital);
     rt.update(|desk, tx| desk.soft(Soft::Key(Key::Left), tx));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     tap(&mut rt, "phone-cap-backspace", 0.7);
     assert_eq!(rt.state.palette_query.text, "h");
     tap(&mut rt, "phone-key-Escape", 0.9);
@@ -164,7 +145,7 @@ fn unsupported_sheets_never_send_soft_keys_to_the_terminal() {
     rt.state.inbox.open = true;
     rt.frame(0.0);
     rt.update(|desk, tx| desk.soft(Soft::Char('x'), tx));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.state.inbox.open);
     no_terminal_input(&client);
 }
@@ -187,7 +168,7 @@ fn closing_a_field_cannot_deliver_its_soft_key_to_the_terminal() {
                 desk.close_find();
             }
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         no_terminal_input(&client);
     }
 }
@@ -204,7 +185,7 @@ fn field_typing_finishes_before_a_confirmation_replaces_it() {
         ));
         desk.connection.find_query.clear();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.state.connection.find_query.text.is_empty());
     assert!(rt.state.pending.is_some());
     no_terminal_input(&client);

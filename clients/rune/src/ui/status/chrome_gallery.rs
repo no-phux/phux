@@ -2,9 +2,7 @@
 //! mark on the ladder, the tab strip, the confirm bar and the split cards,
 //! painted through Rune's real renderer in the house look's two modes,
 //! under increased contrast and in the +40% pseudo-locale.
-//! `RUNE_GALLERY_SNAP=DIR` writes each as `DIR/chrome-*.png`; without it the
-//! frames are still built and painted, so a surface that stops drawing
-//! fails here.
+//! Each frame is `gallery/chrome-*` (`test_support::snap`).
 
 use phux_client_core::layout::{LayoutNode, SplitDir};
 use phux_client_runtime::control::Event;
@@ -19,11 +17,7 @@ mod sidebar_focus;
 mod sidebar_hierarchy;
 mod workspace;
 
-/// The pixel scale every page paints at.
-fn scale() -> f32 {
-    2.0
-}
-const SIZE: (f32, f32) = (1280.0, 800.0);
+use crate::test_support::{GALLERY, SCALE};
 
 /// The fixture's sessions, terminals and tabs, in `en-XA` when `long`:
 /// accented and padded 40%, so a truncating word shows.
@@ -97,7 +91,8 @@ fn window(dark: bool) -> Runtime<Desk> {
         right: Box::new(LayoutNode::Leaf(ResourceId::local(9))),
     });
     desk.pending = Some(Pending::Close(ResourceId::local(4)));
-    let mut rt = crate::test_support::runtime(desk, crate::ui::view, SIZE, Env::new(dark, scale()));
+    let mut rt =
+        crate::test_support::runtime(desk, crate::ui::view, GALLERY, Env::new(dark, SCALE));
     rt.frame(0.0);
     rename(&mut rt, false);
     rt.update(move |d, _| {
@@ -136,7 +131,7 @@ fn finish(rt: &mut Runtime<Desk>) {
 }
 
 fn paint(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, name: &str) {
-    server::paint(gpu, rt, SIZE, scale(), "RUNE_GALLERY_SNAP", name);
+    server::paint(gpu, rt, GALLERY, SCALE, "gallery", name);
 }
 
 /// What every page must show: the ladder's rows, the tabs, the danger
@@ -170,9 +165,10 @@ fn assert_chrome(rt: &Runtime<Desk>, tag: &str) {
     }
 }
 
+/// The chrome gallery paints.
 #[test]
-fn the_chrome_gallery_paints() {
-    let gpu = rune::render::Gpu::headless();
+fn chrome_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     // One fresh window per page: a runtime's glyphs are uploaded to the
     // renderer that first painted them, and each page paints with its own.
     let mut pages = Vec::new();
@@ -189,7 +185,7 @@ fn the_chrome_gallery_paints() {
         finish(rt);
         rename(rt, *long);
         rt.set_system_increased_contrast(*more);
-        paint(&gpu, rt, name);
+        paint(gpu, rt, name);
         assert_chrome(rt, name);
     }
 }

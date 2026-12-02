@@ -8,11 +8,11 @@ use rune::TouchPhase::{Cancelled, Moved, Started};
 /// runs against the unfixed app; behavior assertions live beside the handlers.
 #[test]
 fn batched_swipe_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for size in [(393, 852), (320, 568), (393, 480), (320, 340)] {
         for (tag, theme) in [("dark", None), ("light", crate::theme::find("phux-light"))] {
             for reduced in [false, true] {
-                batched_frames(&gpu, size, tag, theme, reduced);
+                batched_frames(gpu, size, tag, theme, reduced);
             }
         }
     }
@@ -48,9 +48,9 @@ fn batched_frames(
         let image = renderer.as_app(rt, pixels);
         touch_targets(&rt.accessibility_json(), &name);
         assert!(crate::ui::glass_panels(rt) <= 1);
-        if let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") {
-            let path = std::path::PathBuf::from(directory).join(format!("{name}-{state}.png"));
-            crate::test_support::visual::write(&path, rt, pixels, &image, &name);
+        if let Some(directory) = crate::test_support::snap::dir("navigation") {
+            let path = directory.join(format!("{name}-{state}.png"));
+            crate::test_support::snap::write(&path, rt, pixels, &image, &name);
             std::fs::write(
                 path.with_extension("motion.json"),
                 serde_json::to_vec_pretty(&serde_json::json!({
@@ -128,7 +128,7 @@ fn frames(gpu: &rune::render::Gpu, theme: Option<&'static crate::theme::Theme>, 
 
 #[test]
 fn swipe_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
-    frames(&gpu, None, "dark");
-    frames(&gpu, crate::theme::find("phux-light"), "light");
+    let gpu = crate::test_support::gpu();
+    frames(gpu, None, "dark");
+    frames(gpu, crate::theme::find("phux-light"), "light");
 }

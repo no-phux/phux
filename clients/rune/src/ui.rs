@@ -102,7 +102,7 @@ fn stage_gutters(desk: &Desk, s: &Space) -> [f32; 2] {
 /// The tokens for a theme, or the system appearance with none, as a
 /// window with no machine, glass or accessibility setting has them.
 #[cfg(test)]
-fn tokens_for(dark: bool, theme: Option<&crate::theme::Theme>) -> Rc<Tokens> {
+pub(crate) fn tokens_for(dark: bool, theme: Option<&crate::theme::Theme>) -> Rc<Tokens> {
     Tokens::resolve(&tokens::Inputs {
         theme: theme.copied(),
         ..tokens::Inputs::system(dark)

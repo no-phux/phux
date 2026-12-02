@@ -3,7 +3,7 @@ use super::*;
 
 #[test]
 fn phone_session_canvas_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for size in [(320, 478), (393, 759)] {
         for (appearance, theme) in [("dark", None), ("light", crate::theme::find("phux-light"))] {
             let (client, mut rt) = detailed_at(size, 2.0);
@@ -21,7 +21,7 @@ fn phone_session_canvas_visual_review_frames() {
                 tx.instant();
             });
             settle_for_snapshot(&mut rt);
-            let mut renderer = app_renderer(&gpu);
+            let mut renderer = app_renderer(gpu);
             capture(&mut renderer, &mut rt, size, appearance, "connections");
             let destination = crate::ui::element(&rt, "phone-session-connections");
             assert!(
