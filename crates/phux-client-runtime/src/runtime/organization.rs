@@ -6,7 +6,6 @@
 use phux_client_core::layout::ArrangementDoc;
 use phux_client_core::org_ops::SubmitError;
 use phux_protocol::ids::{ArrangementKey, OperationId, ResourceKey, SessionKey};
-use phux_protocol::wire::frame::{Command, Committed, SessionLifetime, TerminateMode};
 
 use super::Client;
 use crate::control::{ArrangementSubmitError, ControlPlane, IntakeView, OrganizationReplica};
@@ -39,17 +38,6 @@ impl Client {
             .with(|control| control.fetch_arrangement(arrangement))
     }
 
-    /// Submit any mutating organization command; see
-    /// [`ControlPlane::submit_organization`].
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
-    pub fn submit_organization(&self, command: Command) -> Result<OperationId, SubmitError> {
-        self.inner
-            .with(|control| control.submit_organization(command))
-    }
-
     /// Kill a whole session server-side; see [`ControlPlane::kill_session`].
     ///
     /// # Errors
@@ -71,53 +59,6 @@ impl Client {
     ) -> Result<OperationId, SubmitError> {
         self.inner
             .with(|control| control.rename_session(session, name))
-    }
-
-    /// Link a session into a named project, or clear its link; see
-    /// [`ControlPlane::set_session_project`].
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
-    pub fn set_session_project(
-        &self,
-        session: SessionKey,
-        project: Option<&str>,
-    ) -> Result<OperationId, SubmitError> {
-        self.inner
-            .with(|control| control.set_session_project(session, project))
-    }
-
-    /// Make a session persistent or ephemeral.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
-    pub fn set_session_lifetime(
-        &self,
-        session: SessionKey,
-        lifetime: SessionLifetime,
-    ) -> Result<OperationId, SubmitError> {
-        self.inner
-            .with(|control| control.set_session_lifetime(session, lifetime))
-    }
-
-    /// Delete an empty session.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
-    pub fn delete_session(&self, session: SessionKey) -> Result<OperationId, SubmitError> {
-        self.inner.with(|control| control.delete_session(session))
-    }
-
-    /// Clear a session's Intake mark; members and execution remain unchanged.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
-    pub fn intake_resolve(&self, session: SessionKey) -> Result<OperationId, SubmitError> {
-        self.inner.with(|control| control.intake_resolve(session))
     }
 
     /// Move one resource into `to`.
@@ -148,24 +89,6 @@ impl Client {
             .with(|control| control.move_resources(resources, to))
     }
 
-    /// Undo a committed organization edit by its receipt.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
-    pub fn undo(&self, receipt: &Committed) -> Result<OperationId, SubmitError> {
-        self.inner.with(|control| control.undo(receipt))
-    }
-
-    /// Remove an inactive resource.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
-    pub fn remove_resource(&self, resource: ResourceKey) -> Result<OperationId, SubmitError> {
-        self.inner.with(|control| control.remove_resource(resource))
-    }
-
     /// Relaunch an inactive resource.
     ///
     /// # Errors
@@ -174,20 +97,6 @@ impl Client {
     pub fn relaunch_resource(&self, resource: ResourceKey) -> Result<OperationId, SubmitError> {
         self.inner
             .with(|control| control.relaunch_resource(resource))
-    }
-
-    /// Terminate a resource's current activation.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
-    pub fn terminate_resource(
-        &self,
-        resource: ResourceKey,
-        mode: TerminateMode,
-    ) -> Result<OperationId, SubmitError> {
-        self.inner
-            .with(|control| control.terminate_resource(resource, mode))
     }
 
     /// Lock (`locked`) or unlock one tab of `session`'s arrangement.
@@ -203,12 +112,6 @@ impl Client {
     ) -> Result<OperationId, SubmitError> {
         self.inner
             .with(|control| control.lock_group(session, group, locked))
-    }
-
-    /// Whether the connected server can lock a tab.
-    #[must_use]
-    pub fn tab_lock_supported(&self) -> bool {
-        self.inner.with(|control| control.tab_lock_supported())
     }
 
     /// Whether the connected server keeps slot tabs a write carries.

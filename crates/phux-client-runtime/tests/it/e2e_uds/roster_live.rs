@@ -65,12 +65,14 @@ fn a_question_missed_before_connecting_is_recovered_from_the_asked_flag() {
         let writer = live.attached(options()).await;
         let terminal = writer.topology().unwrap().panes[0].terminal_id.clone();
         asked_level(&writer, &terminal, false).await;
-        let _ = writer.send_command(phux_protocol::wire::frame::Command::ReportAsked {
-            terminal_id: terminal.clone(),
-            id: "q1".into(),
-            question: "Proceed?".into(),
-            suggestions: Vec::new(),
-            elapsed_seconds: None,
+        let _ = writer.with_control(|control| {
+            control.send_command(phux_protocol::wire::frame::Command::ReportAsked {
+                terminal_id: terminal.clone(),
+                id: "q1".into(),
+                question: "Proceed?".into(),
+                suggestions: Vec::new(),
+                elapsed_seconds: None,
+            })
         });
         asked_level(&writer, &terminal, true).await;
 

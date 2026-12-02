@@ -94,8 +94,8 @@ impl ControlPlane {
         self.history_config = Some(config.normalized());
     }
 
-    /// Install (or clear, with `None`) the client-side terminal theme
-    /// (ADR-0157). It applies to every replica now and on every later
+    /// Install (or clear, with `None`) the client-side terminal theme.
+    /// It applies to every replica now and on every later
     /// connection, and outlives reconnects; an application's own OSC colour
     /// changes still win over it.
     pub fn set_terminal_theme(&mut self, theme: Option<crate::engine::TerminalTheme>) {

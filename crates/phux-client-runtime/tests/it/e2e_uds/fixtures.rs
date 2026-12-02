@@ -2,6 +2,10 @@
 
 use super::*;
 
+pub(super) fn send_text(client: &Client, terminal: &ResourceId, text: &str) -> bool {
+    client.with_control(|control| control.send_text(terminal, text))
+}
+
 /// Spawn `/bin/cat` in group 1 from a raw `controller` connection, as
 /// `request_id`; returns the new pane.
 pub(super) async fn controller_spawn_cat(

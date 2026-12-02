@@ -47,7 +47,9 @@ fn client_reset_with_identical_wire_ids_rejects_original_source_without_wire_int
         .unwrap();
     let left = client.create_view(&fresh).unwrap();
     let right = client.create_view(&fresh).unwrap();
-    client.scroll_view(left, Scroll::Top).unwrap();
+    client
+        .with_control(|control| control.scroll_view(left, Scroll::Top))
+        .unwrap();
     let default = client.acquire(&terminal()).unwrap();
     let left_frame = client.acquire_view(left).unwrap();
     let right_frame = client.acquire_view(right).unwrap();
@@ -155,7 +157,9 @@ fn retained_offline_source_admits_independent_views_without_transport_or_interes
 
     let left = client.create_view(&source).unwrap();
     let right = client.create_view(&source).unwrap();
-    client.scroll_view(left, Scroll::Top).unwrap();
+    client
+        .with_control(|control| control.scroll_view(left, Scroll::Top))
+        .unwrap();
     assert_eq!(client.acquire_view(left).unwrap().row_text(0), "zero");
     assert!(client.acquire_view(right).unwrap().scrollbar.at_tail());
     client.destroy_view(left).unwrap();

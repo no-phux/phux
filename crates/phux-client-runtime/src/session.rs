@@ -1,27 +1,11 @@
-//! One-shot sessions: a verb's connection, negotiated once and never
-//! redialed (ADR-0171 decision 2).
+//! One-shot sessions.
 //!
-//! A [`Session`] dials a [`Dial`] (or plans a [`crate::Target`] under the
-//! registry's trust rules), negotiates `HELLO` with the caller's client name
-//! and capabilities, and then offers framed [`Session::send`] /
-//! [`Session::recv`] / [`Session::try_recv`] for streaming consumers and an
-//! awaitable correlated request for every request frame. It attaches to
-//! nothing on its own: what it subscribes to is the caller's business.
+//! A verb's connection, negotiated once and never redialed. A [`Session`]
+//! offers framed send/recv and an awaitable correlated request for every
+//! request frame; it attaches to nothing on its own.
 //!
-//! It shares establishment, framing, and [`crate::handshake`] with the
-//! reconnecting driver ([`crate::connection`]); correlation, corking, and
-//! QUIC per-Terminal streams are its own.
-//!
-//! # The interleave contract
-//!
-//! The protocol lets the server emit other frames before a reply, and it does so on
-//! paths a client cannot avoid: `ATTACH_RESOURCE` pushes the bootstrap
-//! transcript before its ack, a federation hub pushes one uncorrelated
-//! `ERROR` per unreachable satellite before a `GET_STATE` reply, and any
-//! subscription on the connection can fan events in first. Those frames are
-//! never re-sent, so the request methods return them inside [`Reply`]. Raw
-//! [`Session::send`] + [`Session::recv`] is only for a full-duplex loop that
-//! routes every frame kind.
+//! The server may emit other frames before a reply and never re-sends them, so
+//! the request methods return them inside [`Reply`].
 
 use std::collections::VecDeque;
 
@@ -217,13 +201,13 @@ impl Session {
         self.server.as_ref().map(ServerInfo::bootstrap)
     }
 
-    /// `HELLO_OK.server_id`, the server-incarnation id (ADR-0053).
+    /// `HELLO_OK.server_id`, the server-incarnation id.
     #[must_use]
     pub fn server_id(&self) -> Option<&[u8]> {
         self.server.as_ref().map(|server| server.id.as_slice())
     }
 
-    /// The role an observer attaches with (ADR-0127): `VIEWER` when the
+    /// The role an observer attaches with: `VIEWER` when the
     /// server advertises `ATTACH_ROLES`, so it can never type into what it
     /// watches.
     #[must_use]

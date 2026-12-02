@@ -391,8 +391,7 @@ impl ControlPlane {
         Some(self.queue_refresh_topology())
     }
 
-    /// Subscribe to the server-wide event stream from `after_seq`
-    /// (ADR-0123).
+    /// Subscribe to the server-wide event stream from `after_seq`.
     pub fn subscribe_events(&mut self, after_seq: Option<u64>) {
         self.options.event_after_seq = after_seq;
         if self.handshake_ready {

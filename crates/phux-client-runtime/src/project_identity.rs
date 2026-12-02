@@ -1,4 +1,4 @@
-//! Project identity discovery (ADR-0168).
+//! Project identity discovery.
 //!
 //! Discovery reads git's own files: the `.git` directory or `gitdir:` file,
 //! `commondir`, `HEAD`, and the common `config`. It runs no `git` process,

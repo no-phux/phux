@@ -202,27 +202,3 @@ fn initial_runtime_attach_rejects_creation_before_queuing_any_interest_or_work()
     assert!(frames(&mut plane).is_empty());
     assert!(plane.pending_organization_operations().next().is_none());
 }
-
-#[test]
-fn caller_takeover_retires_pending_automatic_selection_before_late_seed_completion() {
-    let mut plane = home();
-    plane.connection_lost(None);
-    plane.connection_opened();
-    let _ = frames(&mut plane);
-    plane.feed(hello(2)).unwrap();
-    let initial = frames(&mut plane);
-    plane.set_session_recovery(crate::control::SessionRecovery::CallerValidated);
-    seed(
-        &mut plane,
-        seed_request(&initial),
-        1,
-        vec![record(7, "renamed", 99)],
-    );
-    assert!(plane.org.pending_attach.is_none());
-    assert!(
-        !frames(&mut plane)
-            .iter()
-            .any(|frame| matches!(frame, FrameKind::Attach { .. }))
-    );
-    assert_eq!(plane.status(), Status::Negotiated);
-}

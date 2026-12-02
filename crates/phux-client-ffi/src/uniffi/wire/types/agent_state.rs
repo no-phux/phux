@@ -38,7 +38,7 @@ pub struct WirePublication {
     pub topology: Option<SessionTopology>,
 }
 
-/// Lifecycle state a `phux.agent/v1` record declares (ADR-0040/0046).
+/// Lifecycle state a `phux.agent/v1` record declares.
 /// OPEN enum on the wire: an unrecognized (newer) word projects as
 /// `Unknown`, mirroring the reference client's `AgentMetaState`.
 #[derive(uniffi::Enum, Clone, Copy, Debug, Default, PartialEq, Eq)]

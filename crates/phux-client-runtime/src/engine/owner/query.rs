@@ -5,6 +5,11 @@ use super::{GhosttyReplica, ReplicaPrompt, engine_error, views};
 use super::{InputEligibility, Owner, Query};
 
 impl Owner {
+    #[cfg(not(feature = "engine"))]
+    pub(super) fn has_replica(&self, id: &super::ResourceId) -> bool {
+        self.visible.contains(id) && self.kernel.published_engine(id).is_some()
+    }
+
     pub(super) fn query(&mut self, query: Query) {
         let Some(query) = self.query_common(query) else {
             return;

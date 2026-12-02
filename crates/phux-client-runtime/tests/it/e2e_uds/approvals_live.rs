@@ -1,4 +1,4 @@
-//! Server-held approvals (ADR-0128) against a real server: a `?signal`
+//! Server-held approvals against a real server: a `?signal`
 //! workload's kill is held, the owner's runtime lists it, approves it once,
 //! and a second decision on the same id comes back stale, not retried.
 

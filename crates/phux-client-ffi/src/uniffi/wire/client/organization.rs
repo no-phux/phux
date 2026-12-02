@@ -1,16 +1,8 @@
 //! The organization surface of [`RemoteClient`]: Intake and the typed
-//! organization commands.
-//!
-//! Keys cross as full base32 text and operation ids as 32 hex digits. Each
-//! command returns its operation id; the outcome arrives later as
-//! [`WireEvent::OrganizationOperation`] (and [`WireEvent::KillFinished`] for
-//! `kill_session`). A submission that cannot be made throws
-//! [`WireError::Runtime`] with a stable reason word: `not_connected`,
-//! `invalid_session_key`, `invalid_resource_key`, `invalid_operation_id`,
-//! `invalid_session_name`, `unknown_record` (the replica does not hold a
-//! named record), `duplicate_operation`, `operation_journal_full`,
-//! `unknown_receipt` (no retained receipt for `undo`), or
-//! `organization_unavailable`.
+//! organization commands. Keys cross as base32 text and operation ids as 32 hex
+//! digits. Each command returns its operation id and the outcome arrives as
+//! [`WireEvent::OrganizationOperation`]; a submission that cannot be made throws
+//! [`WireError::Runtime`] with a stable reason word.
 
 use std::collections::VecDeque;
 
@@ -172,6 +164,13 @@ impl RemoteClient {
     fn connected(&self) -> Result<Client, WireError> {
         self.runtime_client().ok_or_else(|| reason("not_connected"))
     }
+
+    fn submit(
+        &self,
+        call: impl FnOnce(&mut ControlPlane) -> Result<OperationId, SubmitError>,
+    ) -> Result<String, WireError> {
+        submitted(self.connected()?.with_control(call))
+    }
 }
 
 #[uniffi::export]
@@ -304,10 +303,7 @@ impl RemoteClient {
         project: Option<String>,
     ) -> Result<String, WireError> {
         let key = session_key(&session_key_text)?;
-        submitted(
-            self.connected()?
-                .set_session_project(key, project.as_deref()),
-        )
+        self.submit(|control| control.set_session_project(key, project.as_deref()))
     }
 
     /// Make a session persistent or ephemeral.
@@ -320,7 +316,7 @@ impl RemoteClient {
         lifetime: WireSessionLifetime,
     ) -> Result<String, WireError> {
         let key = session_key(&session_key_text)?;
-        submitted(self.connected()?.set_session_lifetime(key, lifetime.into()))
+        self.submit(|control| control.set_session_lifetime(key, lifetime.into()))
     }
 
     /// Delete an empty session; one with members is refused `not_empty`
@@ -330,7 +326,7 @@ impl RemoteClient {
     /// See the module docs.
     pub fn delete_session(&self, session_key_text: String) -> Result<String, WireError> {
         let key = session_key(&session_key_text)?;
-        submitted(self.connected()?.delete_session(key))
+        self.submit(|control| control.delete_session(key))
     }
 
     /// Clear a session's Intake mark; legacy binding name retained.
@@ -347,7 +343,7 @@ impl RemoteClient {
     /// See the module docs.
     pub fn intake_resolve(&self, session_key_text: String) -> Result<String, WireError> {
         let key = session_key(&session_key_text)?;
-        submitted(self.connected()?.intake_resolve(key))
+        self.submit(|control| control.intake_resolve(key))
     }
 
     /// Move resources into a session (membership only; they keep running).
@@ -381,7 +377,7 @@ impl RemoteClient {
         } else {
             TerminateMode::Graceful
         };
-        submitted(self.connected()?.terminate_resource(key, mode))
+        self.submit(|control| control.terminate_resource(key, mode))
     }
 
     /// Remove an inactive resource record.
@@ -390,7 +386,7 @@ impl RemoteClient {
     /// See the module docs.
     pub fn remove_resource(&self, key: String) -> Result<String, WireError> {
         let key = resource_key(&key)?;
-        submitted(self.connected()?.remove_resource(key))
+        self.submit(|control| control.remove_resource(key))
     }
 
     /// Start a new activation of an inactive resource.
@@ -419,7 +415,7 @@ impl RemoteClient {
             .find(|receipt| receipt.operation == operation)
             .cloned()
             .ok_or_else(|| reason("unknown_receipt"))?;
-        submitted(self.connected()?.undo(&receipt))
+        self.submit(|control| control.undo(&receipt))
     }
 
     /// Kill a whole session with one `SESSION_KILL`: the server ends every

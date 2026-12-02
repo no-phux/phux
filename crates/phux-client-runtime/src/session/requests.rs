@@ -225,7 +225,7 @@ impl Session {
     }
 
     /// Send one `MOVE_RESOURCE` and wait for its `RESOURCE_MOVED`, keeping
-    /// interleaved frames (ADR-0056). The correlation id is read from
+    /// interleaved frames. The correlation id is read from
     /// `frame`.
     ///
     /// # Errors

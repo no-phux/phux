@@ -1,4 +1,4 @@
-//! Server-held approvals (ADR-0128).
+//! Server-held approvals.
 
 use super::{Client, ControlPlane, lock};
 
@@ -7,11 +7,6 @@ impl Client {
     /// [`ControlPlane::watch_approvals`].
     pub fn watch_approvals(&self) {
         self.inner.with(ControlPlane::watch_approvals);
-    }
-
-    /// Re-read pending approvals on the live server; never repeats decisions.
-    pub fn refresh_approvals(&self) {
-        self.inner.with(ControlPlane::refresh_approvals);
     }
 
     /// The pending approvals, oldest first.

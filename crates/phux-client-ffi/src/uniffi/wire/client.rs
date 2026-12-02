@@ -6,7 +6,7 @@
 )]
 
 use super::*;
-use phux_client_runtime::control::{Observation, SpawnRequest};
+use phux_client_runtime::control::{ControlPlane, Observation, SpawnRequest};
 
 use crate::uniffi::engine;
 
@@ -37,7 +37,7 @@ mod workflows;
 const SCROLLBACK_LINES: u32 = 1000;
 
 /// A P-256 key the platform keystore holds (Secure Enclave, StrongBox):
-/// the phone's workload identity (ADR-0154). The private key never crosses
+/// the phone's workload identity. The private key never crosses
 /// this boundary.
 #[uniffi::export(with_foreign)]
 pub trait DeviceKey: Send + Sync {
@@ -112,7 +112,7 @@ impl RemoteClient {
     }
 
     /// The pin `connect` dials with: the stored authority. Nothing is
-    /// learned from a connection (ADR-0179).
+    /// learned from a connection.
     fn authority_pin(&self) -> phux_client_runtime::target::AuthorityPin {
         phux_client_runtime::target::AuthorityPin {
             ca: self.authority.lock().unwrap().clone(),
@@ -128,18 +128,18 @@ pub struct RemoteClient {
     viewport: Mutex<(u16, u16)>,
     fingerprint: Option<String>,
     token: Option<String>,
-    /// The certificate-authority pin beside the leaf pin (ADR-0153), set
+    /// The certificate-authority pin beside the leaf pin, set
     /// before `connect` by [`RemoteClient::set_authority_pin`].
     authority: Mutex<Option<String>>,
-    /// The relay route the server is reached through (ADR-0149), set by
+    /// The relay route the server is reached through, set by
     /// [`RemoteClient::set_relay_route`].
     route: Mutex<Option<String>>,
-    /// The workload identity every dial presents (ADR-0154), once enrolled.
+    /// The workload identity every dial presents, once enrolled.
     client_identity: Mutex<phux_client_runtime::TlsClientIdentity>,
-    /// Whether every `ATTACH` declares the watch-only role (ADR-0127), set
+    /// Whether every `ATTACH` declares the watch-only role, set
     /// by [`RemoteClient::set_attach_viewer`].
     attach_viewer: Mutex<bool>,
-    /// The client-side terminal theme (ADR-0157), set by
+    /// The client-side terminal theme, set by
     /// [`RemoteClient::set_terminal_theme`] and carried into every connect.
     terminal_theme: Mutex<Option<phux_client_runtime::engine::TerminalTheme>>,
     client: Mutex<Option<Client>>,
@@ -229,15 +229,16 @@ impl RemoteClient {
     }
 
     pub fn list_directory(&self, path: String) -> u32 {
-        self.runtime_client()
-            .map_or(0, |client| client.list_directory(path))
+        self.runtime_client().map_or(0, |client| {
+            client.with_control(|control| control.list_directory(path))
+        })
     }
 
     pub fn take_directory_listings(&self) -> Vec<WireDirectoryListing> {
         self.runtime_client()
             .map(|client| {
                 client
-                    .take_directory_listings()
+                    .with_control(ControlPlane::take_directory_listings)
                     .into_iter()
                     .map(Into::into)
                     .collect()
@@ -307,7 +308,7 @@ impl RemoteClient {
     }
 
     /// Write one client-owned `Global` metadata key: the push grant
-    /// `phux.push/v1/<device>` (ADR-0155), or any key the server stores as
+    /// `phux.push/v1/<device>`, or any key the server stores as
     /// an ordinary value. Returns the request id, or 0 when offline (nothing
     /// is sent then). `SET_METADATA` has no success reply on the wire; a
     /// writer that needs confirmation reads the key back.
@@ -369,26 +370,26 @@ impl RemoteClient {
     /// (`resize_viewport`). The outcome is local: `Queued` means one
     /// `RESIZE_TERMINAL` left; the server's own geometry arrives in frames.
     pub fn resize_terminal(&self, terminal_id: String, cols: u16, rows: u16) -> WireResizeOutcome {
-        self.with_terminal(&terminal_id, |client, id| {
-            client
+        self.with_terminal_control(&terminal_id, |control, id| {
+            control
                 .resize_terminal(id, u32::from(cols), u32::from(rows))
                 .into()
         })
         .unwrap_or(WireResizeOutcome::Unavailable)
     }
 
-    /// Take the pane's input lease (ADR-0033): cooperative when `seize` is
+    /// Take the pane's input lease: cooperative when `seize` is
     /// false (refused while another client drives), preempting when true.
     /// Returns the request id, or 0 for an unparsable terminal id. The
     /// outcome arrives as `WireEvent::InputHolderChanged`.
     pub fn acquire_input(&self, terminal_id: String, seize: bool) -> u32 {
-        self.with_terminal(&terminal_id, |client, id| client.acquire_input(id, seize))
+        self.with_terminal_control(&terminal_id, |control, id| control.acquire_input(id, seize))
             .unwrap_or(0)
     }
 
     /// Give the wheel back; a no-op when this connection does not hold it.
     pub fn release_input(&self, terminal_id: String) -> u32 {
-        self.with_terminal(&terminal_id, Client::release_input)
+        self.with_terminal_control(&terminal_id, ControlPlane::release_input)
             .unwrap_or(0)
     }
 

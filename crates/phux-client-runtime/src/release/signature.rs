@@ -1,12 +1,9 @@
-//! The release signature: the independent trust root every updater checks
-//! before it believes a digest (ADR-0178).
+//! The release signature.
 //!
-//! CI signs every artifact's `.sha256` sidecar with minisign and publishes
-//! `<asset>.sha256.minisig` beside it. Clients embed the public keys they
-//! accept, so a host that can rewrite release assets but does not hold the
-//! signing key cannot produce a checksum this verifier accepts. `phux update`
-//! and Phux Rune's updater both verify here; `scripts/install.sh` embeds the
-//! same keys.
+//! The independent trust root every updater checks before it believes a digest.
+//! CI signs each `.sha256` sidecar with minisign; clients embed the public keys
+//! they accept, so a host that can rewrite release assets cannot produce a
+//! checksum this verifier accepts.
 
 use minisign_verify::{Error as MinisignError, PublicKey, Signature};
 
@@ -15,7 +12,7 @@ use super::is_lower_hex;
 /// The keys a release signature may come from.
 ///
 /// The key CI signs with now, then the next key, held off the build
-/// workstation until a rotation (ADR-0178). The key id in each signature picks the key.
+/// workstation until a rotation. The key id in each signature picks the key.
 /// `scripts/install.sh` embeds the same list as `RELEASE_KEYS`; a test in
 /// the `phux` crate keeps them in step.
 pub const RELEASE_KEYS: &[&str] = &[

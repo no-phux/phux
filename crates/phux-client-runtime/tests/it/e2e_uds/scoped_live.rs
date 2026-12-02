@@ -1,6 +1,6 @@
 //! A paired grant whose `OBSERVE` and `INVENTORY` sets differ, against a real
-//! server: `ATTACHED` and `GET_STATE` are different views of one live graph
-//!, and neither closes what the other lists.
+//! server: `ATTACHED` and `GET_STATE` are different views of one live graph,
+//! and neither closes what the other lists.
 
 use super::*;
 use std::sync::Mutex;

@@ -7,7 +7,7 @@
 )]
 
 //! The `UniFFI` encoder: the Swift and Kotlin surface, over
-//! [`crate::projection`] (ADR-0135).
+//! [`crate::projection`].
 //!
 //! The runtime owns transport, reconnect, the control plane and the engine;
 //! the projection layer decides what its values mean. This module only
@@ -18,7 +18,7 @@
 // The design language: theme solver, colour maths, status vocabulary, catalog.
 mod design;
 
-// The VT engine grid surface (ADR-0007), and the local playground terminal
+// The VT engine grid surface, and the local playground terminal
 // built on it.
 mod engine;
 

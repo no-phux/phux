@@ -1,17 +1,11 @@
-//! The sans-IO control plane (ADR-0133 decision 1).
+//! The sans-IO control plane.
 //!
-//! A [`ControlPlane`] is a synchronous state machine over the session
-//! kernel: decoded frames go in through [`ControlPlane::feed`] (or bytes
-//! through [`ControlPlane::feed_bytes`]), encoded frames come out of
+//! A synchronous state machine over the session kernel. Frames go in through
+//! [`ControlPlane::feed`], encoded frames come out of
 //! [`ControlPlane::take_outbound`] and owned [`Event`]s out of
-//! [`ControlPlane::take_events`]. It never touches a socket or a clock it
-//! is not handed.
-//!
-//! It owns the connection lifecycle, topology, per-terminal operations,
-//! raw and acknowledged input, and event subscriptions; terminal state is
-//! the kernel's, on the [`engine`](crate::engine) owner thread.
-//! [`ControlPlane::send_command`], [`ControlPlane::queue_frame`] and
-//! [`Event::Frame`] let a binding add a lane without a second state machine.
+//! [`ControlPlane::take_events`]. It never touches a socket or a clock it is
+//! not handed; terminal state is the kernel's, on the [`engine`](crate::engine)
+//! thread.
 
 use std::collections::{HashMap, HashSet};
 #[cfg(feature = "engine")]
@@ -301,7 +295,7 @@ pub struct ControlPlane {
     organization: organization::OrganizationReplica,
     /// The organization operation journal and close batches.
     org: org_plane::OrgLane,
-    /// The opt-in projection of server-held approvals (ADR-0128).
+    /// The opt-in projection of server-held approvals.
     approvals: approvals::ApprovalWatch,
 }
 

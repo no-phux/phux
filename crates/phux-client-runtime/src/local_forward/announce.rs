@@ -1,13 +1,8 @@
-//! A forward's registration on the server (`FORWARD_ANNOUNCE`, behind
-//! `features_ext2.FORWARD_REGISTRY`): announced when it starts and again
-//! after each reconnect, withdrawn when it stops here, and closed here when
-//! another client stops it.
-//!
-//! The answer is held as the call itself and read without waiting where it
-//! is needed ([`ForwardCall::try_take`]). The connection hands over a reply
-//! before any frame that follows it, so by the time a `forward_stopped` for
-//! the listener is seen, its id is known: no task stands between the answer
-//! and the stop.
+//! A forward's registration on the server (`FORWARD_ANNOUNCE`): announced when
+//! it starts and after each reconnect, withdrawn when it stops here, and closed
+//! here when another client stops it. The answer is held as the call itself
+//! ([`ForwardCall::try_take`]); a reply precedes any frame that follows it, so a
+//! listener's id is known before its `forward_stopped` is seen.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 

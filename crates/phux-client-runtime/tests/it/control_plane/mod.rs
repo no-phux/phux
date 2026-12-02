@@ -334,11 +334,15 @@ fn client_clones_share_the_default_but_explicit_views_are_local_without_wire_ope
         client.take_outbound().is_empty(),
         "creating views cannot attach, resize, or spawn"
     );
-    client.scroll(&terminal(), Scroll::Top).unwrap();
+    client
+        .with_control(|control| control.scroll(&terminal(), Scroll::Top))
+        .unwrap();
     assert_eq!(clone.acquire(&terminal()).unwrap().row_text(0), "zero");
     assert!(clone.acquire_view(a).unwrap().scrollbar.at_tail());
     let b_generation = clone.view_generation(b);
-    clone.scroll_view(a, Scroll::Top).unwrap();
+    clone
+        .with_control(|control| control.scroll_view(a, Scroll::Top))
+        .unwrap();
     assert_eq!(client.acquire_view(a).unwrap().row_text(0), "zero");
     assert_eq!(clone.view_generation(b), b_generation);
     clone.destroy_view(a).unwrap();
@@ -373,7 +377,9 @@ fn view_scrolling_routes_history_requests_through_control_plane() {
         .unwrap();
     let view = client.create_view(&source).unwrap();
     assert!(client.take_outbound().is_empty());
-    client.scroll_view(view, Scroll::Top).unwrap();
+    client
+        .with_control(|control| control.scroll_view(view, Scroll::Top))
+        .unwrap();
     let requests = client.take_outbound();
     assert_eq!(requests.len(), 1);
     assert!(

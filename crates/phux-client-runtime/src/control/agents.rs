@@ -173,7 +173,7 @@ impl ControlPlane {
                 }
                 self.push_event(Event::CwdChanged { terminal_id, cwd });
             }
-            // Every broadcast restates the holder (ADR-0033), so a consumer
+            // Every broadcast restates the holder, so a consumer
             // never has to infer the wheel from dropped input. The exit it
             // may also carry is the kernel's to report.
             AgentEvent::TerminalControl {

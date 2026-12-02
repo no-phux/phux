@@ -1,20 +1,8 @@
-//! The one implementation of applying an organize plan, and of undoing one
-//! (ADR-0174, ADR-0171): submissions now, outcomes later.
+//! Applying an organize plan, and undoing one: submissions now, outcomes later.
 //!
-//! [`Sequencer`] is sans-IO. A client hands it a [`Submitter`] and the
-//! [`Records`] it checks steps against, and feeds it every submission's
-//! [`OrgOutcome`]; it answers with what finished. The desktop drives it
-//! over the runtime's asynchronous organization lane (the runtime
-//! [`Client`](crate::runtime::Client) is a [`Submitter`], its
-//! [`OrganizationReplica`] the [`Records`]); `phux_client::organize` drives
-//! it over request/reply, sending each submission as a request and feeding
-//! the reply back.
-//!
-//! Apply creates sessions, then moves (each re-checked against the records:
-//! a terminal no longer where the plan saw it is skipped) and renames. Undo
-//! renames back and moves back what is still where the run put it, then
-//! deletes the sessions the run created; a delete refused because the
-//! session holds work, or because it is gone, is skipped, not failed.
+//! [`Sequencer`] is sans-IO: a client hands it a [`Submitter`] and the
+//! [`Records`] it re-checks each step against, and feeds it every submission's
+//! [`OrgOutcome`]. A step whose record moved, or a refused delete, is skipped.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -62,7 +50,7 @@ pub trait Submitter {
 
 impl Submitter for crate::runtime::Client {
     fn submit(&self, command: Command) -> Result<OperationId, SubmitError> {
-        self.submit_organization(command)
+        self.with_control(|control| control.submit_organization(command))
     }
 
     fn move_resources(
@@ -78,7 +66,7 @@ impl Submitter for crate::runtime::Client {
     }
 
     fn delete_session(&self, session: SessionKey) -> Result<OperationId, SubmitError> {
-        Self::delete_session(self, session)
+        self.with_control(|control| control.delete_session(session))
     }
 }
 

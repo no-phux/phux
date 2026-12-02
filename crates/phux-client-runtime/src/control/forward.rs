@@ -1,15 +1,10 @@
-//! TCP port forwarding (`FORWARD_*`, behind `features_ext.FORWARD_TCP`;
+//! TCP port forwarding and the ssh-agent calls (`FORWARD_*`, `AGENT_*`;
 //! `docs/ssh.md#forwarding-a-port`).
 //!
-//! Each call is one correlated command whose answer resolves a
-//! [`ForwardCall`], and [`relay`] pumps one local connection through a
-//! forward. The ssh-agent calls (`AGENT_OFFER`, `AGENT_REPLY`, behind
-//! `features_ext.FORWARD_AGENT`) share the plumbing. Forward ids are the server's and live as long as the
-//! connection; after a reconnect every call on an earlier forward is
-//! answered `NOT_FOUND`. The listener registry (`-R`, and `-L` listeners
-//! other clients can see, behind `features_ext2.FORWARD_REGISTRY`) is
-//! [`listen`], [`announce`], [`list`], [`stop`], the events
-//! [`listener_event`] reads, and [`serve_accepted`].
+//! Each call is one correlated command whose answer resolves a [`ForwardCall`],
+//! and [`relay`] pumps one local connection through a forward. Forward ids are
+//! the server's and die with the connection. The listener registry is
+//! [`listen`], [`announce`], [`list`] and [`stop`].
 
 use std::future::Future;
 use std::pin::Pin;

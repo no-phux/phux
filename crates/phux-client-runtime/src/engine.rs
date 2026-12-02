@@ -1,12 +1,10 @@
-//! The engine owner thread (ADR-0133 decision 4).
+//! The engine owner thread.
 //!
-//! `SessionKernel` and every engine replica live on one dedicated thread;
-//! owned events go in over a channel and owned [`EngineOutcome`]s
-//! come back. With the `engine` feature the adapter is libghostty and every
-//! damaged terminal is re-projected and published before the outcome is
-//! answered, unless a DEC 2026 transaction is holding its last complete frame
-//! (with a bounded watchdog); without it a bounded `ByteAdapter` keeps the transport and
-//! control-plane lanes buildable with no Zig toolchain.
+//! `SessionKernel` and every replica live on one dedicated thread; owned events
+//! go in over a channel and [`EngineOutcome`]s come back. With the `engine`
+//! feature the adapter is libghostty and damaged terminals are published before
+//! the outcome is answered; without it a bounded `ByteAdapter` keeps the
+//! transport and control lanes buildable with no Zig.
 
 #[cfg(feature = "engine")]
 use std::collections::HashMap;

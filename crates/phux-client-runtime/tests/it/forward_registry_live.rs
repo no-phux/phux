@@ -4,13 +4,11 @@
 //! after the server comes back the owner listens on the same port again.
 
 use std::sync::Arc;
-use std::time::Duration;
 
+use phux_client_runtime::control::Status;
 use phux_client_runtime::control::forward::{self, ListenerEvent};
-use phux_client_runtime::control::{ControlOptions, Status};
-use phux_client_runtime::reconnect::Ladder;
 use phux_client_runtime::runtime::Listener;
-use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime, Target};
+use phux_client_runtime::{Client, Runtime, Target};
 use phux_protocol::forward::{ForwardDirection, ForwardSpec};
 use phux_server_testkit::{run_local, spawn_server};
 use tempfile::TempDir;
@@ -18,22 +16,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 
-const WAIT: Duration = Duration::from_secs(20);
-
-fn browsing(name: &str) -> ClientOptions {
-    ClientOptions {
-        control: ControlOptions {
-            client_name: name.to_owned(),
-            attach: None,
-            viewport: (0, 0),
-            ..ControlOptions::default()
-        },
-        connect: ConnectOptions {
-            ladder: Ladder::AGENT_VERB,
-            ..ConnectOptions::default()
-        },
-    }
-}
+use super::forward_support::{WAIT, browsing, echo};
 
 /// Wakes the test whenever the client has something new.
 struct Activity(Notify);
@@ -84,21 +67,6 @@ async fn listener_event(client: &Client, activity: &Activity) -> ListenerEvent {
         events.iter().find_map(forward::listener_event)
     })
     .await
-}
-
-/// A target that echoes each connection until its peer finishes.
-async fn echo() -> u16 {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = listener.local_addr().unwrap().port();
-    tokio::spawn(async move {
-        while let Ok((mut stream, _)) = listener.accept().await {
-            tokio::spawn(async move {
-                let (mut rd, mut wr) = stream.split();
-                let _ = tokio::io::copy(&mut rd, &mut wr).await;
-            });
-        }
-    });
-    port
 }
 
 fn spec(listen_port: u16, port: u16) -> ForwardSpec {

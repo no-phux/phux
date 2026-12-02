@@ -339,7 +339,7 @@ pub enum EngineError {
 #[cfg(feature = "engine")]
 pub use phux_client_core::engine::BoundedSelectionText;
 
-/// Client-side terminal colours (ADR-0157): palette entries 0..=15 plus
+/// Client-side terminal colours: palette entries 0..=15 plus
 /// the default foreground, background, and cursor, each `[r, g, b]`.
 ///
 /// Installed as engine *defaults* on every replica, so an application's OSC

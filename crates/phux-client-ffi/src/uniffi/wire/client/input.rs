@@ -108,7 +108,7 @@ impl RemoteClient {
         self.runtime_client()
             .map(|client| {
                 client
-                    .take_transcribe_receipts()
+                    .with_control(ControlPlane::take_transcribe_receipts)
                     .into_iter()
                     .map(Into::into)
                     .collect()

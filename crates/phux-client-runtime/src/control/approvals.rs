@@ -1,4 +1,4 @@
-//! The live projection of server-held approvals (ADR-0128) on the control
+//! The live projection of server-held approvals on the control
 //! connection: list and read the `phux.approval/v1/<id>` records, follow the
 //! `approval_requested` / `approval_decided` journal events, and decide one.
 //!
@@ -44,7 +44,7 @@ struct InFlight {
 }
 
 impl ControlPlane {
-    /// Project the server's held approvals (ADR-0128) on this connection and
+    /// Project the server's held approvals on this connection and
     /// every later one: [`Event::ApprovalsChanged`] whenever
     /// [`Self::approvals`] changes. Nothing is sent to a server without
     /// `APPROVALS`.

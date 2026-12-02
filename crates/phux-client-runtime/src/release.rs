@@ -1,13 +1,10 @@
-//! The release model every client shares (ADR-0176): channels, builds, the
-//! one asset name derivation, and the channel manifest.
+//! The release model every client shares.
 //!
-//! Names and URLs are derived from the product, the build, and the target,
-//! never read from the network, so a manifest vouches for an asset only
-//! through its digest. `tools/src/release/release-manifest.ts` writes the
-//! manifest and `scripts/install.sh` derives the same names; the golden
-//! manifests in `packaging/release-manifest/` keep all three in step.
-//! A digest is trusted only once [`signature`] verifies that a release key
-//! signed it.
+//! Channels, builds, the one asset name derivation, and the channel manifest.
+//! Names and URLs are derived, never read from the network, so a manifest
+//! vouches for an asset only through its digest, and a digest is trusted only
+//! once [`signature`] verifies it. The golden manifests in
+//! `packaging/release-manifest/` keep every deriver in step.
 
 pub mod signature;
 
@@ -225,7 +222,7 @@ impl Asset {
         format!("{}.sha256", self.url)
     }
 
-    /// The minisign signature over the sidecar (ADR-0178).
+    /// The minisign signature over the sidecar.
     #[must_use]
     pub fn signature_url(&self) -> String {
         format!("{}.sha256.minisig", self.url)
@@ -274,7 +271,7 @@ pub struct Entry {
     pub version: Version,
     /// The commit it was built from.
     pub sha: String,
-    /// The protocol `major.minor` it speaks (ADR-0061).
+    /// The protocol `major.minor` it speaks.
     pub protocol: String,
     /// The target asset's SHA-256, lowercase hex.
     pub sha256: String,

@@ -18,7 +18,7 @@ impl RemoteClient {
     /// This never resubmits a decision.
     pub fn refresh_approvals(&self) {
         if let Some(client) = self.runtime_client() {
-            client.refresh_approvals();
+            client.with_control(ControlPlane::refresh_approvals);
         }
     }
 

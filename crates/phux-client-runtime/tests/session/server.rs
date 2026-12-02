@@ -27,8 +27,8 @@ pub(super) async fn quic_server(
         },
         ..ServerConfig::with_default_socket()
     };
-    // A transport test: an embedder engine admits the loopback dial
-    // (ADR-0072); no `phux server` mode does (ADR-0179).
+    // A transport test: an embedder engine admits the loopback dial;
+    // no `phux server` mode does.
     phux_server_testkit::embedder::embed_owner_engine(&mut config);
     let (shutdown, stopped) = oneshot::channel::<()>();
     let server = tokio::task::spawn_local(async move {

@@ -23,14 +23,6 @@ pub(crate) fn feed_shared_unlocked(
     )
 }
 
-/// The embedded byte lane uses the same native lock-release protocol.
-pub(crate) fn feed_bytes_unlocked(shared: &Shared, bytes: &[u8]) -> Result<(), ControlError> {
-    drive(
-        shared,
-        FrameBatch::new(std::iter::once(bytes), ControlPlane::decode_frame),
-    )
-}
-
 /// Already-decoded embedded frames keep their owned payload without copying.
 pub(crate) fn feed_unlocked(shared: &Shared, frame: FrameKind) -> Result<(), ControlError> {
     drive(

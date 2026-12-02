@@ -1,17 +1,9 @@
-//! The organize judge and its undo journal (ADR-0174), shared by every
-//! client: the CLI and MCP through `phux_client::organize`, the TUI, and
-//! the desktop.
+//! The organize judge and its undo journal, shared by every client.
 //!
-//! [`Judge::configured`] picks `TypeSafe`'s Jev (with `TYPESAFE_API_KEY`, or
-//! the key `organize.jev-key-command` prints) or repository matching;
-//! [`plan_or_fallback`] plans over [`Facts`] with it, falling back to
-//! repository matching when Jev fails; [`save_journal`] / [`load_journal`]
-//! keep the last run for undo. Everything here blocks: call it from a
-//! blocking thread (`spawn_blocking`, a UI toolkit's background task).
-//!
-//! The request goes through `curl` with the key and body on its stdin, so
-//! neither appears in a process listing, and the binary carries no HTTP or
-//! TLS stack for it.
+//! [`Judge::configured`] picks Jev or repository matching, [`plan_or_fallback`]
+//! plans over [`Facts`], and [`save_journal`] / [`load_journal`] keep the last
+//! run for undo. Everything here blocks. The Jev request goes through `curl`
+//! with the key and body on stdin, so neither appears in a process listing.
 
 pub mod sequencer;
 
@@ -293,7 +285,7 @@ fn jev_verdicts(
 }
 
 /// The attributes a created session carries: the repository identity it
-/// was proposed for (ADR-0168), each value within the wire bound.
+/// was proposed for, each value within the wire bound.
 #[must_use]
 pub fn creation_attrs(new: &NewSession) -> Vec<(String, String)> {
     phux_core::project_identity::SessionProject {

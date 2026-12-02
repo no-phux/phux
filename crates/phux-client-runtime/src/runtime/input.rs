@@ -1,9 +1,6 @@
 //! Input, subscription, and protocol extension methods.
 
-use super::{
-    Client, Command, ControlPlane, FocusEvent, FrameKind, KeyEvent, MouseEvent, PasteTrust,
-    ResourceId, lock,
-};
+use super::{Client, ControlPlane, FocusEvent, FrameKind, ResourceId, lock};
 
 impl Client {
     /// Submit a validated SDK intent without any terminal-input fallback.
@@ -24,54 +21,6 @@ impl Client {
         operation
     }
     // ----- input ------------------------------------------------------
-
-    /// Send one key on the raw path.
-    #[must_use]
-    pub fn send_key(&self, terminal_id: &ResourceId, event: KeyEvent) -> bool {
-        self.inner
-            .with(|control| control.send_key(terminal_id, event))
-    }
-
-    /// Type text on the raw path.
-    #[must_use]
-    pub fn send_text(&self, terminal_id: &ResourceId, text: &str) -> bool {
-        self.inner
-            .with(|control| control.send_text(terminal_id, text))
-    }
-
-    /// Send a paste as one frame.
-    #[must_use]
-    pub fn send_paste(&self, terminal_id: &ResourceId, data: Vec<u8>, trust: PasteTrust) -> bool {
-        self.inner
-            .with(|control| control.send_paste(terminal_id, data, trust))
-    }
-
-    /// Answer a focused terminal's OSC 52 read the user allowed; see
-    /// [`ControlPlane::send_clipboard_reply`](crate::control::ControlPlane::send_clipboard_reply).
-    #[must_use]
-    pub fn send_clipboard_reply(
-        &self,
-        terminal_id: &ResourceId,
-        selection: phux_client_core::engine::ClipboardSelection,
-        text: String,
-    ) -> bool {
-        self.inner
-            .with(|control| control.send_clipboard_reply(terminal_id, selection, text))
-    }
-
-    /// Answer a pane's link request; see
-    /// [`ControlPlane::open_url_reply`](crate::control::ControlPlane::open_url_reply).
-    pub fn open_url_reply(&self, terminal_id: &ResourceId, id: u64, opened: bool) {
-        self.inner
-            .with(|control| control.open_url_reply(terminal_id, id, opened));
-    }
-
-    /// Send one mouse event.
-    #[must_use]
-    pub fn send_mouse(&self, terminal_id: &ResourceId, event: MouseEvent) -> bool {
-        self.inner
-            .with(|control| control.send_mouse(terminal_id, event))
-    }
 
     /// Report host focus.
     #[must_use]
@@ -181,19 +130,6 @@ impl Client {
 
     // ----- events subscription and extension points --------------------
 
-    /// Subscribe to the server-wide event stream from a journal cursor.
-    pub fn subscribe_events(&self, after_seq: Option<u64>) {
-        self.inner
-            .with(|control| control.subscribe_events(after_seq));
-    }
-
-    /// Extension point: send any `COMMAND`; its reply is
-    /// [`Event::CommandResult`](crate::control::Event::CommandResult).
-    #[must_use]
-    pub fn send_command(&self, command: Command) -> u32 {
-        self.inner.with(|control| control.send_command(command))
-    }
-
     /// Extension point: allocate a correlation id from the runtime's one
     /// sequence, so binding-owned frames cannot collide with built-in work.
     #[must_use]
@@ -204,5 +140,33 @@ impl Client {
     /// Extension point: queue any frame.
     pub fn queue_frame(&self, frame: &FrameKind) {
         self.inner.with(|control| control.queue_frame(frame));
+    }
+}
+
+/// Payload-free input evidence on the current driver attempt's clock.
+impl Client {
+    /// Record whether typed input reached the local queue, never its payload.
+    pub fn trace_input(&self, injected: bool) {
+        self.record_input_phase(if injected {
+            "input_injected"
+        } else {
+            "input_refused"
+        });
+    }
+
+    /// The qualification probe observed readiness and is about to type.
+    pub fn trace_input_ready(&self) {
+        self.record_input_phase("input_ready");
+    }
+
+    fn record_input_phase(&self, phase: &'static str) {
+        let trace = *self
+            .inner
+            .trace
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(trace) = trace {
+            trace.record(phase);
+        }
     }
 }

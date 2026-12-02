@@ -1,15 +1,8 @@
 //! A tapped `localhost` link means the server's machine
-//! (`docs/ssh.md#opening-links`).
-//!
-//! Its port is forwarded over this client's connection before the app opens
-//! it. Every decision is `phux_client_runtime::local_forward`'s, the one Rune
-//! makes: which links forward, which port they take, what opens, and every
-//! refusal's words. This layer owns the forwards' lifetime and lowers their
-//! reports.
-//!
-//! The host is never called on the forwards' own thread: a failure crosses
-//! to a notice thread that queues it and wakes the listener, so a listener
-//! that stops the forwards never waits for the thread it runs on.
+//! (`docs/ssh.md#opening-links`): its port is forwarded before the app opens it.
+//! Every decision is `phux_client_runtime::local_forward`'s; this layer owns the
+//! forwards' lifetime and lowers their reports. A failure crosses to a notice
+//! thread, so the host is never called on the forwards' own thread.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -2,21 +2,13 @@
 
 use super::{Client, ResourceId};
 use crate::control::{
-    CheckoutResponse, ControlPlane, DirectoryListing, FileUploadReceipt, GlobalMetadata,
-    PathAnswer, ServiceHttpError, TranscribeReceipt,
+    CheckoutResponse, ControlPlane, FileUploadReceipt, GlobalMetadata, PathAnswer, ServiceHttpError,
 };
 use phux_protocol::checkout::CheckoutRequest;
 use phux_protocol::ids::SatelliteHost;
 use phux_protocol::service_http::{ServiceHttpChunk, ServiceHttpHead, ServiceHttpRequest};
 
 impl Client {
-    /// The latest measured round trip to the server on this connection: one
-    /// is taken whenever a liveness probe is answered, so `nudge` refreshes it.
-    #[must_use]
-    pub fn round_trip(&self) -> Option<std::time::Duration> {
-        self.inner.with(|control| control.round_trip())
-    }
-
     /// Upload bytes into the terminal-owning server's sandbox.
     #[must_use]
     pub fn put_file(&self, terminal_id: ResourceId, extension: String, data: Vec<u8>) -> u64 {
@@ -58,24 +50,6 @@ impl Client {
             self.inner.wake();
         }
         request_id
-    }
-
-    /// Drain transcription receipts.
-    #[must_use]
-    pub fn take_transcribe_receipts(&self) -> Vec<TranscribeReceipt> {
-        self.inner.with(ControlPlane::take_transcribe_receipts)
-    }
-
-    /// Ask the server for child directories.
-    #[must_use]
-    pub fn list_directory(&self, path: String) -> u32 {
-        self.inner.with(|control| control.list_directory(path))
-    }
-
-    /// Drain directory-listing answers.
-    #[must_use]
-    pub fn take_directory_listings(&self) -> Vec<DirectoryListing> {
-        self.inner.with(ControlPlane::take_directory_listings)
     }
 
     /// Query paths on the serving host or an explicitly named satellite.
