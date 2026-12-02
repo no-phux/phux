@@ -732,7 +732,6 @@ fn cluster_width(cluster: &str) -> Option<u8> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use phux_protocol::input::key::KeyAction;

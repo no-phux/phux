@@ -1,10 +1,6 @@
 //! Creating resources: a Terminal with its session, or a child of one.
 
-#[allow(
-    unused_imports,
-    clippy::wildcard_imports,
-    reason = "shares the parent's namespace"
-)]
+#[allow(unused_imports, reason = "shares the parent's namespace")]
 use super::*;
 
 impl ServerState {

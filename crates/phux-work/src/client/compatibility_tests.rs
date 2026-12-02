@@ -1,6 +1,5 @@
 //! Upgrade handling against legacy keepers.
 
-#![allow(clippy::unwrap_used, reason = "test assertions")]
 use super::*;
 
 #[test]

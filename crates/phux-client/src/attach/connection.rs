@@ -494,7 +494,6 @@ impl Connection {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::panic, reason = "tests")]
 mod tests {
     use super::{CLI_CLIENT_PRODUCT, MCP_CLIENT_PRODUCT, TUI_CLIENT_PRODUCT, product_client_name};
 

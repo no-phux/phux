@@ -1,5 +1,4 @@
 //! Server-generated arrangements must satisfy the same bounds as wire writes.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::*;
 use phux_core::{CreatePlacement, Reply, SplitDir};
 

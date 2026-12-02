@@ -6,9 +6,6 @@
 //! The shared ssh middle (step order, fallbacks) is pinned in
 //! `tests/fleet/host_enroll.rs`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

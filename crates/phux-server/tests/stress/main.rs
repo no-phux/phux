@@ -6,7 +6,6 @@
     clippy::panic,
     reason = "tests"
 )]
-#![allow(clippy::future_not_send, reason = "LocalSet-driven tests")]
 
 mod stress_churn;
 mod stress_output_extremes;

@@ -117,7 +117,6 @@ fn verify(message: &[u8], signature: &Signature, keys: &[&str]) -> Result<(), St
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{RELEASE_KEYS, signed_digest, verify_manifest};
 

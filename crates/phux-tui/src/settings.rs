@@ -442,6 +442,5 @@ pub fn config_error_line(err: &impl std::fmt::Display) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 #[path = "settings_tests.rs"]
 mod tests;

@@ -229,7 +229,6 @@ pub(crate) fn of_attrs(attrs: &[(String, String)]) -> Option<SessionProject> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 

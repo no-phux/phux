@@ -3,10 +3,6 @@
 //! (`-L PORT:/path`), any other is refused; and a server listener carries
 //! its connections to a Unix socket here (`-R PORT:/path`).
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;

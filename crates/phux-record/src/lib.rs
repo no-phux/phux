@@ -25,10 +25,6 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 #![deny(rustdoc::private_intra_doc_links)]
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) in private modules keeps unreachable_pub quiet"
-)]
 
 pub mod cast;
 pub mod error;
@@ -92,7 +88,6 @@ pub use render::{OutputFormat, RenderOptions, RenderStats, render_cast};
 pub use replay::{Replayer, Sampled};
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod pixel_tests {
     use super::{cells_for_pixels, parse_pixel_size};
 

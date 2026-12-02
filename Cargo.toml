@@ -42,6 +42,13 @@ module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 # The suggested empty-array comparison requires PartialEq on element types.
 assert_is_empty = "allow"
+# `unreachable_pub` (above) asks for `pub(crate)` on exactly the items this flags.
+redundant_pub_crate = "allow"
+# A split module shares its parent's namespace with `use super::*`.
+wildcard_imports = "allow"
+# The terminal and its clients are `!Send` and run on a current-thread LocalSet;
+# the compiler still rejects a `!Send` future wherever one must be `Send`.
+future_not_send = "allow"
 # Every unsafe block states the invariant it relies on.
 undocumented_unsafe_blocks = "deny"
 

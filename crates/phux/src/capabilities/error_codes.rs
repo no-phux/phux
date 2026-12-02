@@ -61,7 +61,6 @@ fn code_literal(line: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test fixture assertions")]
 mod tests {
     use super::*;
 

@@ -1,6 +1,5 @@
 //! Driver test fixtures and attach/onboarding/reflow scenarios. Config,
 //! peer-watch and composited-chrome families live in private sibling modules.
-#![allow(clippy::expect_used, reason = "tests")]
 
 use std::collections::{HashMap, HashSet};
 use std::io;

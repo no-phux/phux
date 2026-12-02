@@ -541,5 +541,4 @@ fn who_label(name: &str, kind: Option<&str>) -> String {
 /// Shorten a cwd to its last path component for the secondary column
 /// (a full path would push the state word off a narrow modal).
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

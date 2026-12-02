@@ -432,13 +432,6 @@ fn shell_line_refusal(integration_id: &str, err: &ShellLineError) -> Refusal {
 }
 
 /// The whole server-facing half, once the plan exists.
-#[allow(
-    clippy::future_not_send,
-    reason = "inherited from `wait_for_agent_state`, whose two halves share \
-              one EdgeTracker through a RefCell; ADR-0003 binds the CLI to a \
-              current-thread runtime, so nothing here is ever polled across \
-              threads"
-)]
 async fn drive(
     req: &StartRequest<'_>,
     plan: &Plan,
@@ -495,10 +488,6 @@ async fn drive(
 /// Resolve the target pane and open the connection that will type into it,
 /// refusing (as an emitted exit code) a satellite pane, a failed
 /// precondition, or an occupied pane.
-#[allow(
-    clippy::future_not_send,
-    reason = "same current-thread CLI future as `drive`"
-)]
 async fn open_target(
     req: &StartRequest<'_>,
     plan: &Plan,
@@ -629,10 +618,6 @@ async fn submit_line(
 }
 
 /// Wait for the agent to reach a ready state and report the outcome.
-#[allow(
-    clippy::future_not_send,
-    reason = "inherited from `wait_for_agent_state`; see `drive`"
-)]
 async fn await_ready(
     req: &StartRequest<'_>,
     plan: &Plan,

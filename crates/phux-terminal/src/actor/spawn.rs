@@ -305,7 +305,6 @@ fn start_pty_bridge(
 mod exit_outcome_tests;
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod writer_tests;
 
 #[cfg(test)]
@@ -314,7 +313,6 @@ mod tests;
 /// Canonical-mode write guard (phux-mjmc): the pure predicate, then real-PTY
 /// tests through the production writer thread.
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod canonical_guard_tests;
 
 #[cfg(test)]

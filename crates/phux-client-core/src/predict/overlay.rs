@@ -45,7 +45,6 @@ fn write_cup(out: &mut impl Write, row: u16, col: u16) -> io::Result<()> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::predict::state::{PredictionState, PredictiveConfig};

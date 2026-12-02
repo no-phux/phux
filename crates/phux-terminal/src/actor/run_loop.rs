@@ -55,10 +55,6 @@ mod tests_process_lifetime;
 
 #[cfg(test)]
 impl TerminalActor {
-    #[allow(
-        clippy::future_not_send,
-        reason = "test fixture drives the LocalSet-only native actor"
-    )]
     pub(in crate::actor) async fn ingest_pty_for_test(&mut self, chunk: Bytes) {
         self.service_pty_event(Some(PtyEvent::Bytes {
             chunk,
@@ -182,10 +178,6 @@ struct RunLoopState {
 impl TerminalActor {
     /// Fire any owed gap resync, then tear the PTY down after the
     /// actor-global cancel token fires.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     async fn shutdown_from_cancel(&mut self, resync: &mut ResyncDebounce) {
         let _ = self.flush_final_gap_resync(resync);
         self.land_native_cuts();
@@ -216,10 +208,6 @@ impl TerminalActor {
     /// After PTY EOF: publish the last grid to everyone (queued gap requests
     /// ride it), then tell the exit watcher the child is gone. Exactly one
     /// replacement generation, and close never waits on mailbox room.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     async fn flush_exit_resync_if_needed(&mut self, resync: &mut ResyncDebounce) {
         if self.process.pty_rx.is_some()
             || self.core.exit_notify.is_none()
@@ -260,10 +248,6 @@ impl TerminalActor {
     /// Service one combined native-control / PTY-output ingress turn, then
     /// publish the exit resync if that turn saw the PTY close.
     /// `Break` means the raw output sequence is exhausted.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     async fn service_ingress_turn(
         &mut self,
         ingress: NativeOrPty,
@@ -284,10 +268,6 @@ impl TerminalActor {
 
     /// Service the native request or PTY event itself, alternating the
     /// combined arm's preference.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     async fn service_ingress(
         &mut self,
         ingress: NativeOrPty,

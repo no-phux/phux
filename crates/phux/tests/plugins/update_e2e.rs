@@ -4,10 +4,6 @@
 //! install location, so it is the fixture for the unknown-source refusal.
 //! Download/checksum/rollback are unit-tested against a fake release source.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common::Out;
 
 /// Run `phux <args...>` and return `(exit_code, stdout, stderr)`.

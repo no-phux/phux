@@ -94,7 +94,6 @@ impl SidebarPainter {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::super::{SidebarHit, SidebarRow, hit_test, row_model};
     use super::*;

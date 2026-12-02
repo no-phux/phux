@@ -1,9 +1,6 @@
 //! `AgentSession` streams through the `UniFFI` lane: the runtime subscribes
 //! them, and their records reach a phone as `WireEvent::AgentRecords`.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use phux_client_runtime::control::{ControlOptions, ControlPlane};
 use phux_protocol::caps::{
     BootstrapLimits, BootstrapProfile, BootstrapStreamProfile, Layer, LayerSet, ServerCapabilities,

@@ -1,7 +1,5 @@
 //! Unit tests for tailnet discovery and sign-in.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use super::*;
 
 fn parse(out: &str) -> Tailnet {

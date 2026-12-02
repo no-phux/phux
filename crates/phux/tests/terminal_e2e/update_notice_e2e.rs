@@ -13,8 +13,6 @@
 //! field has to equal that version, which is what the toast compares
 //! against, or it would stay down even with the check enabled.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::time::{Duration, Instant};

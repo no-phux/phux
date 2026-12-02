@@ -253,7 +253,6 @@ pub(crate) fn keep_tail(text: &mut String, max_bytes: usize) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::session::agent_stream::parse_records;

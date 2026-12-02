@@ -93,7 +93,6 @@ impl Recovery {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "assertions in recovery metadata tests")]
 mod tests {
     use super::*;
 

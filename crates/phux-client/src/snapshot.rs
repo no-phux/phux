@@ -340,7 +340,6 @@ pub fn bounded_document(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
 
     use phux_protocol::ResourceId;

@@ -331,7 +331,6 @@ fn project_cell(cell: &CellIteration<'_, '_>) -> Result<(String, CellStyle), Rec
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::{Replayer, Sampled};
     use phux_core::screen::CellColor;

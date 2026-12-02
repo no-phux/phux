@@ -1,10 +1,5 @@
 //! Lowering agent badges and runtime events into [`WireEvent`].
 
-#![allow(
-    clippy::wildcard_imports,
-    reason = "wire records intentionally share the parent UniFFI enum namespace"
-)]
-
 use super::*;
 
 impl From<agent::AgentBadge> for WireEvent {

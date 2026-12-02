@@ -38,10 +38,6 @@ enum AttachStart<'a> {
 /// Production attach: render through the off-loop `StdoutSink` so a slow
 /// terminal never blocks the loop. `rec` (ADR-0060) tees the composited
 /// bytes above that sink, so a recording keeps frames the glass drops.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 async fn run_from_start(
     start: AttachStart<'_>,
     target: AttachTarget,
@@ -100,10 +96,6 @@ async fn run_from_start(
 /// future is `!Send`: drive it on a current-thread runtime (ADR-0003).
 /// Everything up to `ATTACHED` runs on the cooked terminal, so an early failure
 /// never enters raw mode or the alt screen.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 pub async fn run_dial(
     dial: &Dial,
     target: AttachTarget,
@@ -126,10 +118,6 @@ pub async fn run_dial(
 /// [`run_dial`] over an already connected and HELLO-negotiated transport,
 /// avoiding a second dial after a reconnect probe. `dial` is kept for
 /// auxiliary control operations.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 pub async fn run_connection(
     connection: Connection,
     dial: &Dial,
@@ -152,10 +140,6 @@ pub async fn run_connection(
 
 /// UDS attach that writes the whole composited output stream to a sink.
 /// Signal and termios cleanup still target real stdout.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 pub async fn run_with_stdout<W: crate::attach::RenderSink>(
     socket: &Path,
     target: AttachTarget,
@@ -180,10 +164,6 @@ pub async fn run_with_stdout<W: crate::attach::RenderSink>(
 
 /// Stage 1, on the cooked terminal: HELLO -> ATTACH -> ATTACHED. No raw mode
 /// yet, so any failure leaves the user's terminal untouched.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 async fn handshake(
     start: AttachStart<'_>,
     target: AttachTarget,
@@ -273,10 +253,6 @@ fn stop_writer(writer: &mut Option<crate::attach::stdout_writer::WriterHandle>) 
 /// The attach session body shared by the production and test entry points.
 /// The stdout writer (`None` for a synchronous sink) is joined before every
 /// terminal reset.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 #[allow(
     clippy::too_many_arguments,
     reason = "per-invocation knobs from the run_* entry points; a builder for one internal fn would be ceremony"

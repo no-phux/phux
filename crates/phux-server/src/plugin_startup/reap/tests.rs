@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 
 use super::*;

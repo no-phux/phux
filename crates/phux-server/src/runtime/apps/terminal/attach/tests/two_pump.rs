@@ -1,8 +1,4 @@
 //! Two pumps sharing one stream: a stale consumer resyncs alone.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the attach test topics share the parent test namespace"
-)]
 
 use super::*;
 use phux_terminal::actor::TerminalResource as _;

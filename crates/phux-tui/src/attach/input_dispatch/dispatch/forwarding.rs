@@ -9,10 +9,6 @@ use phux_client_core::input_replay::{
     ReplayDisposition, ReplayReport, UserPasteDelivery, operation_id_hex, user_paste_delivery,
 };
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// A key press headed for the pane snaps a scrolled viewport back to the
     /// live screen (tmux), before the predict peek reads the grid.

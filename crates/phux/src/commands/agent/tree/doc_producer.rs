@@ -26,7 +26,6 @@ pub(super) struct Producer {
     queued: VecDeque<DocumentInput>,
 }
 
-#[allow(clippy::future_not_send, reason = "the CLI runtime is single-threaded")]
 impl Producer {
     /// Open a document of `content_type` under `pane` (this process's own
     /// pane when `None`) and print its JSON line on stdout.

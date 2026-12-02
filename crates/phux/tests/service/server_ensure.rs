@@ -1,7 +1,5 @@
 //! One-shot coordinator startup with real, isolated sockets and daemon cleanup.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::io::Read as _;

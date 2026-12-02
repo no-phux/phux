@@ -2,10 +2,6 @@
 //! half-closes cross both ways, a dropped phux connection ends the local
 //! connection, and a reconnect serves new ones.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use std::sync::Arc;
 use std::time::Duration;
 

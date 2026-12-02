@@ -1,10 +1,5 @@
 //! `COMMAND` envelope tags and the tags of the unions it carries.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`frame` re-exports these crate-internal tags"
-)]
-
 use super::tag_registry;
 #[cfg(doc)]
 use super::{Command, CommandResult};

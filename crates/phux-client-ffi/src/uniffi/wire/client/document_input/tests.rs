@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
-
 use phux_client_runtime::control::{ControlOptions, DocumentPublication};
 use phux_protocol::ResourceKind;
 use phux_protocol::ids::{SessionId, WindowId};

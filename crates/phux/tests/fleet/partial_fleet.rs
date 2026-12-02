@@ -8,13 +8,6 @@
 //!   never "no such target".
 //! - `rename` resolves sessions, which hubs never aggregate: warn, exit 0.
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use std::os::unix::net::UnixListener as StdUnixListener;
 use std::process::{Command, Output};
 

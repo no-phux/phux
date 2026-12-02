@@ -7,10 +7,6 @@
 //! `~/.profile`; only launchd/systemd is simulated, by `env_clear()` plus a
 //! minimal `PATH` and the marker set directly.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::io::Write as _;

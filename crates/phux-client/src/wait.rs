@@ -360,7 +360,6 @@ pub async fn poll_until_scoped_with_deadline(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use phux_core::screen::{CellInfo, CellStyle, SoftWrap};
 
@@ -619,7 +618,6 @@ mod tests {
 
 /// A stalled peer ends the wait at the deadline, not never.
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod deadline_tests {
     use std::path::Path;
     use std::sync::Arc;

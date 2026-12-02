@@ -138,7 +138,6 @@ impl RenderOverlay for ToastOverlay {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::render::overlay::{OverlayState, SelectList};

@@ -813,7 +813,6 @@ fn fail(message: &str) -> ExitCode {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

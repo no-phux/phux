@@ -376,7 +376,6 @@ pub(crate) struct TestOrg {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test support")]
 impl TestOrg {
     /// A fresh organization with its own root.
     pub(crate) fn new(name: &'static str) -> Self {

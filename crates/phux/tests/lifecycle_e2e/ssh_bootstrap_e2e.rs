@@ -9,9 +9,6 @@
 //! runs `paired` (with no mode it is `local` and opens no door, ADR-0179),
 //! and the client presents a certificate enrolled into it.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use crate::{common, paired};
 
 use std::net::SocketAddr;

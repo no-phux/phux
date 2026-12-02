@@ -7,8 +7,6 @@
 //! can reach the operator's real one. The positive controls move `HOME`
 //! inside that `TMPDIR`, the layout test harnesses use, and succeed.
 
-#![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
-
 use std::path::{Path, PathBuf};
 use std::process::Output;
 

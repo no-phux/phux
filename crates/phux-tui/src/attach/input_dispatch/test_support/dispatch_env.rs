@@ -8,7 +8,6 @@ pub(super) fn fx(workspace: ArrangementDoc) -> CtxFixture {
 }
 
 /// Every frame the peer received until the writer's EOF.
-#[allow(clippy::future_not_send, reason = "current-thread test state")]
 async fn drain(mut peer: Connection) -> Vec<FrameKind> {
     let mut received = Vec::new();
     while let Ok(frame) = tokio::time::timeout(PEER_DRAIN_DEADLINE, peer.recv())
@@ -58,7 +57,6 @@ impl Env<'_> {
     }
 
 
-    #[allow(clippy::future_not_send, reason = "current-thread test state")]
     pub(super) async fn dispatch(&mut self, mut events: Vec<InputEvent>) -> Sent {
         let (a, b) = tokio::net::UnixStream::pair().expect("uds pair");
         let mut conn = Connection::from_stream(a);

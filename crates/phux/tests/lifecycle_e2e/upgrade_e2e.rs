@@ -2,10 +2,6 @@
 //! server PID is unchanged, the pane's child is alive, its scrollback
 //! survived, and the pane still has its normal kill/reap lifecycle.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::process::Stdio;

@@ -5,10 +5,6 @@
     clippy::panic,
     reason = "shared by benchmark and deterministic gate"
 )]
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "shared source is included as a private module by multiple benchmark/test crate roots"
-)]
 
 use std::hint::black_box;
 use std::time::{Duration, Instant};

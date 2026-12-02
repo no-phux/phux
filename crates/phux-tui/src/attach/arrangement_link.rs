@@ -250,12 +250,7 @@ impl ArrangementLink {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::expect_used,
-        clippy::unwrap_used,
-        clippy::significant_drop_tightening,
-        reason = "tests"
-    )]
+    #![allow(clippy::significant_drop_tightening, reason = "tests")]
 
     use phux_client::testkit::{OrgFixture, ScriptSpec, serve_one};
     use phux_protocol::wire::frame::{

@@ -1,13 +1,6 @@
 //! `phux watch --json` reports a different `client_name` for the interactive
 //! client, a headless verb, and the MCP adapter (`docs/building.md#who-is-typing`).
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};

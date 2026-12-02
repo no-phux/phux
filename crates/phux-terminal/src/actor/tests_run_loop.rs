@@ -44,10 +44,6 @@ mod input_snapshot_fast_path_tests {
 
     use super::{Bytes, PtyEvent, TerminalActor};
 
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     async fn feed(actor: &mut TerminalActor, bytes: &'static [u8]) {
         actor
             .service_pty_event(Some(PtyEvent::Bytes {
@@ -59,10 +55,6 @@ mod input_snapshot_fast_path_tests {
 
     /// Only a mode change publishes the snapshot: plain echo does not, and a
     /// CSI split across chunks publishes on the chunk that completes it.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     #[tokio::test]
     async fn only_a_mode_change_publishes_the_snapshot() {
         let bundle = TerminalActor::new(80, 24).expect("actor");

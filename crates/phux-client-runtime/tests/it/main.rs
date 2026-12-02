@@ -3,6 +3,13 @@
 //! server over a Unix socket. `perf_counters` reads process-wide counters, so
 //! it keeps its own binary.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration tests"
+)]
+
 #[path = "../support/embedded.rs"]
 mod embedded;
 

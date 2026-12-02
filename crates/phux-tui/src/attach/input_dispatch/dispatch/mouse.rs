@@ -14,10 +14,6 @@ mod pane;
 pub(in crate::attach::input_dispatch) use chrome::bar_click_action;
 pub(in crate::attach::input_dispatch) use chrome::{drag_resize, open_context_menu};
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// ADR-0048 pointer stage: chrome drags and clicks, then the pane
     /// composition; a pane press focuses and forwards. Claims every event.

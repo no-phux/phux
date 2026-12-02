@@ -179,10 +179,6 @@ pub(super) fn is_current_session(
 /// rename-session via [`phux_client::rename`], correlated by the driver.
 /// On an `ORGANIZATION` server one `SESSION_RENAME`; otherwise a
 /// `SET_METADATA` of the name key and a `GET_STATE` barrier.
-#[allow(
-    clippy::future_not_send,
-    reason = "DispatchCtx holds current-thread state"
-)]
 pub(super) async fn send_session_rename(
     rename_session: Option<String>,
     conn: &mut Connection,

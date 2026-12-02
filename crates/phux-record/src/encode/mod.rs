@@ -154,7 +154,6 @@ impl<W: Write> AnimEncoder<W> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 

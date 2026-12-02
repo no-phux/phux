@@ -2,8 +2,6 @@
 //! live `AgentSession` generation with `OUTBOUND_GAP`, then publishes the full
 //! ring on the same stream under a new bootstrap id.
 
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use phux_protocol::wire::frame::TombstoneReason;
 use phux_protocol::{BootstrapId, BootstrapProfile, BootstrapStreamProfile, ResourceId, StreamId};
 

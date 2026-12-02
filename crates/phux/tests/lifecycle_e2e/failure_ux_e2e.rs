@@ -8,10 +8,6 @@
 //! and `--json` no-server contracts live in the configuration and workspace
 //! suites.)
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::io::Read;

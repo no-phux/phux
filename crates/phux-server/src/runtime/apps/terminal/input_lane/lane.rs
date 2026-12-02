@@ -1,8 +1,4 @@
 //! The lane thread: spawning it, running its loop, and stopping it on drop.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "the connection read loop and command handlers use these through the lane's re-export"
-)]
 
 use phux_protocol::wire::frame::CommandResult;
 use std::sync::Arc;

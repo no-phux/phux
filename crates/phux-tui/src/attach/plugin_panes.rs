@@ -146,7 +146,6 @@ pub fn entries_from_manifests(manifests: &[PluginManifest]) -> Vec<PluginPaneEnt
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use phux_config::plugin::PluginManifestPane;

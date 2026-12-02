@@ -3,8 +3,6 @@
 //! cross both ways unmodified, stdout stays protocol-pure, and the process
 //! exits cleanly when either side closes.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::process::Stdio;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};

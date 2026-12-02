@@ -423,7 +423,6 @@ const fn split_dir(dir: SplitDir) -> WorkspaceSplitDir {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use phux_protocol::ids::{ResourceId, SessionId, WindowId};
     use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};

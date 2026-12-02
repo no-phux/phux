@@ -1,10 +1,5 @@
 //! Spawn/move result, scope, and event wire tags.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`frame` re-exports these crate-internal tags"
-)]
-
 use super::tag_registry;
 
 // `Result`-shaped unions use `Ok = 0`, `Err = 1`, mirroring `Option`'s

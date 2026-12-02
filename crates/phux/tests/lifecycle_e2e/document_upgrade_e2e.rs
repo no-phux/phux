@@ -2,10 +2,6 @@
 //! document keeps its id and newest document, and a running surface mirror
 //! redials and re-adopts its surface, so viewers keep the same resource.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::io::{BufRead as _, BufReader, Write as _};

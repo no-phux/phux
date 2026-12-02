@@ -9,9 +9,6 @@
 //! Every process has a private home; nothing touches the operator's server,
 //! config, or relay state.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use crate::{common, paired};
 
 use std::io::{BufRead as _, BufReader};

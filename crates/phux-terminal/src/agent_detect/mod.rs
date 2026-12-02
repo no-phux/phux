@@ -21,11 +21,6 @@
 //! declaration (`docs/program-sequences.md#the-agent-record`). Occupants are `(pgid, start time)`
 //! pairs, so a restart or a recycled pgid is a new occupant.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private server module shared by the sibling terminal_actor / runtime / state modules"
-)]
-
 pub(crate) mod identify;
 pub use phux_agent_session::agent_record as record;
 
@@ -229,5 +224,4 @@ impl std::fmt::Debug for AgentDetector {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

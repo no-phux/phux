@@ -8,8 +8,6 @@
 //! since the current decoder skips an unknown field id by length exactly as
 //! an older one does.
 
-#![allow(clippy::unwrap_used)]
-
 use phux_protocol::ids::{
     ApprovalId, ClientId, IdempotencyKey, ResourceId, ResourceKind, ServerInstance, SessionId,
     WindowId,

@@ -10,8 +10,6 @@
 //! one, ADR-0179), a two-pane layout whose second leaf is already gone, and
 //! `phux attach --quic` on a PTY presenting an enrolled certificate.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::{common, listeners, paired};
 
 use std::time::{Duration, Instant};

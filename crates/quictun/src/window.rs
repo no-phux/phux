@@ -135,7 +135,6 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for TrackedSend<W> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use std::net::SocketAddr;
     use std::time::Duration;

@@ -295,5 +295,4 @@ fn attribute(key: &str, provenance: &ConfigProvenance) -> Option<LayerSource> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, reason = "tests")]
-
 use super::paint::item_line;
 use super::*;
 use phux_config::keybind::ResolvedAction;

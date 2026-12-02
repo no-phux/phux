@@ -307,5 +307,4 @@ pub(in crate::attach) fn base64_encode(input: &[u8]) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

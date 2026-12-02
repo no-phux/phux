@@ -3,15 +3,9 @@
 //! replies, in the `xxd` style of `file_transfer_snapshots.rs`, checked by
 //! `wire_snapshots.rs`.
 
-#![allow(clippy::unwrap_used)]
-
 use phux_protocol::service_http::{ServiceHttpChunk, ServiceHttpHead, ServiceHttpRequest};
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FrameKind};
 
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "`pub` alone trips `unreachable_pub`; `wire_snapshots.rs` checks these"
-)]
 pub(crate) fn fixtures() -> Vec<(&'static str, FrameKind)> {
     vec![
         // SERVICE_HTTP_OPEN (tag 0x3d) to the serving server's OpenCode.

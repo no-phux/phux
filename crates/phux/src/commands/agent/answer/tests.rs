@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, reason = "tests")]
-
 use super::{AnswerSource, live_ask, select_answer};
 use phux_client::ask::AskMarker;
 

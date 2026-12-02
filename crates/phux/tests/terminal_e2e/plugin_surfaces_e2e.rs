@@ -8,8 +8,6 @@
 //! Markers are typed as `$((…))` arithmetic so the painted transcript holds
 //! the shell's answer only when the keystrokes reached that shell.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::time::{Duration, Instant};

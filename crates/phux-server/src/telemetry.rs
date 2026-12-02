@@ -322,7 +322,6 @@ fn append_panic_record_synchronously(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::rotation::LOG_ROTATE_THRESHOLD_BYTES;
     use super::*;

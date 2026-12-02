@@ -253,7 +253,6 @@ impl CtxFixture {
     }
 
     /// `apply_action_effects` over a socket pair; returns what the peer got.
-    #[allow(clippy::future_not_send, reason = "current-thread test state")]
     pub(super) async fn apply(&mut self, effects: ActionEffects) -> Vec<FrameKind> {
         let (a, b) = tokio::net::UnixStream::pair().expect("uds pair");
         let mut conn = Connection::from_stream(a);

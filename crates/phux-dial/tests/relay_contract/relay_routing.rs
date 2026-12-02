@@ -1,10 +1,6 @@
 //! SNI routing against the production relay (ADR-0052 Decision 1): routes
 //! never cross-talk, and unknown or absent SNI is refused at TLS.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use std::time::Duration;
 
 use phux_dial::relay::DEFAULT_MAX_CONNS;

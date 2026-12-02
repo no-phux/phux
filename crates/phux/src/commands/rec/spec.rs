@@ -124,12 +124,6 @@ fn subcommand_named(out: &Path) -> Option<String> {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
 mod tests {
     use super::{OutputFormat, RecFormat, RecordSpec, plan};
     use std::path::{Path, PathBuf};

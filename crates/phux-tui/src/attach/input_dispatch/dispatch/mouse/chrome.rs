@@ -11,10 +11,6 @@ use super::super::{
 };
 use super::{is_left_press, is_right_press, quantize_cell};
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// Advance (or end) an in-flight chrome drag: a pane divider, the
     /// sidebar edge, or a window tab or row. `None` when nothing is grabbed

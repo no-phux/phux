@@ -291,7 +291,6 @@ pub fn agent_session_of(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use phux_protocol::ids::{SessionId, WindowId};

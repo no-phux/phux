@@ -1,11 +1,6 @@
 //! `GET_PERF` over the wire: a JSON `PerfReport` whose hot-path metrics move
 //! when a pane produces output, and `reset` restarts the counters.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use phux_perf::{MetricValue, PerfReport};
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue};
 use tempfile::TempDir;

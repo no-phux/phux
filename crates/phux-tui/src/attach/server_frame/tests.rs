@@ -1,7 +1,6 @@
 //! Frame-handler tests: engine routing and barriers, layout metadata
 //! reconciliation, output/snapshot paint policy, lifecycle events, and
 //! close/detach endings.
-#![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 
 use super::{FrameEnv, FrameOutcome, attach_participants, handle_server_frame, route_engine_frame};
 

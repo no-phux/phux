@@ -3,7 +3,6 @@
     clippy::missing_const_for_fn,
     clippy::must_use_candidate,
     clippy::needless_pass_by_value,
-    clippy::redundant_pub_crate,
     reason = "UniFFI exports are public outside Rust and require owned, non-const signatures"
 )]
 

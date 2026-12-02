@@ -965,5 +965,4 @@ fn hidden_tmp(path: &Path) -> PathBuf {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

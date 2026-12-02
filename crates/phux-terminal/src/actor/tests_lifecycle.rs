@@ -9,10 +9,6 @@ use super::*;
 mod fixture_groups;
 use fixture_groups::{FixtureGroup, FixturePane};
 
-#[allow(
-    clippy::future_not_send,
-    reason = "the actor fixture runs on a LocalSet with the !Send canonical terminal"
-)]
 async fn snapshot_under_pty_pressure(refill_chunks: usize) {
     let bundle = TerminalActor::new(80, 24).expect("actor");
     let mut actor = bundle.actor;
@@ -181,7 +177,6 @@ fn take_history_request(
 }
 
 #[allow(
-    clippy::future_not_send,
     clippy::too_many_lines,
     reason = "the LocalSet acceptance keeps the non-Send native actor and kernel in one real wire-flow fixture"
 )]
@@ -350,10 +345,6 @@ async fn run_native_server_kernel_flow(
 }
 
 /// Ask the actor behind `handle` for its process handoff.
-#[allow(
-    clippy::future_not_send,
-    reason = "current-thread test helper; the actor's TerminalHandle is intentionally !Sync"
-)]
 async fn request_upgrade(handle: &ResourceHandle) -> phux_terminal_api::handoff::ProcessHandoff {
     let (reply, rx) = oneshot::channel();
     handle

@@ -176,7 +176,6 @@ const fn ratatui_color_to_cell(color: Color) -> CellColor {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use std::time::UNIX_EPOCH;

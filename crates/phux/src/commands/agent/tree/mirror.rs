@@ -152,10 +152,6 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
 /// Publish every change of the tree until Ctrl-C, or until the application
 /// stops answering for three reads in a row.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[allow(
-    clippy::future_not_send,
-    reason = "an AXUIElement belongs to the thread that made it; the CLI runtime is single-threaded"
-)]
 async fn publish_until_gone(
     source: &App,
     depth: usize,

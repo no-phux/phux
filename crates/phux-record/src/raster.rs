@@ -488,7 +488,6 @@ fn fill_rect(surface: &mut Surface, x0: u32, y0: u32, w: u32, h: u32, color: [u8
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use phux_core::screen::CursorState;

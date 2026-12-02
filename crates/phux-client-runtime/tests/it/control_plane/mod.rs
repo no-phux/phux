@@ -1,10 +1,6 @@
 //! The control plane driven sans-IO: frames fed directly, with no socket and
 //! no driver.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use phux_client_runtime::control::{
     ControlError, ControlOptions, ControlPlane, DeliveryOutcome, Event, FileUploadOutcome,
     MAX_PATH_ANSWERS, PathFailure, PathMatchKind, PathSearchStatus, SpawnRequest, Status,

@@ -6,9 +6,6 @@
 //! dirs, the ssh step order, `--adopt`, legacy token-store migration, the
 //! failure transcripts, and the `--json` document.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use std::path::Path;
 
 use tempfile::TempDir;

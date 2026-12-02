@@ -169,7 +169,6 @@ fn counts(added: Option<u32>, deleted: Option<u32>) -> String {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::panic, reason = "tests")]
 
     use super::*;
 

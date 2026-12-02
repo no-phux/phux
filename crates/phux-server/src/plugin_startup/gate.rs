@@ -110,7 +110,6 @@ impl ChildEnd {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use std::os::unix::process::CommandExt;
     use std::process::Command;

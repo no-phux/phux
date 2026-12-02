@@ -1,12 +1,5 @@
 //! Fleet filters preserve level reads and full-inventory addressability.
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use crate::common;
 
 use std::time::{Duration, Instant};

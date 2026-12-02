@@ -3,8 +3,6 @@
 //!
 //! `#[ignore]`: it spawns a real server. Run via `just e2e`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use crate::common;
 
 use std::process::{Output, Stdio};

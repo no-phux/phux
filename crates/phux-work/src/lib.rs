@@ -37,7 +37,6 @@
 #![deny(missing_docs)]
 // Private modules share helpers. `pub` would trip `unreachable_pub`;
 // `pub(crate)` is the visibility those helpers actually have.
-#![allow(clippy::redundant_pub_crate)]
 
 mod client;
 mod coord;

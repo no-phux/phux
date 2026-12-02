@@ -1,6 +1,14 @@
 //! phux-protocol integration tests: wire contracts, frame snapshots,
 //! malformed-input rejection, and the allocation gates, in one binary.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    unreachable_pub,
+    reason = "integration tests"
+)]
+
 mod common;
 
 mod decode_fuzz;

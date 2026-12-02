@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, reason = "tests")]
-
 use crate::common::Out;
 use crate::support::{PLUGIN_ID, demo_xdg, repo_root};
 

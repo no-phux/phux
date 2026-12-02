@@ -1,10 +1,6 @@
 //! Input tests, continued.
 
-#[allow(
-    unused_imports,
-    clippy::wildcard_imports,
-    reason = "shares the parent test namespace"
-)]
+#[allow(unused_imports, reason = "shares the parent test namespace")]
 use super::*;
 
 /// phux-yyex: a wheel `INPUT_MOUSE` must encode to an SGR scroll report once

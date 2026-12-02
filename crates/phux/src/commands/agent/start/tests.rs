@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, reason = "tests")]
-
 use phux_protocol::input::paste::PasteTrust;
 
 use super::*;

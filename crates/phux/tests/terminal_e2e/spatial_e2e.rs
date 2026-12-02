@@ -6,8 +6,6 @@
 //! and marker commands typed through the attached client prove metadata
 //! reconciliation preserves that client's local focus.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::time::{Duration, Instant};

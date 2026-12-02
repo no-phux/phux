@@ -3,9 +3,6 @@
 //! must exit 2 with their own message, never the TTY-preflight error. The
 //! resolution ladder lives in `remote_target_e2e.rs`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use tempfile::TempDir;
 
 /// Run `phux <args...>` against a private config/state dir with no stdin,

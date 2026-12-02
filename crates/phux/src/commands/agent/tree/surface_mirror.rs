@@ -221,10 +221,6 @@ fn capturer(
 /// and backs off; a lost connection (a server upgrade) is redialed and the
 /// last frame published again, which re-adopts the same surface.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[allow(
-    clippy::future_not_send,
-    reason = "the CLI runtime is single-threaded; the connection is not shared"
-)]
 async fn publish_until_gone(
     publisher: &mut Publisher,
     resource: &phux_protocol::ids::ResourceId,

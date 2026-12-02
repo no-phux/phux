@@ -2,7 +2,6 @@
 
 #[allow(
     unused_imports,
-    clippy::wildcard_imports,
     reason = "the parent's namespace is shared across this split"
 )]
 use super::*;
@@ -249,10 +248,6 @@ async fn a_pre_record_import_is_written_to_sqlite_with_the_migration_receipt() {
 /// Snapshot `source`'s records into `path`, then rename the seeded
 /// session in memory and carry one extra session the file does not have.
 /// Returns the hot-upgrade blob, the store's key, and the store's revision.
-#[allow(
-    clippy::future_not_send,
-    reason = "test helper calls build_upgrade_blob on the current-thread LocalSet"
-)]
 async fn blob_that_disagrees_with_the_store(
     path: &std::path::Path,
 ) -> (StateBlob, phux_core::SessionKey, phux_core::Revision) {

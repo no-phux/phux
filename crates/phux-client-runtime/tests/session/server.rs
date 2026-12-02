@@ -4,10 +4,6 @@ use super::*;
 /// A server on `socket` that also listens on loopback QUIC; returns the
 /// address the listener bound. `tokens` names a bearer store the listener
 /// then requires, as an enrolled host's does.
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "integration fixture shared only with the parent test module"
-)]
 pub(super) async fn quic_server(
     tmp: &TempDir,
     socket: &Path,

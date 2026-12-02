@@ -13,10 +13,6 @@ use super::super::{
 };
 use super::{is_left_press, is_right_press, open_context_menu, quantize_cell};
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// Route a press inside a pane: click to focus, then the gestures the
     /// client claims (wheel, menu, drag-to-copy), else `INPUT_MOUSE`.

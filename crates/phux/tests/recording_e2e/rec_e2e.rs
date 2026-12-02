@@ -4,10 +4,6 @@
 //! `rec_does_not_resize_the_recorded_pane` parks the pane at a non-default
 //! size first, or the assertion would pass vacuously.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::io::Read;

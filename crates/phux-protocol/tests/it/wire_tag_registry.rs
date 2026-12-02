@@ -9,8 +9,6 @@
 //! list of allocated bytes.
 
 #![allow(
-    clippy::expect_used,
-    clippy::panic,
     clippy::print_stderr,
     reason = "test harness helpers fail loudly and report a skipped probe on stderr"
 )]

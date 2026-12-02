@@ -3,10 +3,6 @@
 //! stalled preamble is bounded, and relay admission is never consumer
 //! authorization.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::time::Duration;

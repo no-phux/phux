@@ -1,8 +1,3 @@
-#![allow(
-    clippy::unwrap_used,
-    reason = "test code; a failed unwrap is the failure"
-)]
-
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 

@@ -30,7 +30,6 @@ mod path_picker;
 // invariant (no doubled text under rapid window switching / control spam).
 mod client_state;
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod ghost_stress_tests;
 pub mod input_dispatch;
 // ADR-0172: background work that reports back as a toast.

@@ -6,10 +6,6 @@
 //! refuses explicitly until it drains again.
 //!
 //! [`INPUT_CREDITS`]: phux_terminal_api::actor::INPUT_CREDITS
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "the connection read loop and command handlers use these through the lane's re-export"
-)]
 
 use phux_terminal_api::actor::TerminalResource as _;
 use std::collections::HashSet;

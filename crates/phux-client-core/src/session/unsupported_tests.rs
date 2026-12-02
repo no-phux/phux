@@ -1,8 +1,6 @@
 //! A stream in a codec this build does not know refuses that one resource:
 //! its frames are ignored, and the other resources and the attach carry on.
 
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use phux_protocol::wire::frame::TombstoneReason;
 use phux_protocol::{BootstrapProfile, BootstrapStreamProfile};
 

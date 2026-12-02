@@ -7,10 +7,6 @@
 //! never read, and pgids and argv are logged at `trace` at most.
 
 #![allow(
-    clippy::redundant_pub_crate,
-    reason = "items shared inside the crate; pub would widen the app's API"
-)]
-#![allow(
     clippy::similar_names,
     reason = "`argc` and `argv` are the kernel's own names for these two fields of \
               KERN_PROCARGS2; renaming them for the linter's benefit would obscure the format"
@@ -348,7 +344,6 @@ mod platform {
     }
 
     #[cfg(test)]
-    #[allow(clippy::expect_used, reason = "tests")]
     mod tests {
         use super::parse_procargs2;
 
@@ -393,7 +388,6 @@ mod platform {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod start_tests {
     use super::start::{parse_btime, parse_stat_starttime, ticks_since_boot_to_unix_ms};
     use super::{process_parent, process_start_ms, process_start_time};
@@ -498,7 +492,6 @@ mod start_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::{argv0_name, foreground_pgid, process_argv};
 

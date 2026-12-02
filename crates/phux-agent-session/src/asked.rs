@@ -6,11 +6,6 @@
 //! [`AskedTransition`] to broadcast. Retraction is per-source: a source
 //! takes back only what it asserted.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "items shared inside the crate; pub would widen its API"
-)]
-
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 

@@ -4,9 +4,6 @@
 //! enrolled client certificate, ADR-0179). Hermetic: private dirs, no ssh,
 //! no overlay detection.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use crate::{common, listeners, paired};
 
 use std::path::Path;

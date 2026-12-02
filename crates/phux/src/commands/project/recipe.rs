@@ -587,7 +587,6 @@ fn parse_focus(focus: Option<&str>) -> Result<Option<(String, String)>, String> 
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

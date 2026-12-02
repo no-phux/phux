@@ -1,7 +1,5 @@
 //! [`phux_core::Registry`]: live handles over committed records.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use phux_core::{
     AgentLaunch, ExecState, ExitOutcome, ExitPolicy, LaunchSpec, NewResource, Op, Org, Outcome,
     Registry, ResourceId, ResourceKind, SessionId, SessionLifetime, Stamp, TerminalLaunch,

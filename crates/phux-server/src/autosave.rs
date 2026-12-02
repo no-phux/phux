@@ -428,7 +428,6 @@ fn latest_revision(rx: &Receiver<u64>) -> Option<u64> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 

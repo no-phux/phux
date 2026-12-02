@@ -283,10 +283,4 @@ pub(crate) fn run(args: crate::commands::RecArgs, socket: Option<std::path::Path
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
 mod tests;

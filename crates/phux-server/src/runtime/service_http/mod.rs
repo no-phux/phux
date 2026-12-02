@@ -3,11 +3,6 @@
 //! the server owns its origin and credential. Commands are `INPUT`, admitted
 //! on the dispatcher, then run on their own task; satellite requests relay.
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "the connection dispatcher and the hub's relay admission reach this facade"
-)]
-
 mod exchanges;
 mod opencode;
 #[cfg(test)]

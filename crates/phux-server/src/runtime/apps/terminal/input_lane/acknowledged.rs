@@ -44,10 +44,6 @@ impl AcknowledgedAdmission {
 /// Proof that this Terminal admitted the operation, held through the
 /// completion wait and released on drop.
 #[derive(Debug)]
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "escapes this private module as a field of the pub(crate) RoutedInputKind"
-)]
 pub(crate) struct AcknowledgedReservation {
     admission: Arc<AcknowledgedAdmission>,
     terminal_id: phux_protocol::ids::ResourceId,

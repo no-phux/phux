@@ -78,10 +78,6 @@ fn direct_rounds(count: u32, rtt: Duration, jitter_micros: u64) -> Vec<Duration>
     timings
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "the production terminal actor runs on the benchmark LocalSet"
-)]
 async fn actor_rounds(count: u32) -> Vec<Duration> {
     let bundle = TerminalActor::new(80, 24).expect("actor");
     let mut actor = bundle.actor;

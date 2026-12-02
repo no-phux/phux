@@ -1,5 +1,4 @@
 //! Helpers shared by the crate's tests: key events and rendered overlays.
-#![allow(clippy::redundant_pub_crate, reason = "crate-wide test helpers")]
 
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use ratatui::buffer::Buffer;

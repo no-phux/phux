@@ -1,10 +1,6 @@
 //! What works here, end to end: what a phone reads over `HOST_CHECKLIST` is
 //! the `checklist` of the host's own `phux doctor --json`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use common::ServerGuard;

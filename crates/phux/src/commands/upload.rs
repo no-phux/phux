@@ -225,7 +225,6 @@ pub(super) fn managed_target(dial: Dial) -> Target {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests")]
     use super::*;
     use phux_client::attach::{QuicDial, WsDial};
     use phux_client_runtime::runtime::Transport;

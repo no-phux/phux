@@ -138,12 +138,6 @@ pub(crate) fn run(
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::expect_used,
-        clippy::unwrap_used,
-        clippy::panic,
-        reason = "tests"
-    )]
 
     use super::*;
 

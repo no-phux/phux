@@ -4,8 +4,6 @@
 //! vacuously unless `PHUX_TEST_REQUIRE_PANE_SCOPE=1` (soak.yml sets it).
 
 #![cfg(target_os = "linux")]
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use crate::common;
 

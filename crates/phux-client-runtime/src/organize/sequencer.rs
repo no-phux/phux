@@ -625,7 +625,6 @@ fn outcome_text(outcome: &OrgOutcome) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use std::cell::RefCell;
 

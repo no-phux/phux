@@ -1,9 +1,3 @@
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "test assertions"
-)]
 use super::*;
 use crate::org::mint_operation;
 use crate::testkit::{OrgFixture, ScriptSpec, serve_one};

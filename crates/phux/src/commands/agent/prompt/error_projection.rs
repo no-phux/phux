@@ -227,7 +227,6 @@ fn remedy_for(refusal: &Refusal) -> String {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 
     use super::*;
 

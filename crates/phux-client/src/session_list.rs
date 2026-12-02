@@ -424,5 +424,4 @@ fn satellite_host_session(s: &HostSessionInfo) -> HostSessionJson {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

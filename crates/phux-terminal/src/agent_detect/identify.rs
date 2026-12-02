@@ -217,5 +217,4 @@ fn is_runtime_wrapper(arg: &str) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

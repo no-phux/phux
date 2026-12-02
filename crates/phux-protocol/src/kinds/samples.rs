@@ -192,10 +192,6 @@ include!("samples/metadata_samples.rs");
 /// Every client-originated frame shape, each with the row it lands on. The
 /// wire schema samples these too, so each optional field appears both set
 /// and unset.
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "the wire schema's samples, outside `kinds`, read it"
-)]
 pub(crate) fn frame_samples() -> Vec<(FrameKind, &'static Rule)> {
     let mut samples = connection_samples();
     samples.extend(input_samples());
@@ -302,10 +298,6 @@ fn every_client_frame_variant_lands_on_its_row() {
 /// Assert that server-to-client `frame` has no client index, classifies as
 /// unclassified, and is carried by no catalog method. The wire-schema
 /// samples run it over every server-to-client variant.
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "the wire schema's tests, outside `kinds`, call it"
-)]
 pub(crate) fn assert_wrong_direction_denied(frame: &FrameKind) {
     let unclassified: &Rule = &F_UNCLASSIFIED;
     assert_ne!(frame.type_byte() & 0x80, 0, "{frame:?} is client to server");

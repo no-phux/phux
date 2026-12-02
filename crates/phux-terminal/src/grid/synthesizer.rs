@@ -441,7 +441,6 @@ pub(crate) const MOUSE_MODES: [(Mode, &[u8]); 9] = [
 ];
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;
 
 #[cfg(test)]

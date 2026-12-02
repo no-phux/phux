@@ -12,8 +12,6 @@
 //! The TLV byte-building helpers (`docs/protocol.md#framing`) live in
 //! `tests/common/mod.rs`, shared with the other wire test files.
 
-#![allow(clippy::unwrap_used)]
-
 use crate::common::Spawn;
 use bytes::BytesMut;
 use phux_protocol::caps::{

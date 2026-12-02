@@ -2,10 +2,6 @@
 //! refuses `--attach`, and a failure leaves stdout empty with one error line
 //! from the closed code vocabulary on stderr. No server is involved.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use tempfile::TempDir;
 
 /// Run `phux <args...>` and return `(exit_code, stdout, stderr)`.

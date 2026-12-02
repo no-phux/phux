@@ -6,10 +6,6 @@ use super::{
     snap_scrolled_viewport,
 };
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// A non-passthrough overlay captures all input; the resolver is reset,
     /// so a chord typed into a prompt lands verbatim.

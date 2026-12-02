@@ -228,10 +228,6 @@ impl HeadlessSession {
 }
 
 /// Read this session's arrangement once over a dedicated connection.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 async fn request_layout(
     socket: &Path,
     session: &mut HeadlessSession,
@@ -304,10 +300,6 @@ async fn request_history_page(
 
 /// Drain frames until the completion barrier reports the composite whole:
 /// `ATTACH_READY` can precede the history pages and metadata it unlocked.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 async fn drain_until_settled(
     conn: &mut Connection,
     session: &mut HeadlessSession,
@@ -340,10 +332,6 @@ async fn drain_until_settled(
 ///
 /// Waits for `ATTACH_READY`, every requested history chain, and every metadata
 /// reply; the deadline is an error, never a partial frame.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 pub async fn run_headless_rendered(
     socket: &Path,
     target: AttachTarget,

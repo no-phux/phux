@@ -37,10 +37,6 @@ pub(super) fn view_rects(
 /// Emit `RESIZE_TERMINAL` for each pane whose rect changed from `prev_rects`
 /// (after a zoom or sidebar toggle), before repainting. `cell_px` rides
 /// every resize when the server applies it (ADR-0145).
-#[allow(
-    clippy::future_not_send,
-    reason = "the session kernel holds libghostty state; ADR-0003 binds us to current-thread"
-)]
 pub(super) async fn emit_view_reflow(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -85,10 +81,6 @@ fn with_hidden_tabs(
 
 /// Emit `RESIZE_TERMINAL` for each pane whose tile changed size between two
 /// [`view_rects`] of the same window.
-#[allow(
-    clippy::future_not_send,
-    reason = "the session kernel holds libghostty state; ADR-0003 binds us to current-thread"
-)]
 pub(super) async fn emit_moved_tiles(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -123,10 +115,6 @@ pub(super) async fn emit_moved_tiles(
 
 /// Size every window of a just-restored workspace before its first full
 /// paint (ATTACHED only carried a one-pane fallback).
-#[allow(
-    clippy::future_not_send,
-    reason = "the session kernel holds libghostty state; ADR-0003 binds us to current-thread"
-)]
 pub(super) async fn emit_bootstrap_workspace_reflow(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -166,10 +154,6 @@ pub(super) async fn emit_bootstrap_workspace_reflow(
 }
 
 /// Emit the resize diff for one concrete window layout.
-#[allow(
-    clippy::future_not_send,
-    reason = "the session kernel holds libghostty state; ADR-0003 binds us to current-thread"
-)]
 async fn emit_layout_reflow(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -277,7 +261,6 @@ pub(super) fn current_viewport() -> Result<ViewportInfo, AttachError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

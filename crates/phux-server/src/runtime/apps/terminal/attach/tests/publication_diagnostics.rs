@@ -1,8 +1,4 @@
 //! Exercise the shared producer without a socket, actor, or payload logging.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the attach test topics share the parent namespace"
-)]
 use super::*;
 use phux_terminal_api::actor::TerminalResource as _;
 use std::sync::{Arc, Mutex};

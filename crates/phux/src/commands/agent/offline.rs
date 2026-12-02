@@ -375,7 +375,6 @@ fn display_path(path: &Path) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::{TitleOrigin, parse_capture, resolve_kind, resolve_title};
 

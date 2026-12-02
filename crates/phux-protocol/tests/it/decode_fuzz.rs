@@ -13,8 +13,6 @@
 //! and `PHUX_DECODE_FUZZ_ITERS` raises the per-type budget for a longer
 //! soak. A failure prints the seed and the offending bytes.
 
-#![allow(clippy::unwrap_used, clippy::expect_used)]
-
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use phux_protocol::caps::BootstrapLimits;

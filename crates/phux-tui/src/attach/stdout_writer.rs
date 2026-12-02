@@ -396,7 +396,6 @@ fn writer_loop<W: Write>(shared: &Shared, mut out: W) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use std::sync::mpsc;

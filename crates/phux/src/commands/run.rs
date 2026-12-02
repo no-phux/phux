@@ -400,7 +400,6 @@ mod tests {
 /// phux-69pq.10: `--timeout` bounds the whole run, including a server that
 /// accepts the connection and then never answers.
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod deadline_tests {
     use std::time::Duration;
 

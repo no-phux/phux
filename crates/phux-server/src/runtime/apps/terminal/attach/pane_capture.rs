@@ -1,8 +1,4 @@
 //! Per-pane `ATTACH` capture: consumer registration and staging.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the split attach modules share the parent attach namespace"
-)]
 
 use super::*;
 use phux_terminal_api::actor::{ConsumerAttachOutcome, ConsumerRegistrationGuard};

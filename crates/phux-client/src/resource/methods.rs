@@ -235,7 +235,6 @@ pub async fn methods(socket: &Path, resource: &ResourceId) -> Result<ResourceMet
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use phux_protocol::caps::{ServerFeature, ServerFeatureExt};
     use phux_protocol::ids::{SessionId, WindowId};

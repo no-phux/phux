@@ -283,7 +283,6 @@ fn tty_name(fd: RawFd) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::{AdoptedChild, Child, ECHILD_EXIT_SIGNAL_NAME};
 

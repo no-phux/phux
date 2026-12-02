@@ -1,10 +1,5 @@
 //! Agent record publications and agent state/attention readings.
 
-#![allow(
-    clippy::wildcard_imports,
-    reason = "wire records intentionally share the parent UniFFI enum namespace"
-)]
-
 use super::*;
 
 /// What a `WireEvent::AgentRecords` carries.

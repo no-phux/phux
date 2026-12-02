@@ -6,10 +6,6 @@
 //! Like the other binary e2e tests these are `#[ignore]`: each spawns a real
 //! daemon. Run via `just e2e`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::{Path, PathBuf};

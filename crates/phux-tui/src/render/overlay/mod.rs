@@ -560,5 +560,4 @@ fn pointer_cell(p: f64) -> u16 {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

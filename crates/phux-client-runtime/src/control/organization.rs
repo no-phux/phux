@@ -298,5 +298,4 @@ pub(crate) const fn is_organization_event(event: &AgentEvent) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod tests;

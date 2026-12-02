@@ -4,10 +4,6 @@
 //! [`tokio::task::LocalSet`] (ADR-0014). The runtime binds the UDS
 //! (`docs/protocol.md#transports`) plus any configured remote listeners, and
 //! unlinks the socket it bound on shutdown.
-#![allow(
-    clippy::future_not_send,
-    reason = "single-threaded tokio runtime per ADR-0003; Send/Sync not required"
-)]
 
 use crate::state::Outbound;
 use phux_protocol::wire::frame::{ErrorCode, FrameKind};

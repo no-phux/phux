@@ -34,10 +34,6 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 #![deny(rustdoc::private_intra_doc_links)]
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private modules keep pub(crate) items; conflicts with unreachable_pub"
-)]
 
 #[cfg(feature = "acme")]
 pub mod acme;

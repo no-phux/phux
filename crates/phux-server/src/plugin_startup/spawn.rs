@@ -346,9 +346,6 @@ const fn arm_parent_death_signal(_parent_pid: i32) {}
 
 #[cfg(test)]
 #[allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
     clippy::print_stderr,
     reason = "tests; a skipped pid-namespace check must say why"
 )]

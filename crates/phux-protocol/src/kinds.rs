@@ -16,7 +16,6 @@
 use crate::caps::{BootstrapCodec, ServerFeature, ServerFeatureExt};
 use crate::ids::{ResourceId, ResourceKind, SatelliteHost};
 // The catalog names every tag and key the codec declares.
-#[allow(clippy::wildcard_imports)]
 use crate::wire::frame::*;
 
 include!("kinds/classification_types.rs");

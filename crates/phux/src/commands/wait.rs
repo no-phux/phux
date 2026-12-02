@@ -236,7 +236,6 @@ pub(crate) fn run(args: crate::commands::WaitArgs, socket: Option<PathBuf>) -> E
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
 
     use super::*;
@@ -365,7 +364,6 @@ mod tests {
 /// phux-69pq.10: `--timeout` bounds the whole wait, including a server that
 /// accepts the connection and then never answers.
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod deadline_tests {
     use std::path::PathBuf;
     use std::process::ExitCode;

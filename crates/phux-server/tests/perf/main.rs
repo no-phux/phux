@@ -10,7 +10,6 @@
     clippy::panic,
     reason = "tests"
 )]
-#![allow(clippy::future_not_send, reason = "LocalSet-driven tests")]
 #![allow(
     clippy::print_stderr,
     reason = "gates print the measurement for triage"

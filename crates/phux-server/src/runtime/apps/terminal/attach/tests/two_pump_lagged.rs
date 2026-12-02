@@ -1,8 +1,4 @@
 //! Two pumps sharing one stream: lag and a saturated resync mailbox.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the attach test topics share the parent test namespace"
-)]
 
 use super::*;
 

@@ -1,11 +1,6 @@
 //! `SERVICE_HTTP_*` over the real socket: the bit is advertised and
 //! refusals are typed.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::service_http::ServiceHttpRequest;
 use phux_protocol::wire::frame::{Command, CommandResult, ErrorCode, FrameKind};

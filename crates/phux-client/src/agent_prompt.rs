@@ -253,7 +253,6 @@ async fn read_pre_submit_record(
 
 /// Re-verify the pane's occupant from the published record (client-side, so
 /// a manifest can never make a pane refuse keystrokes).
-#[allow(clippy::future_not_send, reason = "the verifier is a bare `&dyn Fn`")]
 async fn verified_occupant(
     conn: &mut Connection,
     terminal: &ResourceId,
@@ -406,7 +405,6 @@ fn confirm_occupant(
 ///
 /// See [`PromptError`]. `verify` returning `Some(description)` is
 /// [`Refusal::AgentMismatch`].
-#[allow(clippy::future_not_send, reason = "current-thread runtime (ADR-0003)")]
 pub async fn deliver_acknowledged(
     socket: &Path,
     terminal: &ResourceId,
@@ -462,7 +460,6 @@ pub async fn deliver_acknowledged(
 /// Wait for a post-result transition on the already-subscribed `conn`, with
 /// `phux agent wait`'s push and poll halves; the poll floor here never gives
 /// up before the deadline.
-#[allow(clippy::future_not_send, reason = "current-thread runtime (ADR-0003)")]
 async fn drive_wait(
     conn: &mut Connection,
     socket: &Path,
@@ -499,7 +496,6 @@ async fn drive_wait(
 /// # Errors
 ///
 /// See [`PromptError`].
-#[allow(clippy::future_not_send, reason = "current-thread runtime (ADR-0003)")]
 pub async fn prompt_agent(
     socket: &Path,
     terminal: &ResourceId,

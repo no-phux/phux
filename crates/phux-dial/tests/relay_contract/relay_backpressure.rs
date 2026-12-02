@@ -2,10 +2,6 @@
 //! server's writer after a bounded backlog, per consumer, while consumer
 //! uploads keep quinn's default credit.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;

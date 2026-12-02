@@ -1,9 +1,6 @@
 //! GitHub shorthand precedence, subdirectory installs from a local git
 //! repository, and `phux plugin new`. No test contacts the network.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use crate::support::{TestHome, commit_all, git, init_repo, write_fixture_plugin};
 
 #[test]
