@@ -126,6 +126,8 @@ test("inline Rune recipe parity requires every ordered command and its effective
   expect(actual).toContainEqual({ script, cwd });
   expect(runsRecipe(["rune-check"], body, actual)).toBe(true);
   expect(matches(script)).toBe(true);
+  expect(matches(script, "./clients/rune/")).toBe(true);
+  expect(matches(`cd ./clients/rune/\n${script}`, ".")).toBe(true);
   expect(
     matches(`#!/usr/bin/env bash\nset -euo pipefail\n# check\ncd ${cwd}\n${script}`, "."),
   ).toBe(true);

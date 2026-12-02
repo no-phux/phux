@@ -53,7 +53,7 @@ function inlineScript(script: string, cwd: string): Script | undefined {
   const directory = leadingDirectory(lines, cwd);
   if (directory === undefined || lines.some(unsupportedCommand)) return undefined;
   if (lines.length === 0) return undefined;
-  return { script: lines.join("\n"), cwd: posix.normalize(directory) };
+  return { script: lines.join("\n"), cwd: posix.join(directory, ".") };
 }
 
 export function runsRecipe(
