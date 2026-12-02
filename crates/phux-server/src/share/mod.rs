@@ -222,7 +222,7 @@ async fn follow_head(
                     return json(&answer);
                 }
                 Ok((store, _)) => opened.put(store),
-                Err(code) => return feed_error(code),
+                Err(fail) => return open_fail(fail),
             }
         }
         let notified = hub.notified();
@@ -256,7 +256,7 @@ async fn follow_head(
                         opened.put(store);
                         json(&answer)
                     }
-                    Err(code) => feed_error(code),
+                    Err(fail) => open_fail(fail),
                 };
             }
         }
@@ -271,7 +271,7 @@ async fn blocking_read(
     lens: &journal::FeedLens,
     after: u64,
     limit: u32,
-) -> Result<(ShareStore, ShareAnswer), ShareCode> {
+) -> Result<(ShareStore, ShareAnswer), OpenFail> {
     let cfg = cfg.clone();
     let state_dir = state_dir.to_path_buf();
     let name = name.to_owned();
@@ -280,7 +280,21 @@ async fn blocking_read(
         open_and_read(store, &cfg, &state_dir, &name, lens, after, limit)
     })
     .await
-    .unwrap_or(Err(ShareCode::Forbidden))
+    .unwrap_or(Err(OpenFail::Share(ShareCode::Forbidden)))
+}
+
+/// A feed open failed. An exclude fault keeps its text; other failures stay
+/// share codes.
+enum OpenFail {
+    Share(ShareCode),
+    Unavailable(String),
+}
+
+fn open_fail(fail: OpenFail) -> CommandResult {
+    match fail {
+        OpenFail::Share(code) => feed_error(code),
+        OpenFail::Unavailable(message) => CommandResult::error(ErrorCode::Unavailable, message),
+    }
 }
 
 fn open_and_read(
@@ -291,19 +305,19 @@ fn open_and_read(
     lens: journal::FeedLens,
     after: u64,
     limit: u32,
-) -> Result<(ShareStore, ShareAnswer), ShareCode> {
+) -> Result<(ShareStore, ShareAnswer), OpenFail> {
     let mut store = match store {
         Some(store) => store,
-        None => prepare(&cfg.entries, state_dir, name)?,
+        None => prepare(&cfg.entries, state_dir, name).map_err(OpenFail::Share)?,
     };
     // Every poll, including a store parked by an earlier command. A limit
     // or exclude changed since that open has to apply to this read.
-    store.set_limits(cfg).map_err(|_| ShareCode::Forbidden)?;
+    store.set_limits(cfg).map_err(OpenFail::Unavailable)?;
     store.set_lens(lens);
     store
         .poll_changes(after, limit)
         .map(|answer| (store, answer))
-        .map_err(|_| ShareCode::Forbidden)
+        .map_err(|_| OpenFail::Share(ShareCode::Forbidden))
 }
 
 /// Start the external-change scan. It looks every 30 seconds.

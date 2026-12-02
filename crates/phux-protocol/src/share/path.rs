@@ -212,6 +212,16 @@ pub fn exclude_fault(name: &str) -> Option<String> {
             "share exclude {name:?} is empty; remove it. Write one component such as \"secret\""
         ));
     }
+    if name.starts_with(|c: char| c.is_whitespace()) {
+        return Some(format!(
+            "share exclude {name:?} has leading whitespace; write one component such as \"secret\" with no leading space"
+        ));
+    }
+    if trimmed == "." || trimmed == ".." {
+        return Some(format!(
+            "share exclude {trimmed:?} is not a file name; write one component such as \"secret\""
+        ));
+    }
     if trimmed.contains('\\') {
         return Some(format!(
             "share exclude {trimmed:?} contains a backslash; write one component such as \"secret\", not a Windows path"

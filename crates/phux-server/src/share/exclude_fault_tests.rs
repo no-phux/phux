@@ -174,6 +174,78 @@ fn a_bad_exclude_parses_and_only_the_share_refuses() {
 }
 
 #[test]
+fn a_dot_entry_refuses_the_share() {
+    refused(".", &["not a file name"]);
+}
+
+#[test]
+fn a_dot_dot_entry_refuses_the_share() {
+    refused("..", &["not a file name"]);
+}
+
+#[test]
+fn leading_whitespace_refuses_the_share() {
+    refused(" secret", &["leading whitespace"]);
+}
+
+#[test]
+fn a_bad_exclude_leaves_the_store_untouched() {
+    let fix = Fix::new(Vec::new());
+    let database = fix.state.join("share").join("notes.db");
+    std::fs::create_dir_all(database.parent().unwrap()).unwrap();
+    let mut store = super::store::ShareStore::open(&fix.root, &database).unwrap();
+    let limit = store.file_limit;
+    let excludes = store.excludes.clone();
+    let mut cfg = fix.cfg.clone();
+    cfg.max_file_bytes = 1;
+    cfg.excludes = vec!["a/b".to_owned()];
+    let message = store.set_limits(&cfg).expect_err("bad exclude applied");
+    assert!(message.contains("a/b"), "{message}");
+    assert_eq!(store.file_limit, limit);
+    assert_eq!(store.excludes, excludes);
+}
+
+#[test]
+fn open_and_read_names_the_bad_exclude() {
+    let fix = Fix::new(vec!["a/b".to_owned()]);
+    match super::open_and_read(
+        None,
+        &fix.cfg,
+        &fix.state,
+        "notes",
+        super::journal::FeedLens::owner(),
+        0,
+        10,
+    ) {
+        Err(super::OpenFail::Unavailable(message)) => {
+            assert!(message.contains("a/b"), "{message}");
+        }
+        Err(super::OpenFail::Share(code)) => panic!("bare share code {code:?}"),
+        Ok(_) => panic!("open succeeded"),
+    }
+}
+
+#[test]
+fn a_slash_or_empty_entry_still_faults_after_the_parse_trim() {
+    for raw in ["/", ""] {
+        let kept = vec![raw.trim_end_matches('/').to_owned()];
+        assert_eq!(kept.len(), 1, "{raw:?} was dropped: {kept:?}");
+        assert!(kept[0].is_empty(), "{raw:?} -> {kept:?}");
+        let fix = Fix::new(kept);
+        match fix.read(".env") {
+            CommandResult::Error { code, message } => {
+                assert_eq!(code, ErrorCode::Unavailable, "{message}");
+                assert!(
+                    message.contains("empty") || message.contains("leading slash"),
+                    "{raw:?} missing from {message}"
+                );
+            }
+            other => panic!("defaults dropped for {raw:?}: {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn a_trailing_slash_exclude_still_hides_the_name() {
     let fix = Fix::new(vec!["secret/".to_owned()]);
     match fix.read("secret/a/b") {
