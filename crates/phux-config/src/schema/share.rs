@@ -69,11 +69,11 @@ fn default_excludes() -> Vec<String> {
 }
 
 /// Drop trailing slashes. `secret/` is the name `secret`; a slash in the
-/// middle stays, so this is not a path prefix.
+/// middle stays, so this is not a path prefix. An entry that trims to
+/// nothing is kept, so a later check can still see `/` or `""`.
 fn strip_exclude_slashes(raw: Vec<String>) -> Vec<String> {
     raw.into_iter()
         .map(|name| name.trim_end_matches('/').to_owned())
-        .filter(|name| !name.is_empty())
         .collect()
 }
 
