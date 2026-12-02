@@ -36,7 +36,9 @@ S06). It does not report success. A path outside the grant, or a write on a
 read-only grant, is `forbidden`.
 
 A `[share]` table lists the folders. `enabled` defaults to on;
-`enabled = false` refuses the share channel and lists nothing. Each
+`enabled = false` refuses the share channel and lists nothing. `excludes`
+is re-read from that file on each share command and each scan tick, so an
+edit applies without a restart. Each
 `[[share.entries]]` folder needs a `name` and a `path`, and is read-write
 for every machine whose satellite entry says `link = "full"`, unless
 `joined` or `exclude` says otherwise. That is not owner access. A share

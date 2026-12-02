@@ -227,22 +227,29 @@ pub(super) async fn guard_command(
 /// `phux share confirm` releases it through the same approval the other
 /// held verbs use. The approved command runs later without this check.
 fn share_bulk_hold(state: &SharedState, client_id: ClientId, command: &Command) -> bool {
-    state.with(|server| {
-        let share = &server.config().server_env.share;
+    let door = state.with(|server| server.federation().adopter().share().clone());
+    let cfg = match door.share_cfg() {
+        Ok(cfg) => cfg,
+        Err(error) => {
+            tracing::warn!("{error}");
+            return true;
+        }
+    };
+    let key = state.with(|server| {
         let principal = server
             .connection_grant(client_id)
             .map(|grant| grant.principal().clone());
-        let key = crate::share::guard_rail_key(
+        crate::share::guard_rail_key(
             principal.as_ref().map(crate::policy::principal_name),
             client_id.0,
-        );
-        crate::share::hold_share_rm(
-            command,
-            &key,
-            share.bulk_delete_limit,
-            share.bulk_delete_window_secs,
         )
-    })
+    });
+    crate::share::hold_share_rm(
+        command,
+        &key,
+        cfg.bulk_delete_limit,
+        cfg.bulk_delete_window_secs,
+    )
 }
 
 /// The class a refused watch of a window or display names, if it was one.
@@ -371,6 +378,34 @@ mod tests {
                     message: DENIED.to_owned(),
                 }),
             })
+        );
+    }
+}
+
+#[cfg(test)]
+mod live_limit {
+    use phux_protocol::share::ShareRequest;
+    use phux_protocol::wire::frame::Command;
+
+    #[test]
+    fn a_live_bulk_limit_holds_the_removal() {
+        let state = crate::state::SharedState::new();
+        let door = state.with(|server| server.federation().adopter().share().clone());
+        let cfg = phux_config::ShareCfg {
+            bulk_delete_limit: 0,
+            ..phux_config::ShareCfg::default()
+        };
+        door.set_config_reader(move || Ok((cfg.clone(), Vec::new())));
+        let command = Command::Share {
+            name: "notes".to_owned(),
+            request: ShareRequest::Rm {
+                path: "note".to_owned(),
+                base_rev: None,
+            },
+        };
+        assert!(
+            super::share_bulk_hold(&state, crate::state::ClientId(7), &command),
+            "a live limit of 0 must hold the removal"
         );
     }
 }

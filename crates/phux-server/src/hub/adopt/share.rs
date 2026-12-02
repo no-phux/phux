@@ -125,6 +125,13 @@ impl ShareConfigReader {
         let read = Arc::clone(&self.read);
         door.set_config_reader(move || read());
     }
+
+    /// The live `[share]` table. A read error is returned, not replaced with
+    /// a startup snapshot.
+    pub(crate) fn share_cfg(&self) -> Result<ShareCfg, String> {
+        let read = Arc::clone(&self.read);
+        read().map(|(share, _satellites)| share)
+    }
 }
 
 impl std::fmt::Debug for ShareConfigReader {
@@ -150,6 +157,9 @@ enum Decision {
 
 struct DoorInner {
     source: Mutex<Option<Arc<dyn Fn() -> ShareView + Send + Sync>>>,
+    /// The same reader `source` was built from, so a local share command can
+    /// take the `ShareCfg` and not only the admission view.
+    cfg: Mutex<Option<Arc<ShareConfigRead>>>,
     commits: Mutex<usize>,
     feed: Mutex<feed::FeedWaiters>,
 }
@@ -168,6 +178,7 @@ impl Default for ShareDoor {
         Self {
             inner: Arc::new(DoorInner {
                 source: Mutex::new(None),
+                cfg: Mutex::new(None),
                 commits: Mutex::new(0),
                 feed: Mutex::new(feed::FeedWaiters::default()),
             }),
@@ -202,11 +213,29 @@ impl ShareDoor {
         &self,
         read: impl Fn() -> Result<(ShareCfg, Vec<SatelliteConfigEntry>), String> + Send + Sync + 'static,
     ) {
-        let read = Arc::new(read);
+        let read: Arc<ShareConfigRead> = Arc::new(read);
+        *self.cfg() = Some(Arc::clone(&read));
         *self.source() = Some(Arc::new(move || match read() {
             Ok((shares, satellites)) => ShareView::from_config(&shares, &satellites),
             Err(_) => ShareView::unreadable(),
         }));
+    }
+
+    /// The live `[share]` table. No reader, or a failed read, is an error.
+    /// Callers must not substitute the startup snapshot.
+    pub(crate) fn share_cfg(&self) -> Result<ShareCfg, String> {
+        let read = self.cfg().as_ref().cloned();
+        read.map_or_else(
+            || Err("share config reader is not installed".to_owned()),
+            |read| read().map(|(share, _satellites)| share),
+        )
+    }
+
+    fn cfg(&self) -> MutexGuard<'_, Option<Arc<ShareConfigRead>>> {
+        self.inner
+            .cfg
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Install one view, as a startup snapshot or a test.

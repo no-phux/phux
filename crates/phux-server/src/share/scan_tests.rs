@@ -444,3 +444,30 @@ fn an_excluded_file_is_not_in_the_scan() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_scan_tick_reads_the_live_excludes() {
+    let dir = temp("live");
+    let state = crate::state::SharedState::new();
+    let door = state.with(|server| server.federation().adopter().share().clone());
+    let cfg = phux_config::ShareCfg {
+        enabled: true,
+        entries: vec![phux_config::ShareEntry {
+            name: "notes".to_owned(),
+            path: dir.display().to_string(),
+            joined: phux_config::JoinedAccess::Rw,
+            exclude: Vec::new(),
+        }],
+        excludes: vec!["secret".to_owned()],
+        ..phux_config::ShareCfg::default()
+    };
+    door.set_config_reader(move || Ok((cfg.clone(), Vec::new())));
+    let found = jobs(&state);
+    assert!(
+        found
+            .iter()
+            .any(|job| job.excludes.iter().any(|name| name == "secret")),
+        "scan missed the live exclude"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

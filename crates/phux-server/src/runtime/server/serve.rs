@@ -381,6 +381,10 @@ fn install_share_channel(state: &SharedState, runtime: &ServerRuntime) {
     let door = state.with(|server| server.federation().adopter());
     if let Some(source) = &runtime.share_source {
         source.install(door.share());
+        match source.share_cfg() {
+            Ok(cfg) => tracing::info!(excludes = %cfg.excludes.join(","), "share excludes"),
+            Err(error) => tracing::warn!(error, "share config"),
+        }
         return;
     }
     door.share()

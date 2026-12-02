@@ -119,7 +119,7 @@ pub(super) async fn dispatch_local(
             event_types,
         } => handle_subscribe_terminal_events(state, client_id, &terminal_id, event_types, out_tx),
         Command::Share { name, request } => {
-            let (local_owner, actor, scopes, cfg) = state.with(|server| {
+            let (local_owner, actor, scopes, door) = state.with(|server| {
                 let credential = server.clients().authenticated_credential(client_id);
                 // Admission already limits this command to an owner. The empty
                 // actor is the local owner without a credential, not a socket ID.
@@ -140,14 +140,15 @@ pub(super) async fn dispatch_local(
                                 phux_protocol::policy::TransportType::UnixSocket
                             ) && peer.uid == serving
                         });
-                let share = server.config().server_env.share.clone();
-                (local_owner, actor, scopes, share)
+                let door = server.federation().adopter().share().clone();
+                (local_owner, actor, scopes, door)
             });
             let state_dir = crate::telemetry::state_dir();
             if matches!(request, phux_protocol::share::ShareRequest::Changes { .. }) {
                 let token = ctx.token.clone();
-                return crate::share::follow(
-                    &cfg,
+                let read: crate::share::ShareRead = std::sync::Arc::new(move || door.share_cfg());
+                return crate::share::follow_reading(
+                    read,
                     &state_dir,
                     &name,
                     request,
@@ -157,7 +158,7 @@ pub(super) async fn dispatch_local(
                 .await;
             }
             match tokio::task::spawn_blocking(move || {
-                crate::share::handle(&cfg, &state_dir, &name, request, &actor)
+                crate::share::share_with_door(&door, &state_dir, &name, request, &actor)
             })
             .await
             {
