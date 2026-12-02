@@ -21,6 +21,21 @@ pub(crate) mod terminal;
 /// The decoded `SPAWN_RESOURCE` payload, minus `request_id`.
 #[derive(Debug)]
 pub(crate) struct SpawnRequest {
+    pub(crate) launch: SpawnLaunch,
+    /// Satellite host to route the spawn to, `None` = local.
+    pub(crate) satellite: Option<SatelliteHost>,
+    /// Kind, parent, and provenance fields; `None` is a plain Terminal.
+    pub(crate) resource: Option<Box<SpawnResource>>,
+    /// The kinds the spawner's `HELLO` says it decodes; not part of the
+    /// request's identity. The spawner stays the producer of what it spawns
+    /// either way; it is streamed the resource only if listed.
+    pub(crate) decodes: ResourceKindSet,
+}
+
+/// The process-launch fields of a `SPAWN_RESOURCE`. Only a kind that starts a
+/// process reads them; the others ignore them, as the wire always has.
+#[derive(Debug)]
+pub(crate) struct SpawnLaunch {
     /// Group under which to spawn (v0.1 servers expose `GroupId(1)`).
     pub(crate) group: GroupId,
     /// Command + argv, or `None` for the server's default shell.
@@ -31,93 +46,67 @@ pub(crate) struct SpawnRequest {
     pub(crate) env: Option<Vec<(String, String)>>,
     /// First-class `TERM` override.
     pub(crate) term: Option<String>,
-    /// Satellite host to route the spawn to, `None` = local.
-    pub(crate) satellite: Option<SatelliteHost>,
     /// Existing Terminal on the spawn's host whose exact window owns the new pane.
     pub(crate) owner_terminal: Option<WireResourceId>,
     /// Opaque native agent-session provenance to install before publication.
     pub(crate) agent_session: Option<Vec<u8>>,
     /// `(cols, rows)` for the pane's grid and PTY, `None` for the default.
     pub(crate) initial_size: Option<(u16, u16)>,
-    /// Kind, parent, and provenance fields; `None` is a plain Terminal.
-    pub(crate) resource: Option<Box<SpawnResource>>,
-    /// The kinds the spawner's `HELLO` says it decodes; not part of the
-    /// request's identity.
-    pub(crate) decodes: ResourceKindSet,
 }
 
-/// The process-launch fields of a `SPAWN_RESOURCE`. Only a kind that starts a
-/// process reads them; the others ignore them, as the wire always has.
-#[derive(Debug)]
-pub(crate) struct SpawnLaunch {
-    /// See [`SpawnRequest::group`].
-    pub(crate) group: GroupId,
-    /// See [`SpawnRequest::command`].
-    pub(crate) command: Option<Vec<String>>,
-    /// See [`SpawnRequest::cwd`].
-    pub(crate) cwd: Option<String>,
-    /// See [`SpawnRequest::env`].
-    pub(crate) env: Option<Vec<(String, String)>>,
-    /// See [`SpawnRequest::term`].
-    pub(crate) term: Option<String>,
-    /// See [`SpawnRequest::owner_terminal`].
-    pub(crate) owner_terminal: Option<WireResourceId>,
-    /// See [`SpawnRequest::agent_session`].
-    pub(crate) agent_session: Option<Vec<u8>>,
-    /// See [`SpawnRequest::initial_size`].
-    pub(crate) initial_size: Option<(u16, u16)>,
+#[cfg(test)]
+impl SpawnLaunch {
+    /// `command` in the default group, everything else unset.
+    pub(crate) const fn for_test(command: Option<Vec<String>>) -> Self {
+        Self {
+            group: crate::state::DEFAULT_GROUP_ID,
+            command,
+            cwd: None,
+            env: None,
+            term: None,
+            owner_terminal: None,
+            agent_session: None,
+            initial_size: None,
+        }
+    }
 }
 
 /// One `SPAWN_RESOURCE` addressed to an app's kind.
 #[derive(Debug)]
 pub(crate) struct ResourceSpawn<'a> {
-    /// Server state.
     pub(crate) state: &'a SharedState,
-    /// The spawning connection.
     pub(crate) client_id: ClientId,
-    /// The request to answer.
     pub(crate) request_id: u32,
     /// Kind, parent, and provenance.
     pub(crate) resource: &'a SpawnResource,
     /// Satellite to relay to, `None` for local.
     pub(crate) satellite: Option<&'a SatelliteHost>,
-    /// The process-launch fields.
     pub(crate) launch: SpawnLaunch,
     /// Where the reply and the stream's frames go.
     pub(crate) out_tx: &'a tokio::sync::mpsc::Sender<Outbound>,
-    /// The server's cancellation.
     pub(crate) root_token: &'a CancellationToken,
     /// The Terminal stream profile the connection negotiated, if any; the
     /// host refuses a kind whose stream needs one before this is `None`.
     pub(crate) profile: Option<BootstrapStreamProfile>,
-    /// The negotiated bootstrap limits.
     pub(crate) limits: BootstrapLimits,
-    /// The connection's cancellation.
     pub(crate) connection_token: &'a CancellationToken,
     /// The connection's output pumps, for a stream the spawn starts.
     pub(crate) output_pumps: &'a mut JoinSet<()>,
     /// Whether content waits for `STREAM_BIND` (QUIC multi-stream).
     pub(crate) defer_subscription: bool,
-    /// The kinds the spawner decodes. It stays the producer of what it
-    /// spawns either way; it is streamed the resource only if listed.
+    /// See [`SpawnRequest::decodes`].
     pub(crate) decodes: ResourceKindSet,
 }
 
-/// What one connection lends a spawn it sent.
+/// What one connection lends a spawn it sent; the fields are
+/// [`ResourceSpawn`]'s, with the profile as negotiated.
 pub(crate) struct SpawnConnection<'a> {
-    /// Where the reply and the stream's frames go.
     pub(crate) out_tx: &'a tokio::sync::mpsc::Sender<Outbound>,
-    /// The negotiated bootstrap profile, if any.
     pub(crate) profile: Option<BootstrapProfile>,
-    /// The negotiated bootstrap limits.
     pub(crate) limits: BootstrapLimits,
-    /// The server's cancellation.
     pub(crate) root_token: &'a CancellationToken,
-    /// The connection's cancellation.
     pub(crate) connection_token: &'a CancellationToken,
-    /// The connection's output pumps.
     pub(crate) output_pumps: &'a mut JoinSet<()>,
-    /// Whether content waits for `STREAM_BIND`.
     pub(crate) defer_subscription: bool,
 }
 
@@ -133,31 +122,10 @@ pub(crate) async fn dispatch_spawn(
     request: SpawnRequest,
     connection: SpawnConnection<'_>,
 ) {
-    let SpawnConnection {
-        out_tx,
-        profile,
-        limits,
-        root_token,
-        connection_token,
-        output_pumps,
-        defer_subscription,
-    } = connection;
     log_spawn_request(client_id, request_id, &request);
-    let SpawnRequest {
-        group,
-        command,
-        cwd,
-        env,
-        term,
-        satellite,
-        owner_terminal,
-        agent_session,
-        initial_size,
-        resource,
-        decodes,
-    } = request;
+    let out_tx = connection.out_tx;
     // An absent record is a plain Terminal: the default record's kind.
-    let resource = resource.unwrap_or_default();
+    let resource = request.resource.unwrap_or_default();
     let Some(kind) = crate::id_bridge::core_kind(resource.kind) else {
         warn!(
             ?client_id,
@@ -168,7 +136,7 @@ pub(crate) async fn dispatch_spawn(
         refuse_spawn(out_tx, request_id, SpawnError::UnsupportedKind).await;
         return;
     };
-    let stream_profile = profile.map(BootstrapProfile::terminal_stream);
+    let stream_profile = connection.profile.map(BootstrapProfile::terminal_stream);
     if stream_profile.is_none() && phux_protocol::kinds::needs_terminal_profile(resource.kind) {
         refuse_without_terminal_profile(out_tx, request_id).await;
         return;
@@ -178,25 +146,16 @@ pub(crate) async fn dispatch_spawn(
         client_id,
         request_id,
         resource: &resource,
-        satellite: satellite.as_ref(),
-        launch: SpawnLaunch {
-            group,
-            command,
-            cwd,
-            env,
-            term,
-            owner_terminal,
-            agent_session,
-            initial_size,
-        },
+        satellite: request.satellite.as_ref(),
+        launch: request.launch,
         out_tx,
-        root_token,
+        root_token: connection.root_token,
         profile: stream_profile,
-        limits,
-        connection_token,
-        output_pumps,
-        defer_subscription,
-        decodes,
+        limits: connection.limits,
+        connection_token: connection.connection_token,
+        output_pumps: connection.output_pumps,
+        defer_subscription: connection.defer_subscription,
+        decodes: request.decodes,
     };
     match kind {
         phux_core::ResourceKind::Terminal => terminal::handle_spawn_terminal(spawn).await,
@@ -239,13 +198,13 @@ fn log_spawn_request(client_id: ClientId, request_id: u32, request: &SpawnReques
     debug!(
         ?client_id,
         request_id,
-        group = ?request.group,
-        command = ?request.command,
-        cwd = ?request.cwd,
-        env_count = request.env.as_ref().map_or(0, Vec::len),
+        group = ?request.launch.group,
+        command = ?request.launch.command,
+        cwd = ?request.launch.cwd,
+        env_count = request.launch.env.as_ref().map_or(0, Vec::len),
         satellite = ?request.satellite,
-        owner_terminal = ?request.owner_terminal,
-        initial_size = ?request.initial_size,
+        owner_terminal = ?request.launch.owner_terminal,
+        initial_size = ?request.launch.initial_size,
         "SPAWN_RESOURCE",
     );
 }
@@ -270,15 +229,8 @@ mod tests {
 
     fn request(kind: ResourceKind) -> SpawnRequest {
         SpawnRequest {
-            group: crate::state::DEFAULT_GROUP_ID,
-            command: None,
-            cwd: None,
-            env: None,
-            term: None,
+            launch: SpawnLaunch::for_test(None),
             satellite: None,
-            owner_terminal: None,
-            agent_session: None,
-            initial_size: None,
             resource: Some(Box::new(SpawnResource {
                 kind,
                 ..SpawnResource::default()

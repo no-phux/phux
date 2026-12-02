@@ -199,34 +199,7 @@ impl Fixture {
                 .unwrap();
             s.native_agents_mut().bindings.insert(
                 agent.clone(),
-                NativeBinding {
-                    launch: recipe,
-                    agent: agent.clone(),
-                    parent: parent_wire.clone(),
-                    activation: "activation-A".into(),
-                    proof: "private-test-proof".into(),
-                    credential: credential.to_owned(),
-                    host_pid: None,
-                    generation: 0,
-                    view: NativeView {
-                        activation: "activation-A".into(),
-                        backend: "acp".into(),
-                        capabilities: NativeCapabilities::default(),
-                        connected: false,
-                        turn_id: None,
-                        provider_session_id: None,
-                        questions: vec![],
-                    },
-                    closed: false,
-                    closure_committed: false,
-                    publication_committed: 0,
-                    evidence_seq: 0,
-                    operations: BTreeMap::new(),
-                    pending: VecDeque::new(),
-                    answered: BTreeMap::new(),
-                    publications: VecDeque::new(),
-                    publication_high_water: 0,
-                },
+                open_binding(recipe, agent.clone(), parent_wire.clone(), credential),
             );
             s.native_agents_mut()
                 .wakes
@@ -456,5 +429,43 @@ pub(super) fn answer(response: serde_json::Value) -> NativeIntent {
     NativeIntent::Answer {
         question_id: "question-A".into(),
         response,
+    }
+}
+
+/// An open, disconnected binding of `agent` under `parent` in
+/// `activation-A`, with nothing carried yet.
+pub(in crate::runtime) fn open_binding(
+    launch: SpawnNativeAgent,
+    agent: ResourceId,
+    parent: ResourceId,
+    credential: &str,
+) -> NativeBinding {
+    NativeBinding {
+        launch,
+        agent,
+        parent,
+        activation: "activation-A".into(),
+        proof: "private-test-proof".into(),
+        credential: credential.to_owned(),
+        host_pid: None,
+        generation: 0,
+        view: NativeView {
+            activation: "activation-A".into(),
+            backend: "acp".into(),
+            capabilities: NativeCapabilities::default(),
+            connected: false,
+            turn_id: None,
+            provider_session_id: None,
+            questions: vec![],
+        },
+        closed: false,
+        closure_committed: false,
+        publication_committed: 0,
+        evidence_seq: 0,
+        operations: BTreeMap::new(),
+        pending: VecDeque::new(),
+        answered: BTreeMap::new(),
+        publications: VecDeque::new(),
+        publication_high_water: 0,
     }
 }

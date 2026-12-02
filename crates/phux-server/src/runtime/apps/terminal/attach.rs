@@ -33,7 +33,6 @@ mod output_pump;
 mod output_pump_gap;
 mod output_pump_resync;
 mod pane_capture;
-mod pane_capture_run;
 mod prepare;
 mod publication;
 mod pump_loop;

@@ -115,7 +115,6 @@ fn json(bytes: &[u8]) -> Result<(), String> {
 pub(crate) struct PublishRequest {
     /// One complete JSON document.
     pub(crate) bytes: Bytes,
-    /// Where the verdict goes.
     pub(crate) reply: oneshot::Sender<Result<Published, PublishRejection>>,
 }
 
@@ -140,7 +139,6 @@ pub(crate) enum PublishRejection {
 /// A viewer's request for the newest document.
 #[derive(Debug)]
 pub(crate) struct SnapshotRequest {
-    /// Where the snapshot goes.
     pub(crate) reply: oneshot::Sender<TreeSnapshot>,
 }
 
@@ -158,9 +156,7 @@ pub(crate) struct TreeSnapshot {
 pub(crate) struct DocumentHandle<K: DocumentKind> {
     /// What the producer observes, as it named it.
     pub(crate) target: Arc<str>,
-    /// Producer publishes.
     pub(crate) publish: mpsc::Sender<PublishRequest>,
-    /// Viewer snapshot cuts.
     pub(crate) snapshot: mpsc::Sender<SnapshotRequest>,
     kind: PhantomData<K>,
 }
@@ -353,12 +349,7 @@ mod tests {
 
     #[test]
     fn the_newest_document_wins_and_a_broken_one_changes_nothing() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let local = tokio::task::LocalSet::new();
-        local.block_on(&runtime, async {
+        crate::runtime::test_support::block_on_local(async {
             let token = CancellationToken::new();
             let bundle = DocumentActor::<TreeDocument>::build(
                 ResourceId::default(),

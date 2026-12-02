@@ -1,11 +1,10 @@
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap};
 
 use phux_protocol::ids::ResourceId as WireResourceId;
-use phux_protocol::native_agent::{NativeCapabilities, NativeView, SpawnNativeAgent};
+use phux_protocol::native_agent::SpawnNativeAgent;
 
 use super::super::*;
 use super::support::*;
-use crate::upgrade::blob::NativeBinding;
 
 /// The wire id of a native agent no engine answers for.
 const GHOST: u32 = 9_999;
@@ -14,8 +13,8 @@ const GHOST: u32 = 9_999;
 /// stands behind it, so no upgrade can cut its stream.
 fn bind_ghost(s: &mut crate::state::ServerState, parent: WireResourceId) -> WireResourceId {
     let agent = WireResourceId::local(GHOST);
-    let binding = NativeBinding {
-        launch: SpawnNativeAgent {
+    let binding = crate::runtime::commands::native_agent::tests::fixture::open_binding(
+        SpawnNativeAgent {
             session: "main".into(),
             backend: "acp".into(),
             provider: "omp".into(),
@@ -27,32 +26,10 @@ fn bind_ghost(s: &mut crate::state::ServerState, parent: WireResourceId) -> Wire
             guardian_key: None,
             guardian_expected: None,
         },
-        agent: agent.clone(),
+        agent.clone(),
         parent,
-        activation: "activation-A".into(),
-        proof: "private-test-proof".into(),
-        credential: "delegated:test".into(),
-        host_pid: None,
-        generation: 0,
-        view: NativeView {
-            activation: "activation-A".into(),
-            backend: "acp".into(),
-            capabilities: NativeCapabilities::default(),
-            connected: false,
-            turn_id: None,
-            provider_session_id: None,
-            questions: vec![],
-        },
-        closed: false,
-        closure_committed: false,
-        publication_committed: 0,
-        evidence_seq: 0,
-        operations: BTreeMap::new(),
-        pending: VecDeque::new(),
-        answered: BTreeMap::new(),
-        publications: VecDeque::new(),
-        publication_high_water: 0,
-    };
+        "delegated:test",
+    );
     s.native_agents_mut()
         .bindings
         .insert(agent.clone(), binding);

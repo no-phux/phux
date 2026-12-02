@@ -73,12 +73,7 @@ async fn read_all(exchanges: &Exchanges, exchange: u64, max: u32) -> (String, Ve
     }
 }
 
-fn error_code(result: &CommandResult) -> ErrorCode {
-    match result {
-        CommandResult::Error { code, .. } => *code,
-        other => panic!("expected an error, got {other:?}"),
-    }
-}
+use crate::runtime::test_support::expect_error_code as error_code;
 
 fn header<'a>(head: &'a ServiceHttpHead, name: &str) -> Option<&'a str> {
     head.headers

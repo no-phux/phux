@@ -76,10 +76,6 @@ async fn attach_cut(
 /// Bootstrap an `AgentSession` at one atomic cut: a full retained replacement
 /// or a cursor-anchored suffix, followed by live records. The live subscription
 /// precedes the cut so nothing appended between them is lost.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "one ordered subscription/cut/retirement/publication transaction with negotiated context"
-)]
 pub(crate) async fn attach_agent_session(
     reservation: crate::runtime::apps::StreamReservation,
     client_id: ClientId,

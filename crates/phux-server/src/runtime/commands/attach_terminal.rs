@@ -215,9 +215,7 @@ pub(crate) fn subscribe_attach_terminal(
 /// What [`subscribe_attach_terminal`] registered, and what its declared role
 /// changed (ADR-0127).
 pub(crate) struct AttachSubscription {
-    /// The subscribed Terminal.
     pub(crate) core: phux_core::ids::ResourceId,
-    /// Its engine handle.
     pub(crate) handle: ResourceHandle,
     /// What the role changed; empty when no role was applied.
     pub(crate) effects: RoleEffects,

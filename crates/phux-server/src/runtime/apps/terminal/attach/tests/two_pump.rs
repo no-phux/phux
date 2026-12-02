@@ -57,13 +57,7 @@ pub(super) fn spawn_two_pump_consumer(
     };
     let (gate_tx, gate_rx) = oneshot::channel();
     gate_tx
-        .send(OutputPumpStart {
-            superseded: false,
-            published_cut,
-            replay: Vec::new(),
-            live: None,
-            interest: None,
-        })
+        .send(OutputPumpStart::at_cut(published_cut))
         .unwrap_or_else(|_| panic!("gate receiver alive"));
     let live = output.subscribe();
     let task = tokio::task::spawn_local(async move { run_output_pump(&ctx, gate_rx, live).await });

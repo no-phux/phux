@@ -374,6 +374,15 @@ pub(in crate::runtime) async fn local<T>(case: impl std::future::Future<Output =
     LocalSet::new().run_until(case).await
 }
 
+/// [`local`] for a plain `#[test]`: `case` on a fresh current-thread runtime.
+pub(in crate::runtime) fn block_on_local<T>(case: impl std::future::Future<Output = T>) -> T {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    LocalSet::new().block_on(&runtime, case)
+}
+
 /// Server state with the Terminal engine, `engine` installed, and one
 /// session, `alpha`, whose pane has a live (no-PTY) actor.
 pub(super) fn alpha_world(
@@ -403,6 +412,11 @@ pub(super) const fn error_code(
         CommandResult::Error { code, .. } => Some(*code),
         _ => None,
     }
+}
+
+/// The code of an error `result`; anything else fails the test.
+pub(super) fn expect_error_code(result: &CommandResult) -> phux_protocol::wire::frame::ErrorCode {
+    error_code(result).unwrap_or_else(|| panic!("expected an error, got {result:?}"))
 }
 
 /// Run `f` with an INFO subscriber installed, returning what it logged.

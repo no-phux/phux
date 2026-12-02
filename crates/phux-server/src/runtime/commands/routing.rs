@@ -66,7 +66,6 @@ pub(crate) struct CommandContext {
     pub(crate) profile: Option<BootstrapProfile>,
     pub(crate) limits: BootstrapLimits,
     pub(crate) input_lane: Option<crate::runtime::apps::InputLane>,
-    /// This connection's cancellation.
     pub(crate) token: CancellationToken,
     pub(crate) root_token: CancellationToken,
     /// QUIC multi-stream (docs/protocol.md#quic-stream-routing): subscribe now, bootstrap when the
