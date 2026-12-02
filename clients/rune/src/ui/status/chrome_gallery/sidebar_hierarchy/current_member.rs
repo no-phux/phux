@@ -12,7 +12,10 @@ fn assert_current(rt: &Runtime<Desk>, current: Option<u32>) {
         return;
     };
     assert_eq!(indicators.len(), 1, "one actual current member");
-    let member = crate::ui::element(rt, &format!("sidebar-member-@{id}"));
+    let member = crate::ui::element(
+        rt,
+        &crate::ui::element_keys::sidebar_member(&phux_protocol::ids::ResourceId::local(id)),
+    );
     let indicator = &indicators[0];
     assert!(indicator.path.starts_with(&format!("{}/", member.path)));
     assert!(!member.focusable, "the containing row owns keyboard focus");
@@ -26,7 +29,15 @@ fn assert_current(rt: &Runtime<Desk>, current: Option<u32>) {
     let (_, node) = tree
         .nodes
         .iter()
-        .find(|(_, node)| node.author_id() == Some(format!("sidebar-member-@{id}").as_str()))
+        .find(|(_, node)| {
+            node.author_id()
+                == Some(
+                    crate::ui::element_keys::sidebar_member(
+                        &phux_protocol::ids::ResourceId::local(id),
+                    )
+                    .as_str(),
+                )
+        })
         .expect("current member remains accessible");
     assert_eq!(node.description(), Some("Current pane"));
     assert!(
@@ -46,8 +57,15 @@ fn a_split_current_member_is_identifiable_without_colour() {
                 state(&mut rt, "split");
                 assert_current(&rt, Some(1));
                 let bounds = |rt: &Runtime<Desk>| {
-                    [1, 2, 3]
-                        .map(|id| crate::ui::element(rt, &format!("sidebar-member-@{id}")).rect)
+                    [1, 2, 3].map(|id| {
+                        crate::ui::element(
+                            rt,
+                            &crate::ui::element_keys::sidebar_member(
+                                &phux_protocol::ids::ResourceId::local(id),
+                            ),
+                        )
+                        .rect
+                    })
                 };
                 let before = bounds(&rt);
                 // An acknowledged selection changes only which member is current.

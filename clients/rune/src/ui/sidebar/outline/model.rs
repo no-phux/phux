@@ -9,11 +9,12 @@ use phux_client_runtime::outline::{self, Host, Input, Kind, Leaf, Node, Selected
 use phux_client_runtime::project_groups::GroupRow;
 use phux_protocol::ids::{ResourceId, ResourceKind};
 
-use super::super::items::{Item, items};
-use super::super::marks::{Counts, state_of};
-use crate::addressable::Addressable;
+use super::super::items::items;
+use crate::addressable::{Addressable, Program};
 use crate::desk::Desk;
 use crate::machines::{Glance, LOCAL};
+use crate::ui::item::Item;
+use crate::ui::state_marks::{Counts, state_of};
 
 /// Where a session came from, so it draws and acts as its kind.
 pub(super) enum Source<'a> {
@@ -31,11 +32,43 @@ pub(super) enum Source<'a> {
 /// What a row is.
 pub(super) enum Unit<'a> {
     Local(Item<'a>),
-    Satellite {
-        id: &'a ResourceId,
-        label: String,
-        kind: ResourceKind,
-    },
+    Satellite(Satellite<'a>),
+}
+
+impl Unit<'_> {
+    /// Whether the row holds the pane the window shows.
+    pub(super) fn shown(&self, desk: &Desk) -> bool {
+        match self {
+            Unit::Local(item) => item.shown(desk),
+            Unit::Satellite(satellite) => desk.shown_resource() == Some(satellite.id),
+        }
+    }
+}
+
+/// A pane of a session on another machine, which a hub relays: known by
+/// its id, its label and its kind, not by this window's own listing.
+pub(in crate::ui::sidebar) struct Satellite<'a> {
+    pub(in crate::ui::sidebar) id: &'a ResourceId,
+    label: String,
+    kind: ResourceKind,
+}
+
+impl Satellite<'_> {
+    /// The pane as this window can show it, on machine `host`.
+    pub(in crate::ui::sidebar) fn resource(&self, desk: &Desk, host: &str) -> Addressable {
+        Addressable {
+            id: self.id.clone(),
+            label: self.label.clone(),
+            session_id: 0,
+            session: host.to_owned(),
+            kind: self.kind,
+            mirror: desk.mirror_label(self.id),
+            parent: None,
+            program: (desk.connection.topology.as_ref())
+                .and_then(|t| t.pane(self.id))
+                .map(Program::of),
+        }
+    }
 }
 
 /// What a machine's heading says beyond its name.
@@ -149,15 +182,10 @@ impl<'a> Model<'a> {
             let rows = by_session.get(&session.id).map_or(&[][..], Vec::as_slice);
             let tabs = desk.connection.tabs.by_session.get(&session.id);
             for item in items(tabs.map_or(&[][..], Vec::as_slice), rows) {
-                let mark = crate::ui::tile::loudest(
-                    item.members.iter().map(|m| desk.activities.mark(&m.id)),
-                )
-                .unwrap_or(crate::activity::Mark::None);
-                let lead = item.lead(|id| desk.activities.agent_name(id).is_some());
                 self.leaves.push(Leaf {
                     session: index,
-                    state: state(mark),
-                    kind: kind_of(lead.kind),
+                    state: state(item.mark(&desk.activities)),
+                    kind: kind_of(item.lead(&desk.activities).kind),
                 });
                 self.units.push(Unit::Local(item));
             }
@@ -203,7 +231,8 @@ impl<'a> Model<'a> {
                     state: state(desk.activities.mark(id)),
                     kind: kind_of(kind),
                 });
-                self.units.push(Unit::Satellite { id, label, kind });
+                self.units
+                    .push(Unit::Satellite(Satellite { id, label, kind }));
             }
         }
     }
@@ -256,11 +285,7 @@ impl<'a> Model<'a> {
 
     /// What the window shows, as the engine's index.
     fn selected(&self, desk: &Desk) -> Option<Selected> {
-        let shown = desk.connection.shown.as_ref().map(|s| &s.resource);
-        let leaf = self.units.iter().position(|unit| match unit {
-            Unit::Local(item) => item.members.iter().any(|m| Some(&m.id) == shown),
-            Unit::Satellite { id, .. } => Some(*id) == shown,
-        });
+        let leaf = self.units.iter().position(|unit| unit.shown(desk));
         if let Some(leaf) = leaf {
             return Some(Selected::Leaf(leaf));
         }

@@ -113,7 +113,11 @@ fn scroller_keys_still_reach_the_terminal_in_both_forms() {
         rt.state.phone = phone.then(crate::desk::phone::Phone::default);
         rt.set_viewport(size, 2.0);
         settle(&mut rt);
-        let (x, y) = rt.find("pane-@1").expect("real terminal");
+        let (x, y) = rt
+            .find(&crate::ui::element_keys::pane_card(
+                &phux_protocol::ids::ResourceId::local(1),
+            ))
+            .expect("real terminal");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         settle(&mut rt);

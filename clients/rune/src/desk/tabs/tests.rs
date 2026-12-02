@@ -91,7 +91,11 @@ fn sidebar_main_press_keeps_stable_identity_but_returns_to_the_remembered_member
     let row = rt
         .elements()
         .into_iter()
-        .find(|e| e.key.as_deref() == Some("pane-@1") && e.focusable)
+        .find(|e| {
+            e.key.as_deref()
+                == Some(crate::ui::element_keys::sidebar_row(&ResourceId::local(1)).as_str())
+                && e.focusable
+        })
         .expect("stable lead");
     let (x, y) = (row.rect[0] + 8.0, row.rect[1] + 8.0);
     rt.pointer_down(x, y);
@@ -110,11 +114,9 @@ fn sidebar_main_press_keeps_stable_identity_but_returns_to_the_remembered_member
                 .as_ref()
                 .is_some_and(|s| s.resource == id(3))
     );
-    assert!(
-        rt.elements()
-            .iter()
-            .any(|e| e.key.as_deref() == Some("pane-@1") && e.focusable)
-    );
+    assert!(rt.elements().iter().any(|e| e.key.as_deref()
+        == Some(crate::ui::element_keys::sidebar_row(&ResourceId::local(1)).as_str())
+        && e.focusable));
     assert!(rt.state.connection.reorder.held.is_none());
     for bytes in replica.client.take_outbound() {
         assert!(!matches!(

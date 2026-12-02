@@ -8,11 +8,11 @@
 use phux_protocol::ids::{ResourceId, ResourceKind};
 use rune::{Cursor, El, Span, col, el, rich, row, text};
 
-use super::super::icons;
 use super::super::overlay::shortcut_text;
-use super::super::sidebar::face;
-use super::super::tile::{tells, tile};
+use super::super::state_marks::{face, tells};
+use super::super::tile::tile;
 use super::super::tokens::{Paint, Tokens};
+use super::super::{element_keys, icons};
 use super::Grid;
 use super::marks::{glyph, swatch};
 use crate::activity::Mark;
@@ -53,7 +53,7 @@ impl Rows<'_> {
         let picked = self.picked == index && self.show_pick;
         let focus = s.focus_ring.width;
         let base = row()
-            .key(format!("palette-row-{index}"))
+            .key(element_keys::palette_row(index))
             .role("option")
             .label(hit.item.title.clone())
             .description(self.spoken_detail(&hit.item))
@@ -157,7 +157,7 @@ impl Rows<'_> {
             })
             .collect();
         let title = rich(title, spans)
-            .key(format!("palette-title-{index}"))
+            .key(element_keys::palette_title(index))
             .font(if picked { body.medium() } else { body })
             .color(r.text.text.paint())
             .min_w(0.0)
@@ -223,7 +223,10 @@ impl Rows<'_> {
     /// hold one keeps, empty or not.
     fn check_slot(&self, item: &Item, index: usize) -> Option<El> {
         let size = self.t.icon.size.md;
-        let slot = el().key(format!("palette-check-{index}")).w(size).center();
+        let slot = el()
+            .key(element_keys::palette_check(index))
+            .w(size)
+            .center();
         if self.current(item) {
             return Some(
                 slot.child(

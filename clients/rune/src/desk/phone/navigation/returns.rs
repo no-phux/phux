@@ -89,7 +89,7 @@ impl Desk {
         if !self.child_open(child) {
             return;
         }
-        let pane = self.connection.shown.as_ref().map(|s| s.resource.clone());
+        let pane = self.shown_resource().cloned();
         if let Some(phone) = &mut self.phone {
             phone.return_to = Some(Return { page, child, pane });
         }
@@ -119,7 +119,7 @@ impl Desk {
         if let Some(phone) = &mut self.phone {
             phone.return_to = None;
         }
-        let shown = self.connection.shown.as_ref().map(|s| &s.resource);
+        let shown = self.shown_resource();
         if self.modal().is_some() || shown != back.pane.as_ref() {
             return false;
         }

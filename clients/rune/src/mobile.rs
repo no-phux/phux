@@ -477,7 +477,7 @@ pub fn report(rt: &rune::Runtime<State>, frames: u64, marker: &str) -> Value {
     json!({"schema": 1, "frames": frames, "connected": grid.is_some(),
         "input_ready": input_ready, "input_refusals": state.input_refusals,
         "composer": composer,
-        "session": state.selected_session_name(), "terminal_id": state.connection.shown.as_ref().map(|s| s.resource.to_string()),
+        "session": state.selected_session_name(), "terminal_id": state.shown_resource().map(ToString::to_string),
         // Frames carry no soft-wrap flag, so a marker that wraps a row also counts.
         "marker_seen": !marker.is_empty() && (text.contains(marker) || text.replace('\n', "").contains(marker)),
         "error": state.connection.error})

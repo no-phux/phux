@@ -154,7 +154,11 @@ fn surfaces(gpu: &rune::render::Gpu, make: impl Fn() -> Runtime<Desk>, tag: &str
     let mut rt = make();
     settle(&mut rt);
     let rows = (rt.elements().into_iter())
-        .filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("pane-")))
+        .filter(|e| {
+            e.key
+                .as_deref()
+                .is_some_and(crate::ui::element_keys::is_sidebar_row)
+        })
         .count();
     assert!(rows >= 6, "{tag}: the sidebar lists every terminal: {rows}");
     paint(gpu, &mut rt, DESKTOP, &format!("window-{tag}"));

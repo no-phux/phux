@@ -33,7 +33,7 @@ impl Desk {
             for tab in &self.connection.slot_choice {
                 doc.show_tab(tab);
             }
-            let shown = self.connection.shown.as_ref().map(|s| &s.resource);
+            let shown = self.shown_resource();
             super::tabs::focus_group(&mut doc, shown);
             return Some((key, doc));
         }
@@ -68,7 +68,7 @@ impl Desk {
     /// Recompute what the terminal area shows: the arrangement's active
     /// group when it holds the focused pane, else the focused pane alone.
     pub(super) fn refresh_layout(&mut self, client: &Client) -> bool {
-        let Some(shown) = self.connection.shown.as_ref().map(|s| s.resource.clone()) else {
+        let Some(shown) = self.shown_resource().cloned() else {
             let listed = self.listed_resources();
             self.sync_tabs(client, &listed);
             let changed = self.connection.layout.take().is_some();
@@ -143,7 +143,7 @@ impl Desk {
             })
             .collect();
         wanted.extend(hidden);
-        let shown = self.connection.shown.as_ref().map(|s| s.resource.clone());
+        let shown = self.shown_resource().cloned();
         let mut changed = false;
         self.connection.others.retain(|id, view| {
             let keep = wanted.contains(id) && Some(id) != shown.as_ref();
@@ -201,7 +201,7 @@ impl Desk {
 
     /// Show the next tab of the focused pane's slot, `step` places on.
     pub fn cycle_slot_tab(&mut self, step: isize) {
-        let Some(shown) = self.connection.shown.as_ref().map(|s| s.resource.clone()) else {
+        let Some(shown) = self.shown_resource().cloned() else {
             return;
         };
         let Some(slot) = self

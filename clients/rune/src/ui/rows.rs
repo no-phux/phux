@@ -1,6 +1,7 @@
 //! phux's own rows (OWN): what kit `List` and `SidebarRow` cannot
 //! express (details, marks, disclosure, drag), built only from tokens.
-//! Every row takes a [`State`], so the gallery can force each look.
+//! The gallery's states page forces each look with a [`State`]; live rows
+//! and tabs are always at rest and wash themselves under the pointer.
 
 #[cfg(test)]
 use rune::{Cursor, row, text};
@@ -192,29 +193,29 @@ fn wash(e: El, t: &Tokens, selected: bool, current: bool, state: State) -> El {
     forced_face(e, base, state, t)
 }
 
-/// What an OWN row or tab rests on under its interaction.
+/// What a gallery row rests on under its forced state.
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Base {
     Plain,
     /// The keyboard cursor's row: `wash.current`.
-    #[cfg(test)]
     Current,
     /// The selected row or tab: [`lifted`].
     Selected,
 }
 
-/// The states composed in one fixed order, for rows, tabs and the
-/// sidebar alike: the selected or current base first, the hover or press
-/// wash over it, then the invalid edge, which a selection never masks.
-/// `Rest` is the live element, which the caller makes wash itself under
-/// the pointer (`Kit::interactive`); the others are that look held still,
-/// for the gallery's states page. Focus draws Rune's own ring, never one painted
-/// here: the states page shows it under `Cx::force_focus_rings`.
+/// The states composed in one fixed order, for the gallery's states page:
+/// the selected or current base first, the hover or press wash over it,
+/// then the invalid edge, which a selection never masks. `Rest` at a
+/// selected base is [`lifted`], which live rows and tabs draw, washing
+/// themselves under the pointer (`Kit::interactive`); the others are that
+/// look held still. Focus draws Rune's own ring, never one painted here:
+/// the states page shows it under `Cx::force_focus_rings`.
+#[cfg(test)]
 pub(crate) fn forced_face(e: El, base: Base, state: State, t: &Tokens) -> El {
     let r = &t.roles;
     let under = match base {
         Base::Plain => None,
-        #[cfg(test)]
         Base::Current => Some(r.wash.current),
         Base::Selected => Some(r.wash.selected),
     };

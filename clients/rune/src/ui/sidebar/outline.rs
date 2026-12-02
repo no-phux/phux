@@ -16,7 +16,7 @@ mod drawn;
 mod model;
 mod paint;
 pub(crate) use drawn::{Drawn, drawn};
-pub(super) use model::Model;
+pub(super) use model::{Model, Satellite};
 pub(super) use paint::Painter;
 
 /// A fold's disclosure: right while folded, down while open.

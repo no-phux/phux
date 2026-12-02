@@ -4,8 +4,9 @@
 use rune::{El, el, text};
 use rune_kit::SidebarRow;
 
+use super::super::element_keys;
+use super::super::state_marks::{attention_count, dot_size};
 use super::super::{Paint, Tokens, pressable};
-use super::{Counts, dot_size, histogram};
 use crate::desk::Desk;
 use crate::host_color;
 use crate::machines::Glance;
@@ -22,7 +23,7 @@ pub(super) fn host_header(
 ) -> El {
     let s = &t.space;
     let dim = t.roles.text.dim.paint();
-    pressable(format!("host-{label}"), t)
+    pressable(element_keys::host(label), t)
         .w_full()
         .h(s.row_h)
         // Another machine is a section of its own, not a row of the
@@ -57,13 +58,7 @@ pub(super) fn host_header(
                 .grow(1.0),
         )
         .children(count.map(|count| text(count).font(t.ty.caption.figures()).color(dim)))
-        .child(histogram(
-            Counts {
-                needs_you,
-                ..Counts::default()
-            },
-            t,
-        ))
+        .child(attention_count(needs_you, &t.ty, t))
         .child(super::outline::chevron(!open, t))
 }
 

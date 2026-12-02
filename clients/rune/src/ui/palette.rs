@@ -10,9 +10,10 @@ use std::ops::Range;
 use crate::ui::tokens::Voice;
 use rune::{El, col, el, row, text};
 
-use super::icons;
 use super::overlay::{EXTENTS, Glass, empty_note, glass, key_hint, pop};
+use super::state_marks::attention_count;
 use super::tokens::{Paint, Tier, Tokens, Type};
+use super::{element_keys, icons};
 use crate::desk::Desk;
 use crate::palette::{Hit, Mode};
 use crate::ui::Cover;
@@ -129,7 +130,6 @@ fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El 
     let at = rows.start;
     let count = (title == crate::palette::sections::NEEDS_YOU).then(|| rows.len());
     let label = count.map_or_else(|| title.to_owned(), |n| format!("{title}, {n}"));
-    let needs = t.status.state(phux_design::State::NeedsYou);
     let name = text(title)
         .font(g.ty.caption.medium())
         .color(t.roles.text.dim.paint())
@@ -143,7 +143,7 @@ fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El 
         name.truncate()
     };
     row()
-        .key(format!("palette-section-{at}"))
+        .key(element_keys::palette_section(at))
         .w_full()
         .pl(g.pad)
         .pr(g.pad)
@@ -155,20 +155,9 @@ fn heading(title: &'static str, rows: Range<usize>, g: &Grid, t: &Tokens) -> El 
         .label(label)
         .child(name.a11y_hidden())
         .children(count.map(|n| {
-            row()
+            attention_count(n, &g.ty, t)
                 .key("palette-needs-you-count")
-                .gap(s.s1)
-                .items_center()
                 .a11y_hidden()
-                .children(
-                    g.phone
-                        .then(|| rune::icon(needs.icon, t.icon.size.xs).color(needs.tone.ink)),
-                )
-                .child(
-                    text(n.to_string())
-                        .font(g.ty.caption.semibold().figures())
-                        .color(needs.tone.ink),
-                )
         }))
 }
 
@@ -305,7 +294,7 @@ fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
 }
 
 fn rows<'a>(desk: &'a Desk, t: &'a Tokens, g: Grid, hits: &[Hit], bare_themes: bool) -> Rows<'a> {
-    let current_terminal = desk.connection.shown.as_ref().map(|s| s.resource.clone());
+    let current_terminal = desk.shown_resource().cloned();
     Rows {
         desk,
         t,

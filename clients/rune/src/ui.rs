@@ -21,12 +21,14 @@ pub(crate) use controls::{
     sheet_header, tip,
 };
 mod documents;
+pub(crate) mod element_keys;
 #[allow(clippy::disallowed_methods)] // illustration art
 mod galaxy;
 #[allow(clippy::disallowed_methods)] // illustration art
 mod hive;
 mod icons;
 mod inbox;
+mod item;
 #[allow(clippy::disallowed_methods)] // illustration art
 mod kitchen;
 mod machines;
@@ -56,6 +58,7 @@ mod sidebar;
 pub(crate) use sidebar::focus_target as sidebar_focus_target;
 pub(crate) use sidebar::{Drawn as SidebarDrawn, drawn as sidebar_drawn};
 mod spatial;
+mod state_marks;
 mod status;
 mod tabs;
 mod tile;

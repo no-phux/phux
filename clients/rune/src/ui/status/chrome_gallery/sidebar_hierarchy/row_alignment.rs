@@ -35,9 +35,12 @@ fn single_resource_titles_do_not_reserve_session_close_space() {
                     .find(|e| e.path.contains("/sidebar-list/") && e.text.as_deref() == Some(TITLE))
                     .expect("the real sidebar title");
                 let key = SessionKey::new([1; 16]).unwrap();
-                let close = crate::ui::element(&rt, &format!("session-close-{key}"));
+                let close = crate::ui::element(&rt, &crate::ui::element_keys::session_close(key));
                 let context = crate::ui::element(&rt, "select-session-1");
-                let row = crate::ui::element(&rt, "pane-@1");
+                let row = crate::ui::element(
+                    &rt,
+                    &crate::ui::element_keys::sidebar_row(&ResourceId::local(1)),
+                );
                 // The existing two-line pitch, including interface-zoom rounding.
                 assert!((row.rect[3] - 44.0).abs() < 0.01);
                 assert!(
@@ -70,7 +73,7 @@ fn single_resource_titles_do_not_reserve_session_close_space() {
 fn nested_single_close_cancels_and_keeps_its_accessibility_action() {
     let mut rt = long_single((1100, 720), true, "normal");
     let key = SessionKey::new([1; 16]).unwrap();
-    let close = format!("session-close-{key}");
+    let close = crate::ui::element_keys::session_close(key);
     let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
     let layout = rt.state.connection.layout.clone();
     let client = rt.state.connection.client.as_ref().unwrap().clone();

@@ -68,12 +68,11 @@ fn header(model: &Model, session: usize, out: &mut Drawn) {
 }
 
 fn split(model: &Model, leaf: usize) -> bool {
-    matches!(&model.units[leaf], Unit::Local(item) if item.members.len() > 1)
+    matches!(&model.units[leaf], Unit::Local(item) if item.members().len() > 1)
 }
 
 fn row(model: &Model, desk: &Desk, leaf: usize, out: &mut Drawn) {
     if let Unit::Local(item) = &model.units[leaf] {
-        let lead = item.lead(|id| desk.activities.agent_name(id).is_some());
-        out.rows.insert(lead.id.clone());
+        out.rows.insert(item.lead(&desk.activities).id.clone());
     }
 }

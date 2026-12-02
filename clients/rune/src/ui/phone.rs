@@ -451,7 +451,7 @@ pub(super) fn glyph(icon: &'static rune::Icon, size: f32, color: Color) -> El {
 /// What the phone shows of a terminal's mark: the status ladder's state,
 /// none for a plain shell. The bell is its own tone and mark.
 pub(super) fn state_of(mark: Mark) -> Option<State> {
-    (mark != Mark::None).then(|| super::sidebar::state_of(mark))
+    (mark != Mark::None).then(|| super::state_marks::state_of(mark))
 }
 
 /// `mark`'s ink, or quiet ink for a plain shell.

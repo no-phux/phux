@@ -172,14 +172,14 @@ fn paint(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, name: &str) {
 /// confirmation and both cards, each still a Tab stop where it acts.
 fn assert_chrome(rt: &Runtime<Desk>, tag: &str) {
     for id in 1..=8 {
-        let key = format!("pane-{}", ResourceId::local(id));
+        let key = crate::ui::element_keys::sidebar_row(&ResourceId::local(id));
         assert!(
             crate::ui::sidebar::tests::focusable(rt, &key),
             "{tag}: pane row {id} is focusable"
         );
     }
     for i in 0..3 {
-        let tab = crate::ui::element(rt, &format!("tab-{i}"));
+        let tab = crate::ui::element(rt, &crate::ui::element_keys::tab(i));
         assert!(tab.focusable, "{tag}: tab {i} is focusable");
         assert_eq!(tab.role, "tab", "{tag}");
     }

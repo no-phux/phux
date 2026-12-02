@@ -296,7 +296,7 @@ impl Desk {
         let Some(topology) = &self.connection.topology else {
             return;
         };
-        let shown = self.connection.shown.as_ref().map(|s| &s.resource);
+        let shown = self.shown_resource();
         let next = inbox::next_jump(&topology.panes, &self.activities, shown)
             .map(|p| (p.terminal_id.clone(), p.session_name.clone()));
         if let Some((terminal, session)) = next {

@@ -1,7 +1,6 @@
 //! A session header discloses its panes. A hold on the header opens session
 //! actions, including Open; a hold on a pane opens its own menu.
 use crate::ui::tokens::Voice;
-use phux_design::State;
 use rune::{El, col, row, text};
 
 use super::resource::Place;
@@ -243,24 +242,12 @@ pub(super) fn chevron(points_right: bool, p: &Look) -> El {
     grid::trail_slot(Some(mark), grid::trail_w(p), p)
 }
 
-/// Attention is a mark and number, not another surface. The header names it.
+/// Attention is a mark and number, not another surface. The header names
+/// it. The chrome's one count (`state_marks::attention_count`) at the
+/// phone's type, a touch row's glyph tall so headings line up.
 pub(super) fn attention_count(count: usize, p: &Look) -> El {
-    let tone = p.status.state(State::NeedsYou).tone;
-    let s = &p.space;
-    row()
-        .gap(s.s1)
-        .min_h(p.icon.size.lg + s.s1)
-        .items_center()
-        .child(
-            rune::icon(p.status.state(State::NeedsYou).icon, p.icon.size.xs)
-                .color(tone.ink)
-                .a11y_hidden(),
-        )
-        .child(
-            text(count.to_string())
-                .font(p.ty.caption.semibold().figures())
-                .color(tone.ink),
-        )
+    crate::ui::state_marks::attention_count(count, &p.ty, p)
+        .min_h(p.icon.size.lg + p.space.s1)
         .a11y_hidden()
 }
 

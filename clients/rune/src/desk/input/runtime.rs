@@ -242,7 +242,11 @@ fn a_cancelled_selection_drag_copies_nothing() {
     rt.state.settings.copy_on_select = true;
     rt.frame(1.0);
     rt.frame(1.0);
-    let rect = crate::ui::element(&rt, "pane-@1").rect;
+    let rect = crate::ui::element(
+        &rt,
+        &crate::ui::element_keys::pane_card(&phux_protocol::ids::ResourceId::local(1)),
+    )
+    .rect;
     let (x, y) = (rect[0] + 24.0, rect[1] + 24.0);
     let held = |board: &rune::clipboard::MemoryClipboard| {
         board.text().as_deref().map(String::as_str) == Some("clipboard sentinel")

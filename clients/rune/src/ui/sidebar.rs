@@ -16,22 +16,24 @@
 use crate::ui::tokens::Voice;
 use std::collections::HashMap;
 
+use phux_client_runtime::control::SessionDescriptor;
+use phux_client_runtime::outline::Group;
 use phux_protocol::ids::SessionKey;
-use rune::{El, Key, col, el, memo, row, text};
+use rune::{El, Key, col, el, row, text};
 
-use super::rows::State as Forced;
-use super::{Paint, Tokens, reveal, tile};
+use super::element_keys;
+use super::state_marks::{Counts, dot_size, histogram};
+use super::{Paint, Tokens, reveal};
 use crate::desk::{Desk, Grab};
 use crate::host_color;
 use crate::keys::Shortcut;
 
 mod actions;
 mod items;
-use items::Item;
 pub(crate) use items::focus_target;
 pub(crate) use outline::{Drawn, drawn};
 mod row;
-use row::{Member, Row, pane_row};
+use row::Owner;
 mod chrome;
 use chrome::{awake_button, foot, inbox_button, rule, search};
 mod drag;
@@ -39,15 +41,21 @@ mod hosts;
 mod outline;
 mod projects;
 use projects::branch_mark;
-mod marks;
 
-pub(super) use marks::{Counts, dot_size, face, histogram, mark_color, state_of};
+/// Which session a header heads: a local one, by its id, or another
+/// machine's, by its place in the outline's model. The two never share an
+/// element key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Heads {
+    Local(u32),
+    Satellite(usize),
+}
 
 /// What a session header draws. Everything its handlers capture is here, so
 /// a memoized header is never stale.
 #[derive(Hash)]
 struct Header<'a> {
-    id: u32,
+    heads: Heads,
     name: &'a str,
     key: Option<SessionKey>,
     current: bool,
@@ -64,6 +72,83 @@ struct Header<'a> {
     /// Its group's fold path and whether it is folded, where the view
     /// nests by session.
     fold: Option<(String, bool)>,
+}
+
+impl<'a> Header<'a> {
+    /// A session of this window's server, with what its terminals ask of
+    /// you. `group` is its group where the view nests by session.
+    fn local(
+        desk: &Desk,
+        descriptor: &'a SessionDescriptor,
+        counts: Counts,
+        linked: bool,
+        group: Option<&Group>,
+    ) -> Self {
+        let dropping = desk.connection.reorder.target();
+        Self {
+            heads: Heads::Local(descriptor.id),
+            name: &descriptor.name,
+            key: descriptor.key,
+            current: desk.selected_session_name().as_deref() == Some(descriptor.name.as_str()),
+            counts,
+            count: group.map_or(0, |g| g.leaves.max(usize::from(g.merged.is_some()))),
+            host: None,
+            color: crate::session_color::of(&descriptor.name),
+            branch: linked,
+            target: dropping.is_some() && dropping == descriptor.key.map(Grab::Session),
+            fold: group.map(|g| (g.path.clone(), g.folded)),
+        }
+    }
+
+    /// Session `session` on another machine a hub relays, the `index`th
+    /// session of the outline's model, headed `name` (`host · session`).
+    fn satellite(
+        index: usize,
+        name: &'a str,
+        session: &str,
+        host: &'a str,
+        current: bool,
+        group: Option<&Group>,
+    ) -> Self {
+        Self {
+            heads: Heads::Satellite(index),
+            name,
+            key: None,
+            current,
+            counts: Counts::default(),
+            count: group.map_or(0, |g| g.leaves),
+            host: Some((host, host_color::entry(host).0)),
+            color: crate::session_color::of(session),
+            branch: false,
+            target: false,
+            fold: group.map(|g| (g.path.clone(), g.folded)),
+        }
+    }
+
+    /// The header's element key, which its memo shares.
+    fn element_key(&self) -> String {
+        match self.heads {
+            Heads::Local(id) => element_keys::session_header(id),
+            Heads::Satellite(index) => element_keys::satellite_header(index),
+        }
+    }
+
+    /// The key of the heading that opens the session.
+    fn heading_key(&self) -> String {
+        match self.heads {
+            Heads::Local(id) => element_keys::select_session(id),
+            Heads::Satellite(index) => element_keys::select_satellite(index),
+        }
+    }
+
+    /// The session its rows belong to.
+    const fn owner(&self) -> Owner<'a> {
+        Owner {
+            name: self.name,
+            key: self.key,
+            color: self.color,
+        }
+    }
 }
 
 fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
@@ -95,7 +180,7 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
         session.branch.then(|| branch_mark(t)),
     ];
     let heading = row()
-        .key(format!("select-session-{}", session.id))
+        .key(session.heading_key())
         .min_w(0.0)
         .h(t.space.row_h)
         .gap(if inline { t.space.s1 } else { t.space.s2 })
@@ -159,7 +244,7 @@ fn session_header(session: &Header, t: &Tokens) -> El {
     // session whose rows are hidden.
     let folded = session.fold.as_ref().is_none_or(|(_, folded)| *folded);
     let header = row()
-        .key(format!("session-{}", session.id))
+        .key(session.element_key())
         .w_full()
         .min_h(t.space.pointer_min)
         .mt(t.space.s2)
@@ -194,7 +279,7 @@ fn session_header(session: &Header, t: &Tokens) -> El {
 fn fold_button(path: &str, folded: bool, t: &Tokens) -> El {
     let path = path.to_owned();
     let label = if folded { "Show rows" } else { "Hide rows" };
-    let button = super::pressable(format!("fold-{path}"), t)
+    let button = super::pressable(element_keys::fold(&path), t)
         .size(t.space.pointer_min, t.space.pointer_min)
         .radius(t.radius.sm)
         .center()
@@ -204,93 +289,6 @@ fn fold_button(path: &str, folded: bool, t: &Tokens) -> El {
         .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
         .child(outline::chevron(folded, t));
     reveal(button, !folded)
-}
-
-/// A tab's stable lead supplies identity; its remembered target supplies the
-/// press. Keeping that distinction here also keeps both out of the renderer.
-#[allow(clippy::too_many_arguments, reason = "one row's inputs, all distinct")]
-fn item_row(
-    desk: &Desk,
-    item: &Item,
-    name: &str,
-    twin: bool,
-    header: &Header,
-    single: bool,
-    detail: bool,
-    t: &Tokens,
-) -> El {
-    let shown = desk.connection.shown.as_ref().map(|s| &s.resource);
-    let lead = item.lead(|id| desk.activities.agent_name(id).is_some());
-    let id = &lead.id;
-    let presentation = lead.presentation(desk);
-    let place = (!presentation.detail.is_empty() && presentation.detail != header.name)
-        .then_some(presentation.detail);
-    let target = item
-        .tab
-        .and_then(|tab| desk.tab_focus(tab))
-        .filter(|id| item.members.iter().any(|m| &m.id == *id))
-        .unwrap_or(id);
-    let here = desk.machines.label();
-    let row = Row {
-        id,
-        target,
-        session: &lead.session,
-        name: name.to_owned(),
-        place: twin.then(|| id.to_string()).or(place.filter(|_| detail)),
-        key: header.key,
-        agent: desk.activities.agent_name(id),
-        identity: presentation.identity,
-        mark: tile::loudest(item.members.iter().map(|m| desk.activities.mark(&m.id)))
-            .unwrap_or_else(|| desk.activities.mark(id)),
-        panes: item.members.len(),
-        selected: item.members.iter().any(|m| shown == Some(&m.id)),
-        members: inline_members(desk, item),
-        host: (here, host_color::entry(here).0),
-        color: header.color,
-        state: Forced::Rest,
-    };
-    memo(
-        format!("pane-{id}"),
-        (&row, header, single, t.version),
-        || {
-            if single && row.panes == 1 {
-                row::single_row(&row, header, t)
-            } else {
-                pane_row(&row, t)
-            }
-        },
-    )
-}
-
-fn inline_members(desk: &Desk, item: &Item) -> Vec<Member> {
-    if item.members.len() < 2 {
-        return Vec::new();
-    }
-    let shown = desk.connection.shown.as_ref().map(|s| &s.resource);
-    let mut members: Vec<_> = item
-        .members
-        .iter()
-        .map(|m| {
-            let p = m.presentation(desk);
-            Member {
-                id: m.id.clone(),
-                name: p.name,
-                caption: p.caption,
-                selected: shown == Some(&m.id),
-                mark: desk.activities.mark(&m.id),
-            }
-        })
-        .collect();
-    let mut names = HashMap::<String, usize>::new();
-    for member in &members {
-        *names.entry(member.caption.clone()).or_default() += 1;
-    }
-    for member in &mut members {
-        if names[&member.caption] > 1 {
-            member.caption = format!("{} {}", member.caption, member.id);
-        }
-    }
-    members
 }
 
 /// Native controls keep their own band; the machine menu gets a readable row.

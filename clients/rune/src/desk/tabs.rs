@@ -27,6 +27,15 @@ pub struct Tab {
     pub locked: bool,
 }
 
+impl Tab {
+    /// The name a person gave the tab, trimmed; `None` for the server's
+    /// default names, which are just numbers.
+    pub fn given_name(&self) -> Option<&str> {
+        let name = self.name.trim();
+        (!name.is_empty() && name.parse::<u32>().is_err()).then_some(name)
+    }
+}
+
 /// Why a close of a locked tab did nothing.
 const LOCKED: &str = "This tab is locked. Unlock it to close it.";
 
@@ -106,7 +115,7 @@ impl Desk {
             .map_or_else(Vec::new, |(_, doc)| list(&doc, listed));
         self.refresh_tab_drop_rects();
         self.sync_session_tabs(client, listed);
-        let shown = self.connection.shown.as_ref().map(|s| s.resource.clone());
+        let shown = self.shown_resource().cloned();
         if let (Some(tab), Some(shown)) =
             (self.connection.tabs.list.iter().find(|t| t.active), shown)
         {
@@ -149,8 +158,8 @@ impl Desk {
     /// A tab's label: its given name, else what its terminal is called
     /// (server default names are just numbers).
     pub fn tab_label(&self, tab: &Tab) -> String {
-        if tab.name.parse::<u32>().is_err() && !tab.name.is_empty() {
-            return tab.name.clone();
+        if let Some(name) = tab.given_name() {
+            return name.to_owned();
         }
         let terminal = self
             .connection
@@ -325,7 +334,7 @@ impl Desk {
         if self.connection.popup.command().is_some() {
             return self.dismiss_popup();
         }
-        let Some(terminal) = self.connection.shown.as_ref().map(|s| s.resource.clone()) else {
+        let Some(terminal) = self.shown_resource().cloned() else {
             return;
         };
         self.close_resource(terminal);

@@ -33,7 +33,10 @@ fn sidebar_focus_reaches_grouped_row_and_inbox_without_changing_panes() {
             let _ = rt.state.connection.client.as_ref().unwrap().take_outbound();
             focus_sidebar(&mut rt);
             server::settle(&mut rt);
-            let row = crate::ui::element(&rt, &format!("pane-{}", ResourceId::local(2)));
+            let row = crate::ui::element(
+                &rt,
+                &crate::ui::element_keys::sidebar_row(&ResourceId::local(2)),
+            );
             assert!(row.focused && row.focus_visible, "{size:?}/{mode}: {row:?}");
             if narrow {
                 assert_eq!(rt.state.sidebar_open, sidebar_preference);
@@ -76,7 +79,10 @@ fn the_palettes_sidebar_focus_outlives_the_palette() {
         rt.update(|d, tx| d.palette_run_target(action, tx));
         server::settle(&mut rt);
         assert!(!rt.state.palette_open);
-        let row = crate::ui::element(&rt, &format!("pane-{}", ResourceId::local(2)));
+        let row = crate::ui::element(
+            &rt,
+            &crate::ui::element_keys::sidebar_row(&ResourceId::local(2)),
+        );
         assert!(row.focused && row.focus_visible, "closed={closed}: {row:?}");
     }
 }
@@ -111,10 +117,14 @@ fn sidebar_focus_keeps_the_shown_child_row_without_unfolding_its_parent() {
             focus_sidebar(&mut rt);
             server::settle(&mut rt);
             let lead = ResourceId::local(if grouped { 2 } else { 1 });
-            let row = crate::ui::element(&rt, &format!("pane-{lead}"));
+            let row = crate::ui::element(&rt, &crate::ui::element_keys::sidebar_row(&lead));
             assert!(row.focused && row.focus_visible);
             assert!(
-                !crate::ui::element(&rt, "pane-@3").focused,
+                !crate::ui::element(
+                    &rt,
+                    &crate::ui::element_keys::sidebar_row(&ResourceId::local(3))
+                )
+                .focused,
                 "not its parent"
             );
             assert_eq!(

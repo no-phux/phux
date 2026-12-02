@@ -1,10 +1,9 @@
 //! Shared navigation identity: declared program glyph, declared tool mark, then
 //! resource kind. Singles are flat; only actual multi-member tabs have edges.
-use phux_design::State;
 use phux_protocol::ids::ResourceKind;
 use rune::{Color, El, Icon, el, text};
 
-use super::sidebar::{face, state_of};
+use super::state_marks::{face, tells};
 use super::{Paint, Tokens, icons};
 use crate::activity::Mark;
 use crate::addressable::Identity;
@@ -13,29 +12,25 @@ use crate::ui::tokens::Voice;
 #[path = "identity_marks.rs"]
 mod marks;
 
-pub(in crate::ui) fn tells(mark: Mark) -> bool {
-    mark == Mark::Bell
-        || (mark != Mark::None
-            && matches!(
-                state_of(mark),
-                State::NeedsYou | State::Failed | State::Done | State::Working
-            ))
-}
+/// The declared tool slugs phux bundles a logo for, each with its logo.
+static LOGOS: [(&str, &Icon); 3] = [
+    ("claude", &marks::CLAUDE),
+    ("codex", &marks::CODEX),
+    ("opencode", &marks::OPENCODE),
+];
 
-pub(in crate::ui) fn loudest(marks: impl IntoIterator<Item = Mark>) -> Option<Mark> {
-    marks
-        .into_iter()
-        .filter(|m| tells(*m))
-        .min_by_key(|m| state_of(*m).rank())
+/// The bundled logo for the declared tool `slug`, if phux has one.
+fn logo(slug: &str) -> Option<&'static Icon> {
+    LOGOS
+        .iter()
+        .find(|(known, _)| *known == slug)
+        .map(|(_, icon)| *icon)
 }
 
 /// Only declared kind slugs select a logo. Names, titles and folders never do.
 fn icon(identity: &Identity) -> &'static Icon {
     match identity.tool.as_deref() {
-        Some("claude") => &marks::CLAUDE,
-        Some("codex") => &marks::CODEX,
-        Some("opencode") => &marks::OPENCODE,
-        Some(_) => &icons::RESOURCE,
+        Some(tool) => logo(tool).unwrap_or(&icons::RESOURCE),
         None if identity.agent => &icons::RESOURCE,
         None => kind_icon(identity.kind),
     }
@@ -60,7 +55,7 @@ fn glyph(identity: &Identity, t: &Tokens) -> El {
 /// other unknown program. Only the declared slug supplies it.
 fn monogram(identity: &Identity) -> Option<String> {
     let tool = identity.tool.as_deref()?;
-    if matches!(tool, "claude" | "codex" | "opencode") {
+    if logo(tool).is_some() {
         return None;
     }
     let first = tool.chars().find(|c| c.is_alphanumeric())?;
@@ -188,27 +183,6 @@ pub(in crate::ui) fn state_badge(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_a_state_worth_telling_gets_a_badge() {
-        for mark in [
-            Mark::Blocked,
-            Mark::Failed,
-            Mark::Done,
-            Mark::Working,
-            Mark::Bell,
-        ] {
-            assert!(tells(mark), "{mark:?}");
-        }
-        for mark in [Mark::None, Mark::Idle] {
-            assert!(!tells(mark), "{mark:?}");
-        }
-        assert_eq!(
-            loudest([Mark::Working, Mark::None, Mark::Blocked, Mark::Done]),
-            Some(Mark::Blocked)
-        );
-        assert_eq!(loudest([Mark::None, Mark::Idle]), None);
-    }
 
     #[test]
     fn declared_tools_and_resource_kinds_have_honest_fallbacks() {

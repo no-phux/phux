@@ -333,7 +333,7 @@ impl Desk {
                 .topology
                 .as_ref()
                 .is_some_and(|t| t.sessions.iter().any(|s| s.id == *id)),
-            Held::Pane(id, _) => self.addressable().iter().any(|r| &r.id == id),
+            Held::Pane(id, _) => self.addressable_of(id).is_some(),
         }
     }
 

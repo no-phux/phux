@@ -27,10 +27,7 @@ fn a_captured_focus_source_cannot_rebind_identical_wire_ids_on_another_server() 
         assert!(desk.connection.wanted.is_none());
         // A qualified new gesture, unlike the old continuation, may open it.
         desk.show(id(2), "budget");
-        assert_eq!(
-            desk.connection.shown.as_ref().map(|shown| &shown.resource),
-            Some(&id(2))
-        );
+        assert_eq!(desk.shown_resource(), Some(&id(2)));
     });
 }
 

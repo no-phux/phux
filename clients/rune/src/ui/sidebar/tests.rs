@@ -1,5 +1,4 @@
 use super::*;
-use crate::activity::Mark;
 use crate::theme::contrast;
 use phux_config_core::host_color::PALETTE;
 use phux_design::tokens::IDENTITY;
@@ -33,52 +32,6 @@ fn host_marks_read_in_every_theme() {
         }
     }
     assert!(low.is_empty(), "{low:#?}");
-}
-
-#[test]
-fn a_mark_never_borrows_the_accent() {
-    let ink = tokens(true, None);
-    let t: &Tokens = ink.as_ref();
-    for mark in [
-        Mark::Blocked,
-        Mark::Done,
-        Mark::Failed,
-        Mark::Bell,
-        Mark::Working,
-        Mark::Running,
-        Mark::Background,
-        Mark::Succeeded,
-        Mark::Idle,
-        Mark::None,
-    ] {
-        // Colour means state: a terminal's mark never borrows the accent.
-        assert_ne!(face(mark, t).ink, t.roles.accent.accent.paint(), "{mark:?}");
-    }
-}
-
-#[test]
-fn the_histogram_counts_only_what_asks_for_you() {
-    let mut counts = Counts::default();
-    for mark in [
-        Mark::Blocked,
-        Mark::Bell,
-        Mark::Failed,
-        Mark::Done,
-        Mark::Done,
-        Mark::Working,
-        Mark::Idle,
-    ] {
-        counts.add(mark);
-    }
-    assert_eq!(
-        counts,
-        Counts {
-            needs_you: 2,
-            failed: 1,
-            done: 2
-        }
-    );
-    assert_eq!(counts.waiting(), 5);
 }
 
 /// A window with one session of four terminals in different states.
@@ -165,7 +118,10 @@ fn rows_are_one_focusable_source_list_with_their_words() {
     assert_eq!(list.role, "list");
     for id in 1..=4 {
         assert!(
-            focusable(&rt, &format!("pane-{}", ResourceId::local(id))),
+            focusable(
+                &rt,
+                &crate::ui::element_keys::sidebar_row(&ResourceId::local(id))
+            ),
             "pane {id}"
         );
     }
@@ -196,7 +152,7 @@ fn twins_with_an_agent_still_name_their_pane() {
     let ink = tokens(true, None);
     let id = phux_protocol::ids::ResourceId::local(90);
     let detail = |place: Option<&str>| {
-        super::Row {
+        row::Row {
             id: &id,
             target: &id,
             session: "rune-3",
@@ -216,7 +172,6 @@ fn twins_with_an_agent_still_name_their_pane() {
             members: Vec::new(),
             host: ("mini", 0),
             color: None,
-            state: Forced::Rest,
         }
         .detail(&ink)
         .map(|(words, _)| words)
@@ -236,7 +191,7 @@ fn focused(rt: &mut rune::Runtime<Desk>) -> Option<String> {
 fn a_clicked_row_hands_the_keyboard_back_to_the_terminal() {
     let mut rt = listed(true);
     for row in [
-        format!("pane-{}", ResourceId::local(2)),
+        crate::ui::element_keys::sidebar_row(&ResourceId::local(2)),
         "select-session-1".to_owned(),
     ] {
         let (x, y) = rt.find(&row).expect("sidebar row");
@@ -248,8 +203,9 @@ fn a_clicked_row_hands_the_keyboard_back_to_the_terminal() {
     }
     // Keys still walk the list: Tab lands on it, Down moves along it.
     let in_list = |key: &Option<String>| {
-        key.as_deref()
-            .is_some_and(|k| k.starts_with("pane-") || k.starts_with("select-session"))
+        key.as_deref().is_some_and(|k| {
+            crate::ui::element_keys::is_sidebar_row(k) || k.starts_with("select-session")
+        })
     };
     for _ in 0..20 {
         if in_list(&focused(&mut rt)) {
@@ -303,7 +259,11 @@ fn a_tab_is_one_row_however_many_panes_it_splits_into() {
         d.connection.tabs.by_session.insert(1, tabs);
     });
     rt.frame(2.0);
-    let at = |id: u32| rt.find(&format!("pane-{}", ResourceId::local(id)));
+    let at = |id: u32| {
+        rt.find(&crate::ui::element_keys::sidebar_row(&ResourceId::local(
+            id,
+        )))
+    };
     // The split is named after its first agent's pane, and pane 1 rides
     // in it; pane 3, in no tab, keeps a row of its own.
     assert!(at(4).is_some() && at(1).is_none(), "a split tab is one row");
@@ -342,7 +302,7 @@ fn ancestry_and_cycles_never_invent_tab_membership() {
     let rows: Vec<_> = panes.iter().collect();
     let items = items::items(&[], &rows);
     assert_eq!(items.len(), 6);
-    assert!(items.iter().all(|item| item.members.len() == 1));
+    assert!(items.iter().all(|item| item.members().len() == 1));
 }
 
 #[test]
@@ -350,18 +310,20 @@ fn child_rows_are_naturally_visible_without_a_gutter_or_fake_stack() {
     for dark in [true, false] {
         let rt = listed_with(dark, &[(3, 2), (4, 2)]);
         for id in 1..=4 {
-            assert!(focusable(&rt, &format!("pane-{}", ResourceId::local(id))));
+            assert!(focusable(
+                &rt,
+                &crate::ui::element_keys::sidebar_row(&ResourceId::local(id))
+            ));
         }
         assert!(rt.find("fold-@2").is_none());
         assert!(
             rt.find("identity-layer-1").is_none(),
             "ancestry is not a split"
         );
-        assert!(
-            rt.elements()
-                .iter()
-                .any(|e| e.path.contains("pane-@2/") && e.label.as_deref() == Some("needs you"))
-        );
+        assert!(rt.elements().iter().any(|e| e.path.contains(&format!(
+            "{}/",
+            crate::ui::element_keys::sidebar_row(&ResourceId::local(2))
+        )) && e.label.as_deref() == Some("needs you")));
     }
 }
 
@@ -396,7 +358,7 @@ fn satellite_singles_share_useful_detail_without_stacking_or_inventing_unknown_t
             });
     });
     rt.frame(3.0);
-    let key = format!("pane-{remote}");
+    let key = crate::ui::element_keys::sidebar_row(&remote);
     assert!(focusable(&rt, &key));
     assert!(
         crate::ui::element(&rt, &key)
@@ -405,7 +367,10 @@ fn satellite_singles_share_useful_detail_without_stacking_or_inventing_unknown_t
             .unwrap()
             .contains("component")
     );
-    assert!(!focusable(&rt, &format!("pane-{unknown}")));
+    assert!(!focusable(
+        &rt,
+        &crate::ui::element_keys::sidebar_row(&unknown)
+    ));
     assert!(
         rt.find("identity-layer-1").is_none(),
         "satellite membership is not a split"
@@ -433,7 +398,12 @@ fn a_split_count_cannot_be_truncated_by_long_resource_detail() {
     let count = rt
         .elements()
         .into_iter()
-        .find(|e| e.path.contains("pane-@1/") && e.text.as_deref() == Some("2"))
+        .find(|e| {
+            e.path.contains(&format!(
+                "{}/",
+                crate::ui::element_keys::sidebar_row(&ResourceId::local(1))
+            )) && e.text.as_deref() == Some("2")
+        })
         .expect("the exact split count is separate from elided detail");
     assert!(count.visible[2] > 0.0);
     assert!((count.visible[2] - count.rect[2]).abs() < 0.01);
@@ -442,7 +412,10 @@ fn a_split_count_cannot_be_truncated_by_long_resource_detail() {
 #[test]
 fn a_waiting_resource_keeps_its_title_width_and_aligns_its_status_below() {
     let rt = listed(true);
-    let row = crate::ui::element(&rt, "pane-@2");
+    let row = crate::ui::element(
+        &rt,
+        &crate::ui::element_keys::sidebar_row(&ResourceId::local(2)),
+    );
     let elements = rt.elements();
     let path = format!("{}/", row.path);
     let in_row = |e: &&rune::ElementInfo| e.path.starts_with(&path);
@@ -469,8 +442,8 @@ fn long_split_captions_leave_room_to_hit_a_short_neighbour() {
         .iter()
         .map(|pane| pane.terminal_id.clone())
         .collect();
-    let row_key = format!("pane-{}", resources[0]);
-    let short_key = format!("sidebar-member-{}", resources[2]);
+    let row_key = crate::ui::element_keys::sidebar_row(&resources[0]);
+    let short_key = crate::ui::element_keys::sidebar_member(&resources[2]);
     let session = panes[0].session_id;
     rt.update(move |d, _| {
         d.activities = crate::activity::Activities::default();

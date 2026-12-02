@@ -21,7 +21,7 @@ fn local_rows_are_visible_and_arrow_free_including_terminal_descendants() {
     for size in [(1100, 720), (640, 360)] {
         let mut rt = window(size, true, "normal");
         for id in 1..=5 {
-            let key = format!("pane-{}", ResourceId::local(id));
+            let key = crate::ui::element_keys::sidebar_row(&ResourceId::local(id));
             assert!(crate::ui::sidebar::tests::focusable(&rt, &key));
         }
         for key in [
@@ -32,14 +32,23 @@ fn local_rows_are_visible_and_arrow_free_including_terminal_descendants() {
         ] {
             assert!(rt.find(key).is_none(), "{key} is obsolete");
         }
-        assert!(
-            rt.elements()
-                .iter()
-                .any(|e| e.path.contains("pane-@2/") && e.label.as_deref() == Some("needs you"))
-        );
+        assert!(rt.elements().iter().any(|e| e.path.contains(&format!(
+            "{}/",
+            crate::ui::element_keys::sidebar_row(&ResourceId::local(2))
+        )) && e.label.as_deref() == Some("needs you")));
         // The identity leads immediately after row padding, not a blank pointer gutter.
-        let row = crate::ui::element(&rt, "pane-@1");
-        assert_eq!(row.rect[0], crate::ui::element(&rt, "pane-@2").rect[0]);
+        let row = crate::ui::element(
+            &rt,
+            &crate::ui::element_keys::sidebar_row(&ResourceId::local(1)),
+        );
+        assert_eq!(
+            row.rect[0],
+            crate::ui::element(
+                &rt,
+                &crate::ui::element_keys::sidebar_row(&ResourceId::local(2))
+            )
+            .rect[0]
+        );
         state(&mut rt, "hosts");
         assert!(
             rt.find("glance-build-mini-Release qualification").is_some(),
@@ -52,7 +61,10 @@ fn local_rows_are_visible_and_arrow_free_including_terminal_descendants() {
 /// between members. Either way focus stays and nothing reaches a terminal.
 #[test]
 fn local_horizontal_keys_keep_focus_fold_sessions_and_send_no_terminal_input() {
-    for key in ["select-session-1", "pane-@1"] {
+    for key in [
+        "select-session-1",
+        &crate::ui::element_keys::sidebar_row(&ResourceId::local(1)),
+    ] {
         let mut rt = window((1100, 720), true, "normal");
         super::super::sidebar_focus::focus_sidebar(&mut rt);
         if key == "select-session-1" {
@@ -78,7 +90,10 @@ fn local_horizontal_keys_keep_focus_fold_sessions_and_send_no_terminal_input() {
             assert_eq!(rt.state.connection.layout, layout);
             for id in 1..=3 {
                 assert_eq!(
-                    crate::ui::sidebar::tests::focusable(&rt, &format!("pane-@{id}")),
+                    crate::ui::sidebar::tests::focusable(
+                        &rt,
+                        &crate::ui::element_keys::sidebar_row(&ResourceId::local(id))
+                    ),
                     !folds,
                     "{key} {arrow:?}"
                 );
@@ -96,7 +111,7 @@ fn a_single_session_keeps_separate_session_and_resource_drag_ownership() {
             crate::desk::Grab::Session(SessionKey::new([1; 16]).unwrap()),
         ),
         (
-            "pane-@1",
+            &crate::ui::element_keys::sidebar_row(&ResourceId::local(1)),
             crate::desk::Grab::Resource(1, SessionKey::new([1; 16]).unwrap()),
         ),
     ] {
@@ -108,7 +123,7 @@ fn a_single_session_keeps_separate_session_and_resource_drag_ownership() {
         let _ = client.take_outbound();
         let (x, y) = rt.find(key).unwrap();
         let other = if key == "select-session-1" {
-            "pane-@1"
+            &crate::ui::element_keys::sidebar_row(&ResourceId::local(1))
         } else {
             "select-session-1"
         };
@@ -144,10 +159,12 @@ fn a_flat_single_keeps_close_confirmation_without_selecting_or_dragging() {
     let layout = rt.state.connection.layout.clone();
     let client = rt.state.connection.client.as_ref().unwrap().clone();
     let _ = client.take_outbound();
-    let (x, y) = rt.find("pane-@1").unwrap();
+    let (x, y) = rt
+        .find(&crate::ui::element_keys::sidebar_row(&ResourceId::local(1)))
+        .unwrap();
     rt.pointer_move(x, y);
     server::settle(&mut rt);
-    press(&mut rt, &format!("session-close-{key}"));
+    press(&mut rt, &crate::ui::element_keys::session_close(key));
     assert_eq!(
         rt.state.pending,
         Some(crate::desk::Pending::CloseSession(key, "phux".to_owned()))
@@ -167,18 +184,24 @@ fn real_split_members_are_inline_and_attention_is_not_hidden_by_the_lead() {
         let t = crate::ui::tokens_for(dark, None);
         let expected = t.roles.text.dim.paint();
         for id in 1..=3 {
-            assert!(rt.find(&format!("sidebar-member-@{id}")).is_some());
+            assert!(
+                rt.find(&crate::ui::element_keys::sidebar_member(
+                    &phux_protocol::ids::ResourceId::local(id)
+                ))
+                .is_some()
+            );
         }
-        let (x, y) = rt.find("pane-@1").unwrap();
+        let (x, y) = rt
+            .find(&crate::ui::element_keys::sidebar_row(&ResourceId::local(1)))
+            .unwrap();
         rt.pointer_move(x, y);
         rt.frame(3.0);
         assert!(rt.find("identity-layer-1").is_some());
         assert!(rt.find("identity-layer-2").is_some());
-        assert!(
-            rt.elements()
-                .iter()
-                .any(|e| e.path.contains("pane-@1/") && e.label.as_deref() == Some("needs you"))
-        );
+        assert!(rt.elements().iter().any(|e| e.path.contains(&format!(
+            "{}/",
+            crate::ui::element_keys::sidebar_row(&ResourceId::local(1))
+        )) && e.label.as_deref() == Some("needs you")));
         assert!(
             rt.elements()
                 .iter()
@@ -227,11 +250,22 @@ fn crowded_split_targets_wrap_before_squeezing_and_keep_trailing_context() {
             });
             server::settle(&mut rt);
             // A small window with large text puts the row below the fold.
-            rt.update(|_, tx| tx.scroll_into_view("pane-@1"));
+            rt.update(|_, tx| {
+                tx.scroll_into_view(crate::ui::element_keys::sidebar_row(&ResourceId::local(1)))
+            });
             server::settle(&mut rt);
-            let row = crate::ui::element(&rt, "pane-@1");
-            let targets =
-                [1, 2, 3].map(|id| crate::ui::element(&rt, &format!("sidebar-member-@{id}")));
+            let row = crate::ui::element(
+                &rt,
+                &crate::ui::element_keys::sidebar_row(&ResourceId::local(1)),
+            );
+            let targets = [1, 2, 3].map(|id| {
+                crate::ui::element(
+                    &rt,
+                    &crate::ui::element_keys::sidebar_member(
+                        &phux_protocol::ids::ResourceId::local(id),
+                    ),
+                )
+            });
             let min = phux_design::tokens::SPACE.pointer_min;
             let unclipped = |e: &rune::ElementInfo| {
                 (e.rect[2] - e.visible[2]).abs() < 0.01 && (e.rect[3] - e.visible[3]).abs() < 0.01
@@ -256,7 +290,12 @@ fn crowded_split_targets_wrap_before_squeezing_and_keep_trailing_context() {
             let lookup = |words: &str| {
                 elements
                     .iter()
-                    .find(|e| e.path.contains("pane-@1/") && e.text.as_deref() == Some(words))
+                    .find(|e| {
+                        e.path.contains(&format!(
+                            "{}/",
+                            crate::ui::element_keys::sidebar_row(&ResourceId::local(1))
+                        )) && e.text.as_deref() == Some(words)
+                    })
                     .unwrap()
             };
             for (i, target) in targets.iter().take(2).enumerate() {
@@ -328,7 +367,11 @@ fn split_keyboard_navigation_keeps_the_row_without_terminal_input() {
     rt.frame(3.0);
     assert!(wanted_or_shown(&rt, 2));
     assert!(
-        crate::ui::element(&rt, "pane-@1").focused,
+        crate::ui::element(
+            &rt,
+            &crate::ui::element_keys::sidebar_row(&ResourceId::local(1))
+        )
+        .focused,
         "lead identity stays put"
     );
     assert_eq!(rt.state.connection.layout, layout);

@@ -30,7 +30,7 @@ impl PathSearch {
 impl Desk {
     /// Paths under the focused pane's folder, searched on its host.
     pub(in crate::desk) fn open_paths(&mut self) {
-        let Some(terminal) = self.connection.shown.as_ref().map(|s| s.resource.clone()) else {
+        let Some(terminal) = self.shown_resource().cloned() else {
             return;
         };
         let Some(origin) = self.focused_cwd() else {

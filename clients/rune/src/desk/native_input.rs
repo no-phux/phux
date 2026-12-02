@@ -267,7 +267,7 @@ impl Bridge {
             }
             Action::Cancel => rt.update(|d, _| d.connection.preedit = None),
             Action::Paste { text } => rt.update(|d, _| {
-                if let Some(id) = d.connection.shown.as_ref().map(|s| s.resource.clone()) {
+                if let Some(id) = d.shown_resource().cloned() {
                     d.paste(&id, &text);
                 }
             }),

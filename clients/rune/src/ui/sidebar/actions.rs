@@ -21,7 +21,7 @@ pub(super) fn session_controls(key: Option<SessionKey>, name: &str, t: &Tokens) 
         .label("Close session")
         .on_press(move |d: &mut Desk| d.close_session_key(key))
         .build(&t.kit)
-        .key(format!("session-close-{key}"))
+        .key(super::element_keys::session_close(key))
         .size(t.space.pointer_min, t.space.pointer_min)
         .radius(t.radius.sm)
         // Pointer only: the list's arrows press what they reach, so a Tab stop
@@ -81,7 +81,7 @@ mod tests {
         desk.connection.topology.as_mut().unwrap().sessions[1].key = Some(key());
         let mut rt = crate::test_support::runtime(desk, header, (240.0, 80.0), Env::new(true, 1.0));
         rt.frame(0.0);
-        let button = format!("session-close-{}", key());
+        let button = crate::ui::element_keys::session_close(key());
         let (x, y) = rt.find(&button).expect("an always-visible close control");
         let rect = rt.presented(&button).unwrap().0;
         let side = phux_design::tokens::SPACE.pointer_min;
@@ -142,7 +142,7 @@ mod tests {
             crate::test_support::runtime(desk, satellite, (80.0, 30.0), Env::new(true, 1.0));
         rt.frame(0.0);
         assert!(!rt.accessibility_action(
-            &format!("session-close-{}", key()),
+            &crate::ui::element_keys::session_close(key()),
             rune::accesskit::Action::Click,
             None,
         ));

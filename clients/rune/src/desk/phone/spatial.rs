@@ -278,7 +278,7 @@ impl Desk {
             }
             return;
         }
-        let Some(focus) = self.connection.shown.as_ref().map(|s| s.resource.clone()) else {
+        let Some(focus) = self.shown_resource().cloned() else {
             return;
         };
         let Some(phone) = self.phone.as_mut() else {

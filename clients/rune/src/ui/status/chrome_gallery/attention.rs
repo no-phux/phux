@@ -17,7 +17,13 @@ fn focus_inbox(rt: &mut Runtime<Desk>) {
     );
     rt.key(rune::KeyEvent { key, mods });
     rt.frame(3.0);
-    assert!(crate::ui::element(rt, &format!("pane-{}", ResourceId::local(1))).focused);
+    assert!(
+        crate::ui::element(
+            rt,
+            &crate::ui::element_keys::sidebar_row(&ResourceId::local(1))
+        )
+        .focused
+    );
     for _ in 0..32 {
         rt.key(rune::KeyEvent {
             key: rune::Key::Tab,

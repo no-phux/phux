@@ -173,7 +173,13 @@ fn state(rt: &mut Runtime<Desk>, state: &str) {
         }
         "focused" => {
             super::sidebar_focus::focus_sidebar(rt);
-            assert!(crate::ui::element(rt, "pane-@1").focused);
+            assert!(
+                crate::ui::element(
+                    rt,
+                    &crate::ui::element_keys::sidebar_row(&ResourceId::local(1))
+                )
+                .focused
+            );
         }
         "empty" => rt.update(|d, _| {
             d.connection.topology = Some(crate::desk::topology(Vec::new(), Vec::new()));

@@ -166,7 +166,7 @@ fn session_menu(desk: &Desk, id: u32) -> Option<(String, String, Verbs)> {
 }
 
 fn pane_menu(desk: &Desk, id: &ResourceId, session: &str) -> Option<(String, String, Verbs)> {
-    let resource = desk.addressable().into_iter().find(|r| &r.id == id)?;
+    let resource = desk.addressable_of(id)?;
     let name = resource.presentation(desk).name;
     let mut verbs: Verbs = vec![(Verb::Open, "Open".into(), &icons::RESOURCE, "terminal")];
     // Another machine's pane is opened, not run from here.

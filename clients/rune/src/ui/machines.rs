@@ -38,7 +38,7 @@ pub fn switch(desk: &Desk, p: &Tokens) -> El {
         .on_press(|d: &mut Desk| d.toggle_machines())
         .child(el().w(s.s6).center().child(host_color::dot(
             desk.machines.label(),
-            super::sidebar::dot_size(t),
+            super::state_marks::dot_size(t),
             t.roles.layer.sidebar.paint(),
         )))
         .child(

@@ -74,7 +74,7 @@ impl Desk {
         if !self.pastes_allowed() {
             return self.say(NoticeKind::Error, "Nothing was pasted.");
         }
-        if let Some(terminal) = self.connection.shown.as_ref().map(|s| s.resource.clone()) {
+        if let Some(terminal) = self.shown_resource().cloned() {
             self.paste(&terminal, text);
         }
     }

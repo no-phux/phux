@@ -240,7 +240,7 @@ fn phone_document_card(content: El, t: &Tokens) -> El {
 
 /// Keep the pane keyed by its resource as the tree changes.
 fn keyed(desk: &Desk, id: &ResourceId, card: El, t: &Tokens) -> El {
-    let card = card.key(format!("pane-{id}"));
+    let card = card.key(super::element_keys::pane_card(id));
     if desk.phone.is_none() {
         return card;
     }

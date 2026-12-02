@@ -145,7 +145,7 @@ impl Desk {
         } else {
             self.connection.others.keys().cloned().collect()
         };
-        on_screen.extend(self.connection.shown.as_ref().map(|s| s.resource.clone()));
+        on_screen.extend(self.shown_resource().cloned());
         on_screen.extend(self.connection.popup.terminal().cloned());
         let metrics = self.metrics();
         let cell = metrics.cell_px();

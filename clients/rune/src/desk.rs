@@ -265,6 +265,11 @@ pub struct Desk {
 }
 
 impl Desk {
+    /// The resource the window shows, if any.
+    pub fn shown_resource(&self) -> Option<&ResourceId> {
+        self.connection.shown.as_ref().map(|shown| &shown.resource)
+    }
+
     pub fn new(resolved: &Resolved) -> Self {
         let remembered = (!resolved.aimed)
             .then(|| rune::prefs::Prefs::open(PREFS_ID).get::<String>("machine"))

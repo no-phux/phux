@@ -16,7 +16,7 @@ use rune::{Color, Cx, El, LineCap, Shape, TextStyle, canvas, col, el, row, text}
 
 use self::sky::{Grown, Sky, State};
 use super::playground::hud;
-use super::sidebar::mark_color;
+use super::state_marks::mark_color;
 use super::{Tokens, pressable};
 
 const TITLEBAR_H: f32 = phux_design::tokens::SPACE.titlebar_h;

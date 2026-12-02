@@ -90,7 +90,7 @@ fn back(desk: &Desk, p: &Look) -> El {
 /// Panes that need you other than the one on screen, whose own state the
 /// title's subtitle already says.
 fn waiting_elsewhere(desk: &Desk) -> usize {
-    let shown = desk.connection.shown.as_ref().map(|s| &s.resource);
+    let shown = desk.shown_resource();
     desk.addressable()
         .iter()
         .filter(|r| Some(&r.id) != shown && desk.activities.mark(&r.id).needs_you())

@@ -98,7 +98,11 @@ mod tests {
         let (client, mut rt) = crate::test_support::input_fixture_showing("\r\n$ ");
         let view = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
         rt.frame(1.0);
-        let (x, y) = rt.find("pane-@1").expect("the terminal");
+        let (x, y) = rt
+            .find(&crate::ui::element_keys::pane_card(
+                &phux_protocol::ids::ResourceId::local(1),
+            ))
+            .expect("the terminal");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0);

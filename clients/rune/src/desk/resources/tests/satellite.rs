@@ -68,13 +68,29 @@ fn a_satellite_surface_on_a_hub_is_listed_shown_and_streamed() {
     rt.frame(1.0);
     let texts: Vec<_> = rt.elements().into_iter().filter_map(|el| el.text).collect();
     assert!(texts.iter().any(|t| t == "box · lab"), "{texts:?}");
-    assert!(rt.find("pane-box/@69").is_some(), "its terminal");
-    assert!(rt.find("pane-box/@70").is_some(), "its mirror");
+    assert!(
+        rt.find(&crate::ui::element_keys::sidebar_row(
+            &ResourceId::satellite("box", 69)
+        ))
+        .is_some(),
+        "its terminal"
+    );
+    assert!(
+        rt.find(&crate::ui::element_keys::sidebar_row(
+            &ResourceId::satellite("box", 70)
+        ))
+        .is_some(),
+        "its mirror"
+    );
     assert!(
         !texts.iter().any(|t| t == "box/@70"),
         "a document member is not also drawn as a terminal row: {texts:?}"
     );
-    assert!(rt.accessibility_action("pane-box/@70", Action::Click, None));
+    assert!(rt.accessibility_action(
+        &crate::ui::element_keys::sidebar_row(&ResourceId::satellite("box", 70)),
+        Action::Click,
+        None
+    ));
     step(&mut rt);
     let sent = outbound(&client);
     assert!(

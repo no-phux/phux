@@ -47,22 +47,22 @@ impl Desk {
         if !self.sidebar_shown() {
             self.toggle_sidebar();
         }
-        let Some(shown) = &self.connection.shown else {
+        let Some(shown) = self.shown_resource() else {
             return;
         };
-        let Some((row, _)) = crate::ui::sidebar_focus_target(self, &shown.resource) else {
+        let Some((row, _)) = crate::ui::sidebar_focus_target(self, shown) else {
             return;
         };
         let drawn = crate::ui::sidebar_drawn(self);
         if drawn.rows.contains(&row) {
-            self.focus_chrome(format!("pane-{row}"), tx);
+            self.focus_chrome(crate::ui::element_keys::sidebar_row(&row), tx);
             return;
         }
         let session = (self.connection.topology.as_ref())
             .and_then(|t| t.pane(&row).map(|p| p.session_id))
             .filter(|id| drawn.session(*id));
         if let Some(session) = session {
-            self.focus_chrome(format!("select-session-{session}"), tx);
+            self.focus_chrome(crate::ui::element_keys::select_session(session), tx);
         }
     }
 

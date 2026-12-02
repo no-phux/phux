@@ -114,7 +114,7 @@ impl Desk {
     }
 
     fn popup_refusal(&self) -> Option<&'static str> {
-        let focused = self.connection.shown.as_ref().map(|s| &s.resource);
+        let focused = self.shown_resource();
         refusal(
             self.connection.popup.busy(),
             self.phone.is_some(),

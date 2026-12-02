@@ -1,18 +1,17 @@
 //! Draws the outline: headings for machines, projects, states and kinds,
 //! session headers, and rows, each acting as its kind.
 
-use phux_client_runtime::outline::{Density, Group, Level, Node};
+use phux_client_runtime::outline::{Group, Level, Node};
 use rune::{El, el, memo, text};
 
-use super::super::items::{Item, given_name};
-use super::super::marks::{Counts, histogram};
-use super::super::row::{Row, pane_row};
-use super::super::{Forced, Header, hosts, item_row, session_header};
+use super::super::row::{self, Owner, Row};
+use super::super::{Header, hosts, session_header};
 use super::chevron;
 use super::model::{Listing, Model, Source, Unit};
-use crate::addressable::Addressable;
 use crate::desk::Desk;
-use crate::host_color;
+use crate::ui::element_keys;
+use crate::ui::item::Item;
+use crate::ui::state_marks::attention_count;
 use crate::ui::tokens::{Paint, Tokens, Voice};
 
 /// Draws the outline.
@@ -120,7 +119,7 @@ impl Painter<'_, '_> {
         } else {
             chevron(folded, t)
         };
-        let mut line = crate::ui::pressable(format!("group-{}", group.path), t)
+        let mut line = crate::ui::pressable(element_keys::group(&group.path), t)
             .w_full()
             .min_h(s.pointer_min)
             .mt(s.s3)
@@ -162,13 +161,7 @@ impl Painter<'_, '_> {
                     .a11y_hidden(),
             );
         }
-        let line = line.child(histogram(
-            Counts {
-                needs_you: group.needs_you,
-                ..Counts::default()
-            },
-            t,
-        ));
+        let line = line.child(attention_count(group.needs_you, &t.ty, t));
         if project {
             line.child(crate::ui::reveal(chevron(folded, t), !folded))
         } else {
@@ -195,24 +188,17 @@ impl Painter<'_, '_> {
             ],
             Source::Satellite => {
                 let name = format!("{} · {}", host.name, session.name);
-                let header = Header {
-                    id: u32::MAX - u32::try_from(index).unwrap_or(0),
-                    name: &name,
-                    key: None,
-                    current: self.shows_any_of(index),
-                    counts: Counts::default(),
-                    count: group.map_or(0, |g| g.leaves),
-                    host: Some((host.name.as_str(), host_color::entry(&host.name).0)),
-                    color: crate::session_color::of(&session.name),
-                    branch: false,
-                    target: false,
-                    fold: group.map(|g| (g.path.clone(), g.folded)),
-                };
-                let mut out = vec![memo(
-                    format!("satellite-{name}"),
-                    (&header, t.version),
-                    || session_header(&header, t),
-                )];
+                let header = Header::satellite(
+                    index,
+                    &name,
+                    &session.name,
+                    &host.name,
+                    self.shows_any_of(index),
+                    group,
+                );
+                let mut out = vec![memo(header.element_key(), (&header, t.version), || {
+                    session_header(&header, t)
+                })];
                 // A satellite session keeps its `host · session` header over
                 // even one row: the row alone would not say whose it is.
                 if let Some(merged) = group.and_then(|g| g.merged) {
@@ -223,36 +209,21 @@ impl Painter<'_, '_> {
                 out
             }
             Source::Local(descriptor) => {
-                let current = desk.selected_session_name();
-                let dropping = desk.connection.reorder.target();
-                let header = Header {
-                    id: descriptor.id,
-                    name: &descriptor.name,
-                    key: descriptor.key,
-                    current: current.as_deref() == Some(descriptor.name.as_str()),
-                    counts: self
-                        .model
-                        .counts
-                        .get(&descriptor.id)
-                        .copied()
-                        .unwrap_or_default(),
-                    count: group.map_or(0, |g| g.leaves.max(usize::from(g.merged.is_some()))),
-                    host: None,
-                    color: crate::session_color::of(&descriptor.name),
-                    branch: session.linked,
-                    target: dropping.is_some()
-                        && dropping == descriptor.key.map(crate::desk::Grab::Session),
-                    fold: group.map(|g| (g.path.clone(), g.folded)),
-                };
+                let counts = self.model.counts.get(&descriptor.id).copied();
+                let header = Header::local(
+                    desk,
+                    descriptor,
+                    counts.unwrap_or_default(),
+                    session.linked,
+                    group,
+                );
                 let merged = group.and_then(|g| g.merged);
                 if let Some(merged) = merged.filter(|l| !self.split(*l)) {
                     return vec![self.leaf(merged, Some(&header))];
                 }
-                let mut out = vec![memo(
-                    format!("session-{}", descriptor.id),
-                    (&header, t.version),
-                    || session_header(&header, t),
-                )];
+                let mut out = vec![memo(header.element_key(), (&header, t.version), || {
+                    session_header(&header, t)
+                })];
                 // A split tab keeps its session's header over its row: the
                 // row has no room for the session's name, close and fold.
                 match (group, merged) {
@@ -268,93 +239,41 @@ impl Painter<'_, '_> {
     /// One row. `merged` is its session's header, drawn on the row's line.
     fn leaf(&self, index: usize, merged: Option<&Header>) -> El {
         let (desk, t) = (self.desk, self.t);
-        let spec = &desk.views.spec;
-        let detail = spec.detail && spec.density == Density::Comfortable;
-        let session = &self.model.sessions[self.model.leaves[index].session];
-        match &self.model.units[index] {
+        let session = self.model.leaves[index].session;
+        let row = match &self.model.units[index] {
             Unit::Local(item) => {
-                let siblings = self.siblings(self.model.leaves[index].session);
-                let named = |item: &Item| {
-                    let lead = item.lead(|id| desk.activities.agent_name(id).is_some());
-                    (item.tab.and_then(|tab| given_name(&tab.name)))
-                        .unwrap_or_else(|| lead.presentation(desk).name)
-                };
-                let name = named(item);
-                let twin = siblings
-                    .iter()
-                    .filter(|&&other| match &self.model.units[other] {
-                        Unit::Local(other) => named(other) == name,
-                        Unit::Satellite { .. } => false,
-                    })
-                    .count()
-                    > 1;
-                let fallback;
-                let header = if let Some(header) = merged {
-                    header
-                } else {
-                    fallback = self.row_header(index);
-                    &fallback
-                };
-                item_row(desk, item, &name, twin, header, merged.is_some(), detail, t)
+                let owner = merged.map_or_else(|| self.owner(session), Header::owner);
+                Row::for_item(desk, item, owner, self.twin(index, item))
             }
-            Unit::Satellite { id, label, kind } => {
-                let host = &self.model.hosts[session.host].name;
-                let resource = Addressable {
-                    id: (*id).clone(),
-                    label: label.clone(),
-                    session_id: 0,
-                    session: host.clone(),
-                    kind: *kind,
-                    mirror: desk.mirror_label(id),
-                    parent: None,
-                    program: desk
-                        .connection
-                        .topology
-                        .as_ref()
-                        .and_then(|t| t.pane(id))
-                        .map(crate::addressable::Program::of),
-                };
-                let presentation = resource.presentation(desk);
-                let shown = desk.connection.shown.as_ref().map(|s| &s.resource);
-                let row = Row {
-                    id,
-                    target: id,
-                    session: "",
-                    name: presentation.name,
-                    place: (detail && !presentation.detail.is_empty())
-                        .then_some(presentation.detail),
-                    key: None,
-                    agent: desk.activities.agent_name(id),
-                    identity: presentation.identity,
-                    mark: desk.activities.mark(id),
-                    panes: 1,
-                    selected: shown == Some(*id),
-                    members: Vec::new(),
-                    host: (host.as_str(), host_color::entry(host).0),
-                    color: None,
-                    state: Forced::Rest,
-                };
-                memo(format!("pane-{id}"), (&row, t.version), || {
-                    pane_row(&row, t)
-                })
+            Unit::Satellite(satellite) => {
+                let host = &self.model.hosts[self.model.sessions[session].host].name;
+                Row::for_satellite(desk, satellite, host)
             }
-        }
+        };
+        row::draw(&row, merged, t)
+    }
+
+    /// Whether another row of `leaf`'s session shares `item`'s name.
+    fn twin(&self, leaf: usize, item: &Item) -> bool {
+        let name = item.name(self.desk);
+        let named = |other: usize| match &self.model.units[other] {
+            Unit::Local(other) => other.name(self.desk) == name,
+            Unit::Satellite(_) => false,
+        };
+        (self.siblings(self.model.leaves[leaf].session).into_iter())
+            .filter(|&other| named(other))
+            .count()
+            > 1
     }
 
     /// Whether row `leaf` is a tab of more than one pane.
     fn split(&self, leaf: usize) -> bool {
-        matches!(&self.model.units[leaf], Unit::Local(item) if item.members.len() > 1)
+        matches!(&self.model.units[leaf], Unit::Local(item) if item.members().len() > 1)
     }
 
     /// Whether the window shows one of `session`'s rows.
     fn shows_any_of(&self, session: usize) -> bool {
-        let shown = self.desk.connection.shown.as_ref().map(|s| &s.resource);
-        self.siblings(session)
-            .into_iter()
-            .any(|leaf| match &self.model.units[leaf] {
-                Unit::Satellite { id, .. } => Some(*id) == shown,
-                Unit::Local(item) => item.members.iter().any(|m| Some(&m.id) == shown),
-            })
+        (self.siblings(session).into_iter()).any(|leaf| self.model.units[leaf].shown(self.desk))
     }
 
     /// The leaves of `session`, for telling same-named rows apart.
@@ -364,26 +283,12 @@ impl Painter<'_, '_> {
             .collect()
     }
 
-    /// A row's session, for its press and drag, when no header is drawn
-    /// with it.
-    fn row_header(&self, leaf: usize) -> Header<'_> {
-        let session = self.model.leaves[leaf].session;
-        let (name, key, id) = match &self.model.sources[session] {
-            Source::Local(d) => (d.name.as_str(), d.key, d.id),
-            _ => (self.model.sessions[session].name.as_str(), None, 0),
-        };
-        Header {
-            id,
-            name,
-            key,
-            current: false,
-            counts: Counts::default(),
-            count: 2,
-            host: None,
-            color: crate::session_color::of(name),
-            branch: false,
-            target: false,
-            fold: None,
+    /// Session `session`, which its rows belong to, when no header is
+    /// drawn with them.
+    fn owner(&self, session: usize) -> Owner<'_> {
+        match &self.model.sources[session] {
+            Source::Local(d) => Owner::new(&d.name, d.key),
+            _ => Owner::new(&self.model.sessions[session].name, None),
         }
     }
 }

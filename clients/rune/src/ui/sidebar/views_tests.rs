@@ -28,7 +28,11 @@ fn a_session_of_one_split_tab_keeps_its_header() {
     rt.frame(2.0);
     assert!(rt.find("select-session-1").is_some());
     assert!(
-        !header_path_holds(&rt, "session-1", "pane-@1"),
+        !header_path_holds(
+            &rt,
+            "session-1",
+            &crate::ui::element_keys::sidebar_row(&ResourceId::local(1))
+        ),
         "the split row is not drawn inside a merged session line"
     );
 }
@@ -85,5 +89,8 @@ fn a_folded_session_keeps_its_header_drawn_and_hides_its_rows() {
     let drawn = crate::ui::sidebar_drawn(&rt.state);
     assert!(drawn.session(1), "a folded session's header stays");
     assert!(drawn.rows.is_empty(), "its rows do not");
-    assert!(rt.find("pane-@2").is_none());
+    assert!(
+        rt.find(&crate::ui::element_keys::sidebar_row(&ResourceId::local(2)))
+            .is_none()
+    );
 }

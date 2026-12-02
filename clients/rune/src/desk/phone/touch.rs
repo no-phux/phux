@@ -341,7 +341,7 @@ impl Desk {
         let Some(touch) = self.phone.as_ref().and_then(|p| p.touch.as_ref()) else {
             return false;
         };
-        let shown = self.connection.shown.as_ref().map(|shown| &shown.resource);
+        let shown = self.shown_resource();
         shown != Some(&touch.terminal) || self.phone_content_blocked()
     }
 
