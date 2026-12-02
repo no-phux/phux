@@ -38,7 +38,7 @@ fn exit_codes_stay_codes() {
 fn a_non_signal_name_is_unknown() {
     assert_eq!(
         exit_outcome(&portable_pty::ExitStatus::with_signal(
-            portable_pty_adopt::ECHILD_EXIT_SIGNAL_NAME
+            crate::actor::pty_adopt::ECHILD_EXIT_SIGNAL_NAME
         )),
         ExitOutcome::UNKNOWN
     );

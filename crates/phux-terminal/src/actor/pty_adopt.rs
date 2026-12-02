@@ -1,18 +1,15 @@
-//! Re-adopt an existing PTY into [`portable-pty`](portable_pty)'s trait
-//! objects from a bare master file descriptor and a child process id.
+//! Re-adopt an existing PTY into [`portable_pty`]'s trait objects from a
+//! bare master file descriptor and a child process id.
 //!
 //! `portable-pty` only hands out [`MasterPty`] / [`Child`] for PTYs it
-//! creates. A process that `execve`s itself for a graceful restart keeps the
+//! creates. A server that `execve`s itself for a graceful upgrade keeps the
 //! master fd (with `FD_CLOEXEC` cleared) and its children, but cannot rebuild
 //! those trait objects. [`AdoptedMaster`] and [`AdoptedChild`] are that
 //! missing constructor, so resumed PTYs drop into the same code paths.
 //!
-//! Unix only. [`AdoptedMaster`] owns (and closes) its fd; [`AdoptedChild`]
-//! is sound only while this process is the child's parent (true across
-//! `execve`, not across `fork`). `Child::kill` sends `SIGKILL`, matching
-//! `portable-pty`.
-
-#![cfg(unix)]
+//! [`AdoptedMaster`] owns (and closes) its fd; [`AdoptedChild`] is sound
+//! only while this process is the child's parent (true across `execve`, not
+//! across `fork`). `Child::kill` sends `SIGKILL`, matching `portable-pty`.
 
 use anyhow::Error;
 use libc::winsize;
@@ -27,7 +24,7 @@ use std::path::PathBuf;
 /// The master end of an inherited PTY, exposed as a [`MasterPty`]. Owns the
 /// descriptor and closes it on drop.
 #[derive(Debug)]
-pub struct AdoptedMaster {
+pub(in crate::actor) struct AdoptedMaster {
     fd: OwnedFd,
     tty_name: Option<PathBuf>,
 }
@@ -35,7 +32,7 @@ pub struct AdoptedMaster {
 impl AdoptedMaster {
     /// Adopt an owned PTY master descriptor.
     #[must_use]
-    pub fn new(fd: OwnedFd) -> Self {
+    pub(in crate::actor) fn new(fd: OwnedFd) -> Self {
         let tty_name = tty_name(fd.as_raw_fd());
         Self { fd, tty_name }
     }
@@ -48,7 +45,7 @@ impl AdoptedMaster {
     /// returned [`AdoptedMaster`] closes it on drop. Typical use: an fd
     /// inherited across `execve` whose number arrived through a handoff blob.
     #[must_use]
-    pub unsafe fn from_raw_fd(fd: RawFd) -> Self {
+    pub(in crate::actor) unsafe fn from_raw_fd(fd: RawFd) -> Self {
         // SAFETY: the caller contracts that `fd` is a valid, solely-owned
         // descriptor; `OwnedFd` assumes ownership and will close it on drop.
         let owned = unsafe { OwnedFd::from_raw_fd(fd) };
@@ -134,7 +131,7 @@ impl Read for PtyReader {
 /// Not a real signal name,
 /// so name-to-number mapping finds nothing; `success()` is `false` and
 /// `exit_code()` (`1`) must not be read as an exit code.
-pub const ECHILD_EXIT_SIGNAL_NAME: &str = "unknown (ECHILD: not our child)";
+pub(in crate::actor) const ECHILD_EXIT_SIGNAL_NAME: &str = "unknown (ECHILD: not our child)";
 
 /// A child process re-adopted by PID, exposed as a [`Child`].
 ///
@@ -148,7 +145,7 @@ pub const ECHILD_EXIT_SIGNAL_NAME: &str = "unknown (ECHILD: not our child)";
 /// PIDs captured as live in the same process lineage, since a reaped PID can
 /// be recycled.
 #[derive(Debug)]
-pub struct AdoptedChild {
+pub(in crate::actor) struct AdoptedChild {
     pid: libc::pid_t,
     exited: Option<ExitStatus>,
 }
@@ -156,7 +153,7 @@ pub struct AdoptedChild {
 impl AdoptedChild {
     /// Adopt a child by process id.
     #[must_use]
-    pub const fn new(pid: libc::pid_t) -> Self {
+    pub(in crate::actor) const fn new(pid: libc::pid_t) -> Self {
         Self { pid, exited: None }
     }
 
@@ -283,23 +280,4 @@ fn tty_name(fd: RawFd) -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{AdoptedChild, Child, ECHILD_EXIT_SIGNAL_NAME};
-
-    /// pid 1 is never this test process's child, so `waitpid` fails with
-    /// `ECHILD`. That must read as "gone, cause unknown" — not as a clean
-    /// `exit 0` an exit-code reader would believe.
-    #[test]
-    fn echild_is_unknown_status_not_zero() {
-        let mut child = AdoptedChild::new(1);
-        let status = child
-            .try_wait()
-            .expect("ECHILD is a terminal status, not an error")
-            .expect("ECHILD stops polling");
-        assert!(!status.success(), "ECHILD must not claim success");
-        assert_eq!(status.signal(), Some(ECHILD_EXIT_SIGNAL_NAME));
-        // Cached: a second poll reports the same unknown status.
-        let again = child.try_wait().expect("cached").expect("cached");
-        assert_eq!(again.signal(), Some(ECHILD_EXIT_SIGNAL_NAME));
-    }
-}
+mod tests;

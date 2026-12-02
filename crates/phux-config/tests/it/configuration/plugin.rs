@@ -442,7 +442,7 @@ command = ["true"]
 }
 
 // ---------------------------------------------------------------------------
-// phux-r82.6: [[widgets]] status-bar contributions
+// [[widgets]] status-bar contributions
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -566,7 +566,7 @@ interval = "30s"
 }
 
 // ---------------------------------------------------------------------------
-// The `min_phux_version` gate (phux-r82.2)
+// The `min_phux_version` gate
 // ---------------------------------------------------------------------------
 
 /// Table-driven version gate: a floor at the current version loads

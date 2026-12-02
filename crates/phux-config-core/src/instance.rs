@@ -1,15 +1,11 @@
 //! Instance isolation: profile-scoped runtime and state locations.
 //!
-//! Every phux process — daemon, CLI verb, MCP adapter — agrees on *which*
-//! phux it is talking to by resolving a **profile** here. The profile scopes
-//! the Unix-domain-socket directory and the state directory, so a development
-//! build can never adopt, steal, or corrupt the socket and logs of the
-//! production build a user relies on day to day (phux-zomb.2).
-//!
-//! Resolution is deliberately automatic. Requiring a developer to remember an
-//! environment variable is the same as not having isolation at all: the one
-//! time it is forgotten is the time a `cargo run` unlinks the production
-//! socket and takes a day's worth of panes with it.
+//! Every phux process (daemon, CLI verb, MCP adapter) agrees on *which* phux
+//! it is talking to by resolving a **profile** here. The profile scopes the
+//! socket directory and the state directory, so a development build never
+//! adopts or corrupts the production build's socket and logs. Resolution is
+//! automatic: isolation that depends on remembering an environment variable
+//! fails the one time it is forgotten.
 
 use std::path::{Path, PathBuf};
 

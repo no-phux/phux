@@ -3006,6 +3006,7 @@ dependencies = [
 name = "phux-terminal"
 version = "0.175.1"
 dependencies = [
+ "anyhow",
  "base64 0.23.1",
  "bytes",
  "futures-util",
@@ -3025,7 +3026,6 @@ dependencies = [
  "phux-terminal-api",
  "phux-vt",
  "portable-pty",
- "portable-pty-adopt",
  "rustix",
  "serde_json",
  "sha2 0.11.1",
@@ -3232,15 +3232,6 @@ dependencies = [
  "shell-words",
  "winapi",
  "winreg",
-]
-
-[[package]]
-name = "portable-pty-adopt"
-version = "0.175.1"
-dependencies = [
- "anyhow",
- "libc",
- "portable-pty",
 ]
 
 [[package]]

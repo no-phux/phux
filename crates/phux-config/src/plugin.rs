@@ -64,7 +64,7 @@ pub struct PluginManifest {
     /// Profiles declared by the plugin (`[[profiles]]`; the older
     /// `[[workspaces]]` key is read as an alias for one release).
     pub profiles: Vec<PluginManifestProfile>,
-    /// Status-bar widgets contributed by the plugin (phux-r82.6).
+    /// Status-bar widgets contributed by the plugin.
     pub widgets: Vec<PluginManifestWidget>,
     /// Sidebar sections contributed by the plugin (`[[sidebar]]`).
     pub sidebar: Vec<PluginManifestSidebar>,

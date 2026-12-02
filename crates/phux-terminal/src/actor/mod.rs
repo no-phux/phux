@@ -58,6 +58,7 @@ mod process;
 mod process_facet;
 mod program_resume;
 pub mod program_status;
+mod pty_adopt;
 #[cfg(any(test, feature = "test-support"))]
 mod pty_fixture;
 mod publication;

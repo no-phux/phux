@@ -28,7 +28,7 @@ fn signal_number(name: &str) -> Option<i32> {
     })
 }
 
-/// `portable-pty-adopt` renders a signal death as `"signal N"`.
+/// `pty_adopt` renders a signal death as `"signal N"`.
 fn adopted_signal_number(name: &str) -> Option<i32> {
     name.strip_prefix("signal ")?.parse().ok()
 }

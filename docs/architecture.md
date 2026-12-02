@@ -92,7 +92,6 @@ Only `phux-protocol` is published. Cargo manifests define the edges.
 | `phux-git` | the user's `git`/`gh` behind the server's checkout methods |
 | `phux-agent-rules` | agent detection manifests |
 | `phux-crash` | fatal-signal handler that restores the terminal |
-| `portable-pty-adopt` | rebuild PTY handles from fds inherited across `execve` |
 | `phux-dial` | outbound QUIC and WebSocket dialing, TLS pinning, and the binding to [quictun](https://github.com/no-phux/quictun), the blind QUIC relay, a pinned git dependency |
 | `phux-work` | SQLite work store with a single-writer keeper, and missions |
 | `phux-record` | asciicast codec, VT replay, GIF/APNG export |

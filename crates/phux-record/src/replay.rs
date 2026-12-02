@@ -379,8 +379,8 @@ mod tests {
         }
     }
 
-    /// phux-u8zm / phux-5pyx: after a resize the pooled trio must walk the new
-    /// grid, including cells past the old width, and keep earlier content.
+    /// After a resize the pooled trio must walk the new grid, including
+    /// cells past the old width, and keep earlier content.
     #[test]
     fn resize_rebuilds_the_pool_and_preserves_content() {
         let mut replayer = Replayer::new(4, 2).expect("replayer");

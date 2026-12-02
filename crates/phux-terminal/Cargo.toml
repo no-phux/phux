@@ -54,7 +54,8 @@ memchr.workspace = true
 phux-perf.workspace = true
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 portable-pty.workspace = true
-portable-pty-adopt.workspace = true
+# `MasterPty` methods return `anyhow::Error`; `pty_adopt` implements the trait.
+anyhow = "1"
 rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
 tempfile.workspace = true
 libghostty-vt.workspace = true

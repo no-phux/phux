@@ -172,9 +172,9 @@ impl std::io::Write for BoundedSnapshotBytes {
 /// the pool for a rebuild (`note_foreign_walk`).
 #[derive(Debug)]
 pub struct SnapshotSynthesizer<'alloc> {
-    /// Pooled render state + row/cell iterators, rebuilt on a geometry
-    /// change (`phux-5pyx`; the rebuild now lives in [`RenderPool::begin`])
-    /// or a [`Self::pool_generation`] bump.
+    /// Pooled render state + row/cell iterators, rebuilt by
+    /// [`RenderPool::begin`] on a geometry change or a
+    /// [`Self::pool_generation`] bump.
     pool: RenderPool<'alloc>,
     /// Generation handed to [`RenderPool::begin`]; bumped to force a rebuild
     /// after a foreign render state consumed the terminal's dirty bits.

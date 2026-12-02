@@ -162,9 +162,9 @@ pub(crate) fn adopt_pty(
     // SAFETY: `master_fd` is the inherited PTY master (FD_CLOEXEC cleared
     // before the exec), owned solely by this process now.
     let master: Box<dyn MasterPty + Send> =
-        Box::new(unsafe { portable_pty_adopt::AdoptedMaster::from_raw_fd(master_fd) });
+        Box::new(unsafe { super::pty_adopt::AdoptedMaster::from_raw_fd(master_fd) });
     let child: Box<dyn Child + Send + Sync> =
-        Box::new(portable_pty_adopt::AdoptedChild::new(child_pid));
+        Box::new(super::pty_adopt::AdoptedChild::new(child_pid));
     start_pty_bridge(master, child, drain_budget)
 }
 

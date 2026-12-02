@@ -80,7 +80,6 @@ export function violations({ full, lean, mcp, server, terminalApi, config }: Gra
       "libghostty-vt",
       "libghostty-vt-sys",
       "portable-pty",
-      "portable-pty-adopt",
     ]) {
       expect.that(!graph.has(dependency), `${name}: production graph reaches ${dependency}`);
     }
