@@ -134,24 +134,18 @@ fn closing_the_request_also_keeps_the_retirement_target_out_of_terminal_input() 
     }
 }
 
-#[test]
-fn secondary_mouse_reporting_releases_retired_focus_and_restores_terminal_typing() {
-    use phux_protocol::input::key::{KeyAction, PhysicalKey};
-    use phux_protocol::input::mouse::{MouseAction, MouseButton};
-    use phux_protocol::wire::frame::{Command, FrameKind};
+/// The current question's draft is empty, with nothing pending or failed.
+fn assert_current_untouched(d: &Desk, current: &Owner) {
+    assert_eq!(d.inbox.questions.draft(current).unwrap().text("text"), "");
+    assert!(d.inbox.questions.pending.is_empty());
+    assert!(!d.inbox.questions.error.contains_key(current));
+}
 
-    let (client, mut rt) = scene(true);
-    let old = owner(&rt.state).clone();
-    let terminal = old.terminal().clone();
-    client
-        .feed(phux_wire_fixtures::output(
-            &terminal,
-            1,
-            b"\x1b[?1000h\x1b[?1006h",
-        ))
-        .expect("enable real terminal mouse reporting");
+/// Queue IME text and Return in the old question's field, then replace
+/// its owner: the queue retires with it. Returns the new owner.
+fn retire_queued_input(client: &Client, rt: &mut Runtime<Desk>, old: &Owner) -> Owner {
     assert!(rt.accessibility_action(&old.field_key("text"), rune::accesskit::Action::Focus, None));
-    settle_animations(&mut rt);
+    settle_animations(rt);
     let _ = client.take_outbound();
     rt.ime(rune::Ime::Commit("retired batch text".into()));
     rt.key(crate::keys::plain(rune::Key::Enter));
@@ -160,32 +154,28 @@ fn secondary_mouse_reporting_releases_retired_focus_and_restores_terminal_typing
         tx.instant();
     });
     let current = owner(&rt.state).clone();
-    settle_animations(&mut rt);
+    settle_animations(rt);
     let rest = target(&rt.state, true);
     rt.update(|d, tx| {
         assert_eq!(tx.focused(), Some(rest.as_str()));
         assert!(!d.runtime_ime(&rune::Ime::Commit("still retired".into()), tx));
     });
-    assert_eq!(
-        rt.state
-            .inbox
-            .questions
-            .draft(&current)
-            .unwrap()
-            .text("text"),
-        ""
-    );
-    assert!(rt.state.inbox.questions.pending.is_empty());
-    assert!(!rt.state.inbox.questions.error.contains_key(&current));
-    assert_no_input(&client);
+    assert_current_untouched(&rt.state, &current);
+    assert_no_input(client);
+    current
+}
 
+/// A secondary click on the grid goes to the program tracking the mouse.
+fn assert_secondary_click_reported(client: &Client, rt: &mut Runtime<Desk>, terminal: &ResourceId) {
+    use phux_protocol::input::mouse::{MouseAction, MouseButton};
+    use phux_protocol::wire::frame::{Command, FrameKind};
     // The grid's left edge is outside the inline card at its right corner.
-    let [left, top] = rt.state.connection.origins[&terminal];
+    let [left, top] = rt.state.connection.origins[terminal];
     let metrics = rt.state.metrics();
     let (x, y) = (left + metrics.cell_w * 1.5, top + metrics.cell_h * 1.5);
     rt.secondary_down(x, y);
     rt.secondary_up(x, y);
-    settle_animations(&mut rt);
+    settle_animations(rt);
     assert!(
         rt.state.pointer.menu.is_none(),
         "the tracking program owns this secondary click"
@@ -215,9 +205,18 @@ fn secondary_mouse_reporting_releases_retired_focus_and_restores_terminal_typing
             (terminal.clone(), MouseAction::Release, MouseButton::Right),
         ]
     );
+}
 
+/// Keys and IME text after the click type into the terminal again.
+fn assert_typing_reaches_the_terminal(
+    client: &Client,
+    rt: &mut Runtime<Desk>,
+    terminal: &ResourceId,
+) {
+    use phux_protocol::input::key::{KeyAction, PhysicalKey};
+    use phux_protocol::wire::frame::{Command, FrameKind};
     rt.key(crate::keys::plain(rune::Key::Down));
-    settle_animations(&mut rt);
+    settle_animations(rt);
     // Same actual AppSpec IME fallback checked above, now with restored
     // terminal ownership. The public test Runtime has no app-IME hook setter.
     rt.update(|d, tx| {
@@ -240,7 +239,7 @@ fn secondary_mouse_reporting_releases_retired_focus_and_restores_terminal_typing
     assert_eq!(keys.len(), 2);
     assert_eq!(
         (&keys[0].0, keys[0].1.action, keys[0].1.key),
-        (&terminal, KeyAction::Press, PhysicalKey::ArrowDown)
+        (terminal, KeyAction::Press, PhysicalKey::ArrowDown)
     );
     assert_eq!(
         (
@@ -249,17 +248,24 @@ fn secondary_mouse_reporting_releases_retired_focus_and_restores_terminal_typing
             keys[1].1.key,
             keys[1].1.text.as_deref()
         ),
-        (&terminal, KeyAction::Press, PhysicalKey::Z, Some("z"))
+        (terminal, KeyAction::Press, PhysicalKey::Z, Some("z"))
     );
-    assert_eq!(
-        rt.state
-            .inbox
-            .questions
-            .draft(&current)
-            .unwrap()
-            .text("text"),
-        ""
-    );
-    assert!(rt.state.inbox.questions.pending.is_empty());
-    assert!(!rt.state.inbox.questions.error.contains_key(&current));
+}
+
+#[test]
+fn secondary_mouse_reporting_releases_retired_focus_and_restores_terminal_typing() {
+    let (client, mut rt) = scene(true);
+    let old = owner(&rt.state).clone();
+    let terminal = old.terminal().clone();
+    client
+        .feed(phux_wire_fixtures::output(
+            &terminal,
+            1,
+            b"\x1b[?1000h\x1b[?1006h",
+        ))
+        .expect("enable real terminal mouse reporting");
+    let current = retire_queued_input(&client, &mut rt, &old);
+    assert_secondary_click_reported(&client, &mut rt, &terminal);
+    assert_typing_reaches_the_terminal(&client, &mut rt, &terminal);
+    assert_current_untouched(&rt.state, &current);
 }

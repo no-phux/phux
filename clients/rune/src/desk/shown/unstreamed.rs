@@ -12,8 +12,45 @@ use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, Wind
 use crate::desk::Desk;
 use crate::wire_fixture::{answer, outbound as sent};
 
-#[test]
-fn showing_a_terminal_nothing_streams_asks_for_it() {
+fn step(rt: &mut rune::Runtime<Desk>) {
+    rt.update(|desk, tx| {
+        desk.poll(1.0, tx);
+    });
+    rt.frame(1.0 / 60.0);
+}
+
+/// The selected session's inventory, listing `terminals`.
+fn inventory_of(terminals: &[&ResourceId]) -> SessionSnapshot {
+    let (session, window) = (SessionId::new(1), WindowId::new(1));
+    let one = ResourceId::local(1);
+    let shell = WindowInfo::new(window, session, "shell").with_active_resource(Some(one.clone()));
+    SessionSnapshot::new(session, window, one)
+        .with_sessions(vec![SessionInfo::new(session, "work")])
+        .with_windows(vec![shell])
+        .with_resources(
+            terminals
+                .iter()
+                .map(|id| ResourceInfo::new((*id).clone(), window, 80, 24))
+                .collect(),
+        )
+}
+
+/// The stream requests sent since the last look.
+fn attaches(client: &phux_client_runtime::Client) -> Vec<(ResourceId, u32)> {
+    sent(client)
+        .into_iter()
+        .filter_map(|frame| match frame {
+            FrameKind::Command {
+                command: Command::AttachResource { terminal_id, .. },
+                request_id,
+            } => Some((terminal_id, request_id)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A window connected to a server that lists terminal 1, then 1 and 2.
+fn listed_but_unstreamed() -> (Arc<phux_client_runtime::Client>, rune::Runtime<Desk>) {
     let client = Arc::new(Runtime::embedded(ControlOptions {
         session_recovery: SessionRecovery::CallerValidated,
         ..ControlOptions::default()
@@ -21,13 +58,6 @@ fn showing_a_terminal_nothing_streams_asks_for_it() {
     let mut desk = crate::test_support::window();
     desk.connection.client = Some(Arc::clone(&client));
     let mut rt = crate::test_support::app(desk, (1100.0, 720.0), 2.0);
-    let step = |rt: &mut rune::Runtime<Desk>| {
-        rt.update(|desk, tx| {
-            desk.poll(1.0, tx);
-        });
-        rt.frame(1.0 / 60.0);
-    };
-
     client.with_control(ControlPlane::connection_opened);
     let _ = client.take_outbound();
     client
@@ -40,21 +70,7 @@ fn showing_a_terminal_nothing_streams_asks_for_it() {
         } => Some(*request_id),
         _ => None,
     });
-    let (session, window) = (SessionId::new(1), WindowId::new(1));
     let (one, two) = (ResourceId::local(1), ResourceId::local(2));
-    let inventory_of = |terminals: &[&ResourceId]| {
-        let shell =
-            WindowInfo::new(window, session, "shell").with_active_resource(Some(one.clone()));
-        SessionSnapshot::new(session, window, one.clone())
-            .with_sessions(vec![SessionInfo::new(session, "work")])
-            .with_windows(vec![shell])
-            .with_resources(
-                terminals
-                    .iter()
-                    .map(|id| ResourceInfo::new((*id).clone(), window, 80, 24))
-                    .collect(),
-            )
-    };
     answer(
         &client,
         inventory.expect("an inventory"),
@@ -69,18 +85,13 @@ fn showing_a_terminal_nothing_streams_asks_for_it() {
         CommandValue::State(inventory_of(&[&one, &two])),
     );
     step(&mut rt);
-    let attaches = |client: &phux_client_runtime::Client| -> Vec<(ResourceId, u32)> {
-        sent(client)
-            .into_iter()
-            .filter_map(|frame| match frame {
-                FrameKind::Command {
-                    command: Command::AttachResource { terminal_id, .. },
-                    request_id,
-                } => Some((terminal_id, request_id)),
-                _ => None,
-            })
-            .collect()
-    };
+    (client, rt)
+}
+
+#[test]
+fn showing_a_terminal_nothing_streams_asks_for_it() {
+    let (client, mut rt) = listed_but_unstreamed();
+    let two = ResourceId::local(2);
     assert!(
         attaches(&client).iter().all(|(id, _)| id != &two),
         "listed, never streamed"

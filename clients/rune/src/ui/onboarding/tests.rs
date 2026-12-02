@@ -64,31 +64,54 @@ fn snap(rt: &mut Runtime<Desk>, name: &str) {
     crate::test_support::snap::png("onboarding", name, (w, h), &pixels);
 }
 
+fn has_all(rt: &Runtime<Desk>, keys: &[&str]) {
+    for key in keys {
+        assert!(has(rt, key), "{key}");
+    }
+}
+
 /// Every step renders its parts.
 #[test]
 fn onboarding_steps_visual_review_frames() {
+    welcome_frame();
+    look_frame();
+    agents_frames();
+    migrate_frames();
+    done_frames();
+    done_pair_frames();
+    if KEEP_ALIVE {
+        keep_alive_switch();
+    }
+}
+
+fn welcome_frame() {
     let mut rt = window(Step::Welcome);
     assert!(has(&rt, "onboarding-continue") && has(&rt, "onboarding-skip"));
     assert!(rt.state.fox_image().is_some(), "the brand fox, not a glyph");
     assert!(!has(&rt, "onboarding-back"), "nothing to go back to");
     snap(&mut rt, "1-welcome");
+}
 
+fn look_frame() {
     let mut rt = window(Step::Look);
-    for key in [
-        "look-auto",
-        "look-light",
-        "look-dark",
-        "look-sidebar",
-        "look-theme-phux",
-    ] {
-        assert!(has(&rt, key), "{key}");
-    }
+    has_all(
+        &rt,
+        &[
+            "look-auto",
+            "look-light",
+            "look-dark",
+            "look-sidebar",
+            "look-theme-phux",
+        ],
+    );
     assert!(
         !has(&rt, "look-theme-catppuccin-latte"),
         "dark themes only on Dark"
     );
     snap(&mut rt, "2-look");
+}
 
+fn agents_frames() {
     let mut rt = window(Step::Agents);
     assert!(has(&rt, "onboarding-skill") && has(&rt, "onboarding-install"));
     assert!(has(&rt, "onboarding-shims") && has(&rt, "onboarding-shim"));
@@ -99,28 +122,35 @@ fn onboarding_steps_visual_review_frames() {
     );
     snap(&mut rt, "3-agents");
     if PERMISSIONS {
-        // One frame per runtime: a snapshot takes the glyph atlas's uploads.
-        let mut rt = window(Step::Agents);
-        assert!(rt.accessibility_action("onboarding-grant", Action::Click, None));
-        settle(&mut rt);
-        assert!(!has(&rt, "grant-full_disk_access"), "granted shows Granted");
-        assert!(has(&rt, "grant-screen_recording") && has(&rt, "grant-accessibility"));
-        assert!(has(&rt, "grant-drag"), "the server's app to drag in");
-        let badge = rt.state.badge_image().expect("the app badge").clone();
-        assert!(badge.wait().is_ok(), "the pinned app icon decodes");
-        settle(&mut rt);
-        snap(&mut rt, "3b-grant-sheet");
+        grant_sheet_frame();
     }
+}
 
+fn grant_sheet_frame() {
+    // One frame per runtime: a snapshot takes the glyph atlas's uploads.
+    let mut rt = window(Step::Agents);
+    assert!(rt.accessibility_action("onboarding-grant", Action::Click, None));
+    settle(&mut rt);
+    assert!(!has(&rt, "grant-full_disk_access"), "granted shows Granted");
+    assert!(has(&rt, "grant-screen_recording") && has(&rt, "grant-accessibility"));
+    assert!(has(&rt, "grant-drag"), "the server's app to drag in");
+    let badge = rt.state.badge_image().expect("the app badge").clone();
+    assert!(badge.wait().is_ok(), "the pinned app icon decodes");
+    settle(&mut rt);
+    snap(&mut rt, "3b-grant-sheet");
+}
+
+fn migrate_frames() {
     let mut rt = window(Step::Migrate);
-    for key in [
-        "migrate-claude",
-        "migrate-codex",
-        "migrate-skip",
-        "migrate-copy",
-    ] {
-        assert!(has(&rt, key), "{key}");
-    }
+    has_all(
+        &rt,
+        &[
+            "migrate-claude",
+            "migrate-codex",
+            "migrate-skip",
+            "migrate-copy",
+        ],
+    );
     assert!(
         !has(&rt, "migrate-opencode"),
         "only agents that are installed"
@@ -133,17 +163,20 @@ fn onboarding_steps_visual_review_frames() {
     assert!(has(&rt, "terminal"), "the agent's pane beside the step");
     assert_eq!(rt.state.modal(), None, "typing reaches the agent");
     snap(&mut rt, "4b-migrating");
+}
 
+fn done_frames() {
     let mut rt = window(Step::Done);
-    for key in [
-        "done-key-0",
-        "done-key-1",
-        "done-key-2",
-        "onboarding-start",
-        "pair-show",
-    ] {
-        assert!(has(&rt, key), "{key}");
-    }
+    has_all(
+        &rt,
+        &[
+            "done-key-0",
+            "done-key-1",
+            "done-key-2",
+            "onboarding-start",
+            "pair-show",
+        ],
+    );
     assert_eq!(has(&rt, "onboarding-keep-alive"), KEEP_ALIVE, "Linux only");
     assert!(has(&rt, "done-agent-claude") && has(&rt, "done-agent-codex"));
     assert!(!has(&rt, "done-agent-opencode") && !has(&rt, "done-tour"));
@@ -156,6 +189,9 @@ fn onboarding_steps_visual_review_frames() {
     assert!(rt.accessibility_action("done-tour", Action::Click, None));
     settle(&mut rt);
     assert!(!rt.state.onboarding.open && rt.state.palette_open);
+}
+
+fn done_pair_frames() {
     // A fresh window: a second snap's renderer misses glyphs the first uploaded.
     let mut rt = window(Step::Done);
     rt.update(|d, _| d.pairing_fixture());
@@ -181,13 +217,14 @@ fn onboarding_steps_visual_review_frames() {
     settle(&mut rt);
     assert!(has(&rt, "pair-tailscale") && !has(&rt, "pair-allow"));
     snap(&mut rt, "5-done-pair-no-tailnet");
-    if KEEP_ALIVE {
-        let mut rt = window(Step::Done);
-        assert!(rt.state.onboarding.keep_alive, "on by default");
-        assert!(rt.accessibility_action("onboarding-keep-alive", Action::Click, None));
-        settle(&mut rt);
-        assert!(!rt.state.onboarding.keep_alive, "the switch turns it off");
-    }
+}
+
+fn keep_alive_switch() {
+    let mut rt = window(Step::Done);
+    assert!(rt.state.onboarding.keep_alive, "on by default");
+    assert!(rt.accessibility_action("onboarding-keep-alive", Action::Click, None));
+    settle(&mut rt);
+    assert!(!rt.state.onboarding.keep_alive, "the switch turns it off");
 }
 
 #[test]

@@ -360,45 +360,51 @@ fn an_absence_is_measured_on_the_wall_clock_from_its_first_edge() {
     );
 }
 
-#[test]
-fn mobile_and_native_planners_agree_before_phone_enrollment_policy() {
-    use phux_client_runtime::dial::{CertTrust, QuicDial, WsTarget};
-    let leaf = "ab".repeat(32);
-    let ca = format!("sha256:{}", "cd".repeat(32));
-    let token = "ef".repeat(32);
-    for (endpoint, pin, authority, route, bearer, allowed) in [
+/// A planner case: endpoint, leaf pin, CA, route, token, and whether both
+/// planners allow it.
+type PlanCase<'a> = (
+    &'a str,
+    Option<&'a str>,
+    Option<&'a str>,
+    Option<&'a str>,
+    Option<&'a str>,
+    bool,
+);
+
+fn plan_cases<'a>(leaf: &'a str, ca: &'a str, token: &'a str) -> [PlanCase<'a>; 13] {
+    [
         (
             "quic://192.0.2.1:8788",
             None,
             None,
             None,
-            Some(token.as_str()),
+            Some(token),
             false,
         ),
         ("quic://127.0.0.1:8788", None, None, None, None, true),
         ("quic://[::1]:8788", None, None, None, None, true),
         (
             "quic://192.0.2.1:8788",
-            Some(leaf.as_str()),
+            Some(leaf),
             None,
             None,
-            Some(token.as_str()),
+            Some(token),
             true,
         ),
         (
             "quic://192.0.2.1:8788",
-            Some(leaf.as_str()),
-            Some(ca.as_str()),
+            Some(leaf),
+            Some(ca),
             Some("route"),
-            Some(token.as_str()),
+            Some(token),
             true,
         ),
         (
             "quic://192.0.2.1:8788",
-            Some(leaf.as_str()),
+            Some(leaf),
             None,
             Some("route"),
-            Some(token.as_str()),
+            Some(token),
             false,
         ),
         (
@@ -411,78 +417,77 @@ fn mobile_and_native_planners_agree_before_phone_enrollment_policy() {
         ),
         (
             "wss://192.0.2.1:8787",
-            Some(leaf.as_str()),
+            Some(leaf),
             None,
             None,
-            Some(token.as_str()),
+            Some(token),
             true,
         ),
-        (
-            "wss://192.0.2.1:8787",
-            None,
-            None,
-            None,
-            Some(token.as_str()),
-            false,
-        ),
-        (
-            "wss://192.0.2.1:8787",
-            Some(leaf.as_str()),
-            None,
-            None,
-            None,
-            false,
-        ),
+        ("wss://192.0.2.1:8787", None, None, None, Some(token), false),
+        ("wss://192.0.2.1:8787", Some(leaf), None, None, None, false),
         (
             "ws://192.0.2.1:8787",
-            Some(leaf.as_str()),
+            Some(leaf),
             None,
             None,
-            Some(token.as_str()),
+            Some(token),
             false,
         ),
         ("ws://127.0.0.1:8787", None, None, None, None, true),
         (
             "wss://192.0.2.1:8787",
-            Some(leaf.as_str()),
-            Some(ca.as_str()),
+            Some(leaf),
+            Some(ca),
             Some("route"),
-            Some(token.as_str()),
+            Some(token),
             false,
         ),
-    ] {
-        let mut configuration = config(endpoint);
-        configuration.certificate_pin = pin.map(str::to_owned);
-        configuration.authority_ca = authority.map(str::to_owned);
-        configuration.tls_server_name = route.map(str::to_owned);
-        configuration.token = bearer.map(str::to_owned);
-        let mobile = configuration.target();
-        let native = endpoint.strip_prefix("quic://").map_or_else(
-            || {
-                WsTarget::parse(endpoint)
-                    .expect("WebSocket fixture")
-                    .credentials(
-                        CertTrust::from_route_pins(pin, authority, route),
-                        bearer.map(str::to_owned),
-                        route,
-                    )
-                    .map(|_| ())
-            },
-            |addr| {
-                QuicDial::plan(
-                    addr.parse().expect("numeric fixture"),
-                    "localhost".into(),
-                    bearer,
-                    pin,
-                    authority,
+    ]
+}
+
+fn assert_planners_agree((endpoint, pin, authority, route, bearer, allowed): PlanCase<'_>) {
+    use phux_client_runtime::dial::{CertTrust, QuicDial, WsTarget};
+    let mut configuration = config(endpoint);
+    configuration.certificate_pin = pin.map(str::to_owned);
+    configuration.authority_ca = authority.map(str::to_owned);
+    configuration.tls_server_name = route.map(str::to_owned);
+    configuration.token = bearer.map(str::to_owned);
+    let mobile = configuration.target();
+    let native = endpoint.strip_prefix("quic://").map_or_else(
+        || {
+            WsTarget::parse(endpoint)
+                .expect("WebSocket fixture")
+                .credentials(
+                    CertTrust::from_route_pins(pin, authority, route),
+                    bearer.map(str::to_owned),
                     route,
-                    Some(TlsClientIdentity::None),
                 )
                 .map(|_| ())
-            },
-        );
-        assert_eq!(mobile.is_ok(), allowed, "mobile {endpoint}: {mobile:?}");
-        assert_eq!(native.is_ok(), allowed, "native {endpoint}: {native:?}");
+        },
+        |addr| {
+            QuicDial::plan(
+                addr.parse().expect("numeric fixture"),
+                "localhost".into(),
+                bearer,
+                pin,
+                authority,
+                route,
+                Some(TlsClientIdentity::None),
+            )
+            .map(|_| ())
+        },
+    );
+    assert_eq!(mobile.is_ok(), allowed, "mobile {endpoint}: {mobile:?}");
+    assert_eq!(native.is_ok(), allowed, "native {endpoint}: {native:?}");
+}
+
+#[test]
+fn mobile_and_native_planners_agree_before_phone_enrollment_policy() {
+    let leaf = "ab".repeat(32);
+    let ca = format!("sha256:{}", "cd".repeat(32));
+    let token = "ef".repeat(32);
+    for case in plan_cases(&leaf, &ca, &token) {
+        assert_planners_agree(case);
     }
 }
 

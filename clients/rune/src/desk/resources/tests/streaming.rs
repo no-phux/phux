@@ -146,22 +146,18 @@ fn marker(pixels: &[u8]) -> [u8; 4] {
     color
 }
 
-#[test]
-fn sustained_unique_png_wire_bursts_render_first_and_subsequent_complete_frames() {
-    let base = png(0);
-    let (client, mut rt, wake, completed) = live();
-    publish(&client, 1, ResourceKind::PixelSurface, &stamped(&base, 0));
-    step(&mut rt);
-    let first = rt.state.connection.resources.entries[&id(1)]
-        .surface
-        .flight
-        .as_ref()
-        .unwrap()
-        .image
-        .id();
+/// A producer thread publishing 64 unique PNGs a batch, each batch a new
+/// colour; it sends each batch's last seq and waits for a go-ahead.
+fn spawn_producer(
+    client: &Arc<Client>,
+) -> (
+    std::thread::JoinHandle<()>,
+    mpsc::Receiver<u64>,
+    mpsc::SyncSender<()>,
+) {
     let (batch_tx, batch_rx) = mpsc::sync_channel(1);
     let (next_tx, next_rx) = mpsc::sync_channel(1);
-    let producer_client = Arc::clone(&client);
+    let producer_client = Arc::clone(client);
     let producer = std::thread::spawn(move || {
         for batch in 1..=512 {
             // Far apart in colour: the render pipeline rounds markers one
@@ -177,34 +173,62 @@ fn sustained_unique_png_wire_bursts_render_first_and_subsequent_complete_frames(
             }
         }
     });
+    (producer, batch_rx, next_tx)
+}
+
+/// What the bursts drew: each distinct image, its GPU marker colour, and
+/// the last seq published.
+#[derive(Default)]
+struct Drawn {
+    images: Vec<rune::ImageId>,
+    markers: Vec<[u8; 4]>,
+    published: u64,
+}
+
+/// Paint `image` and check the producer's marker really reached the GPU.
+fn draw(
+    rt: &mut Runtime<Desk>,
+    renderer: &mut rune::render::Renderer,
+    drawn: &mut Drawn,
+    image: rune::ImageId,
+) {
+    let pixels = render(rt, crate::test_support::gpu(), renderer);
+    drawn.markers.push(marker(&pixels));
+    for channel in [0, 2] {
+        assert!(
+            pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .filter(|p| p[channel] > 220 && p[1] < 40)
+                .count()
+                > 1000
+        );
+    }
+    drawn.images.push(image);
+}
+
+/// Step through the bursts, drawing every new complete image, until three.
+fn draw_bursts(
+    rt: &mut Runtime<Desk>,
+    wake: &mpsc::Receiver<()>,
+    completed: &AtomicUsize,
+    batch_rx: &mpsc::Receiver<u64>,
+    next_tx: &mpsc::SyncSender<()>,
+) -> Drawn {
     let gpu = crate::test_support::gpu();
     let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
-    let mut rendered = Vec::new();
-    let mut markers = Vec::new();
-    let mut published = 0;
+    let mut drawn = Drawn::default();
     for _ in 0..512 {
-        published = batch_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        drawn.published = batch_rx.recv_timeout(Duration::from_secs(10)).unwrap();
         // Continue publishing before and during rendering; there is no
         // stop-the-producer / wait-for-the-last-static-frame acceptance step.
-        step(&mut rt);
+        step(rt);
         next_tx.send(()).unwrap();
-        if let Some(image) = ready(&rt)
-            && rendered.last() != Some(&image)
+        if let Some(image) = ready(rt)
+            && drawn.images.last() != Some(&image)
         {
-            let pixels = render(&mut rt, gpu, &mut renderer);
-            markers.push(marker(&pixels));
-            for channel in [0, 2] {
-                assert!(
-                    pixels
-                        .as_chunks::<4>()
-                        .0
-                        .iter()
-                        .filter(|p| p[channel] > 220 && p[1] < 40)
-                        .count()
-                        > 1000
-                );
-            }
-            rendered.push(image);
+            draw(rt, &mut renderer, &mut drawn, image);
         }
         let d = &rt.state.connection.resources.entries[&id(1)];
         assert!(
@@ -212,28 +236,67 @@ fn sustained_unique_png_wire_bursts_render_first_and_subsequent_complete_frames(
             "at most one queued/running decode"
         );
         assert!(
-            d.surface.started < usize::try_from(published).unwrap(),
+            d.surface.started < usize::try_from(drawn.published).unwrap(),
             "bursts coalesce rather than queue every PNG"
         );
-        if rendered.len() >= 3 {
+        if drawn.images.len() >= 3 {
             break;
         }
         // Observe the worker through its actual completion signal, while the
         // bounded producer is still publishing the next burst.
-        if ready(&rt).is_none() {
+        if ready(rt).is_none() {
             wake.recv_timeout(Duration::from_secs(10)).unwrap();
         }
     }
+    drawn
+}
+
+/// Drain to the latest cut, then verify the cache really ran only the
+/// bounded set of submitted decoder jobs.
+fn assert_drained(rt: &mut Runtime<Desk>, wake: &mpsc::Receiver<()>, completed: &AtomicUsize) {
+    step(rt);
+    while rt.state.connection.resources.entries[&id(1)]
+        .surface
+        .flight
+        .is_some()
+    {
+        finish(rt, wake);
+    }
+    let surface = &rt.state.connection.resources.entries[&id(1)].surface;
+    assert_eq!(surface.started, completed.load(Ordering::SeqCst));
+    assert!(surface.pending.is_none());
+}
+
+#[test]
+fn sustained_unique_png_wire_bursts_render_first_and_subsequent_complete_frames() {
+    let base = png(0);
+    let (client, mut rt, wake, completed) = live();
+    publish(&client, 1, ResourceKind::PixelSurface, &stamped(&base, 0));
+    step(&mut rt);
+    let first = rt.state.connection.resources.entries[&id(1)]
+        .surface
+        .flight
+        .as_ref()
+        .unwrap()
+        .image
+        .id();
+    let (producer, batch_rx, next_tx) = spawn_producer(&client);
+    let drawn = draw_bursts(&mut rt, &wake, &completed, &batch_rx, &next_tx);
     drop(next_tx);
     drop(batch_rx);
     producer.join().unwrap();
+    let Drawn {
+        images,
+        markers,
+        published,
+    } = drawn;
     assert_eq!(
-        rendered.first(),
+        images.first(),
         Some(&first),
         "the first in-flight image is not abandoned"
     );
     assert!(
-        rendered.len() >= 3,
+        images.len() >= 3,
         "sustained input must render subsequent complete images too"
     );
     assert!(published >= 192);
@@ -241,32 +304,15 @@ fn sustained_unique_png_wire_bursts_render_first_and_subsequent_complete_frames(
         markers.iter().any(|color| *color != markers[0]),
         "GPU pixels, not just image handles, advance with the ongoing producer: {markers:?} published {published}"
     );
-    // Drain to the latest cut after proving live progress, then verify the
-    // cache really ran only the bounded set of submitted decoder jobs.
-    step(&mut rt);
-    while rt.state.connection.resources.entries[&id(1)]
-        .surface
-        .flight
-        .is_some()
-    {
-        finish(&mut rt, &wake);
-    }
-    assert_eq!(
-        rt.state.connection.resources.entries[&id(1)]
-            .surface
-            .started,
-        completed.load(Ordering::SeqCst)
-    );
-    assert!(
-        rt.state.connection.resources.entries[&id(1)]
-            .surface
-            .pending
-            .is_none()
-    );
+    // Drain after proving live progress.
+    assert_drained(&mut rt, &wake, &completed);
+    report(published, images.len(), completed.load(Ordering::SeqCst));
+}
+
+#[expect(clippy::print_stderr, reason = "the acceptance run's evidence line")]
+fn report(published: u64, images: usize, jobs: usize) {
     eprintln!(
-        "live PNG acceptance: {published}+ unique wire updates, {} distinct GPU-rendered images, {} real decoder jobs",
-        rendered.len(),
-        completed.load(Ordering::SeqCst)
+        "live PNG acceptance: {published}+ unique wire updates, {images} distinct GPU-rendered images, {jobs} real decoder jobs"
     );
 }
 

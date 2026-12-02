@@ -39,15 +39,8 @@ fn controlled_fixture() -> (Arc<Client>, Runtime<Desk>) {
     (client, rt)
 }
 
-#[test]
-fn a_controlled_surface_takes_a_click_and_keys_until_refused() {
-    use phux_protocol::wire::frame::{DocumentInput, DocumentKey, ErrorCode};
-    let (client, mut rt) = controlled_fixture();
-    outbound(&client);
-    assert_touch_ownership(&client, &mut rt);
-    let board = rune::clipboard::memory();
-    board.set_text("from this machine");
-    rt.use_clipboard(&board);
+/// Clicks, a drag, two keys, then copy and paste as the platform binds them.
+fn press_type_copy_and_paste(rt: &mut Runtime<Desk>) {
     // 4x2 contain-fit in 400x100 is 200x100 from x = 100.
     rt.update(|d, _| {
         d.document_press(&id(1), [250.0, 75.0, 400.0, 100.0]);
@@ -62,14 +55,18 @@ fn a_controlled_surface_takes_a_click_and_keys_until_refused() {
     ] {
         rt.key(KeyEvent { key, mods });
     }
-    step(&mut rt);
+    step(rt);
     // Copy and paste as the platform binds them (Cmd+C/V, Ctrl+Shift+C/V).
     rt.update(|d, tx| {
         d.shortcut(crate::keys::Shortcut::Copy, tx);
         d.shortcut(crate::keys::Shortcut::Paste, tx);
     });
-    step(&mut rt);
-    let sent: Vec<_> = outbound(&client)
+    step(rt);
+}
+
+/// The document input requests sent since the last look.
+fn sent_document_input(client: &Client) -> Vec<(u32, phux_protocol::wire::frame::DocumentInput)> {
+    outbound(client)
         .into_iter()
         .filter_map(|frame| match frame {
             FrameKind::Command {
@@ -78,7 +75,56 @@ fn a_controlled_surface_takes_a_click_and_keys_until_refused() {
             } => Some((request_id, intent)),
             _ => None,
         })
-        .collect();
+        .collect()
+}
+
+/// The producer refuses everything but the copy; the pane goes view only
+/// and sends nothing more.
+fn refuse_until_view_only(
+    client: &Client,
+    rt: &mut Runtime<Desk>,
+    sent: Vec<(u32, phux_protocol::wire::frame::DocumentInput)>,
+    copy: u32,
+) {
+    use phux_protocol::wire::frame::ErrorCode;
+    for (request_id, _) in sent.into_iter().filter(|(id, _)| *id != copy) {
+        crate::wire_fixture::refuse(
+            client,
+            request_id,
+            ErrorCode::NotProducer,
+            "the surface's producer is not connected",
+        );
+    }
+    step(rt);
+    let notice = rt.state.notice.as_ref().expect("the refusal is said");
+    assert!(notice.text.contains("producer is not connected"));
+    assert_eq!(rt.state.document_input_frame(&id(1)), None, "view only now");
+    rt.key(crate::keys::plain(Key::Text("x".into())));
+    step(rt);
+    let sent = outbound(client);
+    assert!(
+        !sent.iter().any(|frame| matches!(
+            frame,
+            FrameKind::Command {
+                command: Command::SendDocumentInput { .. },
+                ..
+            }
+        )),
+        "a view-only pane sends nothing"
+    );
+}
+
+#[test]
+fn a_controlled_surface_takes_a_click_and_keys_until_refused() {
+    use phux_protocol::wire::frame::{DocumentInput, DocumentKey, ErrorCode};
+    let (client, mut rt) = controlled_fixture();
+    outbound(&client);
+    assert_touch_ownership(&client, &mut rt);
+    let board = rune::clipboard::memory();
+    board.set_text("from this machine");
+    rt.use_clipboard(&board);
+    press_type_copy_and_paste(&mut rt);
+    let sent = sent_document_input(&client);
     let intents: Vec<_> = sent.iter().map(|(_, intent)| intent.clone()).collect();
     assert_eq!(
         intents,
@@ -128,31 +174,7 @@ fn a_controlled_surface_takes_a_click_and_keys_until_refused() {
         "{}",
         notice.text
     );
-    for (request_id, _) in sent.into_iter().filter(|(id, _)| *id != copy) {
-        crate::wire_fixture::refuse(
-            &client,
-            request_id,
-            ErrorCode::NotProducer,
-            "the surface's producer is not connected",
-        );
-    }
-    step(&mut rt);
-    let notice = rt.state.notice.as_ref().expect("the refusal is said");
-    assert!(notice.text.contains("producer is not connected"));
-    assert_eq!(rt.state.document_input_frame(&id(1)), None, "view only now");
-    rt.key(crate::keys::plain(Key::Text("x".into())));
-    step(&mut rt);
-    let sent = outbound(&client);
-    assert!(
-        !sent.iter().any(|frame| matches!(
-            frame,
-            FrameKind::Command {
-                command: Command::SendDocumentInput { .. },
-                ..
-            }
-        )),
-        "a view-only pane sends nothing"
-    );
+    refuse_until_view_only(&client, &mut rt, sent, copy);
 }
 
 #[test]
