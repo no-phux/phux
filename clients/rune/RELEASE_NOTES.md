@@ -1,7 +1,9 @@
-**Phux Rune 0.1.77**: 5 changes since 0.1.76.
+**Phux Rune 0.1.78**: 7 changes since 0.1.77.
 
-- Keep screenshot scratch folders apart when made at once
-- Emit ios type and spacing, and count panes, sessions, terminals
-- Take every appearance setting through Settings::over
-- Take the galaxy's state words from the status vocabulary
-- Sidebar reads as projects, sessions and rows at a glance
+- Keep a folded section's chevron under the pointer, and offer rex's new terminal
+- Normalize regional archives before qualification (#3204)
+- Wait for an address before offering machine setup (#3203)
+- Remove the legacy layout-key path and the layout codec
+- Repair iOS platform lint paths
+- Clear strict Linux lint failures
+- Remove the reef, pitch, kitchen, pit lane and hive scenes
