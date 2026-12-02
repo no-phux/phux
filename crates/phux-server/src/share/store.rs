@@ -101,13 +101,19 @@ impl ShareStore {
         Ok(store)
     }
 
-    pub(super) fn set_limits(&mut self, cfg: &phux_config::ShareCfg) {
+    /// Apply the live config. A bad exclude is refused and the defaults
+    /// already on this store stay in place, so `/` or `""` cannot clear them.
+    pub(super) fn set_limits(&mut self, cfg: &phux_config::ShareCfg) -> Result<(), String> {
         self.file_limit = cfg.max_file_bytes.min(MAX_SHARE_FILE);
         self.share_limit = cfg.max_share_bytes;
         self.write_rate = cfg.write_rate_bytes;
         self.write_rate_window = cfg.write_rate_window_secs;
         self.trash_ttl = cfg.trash_ttl_secs;
+        if let Some(message) = phux_protocol::share::path::share_exclude_fault(&cfg.excludes) {
+            return Err(message);
+        }
         self.excludes.clone_from(&cfg.excludes);
+        Ok(())
     }
 
     pub(super) fn set_rail(&mut self, key: &str, window_secs: u64) {

@@ -193,10 +193,54 @@ fn fold_component(name: &str) -> String {
 }
 
 /// Comparison key for a reserved or excluded name: ASCII case folded, HFS+
-/// ignorable code points removed, trailing dots and spaces trimmed.
+/// ignorable code points removed, trailing dots, spaces, and slashes trimmed.
 #[must_use]
 pub fn component_key(name: &str) -> String {
-    fold_component(name).trim_end_matches(['.', ' ']).to_owned()
+    fold_component(name)
+        .trim_end_matches(['.', ' ', '/'])
+        .to_owned()
+}
+
+/// Why `name` cannot be a share exclude, naming the entry and what to write
+/// instead. A trailing slash is a name (`secret/`), not a fault. Parse stays
+/// lenient; the share channel refuses these when it starts.
+#[must_use]
+pub fn exclude_fault(name: &str) -> Option<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return Some(format!(
+            "share exclude {name:?} is empty; remove it. Write one component such as \"secret\""
+        ));
+    }
+    if trimmed.contains('\\') {
+        return Some(format!(
+            "share exclude {trimmed:?} contains a backslash; write one component such as \"secret\", not a Windows path"
+        ));
+    }
+    if trimmed.starts_with("./") {
+        return Some(format!(
+            "share exclude {trimmed:?} starts with ./; drop the dot-slash and write one component such as \"secret\""
+        ));
+    }
+    if trimmed.starts_with('/') {
+        return Some(format!(
+            "share exclude {trimmed:?} starts with /; drop the leading slash and write one component such as \"secret\""
+        ));
+    }
+    if trimmed.trim_end_matches('/').contains('/') {
+        return Some(format!(
+            "share exclude {trimmed:?} contains a slash; excludes are one component, so write \"secret\" rather than a path"
+        ));
+    }
+    None
+}
+
+/// The first exclude entry that would silently fail to match.
+#[must_use]
+pub fn share_exclude_fault(excludes: &[impl AsRef<str>]) -> Option<String> {
+    excludes
+        .iter()
+        .find_map(|name| exclude_fault(name.as_ref()))
 }
 
 /// Names a share lists and does not read or write, unless the config

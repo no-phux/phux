@@ -83,6 +83,9 @@ pub fn handle(
             "share is off: set [share] enabled = true",
         );
     }
+    if let Some(message) = phux_protocol::share::path::share_exclude_fault(&cfg.excludes) {
+        return CommandResult::error(ErrorCode::Unavailable, message);
+    }
     if let Some(answer) = empty_hub(&cfg.entries, &request) {
         return json(&answer);
     }
@@ -98,7 +101,10 @@ pub fn handle(
         }
     };
     store.set_actor(actor);
-    store.set_limits(cfg);
+    if let Err(message) = store.set_limits(cfg) {
+        park(store);
+        return CommandResult::error(ErrorCode::Unavailable, message);
+    }
     let rail = store_rail_key(actor);
     store.set_rail(&rail, cfg.bulk_delete_window_secs);
     store.set_lens(journal::FeedLens::owner());
@@ -126,6 +132,9 @@ async fn watch(
             ErrorCode::Unavailable,
             "share is off: set [share] enabled = true",
         );
+    }
+    if let Some(message) = phux_protocol::share::path::share_exclude_fault(&cfg.excludes) {
+        return CommandResult::error(ErrorCode::Unavailable, message);
     }
     if let Some(answer) = empty_hub(&cfg.entries, &request) {
         return json(&answer);
@@ -289,7 +298,7 @@ fn open_and_read(
     };
     // Every poll, including a store parked by an earlier command. A limit
     // or exclude changed since that open has to apply to this read.
-    store.set_limits(cfg);
+    store.set_limits(cfg).map_err(|_| ShareCode::Forbidden)?;
     store.set_lens(lens);
     store
         .poll_changes(after, limit)
@@ -527,6 +536,10 @@ mod rails_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod rail_gate_tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod exclude_fault_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
