@@ -1,40 +1,26 @@
-//! `phux agent send-keys` — send keys to a pane **only if it is still hosting
-//! the agent you think it is**.
-//!
-//! Unlike `phux send-keys` (which addresses a pane and checks no identity),
-//! this re-reads the pane's `phux.agent/v1` record immediately before writing
-//! and refuses if the occupant is not the named agent. Contracts:
+//! `phux agent send-keys`: send keys to a pane only if it is still hosting
+//! the agent you think it is.
 //!
 //! 1. All keys are validated before any byte is written; no partial send.
-//! 2. The identity check and the write ride one connection (see
-//!    [`STALENESS`] for what that bound does not cover).
-//! 3. The whole batch is one acknowledged `APPLY_INPUT` operation (ADR-0053),
-//!    with ADR-0076's error contract: `OK` is a kernel-queue receipt and
-//!    `INPUT_DELIVERY_UNKNOWN` is terminal, exit 1, never retried.
+//! 2. The pane's `phux.agent/v1` record is re-read on the same connection
+//!    immediately before the write. That closes the resolve-then-type
+//!    window, not a race against a concurrent writer.
+//! 3. The whole batch is one acknowledged `APPLY_INPUT` operation: `OK` is
+//!    a kernel-queue receipt and `INPUT_DELIVERY_UNKNOWN` is terminal.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_client::agent_meta::AgentRecord;
-use phux_client::agent_prompt::{
-    PromptError, PromptOutcome, Refusal, deliver_acknowledged, validate_batch,
-};
-use phux_client::attach::AttachError;
+use phux_client::agent_prompt::{PromptOutcome, deliver_acknowledged, validate_batch};
 use phux_client::read::Verb;
 use phux_config::socket::default_socket_path;
 use phux_protocol::ids::InputOperationId;
 
 use crate::commands::json_err::codes;
-use crate::commands::{cli_runtime, json_err, parse_selector, resolve_target_for_input};
+use crate::commands::{json_err, parse_selector, resolve_target_for_input};
 
-use super::prompt::refusal_code;
-
-/// The staleness bound this verb accepts. The identity read and the write
-/// are consecutive frames on one connection, so no frame from this client
-/// interleaves; another client's metadata write, a detector tick, or the
-/// pane's own exec still can. It closes the resolve-then-type window, not a
-/// race against a concurrent writer.
-const STALENESS: &str = "one server frame-handling turn on this connection";
+use super::prompt::{FailureVerb, refusal_code, report_failure};
 
 /// Why one key argument was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,11 +76,10 @@ pub(super) fn validate_key_specs(keys: &[String]) -> Result<(), KeySpecError> {
 pub(super) fn run_agent_send_keys(
     target: &str,
     keys: &[String],
-    expect_agent: Option<&str>,
-    expect_kind: Option<&str>,
-    json: bool,
+    flags: &super::action_flags::SendKeysFlags,
     socket: Option<PathBuf>,
 ) -> ExitCode {
+    let json = flags.json;
     if keys.is_empty() {
         return json_err::emit(
             json,
@@ -156,15 +141,10 @@ pub(super) fn run_agent_send_keys(
         );
     };
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    let expect_agent = expect_agent.map(str::to_owned);
-    let expect_kind = expect_kind.map(str::to_owned);
+    let (expect_agent, expect_kind) = (flags.expect_agent.clone(), flags.expect_kind.clone());
     let key_count = keys.len();
 
-    rt.block_on(async move {
+    super::block_on(async move {
         let pane =
             match resolve_target_for_input(&socket_path, &selector, Verb::AgentSendKeys).await {
                 Ok(id) => id,
@@ -188,7 +168,15 @@ pub(super) fn run_agent_send_keys(
 
         match outcome {
             Ok(outcome) => report_delivered(json, &label, &outcome, key_count),
-            Err(err) => report_failure(json, &label, &socket_path, &err),
+            Err(err) => {
+                // A busy lane keeps this verb's published `transport` code.
+                let verb = FailureVerb {
+                    name: "agent send-keys",
+                    busy_code: json_err::codes::TRANSPORT,
+                    recovery_operation: None,
+                };
+                report_failure(&verb, json, &label, &socket_path, &err)
+            }
         }
     })
 }
@@ -209,162 +197,6 @@ fn report_delivered(json: bool, label: &str, outcome: &PromptOutcome, keys: usiz
         "attempts": outcome.attempts,
     });
     crate::output::json(&document)
-}
-
-/// Map a delivery failure onto its published (ADR-0076) reading.
-#[allow(
-    clippy::too_many_lines,
-    reason = "the exit-code and remedy table is the contract; splitting it \
-              hides which readings sit next to each other"
-)]
-fn report_failure(
-    json: bool,
-    label: &str,
-    socket_path: &std::path::Path,
-    err: &PromptError,
-) -> ExitCode {
-    match err {
-        PromptError::Refused(refusal @ Refusal::AgentMismatch(_)) => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                refusal_code(refusal),
-                format!("{label}: {refusal}; nothing was sent"),
-                format!(
-                    "the occupant is re-read immediately before the write (staleness \
-                     bound: {STALENESS}); re-resolve the target, or use `phux send-keys` \
-                     if you meant the pane rather than the agent"
-                ),
-            ),
-            crate::exit_codes::EXIT_USAGE,
-        ),
-        PromptError::Refused(refusal @ Refusal::NoAgentRecord) => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                refusal_code(refusal),
-                format!(
-                    "{label} declares no phux.agent/v1 record, so there is no agent \
-                     identity to verify"
-                ),
-                "`phux send-keys` addresses the pane and checks no identity — use it when \
-                 that is what you mean. To make this pane addressable as an agent, run \
-                 `phux agent set` or `phux agent install-claude`",
-            ),
-            crate::exit_codes::EXIT_USAGE,
-        ),
-        PromptError::Refused(refusal @ Refusal::SatelliteTarget { .. }) => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                refusal_code(refusal),
-                format!("{label}: {refusal}; nothing was sent"),
-                "the receipt is owned by the machine that owns the PTY, so dial that \
-                 server directly (`phux host add`) rather than routing through the hub. \
-                 Plain `phux send-keys` still crosses a hub — with no receipt",
-            ),
-            crate::exit_codes::EXIT_USAGE,
-        ),
-        PromptError::Refused(refusal) => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                refusal_code(refusal),
-                format!("{label}: {refusal}; nothing was sent"),
-                "nothing was written, so the pane is unchanged",
-            ),
-            crate::exit_codes::EXIT_USAGE,
-        ),
-        PromptError::LaneBusy {
-            attempts,
-            operation_id,
-            ..
-        } => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::TRANSPORT,
-                format!(
-                    "{label}: the pane's acknowledged input stayed busy across \
-                     {attempts} attempts (operation {operation_id}); nothing was written"
-                ),
-                "nothing was written on any attempt, so re-running this command is safe",
-            ),
-            crate::exit_codes::EXIT_FAILURE,
-        ),
-        PromptError::NotFound(message) => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::NO_SUCH_TARGET,
-                format!("{label} is gone: {message}"),
-                "re-resolve the target with `phux agent list`",
-            ),
-            crate::exit_codes::EXIT_FAILURE,
-        ),
-        PromptError::DeliveryUnknown {
-            operation_id,
-            message,
-        } => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                codes::DELIVERY_UNKNOWN,
-                format!("{label}: delivery is unknown (operation {operation_id}): {message}"),
-                "DO NOT RESEND. Some, all, or none of the keys reached the pane, and a \
-                 batch reported unknown can still complete a moment later. Resending \
-                 under a new operation id types them twice; resending under the same one \
-                 replays this same answer. Read the pane instead: `phux snapshot`",
-            ),
-            crate::exit_codes::EXIT_FAILURE,
-        ),
-        PromptError::NotWritten {
-            operation_id,
-            message,
-        } => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                codes::INPUT_NOT_WRITTEN,
-                format!("{label}: nothing was written (operation {operation_id}): {message}"),
-                "nothing reached the pane — this was proven, not assumed — so resending is \
-                 safe. A fresh invocation mints a fresh operation id and cannot type these \
-                 keys twice, because nothing was typed the first time",
-            ),
-            crate::exit_codes::EXIT_FAILURE,
-        ),
-        PromptError::OccupantChanged {
-            detail,
-            operation_id,
-            ..
-        } => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                codes::UNKNOWN_OCCUPANT,
-                format!(
-                    "{label}: {detail} while operation {operation_id} was in flight, so \
-                     the keys went to an unknown occupant"
-                ),
-                "read the pane before resending",
-            ),
-            crate::exit_codes::EXIT_FAILURE,
-        ),
-        // `send-keys` opens no completion gate, so a departure cannot arise.
-        PromptError::Departed { .. } => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::INTERNAL_ERROR,
-                format!("{label}: unexpected lifecycle departure with no wait in progress"),
-                "report this: `agent send-keys` passes no wait spec",
-            ),
-            crate::exit_codes::EXIT_FAILURE,
-        ),
-        PromptError::Transport(err @ AttachError::Io(_)) => {
-            json_err::report_no_server(json, err, socket_path, "agent send-keys")
-        }
-        PromptError::Transport(err) => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::TRANSPORT,
-                format!("agent send-keys failed: {err}"),
-                "the operation was not acknowledged, so delivery is unknown; read the \
-                 pane before resending. Run `phux doctor` for a health check",
-            ),
-            crate::exit_codes::EXIT_FAILURE,
-        ),
-    }
 }
 
 /// Describe how `record` fails the caller's expectation, or `None` if it

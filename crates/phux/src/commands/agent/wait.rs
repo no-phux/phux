@@ -1,5 +1,5 @@
 //! `phux agent wait` — block until a pane's agent *transitions* into a
-//! lifecycle state (ADR-0076 point 5).
+//! lifecycle state.
 //!
 //! `phux agent show` is the level read; this waits for a transition, because
 //! `idle` is the detector's fail-safe and a level match would pass a crashed
@@ -18,7 +18,7 @@ use phux_client::attach::AttachError;
 use phux_config::socket::default_socket_path;
 use phux_protocol::ids::ResourceId;
 
-use crate::commands::{cli_runtime, json_err, parse_selector, resolve_target};
+use crate::commands::{json_err, parse_selector, resolve_target};
 
 use phux_client::agent::detect::{
     AgentStateReport, configured_agents, infer_agent_state, pane_evidence,
@@ -76,13 +76,11 @@ fn satellite_refusal(terminal: &ResourceId) -> Option<json_err::CliError> {
 /// `phux agent wait [TARGET] [--until STATE]... [--timeout SECS] [--json]`.
 pub(super) fn run_agent_wait(
     target: Option<&str>,
-    any: bool,
-    until: &[String],
-    timeout: Option<u64>,
-    json: bool,
+    flags: &super::action_flags::WaitFlags,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    let targets = match resolve_until(until) {
+    let (any, json) = (flags.any, flags.json);
+    let targets = match resolve_until(&flags.until) {
         Ok(targets) => targets,
         Err(err) => return json_err::emit(json, &err, crate::exit_codes::EXIT_USAGE),
     };
@@ -91,14 +89,10 @@ pub(super) fn run_agent_wait(
         Ok(selector) => selector,
         Err(code) => return code,
     };
-    let timeout = timeout.map(Duration::from_secs);
+    let timeout = flags.timeout.map(Duration::from_secs);
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
 
-    rt.block_on(async move {
+    super::block_on(async move {
         if any {
             let outcome =
                 wait_for_any_agent_state(&socket_path, &targets, timeout, POLL_INTERVAL).await;
@@ -360,7 +354,7 @@ pub(super) fn timed_out(json: bool, message: String, remedy: &str) -> ExitCode {
 }
 
 /// The detector's report for `terminal`, with `record` folded in as the
-/// highest-ranked source (ADR-0040). Best effort: runs after the answer.
+/// highest-ranked source. Best effort: runs after the answer.
 async fn provenance(
     socket_path: &Path,
     terminal: &ResourceId,

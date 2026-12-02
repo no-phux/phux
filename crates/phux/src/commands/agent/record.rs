@@ -1,5 +1,5 @@
 //! `phux agent set` / `clear` — write the structured `phux.agent/v1`
-//! record (ADR-0040), and the pipelined read-back the detector consumes.
+//! record, and the pipelined read-back the detector consumes.
 //!
 //! The record rides the L3 metadata verbs and is stored opaquely; every
 //! consumer reads the same bytes (`docs/agents.md#agent-states`).
@@ -17,35 +17,32 @@ use phux_protocol::wire::info::SessionSnapshot;
 
 use crate::commands::json_err::{self, CliError, codes};
 use crate::commands::server_target::ServerTarget;
-use crate::commands::{cli_runtime, partial, resolve_targets, warn_interleaved_degradation};
+use crate::commands::{partial, resolve_targets, warn_interleaved_degradation};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 /// `phux agent set [TARGET] --name ... [--kind] [--state] [--attention]
 /// [--session] [--json]` — declare the target pane's agent identity by
 /// writing the whole `phux.agent/v1` record (last writer wins; no field
 /// merges). Exits non-zero unless the read-back confirms the write.
-#[allow(clippy::too_many_arguments, reason = "one flag per record field")]
 pub(super) fn run_agent_set(
     target: Option<&str>,
-    name: &str,
-    kind: Option<&str>,
-    state: Option<&str>,
-    attention: Option<&str>,
-    session: Option<&str>,
-    json: bool,
+    flags: &super::action_flags::SetFlags,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    if name.trim().is_empty() {
+    let json = flags.json;
+    if flags.name.trim().is_empty() {
         return usage_error(json, "agent --name must not be empty");
     }
     let record = AgentRecord {
-        name: name.trim().to_owned(),
-        kind: kind.map(str::to_owned),
-        state: state
-            .map(|s| AgentMetaState::from(s.to_owned()))
+        name: flags.name.trim().to_owned(),
+        kind: flags.kind.clone(),
+        state: flags
+            .state
+            .clone()
+            .map(AgentMetaState::from)
             .unwrap_or_default(),
-        attention: attention.map(|a| AgentAttention::from(a.to_owned())),
-        session: session.map(str::to_owned),
+        attention: flags.attention.clone().map(AgentAttention::from),
+        session: flags.session.clone(),
     };
     let encoded = record.encode().len();
     if encoded > MAX_AGENT_RECORD_BYTES {
@@ -253,11 +250,7 @@ where
         }
     };
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
+    super::block_on(async move {
         let mut conn = match ServerTarget::local(&socket_path).connect().await {
             Ok(conn) => conn,
             Err(err) => return json_err::report_no_server(json, &err, &socket_path, verb),
@@ -266,7 +259,7 @@ where
             Ok(view) => view.into_parts(),
             Err(err) => return json_err::report_no_server(json, &err, &socket_path, verb),
         };
-        // `%name` resolves to exactly one pane or refuses (ADR-0075 point 3).
+        // `%name` resolves to exactly one pane or refuses.
         let candidates = match resolve_targets(&socket_path, &selector, &snapshot).await {
             Ok(candidates) => candidates,
             Err(err) => return crate::commands::report_agent_resolve_error(json, &err, false),

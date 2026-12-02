@@ -181,7 +181,7 @@ Commands:
                     resource)
   set               Declare the agent identity and state associated with a pane
   show              Show inferred state for one pane
-  start             Start an agent INSIDE an existing shell pane, and return
+  start             Start an agent inside an existing shell pane, and return
                     when it is ready for input
   stats             Show each pane's agent work: tasks finished and time spent
                     working
@@ -207,20 +207,11 @@ Global flags:
 ```text
 Answer a pane's pending agent question by validated choice
 
-The `asked` event carries the question AND the suggestions the asking agent
-itself published, so an orchestrator can reply with a string the agent named
-instead of a blind keystroke. That is the contract: the bytes phux types are
-always one of the agent's own published answers, unless you pass
-`--allow-unlisted`.
-
-`--id` is required, and the pane must still be asking that exact question.
-Answering one the agent already moved past would type into whatever is on screen
-now, which is the failure this verb exists to prevent — so a stale id, an
-unidentified ask, and a pane that is not asking at all are all refusals with
-nothing written.
-
-The answer rides one acknowledged, idempotent input batch: a trusted paste
-followed by Enter, written and confirmed as a single operation.
+Replies with one of the suggestions the asking agent published in its `asked`
+event, unless you pass `--allow-unlisted`. `--id` is required and the pane must
+still be asking that exact question: a stale id or a pane that is not asking is
+refused with nothing written. The answer rides one acknowledged, idempotent
+input batch.
 
 Usage: phux agent answer <FLAGS> <TARGET>
 
@@ -515,11 +506,8 @@ The record is one `AgentEventsJsonlV1` line: `--type` from the closed set
 (`session_start`, `prompt`, `tool_start`, `tool_end`, `notification`, `ask`,
 `stop`, `session_end`, `state`, `provider_raw`) and `--data`, a JSON object. The
 server stamps `seq` and `ts_ms` and derives the agent's lifecycle state from the
-stream (`prompt` / `tool_start` -> working, `ask` -> blocked, `stop` -> done,
-`session_end` -> retract). Any local connection (this machine's socket or
-localhost) may append, not only the one that opened the session; a remote peer
-is refused with `not_producer`. Nothing is written on a refusal. Prints nothing
-on success.
+stream. Only a local connection may append; a remote peer is refused with
+`not_producer`. Prints nothing on success.
 
 Usage: phux agent emit <FLAGS> <TARGET>
 
@@ -545,17 +533,11 @@ Global flags:
 ```text
 Explain the evidence behind one pane's state
 
-With `--file` this runs OFFLINE: it evaluates the compiled detection manifests
-against a captured screen and contacts no server at all. That is the mode for
-authoring and debugging a manifest, because it prints the text every region
-resolved to on that screen — a rule scoped to a region that comes back empty can
-never match, and nothing else makes that visible (the detector fails safe to
-`idle`, silently).
-
-The capture is `phux snapshot --json` output or a plain text screen, one
-viewport row per line; `-` reads stdin. A JSON capture carries the pane's OSC
-title; a text one does not, so pass `--title` to exercise title-scoped rules
-against it (or to override the captured title).
+With `--file` this runs offline: it evaluates the compiled detection manifests
+against a captured screen (`phux snapshot --json` output or plain text, `-` for
+stdin) and prints the text every region resolved to. That is the mode for
+authoring a manifest. A text capture carries no title, so pass `--title` for
+title-scoped rules.
 
 Usage: phux agent explain [FLAGS] [TARGET]
 
@@ -608,10 +590,9 @@ Make plain agent commands (`claude`, `codex`, `opencode`, `pi`) launch inside
 phux
 
 Claude gets the same hook-fed shim as `install-claude`. Codex, `OpenCode` and pi
-get a launch-only shim that declares the pane's agent identity; their state
-comes from phux's screen-detection rules. One-shot runs (`codex exec`, `opencode
-run`, `pi -p`, `--help`, piped I/O) go straight to the real binary. Every shim
-lives in `~/.local/share/phux/shims`, activated by one shell rc block.
+get a launch-only shim that declares the pane's agent identity. One-shot runs go
+straight to the real binary. Every shim lives in `~/.local/share/phux/shims`,
+activated by one shell rc block.
 
 Usage: phux agent install-shim [FLAGS]
 
@@ -660,12 +641,10 @@ Global flags:
 ```text
 Read a pane's agent session stream
 
-Attaches to the session as an observer, the way `phux rec` attaches to a pane:
-the retained records arrive first and, with `--follow`, live records after them
-until Ctrl-C or the session closes. There is no `--timeout`; run a following log
-under a child-process deadline exactly as you would `phux watch`. A follower
-that falls behind records the session has already evicted exits 1 rather than
-skip them.
+The retained records arrive first and, with `--follow`, live records after them
+until Ctrl-C or the session closes. There is no `--timeout`. A follower that
+falls behind records the session has already evicted exits 1 rather than skip
+them.
 
 Usage: phux agent log [FLAGS] <TARGET>
 
@@ -944,37 +923,21 @@ Global flags:
 ```text
 Hand an agent a turn's worth of work, with a delivery receipt
 
-The prompt text and Enter ride ONE acknowledged, idempotent operation, so a
-caller that does not get an answer can ask again under the same operation id
-without risking a duplicate turn — the failure fire-and-forget input cannot
-avoid, because its only recovery is a resend. Enter is last, so a partial write
-can only drop the submission and leave unsubmitted text, never submit a
-truncated prompt.
+The prompt text and Enter ride one acknowledged, idempotent operation, so a
+caller that gets no answer can ask again without risking a duplicate turn. An
+older server or a satellite target is refused rather than downgraded. An OK
+means the bytes were queued, not consumed. If delivery comes back UNKNOWN, do
+not resend: read the pane.
 
-The acknowledged path is required, not preferred: an older server or a satellite
-target is refused rather than downgraded, because a success code that means "the
-bytes are in the kernel queue" on one host and "accepted, maybe dropped" on
-another is not branchable.
-
-An OK is a kernel-queue receipt, not a consumption receipt. If delivery comes
-back UNKNOWN, do not resend: read the pane.
-
-With `--wait` the same process holds one connection across the submit, so every
-state change it sees is strictly post-write, and the gate is satisfied only by
-an observed TRANSITION — never by a level read of the current state, which a
-crashed agent also reads as.
-
-Acknowledged input is admitted one operation per pane: prompting different panes
-in parallel is fine, but two concurrent prompts to the SAME pane collide, and
-the later one is refused as busy.
+`--wait` then blocks until an observed transition, as `phux agent wait` does.
+Two concurrent prompts to the same pane collide, and the later one is refused as
+busy.
 
 Usage: phux agent prompt [FLAGS] <TARGET> <TEXT>
 
 Arguments:
   <TARGET>  Target selector (resolves to one pane).
-  <TEXT>    The prompt text. Single-line: a raw newline is refused, because a
-            pane that has not enabled bracketed paste turns each one into a
-            separate submission and no client can observe that mode.
+  <TEXT>    The prompt text. Single-line: a raw newline is refused.
 
 Flags:
       --expect-agent <NAME>  Require the pane's declared agent name to be this
@@ -1074,18 +1037,11 @@ Global flags:
 ```text
 Send keys to a pane, but only if it still hosts the expected agent
 
-The agent-addressed sibling of top-level `phux send-keys`, and it differs from
-it in exactly one way: it re-checks the pane's declared agent identity
-immediately before writing and refuses if the occupant changed. `phux send-keys`
-addresses a pane and deliberately checks no identity; use that one when a pane
-is what you mean.
-
-Every key is validated before any byte is written, so a typo in the third key
-cannot leave the first two delivered — and since the whole batch now rides ONE
-acknowledged operation, that all-or-nothing promise covers delivery as well as
-validation. A caller that loses the answer can ask again under the same
-operation id instead of guessing whether the keys landed. For prose you want an
-agent to act on, `phux agent prompt` is the verb.
+Like top-level `phux send-keys`, but it re-checks the pane's declared agent
+identity immediately before writing and refuses if the occupant changed. Every
+key is validated before any byte is written, and the batch rides one
+acknowledged operation. For prose you want an agent to act on, use `phux agent
+prompt`.
 
 Usage: phux agent send-keys [FLAGS] <TARGET> <KEYS>…
 
@@ -1113,11 +1069,9 @@ Global flags:
 ```text
 Open or close a pane's agent session (an `AgentSession` resource)
 
-An agent session is the server-side, producer-fed event log an agent harness
-appends to with `phux agent emit` and anyone reads with `phux agent log`. It is
-bound to the pane the agent runs in: closing the pane closes it, closing it
-never touches the pane. Needs a server that advertises `RESOURCE_KINDS` (`phux
-status --json`).
+An agent session is the server-side event log an agent harness appends to with
+`phux agent emit` and anyone reads with `phux agent log`. Closing the pane
+closes it; closing it never touches the pane.
 
 Usage: phux agent session <SUBCOMMAND>
 
@@ -1159,15 +1113,11 @@ Global flags:
 Open an agent session bound to a pane
 
 Spawns an `AgentSession` resource whose parent is the Terminal TARGET resolves
-to: the server-side, producer-fed event log the agent's harness appends to with
-`phux agent emit`, and the thing `%name`, `phux agent log`, and the sidebar
-read. Closing the pane closes the session; closing the session never touches the
-pane. Any local connection (this machine's socket or localhost) may append to
-it, not only the one that opened it; a remote peer never may. The server does
-not deduplicate: a pane that already has a live session gets a second one.
-
-Refused with `unsupported_server` on a server that does not advertise
-`RESOURCE_KINDS` (see `phux status --json`'s `features`).
+to: the event log the agent's harness appends to with `phux agent emit` and
+`phux agent log` reads. Closing the pane closes the session; closing the session
+never touches the pane. The server does not deduplicate: a pane that already has
+a live session gets a second one. Refused with `unsupported_server` on a server
+that does not advertise `RESOURCE_KINDS`.
 
 Usage: phux agent session open <FLAGS> <TARGET>
 
@@ -1193,8 +1143,7 @@ Declare the agent identity and state associated with a pane
 
 Writes the whole agent record (last writer wins), keeping the pane's kind when
 `--kind` is omitted, then reads it back. Exits 1 (`agent_record_unconfirmed`)
-when the read-back shows the write did not land or the server refused the read;
-prints the confirmed record on success.
+when the read-back does not confirm it.
 
 Usage: phux agent set <FLAGS> [TARGET]
 
@@ -1243,28 +1192,14 @@ Global flags:
 ## `phux agent start`
 
 ```text
-Start an agent INSIDE an existing shell pane, and return when it is ready for
+Start an agent inside an existing shell pane, and return when it is ready for
 input
 
-The layout-free sibling of `phux launch`: it creates, splits, and moves nothing.
-`launch` returns a Terminal id ("a pane now exists"); this returns a readiness
-assertion about a pane that already existed, which is a different success
-statement and therefore a different verb. The launch resolver is shared — the
-same integration template, the same argv, the same provider-native session
-identity — only the delivery differs: the pane's child is a live shell, so the
-command is typed as one quoted line and submitted as one acknowledged
-`APPLY_INPUT` batch.
-
-Ready is the FIRST detector publication after submit, not `state == idle`. No
-shipped detection manifest asserts `idle` positively — it is the fail-safe
-fallthrough — so a gate built on it would report ready for a pane where nothing
-launched. `--json` therefore reports the provenance of the answer (which rule
-matched, or that none did) rather than an opaque word.
-
-A `--kind` with no detection manifest is refused up front: without one the
-readiness contract is unenforceable and the verb could only time out, after
-having typed into the pane. `phux launch` and `phux spawn` keep working for any
-agent whatsoever, because neither promises readiness.
+The layout-free sibling of `phux launch`: it creates, splits, and moves nothing,
+and types the same launch command into the pane's shell as one acknowledged
+batch. Ready is the first detector publication after submit, not `state ==
+idle`; `--json` reports which rule matched. A `--kind` with no detection
+manifest is refused up front.
 
 Usage: phux agent start <FLAGS> <NAME> [ARGS]…
 
@@ -1706,19 +1641,14 @@ Global flags:
 Show the AI plan limits this host can see
 
 Reads each signed-in subscription's limit windows from the vendor's own
-credentials: Claude Code (its OAuth usage endpoint), Codex (the rate limits its
-session ledgers record, or the live chatgpt.com usage endpoint when they are
-old) and Grok Build (its credits allowance). Prints utilization and reset times
-per plan. Credentials are only read, never refreshed, and go only to the vendor
-that issued them; requests are spaced at least two minutes apart per vendor and
-back off on rate limits, with the last reading reused in between.
+credentials (Claude Code, Codex, Grok Build) and prints utilization and reset
+times per plan. Credentials are only read, never refreshed, and go only to the
+vendor that issued them; requests are spaced at least two minutes apart per
+vendor.
 
 `--publish` also writes the result to the server's `phux.usage/v1` Global
-metadata key, which every client allowed `observe@global` can read and watch;
-the usage plugin runs this from its hooks. A publish does nothing when another
-is running or the last ran under ten seconds ago (unless `--refresh`), so bursts
-of hooks stay cheap. A client may set `phux.usage.refresh/v1`; the next
-hook-driven publish then skips the two-minute spacing. Does not start a server.
+metadata key; the usage plugin runs this from its hooks. Does not start a
+server.
 
 Usage: phux agent usage [FLAGS]
 
@@ -1740,20 +1670,10 @@ Global flags:
 Block until a pane's agent TRANSITIONS into a lifecycle state
 
 Satisfied only by an observed transition, never by a level read of the current
-state. That distinction is the point of the verb: `idle` is normally the
-detector's fail-safe fallthrough. Claude's OSC 9;4 remove signal can assert it
-positively, but a level still cannot prove that the transition happened after
-this wait's baseline. A gate that fired on a level would return success on a
-corpse, instantly, and on any pane with no manifest at all.
-
-The consequence is deliberate: a pane already resting in a target state when the
-wait begins times out (124) rather than succeeding. `phux agent show` is the
-level read; this verb reports transitions.
-
-Subscribes before reading the baseline, so no transition is lost in between, and
-re-reads on the `phux wait` cadence to recover an edge a dropped notification
-never delivered. A record that goes away mid-wait ends it as a departure (exit
-1), which is not a completion.
+state, because `idle` is also what a pane with no agent reads as. A pane already
+resting in a target state when the wait begins therefore times out (124); `phux
+agent show` is the level read. A record that goes away mid-wait ends it as a
+departure (exit 1).
 
 Usage: phux agent wait [FLAGS] [TARGET]
 
@@ -1863,12 +1783,10 @@ Global flags:
 ```text
 List actions held for approval
 
-A workload whose grant holds `?signal`, `?terminate`, or `?input` on a page,
-window, or display class has those actions (kills and signals, session and pane
-ends, document input) held by the server until someone holding the same verbs
-un-held on the same subject approves or denies them. This lists what is waiting:
-the id, who asked, the held method, its subjects, and the time left before it
-expires.
+A workload whose grant holds `?signal`, `?terminate`, or `?input` has those
+actions held by the server until someone holding the same verbs un-held approves
+or denies them. Lists each waiting action's id, asker, method, subjects, and
+time left.
 
 Usage: phux approvals [--json]
 
@@ -1887,10 +1805,9 @@ Global flags:
 ```text
 Approve a held action
 
-Releases the held action ID once: the server runs it as the workload that asked,
-under that workload's own grant, and answers that workload. Asks on a terminal;
-pass `--yes` when stdin is not one. Credential requests require interactive
-review of the exact references and identities; `--yes` cannot approve them.
+The server runs the held action once as the workload that asked. Asks on a
+terminal; pass `--yes` when stdin is not one. Credential requests need
+interactive review and `--yes` cannot approve them.
 
 Usage: phux approve [--yes] [--json] <ID>
 
@@ -1943,14 +1860,8 @@ Flags:
   -o, --output <PATH>        Write the archive to a path instead of stdout.
       --projection <PREFIX>  Read each session's split tree from this projection
                              key PREFIX (`<PREFIX>.layout/v1`) instead of the
-                             shared default, appending `/<session-id>` itself
-                             for each session archived. Unlike every other
-                             `--projection` flag, this one takes a bare prefix,
-                             not a full key: a full `<prefix>.layout/v1/<id>`
-                             key is refused. A session with nothing stored under
-                             its own key falls back to its bare pane list; when
-                             this flag is given, that absence is also reported
-                             on stderr.
+                             shared default. Takes a bare prefix: a full
+                             `<prefix>.layout/v1/<id>` key is refused.
   -h, --help                 Print help
 
 Global flags:
@@ -1962,10 +1873,9 @@ Global flags:
 ```text
 Recreate an archive's missing sessions without starting them
 
-Each missing session becomes a persistent session with its archived host,
-project, project link, and directory, and each archived local pane a dormant
-record in its arrangement; nothing is launched until `phux restore`. A session
-of the same name already on the server is skipped.
+Each missing session becomes a persistent session and each archived local pane a
+dormant record; nothing is launched until `phux restore`. A session of the same
+name on the server is skipped.
 
 Usage: phux archive import [--plan] <ARCHIVE>
 
@@ -1986,10 +1896,9 @@ Global flags:
 ```text
 Report that an agent in a pane is waiting on a human answer.
 
-This is the opt-in hook contract for configured integrations: it emits the same
-`asked` event as the `phux-ask` title sentinel without writing escape sequences
-into the target terminal. TARGET is resolved client-side and the command neither
-attaches nor resizes the pane.
+Emits the same `asked` event as the `phux-ask` title sentinel without writing
+escape sequences into the target terminal. The command neither attaches nor
+resizes the pane.
 
 Examples:
 phux ask work:1.0 --id deploy --suggest Yes --suggest No "Deploy?"
@@ -2023,15 +1932,10 @@ Global flags:
 Attach to a session, here or on a registered host
 
 Interactive: requires a TTY. With no name, attaches to the most-recently-focused
-session, auto-spawning a server if none is running.
-
-Attach never creates a session on a running server: an unknown name is an error
-(`phux new NAME` creates one). With no server running, the auto-spawned server
-seeds its first session under NAME.
-
-A name registered as a host (`phux host add`) shadows a local session of the
-same name: `phux attach NAME` dials the registered host instead of the local
-socket. Pass `--socket` to force the local reading of the name.
+session, starting a server if none is running. Attach never creates a session on
+a running server (`phux new NAME` does). A name registered with `phux host add`
+dials that host instead of the local session of the same name; `--socket` forces
+the local one.
 
 Usage: phux attach [FLAGS] [SESSION]
 
@@ -2046,86 +1950,51 @@ Flags:
 Direct dial:
       --quic <HOST:PORT>          Attach over QUIC to a remote `phux server
                                   --quic` listener at this `HOST:PORT` instead
-                                  of the local Unix socket. HOST may be an IP
-                                  literal or a DNS name (e.g. a Tailscale
-                                  `MagicDNS` name), resolved before dialing.
-                                  QUIC is always TLS 1.3-encrypted. A target
-                                  resolving to loopback trusts the server's
-                                  self-signed cert for local dev; any routable
-                                  address requires `--cert-fingerprint` (the
-                                  value `phux pair` prints on the server host).
+                                  of the local Unix socket. Any non-loopback
+                                  address requires `--cert-fingerprint`.
       --ws <URL>                  Attach over WebSocket to a `phux server
-                                  --listen` endpoint. Use `ws://HOST:PORT` for
-                                  loopback dev, or `wss://HOST:PORT` with
-                                  `--token` and `--cert-fingerprint` for
-                                  routable remote attach. This is the TCP
-                                  fallback when UDP/QUIC is blocked.
-      --token <TOKEN>             Bearer pairing token (hex) for an
-                                  authenticated QUIC listener, as minted by
-                                  `phux pair`. QUIC sends it as the stream's
-                                  opening preamble; WebSocket sends it as
-                                  `Authorization: Bearer`. Requires `--quic` or
-                                  `--ws`.
+                                  --listen` endpoint: `ws://HOST:PORT` for
+                                  loopback, or `wss://HOST:PORT` with `--token`
+                                  and `--cert-fingerprint`. The TCP fallback
+                                  when UDP is blocked.
+      --token <TOKEN>             Bearer pairing token (hex) minted by `phux
+                                  pair`. Requires `--quic` or `--ws`.
       --cert-fingerprint <FP>     Pin the QUIC server's certificate by its
                                   SHA-256 fingerprint (the value `phux pair`
                                   prints). Required to dial any non-loopback
                                   `--quic`/`--ws wss://` address. Requires
                                   `--quic` or `--ws`.
       --tls-server-name <NAME>    TLS server name (SNI) to offer the remote
-                                  listener. With `--quic` it names a relay
-                                  route: `--quic` is the relay,
-                                  `--cert-fingerprint` its pin, and
-                                  `--ca-fingerprint` is required. WebSocket
+                                  listener. With `--quic` it names a relay route
+                                  and `--ca-fingerprint` is required. WebSocket
                                   defaults to the URL host. Requires `--quic` or
                                   `--ws`.
       --ca-fingerprint <SHA256>   The certificate authority of the server behind
-                                  a relay route (`sha256:` and 64 hex digits,
-                                  the `ca_fingerprint` `phux pair --relay-route`
-                                  prints). The session runs end to end with that
-                                  server inside the relayed stream, so the relay
-                                  sees only ciphertext. Requires `--quic` and
-                                  `--tls-server-name`.
+                                  a relay route (`sha256:` and 64 hex digits, as
+                                  `phux pair --relay-route` prints). Requires
+                                  `--quic` and `--tls-server-name`.
 
 Remote host:
       --remote <[USER@]HOST[:PORT]>  Attach to a phux server on another machine,
-                                  ssh-style: `--remote me@mini`. Resolves to
-                                  a registered host when there is one,
-                                  otherwise pairs the host first (over a
-                                  `--code`, or over your existing ssh trust)
-                                  and registers the result, so every later
-                                  attach is a direct QUIC dial with no ssh in
-                                  the path.
-
-                                  PORT defaults to 8788, the port a server
-                                  auto-binds on its overlay address. The `user@`
-                                  half names the ssh destination used to pair;
-                                  it is not sent on the wire.
+                                  ssh-style: `--remote me@mini`. An
+                                  unregistered host is paired first (over
+                                  `--code`, or over ssh) and registered, so
+                                  later attaches dial QUIC directly. PORT
+                                  defaults to 8788.
       --code <LINK>               Pair `--remote` from a
-                                  `https://phux.sh/connect?...` link (or its
-                                  `phux://connect?...` spelling) instead of over
-                                  ssh — the same link `phux pair` prints and
-                                  `phux pair --qr` renders. Quote it: it
-                                  contains `&`.
+                                  `https://phux.sh/connect?...` link, as `phux
+                                  pair` prints, instead of over ssh. Quote it:
+                                  it contains `&`.
       --no-enroll                 Never shell out to ssh for `--remote`. An
                                   unregistered host is refused with its remedies
                                   named instead of paired.
       --ssh <[USER@]HOST>         Attach mosh-style over ssh: run `phux
-                                  bootstrap` on the host through ssh, which
-                                  starts the server there if needed and opens a
-                                  QUIC listener for this attach alone, then dial
-                                  it directly. ssh authenticates you (password
-                                  and 2FA prompts work) and exits once the
-                                  session is up; the session itself rides QUIC,
-                                  so it roams and renders locally. Needs no
-                                  service or overlay network on the host. The
-                                  host opens that listener only under `[policy]
-                                  mode = "paired"`, and admits only an enrolled
-                                  client certificate (`PHUX_WORKLOAD_CERT`).
-                                  Without both, or when UDP cannot reach it, the
-                                  local client attaches through ssh itself. The
-                                  host is anything ssh accepts, including
-                                  `ssh://user@host:port` and aliases from
-                                  `~/.ssh/config`.
+                                  bootstrap` on the host, which opens a QUIC
+                                  listener for this attach alone, then dial it
+                                  directly. The host needs `[policy] mode =
+                                  "paired"` and an enrolled client certificate;
+                                  otherwise the client attaches through ssh
+                                  itself.
       --remote-phux <PATH>        The `phux` to run on the `--ssh` host, for
                                   when a non-interactive ssh shell's `PATH` does
                                   not find it (a Homebrew or Nix install).
@@ -2137,14 +2006,10 @@ Remote host:
 
 Attach role:
       --viewer                    Attach as a viewer: watch every pane, type
-                                  into none. The server refuses this attach's
-                                  input, and widening it takes a fresh attach
-                                  without the flag, which every watcher sees.
-                                  Your viewport still sizes the panes.
-      --take                      Attach and take the wheel: seize the input
-                                  lease of every pane this attach opens, in the
-                                  same step as the attach. The previous holder
-                                  stays attached. The `give-input` key or a
+                                  into none. Your viewport still sizes the
+                                  panes.
+      --take                      Attach and take the input lease of every pane
+                                  this attach opens. The `give-input` key or a
                                   detach hands it back.
       --lock-size                 Lock this client's view size: while it is
                                   attached, other clients see its panes
@@ -2169,11 +2034,9 @@ Global flags:
 Read and verify this host's signed audit log
 
 The server appends one signed, hash-chained `phux.audit/v1` record per
-connection, authorization decision, approval, credential change, file transfer
-and input lease to `audit/audit.jsonl` in the state directory. `tail` prints the
-newest records (`-f` follows); `verify` checks the chain and every signature and
-names the first bad record. Both read the files directly, so they work with no
-server running.
+security-relevant event to `audit/audit.jsonl` in the state directory. `tail`
+prints the newest records; `verify` checks the chain and every signature. Both
+work with no server running.
 
 Usage: phux audit <SUBCOMMAND>
 
@@ -2234,13 +2097,12 @@ Show or switch the release channel.
 
 Bare `phux channel` reports the rail this install follows and what is published
 there. `phux channel next` follows green `main`; `phux channel latest` (also
-`stable`) follows the numbered GitHub releases. Switching persists the choice
-and runs the same update path as `phux update --channel`, so live panes survive.
+`stable`) the numbered releases. Switching persists the choice and updates as
+`phux update --channel` does.
 
 Examples:
 phux channel
 phux channel next
-phux channel latest
 
 Usage: phux channel [--json] [CHANNEL]
 
@@ -2484,17 +2346,13 @@ Global flags:
 ```text
 Claim paths so other agents leave them alone
 
-A claim covers its path and everything under it, lives in the work store, and
-lapses at its deadline. Every atomic acquisition receives one fence. Taking
-again never adopts a live lease, even from the same pane; `renew FENCE` and
-`release FENCE` require its exact receipt. Exclusive acquisitions conflict on
-overlapping paths; shared holders can coexist. Process exit does not free a
-lease. Claims are advisory: they tell agents who is working where, and nothing
-stops a write.
+A claim covers its path and everything under it and lapses at its deadline.
+Every acquisition receives one fence; `renew FENCE` and `release FENCE` require
+it. Exclusive claims conflict on overlapping paths; shared holders coexist.
+Claims are advisory: nothing stops a write.
 
-`--json` prints a document whose `schema` is `phux.coord/v1`. Exit status: 0
-success; 1 a live acquisition conflicts, and nothing was claimed, or the store
-failed; 2 the command line was refused.
+`--json` prints a `phux.coord/v1` document. Exit status: 0 success; 1 a live
+acquisition conflicts or the store failed; 2 the command line was refused.
 
 Usage: phux claim <SUBCOMMAND>
 
@@ -2607,14 +2465,10 @@ Global flags:
 ```text
 Print a shell completion script on stdout.
 
-The script is generated from the binary's own argument parser, so it always
-matches the verbs this build actually accepts. It contacts no server and reads
-no config, which is what makes it safe to run from a shell startup file.
+The script is generated from this binary's argument parser; it contacts no
+server and reads no config. Regenerate it after upgrading phux.
 
-Regenerate after upgrading phux; a stale script completes verbs the installed
-binary no longer has.
-
-Install it the way your shell prefers. Examples:
+Examples:
 phux completion zsh > ~/.zfunc/_phux (~/.zfunc must be on $fpath)
 phux completion bash > ~/.local/share/bash-completion/completions/phux
 phux completion fish > ~/.config/fish/completions/phux.fish
@@ -2637,10 +2491,9 @@ Global flags:
 ```text
 Inspect, scaffold, and reload the config file
 
-phux is config-driven: defaults ship in the binary and your `config.toml` is a
-sparse overlay merged on top. These subcommands never touch a running server,
-except `reload`, which signals attached clients to re-read their config in
-place.
+Defaults ship in the binary and your `config.toml` is a sparse overlay on top.
+These subcommands never touch a running server, except `reload`, which signals
+attached clients to re-read their config.
 
 Usage: phux config <SUBCOMMAND>
 
@@ -3118,23 +2971,13 @@ Global flags:
 ```text
 Copy one file from one host on the hub to another.
 
-SRC is an absolute path on the server you connect to (`/etc/hostname`) or
-`HOST:/absolute/path` on a satellite. DEST is `HOST:` and has no path. The file
-lands in that host's upload sandbox: the server chooses the directory and the
-name, and the command prints the path.
+SRC is an absolute path on the server you connect to, or `HOST:/absolute/path`
+on a satellite. DEST is `HOST:` with no path: the file lands in that host's
+upload sandbox and the command prints the path. A live terminal on the
+destination selects the host; `--pane` names one.
 
-A live terminal on the destination host selects the host. `--pane` names one.
-With no live terminal the command fails with `no live terminal on HOST; open one
-or pass --pane`.
-
-The copy runs on this client. It reads with GET_FILE and writes with PUT_FILE,
-one chunk at a time, and resumes from the last acknowledged offset if the
-connection drops. The file is published only when the source SHA-256 matches the
-digest the destination verified. A file over the 67108864 byte limit is refused
-before anything is written.
-
-cp dials configured remote transports headlessly; it never pairs over SSH.
-`--json` prints `src`, `dst_host`, `dst_path`, `bytes`, and `sha256`.
+The copy resumes after a dropped connection and is published only when the
+SHA-256 matches. A file over 67108864 bytes is refused. cp never pairs over SSH.
 
 Usage: phux cp [FLAGS] <SRC> <DST>
 
@@ -3152,17 +2995,13 @@ Flags:
                                   and `sha256` on stdout.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -3213,17 +3052,13 @@ Flags:
                                   request.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -3243,17 +3078,13 @@ Flags:
       --account <ACCOUNT>         1Password account selector (not a secret).
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -3289,10 +3120,8 @@ Global flags:
 ```text
 Detach clients from a session
 
-The CLI counterpart to the `C-a d` keybinding. With `SESSION`, detaches every
-client attached to that session; with no argument, detaches every attached
-client on the server. Each target client's TUI exits cleanly. Useful for
-scripting or reclaiming a session that's attached (or wedged) elsewhere.
+With `SESSION`, detaches every client attached to that session; with no
+argument, every attached client on the server. Each client's TUI exits cleanly.
 
 Usage: phux detach [FLAGS] [SESSION]
 
@@ -3301,28 +3130,22 @@ Arguments:
              client on the server.
 
 Flags:
-      --yes                       Detach without asking.
-
-                                  Without it, `phux detach` asks on a terminal,
-                                  and when stdin is not one it refuses with exit
-                                  2 having sent nothing.
+      --yes                       Detach without asking. Without it, `phux
+                                  detach` asks on a terminal and refuses with
+                                  exit 2 when stdin is not one.
       --json                      Emit stable, versioned JSON on stdout instead
                                   of the human view. On failure, stdout stays
                                   empty and stderr carries one JSON error
                                   object.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -3335,18 +3158,10 @@ Global flags:
 ```text
 Diagnose the install: config, socket, server
 
-Composes the checks that already exist as separate verbs and reports one
-verdict, because knowing which four commands to run and how to read each one is
-exactly what someone debugging phux does not have.
-
-Read-only. Exits 1 if any check failed; warnings alone exit 0, since a stopped
-server is a normal state and not a broken install.
-
-After the checks comes "What works here": agent status, notifications, remote
-reach, file transfer, restore after restart and the agent skill, each with the
-reason and the fix. A capability that is off is not a failure. One line counting
-warnings and failures closes the report. `--json` carries the list as
-`checklist`. `--remote HOST` asks that machine's server for its list instead.
+Runs the existing checks and reports one verdict. Read-only. Exits 1 if any
+check failed; warnings alone exit 0. "What works here" then lists each
+capability with its reason and fix (`checklist` in `--json`); `--remote HOST`
+asks that machine's server for its list instead.
 
 Usage: phux doctor [--json] [--remote <[USER@]HOST[:PORT]>]
 
@@ -3355,17 +3170,13 @@ Flags:
                                   text.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -3379,17 +3190,10 @@ Global flags:
 Download a file from the server you connect to, or from one of its satellites,
 to this client's filesystem.
 
-SOURCE is an absolute path on that server (`/Users/me/deck.pptx`) or
-`HOST:/path` for a satellite the server federates; any regular file the serving
-user can read. LOCAL defaults to SOURCE's file name in the current directory,
-and a directory LOCAL receives the file under its name. An existing LOCAL is
-refused unless --force replaces it. Bytes land in a fresh sibling `.phux-part`
-file and move into place only after the whole-file SHA-256 verifies, so a
-refusal leaves nothing behind.
-
-Download dials configured remote transports headlessly; it never pairs over SSH.
-The timeout covers resolution and transfer. Completed prints LOCAL; --json
-prints the receipt for completed or refused outcomes. Refused exits nonzero.
+SOURCE is an absolute path on that server or `HOST:/path` on a satellite. LOCAL
+defaults to SOURCE's file name in the current directory; an existing LOCAL is
+refused unless --force replaces it. The file moves into place only after its
+SHA-256 verifies. Download never pairs over SSH. Refused exits nonzero.
 
 Usage: phux download [FLAGS] <SOURCE> [LOCAL]
 
@@ -3406,17 +3210,13 @@ Flags:
                                   including refusals.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -3432,39 +3232,22 @@ the phux server runs on, like `ssh -L`, through the phux connection you already
 have.
 
 `-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches
-localhost:8080 there; a leading BIND_ADDR changes the local address, and `-L
-5173` alone is `-L 5173:localhost:5173`. The server dials only its own loopback
-(`localhost`, `127.0.0.1`, `::1`, and names under `localhost`) unless its
-`[forward] allow` lists the target. If the phux connection drops, open
-connections are closed, the listener stays, and new connections are served once
-it reconnects.
-
-`@3` forwards the ports pane @3 listens on when the run starts, each on the same
-port here when it is free; `@3:5173` only that one.
-
-A target that is an absolute path is a Unix socket: `-L 8080:/run/app.sock`
-reaches a socket on the server that its `[forward] allow` lists exactly, and `-R
-8080:/tmp/dev.sock` one on this machine.
+localhost:8080 there; `-L 5173` alone is `-L 5173:localhost:5173`. The server
+dials only its own loopback unless its `[forward] allow` lists the target. A
+target that is an absolute path is a Unix socket. `@3` forwards the ports pane
+@3 listens on; `@3:5173` only that one.
 
 `-R 8080:localhost:3000` is the reverse, like `ssh -R`: the server listens on
-its own 127.0.0.1:8080 and each connection there reaches localhost:3000 on this
-machine. A leading `localhost:` (both loopback families), `127.0.0.1:` or
-`[::1]:` picks the server's address; it never listens beyond loopback. Port 0
-lets the server pick, and the line printed names the port. After a reconnect it
-listens on the same port again.
+its own loopback and each connection reaches this machine. Port 0 lets the
+server pick.
 
-`-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C or until none
-is left; a `-R` port another program took while the connection was down is
-dropped with a warning and the rest go on. `phux forward ls` lists every forward
-listener on the server, from every client, and `phux forward close ID` stops
-one: a server listener stops accepting and its open connections go on; a
-listener here stops listening.
+`-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C; listeners come
+back after a reconnect. `phux forward ls` lists every forward listener on the
+server and `phux forward close ID` stops one.
 
-`--agent` serves this machine's ssh-agent to the panes on that server instead,
-like `ssh -A`, when the server has `[forward] agent = true`: `ssh` and `git` in
-a pane there can list your keys and ask for signatures, and every signature is
-shown here for a yes or no first. Nothing can add or remove keys. Runs in the
-foreground until Ctrl-C.
+`--agent` serves this machine's ssh-agent to the panes on that server, like `ssh
+-A`, when the server has `[forward] agent = true`; every signature is shown here
+for a yes or no first.
 
 Usage: phux forward [FLAGS] [PANE] [SUBCOMMAND]
 
@@ -3485,10 +3268,8 @@ Flags:
                                   one.
   -R <SPEC>                       What to forward back:
                                   `[BIND_ADDR:]SERVER_PORT:LOCAL_HOST:LOCAL_PORT`,
-                                  `[BIND_ADDR:]SERVER_PORT:/SOCKET` for a Unix
-                                  socket here, or `PORT` for
-                                  `PORT:localhost:PORT`, listening on the
-                                  server's loopback. Repeat for more than one.
+                                  `[BIND_ADDR:]SERVER_PORT:/SOCKET`, or `PORT`.
+                                  Repeat for more than one.
       --agent                     Serve this machine's ssh-agent
                                   (`SSH_AUTH_SOCK`) to the server's panes,
                                   asking here before each signature.
@@ -3498,17 +3279,13 @@ Flags:
                                   as `ssh -A`.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -3529,17 +3306,13 @@ Arguments:
 Flags:
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -3558,17 +3331,13 @@ Flags:
       --json                      Print the listeners as JSON on stdout.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -3765,11 +3534,9 @@ Global flags:
 ```text
 Add and manage the machines phux reaches
 
-One namespace over both machine registries. `--role remote` (the default)
-manages the servers `phux attach <name>` dials; `--role satellite` manages the
-peers a federation hub dials for its users. The two registries stay separate in
-config (`[[remote]]` vs `[[satellites]]`) because they encode opposite trust
-directions; this verb absorbs the split into a flag.
+`--role remote` (the default) manages the servers `phux attach <name>` dials
+(`[[remote]]`); `--role satellite` manages the peers a federation hub dials for
+its users (`[[satellites]]`).
 
 Usage: phux host <SUBCOMMAND>
 
@@ -3806,23 +3573,16 @@ Global flags:
 ```text
 Add a machine so `phux attach NAME` reaches it
 
-`phux host add me@mini` is all a new machine needs. Over the ssh trust you
-already have it confirms phux is installed there, starts the server and keeps it
-running across reboots, pairs, tries the direct routes, and registers the first
-one that answers. Nothing to type by hand: no port, no token, no fingerprint.
-Run it again on a registered machine to check it and repair it if it stopped
-answering.
+`phux host add me@mini` is all a new machine needs: over ssh it confirms phux is
+installed there, starts the server and its service, pairs, and registers the
+first direct route that answers. Run it again on a registered machine to check
+and repair it.
 
 The manual form registers an endpoint you already hold credentials for: `phux
 host add NAME quic://HOST:PORT --token-file PATH --cert-fingerprint FP`
 (`wss://` likewise; `ssh://HOST` needs no credentials). It replaces the whole
-entry, so repeat the credential flags when re-adding a name. `--role satellite`
-registers a peer this hub dials for its users instead of a server you attach to.
-
-`phux host add NAME --code LINK` registers NAME from the connect link `phux
-pair` printed on the other machine, relay links included, without ssh and
-without attaching. A link pasted as ENDPOINT does the same, and one pasted alone
-registers under the name it carries.
+entry. `phux host add NAME --code LINK` registers NAME from the connect link
+`phux pair` printed, without ssh.
 
 Usage: phux host add [FLAGS] <TARGET> [ENDPOINT]
 
@@ -3855,24 +3615,17 @@ Flags:
                                  contacting the host at all.
       --remote-phux <PATH>       The `phux` to run on the host, for when a
                                  non-interactive ssh shell's `PATH` does not
-                                 find it (a Homebrew or Nix install). It is
-                                 recorded in the entry, so later attaches and
-                                 renewals use it too; omitted, a re-add keeps
-                                 the one recorded.
+                                 find it. Recorded in the entry for later
+                                 attaches and renewals.
                                  (default: phux)
       --install                  Install phux on the host with the official
                                  installer when it is missing, or update it with
                                  its own `phux update` when it is older than
-                                 this one, on this machine's release channel.
-                                 The installer puts it in the host's
-                                 `~/.local/bin`; an update keeps the host's
-                                 panes.
+                                 this one. An update keeps the host's panes.
       --accept-new-host-key      Let ssh record the host key of a machine it has
                                  never connected to
-                                 (`StrictHostKeyChecking=accept-new`) instead of
-                                 refusing it; a key that changed is still
-                                 refused. For a host whose address something
-                                 else vouches for, such as a Tailscale peer.
+                                 (`StrictHostKeyChecking=accept-new`); a key
+                                 that changed is still refused.
       --token-file <PATH>        Manual form only: absolute path to a file
                                  holding the pairing token minted by `phux pair`
                                  on the other machine.
@@ -3883,35 +3636,21 @@ Flags:
       --tls-server-name <NAME>   Manual form, `--role remote` only: the TLS
                                  server name (SNI) every dial offers instead of
                                  the endpoint's host. Through a relay this is
-                                 the route: register the relay's
-                                 `quic://RELAY:PORT` with the relay's
-                                 `--cert-fingerprint`, the server's
-                                 `--token-file`, and the server's
-                                 `--ca-fingerprint`.
+                                 the route, and `--ca-fingerprint` is required.
       --ca-fingerprint <SHA256>  Manual form with `--tls-server-name` on a
-                                 `quic://` endpoint, and required there: the
-                                 certificate authority of the server behind the
-                                 relay route (`sha256:` and 64 hex digits, the
-                                 `ca_fingerprint` `phux pair --relay-route`
-                                 prints). Every dial runs end to end with that
-                                 server inside the relayed stream, so the relay
-                                 sees only ciphertext.
+                                 `quic://` endpoint: the certificate authority
+                                 of the server behind the relay route (`sha256:`
+                                 and 64 hex digits, as `phux pair --relay-route`
+                                 prints).
       --code <LINK>              Pair from a connect link instead of over ssh,
                                  registering TARGET as the name: the
                                  `https://phux.sh/connect?...` link `phux pair`
-                                 prints (or its `phux://connect?...` spelling),
-                                 relay links included. `-` reads the link from
-                                 stdin, which keeps its token out of the process
-                                 list. A link's single-use enrollment ticket
-                                 must redeem, or nothing is registered. Phux
-                                 Rune runs this for a link it is opened with.
+                                 prints. `-` reads the link from stdin, keeping
+                                 its token out of the process list.
       --hardware-key             Keep the client certificate's key in this Mac's
-                                 Secure Enclave instead of a file, so a copy of
-                                 the key file is useless anywhere else. For the
-                                 ssh form and `--code`; refused, with nothing
+                                 Secure Enclave instead of a file. For the ssh
+                                 form and `--code`; refused, with nothing
                                  changed, on a machine without a Secure Enclave.
-                                 A host added this way keeps a hardware key
-                                 through later renewals.
       --session <NAME>           Session to attach on arrival (`--role remote`
                                  only). Omitted: the remote server's own
                                  last-attach memory decides.
@@ -3948,11 +3687,10 @@ Global flags:
 ```text
 Set the colour a host is drawn in, or go back to its automatic one
 
-Every client hashes a host's name to one of eight palette colours; this
-overrides that for a `[[remote]]` or `[[satellites]]` entry, or for this machine
-with `--local` (`[host] color`). `auto` removes the override. A name registered
-in both roles needs `--role`; an override on one role colours the name in both,
-unless the other role has its own.
+Overrides the palette colour every client hashes a host's name to, for a
+`[[remote]]` or `[[satellites]]` entry, or for this machine with `--local`
+(`[host] color`). `auto` removes the override. A name registered in both roles
+needs `--role`.
 
 Usage: phux host color [FLAGS] <[NAME] COLOR>…
 
@@ -4002,14 +3740,11 @@ Global flags:
 ```text
 List the machines on this computer's Tailscale network
 
-Reads the local Tailscale client (`tailscale status --json`): whether it is
-signed in and connected, every other machine on the tailnet, which run an OS
-phux ships for, and which are already registered. Set one up with `phux host add
-DNS_NAME --name NAME --install`. Nothing is registered or contacted. `--login`
-first brings the client up: it opens the macOS app, reconnects a stopped client,
-or starts a browser sign-in and prints its link (`tailscale.auth_url` under
-`--json`), returning once the link is known while the sign-in finishes in the
-browser.
+Reads the local Tailscale client: whether it is connected, every other machine
+on the tailnet, which run an OS phux ships for, and which are already
+registered. Nothing is registered or contacted. `--login` first brings the
+client up, printing a browser sign-in link when one is needed
+(`tailscale.auth_url` under `--json`).
 
 Usage: phux host discover [--login] [--json]
 
@@ -4049,11 +3784,9 @@ Global flags:
 ```text
 Join a hub as a satellite with the code `phux host ticket` printed
 
-Generates a key here (it never leaves this machine), enrolls it with the code's
-single-use ticket, records an `[[uplink]]` entry, and asks the running server to
-dial the hub. The server keeps that connection up, redialing after any drop, and
-needs no listener of its own: the hub reaches this machine's terminals through
-it.
+Generates a key here, enrolls it with the code's single-use ticket, records an
+`[[uplink]]` entry, and asks the running server to dial the hub and keep that
+connection up. The hub reaches this machine's terminals through it.
 
 Usage: phux host join [FLAGS] <CODE>
 
@@ -4063,8 +3796,8 @@ Arguments:
 
 Flags:
       --mail-only      For mail and claims only: `phux mail` and `phux claim`
-                       here use the hub's store, and the server never dials the
-                       hub, so the hub reaches no terminal here.
+                       here use the hub's store, and the hub reaches no terminal
+                       here.
       --share-only     For the share channel only: record `link = "share-only"`
                        and do not dial the hub, so the hub reaches no terminal
                        here.
@@ -4244,11 +3977,9 @@ Global flags:
 ```text
 Renew a remote's workload client certificate over ssh
 
-Enrolls a fresh certificate the way `phux host add` does (the key is generated
-here; only its CSR crosses ssh), records it in the entry, and only then revokes
-the one it replaces on the far host. Nothing else about the entry changes: no
-re-pairing, no service install. Certificates are issued for 90 days; dials warn
-and `phux doctor` reports one within 14 days of expiry.
+Enrolls a fresh certificate the way `phux host add` does, records it in the
+entry, and only then revokes the one it replaces on the far host. Certificates
+are issued for 90 days; `phux doctor` reports one within 14 days of expiry.
 
 Usage: phux host renew [FLAGS] <NAME>
 
@@ -4263,9 +3994,8 @@ Flags:
                             (default: phux)
       --hardware-key        Make the new key in this Mac's Secure Enclave
                             instead of a file, and remove the file key it
-                            replaces. Refused, with nothing changed, on a
-                            machine without a Secure Enclave. A host already on
-                            a hardware key stays on one without this flag.
+                            replaces. A host already on a hardware key stays on
+                            one without this flag.
       --json                Emit stable, versioned JSON on stdout instead of the
                             human view. On failure, stdout stays empty and
                             stderr carries one JSON error object.
@@ -4280,10 +4010,8 @@ Global flags:
 ```text
 Remove a registered machine
 
-Its token file is left in place.
-
-With no `--role`, the name is resolved across both registries; a name registered
-in both is refused until `--role` disambiguates.
+Its token file is left in place. A name registered in both registries is refused
+until `--role` disambiguates.
 
 Usage: phux host rm [--role <ROLE>] [--json] <NAME>
 
@@ -4330,13 +4058,11 @@ Global flags:
 ```text
 Mint a one-time code a machine this hub cannot reach joins with
 
-For a sandbox or VM behind NAT, with no listener the hub could dial. Registers
-NAME as an `inbound://` satellite and prints a join code carrying this hub's
-QUIC address, the CA it is pinned by, and a single-use ticket. On that machine,
-`phux host join CODE` enrolls a key it keeps and dials out to this hub, which
-adopts the connection as NAME's link. The hub must run `[policy] mode =
-"paired"`. Revoke an unused code with `phux workload revoke t-…`, and the joined
-machine with `phux host rm NAME`.
+For a sandbox or VM behind NAT. Registers NAME as an `inbound://` satellite and
+prints a single-use join code; `phux host join CODE` on that machine enrolls a
+key and dials out to this hub. The hub must run `[policy] mode = "paired"`.
+Revoke an unused code with `phux workload revoke t-…`, and the joined machine
+with `phux host rm NAME`.
 
 Usage: phux host ticket [FLAGS] <NAME>
 
@@ -4351,13 +4077,10 @@ Flags:
                               (default: 10)
       --mail-only             For mail and claims only: register no `inbound://`
                               entry, so this hub never reaches the machine's
-                              terminals. Pair with `phux host join --mail-only`
-                              there.
+                              terminals.
       --share-only            For the share channel only: `NAME` is `SHARE` or
-                              `SHARE/prefix`. The hub registers no `inbound://`
-                              entry and enrolls a share credential, never a
-                              satellite one. Pair with `phux host join
-                              --share-only` there.
+                              `SHARE/prefix`, and the hub enrolls a share
+                              credential, never a satellite one.
       --access <ro|rw>        `ro` or `rw` for `--share-only`. Default `rw`.
       --ttl <TTL>             Lifetime of a `--share-only` grant: `Nh`, `Nm`,
                               `Ns`, or seconds. Default 1h, at most 12h. Named
@@ -4378,13 +4101,10 @@ Global flags:
 ```text
 Move registered remotes from `wss://` (or ssh) onto QUIC
 
-For each remote, or just NAME, dials its QUIC route with the saved token and
-pin: a kept direct route, else (beside the default `wss://HOST:8787`, not on
-loopback) the same host on port 8788, where the server binds QUIC beside
-WebSocket with the same certificate and tokens. When it answers, the entry is
-rewritten to `quic://`; otherwise it is left as it was. An attach does the same
-automatically, with a shorter wait; this verb is the explicit, reported form.
-`phux host ls` shows each entry's transport.
+For each remote, or just NAME, dials its QUIC route with the saved token and pin
+(a kept direct route, else the same host on port 8788). When it answers, the
+entry is rewritten to `quic://`; otherwise it is left as it was. An attach does
+the same automatically.
 
 Usage: phux host upgrade [--json] [NAME]
 
@@ -4424,10 +4144,9 @@ Flags:
       --ratio <RATIO>     Fraction assigned to TARGET; must be strictly between
                           0 and 1.
                           (default: 0.5)
-      --projection <KEY>  Named projection to edit instead of the shared default
-                          (`phux.tui.layout/v1/<session>`). Must be
-                          `<prefix>.layout/v1/<session-id>` for the session both
-                          selectors resolve to; at most one may be given.
+      --projection <KEY>  Named projection to edit instead of the shared
+                          default. Must be `<prefix>.layout/v1/<session-id>` for
+                          the selectors' session; at most one may be given.
       --json              Emit a schema-versioned JSON result or error.
   -h, --help              Print help
 
@@ -4442,15 +4161,8 @@ Kill a session, group, pane, or the server
 
 `TARGET` uses the selector grammar (`phux help targets`): `name`, `name:N`,
 `name:N.M`, `name:tag`, `@N`, `^key`, `#tag`, `.`. A selector naming a whole
-session kills the session; any other is resolved client-side to a set of
-Terminals, and the server kills them together.
-
-Killing a whole session ends every member, work added meanwhile included,
-deletes the session, and prints one summary line.
-
-`--server` stops the server process instead, ending every session on it. Local
-socket only: the server accepts that stop on its local socket alone, so
-`--server` cannot combine with `--remote`.
+session ends every member and deletes the session; any other kills the Terminals
+it resolves to. `--server` stops the server process instead (local socket only).
 
 Usage: phux kill [FLAGS] [TARGET]
 
@@ -4459,41 +4171,28 @@ Arguments:
 
 Flags:
       --server                    Stop the running server, ending every session
-                                  it holds.
-
-                                  The server exits cleanly, so a supervised one
-                                  stays stopped rather than being restarted.
-                                  Note that the next `phux attach`/`new` will
-                                  auto-spawn a fresh server: this stops the
-                                  current one, it does not disable phux.
+                                  it holds. The next `phux attach`/`new` starts
+                                  a fresh one.
       --idempotency-key <HEX32>   Make the kill safe to retry: a repeat with the
                                   same key (32 hex digits) answers the first
-                                  kill's result and kills nothing. An `@N`
-                                  target is sent as written, so a retry after
-                                  the pane is gone still gets the first answer.
-                                  The server must advertise `keyed_signal`.
-      --yes                       Kill without asking.
-
-                                  Without it, `phux kill TARGET` asks on a
-                                  terminal, and when stdin is not one it refuses
-                                  with exit 2 having sent nothing. `--server`
-                                  never asks.
+                                  kill's result and kills nothing. The server
+                                  must advertise `keyed_signal`.
+      --yes                       Kill without asking. Without it, `phux kill
+                                  TARGET` asks on a terminal and refuses with
+                                  exit 2 when stdin is not one. `--server` never
+                                  asks.
       --json                      Emit a schema-versioned JSON result or error:
                                   `target`, and `killed`, the members a session
                                   kill ended (`null` for a pane kill).
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -4506,13 +4205,10 @@ Global flags:
 ```text
 Start an agent integration in a new pane
 
-Resolves INTEGRATION (a `phux launch --list` id) to its `[launch]` command from
-an enabled plugin's integration template, then creates a pane running it. The
-integration also gives the pane its agent name and kind automatically, with no
-alias or per-shell config.
-
-`--print` resolves and prints the argv without spawning (a server-free dry run).
-Extra agent arguments follow `--`: `phux launch codex -- --model o3`.
+Resolves INTEGRATION (a `phux launch --list` id) to the `[launch]` command of an
+enabled plugin's integration template and creates a pane running it, with its
+agent name and kind set. Extra agent arguments follow `--`: `phux launch codex
+-- --model o3`.
 
 Usage: phux launch [FLAGS] [INTEGRATION] [EXTRA]…
 
@@ -4524,7 +4220,7 @@ Flags:
       --list               List launchable integrations from enabled plugins and
                            exit.
       --print              Resolve and print the launch argv (and cwd) without
-                           spawning a pane — a server-free dry run.
+                           spawning a pane.
       --acp                Use the integration's declared ACP agent, never
                            terminal input.
       --session <SESSION>  Existing session that owns a native agent and its
@@ -4559,9 +4255,8 @@ Global flags:
 Lock a tab against closing
 
 `TAB` is `SESSION:N` (0-based) or `SESSION:NAME`. A locked tab refuses every
-close until `phux unlock` unlocks it: closing the tab or its last pane, `phux
-kill SESSION:N`, and every client's close keys, menus and buttons. Killing the
-whole session still ends it, after the usual confirmation.
+close, from any client, until `phux unlock`. Killing the whole session still
+ends it.
 
 Usage: phux lock [--json] [--remote <[USER@]HOST[:PORT]>] <TAB>
 
@@ -4575,17 +4270,13 @@ Flags:
                                   object.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -4598,12 +4289,9 @@ Global flags:
 ```text
 Show where the logs live, or tail one
 
-Bare `phux logs` prints the inventory: the canonical server log (every spawn
-path writes it), the per-pid client logs, and the state dir that holds them —
-with existence, size, and age, so a fresh machine reads "not created yet"
-instead of an error. `--server` tails the server log, `--client` the newest
-client log (`--pid` picks a specific one); `-f` follows and `-n` sets the tail
-length. `--json` emits the inventory as a stable document.
+Bare `phux logs` prints the inventory: the server log, the per-pid client logs,
+and the state dir, with existence, size, and age. `--server` tails the server
+log and `--client` the newest client log.
 
 Usage: phux logs [FLAGS]
 
@@ -4631,17 +4319,10 @@ Global flags:
 ```text
 List sessions
 
-Queries the running server and prints one line per session: how many terminals
-run, and only what needs you (an agent waiting, a failure, work a restart lost).
+Prints one line per session: how many terminals run, and only what needs you.
 Sessions that need you come first; past twenty lines the quiet ones collapse
-into a count. `SESSION` lists that session's terminals, exceptions first. `-l`
-shows every session with its keys, lifetime, and windows, and with `SESSION`
-each terminal's key, revision, and run.
-
-Does not start a server: with no server running it reports as much and exits
-non-zero (like `tmux ls`). Pass `--json` for the stable, versioned machine
-shape, always complete, instead of the human text. `--all` lists every machine
-at once: this one and each registered host, grouped by machine.
+into a count. `SESSION` lists that session's terminals. Does not start a server:
+with none running it says so and exits non-zero. `--json` is always complete.
 
 Usage: phux ls [FLAGS] [SESSION]
 
@@ -4657,24 +4338,17 @@ Flags:
                                   object.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -a, --all                       List this machine and every registered host
-                                  (`phux host ls`), grouped by machine. Hosts
-                                  are queried at once with a short deadline; one
-                                  that does not answer is listed as unreachable
-                                  instead of failing the listing. With `--json`
-                                  the document is `phux.hosts/v1`, the shape the
-                                  TUI sidebar's hosts provider reads.
+                                  (`phux host ls`), grouped by machine. A host
+                                  that does not answer is listed as unreachable.
+                                  With `--json` the document is `phux.hosts/v1`.
   -h, --help                      Print help
 
 Global flags:
@@ -4687,19 +4361,14 @@ Global flags:
 ```text
 Send, read, and acknowledge mail between agents
 
-Mail lives in this host's work store beside `phux mission` tasks and survives
-restarts. An agent is addressed by its pane here, `@749`, optionally labelled,
-`pi@749`; anything outside a pane uses a name. On a host joined to a hub with
-`phux host join`, mail and claims use the hub's store: the hub's panes are
-`hub/@749`, and on the hub this host's are `NAME/@N`. `send` stores the message
-and nothing more: nothing is typed into a recipient's terminal. The recipient's
-harness integration takes it (`wait`, `hook-context`) and puts it in the agent's
-conversation; an agent idle under a hook-only harness sees it at its next hook.
-You speak as `--as`, else `$PHUX_AGENT_ADDRESS`, else your pane, else `$USER`.
+Mail lives in this host's work store and survives restarts; on a host joined to
+a hub, in the hub's. An agent is addressed by its pane (`@749`, `pi@749`,
+`hub/@749`); anything outside a pane uses a name. `send` only stores the
+message: the recipient's harness integration delivers it. You speak as `--as`,
+else `$PHUX_AGENT_ADDRESS`, else your pane, else `$USER`.
 
-`--json` prints a document whose `schema` is `phux.coord/v1`. Exit status: 0
-success; 1 the message is unknown or the store failed; 2 the command line was
-refused.
+`--json` prints a `phux.coord/v1` document. Exit status: 0 success; 1 the
+message is unknown or the store failed; 2 the command line was refused.
 
 Usage: phux mail <SUBCOMMAND>
 
@@ -4873,11 +4542,8 @@ Global flags:
 ```text
 Print the phux(1) manual page
 
-Writes the manual page as roff on stdout, rendered from the same help text as
-`phux <command> --help`, so it matches this build. Packages install it as
-`man1/phux.1`; to read it without installing:
-
-phux man | man -l -
+Writes the manual page as roff on stdout, rendered from this build's help text.
+To read it without installing: `phux man | man -l -`
 
 Usage: phux man
 
@@ -4917,19 +4583,9 @@ Have your coding agent bring your terminal keys into phux
 
 Reads your tmux, zellij, Ghostty, herdr and Rex configs, translates every key
 binding it can into phux config lines, and starts your agent (claude, codex or
-opencode) with a strict prompt: write those lines into `phux config path`, run
-`phux config check` and `phux config reload`, and report what migrated, what
-replaced a phux default, which sources conflicted and what could not migrate.
-Inside a phux pane the agent opens in a split to the right; elsewhere in a new
-session named `migrate`.
-
-`--print` prints the prompt instead, for any other agent. With nothing to
-migrate it says so and exits 0.
-
-Examples:
-phux migrate
-phux migrate --agent codex --source tmux
-phux migrate --print | pbcopy
+opencode) with a prompt to write, check and reload them and report what
+migrated. Inside a phux pane the agent opens in a split; elsewhere in a new
+session named `migrate`. `--print` prints the prompt instead.
 
 Usage: phux migrate [FLAGS]
 
@@ -4946,8 +4602,7 @@ Flags:
                          terminal, keep phux's.
       --advanced         Mirror tmux as closely as phux allows: write its
                          unbinds, and take its prefix unless `--prefix` says
-                         otherwise. Default: ask; without a terminal, keep
-                         phux's defaults where they already match.
+                         otherwise. Default: ask.
       --json             Emit one JSON document: the sources found, the agent,
                          the config path and what was launched (with `--print`,
                          the prompt too).
@@ -4962,17 +4617,13 @@ Global flags:
 ```text
 Track tasks in the local work store
 
-`list`, `show`, `edit`, `archive`, `restore`, and `keeper` call the work store's
-keeper, which `phux mission` starts on demand. The keeper watches the phux
-server and projects each bound agent's state into the task. `start` and `add
---start` dial the phux server to create the worktree session and launch the
-agent. With no subcommand, prints this help.
+The work store's keeper, started on demand, projects each bound agent's state
+into its task. `start` and `add --start` dial the phux server to create the
+worktree session and launch the agent.
 
-`--json` prints a document whose `schema` is `phux.mission/v1`. Exit status: 0
-success; 1 the task is missing, the revision is stale, the operation id was
-reused for a different write, the task cannot be started, or the store failed; 2
-the command line was refused, or a failed start left its worktree because stdin
-is not a terminal.
+`--json` prints a `phux.mission/v1` document. Exit status: 0 success; 1 the task
+or store refused; 2 the command line was refused, or a failed start left its
+worktree.
 
 Usage: phux mission [SUBCOMMAND]
 
@@ -5196,11 +4847,9 @@ Global flags:
 ```text
 Move a pane into another session, or beside another pane
 
-When DEST names a session (`work`, or a session key `^ab23cd`), SOURCE becomes a
-member of it and nothing else changes: its process, scrollback, and id survive,
-and it is not placed in the destination's layout. Otherwise DEST is a pane:
-SOURCE is collapsed out of its tree position and inserted beside it, re-parented
-across sessions first when needed.
+When DEST names a session, SOURCE becomes a member of it and keeps its process,
+scrollback, and id; it is not placed in the destination's layout. Otherwise DEST
+is a pane and SOURCE is inserted beside it, crossing sessions when needed.
 
 Usage: phux mv [FLAGS] <SOURCE> <DEST>
 
@@ -5293,41 +4942,29 @@ Global flags:
 ```text
 Create a session and attach to it
 
-Creates the named session if it does not already exist, then attaches.
-Auto-starts a server if none is running. A name already in use is an error; omit
-the name to take the configured `session-name-template`, disambiguated with
-fresh `${random-name}` picks when the template draws one, then a numeric suffix.
+Starts a server if none is running. A name already in use is an error; omit the
+name to take the configured `session-name-template`. The session is persistent:
+it stays, empty, after its last process exits, until `phux rm` or `phux kill`
+deletes it (`--ephemeral` ends it with its last process instead).
 
-The session is persistent, named or not: it stays, empty, after its last tab
-closes or its last process exits, until `phux rm` or `phux kill` deletes it.
-`--ephemeral` makes it end with its last process instead, like the session bare
-`phux` starts.
-
-With `--json`, creates the session *without* attaching and prints the seed
-pane's id as JSON instead. This neither attaches nor resizes, and the create is
-atomic server-side (no attach race). `--json` requires an explicit `-s NAME`,
-and a name already in use is an error (create-only, never create-or-attach).
+With `--json`, creates the session without attaching and prints the seed pane's
+id. `--json` requires an explicit `-s NAME`.
 
 Usage: phux new [FLAGS] [NAME] [-- COMMAND]…
 
 Arguments:
-  [NAME]         Session name. `phux new work` creates a session named "work".
-                 Omitted ⇒ the `session-name-template` (default: the cwd
-                 basename), redrawn if it uses `${random-name}` and the pick is
-                 taken, then disambiguated with a numeric suffix.
+  [NAME]         Session name. Omitted: the `session-name-template` (default:
+                 the cwd basename), disambiguated with a numeric suffix.
   [-- COMMAND]…  Command (and arguments) to run in the seed pane instead of the
                  default shell. Must follow `--`: `phux new work -- htop`.
 
 Flags:
-  -s, --session <SESSION>         Session name in flag form — equivalent to the
-                                  positional NAME, and the form required by
+  -s, --session <SESSION>         Session name in flag form, required by
                                   `--json`. An error if it conflicts with NAME.
   -c, --cwd <CWD>                 Working directory for the seed pane.
       --json                      Emit stable, versioned JSON on stdout instead
-                                  of the human view. On failure, stdout stays
-                                  empty and stderr carries one JSON error
-                                  object. Requires an explicit `-s NAME` (a
-                                  positional NAME is not enough).
+                                  of the human view; on failure stderr carries
+                                  one JSON error object. Requires `-s NAME`.
   -e, --env <KEY=VALUE>           Environment assignment for the seed process.
                                   Repeat for multiple variables. Headless
                                   `--json` mode only.
@@ -5337,22 +4974,16 @@ Flags:
                                   name. Headless `--json` mode only.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
-      --empty                     Create the session with no process. It is
-                                  persistent, so it stays until `phux rm` or
-                                  `phux kill` deletes it. Without `--json` the
-                                  new session is attached and shows an empty
-                                  state; open a window from there.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
+      --empty                     Create the session with no process. Without
+                                  `--json` the new session is attached and shows
+                                  an empty state.
       --ephemeral                 Make the session ephemeral: it ends when its
                                   last process exits.
   -h, --help                      Print help
@@ -5367,15 +4998,14 @@ Global flags:
 ```text
 Post a note for a pane.
 
-Rune and the TUI show the note as a toast. When the pane is out of sight, a
-`warn` or `error` note also raises a system notification. Each note replaces the
-pane's last one, so a progress note can be updated in place. Inside a pane the
-note is about that pane; elsewhere, the focused pane.
+Rune and the TUI show the note as a toast; a `warn` or `error` note for a pane
+out of sight also raises a system notification. Each note replaces the pane's
+last one. Inside a pane the note is about that pane; elsewhere, the focused
+pane.
 
 Examples:
 phux notify "formatted 3 files"
 phux notify --level error "build failed" "3 errors in src/lib.rs"
-phux notify --pane @4 "deploy 90%"
 
 Usage: phux notify [FLAGS] <TITLE> [BODY]
 
@@ -5404,14 +5034,12 @@ Global flags:
 Set a pane's notify mode.
 
 `unread-only` keeps the pane's state, badges and counts but raises no toast,
-sound or system notification. `off` also leaves it out of counts such as the
-Dock's. `on` restores notifications. The server keeps the mode, so every client
-honours it, and it survives upgrades and restarts. A session, group or tag
-target sets every pane it holds now.
+sound or system notification. `off` also leaves it out of counts. `on` restores
+notifications. The server keeps the mode across restarts. A session, group or
+tag target sets every pane it holds now.
 
 Examples:
 phux notify-mode @4 off
-phux notify-mode work unread-only
 phux notify-mode '#watchers' on
 
 Usage: phux notify-mode [--json] <TARGET> <MODE>
@@ -5437,11 +5065,9 @@ Global flags:
 Fit phux into an Omarchy desktop
 
 `setup` makes phux at home on Omarchy (<https://omarchy.org>): its keys match
-Omarchy's tmux config (Ctrl+Space prefix, Alt+Enter splits, Alt+1..9 tabs), its
-colours follow the Omarchy theme and repaint when you switch, Super+Ctrl+Return
-opens it, Super+Ctrl+K lists its keys, its server starts with the desktop
-session, and Omarchy's menu offers Install > AI > Phux Rune. `remove` undoes all
-of it; your own config.toml keeps winning throughout.
+Omarchy's tmux config, its colours follow the Omarchy theme, Super+Ctrl+Return
+opens it, and its server starts with the desktop session. `remove` undoes all of
+it; your own config.toml keeps winning.
 
 Usage: phux omarchy <SUBCOMMAND>
 
@@ -5498,15 +5124,10 @@ Global flags:
 ```text
 Put phux in place on this Omarchy desktop
 
-Safe to run again.
-
-Installs a distro layer with Omarchy's tmux keys and selects it (a distro you
-had selected stays underneath), follows Omarchy's current theme unless your
-config already picks one, adds a theme hook under
-`~/.config/omarchy/hooks/theme-set.d/`, and adds a marked block to
-`~/.config/hypr/bindings.lua` and `autostart.lua` that rebinds Super+Ctrl+Return
-and Super+Ctrl+K to phux and starts its server. Text outside the marked blocks
-is never touched.
+Safe to run again. Installs and selects a distro layer with Omarchy's tmux keys,
+follows Omarchy's current theme unless your config picks one, adds a theme hook,
+and adds marked blocks to `~/.config/hypr/bindings.lua` and `autostart.lua`.
+Text outside the marked blocks is never touched.
 
 Usage: phux omarchy setup [--dry-run]
 
@@ -5542,9 +5163,8 @@ Example: phux on bell --target @7 -- ./notify 'build pane'
 
 Pass the command as argv after `--`; phux does not invoke a shell. Each
 invocation gets one `phux watch --json` line on stdin and has 30 seconds to
-finish. Commands run one at a time with only PATH inherited. Run `on` against
-the server that owns the pane and has an event journal. A gap, disconnect, or
-command failure stops the subscription; no automatic replay.
+finish. Commands run one at a time with only PATH inherited. A gap, disconnect,
+or command failure stops the subscription.
 
 Usage: phux on [--target <TARGET>] <EVENT> <-- COMMAND>…
 
@@ -5594,16 +5214,11 @@ Global flags:
 ```text
 Put every pane in the session it belongs in
 
-Groups panes into sessions by repository and task: panes in Intake or a
-catch-all session join the session for their repository, a repository with no
-session gets one, and a numbered session holding one repository takes its name.
-With `SESSION`, only that session's panes move. The Jev model judges each pane
-when `TYPESAFE_API_KEY` is set or `organize.jev-key-command` prints a key (only
-names, titles, directories, and repositories are sent, never screen contents);
-otherwise, or with `--offline`, repository matching decides. A pane already in
-its repository's session never leaves it, and a judgment below
-`--min-confidence` moves nothing. Moves change membership only; every process
-keeps running. `--undo` reverses the last run.
+Groups panes into sessions by repository and task. The Jev model judges each
+pane when `TYPESAFE_API_KEY` is set or `organize.jev-key-command` prints a key
+(names, titles, directories, and repositories are sent, never screen contents);
+otherwise, or with `--offline`, repository matching decides. Moves change
+membership only; every process keeps running. `--undo` reverses the last run.
 
 Usage: phux organize [FLAGS] [SESSION]
 
@@ -5629,33 +5244,11 @@ Global flags:
 ```text
 Mint, rotate, revoke, list, or prune remote credentials
 
-With no subcommand, mint one credential into the server's store and print its
-stable ID, one-time bearer secret, and certificate fingerprint. On a terminal
-the connect link is followed by a scannable QR of it (`--no-qr` leaves it out).
-Both forms include phone enrollment when a QR is shown; they refuse before
-minting if the phone cannot enroll. `--qr` is the camera form: a large terminal
-QR and a clear expiry line, with the bearer and connect link omitted from the
-text (they exist only inside the QR). `--secret-file PATH` is the off-camera
-pre-pair: the bearer is written to a new mode-0600 file and is not printed.
-`--json` still prints the bearer for `phux host add` and cannot combine with
-`--qr` or `--secret-file`. `ls` lists ids with mint time, last seen, and revoked
-status; `prune --unused-for DURATION` revokes idle credentials; `rotate`
-replaces the bearer with a bounded overlap; `revoke` denies all generations on
-future connections. These operations update the store directly and take effect
-without restarting the server.
-
-Minting first asks the running server (`--socket`) which remote listeners it has
-bound, and mints nothing when none would accept the credential: no server, no
-bound listener, `--host` with no wss listener, or `--qr` with no address a
-device can dial. On a tailnet with `MagicDNS` the link names the host's
-`MagicDNS` name rather than its tailnet address. `--relay-route` mints for a
-relay route instead, which needs the server to answer but no bound listener.
-When nothing is bound because `[policy] mode` is unset, a terminal asks once
-whether to write `mode = "paired"` and restart the server (panes are kept).
-`--json`, and a run whose stdin is not a terminal, do not ask. `--enable`
-answers yes without a prompt. A mode that is already set is left as it is; that
-refusal names `--listen` or `--quic`. `ls`, `prune`, `rotate`, and `revoke` only
-edit the store and need no server.
+With no subcommand, mint one credential and print its ID, one-time bearer
+secret, certificate fingerprint, and connect link (with a QR on a terminal).
+Minting needs a running server with a remote listener that would accept the
+credential, or `--relay-route`. `ls`, `prune`, `rotate`, and `revoke` edit the
+store directly, need no server, and take effect without a restart.
 
 Usage: phux pair [FLAGS] [SUBCOMMAND]
 
@@ -5671,48 +5264,26 @@ Flags:
                              `PHUX_WS_TOKENS`.
       --cert <PATH>          Server certificate PEM, used to print the pairing
                              fingerprint. Defaults to `PHUX_WS_TLS_CERT`.
-      --qr                   Render the pairing link as a camera-sized terminal
-                             QR and do not print the bearer or the link. The QR
-                             is the largest scale that fits the terminal width.
-                             The expiry line says when the credential stops
-                             working, or that it does not expire. Needs a server
-                             address: pass `--host`, or let it derive one from
-                             the running server's bound wss listener. Also
-                             includes a single-use phone enrollment ticket (as
-                             `--enroll` does): needs a device-dialable QUIC
-                             listener and a server certificate issued by its
-                             workload CA. Refused before minting if any of these
-                             are missing. Cannot combine with `--json`, which
-                             prints the bearer.
-      --secret-file <PATH>   Write the bearer and connect link to PATH (mode
-                             0600, created anew) and do not print them. PATH
-                             must not already exist. This is the off-camera
-                             pre-pair: the filmed terminal never shows the
-                             token. Cannot combine with `--json`, which prints
-                             the bearer.
-      --expires <DURATION>   Absolute expiry for the minted credential (`30d`,
-                             `24h`, `15m`, `45s`, or a bare number of seconds),
-                             from 1 second through 30 days; any device may use
-                             it until then. Omitted: a printed link (and a
-                             `--json --enroll` mint) is single use: unused after
-                             ten minutes it stops working, and the device that
-                             pairs first keeps it until it is revoked. A plain
-                             `--json` mint does not expire. The human output
-                             always states which of those is true. Admission
-                             fails after the instant; revocation still works.
+      --qr                   Show the link only as a large terminal QR; the
+                             bearer and the link are not printed. Includes phone
+                             enrollment, as `--enroll` does, and is refused
+                             before minting if the phone could not dial or
+                             enroll.
+      --secret-file <PATH>   Write the bearer and connect link to a new
+                             mode-0600 file at PATH and do not print them. PATH
+                             must not already exist.
+      --expires <DURATION>   Absolute expiry (`30d`, `24h`, `15m`, `45s`, or
+                             seconds), from 1 second through 30 days. Omitted: a
+                             printed link is single use and lapses unused after
+                             ten minutes; a plain `--json` mint never expires.
       --reusable             Mint a credential any device may use until it is
                              revoked, instead of a single-use link.
       --no-qr                Do not render the QR a terminal mint prints beneath
                              the connect link by default. The link is still
                              printed as text.
-      --host <HOST:PORT>     Server address (`host:port`, or a full
-                             `ws://`/`wss://` URL) to embed in the connect link
-                             so it is fully self-contained; the running server
-                             must have a wss listener bound behind it. Omitted:
-                             the address its wss listener is bound to (an
-                             overlay address for a `0.0.0.0`/`::` bind); with no
-                             such address no link is printed (the device enters
-                             the address itself).
+      --host <HOST:PORT>     Server address (`host:port` or a `ws://`/`wss://`
+                             URL) to embed in the connect link. Omitted: the
+                             address the wss listener is bound to.
       --name <NAME>          Human-readable server name to embed in the connect
                              link, shown by the device in its server list.
                              Omitted: this machine's name, its `MagicDNS` short
@@ -5726,36 +5297,22 @@ Flags:
                              re-enrollment does not leave abandoned live
                              credentials.
       --relay-route <ROUTE>  Mint for a relay route instead of a listener: the
-                             connect link dials the `[[connector]]` relay this
-                             server tunnels to, pins the relay's certificate,
-                             and names ROUTE as its TLS server name (the route
-                             `phux relay pair --route` enrolled). Needs a
-                             running server but no bound listener; the link
-                             reaches the server while its connector holds the
-                             route.
+                             link dials the `[[connector]]` relay and names
+                             ROUTE, as `phux relay pair --route` enrolled it.
+                             Needs a running server but no bound listener.
       --relay <HOST:PORT>    The `[[connector]]` relay (its `relay =
                              "HOST:PORT"`) a `--relay-route` link dials. Needed
                              only when several are configured.
-      --enroll               Also mint a single-use enrollment ticket into the
-                             link, so a device without ssh (a phone) enrolls a
-                             workload certificate for a key it generates and
-                             keeps. Needed to reach a server in `paired` policy
-                             mode. Every link a terminal mint prints, QR or not,
-                             implies this, including through a relay; `--json`
-                             needs it spelled out. The ticket expires in ten
-                             minutes. With `--relay-route` the device enrolls
-                             end to end through the relay.
+      --enroll               Also mint a single-use enrollment ticket (ten
+                             minutes) into the link, so a device without ssh can
+                             enroll a workload certificate. Terminal mints imply
+                             it; `--json` needs it spelled out.
       --no-enroll            Leave the enrollment ticket out of the link, for a
                              device that is already enrolled.
       --enable               When no remote listener is bound because `[policy]
                              mode` is unset, write `mode = "paired"` and restart
-                             the server (`phux upgrade`, panes kept) without
-                             asking. On a terminal, `phux pair` asks once and
-                             this flag is the yes. With no terminal, or with
-                             `--json`, and without this flag, pairing refuses in
-                             one line that names this flag and the setting. A
-                             listener that is already bound is left alone, and a
-                             mode that is already set is not rewritten.
+                             the server (panes kept) without asking. A mode that
+                             is already set is not rewritten.
   -h, --help                 Print help
 
 Global flags:
@@ -5866,20 +5423,14 @@ Global flags:
 ```text
 Paste text into a pane.
 
-Delivers the payload as ONE paste event to the resolved pane (`ROUTE_INPUT`), so
-the live pane is neither attached nor resized. When the pane's program has
-bracketed paste (DEC mode 2004) switched on, the server wraps the payload in
-paste markers and the program receives it as a single block — auto-indent stays
-off and multiline text arrives intact. Without the mode, the raw bytes are
-delivered as if typed.
+Delivers the payload as one paste event, so the pane is neither attached nor
+resized. With bracketed paste on, the program receives it as a single block;
+otherwise the bytes arrive as if typed.
 
-A paste INSERTS; it does not SUBMIT. Paste-aware shells and REPLs buffer the
-block until a real Enter — follow with `phux send-keys TARGET Enter` to run what
-you pasted.
+A paste inserts; it does not submit. Follow with `phux send-keys TARGET Enter`
+to run what you pasted.
 
-TEXT is the payload; omit it to read the payload from stdin. Payloads are
-trusted by default (you vouch for content you composed); `--untrusted` opts into
-the server's safety gate.
+Omit TEXT to read the payload from stdin.
 
 Examples:
 phux paste demo 'SELECT count(*) FROM users;'
@@ -5893,11 +5444,10 @@ Arguments:
   [TEXT]    Text to paste. Omit to read the payload from stdin.
 
 Flags:
-      --untrusted      Mark the payload untrusted: the server classifies it and
-                       the pane's untrusted-paste policy (reject by default) may
-                       silently drop an unsafe payload — e.g. anything
-                       multiline. Without this flag the paste is trusted and
-                       forwarded verbatim.
+      --untrusted      Mark the payload untrusted: the pane's untrusted-paste
+                       policy (reject by default) may drop an unsafe payload,
+                       such as anything multiline. Without this flag the paste
+                       is forwarded verbatim.
       --json           Emit stable, versioned JSON on stdout instead of the
                        human view. On failure, stdout stays empty and stderr
                        carries one JSON error object.
@@ -5912,18 +5462,11 @@ Global flags:
 ```text
 Show the server's performance telemetry
 
-Reads the always-on latency histograms, throughput counters, and process figures
-the server keeps about itself (`GET_PERF`) and prints them as a table grouped by
-pipeline stage: `pty.*` (child output arriving), `echo.server` (input to first
-output on the same pane), `tick.*` and `pump.*` (fan-out to clients), `wire.*`
-(socket writes), `cmd.*` / `attach.*` (control plane), and `consumer.*`
-(per-client backpressure). Without `--watch` the numbers cover the server's
-lifetime; with `--watch SECS` the verb polls and prints each interval on its
-own, so counters become rates and a stall shows up in the second it happened.
-Does not start a server.
-
-`phux perf trace` records a span trace of the server for Perfetto; `phux perf
-alloc on|off` switches its heap accounting.
+Prints the server's always-on latency histograms, throughput counters, and
+process figures as a table grouped by pipeline stage. Without `--watch` the
+numbers cover the server's lifetime. Does not start a server. `phux perf trace`
+records a span trace for Perfetto; `phux perf alloc on|off` switches heap
+accounting.
 
 Usage: phux perf [FLAGS] [SUBCOMMAND]
 
@@ -6000,12 +5543,10 @@ Global flags:
 ```text
 Offer a list and print the item chosen.
 
-Items are the arguments, else stdin's lines. The list is drawn on this terminal,
-where you type an item or its number and Enter. Inside a phux pane it is also
-raised as a `phux-ask` question, so a client's question card (or `phux agent
-answer`) can answer it; at most 16 items go to the card. The choice is printed
-on stdout and the exit code is 0; Escape, Ctrl-C or Ctrl-D cancel with exit 1.
-With no terminal (/dev/tty) it exits 2.
+Items are the arguments, else stdin's lines. The list is drawn on this terminal;
+inside a phux pane it is also raised as a `phux-ask` question (at most 16 items)
+that `phux agent answer` can answer. The choice is printed on stdout with exit
+0; Escape, Ctrl-C or Ctrl-D cancel with exit 1; with no terminal it exits 2.
 
 Examples:
 git branch --format='%(refname:short)' | phux pick --prompt Branch
@@ -6094,9 +5635,8 @@ Global flags:
 Manage plugin manifests in the config
 
 Validates `phux-plugin.toml` and edits `[[plugins]]` entries. `enable` and
-`disable` also ring the config-reload doorbell so a running server starts or
-stops that plugin's `[[startup]]` sidecars. The other subcommands only edit the
-file.
+`disable` also signal a running server to start or stop that plugin's
+`[[startup]]` sidecars.
 
 Usage: phux plugin <SUBCOMMAND>
 
@@ -6161,29 +5701,15 @@ Global flags:
 ```text
 Fetch, build, validate, and link a plugin package
 
-REF is chosen in this order. An existing local directory is copied. An existing
-local file whose name ends in `.tar`, `.tar.gz`, or `.tgz` is extracted with the
-system `tar`; any other existing file is an error. A git URL (`https://…`,
-`git@…`, `file://…`) is cloned as given with the system `git`. `owner/repo` or
-`owner/repo/sub/dir` that is not an existing path is GitHub shorthand: phux
-clones `https://github.com/owner/repo` and, when more segments follow the repo,
-uses them as the plugin subdirectory. Nothing is contacted except that clone.
-
-An existing local path wins over shorthand. `./foo/bar`, `../foo`, an absolute
-path, a `~` path, a trailing slash, and a `.` or `..` segment are always local
-paths, never shorthand. When a reference matches both, the local path is chosen
-and the message says so. `--rev` is the branch or tag for a git URL or
-shorthand. `--subdir` selects the subdirectory of a git clone; passing it when
-the reference already names a subdirectory is an error that names both, and
-neither is chosen.
+REF is an existing local directory (copied), a local `.tar`, `.tar.gz`, or
+`.tgz` (extracted), a git URL (cloned), or GitHub shorthand
+`owner/repo[/sub/dir]`. An existing local path wins over shorthand.
 
 The package lands under the managed plugins directory
 (`$XDG_DATA_HOME/phux/plugins`, else `~/.local/share/phux/plugins`), its
-manifest `[[build]]` steps for this platform run with a bounded timeout and
-captured output, the manifest is validated (including the `min_phux_version`
-gate), and the result is linked into `config.toml` like `phux plugin link`.
-Provenance (ref, branch, subdirectory, resolved commit) is recorded in the
-managed directory's `plugins.lock` so `phux plugin update` can re-fetch it.
+`[[build]]` steps for this platform run, the manifest is validated, and the
+result is linked into `config.toml`. Provenance is recorded in `plugins.lock`
+for `phux plugin update`.
 
 Usage: phux plugin install [FLAGS] <REF>
 
@@ -6192,24 +5718,13 @@ Arguments:
 
 Flags:
       --rev <REV>      Branch, tag, or full 40-character commit SHA (git sources
-                       only).
-
-                       A commit SHA is fetched and checked out, then pinned. A
-                       short SHA is fetched when the server can resolve it.
+                       only). A commit SHA is pinned.
       --subdir <PATH>  Subdirectory of a git clone that holds
-                       `phux-plugin.toml`.
-
-                       For a git URL this is the only way to name a
-                       subdirectory. `owner/repo/sub/dir` already names one;
-                       passing both is an error.
+                       `phux-plugin.toml`. An error when REF already names one.
       --disabled       Install and link the plugin but leave it disabled.
       --yes            Run remote `[[build]]` steps without a confirmation
-                       prompt.
-
-                       A git install or update whose manifest has build steps
-                       asks on a terminal and refuses otherwise. Steps that
-                       match the hash stored at the last approval do not ask
-                       again. A local directory or tarball does not ask.
+                       prompt. Without it a git source with build steps asks on
+                       a terminal and refuses otherwise.
       --json           Emit a stable JSON document instead of human text.
   -h, --help           Print help
 
@@ -6256,12 +5771,10 @@ Global flags:
 ```text
 Show recent plugin action and hook runs, oldest first
 
-Every plugin action run (a TUI keybinding, `phux config run`, the MCP tool) and
-every server hook run appends one record to a bounded log in the state directory
-(`plugin-runs.jsonl`): the newest 100 runs, each with its exit status, duration,
-and the last 4 KiB of stdout and stderr. Failed runs show the tail of their
-output. Sidecar lifecycle lines (start, restart, give-up, stop) are in that same
-file. `--startup` prints the sidecar's own log file instead.
+Every plugin action and server hook run appends one record to a bounded log in
+the state directory (`plugin-runs.jsonl`): the newest 100 runs, each with its
+exit status, duration, and output tail. `--startup` prints a sidecar's own log
+file instead.
 
 Usage: phux plugin log [FLAGS]
 
@@ -6272,11 +5785,8 @@ Flags:
       --failed         Show only runs that did not exit 0.
       --json           Emit a stable JSON document instead of human text.
       --startup [ID]   Print a `[[startup]]` sidecar log instead of the run
-                       ring.
-
-                       Bare `--startup` prints every sidecar log. `--startup ID`
-                       selects one: a plugin id, a startup id, or
-                       `plugin-id/startup-id`.
+                       ring: every sidecar, or the one ID names (a plugin id, a
+                       startup id, or `plugin-id/startup-id`).
   -h, --help           Print help
 
 Global flags:
@@ -6288,13 +5798,10 @@ Global flags:
 ```text
 Write a minimal plugin directory
 
-NAME is the plugin id (`hello`, `com.example.tools`). It is also the manifest
-`name` and, unless `--dir` is set, the directory created in the working
-directory. The manifest sets `version` to `0.1.0` and `min_phux_version` to this
-phux, and declares one example action plus one `pane-exit` hook. The action runs
-`scripts/hello.sh`. A README is included. A directory that already contains
-files is refused and left unchanged. The result passes `phux plugin validate`
-and `phux plugin link`.
+NAME is the plugin id, the manifest `name` and, unless `--dir` is set, the
+directory created. The manifest declares one example action and one `pane-exit`
+hook. A directory that already contains files is refused. The result passes
+`phux plugin validate`.
 
 Usage: phux plugin new [--dir <PATH>] [--json] <NAME>
 
@@ -6334,14 +5841,10 @@ Global flags:
 ```text
 Re-fetch, rebuild, and revalidate installed plugins
 
-Reads the managed directory's `plugins.lock`, re-fetches each recorded source
-(all of them, or just NAME), reruns its `[[build]]` steps, revalidates the
-manifest, swaps the managed copy, and records the new resolved commit. A branch
-update is accepted only when the new commit is the recorded one or a descendant
-of it. A commit pinned with `--rev` stays at that SHA. `--latest` accepts a
-rewritten branch or moves off a pinned commit. Changed `[[build]]` steps ask for
-confirmation the same way `install` does. `config.toml` is untouched — the
-linked manifest path does not move.
+Re-fetches each source recorded in `plugins.lock` (all of them, or just NAME),
+reruns its `[[build]]` steps, revalidates the manifest, and swaps the managed
+copy. A branch update must descend from the recorded commit and a commit pinned
+with `--rev` stays, unless `--latest`. `config.toml` is untouched.
 
 Usage: phux plugin update [FLAGS] [NAME]
 
@@ -6384,12 +5887,10 @@ Global flags:
 Open a project session from a trusted recipe
 
 A project is a checkout. `open` attaches to its session, building it first from
-the checkout's `.phux/project.toml` recipe (windows, panes, splits, commands,
-environment, focus) when it is not running. A recipe runs only after its exact
-bytes are approved on this machine (`trust`); a live session is reopened as it
-is and its recipe is never rerun. `[[projects]]` entries in config.toml name
-checkouts so `open NAME` works from anywhere. The session name is the one `phux
-worktree` derives from the checkout path.
+the checkout's `.phux/project.toml` recipe when it is not running. A recipe runs
+only after its exact bytes are approved on this machine (`trust`); a live
+session's recipe is never rerun. `[[projects]]` entries in config.toml name
+checkouts.
 
 Usage: phux project <SUBCOMMAND>
 
@@ -6462,11 +5963,9 @@ Global flags:
 ```text
 Link a session into a named project, on any machine
 
-The link is stored on the server that owns SESSION, so every client (desktop,
-TUI, `phux ls`) sees it, and groups sessions by project name across hosts: a
-link outranks the git repository a session was created in, and a link named like
-a repository joins that repository's group. Relinking replaces the link; the
-last writer wins. NAME is trimmed.
+The link is stored on the server that owns SESSION and groups sessions by
+project name across hosts, outranking the session's git repository. Relinking
+replaces the link.
 
 Usage: phux project link [--json] [--remote <[USER@]HOST[:PORT]>] <SESSION> <NAME>
 
@@ -6479,17 +5978,13 @@ Flags:
                                   text.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -6517,10 +6012,10 @@ Global flags:
 ```text
 Attach to a project's session, building it from its recipe if absent
 
-TARGET is a `[[projects]]` name or a directory (default: the current one);
-inside git, the checkout root is used. An unapproved recipe is shown and must be
-approved at the terminal; without a terminal, or with `--json`, it is refused
-(exit 2) until `phux project trust`. No recipe opens one shell at the root.
+TARGET is a `[[projects]]` name or a directory (default: the current one). An
+unapproved recipe must be approved at the terminal; without one, or with
+`--json`, it is refused (exit 2) until `phux project trust`. No recipe opens one
+shell at the root.
 
 Usage: phux project open [--json] [--prefer-native] [TARGET]
 
@@ -6597,17 +6092,13 @@ Flags:
                                   text.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -6637,29 +6128,22 @@ Global flags:
 ```text
 Record a pane and export it as an asciinema cast, an animated GIF, or an APNG.
 
-TARGET is a selector (default: the focused pane). Recording one pane is a pure
-observer: it does not attach the session and never resizes the pane, so it is
-safe to run against a live session someone is using.
+TARGET is a selector (default: the focused pane). Recording one pane neither
+attaches the session nor resizes the pane.
 
 --composited records the whole session the way `phux --rec` does (tiled panes,
-dividers, status bar, sidebar) into a virtual viewport. It attaches with a zero
-size vote, so real panes keep their size. --size is pixels of the recording face
-(Spleen 8x16); 1920x1080 is 240x67 cells and is the default.
+dividers, status bar, sidebar) into a virtual viewport of --size pixels (default
+1920x1080, 240x67 cells); real panes keep their size.
 
-The format follows the output extension (.cast, .gif, .png, .apng); pass
---format to override. Use --from to re-render an existing recording without
-capturing anything. --speed-marked and --marker-labels apply when rendering a
-GIF or APNG; the .cast keeps original timing and asciicast `m` markers.
-
-`phux rec mark LABEL` posts a marker to every recording in progress (the same
-event as the `rec-mark` action during `phux --rec`).
+The format follows the output extension (.cast, .gif, .png, .apng) unless
+--format is given. --from re-renders an existing recording. `phux rec mark
+LABEL` posts a marker to every recording in progress.
 
 Examples:
 phux rec -o demo.gif
 phux rec work:1.0 -o demo.cast --duration 30
 phux rec --composited work --size 1920x1080 -o demo.cast
 phux rec --from demo.cast -o demo.gif --speed-marked 2 --marker-labels
-phux rec mark "label"
 
 Usage: phux rec [FLAGS] [TARGET] [SUBCOMMAND]
 
@@ -6765,14 +6249,10 @@ Global flags:
 Run a relay, enroll routes, or connect a server to one
 
 The relay is a separate rendezvous process for reaching a phux server that
-cannot accept inbound connections: the server dials OUT to the relay and
-registers a tunnel for a named route, remote consumers dial IN naming that
-route, and the relay splices the two as opaque bytes — it never reads what
-crosses. On the relay, `run` serves in the foreground and `pair` enrolls a route
-name and mints the token the server's tunnel authenticates with; on the server,
-`connect` hands that token to its `[[connector]]`. Relay state (the route-token
-store and a self-signed certificate) lives at fixed paths under the phux state
-directory.
+cannot accept inbound connections: the server dials out and registers a tunnel
+for a named route, consumers dial in naming that route, and the relay splices
+the two as opaque bytes. `run` serves, `pair` enrolls a route and mints its
+token, and `connect` hands that token to the server's `[[connector]]`.
 
 Usage: phux relay <SUBCOMMAND>
 
@@ -6886,11 +6366,9 @@ Global flags:
 ```text
 Rename a session or a pane
 
-Reassigns `TARGET`'s human-readable name to `NEW_NAME` in one round-trip.
 `TARGET` is a session name, or a pane selector (`@N`, `name:N.M`, a key
-`^ab23cd`) whose label to set. The server is authoritative; attached clients
-pick up the new name on their next snapshot. An unknown `TARGET`, or a session
-`NEW_NAME` already in use, is an error.
+`^ab23cd`) whose label to set. An unknown `TARGET`, or a session `NEW_NAME`
+already in use, is an error.
 
 Usage: phux rename [--json] [--remote <[USER@]HOST[:PORT]>] <TARGET> <NEW_NAME>
 
@@ -6905,17 +6383,13 @@ Flags:
                                   object.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -6928,12 +6402,9 @@ Global flags:
 ```text
 Capture or list local bug reports
 
-Bare `phux report` lists bundles under the profile state directory (newest
-first; `latest` is printed first). `phux report show [ID]` prints one
-`report.md` (omit ID for the newest). `phux report new` writes a
-logs-and-version bundle from a shell; prefer the TUI action `report-bug` (`C-a
-B`) while attached so the live session, pane, and screen are included. An agent
-given a report path can `cat` it or run `phux report show`.
+Bare `phux report` lists bundles, newest first. `phux report show [ID]` prints
+one `report.md`. `phux report new` writes a logs-and-version bundle; the TUI
+action `report-bug` (`C-a B`) also includes the live session, pane, and screen.
 
 Usage: phux report [--json] [SUBCOMMAND]
 
@@ -7002,18 +6473,11 @@ Global flags:
 ```text
 Set a pane's grid size, with no TTY.
 
-The headless counterpart to resizing your terminal window: names one pane and
-gives it an exact cell geometry. Nothing attaches and nothing subscribes, so the
-pane is never dragged toward the 80x24 size a program with no terminal would
-otherwise report.
-
-The new size takes effect immediately, even with someone attached. It is not
-permanent against an attached view: under the default `window-size = "smallest"`
-policy the next attach, detach, or window resize recomputes the pane's geometry
-from the attached views and overrides it. Set `window-size = "manual"` when an
-explicit size must hold. Either way this verb reads the server's real size back
-before exiting, and exits nonzero if it is not the one you asked for, so a
-script can never mistake a delivered request for an applied one.
+Names one pane and gives it an exact cell geometry, without attaching. Under the
+default `window-size = "smallest"` policy the next attach, detach, or window
+resize recomputes the size; set `window-size = "manual"` when an explicit size
+must hold. The verb reads the server's real size back and exits nonzero if it is
+not the one you asked for.
 
 Examples:
 phux resize demo 120x40
@@ -7042,12 +6506,10 @@ Global flags:
 ```text
 Inspect a resource or wait for its process to exit
 
-`show` reads one resource: kind, parent, lifecycle, how a retained process
-exited, its process facts, input holder, tags, and agent record. `wait` blocks
-until the resource's process ends (exit 0), reports a resource that is already
-gone (exit 1), or gives up at `--timeout` (exit 124), and prints a cursor that
-resumes it. `methods` lists what the resource answers on this server. None of
-them attaches or resizes.
+`show` reads one resource's record. `wait` blocks until its process ends (exit
+0), reports one already gone (exit 1), or gives up at `--timeout` (exit 124),
+and prints a cursor that resumes it. `methods` lists what the resource answers.
+None of them attaches or resizes.
 
 Usage: phux resource <SUBCOMMAND>
 
@@ -7088,9 +6550,8 @@ Global flags:
 ```text
 List the methods a resource answers on this server
 
-Each method's verb, whether it changes state, and whether it is available here:
-a method another kind owns, or one that needs a feature this server does not
-advertise, is listed with the reason. Listing a method grants nothing.
+Each method's verb, whether it changes state, and whether it is available here,
+with the reason when it is not. Listing a method grants nothing.
 
 Usage: phux resource methods [--json] <TARGET>
 
@@ -7112,13 +6573,10 @@ Global flags:
 ```text
 Show one resource: kind, lifecycle, exit, process, tags, agent
 
-Prints `key: value` lines, or with `--json` the stable document. Read-only:
-never attaches or resizes. `controller` is the connection that last typed into a
-pane: its client id, the name it gave itself, the route it connected by, and
-whether that route is remote. It is `null` when nobody has typed or that
-connection has closed. `ports` lists the TCP ports the pane's processes listen
-on (`port`, `address`, `family`, `pid`); it is `null` when the server cannot
-tell. Its `pid` may be seconds stale: never signal it.
+Prints `key: value` lines, or with `--json` the stable document. `controller` is
+the connection that last typed into a pane, or `null`. `ports` lists the TCP
+ports the pane's processes listen on; its `pid` may be seconds stale: never
+signal it.
 
 Usage: phux resource show [--json] [TARGET]
 
@@ -7142,12 +6600,9 @@ Global flags:
 ```text
 Wait until a resource's process exits
 
-Exit 0 when it exited (now or earlier, while the server still holds it), 1 when
-it is gone (it closed unretained, or never existed), 124 at `--timeout`, 2 for a
-bad argument. Race-free: an exit that happens while the wait starts is never
-missed. With `--json` the document carries the outcome, the exit status or
-signal, and a `cursor`; pass that cursor to `--after` to resume after a
-disconnect.
+Exit 0 when it exited, 1 when it is gone (closed unretained, or never existed),
+124 at `--timeout`, 2 for a bad argument. `--json` carries the exit status or
+signal and a `cursor` for `--after`.
 
 Usage: phux resource wait [FLAGS] <TARGET>
 
@@ -7176,13 +6631,11 @@ Global flags:
 ```text
 Relaunch every pane a server restart ended
 
-Starts each pane whose process ended because the server stopped while it ran,
-and each pane imported but never started, in its session, with its directory and
-agent resume, through a current trusted host template. A saved raw command no
-current template admits is refused and nothing runs; its line names `phux
-relaunch ^KEY --approve-raw`, which prints the exact recipe for an interactive
-yes. With `SESSION`, only that session's panes. Prints one summary line plus one
-line per pane that was refused (`-v`: every pane).
+Starts each pane whose process ended because the server stopped, and each pane
+imported but never started, in its session and directory, through a current
+trusted host template. A saved raw command no template admits is refused; its
+line names `phux relaunch ^KEY --approve-raw`. Prints one summary line plus one
+line per refused pane.
 
 Usage: phux restore [FLAGS] [SESSION]
 
@@ -7215,10 +6668,8 @@ Arguments:
   <TARGET>  The pane or session to remove.
 
 Flags:
-      --yes            Remove without asking.
-
-                       Without it, `phux rm` asks on a terminal, and when stdin
-                       is not one it refuses with exit 2 having sent nothing.
+      --yes            Remove without asking. Without it, `phux rm` asks on a
+                       terminal and refuses with exit 2 when stdin is not one.
       --json           Emit a schema-versioned JSON result or error.
   -h, --help           Print help
 
@@ -7231,20 +6682,11 @@ Global flags:
 ```text
 Run a command in a pane and capture its exit code.
 
-Reports the command's exit code, output, and duration. Brackets the command with
-sentinels to capture the exit status, so it drives sh, bash, zsh, and fish — and
-refuses (exit 2) when a shell is not what is reading the pane, since against
-`vim` or `less` the same bytes are keystrokes, not a command; `--force` skips
-that precondition. The process exit code mirrors the command's — and is 125 when
-`phux` gives up on `--timeout` — so `phux run … && next` composes like a shell.
-The timeout is one budget for the whole run — connecting, target resolution,
-input submission, and every screen read — so a server that stops answering still
-ends the run on time. Input is never started after the timeout, and once started
-it gets up to 2 more seconds to finish, so the pane is not left holding a
-half-typed line; the diagnostic says whether nothing, all, or possibly part of
-the input was delivered. Giving up does not stop the command or retract input
-already delivered. TARGET is a selector (see the top-level help), resolved
-client-side to one pane; the command routes to it by id (no attach, no resize).
+Reports the command's exit code, output, and duration. It drives sh, bash, zsh,
+and fish, and refuses (exit 2) when a shell is not what is reading the pane
+unless `--force` is given. The process exit code mirrors the command's, and is
+125 when `phux` gives up on `--timeout`. Giving up does not stop the command or
+retract input already delivered. The pane is neither attached nor resized.
 
 Flags (`--timeout`, `--force`, `--json`, `--socket`) MUST precede TARGET, or
 they are swallowed into the trailing command.
@@ -7262,10 +6704,8 @@ Arguments:
 
 Flags:
       --timeout <SECS>  Give up after this many seconds (exit 125), counted from
-                        the start of the command: connecting, resolving TARGET,
-                        submitting the command, and every screen read share the
-                        one budget; input that has started gets up to 2s more to
-                        finish. Default: 600s. Pass 0 to wait indefinitely.
+                        the start of the command. Default: 600s. Pass 0 to wait
+                        indefinitely.
       --force           Skip the available-shell precondition. Types the command
                         line into the pane whatever is running there.
       --json            Emit stable, versioned JSON on stdout instead of the
@@ -7297,12 +6737,11 @@ Global flags:
 ## `phux seen`
 
 ```text
-Clear a pane's unseen mark.
+Clear a pane's unseen mark on every client.
 
 The server marks a pane when it prints, rings its bell, or its agent finishes
-while no client reports showing it. `phux ls --json` lists the mark as `unseen`.
-Clearing it clears it on every client. A session, group or tag target clears
-every pane it holds now.
+while no client shows it; `phux ls --json` lists the mark as `unseen`. A
+session, group or tag target clears every pane it holds now.
 
 Examples:
 phux seen @4
@@ -7328,19 +6767,15 @@ Global flags:
 ```text
 Send keys to a pane.
 
-tmux-shaped: each KEY is a named key (`Enter`, `Tab`, `Escape`, `Up`, `C-c`,
-`M-x`, …) or a literal string. Literals normally type character by character; a
-literal run immediately before `Enter` is delivered as a submission-safe paste
-followed by the real key, honoring the pane's live bracketed-paste mode. TARGET
-is resolved client-side to one pane, so the live pane is neither attached nor
-resized.
+Each KEY is a named key (`Enter`, `Tab`, `Escape`, `Up`, `C-c`, `M-x`, …) or a
+literal string. A literal run immediately before `Enter` is delivered as a paste
+followed by the real key. The pane is neither attached nor resized.
 
-Flags (`--json`, `--socket`) MUST precede TARGET: KEYS is a trailing var-arg, so
-anything after TARGET is taken as a key to send.
+Flags (`--json`, `--socket`) MUST precede TARGET: anything after TARGET is taken
+as a key to send.
 
-`--json` prints how many input events the server acknowledged. A failure partway
-carries `error.recovery`: part of the keys reached the pane, so read it before
-sending again.
+A failure partway carries `error.recovery` in `--json`: part of the keys reached
+the pane, so read it before sending again.
 
 Examples:
 phux send-keys demo "echo hi" Enter
@@ -7379,18 +6814,9 @@ Commands:
 
 Flags:
       --ensure                    Ensure the selected local socket accepts, then
-                                  exit without a TUI.
-
-                                  Reuses a live coordinator or starts one with
-                                  the same session-name template and
-                                  spawn-on-attach policy as naked `phux`. Uses
-                                  `--socket`, then `PHUX_SOCKET`, then the
-                                  profile default (`PHUX_PROFILE`). Exits 0 only
-                                  after a successful socket connection; startup
-                                  or timeout failures exit 1 with a diagnostic
-                                  on stderr. Startup is bounded to 10 seconds,
-                                  including lock contention. Does not attach or
-                                  create another session on an existing server.
+                                  exit without a TUI. Reuses a live server or
+                                  starts one, within 10 seconds. Exits 0 only
+                                  after a successful socket connection.
       --json                      Emit stable, versioned JSON on stdout instead
                                   of the human view. On failure, stdout stays
                                   empty and stderr carries one JSON error
@@ -7400,78 +6826,38 @@ Flags:
                                   (default: default)
       --listen <HOST:PORT>        Also accept WebSocket clients on this
                                   `HOST:PORT` (the UDS stays on). Needs
-                                  `[policy] mode = "paired"`, without which the
-                                  server refuses to start: every connection then
-                                  presents an enrolled client certificate over
-                                  TLS, and a routable address (e.g.
-                                  `0.0.0.0:8787`) also requires a `phux pair`
-                                  token. Overrides `$PHUX_WS_ADDR`.
+                                  `[policy] mode = "paired"`; a routable address
+                                  also requires a `phux pair` token. Overrides
+                                  `$PHUX_WS_ADDR`.
       --quic <HOST:PORT>          Also accept QUIC clients on this `HOST:PORT`
                                   (the UDS stays on). Needs `[policy] mode =
-                                  "paired"`: every connection presents an
-                                  enrolled client certificate. QUIC is always
-                                  TLS 1.3-encrypted; a routable address also
-                                  requires a `phux pair` token sent as the
-                                  stream's opening preamble. Overrides
+                                  "paired"`; a routable address also requires a
+                                  `phux pair` token. Overrides
                                   `$PHUX_QUIC_ADDR`.
       --webtransport <HOST:PORT>  Also accept WebTransport (HTTP/3 over QUIC)
-                                  clients on this `HOST:PORT` (the UDS stays on)
-                                  — the browser's door to QUIC-class transport;
-                                  the browser client dials it, falling back to
-                                  WebSocket. Needs `[policy] mode = "paired"`,
-                                  under which a session is admitted only through
-                                  an end-to-end TLS session presenting an
-                                  enrolled certificate, which a browser cannot
-                                  open yet. Always TLS 1.3-encrypted; a routable
-                                  address also requires a `phux pair` token
-                                  carried in the CONNECT request
-                                  (`Authorization: Bearer` from native
-                                  consumers, `?token=<hex>` on the session URL
-                                  from browsers). Overrides `$PHUX_WT_ADDR`.
-      --connect <HOST:PORT>       Dial one relay outbound on `HOST:PORT`. If a
-                                  matching `[[connector]]` entry exists, its
-                                  token file and certificate pin are used;
-                                  otherwise only a loopback endpoint is accepted
-                                  for unauthenticated development. Needs
-                                  `[policy] mode = "paired"`. Without this flag,
-                                  every configured connector is supervised
-                                  independently.
-      --hub                       Run as a federation hub: consume the
-                                  `[[satellites]]` registry from `config.toml`
-                                  at startup, validating every enabled entry's
-                                  endpoint (`quic://`, `ws://`, `wss://`, or
-                                  `ssh://`) into the runtime satellite table,
-                                  then dial and maintain one outbound link per
-                                  satellite (QUIC and WebSocket links
-                                  authenticate with a bearer token; `ssh://`
-                                  bridges over `ssh HOST phux stdio-bridge`),
-                                  relaying satellite-tagged frames over the
-                                  links. A malformed enabled endpoint or a
-                                  duplicate satellite name fails startup.
-                                  Without this flag the registry is ignored.
+                                  clients on this `HOST:PORT` (the UDS stays
+                                  on). Needs `[policy] mode = "paired"`; a
+                                  routable address also requires a `phux pair`
+                                  token. Overrides `$PHUX_WT_ADDR`.
+      --connect <HOST:PORT>       Dial one relay outbound on `HOST:PORT`, using
+                                  a matching `[[connector]]` entry's token file
+                                  and certificate pin. Needs `[policy] mode =
+                                  "paired"`. Without this flag, every configured
+                                  connector is supervised.
+      --hub                       Run as a federation hub: dial and maintain one
+                                  outbound link per enabled `[[satellites]]`
+                                  entry in `config.toml`. A malformed endpoint
+                                  or a duplicate satellite name fails startup.
       --exit-after-idle <SECS>    Exit once no client has been connected for
-                                  SECS, even if panes are still running. For
-                                  ephemeral servers: a test harness or CI job
-                                  that bootstraps a private server per run and
-                                  cannot guarantee its own cleanup step will
-                                  execute. The clock starts at startup, so a
-                                  server nobody ever connects to also exits.
-
-                                  Without this flag the server keeps the
-                                  multiplexer contract and lives until its last
-                                  pane is gone.
-      --autosave <PATH>           Deprecated: the server now keeps its sessions
-                                  across a restart itself, and `phux restore`
-                                  relaunches what a restart ended. The flag
-                                  still works, as an export schedule: the server
-                                  keeps the archive `phux archive export` writes
-                                  at PATH, rewriting it atomically (temp file,
-                                  fsync, rename) a few seconds after a change
-                                  and at least once a minute. On a fresh start
-                                  it imports the sessions PATH has and the
-                                  server lacks, starting none of them, as `phux
-                                  archive import` does. A development build
-                                  refuses a production path.
+                                  SECS, even if panes are still running, counted
+                                  from startup. For ephemeral test or CI
+                                  servers. Without it the server lives until its
+                                  last pane is gone.
+      --autosave <PATH>           Deprecated: the server keeps its sessions
+                                  across a restart itself. Still keeps the
+                                  archive `phux archive export` writes at PATH
+                                  up to date, and on a fresh start imports the
+                                  sessions PATH has and the server lacks.
   -h, --help                      Print help
 
 Global flags:
@@ -7486,11 +6872,8 @@ Show the macOS privacy grants the running server holds
 
 macOS charges every program in a pane to the server, so Full Disk Access, Screen
 Recording and Accessibility are the server's to hold. Lists each as `granted`,
-`denied` (or never asked), `not_determined` or `unknown` (always, off macOS),
-plus the program macOS charges them to (`responsible_path`). Probing never
-prompts. Asks over the local socket only; does not start a server. `--json`
-prints `{"executable", "responsible_path", "bundle", "permissions": [{"service",
-"status"}]}`.
+`denied`, `not_determined` or `unknown`, plus the program macOS charges them to.
+Probing never prompts and does not start a server.
 
 Usage: phux server permissions [--json] [--open <SERVICE>]
 
@@ -7515,11 +6898,9 @@ Global flags:
 ```text
 Keep a server running across logout and reboot
 
-Generates this host's native per-user service unit — a `launchd` `LaunchAgent`
-on macOS, a systemd user unit on Linux — with the server's environment baked in,
-so a rebooted host comes back with a server instead of waiting for someone to
-log in and start one. A restarted server keeps its sessions, but every pane's
-process died with the host: `phux restore` relaunches them.
+Generates this host's per-user service unit (a `launchd` `LaunchAgent` on macOS,
+a systemd user unit on Linux) so a rebooted host comes back with a server. A
+restarted server keeps its sessions; `phux restore` relaunches their processes.
 
 Usage: phux service <SUBCOMMAND>
 
@@ -7551,41 +6932,23 @@ Usage: phux service install [FLAGS]
 
 Flags:
       --quic <HOST:PORT>    Accept QUIC clients on this `HOST:PORT`. A routable
-                            address (e.g. `0.0.0.0:8788`) engages TLS and
-                            requires a `phux pair` token. Prefer this over
-                            `--listen` where UDP is open. A remote listener
-                            needs `[policy] mode = "paired"`: with no mode set,
+                            address requires a `phux pair` token. Needs
+                            `[policy] mode = "paired"`: with no mode set,
                             install writes it; `local` is refused.
       --listen <HOST:PORT>  Accept WebSocket clients on this `HOST:PORT`. The
                             fallback for networks that block UDP.
-      --restore             Keep a session archive beside the server. The server
-                            runs with `--autosave`, exporting the archive
-                            atomically a few seconds after its sessions change,
-                            and the unit exports once more on stop. The server
-                            keeps its sessions across a restart either way;
-                            after one, `phux restore` relaunches the processes
-                            it ended.
+      --restore             Keep a session archive beside the server
+                            (`--autosave`). The server keeps its sessions across
+                            a restart either way.
       --hub                 Run the supervised server as a federation hub. The
                             service loads enabled `[[satellites]]` entries and
                             keeps their links connected across login, logout,
                             and reboot.
       --adopt               Never stop a running server to install. When one is
                             live, write the unit and arm it instead of loading
-                            it, so the incumbent keeps its panes and the
-                            supervisor takes over the next time a server starts.
-
-                            Without this, an install over a live server is
-                            refused, because loading the unit would supervise a
-                            process that cannot bind the socket. With it,
-                            nothing is stopped and nothing crash-loops. The
-                            running process itself is never adopted: neither
-                            launchd nor systemd can restart-supervise a process
-                            it did not start.
-
-                            A listener the unit names and the live server lacks
-                            comes up by restarting that server in place, panes
-                            kept (`phux upgrade`). If it cannot open, the config
-                            and the unit are put back as they were.
+                            it, so the supervisor takes over the next time a
+                            server starts. Without this, an install over a live
+                            server is refused.
       --print               Print the unit (and the restore wrapper) to stdout
                             without writing or loading anything.
   -h, --help                Print help
@@ -7631,15 +6994,9 @@ Global flags:
 ```text
 Bring an installed unit's restart policy up to date, in place
 
-Rewrites only the keys that carry the restart policy and leaves every other byte
-of the unit alone, so the listeners, hub mode and socket baked into it by an
-earlier `install` are preserved rather than re-derived. Nothing is stopped and
-no pane is lost.
-
-On Linux `systemctl --user daemon-reload` picks the change up without touching
-the running service. On macOS launchd cannot re-read a plist for a loaded job,
-so the corrected policy takes effect at the next login or reboot; the command
-says so rather than claiming otherwise.
+Rewrites only the keys that carry the restart policy and leaves the rest of the
+unit alone. Nothing is stopped. On macOS the corrected policy takes effect at
+the next login or reboot.
 
 Usage: phux service reconcile [--print]
 
@@ -7835,11 +7192,9 @@ Global flags:
 ```text
 Signal a pane's process group.
 
-Delivers a POSIX signal to the program running in the resolved pane and every
-subprocess it spawned — distinct from `phux kill`, which destroys the pane.
-`freeze` (SIGSTOP) pauses the process mid-step; `resume` (SIGCONT) lets it run
-again — the reversible brake for an agent about to do something rash. TARGET is
-a selector.
+Delivers a POSIX signal to the program in the resolved pane and every subprocess
+it spawned; `phux kill` destroys the pane instead. `freeze` (SIGSTOP) pauses the
+process and `resume` (SIGCONT) lets it run again.
 
 Examples:
 phux signal build freeze
@@ -7858,12 +7213,9 @@ Flags:
                                  signal's result and delivers nothing. The
                                  server must advertise `keyed_signal`.
       --yes                      Deliver `interrupt`, `terminate`, or `kill`
-                                 without asking.
-
-                                 Without it those three ask on a terminal, and
-                                 when stdin is not one they refuse with exit 2
-                                 having sent nothing. `freeze` and `resume`, the
-                                 reversible brake, never ask.
+                                 without asking. Without it those three ask on a
+                                 terminal and refuse with exit 2 when stdin is
+                                 not one.
       --json                     Emit stable, versioned JSON on stdout instead
                                  of the human view. On failure, stdout stays
                                  empty and stderr carries one JSON error object.
@@ -7879,20 +7231,13 @@ Global flags:
 Print the agent skill this binary ships with, on stdout.
 
 The text is compiled into the executable, so it describes the verbs and flags
-THIS build actually has — it cannot drift from the binary the way a copied file
-can. It contacts no server and reads no config.
-
-Give it to any agent that needs to drive phux: it teaches the read-act-wait
-loop, the selector grammar, the difference between a level read and an observed
-transition, the exit codes, and the safety rules for driving a terminal a human
-may also be using.
+this build has. It contacts no server and reads no config.
 
 Scopes are `quick` (core loop and safety), `agent` (lifecycle and identity),
 `terminal` (screen and input mechanics), and `full` (everything, the default).
 Examples:
 phux skill
 phux skill agent
-phux --skill=terminal
 phux --skill=quick | pbcopy
 
 `phux skill setup` installs a small `phux` skill in each installed agent's skill
@@ -7948,18 +7293,11 @@ Global flags:
 ```text
 Teach every installed agent about phux
 
-Writes a stub skill named `phux` into each detected agent's user skill
-directory: `~/.claude/skills` for Claude Code, and the shared `~/.agents/skills`
-(written once) for Codex, `OpenCode` and pi. With no agent detected, only
-`~/.agents/skills` is written. The stub tells the agent to run `phux skill`, so
-the guide it reads always matches the installed binary. For Claude Code it also
-merges one `SessionStart` hook into `~/.claude/settings.json` that tells each
-new session whether it runs inside a phux pane; the hook is skipped when the
-`install-claude` shim or the phux Claude Code plugin already registers phux
-hooks. A `phux` skill phux did not install is left alone and reported as a
-conflict; a `using-phux` skill (from `npx skills add no-phux/skills`) is
-reported as present. Running it again updates a stale stub and reports the rest
-as up to date.
+Writes a stub skill named `phux` into each detected agent's user skill directory
+(`~/.claude/skills`, and the shared `~/.agents/skills`) that tells the agent to
+run `phux skill`. For Claude Code it also merges one `SessionStart` hook into
+`~/.claude/settings.json`. A `phux` skill phux did not install is left alone and
+reported as a conflict.
 
 Usage: phux skill setup [FLAGS]
 
@@ -8115,19 +7453,13 @@ Global flags:
 ```text
 Read a pane's screen as text or JSON
 
-The agent "floor": read what's on screen as JSON (`--json`) or a boxed text
-view, without a TTY or tmux. The read is side-effect-free — the server walks its
-own grid, so this neither attaches nor resizes the pane, and is safe to poll
-against a pane another client is using.
+Reads what is on screen as JSON (`--json`) or a boxed text view. The read
+neither attaches nor resizes the pane, so it is safe to poll a pane another
+client is using. Omit TARGET for the most-recently-focused session.
 
-TARGET is a selector (see the top-level help); omit it for the
-most-recently-focused session.
-
-A TARGET that names a document resource by `@N` or `^key` is read by its kind:
-an accessibility tree prints its JSON, as `phux agent tree snapshot` does; a
-typed document prints its content when it is text, and otherwise its size and
-type; a pixel surface needs `--out FILE`. A document read attaches as an
-observer while it reads. The screen flags apply to a terminal only.
+A TARGET naming a document resource (`@N` or `^key`) is read by its kind: an
+accessibility tree prints its JSON, a text document its content, and a pixel
+surface needs `--out FILE`. The screen flags apply to a terminal only.
 
 Usage: phux snapshot [FLAGS] [TARGET]
 
@@ -8138,46 +7470,25 @@ Flags:
       --json            Emit stable, versioned JSON on stdout instead of the
                         human view. On failure, stdout stays empty and stderr
                         carries one JSON error object.
-      --scrollback [N]  Include scrollback history above the viewport. Bare
-                        `--scrollback` requests all retained history;
-                        `--scrollback N` requests the most-recent N rows.
-                        History appears in the JSON `scrollback` field; the
-                        boxed view shows it above the viewport.
-      --cells           Include per-cell OSC-133 semantic marks + styles.
-                        Populates the JSON `cells` array (sparse: only cells
-                        with a non-default style or a semantic mark). No effect
-                        on the boxed view, which is plain text.
-      --tail [N]        Return the last N rendered rows (history above the
-                        viewport, then the viewport). Bare `--tail` returns 80;
-                        `--tail 0` returns all, capped at 10000. The viewport is
-                        a floor — a grid is never returned in part — and
-                        `truncated` reports any dropped rows. With `--format`,
-                        this instead bounds how far back the rendered capture
-                        reaches (same wire request as `--scrollback N`); the
-                        server applies the same 10000-row cap regardless.
-      --unwrap          Join soft-wrapped rows into logical lines (rows as
-                        written, not as painted). Cannot be combined with
-                        `--cells`: cell coordinates are grid coordinates and do
-                        not survive the join. With `--format`, this instead asks
-                        the SERVER's Formatter to join soft-wrapped rows in the
-                        rendered capture.
-      --rendered        Emit the CLIENT's composited multi-pane view — the
-                        assembled frame (layout tiling + dividers + status bar)
-                        as the human's glass shows it — as dense structured
-                        cells. Unlike the default side-effect-free read this
-                        ATTACHES (drives the headless client render path),
-                        though without a window-size vote, so the session's
-                        panes keep their size. Mutually exclusive with `--cells`
-                        / `--scrollback` / `--tail` / `--unwrap`; sizes the
-                        composite via `--cols` / `--rows`.
-      --format <FMT>    Render through the SERVER's libghostty-vt Formatter
-                        instead of the lines/cells JSON: `html` for
-                        inline-styled markup, `vt` for re-playable VT escape
-                        sequences. Text output writes the capture verbatim to
-                        stdout (HTML as UTF-8, VT as its raw decoded byte
-                        stream); `--json` instead emits the whole `ScreenState`
-                        document with the `rendered` field populated. Mutually
-                        exclusive with `--cells` and `--rendered`.
+      --scrollback [N]  Include scrollback history above the viewport: all of
+                        it, or the most-recent N rows.
+      --cells           Populate the JSON `cells` array with per-cell styles and
+                        OSC-133 semantic marks (sparse). No effect on the boxed
+                        view.
+      --tail [N]        Return the last N rendered rows, never less than the
+                        viewport. Bare `--tail` returns 80; `--tail 0` returns
+                        all, capped at 10000. `truncated` reports any dropped
+                        rows.
+      --unwrap          Join soft-wrapped rows into logical lines. Cannot be
+                        combined with `--cells`.
+      --rendered        Emit the client's composited multi-pane view (layout,
+                        dividers, status bar) as dense structured cells. Unlike
+                        the default read this attaches, without resizing;
+                        `--cols` / `--rows` size the composite.
+      --format <FMT>    Render through the server's formatter: `html` for
+                        inline-styled markup, `vt` for re-playable escape
+                        sequences, written verbatim to stdout. `--json` emits
+                        the document with `rendered` populated.
                         [possible values: html, vt]
       --out <FILE>      Write a document resource's content to this file, as
                         `phux agent surface|doc snapshot --out` does; a pixel
@@ -8200,12 +7511,9 @@ Global flags:
 Create a pane without attaching
 
 With `--target`, the server creates and places the pane atomically beside a
-split leaf in the shared arrangement; otherwise it joins the server's most
-recently active session. The new pane's id prints to stdout. With `--satellite
-NAME` on a federation hub (`phux server --hub`), the spawn is routed over the
-hub's link to that satellite and the returned id is qualified with that host —
-addressable through the hub by every satellite-capable verb. Does not auto-start
-a server.
+split leaf; otherwise it joins the most recently active session. The new pane's
+id prints to stdout. `--satellite NAME` on a federation hub routes the spawn to
+that satellite and qualifies the id with its host. Does not auto-start a server.
 
 Usage: phux spawn [FLAGS] [COMMAND]…
 
@@ -8216,7 +7524,7 @@ Arguments:
 Flags:
       --satellite <NAME>         Route the spawn to a configured federation
                                  satellite (a name from `phux host ls --role
-                                 satellite`, on a server running `--hub`).
+                                 satellite`).
       --target <TARGET>          Existing local pane beside which to place the
                                  new pane.
       --split <SPLIT>            Placement axis: `horizontal` stacks the panes,
@@ -8232,30 +7540,19 @@ Flags:
   -c, --cwd <CWD>                Working directory for the new pane.
       --retain [SECS]            Keep the pane inspectable after its process
                                  exits, for SECS seconds (bare `--retain`: the
-                                 server's default). Its screen, history, and
-                                 exit status stay readable through `phux
-                                 resource show` and `phux resource wait` until
-                                 then, or until `phux kill`. Unplaced spawn
-                                 only. Write `--retain=SECS` when a command
-                                 follows.
+                                 server's default), through `phux resource show`
+                                 and `wait`. Unplaced spawn only.
       --idempotency-key <HEX32>  Make the spawn safe to retry: a repeat with the
                                  same key (32 hex digits) and the same request
                                  answers the first pane instead of spawning
-                                 another. Draw one key per spawn. For a placed
-                                 spawn with an unknown reply, use `phux terminal
-                                 operation` to check its receipt without
-                                 resolving the selector again.
+                                 another.
       --parent <PANE>            The pane the new one is a child of, folded
                                  under it in lists; `none` for no parent.
-                                 Default: the pane this runs in. Without
-                                 `--target`, the new pane joins its parent's
-                                 session and starts in its directory.
+                                 Default: the pane this runs in.
       --app <NAME>               Run an application in the new pane instead of a
-                                 command: launched, mirrored into documents
-                                 under the pane, and quit when the pane is
-                                 killed (`phux agent app run NAME`). A macOS app
-                                 name, a Linux command or `.desktop` id, or with
-                                 `--browser` the browser.
+                                 command, mirrored into documents under the pane
+                                 and quit when the pane is killed (as `phux
+                                 agent app run NAME`).
       --browser [URL]            With `--app`, launch that browser on URL
                                  (default `about:blank`) with a fresh profile
                                  and mirror the page.
@@ -8275,12 +7572,10 @@ Global flags:
 ```text
 Report the running server: pid, uptime, clients
 
-One glance at the server behind the socket: whether it is running and as which
-pid, since when, the protocol version it speaks, how many clients are attached,
-the sessions it holds, and where its logs live. Does not start a server: with no
-server running it reports as much and exits non-zero. Pass `--json` for the
-stable, versioned machine shape instead of the human text; with no server that
-shape is `{"running": false, ...}` on stdout, still exiting non-zero.
+Whether a server is running and as which pid, since when, its protocol version,
+attached clients, sessions, and where its logs live. Does not start a server:
+with none running it says so and exits non-zero (`--json` then prints
+`{"running": false, ...}`).
 
 Usage: phux status [--json]
 
@@ -8410,13 +7705,9 @@ Global flags:
 ```text
 Take exclusive input control of a pane
 
-Seizes exclusive input authority over the resolved pane: while held, only this
-connection's input reaches the PTY — every other client's keystrokes (and any
-agent's `send-keys`) are locked out. Use it to grab control of a pane an agent
-is driving. TARGET is a selector (see the top-level help).
-
-The lease belongs to this command's connection, so it ends when the command
-exits. To keep the wheel, use `phux attach --take` or the `take-input` key.
+While held, only this connection's input reaches the PTY; every other client's
+keystrokes and `send-keys` are locked out. The lease ends when this command
+exits: to keep it, use `phux attach --take` or the `take-input` key.
 
 Usage: phux take [--ttl <SECS>] [--json] <TARGET>
 
@@ -8425,10 +7716,8 @@ Arguments:
 
 Flags:
       --ttl <SECS>     Have the server release the lease after this many
-                       seconds, if this command's connection has not ended
-                       first. It never extends the lease past the command's
-                       exit. The wire's `ttl_ms` is a `u32`, so this caps at
-                       4294967 (about 49.7 days).
+                       seconds, if this command has not exited first. At most
+                       4294967.
       --json           Emit stable, versioned JSON on stdout instead of the
                        human view. On failure, stdout stays empty and stderr
                        carries one JSON error object.
@@ -8569,10 +7858,8 @@ Global flags:
 Install a theme from a git URL or a local directory
 
 SOURCE is cloned with the system `git` (or copied) into the managed theme
-directory (`$XDG_DATA_HOME/phux/themes`, else `~/.local/share/phux/themes`)
-under a name derived from the URL as Omarchy derives it: the last path segment
-minus `.git`, an `omarchy-` or `phux-` prefix, and a `-theme` suffix. It must
-hold `colors.toml` at its root. A local file is read as a Ghostty theme and
+directory (`$XDG_DATA_HOME/phux/themes`, else `~/.local/share/phux/themes`) and
+must hold `colors.toml` at its root. A local file is read as a Ghostty theme and
 converted. Installing the same name again replaces it. Nothing in a theme is
 executed.
 
@@ -8629,10 +7916,8 @@ Global flags:
 Select a theme: write `[theme] name` (or `file`) and signal a reload
 
 With NAME, the catalog entry must exist and load. With `--file`, any
-`colors.toml` path is accepted (`~/` expands), so pointing it at
-`~/.local/state/omarchy/current/theme/colors.toml` follows the Omarchy theme
-switcher. The other key is removed so exactly one selects. Explicit `[theme]`
-slot keys keep overriding the selected theme.
+`colors.toml` path is accepted (`~/` expands). The other key is removed so
+exactly one selects.
 
 Usage: phux theme set [--file <PATH>] [NAME]
 
@@ -8652,10 +7937,8 @@ Global flags:
 ```text
 Show a theme's resolved colours, or the selected theme's when NAME is omitted
 
-Prints the mode, every semantic colour after Omarchy's fallback cascade, the
-shared palette-0..15 mapping, and the foreground-on- background contrast ratio.
-A client that does not read plugin manifests uses `--json` here to resolve a
-name.
+Prints the mode, every semantic colour after the fallback cascade, the
+palette-0..15 mapping, and the foreground-on-background contrast ratio.
 
 Usage: phux theme show [--json] [NAME]
 
@@ -8689,17 +7972,13 @@ Flags:
                                   object.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -8712,28 +7991,21 @@ Global flags:
 ```text
 Update phux to the latest stable or next release, keeping sessions alive.
 
-Checks the published release, downloads the archive for this platform, verifies
-it against the checksum published beside it, replaces the binaries atomically,
-and asks a running server to re-exec so live panes survive. `--channel next`
-follows green `main` instead of the latest `vX.Y.Z`; `--channel latest` is the
-numbered releases. `phux channel` is the same switch without the flag. A server,
-its local clients, its satellites, and its relays must all run the same release,
-so this is the command that moves a whole deployment in one step.
+Downloads the release archive for this platform, verifies its published
+checksum, replaces the binaries atomically, and asks a running server to re-exec
+so live panes survive. `--channel next` follows green `main`; `--channel latest`
+the numbered releases. A server, its clients, its satellites, and its relays
+must all run the same release.
 
 phux updates only installs it maintains: a release archive unpacked into
-$PHUX_INSTALL_DIR, ~/.local/bin, ~/bin, /usr/local/bin, or /opt/phux/bin. A
-Homebrew, Cargo, or Nix install is never modified — the exact native command is
-printed instead — and an unrecognized location is refused rather than
-overwritten.
-
-The previous binaries are kept beside the new ones; `--rollback` puts them back.
+$PHUX_INSTALL_DIR, ~/.local/bin, ~/bin, /usr/local/bin, or /opt/phux/bin. For a
+Homebrew, Cargo, or Nix install it prints the native command instead.
+`--rollback` puts the previous binaries back.
 
 Examples:
 phux update --check
-phux update --check --json
 phux update
 phux update --channel next
-phux update --channel latest
 phux update --dry-run --version v1.2.3
 phux update --rollback
 
@@ -8781,26 +8053,17 @@ Global flags:
 Hot-swap the running server to the installed binary
 
 Asks the server to snapshot every pane, re-exec the on-disk binary, and re-adopt
-the live PTYs, so the shells / editors / agents in every session survive a
-binary update (e.g. after `cargo install` / `brew upgrade`). Clients briefly
-disconnect and reconnect. This is the low-level primitive: it re-execs whatever
-is already on disk and downloads nothing. `phux update` is the command that puts
-a new binary there first.
-
-A refusal the server marks as a passing race (its tree changed, a pane is still
-being reaped, the handoff deadline elapsed) is retried a few times over about
-five seconds. A server older than agent-session-safe handoff refuses while any
-agent session exists; on a terminal this offers to close them and retry,
-otherwise it prints the commands.
+the live PTYs, so every session survives a binary update. Clients briefly
+disconnect and reconnect. Downloads nothing: `phux update` puts a new binary
+there first. A refusal the server marks as a passing race is retried for about
+five seconds.
 
 Usage: phux upgrade [--close-agent-sessions]
 
 Flags:
       --close-agent-sessions  When an older server refuses because agent
-                              sessions exist, close them (`phux agent session
-                              close`) and retry without asking. Panes and agent
-                              processes keep running; only the closed sessions'
-                              event logs end.
+                              sessions exist, close them and retry without
+                              asking. Panes and agent processes keep running.
   -h, --help                  Print help
 
 Global flags:
@@ -8812,14 +8075,10 @@ Global flags:
 ```text
 Upload a file from this client's filesystem, not the pane cwd.
 
-Returns the authoritative path on the terminal-owning host (including
-satellites). Does not attach, resize, paste, or submit input. A wire path does
-not imply that an agent provider understands video or other media.
-
-Upload dials configured remote transports headlessly; it never pairs over SSH.
-The timeout covers resolution, reading, and upload. Completed prints the path;
---json prints the receipt for completed, refused, or unknown outcomes. Refused
-and unknown exit nonzero: do not blindly retry.
+Prints the authoritative path on the terminal-owning host (including
+satellites). Does not attach, resize, paste, or submit input, and never pairs
+over SSH. --json prints the receipt for completed, refused, or unknown outcomes.
+Refused and unknown exit nonzero: do not blindly retry.
 
 Usage: phux upload [FLAGS] <TARGET> <FILE>
 
@@ -8837,17 +8096,13 @@ Flags:
                                   including non-success outcomes.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -8861,9 +8116,8 @@ Global flags:
 Show this client's and the server's versions
 
 Prints the package and protocol versions of this `phux` and of the server it
-reaches, one field per line, for a bug report. With `--remote HOST` the server
-is that host's. Without a server it prints the client's lines, then why the
-server is unreachable (exit 1). Does not start a server.
+reaches (`--remote HOST`: that host's). Without a server it prints the client's
+lines and exits 1. Does not start a server.
 
 Usage: phux version [--json] [--remote <[USER@]HOST[:PORT]>]
 
@@ -8874,17 +8128,13 @@ Flags:
                                   object.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -8897,27 +8147,17 @@ Global flags:
 ```text
 Block until a pane meets a condition.
 
-Polls the side-effect-free screen read — the poll floor of the event surface:
-always works, no shell integration. Exits 0 when the condition is met, and 124
-when `--timeout` expires first. The timeout is one budget for the whole wait —
-connecting, target resolution, and every screen read — so a server that stops
-answering still ends the wait on time. The first read always gets at least 2
-seconds, so `--timeout 0` checks the condition once. TARGET is a selector (see
-the top-level help); omit it for the most-recently-focused session.
+Polls the side-effect-free screen read, so it needs no shell integration. Exits
+0 when the condition is met and 124 when `--timeout` expires first. Omit TARGET
+for the most-recently-focused session. Soft-wrapped rows are joined before
+matching.
 
-Matching is against the lines as WRITTEN: rows the terminal soft-wrapped at its
-right edge are joined first, so text that straddles a wrap is found rather than
-silently never matching.
+A TARGET naming an accessibility tree or a text document by `@N` or `^key` waits
+on its text instead and needs `--until` or `--regex`; a binary document or a
+surface is refused (exit 2), and a document that closes before it matches exits
+1.
 
-A TARGET that names an accessibility tree or a text document by `@N` or `^key`
-waits on its text instead, as each document arrives: `--until` matches a
-substring of the whole document, and `--regex` one line of it. `--tail`,
-`--output-only` and `--idle` apply to a terminal only; a document wait needs
-`--until` or `--regex`, and a binary document or a surface is refused (exit 2).
-A document that closes before it matches exits 1.
-
-Flags may come before or after TARGET; a bare `--tail` reads the next word as N,
-so spell N out when TARGET follows it.
+A bare `--tail` reads the next word as N, so spell N out when TARGET follows it.
 
 Examples:
 phux wait --until "BUILD SUCCESSFUL" build
@@ -8930,42 +8170,26 @@ Arguments:
   [TARGET]  Target selector. Omit for the most-recently-focused session.
 
 Flags:
-      --until <TEXT>     Succeed once any line contains this substring. NOTE:
-                         this matches ANY line, including the shell's echo of a
-                         command you just typed — match on text that appears
-                         only in OUTPUT, or pass `--output-only`.
-      --regex <PATTERN>  Succeed once any line matches this Rust regular
-                         expression. One line at a time, so `^` and `$` anchor
-                         to a line you can see. An invalid pattern is a usage
-                         error (exit 2) reported before the wait starts, never a
-                         wait that quietly never matches.
-      --tail [N]         Match only within the last N lines, and read that much
-                         history to do it. Bare `--tail` uses 80; `--tail 0`
-                         uses all retained history, capped at 10000. Without it,
-                         only the viewport is read. N counts logical lines AFTER
-                         wrapped rows are joined and ignores the blank rows
-                         under the cursor, and unlike `snapshot --tail` the
-                         viewport is not a floor: `--tail 3` really does mean
-                         only the last three lines with content count —
-                         including the prompt block already back on screen, so
-                         leave room for it. A bare `--tail` reads the next word
-                         as N, so spell N out when you also pass TARGET (`--tail
-                         80 build`, not `--tail build`).
-      --output-only      Ignore lines the shell marked as your own typed input,
-                         so a wait cannot be satisfied by the echo of the
-                         command that started the work. Needs a shell with
-                         OSC-133 integration; with none, nothing is filtered and
-                         phux says so on stderr rather than pretending.
+      --until <TEXT>     Succeed once any line contains this substring,
+                         including the echo of a command you just typed unless
+                         `--output-only` is given.
+      --regex <PATTERN>  Succeed once any single line matches this Rust regular
+                         expression. An invalid pattern is a usage error (exit
+                         2).
+      --tail [N]         Match only within the last N lines with content,
+                         reading that much history. Bare `--tail` uses 80;
+                         `--tail 0` uses all retained history, capped at 10000.
+                         Without it, only the viewport is read.
+      --output-only      Ignore lines the shell marked as your own typed input.
+                         Needs a shell with OSC-133 integration; with none,
+                         nothing is filtered and phux says so on stderr.
       --idle <MS>        Succeed once the matched lines hold still for this many
-                         milliseconds (the pane has settled). Default when
-                         neither `--until` nor `--regex` is given. With `--tail
-                         N`, only those lines have to hold still — a spinner
-                         further up does not count.
+                         milliseconds. Default when neither `--until` nor
+                         `--regex` is given.
       --timeout <SECS>   Give up after this many seconds (exit 124), counted
-                         from the start of the command: connecting, resolving
-                         TARGET, and every screen read share the one budget. The
-                         first read always gets at least 2s, so 0 checks the
-                         condition once. Default: wait forever.
+                         from the start of the command. The first read always
+                         gets at least 2s, so 0 checks the condition once.
+                         Default: wait forever.
       --json             Emit stable, versioned JSON on stdout instead of the
                          human view. On failure, stdout stays empty and stderr
                          carries one JSON error object.
@@ -8978,21 +8202,15 @@ Global flags:
 ## `phux watch`
 
 ```text
-Stream a pane's live events (the push half of the agent surface).
+Stream a pane's live events.
 
-Subscribes to the server's event stream and prints one event per line. The
-subscription neither attaches nor resizes the pane — safe to watch a pane a
-human or another agent is actively using. TARGET is a selector (see the
-top-level help); omit it for the most-recently-focused session.
+Subscribes to the server's event stream and prints one event per line (one JSON
+object with `--json`). The subscription neither attaches nor resizes the pane.
+Omit TARGET for the most-recently-focused session.
 
-With no bounds the stream runs until EOF or Ctrl-C. `--until EVENT` makes it a
-gate: the first matching event is printed and `watch` exits 0. `--timeout SECS`
-gives up and exits 124, the same code `phux wait` uses. If the server closes the
-stream before an `--until` event arrives, that is exit 1 — the event did not
-happen and can no longer happen.
-
-With `--json` each line is one JSON object and nothing else is written to
-stdout: no per-line schema_version, and no summary line on timeout.
+With no bounds the stream runs until EOF or Ctrl-C. `--until EVENT` prints the
+first matching event and exits 0; `--timeout SECS` exits 124; a stream the
+server closes before an `--until` event exits 1.
 
 Examples:
 phux watch build
@@ -9006,28 +8224,16 @@ Arguments:
 
 Flags:
       --until <EVENT>   Exit 0 as soon as an event with this name arrives.
-                        Repeatable; any one of them satisfies the watch. The
-                        vocabulary is the one this stream prints: `agent_state`,
-                        `asked`, `bell`, `command_finished`, `command_started`,
-                        `controller_changed`, `cwd_changed`, `dirty`, `idle`,
-                        `journal_gap`, `pane_closed`, `pane_spawned`,
-                        `ports_changed`, `source_gap`, `terminal_control`,
-                        `title_changed`, `unknown`. `unknown` also matches
-                        `cwd_changed`, `terminal_control`, `journal_gap`, and
-                        `source_gap`, which printed as `unknown` before they had
-                        names, so an existing `--until unknown` keeps working.
-                        An unrecognized name is a usage error (exit 2) reported
-                        before the watch starts, never a watch that quietly
-                        never matches.
-      --timeout <SECS>  Give up after this many seconds (exit 124). Applies with
-                        or without `--until`. Subscribing always gets at least 2
-                        seconds, so `--timeout 0` subscribes once and still
-                        reports the cursor. Default: stream until EOF or Ctrl-C.
-      --after <CURSOR>  Resume from the cursor a previous run printed: events
-                        the server still holds since then are replayed before
-                        live ones. A cursor from another server run is ignored,
-                        and said so. The cursor this run reached is the last
-                        line on stderr.
+                        Repeatable. The names are the ones this stream prints,
+                        such as `agent_state`, `asked`, `bell`,
+                        `command_finished`, `idle`, and `pane_closed`; an
+                        unrecognized name is a usage error (exit 2).
+      --timeout <SECS>  Give up after this many seconds (exit 124). Subscribing
+                        always gets at least 2 seconds. Default: stream until
+                        EOF or Ctrl-C.
+      --after <CURSOR>  Resume from the cursor a previous run printed as its
+                        last stderr line: events the server still holds since
+                        then are replayed first.
       --json            Emit stable, versioned JSON on stdout instead of the
                         human view. On failure, stdout stays empty and stderr
                         carries one JSON error object.
@@ -9042,12 +8248,10 @@ Global flags:
 ```text
 Report who this connection is to the server
 
-Prints the principal and credential id (for a paired device), the auth route
-(the local socket, or a QUIC / WebSocket bearer credential), the peer uid (local
-socket), the OS user and host the server runs as, and the server's version, one
-field per line. Read only: a phux server never switches users, so the serving
-user is also the user every pane runs as. With `--remote HOST` it reports what
-that dial authenticated as there. Does not start a server.
+Prints the principal and credential id, the auth route, the peer uid, the OS
+user and host the server runs as (also the user every pane runs as), and the
+server's version. With `--remote HOST` it reports what that dial authenticated
+as there. Does not start a server.
 
 Usage: phux whoami [--json] [--remote <[USER@]HOST[:PORT]>]
 
@@ -9058,17 +8262,13 @@ Flags:
                                   object.
       --remote <[USER@]HOST[:PORT]>  Run against the phux server on another
                                   machine instead of the local socket,
-                                  ssh-style: `--remote me@mini`. Same target
-                                  and resolution as `phux attach --remote`: a
-                                  registered host is dialed directly over
-                                  QUIC or WSS, and an unregistered one is
-                                  paired over your ssh trust first and
-                                  remembered (except `ls`, `version`,
-                                  `whoami`, `doctor`, `upload`, `download`,
-                                  and calls with `--json`: these never pair
-                                  and refuse unregistered hosts, naming
-                                  remedies). PORT defaults to 8788. Cannot
-                                  combine with `--socket`.
+                                  ssh-style: `--remote me@mini`. A registered
+                                  host is dialed directly; an unregistered
+                                  one is paired over ssh first, except by
+                                  `ls`, `version`, `whoami`, `doctor`,
+                                  `upload`, `download`, and `--json` calls,
+                                  which refuse it. PORT defaults to 8788.
+                                  Cannot combine with `--socket`.
   -h, --help                      Print help
 
 Global flags:
@@ -9082,13 +8282,8 @@ Global flags:
 Manage the mTLS workload authority
 
 The workload CA and the registry of client credentials it admits over mutual
-TLS. `authority` prints the CA fingerprint (`--init` creates the CA); `add-key`
-enrolls a client certificate or signs a CSR read from stdin or `--file`, never
-from the command line; `list` and `revoke` show and retire credentials.
-`repair-paired` explicitly restores the permissions missing from an old
-full-control paired device. These write the state directory directly and never
-contact a server; a running server applies each change on its next connection,
-with no restart.
+TLS. These verbs write the state directory directly and never contact a server;
+a running server applies each change on its next connection.
 
 Usage: phux workload [--json] <SUBCOMMAND>
 
@@ -9356,9 +8551,7 @@ Global flags:
 Manage git worktrees and their bound sessions
 
 Each worktree binds to one session whose name is derived from the worktree's
-directory basename. The derivation is a pure function of the path, so the
-binding is computed on demand and can never go stale — phux stores no worktree
-state and the server knows no git.
+directory basename; phux stores no worktree state.
 
 Usage: phux worktree <SUBCOMMAND>
 
@@ -9424,12 +8617,8 @@ Flags:
                         (default: .)
       --attach          Attach to the new session instead of creating it
                         headlessly.
-      --json            Emit a stable JSON document — branch, path, session, and
-                        the seed pane's `terminal_id` — instead of human text.
-                        This is the first call in a fan-out script, and the id
-                        it returns is the pane the caller then sends its first
-                        prompt to. Cannot combine with `--attach`: an attached
-                        session owns stdout.
+      --json            Emit a stable JSON document (branch, path, session, and
+                        the seed pane's `terminal_id`) instead of human text.
   -h, --help            Print help
 
 Global flags:
@@ -9454,9 +8643,7 @@ Flags:
                        (default: .)
       --attach         Attach to the session instead of only reporting its name.
       --json           Emit the same document `worktree new --json` emits,
-                       whether the session was created now or was already live —
-                       so a script that re-enters a fleet gets the seed pane
-                       without special-casing.
+                       whether the session was created now or was already live.
   -h, --help           Print help
 
 Global flags:
@@ -9468,9 +8655,8 @@ Global flags:
 ```text
 Remove a worktree, killing the session bound to it first
 
-The session is killed before git runs, because git refuses to remove a worktree
-whose files are held open and a shell sitting in that directory holds it open.
-Refuses the worktree you are standing in.
+The session is killed before git runs, because a shell sitting in the directory
+holds it open. Refuses the worktree you are standing in.
 
 Usage: phux worktree remove [FLAGS] <TARGET>
 
@@ -9482,9 +8668,7 @@ Flags:
                        changes.
       --repo <PATH>    Path inside the repository the worktree belongs to.
                        (default: .)
-      --json           Emit a stable JSON document instead of human text. A
-                       fan-out teardown script has the same parsing problem
-                       creation does.
+      --json           Emit a stable JSON document instead of human text.
   -h, --help           Print help
 
 Global flags:

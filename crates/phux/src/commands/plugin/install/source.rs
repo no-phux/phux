@@ -1,21 +1,15 @@
-//! How `phux plugin install REF` chooses a package source.
+//! How `phux plugin install REF` chooses a package source. First match wins:
 //!
-//! Precedence, first match wins:
-//!
-//! 1. An existing local directory is copied. An existing local file is a
-//!    tarball when its name ends in `.tar`, `.tar.gz`, or `.tgz`.
+//! 1. An existing local directory is copied; an existing local `.tar`,
+//!    `.tar.gz`, or `.tgz` file is a tarball.
 //! 2. A git URL (`https://…`, `git@…`, `file://…`) is cloned as given.
-//!    `--subdir` selects a subdirectory of that clone.
-//! 3. `owner/repo` or `owner/repo/sub/dir` that is not an existing path is
-//!    GitHub shorthand: clone `https://github.com/owner/repo`, and use any
-//!    further segments as the subdirectory.
+//! 3. `owner/repo[/sub/dir]` that is not an existing path is GitHub
+//!    shorthand.
 //!
 //! A reference that looks like a path (`./`, `../`, `/`, `~`, a trailing
-//! slash, a backslash, or a `.` / `..` segment) is never shorthand. When a
-//! reference is both an existing local path and valid shorthand, the local
-//! path is chosen and the note says so. `--rev` and `--subdir` apply only
-//! to git sources. A shorthand subdirectory and `--subdir` together are
-//! refused, and the error names both.
+//! slash, a backslash, or a `.` / `..` segment) is never shorthand. `--rev`
+//! and `--subdir` apply only to git sources; a shorthand subdirectory and
+//! `--subdir` together are refused.
 
 use std::path::{Component, Path, PathBuf};
 

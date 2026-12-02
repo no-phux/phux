@@ -125,7 +125,7 @@ pub(super) fn run_add_manual(name: &str, endpoint: &str, opts: &AddOpts) -> Exit
         .and_then(|new| {
             remote::add_or_update(&new).map_err(registry_failure)?;
             // The server's CA, keyed by the relay's pin and the route: what a
-            // relay link's `ca` records (ADR-0180).
+            // relay link's `ca` records.
             remote::pin_authority(
                 &new.name,
                 new.cert_fingerprint.as_deref(),
@@ -167,7 +167,7 @@ pub(super) fn run_add_manual(name: &str, endpoint: &str, opts: &AddOpts) -> Exit
     )
 }
 
-/// The server CA a manual relay-route registration pins (ADR-0180): required
+/// The server CA a manual relay-route registration pins: required
 /// with `--tls-server-name` on a `quic://` endpoint, since the relay would
 /// otherwise read the session, and refused anywhere else.
 pub(super) fn relay_route_authority(

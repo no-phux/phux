@@ -1,17 +1,11 @@
 //! `phux agent tree mirror APP`: read an application's accessibility tree
 //! and publish the whole tree as one JSON document whenever it changes.
-//! Pixels are never read.
 //!
-//! On macOS the tree comes from the Accessibility API. The process needs the
-//! Accessibility grant, which macOS ties to the application that launched it
-//! (the terminal). On Linux it comes from AT-SPI
-//! over D-Bus (`mirror_atspi`), in the same JSON shape.
-//!
-//! Every node carries an `id`, the path of child indices from the root
-//! (`0.3.1`), and its `frame` in screen points when it has one. The tree
-//! takes input of control class `window`: an `Activate` intent presses the
-//! node (`AXPress`, AT-SPI `DoAction`), or clicks its centre when it has no
-//! such action.
+//! On macOS the tree comes from the Accessibility API (the launching
+//! terminal needs the Accessibility grant); on Linux from AT-SPI over D-Bus
+//! (`mirror_atspi`), in the same JSON shape. Every node carries an `id`,
+//! the path of child indices from the root (`0.3.1`), and its `frame` when
+//! it has one. An `Activate` intent presses the node, or clicks its centre.
 
 use std::path::PathBuf;
 use std::process::ExitCode;

@@ -8,12 +8,11 @@ use std::{path::PathBuf, process::ExitCode};
 
 pub(super) fn run(
     target: &str,
-    activation: &str,
-    operation_id: u64,
-    intent_json: &str,
-    json: bool,
+    flags: &super::action_flags::NativeCommandFlags,
     socket: Option<PathBuf>,
 ) -> ExitCode {
+    let (activation, operation_id) = (flags.activation.as_str(), flags.operation_id);
+    let (intent_json, json) = (flags.intent.as_str(), flags.json);
     let parsed = target
         .strip_prefix('@')
         .and_then(|id| id.parse::<u32>().ok())

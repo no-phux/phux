@@ -1,21 +1,18 @@
-//! `phux agent prompt` — hand an agent a turn's worth of work, with a
-//! receipt (ADR-0076), over the acknowledged `APPLY_INPUT` lane (ADR-0053).
+//! `phux agent prompt`: hand an agent a turn's worth of work, with a
+//! receipt, over the acknowledged `APPLY_INPUT` lane.
 //!
-//! A prompt is not idempotent at the receiver, so resend-on-doubt produces the
-//! duplicate. The rules callers rely on:
+//! A prompt is not idempotent at the receiver, so the rules callers rely on:
 //!
-//! 1. **`INPUT_DELIVERY_UNKNOWN` is terminal**: exit 1 (not 3, which means
-//!    "retry is correct"), never retried; the recovery is to read the pane.
-//! 2. **`INPUT_NOT_WRITTEN` is provably nothing-written**: also exit 1, but
+//! 1. `INPUT_DELIVERY_UNKNOWN` is terminal: exit 1, never retried; the
+//!    recovery is to read the pane.
+//! 2. `INPUT_NOT_WRITTEN` is provably nothing-written: exit 1, and
 //!    resubmitting is safe.
-//! 3. **One operation id per invocation**, reused by every internal retry.
-//! 4. **The acknowledged path is required**: an older server or a satellite
-//!    target is refused (exit 2), never downgraded to `ROUTE_INPUT`.
+//! 3. One operation id per invocation, reused by every internal retry.
+//! 4. An older server or a satellite target is refused (exit 2), never
+//!    downgraded to `ROUTE_INPUT`.
 //!
 //! `OK` means the bytes are in the tty input queue, not that they were
-//! consumed; `--wait` reports an observed detector transition. Admission is
-//! per pane: prompts to different panes run concurrently, and only
-//! a second prompt to the same pane collides as busy.
+//! consumed; `--wait` reports an observed detector transition.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -29,9 +26,9 @@ use phux_config::socket::default_socket_path;
 use phux_protocol::ids::InputOperationId;
 
 use crate::commands::json_err::codes;
-use crate::commands::{cli_runtime, json_err, parse_selector, resolve_target_for_input};
+use crate::commands::{json_err, parse_selector, resolve_target_for_input};
 
-/// Version of the `agent prompt` result document (ADR-0076 point 7).
+/// Version of the `agent prompt` result document.
 const RESULT_SCHEMA_VERSION: u8 = 1;
 
 /// Poll-floor cadence for the `--wait` half's `GET_METADATA` re-read — the
@@ -39,10 +36,9 @@ const RESULT_SCHEMA_VERSION: u8 = 1;
 const POLL_INTERVAL: Duration = phux_client::wait::DEFAULT_POLL_INTERVAL;
 
 mod error_projection;
-pub(super) use error_projection::refusal_code;
-use error_projection::report_failure;
+pub(super) use error_projection::{FailureVerb, refusal_code, report_failure};
 
-/// Mint the operation id for this invocation from the OS CSPRNG (ADR-0053);
+/// Mint the operation id for this invocation from the OS CSPRNG;
 /// every retry inside [`phux_client::agent_prompt`] reuses it.
 fn mint_operation_id() -> Option<InputOperationId> {
     InputOperationId::new(uuid::Uuid::new_v4().into_bytes())
@@ -50,26 +46,13 @@ fn mint_operation_id() -> Option<InputOperationId> {
 
 /// `phux agent prompt TARGET TEXT [--expect-agent NAME] [--expect-kind KIND]
 /// [--wait] [--until STATE]... [--timeout SECS] [--json]`.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "one clap variant, destructured; grouping the flags into a \
-              struct would only move the argument list"
-)]
-#[allow(
-    clippy::fn_params_excessive_bools,
-    reason = "--wait and --json are independent user-facing flags"
-)]
 pub(super) fn run_agent_prompt(
     target: &str,
     text: &str,
-    expect_agent: Option<&str>,
-    expect_kind: Option<&str>,
-    wait: bool,
-    until: &[String],
-    timeout: Option<u64>,
-    json: bool,
+    flags: &super::action_flags::PromptFlags,
     socket: Option<PathBuf>,
 ) -> ExitCode {
+    let (wait, until, timeout, json) = (flags.wait, &flags.until, flags.timeout, flags.json);
     // `--until`/`--timeout` without `--wait` would be misread as a completion gate.
     if !wait && (!until.is_empty() || timeout.is_some()) {
         return json_err::emit(
@@ -105,20 +88,15 @@ pub(super) fn run_agent_prompt(
         Err(code) => return code,
     };
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
     let wait_spec = wait.then(|| PromptWait {
         targets,
         timeout: timeout.map(Duration::from_secs),
         poll_interval: POLL_INTERVAL,
     });
-    let expect_agent = expect_agent.map(str::to_owned);
-    let expect_kind = expect_kind.map(str::to_owned);
+    let (expect_agent, expect_kind) = (flags.expect_agent.clone(), flags.expect_kind.clone());
     let text = text.to_owned();
 
-    rt.block_on(async move {
+    super::block_on(async move {
         let pane = match resolve_target_for_input(&socket_path, &selector, Verb::AgentPrompt).await
         {
             Ok(id) => id,
@@ -147,13 +125,15 @@ pub(super) fn run_agent_prompt(
 
         match outcome {
             Ok(outcome) => report(&label, &outcome, elapsed_ms, json),
-            Err(err) => report_failure(
-                json,
-                &label,
-                &socket_path,
-                &err,
-                &phux_client_core::input_replay::operation_id_hex(&operation_id),
-            ),
+            Err(err) => {
+                let operation = phux_client_core::input_replay::operation_id_hex(&operation_id);
+                let verb = FailureVerb {
+                    name: "agent prompt",
+                    busy_code: codes::INPUT_BUSY,
+                    recovery_operation: Some(&operation),
+                };
+                report_failure(&verb, json, &label, &socket_path, &err)
+            }
         }
     })
 }
@@ -231,10 +211,8 @@ fn report(label: &str, outcome: &PromptOutcome, elapsed_ms: u64, json: bool) -> 
             last.as_str(),
         ),
         &format!(
-            "read the pane with `phux agent explain {label}` before resending: an \
-             acknowledged prompt is in the tty input queue, and resending is a duplicate \
-             turn. A level read is `phux agent show`; this gate requires a transition, so \
-             an agent that crashed while resting at 'idle' cannot pass for one that finished"
+            "read the pane with `phux agent explain {label}` before resending: the prompt \
+             was delivered, and resending is a duplicate turn"
         ),
     )
 }

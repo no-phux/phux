@@ -1,31 +1,16 @@
-//! `phux agent start` — start an agent **into an existing shell pane** and
-//! return only once it is detected and ready for interactive input.
+//! `phux agent start`: start an agent into an existing shell pane and
+//! return once it is detected and ready for interactive input.
 //!
-//! Unlike `phux launch` (which spawns argv into a new pane), this types one
-//! quoted command line into a pane whose child is a live shell, so it adds a
-//! precondition family and shares only the resolver
-//! ([`phux_plugin::resolve_launch`], [`super::prepare_for_launch`]).
+//! It types one quoted command line into a pane whose child is a live shell
+//! (checked against the server-published `phux.pane-occupant/v1` record
+//! unless `--force`), sharing only the resolver with `phux launch`.
 //!
-//! **Ready** is the first detector publication after submit: an observed
-//! transition off the `unknown` this verb binds before typing, via
-//! [`phux_client::agent_wait::wait_for_agent_state`]. Every derived state
-//! counts, because an agent that starts into `blocked` (a trust prompt) is
-//! ready for input. The pending phase lives only in this process, so a killed
-//! `agent start` leaves just the inert bound name (`phux agent clear`).
-//!
-//! No sequence counter is needed: the bind is read back before anything is
-//! typed, and the agent process cannot exist until the shell consumes the
-//! Enter this verb sends, so any derived state observed is post-submit.
-//!
-//! The available-shell precondition reads the server-published
-//! `phux.pane-occupant/v1` record, cross-checked against OSC-133 marks;
-//! `--force` skips it.
-//!
-//! The agent never runs on the caller's authority (ADR-0163 §5): before
-//! typing, this verb mints a delegated credential on the pane's session and
-//! the typed line sets `PHUX_SOCKET` to that credential's socket, so every
-//! phux command the agent issues is attributed to it and confined to its
-//! grant. A launch that fails before anything is typed revokes it.
+//! Ready is the first detector publication after submit: an observed
+//! transition off the `unknown` this verb binds, and reads back, before
+//! typing. Before typing it also mints a delegated credential on the pane's
+//! session and points the typed line's `PHUX_SOCKET` at it, so the agent
+//! never runs on the caller's authority; a launch that fails before
+//! anything is typed revokes it.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -48,7 +33,7 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::wire::frame::{FrameKind, OrgFilter, Scope};
 
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::{cli_runtime, json_err, parse_selector, resolve_target_for_input, sh_quote};
+use crate::commands::{json_err, parse_selector, resolve_target_for_input, sh_quote};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE, EXIT_WAIT_TIMEOUT};
 
 /// First request id of the delegation round trips, clear of the ids the
@@ -71,7 +56,7 @@ const POLL_INTERVAL: Duration = phux_client::wait::DEFAULT_POLL_INTERVAL;
 /// worst case (5 s re-identify + 3 s grace + one tick).
 const DEFAULT_TIMEOUT_SECS: u64 = 60;
 
-/// The addressable agent-name grammar (ADR-0075 point 5), as prose for the
+/// The addressable agent-name grammar, as prose for the
 /// refusal message.
 const NAME_GRAMMAR: &str = "^[a-z][a-z0-9_-]{0,31}$";
 
@@ -106,7 +91,7 @@ pub(super) struct StartRequest<'a> {
 }
 
 /// Whether `name` is spellable under the addressable agent-name grammar
-/// (ADR-0075 point 5), checked locally so a typo fails before any round trip.
+///, checked locally so a typo fails before any round trip.
 #[must_use]
 pub(super) fn is_addressable_name(name: &str) -> bool {
     let mut chars = name.chars();
@@ -253,11 +238,7 @@ pub(super) fn start(req: &StartRequest<'_>, socket: Option<PathBuf>) -> ExitCode
         Err(code) => return code,
     };
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move { drive(req, &plan, &selector, &socket_path).await })
+    super::block_on(async move { drive(req, &plan, &selector, &socket_path).await })
 }
 
 /// Everything resolved before a socket is opened.
@@ -525,7 +506,7 @@ fn satellite_refusal(terminal: &ResourceId) -> Refusal {
 }
 
 /// Mint the agent's delegated credential on `terminal`'s session
-/// (ADR-0163 §5): `INVENTORY`, `OBSERVE`, `INPUT`, and `BIND` there, on
+///: `INVENTORY`, `OBSERVE`, `INPUT`, and `BIND` there, on
 /// behalf of the caller.
 async fn delegate(
     conn: &mut Connection,
@@ -925,14 +906,14 @@ async fn read_record(
 }
 
 /// The one input batch: the command line as a trusted paste, then Enter
-/// (ADR-0076 point 3). Enter last means a partial delivery leaves unsubmitted
+///. Enter last means a partial delivery leaves unsubmitted
 /// text on screen, the recoverable failure.
 #[must_use]
 fn submit_events(line: &str) -> Vec<InputEvent> {
     phux_client::send_keys::events_for(&[line.to_owned(), "Enter".to_owned()])
 }
 
-/// A fresh CSPRNG operation id (ADR-0053): `UUIDv4` bytes, never all-zero.
+/// A fresh CSPRNG operation id: `UUIDv4` bytes, never all-zero.
 fn new_operation_id() -> Option<InputOperationId> {
     InputOperationId::new(*uuid::Uuid::new_v4().as_bytes())
 }
@@ -996,9 +977,8 @@ fn submit_verdict(verdict: ApplyVerdict) -> SubmitFailure {
             refusal: Refusal::new(
                 codes::AGENT_START_UNKNOWN,
                 format!("whether the launch command reached the pane is unknown: {message}"),
-                "do NOT retry under a new operation id — that is the duplicate this path \
-                 prevents. Inspect the pane (`phux snapshot`), then `phux agent clear` the \
-                 name if nothing started",
+                "do NOT retry: inspect the pane (`phux snapshot`), then `phux agent clear` \
+                 the name if nothing started",
                 EXIT_FAILURE,
             ),
             wrote_nothing: false,
@@ -1007,8 +987,7 @@ fn submit_verdict(verdict: ApplyVerdict) -> SubmitFailure {
             refusal: Refusal::new(
                 codes::AGENT_START_FAILED,
                 format!("the acknowledged input lane is busy: {message}"),
-                "nothing was typed; another acknowledged write to this pane is unresolved — \
-                 back off and retry",
+                "nothing was typed; back off and retry",
                 EXIT_FAILURE,
             ),
             wrote_nothing: true,
@@ -1017,8 +996,7 @@ fn submit_verdict(verdict: ApplyVerdict) -> SubmitFailure {
             refusal: Refusal::new(
                 codes::AGENT_START_FAILED,
                 format!("the launch command was not written: {message}"),
-                "nothing reached the pane; inspect its health, then retry — even a fresh \
-                 operation id cannot duplicate this attempt",
+                "nothing reached the pane; inspect its health, then retry",
                 EXIT_FAILURE,
             ),
             wrote_nothing: true,
@@ -1268,10 +1246,9 @@ fn report_timeout(
             result.polls
         ),
         format!(
-            "the command WAS typed and the name IS bound — this is a failure to observe, \
-                 not proof nothing started. `phux agent explain {label}` shows what the '{}' \
-                 manifest makes of the screen; raise `--timeout`, or release the name with \
-                 `phux agent clear {label}`",
+            "the command WAS typed and the name IS bound: see what the '{}' manifest \
+             makes of the screen with `phux agent explain {label}`, raise `--timeout`, or \
+             release the name with `phux agent clear {label}`",
             plan.kind
         ),
         EXIT_WAIT_TIMEOUT,

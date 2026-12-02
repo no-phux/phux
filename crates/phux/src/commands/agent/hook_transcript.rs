@@ -2,21 +2,15 @@
 //!
 //! Reads one Claude Code hook payload on stdin and prints at most one line:
 //! the `data` object of a `provider_raw` record in the `phux.transcript/v1`
-//! convention (ADR-0156), which the wrapper feeds to `phux agent emit --type
-//! provider_raw --data -` on stdin. Prints nothing for any other event.
+//! convention, for `phux agent emit --type provider_raw --data -`.
 //!
 //! - `UserPromptSubmit`: a `user` entry with the prompt text.
 //! - `PostToolUse` and `PostToolUseFailure`: a `tool` entry keyed by
-//!   `tool_use_id` with the tool name, a one-line summary of `tool_input`,
-//!   and `ok` or `error`. Its `output` is empty unless
-//!   `PHUX_AGENT_TRANSCRIPT=full`, which adds the tail of `tool_response`:
-//!   tool output and file contents are not on the pane's screen.
-//! - `Stop`: the turn's last assistant message, from `last_assistant_message`
-//!   when Claude supplies it, else read from the tail of `transcript_path`.
+//!   `tool_use_id`; its `output` is empty unless `PHUX_AGENT_TRANSCRIPT=full`.
+//! - `Stop`: the turn's last assistant message.
 //!
-//! Payload text reaches a `phux` process only on stdin, never on a command
-//! line. Hidden machine plumbing that never fails: an unreadable payload
-//! prints nothing and exits 0, so a hook never breaks Claude.
+//! Never fails: an unreadable payload prints nothing and exits 0, so a hook
+//! never breaks Claude.
 
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::Path;
@@ -149,7 +143,7 @@ fn tool_entry(payload: &Value, failed: bool, full: bool) -> Option<TranscriptEnt
         ToolStatus::Ok
     };
     // Tool output and file contents are not on the pane's screen; only
-    // `PHUX_AGENT_TRANSCRIPT=full` carries them (ADR-0156).
+    // `PHUX_AGENT_TRANSCRIPT=full` carries them.
     let output = match (full, failed) {
         (false, _) => String::new(),
         (true, true) => payload.get("error").map(value_text).unwrap_or_default(),

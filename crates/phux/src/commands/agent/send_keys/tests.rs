@@ -1,4 +1,5 @@
 use super::*;
+use phux_client::agent_prompt::Refusal;
 
 fn keys(specs: &[&str]) -> Vec<String> {
     specs.iter().map(|s| (*s).to_owned()).collect()

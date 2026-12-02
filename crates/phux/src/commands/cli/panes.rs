@@ -5,19 +5,15 @@ use usage::{Args, Subcommands};
 
 /// Create a pane without attaching
 ///
-/// With `--target`, the server creates and places the pane atomically beside
-/// a split leaf in the shared arrangement;
-/// otherwise it joins the server's most recently active session. The new
-/// pane's id prints to stdout. With `--satellite NAME` on a
-/// federation hub (`phux server --hub`), the spawn is routed over
-/// the hub's link to that satellite and the returned id is
-/// qualified with that host — addressable through the hub by every
-/// satellite-capable verb. Does not auto-start a server.
+/// With `--target`, the server creates and places the pane atomically
+/// beside a split leaf; otherwise it joins the most recently active
+/// session. The new pane's id prints to stdout. `--satellite NAME` on a
+/// federation hub routes the spawn to that satellite and qualifies the id
+/// with its host. Does not auto-start a server.
 #[derive(Debug, Args)]
 pub(crate) struct SpawnArgs {
-    /// Route the spawn to a configured federation satellite (a name
-    /// from `phux host ls --role satellite`, on a server running
-    /// `--hub`).
+    /// Route the spawn to a configured federation satellite (a name from
+    /// `phux host ls --role satellite`).
     #[usage(long, value_name = "NAME")]
     pub(crate) satellite: Option<String>,
 
@@ -49,33 +45,26 @@ pub(crate) struct SpawnArgs {
     #[usage(short = 'c', long = "cwd")]
     pub(crate) cwd: Option<String>,
 
-    /// Keep the pane inspectable after its process exits, for SECS
-    /// seconds (bare `--retain`: the server's default). Its screen,
-    /// history, and exit status stay readable through `phux resource
-    /// show` and `phux resource wait` until then, or until `phux kill`.
-    /// Unplaced spawn only. Write `--retain=SECS` when a command follows.
+    /// Keep the pane inspectable after its process exits, for SECS seconds
+    /// (bare `--retain`: the server's default), through `phux resource
+    /// show` and `wait`. Unplaced spawn only.
     #[usage(long, value_name = "SECS", num_args = 0..=1, default_missing = "0")]
     pub(crate) retain: Option<u32>,
 
     /// Make the spawn safe to retry: a repeat with the same key (32 hex
     /// digits) and the same request answers the first pane instead of
-    /// spawning another. Draw one key per spawn. For a placed spawn with
-    /// an unknown reply, use `phux terminal operation` to check its receipt
-    /// without resolving the selector again.
+    /// spawning another.
     #[usage(long = "idempotency-key", value_name = "HEX32")]
     pub(crate) idempotency_key: Option<String>,
 
     /// The pane the new one is a child of, folded under it in lists;
-    /// `none` for no parent. Default: the pane this runs in. Without
-    /// `--target`, the new pane joins its parent's session and starts in
-    /// its directory.
+    /// `none` for no parent. Default: the pane this runs in.
     #[usage(long, value_name = "PANE", conflicts("--satellite"))]
     pub(crate) parent: Option<String>,
 
-    /// Run an application in the new pane instead of a command: launched,
-    /// mirrored into documents under the pane, and quit when the pane is
-    /// killed (`phux agent app run NAME`). A macOS app name, a Linux
-    /// command or `.desktop` id, or with `--browser` the browser.
+    /// Run an application in the new pane instead of a command, mirrored
+    /// into documents under the pane and quit when the pane is killed (as
+    /// `phux agent app run NAME`).
     #[usage(long, value_name = "NAME", conflicts("--satellite"))]
     pub(crate) app: Option<String>,
 
@@ -127,10 +116,9 @@ pub(crate) struct InsertPaneArgs {
         validate_error = "ratio must be finite and strictly between 0 and 1"
     )]
     pub(crate) ratio: f32,
-    /// Named projection to edit instead of the shared default
-    /// (`phux.tui.layout/v1/<session>`). Must be
-    /// `<prefix>.layout/v1/<session-id>` for the session both selectors
-    /// resolve to; at most one may be given.
+    /// Named projection to edit instead of the shared default. Must be
+    /// `<prefix>.layout/v1/<session-id>` for the selectors' session; at
+    /// most one may be given.
     #[usage(long, value_name = "KEY")]
     pub(crate) projection: Vec<String>,
     /// Emit a schema-versioned JSON result or error.
@@ -140,12 +128,10 @@ pub(crate) struct InsertPaneArgs {
 
 /// Move a pane into another session, or beside another pane
 ///
-/// When DEST names a session (`work`, or a session key `^ab23cd`), SOURCE
-/// becomes a member of it and nothing else changes: its process,
-/// scrollback, and id survive, and it is not placed in the destination's
-/// layout. Otherwise DEST is a pane: SOURCE is collapsed out of its tree
-/// position and inserted beside it, re-parented across sessions first
-/// when needed.
+/// When DEST names a session, SOURCE becomes a member of it and keeps its
+/// process, scrollback, and id; it is not placed in the destination's
+/// layout. Otherwise DEST is a pane and SOURCE is inserted beside it,
+/// crossing sessions when needed.
 #[derive(Debug, Args)]
 pub(crate) struct MvArgs {
     /// Pane to move.
@@ -200,19 +186,12 @@ pub(crate) struct SwapPaneArgs {
 #[usage(
     about = "Set a pane's grid size",
     long_about = "Set a pane's grid size, with no TTY.\n\n\
-            The headless counterpart to resizing your terminal window: names one \
-            pane and gives it an exact cell geometry. Nothing attaches and \
-            nothing subscribes, so the pane is never dragged toward the 80x24 \
-            size a program with no terminal would otherwise report.\n\n\
-            The new size takes effect immediately, even with someone attached. \
-            It is not permanent against an attached view: under the default \
-            `window-size = \"smallest\"` policy the next attach, detach, or window \
-            resize recomputes the pane's geometry from the attached views and \
-            overrides it. Set `window-size = \"manual\"` when an explicit size \
-            must hold. Either way this verb reads the server's real size back \
-            before exiting, and exits nonzero if it is not the one you asked \
-            for, so a script can never mistake a delivered request for an \
-            applied one.\n\n\
+            Names one pane and gives it an exact cell geometry, without \
+            attaching. Under the default `window-size = \"smallest\"` policy \
+            the next attach, detach, or window resize recomputes the size; \
+            set `window-size = \"manual\"` when an explicit size must hold. \
+            The verb reads the server's real size back and exits nonzero if \
+            it is not the one you asked for.\n\n\
             Examples:\n  \
             phux resize demo 120x40\n  \
             phux resize @7 200x50 --json"
@@ -341,13 +320,10 @@ pub(crate) struct TerminalRunArgs {
 
 /// Inspect a resource or wait for its process to exit
 ///
-/// `show` reads one resource: kind, parent, lifecycle, how a retained
-/// process exited, its process facts, input holder, tags, and agent
-/// record. `wait` blocks until the resource's process ends (exit 0),
-/// reports a resource that is already gone (exit 1), or gives up at
+/// `show` reads one resource's record. `wait` blocks until its process
+/// ends (exit 0), reports one already gone (exit 1), or gives up at
 /// `--timeout` (exit 124), and prints a cursor that resumes it. `methods`
-/// lists what the resource answers on this server. None of them attaches
-/// or resizes.
+/// lists what the resource answers. None of them attaches or resizes.
 #[derive(Debug, Args)]
 pub(crate) struct ResourceArgs {
     #[usage(subcommand)]
@@ -382,13 +358,9 @@ pub(crate) enum ResourceAction {
     /// Show one resource: kind, lifecycle, exit, process, tags, agent
     ///
     /// Prints `key: value` lines, or with `--json` the stable document.
-    /// Read-only: never attaches or resizes. `controller` is the connection
-    /// that last typed into a pane: its client id, the name it gave itself,
-    /// the route it connected by, and whether that route is remote. It is
-    /// `null` when nobody has typed or that connection has closed. `ports`
-    /// lists the TCP ports the pane's processes listen on (`port`,
-    /// `address`, `family`, `pid`); it is `null` when the server cannot
-    /// tell. Its `pid` may be seconds stale: never signal it.
+    /// `controller` is the connection that last typed into a pane, or
+    /// `null`. `ports` lists the TCP ports the pane's processes listen on;
+    /// its `pid` may be seconds stale: never signal it.
     Show {
         #[usage(flatten)]
         json: JsonOpt,
@@ -402,12 +374,9 @@ pub(crate) enum ResourceAction {
 
     /// Wait until a resource's process exits
     ///
-    /// Exit 0 when it exited (now or earlier, while the server still holds
-    /// it), 1 when it is gone (it closed unretained, or never existed), 124
-    /// at `--timeout`, 2 for a bad argument. Race-free: an exit that happens
-    /// while the wait starts is never missed. With `--json` the document
-    /// carries the outcome, the exit status or signal, and a `cursor`; pass
-    /// that cursor to `--after` to resume after a disconnect.
+    /// Exit 0 when it exited, 1 when it is gone (closed unretained, or
+    /// never existed), 124 at `--timeout`, 2 for a bad argument. `--json`
+    /// carries the exit status or signal and a `cursor` for `--after`.
     Wait {
         /// Give up after this many seconds (exit 124), counted from the start
         /// of the command. Default: wait forever.
@@ -432,9 +401,8 @@ pub(crate) enum ResourceAction {
     /// List the methods a resource answers on this server
     ///
     /// Each method's verb, whether it changes state, and whether it is
-    /// available here: a method another kind owns, or one that needs a
-    /// feature this server does not advertise, is listed with the reason.
-    /// Listing a method grants nothing.
+    /// available here, with the reason when it is not. Listing a method
+    /// grants nothing.
     Methods {
         #[usage(flatten)]
         json: JsonOpt,
@@ -445,11 +413,7 @@ pub(crate) enum ResourceAction {
     },
 }
 
-/// `phux tag <action>` — list and edit a Terminal's L3 tags.
-///
-/// Alias policy (ADR-0065 §5): every list/remove registry verb answers to
-/// both spellings. This registry's canonical names were the short ones, so
-/// the aliases here are the long forms.
+/// `phux tag <action>`: list and edit a pane's tags.
 #[derive(Debug, Subcommands)]
 pub(crate) enum TagAction {
     /// List the tags on each pane a selector resolves to

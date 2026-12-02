@@ -1,27 +1,20 @@
-//! `phux update` — the one-command path from the release phux is running to
-//! the release phux publishes. The compatibility unit is the release
-//! (ADR-0071: the wire keeps its own `0.x` line), so moving a fleet between
-//! releases has to be one command.
+//! `phux update`: the one-command path from the release phux is running to
+//! the release phux publishes.
 //!
 //! Trust boundary:
 //!
 //! * The artifact's `.sha256` sidecar must carry a minisign signature from a
-//!   key compiled into this binary (see [`signature`], ADR-0178); a missing,
-//!   invalid, or foreign signature installs nothing.
-//! * The download's digest must equal that signed digest, and the channel
-//!   manifest's when it names the build, before anything is unpacked; a
-//!   mismatch installs nothing.
-//! * The channel manifest's own signature is checked when it is read: an
-//!   lts manifest without a valid one is refused; stable and next only warn.
-//! * Nothing downloaded is executed to decide whether to install it; the
-//!   archive is data, validated before and after unpacking.
+//!   key compiled into this binary (see [`signature`]), and the download's
+//!   digest must equal that signed digest before anything is unpacked.
+//! * An lts channel manifest without a valid signature is refused; stable
+//!   and next only warn.
+//! * Nothing downloaded is executed to decide whether to install it.
 //! * Replacement is atomic and permission-preserving (see [`apply`]).
 //! * An install phux does not own (Homebrew, Cargo, Nix) gets its native
 //!   command instead, and an unrecognized install is refused.
 //!
-//! `phux upgrade` remains the low-level primitive that asks a running server to
-//! re-exec the binary on disk; `phux update` puts a new binary there and then
-//! calls it so live panes survive.
+//! `phux upgrade` re-execs the binary on disk; `phux update` puts a new
+//! binary there and then calls it so live panes survive.
 
 pub(crate) mod apply;
 pub(crate) mod channel;
@@ -108,7 +101,7 @@ pub(crate) fn execute(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome,
 /// Only a `--version` pin moves a stable install to an older release. A
 /// signed manifest is still replayable, so a host that serves an old one
 /// could otherwise name an older, genuinely signed release with a known flaw
-/// and roll every `phux update` back to it (ADR-0178).
+/// and roll every `phux update` back to it.
 fn refuse_unpinned_downgrade(plan: &Plan, pinned: bool) -> Result<(), UpdateError> {
     if pinned || plan.update_available() {
         return Ok(());

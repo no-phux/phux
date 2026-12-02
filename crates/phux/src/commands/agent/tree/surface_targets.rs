@@ -81,7 +81,7 @@ fn all_displays(label: &str) -> CaptureTarget {
     }
 }
 
-fn parse(text: &str, what: &str) -> Result<Vec<serde_json::Value>, String> {
+pub(super) fn parse(text: &str, what: &str) -> Result<Vec<serde_json::Value>, String> {
     serde_json::from_str(text.trim()).map_err(|err| format!("{what} were not readable: {err}"))
 }
 

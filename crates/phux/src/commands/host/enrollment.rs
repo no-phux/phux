@@ -231,7 +231,7 @@ pub(super) fn finish_enroll_in(
             write_pairing_token(token_file.as_deref(), pairing)?;
             remote::add_or_update(&new).map_err(registry_failure)?;
             // Pinned over ssh, a channel the operator already trusts
-            // (ADR-0153): trust on first pair, not first connect.
+            //: trust on first pair, not first connect.
             remote::pin_authority(
                 name,
                 cert_fingerprint,

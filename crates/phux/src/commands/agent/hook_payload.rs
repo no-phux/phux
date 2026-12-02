@@ -1,34 +1,18 @@
-//! `phux agent hook-payload` — the Claude shim's stdin reader.
+//! `phux agent hook-payload`: the Claude shim's stdin reader.
 //!
-//! Claude Code hands every hook its event as one JSON object on stdin. The
-//! generated `/bin/sh` wrapper (`shim.rs`) needs a handful of scalar fields
-//! out of it and has no JSON parser, so it pipes the object here and reads
-//! back ONE line of whitespace-separated, shell-safe tokens in a fixed order:
+//! The generated `/bin/sh` wrapper (`shim.rs`) has no JSON parser, so it
+//! pipes Claude Code's hook payload here and reads back one line of
+//! whitespace-separated tokens in a fixed order:
 //!
 //! ```text
 //! <session_id> <hook_event_name> <tool_name> <notification_type> <prompt_chars> <reason> <source>
 //! ```
 //!
-//! `reason` is `SessionEnd`'s; `source` is `SessionStart`'s (`startup`,
-//! `resume`, `clear`, `compact`, `fork`) — the wrapper refuses to open a
-//! second session on a `compact`, which Claude fires without a `SessionEnd`.
-//!
-//! Every field the wrapper could splice into a command line is reduced to the
-//! charset `[A-Za-z0-9._:@/+-]` (anything else becomes `_`), capped at
-//! [`MAX_FIELD_CHARS`], and printed as `-` when absent — so `set -- $line`
-//! in the wrapper can never split, glob, or quote-break, and a value can be
-//! passed straight into `--data '{"tool_name":"<value>"}'` without escaping.
-//!
-//! What is deliberately NOT printed: the prompt text (only its character
-//! count), `tool_input`, `tool_response`, `last_assistant_message`,
-//! `transcript_path`. Conversation text reaches a record only through
-//! `hook_transcript.rs` (the bounded `phux.transcript/v1` entry) or, when the
-//! user opts in with `PHUX_AGENT_EMIT_RAW=1`, as the whole payload; both read
-//! the wrapper's own copy of stdin, never this helper's line.
-//!
-//! Hidden machine plumbing. Never fails: an empty, oversized, or malformed
-//! payload prints the all-absent line and exits 0, so a hook never breaks
-//! Claude.
+//! Every field is reduced to `[A-Za-z0-9._:@/+-]`, capped at
+//! [`MAX_FIELD_CHARS`], and printed as `-` when absent, so `set -- $line`
+//! can never split, glob, or quote-break. Conversation text is never
+//! printed. Never fails: a malformed payload prints the all-absent line and
+//! exits 0, so a hook never breaks Claude.
 
 use std::io::{Read as _, Write as _};
 use std::process::ExitCode;
