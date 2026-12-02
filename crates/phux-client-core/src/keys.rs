@@ -49,7 +49,6 @@ pub const fn named(key: PhysicalKey) -> KeyEvent {
     press(key, ModSet::empty(), None)
 }
 
-/// A key press.
 #[must_use]
 pub const fn press(key: PhysicalKey, mods: ModSet, text: Option<String>) -> KeyEvent {
     KeyEvent {

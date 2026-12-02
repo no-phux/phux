@@ -264,12 +264,7 @@ pub enum GhosttyEngineError {
     },
     /// One borrowed protocol payload exceeded its negotiated frame bound.
     #[error("engine payload is {actual} bytes; negotiated limit is {limit}")]
-    PayloadLimitExceeded {
-        /// Borrowed payload length.
-        actual: usize,
-        /// Negotiated maximum payload length.
-        limit: usize,
-    },
+    PayloadLimitExceeded { actual: usize, limit: usize },
     /// Compatibility profiles do not accept native history pages.
     #[error("history pages are unsupported for bootstrap stream profile: {0:?}")]
     HistoryUnsupported(BootstrapStreamProfile),

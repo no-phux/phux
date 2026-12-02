@@ -23,9 +23,7 @@ pub type LayoutNode = phux_core::LayoutNode<ResourceId>;
 /// Cardinal direction for [`focus_direction`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
-    /// Move focus upward.
     Up,
-    /// Move focus downward.
     Down,
     Left,
     Right,

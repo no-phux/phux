@@ -22,7 +22,6 @@ pub enum NoteLevel {
     Info,
 }
 
-/// One note.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Note {
     #[serde(default)]

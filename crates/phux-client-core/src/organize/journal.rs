@@ -40,14 +40,12 @@ impl Journal {
     }
 }
 
-/// A session an organize run created.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreatedSession {
     pub key: SessionKey,
     pub name: String,
 }
 
-/// A terminal an organize run moved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MovedPane {
     pub pane: ResourceKey,

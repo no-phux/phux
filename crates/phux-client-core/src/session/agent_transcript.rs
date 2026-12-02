@@ -38,7 +38,6 @@ pub const MAX_LABEL_BYTES: usize = 256;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TranscriptRole {
-    /// The human's prompt.
     User,
     /// The agent's reply text.
     Assistant,
@@ -75,7 +74,6 @@ pub struct TranscriptTool {
     pub output: String,
 }
 
-/// One conversation entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TranscriptEntry {
     /// Stable id; a later entry with the same id replaces this one.
@@ -83,7 +81,6 @@ pub struct TranscriptEntry {
     pub role: TranscriptRole,
     /// The entry text, cut on a character boundary to fit the record.
     pub text: String,
-    /// Whether `text` was cut.
     pub truncated: bool,
     /// `false` for a streaming partial that a later entry replaces.
     #[serde(rename = "final")]

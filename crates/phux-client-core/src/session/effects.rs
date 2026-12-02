@@ -22,14 +22,12 @@ pub enum KernelSend {
         terminal_id: ResourceId,
         /// Logical `StateSync` subscription.
         stream_id: StreamId,
-        /// Published replica generation.
         bootstrap_id: BootstrapId,
         /// Highest contiguous sequence applied.
         seq: u64,
     },
     /// Request one bounded newest-to-oldest history page.
     HistoryRequest {
-        /// Exact published generation.
         key: ReplicaKey,
         /// Opaque engine cursor to consume.
         cursor: Vec<u8>,
@@ -57,7 +55,6 @@ pub struct KernelDamage {
     pub kind: KernelDamageKind,
 }
 
-/// Kind of frontend-neutral terminal damage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KernelDamageKind {
     /// Reproject the complete canonical live grid.
@@ -71,18 +68,14 @@ pub enum KernelDamageKind {
 /// Frontend-neutral session or engine status.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum KernelStatus {
-    /// Status emitted by a terminal engine.
     Engine {
-        /// Exact published generation reporting status.
         key: ReplicaKey,
         status: EngineStatus,
     },
     /// The named generation was invalidated and requires a fresh bootstrap.
     ResyncRequired {
         terminal_id: ResourceId,
-        /// Invalid logical subscription.
         stream_id: StreamId,
-        /// Invalid replica generation.
         bootstrap_id: BootstrapId,
         /// Protocol reason recorded in the local tombstone.
         reason: TombstoneReason,
@@ -109,14 +102,11 @@ pub enum KernelStatus {
     },
     /// Progressive history loading and cache status.
     History {
-        /// Exact published generation.
         key: ReplicaKey,
-        /// Frontend presentation state.
         status: HistoryStatus,
     },
     /// One progressive-history boundary became unavailable; live state remains valid.
     HistoryUnavailable {
-        /// Exact published generation.
         key: ReplicaKey,
         /// Engine/server reason for ending this cursor chain.
         reason: HistoryUnavailableReason,
@@ -166,9 +156,7 @@ pub enum KernelStatus {
 /// Cooperative work handed to the host executor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KernelJob {
-    /// Exact published generation requesting work.
     pub key: ReplicaKey,
-    /// Engine-owned-thread work request.
     pub job: EngineJob,
 }
 
@@ -285,7 +273,6 @@ impl EffectBuffer {
 /// Metadata retained for a permanently invalid generation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TombstoneRecord {
-    /// Why continuity ended.
     pub reason: TombstoneReason,
     /// Highest live sequence known valid.
     pub last_valid_seq: u64,

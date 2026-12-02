@@ -20,7 +20,6 @@ const MEMBERS_PER_OPTION: usize = 6;
 /// The option that leaves a terminal where it is when no session fits.
 pub(super) const STAY_OPTION: &str = "leave where it is";
 
-/// A session the plan creates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewSession {
     /// Its name, unique among the sessions the planner saw.

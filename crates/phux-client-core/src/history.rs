@@ -185,7 +185,6 @@ pub enum HistoryCacheError {
     SequenceGap {
         /// Exact next sequence required by this cursor chain.
         expected: u64,
-        /// Sequence supplied by the response.
         actual: u64,
     },
     /// A non-final page would overflow its cursor-local sequence.
@@ -196,17 +195,12 @@ pub enum HistoryCacheError {
     EmptyPayload,
     /// One page alone exceeds the configured opaque byte budget.
     #[error("history page requires {required} bytes, budget is {budget}")]
-    PageTooLarge {
-        required: usize,
-        /// Configured maximum bytes.
-        budget: usize,
-    },
+    PageTooLarge { required: usize, budget: usize },
     /// Adapter projection accounting would exceed the configured row budget.
     #[error("history projection requires {required} rows, budget is {budget}")]
     ProjectionTooLarge {
         /// Declared or materialized rows required.
         required: usize,
-        /// Configured maximum rows.
         budget: usize,
     },
     /// The requested engine anchor is invalidated or unknown.
@@ -303,7 +297,6 @@ impl HistoryCache {
         self.loaded_bytes
     }
 
-    /// Current viewport anchor.
     #[must_use]
     pub(crate) const fn viewport_anchor(&self) -> ViewportAnchor {
         self.viewport
@@ -655,7 +648,6 @@ impl HistoryCache {
         Ok(())
     }
 
-    /// Drop one adapter anchor.
     pub(crate) fn remove_anchor(&mut self, anchor: DocumentAnchorId) {
         self.anchors.remove(&anchor);
         if self.viewport == ViewportAnchor::Pinned(anchor) {

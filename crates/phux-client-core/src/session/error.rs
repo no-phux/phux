@@ -46,12 +46,7 @@ pub enum KernelError<E> {
     },
     /// The authoritative live geometry contained an empty axis.
     #[error("invalid canonical geometry {cols}x{rows}")]
-    InvalidGeometry {
-        /// Received cell width.
-        cols: u16,
-        /// Received cell height.
-        rows: u16,
-    },
+    InvalidGeometry { cols: u16, rows: u16 },
     /// An attach was restarted before its barrier completed.
     #[error("attach {active_attach_id} is still waiting for ATTACH_READY")]
     AttachInProgress { active_attach_id: u32 },
@@ -63,12 +58,7 @@ pub enum KernelError<E> {
     ClosedTerminal(ResourceId),
     /// `ATTACH_READY` did not match the active attach.
     #[error("ATTACH_READY {actual} does not match active attach {expected:?}")]
-    AttachIdMismatch {
-        /// Active attach identifier, if any.
-        expected: Option<u32>,
-        /// Received attach identifier.
-        actual: u32,
-    },
+    AttachIdMismatch { expected: Option<u32>, actual: u32 },
     /// `ATTACH_READY` arrived before every pane was READY or closed.
     #[error("ATTACH_READY arrived with {remaining} unresolved terminals")]
     AttachNotReady {
@@ -82,7 +72,6 @@ pub enum KernelError<E> {
     #[error("generation ({stream_id}, {bootstrap_id}) is not current for {terminal_id}")]
     GenerationMismatch {
         terminal_id: ResourceId,
-        /// Received logical subscription.
         stream_id: StreamId,
         bootstrap_id: BootstrapId,
     },
@@ -90,7 +79,6 @@ pub enum KernelError<E> {
     #[error("generation ({stream_id}, {bootstrap_id}) is retired for {terminal_id}")]
     RetiredGeneration {
         terminal_id: ResourceId,
-        /// Retired logical subscription.
         stream_id: StreamId,
         bootstrap_id: BootstrapId,
     },
@@ -119,19 +107,9 @@ pub enum KernelError<E> {
     MissingStaging(ResourceId),
     /// A bootstrap chunk repeated or moved backward.
     #[error("duplicate bootstrap chunk {actual}; expected {expected}")]
-    DuplicateChunk {
-        /// Next required chunk sequence.
-        expected: u32,
-        /// Received chunk sequence.
-        actual: u32,
-    },
+    DuplicateChunk { expected: u32, actual: u32 },
     #[error("bootstrap chunk gap at {actual}; expected {expected}")]
-    ChunkGap {
-        /// Next required chunk sequence.
-        expected: u32,
-        /// Received chunk sequence.
-        actual: u32,
-    },
+    ChunkGap { expected: u32, actual: u32 },
     #[error("bootstrap chunk sequence exhausted")]
     ChunkSequenceExhausted,
     #[error("bootstrap chunk arrived after engine READY")]
@@ -146,19 +124,9 @@ pub enum KernelError<E> {
     BootstrapStagingLimitExceeded,
     /// A live sequence repeated or moved backward.
     #[error("duplicate live sequence {actual}; expected {expected}")]
-    DuplicateSequence {
-        /// Next required live sequence.
-        expected: u64,
-        /// Received live sequence.
-        actual: u64,
-    },
+    DuplicateSequence { expected: u64, actual: u64 },
     #[error("live sequence gap at {actual}; expected {expected}")]
-    SequenceGap {
-        /// Next required live sequence.
-        expected: u64,
-        /// Received live sequence.
-        actual: u64,
-    },
+    SequenceGap { expected: u64, actual: u64 },
     #[error("live sequence exhausted")]
     SequenceExhausted,
     /// A live `AgentSession` frame did not contain any records.
@@ -170,7 +138,6 @@ pub enum KernelError<E> {
     /// The frontend attempted input while its target was ineligible.
     #[error("input is not eligible for {terminal_id}: {reason:?}")]
     InputIneligible {
-        /// Explicit input target.
         terminal_id: ResourceId,
         reason: InputBlockReason,
     },

@@ -38,7 +38,6 @@ pub enum LayoutMutation {
     Move {
         /// Existing pane to relocate.
         source: ResourceId,
-        /// Existing destination pane.
         target: ResourceId,
         dir: SplitDir,
         /// Fraction assigned to `target`, in `(0, 1)`.
@@ -50,10 +49,7 @@ pub enum LayoutMutation {
         second: ResourceId,
     },
     /// Remove `target`, collapsing its parent split (never the final pane).
-    Close {
-        /// Existing pane to remove.
-        target: ResourceId,
-    },
+    Close { target: ResourceId },
     /// Make `pane` the last tab of the slot showing `to`
     /// (`docs/organization.md#slot-tabs`).
     SlotAdd {
@@ -64,7 +60,6 @@ pub enum LayoutMutation {
     },
     /// Give the tab `pane` a leaf of its own, split beside its slot.
     SlotOut {
-        /// The tab to take out.
         pane: ResourceId,
         dir: SplitDir,
         /// Fraction left to the slot, in `(0, 1)`.

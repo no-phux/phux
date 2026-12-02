@@ -112,9 +112,7 @@ pub enum EngineJob {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineEffect {
     Damage(EngineDamage),
-    /// Report frontend-neutral status.
     Status(EngineStatus),
-    /// Request cooperative host work.
     Job(EngineJob),
 }
 
@@ -133,7 +131,6 @@ impl EngineEffectBuffer {
         }
     }
 
-    /// Append one captured engine effect.
     pub fn push(&mut self, effect: EngineEffect) {
         self.effects.push(effect);
     }
@@ -326,7 +323,6 @@ pub trait EngineDocumentAdapter: EngineAdapter {
         point: DocumentPoint,
     ) -> Result<DocumentAnchorId, Self::Error>;
 
-    /// Release one tracked anchor.
     fn release_document_anchor(&mut self, replica: &mut Self::Replica, anchor: DocumentAnchorId);
 
     /// Resolve an anchor immediately before projection.

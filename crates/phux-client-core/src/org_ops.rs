@@ -60,10 +60,7 @@ pub enum OrgOutcome {
     Error { code: ErrorCode, message: String },
     /// The command might have reached the server and no resend can say
     /// whether it committed. Reconcile from `GET_ORGANIZATION`.
-    Unknown {
-        /// Why the outcome is unknown.
-        reason: String,
-    },
+    Unknown { reason: String },
     /// The command never reached a socket and can no longer be sent.
     NotSent { reason: String },
 }
@@ -121,7 +118,6 @@ impl OrgOutcome {
     }
 }
 
-/// One resolved journal operation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OrgReport {
     pub operation: OperationId,

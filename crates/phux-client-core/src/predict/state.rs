@@ -14,7 +14,6 @@ use super::reconcile::ReconcileStats;
 /// Per-client knob for predictive echo (off by default).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct PredictiveConfig {
-    /// Whether to apply predictive local echo at all.
     pub enabled: bool,
 }
 
@@ -174,7 +173,6 @@ impl PredictionState {
         self.suspended
     }
 
-    /// Whether predictive echo is currently on.
     #[must_use]
     pub const fn is_enabled(&self) -> bool {
         self.cfg.enabled
@@ -255,7 +253,6 @@ impl PredictionState {
         self.clean_confirm_streak = 0;
     }
 
-    /// Whether the tentative display lock is on.
     #[cfg(test)]
     #[must_use]
     pub(crate) const fn is_tentative(&self) -> bool {
@@ -350,12 +347,10 @@ impl PredictionState {
         self.echo_confirmed = false;
     }
 
-    /// Drop the prediction at the front of the queue.
     pub(crate) fn pop_front(&mut self) -> Option<Prediction> {
         self.pending.pop_front()
     }
 
-    /// Peek at the prediction at the front of the queue.
     pub(crate) fn front(&self) -> Option<&Prediction> {
         self.pending.front()
     }

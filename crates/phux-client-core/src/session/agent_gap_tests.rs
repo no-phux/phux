@@ -3,23 +3,16 @@
 //! ring on the same stream under a new bootstrap id.
 
 use phux_protocol::wire::frame::TombstoneReason;
-use phux_protocol::{BootstrapId, BootstrapProfile, BootstrapStreamProfile, ResourceId, StreamId};
+use phux_protocol::{BootstrapId, BootstrapProfile, BootstrapStreamProfile, ResourceId};
 
 use super::agent_stream::AgentRecordMode;
 use super::kernel_rig::RigAdapter;
+use super::test_rig::{bootstrap as generation, stream};
 use super::{AgentStreamInfo, EffectBuffer, KernelEffect, KernelInput, SessionKernel};
 use crate::engine::CanonicalGeometry;
 
 fn agent() -> ResourceId {
     ResourceId::local(2)
-}
-
-fn stream() -> StreamId {
-    StreamId::new(3).unwrap()
-}
-
-fn generation(raw: u64) -> BootstrapId {
-    BootstrapId::new(raw).unwrap()
 }
 
 fn lines(seqs: std::ops::RangeInclusive<u64>) -> String {
@@ -48,7 +41,7 @@ fn publish(
         .update(
             KernelInput::BootstrapBegin {
                 terminal_id: &agent,
-                stream_id: stream(),
+                stream_id: stream(3),
                 bootstrap_id,
                 profile: BootstrapStreamProfile::AgentEventsJsonlV1,
                 geometry: CanonicalGeometry { cols: 0, rows: 0 },
@@ -62,7 +55,7 @@ fn publish(
             .update(
                 KernelInput::BootstrapChunk {
                     terminal_id: &agent,
-                    stream_id: stream(),
+                    stream_id: stream(3),
                     bootstrap_id,
                     chunk_seq: 0,
                     payload: records.as_bytes(),
@@ -75,7 +68,7 @@ fn publish(
         .update(
             KernelInput::BootstrapReady {
                 terminal_id: &agent,
-                stream_id: stream(),
+                stream_id: stream(3),
                 bootstrap_id,
                 history_cursor: None,
             },
@@ -95,7 +88,7 @@ fn live(
         .update(
             KernelInput::ResourceOutput {
                 terminal_id: &agent(),
-                stream_id: stream(),
+                stream_id: stream(3),
                 bootstrap_id,
                 seq,
                 payload: records.as_bytes(),
@@ -126,7 +119,7 @@ fn an_agent_gap_tombstone_then_full_replacement_publishes_the_retained_ring() {
         .update(
             KernelInput::Tombstone {
                 terminal_id: &agent(),
-                stream_id: stream(),
+                stream_id: stream(3),
                 bootstrap_id: generation(4),
                 reason: TombstoneReason::OutboundGap,
                 last_valid_seq: 2,
@@ -150,7 +143,7 @@ fn an_agent_gap_tombstone_then_full_replacement_publishes_the_retained_ring() {
     assert_eq!(
         publication.stream,
         AgentStreamInfo {
-            stream_id: stream(),
+            stream_id: stream(3),
             bootstrap_id: generation(5),
             last_seq: 7,
         }

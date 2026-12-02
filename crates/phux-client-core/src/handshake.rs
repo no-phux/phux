@@ -50,11 +50,7 @@ pub enum HelloOkError {
     #[error(
         "HELLO_OK selected bootstrap limits outside the client's offer: chunk={chunk} history_page={history_page}"
     )]
-    LimitsOutsideOffer {
-        /// Selected bootstrap chunk bound.
-        chunk: u32,
-        history_page: u32,
-    },
+    LimitsOutsideOffer { chunk: u32, history_page: u32 },
 }
 
 /// Accept `HELLO_OK` only on the terms the client advertised.

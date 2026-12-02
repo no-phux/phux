@@ -80,7 +80,6 @@ pub enum KeptReason {
     NoVerdict,
 }
 
-/// A session the plan renames.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlannedRename {
     pub session: SessionKey,
@@ -96,7 +95,6 @@ pub struct Plan {
     pub moves: Vec<PlannedMove>,
     /// Sessions to rename after the moves.
     pub renames: Vec<PlannedRename>,
-    /// Terminals left in place.
     pub kept: Vec<Kept>,
 }
 
@@ -115,7 +113,6 @@ pub struct PlanInput<'a> {
     pub scope: Scope,
     /// The destinations the judge chose from.
     pub candidates: &'a Candidates,
-    /// Which judge produced `verdicts`.
     pub judge: JudgeKind,
     /// Confidence a verdict needs to move a terminal.
     pub min_confidence: f64,

@@ -56,7 +56,6 @@ pub enum KernelInput<'a> {
     HistoryPage {
         terminal_id: &'a ResourceId,
         stream_id: StreamId,
-        /// Published replica generation.
         bootstrap_id: BootstrapId,
         /// Non-zero cursor-local page sequence.
         page_seq: u64,
@@ -73,22 +72,18 @@ pub enum KernelInput<'a> {
     HistoryTombstone {
         terminal_id: &'a ResourceId,
         stream_id: StreamId,
-        /// Published replica generation.
         bootstrap_id: BootstrapId,
         /// Exact outstanding cursor being invalidated.
         cursor: &'a [u8],
-        /// Engine/server invalidation cause.
         reason: HistoryUnavailableReason,
     },
     /// Reject one request without advancing or invalidating its cursor.
     HistoryRejected {
         terminal_id: &'a ResourceId,
         stream_id: StreamId,
-        /// Published replica generation.
         bootstrap_id: BootstrapId,
         /// Exact outstanding cursor not consumed.
         cursor: &'a [u8],
-        /// Non-advancing rejection class.
         reason: HistoryRejectionReason,
         /// Minimum byte budget required, if known.
         required_bytes: u32,
@@ -99,9 +94,7 @@ pub enum KernelInput<'a> {
     ResourceOutput {
         terminal_id: &'a ResourceId,
         stream_id: StreamId,
-        /// Published replica generation.
         bootstrap_id: BootstrapId,
-        /// Exact live sequence.
         seq: u64,
         /// Borrowed raw or profile-selected live bytes.
         payload: &'a [u8],
@@ -190,9 +183,7 @@ pub struct AgentSessionDeclaration<'a> {
 pub enum KernelAction<'a> {
     /// Send one structured input atom to an explicitly eligible terminal.
     Input {
-        /// Target terminal selected by the frontend.
         terminal_id: &'a ResourceId,
-        /// Borrowed protocol input atom.
         event: &'a InputEvent,
     },
 }
@@ -219,9 +210,7 @@ pub enum InputBlockReason {
 pub enum InputEligibility {
     /// Input targets this published generation.
     Eligible {
-        /// Published logical subscription.
         stream_id: StreamId,
-        /// Published replica generation.
         bootstrap_id: BootstrapId,
     },
     /// Input is currently rejected for the stated reason.

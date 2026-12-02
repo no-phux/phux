@@ -22,9 +22,7 @@ pub enum PlaceSource {
     Focused,
     /// A set field replaces the focused pane. An empty string inherits.
     Explicit {
-        /// Explicit host, when the user picked one.
         host: Option<String>,
-        /// Explicit directory, when the user picked one.
         directory: Option<String>,
     },
 }

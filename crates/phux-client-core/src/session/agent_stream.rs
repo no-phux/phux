@@ -76,7 +76,6 @@ pub enum AgentEventKind {
     Notification,
     /// The agent is blocked on a human answer.
     Ask,
-    /// The agent finished its turn.
     Stop,
     SessionEnd,
     /// An explicit lifecycle state (`data.state`).
@@ -377,7 +376,6 @@ impl AgentLog {
         }
     }
 
-    /// Drop every retained record.
     pub fn clear(&mut self) {
         self.records.clear();
     }
@@ -387,19 +385,16 @@ impl AgentLog {
         self.records.iter()
     }
 
-    /// Number of retained records.
     #[must_use]
     pub fn len(&self) -> usize {
         self.records.len()
     }
 
-    /// Whether nothing is retained.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.records.is_empty()
     }
 
-    /// The newest retained record.
     #[must_use]
     pub fn last(&self) -> Option<&AgentEventRecord> {
         self.records.back()
