@@ -36,7 +36,7 @@ enum AttachStart<'a> {
 }
 
 /// Production attach: render through the off-loop `StdoutSink` so a slow
-/// terminal never blocks the loop. `rec` (ADR-0060) tees the composited
+/// terminal never blocks the loop. `rec` tees the composited
 /// bytes above that sink, so a recording keeps frames the glass drops.
 async fn run_from_start(
     start: AttachStart<'_>,
@@ -54,46 +54,28 @@ async fn run_from_start(
     let resync = Arc::clone(&sink.needs_resync);
     // A reconnect already probed colors; a second OSC 10/11 query on the
     // cooked screen prints `^[]10;rgb:...` beside the reconnect banner.
-    let probe_colors = initial_notice.is_none();
+    let probe_default_colors = initial_notice.is_none();
+    let opts = AttachOptions {
+        predict,
+        resync: Some(resync.as_ref()),
+        writer: Some(writer),
+        probe_default_colors,
+        initial_notice,
+        recorder: rec.clone(),
+        input_replay,
+    };
     if let Some(rec) = rec {
-        let mut tee = TeeSink {
-            inner: &mut sink,
-            rec: Rc::clone(&rec),
-        };
-        attach_session(
-            start,
-            target,
-            &mut tee,
-            predict,
-            Some(resync.as_ref()),
-            Some(writer),
-            probe_colors,
-            initial_notice,
-            Some(rec),
-            input_replay,
-        )
-        .await
+        let inner = &mut sink;
+        attach_session(start, target, &mut TeeSink { inner, rec }, opts).await
     } else {
-        attach_session(
-            start,
-            target,
-            &mut sink,
-            predict,
-            Some(resync.as_ref()),
-            Some(writer),
-            probe_colors,
-            initial_notice,
-            None,
-            input_replay,
-        )
-        .await
+        attach_session(start, target, &mut sink, opts).await
     }
 }
 
 /// Dial-aware production attach (UDS or QUIC); blocks until the session ends.
 ///
-/// `rec` tees the composited output (ADR-0060) and survives reconnects. The
-/// future is `!Send`: drive it on a current-thread runtime (ADR-0003).
+/// `rec` tees the composited output and survives reconnects. The
+/// future is `!Send`: drive it on a current-thread runtime.
 /// Everything up to `ATTACHED` runs on the cooked terminal, so an early failure
 /// never enters raw mode or the alt screen.
 pub async fn run_dial(
@@ -147,19 +129,16 @@ pub async fn run_with_stdout<W: crate::attach::RenderSink>(
 ) -> Result<AttachEnd, AttachError> {
     // Synchronous-sink test seam: no off-loop writer, no resync flag, and no
     // replay journal — the UDS lane never carries one.
-    attach_session(
-        AttachStart::Dial(&Dial::uds(socket)),
-        target,
-        out,
-        PredictiveConfig::disabled(),
-        None,
-        None,
-        false,
-        None,
-        None,
-        None,
-    )
-    .await
+    let opts = AttachOptions {
+        predict: PredictiveConfig::disabled(),
+        resync: None,
+        writer: None,
+        probe_default_colors: false,
+        initial_notice: None,
+        recorder: None,
+        input_replay: None,
+    };
+    attach_session(AttachStart::Dial(&Dial::uds(socket)), target, out, opts).await
 }
 
 /// Stage 1, on the cooked terminal: HELLO -> ATTACH -> ATTACHED. No raw mode
@@ -234,7 +213,7 @@ fn negotiated_output_mode(conn: &Connection) -> Result<OutputMode, AttachError> 
     )
 }
 
-/// ADR-0048: whether the raw-mode guard also enables outer mouse tracking
+/// Whether the raw-mode guard also enables outer mouse tracking
 /// (`mouse` config, default on; a config that fails to load also leaves it
 /// on, matching the shipped default).
 fn mouse_capture_enabled() -> bool {
@@ -250,27 +229,29 @@ fn stop_writer(writer: &mut Option<crate::attach::stdout_writer::WriterHandle>) 
     }
 }
 
+/// The per-invocation knobs of [`attach_session`].
+struct AttachOptions<'a> {
+    predict: PredictiveConfig,
+    resync: Option<&'a AtomicBool>,
+    /// `None` for a synchronous sink.
+    writer: Option<crate::attach::stdout_writer::WriterHandle>,
+    probe_default_colors: bool,
+    /// Shown on the first `main_loop` entry only, never on a session switch.
+    initial_notice: Option<Notice>,
+    recorder: Option<Rc<RefCell<SessionRecorder>>>,
+    /// ADR-0053 replay journal; outlives any one attach attempt.
+    input_replay: Option<Rc<RefCell<crate::attach::input_replay::InputReplayJournal>>>,
+}
+
 /// The attach session body shared by the production and test entry points.
-/// The stdout writer (`None` for a synchronous sink) is joined before every
-/// terminal reset.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "per-invocation knobs from the run_* entry points; a builder for one internal fn would be ceremony"
-)]
+/// The stdout writer is joined before every terminal reset.
 async fn attach_session<W: crate::attach::RenderSink>(
     start: AttachStart<'_>,
     target: AttachTarget,
     out: &mut W,
-    predict: PredictiveConfig,
-    resync: Option<&AtomicBool>,
-    mut writer: Option<crate::attach::stdout_writer::WriterHandle>,
-    probe_default_colors: bool,
-    // Shown on the first `main_loop` entry only, never on a session switch.
-    initial_notice: Option<Notice>,
-    recorder: Option<Rc<RefCell<SessionRecorder>>>,
-    // ADR-0053 replay journal; outlives any one attach attempt.
-    input_replay: Option<Rc<RefCell<crate::attach::input_replay::InputReplayJournal>>>,
+    opts: AttachOptions<'_>,
 ) -> Result<AttachEnd, AttachError> {
+    let (mut writer, mut initial_notice) = (opts.writer, opts.initial_notice);
     // Attach-handshake timing: the span's close is end-to-end attach latency.
     phux_client::perf::mark_started();
     let handshake_span = tracing::info_span!("attach_handshake", ?target);
@@ -279,7 +260,7 @@ async fn attach_session<W: crate::attach::RenderSink>(
     let dial = match &start {
         AttachStart::Dial(dial) | AttachStart::Connection(_, dial) => *dial,
     };
-    let handshake = handshake(start, target, probe_default_colors)
+    let handshake = handshake(start, target, opts.probe_default_colors)
         .instrument(handshake_span)
         .await;
     // Hand the tty back from an unfinished colour probe before anything
@@ -317,8 +298,6 @@ async fn attach_session<W: crate::attach::RenderSink>(
     let mut pick = EntryPick::default();
     // What the last entry handed a switch (`None` on first entry).
     let mut carried: Option<SwitchCarry> = None;
-    // First entry only: a session switch is not a reconnect.
-    let mut initial_notice = initial_notice;
     // Stray satellite panes still owed a kill; connection-lifetime.
     let mut orphan_kills = super::orphans::OrphanKills::default();
     let mut review = crate::attach::review::ReviewIndex::new();
@@ -331,15 +310,15 @@ async fn attach_session<W: crate::attach::RenderSink>(
             &mut conn,
             dial,
             attached,
-            predict,
+            opts.predict,
             out,
-            resync,
+            opts.resync,
             wants_state_sync,
             claim,
             initial_notice.take(),
             std::mem::take(&mut pick),
             carried.take(),
-            input_replay.clone(),
+            opts.input_replay.clone(),
             std::mem::take(&mut orphan_kills),
             std::mem::take(&mut review),
             agent.clone(),
@@ -375,7 +354,12 @@ async fn attach_session<W: crate::attach::RenderSink>(
                     "{}",
                     phux_client::perf::summary_line()
                 );
-                exit_after_detach(end, locally_requested, &onboarding_path, recorder.as_ref());
+                exit_after_detach(
+                    end,
+                    locally_requested,
+                    &onboarding_path,
+                    opts.recorder.as_ref(),
+                );
             }
             LoopExit::SwitchTo {
                 target,

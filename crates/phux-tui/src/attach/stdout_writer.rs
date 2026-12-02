@@ -261,7 +261,6 @@ impl WriterHandle {
     }
 }
 
-/// Spawn the stdout writer thread and return the sink + its handle.
 pub(super) fn spawn_stdout_writer() -> (StdoutSink, WriterHandle) {
     spawn_writer_into(io::stdout(), stdout_direct_fd())
 }

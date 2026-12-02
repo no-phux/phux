@@ -1,4 +1,4 @@
-//! The floating plugin overlay pane (ADR-0147).
+//! The floating plugin overlay pane.
 //!
 //! A `placement = "overlay"` Terminal in no layout window, shown as a modal
 //! box over the pane area. It takes input inside its box; a resolved
@@ -55,7 +55,6 @@ pub(in crate::attach) fn floating_box(content: Rect) -> FloatingBox {
     FloatingBox { outer, inner }
 }
 
-/// The open floating pane, if any.
 #[must_use]
 pub(in crate::attach) fn floating_pane(
     panes: &HashMap<ResourceId, PaneSlot>,

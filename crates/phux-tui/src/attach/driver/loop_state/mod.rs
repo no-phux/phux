@@ -247,13 +247,12 @@ pub(super) struct SessionLoop {
     /// slots, layout, focus, and the frame-correlated bookkeeping.
     mirror: SessionMirror,
     /// One-entry focus MRU, deliberately outside `ArrangementDoc` so focus history
-    /// never persists (ADR-0019).
+    /// never persists.
     focus_history: crate::attach::focus::FocusHistory,
     /// The DEC 1004 reports the panes have had (`report_focus`).
     focus_reports: crate::attach::focus::FocusReports,
     /// This client's `ClientId` from ATTACHED, for the supervisory badge.
     own_client_id: Option<ClientId>,
-    /// The in-flight layout GET's request id.
     layout_get_request_id: Option<u32>,
     /// Shared writes remain fenced until the initial correlated GET succeeds.
     layout_read_complete: bool,
@@ -282,14 +281,14 @@ pub(super) struct SessionLoop {
     /// Everything derived from the config file; the reloadable subset is
     /// swapped whole by `reload_config`.
     settings: TuiSettings,
-    /// Background jobs (ADR-0172) actions start; the job arm toasts each
+    /// Background jobs actions start; the job arm toasts each
     /// result. The production loop shares the process's facility
     /// ([`Jobs::process`]) so a job outlives a session switch or reconnect.
     jobs: Jobs,
     /// A pane's QUIC stream bound after the bootstrap reflow skipped it
     /// (it had none yet); the next outcome drain sizes every restored leaf.
     bind_reflow_owed: bool,
-    /// ADR-0140: the hosts provider's answers. The sender is kept here so
+    /// The hosts provider's answers. The sender is kept here so
     /// the channel stays open (and the arm quiet) when no provider runs; the
     /// provider task stops once this receiver is dropped.
     _hosts_tx: tokio::sync::mpsc::UnboundedSender<Vec<phux_core::host_list::HostJson>>,
@@ -300,7 +299,7 @@ pub(super) struct SessionLoop {
     /// The window-strip painter; caches so an unchanged repaint emits nothing.
     sidebar_painter: SidebarPainter,
     /// Overlay stack. While active, keys route to the overlay and pane
-    /// flushes are suppressed (ADR-0020).
+    /// flushes are suppressed.
     overlays: OverlayState,
     /// Client-local return point for attention navigation; resets on re-attach.
     attention_navigation: AttentionNavigation,
@@ -378,10 +377,10 @@ pub(super) struct SessionLoop {
     switch_request: Option<ReattachTarget>,
     /// A committed `reload-config` (also reached via the CLI doorbell).
     reload_request: bool,
-    /// ADR-0140: a `switch-host` committed in the last batch, as
+    /// A `switch-host` committed in the last batch, as
     /// `(host, session)`.
     host_switch_request: Option<(String, String)>,
-    /// ADR-0168: a `toggle-project-group` committed in the last batch.
+    /// A `toggle-project-group` committed in the last batch.
     project_toggle_request: Option<String>,
     /// A dispatched `agents-filter`, applied after the batch.
     agents_filter_request: Option<crate::render::chrome::sidebar::FilterRequest>,
@@ -578,15 +577,12 @@ pub(super) use inventory::answers::{
     HostAnswers, federation_notices, host_answers, host_inventory_overdue,
     unexplained_unreachable_notices,
 };
-mod focus;
 mod notices;
 use notices::undelivered_notices;
 mod notify;
 mod paint;
 mod panes;
-mod spawns;
-pub(super) use spawns::{parked_spawned_panes, spawned_satellite_panes, unanswered_spawns};
+pub(super) use panes::spawned_satellite_panes;
 mod peers;
 mod project_tag;
 mod step;
-mod wiring;

@@ -16,8 +16,8 @@ use crate::attach::connection::{Connection, Dial};
 use crate::attach::onboarding;
 use crate::attach::outcome::AttachError;
 use crate::attach::paint::{
-    SidebarEdge, SidebarReservation, StatusBarPaint, content_rect, paint_bar_after_pane,
-    paint_full_frame, sidebar_reservation,
+    PaintScene, SidebarEdge, SidebarReservation, StatusBarPaint, content_rect,
+    paint_bar_after_pane, paint_full_frame, sidebar_reservation,
 };
 use crate::attach::pane_state::{AttachKernel, PaneSlot, published_test_state};
 use crate::attach::render::SelectionRect;
@@ -99,7 +99,6 @@ fn apply_initial_notice_sets_the_painter_slot_at_attach() {
     assert!(!apply_initial_notice(Some(&mut painter), None));
 }
 
-/// A painter carrying the return-onboarding notice, and the claim for it.
 fn returning(path: &Path) -> (onboarding::AttachClaim, StatusBarPainter) {
     let intro = onboarding::begin_attach(path).expect("intro claim");
     assert!(intro.commit());
@@ -294,8 +293,8 @@ fn headless_completion_drains_history_and_metadata_after_attach_ready() {
     }
 }
 
-/// Negotiation sends exactly one HELLO, captures `server_id` verbatim
-/// (ADR-0053), and refuses a second local negotiation.
+/// Negotiation sends exactly one HELLO, captures `server_id` verbatim,
+/// and refuses a second local negotiation.
 #[tokio::test(flavor = "current_thread")]
 async fn attach_negotiation_waits_for_hello_ok_and_sends_one_hello() {
     let (client_stream, server_stream) = UnixStream::pair().expect("pair");

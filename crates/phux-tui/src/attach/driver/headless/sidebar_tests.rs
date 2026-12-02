@@ -56,7 +56,7 @@ fn headless_blocked_agent_has_matching_session_summary() {
     assert!(rows.iter().any(|row| row.contains("Agents")), "{rows:?}");
 }
 
-/// ADR-0161: against an `ORGANIZATION` server the composite's layout is
+/// Against an `ORGANIZATION` server the composite's layout is
 /// the session's arrangement record, never the translated layout key.
 #[tokio::test(flavor = "current_thread")]
 async fn headless_layout_is_the_arrangement_record() {

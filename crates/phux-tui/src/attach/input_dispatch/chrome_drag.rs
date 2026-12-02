@@ -1,5 +1,5 @@
 //! Pointer drags over client chrome: the sidebar edge, the two window
-//! strips, and a pane's title. Pane-divider drags (ADR-0048) share the grab
+//! strips, and a pane's title. Pane-divider drags share the grab
 //! slot ([`DragGrab`]).
 //!
 //! Everything here is synchronous and client-local; the one wire effect, a
@@ -56,7 +56,7 @@ pub(super) fn release(
 ) -> DragCommit {
     match grab {
         // The divider re-tuned the layout on every motion; the release only
-        // publishes the final ratio (ADR-0048).
+        // publishes the final ratio.
         DragGrab::Divider(_) => DragCommit {
             layout_changed: false,
             broadcast: true,
@@ -305,7 +305,6 @@ fn tab_under(ctx: &DispatchCtx<'_>, x: u16, y: u16) -> Option<usize> {
     ctx.status_bar?.window_hit_at(x)
 }
 
-/// The sidebar window row under `(x, y)`.
 fn sidebar_window_under(ctx: &DispatchCtx<'_>, x: u16, y: u16) -> Option<usize> {
     let strip = sidebar_rect(ctx.viewport, ctx.sidebar?);
     match hit_test(strip, ctx.sidebar_targets.counts, x, y)? {

@@ -1,4 +1,4 @@
-//! ADR-0158: an OSC 52 write from a pane's output. Only the focused pane may
+//! An OSC 52 write from a pane's output. Only the focused pane may
 //! write; `defaults.clipboard-write` allows, asks, or denies. The text never
 //! reaches a log.
 

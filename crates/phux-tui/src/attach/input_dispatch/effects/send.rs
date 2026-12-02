@@ -85,7 +85,7 @@ pub(super) async fn send_kill_frames(
     Ok(())
 }
 
-/// ADR-0033: supervisory COMMAND frames (take/give the wheel, signal the
+/// Supervisory COMMAND frames (take/give the wheel, signal the
 /// pane). Fire-and-forward — the server's `COMMAND_RESULT` + `TerminalControl`
 /// broadcast drive the chrome; the input loop does not block on the reply.
 pub(super) async fn send_command_frames(
@@ -98,7 +98,7 @@ pub(super) async fn send_command_frames(
     Ok(())
 }
 
-/// Start a background job (ADR-0172): its notice shows as a passthrough
+/// Start a background job: its notice shows as a passthrough
 /// toast; a refusal (its kind is exclusive and already running) toasts why.
 pub(super) fn start_job(job: Option<Job>, ctx: &mut DispatchCtx<'_>) {
     let Some(job) = job else {

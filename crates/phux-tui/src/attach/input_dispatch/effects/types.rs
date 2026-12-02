@@ -25,9 +25,8 @@ pub(in crate::attach) struct ActionEffects {
     pub(in crate::attach) toggle_zoom: bool,
     /// Flip the driver's sidebar state (and reflow).
     pub(in crate::attach) toggle_sidebar: bool,
-    /// ADR-0168: a project group key whose sidebar collapse to flip.
+    /// A project group key whose sidebar collapse to flip.
     pub(in crate::attach) toggle_project: Option<String>,
-    /// An `agents-filter` change for the sidebar's Agents panel.
     pub(in crate::attach) agents_filter: Option<crate::render::chrome::sidebar::FilterRequest>,
     /// The new focused pane, already applied to the active window.
     pub(in crate::attach) set_focus: Option<ResourceId>,
@@ -43,7 +42,7 @@ pub(in crate::attach) struct ActionEffects {
     pub(in crate::attach) spawn_terminal: Option<(u32, PendingSplit, FrameKind)>,
     /// A parked `new-window` spawn: send, then park in `pending_windows`.
     pub(in crate::attach) spawn_window: Option<(u32, PendingWindow, FrameKind)>,
-    /// ADR-0147: a floating plugin overlay spawn `(request, title, frame)`:
+    /// A floating plugin overlay spawn `(request, title, frame)`:
     /// send, then park the title in `pending_floating`.
     pub(in crate::attach) spawn_floating: Option<(u32, String, FrameKind)>,
     /// A picker-confirmed existing-pane move. The async effect applier opens a
@@ -55,7 +54,7 @@ pub(in crate::attach) struct ActionEffects {
     pub(in crate::attach) tab_lock: Option<([u8; 16], bool)>,
     /// Approval listing, review, or an explicitly confirmed decision.
     pub(in crate::attach) approval: Option<phux_config::keybind::ResolvedAction>,
-    /// Background work to start off the input loop (ADR-0172): a plugin
+    /// Background work to start off the input loop: a plugin
     /// action or an organize run. Its result returns as a toast.
     pub(in crate::attach) job: Option<Job>,
     /// A `go-to-directory` action built a `LIST_DIRECTORY` request. The
@@ -75,7 +74,7 @@ pub(in crate::attach) struct ActionEffects {
     pub(in crate::attach) command_frames: Vec<FrameKind>,
     /// An in-process re-attach (switch or create) for the driver.
     pub(in crate::attach) reattach: Option<ReattachTarget>,
-    /// ADR-0140: `switch-host { host, name }`: the batch detaches and the
+    /// `switch-host { host, name }`: the batch detaches and the
     /// process becomes `phux attach` there. `(host, session)`.
     pub(in crate::attach) switch_host: Option<(String, String)>,
     /// rename-session: the committed new name. The caller sends it and parks
@@ -146,7 +145,7 @@ pub(in crate::attach) struct PendingSessionRename {
     pub current: String,
     /// Requested replacement name.
     pub new_name: String,
-    /// Sent as `SESSION_RENAME` (ADR-0161): the reply is `COMMITTED` or
+    /// Sent as `SESSION_RENAME`: the reply is `COMMITTED` or
     /// `REFUSED`, not a snapshot.
     pub organization: bool,
     /// Original operation for exact organization acknowledgement matching.

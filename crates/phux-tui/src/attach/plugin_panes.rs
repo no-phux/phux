@@ -28,7 +28,7 @@ pub enum HostedPlacement {
     /// Split beside the focused pane, then zoom the new pane to fill
     /// the window.
     Zoomed,
-    /// A modal box over the pane area, in no window (ADR-0147).
+    /// A modal box over the pane area, in no window.
     Overlay,
 }
 

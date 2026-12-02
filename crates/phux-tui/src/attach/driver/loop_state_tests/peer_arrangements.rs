@@ -1,6 +1,3 @@
-/// ADR-0161: with an arrangement link, the peer sweep reads each peer's
-/// arrangement record over it instead of the translated layout key, and a
-/// peer's `ARRANGEMENT_CHANGED` re-reads it.
 #[tokio::test(flavor = "current_thread")]
 async fn peer_sweep_reads_arrangement_records_over_the_link() {
     use phux_client::testkit::{OrgFixture, ScriptSpec, serve_one};

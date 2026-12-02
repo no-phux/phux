@@ -334,7 +334,7 @@ impl super::SessionLoop {
             .into_iter()
             .filter(|id| !placed.contains(id))
             // A slot means ATTACHED seeded its mirror; a floating overlay
-            // never takes a group (ADR-0147).
+            // never takes a group.
             .filter(|id| {
                 self.mirror
                     .panes
@@ -369,7 +369,7 @@ impl super::SessionLoop {
         }) else {
             return false;
         };
-        // `GET_STATE` carries no layout (ADR-0030): adopt the pane alone. A
+        // `GET_STATE` carries no layout: adopt the pane alone. A
         // legacy server's window names the tab; a resource that names its
         // session (an `ORGANIZATION` server) takes the default tab name.
         let layout = crate::layout::LayoutNode::Leaf(id.clone());

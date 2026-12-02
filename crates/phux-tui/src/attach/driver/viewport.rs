@@ -36,7 +36,7 @@ pub(super) fn view_rects(
 
 /// Emit `RESIZE_TERMINAL` for each pane whose rect changed from `prev_rects`
 /// (after a zoom or sidebar toggle), before repainting. `cell_px` rides
-/// every resize when the server applies it (ADR-0145).
+/// every resize when the server applies it.
 pub(super) async fn emit_view_reflow(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -217,13 +217,12 @@ pub(super) fn current_viewport_or_default() -> ViewportInfo {
 /// `INPUT_MOUSE` positions quantize back to the same cell (docs/protocol.md#input).
 pub(super) const HOST_CELL_PX_FALLBACK: (u16, u16) = (8, 16);
 
-/// The host's per-cell pixel size, floored exactly as the server derives it
-///.
+/// The host's per-cell pixel size, floored exactly as the server derives it.
 pub(super) fn host_cell_px(viewport: &ViewportInfo) -> (u16, u16) {
     resize_cell_px(viewport).unwrap_or(HOST_CELL_PX_FALLBACK)
 }
 
-/// ADR-0145: the cell size each `RESIZE_TERMINAL` carries: the one the host
+/// The cell size each `RESIZE_TERMINAL` carries: the one the host
 /// actually reported, or `None` without usable pixel metrics (the server
 /// then keeps the pane's last cell size).
 pub(super) fn resize_cell_px(viewport: &ViewportInfo) -> Option<(u16, u16)> {
@@ -367,7 +366,7 @@ mod tests {
         assert!(!resized.contains_key(&document), "{resized:?}");
     }
 
-    /// ADR-0145: the resize cell size is the host's reported cell, only
+    /// The resize cell size is the host's reported cell, only
     /// when the server applies it and the host reports pixel metrics.
     #[test]
     fn resize_cell_px_needs_real_metrics() {

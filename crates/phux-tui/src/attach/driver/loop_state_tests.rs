@@ -26,7 +26,6 @@ struct LoopRig {
 }
 
 impl LoopRig {
-    /// A loop on a server advertising `features` and `features_ext`.
     fn new(features: ServerFeatureSet, features_ext: phux_protocol::ServerFeatureExtSet) -> Self {
         let (client, server) = tokio::net::UnixStream::pair().unwrap();
         let negotiated = NegotiatedBootstrap {
@@ -61,7 +60,6 @@ impl LoopRig {
         )
     }
 
-    /// The loop bootstrapped from `attached`.
     async fn bootstrapped(mut self, attached: FrameKind) -> Self {
         self.state
             .bootstrap(&mut self.client, &mut self.out, attached, None)

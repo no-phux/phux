@@ -14,9 +14,7 @@ const PLUGIN_ACTION_TIMEOUT: Duration = Duration::from_secs(30);
 /// The outcome of one plugin action run, as its failure toast reads it.
 #[derive(Debug)]
 struct PluginRunResult {
-    /// Configured plugin id.
     plugin_id: String,
-    /// Plugin-local action id.
     action_id: String,
     /// The runtime's structured output, or a stringified pre-exec error
     /// (config/manifest load failure, unknown plugin/action, spawn
@@ -24,7 +22,7 @@ struct PluginRunResult {
     result: Result<phux_plugin::PluginActionOutput, String>,
 }
 
-/// One plugin action as a background job (ADR-0172) through
+/// One plugin action as a background job through
 /// [`phux_plugin::run_configured_action_logged`]; a failure toasts.
 pub(in crate::attach) fn plugin_job(
     plugin_id: String,

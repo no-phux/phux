@@ -93,7 +93,7 @@ impl super::SessionLoop {
         self.size_floating_pane(conn, sidebar).await
     }
 
-    /// ADR-0147: size the floating overlay's PTY to its box interior, which
+    /// Size the floating overlay's PTY to its box interior, which
     /// follows the content rect rather than any layout tile.
     pub(super) async fn size_floating_pane(
         &self,
@@ -155,7 +155,7 @@ impl super::SessionLoop {
                     .await?;
             }
         }
-        // ADR-0040: read + watch every bootstrap pane's agent record.
+        // Read + watch every bootstrap pane's agent record.
         self.sync_agent_meta(conn).await?;
         self.adopt_input_replay(conn).await
     }
@@ -204,7 +204,7 @@ impl super::SessionLoop {
         self.input_replay = journal;
     }
 
-    /// ADR-0053: adopt this connection into the acknowledged-input journal.
+    /// Adopt this connection into the acknowledged-input journal.
     /// Survivors are resent under their original operation ids; anything that
     /// cannot be replayed resolves as a status-bar notice.
     pub(super) async fn adopt_input_replay(
@@ -224,7 +224,7 @@ impl super::SessionLoop {
             .await
     }
 
-    /// ADR-0053: the reply to one of the journal's `APPLY_INPUT` attempts;
+    /// The reply to one of the journal's `APPLY_INPUT` attempts;
     /// non-delivery raises a notice and the next queued operation is sent.
     pub(super) async fn resolve_input_replay(
         &mut self,
@@ -314,5 +314,14 @@ impl super::SessionLoop {
             "engine generation rejected; requested replacement bootstrap"
         );
         Ok(FrameStep::Rebootstrap)
+    }
+
+    pub(in crate::attach::driver) fn set_control_dial(&mut self, dial: crate::attach::Dial) {
+        self.control_dial = Some(Box::new(dial));
+    }
+
+    /// Run background jobs on `jobs` instead of this loop's own facility.
+    pub(in crate::attach::driver) fn set_jobs(&mut self, jobs: super::Jobs) {
+        self.jobs = jobs;
     }
 }

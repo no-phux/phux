@@ -78,7 +78,7 @@ fn spawn_initial_size_of(frame: &FrameKind) -> Option<(u16, u16)> {
     *initial_size
 }
 
-/// Whether a spawn asks for the instance binding (ADR-0109).
+/// Whether a spawn asks for the instance binding.
 fn asks_binding(frame: &FrameKind) -> bool {
     matches!(
         frame,
@@ -91,7 +91,6 @@ fn split_action() -> phux_config::keybind::ResolvedAction {
     act("split-pane", &[("direction", "vertical".into())])
 }
 
-/// A focused satellite pane with `cwd`, as a fixture plus its pane slots.
 fn satellite_pane(cwd: Option<&str>) -> (CtxFixture, HashMap<ResourceId, PaneSlot>) {
     let pane = satellite_id("edge", 9);
     let mut slot = PaneSlot::new().expect("pane slot");
@@ -738,21 +737,19 @@ fn split_onto_a_host_or_an_existing_satellite_pane() {
 
 // ---- plugins and overlays ---------------------------------------------------
 
-// ---- organize: a background job (ADR-0172) ---------------------------------
+// ---- organize: a background job ---------------------------------
 
 /// A dial nothing listens on: an organize run fails at connect.
 fn dead_dial() -> crate::attach::Dial {
     crate::attach::Dial::uds(std::path::Path::new("/nonexistent/phux-organize-test.sock"))
 }
 
-/// Run `action` with `dial` as the dedicated control dial.
 fn run_with_dial(f: &mut CtxFixture, action: &str, dial: &crate::attach::Dial) -> ActionEffects {
     let mut ctx = f.ctx();
     ctx.control_dial = Some(dial);
     run_action(&bare_action(action), &mut ctx, None, &HashMap::new())
 }
 
-/// With no control dial there is nothing to run on: a toast, no job.
 #[test]
 fn organize_without_a_control_dial_toasts_and_starts_nothing() {
     for action in ["organize", "organize-session", "organize-undo"] {
@@ -889,7 +886,7 @@ fn plugin_pane_placement_routes_the_spawn() {
     assert!(matches!(frame, FrameKind::SpawnResource { command, .. } if command == argv));
 }
 
-/// ADR-0147: an overlay placement parks a floating spawn sized to the box
+/// An overlay placement parks a floating spawn sized to the box
 /// interior, titled after the pane, and opens no split or window.
 #[test]
 fn plugin_pane_overlay_parks_a_floating_spawn_at_the_box_size() {
@@ -1529,7 +1526,7 @@ fn identity(linked: bool) -> phux_core::project_identity::SessionProject {
     }
 }
 
-/// ADR-0168: a project identity groups the picker; the primary checkout
+/// A project identity groups the picker; the primary checkout
 /// leads and a linked worktree follows marked `└`, still switching by id.
 #[test]
 fn session_picker_groups_by_project_identity() {
@@ -1560,7 +1557,7 @@ fn session_picker_groups_by_project_identity() {
     );
 }
 
-/// ADR-0168: a group header click commits `toggle-project-group`, which the
+/// A group header click commits `toggle-project-group`, which the
 /// dispatcher hands to the driver; without a key it bells.
 #[test]
 fn toggle_project_group_hands_the_key_to_the_driver() {
@@ -1722,8 +1719,6 @@ fn new_session_refuses_a_name_no_selector_can_address() {
     );
 }
 
-/// The move-pane picker offers only exact cached local destinations (not the
-/// source, satellites, or uncached sessions), and a row commits the move.
 #[test]
 fn move_pane_picker_offers_only_exact_cached_local_destinations() {
     let source = tid(1);
@@ -2128,7 +2123,6 @@ fn switching_to_a_satellite_session_opens_or_focuses_its_pane() {
     assert!(effects.command_frames.is_empty());
 }
 
-/// An unreachable host, an unknown host, and an unknown session all bell.
 #[test]
 fn switching_to_an_unreachable_or_unknown_satellite_session_bells() {
     for (host, name) in [
@@ -2219,7 +2213,7 @@ async fn rename_session_does_not_apply_locally_until_confirmed() {
     );
 }
 
-/// ADR-0161: against an `ORGANIZATION` server the rename is one
+/// Against an `ORGANIZATION` server the rename is one
 /// `SESSION_RENAME` naming the session's key, never a write of the
 /// translated name key, and the status name waits for its reply.
 #[tokio::test(flavor = "current_thread")]
@@ -2246,7 +2240,6 @@ async fn rename_session_sends_session_rename_on_an_organization_server() {
     );
 }
 
-/// A taken name is refused before anything is written.
 #[tokio::test(flavor = "current_thread")]
 async fn rename_session_refuses_a_taken_name_before_sending() {
     let mut f = rename_fixture(&[(1, "work"), (2, "notes")]);

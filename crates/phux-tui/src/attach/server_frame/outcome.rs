@@ -59,7 +59,7 @@ pub(in crate::attach) struct FrameOutcome {
     /// or `Detached` with the server's reason. `None` folds to a reason-less
     /// [`AttachEnd::Detached`].
     pub(in crate::attach) exit_reason: Option<AttachEnd>,
-    /// ATTACHED landed: fetch and subscribe the layout key (ADR-0019).
+    /// ATTACHED landed: fetch and subscribe the layout key.
     pub(in crate::attach) subscribe_layout: bool,
     /// A layout broadcast for another session (`None` value = tombstone),
     /// routed to the roster instead of replacing our pane tree.
@@ -70,7 +70,7 @@ pub(in crate::attach) struct FrameOutcome {
     /// An ADR-0035 `Asked` event for a Terminal outside this
     /// client's pane set — a peer agent is blocked on a human.
     pub(in crate::attach) foreign_attention: Option<ResourceId>,
-    /// ADR-0136: the asked flag cleared for a foreign Terminal.
+    /// The asked flag cleared for a foreign Terminal.
     pub(in crate::attach) foreign_attention_clear: Option<ResourceId>,
     /// A spawn/close of a Terminal this client does not hold: re-sweep the
     /// peer pane set.
@@ -116,7 +116,7 @@ pub(in crate::attach) struct FrameOutcome {
     /// A close/spawn changed survivors' sizes: diff against the pre-frame
     /// rects and `RESIZE_TERMINAL` each changed leaf. Set only by those arms.
     pub(in crate::attach) reflow_panes: bool,
-    /// ADR-0147: a floating overlay opened; `RESIZE_TERMINAL` it to its box.
+    /// A floating overlay opened; `RESIZE_TERMINAL` it to its box.
     pub(in crate::attach) size_floating: bool,
     /// Exact cumulative `StateSync` acknowledgement emitted by the session kernel.
     pub(in crate::attach) ack: Option<(ResourceId, StreamId, BootstrapId, u64)>,
@@ -136,12 +136,12 @@ pub(in crate::attach) struct FrameOutcome {
     /// ATTACHED's windows and resources, so the Agents list can name panes in
     /// sessions with no persisted layout.
     pub(in crate::attach) inventory: Option<(Vec<WindowInfo>, Vec<ResourceInfo>)>,
-    /// ADR-0033: this client's `ClientId` from ATTACHED.
+    /// This client's `ClientId` from ATTACHED.
     pub(in crate::attach) own_client_id: Option<ClientId>,
     /// Repaint the chrome though no grid changed: a lease/lifecycle/attention
     /// event, or applied bytes that moved the pane's OSC title.
     pub(in crate::attach) chrome_dirty: bool,
-    /// ADR-0040: a `phux.agent/v1` record changed.
+    /// A `phux.agent/v1` record changed.
     pub(in crate::attach) agent_meta_changed: bool,
     /// The Terminal a local agent record applied to, even when identical, for
     /// the review index.
@@ -157,7 +157,7 @@ pub(in crate::attach) struct FrameOutcome {
     pub(in crate::attach) config_reload: bool,
     /// A `phux.session.name/v1` rename `(current, new)`.
     pub(in crate::attach) session_rename: Option<(String, String)>,
-    /// A `SESSION_RENAMED` event (ADR-0161): the session's key and new name.
+    /// A `SESSION_RENAMED` event: the session's key and new name.
     pub(in crate::attach) session_renamed: Option<(SessionKey, String)>,
     /// A `SESSION_PROJECT_SET` event: the session's key and its new project
     /// label (`None` cleared it).
@@ -172,7 +172,7 @@ pub(in crate::attach) struct FrameOutcome {
     /// A status-bar paint completed while handling this frame. Used to commit
     /// attach onboarding only after its notice reaches the render sink.
     pub(in crate::attach) status_bar_painted: StatusBarPaint,
-    /// OSC 52 writes this frame's live output raised, by pane (ADR-0158);
+    /// OSC 52 writes this frame's live output raised, by pane;
     /// the driver applies `defaults.clipboard-write`.
     pub(in crate::attach) clipboard_writes:
         Vec<(ResourceId, phux_client_core::engine::ClipboardText)>,
@@ -210,7 +210,7 @@ pub(super) const fn frame_kind_label(frame: &FrameKind) -> &'static str {
 }
 
 /// Text for the focused pane's input-authority notice; the status badge
-/// says whose wheel it is (ADR-0033).
+/// says whose wheel it is.
 pub(super) fn input_authority_notice(holder: Option<ClientId>) -> String {
     holder.map_or_else(
         || "input: wheel released".to_owned(),

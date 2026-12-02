@@ -37,10 +37,10 @@ pub(super) struct PeerWatch {
     /// Identity of the serving machine, read once through the whoami key.
     pub(super) serving_host: Option<String>,
     serving_host_attempted: bool,
-    /// ADR-0140: which machine this process attached to, when the CLI
+    /// Which machine this process attached to, when the CLI
     /// recorded one. `None` runs no hosts provider.
     pub(super) origin: Option<crate::attach::hosts::AttachOrigin>,
-    /// ADR-0140: the hosts provider's latest `phux.hosts/v1` rows. The
+    /// The hosts provider's latest `phux.hosts/v1` rows. The
     /// attached machine's row is filtered out at projection time.
     pub(super) remote_hosts: Vec<phux_core::host_list::HostJson>,
     /// The server's session graph, refreshed from every ATTACHED snapshot,
@@ -81,7 +81,6 @@ pub(super) struct PeerWatch {
     /// Peer panes whose agent asked for a human; a foreign pane has no
     /// `PaneSlot::attention` to carry the flag.
     pub(super) foreign_attention: HashSet<ResourceId>,
-    /// Project tags from `phux.session.project/v1`, keyed by session id.
     pub(super) project_tags: HashMap<SessionId, String>,
     /// The one stored tag (`name`, `project`) before it is joined to a session id.
     pub(super) stored_project_tag: Option<(String, String)>,
@@ -178,7 +177,7 @@ impl PeerWatch {
     }
 
     /// GET/SUBSCRIBE `phux.agent/v1` for each terminal in `targets`. Satellite
-    /// terminals also GET the asked flag (ADR-0136), correlated by its own
+    /// terminals also GET the asked flag, correlated by its own
     /// read kind since its value is not an agent record.
     pub(super) async fn watch_agents(
         &mut self,
@@ -309,7 +308,7 @@ impl PeerWatch {
     }
 }
 
-/// ADR-0040: GET + SUBSCRIBE `phux.agent/v1` for every pane not yet
+/// GET + SUBSCRIBE `phux.agent/v1` for every pane not yet
 /// watched, and prune closed panes from the side tables. Idempotent.
 pub(super) async fn sync_agent_meta_subscriptions(
     conn: &mut Connection,
@@ -348,7 +347,7 @@ pub(super) async fn sync_agent_meta_subscriptions(
             key: RESOURCE_AGENT_KEY.to_owned(),
         })
         .await?;
-        // ADR-0136: a satellite pane's asked flag is metadata this client is
+        // A satellite pane's asked flag is metadata this client is
         // not guaranteed to see; the GET must not share `pending`.
         let (key, pending) = if id.is_local() {
             (RESOURCE_PANE_OCCUPANT_KEY, &mut agent_meta.occupant_pending)

@@ -46,7 +46,7 @@ pub(super) fn handle_metadata_value<W: crate::attach::RenderSink>(
     request_id: u32,
     value: Option<&[u8]>,
 ) -> Result<FrameOutcome, AttachError> {
-    // ADR-0040: a pending per-Terminal `phux.agent/v1` GET reply.
+    // A pending per-Terminal `phux.agent/v1` GET reply.
     // `value: None` (key absent) clears any stale record.
     if let Some(terminal) = ctx.agent_meta.asked_pending.remove(&request_id) {
         return Ok(apply_asked_flag(ctx, terminal, value));
@@ -214,7 +214,7 @@ fn layout_decode_refusal(error: &crate::layout::LayoutDecodeError) -> AttachErro
     ))
 }
 
-/// ADR-0136: `phux.agent.asked/v1` is `1` while an ask is pending. A
+/// `phux.agent.asked/v1` is `1` while an ask is pending. A
 /// workspace pane stores it on `PaneSlot::attention`; anything else is a
 /// foreign attention change.
 fn apply_asked_flag<W: crate::attach::RenderSink>(

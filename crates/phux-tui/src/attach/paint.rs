@@ -149,7 +149,7 @@ pub(super) fn paint_focused_pane<W: Write>(
     slot.renderer.last_cursor()
 }
 
-/// The single end-of-frame cursor authority (ADR-0029): the only place that
+/// The single end-of-frame cursor authority: the only place that
 /// emits the frame's cursor placement and flushes. A known `cursor` is shown;
 /// otherwise it parks hidden at `fallback_origin` or the viewport origin.
 /// The flush is load-bearing: a CUP alone sits in line-buffered stdout.
@@ -173,26 +173,40 @@ pub(super) fn end_of_frame_cursor<W: Write>(
     out.flush()
 }
 
+/// What the pane paints read: the window's layout, its pane slots and their
+/// replicas, and the pane holding keyboard focus.
+pub(super) struct PaintScene<'a> {
+    layout_state: &'a LayoutState,
+    panes: &'a mut HashMap<ResourceId, PaneSlot>,
+    kernel: &'a AttachKernel,
+    focused_resource: Option<&'a ResourceId>,
+}
+
+impl<'a> PaintScene<'a> {
+    pub(super) const fn new(
+        layout_state: &'a LayoutState,
+        panes: &'a mut HashMap<ResourceId, PaneSlot>,
+        kernel: &'a AttachKernel,
+        focused_resource: Option<&'a ResourceId>,
+    ) -> Self {
+        Self {
+            layout_state,
+            panes,
+            kernel,
+            focused_resource,
+        }
+    }
+}
+
 /// Clear the viewport and paint everything from scratch, as one write and
 /// one flush ([`FrameBlock`]) so the stdout queue delivers or drops it whole.
 pub(super) fn paint_full_frame<W: super::RenderSink>(
     out: &mut W,
-    layout_state: &LayoutState,
-    panes: &mut HashMap<ResourceId, PaneSlot>,
-    kernel: &AttachKernel,
-    focused_resource: Option<&ResourceId>,
+    scene: PaintScene<'_>,
     chrome: &mut ChromeCtx<'_>,
 ) -> StatusBarPaint {
     let mut block = FrameBlock::begin(out);
-    let (painted, composed) = paint_full_frame_into(
-        &mut block,
-        layout_state,
-        panes,
-        kernel,
-        focused_resource,
-        chrome,
-        true,
-    );
+    let (painted, composed) = paint_full_frame_into(&mut block, scene, chrome, true);
     seal_frame(block, painted, composed, chrome.status_bar.as_deref_mut())
 }
 
@@ -201,22 +215,11 @@ pub(super) fn paint_full_frame<W: super::RenderSink>(
 /// proves; fronts are invalidated and panes forced.
 pub(super) fn paint_panes_in_place<W: super::RenderSink>(
     out: &mut W,
-    layout_state: &LayoutState,
-    panes: &mut HashMap<ResourceId, PaneSlot>,
-    kernel: &AttachKernel,
-    focused_resource: Option<&ResourceId>,
+    scene: PaintScene<'_>,
     chrome: &mut ChromeCtx<'_>,
 ) -> StatusBarPaint {
     let mut block = FrameBlock::begin(out);
-    let (painted, composed) = paint_full_frame_into(
-        &mut block,
-        layout_state,
-        panes,
-        kernel,
-        focused_resource,
-        chrome,
-        false,
-    );
+    let (painted, composed) = paint_full_frame_into(&mut block, scene, chrome, false);
     seal_frame(block, painted, composed, chrome.status_bar.as_deref_mut())
 }
 
@@ -226,12 +229,15 @@ pub(super) fn paint_panes_in_place<W: super::RenderSink>(
 /// paints last so the chrome tail restores its cursor.
 pub(super) fn paint_pane_rows_in_place<W: super::RenderSink>(
     out: &mut W,
-    layout_state: &LayoutState,
-    panes: &mut HashMap<ResourceId, PaneSlot>,
-    kernel: &AttachKernel,
-    focused_resource: Option<&ResourceId>,
+    scene: PaintScene<'_>,
     chrome: &mut ChromeCtx<'_>,
 ) -> StatusBarPaint {
+    let PaintScene {
+        layout_state,
+        panes,
+        kernel,
+        focused_resource,
+    } = scene;
     let mut block = FrameBlock::begin(out);
     let viewport_dims = chrome.viewport;
     let _paint = tracing::debug_span!(
@@ -271,10 +277,7 @@ pub(super) fn paint_pane_rows_in_place<W: super::RenderSink>(
     }
     let (painted, composed) = paint_chrome_in_place_into(
         &mut block,
-        layout_state,
-        panes,
-        kernel,
-        focused_resource,
+        PaintScene::new(layout_state, panes, kernel, focused_resource),
         chrome,
     );
     if composed && block.end().is_ok() {
@@ -330,13 +333,16 @@ fn seal_frame<W: Write>(
 /// the `ED2`). Returns the bar outcome and whether the cursor tail landed.
 fn paint_full_frame_into<W: Write>(
     out: &mut W,
-    layout_state: &LayoutState,
-    panes: &mut HashMap<ResourceId, PaneSlot>,
-    kernel: &AttachKernel,
-    focused_resource: Option<&ResourceId>,
+    scene: PaintScene<'_>,
     chrome: &mut ChromeCtx<'_>,
     clear: bool,
 ) -> (StatusBarPaint, bool) {
+    let PaintScene {
+        layout_state,
+        panes,
+        kernel,
+        focused_resource,
+    } = scene;
     let viewport_dims = chrome.viewport;
     // The whole-repaint duration: the client-side render-lag signal.
     let _paint = tracing::debug_span!(
@@ -406,7 +412,7 @@ fn paint_full_frame_into<W: Write>(
     // The ED2 above cleared the bar row, so force a re-emit even if the
     // bar's content is byte-identical to the previous frame.
     let status_bar_painted = paint_bar_after_pane(out, chrome, None, None, true);
-    // ADR-0147: the floating overlay's border, over the panes it covers.
+    // The floating overlay's border, over the panes it covers.
     if let Some(title) = focused_resource
         .and_then(|fid| panes.get(fid))
         .and_then(|slot| slot.floating.as_deref())
@@ -447,33 +453,27 @@ fn paint_full_frame_into<W: Write>(
 /// [`end_of_frame_cursor`] since the strip moved the host cursor.
 pub(super) fn paint_chrome_in_place<W: super::RenderSink>(
     out: &mut W,
-    layout_state: &LayoutState,
-    panes: &HashMap<ResourceId, PaneSlot>,
-    kernel: &AttachKernel,
-    focused_resource: Option<&ResourceId>,
+    scene: PaintScene<'_>,
     chrome: &mut ChromeCtx<'_>,
 ) -> StatusBarPaint {
     let mut block = FrameBlock::begin(out);
-    let (painted, composed) = paint_chrome_in_place_into(
-        &mut block,
-        layout_state,
-        panes,
-        kernel,
-        focused_resource,
-        chrome,
-    );
+    let (painted, composed) = paint_chrome_in_place_into(&mut block, scene, chrome);
     seal_frame(block, painted, composed, chrome.status_bar.as_deref_mut())
 }
 
 /// [`paint_chrome_in_place`]'s body, emitting into the frame block.
 fn paint_chrome_in_place_into<W: Write>(
     out: &mut W,
-    layout_state: &LayoutState,
-    panes: &HashMap<ResourceId, PaneSlot>,
-    kernel: &AttachKernel,
-    focused_resource: Option<&ResourceId>,
+    scene: PaintScene<'_>,
     chrome: &mut ChromeCtx<'_>,
 ) -> (StatusBarPaint, bool) {
+    let PaintScene {
+        layout_state,
+        panes,
+        kernel,
+        focused_resource,
+    } = scene;
+    let panes = &*panes;
     let viewport_dims = chrome.viewport;
     let _paint = tracing::debug_span!(
         "paint_chrome_in_place",
@@ -507,7 +507,7 @@ fn paint_chrome_in_place_into<W: Write>(
         .map(|r| (r.x, r.y));
     // Pane titles are chrome, so the grid repaints here; the skip-cell
     // carve-out keeps it off pane interiors. Under the floating overlay
-    // (ADR-0147) the grid stays frozen: its rules would cross the box.
+    // the grid stays frozen: its rules would cross the box.
     if !floating {
         let _ = crate::render::chrome::dividers::render_dividers(
             out,
@@ -1073,7 +1073,7 @@ mod tests {
         }
     }
 
-    /// ADR-0029: the composite cursor emitter's three-way fallback.
+    /// The composite cursor emitter's three-way fallback.
     #[test]
     fn end_of_frame_cursor_resolves_all_three_cases() {
         for (cursor, fallback, want) in [
@@ -1104,14 +1104,8 @@ mod tests {
             sidebar_painter: strip,
             ..ChromeCtx::bare(viewport, "demo")
         };
-        paint_full_frame(
-            out,
-            layout,
-            &mut panes,
-            &kernel,
-            layout.focus.as_ref(),
-            &mut chrome,
-        )
+        let scene = PaintScene::new(layout, &mut panes, &kernel, layout.focus.as_ref());
+        paint_full_frame(out, scene, &mut chrome)
     }
 
     /// A full frame composites both panes and the divider inside one ED2
@@ -1287,7 +1281,7 @@ mod tests {
     fn chrome_in_place<W: Write>(
         out: &mut W,
         layout: &LayoutState,
-        panes: &HashMap<ResourceId, PaneSlot>,
+        panes: &mut HashMap<ResourceId, PaneSlot>,
         bar: Option<&mut StatusBarPainter>,
         strip: &mut SidebarPainter,
     ) {
@@ -1298,14 +1292,8 @@ mod tests {
             ..ChromeCtx::bare((80, 24), "demo")
         };
         let (kernel, _effects, _panes) = published_test_state(&[]);
-        paint_chrome_in_place(
-            out,
-            layout,
-            panes,
-            &kernel,
-            layout.focus.as_ref(),
-            &mut chrome,
-        );
+        let scene = PaintScene::new(layout, panes, &kernel, layout.focus.as_ref());
+        paint_chrome_in_place(out, scene, &mut chrome);
     }
 
     /// The anti-strobe contract: the in-place chrome paint is one chunk that
@@ -1318,11 +1306,11 @@ mod tests {
             focus: Some(id.clone()),
         };
         let slot = PaneSlot::new_with_size(60, 23).expect("slot");
-        let panes = HashMap::from([(id, slot)]);
+        let mut panes = HashMap::from([(id, slot)]);
         let mut bar = build_painter();
         let mut strip = build_sidebar();
         let mut sink = ChunkCountingSink::default();
-        chrome_in_place(&mut sink, &layout, &panes, Some(&mut bar), &mut strip);
+        chrome_in_place(&mut sink, &layout, &mut panes, Some(&mut bar), &mut strip);
         assert_eq!((sink.writes, sink.flushes), (1, 1));
         let s = String::from_utf8_lossy(&sink.bytes);
         assert!(
@@ -1334,7 +1322,7 @@ mod tests {
         assert!(s.contains("\x1b[2;1H"), "the strip painted; {s:?}");
 
         let mut again: Vec<u8> = Vec::new();
-        chrome_in_place(&mut again, &layout, &panes, Some(&mut bar), &mut strip);
+        chrome_in_place(&mut again, &layout, &mut panes, Some(&mut bar), &mut strip);
         assert!(!String::from_utf8_lossy(&again).contains("\x1b[2;1H"));
     }
 
@@ -1344,12 +1332,13 @@ mod tests {
     #[test]
     fn paint_chrome_in_place_restores_the_cursor_without_a_status_bar() {
         let id = ResourceId::local(1);
-        let panes = HashMap::from([(id.clone(), PaneSlot::new_with_size(60, 24).expect("slot"))]);
+        let mut panes =
+            HashMap::from([(id.clone(), PaneSlot::new_with_size(60, 24).expect("slot"))]);
         let mut out: Vec<u8> = Vec::new();
         chrome_in_place(
             &mut out,
             &leaf_layout(&id),
-            &panes,
+            &mut panes,
             None,
             &mut build_sidebar(),
         );

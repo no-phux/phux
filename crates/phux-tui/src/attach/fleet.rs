@@ -1,11 +1,11 @@
-//! Agent-fleet dashboard model: a client-side projection (ADR-0030) of every
-//! pane with its agent identity (ADR-0040), state (ADR-0035), and branch/cwd,
+//! Agent-fleet dashboard model: a client-side projection of every
+//! pane with its agent identity, state, and branch/cwd,
 //! grouped under session headers, committing focus through `run_action`.
 //!
 //! Foreign sessions come from each peer's persisted layout and pane agent
 //! records; a peer row commits `switch-session { name, window, pane }`, and a
 //! peer with no cached layout gets one "switch to session" row. Satellite
-//! agents carry a host badge (ADR-0136). Glyphs are the chrome's badge
+//! agents carry a host badge. Glyphs are the chrome's badge
 //! vocabulary; a pane with no record falls back to its OSC title.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -216,7 +216,7 @@ pub(super) fn live_fleet_items(
     items
 }
 
-/// Satellite terminals grouped by agent name (ADR-0136): a header per agent,
+/// Satellite terminals grouped by agent name: a header per agent,
 /// a row per host, committing `split-pane { resource }` (which focuses the
 /// pane when already open). Panes already in `workspace` are skipped.
 pub(super) fn satellite_agent_items(

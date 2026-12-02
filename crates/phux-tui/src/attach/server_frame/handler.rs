@@ -89,7 +89,6 @@ struct FrameCtx<'a, W: crate::attach::RenderSink> {
     // focus reconcile uses the real `active_window`. A split un-zooms.
     zoomed: &'a mut Option<ResourceId>,
     session_name: &'a mut String,
-    /// The attached session's lifetime.
     lifetime: &'a mut SessionLifetime,
     /// The attached session's record key, when reported.
     session_key: &'a mut Option<SessionKey>,
@@ -110,7 +109,7 @@ struct FrameCtx<'a, W: crate::attach::RenderSink> {
     pending_layout_request: Option<u32>,
     pending_splits: &'a mut HashMap<u32, PendingSplit>,
     pending_windows: &'a mut HashMap<u32, PendingWindow>,
-    // ADR-0147: floating overlay spawns awaiting their reply, with titles.
+    // Floating overlay spawns awaiting their reply, with titles.
     pending_floating: &'a mut HashMap<u32, String>,
     // Closes this client requested; their pane-exit notice is suppressed.
     expected_closes: &'a mut HashSet<ResourceId>,

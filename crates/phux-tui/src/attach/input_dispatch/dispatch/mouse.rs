@@ -83,7 +83,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         }
     }
 
-    /// ADR-0147: the open floating overlay owns the pointer: its interior
+    /// The open floating overlay owns the pointer: its interior
     /// gets events pane-local, and a press outside dismisses it.
     async fn route_floating_mouse(
         &mut self,

@@ -76,14 +76,9 @@ pub(super) fn shipped_frame_rows(
         sidebar_painter: Some(&mut sidebar_painter),
         ..ChromeCtx::bare(view, "phux")
     };
-    paint_full_frame(
-        &mut out,
-        &workspace.render_group(None).expect("layout"),
-        &mut panes,
-        &kernel,
-        Some(&id),
-        &mut chrome,
-    );
+    let layout = workspace.render_group(None).expect("layout");
+    let scene = PaintScene::new(&layout, &mut panes, &kernel, Some(&id));
+    paint_full_frame(&mut out, scene, &mut chrome);
     probe_rows(&out, view)
 }
 

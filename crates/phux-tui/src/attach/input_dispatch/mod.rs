@@ -9,8 +9,7 @@ mod ctx;
 mod deferred;
 mod dispatch;
 mod effects;
-mod held_typing;
-// The handler modules the action registry's rows name (ADR-0172).
+// The handler modules the action registry's rows name.
 pub(super) mod organize;
 mod pickers;
 pub(super) mod run_action;

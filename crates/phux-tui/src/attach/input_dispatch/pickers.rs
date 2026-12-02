@@ -174,7 +174,7 @@ impl WindowNames<'_> {
 }
 
 /// How many tabs a peer session with no cached arrangement opens as: one per
-/// terminal once the resource graph reports sessions (ADR-0161), else the
+/// terminal once the resource graph reports sessions, else the
 /// reported window count.
 fn session_tab_count(
     session: &phux_protocol::wire::info::SessionInfo,
@@ -279,7 +279,7 @@ pub(super) fn new_session_item() -> SelectItem {
 }
 
 /// Apply a window-switch `mutate`; only when the active window changed,
-/// repaint, drop predictions, and move focus. Per-client (ADR-0019): no
+/// repaint, drop predictions, and move focus. Per-client: no
 /// `SET_METADATA`.
 pub(super) fn switch_window(
     ctx: &mut DispatchCtx<'_>,

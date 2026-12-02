@@ -10,7 +10,7 @@ pub(super) mod answers;
 mod graph;
 
 impl super::SessionLoop {
-    /// ADR-0040: keep every live pane's `phux.agent/v1` watch in step with the
+    /// Keep every live pane's `phux.agent/v1` watch in step with the
     /// pane set.
     pub(super) async fn sync_agent_meta(
         &mut self,
@@ -190,7 +190,7 @@ impl super::SessionLoop {
         }
     }
 
-    /// The reply to a `SESSION_RENAME` (ADR-0161): `COMMITTED` applies the
+    /// The reply to a `SESSION_RENAME`: `COMMITTED` applies the
     /// new name to the status line and the roster; a refusal keeps the
     /// current name and says why.
     pub(super) fn settle_org_session_rename(
@@ -365,7 +365,7 @@ impl super::SessionLoop {
         }
     }
 
-    /// ADR-0053: the reply to a journal `APPLY_INPUT` attempt.
+    /// The reply to a journal `APPLY_INPUT` attempt.
     async fn take_input_replay_reply(
         &mut self,
         conn: &mut Connection,

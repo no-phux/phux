@@ -8,12 +8,24 @@ use crate::render::overlay::{SelectionGrab, SelectionMode};
 use super::super::{
     AttachError, EventEnv, InputEvent, ModSet, MouseEvent, PhysicalKey, Point, PointCoordinate,
     PointSpace, ResourceId, ScreenSelectionPoint, StageOutcome, focused_pane_rect, make_named_key,
-    published_terminal, replica_scroll_moved, scale_to_surface_pixels, terminal_in_alt_screen,
-    terminal_wants_mouse_tracking, wheel_scroll_delta,
+    published_terminal, reanchor_predict_to_pane, replica_scroll_moved, scale_to_surface_pixels,
+    terminal_in_alt_screen, terminal_wants_mouse_tracking, wheel_scroll_delta,
 };
 use super::{is_left_press, is_right_press, open_context_menu, quantize_cell};
 
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
+    /// Move client-local focus to the clicked pane.
+    pub(super) fn focus_pane_from_click(&mut self, target: &ResourceId) {
+        if let Some(ls) = self.ctx.workspace.active_group_mut() {
+            ls.focus = Some(target.clone());
+        }
+        self.ctx
+            .focus_history
+            .transition(self.focused_resource, Some(target.clone()));
+        // Re-anchor predict so the next keystroke echoes in the new pane.
+        reanchor_predict_to_pane(self.predict, self.panes, target);
+    }
+
     /// Route a press inside a pane: click to focus, then the gestures the
     /// client claims (wheel, menu, drag-to-copy), else `INPUT_MOUSE`.
     pub(super) async fn route_mouse_to_pane(
@@ -54,7 +66,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         if self.begin_drag_to_copy(&routed, &target) {
             return Ok(StageOutcome::consumed(layout_changed));
         }
-        // ADR-0124: scrolling and copying a retained pane still work above;
+        // Scrolling and copying a retained pane still work above;
         // a mouse report has no process left to read it.
         if crate::attach::pane_state::pane_exited(self.panes, &target)
             || crate::attach::pane_state::pane_satellite_down(self.panes, &target)
@@ -146,7 +158,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         true
     }
 
-    /// ADR-0058: a right press on a pane whose app does not track the mouse
+    /// A right press on a pane whose app does not track the mouse
     /// opens the pane menu at the (un-routed) pointer.
     fn open_pane_context_menu(&mut self, mouse: &MouseEvent, target: &ResourceId) -> bool {
         if !is_right_press(mouse) || !pane_ignores_mouse(self.ctx.engine_kernel, target) {

@@ -1,7 +1,7 @@
 //! Attach loop: the runtime behind `phux attach <session>`.
 //!
 //! [`run_dial`] takes over the controlling terminal on a current-thread runtime
-//! (ADR-0003) and restores it on every exit path. The headless half lives in
+//! and restores it on every exit path. The headless half lives in
 //! `phux_client::attach` and is re-exported here.
 
 pub mod action_registry;
@@ -12,7 +12,7 @@ mod arrangement_link;
 mod attach_role;
 mod chrome_ctx;
 mod clipboard_read;
-// What is on each right-click menu (ADR-0058). The overlay that
+// What is on each right-click menu. The overlay that
 // renders one lives in `render::overlay::menu`.
 mod context_menu;
 pub mod copy;
@@ -32,7 +32,7 @@ mod client_state;
 #[cfg(test)]
 mod ghost_stress_tests;
 pub mod input_dispatch;
-// ADR-0172: background work that reports back as a toast.
+// Background work that reports back as a toast.
 mod jobs;
 mod kitty_heal;
 mod notify;
@@ -50,14 +50,14 @@ pub mod plugin_panes;
 pub mod plugin_sidebar;
 mod review;
 mod sidebar_zones;
-// ADR-0060: the `phux --rec` tee.
+// The `phux --rec` tee.
 pub mod record;
 pub mod reflow;
 pub mod render;
 // `PHUX_RENDER_PROF=1`: per-second paint/flush/compose counters.
 pub(crate) mod render_prof;
 pub mod rendered;
-// ADR-0029: the monotone repaint accumulator, drained once per iteration.
+// The monotone repaint accumulator, drained once per iteration.
 mod repaint;
 pub mod server_frame;
 // phux-jx39.3: the session state server frames fold into.
@@ -70,7 +70,7 @@ mod terminal_probe;
 mod tty_input;
 pub mod update_notice;
 
-// The headless attach vocabulary, owned by `phux_client` (ADR-0100).
+// The headless attach vocabulary, owned by `phux_client`.
 pub use phux_client::attach::{
     AttachEnd, AttachError, CertTrust, Dial, InputReplayJournal, QuicDial, WsDial, connection,
     input, input_replay, outcome,
@@ -82,7 +82,7 @@ pub use driver::{
     write_terminal_reset,
 };
 
-// ADR-0127: the CLI declares `--viewer` / `--take` once, before it dials.
+// The CLI declares `--viewer` / `--take` once, before it dials.
 pub use attach_role::{set_attach_role, set_size_lock};
 
 /// Tell the tab strip where `[chrome] new-tab-after-current` puts a new tab.
@@ -99,7 +99,6 @@ pub(crate) fn set_server_restores(on: bool) {
     restore_hint::set_server_restores(on);
 }
 
-/// Set `[chrome] dim-unfocused`.
 pub(crate) fn set_dim_unfocused(on: bool) {
     DIM_UNFOCUSED.store(on, std::sync::atomic::Ordering::Relaxed);
 }

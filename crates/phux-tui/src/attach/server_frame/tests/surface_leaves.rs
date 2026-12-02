@@ -31,7 +31,6 @@ fn attached_to(pane: &ResourceId, surface: Option<&ResourceId>) -> H {
     h
 }
 
-/// `pane` beside `other`, focused on `pane`.
 fn beside_layout(pane: &ResourceId, other: &ResourceId) -> ArrangementDoc {
     let mut layout = ArrangementDoc::single(pane.clone());
     beside(&mut layout, other);
@@ -65,14 +64,13 @@ fn paint(h: &mut H) -> String {
         ..crate::attach::chrome_ctx::ChromeCtx::bare(h.viewport, "")
     };
     h.out.clear();
-    crate::attach::paint::paint_full_frame(
-        &mut h.out,
+    let scene = crate::attach::paint::PaintScene::new(
         &active,
         &mut h.mirror.panes,
         &h.mirror.engine_kernel,
         h.mirror.focused_resource.as_ref(),
-        &mut chrome,
     );
+    crate::attach::paint::paint_full_frame(&mut h.out, scene, &mut chrome);
     strip_csi(&h.out_str())
 }
 

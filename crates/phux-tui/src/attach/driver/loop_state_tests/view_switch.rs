@@ -1,4 +1,4 @@
-/// Closing the floating overlay (ADR-0147) with `kill-pane` leaves every tile
+/// Closing the floating overlay with `kill-pane` leaves every tile
 /// where it was, yet its box covered them: the view must clear and recompose,
 /// or the box frame and the covered cells stay on screen.
 #[tokio::test(flavor = "current_thread")]

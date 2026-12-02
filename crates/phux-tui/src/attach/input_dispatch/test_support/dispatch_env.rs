@@ -168,7 +168,6 @@ pub(super) fn left(action: MouseAction, x: u16, y: u16) -> InputEvent {
     mouse(action, MouseButton::Left, f64::from(x), f64::from(y))
 }
 
-/// A right press at cell `(x, y)`.
 pub(super) fn right_press(x: u16, y: u16) -> InputEvent {
     mouse(
         MouseAction::Press,

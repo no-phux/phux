@@ -23,7 +23,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             return Ok(None);
         };
         match mouse.action {
-            // ADR-0048: a release always ends the grab, wherever it lands, and
+            // A release always ends the grab, wherever it lands, and
             // publishes the resulting layout.
             MouseAction::Release => {
                 *self.ctx.drag = None;
@@ -202,7 +202,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         Ok(layout_changed)
     }
 
-    /// ADR-0048: a left press on a divider grabs it and snaps the split to
+    /// A left press on a divider grabs it and snaps the split to
     /// the pointer; other presses on a divider are dropped.
     pub(super) fn grab_divider(
         &mut self,
@@ -282,7 +282,7 @@ pub(in crate::attach::input_dispatch) fn bar_click_action(
     }
 }
 
-/// Push `spec` as a context menu at `anchor` (ADR-0058), clamped inside the
+/// Push `spec` as a context menu at `anchor`, clamped inside the
 /// pane content rect so it never covers the sidebar or bar.
 pub(in crate::attach::input_dispatch) fn open_context_menu(
     ctx: &mut DispatchCtx<'_>,

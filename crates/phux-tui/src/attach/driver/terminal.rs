@@ -24,7 +24,7 @@ pub(super) use raw_mode::RawModeGuard;
 /// termios snapshot: the two flip at different points of install.
 static ALT_SCREEN_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-/// Whether the client enabled its own mouse tracking (ADR-0048); the reset
+/// Whether the client enabled its own mouse tracking; the reset
 /// emits `?1006l?1002l` before leaving the alt screen so the host's native
 /// selection returns.
 static MOUSE_CAPTURE_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -49,7 +49,7 @@ fn take_termios_snapshot() -> Option<Termios> {
 /// Whether [`install_panic_hook_once`] already ran.
 static PANIC_HOOK_INSTALLED: AtomicBool = AtomicBool::new(false);
 
-/// Kitty keyboard flags pushed on the host while attached (ADR-0146):
+/// Kitty keyboard flags pushed on the host while attached:
 /// disambiguate, so modified keys (Cmd+Return, Ctrl+I vs Tab) arrive as
 /// `CSI u` while plain text stays plain bytes, plus report-alternates, so a
 /// chord on a non-Latin layout carries its base-layout key (Ctrl+С is ^C).

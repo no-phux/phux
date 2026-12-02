@@ -186,7 +186,6 @@ fn ws1(state: LayoutState) -> ArrangementDoc {
     ArrangementDoc::from_groups(vec![Group::new("1".to_owned(), state)])
 }
 
-/// Leaves of a workspace's window at `idx`.
 fn window_leaves(ws: &ArrangementDoc, idx: usize) -> Vec<ResourceId> {
     ws.groups[idx]
         .state
@@ -344,18 +343,14 @@ impl H {
                 .workspace
                 .render_group(self.mirror.zoomed.as_ref())
         {
+            use crate::attach::paint::{PaintScene, paint_full_frame};
             let mut chrome = crate::attach::chrome_ctx::ChromeCtx::bare(
                 self.viewport,
                 &self.mirror.session_name,
             );
-            crate::attach::paint::paint_full_frame(
-                &mut self.out,
-                active.as_ref(),
-                &mut self.mirror.panes,
-                &self.mirror.engine_kernel,
-                self.mirror.focused_resource.as_ref(),
-                &mut chrome,
-            );
+            let (focus, kernel) = (&self.mirror.focused_resource, &self.mirror.engine_kernel);
+            let scene = PaintScene::new(&active, &mut self.mirror.panes, kernel, focus.as_ref());
+            paint_full_frame(&mut self.out, scene, &mut chrome);
         }
         outcome
     }
@@ -705,7 +700,7 @@ fn raced_request_correlated_replies_are_inert_not_fatal() {
     }
 }
 
-/// ADR-0049: a sibling's layout broadcast contributes topology only; its
+/// A sibling's layout broadcast contributes topology only; its
 /// active window and per-window focuses cannot yank this client.
 #[test]
 fn metadata_changed_preserves_valid_local_window_and_pane_focus() {
@@ -841,7 +836,7 @@ fn a_peer_layout_broadcast_leaves_the_local_workspace_untouched() {
     assert_eq!(outcome.foreign_layout, Some((SessionId::new(2), None)));
 }
 
-/// Neither the unscoped legacy key nor a named `--projection` key (ADR-0129)
+/// Neither the unscoped legacy key nor a named `--projection` key
 /// has authority over the TUI's workspace, even for our own session.
 #[test]
 fn unscoped_and_projection_layout_keys_are_never_adopted() {
@@ -930,7 +925,6 @@ fn metadata_value_preserves_valid_bootstrap_focus() {
     assert_eq!(h.mirror.focused_resource, Some(tid(2)));
 }
 
-/// A layout tombstone resets to a single-pane workspace on the local focus.
 #[test]
 fn layout_tombstone_resets_to_local_focused_pane() {
     let local = ArrangementDoc {
@@ -1197,8 +1191,6 @@ fn every_pane_repaints_into_its_rect_on_output_and_snapshot() {
     }
 }
 
-/// Output for a pane in a non-active window warms its mirror but paints
-/// nothing.
 #[test]
 fn output_for_inactive_window_pane_warms_mirror_but_does_not_paint() {
     let (active, other) = (tid(1), tid(2));
@@ -1266,7 +1258,6 @@ fn spawn_window(h: &mut H, result: SpawnResult) -> FrameOutcome {
     .expect("handle_window_spawned")
 }
 
-/// A new-window reply opens an active window focused on the new pane.
 #[test]
 fn window_spawned_opens_active_window_focused_on_new_pane() {
     let mut h = H::on(ArrangementDoc::single(tid(1)), &[&tid(1)]);
@@ -1285,7 +1276,6 @@ fn window_spawned_opens_active_window_focused_on_new_pane() {
     );
 }
 
-/// `new-window` from the empty state opens the first window.
 #[test]
 fn new_window_from_the_empty_state_opens_the_first_window() {
     let mut h = H::new();
@@ -1425,8 +1415,6 @@ fn a_spawned_satellite_window_refusal_bells_and_names_the_host() {
     }
 }
 
-/// A refused attach never kills a pane something still references: a window
-/// holding it, or another open waiting on it.
 #[test]
 fn a_refused_attach_never_kills_a_referenced_pane() {
     let mut held = ArrangementDoc::single(tid(1));
@@ -1513,7 +1501,6 @@ fn spawned(id: ResourceId) -> FrameKind {
     }
 }
 
-/// `SatelliteUnreachable` greys the satellite pane and keeps its leaf.
 #[test]
 fn satellite_unreachable_greys_the_pane_and_keeps_its_leaf() {
     let mut ws = ArrangementDoc::single(tid(1));
@@ -1828,7 +1815,7 @@ fn a_journal_gap_asks_for_an_organization_resync() {
     }
 }
 
-/// ADR-0161: `SESSION_RENAMED` renames our status line when it names our
+/// `SESSION_RENAMED` renames our status line when it names our
 /// key, and always reports the key and name for the peer roster.
 #[test]
 fn session_renamed_event_renames_by_key() {
@@ -2120,7 +2107,7 @@ fn no_error_code_is_fatal_in_the_attached_phase() {
 
 // ---- agent metadata --------------------------------------------------------
 
-/// ADR-0040: a `phux.agent/v1` broadcast decodes into the index and flags
+/// A `phux.agent/v1` broadcast decodes into the index and flags
 /// chrome; an identical record does not; a tombstone clears it; malformed
 /// bytes are no record at all.
 #[test]
@@ -2151,7 +2138,7 @@ fn agent_metadata_broadcast_updates_index_and_tombstone_clears_it() {
     assert!(!h.mirror.agent_meta.records.contains_key(&pane));
 }
 
-/// ADR-0040: a `GET_METADATA` reply is correlated through the pending map;
+/// A `GET_METADATA` reply is correlated through the pending map;
 /// an absent key resolves it without inventing a record.
 #[test]
 fn agent_metadata_get_reply_is_correlated_by_request_id() {
@@ -2310,7 +2297,7 @@ fn output_under_the_floating_overlay_waits_and_the_overlay_paints_in_its_box() {
     );
 }
 
-/// ADR-0158: an OSC 52 write in live output reaches the driver as the pane's
+/// An OSC 52 write in live output reaches the driver as the pane's
 /// decoded clipboard text; one replayed in the bootstrap never does.
 #[test]
 fn a_live_osc52_write_rides_the_outcome_but_a_replayed_one_does_not() {

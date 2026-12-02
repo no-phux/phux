@@ -114,7 +114,7 @@ pub(in crate::attach) fn adopt_layout(
 }
 
 /// Whether a persisted layout names panes and none is in the `ATTACHED`
-/// snapshot (ADR-0105): a stale tree of dead panes that would hide the empty
+/// snapshot: a stale tree of dead panes that would hide the empty
 /// state. A known non-Terminal leaf (a document's placeholder) is present.
 fn layout_names_only_absent_panes(
     incoming: &ArrangementDoc,
@@ -207,7 +207,7 @@ fn window_containing_focus(
 }
 
 /// Preserve a valid local focus while adopting `state`'s tree; otherwise the
-/// first depth-first leaf (ADR-0019).
+/// first depth-first leaf.
 fn reconcile_loaded_layout(state: &mut LayoutState, local_focus: Option<&ResourceId>) {
     let tree_leaves = state
         .tree

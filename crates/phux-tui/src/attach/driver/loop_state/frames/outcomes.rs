@@ -142,7 +142,7 @@ impl super::super::SessionLoop {
         outcome: &mut FrameOutcome,
         repaint: &mut RepaintAccumulator,
     ) {
-        // A control/asked event changed chrome only (ADR-0029).
+        // A control/asked event changed chrome only.
         if outcome.chrome_dirty {
             self.note_chrome_change(repaint);
         }
@@ -203,7 +203,7 @@ impl super::super::SessionLoop {
         if outcome.members_dirty {
             self.request_host_inventory(conn).await?;
         }
-        // ADR-0147: a floating overlay just opened; state its box size, as a
+        // A floating overlay just opened; state its box size, as a
         // split's reflow does for a new tile.
         if outcome.size_floating {
             self.size_floating_pane(conn, sidebar).await?;
@@ -296,7 +296,7 @@ impl super::super::SessionLoop {
             // against the ATTACHED graph.
             self.resolve_cross_session_pick();
         }
-        // ADR-0040: an agent record changed. Fold it into the review index even
+        // An agent record changed. Fold it into the review index even
         // when identical (so a repeat GET cannot re-arm a reviewed completion);
         // repaint chrome in place only when something moved.
         let review_changed = outcome.agent_meta_terminal.as_ref().is_some_and(|id| {

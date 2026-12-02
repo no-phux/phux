@@ -55,7 +55,7 @@ pub(super) fn handle_attached<W: crate::attach::RenderSink>(
             // Seed the pane's cwd from the snapshot (the
             // spawn cwd); `cwd_changed` events refine it live.
             slot.cwd.clone_from(&pane.cwd);
-            // ADR-0124: a pane retained after its process exited arrives
+            // A pane retained after its process exited arrives
             // read-only, with the exit the snapshot reports.
             slot.lifecycle = pane.lifecycle;
             slot.exited = pane
@@ -92,7 +92,7 @@ pub(super) fn handle_attached<W: crate::attach::RenderSink>(
         subscribe_layout: true,
         sessions: Some(session_cache),
         inventory: Some((snapshot.windows.clone(), snapshot.resources.clone())),
-        // ADR-0033: cache our own ClientId so the supervisory badge can
+        // Cache our own ClientId so the supervisory badge can
         // distinguish "you hold the wheel" from another client.
         own_client_id: Some(initial_client_id),
         pane_cwds,
@@ -100,8 +100,8 @@ pub(super) fn handle_attached<W: crate::attach::RenderSink>(
     })
 }
 
-/// ADR-0105: the focused session holds no terminals. When resources carry
-/// their session (ADR-0161), empty means no Terminal names it; an older
+/// The focused session holds no terminals. When resources carry
+/// their session, empty means no Terminal names it; an older
 /// server reports only its window count.
 fn focused_session_is_empty(snapshot: &phux_protocol::wire::info::SessionSnapshot) -> bool {
     let focus_is_listed = snapshot
@@ -156,7 +156,7 @@ fn terminal_focus(
         )
 }
 
-/// ADR-0105: ATTACHED to a session with no windows: start empty; the graph,
+/// ATTACHED to a session with no windows: start empty; the graph,
 /// client id, and layout subscription are recorded as usual.
 fn attach_empty_session<W: crate::attach::RenderSink>(
     ctx: &mut FrameCtx<'_, W>,
@@ -323,7 +323,6 @@ mod empty_session_tests {
         )));
     }
 
-    /// An older server's session is empty by its window count.
     #[test]
     fn an_unkeyed_session_is_empty_by_its_window_count() {
         let empty = SessionInfo::new(SessionId::new(1), "work").with_window_count(0);

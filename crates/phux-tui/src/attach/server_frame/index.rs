@@ -8,7 +8,7 @@ use phux_protocol::ids::ResourceId;
 use crate::attach::pane_state::PaneSlot;
 use phux_client::agent_meta::{AgentRecord, parse_agent_record};
 
-/// ADR-0040: the driver-held index of `phux.agent/v1` records: `records` for
+/// The driver-held index of `phux.agent/v1` records: `records` for
 /// the chrome, `pending` GET correlation, `subscribed` for an idempotent
 /// subscription sweep.
 #[derive(Debug, Default)]
@@ -19,7 +19,7 @@ pub(in crate::attach) struct AgentMetaIndex {
     pub(in crate::attach) pending: HashMap<u32, ResourceId>,
     /// In-flight `GET_METADATA` of `phux.agent.asked/v1`. Separate from
     /// [`Self::pending`]: the value is the byte `1`, which is not an agent
-    /// record and must not clear one (ADR-0136).
+    /// record and must not clear one.
     pub(in crate::attach) asked_pending: HashMap<u32, ResourceId>,
     /// In-flight `GET_METADATA` of `phux.pane-occupant/v1`, whose
     /// foreground lands on the pane's slot.

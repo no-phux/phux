@@ -49,7 +49,6 @@ pub(super) use mouse::{drag_resize, open_context_menu, quantize_cell};
 pub(super) use sidebar_click::sidebar_click_action;
 pub(in crate::attach) use sidebar_click::sidebar_rows;
 
-mod click;
 mod forwarding;
 mod geometry;
 mod overlay;
@@ -310,7 +309,7 @@ pub(super) fn terminal_wants_mouse_tracking(terminal: &libghostty_vt::Terminal<'
         .is_ok_and(|options| options.tracking_mode != libghostty_vt::mouse::TrackingMode::None)
 }
 
-/// Monotonic milliseconds for prediction stamps (ADR-0090). Here, not in
+/// Monotonic milliseconds for prediction stamps. Here, not in
 /// `phux-client-core`, because `Instant` is unavailable on wasm.
 pub(in crate::attach) fn predict_now_ms() -> u64 {
     use std::sync::OnceLock;
@@ -321,7 +320,7 @@ pub(in crate::attach) fn predict_now_ms() -> u64 {
 }
 
 /// Whether the pane is on the alternate screen (`?1049h`, `?1047h`, `?47h`),
-/// the signal for predictive echo's confirmation-gated display (ADR-0090).
+/// the signal for predictive echo's confirmation-gated display.
 pub(in crate::attach) fn terminal_in_alt_screen(
     terminal: &libghostty_vt::Terminal<'_, '_>,
 ) -> bool {

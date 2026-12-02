@@ -174,7 +174,7 @@ async fn answer_org_rename(
     assert!(state.rename_pending.is_none());
 }
 
-/// ADR-0161: a committed `SESSION_RENAME` renames the status line and the
+/// A committed `SESSION_RENAME` renames the status line and the
 /// roster from its reply alone, with no `GET_STATE` barrier.
 #[tokio::test(flavor = "current_thread")]
 async fn committed_session_rename_applies_the_new_name() {
@@ -199,7 +199,6 @@ async fn committed_session_rename_applies_the_new_name() {
     assert_eq!(ours.name, "notes");
 }
 
-/// A refused `SESSION_RENAME` keeps the current name and says why.
 #[tokio::test(flavor = "current_thread")]
 async fn refused_session_rename_keeps_the_current_status_name() {
     use phux_protocol::wire::frame::{CommandResult, Refusal};
@@ -242,7 +241,7 @@ async fn foreign_or_bare_rename_ack_does_not_update_reusable_name() {
     }
 }
 
-/// ADR-0161: an `ORGANIZATION` attach follows renames and lifetime changes
+/// An `ORGANIZATION` attach follows renames and lifetime changes
 /// as events, so it never subscribes to the translated session keys.
 #[tokio::test(flavor = "current_thread")]
 async fn organization_attach_skips_the_translated_session_keys() {
@@ -267,7 +266,6 @@ async fn organization_attach_skips_the_translated_session_keys() {
     assert!(!subscribed(SESSION_KEEP_EMPTY_KEY), "{sent:?}");
 }
 
-/// ADR-0161: a `SESSION_RENAMED` event renames the peer row its key names.
 #[tokio::test(flavor = "current_thread")]
 async fn session_renamed_event_updates_the_peer_roster_by_key() {
     use phux_protocol::ids::{Revision, SessionKey};
@@ -307,8 +305,6 @@ async fn session_renamed_event_updates_the_peer_roster_by_key() {
     assert!(names.contains(&"notes"), "{names:?}");
 }
 
-/// A `SESSION_PROJECT_SET` event sets, then clears, the peer row's
-/// `project` attribute the sidebar groups by.
 #[tokio::test(flavor = "current_thread")]
 async fn session_project_set_event_relabels_the_peer_row_by_key() {
     use phux_protocol::ids::{Revision, SessionKey};
