@@ -51,9 +51,6 @@ const fn command_variant(command: &Command) -> usize {
         Command::SessionSetProject { .. } => 46,
         Command::GetFile { .. } => 47,
         Command::Checkout { .. } => 48,
-        Command::ServiceHttpOpen { .. } => 49,
-        Command::ServiceHttpRead { .. } => 50,
-        Command::ServiceHttpClose { .. } => 51,
         Command::DescribeApi => 52,
         Command::GetCreation { .. } => 53,
         Command::PublishResourceState { .. } => 54,
@@ -64,13 +61,13 @@ const fn command_variant(command: &Command) -> usize {
         Command::ArrangementLock { .. } => 59,
         Command::HostChecklist => 60,
         Command::Forward { .. } => 61,
-        Command::Credentials { .. } => 62,
-        Command::OpenUrl { .. } => 63,
-        Command::SessionEnsure { .. } => 64,
+        Command::Credentials { .. } => 49,
+        Command::OpenUrl { .. } => 50,
+        Command::SessionEnsure { .. } => 51,
     }
 }
 
-const COMMAND_VARIANTS: usize = 65;
+const COMMAND_VARIANTS: usize = 62;
 
 /// One sample per organization command, each on its row.
 #[allow(
@@ -537,7 +534,6 @@ pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
     ])
     .chain(org_command_samples())
     .chain(forward_samples())
-    .chain(service_http_samples())
     .chain(question_samples())
     .collect()
 }

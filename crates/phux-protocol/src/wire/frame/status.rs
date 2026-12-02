@@ -86,11 +86,9 @@ pub enum ErrorCode {
     /// A hub refused a keyed retry because the owning satellite restarted,
     /// so a replay could run twice (`docs/protocol.md`).
     IncarnationChanged = 213,
-    /// The named thing does not exist here: a host service this server
-    /// does not serve, or an exchange that is not open.
+    /// The named thing does not exist here: a forward that is not open.
     NotFound = 214,
-    /// The named service exists but cannot answer now (not installed, or
-    /// not starting); the message says which.
+    /// The named thing exists but cannot answer now; the message says why.
     Unavailable = 215,
 
     /// Catch-all for unexpected server-side failures.

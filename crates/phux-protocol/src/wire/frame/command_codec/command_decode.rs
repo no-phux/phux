@@ -135,9 +135,6 @@ pub(in crate::wire) fn decode_command(dec: &mut Decoder<'_>) -> Result<Command, 
         | COMMAND_TAG_SESSION_KILL
         | COMMAND_TAG_SESSION_SET_PROJECT
         | COMMAND_TAG_ARRANGEMENT_LOCK => crate::wire::frame::org::decode_org_command(tag, dec)?,
-        COMMAND_TAG_SERVICE_HTTP_OPEN
-        | COMMAND_TAG_SERVICE_HTTP_READ
-        | COMMAND_TAG_SERVICE_HTTP_CLOSE => super::service_http::decode_command(tag, dec)?,
         COMMAND_TAG_MIRROR | COMMAND_TAG_MIRROR_PROVIDE => super::mirror::decode_command(tag, dec)?,
         COMMAND_TAG_FORWARD_OPEN
         | COMMAND_TAG_FORWARD_READ

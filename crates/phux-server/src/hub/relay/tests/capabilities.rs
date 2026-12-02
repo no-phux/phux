@@ -5,7 +5,6 @@ use super::*;
 #[test]
 fn ordinary_hub_admission_requires_each_commands_own_extended_bit() {
     use phux_protocol::checkout::CheckoutRequest;
-    use phux_protocol::service_http::ServiceHttpRequest;
     let commands = [
         (
             Command::GetFile {
@@ -30,30 +29,6 @@ fn ordinary_hub_admission_requires_each_commands_own_extended_bit() {
                 contract: phux_protocol::checkout::CHECKOUT_CONTRACT,
             },
             ServerFeatureExt::Checkout,
-        ),
-        (
-            Command::ServiceHttpOpen {
-                request: Box::new(ServiceHttpRequest {
-                    host: None,
-                    service: "test".into(),
-                    method: "GET".into(),
-                    target: "/".into(),
-                    headers: vec![],
-                    body: vec![],
-                }),
-            },
-            ServerFeatureExt::HostServiceHttp,
-        ),
-        (
-            Command::ServiceHttpRead {
-                exchange: 1,
-                max_bytes: 1,
-            },
-            ServerFeatureExt::HostServiceHttp,
-        ),
-        (
-            Command::ServiceHttpClose { exchange: 1 },
-            ServerFeatureExt::HostServiceHttp,
         ),
     ];
     for ext in std::iter::once(ServerFeatureExtSet::new()).chain(
@@ -250,7 +225,7 @@ pub(super) fn forwarded(wire: Option<Vec<u8>>) -> Command {
     command
 }
 
-/// `GET_FILE`, `SERVICE_HTTP_*` and `CHECKOUT` (on a satellite Terminal,
+/// `GET_FILE` and `CHECKOUT` (on a satellite Terminal,
 /// with the id made local) reach only a satellite that advertises their
 /// bit; an older one is refused `UNSUPPORTED_SATELLITE_ROUTE` and never
 /// sees the unknown tag.

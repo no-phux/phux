@@ -297,12 +297,6 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
     "MIRROR_PROVIDE" => Command(COMMAND_TAG_MIRROR_PROVIDE) [C_MIRROR_PROVIDE]
         ext(Mirrors) served_by(PixelSurface);
     "GET_FILE" => Command(COMMAND_TAG_GET_FILE) [C_GET_FILE] ext(FileDownload);
-    "SERVICE_HTTP_OPEN" => Command(COMMAND_TAG_SERVICE_HTTP_OPEN) [C_SERVICE_HTTP]
-        ext(HostServiceHttp);
-    "SERVICE_HTTP_READ" => Command(COMMAND_TAG_SERVICE_HTTP_READ) [C_SERVICE_HTTP]
-        ext(HostServiceHttp);
-    "SERVICE_HTTP_CLOSE" => Command(COMMAND_TAG_SERVICE_HTTP_CLOSE) [C_SERVICE_HTTP]
-        ext(HostServiceHttp);
     // TCP port forwarding (`docs/ssh.md#forwarding-a-port`).
     "FORWARD_OPEN" => Command(COMMAND_TAG_FORWARD_OPEN) [C_FORWARD] ext(ForwardTcp);
     "FORWARD_READ" => Command(COMMAND_TAG_FORWARD_READ) [C_FORWARD] ext(ForwardTcp);

@@ -197,10 +197,8 @@ impl ControlPlane {
         }
         let request_id = self.next_request_id();
         let (answer_tx, answer) = oneshot::channel();
-        // The answer slots are shared with `SERVICE_HTTP_*`: a correlated
-        // command whose answer resolves a call, dropped on disconnect.
-        self.pending.insert(request_id, Pending::ServiceHttp);
-        self.extensions.service_http.insert(request_id, answer_tx);
+        self.pending.insert(request_id, Pending::Call);
+        self.extensions.calls.insert(request_id, answer_tx);
         self.queue_frame(&FrameKind::Command {
             request_id,
             command: Command::Forward { op },

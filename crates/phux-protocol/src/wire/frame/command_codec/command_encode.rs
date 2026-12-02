@@ -227,14 +227,8 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
             enc.write_bytes(&crate::checkout::encode_request(request));
             enc.write_u8(*contract);
         }
-        Command::ServiceHttpOpen { request } => super::service_http::encode_open(request, enc),
         Command::Mirror { host, op } => super::mirror::encode(host.as_deref(), op, enc),
         Command::MirrorProvide { targets } => super::mirror::encode_provide(targets, enc),
-        Command::ServiceHttpRead {
-            exchange,
-            max_bytes,
-        } => super::service_http::encode_read(*exchange, *max_bytes, enc),
-        Command::ServiceHttpClose { exchange } => super::service_http::encode_close(*exchange, enc),
         Command::Forward { op } => super::forward::encode_op(op, enc),
         Command::OpenUrl { terminal_id, op } => super::open_url::encode(terminal_id, op, enc),
         Command::ReportAsked {

@@ -13,7 +13,7 @@ use super::{EndOfScript, FIXTURE_BOOTSTRAP_ID, FIXTURE_STREAM_ID, OrgFixture, Sc
 /// What every 1.x server advertises (wire 1.0 first shipped in v0.111.0).
 ///
 /// every word-0 bit but the transport-gated `QUIC_STREAMS`, and the extended
-/// bits `PATH_QUERY` through `HOST_SERVICE_HTTP`. Later bits stay opt-in.
+/// bits `PATH_QUERY` through `NATIVE_AGENT_LAUNCH`. Later bits stay opt-in.
 #[must_use]
 pub const fn baseline_features() -> (ServerFeatureSet, ServerFeatureExtSet) {
     use phux_protocol::caps::{ServerFeature, ServerFeatureExt};
@@ -32,7 +32,6 @@ pub const fn baseline_features() -> (ServerFeatureSet, ServerFeatureExtSet) {
             ServerFeatureExt::FileDownload,
             ServerFeatureExt::Checkout,
             ServerFeatureExt::NativeAgentLaunch,
-            ServerFeatureExt::HostServiceHttp,
         ]),
     )
 }

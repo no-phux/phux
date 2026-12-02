@@ -52,7 +52,6 @@ mod paste;
 mod path_query;
 mod recovery;
 mod roster;
-mod service_http;
 mod spawns;
 #[cfg(feature = "engine")]
 mod view_admission;

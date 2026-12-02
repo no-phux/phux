@@ -36,9 +36,8 @@ wire_tags! { Command;
 pub(crate) const COMMAND_TAG_PUT_FILE: u8 = 0x15;
 pub(crate) const COMMAND_TAG_GET_FILE: u8 = 0x3b;
 pub(crate) const COMMAND_TAG_CHECKOUT: u8 = 0x3c;
-pub(crate) const COMMAND_TAG_SERVICE_HTTP_OPEN: u8 = 0x3d;
-pub(crate) const COMMAND_TAG_SERVICE_HTTP_READ: u8 = 0x3e;
-pub(crate) const COMMAND_TAG_SERVICE_HTTP_CLOSE: u8 = 0x3f;
+// `0x3d`..`0x3f` (`SERVICE_HTTP_OPEN`, `_READ`, `_CLOSE`) are retired and
+// never reused; they decode as `UnknownEnumValue`.
 /// Wire tag for [`Command::Forward`] carrying `ForwardOp::Open`.
 pub(crate) const COMMAND_TAG_FORWARD_OPEN: u8 = 0x44;
 /// Wire tag for [`Command::Forward`] carrying `ForwardOp::Read`.
@@ -184,8 +183,8 @@ pub(crate) const COMMAND_VALUE_TAG_COMMITTED: u8 = 0x08;
 pub(crate) const COMMAND_VALUE_TAG_DELEGATION: u8 = 0x09;
 pub(crate) const COMMAND_VALUE_TAG_FILE_CHUNK: u8 = 0x0a;
 pub(crate) const COMMAND_VALUE_TAG_CHECKOUT: u8 = 0x0b;
-pub(crate) const COMMAND_VALUE_TAG_SERVICE_HTTP_HEAD: u8 = 0x0c;
-pub(crate) const COMMAND_VALUE_TAG_SERVICE_HTTP_CHUNK: u8 = 0x0d;
+// `0x0c` and `0x0d` (`SERVICE_HTTP_HEAD`, `SERVICE_HTTP_CHUNK`) are retired
+// and never reused.
 /// One-use, redacted credential values.
 pub(crate) const COMMAND_VALUE_TAG_CREDENTIAL_SECRETS: u8 = 0x0e;
 pub(crate) const COMMAND_VALUE_TAG_FORWARD_OPENED: u8 = 0x0f;

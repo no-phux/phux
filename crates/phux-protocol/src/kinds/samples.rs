@@ -126,52 +126,6 @@ fn forward_samples() -> Vec<(Command, &'static Rule)> {
     .collect()
 }
 
-/// One sample per service-HTTP command, then a request carrying every
-/// optional part and a read at the largest size the decoder accepts; all
-/// share a row.
-fn service_http_samples() -> Vec<(Command, &'static Rule)> {
-    use crate::service_http::{MAX_SERVICE_HTTP_READ_BYTES, ServiceHttpRequest};
-    let bare = ServiceHttpRequest {
-        host: None,
-        service: "opencode".to_owned(),
-        method: "GET".to_owned(),
-        target: "/api/info".to_owned(),
-        headers: Vec::new(),
-        body: Vec::new(),
-    };
-    let full = ServiceHttpRequest {
-        host: Some("mini".to_owned()),
-        method: "POST".to_owned(),
-        target: "/api/session?directory=%2Ftmp".to_owned(),
-        headers: vec![
-            ("content-type".to_owned(), "application/json".to_owned()),
-            ("accept".to_owned(), "text/event-stream".to_owned()),
-        ],
-        body: br#"{"title":"x"}"#.to_vec(),
-        ..bare.clone()
-    };
-    [
-        Command::ServiceHttpOpen {
-            request: Box::new(bare),
-        },
-        Command::ServiceHttpRead {
-            exchange: 1,
-            max_bytes: 1,
-        },
-        Command::ServiceHttpClose { exchange: 1 },
-        Command::ServiceHttpOpen {
-            request: Box::new(full),
-        },
-        Command::ServiceHttpRead {
-            exchange: u64::MAX,
-            max_bytes: u32::try_from(MAX_SERVICE_HTTP_READ_BYTES).unwrap(),
-        },
-    ]
-    .into_iter()
-    .map(|command| (command, &C_SERVICE_HTTP))
-    .collect()
-}
-
 fn operation() -> IdempotencyKey {
     IdempotencyKey::new([3; 16]).unwrap()
 }

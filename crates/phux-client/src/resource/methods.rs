@@ -371,14 +371,7 @@ mod tests {
         };
         for kind in [ResourceKind::Terminal, ResourceKind::AgentSession] {
             let methods = availability(kind, negotiated);
-            for name in [
-                "GET_FILE",
-                "SERVICE_HTTP_OPEN",
-                "SERVICE_HTTP_READ",
-                "SERVICE_HTTP_CLOSE",
-            ] {
-                assert!(!methods.iter().any(|entry| entry.method.name == name));
-            }
+            assert!(!methods.iter().any(|entry| entry.method.name == "GET_FILE"));
             let checkout = methods
                 .iter()
                 .find(|entry| entry.method.name == "CHECKOUT")

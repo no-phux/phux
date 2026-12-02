@@ -17,33 +17,27 @@ use phux_protocol::wire::frame::{Command, FrameKind};
 
 #[test]
 fn host_methods_are_not_resource_facets_but_checkout_is() {
-    for name in [
-        "GET_FILE",
-        "SERVICE_HTTP_OPEN",
-        "SERVICE_HTTP_READ",
-        "SERVICE_HTTP_CLOSE",
-    ] {
-        let method = kinds::SERVER_METHODS
+    let name = "GET_FILE";
+    let method = kinds::SERVER_METHODS
+        .iter()
+        .find(|method| method.name == name)
+        .expect("host operation is a server method");
+    assert!(method.rules.iter().all(|rule| matches!(
+        rule.subject,
+        kinds::Subject::Global {
+            owner_uds_only: false
+        }
+    )));
+    assert!(
+        !kinds::SUBSTRATE_METHODS
             .iter()
-            .find(|method| method.name == name)
-            .expect("host operation is a server method");
-        assert!(method.rules.iter().all(|rule| matches!(
-            rule.subject,
-            kinds::Subject::Global {
-                owner_uds_only: false
-            }
-        )));
-        assert!(
-            !kinds::SUBSTRATE_METHODS
-                .iter()
-                .any(|method| method.name == name)
-        );
-        assert!(
-            kinds::KINDS
-                .iter()
-                .all(|kind| kind.methods.iter().all(|method| method.name != name))
-        );
-    }
+            .any(|method| method.name == name)
+    );
+    assert!(
+        kinds::KINDS
+            .iter()
+            .all(|kind| kind.methods.iter().all(|method| method.name != name))
+    );
     let terminal = kinds::kind_spec(ResourceKind::Terminal).expect("Terminal");
     let checkout = terminal
         .methods

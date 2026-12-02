@@ -20,7 +20,6 @@ mod kinds_table;
 mod org_evidence;
 mod org_wire_snapshots;
 mod scope_encoding;
-mod service_http_snapshots;
 mod share_scope;
 mod wire_alloc_dos;
 mod wire_contract;

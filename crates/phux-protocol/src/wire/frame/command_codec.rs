@@ -25,7 +25,6 @@ mod forward;
 mod mirror;
 mod open_url;
 mod result;
-mod service_http;
 
 use command_bodies::{
     checkout_decode_error, decode_acquire_input_command, decode_checkout_command,

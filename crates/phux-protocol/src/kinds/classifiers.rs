@@ -135,9 +135,6 @@ pub fn command_rule(command: &Command) -> &'static Rule {
         Command::PutFile { .. } => &C_PUT_FILE,
         Command::GetFile { .. } => &C_GET_FILE,
         Command::Checkout { .. } => &C_CHECKOUT,
-        Command::ServiceHttpOpen { .. }
-        | Command::ServiceHttpRead { .. }
-        | Command::ServiceHttpClose { .. } => &C_SERVICE_HTTP,
         Command::Forward {
             op: crate::forward::ForwardOp::List,
         } => &C_FORWARD_LIST,

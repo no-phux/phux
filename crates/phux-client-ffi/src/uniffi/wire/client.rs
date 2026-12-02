@@ -29,7 +29,6 @@ mod quic_live;
 mod runtime_access;
 mod search;
 mod selection;
-mod service_http;
 #[cfg(test)]
 mod test_support;
 mod workflows;

@@ -37,7 +37,7 @@ phux-agent-session.workspace = true
 phux-agent-rules.workspace = true
 # Terminal operations only: this contract cannot link a VT or PTY implementation.
 phux-terminal-api.workspace = true
-# `Authorization: Basic` for the OpenCode host service.
+# ssh-agent key fingerprints, as `ssh-add -l` prints them.
 base64.workspace = true
 # Canonical scrollback bounds and config schema defaults.
 phux-config.workspace = true
@@ -77,12 +77,6 @@ phux-perf.workspace = true
 # Typed checkout methods run the shared Git module on the checkout a
 # Terminal is in.
 phux-git.workspace = true
-# `SERVICE_HTTP_*`: one loopback HTTP/1.1 client connection per exchange to
-# a host service (OpenCode).
-http = "1"
-hyper = { version = "1", default-features = false, features = ["client", "http1"] }
-hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
-http-body-util = "0.1"
 # `FuturesUnordered` for concurrent per-pane attach snapshots.
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 # WebSocket transport; TLS is terminated by rustls below, not by tungstenite.
@@ -135,9 +129,6 @@ phux-frozen.workspace = true
 phux-terminal = { workspace = true, features = ["test-support"] }
 phux-terminal-api = { workspace = true, features = ["test-support"] }
 phux-agent-session = { workspace = true, features = ["test-support"] }
-# The fake loopback service the `SERVICE_HTTP_*` tests answer from.
-hyper = { version = "1", default-features = false, features = ["client", "http1", "server"] }
-http-body-util = { version = "0.1", features = ["channel"] }
 # Instruction-count guard. Not a default feature: `cargo test` does not build benches.
 iai-callgrind.workspace = true
 # `test-util`: paused time for tick and deadline tests.

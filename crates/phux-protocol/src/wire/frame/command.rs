@@ -220,10 +220,6 @@ pub enum CommandValue {
     FileChunk(FileChunk),
     /// A checkout answer (reply to `CHECKOUT`).
     Checkout(Box<crate::checkout::CheckoutAnswer>),
-    /// A host service's response head (reply to `SERVICE_HTTP_OPEN`).
-    ServiceHttpHead(crate::service_http::ServiceHttpHead),
-    /// Response body bytes (reply to `SERVICE_HTTP_READ`).
-    ServiceHttpChunk(crate::service_http::ServiceHttpChunk),
     /// The id of a dialed forward (reply to `FORWARD_OPEN`). Never reused
     /// by the server that issued it.
     ForwardOpened(u64),

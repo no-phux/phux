@@ -258,7 +258,6 @@ fn samples(world: &mut World) -> Vec<FrameKind> {
             request: phux_protocol::checkout::CheckoutRequest::Status,
             contract: phux_protocol::checkout::CHECKOUT_CONTRACT,
         }),
-        command(Command::ServiceHttpClose { exchange: 1 }),
         command(Command::Forward {
             op: phux_protocol::forward::ForwardOp::Close { id: 1 },
         }),

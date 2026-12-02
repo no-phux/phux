@@ -135,8 +135,6 @@ pub(in crate::runtime) enum Route {
     /// seconds and a link waits on a person, and neither control frames nor
     /// uploads should queue behind it.
     Detached,
-    /// The connection's service exchanges, which bound their own tasks.
-    ServiceHttp,
     /// The connection's forwards, which bound their own tasks.
     Forward,
     /// The command handler.
@@ -168,9 +166,6 @@ pub(in crate::runtime) fn route(command: &Command, input_lane: Option<&InputLane
     ) {
         return Route::Detached;
     }
-    if crate::runtime::service_http::is_service_http(command) {
-        return Route::ServiceHttp;
-    }
     if crate::runtime::forward::is_forward(command) {
         return Route::Forward;
     }
@@ -194,7 +189,6 @@ pub(super) struct CommandDispatch<'a> {
     /// The waiters of this connection's held commands (ADR-0128). Aborted
     /// with the connection, which withdraws their approvals.
     pub(super) held_commands: &'a mut JoinSet<()>,
-    pub(super) service_http: &'a crate::runtime::service_http::Exchanges,
     pub(super) forwards: &'a crate::runtime::forward::Forwards,
 }
 
@@ -258,16 +252,6 @@ impl CommandDispatch<'_> {
             Route::Detached => {
                 self.submit_detached(request_id, command, command_started)
                     .await;
-                return None;
-            }
-            Route::ServiceHttp => {
-                crate::runtime::service_http::submit(
-                    self.context(),
-                    self.service_http,
-                    request_id,
-                    command,
-                )
-                .await;
                 return None;
             }
             Route::Forward => {

@@ -198,8 +198,7 @@ Everything else is a `COMMAND` answered by `COMMAND_RESULT`, or a subscribed
   traces write files on the host and accounting slows every allocation.
   Delegated and remote grants cannot enable it.
 
-[Host operations](./protocol-files.md) covers files, checkout, host services,
-and push.
+[Host operations](./protocol-files.md) covers files, checkout, and push.
 
 ## Changing the wire
 

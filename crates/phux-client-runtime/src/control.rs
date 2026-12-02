@@ -41,6 +41,7 @@ use crate::publication::Publication;
 mod agent_delivery;
 mod agents;
 mod approvals;
+mod calls;
 mod checklist;
 mod checkout;
 mod clipboard;
@@ -65,7 +66,6 @@ pub mod organization;
 mod private_upload;
 mod responses;
 mod roster;
-mod service_http;
 mod state;
 mod subscriptions;
 mod tab_lock;
@@ -95,7 +95,6 @@ pub use organization::{IntakeView, OrganizationReplica, ReplicaAction, ReplicaSt
 /// A pane's listening TCP sockets, as [`ControlPlane::listening_ports`] returns them.
 pub use phux_core::process::{ListeningPort, PortFamily};
 pub use private_upload::PrivateUploadDestination;
-pub use service_http::{MAX_SERVICE_HTTP_IN_FLIGHT, ServiceHttpCall, ServiceHttpError};
 pub use topology::{
     AgentSessionDescriptor, DocumentDescriptor, PaneDescriptor, ResourceDescriptor,
     SatelliteSession, SessionDescriptor, Topology,
@@ -180,8 +179,8 @@ enum Pending {
     Transcribe(u64),
     /// A checkout method on this Terminal's checkout.
     Checkout(ResourceId),
-    /// A host-service HTTP command; its answer resolves a waiting call.
-    ServiceHttp,
+    /// A correlated command whose answer resolves a waiting call.
+    Call,
     /// The runtime's own subscription to an `AgentSession` stream.
     AgentSubscription(ResourceId),
     /// The runtime's release of an `AgentSession` stream whose pane it
