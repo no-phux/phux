@@ -196,6 +196,9 @@ fn state(rt: &mut Runtime<Desk>, state: &str) {
                 .replace("%2F", "/");
             rt.update(move |d, _| d.toggle_fold(&fold, false));
         }
+        "compact" => rt.update(|d, _| {
+            d.views.spec.density = phux_config_core::views::Density::Compact;
+        }),
         "expanded" => {}
         other => panic!("unknown hierarchy scene {other}"),
     }
@@ -209,7 +212,7 @@ fn sidebar_hierarchy_visual_review_frames() {
         for (dark, theme) in [(true, "dark"), (false, "light")] {
             for mode in ["normal", "large", "forced"] {
                 for scene in [
-                    "expanded", "single", "split", "hosts", "focused", "empty", "folded",
+                    "expanded", "single", "split", "hosts", "focused", "empty", "folded", "compact",
                 ] {
                     let mut rt = window(size, dark, mode);
                     state(&mut rt, scene);
