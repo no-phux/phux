@@ -1,6 +1,7 @@
 //! The popup's box: a scrim, the command line with a close button, and its
 //! terminal drawn as any pane is.
 
+use crate::ui::controls::{Edging, Ground, Surface};
 use crate::ui::tokens::Voice;
 use crate::ui::{CloseAt, close_button};
 use rune::{El, col, el, row, text};
@@ -63,8 +64,6 @@ pub fn view(desk: &Desk, t: &Tokens) -> Option<El> {
         .w_frac(share)
         .grow(share)
         .min_h(0.0)
-        .radius(t.radius.lg)
-        .fill(r.layer.overlay.paint())
         .transition(pop(t))
         .child(header)
         .child(
@@ -74,7 +73,11 @@ pub fn view(desk: &Desk, t: &Tokens) -> Option<El> {
                 .child(body)
                 .children(status::question_bar(desk, p)),
         );
-    let panel = t.elevate_outlined(panel, Tier::Overlay);
+    let panel = Surface::new(Tier::Overlay)
+        .edge(Edging::Outline)
+        .radius(t.radius.lg)
+        .ground(Ground::Fill(r.layer.overlay.paint()))
+        .dress(panel, t);
     let margin = || el().grow((1.0 - share) / 2.0);
     Some(
         // Escape is the command's: only the button and the chord close.

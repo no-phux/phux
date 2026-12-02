@@ -2,6 +2,7 @@
 //! title and close in a header, a scrolling body, and a foot. On a phone
 //! a sheet that has a bottom form rests on the bottom edge instead.
 
+use crate::ui::controls::{Ground, Surface};
 use rune::{Color, El, Tx, col, el, row};
 
 use super::{Level, Rule, footer_hints, heading, icon_press, scrim};
@@ -170,7 +171,9 @@ impl Sheet {
             Some(height) => panel.h_full().max_h(height),
             None => panel.shrink().max_h(SHEET.max_h),
         };
-        let panel = t.elevate_framed(self.ground(panel, t), Tier::Overlay);
+        let panel = Surface::new(Tier::Overlay)
+            .ground(self.ground(t))
+            .dress(panel, t);
         let panel = match self.dress {
             Some(dress) => dress(panel),
             None => panel,
@@ -256,12 +259,12 @@ impl Sheet {
     }
 
     /// The panel's ground: glass where the look puts it, else opaque.
-    fn ground(&self, panel: El, t: &Tokens) -> El {
+    fn ground(&self, t: &Tokens) -> Ground {
         let overlay = t.roles.layer.overlay;
         if self.glass {
-            return t.glass_panel(panel, GlassSurface::Overlay, overlay, overlay);
+            return Ground::Glass(GlassSurface::Overlay, overlay);
         }
-        panel.fill(self.fill.unwrap_or_else(|| overlay.paint()))
+        Ground::Fill(self.fill.unwrap_or_else(|| overlay.paint()))
     }
 
     /// The panel on the scrim, `SHEET.top` down when the window has room.

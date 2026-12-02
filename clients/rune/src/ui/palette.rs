@@ -5,12 +5,13 @@
 //! phone it is a page, as the Sessions page is: a search field with
 //! Cancel over grouped cards, filling the room above the keyboard.
 
+use crate::ui::controls::{Ground, Surface};
 use std::ops::Range;
 
 use crate::ui::tokens::Voice;
 use rune::{El, col, el, row, text};
 
-use super::overlay::{EXTENTS, Glass, glass, pop};
+use super::overlay::{EXTENTS, Glass, pop};
 use super::state_marks::attention_count;
 use super::tokens::{Paint, Tier, Tokens, Type};
 use super::{Rule, element_keys, empty_state, footer_hints, icons};
@@ -434,10 +435,9 @@ pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
                 .py(s.s2)
                 .child(footer_hints(&hints(!hits.is_empty(), verb), t)),
         );
-    let panel = t.elevate_framed(
-        glass(panel, t, r.layer.overlay, Glass::Overlay, false),
-        Tier::Overlay,
-    );
+    let panel = Surface::new(Tier::Overlay)
+        .ground(Ground::Glass(Glass::Overlay, r.layer.overlay))
+        .dress(panel, t);
     // Paths open where they'll land.
     if mode == Mode::Paths
         && let Some([x, y]) = desk.cursor_point()

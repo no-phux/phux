@@ -1,6 +1,7 @@
 //! The inbox: a drawer of everything waiting on you, answerable in place,
 //! and the card a focused pane shows when its agent is asking.
 
+use crate::ui::controls::{Edging, Ground, Surface};
 use crate::ui::tokens::Voice;
 use phux_client_runtime::approvals::{Approval, Decision};
 use phux_design::Tone;
@@ -8,7 +9,7 @@ use phux_protocol::ids::ResourceId;
 use rune::{Edge, El, TextStyle, Transition, col, el, row, text};
 use rune_kit::{ButtonVariant, Spinner};
 
-use super::overlay::{EXTENTS, Glass, glass, notice_words, shortcut_text};
+use super::overlay::{EXTENTS, Glass, notice_words, shortcut_text};
 use super::tokens::{Paint, Tier, Tokens};
 use super::{Button, MOD, Pressable, Rule, Size, badge, empty_state, footer_hints, icons, lifted};
 use crate::activity::{Ask, Mark};
@@ -472,12 +473,12 @@ pub fn view(desk: &Desk, p: &Tokens) -> El {
             desk.swipes(Away::Inbox)
                 .then(|| super::phone::sheet::grabber(0.0, t)),
         );
-    let drawer = glass(drawer, t, r.layer.raised, Glass::Overlay, phone);
-    let drawer = if phone {
-        t.elevate(drawer, Tier::Overlay)
-    } else {
-        t.elevate_framed(drawer, Tier::Overlay)
-    };
+    // A phone's sheet is its own edge; a desktop's drawer is rimmed.
+    let edge = if phone { Edging::Shadow } else { Edging::Rim };
+    let drawer = Surface::new(Tier::Overlay)
+        .edge(edge)
+        .ground(Ground::glass(Glass::Overlay, r.layer.raised, phone))
+        .dress(drawer, t);
     let drawer = super::phone::swipeable(desk, drawer, Away::Inbox, t);
     let place = |row: El| row.w_full().h_full().child(el().grow(1.0)).child(drawer);
     // A phone's sheet rises whole over a scrim that fades in under it.

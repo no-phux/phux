@@ -14,6 +14,7 @@ mod chrome;
 mod close;
 mod field;
 mod sheet;
+mod surface;
 mod words;
 
 pub(crate) use button::{Button, Size, button, grown};
@@ -21,6 +22,7 @@ pub(crate) use chrome::{Rule, footer_hints};
 pub(crate) use close::{CloseAt, close_button};
 pub(crate) use field::{Field, centred_line};
 pub(crate) use sheet::Sheet;
+pub(crate) use surface::{Edging, Ground, Surface};
 pub(crate) use words::{Level, empty_state, error_line, form_type, heading};
 
 /// The one scrim every modal sits on (`layer.scrim`): `base` over the

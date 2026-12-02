@@ -425,24 +425,6 @@ impl Tokens {
             .fold(e, |e, s| e.box_shadow(*s))
     }
 
-    /// An elevated panel with an inside rim rather than an outside shadow
-    /// ring. The rim also works for clipped panels and in forced colours.
-    pub(crate) fn elevate_framed(&self, e: El, tier: Tier) -> El {
-        self.elevate_panel(
-            e.border(self.space.hairline, self.roles.border.base.paint()),
-            tier,
-        )
-    }
-
-    /// Full-bleed content reaches the panel's inside edge. An outside
-    /// outline stays visible without putting an element over the controls.
-    pub(crate) fn elevate_outlined(&self, e: El, tier: Tier) -> El {
-        self.elevate_panel(
-            e.outline(self.space.hairline, 0.0, self.roles.border.base.paint()),
-            tier,
-        )
-    }
-
     /// A slight tonal change down the opaque navigator, mixed from the
     /// current theme. Contrast modes keep the full-strength solid surface.
     pub(crate) fn sidebar_material(&self, e: El, glass: f32) -> El {
@@ -458,7 +440,9 @@ impl Tokens {
         e.gradient(top, foot)
     }
 
-    fn elevate_panel(&self, e: El, tier: Tier) -> El {
+    /// `e` lifted to `tier` without the tier's shadow ring, for a panel
+    /// that draws its own edge (`Surface`'s rim or outline).
+    pub(crate) fn elevate_panel(&self, e: El, tier: Tier) -> El {
         self.tiers
             .of(tier)
             .iter()

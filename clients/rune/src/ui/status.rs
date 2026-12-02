@@ -1,6 +1,7 @@
 //! The window's words about itself: the status line, the bar an action
 //! waits in, and what stands in for a terminal that isn't there.
 
+use crate::ui::controls::Surface;
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::STATUS;
 use phux_design::State;
@@ -473,7 +474,7 @@ pub fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
             .px(s.s3)
             .items_center()
             .transition(rune::Transition::opacity())
-            .child(t.elevate_framed(surface, Tier::Raised)),
+            .child(Surface::new(Tier::Raised).dress(surface, t)),
     )
 }
 

@@ -5,6 +5,7 @@
 mod phux;
 
 use super::tokens::layout::UPDATES as GEOMETRY;
+use crate::ui::controls::{Ground, Surface};
 use crate::ui::tokens::Voice;
 use rune::{El, TextStyle, Transition, col, row, text};
 use rune_kit::{ButtonVariant, Progress};
@@ -110,9 +111,6 @@ pub fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
         .w(GEOMETRY.card_w)
         .padding(s.card_inset)
         .gap(s.s2)
-        .radius(t.radius.md)
-        .fill(t.roles.layer.raised.paint())
-        .border(s.hairline, t.roles.border.base.paint())
         .transition(Transition::opacity())
         .child(
             row()
@@ -148,7 +146,12 @@ pub fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
             .w_full()
             .pr(s.card_inset)
             .justify_end()
-            .child(t.elevate(body, Tier::Raised)),
+            .child(
+                Surface::new(Tier::Raised)
+                    .radius(t.radius.md)
+                    .ground(Ground::Fill(t.roles.layer.raised.paint()))
+                    .dress(body, t),
+            ),
     )
 }
 

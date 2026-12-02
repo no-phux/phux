@@ -4,9 +4,10 @@
 //! icon buttons and key hints.
 
 pub(super) use super::tokens::layout::OVERLAY as EXTENTS;
+use crate::ui::controls::{Edging, Ground, Surface};
 use crate::ui::{CloseAt, close_button};
 use phux_client_runtime::publication::GridFrame;
-use phux_design::{Rgba8, State};
+use phux_design::State;
 use phux_protocol::ids::ResourceId;
 use rune::{Edge, El, TextStyle, Transition, col, el, row, text, text_input};
 use rune_kit::toast_stack::{ToastEntry, VISIBLE};
@@ -25,18 +26,6 @@ use crate::host_color::{dot, named};
 mod phone_toast;
 
 pub(super) use super::tokens::GlassSurface as Glass;
-
-/// `panel` on `layer`, or glass over the terminal when the look puts glass
-/// on this surface and the window lets it draw: the layer as a tint at the
-/// `Settings.glass` alpha, never thinner than the verified floor.
-/// Opaque under increased contrast, reduce transparency and forced
-/// colours, and on a phone, whose one blur is its dock.
-pub(super) fn glass(panel: El, t: &Tokens, layer: Rgba8, surface: Glass, phone: bool) -> El {
-    if phone {
-        return panel.fill(layer.paint());
-    }
-    t.glass_panel(panel, surface, layer, layer)
-}
 
 /// Exits fade; entries scale up from `enter_scale` on the pop spring.
 pub(super) fn pop(t: &Tokens) -> Transition {
@@ -202,16 +191,17 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         .py(s.s1)
         .gap(s.s2)
         .items_center()
-        .radius(t.radius.md)
         .continuous_corners()
-        .fill(ground)
         .transition(Transition::asymmetric(
             Transition::move_edge(Edge::Bottom).springs(t.motion.pop),
             Transition::opacity(),
         ))
         .children(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground)))
         .child(notice_words(notice, t));
-    let toast = t.elevate_framed(toast, Tier::Floating);
+    let toast = Surface::new(Tier::Floating)
+        .radius(t.radius.md)
+        .ground(Ground::Fill(ground))
+        .dress(toast, t);
     let toast = match notice.action {
         Some((label, _)) => toast.child(
             Button::new(label)
@@ -320,10 +310,13 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
             d.find_key(event, tx)
         })
         .px(s.s1)
-        .radius(t.radius.md)
         .transition(pop(t));
-    let bar = glass(bar, t, r.layer.overlay, Glass::Floating, false);
-    Some(t.elevate_framed(bar, Tier::Floating))
+    Some(
+        Surface::new(Tier::Floating)
+            .radius(t.radius.md)
+            .ground(Ground::Glass(Glass::Floating, r.layer.overlay))
+            .dress(bar, t),
+    )
 }
 
 fn find_tools(case: El, has_query: bool, t: &Tokens) -> El {
@@ -451,11 +444,14 @@ pub fn history(
         .key(format!("live-{id}"))
         .pin(None, None, Some(pad + s.s2), Some(pad + s.s2))
         .transition(pop(t));
+    // Unread, the pill is the accent's own button; read, it rests on the
+    // overlay like any floating surface.
     let pill = if unread == 0 {
-        t.elevate_framed(pill.fill(t.roles.layer.overlay.paint()), Tier::Floating)
+        Surface::new(Tier::Floating).ground(Ground::Fill(t.roles.layer.overlay.paint()))
     } else {
-        t.elevate(pill, Tier::Floating)
-    };
+        Surface::new(Tier::Floating).edge(Edging::Shadow)
+    }
+    .dress(pill, t);
     let pill = pill.min_h(t.touch_min()).min_w(t.touch_min());
     vec![rail, pill]
 }

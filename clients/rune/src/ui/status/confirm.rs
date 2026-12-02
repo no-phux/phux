@@ -1,5 +1,6 @@
 //! The bar a held action waits in, and the question it asks.
 
+use crate::ui::controls::{Ground, Surface};
 use phux_protocol::ids::ResourceId;
 use rune_kit::{Button, ButtonVariant};
 
@@ -244,13 +245,15 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
         .py(s.s2)
         .gap(s.s2)
         .items_center()
-        .radius(t.radius.lg)
         .continuous_corners()
-        .fill(t.roles.layer.raised.paint())
-        .border(s.hairline, t.roles.border.base.paint())
         .transition(rune::Transition::opacity())
         .child(message)
         .child(touchable(cancel, t))
         .child(touchable(ok, t));
-    Some(t.elevate(surface, Tier::Floating))
+    Some(
+        Surface::new(Tier::Floating)
+            .radius(t.radius.lg)
+            .ground(Ground::Fill(t.roles.layer.raised.paint()))
+            .dress(surface, t),
+    )
 }
