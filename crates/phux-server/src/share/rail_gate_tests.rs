@@ -321,26 +321,31 @@ fn an_excluded_directory_hides_its_descendants() {
         let listed = fix.run(ShareRequest::Ls {
             prefix: path.to_owned(),
         });
-        assert!(closed(&listed), "{path} ls {listed:?}");
+        assert!(
+            matches!(
+                listed,
+                ShareAnswer::Error {
+                    code: ShareCode::Forbidden,
+                    ..
+                }
+            ),
+            "{path} ls {listed:?}"
+        );
         let read = fix.run(ShareRequest::Read {
             path: path.to_owned(),
             offset: 0,
             max: 64,
         });
-        assert!(closed(&read), "{path} read {read:?}");
-    }
-}
-
-/// Forbidden, or an answer whose recorded revision is 0.
-fn closed(answer: &ShareAnswer) -> bool {
-    match answer {
-        ShareAnswer::Error {
-            code: ShareCode::Forbidden,
-            ..
-        }
-        | ShareAnswer::Read { rev: 0, .. } => true,
-        ShareAnswer::Ls { entries, .. } => entries.iter().all(|entry| entry.rev == 0),
-        _ => false,
+        assert!(
+            matches!(
+                read,
+                ShareAnswer::Error {
+                    code: ShareCode::Forbidden,
+                    ..
+                }
+            ),
+            "{path} read {read:?}"
+        );
     }
 }
 
