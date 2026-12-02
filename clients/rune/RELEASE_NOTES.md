@@ -1,5 +1,6 @@
-**Phux Rune 0.1.78**: 7 changes since 0.1.77.
+**Phux Rune 0.1.78**: 8 changes since 0.1.77.
 
+- Compact sidebar rows with recognisable app tiles
 - Keep a folded section's chevron under the pointer, and offer rex's new terminal
 - Normalize regional archives before qualification (#3204)
 - Wait for an address before offering machine setup (#3203)

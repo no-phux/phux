@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-02",
+    "title": "Compact sidebar rows with recognisable app tiles",
+    "body": "In Rune 0.1.78: terminal and resource rows share one line, with app tiles and quiet session headings."
+  },
+  {
+    "date": "2026-12-02",
     "title": "Keep a folded section's chevron under the pointer, and offer rex's new terminal",
     "body": "In Rune 0.1.78."
   },
