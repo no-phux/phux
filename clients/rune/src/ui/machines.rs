@@ -9,7 +9,9 @@ use rune::{Color, El, col, el, row, text, text_input};
 use rune_kit::ButtonVariant;
 
 use super::tokens::{Paint, SheetWidth, Tokens};
-use super::{Field, Level, ListRow, Rhythm, Sheet, Size, button, grown, heading, pressable};
+use super::{
+    Button, Field, Level, ListRow, Rhythm, Sheet, Size, button, grown, heading, pressable,
+};
 use crate::desk::Desk;
 use crate::desk::machines::ssh::Offered;
 use crate::desk::phone::dismiss::Bottom;
@@ -373,6 +375,28 @@ fn ssh_host(alias: &str, desk: &Desk, t: &Tokens) -> El {
     .build(t)
 }
 
+fn setup_action(desk: &Desk, t: &Tokens) -> El {
+    let ready = desk.can_setup_machine();
+    let action = Button::new(
+        "machine-add",
+        "Set up",
+        ButtonVariant::Submit,
+        Size::LARGE.touch(desk.phone.is_some()),
+    )
+    .disabled(!ready)
+    .build(t);
+    if ready {
+        action.on_press(|d: &mut Desk| d.add_typed_machine())
+    } else {
+        // A tap still belongs to the painted control, not the field's blur
+        // or the terminal behind the sheet. Disabled El handlers must be absent.
+        action
+            .hit()
+            .keeps_text_selection()
+            .cursor(rune::Cursor::Default)
+    }
+}
+
 /// The address field, and the step's one primary action.
 fn field(desk: &Desk, t: &Tokens) -> El {
     let r = &t.roles;
@@ -397,16 +421,7 @@ fn field(desk: &Desk, t: &Tokens) -> El {
         .gap(t.space.s2)
         .items_center()
         .child(field.shell(t).grow(1.0).child(field.fit(input, font, t)))
-        .child(
-            button(
-                "machine-add",
-                "Set up",
-                ButtonVariant::Submit,
-                Size::LARGE.touch(phone),
-                t,
-            )
-            .on_press(|d: &mut Desk| d.add_typed_machine()),
-        )
+        .child(setup_action(desk, t))
 }
 
 /// One line of progress or outcome under the field, in its tone.

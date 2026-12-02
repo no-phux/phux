@@ -78,7 +78,9 @@ session (or `--session NAME`). It never creates a session on its own.
   machines pause while the window is offscreen and resume when it returns;
   connections and completed responses still drain. **Add a machine** takes `me@host`, a
   machine from your tailnet or a host from `~/.ssh/config`, and runs
-  `phux host add --install` over the ssh access you already have.
+   `phux host add --install` over the ssh access you already have.
+   **Set up** waits for an address or SSH alias, and stays unavailable while
+   another setup is running; the address field remains editable.
   Onboarding offers the same hosts to tick and sets them up one by one. A window shows one machine at a time. On a new
   computer the local server is empty, so sessions living elsewhere appear
   only once that machine is added. Opening a `phux://connect?...` or

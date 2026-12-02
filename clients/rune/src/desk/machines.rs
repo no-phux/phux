@@ -344,13 +344,19 @@ impl Desk {
         self.machines.field.focused = false;
     }
 
+    /// The typed field can start setup; aliases need no guessed syntax check.
+    pub(crate) fn can_setup_machine(&self) -> bool {
+        self.machines.adding.is_none() && !self.machines.field.text.trim().is_empty()
+    }
+
     /// `me@host` from the field, set up over the ssh trust you already have.
     pub fn add_typed_machine(&mut self) {
-        let target = self.machines.field.text.trim().to_owned();
-        if target.is_empty() {
-            self.machines.error = Some("Enter an ssh destination such as me@mini.".to_owned());
+        // The button, drawn keys and target-bound UIKit Return share admission.
+        // A held action must not overwrite a previous outcome or error.
+        if !self.can_setup_machine() {
             return;
         }
+        let target = self.machines.field.text.trim().to_owned();
         // The tailnet authenticates its peers' addresses, so typing one's
         // full name is the same as pressing its row.
         let peer = machines::peer_for(&self.machines.peers, &target);

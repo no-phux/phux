@@ -75,24 +75,53 @@ fn rename_accepts_drawn_text_submit_and_cancel_without_terminal_input() {
 }
 
 #[test]
-fn machine_setup_accepts_drawn_text_and_reports_submission_errors() {
+fn machine_setup_drawn_return_waits_for_an_address_and_no_pending_setup() {
     for size in [(393.0, 852.0), (320.0, 568.0)] {
         let (client, mut rt) = phone(size);
         rt.state.machines.phux = None; // Never spawn an installed CLI in a unit test.
         rt.state.toggle_machines();
         rt.frame(0.0);
         visible_editor(&rt, "machine-field");
+        let layout = rt.state.connection.layout.clone();
+        let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
         tap(&mut rt, "phone-cap-return", 0.1);
-        assert!(
-            rt.state
-                .machines
-                .error
-                .as_deref()
-                .unwrap()
-                .contains("ssh destination")
+        assert!(rt.state.machines.error.is_none());
+        assert!(rt.state.machines.field.text.is_empty());
+        assert!(crate::ui::element(&rt, "machine-field").focused);
+        no_terminal_input(&client);
+        rt.update(|d, _| {
+            d.machines.field.replace_text(" \t\u{2003} ");
+            d.machines.error = Some("Keep the previous refusal.".into());
+        });
+        settle_ticks(&mut rt);
+        tap(&mut rt, "phone-cap-return", 0.2);
+        assert_eq!(rt.state.machines.field.text, " \t\u{2003} ");
+        assert_eq!(
+            rt.state.machines.error.as_deref(),
+            Some("Keep the previous refusal.")
         );
+        rt.update(|d, _| {
+            d.machines.field.replace_text("");
+            d.machines.error = None;
+        });
+        settle_ticks(&mut rt);
         tap(&mut rt, "phone-cap-120", 0.3);
         assert_eq!(rt.state.machines.field.text, "x");
+        rt.update(|d, _| d.machines.adding = Some("Setting up another machine…".into()));
+        settle_ticks(&mut rt);
+        tap(&mut rt, "phone-cap-return", 0.4);
+        assert!(rt.state.machines.error.is_none());
+        assert_eq!(
+            rt.state.machines.adding.as_deref(),
+            Some("Setting up another machine…")
+        );
+        assert_eq!(rt.state.machines.field.text, "x");
+        assert!(crate::ui::element(&rt, "machine-field").focused);
+        assert_eq!(rt.state.connection.layout, layout);
+        assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
+        no_terminal_input(&client);
+        rt.update(|d, _| d.machines.adding = None);
+        settle_ticks(&mut rt);
         tap(&mut rt, "phone-cap-return", 0.5);
         assert!(
             rt.state
