@@ -3,9 +3,7 @@
 
 use bytes::BytesMut;
 use phux_protocol::caps::ServerFeatureExt;
-use phux_protocol::wire::frame::{
-    Command, CommandResult, FrameKind, MoveResult, Scope, SpawnResult,
-};
+use phux_protocol::wire::frame::{Command, CommandResult, FrameKind, Scope, SpawnResult};
 
 use super::reply::refusal_for;
 use super::{Answer, Refusal, Reply, Session, SessionError};
@@ -219,30 +217,6 @@ impl Session {
             FrameKind::ResourceSpawned { request_id, result } => {
                 Some((*request_id, result.clone()))
             }
-            _ => None,
-        })
-        .await
-    }
-
-    /// Send one `MOVE_RESOURCE` and wait for its `RESOURCE_MOVED`, keeping
-    /// interleaved frames. The correlation id is read from
-    /// `frame`.
-    ///
-    /// # Errors
-    ///
-    /// [`SessionError::Protocol`] when `frame` is not a `MOVE_RESOURCE`;
-    /// otherwise transport and decode failures.
-    pub async fn request_move(
-        &mut self,
-        frame: &FrameKind,
-    ) -> Result<Reply<Answer<MoveResult>>, SessionError> {
-        let FrameKind::MoveResource { request_id, .. } = frame else {
-            return Err(SessionError::Protocol(format!(
-                "request_move needs a MOVE_RESOURCE frame, got {frame:?}",
-            )));
-        };
-        self.round_trip(*request_id, frame, |frame| match frame {
-            FrameKind::ResourceMoved { request_id, result } => Some((*request_id, result.clone())),
             _ => None,
         })
         .await

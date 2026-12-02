@@ -179,7 +179,7 @@ impl RemoteClient {
     /// the server does not advertise `ORGANIZATION`.
     pub fn refresh_organization(&self) -> Option<u32> {
         self.runtime_client()
-            .and_then(|client| client.refresh_organization())
+            .and_then(|client| client.with_control(ControlPlane::refresh_organization))
     }
 
     /// Read a session's arrangement into the replica, so `topology()`
@@ -197,7 +197,9 @@ impl RemoteClient {
             .organization()
             .session(&key)
             .and_then(|session| session.arrangement);
-        Ok(arrangement.and_then(|arrangement| client.fetch_arrangement(arrangement)))
+        Ok(arrangement.and_then(|arrangement| {
+            client.with_control(|control| control.fetch_arrangement(arrangement))
+        }))
     }
 
     /// The owner-local Intake: the designated Intake session and every session
@@ -243,10 +245,9 @@ impl RemoteClient {
         cwd: Option<String>,
     ) -> Result<String, WireError> {
         session_name(&name)?;
-        match self
-            .connected()?
-            .create_session(name, lifetime.into(), create_launch(lifetime, cwd))
-        {
+        match self.connected()?.with_control(|control| {
+            control.create_session(name, lifetime.into(), create_launch(lifetime, cwd))
+        }) {
             phux_client_runtime::control::WorkflowSubmission::Journaled { operation, .. } => {
                 Ok(operation_text(&operation))
             }
@@ -274,7 +275,9 @@ impl RemoteClient {
             };
         };
         client
-            .ensure_session(name, lifetime.into(), create_launch(lifetime, cwd))
+            .with_control(|control| {
+                control.ensure_session(name, lifetime.into(), create_launch(lifetime, cwd))
+            })
             .into()
     }
 
@@ -289,7 +292,10 @@ impl RemoteClient {
     ) -> Result<String, WireError> {
         session_name(&name)?;
         let key = session_key(&session_key_text)?;
-        submitted(self.connected()?.rename_session(key, &name))
+        submitted(
+            self.connected()?
+                .with_control(|control| control.rename_session(key, &name)),
+        )
     }
 
     /// Link a session into a named project, or clear its link with `None`.
@@ -359,7 +365,7 @@ impl RemoteClient {
         let to = session_key(&to)?;
         Ok(self
             .connected()?
-            .move_resources(&keys, to)
+            .with_control(|control| control.move_resources(&keys, to))
             .map_err(submit_error)?
             .iter()
             .map(operation_text)
@@ -395,7 +401,10 @@ impl RemoteClient {
     /// See the module docs.
     pub fn relaunch_resource(&self, key: String) -> Result<String, WireError> {
         let key = resource_key(&key)?;
-        submitted(self.connected()?.relaunch_resource(key))
+        submitted(
+            self.connected()?
+                .with_control(|control| control.relaunch_resource(key)),
+        )
     }
 
     /// Undo a committed organization edit by its operation id. Only the
@@ -427,7 +436,10 @@ impl RemoteClient {
     /// not advertise `SESSION_KILL`.
     pub fn kill_session(&self, session_key_text: String) -> Result<u64, WireError> {
         let key = session_key(&session_key_text)?;
-        let operation = self.connected()?.kill_session(key).map_err(submit_error)?;
+        let operation = self
+            .connected()?
+            .with_control(|control| control.kill_session(key))
+            .map_err(submit_error)?;
         let workflow = 1 + self
             .last_kill
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);

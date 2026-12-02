@@ -140,11 +140,10 @@ impl ControlPlane {
         match effect {
             KernelEffect::Send(send) => self.process_send(send),
             KernelEffect::Damage(damage) => {
-                if damage.kind != phux_client_core::session::KernelDamageKind::Removed {
-                    self.stream_recoveries.remove(&damage.terminal_id);
-                    if !self.damaged.contains(&damage.terminal_id) {
-                        self.damaged.push(damage.terminal_id);
-                    }
+                if damage.kind != phux_client_core::session::KernelDamageKind::Removed
+                    && !self.damaged.contains(&damage.terminal_id)
+                {
+                    self.damaged.push(damage.terminal_id);
                 }
             }
             KernelEffect::Status(status) => self.process_status(status),

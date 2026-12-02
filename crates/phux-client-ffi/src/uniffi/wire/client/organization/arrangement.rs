@@ -425,12 +425,12 @@ impl RemoteClient {
             return Err(reason("stale_arrangement"));
         }
         // An older server would keep its own tabs and lose this one.
-        if edit.is_slot_edit() && !client.slot_tabs_supported() {
+        if edit.is_slot_edit() && !client.with_control(|control| control.slot_tabs_supported()) {
             return Err(reason("slot_tabs_unsupported"));
         }
         apply_edit(&mut document, &edit)?;
         client
-            .replace_arrangement(key, &document)
+            .with_control(|control| control.replace_arrangement(key, &document))
             .map(|operation| operation_text(&operation))
             .map_err(submit_error)
     }
@@ -438,7 +438,7 @@ impl RemoteClient {
     /// Whether the server keeps slot tabs, so the slot edits are offered.
     pub fn slot_tabs_supported(&self) -> bool {
         self.runtime_client()
-            .is_some_and(|client| client.slot_tabs_supported())
+            .is_some_and(|client| client.with_control(|control| control.slot_tabs_supported()))
     }
 
     /// Subscribe to a pane without voting on its size, so it can be shown

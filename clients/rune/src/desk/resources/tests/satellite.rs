@@ -143,7 +143,9 @@ fn a_satellite_surface_on_a_hub_is_listed_shown_and_streamed() {
     );
     let producer = ResourceId::satellite("box", 69);
     let surface = ResourceId::satellite("box", 70);
-    let request = client.refresh_topology().unwrap();
+    let request = client
+        .with_control(phux_client_runtime::control::ControlPlane::refresh_topology)
+        .unwrap();
     outbound(&client);
     let snapshot = hub_snapshot(&producer, &surface);
     crate::wire_fixture::answer(&client, request, CommandValue::State(snapshot));

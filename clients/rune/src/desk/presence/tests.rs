@@ -1,5 +1,6 @@
 use phux_client_runtime::control::{Event, PaneDescriptor};
 use phux_protocol::ids::ResourceId;
+use phux_protocol::wire::frame::FrameKind;
 
 use super::*;
 use crate::mobile::Platform;

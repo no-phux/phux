@@ -61,7 +61,6 @@ async fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
 /// [`DEADLINE`] is idle time since the status last moved. The attach wait
 /// must not replace a listener the caller already installed.
 async fn wait_for_status(client: &Client, status: Status) {
-    let what = format!("status {status:?}");
     let mut idle = Instant::now();
     let mut seen = client.status();
     loop {
@@ -73,7 +72,7 @@ async fn wait_for_status(client: &Client, status: Status) {
             seen = now;
             idle = Instant::now();
         }
-        assert!(idle.elapsed() < DEADLINE, "timed out waiting for {what}");
+        assert!(idle.elapsed() < DEADLINE, "timed out awaiting {status:?}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -99,46 +98,6 @@ async fn wait_for_event<T>(
         assert!(idle.elapsed() < DEADLINE, "timed out waiting for {what}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-}
-
-async fn spawn_cat(client: &Client) -> ResourceId {
-    let request_id = client.spawn_terminal(SpawnRequest {
-        command: Some(vec!["/bin/cat".to_owned()]),
-        ..SpawnRequest::default()
-    });
-    let terminal = wait_for_event(client, "RESOURCE_SPAWNED", |event| match event {
-        Event::TerminalSpawned {
-            request_id: id,
-            terminal_id: Some(terminal_id),
-            ..
-        } if *id == request_id => Some(terminal_id.clone()),
-        Event::TerminalSpawned {
-            request_id: id,
-            error: Some(error),
-            ..
-        } if *id == request_id => panic!("spawn failed: {error}"),
-        _ => None,
-    })
-    .await;
-    // `input_ready` round-trips to the engine owner. On this task that blocks
-    // the server sharing `run_local`, so poll it on the blocking pool.
-    let start = Instant::now();
-    loop {
-        let client = client.clone();
-        let terminal_id = terminal.clone();
-        let ready = tokio::task::spawn_blocking(move || client.input_ready(&terminal_id))
-            .await
-            .expect("sample input readiness");
-        if ready {
-            break;
-        }
-        assert!(
-            start.elapsed() < DEADLINE,
-            "timed out waiting for the spawned terminal to accept input"
-        );
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    terminal
 }
 
 /// The published frame contains `needle`, and whether its generation moved.
@@ -411,7 +370,7 @@ fn reconnects_through_the_ladder_after_a_server_restart() {
 
         let (shutdown, server) = spawn_durable_server(&socket, tmp.path());
         wait_for_status(&client, Status::Attached).await;
-        assert!(client.attached_once());
+        assert!(client.with_control(|c| c.attached_once()));
         // The handle outlived the socket, so the epoch is what a consumer
         // fences the retired connection's state on; it cannot use the
         // client's own identity, which never changed.

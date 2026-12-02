@@ -186,7 +186,8 @@ fn a_capture_finishing_after_disconnect_never_queues_private_bytes() {
     let _ = client.take_outbound();
     assert!(desk.finish_screenshot());
     assert!(client.take_outbound().is_empty());
-    let receipts = client.take_file_upload_receipts();
+    let receipts =
+        client.with_control(phux_client_runtime::control::ControlPlane::take_file_upload_receipts);
     assert_eq!(receipts.len(), 1);
     assert_eq!(
         receipts[0].outcome,

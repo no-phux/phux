@@ -401,7 +401,9 @@ fn malformed_latest_png_queued_behind_a_valid_decode_replaces_last_good_pixels_w
 }
 
 fn replace_record(client: &Client, record: ResourceRecord) {
-    let request_id = client.refresh_organization().unwrap();
+    let request_id = client
+        .with_control(ControlPlane::refresh_organization)
+        .unwrap();
     let page = OrganizationPage::new(AuthorityId::new([1; 16]).unwrap(), Revision::new(2), 0)
         .with_sessions(vec![
             SessionRecord::new(session(), "work", Revision::new(1))

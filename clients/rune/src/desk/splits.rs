@@ -386,7 +386,7 @@ impl Desk {
             .as_ref()
             .and_then(|t| t.session_keyed(&session)?.arrangement);
         if let Some(arrangement) = session {
-            let _ = client.fetch_arrangement(arrangement);
+            let _ = client.with_control(|control| control.fetch_arrangement(arrangement));
         }
     }
 

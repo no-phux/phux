@@ -94,13 +94,8 @@ impl ControlPlane {
         {
             return false;
         }
-        let decide_id = self.next_request_id();
-        self.queue_frame(&FrameKind::SetMetadata {
-            request_id: decide_id,
-            scope: Scope::Global,
-            key: id.decide_key(),
-            value: decision.value().to_vec(),
-        });
+        let decide_id =
+            self.set_metadata(Scope::Global, id.decide_key(), decision.value().to_vec());
         let confirm_id = self.next_request_id();
         self.queue_frame(&FrameKind::GetMetadata {
             request_id: confirm_id,

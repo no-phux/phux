@@ -88,7 +88,9 @@ fn seed(client: &Client, records: &[ResourceRecord]) -> Option<u32> {
 }
 
 fn install_arrangement(client: &Client, records: &[ResourceRecord], doc: &ArrangementDoc) {
-    let request = client.fetch_arrangement(arrangement()).unwrap();
+    let request = client
+        .with_control(|control| control.fetch_arrangement(arrangement()))
+        .unwrap();
     let map = HandleMap::from_pairs(records.iter().map(|r| (r.key, r.live.clone())));
     let document = to_protocol(doc, &map, &EntryBinding::default()).unwrap();
     let value = ArrangementValue::new(

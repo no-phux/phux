@@ -11,7 +11,7 @@ use phux_client_runtime::Client;
 use phux_client_runtime::control::SessionDescriptor;
 use phux_client_runtime::session_order::{self, SESSION_ORDER_KEY};
 use phux_protocol::ids::{OperationId, ResourceId, SessionKey};
-use phux_protocol::wire::frame::{FrameKind, Scope};
+use phux_protocol::wire::frame::Scope;
 use rune::{Drag, Phase};
 
 use super::Desk;
@@ -224,7 +224,9 @@ impl Desk {
     fn slot_drop(&self, id: u32, session: SessionKey, point: [f32; 2]) -> Option<u32> {
         let client = self.connection.client.as_ref()?;
         let shown = self.selected_entry(client)?;
-        if shown.key != Some(session) || !client.slot_tabs_supported() {
+        if shown.key != Some(session)
+            || !client.with_control(|control| control.slot_tabs_supported())
+        {
             return None;
         }
         let under = |pane: &ResourceId| {
@@ -300,12 +302,8 @@ impl Desk {
         let Some(keys) = moved(keys, from, to) else {
             return;
         };
-        client.queue_frame(&FrameKind::SetMetadata {
-            request_id: client.next_request_id(),
-            scope: Scope::Global,
-            key: SESSION_ORDER_KEY.to_owned(),
-            value: session_order::encode(&keys),
-        });
+        let (key, value) = (SESSION_ORDER_KEY.to_owned(), session_order::encode(&keys));
+        client.with_control(|control| control.set_metadata(Scope::Global, key, value));
     }
 
     /// The one drain of this window's watched Global keys: the session
@@ -317,12 +315,18 @@ impl Desk {
                 false
             } else {
                 // Remembered by the runtime, and asked again on every attach.
-                let _ = client.watch_global_metadata(SESSION_ORDER_KEY.to_owned());
-                let _ = client.watch_global_metadata(phux_config::KeepAwake::STATUS_KEY.to_owned());
+                let _ = client.with_control(|control| {
+                    control.watch_global_metadata(SESSION_ORDER_KEY.to_owned())
+                });
+                let _ = client.with_control(|control| {
+                    control.watch_global_metadata(phux_config::KeepAwake::STATUS_KEY.to_owned())
+                });
                 self.connection.reorder.watching = Arc::downgrade(client);
                 !std::mem::take(&mut self.connection.reorder.order).is_empty()
             };
-        for value in client.take_global_metadata() {
+        for value in
+            client.with_control(phux_client_runtime::control::ControlPlane::take_global_metadata)
+        {
             if value.key == SESSION_ORDER_KEY {
                 self.connection.reorder.order = session_order::decode(value.value.as_deref());
                 changed = true;

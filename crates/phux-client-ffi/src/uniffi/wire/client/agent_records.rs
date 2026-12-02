@@ -304,7 +304,9 @@ fn lines(jsonl: &str) -> Vec<serde_json::Value> {
 
 fn refresh(remote: &RemoteClient, snapshot: SessionSnapshot) -> Vec<FrameKind> {
     let client = remote.runtime_client().expect("connected");
-    let request_id = client.refresh_topology().expect("topology read");
+    let request_id = client
+        .with_control(ControlPlane::refresh_topology)
+        .expect("topology read");
     let _ = client.take_outbound();
     client
         .feed(FrameKind::CommandResult {

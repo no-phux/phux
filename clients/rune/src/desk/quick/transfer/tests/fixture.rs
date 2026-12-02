@@ -135,7 +135,9 @@ pub(super) fn install_arrangement(client: &Client, n: u8) {
         wire::{EntryBinding, HandleMap, to_protocol},
     };
     use phux_protocol::wire::frame::{ArrangementOwner, ArrangementValue};
-    let request_id = client.fetch_arrangement(arrangement(n)).unwrap();
+    let request_id = client
+        .with_control(|control| control.fetch_arrangement(arrangement(n)))
+        .unwrap();
     let document = to_protocol(
         &ArrangementDoc::default(),
         &HandleMap::new(),

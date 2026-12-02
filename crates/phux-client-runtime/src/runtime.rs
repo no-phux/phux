@@ -13,15 +13,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use phux_protocol::ResourceId;
-use phux_protocol::input::focus::FocusEvent;
 use phux_protocol::wire::frame::{AttachTarget, FrameKind};
 use tokio::sync::{Notify, watch};
 
 pub use crate::connection::{ConnectOptions, Target, Transport};
 use crate::connection::{Shared, Signals, lock, run_session};
 use crate::control::{
-    ControlOptions, ControlPlane, Event, Observation, ServerInfo, SpawnRequest, Status,
-    StreamRecovery, Topology,
+    ControlOptions, ControlPlane, Event, Observation, ServerInfo, Status, Topology,
 };
 #[cfg(feature = "engine")]
 use crate::publication::{GridFrame, Publication, TerminalPublication};
@@ -124,22 +122,28 @@ impl Client {
         lock(&self.inner.control).connection_epoch()
     }
 
-    /// Whether any connection ever attached.
-    #[must_use]
-    pub fn attached_once(&self) -> bool {
-        lock(&self.inner.control).attached_once()
-    }
-
     /// The session currently selected by the consumer.
     #[must_use]
     pub fn selected_session(&self) -> Option<u32> {
         lock(&self.inner.control).selected_session()
     }
 
-    /// Which half of the runtime drives this client's socket.
+    /// A copy of the organization replica.
     #[must_use]
-    pub fn lane(&self) -> Lane {
-        self.inner.lane
+    pub fn organization(&self) -> crate::control::OrganizationReplica {
+        self.inner.with(|control| control.organization().clone())
+    }
+
+    /// The pending approvals, oldest first.
+    #[must_use]
+    pub fn approvals(&self) -> Vec<crate::approvals::Approval> {
+        lock(&self.inner.control).approvals()
+    }
+
+    /// Whether the negotiated server holds actions for approval.
+    #[must_use]
+    pub fn approvals_supported(&self) -> bool {
+        lock(&self.inner.control).approvals_supported()
     }
 
     // ----- the embedder's frame pump ------------------------------------
@@ -183,23 +187,6 @@ impl Client {
     /// otherwise take another runtime lock.
     pub fn with_control<T>(&self, f: impl FnOnce(&mut ControlPlane) -> T) -> T {
         self.inner.with(f)
-    }
-
-    /// Borrow the control plane directly, for a binding whose call shape
-    /// does not fit a closure. Releasing the guard tells the driver about
-    /// any frames the borrow queued, exactly as [`Client::with_control`]
-    /// does.
-    ///
-    /// The lock is not reentrant: hold at most one guard per thread, and
-    /// do not call back into this `Client` while one is alive.
-    #[must_use]
-    pub fn control(&self) -> ControlGuard<'_> {
-        let mut guard = lock(&self.inner.control);
-        guard.observe_time(std::time::Instant::now());
-        ControlGuard {
-            guard,
-            inner: &self.inner,
-        }
     }
 
     /// Deliver a wake to the listener if one is not already outstanding.
@@ -287,53 +274,6 @@ impl Client {
         self.inner.wake();
     }
 
-    // ----- topology and terminals ------------------------------------
-
-    /// Re-read the session graph on the live socket; `None` before
-    /// `HELLO_OK`.
-    #[must_use]
-    pub fn refresh_topology(&self) -> Option<u32> {
-        self.inner.with(ControlPlane::refresh_topology)
-    }
-
-    /// Make one terminal's stream live again, reconnecting when only a
-    /// fresh snapshot can help.
-    #[must_use]
-    pub fn ensure_stream(&self, terminal_id: &ResourceId) -> StreamRecovery {
-        let recovery = self
-            .inner
-            .with(|control| control.ensure_stream(terminal_id));
-        if recovery == StreamRecovery::Reconnect {
-            self.resync();
-        }
-        recovery
-    }
-
-    /// Spawn a terminal; the reply is [`Event::TerminalSpawned`].
-    #[must_use]
-    pub fn spawn_terminal(&self, request: SpawnRequest) -> u32 {
-        self.inner.with(|control| control.spawn_terminal(request))
-    }
-
-    /// Install or clear the client-side terminal theme; see
-    /// [`crate::control::ControlPlane::set_terminal_theme`].
-    pub fn set_terminal_theme(&self, theme: Option<crate::engine::TerminalTheme>) {
-        self.inner.with(|control| control.set_terminal_theme(theme));
-    }
-
-    /// Follow the terminal's listening ports; see
-    /// [`crate::control::ControlPlane::follow_ports`].
-    pub fn follow_ports(&self, terminal_id: &ResourceId) {
-        self.inner.with(|control| control.follow_ports(terminal_id));
-    }
-
-    /// Stop following the terminal's listening ports; see
-    /// [`crate::control::ControlPlane::unfollow_ports`].
-    pub fn unfollow_ports(&self, terminal_id: &ResourceId) {
-        self.inner
-            .with(|control| control.unfollow_ports(terminal_id));
-    }
-
     /// The followed terminal's listening ports; see
     /// [`crate::control::ControlPlane::listening_ports`].
     #[must_use]
@@ -347,52 +287,8 @@ impl Client {
     }
 }
 
-/// A live borrow of the control plane, handed to a binding by
-/// [`Client::control`]. Dropping it notifies the driver about queued frames.
-pub struct ControlGuard<'a> {
-    guard: std::sync::MutexGuard<'a, ControlPlane>,
-    inner: &'a Inner,
-}
-
-impl std::ops::Deref for ControlGuard<'_> {
-    type Target = ControlPlane;
-
-    fn deref(&self) -> &Self::Target {
-        &self.guard
-    }
-}
-
-impl std::ops::DerefMut for ControlGuard<'_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.guard
-    }
-}
-
-impl std::fmt::Debug for ControlGuard<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ControlGuard").finish_non_exhaustive()
-    }
-}
-
-impl Drop for ControlGuard<'_> {
-    /// `Drop::drop` runs before the guard field it owns, so the notify
-    /// below happens with the control lock still held. That costs the
-    /// driver one momentary contention on a lock this thread is about to
-    /// release, and it buys a guard with no `Option` and no panic path.
-    /// `Notify::notify_one` only stores a permit or wakes a waker; it
-    /// never takes a runtime lock, so it cannot deadlock against us.
-    fn drop(&mut self) {
-        if self.guard.has_outbound() {
-            self.inner.outbound.notify_one();
-        }
-    }
-}
-
-mod approvals;
-mod commands;
 mod extensions;
 mod input;
-mod organization;
 #[cfg(feature = "engine")]
 mod projection;
 

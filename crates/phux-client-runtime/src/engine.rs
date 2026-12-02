@@ -209,16 +209,6 @@ impl EngineHandle {
         .flatten()
     }
 
-    /// Whether the exact session retains native ownership, without copying its view.
-    /// A retained view need not be connected or ready to accept commands.
-    #[must_use]
-    pub fn has_native_agent_view(&self, agent_session_id: &ResourceId) -> bool {
-        self.request(|reply| {
-            Command::Query(Query::HasNativeAgentView(agent_session_id.clone(), reply))
-        })
-        .unwrap_or(false)
-    }
-
     /// The kernel's current input eligibility for one terminal.
     #[must_use]
     pub fn input_eligibility(&self, terminal_id: &ResourceId) -> InputEligibility {

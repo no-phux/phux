@@ -19,32 +19,16 @@ pub const SKIPPED: &str = "skipped";
 /// The organization submissions a [`Sequencer`] makes.
 pub trait Submitter {
     /// Submit a typed command (here, `SESSION_CREATE`).
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
     fn submit(&self, command: Command) -> Result<OperationId, SubmitError>;
     /// Move `resources` into `to`; one operation per server batch.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
     fn move_resources(
         &self,
         resources: &[ResourceKey],
         to: SessionKey,
     ) -> Result<Vec<OperationId>, SubmitError>;
     /// Rename `session`.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
     fn rename_session(&self, session: SessionKey, name: &str) -> Result<OperationId, SubmitError>;
     /// Delete `session`, refused while it has members.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
     fn delete_session(&self, session: SessionKey) -> Result<OperationId, SubmitError>;
 }
 
@@ -58,11 +42,11 @@ impl Submitter for crate::runtime::Client {
         resources: &[ResourceKey],
         to: SessionKey,
     ) -> Result<Vec<OperationId>, SubmitError> {
-        Self::move_resources(self, resources, to)
+        self.with_control(|control| control.move_resources(resources, to))
     }
 
     fn rename_session(&self, session: SessionKey, name: &str) -> Result<OperationId, SubmitError> {
-        Self::rename_session(self, session, name)
+        self.with_control(|control| control.rename_session(session, name))
     }
 
     fn delete_session(&self, session: SessionKey) -> Result<OperationId, SubmitError> {

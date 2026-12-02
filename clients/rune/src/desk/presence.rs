@@ -3,7 +3,7 @@
 //! the widgets. Never what an agent asks: the phone may be locked.
 
 use phux_client_runtime::control::Status;
-use phux_protocol::wire::frame::{FrameKind, LIVE_GRANT_KEY_PREFIX, Scope};
+use phux_protocol::wire::frame::{LIVE_GRANT_KEY_PREFIX, Scope};
 use serde::Serialize;
 
 use super::Desk;
@@ -91,12 +91,9 @@ impl Desk {
         }
         live.written = Some(connection);
         let value = serde_json::json!({"gateway": live.gateway, "grant": live.grant, "host": host});
-        client.queue_frame(&FrameKind::SetMetadata {
-            request_id: client.next_request_id(),
-            scope: Scope::Global,
-            key: format!("{LIVE_GRANT_KEY_PREFIX}{}", live.device),
-            value: value.to_string().into_bytes(),
-        });
+        let key = format!("{LIVE_GRANT_KEY_PREFIX}{}", live.device);
+        let value = value.to_string().into_bytes();
+        client.with_control(|control| control.set_metadata(Scope::Global, key, value));
     }
 
     /// The presence when it may have moved since the host last took it.

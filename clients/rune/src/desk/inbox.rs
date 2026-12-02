@@ -315,7 +315,7 @@ impl Desk {
         let Some(id) = ApprovalId::parse(id) else {
             return;
         };
-        if !client.decide_approval(id, decision) {
+        if !client.with_control(|control| control.decide_approval(id, decision)) {
             self.say(NoticeKind::Error, "That decision is already on its way.");
         }
     }

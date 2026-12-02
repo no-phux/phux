@@ -171,7 +171,8 @@ impl Desk {
     /// Uploads finishing: paste each path where its image was pasted. True
     /// when any finished.
     pub(super) fn finish_uploads(&mut self, client: &Client) -> bool {
-        let receipts = client.take_file_upload_receipts();
+        let receipts = client
+            .with_control(phux_client_runtime::control::ControlPlane::take_file_upload_receipts);
         let finished = !receipts.is_empty();
         for receipt in receipts {
             let Some(at) = self

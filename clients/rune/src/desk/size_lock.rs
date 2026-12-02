@@ -4,7 +4,7 @@
 //! The server ends the lock with the attachment, so a held lock is claimed
 //! again on every `ATTACHED`.
 
-use phux_protocol::wire::frame::{FrameKind, Scope, VIEW_SIZE_LOCK_KEY};
+use phux_protocol::wire::frame::{Scope, VIEW_SIZE_LOCK_KEY};
 
 use super::{Desk, NoticeKind};
 use crate::palette::{Item, Target};
@@ -47,16 +47,9 @@ impl Desk {
     /// Write the lock for this window's attachment.
     pub(super) fn claim_size_lock(&self, locked: bool) {
         if let Some(client) = &self.connection.client {
-            client.queue_frame(&FrameKind::SetMetadata {
-                request_id: client.next_request_id(),
-                scope: Scope::Global,
-                key: VIEW_SIZE_LOCK_KEY.to_owned(),
-                value: if locked {
-                    b"true".to_vec()
-                } else {
-                    b"false".to_vec()
-                },
-            });
+            let key = VIEW_SIZE_LOCK_KEY.to_owned();
+            let value = if locked { "true" } else { "false" };
+            client.with_control(|control| control.set_metadata(Scope::Global, key, value.into()));
         }
     }
 }

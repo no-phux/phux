@@ -45,7 +45,9 @@ fn inventory(rt: &mut Runtime<Desk>) {
 
 fn set_inventory(rt: &mut Runtime<Desk>, snapshot: &SessionSnapshot) {
     let client = rt.state.connection.client.clone().unwrap();
-    let request_id = client.refresh_topology().unwrap();
+    let request_id = client
+        .with_control(phux_client_runtime::control::ControlPlane::refresh_topology)
+        .unwrap();
     client
         .feed(FrameKind::CommandResult {
             request_id,

@@ -41,8 +41,7 @@ pub mod session_order;
 pub mod target;
 
 pub use runtime::{
-    Client, ClientOptions, ConnectOptions, ControlGuard, Lane, Listener, PumpError, Runtime,
-    Target, Transport,
+    Client, ClientOptions, ConnectOptions, Lane, Listener, PumpError, Runtime, Target, Transport,
 };
 mod view;
 /// The TLS client identity a [`Target`] presents; re-exported so embedders

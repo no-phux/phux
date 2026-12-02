@@ -199,7 +199,6 @@ impl ControlPlane {
                 if error.is_some() {
                     self.subscriptions
                         .remove(terminal_id, Origin::AttachResource);
-                    self.stream_recoveries.remove(terminal_id);
                 } else {
                     self.subscribe_catalogued_agents()?;
                 }

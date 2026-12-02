@@ -102,7 +102,9 @@ fn foreign_fixture() -> (Arc<Client>, Runtime<Desk>) {
     let foreign = SessionKey::new([2; 16]).unwrap();
     let mut second = record(2, ResourceKind::AccessibilityTree);
     second.session = foreign;
-    let request = client.refresh_organization().unwrap();
+    let request = client
+        .with_control(ControlPlane::refresh_organization)
+        .unwrap();
     outbound(&client);
     let page = OrganizationPage::new(AuthorityId::new([1; 16]).unwrap(), Revision::new(2), 0)
         .with_sessions(vec![

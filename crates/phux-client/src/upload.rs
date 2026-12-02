@@ -226,7 +226,7 @@ async fn upload_until(
         let _ = client.0.take_events();
         if let Some(mut receipt) = client
             .0
-            .take_file_upload_receipts()
+            .with_control(phux_client_runtime::control::ControlPlane::take_file_upload_receipts)
             .into_iter()
             .find(|receipt| receipt.transfer_id == transfer_id)
         {

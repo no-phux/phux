@@ -138,7 +138,7 @@ impl RemoteClient {
             client.set_listener(Arc::new(ListenerProjection(listener)));
         }
         if let Some(theme) = *self.terminal_theme.lock().unwrap() {
-            client.set_terminal_theme(Some(theme));
+            client.with_control(|control| control.set_terminal_theme(Some(theme)));
         }
         *slot = Some(client);
         Ok(())
@@ -154,7 +154,7 @@ impl RemoteClient {
         let theme = theme.map(TryInto::try_into).transpose()?;
         *self.terminal_theme.lock().unwrap() = theme;
         if let Some(client) = self.runtime_client() {
-            client.set_terminal_theme(theme);
+            client.with_control(|control| control.set_terminal_theme(theme));
         }
         Ok(())
     }

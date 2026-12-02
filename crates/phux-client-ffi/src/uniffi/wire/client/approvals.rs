@@ -10,7 +10,7 @@ impl RemoteClient {
     /// Opt in to pending approvals. No secret values or provider invocation cross this seam.
     pub fn watch_approvals(&self) {
         if let Some(client) = self.runtime_client() {
-            client.watch_approvals();
+            client.with_control(ControlPlane::watch_approvals);
         }
     }
 
@@ -51,14 +51,16 @@ impl RemoteClient {
         {
             return false;
         }
-        client.decide_approval(
-            id,
-            if approve {
-                phux_client_runtime::approvals::Decision::Approve
-            } else {
-                phux_client_runtime::approvals::Decision::Deny
-            },
-        )
+        client.with_control(|control| {
+            control.decide_approval(
+                id,
+                if approve {
+                    phux_client_runtime::approvals::Decision::Approve
+                } else {
+                    phux_client_runtime::approvals::Decision::Deny
+                },
+            )
+        })
     }
 }
 

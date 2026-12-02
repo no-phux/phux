@@ -126,7 +126,7 @@ impl Desk {
                 "The main window has not found the quick terminal yet. Try again once it connects.",
             )?;
         client
-            .move_resource(resource, session)
+            .with_control(|control| control.move_resource(resource, session))
             .map(|operation| (operation, session))
             .map_err(|error| format!("Couldn't move the quick terminal: {error}"))
     }

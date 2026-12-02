@@ -22,7 +22,9 @@ fn controlled_fixture() -> (Arc<Client>, Runtime<Desk>) {
         "no control class"
     );
     // The producer declared `page`, as a page mirror does.
-    let request = client.refresh_topology().unwrap();
+    let request = client
+        .with_control(phux_client_runtime::control::ControlPlane::refresh_topology)
+        .unwrap();
     outbound(&client);
     let surface = ResourceInfo::new(id(1), WindowId::new(1), 0, 0)
         .with_kind(ResourceKind::PixelSurface)

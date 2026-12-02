@@ -223,7 +223,6 @@ impl ControlPlane {
         self.preserve_terminal_geometry.remove(terminal_id);
         self.terminal_roles.remove(terminal_id);
         self.geometry_bootstrapped.remove(terminal_id);
-        self.stream_recoveries.remove(terminal_id);
         self.subscriptions
             .remove_all(terminal_id, &[Origin::OwnSpawn, Origin::AgentDeclared]);
         // Whatever its kind, a closed resource leaves every listing.

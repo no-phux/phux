@@ -74,7 +74,7 @@ impl Desk {
             return;
         };
         for key in self.ended_by_restart() {
-            if let Err(error) = client.relaunch_resource(key) {
+            if let Err(error) = client.with_control(|control| control.relaunch_resource(key)) {
                 self.connection.error = Some(format!("Couldn't restore a terminal: {error}"));
             }
         }
@@ -209,10 +209,10 @@ impl Desk {
             return false;
         }
         if let Some(old) = self.connection.focus_told.take() {
-            let _ = client.send_focus(&old, FocusEvent::Lost);
+            let _ = client.with_control(|control| control.send_focus(&old, FocusEvent::Lost));
         }
         let Some(new) = now else { return false };
-        if client.send_focus(&new, FocusEvent::Gained) {
+        if client.with_control(|control| control.send_focus(&new, FocusEvent::Gained)) {
             self.connection.focus_told = Some(new);
             self.reclaim_fits();
             return false;

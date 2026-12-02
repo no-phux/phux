@@ -121,7 +121,9 @@ fn relaunch_follows_authority_session_and_pane_on_phone_and_desktop() {
             .with_resources(records);
         answer(
             &client,
-            client.refresh_organization().unwrap(),
+            client
+                .with_control(phux_client_runtime::control::ControlPlane::refresh_organization)
+                .unwrap(),
             CommandValue::OrganizationPage(Box::new(page)),
         );
         missing.connection.topology = client.topology();

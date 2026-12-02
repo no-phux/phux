@@ -127,17 +127,6 @@ pub struct SpawnRequest {
     pub initial_size: Option<(u16, u16)>,
 }
 
-/// How `ensure_stream` decided to make a terminal's stream live again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StreamRecovery {
-    /// A per-terminal attach was queued on the live socket.
-    Attached,
-    /// Only a reconnect (fresh snapshots) can help; the driver resyncs.
-    Reconnect,
-    /// Nothing to do: closed, or recovery already in flight.
-    Noop,
-}
-
 /// Identifies the exact unknown-delivery fence a presentation can acknowledge.
 ///
 /// Capture this with the authoritative projection being handed to the user;
@@ -248,8 +237,6 @@ pub struct ControlPlane {
     terminal_roles: HashMap<ResourceId, RolePolicy>,
     /// Resources bootstrapped on this connection, excluding retained old frames.
     geometry_bootstrapped: HashSet<ResourceId>,
-    /// Terminals whose replacement snapshot is requested but not published.
-    stream_recoveries: HashSet<ResourceId>,
     /// The `AgentSession` resources the last topology listed, kept for
     /// subscribing one whose parent this connection admits later.
     agent_catalog: Vec<phux_protocol::wire::info::ResourceInfo>,

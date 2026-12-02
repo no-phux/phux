@@ -54,7 +54,7 @@ that owns the terminal's size.
 
 ### Creation and view lifetime
 
-`Client::create_session(name, lifetime, launch)` is exact creation: a colliding
+`ControlPlane::create_session(name, lifetime, launch)` is exact creation: a colliding
 name is a host refusal, never an implicit attach. `submit_spawn` creates a terminal
 in the selected or explicitly addressed session without changing local selection.
 Their `WorkflowSubmission` distinguishes `NotQueued` (no accepted work), `Queued`
@@ -135,7 +135,7 @@ below `-1073741824` under non-default cell backgrounds (an explicit
 background masks it even if it equals the default), other negatives under
 glyphs, nonnegative above text. Placeholder glyphs do not paint; their
 backgrounds do. Report real cell pixels with
-`Client::resize_terminal_with_cell`. File and shared-memory media are disabled.
+`ControlPlane::resize_terminal_with_cell`. File and shared-memory media are disabled.
 
 ## Frames, wakes, and input
 

@@ -113,7 +113,7 @@ impl Desk {
             self.bare = None;
             return;
         };
-        if let Err(error) = client.kill_session(key) {
+        if let Err(error) = client.with_control(|control| control.kill_session(key)) {
             self.bare = None;
             self.say(NoticeKind::Error, format!("Session not closed: {error}"));
         }

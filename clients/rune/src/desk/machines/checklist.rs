@@ -178,11 +178,13 @@ fn start(target: Target, base: &str, command: Vec<String>) -> Result<String, Str
     }
     wait(&client, |client| client.organization().is_live())?;
     let phux_client_runtime::control::WorkflowSubmission::Journaled { operation, .. } = client
-        .create_session(
-            name.clone(),
-            SessionLifetime::Ephemeral,
-            Some(Box::new(LaunchSpec::new(command))),
-        )
+        .with_control(|control| {
+            control.create_session(
+                name.clone(),
+                SessionLifetime::Ephemeral,
+                Some(Box::new(LaunchSpec::new(command))),
+            )
+        })
     else {
         client.close();
         return Err("Session creation was not queued.".into());

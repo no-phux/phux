@@ -6,7 +6,7 @@
 //! server restarts.
 
 use phux_config::KeepAwake;
-use phux_protocol::wire::frame::{FrameKind, Scope};
+use phux_protocol::wire::frame::Scope;
 
 use super::{Desk, NoticeKind};
 use crate::palette::{Item, Target};
@@ -83,12 +83,9 @@ impl Desk {
             self.say(NoticeKind::Error, "Not connected to a server");
             return;
         };
-        client.queue_frame(&FrameKind::SetMetadata {
-            request_id: client.next_request_id(),
-            scope: Scope::Global,
-            key: KeepAwake::MODE_KEY.to_owned(),
-            value: serde_json::to_vec(&mode).unwrap_or_default(),
-        });
+        let value = serde_json::to_vec(&mode).unwrap_or_default();
+        let key = KeepAwake::MODE_KEY.to_owned();
+        client.with_control(|control| control.set_metadata(Scope::Global, key, value));
         let name = serde_json::to_value(mode).ok();
         let name = name
             .as_ref()

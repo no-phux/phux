@@ -78,7 +78,9 @@ fn listed_but_unstreamed() -> (Arc<phux_client_runtime::Client>, rune::Runtime<D
     );
     step(&mut rt);
     // The server lists a second terminal, but never streams it here.
-    let refresh = client.refresh_topology().expect("connected");
+    let refresh = client
+        .with_control(ControlPlane::refresh_topology)
+        .expect("connected");
     answer(
         &client,
         refresh,

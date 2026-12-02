@@ -57,7 +57,9 @@ fn an_inventory_narrower_than_observe_never_closes_an_attached_pane() {
         assert!(attached.pane(&listed).is_some() && attached.pane(&hidden).is_some());
         let _ = scoped.take_events();
 
-        scoped.refresh_topology().unwrap();
+        scoped
+            .with_control(phux_client_runtime::control::ControlPlane::refresh_topology)
+            .unwrap();
         wait_until("the INVENTORY view", || {
             scoped
                 .topology()

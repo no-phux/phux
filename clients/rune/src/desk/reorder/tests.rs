@@ -2,7 +2,7 @@ use super::*;
 use phux_client_core::org_ops::OrgOutcome;
 use phux_client_runtime::control::Event;
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode};
+use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode, FrameKind};
 
 mod fixture;
 use fixture::*;

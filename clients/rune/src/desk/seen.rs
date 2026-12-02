@@ -4,7 +4,7 @@
 use phux_client_runtime::Client;
 use phux_client_runtime::control::Status;
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{FrameKind, RESOURCE_IN_VIEW_KEY, Scope};
+use phux_protocol::wire::frame::{RESOURCE_IN_VIEW_KEY, Scope};
 
 use super::Desk;
 
@@ -32,12 +32,8 @@ impl Desk {
         let left = (told.iter()).filter(|id| !shown.contains(id) && listed(id));
         let reports = (came.map(|id| (id, "true"))).chain(left.map(|id| (id, "false")));
         for (id, value) in reports {
-            client.queue_frame(&FrameKind::SetMetadata {
-                request_id: client.next_request_id(),
-                scope: Scope::Resource(id.clone()),
-                key: RESOURCE_IN_VIEW_KEY.to_owned(),
-                value: value.as_bytes().to_vec(),
-            });
+            let (scope, key) = (Scope::Resource(id.clone()), RESOURCE_IN_VIEW_KEY.to_owned());
+            client.with_control(|control| control.set_metadata(scope, key, value.into()));
         }
         self.connection.in_view = shown.into_iter().collect();
     }
@@ -50,6 +46,7 @@ mod tests {
     use phux_client_core::layout::LayoutNode;
     use phux_client_runtime::Runtime;
     use phux_client_runtime::control::{ControlOptions, ControlPlane};
+    use phux_protocol::wire::frame::FrameKind;
 
     use super::*;
 

@@ -66,7 +66,9 @@ fn a_submission_refusal_is_not_a_move() {
         .unwrap()
         .key;
     for _ in 0..phux_client_core::org_ops::ORG_JOURNAL_MAX_OPS {
-        client.move_resource(resource, session(1)).unwrap();
+        client
+            .with_control(|control| control.move_resource(resource, session(1)))
+            .unwrap();
     }
     assert!(refused(&mut desk).contains("too many organization operations"));
 }

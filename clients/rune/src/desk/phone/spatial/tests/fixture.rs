@@ -87,7 +87,9 @@ fn records() -> Vec<ResourceRecord> {
 }
 
 pub(super) fn install(client: &Client, doc: &ArrangementDoc, revision: u64) {
-    let request = client.fetch_arrangement(arrangement()).unwrap();
+    let request = client
+        .with_control(|control| control.fetch_arrangement(arrangement()))
+        .unwrap();
     let records = records();
     let map = HandleMap::from_pairs(records.iter().map(|r| (r.key, r.live.clone())));
     let value = ArrangementValue::new(

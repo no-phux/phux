@@ -142,7 +142,7 @@ impl Desk {
             } else if let Some(arrangement) = held
                 && !self.connection.fetched.contains(&arrangement)
                 // Asked again next time when the link was not ready.
-                && client.fetch_arrangement(arrangement).is_some()
+                && client.with_control(|c| c.fetch_arrangement(arrangement)).is_some()
             {
                 self.connection.fetched.insert(arrangement);
             }
@@ -273,7 +273,7 @@ impl Desk {
         doc: &ArrangementDoc,
     ) -> Result<OperationId, String> {
         let operation = client
-            .replace_arrangement(session, doc)
+            .with_control(|c| c.replace_arrangement(session, doc))
             .map_err(|error| error.to_string())?;
         self.connection.layout_ops.insert(operation);
         Ok(operation)
@@ -438,7 +438,7 @@ impl Desk {
         let (Some(client), Some(session)) = (&self.connection.client, session) else {
             return;
         };
-        if let Err(error) = client.lock_group(session, group, locked) {
+        if let Err(error) = client.with_control(|c| c.lock_group(session, group, locked)) {
             self.say(NoticeKind::Error, format!("Tab unchanged: {error}"));
         }
     }
@@ -537,7 +537,7 @@ impl Desk {
         }
         match target {
             Renaming::Session(key) => {
-                if let Err(error) = client.rename_session(key, &name) {
+                if let Err(error) = client.with_control(|c| c.rename_session(key, &name)) {
                     eprintln!("Rename failed: {error}");
                     self.say(NoticeKind::Error, "Rename failed. Try again.");
                 }

@@ -245,7 +245,7 @@ impl Desk {
         self.inbox.alerts.listen(waker.clone());
         if let Some(client) = &self.connection.client {
             client.set_listener(std::sync::Arc::new(Wake(waker)));
-            client.watch_approvals();
+            client.with_control(phux_client_runtime::control::ControlPlane::watch_approvals);
         }
     }
 

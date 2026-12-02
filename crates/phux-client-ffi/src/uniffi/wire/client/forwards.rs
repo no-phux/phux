@@ -314,7 +314,7 @@ impl RemoteClient {
             .unwrap()
             .forwarded(terminal, port);
         if let Some(client) = self.runtime_client() {
-            client.follow_ports(terminal);
+            client.with_control(|control| control.follow_ports(terminal));
         }
         Ok(forwarded)
     }

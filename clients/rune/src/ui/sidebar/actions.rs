@@ -59,7 +59,9 @@ mod tests {
                     SessionInfo::new(SessionId::new(1), "budget"),
                     SessionInfo::new(SessionId::new(2), "empty"),
                 ]);
-        let request_id = client.refresh_topology().unwrap();
+        let request_id = client
+            .with_control(phux_client_runtime::control::ControlPlane::refresh_topology)
+            .unwrap();
         client
             .feed(phux_protocol::wire::frame::FrameKind::CommandResult {
                 request_id,

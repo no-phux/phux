@@ -40,7 +40,7 @@ impl Desk {
         if let Some(arrangement) = held
             && self.connection.fetched.insert(arrangement)
         {
-            let _ = client.fetch_arrangement(arrangement);
+            let _ = client.with_control(|control| control.fetch_arrangement(arrangement));
         }
         None
     }

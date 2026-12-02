@@ -1,6 +1,6 @@
 //! Input, subscription, and protocol extension methods.
 
-use super::{Client, ControlPlane, FocusEvent, FrameKind, ResourceId, lock};
+use super::{Client, ControlPlane, ResourceId, lock};
 
 impl Client {
     /// Submit a validated SDK intent without any terminal-input fallback.
@@ -19,14 +19,6 @@ impl Client {
             self.nudge();
         }
         operation
-    }
-    // ----- input ------------------------------------------------------
-
-    /// Report host focus.
-    #[must_use]
-    pub fn send_focus(&self, terminal_id: &ResourceId, event: FocusEvent) -> bool {
-        self.inner
-            .with(|control| control.send_focus(terminal_id, event))
     }
 
     /// Atomically deliver a line and Enter through the acknowledged path.
@@ -126,20 +118,6 @@ impl Client {
     #[must_use]
     pub fn delivery_fenced(&self, terminal_id: &ResourceId) -> bool {
         lock(&self.inner.control).delivery_fenced(terminal_id)
-    }
-
-    // ----- events subscription and extension points --------------------
-
-    /// Extension point: allocate a correlation id from the runtime's one
-    /// sequence, so binding-owned frames cannot collide with built-in work.
-    #[must_use]
-    pub fn next_request_id(&self) -> u32 {
-        self.inner.with(ControlPlane::next_request_id)
-    }
-
-    /// Extension point: queue any frame.
-    pub fn queue_frame(&self, frame: &FrameKind) {
-        self.inner.with(|control| control.queue_frame(frame));
     }
 }
 

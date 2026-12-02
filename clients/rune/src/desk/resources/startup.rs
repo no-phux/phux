@@ -163,12 +163,14 @@ impl Desk {
             return;
         };
         let session_id = client.selected_session();
-        let Some(request) = self.accept_spawn(client.submit_spawn_once(SpawnRequest {
-            command: Some(command),
-            session_id,
-            // Keep errors visible even in a document-only session.
-            initial_size: Some((100, 28)),
-            ..SpawnRequest::default()
+        let Some(request) = self.accept_spawn(client.with_control(|control| {
+            control.submit_spawn_once(SpawnRequest {
+                command: Some(command),
+                session_id,
+                // Keep errors visible even in a document-only session.
+                initial_size: Some((100, 28)),
+                ..SpawnRequest::default()
+            })
         })) else {
             return;
         };

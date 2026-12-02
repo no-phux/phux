@@ -65,7 +65,7 @@ impl Desk {
         if resource.session != from || from == to {
             return;
         }
-        match client.move_resource(resource.key, to) {
+        match client.with_control(|control| control.move_resource(resource.key, to)) {
             Ok(operation) => {
                 let follow = self.follows(&live).then(|| (live.clone(), to));
                 let placement = Placement {
@@ -134,7 +134,7 @@ impl Desk {
             }
         }
         let fallback = Arc::new(fallback);
-        match client.move_resources(&resources, to) {
+        match client.with_control(|control| control.move_resources(&resources, to)) {
             Ok(operations) => {
                 let last = operations.last().copied();
                 for operation in operations {
@@ -181,7 +181,7 @@ impl Desk {
             .map(|write| write.arrangement);
         if let Some(arrangement) = placed {
             if matches!(outcome, OrgOutcome::Committed(_)) {
-                let _ = client.fetch_arrangement(arrangement);
+                let _ = client.with_control(|control| control.fetch_arrangement(arrangement));
             } else {
                 self.connection.reorder.placing = None;
             }
@@ -199,7 +199,8 @@ impl Desk {
         }
         // Journal delivery and the command receipt may arrive in either order.
         // Refresh inventory rather than making an optimistic ownership edit.
-        let _ = client.refresh_organization();
+        let _ =
+            client.with_control(phux_client_runtime::control::ControlPlane::refresh_organization);
         client.with_control(|control| {
             let _ = control.refresh_topology();
         });
@@ -297,7 +298,7 @@ impl Desk {
                     .and_then(|s| s.arrangement)
                     && self.connection.fetched.insert(arrangement)
                 {
-                    let _ = client.fetch_arrangement(arrangement);
+                    let _ = client.with_control(|control| control.fetch_arrangement(arrangement));
                 }
                 return false;
             };

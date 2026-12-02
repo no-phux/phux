@@ -136,7 +136,9 @@ pub(super) fn install_arrangement(
 ) {
     use phux_client_core::layout::wire::{EntryBinding, HandleMap, to_protocol};
     use phux_protocol::wire::frame::{ArrangementOwner, ArrangementValue};
-    let request_id = client.fetch_arrangement(arrangement(n)).unwrap();
+    let request_id = client
+        .with_control(|control| control.fetch_arrangement(arrangement(n)))
+        .unwrap();
     let handles = HandleMap::from_pairs([
         (resource_key(7), Some(live(7))),
         (resource_key(8), Some(live(8))),
@@ -155,7 +157,9 @@ pub(super) fn install_arrangement(
 }
 
 pub(super) fn advertise_membership(client: &Client, to: u8) {
-    let request_id = client.refresh_organization().unwrap();
+    let request_id = client
+        .with_control(phux_client_runtime::control::ControlPlane::refresh_organization)
+        .unwrap();
     let page = OrganizationPage::new(AuthorityId::new([1; 16]).unwrap(), Revision::new(2), 0)
         .with_sessions(
             (1..=2)

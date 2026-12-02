@@ -4,7 +4,6 @@
 use phux_client_runtime::control::{
     ControlError, ControlOptions, ControlPlane, DeliveryOutcome, Event, FileUploadOutcome,
     MAX_PATH_ANSWERS, PathFailure, PathMatchKind, PathSearchStatus, SpawnRequest, Status,
-    StreamRecovery,
 };
 use phux_protocol::PROTOCOL_VERSION;
 #[cfg(feature = "engine")]

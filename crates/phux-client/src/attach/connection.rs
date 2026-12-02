@@ -20,7 +20,7 @@ pub use phux_dial::quic::QuicDial;
 pub use phux_dial::ws::WsDial;
 use phux_protocol::caps::ClientCapabilities;
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Command, FrameKind, MoveResult, RolePolicy, Scope, SpawnResult};
+use phux_protocol::wire::frame::{Command, FrameKind, RolePolicy, Scope, SpawnResult};
 #[cfg(any(test, feature = "testkit"))]
 use tokio::net::UnixStream;
 
@@ -454,25 +454,6 @@ impl Connection {
             self.reply_deadline,
             &self.peer,
             Box::pin(self.session.request_spawn(frame)),
-        )
-        .await
-    }
-
-    /// Send one `MOVE_RESOURCE` and wait for its `RESOURCE_MOVED`
-    /// (ADR-0056).
-    ///
-    /// # Errors
-    ///
-    /// [`AttachError::Protocol`] when `frame` is not a `MOVE_RESOURCE`;
-    /// otherwise transport and decode failures.
-    pub async fn request_move(
-        &mut self,
-        frame: &FrameKind,
-    ) -> Result<Reply<Answer<MoveResult>>, AttachError> {
-        reply_deadline::reply(
-            self.reply_deadline,
-            &self.peer,
-            Box::pin(self.session.request_move(frame)),
         )
         .await
     }

@@ -113,10 +113,14 @@ pub(crate) struct Fleet {
 /// The runtime keeps the key subscribed across reattaches.
 fn take_stats(client: &Client, asked: &mut bool, stats: &mut Stats, now: f64) -> bool {
     if !*asked {
-        *asked = client.watch_global_metadata(creature::KEY.to_owned()) != 0;
+        *asked = client
+            .with_control(|control| control.watch_global_metadata(creature::KEY.to_owned()))
+            != 0;
     }
     let mut changed = false;
-    for value in client.take_global_metadata() {
+    for value in
+        client.with_control(phux_client_runtime::control::ControlPlane::take_global_metadata)
+    {
         if value.key == creature::KEY {
             *stats = Stats::parse(value.value.as_deref(), now);
             changed = true;
@@ -190,7 +194,8 @@ impl Desk {
         if !Weak::ptr_eq(&fleet.here_client, &Arc::downgrade(&client)) {
             fleet.here = Stats::default();
             // Remembered by the runtime, and asked again on every attach.
-            let _ = client.watch_global_metadata(creature::KEY.to_owned());
+            let _ = client
+                .with_control(|control| control.watch_global_metadata(creature::KEY.to_owned()));
             fleet.here_client = Arc::downgrade(&client);
         }
     }

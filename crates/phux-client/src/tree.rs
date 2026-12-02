@@ -225,15 +225,6 @@ fn map_refusal(resource: &ResourceId, code: ErrorCode, message: String) -> TreeE
     }
 }
 
-/// Open a tree of `target` under `parent`; the caller becomes its producer.
-pub async fn open(
-    conn: &mut Connection,
-    parent: &ResourceId,
-    target: &str,
-) -> Result<Opened, TreeError> {
-    open_kind(conn, Kind::Tree, parent, target, None).await
-}
-
 /// Open a document of `kind` observing `target` under `parent`; the caller
 /// becomes its producer.
 ///

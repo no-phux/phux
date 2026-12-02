@@ -29,7 +29,9 @@ fn phone(shown_in: &str, other: &str) -> (std::sync::Arc<Client>, Runtime<Desk>)
             ResourceInfo::new(ResourceId::local(90), window, 80, 24)
                 .with_session(Some(SessionId::new(2))),
         ]);
-    let request_id = client.refresh_topology().unwrap();
+    let request_id = client
+        .with_control(phux_client_runtime::control::ControlPlane::refresh_topology)
+        .unwrap();
     client
         .feed(FrameKind::CommandResult {
             request_id,
