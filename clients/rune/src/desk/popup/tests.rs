@@ -186,14 +186,13 @@ fn replacing_the_runtime_releases_its_popup_view_without_terminating_execution()
         client
             .take_outbound()
             .iter()
-            .filter_map(|bytes| match FrameKind::decode(bytes).unwrap().0 {
+            .find_map(|bytes| match FrameKind::decode(bytes).unwrap().0 {
                 FrameKind::Command {
                     command: Command::CloseTabResources { ids },
                     ..
                 } => Some(ids),
                 _ => None,
             })
-            .next()
             .is_none(),
         "runtime replacement is view retirement, not termination"
     );

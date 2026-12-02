@@ -3,6 +3,7 @@
 //! in. Driven through real touches.
 
 use super::*;
+use crate::desk::phone::swipe::Swipe;
 use crate::desk::phone::touch::Feedback;
 use rune::TouchPhase::{Ended, Moved, Started};
 
@@ -287,7 +288,7 @@ fn a_reconnect_retires_page_and_drawer_touches_but_a_new_finger_still_works() {
         tick(&mut rt, 1.3);
         assert_eq!(rt.state.selected_session_name(), first, "old page touch");
         assert_eq!(rt.state.phone_page(), None, "old drawer touch");
-        assert_eq!(swipe(&rt), &Default::default());
+        assert_eq!(swipe(&rt), &Swipe::default());
         assert!(rt.state.connection.pending_session.is_none());
 
         // The cancelled page springs home; the next finger lands on its

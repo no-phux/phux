@@ -78,6 +78,10 @@ pub(crate) fn offscreen<S>(
         &rt.instances,
         size,
     );
+    #[expect(
+        clippy::default_trait_access,
+        reason = "wgpu is not our dependency, so its descriptor is unnamed"
+    )]
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     renderer.draw(&mut encoder, &target.view, [0.0; 4]);
     target.copy(&mut encoder);
@@ -118,6 +122,10 @@ pub(crate) fn offscreen_as_app_with_renderer(
         &rt.instances,
         size,
     );
+    #[expect(
+        clippy::default_trait_access,
+        reason = "wgpu is not our dependency, so its descriptor is unnamed"
+    )]
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     renderer.draw(&mut encoder, &target.view, rt.clear_color());
     target.copy(&mut encoder);

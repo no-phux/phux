@@ -514,7 +514,7 @@ impl Entry {
                 lab.detail,
                 desk.labs
                     .get(lab.id)
-                    .map_or_else(|| "Default".to_owned(), |value| on_off(value)),
+                    .map_or_else(|| "Default".to_owned(), on_off),
                 "labs feature flag experimental preview",
             ),
         };

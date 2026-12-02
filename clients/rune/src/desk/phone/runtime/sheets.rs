@@ -1,5 +1,6 @@
 //! Real touches through sheet scrims, including the smallest phone preview.
 use super::*;
+use crate::activity::Activities;
 use phux_client_runtime::control::Event;
 
 fn phone(size: (f32, f32)) -> (std::sync::Arc<Client>, Runtime<Desk>) {
@@ -121,7 +122,7 @@ fn inbox_reply_types_and_stale_or_missing_editors_fail_closed() {
         rt.update(|d, tx| d.soft(Soft::Char('y'), tx));
         assert_eq!(rt.state.inbox.reply.text, "x");
         assert!(rt.state.inbox.answers.is_empty());
-        rt.state.activities = Default::default();
+        rt.state.activities = Activities::default();
         settle_ticks(&mut rt);
         tap(&mut rt, "phone-cap-120", 0.3);
         assert_eq!(rt.state.inbox.reply.text, "x");

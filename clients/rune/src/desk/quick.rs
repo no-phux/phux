@@ -234,7 +234,9 @@ mod tests {
         desk.link.creating = OperationId::new([9; 16]);
         desk.wait_for_session(SESSION.into());
         desk.replace_connection(crate::desk::link::Replacement::Retry);
-        let client = Arc::new(Runtime::embedded(Default::default()));
+        let client = Arc::new(Runtime::embedded(
+            phux_client_runtime::control::ControlOptions::default(),
+        ));
         desk.connection.client = Some(client.clone());
         desk.connection.status = Status::Attached;
         desk.connection.topology = Some(crate::desk::topology(Vec::new(), Vec::new()));

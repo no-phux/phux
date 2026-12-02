@@ -548,8 +548,10 @@ impl Reef {
     /// Spread fish of one mood in one reef over their slots, and scale each
     /// reef's fish by its crowd.
     pub fn assign_slots(&mut self) {
-        let mut groups: std::collections::HashMap<(usize, Mood), usize> = Default::default();
-        let mut per_reef: std::collections::HashMap<usize, usize> = Default::default();
+        let mut groups: std::collections::HashMap<(usize, Mood), usize> =
+            std::collections::HashMap::new();
+        let mut per_reef: std::collections::HashMap<usize, usize> =
+            std::collections::HashMap::new();
         for f in &mut self.fish {
             let n = groups.entry((f.who.host, f.who.mood)).or_default();
             f.slot = *n;

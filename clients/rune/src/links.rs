@@ -347,7 +347,8 @@ mod tests {
     /// A frame of `cols`-wide rows, the cells of `link_cols` in row 0
     /// carrying an OSC 8 URI.
     fn frame(rows: &[&str], cols: u16, link: Option<(&str, std::ops::Range<u16>)>) -> GridFrame {
-        use phux_client_core::grid::{Cell, GridBuffer};
+        use phux_client_core::grid::{Cell, GridBuffer, GridDamage};
+        use phux_client_runtime::publication::{Cursor, FrameColors, Scrollbar};
         let mut buffer = GridBuffer::default();
         let uri = link.as_ref().map(|(uri, _)| {
             buffer.utf8.extend_from_slice(uri.as_bytes());
@@ -383,11 +384,11 @@ mod tests {
             last_seq: 0,
             cols,
             rows: u16::try_from(rows.len()).unwrap(),
-            cursor: Default::default(),
-            scrollbar: Default::default(),
-            colors: Default::default(),
+            cursor: Cursor::default(),
+            scrollbar: Scrollbar::default(),
+            colors: FrameColors::default(),
             images: Vec::new(),
-            damage: Default::default(),
+            damage: GridDamage::default(),
             buffer,
         }
     }

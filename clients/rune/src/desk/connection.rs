@@ -143,7 +143,7 @@ impl Default for Connection {
             shown: None,
             resources: resources::Resources::default(),
             wanted: None,
-            opening: Default::default(),
+            opening: HashMap::default(),
             view_server: None,
             view_epoch: 0,
             view_intents: HashMap::new(),

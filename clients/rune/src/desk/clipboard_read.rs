@@ -266,7 +266,9 @@ mod tests {
         use phux_client_runtime::control::ControlPlane;
 
         let mut rt = window(ClipboardRead::Ask);
-        let client = phux_client_runtime::Runtime::embedded(Default::default());
+        let client = phux_client_runtime::Runtime::embedded(
+            phux_client_runtime::control::ControlOptions::default(),
+        );
         let reads = &mut rt.state.connection.resources.clipboard_reads;
         reads.granted.insert(id(1));
         reads.asked.insert(id(1), Instant::now());

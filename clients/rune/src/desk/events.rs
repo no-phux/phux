@@ -122,7 +122,7 @@ impl Desk {
                     .map(|s| s.resource.clone())
                     .collect()
             },
-            |tree| phux_client_core::layout::leaves(tree),
+            phux_client_core::layout::leaves,
         )
     }
 

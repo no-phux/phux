@@ -182,7 +182,7 @@ pub(crate) fn resolve(options: &Options) -> Resolved {
             phux.clone()
                 .and_then(|_| Err("The server hasn't been asked yet.".to_owned()))
         },
-        |socket| Ok(socket),
+        Ok,
     );
     Resolved {
         socket,

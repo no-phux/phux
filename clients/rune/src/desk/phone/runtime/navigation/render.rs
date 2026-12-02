@@ -148,6 +148,10 @@ impl Painter<'_> {
             &rt.instances,
             size,
         );
+        #[expect(
+            clippy::default_trait_access,
+            reason = "wgpu is not our dependency, so its descriptor is unnamed"
+        )]
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         renderer.draw(&mut encoder, &target.view, rt.clear_color());
         target.copy(&mut encoder);
