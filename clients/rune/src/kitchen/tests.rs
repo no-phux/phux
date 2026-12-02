@@ -1,26 +1,8 @@
 use super::*;
-use crate::playground::CLAUDE;
+use crate::playground::stage::fixtures::{first_known as hosts, who as cook, worked};
+use crate::playground::{STEP, Scene};
 
-fn cook(n: u32, host: usize, mood: Mood) -> Cook {
-    Cook {
-        id: ResourceId::local(n),
-        name: format!("agent-{n}"),
-        host,
-        mood,
-        species: &CLAUDE,
-        work: None,
-    }
-}
-
-fn hosts(names: &[&str]) -> Vec<(String, bool)> {
-    names
-        .iter()
-        .enumerate()
-        .map(|(i, n)| ((*n).to_owned(), i == 0))
-        .collect()
-}
-
-fn kitchen(w: f32, h: f32, cooks: Vec<Cook>) -> Kitchen {
+fn kitchen(w: f32, h: f32, cooks: Vec<Who>) -> Kitchen {
     let mut k = Kitchen::default();
     k.layout(w, h, &hosts(&["mini", "macbook", "powerhouse-1"]));
     k.sync(cooks);
@@ -138,9 +120,12 @@ fn a_chef_walks_to_its_new_spot_and_stays_in_its_line() {
     let start = [k.chefs[0].x, k.chefs[0].y];
     k.sync(vec![cook(1, 1, Mood::Waiting), cook(2, 1, Mood::Working)]);
     assert!(!k.chefs[0].arrived());
-    assert!(k.chefs[0].ring0 > k.t, "the bell starts as it arrives");
+    assert!(
+        k.chefs[0].ring0 > k.stage.t,
+        "the bell starts as it arrives"
+    );
     for _ in 0..600 {
-        k.step(sim::STEP);
+        k.step(STEP);
         let c = &k.chefs[0];
         let l = &k.lines[1];
         assert!(c.x >= l.x0 - 20.0 && c.x <= l.x1 + 20.0);
@@ -157,15 +142,10 @@ fn a_chef_walks_to_its_new_spot_and_stays_in_its_line() {
 #[test]
 fn the_toque_grows_with_rank_and_absent_stats_are_a_cook() {
     let mut k = kitchen(1280.0, 800.0, vec![cook(1, 0, Mood::Working)]);
-    assert_eq!(k.chefs[0].tier, 1);
-    assert_eq!(RANK[k.chefs[0].tier], "Cook");
-    let mut star = cook(1, 0, Mood::Working);
-    star.work = Some(Work {
-        turns: 40,
-        working_s: 0.0,
-    });
-    k.sync(vec![star]);
-    assert_eq!(k.chefs[0].tier, 4);
+    assert_eq!(k.chefs[0].who.tier, 1);
+    assert_eq!(RANK[k.chefs[0].who.tier], "Cook");
+    k.sync(vec![worked(cook(1, 0, Mood::Working), 40)]);
+    assert_eq!(k.chefs[0].who.tier, 4);
     assert!(HAT.windows(2).all(|w| w[0] < w[1]));
     let (lo, hi) = (k.cs * 0.9, k.chef_scale(&k.chefs[0]));
     assert!(hi > lo);
@@ -181,9 +161,9 @@ fn the_scene_is_deterministic() {
                 .map(|n| cook(n, n as usize % 3, Mood::Working))
                 .collect(),
         );
-        k.nt_target = 1.0;
+        k.stage.nt_target = 1.0;
         for _ in 0..300 {
-            k.step(sim::STEP);
+            k.step(STEP);
         }
         k.parts.iter().map(|p| (p.x, p.y)).collect::<Vec<_>>()
     };

@@ -9,10 +9,8 @@
 //! read one source. Chefs walk the aisles round the island and the pass,
 //! where the prototype cut straight through them.
 
-use phux_protocol::ids::ResourceId;
-
-use crate::creature::Work;
-use crate::playground::{Mood, Pt, Rng, Species, hash};
+use crate::creature;
+use crate::playground::{Mood, Pt, Rng, Stage, Who, hash};
 
 mod sim;
 pub use sim::{Part, PartKind};
@@ -27,18 +25,6 @@ pub const RANK: [&str; 5] = [
     "Chef de cuisine",
     "Star chef",
 ];
-
-/// An agent as the kitchen needs it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Cook {
-    pub id: ResourceId,
-    pub name: String,
-    /// Its machine's line.
-    pub host: usize,
-    pub mood: Mood,
-    pub species: &'static Species,
-    pub work: Option<Work>,
-}
 
 /// A station on a counter: where its chef stands (`x + sx`, `y`), and its
 /// burner or board at (`x`, `iy`).
@@ -360,7 +346,7 @@ pub fn route(a: Pt, b: Pt, blocks: &[Rect]) -> Vec<Pt> {
 /// An agent as a chef: who it is, where it is and where it's going.
 #[derive(Debug, Clone)]
 pub struct Chef {
-    pub who: Cook,
+    pub who: Who,
     /// Its looks and rhythm, from who it is.
     pub seed: u32,
     pub x: f32,
@@ -375,7 +361,6 @@ pub struct Chef {
     pub goal: Goal,
     /// The waypoints left to its goal.
     pub path: Vec<Pt>,
-    pub tier: usize,
 }
 
 impl Chef {
@@ -387,8 +372,7 @@ impl Chef {
 /// The whole kitchen: layout, chefs and what's in the air.
 #[derive(Debug, Clone)]
 pub struct Kitchen {
-    pub w: f32,
-    pub h: f32,
+    pub stage: Stage,
     /// Scene scale, prototype `cs`.
     pub cs: f32,
     pub portrait: bool,
@@ -398,27 +382,13 @@ pub struct Kitchen {
     pub neon: Pt,
     pub chefs: Vec<Chef>,
     pub parts: Vec<Part>,
-    /// Scene seconds.
-    pub t: f32,
-    /// Night, 0 to 1, easing toward `nt_target`.
-    pub nt: f32,
-    pub nt_target: f32,
-    pub selected: Option<ResourceId>,
-    pub hovered: Option<ResourceId>,
-    /// Reduced motion: time at 0.4.
-    pub reduce: bool,
-    /// Bumped whenever the layout changes: the painter's cue to repaint the room.
-    pub generation: u32,
-    pub(crate) carry: f32,
     pub(crate) rng: Rng,
-    hosts: Vec<(String, bool)>,
 }
 
 impl Default for Kitchen {
     fn default() -> Self {
         Kitchen {
-            w: 0.0,
-            h: 0.0,
+            stage: Stage::default(),
             cs: 1.0,
             portrait: false,
             wall: 0.0,
@@ -426,16 +396,7 @@ impl Default for Kitchen {
             neon: [0.0, 0.0],
             chefs: Vec::new(),
             parts: Vec::new(),
-            t: 0.0,
-            nt: 0.0,
-            nt_target: 0.0,
-            selected: None,
-            hovered: None,
-            reduce: false,
-            generation: 0,
-            carry: 0.0,
             rng: Rng::new(0x0C00C),
-            hosts: Vec::new(),
         }
     }
 }
@@ -446,19 +407,10 @@ const SAFE_TOP: f32 = 84.0;
 const SAFE_BOTTOM: f32 = 52.0;
 
 impl Kitchen {
-    /// Lay the scene out at `w` by `h` for `hosts` (name, agents known), the
+    /// Lay the scene out at the stage's size for its machines, the
     /// prototype's `build`: lines split the width (portrait: the height) in order.
-    pub fn layout(&mut self, w: f32, h: f32, hosts: &[(String, bool)]) {
-        if w <= 0.0 || h <= 0.0 || hosts.is_empty() {
-            return;
-        }
-        if w == self.w && h == self.h && hosts == self.hosts.as_slice() {
-            return;
-        }
-        self.w = w;
-        self.h = h;
-        self.hosts = hosts.to_vec();
-        self.generation = self.generation.wrapping_add(1);
+    pub(crate) fn lay_out(&mut self) {
+        let (w, h, hosts) = (self.stage.w, self.stage.h, &self.stage.hosts);
         let s = (w.min(h) / 720.0).clamp(0.55, 1.6);
         let cs = (s * 1.5).clamp(0.8, 1.35);
         let portrait = h > w;
@@ -484,7 +436,7 @@ impl Kitchen {
     }
 
     pub fn line_of(&self, c: &Chef) -> &Line {
-        &self.lines[c.who.host.min(self.lines.len().saturating_sub(1))]
+        &self.lines[self.stage.host_at(c.who.host)]
     }
 
     /// Give every chef its goal; one whose goal moved walks there round the
@@ -513,14 +465,9 @@ impl Kitchen {
         }
     }
 
-    pub fn selected_chef(&self) -> Option<&Chef> {
-        let id = self.selected.as_ref()?;
-        self.chefs.iter().find(|c| &c.who.id == id)
-    }
-
     /// A chef's drawn scale: the scene's, and a little more by rank.
     pub fn chef_scale(&self, c: &Chef) -> f32 {
-        self.cs * (0.9 + c.tier as f32 * 0.045)
+        self.cs * (0.9 + c.who.tier as f32 * 0.045)
     }
 
     /// The centre and radius a press finds a chef by, prototype `a.x/a.y/a.r`.
@@ -528,11 +475,13 @@ impl Kitchen {
         ([c.x, c.y - 20.0 * self.cs], 15.0 * self.cs)
     }
 
-    pub fn waiting_in(&self, line: usize) -> usize {
-        self.chefs
-            .iter()
-            .filter(|c| c.who.host == line && c.who.mood == Mood::Waiting)
-            .count()
+    /// A chef's card: its rank always, its work when published.
+    pub fn rank_card(who: &Who) -> String {
+        let rank = RANK[who.tier.min(RANK.len() - 1)];
+        match who.work {
+            Some(w) => format!("Rank: {rank} · Work: {}", creature::work_line(&w)),
+            None => format!("Rank: {rank}"),
+        }
     }
 }
 

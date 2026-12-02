@@ -12,12 +12,11 @@
 use rune::{Cx, El, canvas, el};
 
 use super::Tokens;
-use super::playground::hud::{FleetHud, Picked, hit_target};
+use super::playground::fleet::{self, Body, day_night};
 use super::playground::labels::{Label, pill};
 use super::playground::pen::Pen;
-use crate::creature;
 use crate::desk::Desk;
-use crate::reef::{Reef, TILE};
+use crate::reef::{Pal, Reef, TILE};
 
 mod drift;
 mod fish;
@@ -33,22 +32,19 @@ impl Pen {
 }
 
 pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
-    let r = &desk.reef.scene;
-    let hud = FleetHud::new(
-        "reef",
-        "Reef",
-        r.zones.len(),
-        r.fish.iter().map(|f| f.who.mood),
-    );
-    let root = hud.root(&desk.reef, t, cx);
-    if r.zones.is_empty() {
-        return root.child(foot(r, &hud, t));
-    }
+    fleet::frame(&desk.reef, t, cx, |root| {
+        let r = &desk.reef.scene;
+        (art(root, desk, r, t), bodies(r))
+    })
+}
+
+/// The water, the far ridges, the light and the back kelp, the sand and its
+/// caustics, then the reefs, the fish and the drift, and the buoys' labels.
+fn art(root: El, desk: &Desk, r: &Reef, t: &Tokens) -> El {
     let pal = r.pal();
+    let [water, sand] = still(desk, r);
 
     let mut back = Pen::new();
-    back.set(r, 1.0);
-    scene::water(&mut back, r, &pal);
     back.set(r, 0.45);
     scene::far(&mut back, r, &pal);
     back.set(r, 1.0);
@@ -57,14 +53,10 @@ pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
     for k in r.kelp.iter().filter(|k| k.back) {
         scene::kelp(&mut back, r, &pal, k, 0.7);
     }
-    scene::sand(&mut back, r, &pal);
 
     let mut front = Pen::new();
     front.set(r, 1.0);
-    let mut labels: Vec<Label> = r
-        .zones
-        .iter()
-        .enumerate()
+    let buoys: Vec<Label> = (r.zones.iter().enumerate())
         .map(|(i, z)| scene::buoy(&mut front, r, z, i))
         .collect();
     for k in r.kelp.iter().filter(|k| !k.back && !k.front) {
@@ -78,7 +70,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
     }
     drift::sparks(&mut front, r);
     for f in &r.fish {
-        fish::fish(&mut front, r, &pal, f, &mut labels);
+        fish::fish(&mut front, r, &pal, f);
     }
     drift::bubbles(&mut front, r);
     drift::snow(&mut front, r);
@@ -88,38 +80,61 @@ pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
     drift::vignette(&mut front, r);
 
     let to = r.to_screen(1.0);
-    let targets = r.fish.iter().map(|f| {
-        let at = to([f.x, f.y]);
-        let rad = (f.len(r.s) * 0.75 + 6.0) * r.cam.z;
-        let host = &r.zone_of(f).host;
-        hit_target::<Reef>(
-            &f.who.id,
-            format!("reef-fish-{:?}", f.who.id),
-            at,
-            rad,
-            format!("{}, {}, {host}", f.who.name, f.who.mood.word()),
+    let full = |e: El| e.absolute(0.0, 0.0).w_full().h_full();
+    root.children(water)
+        .child(full(canvas(back.into_shape()).key("reef-back")))
+        .children(sand)
+        .children(caustics(desk, r))
+        .child(
+            full(canvas(front.into_shape()).key("reef-front"))
+                .on_press(Desk::scene_deselect::<Reef>),
         )
-    });
+        .children(buoys.iter().map(|l| pill(t, l, to(l.at), r.stage.w)))
+}
 
-    root.child(
-        canvas(back.into_shape())
-            .key("reef-back")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full(),
-    )
-    .children(caustics(desk, r))
-    .child(
-        canvas(front.into_shape())
-            .key("reef-front")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .on_press(Desk::scene_deselect::<Reef>),
-    )
-    .children(labels.iter().map(|l| pill(t, l, to(l.at), r.w)))
-    .children(targets)
-    .child(foot(r, &hud, t))
+/// The water and the sand, painted once per layout by day and by night and
+/// stretched through the camera; dusk blends them.
+fn still(desk: &Desk, r: &Reef) -> [Vec<El>; 2] {
+    let painted = desk.reef.backdrop.still.get(&r.stage, || {
+        let (day, night) = (Pal::at(0.0), Pal::at(1.0));
+        let paint = |draw: &dyn Fn(&mut Pen)| {
+            let mut pen = Pen::new();
+            draw(&mut pen);
+            pen.into_shape().view_box(r.stage.w, r.stage.h)
+        };
+        [
+            paint(&|pen| scene::water(pen, r, &day)),
+            paint(&|pen| scene::water(pen, r, &night)),
+            paint(&|pen| scene::sand(pen, r, &day, 0.0)),
+            paint(&|pen| scene::sand(pen, r, &night, 1.0)),
+        ]
+    });
+    let (z, o) = (r.cam.z, r.to_screen(1.0)([0.0, 0.0]));
+    let layer = |shape: &rune::Shape, key: String| {
+        canvas(shape.clone())
+            .key(key)
+            .absolute(o[0], o[1])
+            .size(r.stage.w * z, r.stage.h * z)
+            .cache()
+    };
+    [("water", 0), ("sand", 2)].map(|(name, at)| {
+        day_night(r.stage.nt, |dark| {
+            let i = at + usize::from(dark);
+            layer(&painted[i], format!("reef-{name}-{i}"))
+        })
+    })
+}
+
+/// Each fish on screen, most of its length across.
+fn bodies(r: &Reef) -> Vec<Body<'_>> {
+    let to = r.to_screen(1.0);
+    (r.fish.iter())
+        .map(|f| Body {
+            who: &f.who,
+            at: to([f.x, f.y]),
+            r: f.len(r.s) * 0.75 * r.cam.z,
+        })
+        .collect()
 }
 
 /// The prototype's two scrolling layers of caustic light on the sand, cut
@@ -128,7 +143,7 @@ fn caustics(desk: &Desk, r: &Reef) -> Vec<El> {
     let to = r.to_screen(1.0);
     let z = r.cam.z;
     let top = to([0.0, r.floor_y + 10.5 * r.s])[1].max(0.0);
-    let h = r.h - top;
+    let h = r.stage.h - top;
     if h <= 0.0 {
         return Vec::new();
     }
@@ -139,39 +154,31 @@ fn caustics(desk: &Desk, r: &Reef) -> Vec<El> {
         .map(|(vx, vy, scale, alpha): (f32, f32, f32, f32)| {
             let (sx, sy) = (scale * r.s, scale * r.s * 0.42);
             let (tw, th) = (tile * sx * z, tile * sy * z);
-            let o = to([((r.t * vx) % tile) * sx, base + ((r.t * vy) % tile) * sy]);
+            let o = to([
+                ((r.stage.t * vx) % tile) * sx,
+                base + ((r.stage.t * vy) % tile) * sy,
+            ]);
             let (x0, y0) = (o[0].rem_euclid(tw) - tw, (o[1] - top).rem_euclid(th) - th);
             let mut tiles = Vec::new();
             let mut y = y0;
             while y < h {
                 let mut x = x0;
-                while x < r.w {
-                    tiles.push(el().absolute(x, y).size(tw, th).pixels(&desk.reef.backdrop));
+                while x < r.stage.w {
+                    tiles.push(
+                        el().absolute(x, y)
+                            .size(tw, th)
+                            .pixels(&desk.reef.backdrop.caustic),
+                    );
                     x += tw;
                 }
                 y += th;
             }
             el().absolute(0.0, top)
-                .w(r.w)
+                .w(r.stage.w)
                 .h(h)
                 .clip_rounded(0.0)
-                .opacity(alpha * (1.0 - r.nt * 0.9))
+                .opacity(alpha * (1.0 - r.stage.nt * 0.9))
                 .children(tiles)
         })
         .collect()
-}
-
-/// The readout's counts and the picked fish's card.
-fn foot(r: &Reef, hud: &FleetHud, t: &Tokens) -> El {
-    let picked = r.selected_fish().map(|f| Picked {
-        name: f.who.name.clone(),
-        mood: f.who.mood,
-        host: r.zone_of(f).host.clone(),
-        // Its form and work, when its machine publishes agent stats.
-        card: f.who.work.map(|w| {
-            let form = creature::form_name(f.tier, f.who.species.form);
-            format!("Form: {form} · Work: {}", creature::work_line(&w))
-        }),
-    });
-    hud.readout::<Reef>(t, r.h, picked)
 }

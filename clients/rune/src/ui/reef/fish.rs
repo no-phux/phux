@@ -3,11 +3,10 @@
 //! orbiting motes and a level-up's gold ring, then its tier's form (an
 //! exotic one from `forms`, else the reef fish's tail and fins, a body
 //! shaded top to belly with its species' pattern, gill, pectoral fin and
-//! eye, photophores at night), and the selected one's turning ring.
+//! eye, photophores at night).
 
 use std::f32::consts::{PI, TAU};
 
-use super::Label;
 use super::forms::{self, Ctx, Tint};
 use crate::playground::{Mood, Pt, mix};
 use crate::reef::{Fish, Pal, Pattern, Reef};
@@ -61,9 +60,9 @@ fn closed_quad(a: Pt, c: Pt, b: Pt) -> Vec<Pt> {
     std::iter::once(a).chain(quad(a, c, b, 8)).collect()
 }
 
-pub fn fish(pen: &mut Pen, r: &Reef, pal: &Pal, f: &Fish, labels: &mut Vec<Label>) {
-    let (s, t, nt) = (r.s, r.t, r.nt);
-    let k = f.who.species;
+pub fn fish(pen: &mut Pen, r: &Reef, pal: &Pal, f: &Fish) {
+    let (s, t, nt) = (r.s, r.stage.t, r.stage.nt);
+    let k = f.species;
     let l = f.len(s);
     let sp = f.vx.hypot(f.vy) / s;
     let wag = f.phase.sin() * l * (0.045 + sp.min(120.0) / 120.0 * 0.06);
@@ -88,7 +87,7 @@ pub fn fish(pen: &mut Pen, r: &Reef, pal: &Pal, f: &Fish, labels: &mut Vec<Label
         pen.glow(o, l * 1.25, k.body, 0.3 * nt);
     }
 
-    if f.tier == 4 {
+    if f.who.tier == 4 {
         for i in 0..6 {
             let a = t * 0.6 + i as f32 * TAU / 6.0;
             let at = [f.x + a.cos() * l * 0.78, f.y + a.sin() * l * 0.42];
@@ -124,50 +123,10 @@ pub fn fish(pen: &mut Pen, r: &Reef, pal: &Pal, f: &Fish, labels: &mut Vec<Label
         t,
         c: &c,
     };
-    if f.tier >= 3 {
+    if f.who.tier >= 3 {
         forms::paint(pen, &cx, k.form);
     } else {
         reef_fish(pen, &cx, nt);
-    }
-
-    let selected = r.selected.as_ref() == Some(&f.who.id);
-    if selected {
-        // Dashes that keep their screen size as the camera zooms.
-        let z = pen.zoom();
-        let rad = l * 0.85;
-        let period = 9.0 / z;
-        let n = ((TAU * rad / period) as usize).max(6);
-        let step = TAU / n as f32;
-        let turn = -t * 12.0 / rad;
-        for d in 0..n {
-            let from = turn + d as f32 * step;
-            let dash = pen.ellipse(o, rad, rad, 0.0, from, from + step * 4.0 / 9.0);
-            pen.stroke(&dash, false, 1.4 * s / z, [230.0, 250.0, 255.0], 0.85);
-        }
-    }
-    let hovered = r.hovered.as_ref() == Some(&f.who.id);
-    let named = selected || hovered;
-    if mood == Mood::Waiting {
-        let text = if named {
-            format!("{} · {}", f.who.name, Mood::Waiting.word())
-        } else {
-            Mood::Waiting.word().to_owned()
-        };
-        labels.push(Label {
-            at: [f.x, f.y - l * 0.9],
-            text,
-            badge: None,
-            needs_you: true,
-            host: None,
-        });
-    } else if named {
-        labels.push(Label {
-            at: [f.x, f.y + l * 0.95],
-            text: f.who.name.clone(),
-            badge: None,
-            needs_you: false,
-            host: None,
-        });
     }
 }
 
@@ -175,7 +134,7 @@ pub fn fish(pen: &mut Pen, r: &Reef, pal: &Pal, f: &Fish, labels: &mut Vec<Label
 /// an elder has the longer tail, taller fins and a sheen.
 fn reef_fish(pen: &mut Pen, cx: &Ctx<'_>, nt: f32) {
     let (f, xf, l, wag, s, t) = (cx.f, cx.xf, cx.l, cx.wag, cx.s, cx.t);
-    let (k, fry, elder) = (f.who.species, f.tier == 0, f.tier == 2);
+    let (k, fry, elder) = (f.species, f.who.tier == 0, f.who.tier == 2);
     let h = l * 0.27 * k.fat;
     let (body_c, belly, fin, night) = (cx.c.body, cx.c.belly, cx.c.fin, cx.c.night);
     if fry {

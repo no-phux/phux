@@ -10,15 +10,12 @@
 
 use phux_protocol::ids::ResourceId;
 
-use crate::creature::Work;
 pub use crate::playground::{AMBER, MINT};
-use crate::playground::{Mood, Pt, Rgb, Rng, Species, hash, lerp};
+use crate::playground::{Mood, Pt, Rgb, Rng, Stage, Who, hash, lerp};
 
 mod sim;
 
 pub const GOLD: Rgb = [255.0, 206.0, 84.0];
-/// The prototype's ranks, by creature tier.
-pub const RANKS: [&str; 5] = ["Rookie", "Regular", "Veteran", "Star", "Legend"];
 
 /// Points between the circuit's resampled points.
 pub const SPACING: f32 = 3.0;
@@ -61,22 +58,6 @@ const PIT: [Pt; 7] = [
 /// Parc fermé: along from, to, across from, to.
 pub const PARC: [f32; 4] = [0.745, 0.875, 0.25, 0.42];
 
-/// A machine as laid out: its name, whether its agents are known, and theirs.
-type Host = (String, bool, Vec<ResourceId>);
-
-/// An agent as the pit lane needs it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Driver {
-    pub id: ResourceId,
-    pub name: String,
-    /// Its machine's garage.
-    pub host: usize,
-    pub mood: Mood,
-    pub species: &'static Species,
-    /// Its work from its machine's agent stats, when published.
-    pub work: Option<Work>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Track,
@@ -86,9 +67,7 @@ pub enum Mode {
 /// An agent as a car: who it is, and where it is on the circuit or the pit lane.
 #[derive(Debug, Clone)]
 pub struct Car {
-    pub who: Driver,
-    /// Its [`crate::creature`] tier, 0 to 4.
-    pub tier: usize,
+    pub who: Who,
     pub mode: Mode,
     /// Distance round the circuit, its speed and lane (-1 to 1) on it.
     pub d: f32,
@@ -119,7 +98,7 @@ pub struct Car {
 impl Car {
     /// Its scale on top of the scene's: higher tiers are a little bigger.
     pub fn u(&self, k: f32) -> f32 {
-        k * (1.0 + 0.05 * self.tier as f32)
+        k * (1.0 + 0.05 * self.who.tier as f32)
     }
 
     /// The radius its press target and selection ring go round.
@@ -182,8 +161,7 @@ pub struct Ember {
 /// The whole circuit: layout, cars and effects.
 #[derive(Debug, Clone)]
 pub struct PitLane {
-    pub w: f32,
-    pub h: f32,
+    pub stage: Stage,
     pub portrait: bool,
     /// The circuit's frame: its corner, and its length along and across.
     pub at: Pt,
@@ -209,27 +187,13 @@ pub struct PitLane {
     pub bits: Vec<Bit>,
     pub embers: Vec<Ember>,
     pub(crate) next_firework: f32,
-    /// Scene seconds.
-    pub t: f32,
-    /// Night, 0 to 1, easing toward `nt_target`.
-    pub nt: f32,
-    pub nt_target: f32,
-    pub selected: Option<ResourceId>,
-    pub hovered: Option<ResourceId>,
-    /// Reduced motion: time at 0.4, no fireworks.
-    pub reduce: bool,
-    /// Bumped whenever the layout changes: the painter's cue to redraw the ground.
-    pub rev: u64,
-    pub(crate) carry: f32,
     pub(crate) rng: Rng,
-    key: (f32, f32, Vec<Host>),
 }
 
 impl Default for PitLane {
     fn default() -> Self {
         PitLane {
-            w: 0.0,
-            h: 0.0,
+            stage: Stage::default(),
             portrait: false,
             at: [0.0, 0.0],
             lp: 0.0,
@@ -249,16 +213,7 @@ impl Default for PitLane {
             bits: Vec::new(),
             embers: Vec::new(),
             next_firework: 3.0,
-            t: 0.0,
-            nt: 0.0,
-            nt_target: 0.0,
-            selected: None,
-            hovered: None,
-            reduce: false,
-            rev: 0,
-            carry: 0.0,
             rng: Rng::new(0x9175),
-            key: (0.0, 0.0, Vec::new()),
         }
     }
 }
@@ -393,36 +348,32 @@ impl PitLane {
         (self.pit.len().max(1) - 1) as f32 * SPACING
     }
 
-    /// Lay the circuit out at `w` by `h` for `hosts` (name, agents known) and
-    /// the cars as synced, the prototype's `layout`: a garage per machine in
-    /// order, a box per agent. Cars keep their place on a new layout.
-    pub fn layout(&mut self, w: f32, h: f32, hosts: &[(String, bool)]) {
-        if w <= 0.0 || h <= 0.0 || hosts.is_empty() {
-            return;
+    /// The boxes the layout gives each machine: every car's machine and id.
+    pub(crate) fn boxes(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for c in &self.cars {
+            (c.who.host, &c.who.id).hash(&mut h);
         }
+        h.finish()
+    }
+
+    /// Lay the circuit out at the stage's size for its machines and the
+    /// cars as synced, the prototype's `layout`: a garage per machine in
+    /// order, a box per agent. Cars keep their place on a new layout.
+    pub(crate) fn lay_out(&mut self) {
+        let (w, h) = (self.stage.w, self.stage.h);
+        let hosts = self.stage.hosts.clone();
         let per_host: Vec<Vec<ResourceId>> = (0..hosts.len())
             .map(|i| {
-                let last = hosts.len() - 1;
-                let ids = self.cars.iter().filter(|c| c.who.host.min(last) == i);
+                let ids = self
+                    .cars
+                    .iter()
+                    .filter(|c| self.stage.host_at(c.who.host) == i);
                 ids.map(|c| c.who.id.clone()).collect()
             })
             .collect();
-        let key = (
-            w,
-            h,
-            hosts
-                .iter()
-                .zip(&per_host)
-                .map(|((n, k), ids)| (n.clone(), *k, ids.clone()))
-                .collect(),
-        );
-        if key == self.key {
-            return;
-        }
-        self.key = key;
         let (old_l, old_pl, old_sp) = (self.lap(), self.pit_len(), self.sp);
-        self.w = w;
-        self.h = h;
         self.portrait = h > w;
         let (y0, y1) = (TOP, (h - FOOT).max(TOP + 1.0));
         if self.portrait {
@@ -499,22 +450,18 @@ impl PitLane {
             .collect();
         self.plant();
         let (l, pl) = (self.lap(), self.pit_len());
-        if old_l == 0.0 {
-            // Opens at the theme's time of day; later changes ease.
-            self.nt = self.nt_target;
-        } else {
+        if old_l > 0.0 {
             for c in &mut self.cars {
                 c.d = c.d * l / old_l;
                 c.p = c.p * pl / old_pl.max(1.0);
                 c.q = c.q * self.sp / old_sp.max(1.0);
             }
         }
-        self.rev += 1;
     }
 
     /// Trees off the circuit, the grounds and the lake; floodlights round it.
     fn plant(&mut self) {
-        let (w, h, k) = (self.w, self.h, self.k);
+        let (w, h, k) = (self.stage.w, self.stage.h, self.k);
         let r = &mut Rng::new(hash("pitlane-trees"));
         let gr = self.rect_s(0.02, -0.2, 0.98, 0.45);
         let lake = self.to_s(0.79, 0.7);
@@ -552,7 +499,7 @@ impl PitLane {
     }
 
     pub fn host_of(&self, c: &Car) -> usize {
-        c.who.host.min(self.key.2.len().max(1) - 1)
+        self.stage.host_at(c.who.host)
     }
 
     /// Where car `i` wants to stop, down the pit lane and out from it: none
@@ -593,18 +540,6 @@ impl PitLane {
                 ([q[0] + self.nrm[0] * c.q, q[1] + self.nrm[1] * c.q], ang)
             }
         }
-    }
-
-    pub fn waiting_in(&self, host: usize) -> usize {
-        self.cars
-            .iter()
-            .filter(|c| self.host_of(c) == host && c.who.mood == Mood::Waiting)
-            .count()
-    }
-
-    pub fn selected_car(&self) -> Option<&Car> {
-        let id = self.selected.as_ref()?;
-        self.cars.iter().find(|c| &c.who.id == id)
     }
 }
 

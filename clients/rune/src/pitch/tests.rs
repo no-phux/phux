@@ -1,31 +1,10 @@
 use phux_protocol::ids::ResourceId;
 
-use super::sim::STEP;
 use super::*;
-use crate::creature::Work;
-use crate::playground::{CLAUDE, CODEX};
+use crate::playground::stage::fixtures::{hosts, who as agent, worked};
+use crate::playground::{STEP, Scene, Who};
 
-fn hosts(names: &[&str]) -> Vec<(String, bool)> {
-    names.iter().map(|n| (n.to_string(), true)).collect()
-}
-
-fn agent(id: u32, host: usize, mood: Mood) -> Agent {
-    Agent {
-        id: ResourceId::local(id),
-        name: format!("agent-{id}"),
-        host,
-        mood,
-        species: if id.is_multiple_of(2) {
-            &CLAUDE
-        } else {
-            &CODEX
-        },
-        number: id,
-        work: None,
-    }
-}
-
-fn pitch(agents: Vec<Agent>) -> Pitch {
+fn pitch(agents: Vec<Who>) -> Pitch {
     let mut p = Pitch::default();
     p.sync(agents);
     p.layout(1280.0, 800.0, &hosts(&["mini", "macbook", "powerhouse-1"]));
@@ -95,14 +74,12 @@ fn waiting_players_stand_on_the_touchline_and_idle_ones_in_the_dugout() {
 fn work_ranks_a_player_from_regular_to_legend() {
     // No stats is tier 1, a regular.
     let p = pitch(vec![agent(1, 0, Mood::Working)]);
-    assert_eq!(p.players[0].tier, 1);
-    let mut vet = agent(2, 0, Mood::Working);
-    vet.work = Some(Work {
-        turns: 40,
-        working_s: 0.0,
-    });
-    let p = pitch(vec![vet]);
-    assert_eq!(RANKS[p.players[0].tier], "Legend");
+    assert_eq!(p.players[0].who.tier, 1);
+    let p = pitch(vec![worked(agent(2, 0, Mood::Working), 40)]);
+    assert_eq!(
+        crate::playground::stage::RANKS[p.players[0].who.tier],
+        "Legend"
+    );
 }
 
 #[test]
@@ -197,11 +174,11 @@ fn sync_keeps_players_and_drops_a_gone_selection() {
     let mut p = pitch(vec![agent(1, 0, Mood::Working), agent(2, 0, Mood::Working)]);
     run(&mut p, 1.0);
     let before = p.players[1].l;
-    p.selected = Some(ResourceId::local(1));
+    p.stage.selected = Some(ResourceId::local(1));
     p.sync(vec![agent(2, 0, Mood::Working)]);
     assert_eq!(p.players.len(), 1);
     assert_eq!(p.players[0].l, before, "kept its place");
-    assert_eq!(p.selected, None);
+    assert_eq!(p.stage.selected, None);
 }
 
 #[test]

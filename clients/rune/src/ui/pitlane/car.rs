@@ -51,7 +51,7 @@ fn oval(pen: &Pen, c: Pt, rx: f32, ry: f32, rot: f32) -> Vec<Pt> {
 }
 
 pub fn car(pen: &mut Pen, r: &PitLane, c: &Car) {
-    let (t, n, k) = (r.t, r.nt, r.k);
+    let (t, n, k) = (r.stage.t, r.stage.nt, r.k);
     let u = c.u(k);
     let kit = c.who.species;
     let idle = c.who.mood == Mood::Idle;
@@ -155,7 +155,7 @@ pub fn car(pen: &mut Pen, r: &PitLane, c: &Car) {
             1.0,
         );
     }
-    let (wing, ww) = if c.tier >= 2 {
+    let (wing, ww) = if c.who.tier >= 2 {
         (fin, 3.4)
     } else {
         ([42.0, 44.0, 51.0], 2.2)
@@ -184,10 +184,10 @@ pub fn car(pen: &mut Pen, r: &PitLane, c: &Car) {
         [lc / 2.0, 1.2 * u],
     ]);
     pen.fill(&hull, body, 1.0);
-    if c.tier >= 3 {
+    if c.who.tier >= 3 {
         pen.stroke(&hull, true, 0.9 * u, GOLD, 1.0);
     }
-    if c.tier >= 1 {
+    if c.who.tier >= 1 {
         for y in [-1.3, 1.3] {
             pen.line(
                 xf.p([lc / 2.0 - u, y * 0.55 * u]),
@@ -214,7 +214,7 @@ pub fn car(pen: &mut Pen, r: &PitLane, c: &Car) {
     pen.disc(xf.p([-lc * 0.03, 0.0]), 1.5 * u, belly, 1.0);
     // The number roundel; Rune can't turn text, so it goes without its number.
     let roundel = xf.p([-lc * 0.28, 0.0]);
-    if c.tier >= 3 {
+    if c.who.tier >= 3 {
         pen.glow(roundel, 6.0 * u, WHITE, 0.8);
     }
     pen.disc(roundel, 2.6 * u, WHITE, 1.0);
@@ -225,7 +225,7 @@ pub fn car(pen: &mut Pen, r: &PitLane, c: &Car) {
             n,
         );
     }
-    if c.tier >= 4 {
+    if c.who.tier >= 4 {
         trophy(pen, [c.x, c.y - 16.0 * u + (t * 3.0).sin() * 1.2], u);
     }
 }
@@ -259,7 +259,7 @@ fn trophy(pen: &mut Pen, [x, y]: Pt, u: f32) {
 
 /// The crew round a boxed car that needs you, the lollipop up ahead of its nose.
 pub fn crew(pen: &mut Pen, r: &PitLane, c: &Car, team: Rgb) {
-    let (t, u) = (r.t, r.k);
+    let (t, u) = (r.stage.t, r.k);
     let (lc, wc) = (24.0 * u, 10.0 * u);
     let xf = Xf::new([c.x, c.y], c.h, 1.0);
     for (i, [x, y]) in [[0.3, 1.0], [0.3, -1.0], [-0.32, 1.0], [-0.32, -1.0]]
@@ -287,7 +287,7 @@ pub fn crew(pen: &mut Pen, r: &PitLane, c: &Car, team: Rgb) {
 
 /// The chequered flag over a parked finished car, waving.
 pub fn flag(pen: &mut Pen, r: &PitLane, c: &Car) {
-    let (t, u) = (r.t, r.k);
+    let (t, u) = (r.stage.t, r.k);
     let (x, y, cell) = (c.x + 10.0 * u, c.y - 8.0 * u, 2.4 * u);
     pen.line(
         [x, y + 8.0 * u],
@@ -306,19 +306,6 @@ pub fn flag(pen: &mut Pen, r: &PitLane, c: &Car) {
     }
 }
 
-/// The dashed ring that turns round the selected car.
-pub fn ring(pen: &mut Pen, r: &PitLane, c: &Car) {
-    let rad = c.r(r.k) + 7.0;
-    let n = ((TAU * rad / 9.0) as usize).max(6);
-    let step = TAU / n as f32;
-    let turn = r.t * 20.0 / rad;
-    for d in 0..n {
-        let from = turn + d as f32 * step;
-        let dash = pen.ellipse([c.x, c.y], rad, rad, 0.0, from, from + step * 5.0 / 9.0);
-        pen.stroke(&dash, false, 2.0, WHITE, 1.0);
-    }
-}
-
 /// Confetti, fireworks, and the helicopter circling over everything.
 pub fn sky(pen: &mut Pen, r: &PitLane) {
     for b in &r.bits {
@@ -332,15 +319,15 @@ pub fn sky(pen: &mut Pen, r: &PitLane) {
             3.2,
             3.2,
             e.c,
-            (e.life / 1.5).max(0.0) * r.nt,
+            (e.life / 1.5).max(0.0) * r.stage.nt,
         );
     }
-    let (t, n) = (r.t, r.nt);
-    let rr = r.w.min(r.h) * 0.28;
+    let (t, n) = (r.stage.t, r.stage.nt);
+    let rr = r.stage.w.min(r.stage.h) * 0.28;
     let an = t * 0.12;
     let (x, y) = (
-        r.w / 2.0 + an.cos() * rr * 1.4,
-        r.h / 2.0 + an.sin() * rr * 0.8,
+        r.stage.w / 2.0 + an.cos() * rr * 1.4,
+        r.stage.h / 2.0 + an.sin() * rr * 0.8,
     );
     let h = an + PI / 2.0;
     let shade = Xf::new([x + 40.0, y + 50.0], h, 1.0);

@@ -130,7 +130,7 @@ fn dashes(pts: &[Pt], on: f32, gap: f32) -> Vec<Vec<Pt>> {
 
 pub fn paint(r: &PitLane, night: bool) -> rune::Shape {
     let pal = pal(night);
-    let (k, w, h) = (r.k, r.w, r.h);
+    let (k, w, h) = (r.k, r.stage.w, r.stage.h);
     let mut pen = Pen::new();
     pen.rect(0.0, 0.0, w, h, pal.grass, 1.0);
     for i in 0..30 {

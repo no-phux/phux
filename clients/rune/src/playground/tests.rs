@@ -21,16 +21,7 @@ fn harnesses_share_colours_without_sharing_scene_geometry() {
     assert_eq!(species(Some("unknown"), "Claude"), &CLAUDE);
     assert_eq!(species(None, "build"), &OTHER);
     for style in [&CLAUDE, &CODEX, &OPENCODE, &GEMINI, &OTHER] {
-        let reef = crate::reef::species(
-            None,
-            match style.harness {
-                Harness::Claude => "claude",
-                Harness::Codex => "codex",
-                Harness::OpenCode => "opencode",
-                Harness::Gemini => "gemini",
-                Harness::Other => "other",
-            },
-        );
+        let reef = crate::reef::species(style);
         assert_eq!(
             (reef.body, reef.belly, reef.fin),
             (style.body, style.belly, style.fin)

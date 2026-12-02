@@ -4,50 +4,69 @@
 
 use std::f32::consts::TAU;
 
-use phux_protocol::ids::ResourceId;
+use super::{Bubble, Fish, Mood, Pt, Reef, Ripple, Rng, Spark, band, hash, lerp};
+use crate::creature::{self, TIERS};
+use crate::playground::{Actor, Scene, Stage, Who, ease};
 
-use super::{Bubble, Fish, Mood, Pt, Reef, Ripple, Rng, Spark, Species, band, hash, lerp};
-use crate::creature::{self, TIERS, Work};
-use crate::playground::ease;
-
-/// One fixed step of scene time: the same scene whatever the frame rate.
-pub const STEP: f32 = 1.0 / 60.0;
 const MAX_BUBBLES: usize = 320;
 /// The most trail motes the legendary creatures leave at once.
 const MAX_SPARKS: usize = 240;
 
-/// An agent as the reef needs it.
+/// An agent as the reef needs it: who it is, and its school.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Swimmer {
-    pub id: ResourceId,
-    pub session: String,
-    pub name: String,
-    /// Its machine's zone.
-    pub host: usize,
-    pub mood: Mood,
-    pub species: &'static Species,
-    pub project: Option<String>,
+    pub who: Who,
     /// Fish with one school swim together: the galaxy's related agents.
     pub school: usize,
     /// Its school's preferred depth in the open water, 0 (top) to 1 ([`super::lane`]).
     pub lane: f32,
-    /// Its work from its machine's agent stats, when published.
-    pub work: Option<Work>,
 }
 
-impl Reef {
+impl Actor for Fish {
+    fn who(&self) -> &Who {
+        &self.who
+    }
+}
+
+impl Scene for Reef {
+    type Cast = Swimmer;
+    type Actor = Fish;
+
+    fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    fn stage_mut(&mut self) -> &mut Stage {
+        &mut self.stage
+    }
+
+    fn actors(&self) -> &[Fish] {
+        &self.fish
+    }
+
+    fn build(&mut self, old: [f32; 2]) {
+        self.lay_out(old);
+    }
+
+    /// Its form and work, when its machine publishes agent stats.
+    fn card(&self, who: &Who) -> Option<String> {
+        let w = who.work?;
+        let form = creature::form_name(who.tier, super::species(who.species).form);
+        Some(format!("Form: {form} · Work: {}", creature::work_line(&w)))
+    }
+
     /// Fish for exactly `swimmers`, keeping each one's place and motion.
-    pub fn sync(&mut self, swimmers: Vec<Swimmer>) {
+    fn cast(&mut self, swimmers: Vec<Swimmer>) {
         let mut old: Vec<Fish> = std::mem::take(&mut self.fish);
         let mut fresh = Vec::new();
-        for who in swimmers {
+        for Swimmer { who, school, lane } in swimmers {
             match old.iter().position(|f| f.who.id == who.id) {
                 Some(at) => {
                     let mut f = old.swap_remove(at);
                     let mood = who.mood;
                     let burst = f.who.mood != mood && mood == Mood::Waiting;
                     let grew = creature::levels_up(f.who.work.as_ref(), who.work.as_ref());
-                    f.tier = creature::tier(who.work.as_ref());
+                    (f.school, f.lane) = (school, lane);
                     f.who = who;
                     if burst {
                         self.burst(f.x, f.y, 10, 20.0, 40.0);
@@ -61,7 +80,7 @@ impl Reef {
                 }
                 None => {
                     fresh.push(self.fish.len());
-                    self.fish.push(hatch(who));
+                    self.fish.push(hatch(who, school, lane));
                 }
             }
         }
@@ -69,15 +88,26 @@ impl Reef {
         for i in fresh {
             self.place(i);
         }
-        if self
-            .selected
-            .as_ref()
-            .is_some_and(|id| !self.fish.iter().any(|f| &f.who.id == id))
-        {
-            self.selected = None;
-        }
     }
 
+    /// The prototype's `step`, less its demo's random state changes.
+    fn act(&mut self, dt: f32) {
+        if self.zones.is_empty() {
+            return;
+        }
+        self.swim(dt);
+        self.vents(dt);
+        self.drift(dt);
+    }
+
+    /// The camera closes in on the selected fish.
+    fn follow(&mut self, dt: f32) {
+        let focus = self.picked().map(|f| [f.x, f.y]);
+        self.cam.follow(&self.stage, focus, dt);
+    }
+}
+
+impl Reef {
     /// `n` bubbles across `wide` points, rising from `vy`: ten as a fish
     /// turns to need you, fourteen as it levels up.
     fn burst(&mut self, x: f32, y: f32, n: usize, wide: f32, vy: f32) {
@@ -100,29 +130,10 @@ impl Reef {
         }
     }
 
-    /// Advance `dt` real seconds in fixed steps, slowed for reduced motion,
-    /// then ease the camera.
-    pub fn advance(&mut self, dt: f32) {
-        if self.zones.is_empty() {
-            return;
-        }
-        let dt = dt.clamp(0.0, 0.05) * if self.reduce { 0.4 } else { 1.0 };
-        self.carry += dt;
-        while self.carry >= STEP {
-            self.carry -= STEP;
-            self.step(STEP);
-        }
-        self.update_camera(dt);
-    }
-
-    /// The prototype's `step`, less its demo's random state changes.
-    pub fn step(&mut self, dt: f32) {
-        if self.zones.is_empty() {
-            return;
-        }
-        self.t += dt;
-        self.nt += (self.nt_target - self.nt) * ease(dt, 2.0);
-        let (s, t) = (self.s, self.t);
+    /// Each fish swims: working ones school in the open water, the rest
+    /// head for their spots; bubbles, ripples and trail motes as they go.
+    fn swim(&mut self, dt: f32) {
+        let s = self.s;
         let n = self.fish.len();
         for i in 0..n {
             let (mut ax, mut ay) = (0.0, 0.0);
@@ -149,7 +160,7 @@ impl Reef {
                 max_sp = (60.0 + f.cruise * 28.0) * s;
                 let (mut m, mut cx, mut cy, mut vx, mut vy) = (0.0, 0.0, 0.0, 0.0, 0.0);
                 for (j, g) in self.fish.iter().enumerate() {
-                    if j == i || g.who.mood != Mood::Working || g.who.school != f.who.school {
+                    if j == i || g.who.mood != Mood::Working || g.school != f.school {
                         continue;
                     }
                     if (g.x - f.x).hypot(g.y - f.y) < 220.0 * s {
@@ -172,7 +183,7 @@ impl Reef {
                 // Open water only; each school prefers its own depth, so
                 // schools stack rather than clump.
                 let m = 34.0 * s;
-                ay += (lerp(top, bot, 0.15 + 0.7 * f.who.lane) - f.y) * 0.5;
+                ay += (lerp(top, bot, 0.15 + 0.7 * f.lane) - f.y) * 0.5;
                 if f.x < z.0 + m {
                     ax += (z.0 + m - f.x) * 4.0;
                 }
@@ -206,7 +217,7 @@ impl Reef {
                 ay += (dy / d * want - f.vy) * 2.6;
             }
             let f = &mut self.fish[i];
-            let max_sp = max_sp * TIERS[f.tier].speed;
+            let max_sp = max_sp * TIERS[f.who.tier].speed;
             f.vx += ax * dt;
             f.vy += ay * dt;
             let sp = f.vx.hypot(f.vy);
@@ -225,11 +236,11 @@ impl Reef {
             f.tilt += (tilt - f.tilt) * ease(dt, 5.0);
             f.pulse = (f.pulse + dt * 0.75) % 1.0;
             f.level_up = (f.level_up - dt * 0.45).max(0.0);
-            if f.tier == 4 {
+            if f.who.tier == 4 {
                 f.mt -= dt;
                 if f.mt <= 0.0 && self.sparks.len() < MAX_SPARKS {
                     f.mt = 0.07;
-                    let (x, y, c) = (f.x - f.face * l * 0.45, f.y, f.who.species.fin);
+                    let (x, y, c) = (f.x - f.face * l * 0.45, f.y, f.species.fin);
                     let y = y + (self.rng.next() - 0.5) * l * 0.2;
                     self.sparks.push(Spark { x, y, a: 1.0, c });
                 }
@@ -267,7 +278,11 @@ impl Reef {
                 }
             }
         }
+    }
 
+    /// Each reef's vent puffs a run of bubbles now and then.
+    fn vents(&mut self, dt: f32) {
+        let s = self.s;
         for zi in 0..self.zones.len() {
             let z = &mut self.zones[zi];
             z.vent_next -= dt;
@@ -294,6 +309,12 @@ impl Reef {
                 }
             }
         }
+    }
+
+    /// Bubbles rise and pop, ripples spread, motes fade, snow falls, the
+    /// background school and the jellies drift.
+    fn drift(&mut self, dt: f32) {
+        let (s, t) = (self.s, self.stage.t);
         let mut popped = Vec::new();
         let mut bubbles = std::mem::take(&mut self.bubbles);
         bubbles.retain_mut(|b| {
@@ -321,7 +342,7 @@ impl Reef {
             m.a -= dt * 0.6;
             m.a > 0.0
         });
-        let (w, sy, fy, nt) = (self.w, self.surface_y, self.floor_y, self.nt);
+        let (w, sy, fy, nt) = (self.stage.w, self.surface_y, self.floor_y, self.stage.nt);
         for p in &mut self.snow {
             p.y += (3.0 + p.r * 3.0) * s * dt;
             p.x += (t * 0.3 + p.s).sin() * 4.0 * s * dt;
@@ -379,50 +400,18 @@ impl Reef {
         }
     }
 
-    pub fn selected_fish(&self) -> Option<&Fish> {
-        let id = self.selected.as_ref()?;
-        self.fish.iter().find(|f| &f.who.id == id)
-    }
-
-    /// The prototype's camera target: the selected fish at about 1.8×, kept
-    /// inside the scene; else the whole scene.
-    pub fn camera_target(&self) -> super::Cam {
-        let (w, h) = (self.w, self.h);
-        let (mut x, mut y, mut z) = (w / 2.0, h / 2.0, 1.0);
-        if let Some(f) = self.selected_fish() {
-            z = if w < 640.0 { 1.6 } else { 1.85 };
-            x = f.x;
-            y = f.y;
-        }
-        let (hw, hh) = (w / (2.0 * z), h / (2.0 * z));
-        super::Cam {
-            x: x.clamp(hw, (w - hw).max(hw)),
-            y: y.clamp(hh, (h - hh).max(hh)),
-            z,
-        }
-    }
-
-    fn update_camera(&mut self, dt: f32) {
-        let to = self.camera_target();
-        let k = ease(dt, if self.reduce { 12.0 } else { 2.6 });
-        self.cam.x += (to.x - self.cam.x) * k;
-        self.cam.y += (to.y - self.cam.y) * k;
-        self.cam.z += (to.z - self.cam.z) * k;
-    }
-
     /// World to screen for a layer with parallax `p` (1 is the scene itself).
     pub fn to_screen(&self, p: f32) -> impl Fn(Pt) -> Pt + Copy {
         let z = 1.0 + (self.cam.z - 1.0) * p;
-        let cx = self.w / 2.0 + (self.cam.x - self.w / 2.0) * p;
-        let cy = self.h / 2.0 + (self.cam.y - self.h / 2.0) * p;
-        let (ox, oy) = (self.w / 2.0 - cx * z, self.h / 2.0 - cy * z);
+        let cx = self.stage.w / 2.0 + (self.cam.x - self.stage.w / 2.0) * p;
+        let cy = self.stage.h / 2.0 + (self.cam.y - self.stage.h / 2.0) * p;
+        let (ox, oy) = (self.stage.w / 2.0 - cx * z, self.stage.h / 2.0 - cy * z);
         move |q: Pt| [q[0] * z + ox, q[1] * z + oy]
     }
 }
 
 /// A new fish, its looks and rhythm seeded from who it is, already at its tier.
-fn hatch(who: Swimmer) -> Fish {
-    let tier = creature::tier(who.work.as_ref());
+fn hatch(who: Who, school: usize, lane: f32) -> Fish {
     let mut r = Rng::new(hash(&format!("{}{:?}", who.name, who.id)));
     let vx = (r.next() - 0.5) * 40.0;
     let vy = (r.next() - 0.5) * 10.0;
@@ -431,7 +420,10 @@ fn hatch(who: Swimmer) -> Fish {
     let cruise = r.next();
     let face = if r.next() < 0.5 { -1.0 } else { 1.0 };
     Fish {
+        species: super::species(who.species),
         who,
+        school,
+        lane,
         x: 0.0,
         y: 0.0,
         vx,
@@ -450,7 +442,6 @@ fn hatch(who: Swimmer) -> Fish {
         slot: 0,
         slots: 1,
         k: 1.0,
-        tier,
         level_up: 0.0,
         mt: 0.0,
     }

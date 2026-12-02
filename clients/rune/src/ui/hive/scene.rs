@@ -14,7 +14,7 @@ use crate::hive::{AMBER, Hive, MINT};
 use crate::playground::{Mood, Pt, Rgb, lerp, mix};
 
 pub fn flowers(pen: &mut Pen, h: &Hive) {
-    let (nt, hh) = (h.nt, h.h);
+    let (nt, hh) = (h.stage.nt, h.stage.h);
     for fl in &h.flowers {
         let sw = fl.x - fl.bx;
         let stem = mix([70.0, 130.0, 56.0], [24.0, 60.0, 56.0], nt);
@@ -49,7 +49,7 @@ pub fn flowers(pen: &mut Pen, h: &Hive) {
 
 /// Each bee's own cell: its honey level, its wax cap, their glows.
 pub fn home_cells(pen: &mut Pen, h: &Hive) {
-    let (nt, t, rad) = (h.nt, h.t, h.r);
+    let (nt, t, rad) = (h.stage.nt, h.stage.t, h.r);
     let ri = rad * 0.8;
     for b in &h.bees {
         let c = h.home_of(b);
@@ -84,7 +84,7 @@ pub fn home_cells(pen: &mut Pen, h: &Hive) {
 
 /// Light drifting through the honey, and the warm glow of the comb at night.
 pub fn light(pen: &mut Pen, h: &Hive) {
-    let (t, nt) = (h.t, h.nt);
+    let (t, nt) = (h.stage.t, h.stage.nt);
     for f in &h.frames {
         let comb = rect(f.ix, f.iy, f.iw, f.ih);
         for k in 0..3 {
@@ -131,7 +131,7 @@ fn trail(pen: &mut Pen, tr: &[Pt], w: f32, c: Rgb, a: f32) {
 
 /// Amber dance figures always, harness-coloured light trails at night.
 pub fn trails(pen: &mut Pen, h: &Hive) {
-    let nt = h.nt;
+    let nt = h.stage.nt;
     for b in &h.bees {
         let amber = b.who.mood == Mood::Waiting;
         let a0 = match b.who.mood {
@@ -154,7 +154,7 @@ pub fn trails(pen: &mut Pen, h: &Hive) {
 
 /// The bees, the idle cluster first, each over its mood's aura.
 pub fn bees(pen: &mut Pen, h: &Hive) {
-    let (t, nt, s) = (h.t, h.nt, h.s);
+    let (t, nt, s) = (h.stage.t, h.stage.nt, h.s);
     for b in h.draw_order() {
         let (o, l, fin) = ([b.x, b.y], b.len(s), b.who.species.fin);
         match b.who.mood {
@@ -207,7 +207,7 @@ pub fn sleepers(pen: &mut Pen, h: &Hive) {
             continue;
         }
         for k in 0..2 {
-            let p = (h.t * 0.35 + k as f32 * 0.5 + f.x * 0.01) % 1.0;
+            let p = (h.stage.t * 0.35 + k as f32 * 0.5 + f.x * 0.01) % 1.0;
             let sz = 9.0 + p * 6.0;
             let x = f.idle[0] + l0 * 0.8 + p * 10.0 + k as f32 * 6.0;
             let y = f.idle[1] - l0 * 0.6 - p * 22.0;
@@ -219,7 +219,7 @@ pub fn sleepers(pen: &mut Pen, h: &Hive) {
 }
 
 pub fn drift(pen: &mut Pen, h: &Hive) {
-    let (t, nt) = (h.t, h.nt);
+    let (t, nt) = (h.stage.t, h.stage.nt);
     let pollen = mix([255.0, 214.0, 90.0], [255.0, 170.0, 60.0], nt);
     for m in &h.motes {
         let a = (0.35 + 0.3 * (t + m.ph).sin()) * (1.0 - nt * 0.4);

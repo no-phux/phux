@@ -12,13 +12,12 @@
 use rune::{Cx, El, TextStyle, canvas, el, row, text};
 
 use super::Tokens;
-use super::playground::hud::{FleetHud, Picked, hit_target};
-use super::playground::labels::{self, Label, pill};
+use super::playground::fleet::{self, Body};
+use super::playground::labels;
 use super::playground::pen::{Pen, rgba};
-use crate::creature;
 use crate::desk::Desk;
-use crate::kitchen::{Goal, Kitchen, PartKind, RANK};
-use crate::playground::{Mood, Pt};
+use crate::kitchen::{Goal, Kitchen, PartKind};
+use crate::playground::{Mood, Pt, Scene};
 
 mod chef;
 mod room;
@@ -29,47 +28,28 @@ use chef::{AMBER, MINT, pool};
 const CELL: f32 = 4.0;
 
 pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
-    let k = &desk.kitchen.scene;
-    let hud = FleetHud::new(
-        "kitchen",
-        "Kitchen",
-        k.lines.len(),
-        k.chefs.iter().map(|c| c.who.mood),
-    );
-    let root = hud.root(&desk.kitchen, t, cx);
-    if k.lines.is_empty() {
-        return root.child(foot(k, &hud, t));
-    }
-    let room = {
-        let mut cache = desk.kitchen.backdrop.room.borrow_mut();
-        if cache.0 != k.generation {
-            *cache = (k.generation, room::room(k));
-        }
-        cache.1.clone()
-    };
+    fleet::frame(&desk.kitchen, t, cx, |root| {
+        let k = &desk.kitchen.scene;
+        (art(root, desk, k, t), bodies(k))
+    })
+}
+
+/// The room, the chefs and the air, the night over them, then what shines
+/// through it, the signs and the neon.
+fn art(root: El, desk: &Desk, k: &Kitchen, t: &Tokens) -> El {
+    let backdrop = &desk.kitchen.backdrop;
+    let room = backdrop.room.get(&k.stage, || room::room(k)).clone();
     let mut pen = Pen::new();
     scene(&mut pen, k);
     let mut over = Pen::new();
     glows(&mut over, k);
-    let dark = (k.nt > 0.02).then(|| {
+    let dark = (k.stage.nt > 0.02).then(|| {
         let (w, h, rgba) = night(k);
-        desk.kitchen.backdrop.mask.set(w, h, rgba);
+        backdrop.mask.set(w, h, rgba);
         el().absolute(0.0, 0.0)
             .w_full()
             .h_full()
-            .pixels(&desk.kitchen.backdrop.mask)
-    });
-    let targets = k.chefs.iter().map(|c| {
-        let (at, r) = k.hit(c);
-        let rad = r.max(10.0) + 8.0;
-        let host = &k.line_of(c).host;
-        hit_target::<Kitchen>(
-            &c.who.id,
-            format!("kitchen-chef-{:?}", c.who.id),
-            at,
-            rad,
-            format!("{}, {}, {host}", c.who.name, c.who.mood.word()),
-        )
+            .pixels(&backdrop.mask)
     });
     root.child(
         canvas(room)
@@ -101,14 +81,21 @@ pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
             .map(|(i, l)| sign(k, i, [l.x0 + 2.0, l.y0], t)),
     )
     .child(neon(k))
-    .children(pills(k, t))
-    .children(targets)
-    .child(foot(k, &hud, t))
+}
+
+/// Each chef on screen, found by its upper body.
+fn bodies(k: &Kitchen) -> Vec<Body<'_>> {
+    (k.chefs.iter())
+        .map(|c| {
+            let (at, r) = k.hit(c);
+            Body { who: &c.who, at, r }
+        })
+        .collect()
 }
 
 /// Everything that moves, in the prototype's order.
 fn scene(pen: &mut Pen, k: &Kitchen) {
-    let (t, cs) = (k.t, k.cs);
+    let (t, cs) = (k.stage.t, k.cs);
     for c in k
         .chefs
         .iter()
@@ -133,10 +120,10 @@ fn scene(pen: &mut Pen, k: &Kitchen) {
     chef::parts(pen, &k.parts);
 }
 
-/// What shines over the dark: warm lamp pools, the bells' glow, the neon's
-/// halo, and the selection ring over it all.
+/// What shines over the dark: warm lamp pools, the bells' glow and the
+/// neon's halo.
 fn glows(pen: &mut Pen, k: &Kitchen) {
-    let (t, cs, nt) = (k.t, k.cs, k.nt);
+    let (cs, nt) = (k.cs, k.stage.nt);
     if nt > 0.02 {
         for l in &k.lines {
             for &lamp in &l.lamps {
@@ -149,30 +136,12 @@ fn glows(pen: &mut Pen, k: &Kitchen) {
     }
     let on = neon_on(k);
     pen.glow(k.neon, 40.0, [255.0, 70.0, 120.0], 0.45 * on);
-    if let Some(c) = k.selected_chef() {
-        // The selection ring, its dashes turning.
-        let (at, r) = k.hit(c);
-        let rad = r + 7.0;
-        let per = 9.0 / rad;
-        let n = (std::f32::consts::TAU / per).floor() as usize;
-        let shift = (t * 20.0 / rad) % per;
-        for d in 0..n {
-            let a = d as f32 * per + shift;
-            pen.stroke(
-                &room::arc(at, rad, a, a + 5.0 / rad),
-                false,
-                2.0,
-                room::WHITE,
-                1.0,
-            );
-        }
-    }
 }
 
 /// How lit the neon is: dim by day, flickering now and then.
 fn neon_on(k: &Kitchen) -> f32 {
-    let flicker = (k.t * 31.0).sin() > 0.96 && (k.t * 7.0).sin() > 0.0;
-    (0.25 + 0.75 * k.nt) * if flicker { 0.35 } else { 1.0 }
+    let flicker = (k.stage.t * 31.0).sin() > 0.96 && (k.stage.t * 7.0).sin() > 0.0;
+    (0.25 + 0.75 * k.stage.nt) * if flicker { 0.35 } else { 1.0 }
 }
 
 /// The dark, with clear pools where the lamps, the pass and the chefs are,
@@ -212,7 +181,10 @@ fn night(k: &Kitchen) -> (u32, u32, Vec<u8>) {
             .map(|p| ([p.x, p.y], p.r * 4.0, 0.5)),
     );
     lit.push((k.neon, 70.0, 0.8));
-    let (nx, ny) = ((k.w / CELL).ceil() as usize, (k.h / CELL).ceil() as usize);
+    let (nx, ny) = (
+        (k.stage.w / CELL).ceil() as usize,
+        (k.stage.h / CELL).ceil() as usize,
+    );
     let mut left = vec![1.0f32; nx * ny];
     for (at, r, a) in lit {
         let (i0, i1) = (
@@ -232,7 +204,7 @@ fn night(k: &Kitchen) -> (u32, u32, Vec<u8>) {
             }
         }
     }
-    let dark = 0.78 * k.nt;
+    let dark = 0.78 * k.stage.nt;
     let rgba = left
         .iter()
         .flat_map(|v| [8, 8, 24, (v * dark * 255.0).round() as u8])
@@ -243,7 +215,7 @@ fn night(k: &Kitchen) -> (u32, u32, Vec<u8>) {
 /// A line's sign: its machine, a lamp, and how many there need you.
 fn sign(k: &Kitchen, i: usize, [x, y]: Pt, t: &Tokens) -> El {
     let l = &k.lines[i];
-    let waiting = k.waiting_in(i);
+    let waiting = k.census(i).1;
     let lamp = if l.known {
         rgba(MINT, 0.8)
     } else {
@@ -290,72 +262,4 @@ fn neon(k: &Kitchen) -> El {
                 .font(TextStyle::new(18.0, 800.0))
                 .color(rgba(ink, 0.45 + 0.55 * on)),
         )
-}
-
-/// Name pills: always for a chef that needs you, else for the selected or
-/// hovered one; stacked upward from the lowest so neighbours stay readable.
-fn pills(k: &Kitchen, t: &Tokens) -> Vec<El> {
-    let mut shown: Vec<_> = k
-        .chefs
-        .iter()
-        .filter(|c| {
-            c.who.mood == Mood::Waiting
-                || k.selected.as_ref() == Some(&c.who.id)
-                || k.hovered.as_ref() == Some(&c.who.id)
-        })
-        .collect();
-    shown.sort_by(|a, b| b.y.total_cmp(&a.y));
-    let mut placed: Vec<[f32; 3]> = Vec::new();
-    shown
-        .into_iter()
-        .map(|c| {
-            let needs_you = c.who.mood == Mood::Waiting;
-            let text = if needs_you {
-                format!("{} · {}", c.who.name, Mood::Waiting.word())
-            } else {
-                c.who.name.clone()
-            };
-            let (at, r) = k.hit(c);
-            // As `ui::playground::labels::pill` estimates and clamps its width.
-            let w = labels::tag_w(t, text.chars().count(), needs_you);
-            let x = (at[0] - w / 2.0).clamp(6.0, (k.w - w - 6.0).max(6.0));
-            let mut y = at[1] - r - 14.0;
-            for _ in 0..6 {
-                if !placed
-                    .iter()
-                    .any(|p| (p[1] - y).abs() < 21.0 && x < p[0] + p[2] + 4.0 && p[0] < x + w + 4.0)
-                {
-                    break;
-                }
-                y -= 22.0;
-            }
-            placed.push([x, y, w]);
-            pill(
-                t,
-                &Label {
-                    at: [at[0], y],
-                    text,
-                    badge: None,
-                    needs_you,
-                    host: None,
-                },
-                [at[0], y],
-                k.w,
-            )
-        })
-        .collect()
-}
-
-/// The readout's counts and the picked chef's card.
-fn foot(k: &Kitchen, hud: &FleetHud, t: &Tokens) -> El {
-    let picked = k.selected_chef().map(|c| Picked {
-        name: c.who.name.clone(),
-        mood: c.who.mood,
-        host: k.line_of(c).host.clone(),
-        card: Some(match c.who.work {
-            Some(w) => format!("Rank: {} · Work: {}", RANK[c.tier], creature::work_line(&w)),
-            None => format!("Rank: {}", RANK[c.tier]),
-        }),
-    });
-    hud.readout::<Kitchen>(t, k.h, picked)
 }

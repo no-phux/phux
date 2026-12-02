@@ -1,27 +1,31 @@
-//! The reef view's state and what it does: the fleet as fish, kept in step
-//! each frame, and the way from a fish to its terminal. The scene is
-//! `crate::reef`; the painter is `ui::reef`. The shared ways in and out are
-//! `desk::scene_host`.
-
-use phux_protocol::ids::ResourceId;
+//! The reef view on the Desk: the fleet as fish, schooled as the galaxy
+//! relates them. The scene is `crate::reef`; the painter is `ui::reef`. The
+//! shared ways in and out are `desk::scene_host`.
 
 use super::Desk;
 use super::fleet::{Agent, Machine};
-use super::scene_host::{FleetScene, SceneHost, SceneState};
+use super::scene_host::{FleetScene, FromFleet, SceneHost, who};
 use super::surfaces::Playground;
 use crate::galaxy::{self, Kin};
-use crate::playground::Mood;
+use crate::playground::LayoutCache;
 use crate::reef::{self, Swimmer};
 
 pub type Reef = SceneHost<reef::Reef>;
 
-/// Machines as reefs in the galaxy's order, every agent it knows of as a
-/// fish; schools are the galaxy's related agents. Its backdrop is the
-/// caustic tile the sand's light is drawn with, made once.
+#[derive(Debug, Default)]
+pub struct Backdrop {
+    /// The caustic tile the sand's light is drawn with, made once.
+    pub caustic: rune::Pixels,
+    /// The water and the sand by day and by night, once per layout.
+    pub still: LayoutCache<[rune::Shape; 4]>,
+}
+
+/// Machines as reefs in the galaxy's order, every agent it knows of as a fish.
 impl FleetScene for reef::Reef {
-    type Who = Swimmer;
-    type Backdrop = rune::Pixels;
+    type Backdrop = Backdrop;
     const PLAYGROUND: Playground = Playground::Reef;
+    const KEY: &'static str = "reef";
+    const NAME: &'static str = "Reef";
     const MACHINE_ORDER: bool = false;
     const LAYOUT_FIRST: bool = false;
 
@@ -29,25 +33,16 @@ impl FleetScene for reef::Reef {
         &mut desk.reef
     }
 
-    fn state(&mut self) -> SceneState<'_> {
-        SceneState {
-            selected: &mut self.selected,
-            hovered: &mut self.hovered,
-            nt_target: &mut self.nt_target,
-            reduce: &mut self.reduce,
+    fn on_toggle(backdrop: &mut Backdrop) {
+        if backdrop.caustic.size() == (0, 0) {
+            (backdrop.caustic).set(reef::TILE, reef::TILE, reef::caustic_tile());
         }
     }
+}
 
-    fn waiting_ids(&self) -> Vec<ResourceId> {
-        let waiting = self.fish.iter().filter(|f| f.who.mood == Mood::Waiting);
-        waiting.map(|f| f.who.id.clone()).collect()
-    }
-
-    fn selected_id(&self) -> Option<ResourceId> {
-        self.selected_fish().map(|f| f.who.id.clone())
-    }
-
-    fn creatures(planets: &[Machine]) -> Vec<Swimmer> {
+/// Schools are the galaxy's related agents on one machine.
+impl FromFleet for Swimmer {
+    fn from_fleet(planets: &[Machine]) -> Vec<Swimmer> {
         let stars: Vec<(usize, &Agent)> = planets
             .iter()
             .enumerate()
@@ -80,37 +75,12 @@ impl FleetScene for reef::Reef {
         stars
             .iter()
             .zip(schools)
-            .map(|((at, s), school)| Swimmer {
-                id: s.id.clone(),
-                session: s.session.clone(),
-                name: s.name.clone(),
-                host: *at,
-                mood: Mood::of(s.mark),
-                species: reef::species(s.kind.as_deref(), &s.name),
-                project: s.project.clone(),
+            .map(|(&(at, s), school)| Swimmer {
+                who: who(at, s),
                 school,
                 lane: lanes[school],
-                work: s.work,
             })
             .collect()
-    }
-
-    fn layout(&mut self, w: f32, h: f32, hosts: &[(String, bool)]) {
-        reef::Reef::layout(self, w, h, hosts);
-    }
-
-    fn sync(&mut self, who: Vec<Swimmer>) {
-        reef::Reef::sync(self, who);
-    }
-
-    fn advance(&mut self, dt: f32) {
-        reef::Reef::advance(self, dt);
-    }
-
-    fn on_toggle(caustic: &mut rune::Pixels) {
-        if caustic.size() == (0, 0) {
-            caustic.set(reef::TILE, reef::TILE, reef::caustic_tile());
-        }
     }
 }
 

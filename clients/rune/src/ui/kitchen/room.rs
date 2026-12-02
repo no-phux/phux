@@ -3,7 +3,7 @@
 //! tiled floor, the back wall, and each line's mats, counters, stations,
 //! drain, pass and break corner. Gradients are bands.
 
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::kitchen::{Kitchen, Line, Station};
 use crate::playground::{Pt, Rgb, hash, mix};
@@ -81,7 +81,7 @@ fn steel(pen: &mut Pen, x: f32, y: f32, w: f32, h: f32, face: f32) {
 
 pub fn room(k: &Kitchen) -> rune::Shape {
     let mut pen = Pen::new();
-    let (w, h, cs) = (k.w, k.h, k.cs);
+    let (w, h, cs) = (k.stage.w, k.stage.h, k.cs);
     // The floor: soft check tiles with grout.
     let t = 24.0 * cs;
     let (nx, ny) = ((w / t).ceil() as i32 + 1, (h / t).ceil() as i32 + 1);
@@ -301,17 +301,4 @@ fn station(pen: &mut Pen, s: &Station, cs: f32) {
             }
         }
     }
-}
-
-/// Points round a circle, for a dashed ring.
-pub fn arc(c: Pt, r: f32, from: f32, to: f32) -> Vec<Pt> {
-    let n = (((to - from).abs() / TAU) * (r * 0.7).max(16.0))
-        .ceil()
-        .max(2.0) as usize;
-    (0..=n)
-        .map(|k| {
-            let a = from + (to - from) * k as f32 / n as f32;
-            [c[0] + r * a.cos(), c[1] + r * a.sin()]
-        })
-        .collect()
 }

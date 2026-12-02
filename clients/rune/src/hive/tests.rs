@@ -1,23 +1,9 @@
+use phux_protocol::ids::ResourceId;
+
 use super::*;
-use crate::playground::{CLAUDE, CODEX};
+use crate::playground::stage::fixtures::{hosts, who as forager};
 
-fn forager(n: u32, host: usize, mood: Mood) -> Forager {
-    Forager {
-        id: ResourceId::local(n),
-        name: format!("agent-{n}"),
-        host,
-        mood,
-        species: if n.is_multiple_of(2) { &CLAUDE } else { &CODEX },
-        tier: 1,
-        work: None,
-    }
-}
-
-fn hosts(names: &[&str]) -> Vec<(String, bool)> {
-    names.iter().map(|n| ((*n).to_owned(), true)).collect()
-}
-
-fn hive(foragers: Vec<Forager>) -> Hive {
+fn hive(foragers: Vec<Who>) -> Hive {
     let mut h = Hive::default();
     h.sync(foragers);
     h.layout(1280.0, 800.0, &hosts(&["mini", "macbook", "powerhouse-1"]));
@@ -139,11 +125,11 @@ fn turning_to_need_you_bursts_and_starts_a_fresh_trail() {
     assert_eq!(h.bees[0].burst, 1.0);
     assert!(h.bees[0].trail.is_empty());
     // Gone: its cell is free again and it's no longer selected.
-    h.selected = Some(ResourceId::local(1));
+    h.stage.selected = Some(ResourceId::local(1));
     let home = h.bees[0].home;
     h.sync(Vec::new());
     assert!(!h.frames[0].cells[home].home);
-    assert_eq!(h.selected, None);
+    assert_eq!(h.stage.selected, None);
 }
 
 #[test]
@@ -170,28 +156,13 @@ fn the_sim_is_deterministic_and_idle_bees_draw_first() {
 #[test]
 fn the_camera_follows_the_selected_bee_and_stays_inside() {
     let mut h = hive(vec![forager(1, 0, Mood::Idle)]);
-    assert_eq!(h.camera_target().z, 1.0);
-    h.selected = Some(ResourceId::local(1));
-    let to = h.camera_target();
+    h.follow(10.0);
+    assert_eq!(h.cam.z, 1.0);
+    h.stage.selected = Some(ResourceId::local(1));
+    h.follow(10.0);
+    let to = h.cam;
     assert!(to.z > 1.5);
-    let (hw, hh) = (h.w / (2.0 * to.z), h.h / (2.0 * to.z));
-    assert!(to.x >= hw && to.x <= h.w - hw && to.y >= hh && to.y <= h.h - hh);
-}
-
-#[test]
-fn pills_stack_upward_instead_of_overlapping() {
-    let placed = place_pills(
-        &[
-            ([200.0, 300.0], 10),
-            ([210.0, 300.0], 12),
-            ([900.0, 300.0], 8),
-        ],
-        1280.0,
-    );
-    assert_eq!(placed[0][1], 300.0);
-    assert_eq!(placed[1][1], 300.0 - 22.0, "moved up past the first");
-    assert_eq!(placed[2][1], 300.0, "far away: stays");
-    // Kept inside the view.
-    let edge = place_pills(&[([2.0, 50.0], 20)], 1280.0);
-    assert_eq!(edge[0][0], 6.0);
+    let (hw, hh) = (h.stage.w / (2.0 * to.z), h.stage.h / (2.0 * to.z));
+    let inside = |v: f32, half: f32, size: f32| v >= half - 0.01 && v <= size - half + 0.01;
+    assert!(inside(to.x, hw, h.stage.w) && inside(to.y, hh, h.stage.h));
 }

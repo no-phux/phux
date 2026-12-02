@@ -195,14 +195,14 @@ mod tests {
         );
         let selected = ResourceId::local(7);
         desk.playground = Some(Playground::Reef);
-        desk.reef.scene.selected = Some(selected.clone());
+        desk.reef.scene.stage.selected = Some(selected.clone());
         desk.reef.viewport = [800.0, 600.0];
         desk.reef.night.set(true);
 
         desk.toggle_galaxy();
 
         assert_eq!(desk.playground, Some(Playground::Galaxy));
-        assert_eq!(desk.reef.scene.selected, Some(selected));
+        assert_eq!(desk.reef.scene.stage.selected, Some(selected));
         assert_eq!(desk.reef.viewport, [800.0, 600.0]);
         assert!(desk.reef.night.get());
     }

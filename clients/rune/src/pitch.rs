@@ -13,8 +13,8 @@
 
 use phux_protocol::ids::ResourceId;
 
-use crate::creature::Work;
-pub use crate::playground::{AMBER, MINT, Mood, Pt, Rgb, Rng, Species, hash, lerp, mix};
+pub use crate::playground::{AMBER, MINT, Mood, Pt, Rgb, Rng, hash, lerp, mix};
+use crate::playground::{Stage, Who};
 
 pub mod ground;
 mod sim;
@@ -23,9 +23,6 @@ pub const GOLD: Rgb = [255.0, 206.0, 84.0];
 
 /// The view's chrome, top and bottom: the title bar and the readout.
 pub const INSET: [f32; 2] = [40.0, 50.0];
-
-/// What the card calls each tier ([`crate::creature::TIERS`]).
-pub const RANKS: [&str; 5] = ["Rookie", "Regular", "Veteran", "Star", "Legend"];
 
 /// The ground's colours, by day and by night.
 #[derive(Debug, Clone, Copy)]
@@ -117,21 +114,6 @@ pub struct Rect {
     pub h: f32,
 }
 
-/// An agent as the pitch needs it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Agent {
-    pub id: ResourceId,
-    pub name: String,
-    /// Its machine's zone.
-    pub host: usize,
-    pub mood: Mood,
-    pub species: &'static Species,
-    /// The shirt number: its terminal's `@N`.
-    pub number: u32,
-    /// Its work from its machine's agent stats, when published.
-    pub work: Option<Work>,
-}
-
 /// What a tier adds to the kit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Kit {
@@ -185,8 +167,7 @@ pub fn post(mood: Mood, z: &Zone, [slot, slots]: [usize; 2], k: f32, strip: f32)
 /// An agent as a player: who it is, and how it moves.
 #[derive(Debug, Clone)]
 pub struct Player {
-    pub who: Agent,
-    pub tier: usize,
+    pub who: Who,
     pub l: f32,
     pub s: f32,
     pub vl: f32,
@@ -299,8 +280,7 @@ pub struct Pigeon {
 /// The whole ground: layout, players and balls.
 #[derive(Debug, Clone)]
 pub struct Pitch {
-    pub w: f32,
-    pub h: f32,
+    pub stage: Stage,
     pub portrait: bool,
     /// The dugout band beyond the near touchline (the prototype's `T`).
     pub strip: f32,
@@ -318,27 +298,13 @@ pub struct Pitch {
     pub parts: Vec<Part>,
     pub flashes: Vec<Flash>,
     pub pigeons: Vec<Pigeon>,
-    /// Scene seconds.
-    pub t: f32,
-    /// Night, 0 to 1, easing toward `nt_target`.
-    pub nt: f32,
-    pub nt_target: f32,
-    pub selected: Option<ResourceId>,
-    pub hovered: Option<ResourceId>,
-    /// Reduced motion: time at 0.4, no flashes.
-    pub reduce: bool,
-    /// Bumped by every new layout: the background is drawn once per one.
-    pub laid: u64,
-    pub(crate) carry: f32,
     pub(crate) rng: Rng,
-    hosts: Vec<(String, bool)>,
 }
 
 impl Default for Pitch {
     fn default() -> Self {
         Pitch {
-            w: 0.0,
-            h: 0.0,
+            stage: Stage::default(),
             portrait: false,
             strip: 0.0,
             p: Rect::default(),
@@ -352,16 +318,7 @@ impl Default for Pitch {
             parts: Vec::new(),
             flashes: Vec::new(),
             pigeons: Vec::new(),
-            t: 0.0,
-            nt: 0.0,
-            nt_target: 0.0,
-            selected: None,
-            hovered: None,
-            reduce: false,
-            laid: 0,
-            carry: 0.0,
             rng: Rng::new(0x9177C4),
-            hosts: Vec::new(),
         }
     }
 }
@@ -377,26 +334,18 @@ impl Pitch {
     }
 
     pub fn zone_at(&self, host: usize) -> usize {
-        host.min(self.zones.len().saturating_sub(1))
+        self.stage.host_at(host)
     }
 
     pub fn zone_of(&self, p: &Player) -> &Zone {
         &self.zones[self.zone_at(p.who.host)]
     }
 
-    /// Lay the ground out at `w` by `h` for `hosts` (name, agents known), the
+    /// Lay the ground out at the stage's size for its machines, the
     /// prototype's `layout`: a squad's third per machine, in order.
-    pub fn layout(&mut self, w: f32, h: f32, hosts: &[(String, bool)]) {
-        if w <= 0.0 || h <= 0.0 || hosts.is_empty() {
-            return;
-        }
-        if w == self.w && h == self.h && hosts == self.hosts.as_slice() {
-            return;
-        }
-        self.w = w;
-        self.h = h;
-        self.hosts = hosts.to_vec();
-        self.laid += 1;
+    pub(crate) fn lay_out(&mut self) {
+        let (w, h) = (self.stage.w, self.stage.h);
+        let hosts = self.stage.hosts.clone();
         self.portrait = h > w;
         let (b0, b1) = (INSET[0] + 4.0, h - INSET[1] - 4.0);
         let (old_l, old_s) = (self.lp, self.sp);
@@ -523,28 +472,6 @@ impl Pitch {
                 peck: r.next() * 6.0,
             })
             .collect();
-        if old_l == 0.0 {
-            self.nt = self.nt_target;
-        }
-    }
-
-    pub fn waiting_in(&self, zone: usize) -> usize {
-        self.players
-            .iter()
-            .filter(|p| self.zone_at(p.who.host) == zone && p.who.mood == Mood::Waiting)
-            .count()
-    }
-
-    pub fn players_in(&self, zone: usize) -> usize {
-        self.players
-            .iter()
-            .filter(|p| self.zone_at(p.who.host) == zone)
-            .count()
-    }
-
-    pub fn selected_player(&self) -> Option<&Player> {
-        let id = self.selected.as_ref()?;
-        self.players.iter().find(|p| &p.who.id == id)
     }
 }
 

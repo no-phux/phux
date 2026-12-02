@@ -9,10 +9,10 @@
 
 use std::f32::consts::TAU;
 
-use phux_protocol::ids::ResourceId;
-
 use crate::creature::{Form, TIERS};
-use crate::playground::{self, Harness, Mood, Pt, Rgb, Rng, hash, lerp, mix};
+use crate::playground::{
+    self, FollowCam, Harness, Mood, Pt, Rgb, Rng, STEP, Scene, Stage, hash, lerp, mix,
+};
 
 mod colors;
 mod coral;
@@ -89,10 +89,9 @@ pub const OTHER: Species = Species {
     form: Form::of(playground::OTHER.harness),
 };
 
-/// The species for an agent's declared kind slug (`claude`, `claude-code`,
-/// `gemini-cli`), else its name, which is often the harness's.
-pub fn species(kind: Option<&str>, name: &str) -> &'static Species {
-    match playground::species(kind, name).harness {
+/// The fish of a harness's species.
+pub fn species(of: &playground::Species) -> &'static Species {
+    match of.harness {
         Harness::Claude => &CLAUDE,
         Harness::Codex => &CODEX,
         Harness::OpenCode => &OPENCODE,
@@ -196,7 +195,12 @@ pub fn band(z: &Zone, surface_y: f32, s: f32) -> [f32; 2] {
 /// An agent as a fish: who it is, and how it moves.
 #[derive(Debug, Clone)]
 pub struct Fish {
-    pub who: Swimmer,
+    pub who: playground::Who,
+    pub species: &'static Species,
+    /// Fish with one school swim together: the galaxy's related agents.
+    pub school: usize,
+    /// Its school's preferred depth in the open water, 0 (top) to 1 ([`lane`]).
+    pub lane: f32,
     pub x: f32,
     pub y: f32,
     pub vx: f32,
@@ -217,9 +221,8 @@ pub struct Fish {
     pub slots: usize,
     /// The crowd scale of its reef ([`fish_scale`]).
     pub k: f32,
-    /// Its [`crate::creature`] tier, the burst left of its last level-up
-    /// (1 to 0), and the time to its next trail mote.
-    pub tier: usize,
+    /// The burst left of its last level-up (1 to 0), and the time to its
+    /// next trail mote.
     pub level_up: f32,
     pub mt: f32,
 }
@@ -227,7 +230,7 @@ pub struct Fish {
 impl Fish {
     /// Its drawn length at scene scale `s`.
     pub fn len(&self, s: f32) -> f32 {
-        self.lb * s * self.k * TIERS[self.tier].size
+        self.lb * s * self.k * TIERS[self.who.tier].size
     }
 }
 
@@ -284,18 +287,10 @@ pub struct Jelly {
     pub vx: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Cam {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-}
-
 /// The whole aquarium: layout, creatures and camera.
 #[derive(Debug, Clone)]
 pub struct Reef {
-    pub w: f32,
-    pub h: f32,
+    pub stage: Stage,
     /// Scene scale.
     pub s: f32,
     pub surface_y: f32,
@@ -314,27 +309,14 @@ pub struct Reef {
     pub amb: Vec<Mote>,
     pub jellies: Vec<Jelly>,
     pub sparks: Vec<Spark>,
-    /// Scene seconds.
-    pub t: f32,
-    /// Night, 0 to 1, easing toward `nt_target`.
-    pub nt: f32,
-    pub nt_target: f32,
-    pub cam: Cam,
-    pub selected: Option<ResourceId>,
-    pub hovered: Option<ResourceId>,
-    /// Reduced motion: time at 0.4, the camera snaps.
-    pub reduce: bool,
-    /// Scene time not yet stepped, for a fixed step.
-    pub(crate) carry: f32,
+    pub cam: FollowCam,
     pub(crate) rng: Rng,
-    hosts: Vec<(String, bool)>,
 }
 
 impl Default for Reef {
     fn default() -> Self {
         Reef {
-            w: 0.0,
-            h: 0.0,
+            stage: Stage::default(),
             s: 1.0,
             surface_y: 0.0,
             floor_y: 0.0,
@@ -352,20 +334,8 @@ impl Default for Reef {
             amb: Vec::new(),
             jellies: Vec::new(),
             sparks: Vec::new(),
-            t: 0.0,
-            nt: 0.0,
-            nt_target: 0.0,
-            cam: Cam {
-                x: 0.0,
-                y: 0.0,
-                z: 1.0,
-            },
-            selected: None,
-            hovered: None,
-            reduce: false,
-            carry: 0.0,
+            cam: FollowCam::default(),
             rng: Rng::new(0x5EEF),
-            hosts: Vec::new(),
         }
     }
 }
@@ -373,7 +343,7 @@ impl Default for Reef {
 impl Reef {
     /// The surface at `x`, waving.
     pub fn wave_y(&self, x: f32) -> f32 {
-        let (t, s) = (self.t, self.s);
+        let (t, s) = (self.stage.t, self.s);
         self.surface_y
             + (x * 0.011 + t * 1.1).sin() * 3.0 * s
             + (x * 0.027 - t * 0.8).sin() * 1.6 * s
@@ -385,11 +355,11 @@ impl Reef {
     }
 
     pub fn pal(&self) -> Pal {
-        Pal::at(self.nt)
+        Pal::at(self.stage.nt)
     }
 
     pub fn zone_of(&self, f: &Fish) -> &Zone {
-        &self.zones[f.who.host.min(self.zones.len().saturating_sub(1))]
+        &self.zones[self.stage.host_at(f.who.host)]
     }
 
     /// The fish's target, prototype `targetFor`.
@@ -400,25 +370,17 @@ impl Reef {
             z,
             [f.slot, f.slots],
             f.seed,
-            self.t,
+            self.stage.t,
             self.s,
             self.surface_y,
         )
     }
 
-    /// Lay the scene out at `w` by `h` for `hosts` (name, agents known), the
+    /// Lay the scene out at the stage's size for its machines, the
     /// prototype's `layout`: zones split the width evenly in order.
-    pub fn layout(&mut self, w: f32, h: f32, hosts: &[(String, bool)]) {
-        if w <= 0.0 || h <= 0.0 || hosts.is_empty() {
-            return;
-        }
-        if w == self.w && h == self.h && hosts == self.hosts.as_slice() {
-            return;
-        }
-        let (old_w, old_h) = (self.w, self.h);
-        self.w = w;
-        self.h = h;
-        self.hosts = hosts.to_vec();
+    pub(crate) fn lay_out(&mut self, [old_w, old_h]: [f32; 2]) {
+        let (w, h) = (self.stage.w, self.stage.h);
+        let hosts = self.stage.hosts.clone();
         let s = ((w / 1200.0).min(h / 780.0) * 1.1).clamp(0.55, 1.25);
         self.s = s;
         self.surface_y = if w < 640.0 {
@@ -509,18 +471,13 @@ impl Reef {
                 b.y *= ky;
             }
         } else {
-            self.cam = Cam {
-                x: w / 2.0,
-                y: h / 2.0,
-                z: 1.0,
-            };
-            self.nt = self.nt_target;
+            self.cam = FollowCam::whole(w, h);
             for i in 0..self.fish.len() {
                 self.place(i);
             }
             // The prototype's warm-up: the scene opens already alive.
             for _ in 0..150 {
-                self.step(1.0 / 60.0);
+                self.step(STEP);
             }
         }
         self.assign_slots();
@@ -528,7 +485,7 @@ impl Reef {
 
     /// Snow, the background school and the jellies, once.
     fn seed_creatures(&mut self) {
-        let (w, h, sy, fy) = (self.w, self.h, self.surface_y, self.floor_y);
+        let (w, h, sy, fy) = (self.stage.w, self.stage.h, self.surface_y, self.floor_y);
         let r = &mut self.rng;
         if self.snow.is_empty() {
             self.snow = (0..150)
@@ -602,17 +559,6 @@ impl Reef {
             f.slots = groups[&(f.who.host, f.who.mood)];
             f.k = fish_scale(per_reef[&f.who.host]);
         }
-    }
-
-    pub fn waiting_in(&self, zone: usize) -> usize {
-        self.fish
-            .iter()
-            .filter(|f| f.who.host == zone && f.who.mood == Mood::Waiting)
-            .count()
-    }
-
-    pub fn fish_in(&self, zone: usize) -> usize {
-        self.fish.iter().filter(|f| f.who.host == zone).count()
     }
 }
 

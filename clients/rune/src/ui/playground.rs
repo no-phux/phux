@@ -10,6 +10,7 @@ use crate::desk::surfaces::Playground;
 
 #[allow(clippy::disallowed_methods)] // illustration: the scenes' vignette
 pub(super) mod edges;
+pub(super) mod fleet;
 pub(super) mod hud;
 pub(super) mod labels;
 #[allow(clippy::disallowed_methods)] // illustration: the scenes' painter

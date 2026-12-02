@@ -1,7 +1,8 @@
-//! What the fleet scenes (hive, kitchen, pitch, pit lane, reef) share: the
-//! view's state around its simulation, and the Desk's ways in and out of
-//! it, written once. Each sim says what differs through [`FleetScene`]. The
-//! galaxy has its own camera and clock and stays apart.
+//! What the fleet scenes (hive, kitchen, pitch, pit lane, reef) share on
+//! the Desk: the view's state around its simulation, and the ways in and
+//! out of it, written once. The simulation's own shared half is
+//! [`crate::playground::Scene`]; each view says the rest through
+//! [`FleetScene`]. The galaxy has its own camera and clock and stays apart.
 
 use std::cell::Cell;
 use std::fmt::Debug;
@@ -14,28 +15,19 @@ use super::Desk;
 use super::fleet::Machine;
 use super::surfaces::Playground;
 use crate::machines::LOCAL;
+use crate::playground::{self, Mood, Scene, Who};
 
 /// How often a fleet scene redraws while open: every frame.
 const FRAME: Duration = Duration::from_millis(16);
 
-/// The fields of a sim the shared Desk code reads and writes.
-pub struct SceneState<'a> {
-    /// The picked agent, whether or not it is still in the scene.
-    pub selected: &'a mut Option<ResourceId>,
-    pub hovered: &'a mut Option<ResourceId>,
-    /// Where night is heading: 1 dark, 0 light.
-    pub nt_target: &'a mut f32,
-    /// Reduced motion.
-    pub reduce: &'a mut bool,
-}
-
-/// A fleet scene's simulation, as its view on the Desk drives it.
-pub trait FleetScene: Default + Debug + Sized {
-    /// One agent as the scene's `sync` takes it.
-    type Who;
+/// A fleet scene as its view on the Desk drives it.
+pub trait FleetScene: Scene<Cast: FromFleet> + Default + Debug + Sized {
     /// What the view keeps painted between frames; it differs by scene.
     type Backdrop: Default + Debug;
     const PLAYGROUND: Playground;
+    /// Its elements' key prefix, and its name.
+    const KEY: &'static str;
+    const NAME: &'static str;
     /// Machines in a fixed order (connected, this computer, the registry's)
     /// rather than the galaxy's needs-you-first one.
     const MACHINE_ORDER: bool;
@@ -44,21 +36,39 @@ pub trait FleetScene: Default + Debug + Sized {
 
     /// The scene's view on the Desk.
     fn host(desk: &mut Desk) -> &mut SceneHost<Self>;
-    fn state(&mut self) -> SceneState<'_>;
-    /// The agents waiting on you, in the scene's order.
-    fn waiting_ids(&self) -> Vec<ResourceId>;
-    /// The picked agent, when it is still in the scene.
-    fn selected_id(&self) -> Option<ResourceId>;
-    /// Every agent on `planets`, by its machine's index.
-    fn creatures(planets: &[Machine]) -> Vec<Self::Who>;
-    fn layout(&mut self, w: f32, h: f32, hosts: &[(String, bool)]);
-    fn sync(&mut self, who: Vec<Self::Who>);
-    fn advance(&mut self, dt: f32);
 
     /// The view opening: make what is made once.
     fn on_toggle(_backdrop: &mut Self::Backdrop) {}
     /// After each refresh and step.
     fn after_advance(&self, _backdrop: &mut Self::Backdrop) {}
+}
+
+/// What a scene's `cast` takes, made from every agent the galaxy knows of.
+pub trait FromFleet: Sized {
+    /// Every agent on `planets`, by its machine's index.
+    fn from_fleet(planets: &[Machine]) -> Vec<Self>;
+}
+
+impl FromFleet for Who {
+    fn from_fleet(planets: &[Machine]) -> Vec<Who> {
+        let agents = planets.iter().enumerate();
+        let agents = agents.flat_map(|(at, p)| p.agents.iter().map(move |s| (at, s)));
+        agents.map(|(host, s)| who(host, s)).collect()
+    }
+}
+
+/// Agent `s` of machine `host` as every scene knows it.
+pub(super) fn who(host: usize, s: &super::fleet::Agent) -> Who {
+    Who {
+        id: s.id.clone(),
+        name: s.name.clone(),
+        host,
+        mood: Mood::of(s.mark),
+        species: playground::species(s.kind.as_deref(), &s.name),
+        tier: crate::creature::tier(s.work.as_ref()),
+        work: s.work,
+        number: (s.terminal.local_id()).unwrap_or_else(|| playground::hash(&s.name) % 98 + 1),
+    }
 }
 
 /// A fleet scene's view: its sim and what the view keeps around it.
@@ -87,7 +97,7 @@ impl Desk {
         self.playground = Some(S::PLAYGROUND);
         let host = S::host(self);
         host.last = None;
-        *host.scene.state().selected = None;
+        host.scene.stage_mut().selected = None;
         S::on_toggle(&mut host.backdrop);
     }
 
@@ -131,11 +141,11 @@ impl Desk {
         }
         let hosts: Vec<(String, bool)> =
             planets.iter().map(|p| (p.name.clone(), p.known)).collect();
-        let who = S::creatures(&planets);
+        let who = S::Cast::from_fleet(&planets);
         let host = S::host(self);
-        let state = host.scene.state();
-        *state.nt_target = if host.night.get() { 1.0 } else { 0.0 };
-        *state.reduce = host.still.get();
+        let stage = host.scene.stage_mut();
+        stage.nt_target = if host.night.get() { 1.0 } else { 0.0 };
+        stage.reduce = host.still.get();
         let [w, h] = host.viewport;
         let scene = &mut host.scene;
         if S::LAYOUT_FIRST {
@@ -150,7 +160,7 @@ impl Desk {
     /// A press on an agent selects it; a press on the selected one opens its
     /// terminal, as the galaxy opens a star.
     pub(crate) fn scene_press<S: FleetScene>(&mut self, id: ResourceId) {
-        let selected = S::host(self).scene.state().selected;
+        let selected = &mut S::host(self).scene.stage_mut().selected;
         if selected.as_ref() == Some(&id) {
             self.open_scene_pick::<S>();
         } else {
@@ -159,11 +169,11 @@ impl Desk {
     }
 
     pub(crate) fn scene_deselect<S: FleetScene>(&mut self) {
-        *S::host(self).scene.state().selected = None;
+        S::host(self).scene.stage_mut().selected = None;
     }
 
     pub(crate) fn scene_hover<S: FleetScene>(&mut self, id: ResourceId, on: bool) {
-        let hovered = S::host(self).scene.state().hovered;
+        let hovered = &mut S::host(self).scene.stage_mut().hovered;
         if on {
             *hovered = Some(id);
         } else if hovered.as_ref() == Some(&id) {
@@ -178,7 +188,7 @@ impl Desk {
         if waiting.is_empty() {
             return;
         }
-        let selected = scene.state().selected;
+        let selected = &mut scene.stage_mut().selected;
         let next = waiting
             .iter()
             .position(|id| Some(id) == selected.as_ref())
@@ -188,7 +198,7 @@ impl Desk {
 
     /// Escape lets go of an agent first, then closes.
     pub(super) fn scene_escape<S: FleetScene>(&mut self) {
-        if S::host(self).scene.state().selected.take().is_none() {
+        if S::host(self).scene.stage_mut().selected.take().is_none() {
             self.close_scene::<S>();
         }
     }
@@ -226,53 +236,4 @@ fn fleet_in_machine_order(planets: &mut [Machine], current: Option<&str>, hosts:
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn planet(name: &str) -> Machine {
-        Machine {
-            name: name.to_owned(),
-            online: true,
-            agents: Vec::new(),
-            known: true,
-            note: None,
-        }
-    }
-
-    fn names(planets: &[Machine]) -> Vec<&str> {
-        planets.iter().map(|p| p.name.as_str()).collect()
-    }
-
-    /// The pitch's squads keep their third when a machine needs you.
-    #[test]
-    fn squads_keep_their_third_when_a_machine_needs_you() {
-        let hosts = ["macbook".to_owned(), "powerhouse-1".to_owned()];
-        // Needs-you-first, as the galaxy hands them over.
-        let mut planets = vec![planet("powerhouse-1"), planet(LOCAL), planet("macbook")];
-        fleet_in_machine_order(&mut planets, None, &hosts);
-        assert_eq!(names(&planets), [LOCAL, "macbook", "powerhouse-1"]);
-        let mut planets = vec![planet(LOCAL), planet("powerhouse-1"), planet("macbook")];
-        fleet_in_machine_order(&mut planets, Some("powerhouse-1"), &hosts);
-        assert_eq!(names(&planets), ["powerhouse-1", LOCAL, "macbook"]);
-    }
-
-    /// The kitchen's lines: this one, this computer, the registry's, then
-    /// machines the registry doesn't list, in the order they came.
-    #[test]
-    fn kitchen_lines_keep_connected_local_registry_order() {
-        let hosts = ["macbook".to_owned(), "powerhouse-1".to_owned()];
-        let mut planets = vec![
-            planet("stray"),
-            planet("powerhouse-1"),
-            planet(LOCAL),
-            planet("other"),
-            planet("macbook"),
-            planet("mini"),
-        ];
-        fleet_in_machine_order(&mut planets, Some("mini"), &hosts);
-        assert_eq!(
-            names(&planets),
-            ["mini", LOCAL, "macbook", "powerhouse-1", "stray", "other"]
-        );
-    }
-}
+mod tests;

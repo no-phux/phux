@@ -1,23 +1,10 @@
-use super::sim::DT;
+use phux_protocol::ids::ResourceId;
+
 use super::*;
-use crate::playground::CLAUDE;
+use crate::playground::stage::fixtures::{hosts, who as driver};
+use crate::playground::{STEP as DT, Scene};
 
-fn driver(n: u32, host: usize, mood: Mood) -> Driver {
-    Driver {
-        id: ResourceId::local(n),
-        name: format!("agent-{n}"),
-        host,
-        mood,
-        species: &CLAUDE,
-        work: None,
-    }
-}
-
-fn hosts(names: &[&str]) -> Vec<(String, bool)> {
-    names.iter().map(|n| ((*n).to_owned(), true)).collect()
-}
-
-fn scene(drivers: Vec<Driver>, names: &[&str]) -> PitLane {
+fn scene(drivers: Vec<Who>, names: &[&str]) -> PitLane {
     let mut s = PitLane::default();
     s.sync(drivers);
     s.layout(1280.0, 800.0, &hosts(names));
@@ -74,10 +61,10 @@ fn garages_follow_the_machines_order_whatever_needs_you() {
     // A host gaining a waiting agent keeps its garage where it was.
     drivers[3].mood = Mood::Waiting;
     s.sync(drivers);
-    let rev = s.rev;
+    let rev = s.stage.generation;
     s.layout(1280.0, 800.0, &hosts(&["mini", "macbook", "powerhouse-1"]));
     assert_eq!(order(&s), before);
-    assert_eq!(s.rev, rev, "same agents, same layout");
+    assert_eq!(s.stage.generation, rev, "same agents, same layout");
 }
 
 #[test]

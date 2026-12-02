@@ -6,12 +6,9 @@
 
 use std::f32::consts::TAU;
 
-use super::{Chef, Cook, Goal, Kitchen};
-use crate::creature;
-use crate::playground::{MINT, Mood, Rgb, Rng, hash};
+use super::{Chef, Goal, Kitchen};
+use crate::playground::{Actor, MINT, Mood, Rgb, Rng, Scene, Stage, Who, hash};
 
-/// One fixed step of scene time: the same scene whatever the frame rate.
-pub const STEP: f32 = 1.0 / 60.0;
 const MAX_PARTS: usize = 420;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,9 +51,38 @@ fn part(kind: PartKind, x: f32, y: f32, [vx, vy]: [f32; 2], r: f32, max: f32) ->
     }
 }
 
-impl Kitchen {
+impl Actor for Chef {
+    fn who(&self) -> &Who {
+        &self.who
+    }
+}
+
+impl Scene for Kitchen {
+    type Cast = Who;
+    type Actor = Chef;
+
+    fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    fn stage_mut(&mut self) -> &mut Stage {
+        &mut self.stage
+    }
+
+    fn actors(&self) -> &[Chef] {
+        &self.chefs
+    }
+
+    fn build(&mut self, _old: [f32; 2]) {
+        self.lay_out();
+    }
+
+    fn card(&self, who: &Who) -> Option<String> {
+        Some(Kitchen::rank_card(who))
+    }
+
     /// Chefs for exactly `cooks`, keeping each one's place and stride.
-    pub fn sync(&mut self, cooks: Vec<Cook>) {
+    fn cast(&mut self, cooks: Vec<Who>) {
         let mut old = std::mem::take(&mut self.chefs);
         for who in cooks {
             match old.iter().position(|c| c.who.id == who.id) {
@@ -64,33 +90,33 @@ impl Kitchen {
                     let mut c = old.swap_remove(at);
                     if c.who.mood != who.mood {
                         match who.mood {
-                            Mood::Waiting => c.ring0 = self.t + 0.3,
+                            Mood::Waiting => c.ring0 = self.stage.t + 0.3,
                             Mood::Done => self.burst(c.x, c.y - 20.0 * self.cs),
                             _ => {}
                         }
                     }
-                    c.tier = creature::tier(who.work.as_ref());
                     c.who = who;
                     self.chefs.push(c);
                 }
                 None => {
-                    self.chefs.push(hire(who, self.t));
+                    self.chefs.push(hire(who, self.stage.t));
                 }
             }
         }
-        if self.lines.is_empty() {
-            return;
-        }
-        self.replan(false);
-        if self
-            .selected
-            .as_ref()
-            .is_some_and(|id| !self.chefs.iter().any(|c| &c.who.id == id))
-        {
-            self.selected = None;
+        if !self.lines.is_empty() {
+            self.replan(false);
         }
     }
 
+    /// The prototype's `draw`, less the drawing: walk, then what the
+    /// stations and breaks send up.
+    fn act(&mut self, dt: f32) {
+        self.walk(dt);
+        self.air(dt);
+    }
+}
+
+impl Kitchen {
     fn burst(&mut self, x: f32, y: f32) {
         for _ in 0..12 {
             let (a, b) = (self.rng.next(), self.rng.next());
@@ -113,24 +139,8 @@ impl Kitchen {
         }
     }
 
-    /// Advance `dt` real seconds in fixed steps, slowed for reduced motion.
-    pub fn advance(&mut self, dt: f32) {
-        if self.lines.is_empty() {
-            return;
-        }
-        let dt = dt.clamp(0.0, 0.05) * if self.reduce { 0.4 } else { 1.0 };
-        self.carry += dt;
-        while self.carry >= STEP {
-            self.carry -= STEP;
-            self.step(STEP);
-        }
-    }
-
-    /// The prototype's `draw`, less the drawing: walk, then what the
-    /// stations and breaks send up.
-    pub fn step(&mut self, dt: f32) {
-        self.t += dt;
-        self.nt += (self.nt_target - self.nt) * (1.0 - (-dt * 2.5).exp());
+    /// Each chef a step along its way; one at its goal works or rests.
+    fn walk(&mut self, dt: f32) {
         let cs = self.cs;
         for i in 0..self.chefs.len() {
             let c = &mut self.chefs[i];
@@ -183,6 +193,10 @@ impl Kitchen {
                 _ => {}
             }
         }
+    }
+
+    /// What's in the air rises, falls and fades.
+    fn air(&mut self, dt: f32) {
         for p in &mut self.parts {
             p.life += dt;
             p.x += p.vx * dt;
@@ -205,7 +219,7 @@ impl Kitchen {
 
     /// What a station sends up while its chef works it, prototype `prop`.
     fn cook(&mut self, kind: u8, [x, y]: [f32; 2], ph: f32, dt: f32) {
-        let (t, cs, r) = (self.t, self.cs, 10.0 * self.cs);
+        let (t, cs, r) = (self.stage.t, self.cs, 10.0 * self.cs);
         let rng = &mut self.rng;
         let mut out = Vec::new();
         match kind {
@@ -251,7 +265,7 @@ impl Kitchen {
                     ));
                 }
                 let toss = ((t + ph) % 2.4) / 2.4;
-                let flambe = if self.nt > 0.5 { 0.35 } else { 0.08 };
+                let flambe = if self.stage.nt > 0.5 { 0.35 } else { 0.08 };
                 if toss < 0.02 && rng.next() < flambe * 4.0 {
                     for _ in 0..14 {
                         let (a, b, c, d, e) =
@@ -276,11 +290,10 @@ impl Kitchen {
 }
 
 /// A new chef, its looks and rhythm seeded from who it is, at no spot yet.
-fn hire(who: Cook, t: f32) -> Chef {
+fn hire(who: Who, t: f32) -> Chef {
     let seed = hash(&format!("{}{:?}", who.name, who.id));
     let ph = Rng::new(seed).next() * TAU;
     Chef {
-        tier: creature::tier(who.work.as_ref()),
         who,
         seed,
         x: f32::NAN,

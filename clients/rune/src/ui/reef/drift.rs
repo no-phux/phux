@@ -24,7 +24,7 @@ pub fn bubbles(pen: &mut Pen, r: &Reef) {
             b.r,
             r.s,
             [230.0, 250.0, 255.0],
-            0.55 - r.nt * 0.15,
+            0.55 - r.stage.nt * 0.15,
         );
         pen.rect(
             b.x - b.r * 0.45,
@@ -38,7 +38,7 @@ pub fn bubbles(pen: &mut Pen, r: &Reef) {
 }
 
 pub fn snow(pen: &mut Pen, r: &Reef) {
-    let (s, nt) = (r.s, r.nt);
+    let (s, nt) = (r.s, r.stage.nt);
     for p in &r.snow {
         if p.y < r.wave_y(p.x) {
             continue;
@@ -68,8 +68,8 @@ pub fn snow(pen: &mut Pen, r: &Reef) {
 /// Each edge is `N` bands, the outer as dark as `N` stacked ones and each
 /// further in one fewer, cut on whole points so no seam shows between them.
 pub fn vignette(pen: &mut Pen, r: &Reef) {
-    let (w, h) = (r.w, r.h);
-    let a = 0.35 + r.nt * 0.25;
+    let (w, h) = (r.stage.w, r.stage.h);
+    let a = 0.35 + r.stage.nt * 0.25;
     let r0r1 = [w.min(h) * 0.35, w.max(h) * 0.8];
     edges(pen, [w, h], h * 0.475, r0r1, [0.0, 8.0, 16.0], a);
 }

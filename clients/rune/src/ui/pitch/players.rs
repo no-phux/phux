@@ -47,7 +47,7 @@ fn oval(pen: &Pen, c: Pt, rx: f32, ry: f32, rot: f32) -> Vec<Pt> {
 
 /// A player's shadow: the sun's by day, one per floodlight by night.
 fn shadow(pen: &mut Pen, pitch: &Pitch, x: f32, y: f32, rx: f32, ry: f32) {
-    let n = pitch.nt;
+    let n = pitch.stage.nt;
     if n < 0.98 {
         let pts = oval(pen, [x + rx * 0.5, y + ry * 0.4], rx, ry, 0.3);
         pen.fill(&pts, [10.0, 30.0, 10.0], 0.26 * (1.0 - n));
@@ -67,8 +67,8 @@ fn shadow(pen: &mut Pen, pitch: &Pitch, x: f32, y: f32, rx: f32, ry: f32) {
 /// The prototype's `drawPlayer`: a footballer in its harness's kit, facing
 /// its way, acting out its mood.
 pub fn player(pen: &mut Pen, pitch: &Pitch, p: &Player, x: f32, y: f32) -> Spot {
-    let (t, mood) = (pitch.t, p.who.mood);
-    let u = pitch.k * (1.0 + 0.07 * p.tier as f32);
+    let (t, mood) = (pitch.stage.t, p.who.mood);
+    let u = pitch.k * (1.0 + 0.07 * p.who.tier as f32);
     let sp = p.who.species;
     let idle = mood == Mood::Idle;
     let q = if idle { 0.62 } else { 0.0 };
@@ -81,7 +81,7 @@ pub fn player(pen: &mut Pen, pitch: &Pitch, p: &Player, x: f32, y: f32) -> Spot 
         0.0
     };
     let sit = p.sit;
-    let kit = kit(p.tier);
+    let kit = kit(p.who.tier);
     shadow(pen, pitch, x, y, 5.0 * u, 2.0 * u);
     if mood == Mood::Waiting {
         let pulse = 0.5 + 0.5 * (t * 5.0).sin();
@@ -89,7 +89,7 @@ pub fn player(pen: &mut Pen, pitch: &Pitch, p: &Player, x: f32, y: f32) -> Spot 
             [x, y - 10.0 * u],
             28.0 * u,
             AMBER,
-            0.34 + 0.18 * pulse + 0.12 * pitch.nt,
+            0.34 + 0.18 * pulse + 0.12 * pitch.stage.nt,
         );
         let k = (t * 0.8 + p.who.number as f32 * 0.13).fract();
         let r = 6.0 * u + k * 20.0 * u;
@@ -230,7 +230,7 @@ pub fn ball(pen: &mut Pen, pitch: &Pitch, b: &Ball) {
 
 /// The day's three drifting cloud shadows: centre and radius.
 pub fn clouds(pitch: &Pitch) -> impl Iterator<Item = (Pt, f32)> + '_ {
-    let (w, h, t) = (pitch.w, pitch.h, pitch.t);
+    let (w, h, t) = (pitch.stage.w, pitch.stage.h, pitch.stage.t);
     (0..3).map(move |i| {
         let i = i as f32;
         let r = w.max(h) * 0.32;
@@ -241,7 +241,13 @@ pub fn clouds(pitch: &Pitch) -> impl Iterator<Item = (Pt, f32)> + '_ {
 
 /// The crowd's wave and the night's camera flashes.
 pub fn ambient(pen: &mut Pen, pitch: &Pitch) {
-    let (w, h, t, n, g) = (pitch.w, pitch.h, pitch.t, pitch.nt, pitch.g);
+    let (w, h, t, n, g) = (
+        pitch.stage.w,
+        pitch.stage.h,
+        pitch.stage.t,
+        pitch.stage.nt,
+        pitch.g,
+    );
     // The wave: strips of a band brightest at its middle, in the stands only.
     let (gx0, gy0, gx1, gy1) = (g.x - 8.0, g.y - 8.0, g.x + g.w + 8.0, g.y + g.h + 8.0);
     let wx = (t * 170.0) % (w + 400.0) - 200.0;
@@ -269,7 +275,7 @@ pub fn ambient(pen: &mut Pen, pitch: &Pitch) {
 }
 
 pub fn pigeons(pen: &mut Pen, pitch: &Pitch) {
-    let (k, t, alpha) = (pitch.k, pitch.t, 1.0 - pitch.nt);
+    let (k, t, alpha) = (pitch.k, pitch.stage.t, 1.0 - pitch.stage.nt);
     for b in &pitch.pigeons {
         if alpha * b.a < 0.02 {
             continue;
@@ -316,12 +322,12 @@ pub fn confetti(pen: &mut Pen, pitch: &Pitch) {
         pen.fill(&pts, p.c, 1.0);
     }
     pen.fade = 1.0;
-    let n = pitch.nt;
+    let n = pitch.stage.nt;
     if n > 0.05 {
         for tw in &pitch.towers {
             for i in 0..5 {
                 let i = i as f32;
-                let an = pitch.t * (0.8 + i * 0.3) + i * 2.0;
+                let an = pitch.stage.t * (0.8 + i * 0.3) + i * 2.0;
                 let r = 10.0 + i * 4.0;
                 let (x, y) = (tw[0] + an.cos() * r, tw[1] + (an * 1.3).sin() * r * 0.7);
                 pen.rect(x, y, 1.4, 1.4, [255.0, 250.0, 220.0], 0.7 * n);

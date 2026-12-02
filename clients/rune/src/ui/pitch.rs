@@ -13,12 +13,12 @@
 use rune::{Cx, El, TextStyle, canvas, el, row, text};
 
 use super::Tokens;
-use super::playground::hud::{FleetHud, Picked, hit_target};
+use super::playground::fleet::{self, Body, day_night};
 use super::playground::labels;
 use super::playground::pen::{Pen, rgba};
-use crate::creature;
 use crate::desk::Desk;
-use crate::pitch::{MINT, Mood, Pitch, Pt, RANKS, mix};
+use crate::pitch::{MINT, Mood, Pitch, Pt, mix};
+use crate::playground::Scene;
 
 mod players;
 
@@ -28,36 +28,29 @@ const BOARD: TextStyle = TextStyle::new(10.5, 600.0).mono();
 const BENCH: TextStyle = TextStyle::new(9.5, 500.0).mono();
 
 pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
-    let r = &desk.pitch.scene;
-    let hud = FleetHud::new(
-        "pitch",
-        "Pitch",
-        r.zones.len(),
-        r.players.iter().map(|q| q.who.mood),
-    );
-    let root = hud.root(&desk.pitch, t, cx);
-    if r.zones.is_empty() {
-        return root.child(foot(r, &hud, t));
-    }
+    fleet::frame(&desk.pitch, t, cx, |root| {
+        art(root, desk, &desk.pitch.scene, t)
+    })
+}
+
+/// The ground, the stands' light and the boards, then pigeons, players and
+/// balls by depth, confetti, shirt numbers and the dozing; and where each
+/// player is.
+fn art<'a>(root: El, desk: &Desk, r: &'a Pitch, t: &Tokens) -> (El, Vec<Body<'a>>) {
     let full = |e: El| e.absolute(0.0, 0.0).w_full().h_full();
-    let ground = [(r.nt < 0.99, 1.0), (r.nt > 0.01, r.nt)]
-        .into_iter()
-        .enumerate()
-        .filter(|(_, (shown, _))| *shown)
-        .map(|(i, (_, alpha))| {
-            full(el().key(format!("pitch-ground-{i}")))
-                .pixels(&desk.pitch.backdrop.ground[i])
-                .opacity(alpha)
-        });
+    let ground = day_night(r.stage.nt, |dark| {
+        let i = usize::from(dark);
+        full(el().key(format!("pitch-ground-{i}"))).pixels(&desk.pitch.backdrop.ground[i])
+    });
 
     // The prototype's cloud shadows by day, each one image.
     let clouds = players::clouds(r)
-        .filter(|_| r.nt < 0.98)
+        .filter(|_| r.stage.nt < 0.98)
         .map(|([x, y], rad)| {
             el().absolute(x - rad, y - rad)
                 .size(2.0 * rad, 2.0 * rad)
                 .pixels(&desk.pitch.backdrop.cloud)
-                .opacity(0.09 * (1.0 - r.nt))
+                .opacity(0.09 * (1.0 - r.stage.nt))
         });
     let mut air = Pen::new();
     players::ambient(&mut air, r);
@@ -65,9 +58,9 @@ pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
     let mut play = Pen::new();
     players::pigeons(&mut play, r);
     // Players and balls by depth, as the prototype sorts its items.
-    enum Item<'a> {
-        Player(&'a crate::pitch::Player, Pt),
-        Ball(&'a crate::pitch::Ball),
+    enum Item<'p> {
+        Player(&'p crate::pitch::Player, Pt),
+        Ball(&'p crate::pitch::Ball),
     }
     let mut items: Vec<(f32, Item)> = r
         .players
@@ -107,33 +100,17 @@ pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
                     .color(rgba(c, 1.0)),
             )
     });
-    let ring = spots
+    let bodies = spots
         .iter()
-        .find(|(q, _)| r.selected.as_ref() == Some(&q.who.id))
-        .map(|(_, s)| {
-            let rad = s.r + 7.0;
-            el().key("pitch-ring")
-                .absolute(s.at[0] - rad, s.at[1] - rad)
-                .size(2.0 * rad, 2.0 * rad)
-                .radius(rad)
-                .border(2.0, rgba([255.0; 3], 1.0))
-                .border_dash(5.0, 4.0)
-                .border_dash_phase(-r.t * 20.0)
-        });
-    let targets = spots.iter().map(|(q, s)| {
-        let rad = s.r.max(10.0) + 8.0;
-        let host = &r.zone_of(q).host;
-        hit_target::<Pitch>(
-            &q.who.id,
-            format!("pitch-player-{:?}", q.who.id),
-            s.at,
-            rad,
-            format!("{}, {}, {host}", q.who.name, q.who.mood.word()),
-        )
-    });
-    let pills = pills(r, &spots, t);
+        .map(|&(q, ref s)| Body {
+            who: &q.who,
+            at: s.at,
+            r: s.r,
+        })
+        .collect();
 
-    root.children(ground)
+    let root = root
+        .children(ground)
         .children(clouds)
         .child(full(canvas(air.into_shape()).key("pitch-air")))
         .children(r.zones.iter().enumerate().map(|(i, _)| board(r, i, t)))
@@ -143,59 +120,8 @@ pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
                 .on_press(Desk::scene_deselect::<Pitch>),
         )
         .children(numbers)
-        .children(ring)
-        .children(dozing(r, &spots))
-        .children(pills)
-        .children(targets)
-        .child(foot(r, &hud, t))
-}
-
-/// Name pills over players that need you, are selected or hovered: the
-/// lowest first, each nudged up past the ones already placed.
-fn pills(r: &Pitch, spots: &[(&crate::pitch::Player, Spot)], t: &Tokens) -> Vec<El> {
-    let mut shown: Vec<(&crate::pitch::Player, &Spot)> = spots
-        .iter()
-        .filter(|(q, _)| {
-            q.who.mood == Mood::Waiting
-                || r.selected.as_ref() == Some(&q.who.id)
-                || r.hovered.as_ref() == Some(&q.who.id)
-        })
-        .map(|(q, s)| (*q, s))
-        .collect();
-    shown.sort_by(|a, b| b.1.at[1].total_cmp(&a.1.at[1]));
-    let mut placed: Vec<[f32; 3]> = Vec::new();
-    let h = labels::tag_h(t);
-    shown
-        .into_iter()
-        .map(|(q, s)| {
-            let needs_you = q.who.mood == Mood::Waiting;
-            let label = if needs_you {
-                format!("{} · {}", q.who.name, Mood::Waiting.word())
-            } else {
-                q.who.name.clone()
-            };
-            let w = labels::tag_w(t, label.chars().count(), needs_you);
-            let x = (s.at[0] - w / 2.0).clamp(6.0, (r.w - w - 6.0).max(6.0));
-            // Up past the pills already placed, as the prototype; where the
-            // view's top runs out, down instead.
-            let base = s.at[1] - s.r - 14.0;
-            let free = |y: f32| {
-                !placed.iter().any(|p| {
-                    (p[1] - y).abs() < h + 2.0 && x < p[0] + p[2] + 4.0 && p[0] < x + w + 4.0
-                })
-            };
-            let y = (0..7)
-                .map(|i| base - i as f32 * (h + 3.0))
-                .take_while(|y| *y >= h / 2.0 + 4.0)
-                .chain((1..7).map(|i| base + i as f32 * (h + 3.0)))
-                .find(|y| free(*y))
-                .unwrap_or(base);
-            placed.push([x, y, w]);
-            labels::name_tag(t, label, needs_you)
-                .key(format!("pitch-pill-{:?}", q.who.id))
-                .absolute(x, y - h / 2.0)
-        })
-        .collect()
+        .children(dozing(r, &spots));
+    (root, bodies)
 }
 
 /// A squad's board on the pitch: its machine, its players and how many need you.
@@ -206,14 +132,14 @@ fn board(r: &Pitch, i: usize, t: &Tokens) -> El {
     } else {
         r.to_s(z.z0 + z.zw / 2.0, 13.0 * r.k)
     };
-    let waiting = r.waiting_in(i);
+    let (players, waiting) = r.census(i);
     let name = z.host.to_uppercase();
     let label = if z.known {
-        format!("{name}  {}", r.players_in(i))
+        format!("{name}  {players}")
     } else {
         name
     };
-    let ink = mix([210.0, 255.0, 236.0], MINT, r.nt * 0.5);
+    let ink = mix([210.0, 255.0, 236.0], MINT, r.stage.nt * 0.5);
     row()
         .key(format!("pitch-board-{i}"))
         .absolute(at[0] - 160.0, at[1] - 9.5)
@@ -229,7 +155,7 @@ fn board(r: &Pitch, i: usize, t: &Tokens) -> El {
                 .radius(4.0)
                 .items_center()
                 .fill(rgba([12.0, 18.0, 28.0], 0.9))
-                .border(1.0, rgba(MINT, 0.35 + 0.3 * r.nt))
+                .border(1.0, rgba(MINT, 0.35 + 0.3 * r.stage.nt))
                 .child(crate::host_color::dot(
                     &z.host,
                     7.0,
@@ -256,7 +182,7 @@ fn bench(r: &Pitch, i: usize) -> Option<El> {
         let [x, y] = r.to_s(l, -t * 0.94);
         [x, y - 20.0]
     };
-    let ink = mix([210.0, 255.0, 236.0], MINT, r.nt * 0.5);
+    let ink = mix([210.0, 255.0, 236.0], MINT, r.stage.nt * 0.5);
     Some(
         row()
             .key(format!("pitch-bench-{i}"))
@@ -272,7 +198,7 @@ fn bench(r: &Pitch, i: usize) -> Option<El> {
                     .radius(3.0)
                     .items_center()
                     .fill(rgba([12.0, 18.0, 28.0], 0.62))
-                    .border(1.0, rgba(MINT, 0.18 + 0.15 * r.nt))
+                    .border(1.0, rgba(MINT, 0.18 + 0.15 * r.stage.nt))
                     .child(
                         text(format!("bench · {} idle", z.idle))
                             .font(BENCH)
@@ -292,10 +218,10 @@ fn dozing<'a>(
         .iter()
         .filter(|(q, _)| q.who.mood == Mood::Idle && q.sit > 0.5)
         .map(|(q, s)| {
-            let k = if r.reduce {
+            let k = if r.stage.reduce {
                 0.35
             } else {
-                (r.t * 0.3 + q.who.number as f32 * 0.37).fract()
+                (r.stage.t * 0.3 + q.who.number as f32 * 0.37).fract()
             };
             let alpha = 0.9 * (k * 6.0).min(1.0) * (1.0 - k);
             text("z")
@@ -306,27 +232,9 @@ fn dozing<'a>(
                 )
                 .font(TextStyle::new(10.0 + 4.0 * k, 700.0).mono())
                 .color(rgba(
-                    mix([24.0, 40.0, 58.0], [236.0, 242.0, 248.0], r.nt),
+                    mix([24.0, 40.0, 58.0], [236.0, 242.0, 248.0], r.stage.nt),
                     alpha,
                 ))
                 .inert()
         })
-}
-
-/// The readout's counts and the picked player's card.
-fn foot(r: &Pitch, hud: &FleetHud, t: &Tokens) -> El {
-    let picked = r.selected_player().map(|q| Picked {
-        name: q.who.name.clone(),
-        mood: q.who.mood,
-        host: r.zone_of(q).host.clone(),
-        // Its rank and work, when its machine publishes agent stats.
-        card: q.who.work.map(|w| {
-            format!(
-                "Rank: {} · Work: {}",
-                RANKS[q.tier.min(4)],
-                creature::work_line(&w)
-            )
-        }),
-    });
-    hud.readout::<Pitch>(t, r.h, picked)
 }

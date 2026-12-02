@@ -10,14 +10,10 @@
 
 use std::f32::consts::TAU;
 
-use phux_protocol::ids::ResourceId;
-
-use crate::creature::Work;
 pub use crate::playground::{AMBER, MINT};
-use crate::playground::{Mood, Pt, Rgb, Rng, Species, hash, lerp};
+use crate::playground::{FollowCam, Mood, Pt, Rgb, Rng, STEP, Scene, Stage, Who, hash, lerp};
 
 mod sim;
-pub use sim::STEP;
 
 pub const DARK: Rgb = [34.0, 22.0, 12.0];
 
@@ -101,20 +97,6 @@ pub struct Firefly {
     pub sp: f32,
 }
 
-/// An agent as the hive needs it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Forager {
-    pub id: ResourceId,
-    pub name: String,
-    /// Its machine's frame.
-    pub host: usize,
-    pub mood: Mood,
-    pub species: &'static Species,
-    /// Its [`crate::creature`] tier, 0 to 4.
-    pub tier: usize,
-    pub work: Option<Work>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Task {
     ToFlower,
@@ -126,7 +108,7 @@ pub enum Task {
 /// An agent as a bee: who it is, and how it moves.
 #[derive(Debug, Clone)]
 pub struct Bee {
-    pub who: Forager,
+    pub who: Who,
     /// Its cell in its frame, once laid out.
     pub home: usize,
     pub x: f32,
@@ -178,21 +160,10 @@ pub fn flourish(tier: usize) -> Flourish {
     }
 }
 
-/// The rank a card names, by tier.
-pub const RANKS: [&str; 5] = ["Rookie", "Regular", "Veteran", "Star", "Legend"];
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Cam {
-    pub x: f32,
-    pub y: f32,
-    pub z: f32,
-}
-
 /// The whole hive: layout, bees and camera.
 #[derive(Debug, Clone)]
 pub struct Hive {
-    pub w: f32,
-    pub h: f32,
+    pub stage: Stage,
     /// Scene scale.
     pub s: f32,
     pub portrait: bool,
@@ -207,28 +178,14 @@ pub struct Hive {
     pub bees: Vec<Bee>,
     pub motes: Vec<Mote>,
     pub flies: Vec<Firefly>,
-    /// Scene seconds.
-    pub t: f32,
-    /// Night, 0 to 1, easing toward `nt_target`.
-    pub nt: f32,
-    pub nt_target: f32,
-    pub cam: Cam,
-    pub selected: Option<ResourceId>,
-    pub hovered: Option<ResourceId>,
-    /// Reduced motion: time at 0.4, the camera snaps.
-    pub reduce: bool,
-    /// Bumped on every new layout: the backdrop is painted once per layout.
-    pub generation: u64,
-    pub(crate) carry: f32,
+    pub cam: FollowCam,
     pub(crate) rng: Rng,
-    hosts: Vec<(String, bool)>,
 }
 
 impl Default for Hive {
     fn default() -> Self {
         Hive {
-            w: 0.0,
-            h: 0.0,
+            stage: Stage::default(),
             s: 1.0,
             portrait: false,
             mw: 0.0,
@@ -240,21 +197,8 @@ impl Default for Hive {
             bees: Vec::new(),
             motes: Vec::new(),
             flies: Vec::new(),
-            t: 0.0,
-            nt: 0.0,
-            nt_target: 0.0,
-            cam: Cam {
-                x: 0.0,
-                y: 0.0,
-                z: 1.0,
-            },
-            selected: None,
-            hovered: None,
-            reduce: false,
-            generation: 0,
-            carry: 0.0,
+            cam: FollowCam::default(),
             rng: Rng::new(0xB33),
-            hosts: Vec::new(),
         }
     }
 }
@@ -371,35 +315,9 @@ pub fn claim(f: &mut Frame, rad: f32, r: &mut Rng) -> usize {
     at
 }
 
-/// Pills `(at, chars)` laid out the prototype's way (`pill()`): centred over
-/// `at` and kept inside `w`; one that would overlap a pill already placed
-/// moves up past it, at most six times. Give them bottom-most first, so
-/// stacks grow upward. Each is its left edge, centre y and width.
-pub fn place_pills(pills: &[(Pt, usize)], w: f32) -> Vec<[f32; 3]> {
-    const H: f32 = 19.0;
-    let mut placed: Vec<[f32; 3]> = Vec::new();
-    for &(at, chars) in pills {
-        // ponytail: an estimated width; measure the text if pills clip.
-        let pw = chars as f32 * 6.6 + 14.0;
-        let x = (at[0] - pw / 2.0).clamp(6.0, (w - pw - 6.0).max(6.0));
-        let mut y = at[1];
-        for _ in 0..6 {
-            let hit = placed.iter().any(|p| {
-                (p[1] - y).abs() < H + 2.0 && x < p[0] + p[2] + 4.0 && p[0] < x + pw + 4.0
-            });
-            if !hit {
-                break;
-            }
-            y -= H + 3.0;
-        }
-        placed.push([x, y, pw]);
-    }
-    placed
-}
-
 impl Hive {
     pub fn frame_of(&self, b: &Bee) -> &Frame {
-        &self.frames[b.who.host.min(self.frames.len().saturating_sub(1))]
+        &self.frames[self.stage.host_at(b.who.host)]
     }
 
     pub fn home_of(&self, b: &Bee) -> Pt {
@@ -407,27 +325,11 @@ impl Hive {
         f.cells.get(b.home).map_or(f.idle, |c| c.at)
     }
 
-    pub fn waiting_in(&self, frame: usize) -> usize {
-        self.bees
-            .iter()
-            .filter(|b| b.who.host == frame && b.who.mood == Mood::Waiting)
-            .count()
-    }
-
-    /// Lay the scene out at `w` by `h` for `hosts` (name, agents known), the
+    /// Lay the scene out at the stage's size for its machines, the
     /// prototype's `build`: the meadow on the left, a frame per machine.
-    pub fn layout(&mut self, w: f32, h: f32, hosts: &[(String, bool)]) {
-        if w <= 0.0 || h <= 0.0 || hosts.is_empty() {
-            return;
-        }
-        if w == self.w && h == self.h && hosts == self.hosts.as_slice() {
-            return;
-        }
-        let (old_w, old_h) = (self.w, self.h);
-        self.w = w;
-        self.h = h;
-        self.hosts = hosts.to_vec();
-        self.generation += 1;
+    pub(crate) fn lay_out(&mut self, [old_w, old_h]: [f32; 2]) {
+        let (w, h) = (self.stage.w, self.stage.h);
+        let hosts = self.stage.hosts.clone();
         let portrait = h > w;
         let s = (w.min(h) / 720.0).clamp(0.55, 1.6);
         self.s = s;
@@ -446,7 +348,7 @@ impl Hive {
         let bar = (bw + 10.0 * s + 6.0).round();
         self.frames = frame_rects(hosts.len(), xs, [top, bot], portrait, 420.0 * s)
             .into_iter()
-            .zip(hosts)
+            .zip(&hosts)
             .map(|([x, y, fw, fh], (host, known))| {
                 let r = &mut Rng::new(hash(host));
                 let (ix, iy, iw, ih) = (x + bw, y + bar, fw - bw * 2.0, fh - bar - bw);
@@ -529,12 +431,7 @@ impl Hive {
                 b.trail.clear();
             }
         } else {
-            self.cam = Cam {
-                x: w / 2.0,
-                y: h / 2.0,
-                z: 1.0,
-            };
-            self.nt = self.nt_target;
+            self.cam = FollowCam::whole(w, h);
             for i in 0..self.bees.len() {
                 self.place(i);
             }

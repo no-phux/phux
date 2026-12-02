@@ -1,26 +1,18 @@
+use phux_protocol::ids::ResourceId;
+
 use super::*;
+use crate::playground::Scene;
+use crate::playground::stage::fixtures::{first_known as hosts, who};
 
 fn swimmer(n: u32, host: usize, mood: Mood) -> Swimmer {
     Swimmer {
-        id: ResourceId::local(n),
-        session: "work".to_owned(),
-        name: format!("agent-{n}"),
-        host,
-        mood,
-        species: &CLAUDE,
-        project: None,
+        who: playground::Who {
+            species: &playground::CLAUDE,
+            ..who(n, host, mood)
+        },
         school: n as usize,
         lane: lane(&format!("mini/project-{n}")),
-        work: None,
     }
-}
-
-fn hosts(names: &[&str]) -> Vec<(String, bool)> {
-    names
-        .iter()
-        .enumerate()
-        .map(|(i, n)| ((*n).to_owned(), i == 0))
-        .collect()
 }
 
 #[test]
@@ -156,10 +148,13 @@ fn the_fleet_becomes_fish_that_settle_where_their_mood_says() {
         reef.step(1.0 / 60.0);
     }
     assert!(reef.fish[0].y < reef.surface_y + 50.0 * reef.s);
-    reef.selected = Some(ResourceId::local(3));
+    reef.stage.selected = Some(ResourceId::local(3));
     reef.sync(vec![swimmer(1, 0, Mood::Waiting)]);
     assert_eq!(reef.fish.len(), 1);
-    assert_eq!(reef.selected, None, "a gone fish is no longer selected");
+    assert_eq!(
+        reef.stage.selected, None,
+        "a gone fish is no longer selected"
+    );
 }
 
 #[test]
@@ -186,16 +181,11 @@ fn selecting_a_fish_zooms_to_it_inside_the_scene() {
     let mut reef = Reef::default();
     reef.sync(vec![swimmer(1, 0, Mood::Idle)]);
     reef.layout(1200.0, 780.0, &hosts(&["mini"]));
-    assert_eq!(
-        reef.camera_target(),
-        Cam {
-            x: 600.0,
-            y: 390.0,
-            z: 1.0
-        }
-    );
-    reef.selected = Some(ResourceId::local(1));
-    let cam = reef.camera_target();
+    reef.follow(10.0);
+    assert_eq!(reef.cam, FollowCam::whole(1200.0, 780.0));
+    reef.stage.selected = Some(ResourceId::local(1));
+    reef.follow(10.0);
+    let cam = reef.cam;
     assert!(cam.z > 1.0, "zoomed in");
     let (hw, hh) = (1200.0 / (2.0 * cam.z), 780.0 / (2.0 * cam.z));
     assert!(
@@ -237,14 +227,14 @@ fn a_fish_grows_with_its_work_and_bursts_only_on_a_rise() {
     let mut reef = Reef::default();
     reef.sync(vec![who.clone()]);
     reef.layout(1200.0, 780.0, &hosts(&["mini"]));
-    assert_eq!(reef.fish[0].tier, 1, "no stats is the plain reef fish");
+    assert_eq!(reef.fish[0].who.tier, 1, "no stats is the plain reef fish");
     let plain = reef.fish[0].len(reef.s);
     let mut grade = |w: Option<Work>, reef: &mut Reef| {
-        who.work = w;
+        (who.who.work, who.who.tier) = (w, crate::creature::tier(w.as_ref()));
         let bubbles = reef.bubbles.len();
         reef.sync(vec![who.clone()]);
         let f = &reef.fish[0];
-        (f.tier, f.level_up, reef.bubbles.len() - bubbles)
+        (f.who.tier, f.level_up, reef.bubbles.len() - bubbles)
     };
     assert_eq!(grade(work(40), &mut reef), (4, 0.0, 0), "the first tally");
     assert!(reef.fish[0].len(reef.s) > plain, "more work, a bigger fish");

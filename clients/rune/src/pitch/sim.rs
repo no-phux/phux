@@ -5,59 +5,56 @@
 
 use std::f32::consts::{PI, TAU};
 
-use super::{Agent, Flash, Flight, GOLD, MINT, Mood, Part, Pitch, Player, Rng, hash, lerp, post};
-use crate::creature;
-use crate::playground::ease;
+use super::{Flash, Flight, GOLD, MINT, Mood, Part, Pitch, Player, Rng, hash, lerp, post};
+use crate::playground::{Actor, Scene, Stage, Who, ease};
 
-/// One fixed step of scene time: the same scene whatever the frame rate.
-pub const STEP: f32 = 1.0 / 60.0;
+impl Actor for Player {
+    fn who(&self) -> &Who {
+        &self.who
+    }
+}
 
-impl Pitch {
+impl Scene for Pitch {
+    type Cast = Who;
+    type Actor = Player;
+
+    fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    fn stage_mut(&mut self) -> &mut Stage {
+        &mut self.stage
+    }
+
+    fn actors(&self) -> &[Player] {
+        &self.players
+    }
+
+    fn build(&mut self, _old: [f32; 2]) {
+        self.lay_out();
+    }
+
     /// Players for exactly `agents`, keeping each one's place and motion.
-    pub fn sync(&mut self, agents: Vec<Agent>) {
+    fn cast(&mut self, agents: Vec<Who>) {
         let mut old: Vec<Player> = std::mem::take(&mut self.players);
         for who in agents {
-            let tier = creature::tier(who.work.as_ref());
             let p = match old.iter().position(|p| p.who.id == who.id) {
                 Some(at) => {
                     let mut p = old.swap_remove(at);
                     p.who = who;
-                    p.tier = tier;
                     p
                 }
-                None => kick_off(who, tier),
+                None => kick_off(who),
             };
             self.players.push(p);
-        }
-        if self
-            .selected
-            .as_ref()
-            .is_some_and(|id| !self.players.iter().any(|p| &p.who.id == id))
-        {
-            self.selected = None;
-        }
-    }
-
-    /// Advance `dt` real seconds in fixed steps, slowed for reduced motion.
-    pub fn advance(&mut self, dt: f32) {
-        if self.zones.is_empty() {
-            return;
-        }
-        let dt = dt.clamp(0.0, 0.05) * if self.reduce { 0.4 } else { 1.0 };
-        self.carry += dt;
-        while self.carry >= STEP {
-            self.carry -= STEP;
-            self.step(STEP);
         }
     }
 
     /// The simulation half of the prototype's `draw`.
-    pub fn step(&mut self, dt: f32) {
+    fn act(&mut self, dt: f32) {
         if self.zones.is_empty() {
             return;
         }
-        self.t += dt;
-        self.nt += (self.nt_target - self.nt) * ease(dt, 2.5);
         for z in &mut self.zones {
             z.wait = 0;
             z.idle = 0;
@@ -103,7 +100,9 @@ impl Pitch {
         self.stands(dt);
         self.pigeons(dt);
     }
+}
 
+impl Pitch {
     /// Players keep apart on the pitch; seated ones don't count.
     fn separate(&mut self) {
         let m = 11.0 * self.k;
@@ -360,15 +359,15 @@ impl Pitch {
 
     /// Camera flashes in the stands at night, never on the ground.
     fn stands(&mut self, dt: f32) {
-        let (n, g, r) = (self.nt, self.g, &mut self.rng);
-        if n > 0.2 && !self.reduce && r.next() < dt * 14.0 * n {
+        let (n, g, r) = (self.stage.nt, self.g, &mut self.rng);
+        if n > 0.2 && !self.stage.reduce && r.next() < dt * 14.0 * n {
             let on_ground = |x: f32, y: f32| {
                 x > g.x - 6.0 && x < g.x + g.w + 6.0 && y > g.y - 6.0 && y < g.y + g.h + 6.0
             };
             // Eight tries for a seat; a tall view's stands are thin, and a
             // flash on the grass would read as a glitch, so none then.
             let seat = (0..8)
-                .map(|_| (r.next() * self.w, r.next() * self.h))
+                .map(|_| (r.next() * self.stage.w, r.next() * self.stage.h))
                 .find(|&(x, y)| !on_ground(x, y));
             if let Some((x, y)) = seat {
                 self.flashes.push(Flash { x, y, life: 0.16 });
@@ -416,13 +415,12 @@ impl Pitch {
 }
 
 /// A new player, its looks and rhythm seeded from who it is.
-fn kick_off(who: Agent, tier: usize) -> Player {
+fn kick_off(who: Who) -> Player {
     let mut r = Rng::new(hash(&format!("{}{:?}", who.name, who.id)));
     Player {
         phase: r.next() * 6.0,
         look: (r.next() * 36.0) as usize,
         who,
-        tier,
         l: 0.0,
         s: 0.0,
         vl: 0.0,

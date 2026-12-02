@@ -19,7 +19,7 @@ pub fn paint(h: &Hive, n: bool) -> rune::Shape {
     for i in 0..h.frames.len() {
         frame(&mut pen, h, i, n);
     }
-    pen.into_shape().view_box(h.w, h.h)
+    pen.into_shape().view_box(h.stage.w, h.stage.h)
 }
 
 fn pick(n: bool, night: Rgb, day: Rgb) -> Rgb {
@@ -27,7 +27,7 @@ fn pick(n: bool, night: Rgb, day: Rgb) -> Rgb {
 }
 
 fn meadow(pen: &mut Pen, h: &Hive, n: bool) {
-    let (w, hh, mw) = (h.mw + 40.0, h.h, h.mw);
+    let (w, hh, mw) = (h.mw + 40.0, h.stage.h, h.mw);
     let stops = [
         pick(n, [6.0, 12.0, 34.0], [128.0, 198.0, 236.0]),
         pick(n, [18.0, 30.0, 62.0], [220.0, 238.0, 236.0]),
@@ -87,7 +87,7 @@ fn pick2(n: bool, night: [Rgb; 2], day: [Rgb; 2]) -> (Rgb, Rgb) {
 }
 
 fn hive_box(pen: &mut Pen, h: &Hive, n: bool) {
-    let (w, hh, mw) = (h.w, h.h, h.mw);
+    let (w, hh, mw) = (h.stage.w, h.stage.h, h.mw);
     let (c0, c1) = pick2(
         n,
         [[34.0, 20.0, 10.0], [22.0, 13.0, 7.0]],

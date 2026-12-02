@@ -57,7 +57,7 @@ impl F {
 }
 
 pub fn chef(pen: &mut Pen, kt: &Kitchen, c: &Chef) {
-    let (t, ph) = (kt.t, c.ph);
+    let (t, ph) = (kt.stage.t, c.ph);
     let k = c.who.species;
     let idle = c.who.mood == Mood::Idle;
     let dk = if idle { 0.6 } else { 0.0 };
@@ -224,7 +224,7 @@ pub fn chef(pen: &mut Pen, kt: &Kitchen, c: &Chef) {
         pen.fill(&hair, [60.0, 40.0, 30.0], 0.55);
     }
     // The toque: its height is rank, gold for the star.
-    let (hh, gold) = (HAT[c.tier], c.tier == 4);
+    let (hh, gold) = (HAT[c.who.tier.min(4)], c.who.tier == 4);
     let hat = if gold {
         [255.0, 206.0, 84.0]
     } else if idle {
@@ -291,7 +291,7 @@ pub fn chef(pen: &mut Pen, kt: &Kitchen, c: &Chef) {
 /// What's on a working station, prototype `prop`.
 pub fn prop(pen: &mut Pen, kt: &Kitchen, l: &Line, c: &Chef, s: usize) {
     let st = &l.work[s];
-    let (t, cs, ph) = (kt.t, kt.cs, c.ph);
+    let (t, cs, ph) = (kt.stage.t, kt.cs, c.ph);
     let (x, y, r) = (st.x, st.iy, 10.0 * cs);
     let odd = c.seed % 2 == 1;
     match st.kind {
@@ -399,7 +399,7 @@ pub fn prop(pen: &mut Pen, kt: &Kitchen, l: &Line, c: &Chef, s: usize) {
 /// finished and a ringing bell and flapping amber ticket for each chef
 /// there that needs you, prototype `passProps`.
 pub fn pass(pen: &mut Pen, kt: &Kitchen, l: &Line, li: usize) {
-    let (t, cs) = (kt.t, kt.cs);
+    let (t, cs) = (kt.stage.t, kt.cs);
     let (ty, ly) = (l.py0 + 3.0, l.py0 + l.pd * 0.42);
     let (x0, w) = (l.x0 + l.brk + 4.0, l.x1 - l.x0 - l.brk - 8.0);
     let hot = 0.28 + 0.05 * (t * 3.0).sin();

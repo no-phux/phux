@@ -155,7 +155,7 @@ pub const GLOW: u32 = 128;
 /// The background for `pitch` by day or by night: `w` by `h` straight-alpha
 /// RGBA at [`DPR`], or `None` before a layout.
 pub fn render(pitch: &Pitch, night: bool) -> Option<(u32, u32, Vec<u8>)> {
-    let (w, h) = (pitch.w, pitch.h);
+    let (w, h) = (pitch.stage.w, pitch.stage.h);
     let pm = Pixmap::new((w * DPR).ceil() as u32, (h * DPR).ceil() as u32)?;
     let base = Transform::from_scale(DPR, DPR);
     let mut c = Cv { pm, ts: base };
@@ -191,7 +191,7 @@ pub fn render(pitch: &Pitch, night: bool) -> Option<(u32, u32, Vec<u8>)> {
 
 /// Rings of seats round the ground, every twelfth a concourse, under a roof.
 fn stands(c: &mut Cv, pitch: &Pitch, pal: &Pal, night: bool) {
-    let (w, h, g) = (pitch.w, pitch.h, pitch.g);
+    let (w, h, g) = (pitch.stage.w, pitch.stage.h, pitch.g);
     let r = &mut Rng::new(77 + night as u32);
     c.rect(0.0, 0.0, w, h, &paint(pal.stand, 1.0));
     let (mut d, mut row) = (12.0, 0);
@@ -422,7 +422,7 @@ fn squads(c: &mut Cv, pitch: &Pitch, pal: &Pal, night: bool) {
 
 /// The four towers, and at night their pools of light on the grass.
 fn floodlights(c: &mut Cv, pitch: &Pitch, night: bool) {
-    let (w, h, p) = (pitch.w, pitch.h, pitch.p);
+    let (w, h, p) = (pitch.stage.w, pitch.stage.h, pitch.p);
     let mid = [p.x + p.w / 2.0, p.y + p.h / 2.0];
     if night {
         let r = p.w.max(p.h) * 0.85;

@@ -5,6 +5,9 @@
 
 use crate::activity::Mark;
 
+pub mod stage;
+pub use stage::{Actor, FollowCam, LayoutCache, STEP, Scene, Stage, Who};
+
 pub type Rgb = [f32; 3];
 pub type Pt = [f32; 2];
 

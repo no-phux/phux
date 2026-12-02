@@ -17,13 +17,12 @@ use rune::{Cx, El, TextStyle, canvas, el, row, text};
 
 use super::Tokens;
 use super::playground::edges::edges;
-use super::playground::hud::{FleetHud, Picked, hit_target};
+use super::playground::fleet::{self, Body, day_night};
 use super::playground::labels;
 use super::playground::pen::{Pen, clip_convex, rgba};
-use crate::creature;
 use crate::desk::Desk;
-use crate::hive::{Hive, RANKS, place_pills};
-use crate::playground::{Mood, Pt, Rgb, mix};
+use crate::hive::Hive;
+use crate::playground::{Pt, Rgb, Scene, mix};
 
 mod bee;
 mod comb;
@@ -70,43 +69,36 @@ fn hgrad(pen: &mut Pen, x: f32, y: f32, w: f32, h: f32, n: usize, at: impl Fn(f3
 }
 
 pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
-    let h = &desk.hive.scene;
-    let hud = FleetHud::new(
-        "hive",
-        "Hive",
-        h.frames.len(),
-        h.bees.iter().map(|b| b.who.mood),
-    );
-    let root = hud.root(&desk.hive, t, cx).clip_rounded(0.0);
-    if h.frames.is_empty() {
-        return root.child(foot(h, &hud, t));
-    }
-    let (z, o) = h.view();
-    let backdrop = {
-        let mut cache = desk.hive.backdrop.borrow_mut();
-        if cache.as_ref().is_none_or(|(g, ..)| *g != h.generation) {
-            *cache = Some((h.generation, comb::paint(h, false), comb::paint(h, true)));
-        }
-        let (_, day, night) = cache.as_ref().expect("painted above");
-        let stretch = |shape: &rune::Shape, key: &str| {
-            canvas(shape.clone())
-                .key(key.to_owned())
-                .absolute(o[0], o[1])
-                .size(h.w * z, h.h * z)
-                .cache()
-        };
+    fleet::frame(&desk.hive, t, cx, |root| {
+        let h = &desk.hive.scene;
+        (art(root.clip_rounded(0.0), desk, h, t), bodies(h))
+    })
+}
 
-        // Full day or full night is one layer; only the dusk between blends.
-        let mut layers = Vec::new();
-        if h.nt < 0.99 {
-            layers.push(stretch(day, "hive-day"));
-        }
-        if h.nt >= 0.99 {
-            layers.push(stretch(night, "hive-night"));
-        } else if h.nt > 0.01 {
-            layers.push(stretch(night, "hive-night").opacity(h.nt));
-        }
-        layers
+/// The backdrop stretched through the camera, the meadow and comb, the
+/// plaques, then the bees and the drift over them.
+fn art(root: El, desk: &Desk, h: &Hive, t: &Tokens) -> El {
+    let (z, o) = h.view();
+    let stage = &h.stage;
+    let (w, hh) = (stage.w, stage.h);
+    let backdrop = {
+        let painted = desk
+            .hive
+            .backdrop
+            .get(stage, || (comb::paint(h, false), comb::paint(h, true)));
+        let (day, night) = &*painted;
+        day_night(stage.nt, |dark| {
+            let (shape, key) = if dark {
+                (night, "hive-night")
+            } else {
+                (day, "hive-day")
+            };
+            canvas(shape.clone())
+                .key(key)
+                .absolute(o[0], o[1])
+                .size(w * z, hh * z)
+                .cache()
+        })
     };
 
     let mut mid = Pen::new();
@@ -121,8 +113,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
     scene::bees(&mut front, h);
     scene::sleepers(&mut front, h);
     scene::drift(&mut front, h);
-    let (w, hh) = (h.w, h.h);
-    let a = 0.25 + h.nt * 0.25;
+    let a = 0.25 + stage.nt * 0.25;
     edges(
         &mut front,
         [w, hh],
@@ -131,27 +122,6 @@ pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
         [20.0, 8.0, 0.0],
         a,
     );
-    if let Some(b) = h.selected_bee() {
-        ring(
-            &mut front,
-            h.to_screen([b.x, b.y]),
-            b.len(h.s) * 0.6 * z + 7.0,
-            h.t,
-        );
-    }
-
-    let targets = h.bees.iter().map(|b| {
-        let at = h.to_screen([b.x, b.y]);
-        let rad = (b.len(h.s) * 0.6 * z).max(10.0) + 8.0;
-        let host = &h.frame_of(b).host;
-        hit_target::<Hive>(
-            &b.who.id,
-            format!("hive-bee-{:?}", b.who.id),
-            at,
-            rad,
-            format!("{}, {}, {host}", b.who.name, b.who.mood.word()),
-        )
-    });
 
     root.children(backdrop)
         .child(
@@ -170,30 +140,26 @@ pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
                 .h_full()
                 .on_press(Desk::scene_deselect::<Hive>),
         )
-        .children(pills(h, t))
-        .children(targets)
-        .child(foot(h, &hud, t))
 }
 
-/// The shell's selection ring: white dashes turning round the bee, in
-/// screen points.
-fn ring(pen: &mut Pen, at: Pt, rad: f32, t: f32) {
-    pen.screen();
-    let n = ((TAU * rad / 9.0) as usize).max(6);
-    let step = TAU / n as f32;
-    let turn = -t * 20.0 / rad;
-    for d in 0..n {
-        let from = turn + d as f32 * step;
-        let dash = pen.ellipse(at, rad, rad, 0.0, from, from + step * 5.0 / 9.0);
-        pen.stroke(&dash, false, 2.0, [255.0; 3], 1.0);
-    }
+/// Each bee on screen, its body most of its length across.
+fn bodies(h: &Hive) -> Vec<Body<'_>> {
+    let z = h.cam.z;
+    let bee = |b: &'_ crate::hive::Bee| b.len(h.s) * 0.6 * z;
+    (h.bees.iter())
+        .map(|b| Body {
+            who: &b.who,
+            at: h.to_screen([b.x, b.y]),
+            r: bee(b),
+        })
+        .collect()
 }
 
 /// A frame's stamped plaque on its top bar: the host and how many of its
 /// agents need you.
 fn plaque(h: &Hive, i: usize, t: &Tokens) -> El {
     let f = &h.frames[i];
-    let (z, nt) = (h.cam.z, h.nt);
+    let (z, nt) = (h.cam.z, h.stage.nt);
     let at = h.to_screen([f.x + f.w / 2.0, f.y + f.bar / 2.0]);
     let bh = (f.bar - 6.0).min(22.0) * z;
     let size = (10.0 + 2.0 * h.s).round() * z;
@@ -204,8 +170,8 @@ fn plaque(h: &Hive, i: usize, t: &Tokens) -> El {
             .radius(1.3 * z)
             .fill(rgba([70.0, 34.0, 8.0], 0.6))
     };
-    let w8 = h.waiting_in(i);
-    let pulse = 1.0 + 0.08 * (h.t * 5.0).sin();
+    let w8 = h.census(i).1;
+    let pulse = 1.0 + 0.08 * (h.stage.t * 5.0).sin();
     let badge = (w8 > 0).then(|| {
         let (fill, ink) = labels::count_colors(t);
         let d = bh - 4.0 * z;
@@ -243,61 +209,4 @@ fn plaque(h: &Hive, i: usize, t: &Tokens) -> El {
                 .children(badge)
                 .child(nail()),
         )
-}
-
-/// Name pills: always for a bee that needs you, and for the selected and
-/// hovered ones; stacked upward so none overlap.
-fn pills(h: &Hive, t: &Tokens) -> Vec<El> {
-    let z = h.cam.z;
-    let mut shown: Vec<(Pt, String, bool)> = h
-        .bees
-        .iter()
-        .filter(|b| {
-            b.who.mood == Mood::Waiting
-                || h.selected.as_ref() == Some(&b.who.id)
-                || h.hovered.as_ref() == Some(&b.who.id)
-        })
-        .map(|b| {
-            let at = h.to_screen([b.x, b.y]);
-            let r = b.len(h.s) * 0.6 * z;
-            let needs_you = b.who.mood == Mood::Waiting;
-            let label = if needs_you {
-                format!("{} · {}", b.who.name, Mood::Waiting.word())
-            } else {
-                b.who.name.clone()
-            };
-            ([at[0], at[1] - r - 14.0], label, needs_you)
-        })
-        .collect();
-    shown.sort_by(|a, b| b.0[1].total_cmp(&a.0[1]));
-    let spots: Vec<(Pt, usize)> = shown
-        .iter()
-        // Needs-you's mark is about two characters wide.
-        .map(|(at, l, needs_you)| (*at, l.chars().count() + 2 * usize::from(*needs_you)))
-        .collect();
-    place_pills(&spots, h.w)
-        .into_iter()
-        .zip(shown)
-        .map(|([x, y, w], (_, label, needs_you))| {
-            labels::name_tag(t, label, needs_you)
-                .absolute(x, y - labels::tag_h(t) / 2.0)
-                .min_w(w)
-                .justify_center()
-        })
-        .collect()
-}
-
-/// The readout's counts and the picked bee's card.
-fn foot(h: &Hive, hud: &FleetHud, t: &Tokens) -> El {
-    let picked = h.selected_bee().map(|b| Picked {
-        name: b.who.name.clone(),
-        mood: b.who.mood,
-        host: h.frame_of(b).host.clone(),
-        // Its rank and work, when its machine publishes agent stats.
-        card: b.who.work.map(|w| {
-            let rank = RANKS[b.who.tier.min(4)];
-            format!("Rank: {rank} · Work: {}", creature::work_line(&w))
-        }),
-    });
-    hud.readout::<Hive>(t, h.h, picked)
 }

@@ -59,10 +59,6 @@ impl Pen {
         self.o = [0.0, 0.0];
     }
 
-    pub fn zoom(&self) -> f32 {
-        self.z
-    }
-
     pub fn into_shape(self) -> Shape {
         self.shape
     }

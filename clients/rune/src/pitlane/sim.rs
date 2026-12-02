@@ -10,12 +10,9 @@
 
 use std::f32::consts::{PI, TAU};
 
-use super::{Bit, Car, Driver, Ember, GOLD, MINT, Mode, PitLane, at};
-use crate::creature;
-use crate::playground::{self, Mood, Rng, ease, hash};
+use super::{Bit, Car, Ember, GOLD, MINT, Mode, PitLane, at};
+use crate::playground::{self, Actor, Mood, Rng, Scene, Stage, Who, ease, hash};
 
-/// One fixed step of scene time: the same race whatever the frame rate.
-pub const DT: f32 = 1.0 / 60.0;
 const MAX_EMBERS: usize = 600;
 
 /// `x` moved toward `to` by at most `by`.
@@ -23,15 +20,45 @@ fn toward(x: f32, to: f32, by: f32) -> f32 {
     x + (to - x).clamp(-by, by)
 }
 
-impl PitLane {
+impl Actor for Car {
+    fn who(&self) -> &Who {
+        &self.who
+    }
+}
+
+/// The camera stays put: a car laps too fast to follow.
+impl Scene for PitLane {
+    type Cast = Who;
+    type Actor = Car;
+
+    fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    fn stage_mut(&mut self) -> &mut Stage {
+        &mut self.stage
+    }
+
+    fn actors(&self) -> &[Car] {
+        &self.cars
+    }
+
+    fn roster(&self) -> u64 {
+        self.boxes()
+    }
+
+    fn build(&mut self, _old: [f32; 2]) {
+        self.lay_out();
+        self.start_new();
+    }
+
     /// Cars for exactly `drivers`, keeping each one's place and motion.
-    pub fn sync(&mut self, drivers: Vec<Driver>) {
+    fn cast(&mut self, drivers: Vec<Who>) {
         let mut old = std::mem::take(&mut self.cars);
         for who in drivers {
             let car = match old.iter().position(|c| c.who.id == who.id) {
                 Some(at) => {
                     let mut c = old.swap_remove(at);
-                    c.tier = creature::tier(who.work.as_ref());
                     c.who = who;
                     c
                 }
@@ -39,42 +66,14 @@ impl PitLane {
             };
             self.cars.push(car);
         }
-        if self
-            .selected
-            .as_ref()
-            .is_some_and(|id| !self.cars.iter().any(|c| &c.who.id == id))
-        {
-            self.selected = None;
-        }
+        self.start_new();
     }
 
-    /// Advance `dt` real seconds in fixed steps, slowed for reduced motion.
-    pub fn advance(&mut self, dt: f32) {
+    fn act(&mut self, dt: f32) {
         if self.trk.is_empty() {
             return;
-        }
-        let dt = dt.clamp(0.0, 0.05) * if self.reduce { 0.4 } else { 1.0 };
-        self.carry += dt;
-        while self.carry >= DT {
-            self.carry -= DT;
-            self.step(DT);
-        }
-    }
-
-    pub fn step(&mut self, dt: f32) {
-        if self.trk.is_empty() {
-            return;
-        }
-        self.t += dt;
-        self.nt += (self.nt_target - self.nt) * ease(dt, 2.0);
-        if (self.nt_target - self.nt).abs() < 0.002 {
-            // Settled: a canvas at full or no opacity paints without a layer.
-            self.nt = self.nt_target;
         }
         for i in 0..self.cars.len() {
-            if !self.cars[i].placed {
-                self.start(i);
-            }
             self.drive(i, dt);
         }
         self.bits.retain_mut(|p| {
@@ -87,6 +86,21 @@ impl PitLane {
             p.life > 0.0
         });
         self.fireworks(dt);
+    }
+}
+
+impl PitLane {
+    /// Every car not yet on the circuit, put on it, once there is one: a
+    /// car is never drawn, picked or ringed before it has a place.
+    fn start_new(&mut self) {
+        if self.trk.is_empty() {
+            return;
+        }
+        for i in 0..self.cars.len() {
+            if !self.cars[i].placed {
+                self.start(i);
+            }
+        }
     }
 
     /// A new car: somewhere on the circuit, or already at its spot.
@@ -256,7 +270,7 @@ impl PitLane {
 
     /// Fireworks over the grandstand at night, unless motion is reduced.
     fn fireworks(&mut self, dt: f32) {
-        if self.nt > 0.5 && !self.reduce {
+        if self.stage.nt > 0.5 && !self.stage.reduce {
             self.next_firework -= dt;
             if self.next_firework < 0.0 && self.embers.len() < MAX_EMBERS {
                 let gs = self.rect_s(0.1, -0.3, 0.9, 0.05);
@@ -298,14 +312,12 @@ impl PitLane {
 }
 
 /// A new car, its pace and rhythm seeded from who it is, already at its tier.
-fn fresh(who: Driver) -> Car {
-    let tier = creature::tier(who.work.as_ref());
+fn fresh(who: Who) -> Car {
     let f = 0.84 + (hash(&who.name) % 1000) as f32 / 1000.0 * 0.22;
     let seed = Rng::new(hash(&format!("{}{:?}", who.name, who.id))).next();
     let acting = who.mood;
     Car {
         who,
-        tier,
         mode: Mode::Track,
         d: 0.0,
         v: 0.0,
