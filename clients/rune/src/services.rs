@@ -96,6 +96,8 @@ mod mac {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
+        // Safety: `Provider` declares no ivars, so `NSObject`'s `init` is its
+        // initializer; `alloc` on the main thread is checked by `mtm`.
         let provider: Retained<Provider> = unsafe { msg_send![Provider::alloc(mtm), init] };
         // Safety: `NSApp` lives for the process; main thread, checked above.
         unsafe {

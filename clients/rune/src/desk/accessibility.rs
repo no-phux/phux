@@ -250,6 +250,8 @@ mod platform {
             if cell.get().is_some() {
                 return;
             }
+            // Safety: `Observer` declares no ivars, so `NSObject`'s `init` is
+            // its initializer; `alloc` on the main thread is checked by `mtm`.
             let observer: Retained<Observer> = unsafe { msg_send![Observer::alloc(mtm), init] };
             let name = NSString::from_str(CHANGED);
             // Safety: the shared workspace and its notification center live
