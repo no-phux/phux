@@ -1,12 +1,11 @@
+use rune::Runtime;
 use rune::accesskit::{Action, ActionData};
 use rune::prefs::Prefs;
-use rune::{Env, Runtime};
 use serde_json::{Value, json};
 
 use crate::desk::SettingsCategory as Category;
 use crate::desk::{Desk, NoticeKind};
 use crate::grid::{MAX_FONT_SIZE, MIN_FONT_SIZE};
-use crate::launch::Resolved;
 
 /// The first node at or under `node` with `field` equal to `want`.
 fn find_by<'a>(node: &'a Value, field: &str, want: &str) -> &'a Value {
@@ -27,8 +26,7 @@ fn find<'a>(node: &'a Value, key: &str) -> &'a Value {
 }
 
 fn runtime(desk: Desk) -> Runtime<Desk> {
-    let mut runtime =
-        crate::test_support::runtime(desk, crate::ui::view, (1100.0, 720.0), Env::new(true, 2.0));
+    let mut runtime = crate::test_support::app(desk, (1100.0, 720.0), 2.0);
     runtime.on_key = Some(Desk::key);
     runtime.frame(0.0);
     runtime
@@ -42,7 +40,7 @@ mod navigation;
 
 #[test]
 fn settings_read_and_change_through_a_screen_reader() {
-    let mut desk = Desk::with_preferences(&Resolved::offline("a11y"), None, Prefs::memory());
+    let mut desk = crate::test_support::window();
     desk.settings_open = true;
     desk.settings_category(Category::Terminal);
     let mut runtime = runtime(desk);
@@ -97,7 +95,7 @@ fn settings_read_and_change_through_a_screen_reader() {
 /// takes the toast down.
 #[test]
 fn an_offer_is_a_button_that_runs_its_action() {
-    let mut desk = Desk::with_preferences(&Resolved::offline("a11y"), None, Prefs::memory());
+    let mut desk = crate::test_support::window();
     desk.offer("New here?", "Show me", Desk::show_essentials);
     let mut runtime = runtime(desk);
     let tree = runtime.accessibility_json();
@@ -113,7 +111,7 @@ fn an_offer_is_a_button_that_runs_its_action() {
 /// The tour is offered once per install, not once per window or connection.
 #[test]
 fn the_tour_is_offered_once() {
-    let mut desk = Desk::with_preferences(&Resolved::offline("tour"), None, Prefs::memory());
+    let mut desk = crate::test_support::window();
     desk.offer_tour();
     let first = desk
         .notice
@@ -142,7 +140,7 @@ fn glass_is_saved_like_the_theme() {
 /// of phux reads; developer mode is a separate switch that leaves Labs be.
 #[test]
 fn labs_are_listed_without_developer_mode_and_a_lab_switch_takes_effect() {
-    let mut desk = Desk::with_preferences(&Resolved::offline("labs"), None, Prefs::memory());
+    let mut desk = crate::test_support::window();
     desk.settings_open = true;
     desk.settings_category(Category::Developer);
     let mut runtime = runtime(desk);
@@ -191,7 +189,7 @@ fn labs_is_listed_before_developer() {
 #[test]
 fn labs_follow_the_file_as_it_changes() {
     let echo = phux_config_core::labs::PREDICTIVE_ECHO;
-    let mut desk = Desk::with_preferences(&Resolved::offline("labs"), None, Prefs::memory());
+    let mut desk = crate::test_support::window();
     let mut labs = phux_config_core::LabsCfg::default();
     labs.flags.insert(echo.to_owned(), false);
     desk.adopt_labs(true, labs, Some(false));

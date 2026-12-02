@@ -170,20 +170,8 @@ mod tests {
         use phux_client_runtime::control::SessionDescriptor;
 
         let session = |id, name: &str| SessionDescriptor {
-            id,
-            name: name.to_owned(),
-            attached_client_count: 0,
-            keep_empty: false,
-            created_at_unix_secs: 0,
-            key: None,
-            touched: None,
-            lifetime: None,
-            revision: None,
             members: 1,
-            arrangement: None,
-            awaiting_organization: false,
-            project: None,
-            project_link: None,
+            ..crate::test_support::server::bare_session(id, name)
         };
         let topology =
             crate::desk::topology(vec![session(1, "tui"), session(2, "tui-2")], Vec::new());

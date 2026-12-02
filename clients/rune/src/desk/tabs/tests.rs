@@ -81,12 +81,7 @@ fn sidebar_main_press_keeps_stable_identity_but_returns_to_the_remembered_member
     desk.connection.tabs.focus.insert(tab.id, id(3));
     desk.connection.tabs.by_session.insert(1, vec![tab]);
     desk.sidebar_open = true;
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        (1100.0, 720.0),
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = crate::test_support::app(desk, (1100.0, 720.0), 1.0);
     crate::test_support::server::settle(&mut rt);
     let row = rt
         .elements()

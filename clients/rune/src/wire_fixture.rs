@@ -1,11 +1,14 @@
 //! Frames the tests feed an embedded client, as a server would send them.
 
+use std::sync::Arc;
+
 use phux_client_runtime::Client;
+use phux_client_runtime::control::{ControlOptions, ControlPlane};
 use phux_protocol::caps::{
     BootstrapStreamProfile, ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet,
 };
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Command, CommandValue, ErrorCode, FrameKind};
+use phux_protocol::wire::frame::{Command, CommandValue, ErrorCode, FrameKind, OrganizationPage};
 use phux_protocol::wire::info::SessionSnapshot;
 use phux_wire_fixtures::{BootstrapOptions, HelloOk, bootstrap_frames_with, decode_one};
 
@@ -37,6 +40,34 @@ pub fn hello_with(server: u8, features: &[ServerFeatureExt]) -> FrameKind {
     HelloOk::new(vec![server; 16], ServerCapabilities::new())
         .features_ext(ServerFeatureExtSet::with(features))
         .build()
+}
+
+/// An embedded client of `options` that opened its connection and heard
+/// server 1's hello with `caps`, and what it sent in answer.
+pub fn greeted(options: ControlOptions, caps: ServerCapabilities) -> (Arc<Client>, Vec<FrameKind>) {
+    let client = Arc::new(phux_client_runtime::Runtime::embedded(options));
+    client.with_control(ControlPlane::connection_opened);
+    let _ = client.take_outbound();
+    client
+        .feed(HelloOk::new(vec![1; 16], caps).build())
+        .unwrap();
+    let sent = outbound(&client);
+    (client, sent)
+}
+
+/// Capabilities advertising exactly the extended `features`.
+pub fn caps(features: &[ServerFeatureExt]) -> ServerCapabilities {
+    ServerCapabilities::new().with_features_ext(ServerFeatureExtSet::with(features))
+}
+
+/// Answer the organization seed in `sent` with `page`.
+pub fn organization(client: &Client, sent: &[FrameKind], page: OrganizationPage) {
+    let request_id = organization_request(sent).expect("an organization seed");
+    answer(
+        client,
+        request_id,
+        CommandValue::OrganizationPage(Box::new(page)),
+    );
 }
 
 /// The attach in `sent`.

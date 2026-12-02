@@ -4,8 +4,7 @@ use super::*;
 #[test]
 fn phone_header_allocates_its_inner_width_to_the_current_pane_name() {
     for width in [320.0, 393.0] {
-        let (_, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (_, mut rt) = detailed();
         rt.set_viewport((width, 568.0), 1.0);
         rt.update(|d, tx| d.title(tx));
         settle_for_snapshot(&mut rt);
@@ -112,9 +111,7 @@ fn phone_header_visual_review_frames() {
                     "the selected composition really uses its named ground"
                 );
                 let mut renderer = app_renderer(&gpu);
-                paint(
-                    &gpu,
-                    &mut renderer,
+                renderer.paint(
                     &mut rt,
                     (size.0 * scale, size.1 * scale),
                     &format!("header-{state}-{appearance}-native-{native}-{scale}x"),

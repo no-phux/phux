@@ -6,9 +6,7 @@ fn phone_session_canvas_visual_review_frames() {
     let gpu = rune::render::Gpu::headless();
     for size in [(320, 478), (393, 759)] {
         for (appearance, theme) in [("dark", None), ("light", crate::theme::find("phux-light"))] {
-            let (client, mut rt) = fixture();
-            detailed_inventory(&mut rt);
-            rt.set_viewport((size.0 as f32, size.1 as f32), 2.0);
+            let (client, mut rt) = detailed_at(size, 2.0);
             rt.set_system_reduced_motion(true);
             rt.update(|d, _| {
                 d.native = Some(crate::mobile::Platform::test());
@@ -24,14 +22,7 @@ fn phone_session_canvas_visual_review_frames() {
             });
             settle_for_snapshot(&mut rt);
             let mut renderer = app_renderer(&gpu);
-            capture(
-                &gpu,
-                &mut renderer,
-                &mut rt,
-                size,
-                appearance,
-                "connections",
-            );
+            capture(&mut renderer, &mut rt, size, appearance, "connections");
             let destination = crate::ui::element(&rt, "phone-session-connections");
             assert!(
                 destination.visible[3] >= destination.rect[3] - 0.5,
@@ -47,7 +38,6 @@ fn phone_session_canvas_visual_review_frames() {
             settle_for_snapshot(&mut rt);
             assert_eq!(rt.state.phone.as_ref().unwrap().query.text, query);
             capture(
-                &gpu,
                 &mut renderer,
                 &mut rt,
                 keyboard_size,
@@ -57,7 +47,6 @@ fn phone_session_canvas_visual_review_frames() {
             rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
             settle_for_snapshot(&mut rt);
             capture(
-                &gpu,
                 &mut renderer,
                 &mut rt,
                 keyboard_size,
@@ -87,22 +76,19 @@ fn phone_session_canvas_visual_review_frames() {
             });
             settle_for_snapshot(&mut rt);
             assert!(rt.find("phone-session-empty").is_some());
-            capture(&gpu, &mut renderer, &mut rt, size, appearance, "empty");
+            capture(&mut renderer, &mut rt, size, appearance, "empty");
         }
     }
 }
 
 fn capture(
-    gpu: &rune::render::Gpu,
-    renderer: &mut rune::render::Renderer,
+    renderer: &mut Painter<'_>,
     rt: &mut Runtime<Desk>,
     size: (u32, u32),
     appearance: &str,
     state: &str,
 ) {
-    paint(
-        gpu,
-        renderer,
+    renderer.paint(
         rt,
         (size.0 * 2, size.1 * 2),
         &format!("canvas-{state}-{appearance}"),

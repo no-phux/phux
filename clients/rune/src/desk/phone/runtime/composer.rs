@@ -170,9 +170,7 @@ fn composer_fits_with_keyboard_and_does_not_follow_a_reused_handle() {
         assert!(card[1] + card[3] <= bar[1] + 0.5);
         assert!(send[2] >= 44.0 && send[3] >= 44.0 && send[1] + send[3] <= height);
         if let Some(dir) = std::env::var_os("RUNE_COMPOSER_SNAP") {
-            for _ in 0..90 {
-                rt.frame(1.0 / 60.0);
-            }
+            run_frames(&mut rt, 90);
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir).unwrap();
             let gpu = rune::render::Gpu::headless();

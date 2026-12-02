@@ -10,7 +10,6 @@ use phux_protocol::wire::frame::{AgentEvent, Command, FrameKind};
 use rune::{Key, Tx};
 
 use super::*;
-use crate::launch::Resolved;
 use crate::wire_fixture::{hello_with, outbound};
 
 fn string(value: &[u8]) -> Vec<u8> {
@@ -47,11 +46,7 @@ fn agent(dir: &tempfile::TempDir) -> PathBuf {
 
 fn connected() -> (Arc<Client>, Desk) {
     let client = Arc::new(ClientRuntime::embedded(ControlOptions::default()));
-    let mut desk = Desk::with_preferences(
-        &Resolved::offline("agent"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.connection.client = Some(client.clone());
     desk.connection.status = Status::Attached;
     connect(&client);

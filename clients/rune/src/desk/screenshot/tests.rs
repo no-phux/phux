@@ -1,15 +1,10 @@
 use super::*;
-use crate::launch::Resolved;
-use phux_client_runtime::control::{ControlOptions, ControlPlane};
+use phux_client_runtime::control::ControlOptions;
 use phux_protocol::{
-    PROTOCOL_VERSION,
-    caps::{
-        BootstrapLimits, BootstrapProfile, BootstrapStreamProfile, ServerCapabilities,
-        ServerFeature, ServerFeatureExt, ServerFeatureExtSet, ServerFeatureSet,
-    },
+    caps::{ServerFeature, ServerFeatureExt, ServerFeatureSet},
     ids::{
-        ActivationId, AuthorityId, BootstrapId, ClientId, ResourceKey, Revision, ServerInstance,
-        SessionId, SessionKey, StreamId, WindowId,
+        ActivationId, AuthorityId, ResourceKey, Revision, ServerInstance, SessionId, SessionKey,
+        WindowId,
     },
     wire::{
         frame::{
@@ -20,60 +15,19 @@ use phux_protocol::{
     },
 };
 
-fn desk() -> Desk {
-    Desk::with_preferences(
-        &Resolved::offline("not launched"),
-        None,
-        rune::prefs::Prefs::memory(),
-    )
-}
+use crate::test_support::window as desk;
 
 fn connected(desk: &mut Desk) {
-    let client = Arc::new(phux_client_runtime::Runtime::embedded(ControlOptions {
+    let options = ControlOptions {
         attach: Some(AttachTarget::ByName("work".into())),
         viewport: (80, 24),
         ..ControlOptions::default()
-    }));
-    client.with_control(ControlPlane::connection_opened);
-    let _ = client.take_outbound();
-    client
-        .feed(FrameKind::HelloOk {
-            protocol_major: PROTOCOL_VERSION.major,
-            protocol_minor: PROTOCOL_VERSION.minor,
-            protocol_patch: PROTOCOL_VERSION.patch,
-            server_caps: ServerCapabilities::new()
-                .with_features(ServerFeatureSet::with(&[
-                    ServerFeature::FileUpload,
-                    ServerFeature::AcknowledgedInput,
-                ]))
-                .with_features_ext(ServerFeatureExtSet::with(&[ServerFeatureExt::Organization])),
-            server_id: vec![1; 16],
-            selected_profile: Some(BootstrapProfile::SynthesizedVtRaw),
-            bootstrap_limits: BootstrapLimits::default(),
-        })
-        .unwrap();
-    let frames: Vec<_> = client
-        .take_outbound()
-        .iter()
-        .map(|bytes| FrameKind::decode(bytes).unwrap().0)
-        .collect();
-    let request = frames
-        .iter()
-        .find_map(|frame| match frame {
-            FrameKind::Command {
-                request_id,
-                command: Command::GetOrganization { .. },
-            } => Some(*request_id),
-            _ => None,
-        })
-        .unwrap();
-    let attach = frames
-        .iter()
-        .find_map(|frame| match frame {
-            FrameKind::Attach { attach_id, .. } => Some(*attach_id),
-            _ => None,
-        })
-        .unwrap();
+    };
+    let caps = crate::wire_fixture::caps(&[ServerFeatureExt::Organization]).with_features(
+        ServerFeatureSet::with(&[ServerFeature::FileUpload, ServerFeature::AcknowledgedInput]),
+    );
+    let (client, frames) = crate::wire_fixture::greeted(options, caps);
+    let attach = crate::wire_fixture::attach_id(&frames).unwrap();
     let session = SessionKey::new([1; 16]).unwrap();
     let records = [1, 3]
         .into_iter()
@@ -91,73 +45,30 @@ fn connected(desk: &mut Desk) {
             )))
         })
         .collect();
-    client
-        .feed(FrameKind::CommandResult {
-            request_id: request,
-            result: CommandResult::OkWith(CommandValue::OrganizationPage(Box::new(
-                OrganizationPage::new(AuthorityId::new([1; 16]).unwrap(), Revision::new(1), 0)
-                    .with_resources(records),
-            ))),
-        })
-        .unwrap();
-    client
-        .feed(FrameKind::Attached {
-            attach_id: attach,
-            snapshot: SessionSnapshot::new(
-                SessionId::new(1),
-                WindowId::new(1),
-                ResourceId::local(1),
-            )
-            .with_resources(
-                [1, 3]
-                    .into_iter()
-                    .map(|n| {
-                        ResourceInfo::new(ResourceId::local(n), WindowId::new(1), 80, 24)
-                            .with_session(Some(SessionId::new(1)))
-                    })
-                    .collect(),
-            ),
-            initial_client_id: ClientId::new(1),
-        })
-        .unwrap();
+    let page = OrganizationPage::new(AuthorityId::new([1; 16]).unwrap(), Revision::new(1), 0)
+        .with_resources(records);
+    crate::wire_fixture::organization(&client, &frames, page);
+    let resources = [1, 3].into_iter().map(|n| {
+        ResourceInfo::new(ResourceId::local(n), WindowId::new(1), 80, 24)
+            .with_session(Some(SessionId::new(1)))
+    });
+    let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
+        .with_resources(resources.collect());
+    crate::wire_fixture::attached(&client, attach, snapshot);
     for n in [1, 3] {
-        bootstrap(&client, n);
+        let terminal = ResourceId::local(n);
+        crate::wire_fixture::bootstrap(
+            &client,
+            &terminal,
+            [u64::from(n), 1],
+            [80, 24],
+            b"test fixture",
+        );
     }
     client
         .feed(FrameKind::AttachReady { attach_id: attach })
         .unwrap();
     desk.connection.client = Some(client);
-}
-
-fn bootstrap(client: &phux_client_runtime::Client, n: u32) {
-    let stream_id = StreamId::new(u64::from(n)).unwrap();
-    let bootstrap_id = BootstrapId::new(1).unwrap();
-    for frame in [
-        FrameKind::BootstrapBegin {
-            terminal_id: ResourceId::local(n),
-            stream_id,
-            bootstrap_id,
-            profile: BootstrapStreamProfile::SynthesizedVtRaw,
-            cols: 80,
-            rows: 24,
-            base_seq: 0,
-        },
-        FrameKind::BootstrapChunk {
-            terminal_id: ResourceId::local(n),
-            stream_id,
-            bootstrap_id,
-            chunk_seq: 0,
-            payload: b"test fixture".to_vec().into(),
-        },
-        FrameKind::BootstrapReady {
-            terminal_id: ResourceId::local(n),
-            stream_id,
-            bootstrap_id,
-            history_cursor: None,
-        },
-    ] {
-        client.feed(frame).unwrap();
-    }
 }
 
 fn taken(desk: &mut Desk, terminal: u32, shot: Shot) {

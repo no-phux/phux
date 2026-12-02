@@ -307,12 +307,10 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::launch::Resolved;
+
     use crate::ui::tokens::{Inputs, Tokens};
 
-    fn desk() -> Desk {
-        Desk::with_preferences(&Resolved::offline("a11y"), None, Prefs::memory())
-    }
+    use crate::test_support::window as desk;
 
     /// The tokens a window draws with for what `desk` read.
     fn version(desk: &Desk) -> u64 {

@@ -320,9 +320,7 @@ fn a_settings_level_opens_at_its_top_and_back_restores_the_list() {
     let row = rt.presented("settings-terminal").unwrap().0;
     let click = rune::accesskit::Action::Click;
     assert!(rt.accessibility_action("settings-terminal", click, None));
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 60);
     // The category's first control sits at the top of its own scroller.
     let scroller = rt.presented(rt.state.settings_scroller()).unwrap().0;
     let first = rt.presented("text-size").unwrap().0;
@@ -333,9 +331,7 @@ fn a_settings_level_opens_at_its_top_and_back_restores_the_list() {
     rt.update(|d, tx| tx.scroll_to_instant(d.settings_scroller(), 0.0, 400.0));
     settle(&mut rt);
     assert!(rt.accessibility_action("settings-back", click, None));
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 60);
     assert_eq!(rt.state.settings_ui.list_scroll.get(), left);
     let back = rt.presented("settings-terminal").unwrap().0;
     assert!((back[1] - row[1]).abs() < 0.5, "{back:?} against {row:?}");
@@ -372,14 +368,10 @@ fn the_stage_animates_again_once_settings_has_gone() {
         tx.animated();
     });
     assert!(rt.state.settings_settling());
-    for _ in 0..12 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 12);
     assert!(rt.state.settings_settling(), "still leaving at 200 ms");
     let commits = rt.stats.commits;
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 30);
     assert!(!rt.state.settings_settling(), "the exit is over");
     assert!(
         rt.stats.commits > commits,
@@ -387,8 +379,6 @@ fn the_stage_animates_again_once_settings_has_gone() {
     );
     // Once: the window ends, and nothing wakes for it again.
     let commits = rt.stats.commits;
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 30);
     assert_eq!(rt.stats.commits, commits);
 }

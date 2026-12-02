@@ -38,24 +38,8 @@ fn desk() -> Desk {
 
 fn pane(id: u32, session: u32, cwd: Option<&str>) -> PaneDescriptor {
     PaneDescriptor {
-        terminal_id: ResourceId::local(id),
-        session_id: session,
-        session_name: format!("s{session}"),
-        cols: 80,
-        rows: 24,
-        title: None,
         cwd: cwd.map(str::to_owned),
-        is_focused: false,
-        key: None,
-        revision: None,
-        name: None,
-        activation: None,
-        exec: None,
-        foreground: None,
-        icon: None,
-        parent: None,
-        unseen: None,
-        ports: None,
+        ..crate::test_support::server::bare_pane(id, session, &format!("s{session}"))
     }
 }
 
@@ -480,11 +464,7 @@ fn transport_errors_read_as_words() {
 
 #[test]
 fn a_window_without_phux_installs_it_and_says_why_an_install_failed() {
-    let mut desk = Desk::with_preferences(
-        &launch::Resolved::offline("no phux"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     assert_eq!(desk.standing(), Standing::NoCli(None));
     // What `install_phux` sets before its worker runs the real installer.
     desk.link.installing = true;
@@ -508,11 +488,7 @@ fn a_window_without_phux_installs_it_and_says_why_an_install_failed() {
 
 #[test]
 fn an_install_shows_a_moving_bar_until_it_ends() {
-    let mut desk = Desk::with_preferences(
-        &launch::Resolved::offline("no phux"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.link.installing = true;
     desk.link.finding = true;
     let mut rt = crate::test_support::runtime(

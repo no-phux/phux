@@ -362,20 +362,11 @@ mod tests {
     use phux_protocol::wire::frame::SessionLifetime;
     fn session(id: u32, name: &str, created: i64) -> SessionDescriptor {
         SessionDescriptor {
-            id,
-            name: name.to_owned(),
-            attached_client_count: 0,
             keep_empty: true,
             created_at_unix_secs: created,
-            key: None,
-            touched: None,
             lifetime: Some(SessionLifetime::Persistent),
-            revision: None,
             members: 1,
-            arrangement: None,
-            awaiting_organization: false,
-            project: None,
-            project_link: None,
+            ..crate::test_support::server::bare_session(id, name)
         }
     }
 

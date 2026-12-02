@@ -1,8 +1,7 @@
 use super::*;
 
 fn asked() -> (std::sync::Arc<Client>, Runtime<Desk>, u64) {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     keyed(&mut rt);
     rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
     open(&mut rt);

@@ -262,8 +262,7 @@ fn window_phase() {
         resource: replica.terminal.clone(),
         view: Some(replica.views[0]),
     });
-    let mut runtime =
-        crate::test_support::runtime(desk, crate::ui::view, SIZE, Env::new(true, SCALE));
+    let mut runtime = crate::test_support::app(desk, SIZE, SCALE);
     runtime.frame(0.0);
     replica.feed(scroll_line(rows, 9999));
     runtime.update(|desk, _| desk.generation += 1);

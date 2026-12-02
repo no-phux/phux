@@ -34,20 +34,14 @@ fn phone_accessory_visual_review_frames() {
                     );
                     for (edge, offset) in [("leading", 0.0), ("trailing", 100_000.0)] {
                         rt.update(|_, tx| tx.scroll_to_instant("phone-strip", offset, 0.0));
-                        settle_for_snapshot(&mut rt);
-                        paint(
-                            &gpu,
-                            &mut renderer,
+                        renderer.snap(
                             &mut rt,
                             (size.0 * scale, size.1 * scale),
                             &format!("{name}-{edge}"),
                         );
                     }
                     rt.update(|_, tx| tx.scroll_into_view("phone-key-Tab"));
-                    settle_for_snapshot(&mut rt);
-                    paint(
-                        &gpu,
-                        &mut renderer,
+                    renderer.snap(
                         &mut rt,
                         (size.0 * scale, size.1 * scale),
                         &format!("{name}-tab-revealed"),
@@ -67,9 +61,7 @@ fn editing_fixture(
     category: &str,
     field: &str,
 ) -> (std::sync::Arc<Client>, Runtime<Desk>) {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
-    rt.set_viewport((size.0 as f32, size.1 as f32), scale as f32);
+    let (client, mut rt) = detailed_at(size, scale as f32);
     rt.set_system_reduced_motion(true);
     rt.update(|d, _| {
         if native {
@@ -145,10 +137,8 @@ fn resize_frames(
         );
         let mut previous = 0;
         for (stage, frame) in [("first", 1), ("middle", 6), ("settled", 60)] {
-            for _ in previous..frame {
-                rt.frame(1.0 / 60.0);
-            }
-            save_resize_frame(gpu, &mut renderer, &mut rt, size, &name, stage, frame);
+            run_frames(&mut rt, frame - previous);
+            save_resize_frame(&mut renderer, &mut rt, size, &name, stage, frame);
             previous = frame;
         }
     }
@@ -156,8 +146,7 @@ fn resize_frames(
 }
 
 fn save_resize_frame(
-    gpu: &rune::render::Gpu,
-    renderer: &mut rune::render::Renderer,
+    renderer: &mut Painter<'_>,
     rt: &mut Runtime<Desk>,
     size: (u32, u32),
     name: &str,
@@ -165,7 +154,7 @@ fn save_resize_frame(
     frame: u32,
 ) {
     let size = (size.0 * 2, size.1 * 2);
-    let pixels = as_app(gpu, renderer, rt, size);
+    let pixels = renderer.as_app(rt, size);
     touch_targets(&rt.accessibility_json(), name);
     if let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") {
         let path = std::path::PathBuf::from(directory).join(format!("{name}-{stage}.png"));

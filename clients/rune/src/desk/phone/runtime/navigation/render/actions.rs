@@ -98,10 +98,7 @@ fn action_frames(
         if let Some(key) = focus {
             super::super::canvas::focus_by_tab(&mut rt, key);
         }
-        settle_for_snapshot(&mut rt);
-        paint(
-            gpu,
-            &mut renderer,
+        renderer.snap(
             &mut rt,
             (size.0 * 2, size.1 * 2),
             &format!(

@@ -86,8 +86,7 @@ fn question_textboxes_keep_their_drags_in_the_inbox() {
 
 #[test]
 fn a_secondary_finger_cannot_activate_a_row_while_a_page_is_swiped() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     page(&mut rt, Page::Sessions);
     host(&mut rt, 7, Started, [300.0, 500.0], 1.0);
     host(&mut rt, 7, Moved, [260.0, 500.0], 1.1);
@@ -106,8 +105,7 @@ fn a_secondary_finger_cannot_activate_a_row_while_a_page_is_swiped() {
 
 #[test]
 fn a_primary_editor_touch_does_not_let_another_finger_swipe_its_page() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     page(&mut rt, Page::Sessions);
     let field = centre(&rt, "phone-session-query");
     host(&mut rt, 7, Started, field, 1.0);
@@ -126,8 +124,7 @@ fn a_primary_editor_touch_does_not_let_another_finger_swipe_its_page() {
 fn interruption_retires_pending_and_claimed_dismissals_before_a_new_finger() {
     for reconnect in [false, true] {
         for claimed in [false, true] {
-            let (client, mut rt) = fixture();
-            detailed_inventory(&mut rt);
+            let (client, mut rt) = detailed();
             page(&mut rt, Page::Sessions);
             host(&mut rt, 7, Started, [300.0, 500.0], 1.0);
             if claimed {
@@ -158,8 +155,7 @@ fn interruption_retires_pending_and_claimed_dismissals_before_a_new_finger() {
 
 #[test]
 fn a_replaced_modal_does_not_inherit_an_old_dismissal() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     page(&mut rt, Page::Sessions);
     host(&mut rt, 7, Started, [300.0, 500.0], 1.0);
     host(&mut rt, 7, Moved, [260.0, 500.0], 1.1);
@@ -180,8 +176,7 @@ fn a_replaced_modal_does_not_inherit_an_old_dismissal() {
 #[test]
 fn a_settings_theme_excursion_keeps_its_navigation_parent() {
     for accept in [false, true] {
-        let (client, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (client, mut rt) = detailed();
         page(&mut rt, Page::Actions);
         tap(&mut rt, "phone-action-Settings", 0.1);
         rt.update(|d, _| d.settings_themes());
@@ -206,8 +201,7 @@ fn a_settings_theme_excursion_keeps_its_navigation_parent() {
 #[test]
 fn an_interrupted_editor_or_terminal_does_not_hold_the_next_primary_touch() {
     for editor in [false, true] {
-        let (client, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (client, mut rt) = detailed();
         settle(&mut rt);
         if editor {
             page(&mut rt, Page::Sessions);
@@ -242,8 +236,7 @@ fn an_interrupted_editor_or_terminal_does_not_hold_the_next_primary_touch() {
 fn a_reopened_inbox_or_palette_is_a_new_modal_visit() {
     use crate::desk::phone::dismiss::Away;
     for away in [Away::Inbox, Away::Palette] {
-        let (client, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (client, mut rt) = detailed();
         rt.set_system_reduced_motion(true);
         let open = |d: &mut Desk| match away {
             Away::Inbox => d.toggle_inbox(),
@@ -343,8 +336,7 @@ fn a_settings_scene_excursion_retires_the_old_visits_back_swipe() {
 #[test]
 fn a_retired_pending_touch_cannot_fire_its_hold_timer_on_a_new_visit() {
     for reopen in [false, true] {
-        let (client, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (client, mut rt) = detailed();
         page(&mut rt, Page::Sessions);
         let row = centre(&rt, "phone-session-pane-@3");
         host(&mut rt, 7, Started, row, 1.0);

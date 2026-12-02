@@ -23,8 +23,7 @@ fn scene(
     large: bool,
     light: bool,
 ) -> (std::sync::Arc<Client>, Runtime<Desk>) {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     let colors = if light {
         "\x1b]10;#202124\x07\x1b]11;#f5f6f8\x07"
     } else {
@@ -50,14 +49,7 @@ fn scene(
             d.native = Some(crate::mobile::Platform::test());
         }
         d.settings.theme = crate::theme::find(if light { "phux-light" } else { "phux" });
-        d.set_accessibility(
-            false,
-            if large {
-                "UICTContentSizeCategoryAccessibilityXXXL"
-            } else {
-                "UICTContentSizeCategoryL"
-            },
-        );
+        d.set_accessibility(false, text_size(large));
         d.open_find();
         tx.instant();
     });
@@ -132,10 +124,7 @@ fn frames(
             );
             settle_for_snapshot(&mut rt);
         }
-        paint(
-            gpu,
-            &mut renderer,
-            &mut rt,
+        renderer.paint(&mut rt,
             (size.0 * 2, size.1 * 2),
             &format!(
                 "terminal-find-{state}-{appearance}-large-{large}-phone-{phone}-native-{native}-{}x{}-2x",

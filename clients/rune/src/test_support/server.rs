@@ -9,15 +9,16 @@ use rune::Runtime;
 
 use crate::desk::Desk;
 
-pub fn session(id: u32, name: impl Into<String>, key: u8) -> SessionDescriptor {
+/// Session `id` with nothing set: no key, clients, members or project.
+pub fn bare_session(id: u32, name: &str) -> SessionDescriptor {
     SessionDescriptor {
         id,
-        name: name.into(),
-        attached_client_count: 1,
-        keep_empty: true,
+        name: name.to_owned(),
+        attached_client_count: 0,
+        keep_empty: false,
         created_at_unix_secs: 0,
-        key: SessionKey::new([key; 16]),
-        touched: Some(u64::from(100 - id)),
+        key: None,
+        touched: None,
         lifetime: None,
         revision: None,
         members: 0,
@@ -25,6 +26,40 @@ pub fn session(id: u32, name: impl Into<String>, key: u8) -> SessionDescriptor {
         awaiting_organization: false,
         project: None,
         project_link: None,
+    }
+}
+
+pub fn session(id: u32, name: impl Into<String>, key: u8) -> SessionDescriptor {
+    SessionDescriptor {
+        attached_client_count: 1,
+        keep_empty: true,
+        key: SessionKey::new([key; 16]),
+        touched: Some(u64::from(100 - id)),
+        ..bare_session(id, &name.into())
+    }
+}
+
+/// Terminal `id` of session `session_id`, 80 by 24, with nothing else set.
+pub fn bare_pane(id: u32, session_id: u32, session_name: &str) -> PaneDescriptor {
+    PaneDescriptor {
+        terminal_id: ResourceId::local(id),
+        session_id,
+        session_name: session_name.to_owned(),
+        cols: 80,
+        rows: 24,
+        title: None,
+        cwd: None,
+        is_focused: false,
+        key: None,
+        revision: None,
+        name: None,
+        activation: None,
+        exec: None,
+        foreground: None,
+        icon: None,
+        parent: None,
+        unseen: None,
+        ports: None,
     }
 }
 
@@ -38,24 +73,13 @@ pub fn pane(
 ) -> PaneDescriptor {
     let title = title.into();
     PaneDescriptor {
-        terminal_id: ResourceId::local(id),
-        session_id: session.id,
-        session_name: session.name.clone(),
         cols: 120,
         rows: 40,
         title: Some(title.clone()),
         cwd: Some(cwd.unwrap_or("~/workspace/phux").to_owned()),
         is_focused: id == 1,
-        key: None,
-        revision: None,
         name: Some(title),
-        activation: None,
-        exec: None,
-        foreground: None,
-        icon: None,
-        parent: None,
-        unseen: None,
-        ports: None,
+        ..bare_pane(id, session.id, &session.name)
     }
 }
 

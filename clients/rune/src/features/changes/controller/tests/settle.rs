@@ -46,10 +46,7 @@ fn assert_exit_finishes(client: &Client, rt: &mut Runtime<Desk>) {
 fn a_settle_and_escape_in_one_frame_preserve_the_changes_exit() {
     let (client, mut rt) = opened_sheet();
     rt.settle_all();
-    rt.key(KeyEvent {
-        key: Key::Escape,
-        mods: Mods::default(),
-    });
+    rt.key(crate::keys::plain(Key::Escape));
     assert_exit_finishes(&client, &mut rt);
 }
 

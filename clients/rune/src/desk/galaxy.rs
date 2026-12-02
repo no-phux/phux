@@ -182,17 +182,13 @@ impl Desk {
 }
 #[cfg(test)]
 mod tests {
-    use super::Desk;
+
     use crate::desk::surfaces::Playground;
     use phux_protocol::ids::ResourceId;
 
     #[test]
     fn opening_the_galaxy_preserves_the_reef_state() {
-        let mut desk = Desk::with_preferences(
-            &crate::launch::Resolved::offline("galaxy"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let mut desk = crate::test_support::window();
         let selected = ResourceId::local(7);
         desk.playground = Some(Playground::Reef);
         desk.reef.scene.stage.selected = Some(selected.clone());

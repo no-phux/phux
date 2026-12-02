@@ -2,16 +2,11 @@
 use super::*;
 
 fn window(client: &Arc<Client>) -> Runtime<Desk> {
-    let mut desk = Desk::with_preferences(
-        &Resolved::offline("review fixture"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(Arc::clone(client));
     desk.connection.resources.images = Some(rune::ImageCache::new(Arc::new(|| {})));
-    let mut rt =
-        crate::test_support::runtime(desk, crate::ui::view, (800.0, 600.0), Env::new(true, 1.0));
+    let mut rt = crate::test_support::app(desk, (800.0, 600.0), 1.0);
     rt.on_key = Some(Desk::key);
     rt
 }

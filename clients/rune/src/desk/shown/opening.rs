@@ -158,12 +158,7 @@ mod tests {
     #[test]
     fn each_missing_split_gets_its_own_deadline_and_retires_on_removal() {
         let replica = Replica::new(80, 24, 1);
-        let mut rt = test_support::runtime(
-            replica.window(),
-            crate::ui::view,
-            test_support::SIZE,
-            rune::Env::new(true, 1.0),
-        );
+        let mut rt = test_support::app(replica.window(), test_support::SIZE, 1.0);
         let left = ResourceId::local(2);
         let right = ResourceId::local(3);
         rt.update(|desk, tx| {

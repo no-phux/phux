@@ -14,12 +14,7 @@ fn a_captured_focus_source_cannot_rebind_identical_wire_ids_on_another_server() 
     let mut desk = replica.window();
     desk.want(id(2)); // Captures before the deferred open.
     replica.replace_server(2); // Reuses resource 2, stream 2 and bootstrap 2.
-    let mut rt = test_support::runtime(
-        desk,
-        crate::ui::view,
-        test_support::SIZE,
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
     rt.update(|desk, tx| {
         desk.observe(client, client.take_activity(), tx);
         assert!(!desk.open_wanted(client));
@@ -81,12 +76,7 @@ fn the_latest_focus_choice_wins_over_an_older_pending_open_and_spawn_receipt() {
             result: phux_protocol::wire::frame::SpawnResult::Ok(id(2)),
         })
         .unwrap();
-    let mut rt = test_support::runtime(
-        desk,
-        crate::ui::view,
-        test_support::SIZE,
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
     rt.update(|desk, tx| {
         desk.observe(client, client.take_activity(), tx);
         desk.open_wanted(client);
@@ -135,12 +125,7 @@ fn runtime_replacement_drops_numeric_intent_and_rejects_old_owner_observations()
     let observation = original.client.take_activity();
     desk.replace_connection(crate::desk::link::Replacement::Retry);
     desk.connection.client = Some(replacement.client.clone());
-    let mut rt = test_support::runtime(
-        desk,
-        crate::ui::view,
-        test_support::SIZE,
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
     rt.update(|desk, tx| {
         assert_eq!(
             desk.observe(&original.client, observation, tx),
@@ -171,12 +156,7 @@ fn connecting_with_cached_hello_does_not_requalify_the_old_topology_scope() {
     let client = &replica.client;
     let desk = replica.window();
     client.with_control(phux_client_runtime::control::ControlPlane::connection_opened);
-    let mut rt = test_support::runtime(
-        desk,
-        crate::ui::view,
-        test_support::SIZE,
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
     rt.update(|desk, tx| {
         desk.observe(client, client.take_activity(), tx);
         assert_eq!(desk.connection.epoch, 2);
@@ -209,12 +189,7 @@ fn negotiated_replacement_does_not_relabel_cached_inventory_before_fresh_attach(
         .unwrap();
     assert_eq!(client.status(), Status::Negotiated);
     let _ = client.take_outbound();
-    let mut rt = test_support::runtime(
-        desk,
-        crate::ui::view,
-        test_support::SIZE,
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
     rt.update(|desk, tx| {
         desk.observe(client, client.take_activity(), tx);
         assert_eq!(

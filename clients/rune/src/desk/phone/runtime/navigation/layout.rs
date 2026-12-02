@@ -6,8 +6,7 @@ use crate::ui::element;
 #[test]
 fn long_names_and_attention_fit_without_displacing_the_pane_column() {
     for width in [320.0, 393.0, 768.0] {
-        let (_, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (_, mut rt) = detailed();
         rt.set_viewport((width, 852.0), 2.0);
         rt.update(|d, _| d.open_phone_sessions());
         settle(&mut rt);
@@ -100,8 +99,7 @@ fn search_chrome_stays_fixed_and_the_last_row_clears_the_footer() {
 
 #[test]
 fn a_matching_pane_fits_whole_above_the_footer_with_the_search_keyboard_open() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     rt.set_viewport((320.0, 568.0), 2.0);
     rt.update(|d, _| d.open_phone_sessions());
     settle(&mut rt);
@@ -130,8 +128,7 @@ fn a_matching_pane_fits_whole_above_the_footer_with_the_search_keyboard_open() {
 
 #[test]
 fn editing_a_filter_resets_the_old_scroll_offset_to_the_first_result() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     rt.set_viewport((320.0, 568.0), 2.0);
     rt.update(|d, _| d.open_phone_sessions());
     settle(&mut rt);
@@ -221,8 +218,7 @@ fn connections_names_the_destination_and_keeps_long_context_inside_its_button() 
 #[test]
 fn large_connections_and_search_scroll_without_covering_the_last_action() {
     for (width, height) in [(320.0, 478.0), (393.0, 759.0)] {
-        let (_, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (_, mut rt) = detailed();
         rt.set_viewport((width, height), 2.0);
         rt.update(|d, _| {
             d.native = Some(crate::mobile::Platform::test());
@@ -257,8 +253,7 @@ fn large_connections_and_search_scroll_without_covering_the_last_action() {
 #[test]
 fn keyboard_reduced_large_search_keeps_the_whole_create_action_reachable() {
     for size in [(320.0, 340.0), (393.0, 480.0)] {
-        let (client, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (client, mut rt) = detailed();
         rt.set_viewport(size, 2.0);
         rt.update(|d, _| {
             d.native = Some(crate::mobile::Platform::test());

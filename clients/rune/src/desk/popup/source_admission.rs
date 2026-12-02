@@ -25,12 +25,7 @@ fn replica() -> Replica {
 fn window(replica: &Replica) -> rune::Runtime<Desk> {
     let mut desk = replica.window();
     desk.show(id(1), "budget");
-    test_support::runtime(
-        desk,
-        crate::ui::view,
-        test_support::SIZE,
-        rune::Env::new(true, 1.0),
-    )
+    test_support::app(desk, test_support::SIZE, 1.0)
 }
 fn open(rt: &mut rune::Runtime<Desk>, line: &str) -> u32 {
     rt.update(|desk, _| {
