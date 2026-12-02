@@ -13,12 +13,12 @@ use crate::creature;
 use crate::playground::{Mood, Pt, Rng, Stage, Who, hash};
 
 mod sim;
-pub use sim::{Part, PartKind};
+pub(crate) use sim::{Part, PartKind};
 
 /// The toque's height by rank, prototype `HAT`.
-pub const HAT: [f32; 5] = [7.0, 10.0, 13.0, 17.0, 21.0];
+pub(crate) const HAT: [f32; 5] = [7.0, 10.0, 13.0, 17.0, 21.0];
 /// The rank a chef holds at each creature tier.
-pub const RANK: [&str; 5] = [
+pub(crate) const RANK: [&str; 5] = [
     "Commis",
     "Cook",
     "Sous chef",
@@ -126,7 +126,7 @@ impl Line {
 }
 
 /// Lay out line `i` of `n` in the band `top`..`bot` of a `w`-wide view.
-pub fn line(
+pub(crate) fn line(
     host: &str,
     known: bool,
     [i, n]: [usize; 2],
@@ -167,7 +167,7 @@ pub fn line(
         })
         .collect();
     let island = (h > 330.0).then(|| {
-        let iy0 = (cy1 + py0) / 2.0 - 22.0 * cs;
+        let iy0 = f32::midpoint(cy1, py0) - 22.0 * cs;
         Rect {
             x0: x0 + lw * 0.16,
             x1: x1 - lw * 0.16,
@@ -180,7 +180,12 @@ pub fn line(
         for k in 0..n_i {
             let x = is.x0 + (k as f32 + 0.5) * (is.x1 - is.x0) / n_i as f32;
             let kind = if k % 2 == 1 { 1 } else { 3 };
-            work.push(station(x, is.y1 + 30.0 * cs, kind, (is.y0 + is.y1) / 2.0));
+            work.push(station(
+                x,
+                is.y1 + 30.0 * cs,
+                kind,
+                f32::midpoint(is.y0, is.y1),
+            ));
         }
     }
     let n_p = ((lw - brk - 16.0) / (36.0 * cs)).floor().max(4.0) as usize;
@@ -204,7 +209,7 @@ pub fn line(
         .map(|k| [x0 + (k as f32 + 0.5) * lw / nl as f32, cy1 + 22.0 * cs])
         .collect();
     if let Some(is) = island {
-        lamps.push([(is.x0 + is.x1) / 2.0, is.y1 + 8.0]);
+        lamps.push([f32::midpoint(is.x0, is.x1), is.y1 + 8.0]);
     }
     // The painter's rng: board grain in station order, then the drain.
     let r = &mut Rng::new(hash(host) ^ 77);
@@ -212,7 +217,10 @@ pub fn line(
         s.grain = [r.next(), r.next(), r.next(), r.next(), r.next()];
     }
     let below = island.map_or(8.0, |is| is.y1 - is.y0 + 40.0 * cs);
-    let drain = [x0 + lw * (0.35 + r.next() * 0.3), (cy1 + py0) / 2.0 + below];
+    let drain = [
+        x0 + lw * (0.35 + r.next() * 0.3),
+        f32::midpoint(cy1, py0) + below,
+    ];
     // Steel plus a body's half width; the pass from just under where chefs
     // stand at it, the island leaving its stations' spots clear.
     let m = 10.0 * cs;
@@ -260,7 +268,7 @@ pub fn line(
 /// order, prototype `plan`: waiting chefs fill the pass from the left, done
 /// ones from the right, working ones take their home station or the next
 /// free one, idle ones the break corner.
-pub fn plan(l: &Line, chefs: &[(Mood, u32)]) -> Vec<Goal> {
+pub(crate) fn plan(l: &Line, chefs: &[(Mood, u32)]) -> Vec<Goal> {
     let (np, nw) = (l.pass.len(), l.work.len());
     let mut seen = [0usize; 4];
     let mut used = vec![false; nw];
@@ -291,7 +299,7 @@ pub fn plan(l: &Line, chefs: &[(Mood, u32)]) -> Vec<Goal> {
 
 /// The way from `a` to `b` round `blocks`: the fewest-points path through
 /// their corners, as waypoints after `a`, ending at `b`.
-pub fn route(a: Pt, b: Pt, blocks: &[Rect]) -> Vec<Pt> {
+pub(crate) fn route(a: Pt, b: Pt, blocks: &[Rect]) -> Vec<Pt> {
     let clear = |p: Pt, q: Pt| !blocks.iter().any(|r| r.cuts(p, q));
     if clear(a, b) {
         return vec![b];
@@ -300,8 +308,8 @@ pub fn route(a: Pt, b: Pt, blocks: &[Rect]) -> Vec<Pt> {
     for r in blocks {
         for c in [[r.x0, r.y0], [r.x1, r.y0], [r.x1, r.y1], [r.x0, r.y1]] {
             let c = [
-                c[0] + (c[0] - (r.x0 + r.x1) / 2.0).signum(),
-                c[1] + (c[1] - (r.y0 + r.y1) / 2.0).signum(),
+                c[0] + (c[0] - f32::midpoint(r.x0, r.x1)).signum(),
+                c[1] + (c[1] - f32::midpoint(r.y0, r.y1)).signum(),
             ];
             pts.push(c);
         }
@@ -364,7 +372,7 @@ pub struct Chef {
 }
 
 impl Chef {
-    pub fn arrived(&self) -> bool {
+    pub const fn arrived(&self) -> bool {
         self.path.is_empty()
     }
 }
@@ -387,7 +395,7 @@ pub struct Kitchen {
 
 impl Default for Kitchen {
     fn default() -> Self {
-        Kitchen {
+        Self {
             stage: Stage::default(),
             cs: 1.0,
             portrait: false,

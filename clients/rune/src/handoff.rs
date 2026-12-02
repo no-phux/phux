@@ -12,11 +12,11 @@ use serde_json::Value;
 
 /// The activity type both apps declare under `NSUserActivityTypes`
 /// (`packaging/Info.plist` here, `ios/Project.swift` in phux-mobile).
-pub const ACTIVITY: &str = "sh.phux.pane";
+pub(crate) const ACTIVITY: &str = "sh.phux.pane";
 
 /// What the activity's `userInfo` carries, every value a string.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Payload {
+pub(crate) struct Payload {
     /// `host`: the machine's name here, a registry name or this computer's
     /// short host name.
     pub host: String,
@@ -28,7 +28,7 @@ pub struct Payload {
 
 impl Payload {
     #[cfg(any(target_os = "macos", test))]
-    pub fn entries(&self) -> impl Iterator<Item = (&'static str, &str)> {
+    pub(crate) fn entries(&self) -> impl Iterator<Item = (&'static str, &str)> {
         let fp = self.fp.as_deref().map(|fp| ("fp", fp));
         [("host", self.host.as_str()), ("pane", self.pane.as_str())]
             .into_iter()
@@ -72,7 +72,7 @@ static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
 
 /// Take in a `phux host ls --json` document. An older phux reports no pin
 /// for this machine, and the phone falls back to its name.
-pub fn learn(doc: &Value) {
+pub(crate) fn learn(doc: &Value) {
     let hosts = doc["hosts"].as_array().into_iter().flatten();
     let pins = hosts
         .filter_map(|host| {
@@ -90,7 +90,7 @@ pub fn learn(doc: &Value) {
 }
 
 /// The payload for `resource` on `machine`; `None` is this computer.
-pub fn payload(machine: Option<&str>, resource: &ResourceId) -> Payload {
+pub(crate) fn payload(machine: Option<&str>, resource: &ResourceId) -> Payload {
     let known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
     let (host, fp) = match machine {
         Some(name) => (name.to_owned(), known.pins.get(name).cloned()),
@@ -111,7 +111,7 @@ pub fn payload(machine: Option<&str>, resource: &ResourceId) -> Payload {
 
 /// Offer `wanted` to the person's other devices, or nothing. Call it freely:
 /// only a change reaches the system.
-pub fn offer(wanted: Option<Payload>) {
+pub(crate) fn offer(wanted: Option<Payload>) {
     static OFFERED: Mutex<Option<Payload>> = Mutex::new(None);
     let mut offered = OFFERED.lock().unwrap_or_else(PoisonError::into_inner);
     if *offered == wanted {

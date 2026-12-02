@@ -1,5 +1,5 @@
 //! The native host's Liquid Glass controls: Rune lays them out and runs
-//! their presses; UIKit draws them only where glass may draw and nothing
+//! their presses; `UIKit` draws them only where glass may draw and nothing
 //! covers them. Desktop and opaque phones keep Rune's own controls.
 
 use super::*;

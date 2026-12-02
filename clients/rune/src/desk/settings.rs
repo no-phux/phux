@@ -11,16 +11,16 @@ use crate::grid;
 use crate::theme::{self, Theme};
 
 /// The interface sizes ⌘⌥+ and ⌘⌥− step through, in percent.
-pub const INTERFACE_SIZES: [u16; 8] = [80, 90, 100, 110, 125, 150, 175, 200];
+pub(crate) const INTERFACE_SIZES: [u16; 8] = [80, 90, 100, 110, 125, 150, 175, 200];
 
 /// A saved or configured interface size, held to 80–200%; 100% unset.
-pub fn interface_size(size: Option<u16>) -> u16 {
+pub(super) fn interface_size(size: Option<u16>) -> u16 {
     size.map_or(100, |s| s.clamp(INTERFACE_SIZES[0], INTERFACE_SIZES[7]))
 }
 
 /// A saved, configured or zoomed text size, held to the grid's range;
 /// the default unset.
-pub fn font_size(size: Option<f32>) -> f32 {
+pub(super) fn font_size(size: Option<f32>) -> f32 {
     size.map_or(grid::DEFAULT_FONT_SIZE, |s| {
         s.clamp(grid::MIN_FONT_SIZE, grid::MAX_FONT_SIZE)
     })
@@ -29,7 +29,7 @@ pub fn font_size(size: Option<f32>) -> f32 {
 mod bars;
 mod labs;
 mod levels;
-pub mod pair;
+pub(super) mod pair;
 mod sidebar;
 
 /// Settings destinations, separate from preferences and connection state.

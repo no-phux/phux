@@ -66,12 +66,12 @@ fn on_off(on: bool) -> String {
 }
 
 /// A phone doesn't pair a phone, and has no toolbar to hide.
-fn desktop_only(desk: &Desk) -> bool {
+const fn desktop_only(desk: &Desk) -> bool {
     desk.phone.is_none()
 }
 
 /// Only a window with a quick terminal sets one up.
-fn quick(desk: &Desk) -> bool {
+const fn quick(desk: &Desk) -> bool {
     desk.quick_chord.available()
 }
 
@@ -499,7 +499,7 @@ impl Entry {
         (fixed.map(|spec| Self::Fixed(spec))).chain(LABS.iter().map(Self::Lab))
     }
 
-    fn category(self) -> Category {
+    const fn category(self) -> Category {
         match self {
             Self::Fixed(spec) => spec.category,
             Self::Lab(_) => Category::Labs,

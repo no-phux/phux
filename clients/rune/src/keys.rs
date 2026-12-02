@@ -12,12 +12,12 @@ use crate::playground::Playground;
 mod commands;
 #[cfg(all(test, not(target_os = "macos")))]
 mod linux_tests;
-pub use commands::{COMMANDS, Command, ESSENTIALS, bind, command};
+pub(crate) use commands::{COMMANDS, Command, ESSENTIALS, bind, command};
 use commands::{Cap, Chord};
 
 /// What a key press should do in the terminal.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Typed {
+pub(crate) enum Typed {
     /// Committed layout text with no Ctrl or Meta: type it.
     Text(String),
     /// A key the encoder resolves with its modifiers (Enter, arrows, Ctrl-C).
@@ -175,14 +175,14 @@ impl Shortcut {
 }
 
 /// `key` pressed with no modifier held.
-pub fn plain(key: Key) -> rune::KeyEvent {
+pub(crate) fn plain(key: Key) -> rune::KeyEvent {
     rune::KeyEvent {
         key,
         mods: Mods::default(),
     }
 }
 
-pub fn mods(mods: Mods) -> ModSet {
+pub(crate) fn mods(mods: Mods) -> ModSet {
     let mut set = ModSet::empty();
     set.set(ModSet::SHIFT, mods.shift);
     set.set(ModSet::CTRL, mods.ctrl);
@@ -249,7 +249,7 @@ fn function(n: u8) -> Option<PhysicalKey> {
 
 /// The US-layout character of a physical key: what a chord means whatever
 /// the active layout types there (Ctrl-C on a Cyrillic layout is still ^C).
-pub fn us_char(code: PhysicalKeyCode) -> Option<char> {
+pub(crate) fn us_char(code: PhysicalKeyCode) -> Option<char> {
     use PhysicalKeyCode as C;
     const LETTERS: [PhysicalKeyCode; 26] = [
         C::KeyA,
@@ -317,7 +317,11 @@ pub fn us_char(code: PhysicalKeyCode) -> Option<char> {
 /// The app's action for a press, if it is exactly a chord in the table.
 /// `physical` names the key itself, so a shifted chord (Ctrl-Shift-minus
 /// arrives as `_`) and other layouts still match.
-pub fn shortcut(key: &Key, mods: Mods, physical: Option<PhysicalKeyCode>) -> Option<Shortcut> {
+pub(crate) fn shortcut(
+    key: &Key,
+    mods: Mods,
+    physical: Option<PhysicalKeyCode>,
+) -> Option<Shortcut> {
     let cap = match key {
         // An Option chord types a character on macOS (⌥; is …): the key
         // under it is the chord.
@@ -390,7 +394,7 @@ fn chord(physical: Option<PhysicalKeyCode>, fallback: Option<char>) -> Option<(P
 /// Translate one key down. `base` is the character the key types with no
 /// modifiers (Rune's `Tx::key_base`) and `physical` the key itself
 /// (`Tx::physical_key`). `None`: not terminal input.
-pub fn typed(
+pub(crate) fn typed(
     key: &Key,
     key_mods: Mods,
     base: Option<char>,

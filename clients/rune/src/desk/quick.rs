@@ -20,11 +20,11 @@ use crate::launch::Resolved;
 mod chord;
 mod transfer;
 
-pub use chord::{Chord, refusal};
+pub(crate) use chord::{Chord, refusal};
 pub(super) use transfer::Transfer;
 
 /// The session the panel shows, made again if its last terminal exits.
-pub const SESSION: &str = "quick";
+pub(crate) const SESSION: &str = "quick";
 
 const SIZE: (f32, f32) = (960.0, 440.0);
 const MIN_SIZE: (f32, f32) = (320.0, 160.0);
@@ -32,7 +32,7 @@ const MIN_SIZE: (f32, f32) = (320.0, 160.0);
 /// `quick-terminal-size` when unset, and the range it is held to.
 const HEIGHT: (f32, f32, f32) = (0.4, 0.2, 0.9);
 
-/// `NSWindowCollectionBehavior`: CanJoinAllSpaces | FullScreenAuxiliary, so
+/// `NSWindowCollectionBehavior`: `CanJoinAllSpaces` | `FullScreenAuxiliary`, so
 /// it opens over the Space, or the full-screen app, in front.
 const ALL_SPACES: usize = 1 | 1 << 8;
 
@@ -57,7 +57,7 @@ impl Panel {
 
 /// Whether `session` is the quick terminal's, which the main window doesn't
 /// list.
-pub fn hidden(session: &str) -> bool {
+pub(crate) fn hidden(session: &str) -> bool {
     session == SESSION
 }
 
@@ -100,7 +100,7 @@ impl Desk {
 }
 
 /// Add the panel to `app`. The main window registers its chord.
-pub fn add(app: &mut rune::App<Desk>, resolved: Resolved) -> AppHandle<Desk> {
+pub(crate) fn add(app: &mut rune::App<Desk>, resolved: Resolved) -> AppHandle<Desk> {
     let main = app.handle();
     let panel = rune::App::new(crate::app_spec(SIZE, MIN_SIZE)).windowless();
     let me = panel.handle();

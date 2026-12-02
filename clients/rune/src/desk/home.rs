@@ -11,7 +11,7 @@ use super::{Desk, link};
 
 /// What the server offers to open.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Home {
+pub(super) enum Home {
     /// Select this existing session.
     Existing(String),
     /// The explicitly requested session does not exist yet.
@@ -23,7 +23,7 @@ pub enum Home {
 /// The explicit request when it exists or is missing; else the Intake (named
 /// by `inbox`); else the most recently created session that isn't the quick
 /// terminal's.
-pub fn choose(requested: Option<&str>, topology: &Topology, inbox: Option<&str>) -> Home {
+pub(super) fn choose(requested: Option<&str>, topology: &Topology, inbox: Option<&str>) -> Home {
     if let Some(name) = requested.map(str::trim).filter(|name| !name.is_empty()) {
         return if topology.session_named(name).is_some() {
             Home::Existing(name.to_owned())

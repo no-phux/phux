@@ -11,7 +11,7 @@ use crate::pitlane::{MINT, PARC, PitLane, SPACING, at};
 use crate::playground::{Pt, Rgb, Rng, mix};
 use crate::ui::playground::pen::{Pen, Xf};
 
-pub struct Pal {
+pub(super) struct Pal {
     grass: Rgb,
     grass2: Rgb,
     run: Rgb,
@@ -76,7 +76,7 @@ const FANS: [Rgb; 8] = [
 ];
 const BLACK: Rgb = [0.0, 0.0, 0.0];
 
-pub fn pal(night: bool) -> &'static Pal {
+pub(super) const fn pal(night: bool) -> &'static Pal {
     if night { &NIGHT } else { &DAY }
 }
 
@@ -128,7 +128,7 @@ fn dashes(pts: &[Pt], on: f32, gap: f32) -> Vec<Vec<Pt>> {
     out
 }
 
-pub fn paint(r: &PitLane, night: bool) -> rune::Shape {
+pub(super) fn paint(r: &PitLane, night: bool) -> rune::Shape {
     let pal = pal(night);
     let (k, w, h) = (r.k, r.stage.w, r.stage.h);
     let mut pen = Pen::new();
@@ -362,7 +362,7 @@ fn resample_open(pts: &[Pt]) -> Vec<Pt> {
 /// the roof and its shadow.
 fn stand(pen: &mut Pen, r: &PitLane, pal: &Pal, night: bool) {
     let gs = r.rect_s(0.04, -0.17, 0.96, 0.045);
-    let rng = &mut Rng::new(5 + night as u32);
+    let rng = &mut Rng::new(5 + u32::from(night));
     rect(pen, gs, pal.stand, 1.0);
     let (along, across) = if r.portrait {
         (gs[3], gs[2])

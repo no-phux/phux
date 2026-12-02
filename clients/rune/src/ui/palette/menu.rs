@@ -28,7 +28,7 @@ const fn group(action: Shortcut) -> u8 {
 /// at the press, flips to stay inside the window, takes the keyboard
 /// (arrows, Home and End, Return, Escape) and gives focus back on close.
 /// The menu mounts in the kit layer; what this returns marks its place.
-pub fn context_menu(desk: &Desk, at: PointerPress, p: &Tokens) -> El {
+pub(crate) fn context_menu(desk: &Desk, at: PointerPress, p: &Tokens) -> El {
     let t = p;
     let actions: &[Shortcut] = if desk.pointer.tab_menu {
         &TAB_MENU

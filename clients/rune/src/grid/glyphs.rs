@@ -313,7 +313,7 @@ mod tests {
     }
 
     /// Symbols (including ⏵, which coding agents print in their mode line)
-    /// draw real glyphs in every offered family, not `.notdef` or LastResort.
+    /// draw real glyphs in every offered family, not `.notdef` or `LastResort`.
     #[cfg(target_vendor = "apple")]
     #[test]
     fn symbols_the_chosen_font_lacks_fall_back_to_a_system_face() {

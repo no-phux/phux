@@ -1,7 +1,7 @@
 //! Forced looks for review frames; [`super::snap`] writes them.
 
 /// A deterministic Windows-style contrast theme, without changing host settings.
-pub fn forced_colors(dark: bool) -> rune::SystemContrast {
+pub(crate) fn forced_colors(dark: bool) -> rune::SystemContrast {
     let c = |rgb: u32| crate::theme::color(rgb);
     let (window, text) = if dark {
         (0x00_0000, 0xff_ffff)

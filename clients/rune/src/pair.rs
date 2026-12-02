@@ -68,7 +68,7 @@ impl Device {
     }
 }
 
-pub fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -81,7 +81,7 @@ fn json(bytes: &[u8]) -> Result<Value, String> {
 /// A `phux pair --json --enroll` mint. The code expires with the soonest of
 /// the link, the credential and its enrollment ticket: past any, a new phone
 /// can't pair. A CLI that names none of them shows no countdown.
-pub fn parse_code(bytes: &[u8]) -> Result<Code, String> {
+pub(crate) fn parse_code(bytes: &[u8]) -> Result<Code, String> {
     let doc = json(bytes)?;
     let link = doc["connect_link"]
         .as_str()
@@ -172,7 +172,7 @@ fn network(link: &str) -> Network {
     }
 }
 
-/// Tailscale's ranges: 100.64.0.0/10 and fd7a:115c:a1e0::/48.
+/// Tailscale's ranges: 100.64.0.0/10 and `fd7a:115c:a1e0::/48`.
 fn tailnet(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => ip.octets()[0] == 100 && (ip.octets()[1] & 0xc0) == 64,
@@ -183,7 +183,7 @@ fn tailnet(ip: IpAddr) -> bool {
 /// The devices `phux pair ls --json` says can connect. A CLI that reports
 /// `status` marks a paired phone `active` with no `link_expires_at`; an
 /// older one says only whether a credential is revoked.
-pub fn parse_devices(bytes: &[u8]) -> Result<Vec<Device>, String> {
+pub(crate) fn parse_devices(bytes: &[u8]) -> Result<Vec<Device>, String> {
     let doc = json(bytes)?;
     let rows = doc["credentials"]
         .as_array()
@@ -205,14 +205,14 @@ pub fn parse_devices(bytes: &[u8]) -> Result<Vec<Device>, String> {
 
 /// The CLI refused because remote access is off and only an explicit
 /// `--enable` turns it on.
-pub fn needs_enable(error: &str) -> bool {
+pub(crate) fn needs_enable(error: &str) -> bool {
     error.contains("[policy] mode is unset")
 }
 
 /// No address a phone can reach: the CLI found no private network
 /// (tailnet) address for paired mode to bind, the server waits for one, or
 /// the link has no address to name.
-pub fn no_address(error: &str) -> bool {
+pub(crate) fn no_address(error: &str) -> bool {
     [
         "private network address",
         "no_overlay_address",
@@ -223,7 +223,7 @@ pub fn no_address(error: &str) -> bool {
 }
 
 /// A refusal in one sentence. The CLI's own words stay behind Copy details.
-pub fn trouble(error: &str) -> &'static str {
+pub(crate) fn trouble(error: &str) -> &'static str {
     if error.contains("phux is not installed") {
         "phux isn't installed on this computer, so it can't make a code."
     } else if error.contains("no server is running") {
@@ -234,7 +234,7 @@ pub fn trouble(error: &str) -> &'static str {
 }
 
 /// `9:05` left, `1:02:03` past an hour; `None` once it has run out.
-pub fn countdown(left: i64) -> Option<String> {
+pub(crate) fn countdown(left: i64) -> Option<String> {
     (left > 0).then(|| {
         let (h, m, s) = (left / 3600, left / 60 % 60, left % 60);
         if h > 0 {
@@ -246,7 +246,7 @@ pub fn countdown(left: i64) -> Option<String> {
 }
 
 /// When a device last connected, from `now`.
-pub fn last_seen(at: Option<i64>, now: i64) -> String {
+pub(crate) fn last_seen(at: Option<i64>, now: i64) -> String {
     match at.map(|at| (now - at).max(0)) {
         None => "Not connected yet".to_owned(),
         Some(ago) if ago < 3600 => "Connected in the last hour".to_owned(),
@@ -259,7 +259,7 @@ pub fn last_seen(at: Option<i64>, now: i64) -> String {
 /// The QR, dark on white whatever the theme, as straight RGBA: side length
 /// and pixels. At least `min_side` pixels square, with the standard
 /// four-module quiet zone.
-pub fn qr_rgba(payload: &str, min_side: u32) -> Option<(u32, Vec<u8>)> {
+pub(crate) fn qr_rgba(payload: &str, min_side: u32) -> Option<(u32, Vec<u8>)> {
     let code = qrcode::QrCode::new(payload.as_bytes()).ok()?;
     let width = u32::try_from(code.width()).ok()?;
     let modules = width + 8;

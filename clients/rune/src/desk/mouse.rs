@@ -367,8 +367,7 @@ impl Desk {
         // Programs route the wheel by position (vim splits, browser widgets).
         let (x, y) = self
             .surface_point(terminal, x, y)
-            .map(|position| position.surface(&self.metrics()))
-            .unwrap_or((0.0, 0.0));
+            .map_or((0.0, 0.0), |position| position.surface(&self.metrics()));
         let event = MouseEvent {
             action: MouseAction::Press,
             button,

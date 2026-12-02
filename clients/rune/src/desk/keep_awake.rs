@@ -51,7 +51,7 @@ impl Awake {
 }
 
 /// One palette row per mode, the one in force marked.
-pub fn items(current: Option<&Awake>) -> Vec<Item> {
+pub(crate) fn items(current: Option<&Awake>) -> Vec<Item> {
     let now = current.map_or(KeepAwake::Off, |awake| awake.mode);
     [
         (KeepAwake::Off, "Off", "let the machine sleep"),

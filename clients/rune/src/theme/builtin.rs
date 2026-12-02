@@ -25,14 +25,14 @@ fn of(t: &'static CatalogTheme) -> Theme {
 }
 
 /// Every built-in theme, in picker order.
-pub fn themes() -> &'static [Theme] {
+pub(crate) fn themes() -> &'static [Theme] {
     static THEMES: OnceLock<Vec<Theme>> = OnceLock::new();
     THEMES.get_or_init(|| phux_design::catalog().shipped("rune").map(of).collect())
 }
 
 /// The built-in theme `id` names, an old id (`midnight`, `catppuccin`)
 /// through the catalog's aliases.
-pub fn named(id: &str) -> Option<&'static Theme> {
+pub(super) fn named(id: &str) -> Option<&'static Theme> {
     let id = phux_design::catalog().find(id).map_or(id, |t| t.id);
     themes().iter().find(|t| t.id == id)
 }

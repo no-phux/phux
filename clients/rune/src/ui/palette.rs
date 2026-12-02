@@ -26,7 +26,7 @@ mod menu;
 mod page;
 mod rows;
 use header::{desktop_header, verb_and_glyph};
-pub use menu::context_menu;
+pub(super) use menu::context_menu;
 use rows::Rows;
 #[cfg(test)]
 use rows::details_keys;
@@ -98,7 +98,7 @@ impl Grid {
 
     /// Where the list's rows are inset from: the panel on a desktop, the
     /// page's margin on a phone.
-    fn list_edge(&self) -> f32 {
+    const fn list_edge(&self) -> f32 {
         if self.phone {
             super::tokens::phone::page_margin()
         } else {
@@ -374,7 +374,7 @@ fn half_row_cap(
 }
 
 /// The room over a section's heading: less over the list's first.
-fn heading_top(at: usize, g: &Grid, t: &Tokens) -> f32 {
+const fn heading_top(at: usize, g: &Grid, t: &Tokens) -> f32 {
     if g.phone {
         return if at == 0 { t.space.s1 } else { t.space.s2 };
     }
@@ -383,7 +383,7 @@ fn heading_top(at: usize, g: &Grid, t: &Tokens) -> f32 {
 
 /// `top` is the room above the panel (a phone's top inset); a short window
 /// scrolls its rows.
-pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
+pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let t = p;
     let s = &t.space;
     let r = &t.roles;

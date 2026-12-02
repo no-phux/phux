@@ -15,7 +15,7 @@ fn key(n: u8) -> SessionKey {
 
 use crate::wire_fixture::outbound as sent;
 
-/// A real browsing connection with SESSION_KILL, two empty sessions and a
+/// A real browsing connection with `SESSION_KILL`, two empty sessions and a
 /// seeded organization journal. No process or socket.
 fn fixture() -> (Arc<Client>, Desk) {
     let features = [

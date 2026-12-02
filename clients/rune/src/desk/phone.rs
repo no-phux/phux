@@ -8,16 +8,16 @@ use super::Desk;
 use super::input::Modal;
 use crate::keys::{self, Typed};
 
-pub mod attach;
-pub mod composer;
-pub mod dictation;
-pub mod dismiss;
-pub mod navigation;
+pub(crate) mod attach;
+pub(crate) mod composer;
+pub(crate) mod dictation;
+pub(crate) mod dismiss;
+pub(crate) mod navigation;
 mod refit;
-pub mod spatial;
-pub mod swipe;
+pub(crate) mod spatial;
+pub(crate) mod swipe;
 mod switcher;
-pub mod touch;
+pub(crate) mod touch;
 
 /// Points the arrow pad travels per arrow key it sends.
 const PAD_STEP: f32 = 16.0;
@@ -124,7 +124,7 @@ impl Default for Phone {
 }
 
 impl Phone {
-    pub fn navigating(&self) -> bool {
+    pub const fn navigating(&self) -> bool {
         self.navigation.is_some()
     }
 
@@ -174,7 +174,7 @@ impl Phone {
     }
 
     /// Let go of every latch: each holds for one key, as a phone's shift does.
-    pub(super) fn release(&mut self) {
+    pub(super) const fn release(&mut self) {
         self.ctrl = false;
         self.alt = false;
         self.shift = false;
@@ -269,7 +269,7 @@ impl Desk {
         self.soft(Soft::Char(key), tx);
     }
 
-    pub fn toggle_latch(&mut self, latch: Latch) {
+    pub const fn toggle_latch(&mut self, latch: Latch) {
         let Some(phone) = self.phone.as_mut() else {
             return;
         };
@@ -281,13 +281,13 @@ impl Desk {
         *held = !*held;
     }
 
-    pub fn toggle_capital(&mut self) {
+    pub const fn toggle_capital(&mut self) {
         if let Some(phone) = self.phone.as_mut() {
             phone.capital = !phone.capital;
         }
     }
 
-    pub fn toggle_symbols(&mut self) {
+    pub const fn toggle_symbols(&mut self) {
         if let Some(phone) = self.phone.as_mut() {
             phone.symbols = !phone.symbols;
         }

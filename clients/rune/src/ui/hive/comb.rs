@@ -12,7 +12,7 @@ use crate::hive::{Hive, Kind};
 use crate::playground::{Pt, Rgb, Rng, mix};
 
 /// The day (`n` false) or night backdrop as a shape spanning the scene.
-pub fn paint(h: &Hive, n: bool) -> rune::Shape {
+pub(super) fn paint(h: &Hive, n: bool) -> rune::Shape {
     let mut pen = Pen::new();
     meadow(&mut pen, h, n);
     hive_box(&mut pen, h, n);
@@ -22,7 +22,7 @@ pub fn paint(h: &Hive, n: bool) -> rune::Shape {
     pen.into_shape().view_box(h.stage.w, h.stage.h)
 }
 
-fn pick(n: bool, night: Rgb, day: Rgb) -> Rgb {
+const fn pick(n: bool, night: Rgb, day: Rgb) -> Rgb {
     if n { night } else { day }
 }
 
@@ -81,7 +81,7 @@ fn meadow(pen: &mut Pen, h: &Hive, n: bool) {
     }
 }
 
-fn pick2(n: bool, night: [Rgb; 2], day: [Rgb; 2]) -> (Rgb, Rgb) {
+const fn pick2(n: bool, night: [Rgb; 2], day: [Rgb; 2]) -> (Rgb, Rgb) {
     let [a, b] = if n { night } else { day };
     (a, b)
 }
@@ -195,13 +195,13 @@ fn frame(pen: &mut Pen, h: &Hive, i: usize, n: bool) {
     pen.stroke(&edge, true, 1.5, [40.0, 20.0, 4.0], 0.6);
 }
 
-pub fn rect(x: f32, y: f32, w: f32, h: f32) -> Vec<Pt> {
+pub(super) fn rect(x: f32, y: f32, w: f32, h: f32) -> Vec<Pt> {
     vec![[x, y], [x + w, y], [x + w, y + h], [x, y + h]]
 }
 
 /// A cell lit as a radial gradient from `outer` at its rim to `inner`
 /// toward `toward` (a fraction of its radius): three nested hexes.
-pub fn lit_cell(pen: &mut Pen, at: Pt, ri: f32, outer: Rgb, inner: Rgb, toward: Pt) {
+pub(super) fn lit_cell(pen: &mut Pen, at: Pt, ri: f32, outer: Rgb, inner: Rgb, toward: Pt) {
     pen.fill(&hex(at, ri), outer, 1.0);
     for (k, sc) in [(0.5, 0.66), (1.0, 0.33)] {
         let c = [
@@ -235,7 +235,7 @@ fn honey(pen: &mut Pen, at: Pt, ri: f32, lvl: f32, waxd: Rgb, n: bool) {
 
 /// Honey in `cell` up to `lvl` of its height, `top` shading to `bottom`.
 #[allow(clippy::too_many_arguments)]
-pub fn fill_level(
+pub(super) fn fill_level(
     pen: &mut Pen,
     cell: &[Pt],
     at: Pt,
@@ -246,7 +246,7 @@ pub fn fill_level(
     a: f32,
 ) {
     let (y0, y1) = (at[1] + ri - ri * 2.0 * lvl, at[1] + ri);
-    let mid = (y0 + y1) / 2.0;
+    let mid = f32::midpoint(y0, y1);
     let (upper, lower) = (mix(top, bottom, 0.25), mix(top, bottom, 0.75));
     for (from, to, c) in [(y0, mid + 0.5, upper), (mid, y1, lower)] {
         let band = clip_convex(&rect(at[0] - ri, from, ri * 2.0, to - from), cell);

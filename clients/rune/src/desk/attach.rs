@@ -12,7 +12,7 @@ use rune::{ClipboardContent, Tx};
 use super::{Desk, NoticeKind};
 
 /// `path` as one shell word.
-pub fn quoted(path: &Path) -> String {
+pub(super) fn quoted(path: &Path) -> String {
     let path = path.to_string_lossy();
     let safe = |c: char| c.is_ascii_alphanumeric() || "/._-+=:@%,".contains(c);
     if !path.is_empty() && path.chars().all(safe) {

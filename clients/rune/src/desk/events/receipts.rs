@@ -22,7 +22,7 @@ impl Receipts {
         self.server = Some(server);
     }
 
-    pub(in crate::desk) fn waiting(&self) -> bool {
+    pub(in crate::desk) const fn waiting(&self) -> bool {
         self.waiting
     }
 }

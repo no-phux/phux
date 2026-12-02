@@ -35,7 +35,7 @@ impl Chord {
 
 impl Command {
     /// The first chord key by key; empty with no chord.
-    pub fn keycaps(&self) -> Vec<String> {
+    pub(crate) fn keycaps(&self) -> Vec<String> {
         self.chords()
             .first()
             .map_or_else(Vec::new, |chord| chord.keycaps())

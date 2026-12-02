@@ -31,7 +31,7 @@ pub struct Screens {
 
 impl Screens {
     /// What the palette says while it has no rows.
-    pub fn empty_text(&self) -> &'static str {
+    pub const fn empty_text(&self) -> &'static str {
         if self.waiting > 0 {
             "Asking each host for its screens…"
         } else {

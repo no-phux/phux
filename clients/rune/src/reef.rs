@@ -17,9 +17,9 @@ use crate::playground::{
 mod colors;
 mod coral;
 mod sim;
-pub use colors::Pal;
-pub use coral::{TILE, Zone, caustic_tile, sand_y, zone};
-pub use sim::Swimmer;
+pub(crate) use colors::Pal;
+pub(crate) use coral::{TILE, Zone, caustic_tile, sand_y, zone};
+pub(crate) use sim::Swimmer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pattern {
@@ -42,7 +42,7 @@ pub struct Species {
     pub form: Form,
 }
 
-pub const CLAUDE: Species = Species {
+pub(crate) const CLAUDE: Species = Species {
     body: playground::CLAUDE.body,
     belly: playground::CLAUDE.belly,
     fin: playground::CLAUDE.fin,
@@ -51,7 +51,7 @@ pub const CLAUDE: Species = Species {
     tall: 0.9,
     form: Form::of(playground::CLAUDE.harness),
 };
-pub const CODEX: Species = Species {
+pub(crate) const CODEX: Species = Species {
     body: playground::CODEX.body,
     belly: playground::CODEX.belly,
     fin: playground::CODEX.fin,
@@ -60,7 +60,7 @@ pub const CODEX: Species = Species {
     tall: 0.8,
     form: Form::of(playground::CODEX.harness),
 };
-pub const OPENCODE: Species = Species {
+pub(crate) const OPENCODE: Species = Species {
     body: playground::OPENCODE.body,
     belly: playground::OPENCODE.belly,
     fin: playground::OPENCODE.fin,
@@ -69,7 +69,7 @@ pub const OPENCODE: Species = Species {
     tall: 1.7,
     form: Form::of(playground::OPENCODE.harness),
 };
-pub const GEMINI: Species = Species {
+pub(crate) const GEMINI: Species = Species {
     body: playground::GEMINI.body,
     belly: playground::GEMINI.belly,
     fin: playground::GEMINI.fin,
@@ -79,7 +79,7 @@ pub const GEMINI: Species = Species {
     form: Form::of(playground::GEMINI.harness),
 };
 /// Every other harness, and an agent that never said which it is.
-pub const OTHER: Species = Species {
+pub(crate) const OTHER: Species = Species {
     body: playground::OTHER.body,
     belly: playground::OTHER.belly,
     fin: playground::OTHER.fin,
@@ -90,7 +90,7 @@ pub const OTHER: Species = Species {
 };
 
 /// The fish of a harness's species.
-pub fn species(of: &playground::Species) -> &'static Species {
+pub(crate) const fn species(of: &playground::Species) -> &'static Species {
     match of.harness {
         Harness::Claude => &CLAUDE,
         Harness::Codex => &CODEX,
@@ -101,7 +101,7 @@ pub fn species(of: &playground::Species) -> &'static Species {
 }
 
 /// How much smaller fish are drawn in a reef of `n`, so a crowd stays readable.
-pub fn fish_scale(n: usize) -> f32 {
+pub(crate) fn fish_scale(n: usize) -> f32 {
     if n > 8 {
         (8.0 / n as f32).sqrt().max(0.55)
     } else {
@@ -111,7 +111,7 @@ pub fn fish_scale(n: usize) -> f32 {
 
 /// A school's lane, 0 to 1, from its key: schools prefer their own depths.
 /// The rng's first draw, as raw FNV-1a clusters keys that end alike.
-pub fn lane(key: &str) -> f32 {
+pub(crate) fn lane(key: &str) -> f32 {
     Rng::new(hash(key)).next()
 }
 
@@ -152,7 +152,7 @@ pub struct Star {
 
 /// Where a fish swims to in its reef: the mood's target, prototype `targetFor`.
 /// Slot `slot` of `slots` spreads fish of one mood in one reef; `t` is scene time.
-pub fn target(
+pub(crate) fn target(
     mood: Mood,
     z: &Zone,
     [slot, slots]: [usize; 2],
@@ -187,7 +187,7 @@ pub fn target(
 
 /// The open water working fish keep to in `z`, top and bottom: under the
 /// surface and well above the coral.
-pub fn band(z: &Zone, surface_y: f32, s: f32) -> [f32; 2] {
+pub(crate) fn band(z: &Zone, surface_y: f32, s: f32) -> [f32; 2] {
     let open = z.canopy - surface_y;
     [surface_y + 70.0 * s, z.canopy - (70.0 * s).max(open * 0.28)]
 }
@@ -315,7 +315,7 @@ pub struct Reef {
 
 impl Default for Reef {
     fn default() -> Self {
-        Reef {
+        Self {
             stage: Stage::default(),
             s: 1.0,
             surface_y: 0.0,

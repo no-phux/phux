@@ -2,7 +2,7 @@
 //! native safe area, Liquid Glass controls, and the text sizes people run.
 use super::*;
 
-/// UIKit has already removed the status bar, home indicator and keyboard,
+/// `UIKit` has already removed the status bar, home indicator and keyboard,
 /// so these are the content areas of a 402 and a 320 point phone.
 const NATIVE_SIZES: [((u32, u32), u32); 2] = [((402, 781), 3), ((320, 478), 2)];
 

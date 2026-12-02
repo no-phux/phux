@@ -1,11 +1,11 @@
 //! The phone form: a live terminal with touch chrome outside its viewport:
-//! a top bar, navigation toolbar, tabs, accessory bar and keyboard. UIKit
+//! a top bar, navigation toolbar, tabs, accessory bar and keyboard. `UIKit`
 //! owns the native safe areas and keyboard; the desktop preview draws its
-//! own substitutes (see clients/rune/MOBILE_GAPS.md).
+//! own substitutes (see `clients/rune/MOBILE_GAPS.md`).
 //!
 //! Controls keep `space.touch_min` targets on opaque chrome. Navigation
 //! can spend one backdrop blur on its ground; on the native iOS host the
-//! floating controls can use UIKit's own Liquid Glass ([`hosted`]).
+//! floating controls can use `UIKit`'s own Liquid Glass ([`hosted`]).
 
 use std::ops::Deref;
 use std::rc::Rc;
@@ -40,7 +40,7 @@ pub(super) struct Look {
 }
 
 impl Look {
-    fn new(t: Rc<Tokens>) -> Self {
+    const fn new(t: Rc<Tokens>) -> Self {
         Self { t }
     }
 
@@ -71,7 +71,7 @@ pub(super) fn top_bar_height() -> f32 {
     top_bar_slot() + phux_design::tokens::SPACE.s2
 }
 
-pub fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
+pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     form::observe(cx);
     // This run notes the native controls it lays out afresh.
     if let Some(native) = &desk.native {
@@ -318,7 +318,7 @@ pub(super) fn touchable(e: El, p: &Tokens) -> El {
 /// contrast, Reduce Transparency or forced colours Rune paints them opaque,
 /// as on every other host. The phone has no Glass slider (`Desk::glass`
 /// is the desktop's), so the setting is the system's.
-pub(super) fn native_glass(desk: &Desk, p: &Tokens) -> bool {
+pub(super) const fn native_glass(desk: &Desk, p: &Tokens) -> bool {
     desk.native.is_some() && p.glass_allowed()
 }
 
@@ -326,8 +326,8 @@ pub(super) fn native_glass(desk: &Desk, p: &Tokens) -> bool {
 /// noted for the native host to draw as `control` (see
 /// [`crate::mobile::Control`]). The caller keeps its press and state on
 /// the box, so a native tap and Rune's accessibility press run the same
-/// handler. Rune's accessibility node stays: it is not iOS VoiceOver's
-/// (the UIKit control is), so nothing is announced twice.
+/// handler. Rune's accessibility node stays: it is not iOS `VoiceOver`'s
+/// (the `UIKit` control is), so nothing is announced twice.
 pub(super) fn hosted(desk: &Desk, placeholder: El, control: crate::mobile::Control) -> El {
     if let Some(native) = &desk.native {
         native.controls.borrow_mut().push(control);

@@ -91,7 +91,7 @@ fn board(r: &PitLane, i: usize, t: &Tokens) -> El {
     let g = &r.garages[i];
     let waiting = r.census(i).1;
     let at = r.to_s(
-        (g.u0 + g.u1) / 2.0,
+        f32::midpoint(g.u0, g.u1),
         0.43 + if r.portrait { 0.07 } else { 0.035 },
     );
     let ink = crate::theme::on_fill(rgba(g.c, 1.0));

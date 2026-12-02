@@ -87,12 +87,12 @@ impl Desk {
     }
 
     /// The shown terminal's grid size as last seen.
-    pub fn last_size(&self) -> Option<(u16, u16)> {
+    pub const fn last_size(&self) -> Option<(u16, u16)> {
         self.size_seen
     }
 
     /// Typing shows the cursor and restarts its blink.
-    pub(crate) fn restart_blink(&mut self) {
+    pub(crate) const fn restart_blink(&mut self) {
         self.blink_since = self.clock;
         self.blink_on = true;
     }
@@ -116,11 +116,11 @@ impl Desk {
     /// A pane's grid moved or resized: `[x, y, w, h]` in window points.
     pub fn laid_out(&mut self, terminal: ResourceId, [x, y, w, h]: [f32; 4]) {
         if self.phone.is_some()
-            && !self
+            && self
                 .connection
                 .shown
                 .as_ref()
-                .is_some_and(|s| s.resource == terminal)
+                .is_none_or(|s| s.resource != terminal)
         {
             return;
         }

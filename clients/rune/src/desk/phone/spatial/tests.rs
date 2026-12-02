@@ -196,7 +196,7 @@ fn cancelled_slop_boundary_and_second_finger_never_commit_a_neighbor() {
     touch(&mut rt, Moved, x - 70.0, y);
     touch(&mut rt, Cancelled, x - 70.0, y);
     assert_eq!(focus(&rt), id(1));
-    assert!(rt.state.phone.as_ref().unwrap().travel == [0.0; 2]);
+    assert_eq!(rt.state.phone.as_ref().unwrap().travel, [0.0; 2]);
     settle_springs(&mut rt);
     assert_eq!(geometry(&rt, "phone-canvas").rect, initial);
     for dx in [-4.0, -20.0, 90.0] {

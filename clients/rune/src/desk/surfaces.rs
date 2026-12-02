@@ -6,7 +6,7 @@
 use super::Desk;
 use super::input::Modal;
 use super::scene_host::FleetScene;
-pub use crate::playground::Playground;
+pub(crate) use crate::playground::Playground;
 
 /// A playground view's row: what has the keyboard while it is open, and
 /// the Desk's ways in, out and through it.
@@ -58,7 +58,7 @@ impl Playground {
     ];
 
     /// This view's row.
-    pub fn scene(self) -> Scene {
+    pub const fn scene(self) -> Scene {
         Self::ALL[self as usize]
     }
 }
@@ -92,7 +92,7 @@ pub enum Surface {
 impl Surface {
     /// The input owner this surface is, if any: toasts never take the
     /// keyboard from the terminal.
-    pub(super) fn modal(self) -> Option<Modal> {
+    pub(super) const fn modal(self) -> Option<Modal> {
         Some(match self {
             Self::PhoneNavigation => Modal::PhoneNavigation,
             Self::Inbox => Modal::Inbox,

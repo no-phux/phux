@@ -33,7 +33,7 @@ mod missing;
 /// Font, for the private-use icons no system face has; and Paper Mono, the
 /// chrome's mono face for machine nouns (`tokens::MONO`) at the three
 /// weights the type roles use. The grid keeps the user's terminal font.
-pub const FONTS: &[&[u8]] = &[
+pub(crate) const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/Inter.ttf"),
     include_bytes!("../assets/fonts/JetBrainsMonoNLNerdFontMono-Regular.ttf"),
     include_bytes!("../assets/fonts/PaperMono-Regular.ttf"),
@@ -52,16 +52,17 @@ pub const FAMILIES: (&str, &str) = (
     "ui-monospace, JetBrainsMonoNL Nerd Font Mono",
 );
 #[cfg(not(all(unix, not(target_vendor = "apple"))))]
-pub const FAMILIES: (&str, &str) = ("Inter", "ui-monospace, JetBrainsMonoNL Nerd Font Mono");
+pub(crate) const FAMILIES: (&str, &str) = ("Inter", "ui-monospace, JetBrainsMonoNL Nerd Font Mono");
 
-pub const DEFAULT_FONT_SIZE: f32 = 13.0;
-pub const MIN_FONT_SIZE: f32 = 8.0;
-pub const MAX_FONT_SIZE: f32 = 32.0;
+pub(crate) const DEFAULT_FONT_SIZE: f32 = 13.0;
+pub(crate) const MIN_FONT_SIZE: f32 = 8.0;
+pub(crate) const MAX_FONT_SIZE: f32 = 32.0;
 
 /// The families Settings steps through: the default, the bundled face, and
 /// two the platform ships. Prefs can name any other installed family.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub const FONT_CHOICES: &[&str] = &["", "JetBrainsMonoNL Nerd Font Mono", "Menlo", "Courier New"];
+pub(crate) const FONT_CHOICES: &[&str] =
+    &["", "JetBrainsMonoNL Nerd Font Mono", "Menlo", "Courier New"];
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
 pub const FONT_CHOICES: &[&str] = &[
     "",
@@ -73,7 +74,7 @@ pub const FONT_CHOICES: &[&str] = &[
 /// The mono slot with `family`, a comma-separated list, in front, each name
 /// quoted so it is one literal. One that isn't installed, or lacks a glyph,
 /// falls through to the next and then to the default faces behind them.
-pub fn mono_family(family: &str) -> String {
+pub(crate) fn mono_family(family: &str) -> String {
     let named: Vec<String> = family
         .replace(['"', '\\'], "")
         .split(',')
@@ -160,7 +161,7 @@ impl Metrics {
         (clamp(x, self.cell_w, cols), clamp(y, self.cell_h, rows))
     }
 
-    fn style(&self, bold: bool, italic: bool) -> TextStyle {
+    const fn style(&self, bold: bool, italic: bool) -> TextStyle {
         let style = TextStyle::new(self.font_size, if bold { 700.0 } else { 400.0 })
             .family(Family::Mono)
             .lh(self.cell_h)
@@ -169,7 +170,7 @@ impl Metrics {
     }
 }
 
-pub fn color(rgb: Rgb) -> Color {
+pub(crate) fn color(rgb: Rgb) -> Color {
     let channel = |v: u8| {
         let c = f32::from(v) / 255.0;
         if c <= 0.040_45 {
@@ -189,12 +190,12 @@ pub fn color(rgb: Rgb) -> Color {
 /// How bold text is coloured: `[rune] bold-is-bright`, and the theme's
 /// colour for bold text in the default foreground.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Bold {
+pub(crate) struct Bold {
     pub bright: bool,
     pub color: Option<u32>,
 }
 
-pub fn theme(selection: Selection, bold: Bold) -> Theme<Color> {
+pub(crate) fn theme(selection: Selection, bold: Bold) -> Theme<Color> {
     Theme {
         foreground: None,
         background: None,
@@ -404,7 +405,7 @@ fn row_el(list: &DrawList<Color>, row: &Row<'_>, m: &Metrics) -> El {
 }
 
 /// The whole grid, sized to its cells, over the frame's default background.
-pub fn paint(
+pub(crate) fn paint(
     frame: &GridFrame,
     focused: bool,
     blink_on: bool,
@@ -486,7 +487,7 @@ fn build(
 /// The input method's anchor at the terminal cursor, with any composition
 /// drawn over the cells it will land in. Only while the terminal has the
 /// keyboard.
-pub fn ime_layer(
+pub(crate) fn ime_layer(
     frame: &GridFrame,
     preedit: Option<&str>,
     metrics: &Metrics,
@@ -541,7 +542,7 @@ fn text_cells(text: &str) -> u16 {
 }
 
 /// The frame's own default background, for the area around the grid.
-pub fn background(frame: &GridFrame) -> Color {
+pub(crate) fn background(frame: &GridFrame) -> Color {
     let (_, background) = phux_client_runtime::draw::default_colors(
         frame,
         &theme(Selection::system(), Bold::default()),

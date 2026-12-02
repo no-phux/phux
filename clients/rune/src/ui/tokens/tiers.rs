@@ -27,12 +27,11 @@ pub(crate) struct Tiers {
 }
 
 fn layer(s: &tok::Shadow, ring: Color) -> Shadow {
-    let color = match s.kind {
-        "ring" => ring,
-        _ => {
-            let c = s.color.paint();
-            Color { a: s.alpha, ..c }
-        }
+    let color = if s.kind == "ring" {
+        ring
+    } else {
+        let c = s.color.paint();
+        Color { a: s.alpha, ..c }
     };
     Shadow {
         x: s.x,

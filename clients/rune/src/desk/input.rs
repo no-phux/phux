@@ -16,7 +16,7 @@ pub(super) mod focus;
 mod modal;
 pub(super) mod selection;
 mod shortcuts;
-pub use modal::Modal;
+pub(super) use modal::Modal;
 
 /// What the window says while keys can't reach the terminal; the next key
 /// that does takes it back.
@@ -34,14 +34,14 @@ fn has_selection(frame: &GridFrame) -> bool {
 /// A paste that would arrive as typed keys with line breaks, each one an
 /// Enter, or that carries the bracket terminator: the user confirms first,
 /// as Ghostty's `clipboard-paste-protection` does.
-pub fn paste_needs_confirmation(bracketed: bool, text: &str) -> bool {
+pub(super) fn paste_needs_confirmation(bracketed: bool, text: &str) -> bool {
     text.contains("\x1b[201~") || (!bracketed && text.contains(['\n', '\r']))
 }
 
 /// Where an arrow key moves the pick in a list of `count` from `at`: Down
 /// and Tab to the next row, Up to the one before, round from either end.
 /// Any other key, or an empty list, moves nothing.
-pub(super) fn list_nav(count: usize, at: usize, key: &rune::Key) -> Option<usize> {
+pub(super) const fn list_nav(count: usize, at: usize, key: &rune::Key) -> Option<usize> {
     if count == 0 {
         return None;
     }

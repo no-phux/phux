@@ -325,7 +325,7 @@ fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize) -> 
         )
 }
 
-pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
+pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
     let t = ink;
     let s = &t.space;
     let all = desk.addressable();

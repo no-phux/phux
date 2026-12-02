@@ -36,10 +36,10 @@ impl Desk {
             );
         };
         if !origin.is_current(&watch.client)
-            || !watch
+            || watch
                 .topology
                 .as_ref()
-                .is_some_and(|topology| topology.pane(&terminal).is_some())
+                .is_none_or(|topology| topology.pane(&terminal).is_none())
         {
             return self.say(
                 NoticeKind::Error,
@@ -78,16 +78,16 @@ impl Desk {
             return false;
         }
         if handoff.installed
-            && !self
+            && self
                 .connection
                 .wanted
                 .as_ref()
-                .is_some_and(|(id, _)| id == &handoff.terminal)
-            && !self
+                .is_none_or(|(id, _)| id != &handoff.terminal)
+            && self
                 .connection
                 .shown
                 .as_ref()
-                .is_some_and(|shown| shown.resource == handoff.terminal)
+                .is_none_or(|shown| shown.resource != handoff.terminal)
         {
             self.connection.view_intents.remove(&handoff.terminal);
             return false;

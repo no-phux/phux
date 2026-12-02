@@ -96,7 +96,7 @@ pub(crate) trait Cover {
 }
 
 impl Cover for El {
-    fn cover(self) -> El {
+    fn cover(self) -> Self {
         self.absolute(0.0, 0.0).w_full().h_full()
     }
 }
@@ -156,4 +156,4 @@ pub(crate) fn tip(el: El, words: impl Into<String>, action: crate::keys::Shortcu
 /// `on_drag` for a surface floating over panes. Taking the press stops it,
 /// and the wheel with it, reaching the pane underneath, without calling the
 /// surface a button as `on_press` would.
-pub(crate) fn keep_from_pane(_: &mut Desk, _: &mut rune::Drag, _: &mut rune::Tx) {}
+pub(crate) const fn keep_from_pane(_: &mut Desk, _: &mut rune::Drag, _: &mut rune::Tx) {}

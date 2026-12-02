@@ -68,7 +68,7 @@ enum Mode {
 }
 
 #[derive(Debug, Clone)]
-pub struct Touch {
+pub(crate) struct Touch {
     terminal: ResourceId,
     /// Where the finger landed and where it is, in the grid's points.
     origin: [f32; 2],
@@ -93,7 +93,7 @@ pub struct Touch {
 }
 
 #[derive(Debug, Clone)]
-pub struct Fling {
+pub(crate) struct Fling {
     terminal: ResourceId,
     at: [f32; 2],
     velocity: f32,
@@ -285,7 +285,7 @@ impl Desk {
         self.phone_feedback(Feedback::Copied);
     }
 
-    pub(in crate::desk) fn phone_feedback(&mut self, feedback: Feedback) {
+    pub(in crate::desk) const fn phone_feedback(&mut self, feedback: Feedback) {
         if let Some(phone) = self.phone.as_mut() {
             phone.feedback = Some(feedback);
         }

@@ -124,7 +124,7 @@ fn runtime_replacement_drops_numeric_intent_and_rejects_old_owner_observations()
     desk.show(id(2), "budget");
     let observation = original.client.take_activity();
     desk.replace_connection(crate::desk::link::Replacement::Retry);
-    desk.connection.client = Some(replacement.client.clone());
+    desk.connection.client = Some(replacement.client);
     let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
     rt.update(|desk, tx| {
         assert_eq!(

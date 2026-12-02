@@ -36,11 +36,11 @@ pub(super) fn default_state_dir() -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-pub(super) fn default_state_dir() -> Option<PathBuf> {
+pub(super) const fn default_state_dir() -> Option<PathBuf> {
     None
 }
 
-fn to_shared(step: Step) -> phux_config::onboarding::OnboardingStep {
+const fn to_shared(step: Step) -> phux_config::onboarding::OnboardingStep {
     use phux_config::onboarding::OnboardingStep as Shared;
     match step {
         Step::Welcome => Shared::Welcome,
@@ -52,7 +52,7 @@ fn to_shared(step: Step) -> phux_config::onboarding::OnboardingStep {
     }
 }
 
-fn from_shared(step: phux_config::onboarding::OnboardingStep) -> Step {
+const fn from_shared(step: phux_config::onboarding::OnboardingStep) -> Step {
     use phux_config::onboarding::OnboardingStep as Shared;
     match step {
         Shared::Welcome => Step::Welcome,
@@ -303,7 +303,7 @@ impl Desk {
         self.write_shared(Step::Done);
     }
 
-    pub fn toggle_keep_alive(&mut self) {
+    pub const fn toggle_keep_alive(&mut self) {
         self.onboarding.keep_alive = !self.onboarding.keep_alive;
     }
 
@@ -389,11 +389,11 @@ impl Desk {
         });
     }
 
-    pub fn open_grant_sheet(&mut self) {
+    pub const fn open_grant_sheet(&mut self) {
         self.onboarding.grant_sheet = true;
     }
 
-    pub fn close_grant_sheet(&mut self) {
+    pub const fn close_grant_sheet(&mut self) {
         self.onboarding.grant_sheet = false;
     }
 

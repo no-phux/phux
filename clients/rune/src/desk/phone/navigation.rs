@@ -13,12 +13,12 @@ pub(crate) mod native;
 mod returns;
 mod reveal;
 
-pub use returns::Return;
-pub use reveal::Reveal;
+pub(crate) use returns::Return;
+pub(crate) use reveal::Reveal;
 
 /// The Sessions page's Quiet band's fold path, kept in the sidebar view's
 /// fold store beside its groups': the band starts folded.
-pub const QUIET: &str = "phone:quiet";
+pub(crate) const QUIET: &str = "phone:quiet";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -96,27 +96,27 @@ impl Verb {
     /// Ends something running: drawn last in the failure tone, and marked
     /// destructive in a native host's menu.
     pub const fn destructive(self) -> bool {
-        matches!(self, Verb::Close)
+        matches!(self, Self::Close)
     }
 
     /// The name a native host's menu item answers with.
-    pub fn id(self) -> &'static str {
+    pub const fn id(self) -> &'static str {
         match self {
-            Verb::Open => "open",
-            Verb::NewPane => "new-pane",
-            Verb::Rename => "rename",
-            Verb::Fold => "fold",
-            Verb::Close => "close",
+            Self::Open => "open",
+            Self::NewPane => "new-pane",
+            Self::Rename => "rename",
+            Self::Fold => "fold",
+            Self::Close => "close",
         }
     }
 
-    pub fn from_id(id: &str) -> Option<Verb> {
+    pub fn from_id(id: &str) -> Option<Self> {
         [
-            Verb::Open,
-            Verb::NewPane,
-            Verb::Rename,
-            Verb::Fold,
-            Verb::Close,
+            Self::Open,
+            Self::NewPane,
+            Self::Rename,
+            Self::Fold,
+            Self::Close,
         ]
         .into_iter()
         .find(|verb| verb.id() == id)
@@ -220,7 +220,7 @@ impl Desk {
     }
 
     /// A filter starts at its first result, not the old inventory's offset.
-    /// Shared by drawn, hardware and UIKit editing.
+    /// Shared by drawn, hardware and `UIKit` editing.
     pub fn phone_search_edited(&mut self, tx: &mut Tx) {
         if self.phone_page() == Some(Page::Sessions) {
             tx.scroll_to_instant("phone-session-list", 0.0, 0.0);

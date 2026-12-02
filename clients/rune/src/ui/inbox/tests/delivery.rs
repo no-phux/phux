@@ -443,7 +443,7 @@ fn phone_receipt_confirmation_keeps_the_question_and_editor_in_place() {
             d.say(
                 crate::desk::NoticeKind::Info,
                 "Answer sent; current draft kept.",
-            )
+            );
         });
         settle_layout(&mut rt);
         assert_eq!(
@@ -472,7 +472,7 @@ fn phone_receipt_confirmation_keeps_the_question_and_editor_in_place() {
             d.say(
                 crate::desk::NoticeKind::Error,
                 "The answer may not have landed; read the pane first.",
-            )
+            );
         });
         settle_layout(&mut rt);
         assert!(

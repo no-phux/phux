@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 /// One note: when, a headline, and a sentence or two.
 #[derive(serde::Deserialize)]
-pub struct Note {
+pub(crate) struct Note {
     pub date: String,
     pub title: String,
     pub body: String,
@@ -16,7 +16,7 @@ pub struct Note {
 /// Newest first, from `news.json`. The release train puts each release's
 /// changes on top (`scripts/release.py`); a hand-written note can go there
 /// too. The bell lights until the person opens the panel after it ships.
-pub static NOTES: LazyLock<Vec<Note>> = LazyLock::new(|| {
+pub(crate) static NOTES: LazyLock<Vec<Note>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../news.json")).expect("news.json is a list of notes")
 });
 

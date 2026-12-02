@@ -9,11 +9,11 @@ use crate::kitchen::{Kitchen, Line, Station};
 use crate::playground::{Pt, Rgb, hash, mix};
 use crate::ui::playground::pen::Pen;
 
-pub const BLACK: Rgb = [0.0, 0.0, 0.0];
-pub const WHITE: Rgb = [255.0, 255.0, 255.0];
+pub(super) const BLACK: Rgb = [0.0, 0.0, 0.0];
+pub(super) const WHITE: Rgb = [255.0, 255.0, 255.0];
 
 /// `#rrggbb` as the prototype writes its colours.
-pub const fn hex(v: u32) -> Rgb {
+pub(super) const fn hex(v: u32) -> Rgb {
     [
         ((v >> 16) & 255) as f32,
         ((v >> 8) & 255) as f32,
@@ -22,7 +22,7 @@ pub const fn hex(v: u32) -> Rgb {
 }
 
 /// A rounded rectangle's outline, the canvas's `roundRect`.
-pub fn rr(x: f32, y: f32, w: f32, h: f32, r: f32) -> Vec<Pt> {
+pub(super) fn rr(x: f32, y: f32, w: f32, h: f32, r: f32) -> Vec<Pt> {
     let r = r.min(w / 2.0).min(h / 2.0).max(0.0);
     let mut pts = Vec::with_capacity(20);
     for (cx, cy, a0) in [
@@ -39,7 +39,7 @@ pub fn rr(x: f32, y: f32, w: f32, h: f32, r: f32) -> Vec<Pt> {
     pts
 }
 
-pub fn rrect(pen: &mut Pen, [x, y, w, h]: [f32; 4], r: f32, c: Rgb, a: f32) {
+pub(super) fn rrect(pen: &mut Pen, [x, y, w, h]: [f32; 4], r: f32, c: Rgb, a: f32) {
     pen.fill(&rr(x, y, w, h, r), c, a);
 }
 
@@ -79,7 +79,7 @@ fn steel(pen: &mut Pen, x: f32, y: f32, w: f32, h: f32, face: f32) {
     }
 }
 
-pub fn room(k: &Kitchen) -> rune::Shape {
+pub(super) fn room(k: &Kitchen) -> rune::Shape {
     let mut pen = Pen::new();
     let (w, h, cs) = (k.stage.w, k.stage.h, k.cs);
     // The floor: soft check tiles with grout.

@@ -59,7 +59,7 @@ pub(super) fn repairs(desk: &Desk, standing: &Standing) -> bool {
 
 /// Whether the phone app's dial has outlasted a healthy one: `standing`
 /// then carries what to check, and trying again is offered beside it.
-pub(super) fn slow_dial(desk: &Desk, standing: &Standing) -> bool {
+pub(super) const fn slow_dial(desk: &Desk, standing: &Standing) -> bool {
     desk.native.is_some() && matches!(standing, Standing::Connecting(why) if !why.is_empty())
 }
 

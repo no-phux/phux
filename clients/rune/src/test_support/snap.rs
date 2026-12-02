@@ -11,14 +11,14 @@ use crate::desk::Desk;
 const SNAP_DIR: &str = "RUNE_SNAP_DIR";
 
 /// Where `family`'s frames go, created, when `RUNE_SNAP_DIR` is set.
-pub fn dir(family: &str) -> Option<PathBuf> {
+pub(crate) fn dir(family: &str) -> Option<PathBuf> {
     let dir = PathBuf::from(std::env::var_os(SNAP_DIR)?).join(family);
     std::fs::create_dir_all(&dir).expect("the snapshot directory");
     Some(dir)
 }
 
 /// Write `pixels`, `size` big, as `family/<name>.png`.
-pub fn png(family: &str, name: &str, size: (u32, u32), pixels: &[u8]) {
+pub(crate) fn png(family: &str, name: &str, size: (u32, u32), pixels: &[u8]) {
     if let Some(dir) = dir(family) {
         let path = dir.join(format!("{name}.png"));
         rune::render::write_png(&path, size.0, size.1, pixels).expect("the frame's PNG");
@@ -27,7 +27,7 @@ pub fn png(family: &str, name: &str, size: (u32, u32), pixels: &[u8]) {
 
 /// Write `pixels` as `family/<name>.png` beside `<name>.json`, the frame's
 /// projection for review (see [`write`]).
-pub fn frame(
+pub(crate) fn frame(
     family: &str,
     name: &str,
     rt: &rune::Runtime<Desk>,
@@ -42,7 +42,7 @@ pub fn frame(
 
 /// Export pixels and an explicitly scoped geometry/focus/accessibility
 /// projection. Keep ordered elements; keyed maps lose rows.
-pub fn write(
+pub(crate) fn write(
     path: &Path,
     rt: &rune::Runtime<Desk>,
     size: (u32, u32),

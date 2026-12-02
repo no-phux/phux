@@ -60,28 +60,25 @@ impl Scene for Reef {
         let mut old: Vec<Fish> = std::mem::take(&mut self.fish);
         let mut fresh = Vec::new();
         for Swimmer { who, school, lane } in swimmers {
-            match old.iter().position(|f| f.who.id == who.id) {
-                Some(at) => {
-                    let mut f = old.swap_remove(at);
-                    let mood = who.mood;
-                    let burst = f.who.mood != mood && mood == Mood::Waiting;
-                    let grew = creature::levels_up(f.who.work.as_ref(), who.work.as_ref());
-                    (f.school, f.lane) = (school, lane);
-                    f.who = who;
-                    if burst {
-                        self.burst(f.x, f.y, 10, 20.0, 40.0);
-                    }
-                    if grew {
-                        // A gold ring, a glow and bubbles.
-                        f.level_up = 1.0;
-                        self.burst(f.x, f.y, 14, 30.0, 50.0);
-                    }
-                    self.fish.push(f);
+            if let Some(at) = old.iter().position(|f| f.who.id == who.id) {
+                let mut f = old.swap_remove(at);
+                let mood = who.mood;
+                let burst = f.who.mood != mood && mood == Mood::Waiting;
+                let grew = creature::levels_up(f.who.work.as_ref(), who.work.as_ref());
+                (f.school, f.lane) = (school, lane);
+                f.who = who;
+                if burst {
+                    self.burst(f.x, f.y, 10, 20.0, 40.0);
                 }
-                None => {
-                    fresh.push(self.fish.len());
-                    self.fish.push(hatch(who, school, lane));
+                if grew {
+                    // A gold ring, a glow and bubbles.
+                    f.level_up = 1.0;
+                    self.burst(f.x, f.y, 14, 30.0, 50.0);
                 }
+                self.fish.push(f);
+            } else {
+                fresh.push(self.fish.len());
+                self.fish.push(hatch(who, school, lane));
             }
         }
         self.assign_slots();

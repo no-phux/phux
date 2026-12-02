@@ -10,15 +10,15 @@
 
 use phux_protocol::ids::ResourceId;
 
-pub use crate::playground::{AMBER, MINT};
+pub(crate) use crate::playground::{AMBER, MINT};
 use crate::playground::{Mood, Pt, Rgb, Rng, Stage, Who, hash, lerp};
 
 mod sim;
 
-pub const GOLD: Rgb = [255.0, 206.0, 84.0];
+pub(crate) const GOLD: Rgb = [255.0, 206.0, 84.0];
 
 /// Points between the circuit's resampled points.
-pub const SPACING: f32 = 3.0;
+pub(crate) const SPACING: f32 = 3.0;
 /// The view's top and foot the circuit keeps clear of: the titlebar, and
 /// the readout along the foot.
 const TOP: f32 = 44.0;
@@ -56,7 +56,7 @@ const PIT: [Pt; 7] = [
     [0.935, 0.112],
 ];
 /// Parc fermé: along from, to, across from, to.
-pub const PARC: [f32; 4] = [0.745, 0.875, 0.25, 0.42];
+pub(crate) const PARC: [f32; 4] = [0.745, 0.875, 0.25, 0.42];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -192,7 +192,7 @@ pub struct PitLane {
 
 impl Default for PitLane {
     fn default() -> Self {
-        PitLane {
+        Self {
             stage: Stage::default(),
             portrait: false,
             at: [0.0, 0.0],
@@ -219,7 +219,7 @@ impl Default for PitLane {
 }
 
 /// `pts` resampled every [`SPACING`] points along their length.
-pub fn resample(pts: &[Pt], closed: bool) -> Vec<Pt> {
+pub(crate) fn resample(pts: &[Pt], closed: bool) -> Vec<Pt> {
     let mut src = pts.to_vec();
     if closed {
         src.push(pts[0]);
@@ -240,7 +240,7 @@ pub fn resample(pts: &[Pt], closed: bool) -> Vec<Pt> {
 }
 
 /// A point `d` along the resampled `arr`, its heading and the index before it.
-pub fn at(arr: &[Pt], d: f32, closed: bool) -> (Pt, f32, usize) {
+pub(crate) fn at(arr: &[Pt], d: f32, closed: bool) -> (Pt, f32, usize) {
     let n = arr.len();
     let f = d / SPACING;
     let (i, j, t) = if closed {
@@ -259,7 +259,7 @@ pub fn at(arr: &[Pt], d: f32, closed: bool) -> (Pt, f32, usize) {
 }
 
 /// The distance along `arr` of its point nearest `p`.
-pub fn nearest(arr: &[Pt], p: Pt) -> f32 {
+pub(crate) fn nearest(arr: &[Pt], p: Pt) -> f32 {
     let d2 = |q: &Pt| (q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2);
     let best = (0..arr.len())
         .min_by(|&a, &b| d2(&arr[a]).total_cmp(&d2(&arr[b])))
@@ -269,7 +269,7 @@ pub fn nearest(arr: &[Pt], p: Pt) -> f32 {
 
 /// How much of full speed each point allows: the bend six points ahead
 /// slows it, and braking starts up to 45 points before a bend.
-pub fn braking(trk: &[Pt], k: f32) -> Vec<f32> {
+pub(crate) fn braking(trk: &[Pt], k: f32) -> Vec<f32> {
     let n = trk.len();
     let cf: Vec<f32> = (0..n)
         .map(|i| {

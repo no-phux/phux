@@ -19,15 +19,15 @@ use rune::{Key, KeyEvent, Tx};
 use super::{Desk, Pending};
 
 /// The shortest time between two questions from one terminal.
-pub const PROMPT_COOLDOWN: Duration = Duration::from_secs(3);
+pub(super) const PROMPT_COOLDOWN: Duration = Duration::from_secs(3);
 
 /// How long a new question ignores the keys that allow, so a word being
 /// typed or a Return already on its way can't answer a read nobody saw.
-pub const PROMPT_ARMING: Duration = Duration::from_millis(500);
+pub(super) const PROMPT_ARMING: Duration = Duration::from_millis(500);
 
 /// This window's grants and recent questions.
 #[derive(Default)]
-pub struct ClipboardReads {
+pub(super) struct ClipboardReads {
     /// `defaults.clipboard-read`, read from `config.toml` at the first read.
     policy: Option<ClipboardRead>,
     /// Terminals allowed on this transport epoch.

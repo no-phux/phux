@@ -13,8 +13,8 @@ use rune::{TextEdit, Tx, Waker};
 use super::Desk;
 use crate::machines::{self, Add, Glance, Host, Peer};
 
-pub mod checklist;
-pub mod ssh;
+pub(crate) mod checklist;
+pub(crate) mod ssh;
 
 /// How often an expanded machine's sessions are listed again, in seconds.
 const GLANCE_EVERY: f64 = 30.0;

@@ -5,7 +5,7 @@
 /// Show `count` on the Dock icon; zero clears it. Headless runs have no tile.
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
-pub fn badge(count: usize) {
+pub(crate) fn badge(count: usize) {
     use objc2::rc::Retained;
     use objc2::runtime::AnyObject;
     use objc2::{class, msg_send};

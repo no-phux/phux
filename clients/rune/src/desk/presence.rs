@@ -11,13 +11,13 @@ use crate::activity::Mark;
 use crate::inbox::{Item, approval_title};
 
 /// Opens the inbox.
-pub const INBOX: &str = "phux://inbox";
+pub(crate) const INBOX: &str = "phux://inbox";
 /// Rows a card has room for.
 const ROWS: usize = 3;
 
 /// What a [`Presence`] is derived from; while it holds still so does that.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Inputs {
+pub(crate) struct Inputs {
     marks: u64,
     listed: u64,
 }
@@ -46,7 +46,7 @@ pub struct Row {
 
 /// Where a computer posts this phone's agent counts while its app is closed,
 /// written to each connection as `phux.live/v1/<device>`.
-pub struct Live {
+pub(crate) struct Live {
     pub device: String,
     pub gateway: String,
     pub grant: String,
@@ -56,7 +56,7 @@ pub struct Live {
 }
 
 impl Live {
-    pub fn new(device: String, gateway: String, grant: String) -> Self {
+    pub(crate) const fn new(device: String, gateway: String, grant: String) -> Self {
         Self {
             device,
             gateway,

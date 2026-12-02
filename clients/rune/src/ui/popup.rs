@@ -13,7 +13,7 @@ use crate::desk::Desk;
 
 /// A command's popup: its terminal in a box over the window, with the
 /// question bar inside it when the command asks.
-pub fn view(desk: &Desk, t: &Tokens) -> Option<El> {
+pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
     let p = t;
     let s = &t.space;
     let r = &t.roles;

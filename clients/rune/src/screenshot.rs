@@ -13,7 +13,7 @@ pub(crate) use picker::Picker;
 
 /// How a capture ended.
 #[derive(Clone, PartialEq, Eq)]
-pub enum Shot {
+pub(crate) enum Shot {
     /// The picked region as PNG bytes.
     Taken(Vec<u8>),
     /// The user pressed Escape or clicked away.
@@ -35,7 +35,7 @@ impl std::fmt::Debug for Shot {
 /// started without Screen Recording sees only the wallpaper, so ask for it.
 #[cfg(all(target_os = "macos", not(test)))]
 #[allow(unsafe_code)]
-pub fn refusal() -> Option<&'static str> {
+pub(crate) fn refusal() -> Option<&'static str> {
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
         fn CGPreflightScreenCaptureAccess() -> bool;
@@ -67,7 +67,7 @@ pub fn refusal() -> Option<&'static str> {
 }
 
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
-pub fn refusal() -> Option<&'static str> {
+pub(crate) const fn refusal() -> Option<&'static str> {
     // Tests may drive a shortcut, but never own OS screen permission.
     Some("Screen capture is disabled in headless tests.")
 }
@@ -76,7 +76,7 @@ pub fn refusal() -> Option<&'static str> {
 const NO_TOOL: &str = "No screenshot tool found: install slurp and grim (Wayland) or maim (X11).";
 
 /// Pick a region and return it. Blocks until the picker closes.
-pub fn take(picker: &Picker) -> Shot {
+pub(crate) fn take(picker: &Picker) -> Shot {
     let dir = match scratch() {
         Ok(dir) => dir,
         Err(error) => return Shot::Failed(format!("couldn't make a folder for it: {error}")),
@@ -172,7 +172,7 @@ fn read(file: &Path) -> Shot {
         Ok(png) if png.is_empty() => Shot::Cancelled,
         Ok(png) => match validate_png(&png) {
             Ok(()) => Shot::Taken(png),
-            Err(_) => Shot::Failed("the picker did not write a complete, supported PNG".into()),
+            Err(()) => Shot::Failed("the picker did not write a complete, supported PNG".into()),
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Shot::Cancelled,
         Err(error) => Shot::Failed(format!("couldn't read the screenshot: {error}")),

@@ -236,7 +236,7 @@ fn crowded_split_targets_wrap_before_squeezing_and_keep_trailing_context() {
             crate::test_support::drive::settle(&mut rt);
             // A small window with large text puts the row below the fold.
             rt.update(|_, tx| {
-                tx.scroll_into_view(crate::ui::element_keys::sidebar_row(&ResourceId::local(1)))
+                tx.scroll_into_view(crate::ui::element_keys::sidebar_row(&ResourceId::local(1)));
             });
             crate::test_support::drive::settle(&mut rt);
             let row = crate::ui::element(

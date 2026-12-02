@@ -15,7 +15,7 @@ use crate::activity::{Activities, Ask, Mark};
 use crate::palette::pane_label;
 
 /// A terminal that needs you.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Waiting {
     pub terminal: ResourceId,
     pub session: String,
@@ -39,7 +39,7 @@ pub enum Item {
 /// What the pane is asking: as announced, else its title sentinel. The
 /// server keeps only a flag, so an ask raised through a hook before this
 /// window connected has no text to recover.
-pub fn question(pane: &PaneDescriptor, activities: &Activities) -> Option<Ask> {
+pub(crate) fn question(pane: &PaneDescriptor, activities: &Activities) -> Option<Ask> {
     activities.ask(&pane.terminal_id).cloned().or_else(|| {
         let marker = parse_ask_title(pane.title.as_deref()?)?;
         Some(Ask {
@@ -89,7 +89,7 @@ const fn rank(mark: Mark) -> u8 {
 
 /// The list, oldest first within a rank, so what waited longest leads and
 /// rows don't swap under the pointer. `here` names the connected machine.
-pub fn items(
+pub(crate) fn items(
     topology: Option<&Topology>,
     activities: &Activities,
     approvals: &[Approval],
@@ -135,7 +135,7 @@ pub fn items(
 /// Where ⌘J goes: the panes that need you by urgency, then newest first,
 /// taking the one after `shown` so repeats walk them all. The inbox keeps its
 /// rows still instead; a jump has no pointer to slide under.
-pub fn next_jump<'a>(
+pub(crate) fn next_jump<'a>(
     panes: &'a [PaneDescriptor],
     activities: &Activities,
     shown: Option<&ResourceId>,
@@ -157,7 +157,7 @@ pub fn next_jump<'a>(
 }
 
 /// A held command's catalog name in words: `KILL_RESOURCE` is "Kill resource".
-pub fn method_words(method: &str) -> String {
+pub(crate) fn method_words(method: &str) -> String {
     let lower = method.replace('_', " ").to_lowercase();
     let mut chars = lower.chars();
     chars.next().map_or_else(String::new, |first| {
@@ -166,7 +166,7 @@ pub fn method_words(method: &str) -> String {
 }
 
 /// What a held action asks to do: its verb and signal.
-pub fn approval_title(approval: &Approval) -> String {
+pub(crate) fn approval_title(approval: &Approval) -> String {
     if approval.credential.is_some() {
         return "1Password credential request".to_owned();
     }
@@ -178,7 +178,7 @@ pub fn approval_title(approval: &Approval) -> String {
 }
 
 /// Who wants it: the name the connection announced, else its client id.
-pub fn approval_requester(approval: &Approval) -> String {
+pub(crate) fn approval_requester(approval: &Approval) -> String {
     approval
         .requester
         .client_name
@@ -187,7 +187,7 @@ pub fn approval_requester(approval: &Approval) -> String {
 }
 
 /// Nonsecret security context, kept separate from the exact references.
-pub fn credential_details(approval: &Approval) -> Vec<String> {
+pub(crate) fn credential_details(approval: &Approval) -> Vec<String> {
     let Some(credential) = &approval.credential else {
         return Vec::new();
     };
@@ -207,7 +207,7 @@ pub fn credential_details(approval: &Approval) -> Vec<String> {
 }
 
 /// A wait in words: "12s", "4m", "2h".
-pub fn age(seconds: u64) -> String {
+pub(crate) fn age(seconds: u64) -> String {
     match seconds {
         0..=59 => format!("{seconds}s"),
         60..=3599 => format!("{}m", seconds / 60),
@@ -216,12 +216,12 @@ pub fn age(seconds: u64) -> String {
 }
 
 /// How long something has waited.
-pub fn waited(since: Instant) -> String {
+pub(crate) fn waited(since: Instant) -> String {
     age(since.elapsed().as_secs())
 }
 
 /// How long a held action has left.
-pub fn expiry(approval: &Approval) -> String {
+pub(crate) fn expiry(approval: &Approval) -> String {
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |t| t.as_millis() as u64);

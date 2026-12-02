@@ -1,5 +1,5 @@
 //! Currently supported Cursor asks, through the integrated Inbox and real input.
-//! Controlled normalized publications, not a live provider or UIKit keyboard run.
+//! Controlled normalized publications, not a live provider or `UIKit` keyboard run.
 use super::*;
 
 const CALLBACK: &str = "acp-question:1";

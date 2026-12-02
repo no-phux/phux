@@ -43,7 +43,7 @@ pub(super) fn footer(desk: &Desk, name: &str, ink: Color, large_text: bool, p: &
         primary: true,
     };
     capsule(desk, dock, ink, large_text, p, |d, _| {
-        d.phone_create_session()
+        d.phone_create_session();
     })
 }
 

@@ -34,7 +34,7 @@ pub(super) fn pop(t: &Tokens) -> Transition {
 
 /// The held-⌘ link's underline, in grid points: a hairline of the accent's
 /// text ink.
-pub fn link_underline(desk: &Desk, id: &ResourceId, m: &Metrics, p: &Tokens) -> Vec<El> {
+pub(super) fn link_underline(desk: &Desk, id: &ResourceId, m: &Metrics, p: &Tokens) -> Vec<El> {
     let t = p;
     let Some((_, link)) = desk.pointer.hover.as_ref().filter(|(t, _)| t == id) else {
         return Vec::new();
@@ -120,7 +120,7 @@ fn notice_text(notice: &Notice, t: &Tokens) -> El {
 /// above the composer. Timers pause while held. The inbox's footer says
 /// the front one instead while the drawer is open. Opaque: the house look
 /// keeps glass off toasts (`material.glass.where`).
-pub fn toast(desk: &Desk, p: &Tokens) -> Option<El> {
+pub(super) fn toast(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     if desk.inbox.open {
         return None;
@@ -392,7 +392,7 @@ fn live_words(unread: u64) -> String {
 /// Where the viewport sits in history, and a pill back to the live tail,
 /// only while scrolled back. The pill is a button: the primary fill while
 /// lines wait, quiet otherwise.
-pub fn history(
+pub(super) fn history(
     desk: &Desk,
     id: &ResourceId,
     frame: &GridFrame,

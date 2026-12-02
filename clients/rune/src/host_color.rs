@@ -44,7 +44,7 @@ fn hex(value: &Value) -> Option<(u32, bool)> {
 
 /// Take in a `phux host ls --json` document. An older phux reports no
 /// colours, and every name falls back to the hash.
-pub fn learn(doc: &Value) {
+pub(crate) fn learn(doc: &Value) {
     *KNOWN.write().unwrap_or_else(PoisonError::into_inner) = read(doc);
 }
 
@@ -78,7 +78,7 @@ fn read(doc: &Value) -> Known {
 }
 
 /// Show a pick before the CLI has written it: `id` is a palette id or `auto`.
-pub fn pick(name: &str, id: &str) {
+pub(crate) fn pick(name: &str, id: &str) {
     let mut known = KNOWN.write().unwrap_or_else(PoisonError::into_inner);
     let key = if name == LOCAL {
         local_key(&known)
@@ -93,7 +93,7 @@ pub fn pick(name: &str, id: &str) {
 }
 
 /// `name`'s base colour and whether it was picked; [`LOCAL`] is this machine.
-pub fn entry(name: &str) -> (u32, bool) {
+pub(crate) fn entry(name: &str) -> (u32, bool) {
     let known = KNOWN.read().unwrap_or_else(PoisonError::into_inner);
     let key = if name == LOCAL {
         local_key(&known)
@@ -109,7 +109,7 @@ pub fn entry(name: &str) -> (u32, bool) {
 
 /// The theme `name`'s entry names, when Rune has it; [`LOCAL`] is this
 /// machine. `None` keeps the chosen theme.
-pub fn theme(name: &str) -> Option<&'static crate::theme::Theme> {
+pub(crate) fn theme(name: &str) -> Option<&'static crate::theme::Theme> {
     themed(&KNOWN.read().unwrap_or_else(PoisonError::into_inner), name)
 }
 
@@ -123,7 +123,7 @@ fn themed(known: &Known, name: &str) -> Option<&'static crate::theme::Theme> {
 }
 
 /// `name`'s colour as 0–255 channels, for the scenes' own painters.
-pub fn channels(name: &str) -> [f32; 3] {
+pub(crate) fn channels(name: &str) -> [f32; 3] {
     let rgb = entry(name).0;
     [16, 8, 0].map(|shift| ((rgb >> shift) & 0xff) as f32)
 }
@@ -131,12 +131,12 @@ pub fn channels(name: &str) -> [f32; 3] {
 /// `name`'s colour moved toward white or black just far enough to read at
 /// 3:1 on `ground`, at most 50% (olive on Windows 98 silver needs ~45%);
 /// the hue stays (identity: `host_bar`, `host_ease_max`).
-pub fn on(name: &str, ground: Color) -> Color {
+pub(crate) fn on(name: &str, ground: Color) -> Color {
     eased(entry(name).0, ground)
 }
 
 /// The palette colour `rgb`, eased the same way.
-pub fn eased(rgb: u32, ground: Color) -> Color {
+pub(crate) fn eased(rgb: u32, ground: Color) -> Color {
     use phux_design::tokens::IDENTITY;
     let end = if on_fill(ground) == Color::WHITE {
         phux_design::Rgb8::WHITE
@@ -156,7 +156,7 @@ pub fn eased(rgb: u32, ground: Color) -> Color {
 
 /// A short bar in `color` down the selected row's leading edge: the fill
 /// stays the theme's, so its text reads as before.
-pub fn stripe(color: Color, t: &crate::ui::Tokens) -> El {
+pub(crate) fn stripe(color: Color, t: &crate::ui::Tokens) -> El {
     // Inside the row's lit edge, clear of its corners: on the edge itself
     // it read as a stray mark on the border.
     let inset = Some(t.space.s2);
@@ -169,12 +169,12 @@ pub fn stripe(color: Color, t: &crate::ui::Tokens) -> El {
 }
 
 /// A round mark in `name`'s colour.
-pub fn dot(name: &str, size: f32, ground: Color) -> El {
+pub(crate) fn dot(name: &str, size: f32, ground: Color) -> El {
     mark(entry(name).0, size, ground)
 }
 
 /// A round mark in the palette colour `rgb`, eased for `ground`.
-pub fn mark(rgb: u32, size: f32, ground: Color) -> El {
+pub(crate) fn mark(rgb: u32, size: f32, ground: Color) -> El {
     el().size(size, size)
         .radius(size / 2.0)
         .fill(eased(rgb, ground))
@@ -184,7 +184,7 @@ pub fn mark(rgb: u32, size: f32, ground: Color) -> El {
 /// The machine `text` names first, as a whole word, of `names`.
 // ponytail: a word match over a notice's text; carry the host on the notice
 // if a name ever collides with ordinary words.
-pub fn named<'a>(text: &str, names: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+pub(crate) fn named<'a>(text: &str, names: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
     let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric() && c != '-');
     names
         .into_iter()
@@ -202,7 +202,7 @@ pub fn named<'a>(text: &str, names: impl IntoIterator<Item = &'a str>) -> Option
 }
 
 /// A palette colour by index, eased for `ground`: the picker's swatches.
-pub fn swatch(index: usize, ground: Color) -> Color {
+pub(crate) fn swatch(index: usize, ground: Color) -> Color {
     eased(PALETTE[index].1, ground)
 }
 

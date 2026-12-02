@@ -14,10 +14,7 @@ const SIZES: [((u32, u32), u32, bool, bool); 6] = [
 
 fn arrange(rt: &mut Runtime<Desk>, native: bool, phone: bool, large: bool, state: &str) {
     rt.update(|d, tx| {
-        if !phone {
-            d.phone = None;
-            d.settings.interface_size = if large { 140 } else { 100 };
-        } else {
+        if phone {
             d.phone.as_mut().unwrap().keyboard = false;
             if native {
                 d.native = Some(crate::mobile::Platform::test());
@@ -26,6 +23,9 @@ fn arrange(rt: &mut Runtime<Desk>, native: bool, phone: bool, large: bool, state
                 false,
                 text_size(large),
             );
+        } else {
+            d.phone = None;
+            d.settings.interface_size = if large { 140 } else { 100 };
         }
         d.machines.current = Some("studio — build and review".into());
         d.connection.status = Status::Connecting;

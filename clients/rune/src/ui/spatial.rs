@@ -20,7 +20,7 @@ use crate::desk::phone::{
 };
 use crate::ui::Cover;
 
-pub fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
+pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
     let Some(shown) = desk.connection.shown.as_ref() else {
         return area;
     };
@@ -436,7 +436,7 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
         // Keep identity visible even when a long name needs an ellipsis.
         let words = format!("{id} · {name}{status}");
         let pick = picker_button(&format!("phone-pick-{id}"), &label, &words, p, move |d| {
-            d.phone_pick(&target)
+            d.phone_pick(&target);
         })
         .w_full();
         list = list.child(if current {

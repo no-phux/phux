@@ -42,7 +42,7 @@ pub(super) struct SplitWrite {
 const PATIENCE: Duration = Duration::from_secs(3);
 
 impl Desk {
-    pub(super) fn splits_waiting(&self) -> bool {
+    pub(super) const fn splits_waiting(&self) -> bool {
         !self.connection.unplaced_splits.is_empty() || self.connection.split_write.is_some()
     }
 
@@ -279,7 +279,7 @@ impl Desk {
             // stays wherever the person has moved it since.
             false if preview.is_some() => {}
             false if item.follow && item.choice == self.connection.view_choice => {
-                self.want_automatic(item.terminal)
+                self.want_automatic(item.terminal);
             }
             false => {}
             true if late => self.give_up_split(item),

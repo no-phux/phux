@@ -23,7 +23,7 @@ const AUTOSCROLL_MAX_ROWS: f32 = 8.0;
 
 /// A selection drag in progress, at its last point.
 #[derive(Debug, Clone)]
-pub struct Held {
+pub(crate) struct Held {
     terminal: ResourceId,
     x: f32,
     y: f32,

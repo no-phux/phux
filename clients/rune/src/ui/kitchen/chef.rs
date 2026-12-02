@@ -8,7 +8,7 @@ use std::f32::consts::{PI, TAU};
 
 use super::room::{BLACK, WHITE, hex, rr};
 use crate::kitchen::{Chef, Goal, HAT, Kitchen, Line, Part, PartKind};
-pub use crate::playground::{AMBER, MINT};
+pub(super) use crate::playground::{AMBER, MINT};
 use crate::playground::{Mood, Pt, Rgb, mix};
 use crate::ui::playground::pen::Pen;
 
@@ -48,15 +48,15 @@ impl F {
     fn all(self, pts: &[Pt]) -> Vec<Pt> {
         pts.iter().map(|q| self.p(q[0], q[1])).collect()
     }
-    fn up(self, dy: f32) -> F {
-        F {
+    fn up(self, dy: f32) -> Self {
+        Self {
             o: [self.o[0], self.o[1] + dy * self.k],
             k: self.k,
         }
     }
 }
 
-pub fn chef(pen: &mut Pen, kt: &Kitchen, c: &Chef) {
+pub(super) fn chef(pen: &mut Pen, kt: &Kitchen, c: &Chef) {
     let (t, ph) = (kt.stage.t, c.ph);
     let k = c.who.species;
     let idle = c.who.mood == Mood::Idle;
@@ -289,7 +289,7 @@ pub fn chef(pen: &mut Pen, kt: &Kitchen, c: &Chef) {
 }
 
 /// What's on a working station, prototype `prop`.
-pub fn prop(pen: &mut Pen, kt: &Kitchen, l: &Line, c: &Chef, s: usize) {
+pub(super) fn prop(pen: &mut Pen, kt: &Kitchen, l: &Line, c: &Chef, s: usize) {
     let st = &l.work[s];
     let (t, cs, ph) = (kt.stage.t, kt.cs, c.ph);
     let (x, y, r) = (st.x, st.iy, 10.0 * cs);
@@ -398,7 +398,7 @@ pub fn prop(pen: &mut Pen, kt: &Kitchen, l: &Line, c: &Chef, s: usize) {
 /// A line's pass: the heat lamps' glow, the ticket rail, plates for the
 /// finished and a ringing bell and flapping amber ticket for each chef
 /// there that needs you, prototype `passProps`.
-pub fn pass(pen: &mut Pen, kt: &Kitchen, l: &Line, li: usize) {
+pub(super) fn pass(pen: &mut Pen, kt: &Kitchen, l: &Line, li: usize) {
     let (t, cs) = (kt.stage.t, kt.cs);
     let (ty, ly) = (l.py0 + 3.0, l.py0 + l.pd * 0.42);
     let (x0, w) = (l.x0 + l.brk + 4.0, l.x1 - l.x0 - l.brk - 8.0);
@@ -498,7 +498,7 @@ pub fn pass(pen: &mut Pen, kt: &Kitchen, l: &Line, li: usize) {
 }
 
 /// Steam, bits, sparks, flames and a finish's mint burst.
-pub fn parts(pen: &mut Pen, parts: &[Part]) {
+pub(super) fn parts(pen: &mut Pen, parts: &[Part]) {
     for p in parts {
         let k = 1.0 - p.life / p.max;
         match p.kind {
@@ -523,7 +523,7 @@ pub fn parts(pen: &mut Pen, parts: &[Part]) {
 }
 
 /// A soft ellipse of light on the floor: `a` at the centre, none at the rim.
-pub fn pool(pen: &mut Pen, c: Pt, rx: f32, ry: f32, col: Rgb, a: f32) {
+pub(super) fn pool(pen: &mut Pen, c: Pt, rx: f32, ry: f32, col: Rgb, a: f32) {
     const N: usize = 6;
     for k in 0..N {
         let f = 1.0 - k as f32 / N as f32;

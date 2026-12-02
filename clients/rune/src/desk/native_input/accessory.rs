@@ -153,11 +153,10 @@ fn question(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
     if let Some((field, _)) = Field::question(d, key) {
         if let Field::Question { owner, .. } = &field
             && d.modal().is_none()
-            && !d
-                .connection
+            && d.connection
                 .shown
                 .as_ref()
-                .is_some_and(|shown| &shown.resource == owner.terminal())
+                .is_none_or(|shown| &shown.resource != owner.terminal())
         {
             return true;
         }

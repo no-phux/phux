@@ -8,11 +8,11 @@ use super::surfaces::Playground;
 use crate::hive;
 use crate::playground::LayoutCache;
 
-pub type Hive = SceneHost<hive::Hive>;
+pub(crate) type Hive = SceneHost<hive::Hive>;
 
 /// The meadow, hive box and comb by day and by night, painted once per
 /// layout.
-pub type Backdrop = LayoutCache<(rune::Shape, rune::Shape)>;
+pub(crate) type Backdrop = LayoutCache<(rune::Shape, rune::Shape)>;
 
 /// Machines as frames in a fixed order (a frame never moves when an agent
 /// starts waiting); every agent the galaxy knows of as a bee.

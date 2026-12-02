@@ -17,7 +17,7 @@ use crate::palette::pane_label;
 
 mod strip;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tab {
     pub id: [u8; 16],
     pub name: String,
@@ -85,7 +85,7 @@ pub(super) fn focus_group(doc: &mut ArrangementDoc, shown: Option<&ResourceId>) 
 }
 
 /// The groups with a live terminal, in display order.
-pub fn list(doc: &ArrangementDoc, listed: &[ResourceId]) -> Vec<Tab> {
+pub(super) fn list(doc: &ArrangementDoc, listed: &[ResourceId]) -> Vec<Tab> {
     doc.groups
         .iter()
         .enumerate()

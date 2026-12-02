@@ -16,7 +16,7 @@ use super::{DAY, FANS, NIGHT, Pal, Pitch, Rgb, Rng, lerp, mix};
 
 /// Pixels per point, as the prototype's `min(2, devicePixelRatio)`.
 // ponytail: always 2×; read the window's scale if a 1× screen pays for it.
-pub const DPR: f32 = 2.0;
+pub(crate) const DPR: f32 = 2.0;
 
 struct Cv {
     pm: Pixmap,
@@ -33,7 +33,7 @@ fn paint(c: Rgb, a: f32) -> Paint<'static> {
     p
 }
 
-fn hex(v: u32) -> Rgb {
+const fn hex(v: u32) -> Rgb {
     [(v >> 16) as f32, ((v >> 8) & 255) as f32, (v & 255) as f32]
 }
 
@@ -136,7 +136,7 @@ impl Cv {
 
 /// A radial shadow fading linearly from the centre to the edge, `GLOW` a
 /// side: a cloud's shadow, drawn as one image instead of stacked discs.
-pub fn glow_tile() -> Vec<u8> {
+pub(crate) fn glow_tile() -> Vec<u8> {
     let half = GLOW as f32 / 2.0;
     (0..GLOW * GLOW)
         .flat_map(|i| {
@@ -150,11 +150,11 @@ pub fn glow_tile() -> Vec<u8> {
         .collect()
 }
 
-pub const GLOW: u32 = 128;
+pub(crate) const GLOW: u32 = 128;
 
 /// The background for `pitch` by day or by night: `w` by `h` straight-alpha
 /// RGBA at [`DPR`], or `None` before a layout.
-pub fn render(pitch: &Pitch, night: bool) -> Option<(u32, u32, Vec<u8>)> {
+pub(crate) fn render(pitch: &Pitch, night: bool) -> Option<(u32, u32, Vec<u8>)> {
     let (w, h) = (pitch.stage.w, pitch.stage.h);
     let pm = Pixmap::new((w * DPR).ceil() as u32, (h * DPR).ceil() as u32)?;
     let base = Transform::from_scale(DPR, DPR);
@@ -192,7 +192,7 @@ pub fn render(pitch: &Pitch, night: bool) -> Option<(u32, u32, Vec<u8>)> {
 /// Rings of seats round the ground, every twelfth a concourse, under a roof.
 fn stands(c: &mut Cv, pitch: &Pitch, pal: &Pal, night: bool) {
     let (w, h, g) = (pitch.stage.w, pitch.stage.h, pitch.g);
-    let r = &mut Rng::new(77 + night as u32);
+    let r = &mut Rng::new(77 + u32::from(night));
     c.rect(0.0, 0.0, w, h, &paint(pal.stand, 1.0));
     let (mut d, mut row) = (12.0, 0);
     while d < w.max(h) {

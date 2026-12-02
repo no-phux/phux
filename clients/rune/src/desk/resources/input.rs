@@ -15,12 +15,12 @@ use crate::desk::NoticeKind;
 
 /// How far, in points, a press may wander and still be a click; rune's own
 /// click run allows the same.
-pub const DRAG_SLOP: f32 = 4.0;
+pub(super) const DRAG_SLOP: f32 = 4.0;
 
 /// What a key does to a document, or `None` when it is not the pane's: Cmd
 /// and Ctrl chords stay the app's, and keys outside the document's small
 /// named set are dropped rather than guessed at.
-pub fn document_typed(key: &Key, mods: Mods) -> Option<DocumentInput> {
+pub(super) fn document_typed(key: &Key, mods: Mods) -> Option<DocumentInput> {
     if mods.cmd || mods.ctrl || mods.logo {
         return None;
     }

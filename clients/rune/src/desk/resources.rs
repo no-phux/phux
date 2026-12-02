@@ -20,7 +20,7 @@ mod startup;
 mod subscriptions;
 mod surface;
 mod typed;
-pub use startup::Source;
+pub(crate) use startup::Source;
 use subscriptions::Subscription;
 
 #[cfg(test)]
@@ -94,7 +94,7 @@ impl Resources {
     }
 }
 
-pub fn text_key(id: &ResourceId) -> String {
+pub(crate) fn text_key(id: &ResourceId) -> String {
     format!("document-json-{id}")
 }
 

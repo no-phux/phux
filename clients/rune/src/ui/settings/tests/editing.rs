@@ -36,7 +36,7 @@ fn assert_cluster_geometry(node: &Node, value: &str) {
 }
 
 /// Large values live on the field; geometry uses separate containers, not
-/// ordinary TextRuns. macOS/Windows also publish field-addressed selection.
+/// ordinary `TextRuns`. macOS/Windows also publish field-addressed selection.
 fn long_geometry(tree: &TreeUpdate, field: &Node, value: &str) -> NodeId {
     assert_eq!(field.children().len(), 1);
     let geometry_id = field.children()[0];

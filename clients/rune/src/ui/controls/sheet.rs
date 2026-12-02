@@ -64,7 +64,7 @@ impl Sheet {
     /// On a phone, rest on the bottom edge as `which` (the keyboard's
     /// room above it, a swipe down to close). Without it a sheet keeps its
     /// desktop form on every window.
-    pub(crate) fn bottom(mut self, which: Bottom) -> Self {
+    pub(crate) const fn bottom(mut self, which: Bottom) -> Self {
         self.bottom = Some(which);
         self
     }
@@ -89,27 +89,27 @@ impl Sheet {
     }
 
     /// Glass over the window where the look puts it, as the palette's.
-    pub(crate) fn glass(mut self) -> Self {
+    pub(crate) const fn glass(mut self) -> Self {
         self.glass = true;
         self
     }
 
     /// Fill the panel with `fill` rather than the overlay layer.
-    pub(crate) fn fill(mut self, fill: Color) -> Self {
+    pub(crate) const fn fill(mut self, fill: Color) -> Self {
         self.fill = Some(fill);
         self
     }
 
     /// Take `height` (or what the window has) whatever the body holds,
     /// and leave the body to lay out and scroll its own parts.
-    pub(crate) fn fixed(mut self, height: f32) -> Self {
+    pub(crate) const fn fixed(mut self, height: f32) -> Self {
         self.fixed_h = Some(height);
         self
     }
 
     /// Let the body run to the panel's edges, for one that divides itself
     /// into panes: Changes' files beside its diff.
-    pub(crate) fn flush(mut self) -> Self {
+    pub(crate) const fn flush(mut self) -> Self {
         self.flush = true;
         self
     }

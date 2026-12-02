@@ -277,7 +277,7 @@ impl Rows<'_> {
     }
 
     /// A glyph's size: the icon tokens already grow with the text.
-    fn mark_size(&self) -> f32 {
+    const fn mark_size(&self) -> f32 {
         self.t.icon.size.md
     }
 

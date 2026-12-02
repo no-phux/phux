@@ -28,7 +28,7 @@ fn xs(a: f32, b: f32, step: f32) -> impl Iterator<Item = f32> {
         .take_while(move |x| *x <= b)
 }
 
-pub fn water(pen: &mut Pen, r: &Reef, pal: &Pal) {
+pub(super) fn water(pen: &mut Pen, r: &Reef, pal: &Pal) {
     let (h, sy) = (r.stage.h, r.surface_y);
     let (y0, y1) = (sy - 10.0, h + 50.0);
     pen.vgrad(-20.0, y0, r.stage.w + 40.0, y1, 48, |k| {
@@ -38,7 +38,7 @@ pub fn water(pen: &mut Pen, r: &Reef, pal: &Pal) {
 }
 
 /// The far ridges, the background school between them, and the jellies.
-pub fn far(pen: &mut Pen, r: &Reef, pal: &Pal) {
+pub(super) fn far(pen: &mut Pen, r: &Reef, pal: &Pal) {
     let (w, h) = (r.stage.w, r.stage.h);
     let ridge = |pts: &[Pt]| {
         let mut poly = vec![[-80.0, h + 40.0]];
@@ -70,7 +70,7 @@ fn jelly(pen: &mut Pen, r: &Reef, j: &Jelly) {
     let (t, nt) = (r.stage.t, r.stage.nt);
     let s = j.s * r.s;
     let y = j.by + (t * 0.18 + j.ph).sin() * 50.0 * r.s;
-    let c = ((t * 1.7 + j.ph).sin() + 1.0) / 2.0;
+    let c = f32::midpoint((t * 1.7 + j.ph).sin(), 1.0);
     let (bw, bh) = (20.0 * s * (1.0 + c * 0.12), 15.0 * s * (1.0 - c * 0.15));
     let o = [j.x, y];
     if nt > 0.02 {
@@ -115,7 +115,7 @@ fn jelly(pen: &mut Pen, r: &Reef, j: &Jelly) {
     }
 }
 
-pub fn rays(pen: &mut Pen, r: &Reef) {
+pub(super) fn rays(pen: &mut Pen, r: &Reef) {
     if r.stage.nt > 0.97 {
         return;
     }
@@ -143,7 +143,7 @@ pub fn rays(pen: &mut Pen, r: &Reef) {
     }
 }
 
-pub fn sky(pen: &mut Pen, r: &Reef, pal: &Pal) {
+pub(super) fn sky(pen: &mut Pen, r: &Reef, pal: &Pal) {
     let (w, h, s, t, nt, sy) = (
         r.stage.w,
         r.stage.h,
@@ -208,7 +208,7 @@ pub fn sky(pen: &mut Pen, r: &Reef, pal: &Pal) {
     }
 }
 
-pub fn kelp(pen: &mut Pen, r: &Reef, pal: &Pal, k: &Kelp, alpha: f32) {
+pub(super) fn kelp(pen: &mut Pen, r: &Reef, pal: &Pal, k: &Kelp, alpha: f32) {
     const N: usize = 16;
     let (t, s) = (r.stage.t, r.s);
     let base = r.sand_y(k.x) + 6.0 * s;
@@ -248,7 +248,7 @@ pub fn kelp(pen: &mut Pen, r: &Reef, pal: &Pal, k: &Kelp, alpha: f32) {
 }
 
 /// The sand at night `nt`, its ripples and pebbles.
-pub fn sand(pen: &mut Pen, r: &Reef, pal: &Pal, nt: f32) {
+pub(super) fn sand(pen: &mut Pen, r: &Reef, pal: &Pal, nt: f32) {
     let (w, h, s, fy) = (r.stage.w, r.stage.h, r.s, r.floor_y);
     let top = fy - 12.0 * s;
     let mut poly: Vec<Pt> = xs(-20.0, w + 20.0, 8.0).map(|x| [x, r.sand_y(x)]).collect();
@@ -276,7 +276,7 @@ pub fn sand(pen: &mut Pen, r: &Reef, pal: &Pal, nt: f32) {
 
 /// A host's buoy and rope; the lamp blinks amber while an agent there
 /// needs you. Returns its label.
-pub fn buoy(pen: &mut Pen, r: &Reef, z: &Zone, zi: usize) -> Label {
+pub(super) fn buoy(pen: &mut Pen, r: &Reef, z: &Zone, zi: usize) -> Label {
     let (s, t, nt) = (r.s, r.stage.t, r.stage.nt);
     let (bx, by) = (z.cx, r.wave_y(z.cx));
     let tilt = (r.wave_y(bx + 8.0) - r.wave_y(bx - 8.0)).atan2(16.0);
@@ -287,7 +287,7 @@ pub fn buoy(pen: &mut Pen, r: &Reef, z: &Zone, zi: usize) -> Label {
             from,
             [
                 bx + (t * 0.6 + zi as f32).sin() * 14.0 * s,
-                (by + z.home_y) / 2.0,
+                f32::midpoint(by, z.home_y),
             ],
             [bx + 4.0 * s, z.home_y],
             12,
@@ -388,7 +388,7 @@ fn dome(pen: &mut Pen, at: Pt, rx: f32, ry: f32, light: Pt, outer: Rgb, inner: R
     }
 }
 
-pub fn reef_back(pen: &mut Pen, r: &Reef, pal: &Pal, z: &Zone) {
+pub(super) fn reef_back(pen: &mut Pen, r: &Reef, pal: &Pal, z: &Zone) {
     let (s, t, nt) = (r.s, r.stage.t, r.stage.nt);
     for k in &z.rocks {
         let by = r.sand_y(k.x) + k.ry * 0.35;
@@ -472,7 +472,7 @@ pub fn reef_back(pen: &mut Pen, r: &Reef, pal: &Pal, z: &Zone) {
     }
 }
 
-pub fn reef_front(pen: &mut Pen, r: &Reef, pal: &Pal, z: &Zone) {
+pub(super) fn reef_front(pen: &mut Pen, r: &Reef, pal: &Pal, z: &Zone) {
     let (s, t, nt) = (r.s, r.stage.t, r.stage.nt);
     for b in &z.brains {
         let by = r.sand_y(b.x) + 4.0 * s;

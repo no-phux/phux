@@ -21,7 +21,7 @@ impl Desk {
         self.refresh_changes();
     }
 
-    pub fn close_changes(&mut self) {
+    pub const fn close_changes(&mut self) {
         self.connection.changes.close();
     }
 
@@ -88,7 +88,7 @@ impl Desk {
     }
 }
 
-fn selection_chord(event: &KeyEvent) -> Option<Shortcut> {
+const fn selection_chord(event: &KeyEvent) -> Option<Shortcut> {
     let m = event.mods;
     if !m.cmd || m.shift || m.alt || (m.ctrl && m.logo) {
         return None;

@@ -21,11 +21,11 @@ mod confirm;
 mod phone;
 pub(in crate::ui) use phone::empty as phone_empty;
 mod titlebar;
-pub use confirm::confirm_bar;
+pub(super) use confirm::confirm_bar;
 #[cfg(test)]
 use confirm::question;
 pub(in crate::ui) use confirm::question_bar;
-pub use titlebar::{hover_toolbar, tab_row, top};
+pub(super) use titlebar::{hover_toolbar, tab_row, top};
 #[cfg(test)]
 mod chrome_gallery;
 
@@ -291,7 +291,7 @@ fn title_line(title: String, failed: bool, t: &Tokens) -> El {
 }
 
 /// What stands in for the terminal, and what can be done about it.
-pub fn placeholder(desk: &Desk, p: &Tokens) -> El {
+pub(super) fn placeholder(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     let standing = desk.standing();
     let native = desk.native.is_some();
@@ -370,7 +370,7 @@ pub fn placeholder(desk: &Desk, p: &Tokens) -> El {
 
 /// A phone's pane whose first frame has not arrived: the stage's calm
 /// opening state, never drawn over terminal text.
-pub fn opening(stalled: bool, phone: bool, p: &Tokens) -> El {
+pub(super) fn opening(stalled: bool, phone: bool, p: &Tokens) -> El {
     if !phone && !stalled {
         return text("Opening…")
             .font(p.ty.caption)
@@ -402,7 +402,7 @@ pub fn opening(stalled: bool, phone: bool, p: &Tokens) -> El {
 
 /// Over panes that have stopped updating: what happened, and a way to act.
 /// It floats, so it never resizes a terminal. On the raised tier, opaque.
-pub fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
+pub(super) fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     let s = &t.space;
     let banner = desk.banner()?;

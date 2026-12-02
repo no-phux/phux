@@ -17,7 +17,7 @@ use rune::{Color, LineCap, Shape};
 use crate::playground::{Pt, Rgb};
 
 /// The prototype's `rgba()`: sRGB 0–255 with straight alpha.
-pub fn rgba(c: Rgb, a: f32) -> Color {
+pub(crate) fn rgba(c: Rgb, a: f32) -> Color {
     let ch = |v: f32| srgb_decode((v / 255.0).clamp(0.0, 1.0));
     Color {
         r: ch(c[0]),
@@ -28,7 +28,7 @@ pub fn rgba(c: Rgb, a: f32) -> Color {
 }
 
 /// Paints world points through the camera, as the prototype's `setT`.
-pub struct Pen {
+pub(crate) struct Pen {
     shape: Shape,
     /// Times every alpha painted: a fry is drawn at 0.8.
     pub fade: f32,
@@ -38,8 +38,8 @@ pub struct Pen {
 }
 
 impl Pen {
-    pub fn new() -> Pen {
-        Pen {
+    pub(crate) fn new() -> Self {
+        Self {
             shape: Shape::new(),
             fade: 1.0,
             z: 1.0,
@@ -48,18 +48,18 @@ impl Pen {
     }
 
     /// Paint through a camera of its own: screen is `world * z + o`.
-    pub fn view(&mut self, z: f32, o: Pt) {
+    pub(crate) const fn view(&mut self, z: f32, o: Pt) {
         self.z = z;
         self.o = o;
     }
 
     /// Paint in screen points.
-    pub fn screen(&mut self) {
+    pub(crate) const fn screen(&mut self) {
         self.z = 1.0;
         self.o = [0.0, 0.0];
     }
 
-    pub fn into_shape(self) -> Shape {
+    pub(crate) fn into_shape(self) -> Shape {
         self.shape
     }
 
@@ -67,7 +67,7 @@ impl Pen {
         [q[0] * self.z + self.o[0], q[1] * self.z + self.o[1]]
     }
 
-    pub fn fill(&mut self, pts: &[Pt], c: Rgb, a: f32) {
+    pub(crate) fn fill(&mut self, pts: &[Pt], c: Rgb, a: f32) {
         let a = a * self.fade;
         if a < 0.004 || pts.len() < 3 {
             return;
@@ -77,7 +77,7 @@ impl Pen {
     }
 
     /// A polyline `w` world points wide.
-    pub fn stroke(&mut self, pts: &[Pt], closed: bool, w: f32, c: Rgb, a: f32) {
+    pub(crate) fn stroke(&mut self, pts: &[Pt], closed: bool, w: f32, c: Rgb, a: f32) {
         let a = a * self.fade;
         if a < 0.004 || pts.len() < 2 {
             return;
@@ -88,41 +88,41 @@ impl Pen {
             std::mem::take(&mut self.shape).stroke_with(pts, closed, w, LineCap::Round, rgba(c, a));
     }
 
-    pub fn line(&mut self, a: Pt, b: Pt, w: f32, c: Rgb, al: f32) {
+    pub(crate) fn line(&mut self, a: Pt, b: Pt, w: f32, c: Rgb, al: f32) {
         self.stroke(&[a, b], false, w, c, al);
     }
 
-    pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: Rgb, a: f32) {
+    pub(crate) fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, c: Rgb, a: f32) {
         self.fill(&[[x, y], [x + w, y], [x + w, y + h], [x, y + h]], c, a);
     }
 
     /// Points round an ellipse at `c`, turned `rot`, from angle `from` to `to`.
-    pub fn ellipse(&self, c: Pt, rx: f32, ry: f32, rot: f32, from: f32, to: f32) -> Vec<Pt> {
+    pub(crate) fn ellipse(&self, c: Pt, rx: f32, ry: f32, rot: f32, from: f32, to: f32) -> Vec<Pt> {
         let span = ((to - from).abs() / TAU).min(1.0);
         // Round at any size: a small circle still takes 16 sides.
         let n = ((rx.max(ry) * self.z * 0.7).max(16.0) * span) as usize;
         ellipse_n(c, rx, ry, rot, from, to, n.clamp(4, 64))
     }
 
-    pub fn disc(&mut self, c: Pt, r: f32, col: Rgb, a: f32) {
+    pub(crate) fn disc(&mut self, c: Pt, r: f32, col: Rgb, a: f32) {
         let mut pts = self.ellipse(c, r, r, 0.0, 0.0, TAU);
         pts.pop();
         self.fill(&pts, col, a);
     }
 
-    pub fn ring(&mut self, c: Pt, r: f32, w: f32, col: Rgb, a: f32) {
+    pub(crate) fn ring(&mut self, c: Pt, r: f32, w: f32, col: Rgb, a: f32) {
         let mut pts = self.ellipse(c, r, r, 0.0, 0.0, TAU);
         pts.pop();
         self.stroke(&pts, true, w, col, a);
     }
 
     /// The prototype's `glowDot`: `a` at the centre fading out by `r`.
-    pub fn glow(&mut self, c: Pt, r: f32, col: Rgb, a: f32) {
+    pub(crate) fn glow(&mut self, c: Pt, r: f32, col: Rgb, a: f32) {
         self.glow_cut(c, r, col, a, f32::MAX);
     }
 
     /// A glow kept above `y_max`.
-    pub fn glow_cut(&mut self, c: Pt, r: f32, col: Rgb, a: f32, y_max: f32) {
+    pub(crate) fn glow_cut(&mut self, c: Pt, r: f32, col: Rgb, a: f32, y_max: f32) {
         if a < 0.01 || r * self.z < 0.5 {
             return;
         }
@@ -145,7 +145,7 @@ impl Pen {
     /// A vertical gradient over a rectangle: `n` bands, each reaching a
     /// screen point into the next, which paints over it. `at(k)` is the
     /// colour `k` of the way down.
-    pub fn vgrad(
+    pub(crate) fn vgrad(
         &mut self,
         x: f32,
         y0: f32,
@@ -165,7 +165,14 @@ impl Pen {
 
     /// The opaque `poly` with a vertical gradient from `y0` to `y1` in `n`
     /// bands, the first and last running on past them to its edge.
-    pub fn vgrad_poly(&mut self, poly: &[Pt], y0: f32, y1: f32, n: usize, at: impl Fn(f32) -> Rgb) {
+    pub(crate) fn vgrad_poly(
+        &mut self,
+        poly: &[Pt],
+        y0: f32,
+        y1: f32,
+        n: usize,
+        at: impl Fn(f32) -> Rgb,
+    ) {
         let ov = 1.0 / self.z;
         let y = |k: usize| y0 + (y1 - y0) * k as f32 / n as f32;
         for k in 0..n {
@@ -182,7 +189,7 @@ impl Pen {
 
     /// An opaque fill, a long outline cut into overlapping columns so its
     /// triangles stay narrow.
-    pub fn fill_opaque(&mut self, poly: &[Pt], c: Rgb) {
+    pub(crate) fn fill_opaque(&mut self, poly: &[Pt], c: Rgb) {
         for column in columns(poly, 1.0 / self.z) {
             self.fill(&column, c, 1.0);
         }
@@ -227,7 +234,7 @@ fn ellipse_n(c: Pt, rx: f32, ry: f32, rot: f32, from: f32, to: f32, n: usize) ->
 }
 
 /// The part of `poly` above `y` (smaller y).
-pub fn clip_half(poly: &[Pt], y: f32) -> Vec<Pt> {
+pub(crate) fn clip_half(poly: &[Pt], y: f32) -> Vec<Pt> {
     clip_plane(poly, |p| y - p[1])
 }
 
@@ -249,7 +256,7 @@ fn clip_plane(poly: &[Pt], side: impl Fn(Pt) -> f32) -> Vec<Pt> {
 }
 
 /// `poly` cut to the convex polygon `by`, in either winding.
-pub fn clip_convex(poly: &[Pt], by: &[Pt]) -> Vec<Pt> {
+pub(crate) fn clip_convex(poly: &[Pt], by: &[Pt]) -> Vec<Pt> {
     let area: f32 = (0..by.len())
         .map(|i| {
             let (a, b) = (by[i], by[(i + 1) % by.len()]);
@@ -275,7 +282,7 @@ pub fn clip_convex(poly: &[Pt], by: &[Pt]) -> Vec<Pt> {
 
 /// A shape's own frame in the world: scaled by `sx` on x, turned, moved.
 #[derive(Clone, Copy)]
-pub struct Xf {
+pub(crate) struct Xf {
     pub at: Pt,
     pub cos: f32,
     pub sin: f32,
@@ -283,12 +290,12 @@ pub struct Xf {
 }
 
 impl Xf {
-    pub fn new(at: Pt, rot: f32, sx: f32) -> Xf {
+    pub(crate) fn new(at: Pt, rot: f32, sx: f32) -> Self {
         let (sin, cos) = rot.sin_cos();
-        Xf { at, cos, sin, sx }
+        Self { at, cos, sin, sx }
     }
 
-    pub fn p(&self, q: Pt) -> Pt {
+    pub(crate) fn p(&self, q: Pt) -> Pt {
         let x = q[0] * self.sx;
         [
             self.at[0] + x * self.cos - q[1] * self.sin,
@@ -296,13 +303,13 @@ impl Xf {
         ]
     }
 
-    pub fn all(&self, pts: &[Pt]) -> Vec<Pt> {
+    pub(crate) fn all(&self, pts: &[Pt]) -> Vec<Pt> {
         pts.iter().map(|&q| self.p(q)).collect()
     }
 }
 
 /// A quadratic from `a` through `c` to `b`, `n` steps, without `a`.
-pub fn quad(a: Pt, c: Pt, b: Pt, n: usize) -> impl Iterator<Item = Pt> {
+pub(crate) fn quad(a: Pt, c: Pt, b: Pt, n: usize) -> impl Iterator<Item = Pt> {
     (1..=n).map(move |k| {
         let t = k as f32 / n as f32;
         let u = 1.0 - t;
@@ -314,7 +321,7 @@ pub fn quad(a: Pt, c: Pt, b: Pt, n: usize) -> impl Iterator<Item = Pt> {
 }
 
 /// A cubic from `a` to `b`, `n` steps, without `a`.
-pub fn cubic(a: Pt, c1: Pt, c2: Pt, b: Pt, n: usize) -> impl Iterator<Item = Pt> {
+pub(crate) fn cubic(a: Pt, c1: Pt, c2: Pt, b: Pt, n: usize) -> impl Iterator<Item = Pt> {
     (1..=n).map(move |k| {
         let t = k as f32 / n as f32;
         let u = 1.0 - t;

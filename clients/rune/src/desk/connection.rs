@@ -295,7 +295,7 @@ impl Connection {
         }
     }
 
-    pub(super) fn namespace(&self) -> u64 {
+    pub(super) const fn namespace(&self) -> u64 {
         self.serial
     }
 

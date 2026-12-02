@@ -12,14 +12,14 @@ use crate::pitch::{
 use super::super::playground::pen::Pen;
 
 /// Where a player was drawn, for its label, ring and press target.
-pub struct Spot {
+pub(super) struct Spot {
     pub at: Pt,
     pub r: f32,
     /// The shirt number's centre and size.
     pub number: (Pt, f32, Rgb),
 }
 
-fn hex(v: u32) -> Rgb {
+const fn hex(v: u32) -> Rgb {
     [(v >> 16) as f32, ((v >> 8) & 255) as f32, (v & 255) as f32]
 }
 
@@ -66,7 +66,7 @@ fn shadow(pen: &mut Pen, pitch: &Pitch, x: f32, y: f32, rx: f32, ry: f32) {
 
 /// The prototype's `drawPlayer`: a footballer in its harness's kit, facing
 /// its way, acting out its mood.
-pub fn player(pen: &mut Pen, pitch: &Pitch, p: &Player, x: f32, y: f32) -> Spot {
+pub(super) fn player(pen: &mut Pen, pitch: &Pitch, p: &Player, x: f32, y: f32) -> Spot {
     let (t, mood) = (pitch.stage.t, p.who.mood);
     let u = pitch.k * (1.0 + 0.07 * p.who.tier as f32);
     let sp = p.who.species;
@@ -213,13 +213,13 @@ pub fn player(pen: &mut Pen, pitch: &Pitch, p: &Player, x: f32, y: f32) -> Spot 
         pen.fill(&star, GOLD, 1.0);
     }
     Spot {
-        at: [x, y - jump + (top + hy) / 2.0],
+        at: [x, y - jump + f32::midpoint(top, hy)],
         r: 11.0 * u,
         number,
     }
 }
 
-pub fn ball(pen: &mut Pen, pitch: &Pitch, b: &Ball) {
+pub(super) fn ball(pen: &mut Pen, pitch: &Pitch, b: &Ball) {
     let p = pitch.to_s(b.l, b.s);
     let r = 2.5 * pitch.k;
     shadow(pen, pitch, p[0], p[1], r * (1.0 - b.h / 200.0), r * 0.5);
@@ -229,7 +229,7 @@ pub fn ball(pen: &mut Pen, pitch: &Pitch, b: &Ball) {
 }
 
 /// The day's three drifting cloud shadows: centre and radius.
-pub fn clouds(pitch: &Pitch) -> impl Iterator<Item = (Pt, f32)> + '_ {
+pub(super) fn clouds(pitch: &Pitch) -> impl Iterator<Item = (Pt, f32)> + '_ {
     let (w, h, t) = (pitch.stage.w, pitch.stage.h, pitch.stage.t);
     (0..3).map(move |i| {
         let i = i as f32;
@@ -240,7 +240,7 @@ pub fn clouds(pitch: &Pitch) -> impl Iterator<Item = (Pt, f32)> + '_ {
 }
 
 /// The crowd's wave and the night's camera flashes.
-pub fn ambient(pen: &mut Pen, pitch: &Pitch) {
+pub(super) fn ambient(pen: &mut Pen, pitch: &Pitch) {
     let (w, h, t, n, g) = (
         pitch.stage.w,
         pitch.stage.h,
@@ -256,7 +256,7 @@ pub fn ambient(pen: &mut Pen, pitch: &Pitch) {
     for i in 0..strips {
         let x0 = wx - 80.0 + 160.0 * i as f32 / strips as f32;
         let x1 = x0 + 160.0 / strips as f32;
-        let a = peak * (1.0 - ((x0 + x1) / 2.0 - wx).abs() / 80.0);
+        let a = peak * (1.0 - (f32::midpoint(x0, x1) - wx).abs() / 80.0);
         let dx = x1 - x0;
         pen.rect(x0, 0.0, dx, gy0.max(0.0), [255.0; 3], a);
         pen.rect(x0, gy1, dx, (h - gy1).max(0.0), [255.0; 3], a);
@@ -274,7 +274,7 @@ pub fn ambient(pen: &mut Pen, pitch: &Pitch) {
     }
 }
 
-pub fn pigeons(pen: &mut Pen, pitch: &Pitch) {
+pub(super) fn pigeons(pen: &mut Pen, pitch: &Pitch) {
     let (k, t, alpha) = (pitch.k, pitch.stage.t, 1.0 - pitch.stage.nt);
     for b in &pitch.pigeons {
         if alpha * b.a < 0.02 {
@@ -313,7 +313,7 @@ pub fn pigeons(pen: &mut Pen, pitch: &Pitch) {
 }
 
 /// Confetti, then the moths round the floodlights at night.
-pub fn confetti(pen: &mut Pen, pitch: &Pitch) {
+pub(super) fn confetti(pen: &mut Pen, pitch: &Pitch) {
     for p in &pitch.parts {
         pen.fade = p.life.min(1.0);
         let (s, c) = p.rot.sin_cos();

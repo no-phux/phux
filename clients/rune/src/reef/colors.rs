@@ -48,9 +48,9 @@ const NIGHT: Pal = Pal {
 
 impl Pal {
     /// `nt` of the way from day to night.
-    pub fn at(nt: f32) -> Pal {
+    pub fn at(nt: f32) -> Self {
         let m = |a: Rgb, b: Rgb| mix(a, b, nt);
-        Pal {
+        Self {
             sky0: m(DAY.sky0, NIGHT.sky0),
             sky1: m(DAY.sky1, NIGHT.sky1),
             w0: m(DAY.w0, NIGHT.w0),

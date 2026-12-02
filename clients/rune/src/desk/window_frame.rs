@@ -22,7 +22,7 @@ thread_local! {
 /// Where the main window was when it closed: its content size in points and
 /// its frame's top-left in physical desktop pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Frame {
+pub(crate) struct Frame {
     pub size: (f32, f32),
     pub position: (i32, i32),
 }
@@ -43,7 +43,7 @@ impl Frame {
 }
 
 /// The frame the last close saved.
-pub fn saved() -> Option<Frame> {
+pub(crate) fn saved() -> Option<Frame> {
     Prefs::open(super::PREFS_ID).get(KEY)
 }
 
@@ -59,7 +59,7 @@ impl super::Desk {
 
 /// The main window was created: keep its handle, and move it to the main
 /// display if the one it was restored to is gone.
-pub fn opened(window: &WindowHandle) {
+pub(crate) fn opened(window: &WindowHandle) {
     if window.placement().is_some_and(|at| !on_display(&at)) {
         place(window, NewWindowScreen::Main);
     }
@@ -68,7 +68,7 @@ pub fn opened(window: &WindowHandle) {
 
 /// Open centred near the top of the display `screen` names. `Current` keeps
 /// the restored position.
-pub fn place(window: &WindowHandle, screen: NewWindowScreen) {
+pub(crate) fn place(window: &WindowHandle, screen: NewWindowScreen) {
     let display = match screen {
         NewWindowScreen::Current => return,
         NewWindowScreen::Mouse => DisplayTarget::UnderPointer,

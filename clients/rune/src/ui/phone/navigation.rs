@@ -155,7 +155,7 @@ fn done(desk: &Desk, p: &Look) -> El {
 }
 
 /// The widest a phone column grows (an iPad's is centred).
-fn column_max() -> f32 {
+const fn column_max() -> f32 {
     phux_design::tokens::LAYOUT.content_max.phone_column
 }
 

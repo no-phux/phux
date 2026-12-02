@@ -11,7 +11,7 @@ use super::{Theme, color};
 
 /// The config's colours as a theme, read once per launch. `None` without a
 /// config, or one that names no background and foreground.
-pub fn ghostty() -> Option<&'static Theme> {
+pub(crate) fn ghostty() -> Option<&'static Theme> {
     static THEME: OnceLock<Option<Theme>> = OnceLock::new();
     THEME.get_or_init(read).as_ref()
 }
@@ -83,7 +83,7 @@ pub(super) fn hex(value: &str) -> Option<u32> {
 
 /// The colours in `text` as a theme. Later lines win; a line that isn't a
 /// colour leaves the earlier one standing.
-pub fn parse(text: &str) -> Option<Theme> {
+pub(super) fn parse(text: &str) -> Option<Theme> {
     let (mut background, mut foreground, mut cursor, mut bold) = (None, None, None, None);
     let mut palette = [None; 16];
     for (key, value) in lines(text) {

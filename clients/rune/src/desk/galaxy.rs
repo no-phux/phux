@@ -99,6 +99,7 @@ impl Desk {
         })
     }
 
+    #[must_use]
     pub fn galaxy_plan(planets: &[Machine]) -> Plan {
         Plan::new(&planets.iter().map(|p| p.agents.len()).collect::<Vec<_>>())
     }

@@ -194,7 +194,7 @@ impl Desk {
 
     /// Whether `terminal`'s files are on another machine: this whole window's
     /// server is, or the pane is a federated satellite's in a local window.
-    pub(super) fn remote(&self, terminal: &ResourceId) -> bool {
+    pub(super) const fn remote(&self, terminal: &ResourceId) -> bool {
         self.machines.current.is_some() || terminal.host().is_some()
     }
 

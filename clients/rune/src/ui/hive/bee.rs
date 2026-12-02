@@ -15,7 +15,7 @@ const STRIPE: Rgb = [28.0, 18.0, 10.0];
 const WHITE: Rgb = [255.0, 255.0, 255.0];
 
 /// How a bee is drawn this frame.
-pub struct Look {
+pub(super) struct Look {
     pub flap: f32,
     /// Resting wings, no flutter: asleep.
     pub still: bool,
@@ -25,7 +25,7 @@ pub struct Look {
     pub tier: usize,
 }
 
-pub fn bee(pen: &mut Pen, at: Pt, ang: f32, l: f32, k: &Species, o: &Look) {
+pub(super) fn bee(pen: &mut Pen, at: Pt, ang: f32, l: f32, k: &Species, o: &Look) {
     let grey = [150.0, 146.0, 140.0];
     let body = mix(k.body, grey, o.desat);
     let fin = mix(k.fin, grey, o.desat);

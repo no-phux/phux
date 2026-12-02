@@ -34,7 +34,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
         .fill(p.status.state(state).tone.ink)
         .a11y_hidden();
     let destination = control("phone-session-connections", &label, p, |d, tx| {
-        d.phone_action(Shortcut::Machines, tx)
+        d.phone_action(Shortcut::Machines, tx);
     })
     .w_full()
     .gap(p.space.s2)

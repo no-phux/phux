@@ -74,7 +74,7 @@ const GEOMETRY: Geometry = Geometry {
 
 /// The terminal area: the step when onboarding is open, the panes otherwise,
 /// and both while the migration's agent works.
-pub fn stage(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
+pub(super) fn stage(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
     // The grant sheet moves the window in device pixels.
     desk.scale.set(cx.env().scale);
     if !desk.onboarding.open || desk.bare.is_some() {

@@ -23,7 +23,7 @@ use offer::offer;
 #[cfg(test)]
 mod tests;
 
-pub fn switch(desk: &Desk, p: &Tokens) -> El {
+pub(super) fn switch(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     let s = &t.space;
     pressable("machine-switch", t)
@@ -417,7 +417,7 @@ fn outcome(words: String, tone: phux_design::Tone, t: &Tokens) -> El {
         .wrap()
 }
 
-pub fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
+pub(super) fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     let s = &t.space;
     let list = &desk.machines;

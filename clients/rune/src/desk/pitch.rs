@@ -10,7 +10,7 @@ use super::scene_host::{FleetScene, SceneHost};
 use super::surfaces::Playground;
 use crate::pitch::{self, ground};
 
-pub type Pitch = SceneHost<pitch::Pitch>;
+pub(crate) type Pitch = SceneHost<pitch::Pitch>;
 
 #[derive(Debug, Default)]
 pub struct Backdrop {

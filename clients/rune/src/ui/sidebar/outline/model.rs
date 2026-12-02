@@ -91,7 +91,7 @@ pub(in crate::ui) struct Model<'a> {
     pub(in crate::ui) counts: HashMap<u32, Counts>,
 }
 
-fn kind_of(kind: ResourceKind) -> Kind {
+const fn kind_of(kind: ResourceKind) -> Kind {
     match kind {
         ResourceKind::Document => Kind::Document,
         ResourceKind::AccessibilityTree => Kind::Tree,
@@ -100,7 +100,7 @@ fn kind_of(kind: ResourceKind) -> Kind {
     }
 }
 
-fn state(mark: crate::activity::Mark) -> State {
+const fn state(mark: crate::activity::Mark) -> State {
     use phux_design::State as Ladder;
     if mark.needs_you() {
         return State::NeedsYou;

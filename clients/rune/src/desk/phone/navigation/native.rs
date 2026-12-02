@@ -1,5 +1,5 @@
 //! A native menu's answer belongs to the row and source that offered it,
-//! never whichever menu happens to be open when UIKit calls back.
+//! never whichever menu happens to be open when `UIKit` calls back.
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use phux_client_runtime::control::Status;
@@ -158,7 +158,7 @@ pub fn menu_pick(rt: &mut Runtime<Desk>, request: u64, id: &str) -> bool {
     true
 }
 
-/// Visual dismissal is not proof of cancellation: UIKit does not guarantee
+/// Visual dismissal is not proof of cancellation: `UIKit` does not guarantee
 /// action/disappearance callback ordering. Keep at most this one correlated
 /// answer until selection or explicit navigation/source/lifecycle invalidation.
 pub fn menu_dismiss(rt: &mut Runtime<Desk>, request: u64) {

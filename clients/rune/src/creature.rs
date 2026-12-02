@@ -11,7 +11,7 @@ use phux_protocol::ids::ResourceId;
 use serde_json::Value;
 
 /// The Global key every machine's server publishes its tallies under.
-pub const KEY: &str = "phux.agent-stats/v1";
+pub(crate) const KEY: &str = "phux.agent-stats/v1";
 
 /// One agent's work, as of when its document arrived.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -22,7 +22,7 @@ pub struct Work {
     pub working_s: f64,
 }
 
-pub struct Tier {
+pub(crate) struct Tier {
     pub name: &'static str,
     /// Times the base length (the reef) or radius (the galaxy).
     pub size: f32,
@@ -32,7 +32,7 @@ pub struct Tier {
     pub min: f64,
 }
 
-pub const TIERS: [Tier; 5] = [
+pub(crate) const TIERS: [Tier; 5] = [
     Tier {
         name: "Fry",
         size: 0.62,
@@ -66,12 +66,12 @@ pub const TIERS: [Tier; 5] = [
 ];
 
 /// Tasks finished plus working minutes over ten.
-pub fn score(w: &Work) -> f64 {
+pub(crate) fn score(w: &Work) -> f64 {
     w.turns as f64 + w.working_s / 600.0
 }
 
 /// The tier for `work`; none known is the plain reef fish.
-pub fn tier(work: Option<&Work>) -> usize {
+pub(crate) fn tier(work: Option<&Work>) -> usize {
     work.map_or(1, |w| {
         TIERS.iter().rposition(|t| score(w) >= t.min).unwrap_or(0)
     })
@@ -80,7 +80,7 @@ pub fn tier(work: Option<&Work>) -> usize {
 /// Whether going from `before` to `after` is a level-up worth a burst: a
 /// rise between two known tallies. The first tally to arrive is not one,
 /// and a drop (the server restarted) only regrades.
-pub fn levels_up(before: Option<&Work>, after: Option<&Work>) -> bool {
+pub(crate) fn levels_up(before: Option<&Work>, after: Option<&Work>) -> bool {
     before.is_some() && after.is_some() && tier(after) > tier(before)
 }
 
@@ -95,30 +95,30 @@ pub enum Form {
 }
 
 impl Form {
-    pub const fn of(harness: crate::playground::Harness) -> Form {
+    pub const fn of(harness: crate::playground::Harness) -> Self {
         use crate::playground::Harness;
         match harness {
-            Harness::Claude => Form::Lionfish,
-            Harness::Codex => Form::Manta,
-            Harness::OpenCode => Form::Seahorse,
-            Harness::Gemini => Form::Cuttlefish,
-            Harness::Other => Form::Octopus,
+            Harness::Claude => Self::Lionfish,
+            Harness::Codex => Self::Manta,
+            Harness::OpenCode => Self::Seahorse,
+            Harness::Gemini => Self::Cuttlefish,
+            Harness::Other => Self::Octopus,
         }
     }
 
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
-            Form::Lionfish => "lionfish",
-            Form::Manta => "manta ray",
-            Form::Seahorse => "seahorse",
-            Form::Cuttlefish => "cuttlefish",
-            Form::Octopus => "octopus",
+            Self::Lionfish => "lionfish",
+            Self::Manta => "manta ray",
+            Self::Seahorse => "seahorse",
+            Self::Cuttlefish => "cuttlefish",
+            Self::Octopus => "octopus",
         }
     }
 }
 
 /// What the card says it is: "Elder", "Exotic lionfish".
-pub fn form_name(tier: usize, form: Form) -> String {
+pub(crate) fn form_name(tier: usize, form: Form) -> String {
     let name = TIERS[tier.min(4)].name;
     if tier >= 3 {
         format!("{name} {}", form.name())
@@ -128,7 +128,7 @@ pub fn form_name(tier: usize, form: Form) -> String {
 }
 
 /// "12 tasks finished · 1 h 20 min working".
-pub fn work_line(w: &Work) -> String {
+pub(crate) fn work_line(w: &Work) -> String {
     let s = w.working_s.max(0.0);
     let dur = if s < 3600.0 {
         format!("{} min", (s / 60.0).round())
@@ -145,7 +145,7 @@ pub fn work_line(w: &Work) -> String {
 
 /// One machine's document, by terminal id, and when it arrived.
 #[derive(Debug, Clone, Default, PartialEq)]
-pub struct Stats {
+pub(crate) struct Stats {
     agents: HashMap<u32, Work>,
     /// App clock seconds at arrival.
     at: f64,
@@ -154,7 +154,7 @@ pub struct Stats {
 impl Stats {
     /// The key's value as it arrived at `at`; anything but a version 1
     /// document reads as no stats.
-    pub fn parse(value: Option<&[u8]>, at: f64) -> Stats {
+    pub(crate) fn parse(value: Option<&[u8]>, at: f64) -> Self {
         let doc = value.and_then(|v| serde_json::from_slice::<Value>(v).ok());
         let agents = doc
             .as_ref()
@@ -174,12 +174,12 @@ impl Stats {
                     .collect()
             })
             .unwrap_or_default();
-        Stats { agents, at }
+        Self { agents, at }
     }
 
     /// The work of the agent in `terminal` at `now`: one still working has
     /// worked on since the document was written.
-    pub fn work(&self, terminal: &ResourceId, working: bool, now: f64) -> Option<Work> {
+    pub(crate) fn work(&self, terminal: &ResourceId, working: bool, now: f64) -> Option<Work> {
         let mut w = *self.agents.get(&terminal.local_id()?)?;
         if working {
             w.working_s += (now - self.at).max(0.0);

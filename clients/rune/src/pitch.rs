@@ -13,20 +13,20 @@
 
 use phux_protocol::ids::ResourceId;
 
-pub use crate::playground::{AMBER, MINT, Mood, Pt, Rgb, Rng, hash, lerp, mix};
+pub(crate) use crate::playground::{AMBER, MINT, Mood, Pt, Rgb, Rng, hash, lerp, mix};
 use crate::playground::{Stage, Who};
 
-pub mod ground;
+pub(crate) mod ground;
 mod sim;
 
-pub const GOLD: Rgb = [255.0, 206.0, 84.0];
+pub(crate) const GOLD: Rgb = [255.0, 206.0, 84.0];
 
 /// The view's chrome, top and bottom: the title bar and the readout.
-pub const INSET: [f32; 2] = [40.0, 50.0];
+pub(crate) const INSET: [f32; 2] = [40.0, 50.0];
 
 /// The ground's colours, by day and by night.
 #[derive(Debug, Clone, Copy)]
-pub struct Pal {
+pub(crate) struct Pal {
     pub stand: Rgb,
     pub riser: Rgb,
     pub seat: Rgb,
@@ -41,7 +41,7 @@ pub struct Pal {
     pub board: Rgb,
 }
 
-pub const DAY: Pal = Pal {
+pub(crate) const DAY: Pal = Pal {
     stand: [150.0, 158.0, 172.0],
     riser: [126.0, 134.0, 150.0],
     seat: [78.0, 104.0, 150.0],
@@ -55,7 +55,7 @@ pub const DAY: Pal = Pal {
     dug: [214.0, 224.0, 234.0],
     board: [34.0, 40.0, 52.0],
 };
-pub const NIGHT: Pal = Pal {
+pub(crate) const NIGHT: Pal = Pal {
     stand: [18.0, 22.0, 32.0],
     riser: [26.0, 31.0, 44.0],
     seat: [28.0, 36.0, 58.0],
@@ -71,7 +71,7 @@ pub const NIGHT: Pal = Pal {
 };
 
 /// The crowd's shirts.
-pub const FANS: [Rgb; 10] = [
+pub(crate) const FANS: [Rgb; 10] = [
     [255.0, 118.0, 58.0],
     [44.0, 102.0, 232.0],
     [242.0, 196.0, 50.0],
@@ -83,7 +83,7 @@ pub const FANS: [Rgb; 10] = [
     [255.0, 152.0, 190.0],
     [70.0, 170.0, 90.0],
 ];
-pub const SKINS: [Rgb; 6] = [
+pub(crate) const SKINS: [Rgb; 6] = [
     [241.0, 200.0, 160.0],
     [198.0, 142.0, 100.0],
     [140.0, 92.0, 62.0],
@@ -91,7 +91,7 @@ pub const SKINS: [Rgb; 6] = [
     [96.0, 62.0, 44.0],
     [250.0, 214.0, 180.0],
 ];
-pub const HAIRS: [Rgb; 6] = [
+pub(crate) const HAIRS: [Rgb; 6] = [
     [40.0, 30.0, 24.0],
     [90.0, 60.0, 30.0],
     [20.0, 20.0, 22.0],
@@ -101,7 +101,7 @@ pub const HAIRS: [Rgb; 6] = [
 ];
 
 /// `c` washed `q` of the way to its own grey: an idle player's faded kit.
-pub fn grey(c: Rgb, q: f32) -> Rgb {
+pub(crate) fn grey(c: Rgb, q: f32) -> Rgb {
     let g = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
     mix(c, [g, g, g], q)
 }
@@ -116,7 +116,7 @@ pub struct Rect {
 
 /// What a tier adds to the kit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Kit {
+pub(crate) struct Kit {
     pub boots: Boots,
     /// The captain's armband on the front sleeve.
     pub armband: bool,
@@ -127,7 +127,7 @@ pub struct Kit {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Boots {
+pub(crate) enum Boots {
     Black,
     /// The kit's sleeve colour.
     Sleeve,
@@ -135,7 +135,7 @@ pub enum Boots {
 }
 
 /// The prototype's tier flourishes, rookie to legend.
-pub fn kit(tier: usize) -> Kit {
+pub(crate) const fn kit(tier: usize) -> Kit {
     Kit {
         boots: match tier {
             0 => Boots::Black,
@@ -151,7 +151,13 @@ pub fn kit(tier: usize) -> Kit {
 /// Where a player who needs you (`Waiting`) or is idle stands: the
 /// touchline in front of its third, or its dugout. Slot `slot` of `slots`.
 /// Pitch coordinates; `strip` is the band beyond the touchline.
-pub fn post(mood: Mood, z: &Zone, [slot, slots]: [usize; 2], k: f32, strip: f32) -> Option<Pt> {
+pub(crate) fn post(
+    mood: Mood,
+    z: &Zone,
+    [slot, slots]: [usize; 2],
+    k: f32,
+    strip: f32,
+) -> Option<Pt> {
     let off = slot as f32 - (slots as f32 - 1.0) / 2.0;
     match mood {
         Mood::Waiting => Some([
@@ -303,7 +309,7 @@ pub struct Pitch {
 
 impl Default for Pitch {
     fn default() -> Self {
-        Pitch {
+        Self {
             stage: Stage::default(),
             portrait: false,
             strip: 0.0,
@@ -349,25 +355,7 @@ impl Pitch {
         self.portrait = h > w;
         let (b0, b1) = (INSET[0] + 4.0, h - INSET[1] - 4.0);
         let (old_l, old_s) = (self.lp, self.sp);
-        if !self.portrait {
-            self.strip = 60.0;
-            let y = b0 + self.strip;
-            let ph = (b1 - y - 16.0).max(160.0);
-            let pw = (w - 100.0).min(ph * 1.75);
-            self.p = Rect {
-                x: (w - pw) / 2.0,
-                y,
-                w: pw,
-                h: ph,
-            };
-            (self.lp, self.sp) = (pw, ph);
-            self.g = Rect {
-                x: self.p.x - 20.0,
-                y: self.p.y - self.strip,
-                w: pw + 40.0,
-                h: ph + self.strip + 20.0,
-            };
-        } else {
+        if self.portrait {
             self.strip = 44.0;
             let x = self.strip + 8.0;
             let pw = w - x - 20.0;
@@ -384,6 +372,24 @@ impl Pitch {
                 y: self.p.y - 16.0,
                 w: pw + self.strip + 12.0,
                 h: ph + 32.0,
+            };
+        } else {
+            self.strip = 60.0;
+            let y = b0 + self.strip;
+            let ph = (b1 - y - 16.0).max(160.0);
+            let pw = (w - 100.0).min(ph * 1.75);
+            self.p = Rect {
+                x: (w - pw) / 2.0,
+                y,
+                w: pw,
+                h: ph,
+            };
+            (self.lp, self.sp) = (pw, ph);
+            self.g = Rect {
+                x: self.p.x - 20.0,
+                y: self.p.y - self.strip,
+                w: pw + 40.0,
+                h: ph + self.strip + 20.0,
             };
         }
         self.k = (self.sp / 420.0).clamp(0.8, 1.3);

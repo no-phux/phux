@@ -8,10 +8,10 @@ use super::surfaces::Playground;
 use crate::pitlane;
 use crate::playground::LayoutCache;
 
-pub type PitLane = SceneHost<pitlane::PitLane>;
+pub(crate) type PitLane = SceneHost<pitlane::PitLane>;
 
 /// The grounds by day and by night, drawn once per layout.
-pub type Backdrop = LayoutCache<(rune::Shape, rune::Shape)>;
+pub(crate) type Backdrop = LayoutCache<(rune::Shape, rune::Shape)>;
 
 /// Machines as garages in the galaxy's order, every agent it knows of as a car.
 impl FleetScene for pitlane::PitLane {

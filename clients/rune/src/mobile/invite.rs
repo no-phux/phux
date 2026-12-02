@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use super::{Configuration, is_hex_secret};
 
 /// Import one complete enrollment link without merging stored credentials.
+///
 /// Returns configuration plus ephemeral ticket and public confirmation labels.
 /// No connection or enrollment starts until the native host obtains consent.
 pub fn parse_pairing_invite(raw: &str) -> Result<Value, String> {

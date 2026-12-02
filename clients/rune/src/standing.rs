@@ -16,7 +16,7 @@ static TARGET: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
 
 /// Run the mirrors for the local server at `socket` with `phux`, on macOS.
 /// Tests hand in fake CLIs, which must not be run as the mirrors.
-pub fn follow(phux: Option<&PathBuf>, socket: &Path) {
+pub(crate) fn follow(phux: Option<&PathBuf>, socket: &Path) {
     if !cfg!(target_os = "macos") || cfg!(test) {
         return;
     }

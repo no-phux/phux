@@ -57,7 +57,7 @@ pub struct Checklist {
 }
 
 /// The items of a `checklist` document.
-pub fn parse(doc: &Value) -> Vec<Item> {
+pub(crate) fn parse(doc: &Value) -> Vec<Item> {
     let items = doc["items"].as_array().into_iter().flatten();
     items
         .filter_map(|item| {
@@ -83,7 +83,7 @@ pub fn parse(doc: &Value) -> Vec<Item> {
 }
 
 /// What to tell the person when there is no checklist.
-pub fn words(error: &ChecklistError) -> String {
+pub(crate) fn words(error: &ChecklistError) -> String {
     match error {
         ChecklistError::NotConnected => "Not connected. Connect to this machine, then refresh.",
         ChecklistError::Unsupported => {
@@ -96,7 +96,7 @@ pub fn words(error: &ChecklistError) -> String {
 }
 
 /// `base`, or `base-2`, `base-3`, … whichever no session is called yet.
-pub fn fresh_name(base: &str, taken: &[String]) -> String {
+pub(crate) fn fresh_name(base: &str, taken: &[String]) -> String {
     let free = |name: &String| !taken.contains(name);
     let mut names = std::iter::once(base.to_owned()).chain((2..).map(|n| format!("{base}-{n}")));
     names.find(free).unwrap_or_default()

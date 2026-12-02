@@ -35,7 +35,7 @@ const MAX_ARCHIVE: &str = "1073741824";
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Progress {
+pub(crate) enum Progress {
     Downloading(u8),
     Verifying,
 }
@@ -320,7 +320,11 @@ fn install_linux(
 
 /// Download, verify, and make ready. Nothing outside the staging directory
 /// changes before every check has passed.
-pub fn stage(install: &Path, release: &Release, report: &dyn Fn(Progress)) -> Result<(), String> {
+pub(crate) fn stage(
+    install: &Path,
+    release: &Release,
+    report: &dyn Fn(Progress),
+) -> Result<(), String> {
     let result = stage_verified(install, release, report);
     diag::note(diag::UPDATES, &outcome(install, &release.version, &result));
     result
@@ -456,7 +460,7 @@ fn swap_after_exit(install: &Path, staged: &Path, opener: &Path, pid: u32) -> Re
 }
 
 /// Keep the staged app out at exit, or let it in. Linux installs at staging.
-pub fn hold(install: &Path, held: bool) -> Result<(), String> {
+pub(crate) fn hold(install: &Path, held: bool) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
         return Ok(());
     }
@@ -473,7 +477,7 @@ pub fn hold(install: &Path, held: bool) -> Result<(), String> {
 }
 
 /// Ask for the updated app to reopen on `session` once this process exits.
-pub fn relaunch_after_exit(install: &Path, session: Option<&str>) -> Result<(), String> {
+pub(crate) fn relaunch_after_exit(install: &Path, session: Option<&str>) -> Result<(), String> {
     if cfg!(target_os = "macos") {
         let flag = staging(install)?.join(RELAUNCH);
         return fs::write(flag, session.unwrap_or_default())
@@ -516,7 +520,7 @@ fn instances(install: &Path) -> usize {
 
 /// A staged update whose helper never ran (a reboot took it) is discarded at
 /// launch, unless a helper is swapping right now.
-pub fn clear_stale(install: &Path) {
+pub(crate) fn clear_stale(install: &Path) {
     let Ok(dir) = staging(install) else { return };
     if !dir.exists() {
         return;

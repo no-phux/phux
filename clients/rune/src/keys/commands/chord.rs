@@ -3,7 +3,7 @@
 
 /// The key of a chord.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Cap {
+pub(crate) enum Cap {
     Char(char),
     Enter,
     Left,
@@ -64,7 +64,7 @@ impl Cap {
 
 /// A key and exactly the modifiers held with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Chord {
+pub(crate) struct Chord {
     pub cap: Cap,
     /// ⌘ on macOS, Super elsewhere.
     pub command: bool,
@@ -122,7 +122,7 @@ impl Chord {
     }
 
     /// The accelerator Rune parses for a native menu: `cmd+shift+d`.
-    pub fn accelerator(self) -> String {
+    pub(crate) fn accelerator(self) -> String {
         let mods = [
             (self.command, "cmd"),
             (self.ctrl, "ctrl"),

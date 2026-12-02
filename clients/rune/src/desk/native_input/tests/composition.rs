@@ -91,7 +91,7 @@ fn hold(d: &mut Desk, owner: &Owner, reason: Hold) {
                 .get_mut(owner.terminal())
                 .unwrap()
                 .1
-                .connected = false
+                .connected = false;
         }
         Hold::Unsupported => {
             questions
@@ -100,7 +100,7 @@ fn hold(d: &mut Desk, owner: &Owner, reason: Hold) {
                 .unwrap()
                 .1
                 .capabilities
-                .questions = false.into()
+                .questions = false.into();
         }
     }
 }
@@ -119,7 +119,7 @@ fn restore(d: &mut Desk, owner: &Owner, reason: Hold) {
                 .get_mut(owner.terminal())
                 .unwrap()
                 .1
-                .connected = true
+                .connected = true;
         }
         Hold::Unsupported => {
             questions
@@ -128,7 +128,7 @@ fn restore(d: &mut Desk, owner: &Owner, reason: Hold) {
                 .unwrap()
                 .1
                 .capabilities
-                .questions = true.into()
+                .questions = true.into();
         }
     }
 }
@@ -199,7 +199,7 @@ fn held_native_questions_retire_preedit_without_editing_or_replaying_it() {
 #[test]
 fn dismissing_a_held_captured_field_can_cancel_preedit_but_not_edit_it() {
     let (client, mut rt, bridge, owner) = fixture();
-    let target = bridge.target.clone().unwrap();
+    let target = bridge.target.unwrap();
     hold(&mut rt.state, &owner, Hold::Disconnected);
     dismiss(&mut rt, &target);
     unchanged(&rt, &owner);

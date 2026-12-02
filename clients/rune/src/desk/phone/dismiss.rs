@@ -66,7 +66,7 @@ impl Way {
     }
 
     /// Travel on the other axis.
-    fn across(self, [dx, dy]: [f32; 2]) -> f32 {
+    const fn across(self, [dx, dy]: [f32; 2]) -> f32 {
         match self {
             Self::Left | Self::Back => dy,
             Self::Down => dx,
@@ -370,7 +370,7 @@ impl Desk {
 }
 
 /// One host touch, seen before Rune sees it: the phone's only touch path.
-pub fn touch(rt: &mut Runtime<Desk>, id: u64, phase: TouchPhase, x: f32, y: f32, time: f64) {
+pub(crate) fn touch(rt: &mut Runtime<Desk>, id: u64, phase: TouchPhase, x: f32, y: f32, time: f64) {
     flush_cancelled(rt, time);
     // Rune keeps ownership of passthrough/editor touches. After claiming a
     // swipe we keep it instead: cancelling Rune's press must not admit a
@@ -398,7 +398,7 @@ fn finger(rt: &Runtime<Desk>) -> Option<Finger> {
     rt.state.phone.as_ref()?.dismiss.finger
 }
 
-fn set_finger(rt: &mut Runtime<Desk>, finger: Option<Finger>) {
+const fn set_finger(rt: &mut Runtime<Desk>, finger: Option<Finger>) {
     if let Some(phone) = rt.state.phone.as_mut() {
         phone.dismiss.finger = finger;
     }

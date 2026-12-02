@@ -5,7 +5,7 @@
 /// when it lies under `origin`, bare when every character is safe, otherwise
 /// single-quoted. A relative word that would read as an option gets `./`.
 /// `None` for anything but an absolute path free of control characters.
-pub fn shell_word(path: &str, origin: &str) -> Option<String> {
+pub(crate) fn shell_word(path: &str, origin: &str) -> Option<String> {
     if !path.starts_with('/') || path.chars().any(char::is_control) {
         return None;
     }
@@ -23,7 +23,7 @@ pub fn shell_word(path: &str, origin: &str) -> Option<String> {
 }
 
 /// What `path` is called below `origin`, if it is below it.
-pub fn relative<'a>(path: &'a str, origin: &str) -> Option<&'a str> {
+pub(crate) fn relative<'a>(path: &'a str, origin: &str) -> Option<&'a str> {
     origin
         .starts_with('/')
         .then(|| path.strip_prefix(origin.trim_end_matches('/')))

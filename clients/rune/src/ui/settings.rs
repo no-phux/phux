@@ -410,7 +410,7 @@ fn desktop(desk: &Desk, t: &Tokens) -> El {
     .build(desk, row().child(rail).child(detail), t)
 }
 
-pub fn view(desk: &Desk, p: &Tokens) -> El {
+pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     match desk.phone {
         Some(_) => phone(desk, t),

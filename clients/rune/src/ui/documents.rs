@@ -8,7 +8,7 @@ use super::tokens::{Paint, Tokens};
 use crate::desk::Desk;
 use crate::desk::resources::Body;
 
-pub fn view(desk: &Desk, id: &ResourceId, p: &Tokens) -> El {
+pub(super) fn view(desk: &Desk, id: &ResourceId, p: &Tokens) -> El {
     let ink = p;
     let focused = id.clone();
     let selected = id.clone();

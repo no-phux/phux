@@ -8,7 +8,7 @@ use super::surfaces::Playground;
 use crate::kitchen;
 use crate::playground::LayoutCache;
 
-pub type Kitchen = SceneHost<kitchen::Kitchen>;
+pub(crate) type Kitchen = SceneHost<kitchen::Kitchen>;
 
 #[derive(Debug, Default)]
 pub struct Backdrop {

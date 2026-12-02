@@ -46,7 +46,7 @@ impl Viewer {
     }
 }
 
-pub fn is_markdown(content_type: Option<&str>) -> bool {
+pub(crate) fn is_markdown(content_type: Option<&str>) -> bool {
     content_type.is_some_and(|value| {
         value
             .split(';')

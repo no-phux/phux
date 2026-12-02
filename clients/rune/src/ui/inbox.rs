@@ -21,23 +21,22 @@ mod header;
 mod inline;
 use header::title;
 mod reply;
-pub use inline::ask_card;
+pub(super) use inline::ask_card;
 
 /// What an ask says: the label role on the desktop, the body role on a
 /// phone, where it is read at arm's length.
-fn words_font(t: &Tokens, phone: bool) -> TextStyle {
+const fn words_font(t: &Tokens, phone: bool) -> TextStyle {
     if phone { t.ty.body } else { t.ty.label }
 }
 
 /// `mark`'s vector mark and tone, colour and shape together.
 fn mark_icon(mark: Mark, t: &Tokens) -> El {
     let size = t.icon.size.sm;
-    match mark.state() {
-        Some(state) => badge::mark(t, state, size).a11y_hidden(),
-        None => {
-            let ink = t.status.tone(Tone::Bell).ink;
-            rune::icon(&icons::BELL, size).color(ink).a11y_hidden()
-        }
+    if let Some(state) = mark.state() {
+        badge::mark(t, state, size).a11y_hidden()
+    } else {
+        let ink = t.status.tone(Tone::Bell).ink;
+        rune::icon(&icons::BELL, size).color(ink).a11y_hidden()
     }
 }
 
@@ -382,7 +381,7 @@ fn footer(desk: &Desk, empty: bool, t: &Tokens) -> Option<El> {
 
 /// The drawer, on the trailing edge: it slides in on the drawer spring and
 /// fades out. A phone's is a sheet that rises whole and lowers again.
-pub fn view(desk: &Desk, p: &Tokens) -> El {
+pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     let s = &t.space;
     let r = &t.roles;

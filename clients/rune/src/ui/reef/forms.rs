@@ -17,7 +17,7 @@ const WHITE: Rgb = [255.0, 255.0, 255.0];
 const BLACK: Rgb = [0.0, 0.0, 0.0];
 
 /// A creature's colours this frame: shaded for idle, inked toward night.
-pub struct Tint {
+pub(super) struct Tint {
     pub body: Rgb,
     pub belly: Rgb,
     pub fin: Rgb,
@@ -26,7 +26,7 @@ pub struct Tint {
 }
 
 /// Everything a form needs: where, how big, and when.
-pub struct Ctx<'a> {
+pub(super) struct Ctx<'a> {
     pub f: &'a Fish,
     pub xf: Xf,
     pub l: f32,
@@ -79,7 +79,7 @@ impl Ctx<'_> {
     }
 
     /// The prototype's `eye`: white, a pupil (narrow when idle), a glint.
-    pub fn eye(&self, pen: &mut Pen, [x, y]: Pt, r: f32) {
+    pub(super) fn eye(&self, pen: &mut Pen, [x, y]: Pt, r: f32) {
         let pupil = r * if self.f.who.mood == Mood::Idle {
             0.45
         } else {
@@ -100,7 +100,7 @@ fn path(start: Pt, rest: impl IntoIterator<Item = Pt>) -> Vec<Pt> {
     std::iter::once(start).chain(rest).collect()
 }
 
-pub fn paint(pen: &mut Pen, cx: &Ctx<'_>, form: Form) {
+pub(super) fn paint(pen: &mut Pen, cx: &Ctx<'_>, form: Form) {
     match form {
         Form::Lionfish => lionfish(pen, cx),
         Form::Manta => manta(pen, cx),
@@ -384,7 +384,7 @@ fn cuttlefish(pen: &mut Pen, cx: &Ctx<'_>) {
 
 fn octopus(pen: &mut Pen, cx: &Ctx<'_>) {
     let (l, s, t, c) = (cx.l, cx.s, cx.t, cx.c);
-    let pulse = ((cx.f.phase * 0.6).sin() + 1.0) / 2.0;
+    let pulse = f32::midpoint((cx.f.phase * 0.6).sin(), 1.0);
     for k in 0..8 {
         let b = (k as f32 / 7.0 - 0.5) * l * 0.16;
         let col = mix(c.body, BLACK, 0.15 + 0.1 * (k % 2) as f32);

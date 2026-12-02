@@ -77,7 +77,7 @@ fn list(topology: &Topology, wanted: impl Fn(&ResourceId) -> bool) -> Vec<Addres
 }
 
 /// What an unnamed document is called.
-fn kind_name(kind: ResourceKind) -> &'static str {
+const fn kind_name(kind: ResourceKind) -> &'static str {
     match kind {
         ResourceKind::AccessibilityTree => "Accessibility tree",
         ResourceKind::PixelSurface => "Surface",

@@ -23,7 +23,7 @@ const UNKNOWN_ANSWER: &str = "The answer may not have landed; read the pane firs
 
 /// Everything the alerts and the Dock are derived from. While it holds still
 /// there is nothing to post, take back or count, however busy the terminals.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct AlertInputs {
     marks: u64,
     listed: u64,
@@ -209,7 +209,7 @@ impl Desk {
         let draft = self.inbox.reply.text.trim().to_owned();
         match waiting.ask {
             Some(ask) if ask.typed() && !draft.is_empty() => {
-                self.answer(&waiting.terminal, &ask.id, &draft)
+                self.answer(&waiting.terminal, &ask.id, &draft);
             }
             _ => {
                 self.close_inbox();

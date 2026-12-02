@@ -21,7 +21,7 @@ static CURRENT: Mutex<Option<Option<&'static Theme>>> = Mutex::new(None);
 const CHECK_EVERY: Duration = Duration::from_secs(2);
 
 /// Omarchy's current theme, or `None` off Omarchy.
-pub fn omarchy() -> Option<&'static Theme> {
+pub(crate) fn omarchy() -> Option<&'static Theme> {
     let mut current = CURRENT.lock().unwrap_or_else(PoisonError::into_inner);
     *current.get_or_insert_with(|| dir().and_then(|dir| read_in(&dir)).map(leak))
 }
@@ -38,7 +38,7 @@ fn refresh() -> bool {
 }
 
 /// Wake Rune whenever Omarchy's theme changes. Nothing runs off Omarchy.
-pub fn watch(waker: Waker) {
+pub(super) fn watch(waker: Waker) {
     if !dir().is_some_and(|dir| dir.is_dir()) {
         return;
     }

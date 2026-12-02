@@ -304,7 +304,7 @@ fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
         .child(result)
 }
 
-pub fn view(desk: &Desk, t: &Tokens) -> El {
+pub(crate) fn view(desk: &Desk, t: &Tokens) -> El {
     let changes = &desk.connection.changes;
     let body = match &changes.listing {
         None => loading("Reading checkout…", t),

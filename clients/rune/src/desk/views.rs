@@ -90,7 +90,7 @@ fn stamp() -> Option<SystemTime> {
 }
 
 /// One palette row per view, the drawn one marked.
-pub fn items(views: &Views) -> Vec<crate::palette::Item> {
+pub(crate) fn items(views: &Views) -> Vec<crate::palette::Item> {
     views
         .listed()
         .into_iter()

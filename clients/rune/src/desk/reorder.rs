@@ -54,7 +54,7 @@ impl Reorder {
         self.rects.insert(grab, rect);
     }
 
-    pub fn sidebar_laid_out(&mut self, rect: [f32; 4]) {
+    pub const fn sidebar_laid_out(&mut self, rect: [f32; 4]) {
         self.sidebar = Some(rect);
     }
 

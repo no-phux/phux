@@ -50,7 +50,7 @@ fn oval(pen: &Pen, c: Pt, rx: f32, ry: f32, rot: f32) -> Vec<Pt> {
     pts
 }
 
-pub fn car(pen: &mut Pen, r: &PitLane, c: &Car) {
+pub(super) fn car(pen: &mut Pen, r: &PitLane, c: &Car) {
     let (t, n, k) = (r.stage.t, r.stage.nt, r.k);
     let u = c.u(k);
     let kit = c.who.species;
@@ -258,7 +258,7 @@ fn trophy(pen: &mut Pen, [x, y]: Pt, u: f32) {
 }
 
 /// The crew round a boxed car that needs you, the lollipop up ahead of its nose.
-pub fn crew(pen: &mut Pen, r: &PitLane, c: &Car, team: Rgb) {
+pub(super) fn crew(pen: &mut Pen, r: &PitLane, c: &Car, team: Rgb) {
     let (t, u) = (r.stage.t, r.k);
     let (lc, wc) = (24.0 * u, 10.0 * u);
     let xf = Xf::new([c.x, c.y], c.h, 1.0);
@@ -286,7 +286,7 @@ pub fn crew(pen: &mut Pen, r: &PitLane, c: &Car, team: Rgb) {
 }
 
 /// The chequered flag over a parked finished car, waving.
-pub fn flag(pen: &mut Pen, r: &PitLane, c: &Car) {
+pub(super) fn flag(pen: &mut Pen, r: &PitLane, c: &Car) {
     let (t, u) = (r.stage.t, r.k);
     let (x, y, cell) = (c.x + 10.0 * u, c.y - 8.0 * u, 2.4 * u);
     pen.line(
@@ -307,7 +307,7 @@ pub fn flag(pen: &mut Pen, r: &PitLane, c: &Car) {
 }
 
 /// Confetti, fireworks, and the helicopter circling over everything.
-pub fn sky(pen: &mut Pen, r: &PitLane) {
+pub(super) fn sky(pen: &mut Pen, r: &PitLane) {
     for b in &r.bits {
         let xf = Xf::new([b.x, b.y], b.rot, 1.0);
         pen.fill(&box_at(&xf, -2.0, -1.0, 4.0, 2.0), b.c, b.life.min(1.0));

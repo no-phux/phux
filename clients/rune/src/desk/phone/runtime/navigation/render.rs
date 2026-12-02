@@ -56,7 +56,7 @@ fn session_browser_visual_review_frames() {
                     .as_mut()
                     .unwrap()
                     .query
-                    .replace_text("nothing matches")
+                    .replace_text("nothing matches");
             });
             rt.update(|d, tx| d.phone_search_edited(tx));
             renderer.snap(&mut rt, size, &format!("search-{appearance}"));

@@ -135,7 +135,7 @@ impl Field {
         }
     }
 
-    pub(super) fn multiline(&self) -> bool {
+    pub(super) const fn multiline(&self) -> bool {
         matches!(
             self,
             Self::Composer(_)

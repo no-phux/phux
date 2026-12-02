@@ -17,60 +17,60 @@ use rune::{Tx, Waker};
 use crate::grid::Metrics;
 use crate::launch::Resolved;
 
-pub mod accessibility;
+pub(crate) mod accessibility;
 mod agent_forward;
 mod attach;
 pub(crate) mod bare;
 mod changes;
 pub(crate) use changes::DIFF_SELECTION;
-pub mod chief;
+pub(crate) mod chief;
 mod clipboard_read;
 mod clipboard_write;
 mod compat;
-pub mod connection;
+pub(crate) mod connection;
 mod copy_mode;
 mod events;
 mod find;
 mod fleet;
 mod frame;
-pub mod galaxy;
-pub mod hive;
+pub(crate) mod galaxy;
+pub(crate) mod hive;
 mod home;
 mod inbox;
 mod input;
-pub mod keep_awake;
-pub mod kitchen;
+pub(crate) mod keep_awake;
+pub(crate) mod kitchen;
 mod layout;
-pub mod link;
+pub(crate) mod link;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod link_handlers;
 mod links;
 pub(crate) mod local_forward;
-pub mod machines;
-pub mod mouse;
+pub(crate) mod machines;
+pub(crate) mod mouse;
 pub(crate) mod native_input;
-pub mod news;
-pub mod notice;
-pub mod onboarding;
-pub mod open_url;
+pub(crate) mod news;
+pub(crate) mod notice;
+pub(crate) mod onboarding;
+pub(crate) mod open_url;
 mod palette;
 mod pending;
 mod picks;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod plugin_actions;
-pub use pending::Pending;
+pub(crate) use pending::Pending;
 mod archived_relaunch;
-pub mod phone;
-pub mod pitch;
-pub mod pitlane;
-pub mod popup;
-pub mod presence;
-pub mod questions;
-pub mod quick;
+pub(crate) mod phone;
+pub(crate) mod pitch;
+pub(crate) mod pitlane;
+pub(crate) mod popup;
+pub(crate) mod presence;
+pub(crate) mod questions;
+pub(crate) mod quick;
 mod quick_look;
-pub mod reef;
+pub(crate) mod reef;
 mod reorder;
-pub mod resources;
+pub(crate) mod resources;
 pub(crate) mod reveal;
 pub(crate) mod scene_host;
 mod screenshot;
@@ -80,22 +80,22 @@ mod settings;
 mod shown;
 mod size_lock;
 mod splits;
-pub mod surfaces;
+pub(crate) mod surfaces;
 mod tabs;
-pub mod updates;
+pub(crate) mod updates;
 mod view_intent;
-pub mod views;
+pub(crate) mod views;
 pub(crate) mod window_frame;
 mod worker;
 mod worktree;
 
-pub use layout::SplitPath;
-pub use notice::{Notice, NoticeKind};
-pub use palette::{CONTEXT_MENU, TAB_MENU, with_menus};
-pub use reorder::Grab;
-pub use settings::Category as SettingsCategory;
-pub use settings::INTERFACE_SIZES;
-pub use tabs::{Renaming, Tab};
+pub(crate) use layout::SplitPath;
+pub(crate) use notice::{Notice, NoticeKind};
+pub(crate) use palette::{CONTEXT_MENU, TAB_MENU, with_menus};
+pub(crate) use reorder::Grab;
+pub(crate) use settings::Category as SettingsCategory;
+pub(crate) use settings::INTERFACE_SIZES;
+pub(crate) use tabs::{Renaming, Tab};
 
 /// How long a requested terminal may stay missing from the server's list
 /// before the window gives up on it (a spawn's id lands before its listing).
@@ -264,6 +264,7 @@ impl Desk {
         self.connection.shown.as_ref().map(|shown| &shown.resource)
     }
 
+    #[must_use]
     pub fn new(resolved: &Resolved) -> Self {
         let remembered = (!resolved.aimed)
             .then(|| rune::prefs::Prefs::open(PREFS_ID).get::<String>("machine"))
@@ -496,4 +497,4 @@ mod preferences_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
-pub use fixtures::topology;
+pub(crate) use fixtures::topology;

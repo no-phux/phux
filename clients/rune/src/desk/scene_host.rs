@@ -50,7 +50,7 @@ pub trait FromFleet: Sized {
 }
 
 impl FromFleet for Who {
-    fn from_fleet(planets: &[Machine]) -> Vec<Who> {
+    fn from_fleet(planets: &[Machine]) -> Vec<Self> {
         let agents = planets.iter().enumerate();
         let agents = agents.flat_map(|(at, p)| p.agents.iter().map(move |s| (at, s)));
         agents.map(|(host, s)| who(host, s)).collect()

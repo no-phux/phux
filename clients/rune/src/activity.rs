@@ -22,7 +22,7 @@ const LONG_COMMAND: Duration = Duration::from_secs(5);
 mod seen;
 
 #[derive(Debug, Clone, Default)]
-pub struct Activity {
+pub(crate) struct Activity {
     /// The declared agent's name and state, with its attention.
     pub agent: Option<Agent>,
     /// The agent is waiting on a question.
@@ -51,7 +51,7 @@ pub struct Activity {
 }
 
 /// A question an agent is waiting on.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub id: String,
     pub text: String,
@@ -72,7 +72,7 @@ impl Ask {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Agent {
+pub(crate) struct Agent {
     pub name: String,
     /// Its kind slug, when declared.
     pub kind: Option<String>,

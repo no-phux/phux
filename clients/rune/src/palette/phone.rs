@@ -62,7 +62,7 @@ const SUGGESTED: usize = 4;
 /// A phone's empty-query order: its first few commands (suggested),
 /// terminals, sessions, the rest of its first commands and then the
 /// remaining ones, `extra` (the desk's own rows), then themes.
-pub fn items(
+pub(crate) fn items(
     topology: Option<&Topology>,
     order: &[SessionKey],
     native: bool,

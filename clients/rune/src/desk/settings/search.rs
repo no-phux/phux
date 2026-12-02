@@ -14,14 +14,14 @@ impl Desk {
     }
 
     /// A changed search starts at its first result, not the old results'
-    /// offset. Shared by hardware, drawn and UIKit editing and by clearing;
+    /// offset. Shared by hardware, drawn and `UIKit` editing and by clearing;
     /// a caret move changes no text and keeps the place.
     pub fn settings_search_edited(&mut self, tx: &mut Tx) {
         tx.scroll_to_instant(self.settings_scroller(), 0.0, 0.0);
         tx.instant();
     }
 
-    pub fn focus_settings_search(&mut self) {
+    pub const fn focus_settings_search(&mut self) {
         self.settings_ui.query.focused = true;
     }
 
@@ -30,7 +30,7 @@ impl Desk {
         tx.blur();
     }
 
-    pub fn settings_search_focused(&self) -> bool {
+    pub const fn settings_search_focused(&self) -> bool {
         self.settings_open && self.settings_ui.query.focused
     }
 

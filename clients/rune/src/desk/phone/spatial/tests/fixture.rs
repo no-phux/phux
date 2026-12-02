@@ -34,9 +34,9 @@ fn arrangement() -> ArrangementKey {
     ArrangementKey::new([3; 16]).unwrap()
 }
 
-pub use crate::wire_fixture::outbound;
+pub(super) use crate::wire_fixture::outbound;
 
-pub fn doc() -> ArrangementDoc {
+pub(super) fn doc() -> ArrangementDoc {
     let mut doc = ArrangementDoc {
         groups: vec![Group::new(
             "spatial".into(),
@@ -53,7 +53,7 @@ pub fn doc() -> ArrangementDoc {
     doc
 }
 
-pub fn stored(client: &Client) -> ArrangementDoc {
+pub(super) fn stored(client: &Client) -> ArrangementDoc {
     client
         .organization()
         .arrangement_document(&session())
@@ -85,7 +85,7 @@ fn records() -> Vec<ResourceRecord> {
         .collect()
 }
 
-pub fn install(client: &Client, doc: &ArrangementDoc, revision: u64) {
+pub(super) fn install(client: &Client, doc: &ArrangementDoc, revision: u64) {
     let request = client.fetch_arrangement(arrangement()).unwrap();
     let records = records();
     let map = HandleMap::from_pairs(records.iter().map(|r| (r.key, r.live.clone())));
@@ -166,7 +166,7 @@ fn boot(client: &Client) {
     client.feed(FrameKind::AttachReady { attach_id }).unwrap();
 }
 
-pub fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
+pub(super) fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
     let client = Arc::new(ClientRuntime::embedded(ControlOptions {
         attach: Some(AttachTarget::ByName("work".into())),
         ..ControlOptions::default()
@@ -194,35 +194,35 @@ pub fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
     (client, rt)
 }
 
-pub fn poll(rt: &mut Runtime<Desk>) {
+pub(super) fn poll(rt: &mut Runtime<Desk>) {
     rt.update(|d, tx| {
         d.poll(1.0, tx);
     });
     rt.frame(1.0 / 60.0);
 }
 
-pub use crate::test_support::drive::settle_springs;
+pub(super) use crate::test_support::drive::settle_springs;
 
-pub fn focus(rt: &Runtime<Desk>) -> ResourceId {
+pub(super) fn focus(rt: &Runtime<Desk>) -> ResourceId {
     rt.state.connection.shown.as_ref().unwrap().resource.clone()
 }
 
-pub use crate::ui::element as geometry;
+pub(super) use crate::ui::element as geometry;
 
 /// Lower the keyboard so the tab strip shows: typing tucks it away.
-pub fn show_tabs(rt: &mut Runtime<Desk>) {
+pub(super) fn show_tabs(rt: &mut Runtime<Desk>) {
     rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
     settle_springs(rt);
 }
 
-pub use crate::test_support::drive::tap;
+pub(super) use crate::test_support::drive::tap;
 
-pub fn touch(rt: &mut Runtime<Desk>, phase: rune::TouchPhase, x: f32, y: f32) {
+pub(super) fn touch(rt: &mut Runtime<Desk>, phase: rune::TouchPhase, x: f32, y: f32) {
     rt.touch(1, phase, x, y, 1.0);
     rt.frame(1.0 / 60.0);
 }
 
-pub fn no_input(client: &Client) {
+pub(super) fn no_input(client: &Client) {
     for frame in outbound(client) {
         assert!(
             !matches!(
@@ -236,7 +236,7 @@ pub fn no_input(client: &Client) {
     }
 }
 
-pub fn output(client: &Client, n: u32, seq: u64, bytes: &[u8]) {
+pub(super) fn output(client: &Client, n: u32, seq: u64, bytes: &[u8]) {
     client
         .feed(FrameKind::ResourceOutput {
             terminal_id: id(n),
@@ -248,7 +248,7 @@ pub fn output(client: &Client, n: u32, seq: u64, bytes: &[u8]) {
         .unwrap();
 }
 
-pub fn remove_document(client: &Client, n: u8) {
+pub(super) fn remove_document(client: &Client, n: u8) {
     client
         .feed(FrameKind::Event {
             terminal: None,

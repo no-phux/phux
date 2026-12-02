@@ -18,7 +18,7 @@ use super::{Desk, Pending};
 
 /// This window's policy and its held write's question.
 #[derive(Default)]
-pub struct ClipboardWrites {
+pub(super) struct ClipboardWrites {
     /// `defaults.clipboard-write`, read from `config.toml` at the first write.
     policy: Option<ClipboardWrite>,
     /// When the held write's question went up.

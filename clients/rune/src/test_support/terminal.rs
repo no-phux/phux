@@ -14,13 +14,14 @@ use phux_protocol::wire::frame::{
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
 use phux_wire_fixtures::{HelloOk, attached, bootstrap_frames, decode_one, output};
 
-pub const FILL: &str = "terminal workload terminal workload terminal workload terminal workload ";
+pub(crate) const FILL: &str =
+    "terminal workload terminal workload terminal workload terminal workload ";
 
 /// The organization authority the fixture server keeps across restarts:
 /// session `n`'s durable key is `[n; 16]` in it.
-pub const DURABLE_AUTHORITY: [u8; 16] = [0x0A; 16];
+pub(crate) const DURABLE_AUTHORITY: [u8; 16] = [0x0A; 16];
 
-pub struct Replica {
+pub(crate) struct Replica {
     pub client: Arc<Client>,
     pub views: Vec<ViewId>,
     pub terminal: ResourceId,
@@ -42,11 +43,11 @@ struct Shape {
 }
 
 impl Replica {
-    pub fn new(cols: u16, rows: u16, terminals: u32) -> Self {
+    pub(crate) fn new(cols: u16, rows: u16, terminals: u32) -> Self {
         Self::with_capabilities(cols, rows, terminals, ServerCapabilities::new())
     }
 
-    pub fn with_capabilities(
+    pub(crate) fn with_capabilities(
         cols: u16,
         rows: u16,
         terminals: u32,
@@ -58,13 +59,13 @@ impl Replica {
     /// [`Self::new`] on a server that serves the organization, so each
     /// session has a durable authority and key: a new incarnation
     /// ([`Self::replace_server`]) recovers the session only through those.
-    pub fn durable(cols: u16, rows: u16, terminals: u32) -> Self {
+    pub(crate) fn durable(cols: u16, rows: u16, terminals: u32) -> Self {
         Self::with_capabilities(cols, rows, terminals, organized(ServerCapabilities::new()))
     }
 
     /// `terminals` dealt round `sessions` sessions, one window each; the
     /// first terminal, in the first session, is attached and fed.
-    pub fn spread(
+    pub(crate) fn spread(
         cols: u16,
         rows: u16,
         terminals: u32,
@@ -84,7 +85,7 @@ impl Replica {
     /// after the attach (a server sends `ATTACH_READY` only once every
     /// attached terminal is ready), so only the inventory names it. Durable,
     /// like [`Self::durable`].
-    pub fn pending(cols: u16, rows: u16, terminals: u32) -> Self {
+    pub(crate) fn pending(cols: u16, rows: u16, terminals: u32) -> Self {
         Self::with_shape(Shape {
             size: (cols, rows),
             terminals,
@@ -133,7 +134,7 @@ impl Replica {
     /// authority and key. The same incarnation keeps its replicas, so like a
     /// real server it streams each terminal on a new stream for the new
     /// attach.
-    pub fn replace_server(&self, server: u8) {
+    pub(crate) fn replace_server(&self, server: u8) {
         let (previous, attaches) = self.server.get();
         let attaches = if previous == server { attaches + 1 } else { 0 };
         self.server.set((server, attaches));
@@ -145,7 +146,7 @@ impl Replica {
     }
 
     /// A test window connected to this replica, with its status and graph.
-    pub fn window(&self) -> crate::desk::Desk {
+    pub(crate) fn window(&self) -> crate::desk::Desk {
         let mut desk = super::window();
         self.attach(&mut desk);
         desk.connection.status = self.client.status();
@@ -154,14 +155,14 @@ impl Replica {
     }
 
     /// Give `desk` this server's client and its view sources.
-    pub fn attach(&self, desk: &mut crate::desk::Desk) {
+    pub(crate) fn attach(&self, desk: &mut crate::desk::Desk) {
         desk.connection.client = Some(self.client.clone());
         desk.connection
             .seed_view_sources(vec![1; 16], &self.sources);
     }
 
     /// [`Self::attach`], with the first terminal on screen alone.
-    pub fn show(&self, desk: &mut crate::desk::Desk) {
+    pub(crate) fn show(&self, desk: &mut crate::desk::Desk) {
         self.attach(desk);
         desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
             self.terminal.clone(),
@@ -170,14 +171,14 @@ impl Replica {
     }
 
     /// The first terminal, through its first view.
-    pub fn shown(&self) -> crate::desk::Shown {
+    pub(crate) fn shown(&self) -> crate::desk::Shown {
         crate::desk::Shown {
             resource: self.terminal.clone(),
             view: Some(self.views[0]),
         }
     }
 
-    pub fn feed(&mut self, bytes: String) {
+    pub(crate) fn feed(&mut self, bytes: String) {
         self.seq += 1;
         self.client
             .feed(output(&self.terminal, self.seq, bytes.as_bytes()))
@@ -186,7 +187,7 @@ impl Replica {
 }
 
 /// `capabilities` that also serve the organization replica.
-pub fn organized(capabilities: ServerCapabilities) -> ServerCapabilities {
+pub(crate) fn organized(capabilities: ServerCapabilities) -> ServerCapabilities {
     let organization = ServerFeatureExtSet::with(&[ServerFeatureExt::Organization]);
     let features_ext = capabilities.features_ext.as_wire() | organization.as_wire();
     capabilities.with_features_ext(ServerFeatureExtSet::from_wire(features_ext))

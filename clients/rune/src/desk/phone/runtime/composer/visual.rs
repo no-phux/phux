@@ -53,7 +53,7 @@ fn phone_composer_visual_review_frames() {
                     .0;
                 capture(gpu, &mut renderer, &mut rt, &out, light, large, "sending");
                 rt.update(|d, _| {
-                    assert!(d.composer_delivered(delivery, DeliveryOutcome::Unknown, ""))
+                    assert!(d.composer_delivered(delivery, DeliveryOutcome::Unknown, ""));
                 });
                 settle_ticks(&mut rt);
                 capture(gpu, &mut renderer, &mut rt, &out, light, large, "unknown");
@@ -102,7 +102,7 @@ fn phone_composer_visual_review_frames() {
                     .unwrap()
                     .0;
                 rt.update(|d, _| {
-                    assert!(d.composer_delivered(delivery, DeliveryOutcome::Delivered, ""))
+                    assert!(d.composer_delivered(delivery, DeliveryOutcome::Delivered, ""));
                 });
                 settle_ticks(&mut rt);
                 assert!(bridge.snapshot(&rt).text.is_empty());

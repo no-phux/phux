@@ -234,7 +234,7 @@ fn phone_toast_offer_and_keyboard_dismiss_are_complete_and_run_their_handlers() 
     rt.update(|d, _| {
         d.settings.notifications = true;
         d.offer(WARNING, "Turn off notifications", |d| {
-            d.settings.notifications = false
+            d.settings.notifications = false;
         });
     });
     settle_ticks(&mut rt);

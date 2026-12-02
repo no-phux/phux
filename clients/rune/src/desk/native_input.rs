@@ -1,4 +1,4 @@
-//! Target-bound synchronous native input. UIKit can ask about its document
+//! Target-bound synchronous native input. `UIKit` can ask about its document
 //! during a callback: never queue an unaddressed edit for a later Rune frame.
 use rune::{Key, KeyEvent, Mods, Runtime};
 use serde::{Deserialize, Serialize};

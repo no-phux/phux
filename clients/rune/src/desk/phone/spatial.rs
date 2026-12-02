@@ -32,7 +32,7 @@ impl Axis {
         }
     }
 
-    fn project(self, drag: &Drag) -> [f32; 2] {
+    const fn project(self, drag: &Drag) -> [f32; 2] {
         match self {
             Self::Horizontal => [drag.dx, 0.0],
             Self::Vertical => [0.0, drag.dy],
@@ -41,7 +41,7 @@ impl Axis {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Rect {
+pub(crate) struct Rect {
     pub x: f32,
     pub y: f32,
     pub w: f32,
@@ -51,7 +51,7 @@ pub struct Rect {
 impl Rect {
     /// Zero-area leaves remain in the picker, but must not divide the camera
     /// by zero or win an ambiguous hit on a split boundary.
-    pub fn has_area(self) -> bool {
+    pub(crate) fn has_area(self) -> bool {
         self.w > 0.0 && self.h > 0.0
     }
 
@@ -60,7 +60,7 @@ impl Rect {
     }
 }
 
-pub fn rects(tree: &LayoutNode) -> Vec<(ResourceId, Rect)> {
+pub(crate) fn rects(tree: &LayoutNode) -> Vec<(ResourceId, Rect)> {
     let mut out = Vec::new();
     walk(
         tree,
@@ -123,7 +123,7 @@ fn divide(r: Rect, dir: SplitDir, ratio: f32) -> (Rect, Rect) {
     }
 }
 
-pub fn hit(tree: &LayoutNode, x: f32, y: f32) -> Option<ResourceId> {
+pub(crate) fn hit(tree: &LayoutNode, x: f32, y: f32) -> Option<ResourceId> {
     rects(tree)
         .into_iter()
         .find(|(_, r)| r.contains(x, y))
@@ -132,7 +132,7 @@ pub fn hit(tree: &LayoutNode, x: f32, y: f32) -> Option<ResourceId> {
 
 /// Both camera and pane placement must take the same fallback. Otherwise a
 /// stage-sized fallback camera would still draw the tiny literal focus rect.
-pub fn camera_fallback(focus: Rect, [w, h]: [f32; 2]) -> bool {
+pub(crate) fn camera_fallback(focus: Rect, [w, h]: [f32; 2]) -> bool {
     if !focus.has_area() {
         return true;
     }
@@ -144,7 +144,7 @@ pub fn camera_fallback(focus: Rect, [w, h]: [f32; 2]) -> bool {
 /// Canvas `[width, height, left, top]` at the destination. Collapsed or
 /// precision-unsafe focus gets a stage-sized, focused-only presentation.
 /// The literal map and retained group remain unchanged.
-pub fn camera(focus: Rect, [w, h]: [f32; 2]) -> [f32; 4] {
+pub(crate) fn camera(focus: Rect, [w, h]: [f32; 2]) -> [f32; 4] {
     if camera_fallback(focus, [w, h]) {
         return [w, h, 0.0, 0.0];
     }
@@ -171,13 +171,13 @@ fn neighbor_score(from: Rect, to: Rect, dir: Direction) -> Option<[f32; 3]> {
     }
     let across = (d - b).abs();
     Some([
-        (across - (h + z) / 2.0).max(0.0),
-        (c - a - (w + v) / 2.0).max(0.0),
+        (across - f32::midpoint(h, z)).max(0.0),
+        (c - a - f32::midpoint(w, v)).max(0.0),
         across,
     ])
 }
 
-pub fn toward(tree: &LayoutNode, focus: &ResourceId, dir: Direction) -> Option<ResourceId> {
+pub(crate) fn toward(tree: &LayoutNode, focus: &ResourceId, dir: Direction) -> Option<ResourceId> {
     let all = rects(tree);
     let from = all.iter().find(|(id, _)| id == focus)?.1;
     all.iter()
@@ -212,7 +212,7 @@ impl Desk {
         self.modal() == Some(Modal::PhonePicker)
     }
 
-    pub fn phone_stage_laid_out(&mut self, size: [f32; 2]) {
+    pub const fn phone_stage_laid_out(&mut self, size: [f32; 2]) {
         if let Some(phone) = self.phone.as_mut() {
             phone.stage = size;
         }
@@ -227,7 +227,7 @@ impl Desk {
         }
     }
 
-    pub fn close_phone_picker(&mut self) {
+    pub const fn close_phone_picker(&mut self) {
         if let Some(phone) = self.phone.as_mut() {
             phone.picker = false;
         }

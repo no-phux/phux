@@ -95,7 +95,7 @@ fn lines(desk: &Desk, t: &Tokens, style: TextStyle) -> El {
     list
 }
 
-pub fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
+pub(super) fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
     let t = p;
     let s = &t.space;
     let updater = &desk.updater;
@@ -156,7 +156,7 @@ pub fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
 }
 
 /// Reopens a closed card, so closing it never loses the update.
-pub fn pill(desk: &Desk, p: &Tokens) -> Option<El> {
+pub(super) fn pill(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     let updater = &desk.updater;
     let due = updater.action().is_some() || !matches!(updater.work, Work::Idle | Work::Checking);
@@ -186,7 +186,7 @@ fn version(desk: &Desk) -> String {
     )
 }
 
-pub fn settings(desk: &Desk, t: &Tokens) -> El {
+pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let dim = t.roles.text.dim.paint();
     if desk.native.is_some() {

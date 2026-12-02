@@ -13,7 +13,7 @@ use super::Draft;
 
 /// The response a Submit sends. Confirm, select and permission answer with
 /// their own buttons, so they have none.
-pub fn build(draft: &Draft) -> Result<Value, String> {
+pub(crate) fn build(draft: &Draft) -> Result<Value, String> {
     let text = |id: &str| draft.text(id);
     match draft.question.kind.as_str() {
         "input" | "editor" => Ok(json!({"text": text("text")})),
@@ -24,7 +24,7 @@ pub fn build(draft: &Draft) -> Result<Value, String> {
 }
 
 /// Every item answered, with only options the provider offered.
-pub fn ask(
+pub(crate) fn ask(
     items: &[NativeQuestionItem],
     choices: &HashMap<String, Vec<String>>,
     text: impl Fn(&str) -> String,
@@ -90,7 +90,11 @@ fn form_field(draft: &Draft, id: &str, schema: &Value) -> Result<Option<Value>, 
 
 /// One form value: an offered option as the exact JSON it was offered as,
 /// a string as typed, and anything else only as valid JSON of its type.
-pub fn form_value(schema: &Value, raw: &str, selected: Option<&str>) -> Result<Value, String> {
+pub(crate) fn form_value(
+    schema: &Value,
+    raw: &str,
+    selected: Option<&str>,
+) -> Result<Value, String> {
     if let Some(selected) = selected {
         return serde_json::from_str(selected).map_err(|_| "Invalid selected value".into());
     }
@@ -123,7 +127,7 @@ pub fn form_value(schema: &Value, raw: &str, selected: Option<&str>) -> Result<V
     }
 }
 
-pub fn required(question: &NativeQuestion, id: &str) -> bool {
+pub(crate) fn required(question: &NativeQuestion, id: &str) -> bool {
     question
         .fields
         .get("required")
@@ -133,7 +137,7 @@ pub fn required(question: &NativeQuestion, id: &str) -> bool {
 
 /// A form's fields that offer a fixed set (`oneOf` consts, `enum`, or a
 /// boolean), with each option's id the exact JSON of its value.
-pub fn form_options(question: &NativeQuestion) -> BTreeMap<String, Vec<NativeOption>> {
+pub(crate) fn form_options(question: &NativeQuestion) -> BTreeMap<String, Vec<NativeOption>> {
     let properties = question.fields.get("properties").and_then(Value::as_object);
     properties
         .into_iter()
@@ -142,7 +146,7 @@ pub fn form_options(question: &NativeQuestion) -> BTreeMap<String, Vec<NativeOpt
         .collect()
 }
 
-pub fn schema_options(schema: &Value) -> Option<Vec<NativeOption>> {
+pub(crate) fn schema_options(schema: &Value) -> Option<Vec<NativeOption>> {
     let schema = if schema.get("type").and_then(Value::as_str) == Some("array") {
         schema.get("items")?
     } else {
@@ -181,7 +185,7 @@ pub fn schema_options(schema: &Value) -> Option<Vec<NativeOption>> {
     Some(values.into_iter().map(option).collect())
 }
 
-pub fn selected_array(selected: &[String]) -> Result<Value, String> {
+pub(crate) fn selected_array(selected: &[String]) -> Result<Value, String> {
     selected
         .iter()
         .map(|value| {
@@ -194,7 +198,7 @@ pub fn selected_array(selected: &[String]) -> Result<Value, String> {
 
 /// How a submitted answer stands, from its receipt. Queued is submission,
 /// not the provider taking it; nothing is ever resent automatically.
-pub fn receipt(disposition: NativeDisposition, detail: Option<&str>) -> String {
+pub(crate) fn receipt(disposition: NativeDisposition, detail: Option<&str>) -> String {
     let stage = match disposition {
         NativeDisposition::Admitted => "Admitted by provider",
         NativeDisposition::Queued => "Queued, not yet confirmed consumed by provider",

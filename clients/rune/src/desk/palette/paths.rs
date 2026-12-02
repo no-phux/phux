@@ -7,7 +7,7 @@ use phux_protocol::ids::ResourceId;
 use super::{Desk, Mode, NoticeKind};
 
 /// A path search on the focused pane's host.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PathSearch {
     /// The pane a picked path goes to.
     pub terminal: ResourceId,

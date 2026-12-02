@@ -37,7 +37,7 @@ pub struct Part {
     pub c: Rgb,
 }
 
-fn part(kind: PartKind, x: f32, y: f32, [vx, vy]: [f32; 2], r: f32, max: f32) -> Part {
+const fn part(kind: PartKind, x: f32, y: f32, [vx, vy]: [f32; 2], r: f32, max: f32) -> Part {
     Part {
         kind,
         x,
@@ -78,7 +78,7 @@ impl Scene for Kitchen {
     }
 
     fn card(&self, who: &Who) -> Option<String> {
-        Some(Kitchen::rank_card(who))
+        Some(Self::rank_card(who))
     }
 
     /// Chefs for exactly `cooks`, keeping each one's place and stride.

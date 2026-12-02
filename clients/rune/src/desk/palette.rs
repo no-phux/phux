@@ -9,14 +9,15 @@ use crate::palette::{self, Hit, Mode, Target};
 
 mod menus;
 mod paths;
-pub use menus::with_menus;
-pub use paths::PathSearch;
+pub(crate) use menus::with_menus;
+pub(super) use paths::PathSearch;
 
 /// What right-clicking a tab offers, in order.
-pub const TAB_MENU: [Shortcut; 3] = [Shortcut::LockTab, Shortcut::RenameTab, Shortcut::CloseTab];
+pub(crate) const TAB_MENU: [Shortcut; 3] =
+    [Shortcut::LockTab, Shortcut::RenameTab, Shortcut::CloseTab];
 
 /// What right-clicking a pane offers, in order.
-pub const CONTEXT_MENU: [Shortcut; 8] = [
+pub(crate) const CONTEXT_MENU: [Shortcut; 8] = [
     Shortcut::Copy,
     Shortcut::Paste,
     Shortcut::Screenshot,
@@ -28,7 +29,7 @@ pub const CONTEXT_MENU: [Shortcut; 8] = [
 ];
 
 impl Desk {
-    pub fn close_menu(&mut self) {
+    pub const fn close_menu(&mut self) {
         self.pointer.menu = None;
         self.pointer.tab_menu = false;
     }

@@ -13,7 +13,7 @@ use super::{glow_in, hex};
 use crate::hive::{AMBER, Hive, MINT};
 use crate::playground::{Mood, Pt, Rgb, lerp, mix};
 
-pub fn flowers(pen: &mut Pen, h: &Hive) {
+pub(super) fn flowers(pen: &mut Pen, h: &Hive) {
     let (nt, hh) = (h.stage.nt, h.stage.h);
     for fl in &h.flowers {
         let sw = fl.x - fl.bx;
@@ -22,7 +22,7 @@ pub fn flowers(pen: &mut Pen, h: &Hive) {
         let pts: Vec<Pt> = std::iter::once(a)
             .chain(super::super::playground::pen::quad(
                 a,
-                [fl.bx + sw * 0.2, (fl.y + hh) / 2.0],
+                [fl.bx + sw * 0.2, f32::midpoint(fl.y, hh)],
                 [fl.x, fl.y],
                 10,
             ))
@@ -48,7 +48,7 @@ pub fn flowers(pen: &mut Pen, h: &Hive) {
 }
 
 /// Each bee's own cell: its honey level, its wax cap, their glows.
-pub fn home_cells(pen: &mut Pen, h: &Hive) {
+pub(super) fn home_cells(pen: &mut Pen, h: &Hive) {
     let (nt, t, rad) = (h.stage.nt, h.stage.t, h.r);
     let ri = rad * 0.8;
     for b in &h.bees {
@@ -83,7 +83,7 @@ pub fn home_cells(pen: &mut Pen, h: &Hive) {
 }
 
 /// Light drifting through the honey, and the warm glow of the comb at night.
-pub fn light(pen: &mut Pen, h: &Hive) {
+pub(super) fn light(pen: &mut Pen, h: &Hive) {
     let (t, nt) = (h.stage.t, h.stage.nt);
     for f in &h.frames {
         let comb = rect(f.ix, f.iy, f.iw, f.ih);
@@ -130,7 +130,7 @@ fn trail(pen: &mut Pen, tr: &[Pt], w: f32, c: Rgb, a: f32) {
 }
 
 /// Amber dance figures always, harness-coloured light trails at night.
-pub fn trails(pen: &mut Pen, h: &Hive) {
+pub(super) fn trails(pen: &mut Pen, h: &Hive) {
     let nt = h.stage.nt;
     for b in &h.bees {
         let amber = b.who.mood == Mood::Waiting;
@@ -153,7 +153,7 @@ pub fn trails(pen: &mut Pen, h: &Hive) {
 }
 
 /// The bees, the idle cluster first, each over its mood's aura.
-pub fn bees(pen: &mut Pen, h: &Hive) {
+pub(super) fn bees(pen: &mut Pen, h: &Hive) {
     let (t, nt, s) = (h.stage.t, h.stage.nt, h.s);
     for b in h.draw_order() {
         let (o, l, fin) = ([b.x, b.y], b.len(s), b.who.species.fin);
@@ -196,7 +196,7 @@ pub fn bees(pen: &mut Pen, h: &Hive) {
 }
 
 /// Sleepy z's rising over each frame's idle cluster.
-pub fn sleepers(pen: &mut Pen, h: &Hive) {
+pub(super) fn sleepers(pen: &mut Pen, h: &Hive) {
     let l0 = 22.0 * h.s;
     for (i, f) in h.frames.iter().enumerate() {
         if !h
@@ -218,7 +218,7 @@ pub fn sleepers(pen: &mut Pen, h: &Hive) {
     }
 }
 
-pub fn drift(pen: &mut Pen, h: &Hive) {
+pub(super) fn drift(pen: &mut Pen, h: &Hive) {
     let (t, nt) = (h.stage.t, h.stage.nt);
     let pollen = mix([255.0, 214.0, 90.0], [255.0, 170.0, 60.0], nt);
     for m in &h.motes {

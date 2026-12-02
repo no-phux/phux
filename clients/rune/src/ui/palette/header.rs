@@ -14,7 +14,7 @@ use crate::desk::Desk;
 use crate::palette::Mode;
 
 /// What the field says it searches, by mode.
-fn prompt(mode: Mode, phone: bool) -> &'static str {
+const fn prompt(mode: Mode, phone: bool) -> &'static str {
     match mode {
         Mode::All if phone => "Search",
         Mode::All => "Jump to a terminal, session, or action…",
@@ -135,11 +135,11 @@ pub(super) fn desktop_header(desk: &Desk, t: &Tokens, g: &Grid, count: usize) ->
 
 /// The search bar's type: the phone's bar roles ([`Tokens::bar`]), so the
 /// field keeps room for its hint beside Cancel at the largest text.
-fn bar_type(t: &Tokens) -> Type {
+const fn bar_type(t: &Tokens) -> Type {
     t.bar
 }
 
-fn bar_scale(t: &Tokens) -> f32 {
+const fn bar_scale(t: &Tokens) -> f32 {
     t.type_scale.min(crate::desk::accessibility::GRID_CAP)
 }
 

@@ -75,9 +75,7 @@ fn queued_widget_edits_choices_and_answers_cannot_retarget_a_replacement() {
                 let old = owner(&rt.state).clone();
                 let widget = old.widget(control);
                 reveal(&mut rt, &widget);
-                if kind != "input" {
-                    assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Click, None));
-                } else {
+                if kind == "input" {
                     assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Focus, None));
                     settle_animations(&mut rt);
                     if path_addressed {
@@ -88,6 +86,8 @@ fn queued_widget_edits_choices_and_answers_cannot_retarget_a_replacement() {
                         // Retired editor focus must not move into a new question.
                         rt.ime(rune::Ime::Commit("stale widget edit".into()));
                     }
+                } else {
+                    assert!(rt.accessibility_action(&widget, rune::accesskit::Action::Click, None));
                 }
                 replace_owner(&mut rt.state, change);
                 let current = owner(&rt.state).clone();

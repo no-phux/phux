@@ -43,7 +43,7 @@ impl Decodes {
 impl Resources {
     /// A window renewal reuses the cache, so it must also reuse its admission
     /// accounting, even though every old resource/document is discarded.
-    pub(in crate::desk) fn carry_images(&mut self, next: &mut Resources) {
+    pub(in crate::desk) fn carry_images(&mut self, next: &mut Self) {
         next.images = self.images.take();
         next.decodes = std::mem::take(&mut self.decodes);
         next.viewers = std::mem::take(&mut self.viewers);

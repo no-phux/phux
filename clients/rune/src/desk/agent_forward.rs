@@ -34,7 +34,7 @@ enum Due {
 }
 
 /// One client's forwarded agent.
-pub struct AgentForward {
+pub(super) struct AgentForward {
     serving: Option<Arc<AgentServing>>,
     /// The connection last offered on.
     offered: Option<u64>,

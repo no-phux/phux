@@ -11,11 +11,11 @@ use phux_config_core::session_color::color_of;
 static KNOWN: LazyLock<RwLock<Vec<SessionConfigEntry>>> = LazyLock::new(RwLock::default);
 
 /// Take in the file's `[[sessions]]`.
-pub fn learn(sessions: Vec<SessionConfigEntry>) {
+pub(crate) fn learn(sessions: Vec<SessionConfigEntry>) {
     *KNOWN.write().unwrap_or_else(PoisonError::into_inner) = sessions;
 }
 
 /// The `0xRRGGBB` configured for the session called `name`, if any.
-pub fn of(name: &str) -> Option<u32> {
+pub(crate) fn of(name: &str) -> Option<u32> {
     color_of(&KNOWN.read().unwrap_or_else(PoisonError::into_inner), name)
 }

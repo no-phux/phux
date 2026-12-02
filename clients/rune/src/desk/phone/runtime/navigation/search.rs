@@ -192,7 +192,7 @@ fn session_search_clear_cancels_native_composition_and_refuses_an_old_edit() {
                     token: cleared.token,
                     revision: cleared.revision,
                     action: Action::Replace {
-                        expected: cleared.text.clone(),
+                        expected: cleared.text,
                         text: "review".into(),
                         anchor: 6,
                         focus: 6,

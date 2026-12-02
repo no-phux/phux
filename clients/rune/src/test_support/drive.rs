@@ -7,40 +7,40 @@ use rune::Runtime;
 use crate::desk::Desk;
 
 /// One 60 Hz frame, in seconds.
-pub const TICK: f64 = 1.0 / 60.0;
+pub(crate) const TICK: f64 = 1.0 / 60.0;
 
 /// Let the window's transitions finish: five frames over 6.5 s.
-pub fn settle(rt: &mut Runtime<Desk>) {
+pub(crate) fn settle(rt: &mut Runtime<Desk>) {
     for dt in [0.0, 0.5, 1.0, 2.0, 3.0] {
         rt.frame(dt);
     }
 }
 
 /// `n` frames, each `dt` seconds after the last.
-pub fn settle_frames(rt: &mut Runtime<Desk>, n: u32, dt: f64) {
+pub(crate) fn settle_frames(rt: &mut Runtime<Desk>, n: u32, dt: f64) {
     for _ in 0..n {
         rt.frame(dt);
     }
 }
 
 /// `n` frames at the display's rate.
-pub fn run_frames(rt: &mut Runtime<Desk>, n: u32) {
+pub(crate) fn run_frames(rt: &mut Runtime<Desk>, n: u32) {
     settle_frames(rt, n, TICK);
 }
 
 /// Two 60 Hz frames: a touch or a key lands and its view is rebuilt.
-pub fn settle_ticks(rt: &mut Runtime<Desk>) {
+pub(crate) fn settle_ticks(rt: &mut Runtime<Desk>) {
     run_frames(rt, 2);
 }
 
 /// A second and a half at 60 Hz: a phone page's springs come to rest.
-pub fn settle_springs(rt: &mut Runtime<Desk>) {
+pub(crate) fn settle_springs(rt: &mut Runtime<Desk>) {
     run_frames(rt, 90);
 }
 
 /// Finish every animation, then two frames: a focus reveal commits its
 /// scroll after layout, so the second frame draws it.
-pub fn settle_animations(rt: &mut Runtime<Desk>) {
+pub(crate) fn settle_animations(rt: &mut Runtime<Desk>) {
     rt.settle_all();
     settle_frames(rt, 2, 1.0);
 }
@@ -48,7 +48,7 @@ pub fn settle_animations(rt: &mut Runtime<Desk>) {
 /// [`settle_animations`], rebuilding after each layout pass as the app's
 /// next tick does: a fixture has no frame hook, and a stage's geometry
 /// mounts its pane before the pane's own layout sizes its card.
-pub fn settle_layout(rt: &mut Runtime<Desk>) {
+pub(crate) fn settle_layout(rt: &mut Runtime<Desk>) {
     rt.settle_all();
     rt.frame(1.0);
     for _ in 0..2 {
@@ -58,7 +58,7 @@ pub fn settle_layout(rt: &mut Runtime<Desk>) {
 }
 
 /// Where `key` was drawn in the last frame.
-pub fn rect(rt: &Runtime<Desk>, key: &str) -> [f32; 4] {
+pub(crate) fn rect(rt: &Runtime<Desk>, key: &str) -> [f32; 4] {
     rt.presented(key)
         .unwrap_or_else(|| panic!("missing {key}"))
         .0
@@ -66,7 +66,7 @@ pub fn rect(rt: &Runtime<Desk>, key: &str) -> [f32; 4] {
 
 /// A finger down on `key` at `at` seconds and lifted 50 ms later, the view
 /// settling two ticks after each.
-pub fn tap(rt: &mut Runtime<Desk>, key: &str, at: f64) {
+pub(crate) fn tap(rt: &mut Runtime<Desk>, key: &str, at: f64) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
     rt.touch(1, rune::TouchPhase::Started, x, y, at);
     settle_ticks(rt);
@@ -76,7 +76,7 @@ pub fn tap(rt: &mut Runtime<Desk>, key: &str, at: f64) {
 
 /// Scroll `key` into view and assert its whole 44-point touch target shows
 /// inside the window. Returns where it was laid out.
-pub fn reveal(rt: &mut Runtime<Desk>, key: &str) -> [f32; 4] {
+pub(crate) fn reveal(rt: &mut Runtime<Desk>, key: &str) -> [f32; 4] {
     rt.update(|_, tx| tx.scroll_into_view(key));
     settle_layout(rt);
     let element = crate::ui::element(rt, key);
@@ -92,7 +92,7 @@ pub fn reveal(rt: &mut Runtime<Desk>, key: &str) -> [f32; 4] {
 
 /// A finger on `key`, [`reveal`]ed first, at 0.1 s, held two ticks, then
 /// `finish`ed (lifted or cancelled) 50 ms later where it landed.
-pub fn press(rt: &mut Runtime<Desk>, key: &str, finish: rune::TouchPhase) {
+pub(crate) fn press(rt: &mut Runtime<Desk>, key: &str, finish: rune::TouchPhase) {
     reveal(rt, key);
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
     rt.touch(1, rune::TouchPhase::Started, x, y, 0.1);

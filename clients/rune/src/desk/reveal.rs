@@ -27,7 +27,7 @@ const TAB_WAIT: Duration = Duration::from_secs(5);
 
 /// What a link asks the window to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Link {
+pub(crate) enum Link {
     Pane(ResourceId),
     Session(String),
     /// A session's tab by its place in the strip, from 1; `since` is when
@@ -79,7 +79,7 @@ enum Step {
 
 /// What a link asks for, `None` when `url` isn't one of these (a pairing
 /// link, or another `phux://` kind).
-pub fn target(url: &str) -> Option<Result<Link, String>> {
+pub(crate) fn target(url: &str) -> Option<Result<Link, String>> {
     let url = url.trim();
     let head = url.get(..SCHEME.len())?;
     if !head.eq_ignore_ascii_case(SCHEME) {

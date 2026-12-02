@@ -10,7 +10,7 @@ use super::{BANNER_AFTER, Desk, incompatible};
 pub(super) const UNPAIRED: &str = "This computer no longer accepts this phone. Pair again.";
 
 /// A failure in words, without the transport's.
-pub fn plainly(error: &str) -> String {
+pub(super) fn plainly(error: &str) -> String {
     let lower = error.to_ascii_lowercase();
     if let Some(words) = incompatible(error) {
         words
@@ -26,14 +26,14 @@ pub fn plainly(error: &str) -> String {
 }
 
 /// The first things to check when the phone's computer, `name`, is silent.
-pub fn reach_hint(name: &str) -> String {
+pub(super) fn reach_hint(name: &str) -> String {
     format!("Check that Tailscale is on and {name} is awake.")
 }
 
 /// The same failure for the phone app, which has no CLI to send anyone to
 /// and knows its computer as `name`. Transport text never reaches the
 /// screen: what isn't recognised is only a connection problem.
-pub fn plainly_on_phone(error: &str, name: &str) -> String {
+pub(super) fn plainly_on_phone(error: &str, name: &str) -> String {
     let lower = error.to_ascii_lowercase();
     let says = |phrases: &[&str]| phrases.iter().any(|phrase| lower.contains(phrase));
     if error.is_empty() {

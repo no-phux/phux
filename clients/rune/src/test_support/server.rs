@@ -10,7 +10,7 @@ use rune::Runtime;
 use crate::desk::Desk;
 
 /// Session `id` with nothing set: no key, clients, members or project.
-pub fn bare_session(id: u32, name: &str) -> SessionDescriptor {
+pub(crate) fn bare_session(id: u32, name: &str) -> SessionDescriptor {
     SessionDescriptor {
         id,
         name: name.to_owned(),
@@ -29,7 +29,7 @@ pub fn bare_session(id: u32, name: &str) -> SessionDescriptor {
     }
 }
 
-pub fn session(id: u32, name: impl Into<String>, key: u8) -> SessionDescriptor {
+pub(crate) fn session(id: u32, name: impl Into<String>, key: u8) -> SessionDescriptor {
     SessionDescriptor {
         attached_client_count: 1,
         keep_empty: true,
@@ -40,7 +40,7 @@ pub fn session(id: u32, name: impl Into<String>, key: u8) -> SessionDescriptor {
 }
 
 /// Terminal `id` of session `session_id`, 80 by 24, with nothing else set.
-pub fn bare_pane(id: u32, session_id: u32, session_name: &str) -> PaneDescriptor {
+pub(crate) fn bare_pane(id: u32, session_id: u32, session_name: &str) -> PaneDescriptor {
     PaneDescriptor {
         terminal_id: ResourceId::local(id),
         session_id,
@@ -65,7 +65,7 @@ pub fn bare_pane(id: u32, session_id: u32, session_name: &str) -> PaneDescriptor
 
 /// Terminal `id` in `session`, titled `title`, at `~/workspace/phux` unless
 /// `cwd` says otherwise.
-pub fn pane(
+pub(crate) fn pane(
     id: u32,
     session: &SessionDescriptor,
     title: impl Into<String>,
@@ -84,13 +84,13 @@ pub fn pane(
 }
 
 /// An agent of `kind`, named for it, reporting `state` in terminal `id`.
-pub fn agent(id: u32, kind: &str, state: &str) -> Event {
+pub(crate) fn agent(id: u32, kind: &str, state: &str) -> Event {
     let record = serde_json::json!({"name": kind, "kind": kind, "state": state});
     agent_metadata(ResourceId::local(id), Some(&record))
 }
 
 /// An agent named `name`, of no known kind, reporting `state` in `terminal`.
-pub fn agent_named(terminal: ResourceId, name: &str, state: &str) -> Event {
+pub(crate) fn agent_named(terminal: ResourceId, name: &str, state: &str) -> Event {
     agent_metadata(
         terminal,
         Some(&serde_json::json!({"name": name, "state": state})),
@@ -98,7 +98,7 @@ pub fn agent_named(terminal: ResourceId, name: &str, state: &str) -> Event {
 }
 
 /// `terminal`'s agent metadata: `record`, or `None` when the agent clears it.
-pub fn agent_metadata(terminal: ResourceId, record: Option<&serde_json::Value>) -> Event {
+pub(crate) fn agent_metadata(terminal: ResourceId, record: Option<&serde_json::Value>) -> Event {
     Event::AgentMetadata {
         terminal_id: terminal,
         value: record.map(|record| serde_json::to_vec(record).expect("an agent record")),
@@ -106,7 +106,7 @@ pub fn agent_metadata(terminal: ResourceId, record: Option<&serde_json::Value>) 
 }
 
 /// Every pane of `topology` as a terminal resource.
-pub fn terminal_resources(topology: &mut Topology) {
+pub(crate) fn terminal_resources(topology: &mut Topology) {
     topology.resources = (topology.panes.iter())
         .map(|p| ResourceDescriptor {
             id: p.terminal_id.clone(),
@@ -122,7 +122,7 @@ pub fn terminal_resources(topology: &mut Topology) {
 /// The settled frame as the app shows it, blended in sRGB, at `size`
 /// points times `scale`: it must paint more than grey. Written as
 /// `family/<file>.png` under `RUNE_SNAP_DIR` ([`super::snap`]).
-pub fn paint(
+pub(crate) fn paint(
     gpu: &rune::render::Gpu,
     rt: &mut Runtime<Desk>,
     size: (f32, f32),
@@ -136,7 +136,7 @@ pub fn paint(
 }
 
 /// [`paint`], with the frame's review projection beside its PNG.
-pub fn paint_frame(
+pub(crate) fn paint_frame(
     gpu: &rune::render::Gpu,
     rt: &mut Runtime<Desk>,
     size: (f32, f32),

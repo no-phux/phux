@@ -75,7 +75,7 @@ impl Desk {
     }
 
     /// The root's layout: learn the window's size, and post a frame when it
-    /// crosses the narrow line or starts the size glance, since on_layout
+    /// crosses the narrow line or starts the size glance, since `on_layout`
     /// runs after poll.
     pub fn window_laid_out(&mut self, [width, height]: [f32; 2]) {
         let was = self.sidebar_narrow();

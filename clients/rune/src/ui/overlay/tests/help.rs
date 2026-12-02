@@ -111,7 +111,7 @@ fn a_confirmation_over_find_swallows_keys_that_do_not_answer_it() {
     rt.update(|d, _| {
         d.pending = Some(crate::desk::Pending::Close(
             phux_protocol::ids::ResourceId::local(1),
-        ))
+        ));
     });
     settle(&mut rt);
     let _ = rt.state.connection.client.as_ref().unwrap().take_outbound();

@@ -321,7 +321,7 @@ impl Desk {
                         arrangement,
                         base,
                         since: Instant::now(),
-                    })
+                    });
                 }
                 Err(error) => self.say(
                     NoticeKind::Error,

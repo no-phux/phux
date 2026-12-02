@@ -180,7 +180,7 @@ pub(super) const fn destructive(pending: &Pending) -> bool {
 
 /// The action waiting on Return or Escape, floating over the terminals so
 /// asking never resizes them.
-pub fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
+pub(crate) fn confirm_bar(desk: &Desk, p: &Tokens) -> Option<El> {
     // A popup covers this place and asks in its own box.
     if desk.connection.popup.command().is_some() {
         return None;

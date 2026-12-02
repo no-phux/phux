@@ -10,11 +10,11 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-pub const USAGE: &str =
+pub(crate) const USAGE: &str =
     "usage: phux-rune [--socket PATH] [--session NAME] [--phux PATH] [--phone] [CONNECT-LINK]";
 
 /// The line that installs the CLI, for the window that can't find one.
-pub const INSTALL: &str = "curl -fsSL https://phux.sh/install | sh";
+pub(crate) const INSTALL: &str = "curl -fsSL https://phux.sh/install | sh";
 
 /// The script `INSTALL` downloads, as this build was made with.
 const INSTALLER: &str = include_str!("../../../scripts/install.sh");
@@ -22,7 +22,7 @@ const INSTALLER: &str = include_str!("../../../scripts/install.sh");
 /// Install the CLI, and on macOS phux Server.app, the way `INSTALL` would:
 /// the same verified download, `~/.local/bin`, and shell profile line.
 /// Blocks for as long as the download takes.
-pub fn install() -> Result<(), String> {
+pub(crate) fn install() -> Result<(), String> {
     run_installer(INSTALLER)
 }
 
@@ -39,13 +39,14 @@ fn run_installer(script: &str) -> Result<(), String> {
     }
     let stderr = String::from_utf8_lossy(&out.stderr);
     let last = stderr.lines().rfind(|line| !line.trim().is_empty());
-    Err(last
-        .map(|line| line.trim_start_matches("phux: error: ").trim().to_owned())
-        .unwrap_or_else(|| format!("The installer stopped ({}).", out.status)))
+    Err(last.map_or_else(
+        || format!("The installer stopped ({}).", out.status),
+        |line| line.trim_start_matches("phux: error: ").trim().to_owned(),
+    ))
 }
 
 #[derive(Debug, Default)]
-pub struct Options {
+pub(crate) struct Options {
     pub socket: Option<PathBuf>,
     pub session: Option<String>,
     pub phux: Option<PathBuf>,
@@ -57,7 +58,7 @@ pub struct Options {
 }
 
 impl Options {
-    pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
+    pub(crate) fn parse(args: impl IntoIterator<Item = String>) -> Result<Self, String> {
         let mut options = Self::default();
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
@@ -160,7 +161,7 @@ impl Resolved {
 }
 
 /// What this launch was told, and the CLI if one is on disk. Never runs it.
-pub fn resolve(options: &Options) -> Resolved {
+pub(crate) fn resolve(options: &Options) -> Resolved {
     let session = options
         .session
         .clone()
@@ -237,7 +238,7 @@ fn run(phux: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     run_for(phux, args, CLI_TIMEOUT)
 }
 
-pub fn run_for(phux: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>, String> {
+pub(crate) fn run_for(phux: &Path, args: &[&str], timeout: Duration) -> Result<Vec<u8>, String> {
     let mut child = Command::new(phux)
         .args(args)
         .stdin(Stdio::null())

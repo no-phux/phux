@@ -32,7 +32,7 @@ pub struct Chord {
 
 impl Chord {
     /// Whether this window has a quick terminal to set up.
-    pub fn available(&self) -> bool {
+    pub const fn available(&self) -> bool {
         self.panel.is_some()
     }
 }
@@ -60,7 +60,11 @@ pub(super) fn at_launch(file: &RuneCfg, prefs: &Prefs) -> (bool, String) {
 }
 
 /// A refusal in words, naming who holds the chord when that's known.
-pub fn refusal(error: &ShortcutError, chord: Option<&Shortcut>, owner: Option<&str>) -> String {
+pub(crate) fn refusal(
+    error: &ShortcutError,
+    chord: Option<&Shortcut>,
+    owner: Option<&str>,
+) -> String {
     match (error, chord, owner) {
         (ShortcutError::Conflict, Some(chord), Some(owner)) => {
             let sep = if cfg!(target_os = "macos") { "" } else { "+" };
@@ -100,7 +104,7 @@ impl Desk {
 
     /// Closing the main window keeps the app while the chord can still bring
     /// the panel: on macOS, where the Dock brings the window back.
-    pub fn keeps_running(&self) -> bool {
+    pub const fn keeps_running(&self) -> bool {
         cfg!(target_os = "macos") && self.quick_chord.id.is_some()
     }
 

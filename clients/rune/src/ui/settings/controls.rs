@@ -126,13 +126,13 @@ pub(super) fn interface_size(desk: &Desk, t: &Tokens) -> El {
                     INTERFACE_SIZES[7]
                 } else {
                     INTERFACE_SIZES[0]
-                }))
+                }));
             },
         },
     )
 }
 
-/// A value with − and + beside it, which VoiceOver steps as one control.
+/// A value with − and + beside it, which `VoiceOver` steps as one control.
 struct Stepper {
     /// `{key}-size`, `{key}-smaller` and `{key}-bigger`.
     key: &'static str,

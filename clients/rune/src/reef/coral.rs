@@ -6,7 +6,7 @@ use std::f32::consts::{PI, TAU};
 
 use super::{Pt, Rgb, Rng, hash};
 
-pub const CORALS: [Rgb; 6] = [
+pub(super) const CORALS: [Rgb; 6] = [
     [255.0, 108.0, 150.0],
     [186.0, 118.0, 255.0],
     [255.0, 146.0, 78.0],
@@ -116,7 +116,7 @@ fn branch(
 
 /// The reef for `host`, the `i`th of zones `zw` wide; the rng is drawn in
 /// the prototype's order so a host keeps its coral.
-pub fn zone(host: &str, known: bool, i: usize, zw: f32, s: f32, floor_y: f32) -> Zone {
+pub(crate) fn zone(host: &str, known: bool, i: usize, zw: f32, s: f32, floor_y: f32) -> Zone {
     let mut r = Rng::new(hash(host));
     let cx = zw * (i as f32 + 0.5);
     let spread = (zw * 0.42).min(230.0 * s);
@@ -217,16 +217,16 @@ pub fn zone(host: &str, known: bool, i: usize, zw: f32, s: f32, floor_y: f32) ->
 }
 
 /// The sand at `x` over a floor at `floor_y`, scene scale `s`.
-pub fn sand_y(x: f32, floor_y: f32, s: f32) -> f32 {
+pub(crate) fn sand_y(x: f32, floor_y: f32, s: f32) -> f32 {
     floor_y + (x * 0.007 + 1.3).sin() * 7.0 * s + (x * 0.019 + 0.4).sin() * 3.5 * s
 }
 
 /// The caustic tile's side, in texels.
-pub const TILE: u32 = 256;
+pub(crate) const TILE: u32 = 256;
 
 /// A tile of Worley F2-F1 noise as straight RGBA: bright cell edges that
 /// read as light on the sand. It wraps, so it tiles.
-pub fn caustic_tile() -> Vec<u8> {
+pub(crate) fn caustic_tile() -> Vec<u8> {
     let n = TILE as f32;
     let mut r = Rng::new(7);
     let pts: Vec<Pt> = (0..24).map(|_| [r.next() * n, r.next() * n]).collect();

@@ -10,7 +10,7 @@ pub(super) const PROPER: &[&str] = &[
 /// labels: the first word capitalised, every later word lower case except
 /// acronyms (`TOML`) and proper nouns. macOS menu bar items are the one
 /// Title Case exception, and keep [`Command::title`].
-pub fn sentence_case(title: &str) -> String {
+pub(crate) fn sentence_case(title: &str) -> String {
     let mut out = String::with_capacity(title.len());
     for (i, word) in title.split(' ').enumerate() {
         if i > 0 {

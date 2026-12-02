@@ -24,26 +24,26 @@ use phux_perf::{Counter, Histogram, Metric, Unit};
 use rune::{El, FrameEncoded, FrameOutcome, text};
 
 /// Terminal panes built: one per pane per view build.
-pub static RENDERS: Counter = Counter::new();
+pub(crate) static RENDERS: Counter = Counter::new();
 /// Microseconds to acquire one pane's frame.
-pub static ACQUIRE: Histogram = Histogram::new();
+pub(crate) static ACQUIRE: Histogram = Histogram::new();
 /// Acquires that found no frame: the pane shows its placeholder.
-pub static ACQUIRE_REJECTED: Counter = Counter::new();
+pub(crate) static ACQUIRE_REJECTED: Counter = Counter::new();
 /// Microseconds to prepare one pane, draw list and row checks included.
-pub static PREPARE: Histogram = Histogram::new();
+pub(crate) static PREPARE: Histogram = Histogram::new();
 /// Prepares that reused the pane's previous subtree.
-pub static PREPARE_REUSED: Counter = Counter::new();
+pub(crate) static PREPARE_REUSED: Counter = Counter::new();
 /// Prepares that walked the frame and kept its unchanged rows.
-pub static PREPARE_PATCHED: Counter = Counter::new();
+pub(crate) static PREPARE_PATCHED: Counter = Counter::new();
 /// Rows built again.
-pub static ROWS_BUILT: Counter = Counter::new();
+pub(crate) static ROWS_BUILT: Counter = Counter::new();
 /// Text elements built: Rune shapes each one it has not seen.
-pub static SHAPED: Counter = Counter::new();
+pub(crate) static SHAPED: Counter = Counter::new();
 /// Kitty image contents handed to the GPU: one per image change, not per frame.
-pub static IMAGE_UPLOADS: Counter = Counter::new();
+pub(crate) static IMAGE_UPLOADS: Counter = Counter::new();
 
 /// The table, in render order.
-pub static TABLE: &[Metric] = &[
+pub(crate) static TABLE: &[Metric] = &[
     Metric::counter("rune.render", Unit::Count, &RENDERS),
     Metric::histogram("rune.acquire", Unit::Micros, &ACQUIRE),
     Metric::counter("rune.acquire_rejected", Unit::Count, &ACQUIRE_REJECTED),
@@ -62,7 +62,7 @@ static DEVELOPER: AtomicBool = AtomicBool::new(false);
 
 /// Draw the overlay while developer mode is on (`RUNE_PERF_HUD` draws it
 /// regardless).
-pub fn show_hud(on: bool) {
+pub(crate) fn show_hud(on: bool) {
     // Process-wide: a test that flips developer mode must not draw the
     // overlay into every other test's window.
     if cfg!(test) {
@@ -79,7 +79,7 @@ fn path_from(name: &str) -> Option<PathBuf> {
 
 /// Keep `RUNE_PERF_JSON`'s file current. A headless run exits without a
 /// hook, so a thread rewrites it rather than one report at the end.
-pub fn report_to_file() {
+pub(crate) fn report_to_file() {
     LazyLock::force(&STARTED);
     let Some(path) = path_from("RUNE_PERF_JSON") else {
         return;
@@ -103,7 +103,7 @@ static UNDRAWN: AtomicBool = AtomicBool::new(false);
 
 /// The focused pane built a frame: `build` when it carries a publication
 /// the last build didn't, so a cursor blink is not an echo.
-pub fn built(last_seq: u64) {
+pub(crate) fn built(last_seq: u64) {
     if BUILT_SEQ.swap(last_seq, Ordering::Relaxed) != last_seq {
         phux_perf::echo_hop::record("build");
         UNDRAWN.store(true, Ordering::Relaxed);
@@ -113,7 +113,7 @@ pub fn built(last_seq: u64) {
 /// The hook for every frame the window ran: `stdout` once a drawn frame
 /// shows the last `build` (window: right after present; headless: after
 /// submit), and the `rune-perf` recorder `RUNE_PERF_DIR` asks for.
-pub fn frame_hook() -> Option<impl FnMut(&FrameEncoded) + 'static> {
+pub(crate) fn frame_hook() -> Option<impl FnMut(&FrameEncoded) + 'static> {
     let hops = phux_perf::echo_hop::enabled();
     let recorder = frame_recorder();
     if !hops && recorder.is_none() {
@@ -148,7 +148,7 @@ fn frame_recorder() -> Option<rune_perf::Recorder> {
 
 /// What the last view build came to, for `RUNE_PERF_HUD`. It redraws only
 /// with the view, so it never keeps an idle window awake.
-pub fn hud(t: &crate::ui::Tokens) -> Option<El> {
+pub(crate) fn hud(t: &crate::ui::Tokens) -> Option<El> {
     if !*HUD && !DEVELOPER.load(Ordering::Relaxed) {
         return None;
     }

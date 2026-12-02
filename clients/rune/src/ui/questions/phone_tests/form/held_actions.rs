@@ -1,4 +1,4 @@
-//! Real-input regressions for action()'s held phone and desktop branches.
+//! Real-input regressions for `action()`'s held phone and desktop branches.
 //! Each control/reason/kind starts fresh; Cancel never inherits Submit's error.
 use super::*;
 

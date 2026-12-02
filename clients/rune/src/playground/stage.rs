@@ -12,7 +12,7 @@ use super::{Mood, Pt, Species, ease};
 use crate::creature::{self, Work};
 
 /// One fixed step of scene time: the same scene whatever the frame rate.
-pub const STEP: f32 = 1.0 / 60.0;
+pub(crate) const STEP: f32 = 1.0 / 60.0;
 /// How fast night follows the theme, per second.
 const NIGHT_RATE: f32 = 2.5;
 /// Close enough to settled: a layer at full or no opacity paints without
@@ -25,7 +25,7 @@ const REDUCED: f32 = 0.4;
 
 /// The rank a card names, by creature tier, where a scene has no ranks of
 /// its own.
-pub const RANKS: [&str; 5] = ["Rookie", "Regular", "Veteran", "Star", "Legend"];
+pub(crate) const RANKS: [&str; 5] = ["Rookie", "Regular", "Veteran", "Star", "Legend"];
 
 /// An agent as every fleet scene knows it.
 #[derive(Debug, Clone, PartialEq)]
@@ -88,7 +88,7 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn laid_out(&self) -> bool {
+    pub const fn laid_out(&self) -> bool {
         self.generation > 0
     }
 
@@ -264,7 +264,7 @@ pub struct LayoutCache<T>(RefCell<Option<(u64, T)>>);
 
 impl<T> Default for LayoutCache<T> {
     fn default() -> Self {
-        LayoutCache(RefCell::new(None))
+        Self(RefCell::new(None))
     }
 }
 
@@ -293,7 +293,7 @@ pub struct FollowCam {
 
 impl Default for FollowCam {
     fn default() -> Self {
-        FollowCam {
+        Self {
             x: 0.0,
             y: 0.0,
             z: 1.0,
@@ -303,8 +303,8 @@ impl Default for FollowCam {
 
 impl FollowCam {
     /// The whole of a `w` by `h` scene.
-    pub fn whole(w: f32, h: f32) -> FollowCam {
-        FollowCam {
+    pub fn whole(w: f32, h: f32) -> Self {
+        Self {
             x: w / 2.0,
             y: h / 2.0,
             z: 1.0,
@@ -313,14 +313,14 @@ impl FollowCam {
 
     /// Where it heads: `focus` zoomed in, kept inside the stage, else the
     /// whole stage.
-    pub fn target(stage: &Stage, focus: Option<Pt>) -> FollowCam {
+    pub fn target(stage: &Stage, focus: Option<Pt>) -> Self {
         let (w, h) = (stage.w, stage.h);
         let Some([x, y]) = focus else {
-            return FollowCam::whole(w, h);
+            return Self::whole(w, h);
         };
         let z = if w < 640.0 { 1.6 } else { 1.85 };
         let (hw, hh) = (w / (2.0 * z), h / (2.0 * z));
-        FollowCam {
+        Self {
             x: x.clamp(hw, (w - hw).max(hw)),
             y: y.clamp(hh, (h - hh).max(hh)),
             z,
@@ -329,7 +329,7 @@ impl FollowCam {
 
     /// Ease toward its target over `dt` seconds; near at once with reduced motion.
     pub fn follow(&mut self, stage: &Stage, focus: Option<Pt>, dt: f32) {
-        let to = FollowCam::target(stage, focus);
+        let to = Self::target(stage, focus);
         let k = ease(dt, if stage.reduce { 12.0 } else { 2.6 });
         self.x += (to.x - self.x) * k;
         self.y += (to.y - self.y) * k;
@@ -348,19 +348,19 @@ mod tests;
 
 /// What every scene's tests build their fleets from.
 #[cfg(test)]
-pub mod fixtures {
+pub(crate) mod fixtures {
     use phux_protocol::ids::ResourceId;
 
     use super::Who;
     use crate::playground::{CLAUDE, CODEX, Mood};
 
     /// Machines named `names`, every one's agents known.
-    pub fn hosts(names: &[&str]) -> Vec<(String, bool)> {
+    pub(crate) fn hosts(names: &[&str]) -> Vec<(String, bool)> {
         names.iter().map(|n| ((*n).to_owned(), true)).collect()
     }
 
     /// Machines named `names`, only the first one's agents known.
-    pub fn first_known(names: &[&str]) -> Vec<(String, bool)> {
+    pub(crate) fn first_known(names: &[&str]) -> Vec<(String, bool)> {
         let mut hosts = hosts(names);
         for (_, known) in hosts.iter_mut().skip(1) {
             *known = false;
@@ -370,7 +370,7 @@ pub mod fixtures {
 
     /// Agent `n` on machine `host`, an even one Claude and an odd one Codex,
     /// its shirt number `n`.
-    pub fn who(n: u32, host: usize, mood: Mood) -> Who {
+    pub(crate) fn who(n: u32, host: usize, mood: Mood) -> Who {
         Who {
             id: ResourceId::local(n),
             name: format!("agent-{n}"),
@@ -384,12 +384,12 @@ pub mod fixtures {
     }
 
     /// `who` with `turns` tasks finished, at the tier that earns.
-    pub fn worked(who: Who, turns: u64) -> Who {
+    pub(crate) fn worked(who: Who, turns: u64) -> Who {
         let work = Some(crate::creature::Work {
             turns,
             working_s: 0.0,
         });
         let tier = crate::creature::tier(work.as_ref());
-        Who { work, tier, ..who }
+        Who { tier, work, ..who }
     }
 }

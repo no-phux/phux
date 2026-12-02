@@ -185,7 +185,7 @@ impl Desk {
         cwd(&shown.resource).or_else(|| self.on_screen().iter().find_map(cwd))
     }
 
-    /// UIKit can stop delivering frames immediately after focus is lost.
+    /// `UIKit` can stop delivering frames immediately after focus is lost.
     /// Flush just the reports that would otherwise wait for the next poll.
     pub(crate) fn publish_native_focus_loss(&mut self) {
         if let Some(client) = self.connection.client.clone() {

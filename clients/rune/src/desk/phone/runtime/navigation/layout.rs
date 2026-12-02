@@ -86,7 +86,7 @@ fn search_chrome_stays_fixed_and_the_last_row_clears_the_footer() {
             .as_mut()
             .unwrap()
             .query
-            .replace_text("long name ".repeat(20))
+            .replace_text("long name ".repeat(20));
     });
     settle_ticks(&mut rt);
     let create = element(&rt, "phone-session-new");

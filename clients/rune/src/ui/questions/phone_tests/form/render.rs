@@ -84,7 +84,7 @@ fn desktop_frames(gpu: &rune::render::Gpu, view: View, stress: bool, light: bool
 /// Keep every actual baseline frame while preserving the strict failure: only
 /// the error assertion is deferred to the exporter's end. Never clear errors
 /// between Submit and Cancel; the latter observation includes inherited state,
-/// not an independent Cancel trial (held_actions tests use fresh fixtures).
+/// not an independent Cancel trial (`held_actions` tests use fresh fixtures).
 fn held_frame(gpu: &rune::render::Gpu, view: View, light: bool, errors: &mut Vec<String>) -> usize {
     let (client, mut rt) = scene(view, false, true, light);
     select(&mut rt, false);

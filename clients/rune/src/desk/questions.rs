@@ -16,12 +16,12 @@ use serde_json::{Value, json};
 
 use super::Desk;
 
-pub mod response;
+pub(crate) mod response;
 #[cfg(test)]
 mod tests;
 
-pub const SUBMITTING: &str = "Submitting response; waiting for ACP receipt…";
-pub const CLOSED: &str = "The provider request closed or changed. Nothing was sent.";
+pub(crate) const SUBMITTING: &str = "Submitting response; waiting for ACP receipt…";
+pub(crate) const CLOSED: &str = "The provider request closed or changed. Nothing was sent.";
 const UNSCHEDULED: &str = "Response not scheduled; your draft is preserved.";
 
 /// One open question's controls, as the person has set them.
@@ -101,7 +101,7 @@ pub enum Widget<'a> {
 }
 
 impl Owner {
-    pub fn terminal(&self) -> &ResourceId {
+    pub const fn terminal(&self) -> &ResourceId {
         &self.terminal
     }
 
@@ -391,7 +391,7 @@ impl Questions {
 
 /// Whether an answer to `question` may go to `session`'s activation now:
 /// the activation, or why nothing is sent.
-pub fn admit<'a>(
+pub(crate) fn admit<'a>(
     attached: bool,
     parented: bool,
     view: Option<&'a NativeView>,

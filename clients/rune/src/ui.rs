@@ -87,7 +87,7 @@ pub(crate) const MOD: &str = if cfg!(any(target_os = "macos", target_os = "ios")
 pub(crate) use tokens::TERMINAL_PAD as PAD;
 
 /// The phone gives the grid the whole pane viewport inside the system safe area.
-fn terminal_padding(desk: &Desk) -> f32 {
+const fn terminal_padding(desk: &Desk) -> f32 {
     if desk.phone.is_some() { 0.0 } else { PAD }
 }
 
@@ -124,7 +124,7 @@ pub(crate) fn kit_overlay(overlay: El) {
 
 /// The window and phone roots: phux's own surfaces in `base`, the kit's
 /// overlays above them, the root carrying the kit's hover curves.
-pub fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
+pub(crate) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     KIT_LAYER.with_borrow_mut(Vec::clear);
     let base = window(desk, cx);
     rune_kit::root(base, KIT_LAYER.with_borrow_mut(std::mem::take))
@@ -412,7 +412,7 @@ fn bare(desk: &Desk, p: &Tokens, native_band: bool, band_h: f32, cx: &mut Cx<Des
 mod test_support;
 
 #[cfg(test)]
-pub use test_support::{
+pub(crate) use test_support::{
     element, glass_panels, keyed, offscreen, offscreen_as_app, offscreen_as_app_with_renderer,
     shows,
 };

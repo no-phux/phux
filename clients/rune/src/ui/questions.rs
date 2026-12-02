@@ -68,7 +68,7 @@ impl At<'_> {
 }
 
 /// An ACP ask on `terminal`: its question's controls, or why there are none.
-pub fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -> El {
+pub(crate) fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -> El {
     let t = p;
     let questions = &desk.inbox.questions;
     let Some((owner, view, draft)) = questions.open(terminal, &ask.id) else {

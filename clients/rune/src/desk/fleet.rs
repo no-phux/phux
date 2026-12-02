@@ -20,10 +20,10 @@ use crate::creature::{self, Stats};
 mod handoff;
 mod projection;
 pub(super) use handoff::Handoff;
-pub use projection::{Agent, Machine};
+pub(super) use projection::{Agent, Machine};
 
 /// One other machine's server, as a watch sees it.
-pub struct Watch {
+pub(crate) struct Watch {
     client: Arc<Client>,
     topology: Option<Topology>,
     /// The original HELLO and epoch of the cached topology, not the latest
@@ -68,7 +68,7 @@ impl WatchScope {
 impl Watch {
     /// Its agents, ids tagged with the machine so they never meet this
     /// window's own; `None` until its topology has arrived.
-    pub fn agents(&self, machine: &Option<String>, now: f64) -> Option<Vec<Agent>> {
+    pub(crate) fn agents(&self, machine: &Option<String>, now: f64) -> Option<Vec<Agent>> {
         let topology = self.topology.as_ref()?;
         let agents = projection::agents_on(
             topology,
@@ -80,7 +80,7 @@ impl Watch {
     }
 
     /// Answering, as far as the last observation says.
-    pub fn online(&self) -> bool {
+    pub(crate) const fn online(&self) -> bool {
         self.topology.is_some() && !self.status.is_terminal()
     }
 }
@@ -101,7 +101,7 @@ fn tag(mut agents: Vec<Agent>, machine: &Option<String>) -> Vec<Agent> {
 }
 
 #[derive(Default)]
-pub struct Fleet {
+pub(crate) struct Fleet {
     pub watches: HashMap<Option<String>, Watch>,
     /// Machines that could not be dialed this time the views were open.
     refused: HashSet<Option<String>>,

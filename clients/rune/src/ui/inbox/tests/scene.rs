@@ -59,7 +59,7 @@ impl Scene {
                 }
             }
             Self::Question | Self::Reply | Self::NativeReply | Self::Inline => {
-                question(desk, &ANSWERS)
+                question(desk, &ANSWERS);
             }
             Self::InlineNoChoices => question(desk, &[]),
             Self::Sending

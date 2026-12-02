@@ -97,7 +97,7 @@ impl Counts {
         }
     }
 
-    pub(in crate::ui) fn add(&mut self, mark: Mark) {
+    pub(in crate::ui) const fn add(&mut self, mark: Mark) {
         match state_of(mark) {
             State::NeedsYou => self.needs_you += 1,
             State::Failed => self.failed += 1,

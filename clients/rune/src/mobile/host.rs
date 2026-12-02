@@ -197,13 +197,13 @@ pub fn zoom(rt: &mut rune::Runtime<State>, larger: bool) {
     rt.update(|state, tx| state.shortcut(step, tx));
 }
 
-/// The surface's edge colour as sRGB, so UIKit can paint the status-bar and
+/// The surface's edge colour as sRGB, so `UIKit` can paint the status-bar and
 /// home-indicator strips it keeps outside the surface as one ground.
 pub fn edge_srgb(rt: &rune::Runtime<State>) -> [f32; 3] {
     srgb(crate::ui::phone_edge_color(&rt.state))
 }
 
-/// The floating controls UIKit draws as Liquid Glass this frame, where the
+/// The floating controls `UIKit` draws as Liquid Glass this frame, where the
 /// frame drew them (view points) and how opaque: `[]` off the native host
 /// or where glass may not draw. A control something else covers (a sheet,
 /// a page, a menu) is left out, so its glass never floats over a modal or
@@ -256,7 +256,7 @@ pub fn press(rt: &mut rune::Runtime<State>, key: &str) -> bool {
     known && rt.accessibility_action(key, rune::accesskit::Action::Click, None)
 }
 
-/// A linear colour as sRGB, for UIKit.
+/// A linear colour as sRGB, for `UIKit`.
 fn srgb(color: rune::Color) -> [f32; 3] {
     [color.r, color.g, color.b].map(|linear| {
         let linear = linear.clamp(0.0, 1.0);

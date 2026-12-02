@@ -10,7 +10,7 @@ use super::{Desk, NoticeKind};
 use crate::palette::{Item, Target};
 
 /// The palette row that flips the lock.
-pub fn item(locked: bool) -> Item {
+pub(super) fn item(locked: bool) -> Item {
     let (title, detail) = if locked {
         ("Unlock view size", "let other clients resize these panes")
     } else {

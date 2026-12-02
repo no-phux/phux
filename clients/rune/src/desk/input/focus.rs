@@ -15,7 +15,7 @@ use crate::desk::questions::is_field_key;
 use crate::ui::questions::PANE_HOST;
 
 #[derive(Default)]
-pub struct Focus {
+pub(crate) struct Focus {
     /// The control with focus at the last poll.
     held: Option<String>,
     /// Whether a view has found `held` laid out, and has since missed it.

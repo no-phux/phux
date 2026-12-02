@@ -56,7 +56,7 @@ fn render_offer(
             "This Mac: The server is too old for this action. Upgrading it keeps every pane.",
             "Upgrade server",
             |_| {},
-        )
+        );
     });
     capture(gpu, &mut renderer, &mut rt, out, light, large, "offer-top");
     rt.update(|_, tx| tx.scroll_to_instant("toast-words", 0.0, 100_000.0));

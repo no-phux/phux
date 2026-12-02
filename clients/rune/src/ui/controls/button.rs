@@ -7,7 +7,7 @@ use rune_kit::{ButtonVariant, ControlSize};
 use crate::ui::tokens::Tokens;
 
 /// The height a kit control needs for its label at this window's text
-/// scale: kit control heights are fixed (AppKit metrics), so at a larger
+/// scale: kit control heights are fixed (`AppKit` metrics), so at a larger
 /// text size the control grows to its label's `style` line plus `pad`
 /// instead of clipping it. At the default scale this is the kit's height.
 pub(crate) fn grown(style: TextStyle, pad: f32) -> f32 {
@@ -108,7 +108,7 @@ impl Button {
     }
 
     /// Held: the kit's disabled look, still in place, never hidden.
-    pub(crate) fn disabled(mut self, disabled: bool) -> Self {
+    pub(crate) const fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }

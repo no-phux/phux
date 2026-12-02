@@ -131,7 +131,7 @@ fn the_phone_app_speaks_of_its_computer_and_of_no_command() {
             let hint = "Check that Tailscale is on and mini is awake.".to_owned();
             assert_eq!(
                 said(&desk, &Standing::Unreachable(hint.clone())),
-                ("Can't reach mini".to_owned(), hint.clone())
+                ("Can't reach mini".to_owned(), hint)
             );
             assert_eq!(
                 said(&desk, &Standing::Connecting(String::new())),

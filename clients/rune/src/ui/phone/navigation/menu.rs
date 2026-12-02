@@ -182,7 +182,7 @@ fn verb_row(verb: Verb, name: String, glyph: &'static rune::Icon, p: &Look) -> E
         p.roles.text.text.paint()
     };
     control(&format!("phone-menu-{verb:?}"), &name, p, move |d, _| {
-        d.phone_menu_pick(verb)
+        d.phone_menu_pick(verb);
     })
     .w_full()
     .gap(p.space.s2)

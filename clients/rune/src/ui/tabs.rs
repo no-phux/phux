@@ -313,7 +313,7 @@ fn divider(shown: bool, t: &Tokens) -> El {
         })
 }
 
-pub fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
+pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
     let t = ink;
     let tabs = &desk.connection.tabs.list;
     if tabs.len() < 2 {
@@ -386,7 +386,7 @@ fn rename_field(desk: &Desk, t: &Tokens) -> El {
 }
 
 /// Renaming a tab or session: a short question, so the kit's fitted dialog.
-pub fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
+pub(super) fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
     let t = ink;
     let s = &t.space;
     let title = match desk.connection.tabs.renaming.as_ref()? {

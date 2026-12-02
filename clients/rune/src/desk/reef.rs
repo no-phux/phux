@@ -10,7 +10,7 @@ use crate::galaxy::{self, Kin};
 use crate::playground::LayoutCache;
 use crate::reef::{self, Swimmer};
 
-pub type Reef = SceneHost<reef::Reef>;
+pub(crate) type Reef = SceneHost<reef::Reef>;
 
 #[derive(Debug, Default)]
 pub struct Backdrop {
@@ -42,7 +42,7 @@ impl FleetScene for reef::Reef {
 
 /// Schools are the galaxy's related agents on one machine.
 impl FromFleet for Swimmer {
-    fn from_fleet(planets: &[Machine]) -> Vec<Swimmer> {
+    fn from_fleet(planets: &[Machine]) -> Vec<Self> {
         let stars: Vec<(usize, &Agent)> = planets
             .iter()
             .enumerate()
@@ -75,7 +75,7 @@ impl FromFleet for Swimmer {
         stars
             .iter()
             .zip(schools)
-            .map(|(&(at, s), school)| Swimmer {
+            .map(|(&(at, s), school)| Self {
                 who: who(at, s),
                 school,
                 lane: lanes[school],
@@ -87,7 +87,7 @@ impl FromFleet for Swimmer {
 /// A school per connected group of `pairs` over `n` agents.
 fn schools(n: usize, pairs: &[(usize, usize)]) -> Vec<usize> {
     let mut root: Vec<usize> = (0..n).collect();
-    fn find(root: &mut [usize], i: usize) -> usize {
+    const fn find(root: &mut [usize], i: usize) -> usize {
         let mut i = i;
         while root[i] != i {
             root[i] = root[root[i]];

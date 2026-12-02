@@ -60,7 +60,7 @@ fn closed_quad(a: Pt, c: Pt, b: Pt) -> Vec<Pt> {
     std::iter::once(a).chain(quad(a, c, b, 8)).collect()
 }
 
-pub fn fish(pen: &mut Pen, r: &Reef, pal: &Pal, f: &Fish) {
+pub(super) fn fish(pen: &mut Pen, r: &Reef, pal: &Pal, f: &Fish) {
     let (s, t, nt) = (r.s, r.stage.t, r.stage.nt);
     let k = f.species;
     let l = f.len(s);

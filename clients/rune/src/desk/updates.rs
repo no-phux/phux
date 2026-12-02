@@ -16,7 +16,7 @@ use crate::updates::install::{self, Progress};
 use crate::updates::phux::{self, Cli, Handoff};
 use crate::updates::{self, Release};
 
-const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const CHECK_EVERY: Duration = Duration::from_hours(6);
 const COPIED_FOR: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,7 +195,7 @@ impl Updater {
     }
 
     /// Whether this window updates phux at all, whatever the switch says.
-    pub fn can_manage_phux(&self) -> bool {
+    pub const fn can_manage_phux(&self) -> bool {
         self.target.is_some()
     }
 

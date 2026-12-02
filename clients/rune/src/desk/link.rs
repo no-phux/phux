@@ -24,7 +24,7 @@ pub(in crate::desk) use replacement::Replacement;
 mod resume;
 mod standing;
 
-pub use standing::{Banner, Standing};
+pub(crate) use standing::{Banner, Standing};
 
 /// How long a connection may be down before anyone is told: a resync or a
 /// server's own upgrade is over by then.

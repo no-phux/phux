@@ -22,7 +22,7 @@ fn folders(urls: impl IntoIterator<Item = String>) -> Vec<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::register;
+pub(crate) use mac::register;
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
@@ -92,7 +92,7 @@ mod mac {
 
     /// Make this process the bundle's service provider. Call on the main
     /// thread once the app runs; headless runs have no services.
-    pub fn register(app: AppHandle<Desk>) {
+    pub(crate) fn register(app: AppHandle<Desk>) {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };

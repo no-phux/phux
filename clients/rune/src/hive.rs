@@ -10,17 +10,17 @@
 
 use std::f32::consts::TAU;
 
-pub use crate::playground::{AMBER, MINT};
+pub(crate) use crate::playground::{AMBER, MINT};
 use crate::playground::{FollowCam, Mood, Pt, Rgb, Rng, STEP, Scene, Stage, Who, hash, lerp};
 
 mod sim;
 
-pub const DARK: Rgb = [34.0, 22.0, 12.0];
+pub(crate) const DARK: Rgb = [34.0, 22.0, 12.0];
 
 /// The band clear of the window's chrome: the title bar over it, the
 /// readout along its foot. Backgrounds still run full bleed.
-pub const SAFE_TOP: f32 = 42.0;
-pub const SAFE_BOTTOM: f32 = 56.0;
+pub(crate) const SAFE_TOP: f32 = 42.0;
+pub(crate) const SAFE_BOTTOM: f32 = 56.0;
 /// The narrowest frame before frames wrap to another row (wide), and the
 /// shortest before they wrap to another column (tall).
 const MIN_W: f32 = 200.0;
@@ -144,14 +144,14 @@ impl Bee {
 /// What a bee's tier adds: antenna tips (2), big eyes (3), a queen's
 /// longer abdomen and crown (4).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Flourish {
+pub(crate) struct Flourish {
     pub tips: bool,
     pub eye: f32,
     pub abdomen: f32,
     pub crown: bool,
 }
 
-pub fn flourish(tier: usize) -> Flourish {
+pub(crate) const fn flourish(tier: usize) -> Flourish {
     Flourish {
         tips: tier >= 2,
         eye: if tier >= 3 { 0.08 } else { 0.055 },
@@ -184,7 +184,7 @@ pub struct Hive {
 
 impl Default for Hive {
     fn default() -> Self {
-        Hive {
+        Self {
             stage: Stage::default(),
             s: 1.0,
             portrait: false,
@@ -208,7 +208,7 @@ impl Default for Hive {
 /// narrow), stacked while tall (wrapping to columns), in order. Wide, a
 /// frame is at most `max_w` across, the frames centred: one machine is not
 /// one giant comb.
-pub fn frame_rects(
+pub(crate) fn frame_rects(
     n: usize,
     [x0, x1]: [f32; 2],
     [top, bot]: [f32; 2],
@@ -278,7 +278,7 @@ fn comb(ix: f32, iy: f32, iw: f32, ih: f32, rad: f32, r: &mut Rng) -> Vec<Cell> 
 
 /// A home cell for a bee in `f`: in the comb's middle band, clear of the
 /// idle cluster, apart from other homes when it can be. Prototype `build`.
-pub fn claim(f: &mut Frame, rad: f32, r: &mut Rng) -> usize {
+pub(crate) fn claim(f: &mut Frame, rad: f32, r: &mut Rng) -> usize {
     let pool: Vec<usize> = (0..f.cells.len())
         .filter(|&i| {
             let c = &f.cells[i];

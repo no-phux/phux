@@ -8,20 +8,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::f32::consts::{PI, TAU};
 
 /// The first ring's radius: an agent's label is about 100 points wide.
-pub const SHELL: f32 = 100.0;
-pub const RING_GAP: f32 = 95.0;
-pub const PER_RING: usize = 6;
+pub(crate) const SHELL: f32 = 100.0;
+pub(crate) const RING_GAP: f32 = 95.0;
+pub(crate) const PER_RING: usize = 6;
 /// The core's reach, its rings included.
-pub const CORE_R: f32 = 70.0;
+pub(crate) const CORE_R: f32 = 70.0;
 const PAD: f32 = 70.0;
 /// Half an agent's block, past its ring.
 const HALF: f32 = 50.0;
 /// Seconds a working agent takes to go once round.
-pub const PERIOD: f32 = 90.0;
-pub const MIN_SCALE: f32 = 0.3;
-pub const MAX_SCALE: f32 = 2.0;
+pub(crate) const PERIOD: f32 = 90.0;
+pub(crate) const MIN_SCALE: f32 = 0.3;
+pub(crate) const MAX_SCALE: f32 = 2.0;
 
-pub use crate::playground::Pt;
+pub(crate) use crate::playground::Pt;
 
 /// One machine's planet and its agents' rings.
 #[derive(Debug, Clone, PartialEq)]
@@ -75,7 +75,7 @@ pub struct Plan {
 impl Plan {
     /// A system per machine, with `counts[i]` agents; the first on top, the
     /// rest clockwise.
-    pub fn new(counts: &[usize]) -> Plan {
+    pub fn new(counts: &[usize]) -> Self {
         let reach = counts
             .iter()
             .map(|&n| SHELL + RING_GAP * (n.saturating_sub(1) / PER_RING) as f32 + HALF)
@@ -102,7 +102,7 @@ impl Plan {
                 }
             })
             .collect();
-        Plan {
+        Self {
             systems,
             core,
             orbit,
@@ -127,7 +127,7 @@ impl Plan {
 /// How much an agent says at a camera scale: a phone-sized fit would pile
 /// names on names, so words go first, then every calm agent's name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Detail {
+pub(crate) enum Detail {
     /// Name and state word.
     Full,
     /// Name only.
@@ -137,13 +137,13 @@ pub enum Detail {
 }
 
 impl Detail {
-    pub fn at(scale: f32) -> Detail {
+    pub(crate) fn at(scale: f32) -> Self {
         if scale >= 0.6 {
-            Detail::Full
+            Self::Full
         } else if scale >= 0.45 {
-            Detail::Names
+            Self::Names
         } else {
-            Detail::Urgent
+            Self::Urgent
         }
     }
 }
@@ -157,7 +157,7 @@ pub struct Camera {
 
 impl Default for Camera {
     fn default() -> Self {
-        Camera {
+        Self {
             offset: [0.0, 0.0],
             scale: 1.0,
         }
@@ -173,8 +173,8 @@ impl Camera {
     }
 
     /// Centre `world` in a `w` by `h` view at `scale`.
-    pub fn look(world: Pt, w: f32, h: f32, scale: f32) -> Camera {
-        Camera {
+    pub fn look(world: Pt, w: f32, h: f32, scale: f32) -> Self {
+        Self {
             offset: [w / 2.0 - world[0] * scale, h / 2.0 - world[1] * scale],
             scale,
         }
@@ -195,7 +195,7 @@ impl Camera {
 /// What makes two agents related: the same session on the same machine, or
 /// the same project anywhere.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Kin<'a> {
+pub(crate) struct Kin<'a> {
     pub host: &'a str,
     pub session: &'a str,
     pub project: Option<&'a str>,
@@ -207,9 +207,9 @@ pub struct Kin<'a> {
 // ponytail: a chain per group keeps a big session to n-1 lines; a hub or full
 // mesh if the shape of a group ever matters.
 /// The session phux puts work in when nobody names one.
-pub const DEFAULT_SESSION: &str = "default";
+pub(crate) const DEFAULT_SESSION: &str = "default";
 
-pub fn related(agents: &[Kin<'_>]) -> Vec<(usize, usize)> {
+pub(crate) fn related(agents: &[Kin<'_>]) -> Vec<(usize, usize)> {
     let mut groups: BTreeMap<(u8, &str, &str), Vec<usize>> = BTreeMap::new();
     for (i, kin) in agents.iter().enumerate() {
         // `default` is where everything lands unasked: sharing it says nothing.
@@ -231,17 +231,17 @@ pub fn related(agents: &[Kin<'_>]) -> Vec<(usize, usize)> {
 }
 
 /// The control point that bows the beam from `a` to `b` away from `core`.
-pub fn bow(a: Pt, b: Pt, core: Pt) -> Pt {
-    let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+pub(crate) fn bow(a: Pt, b: Pt, core: Pt) -> Pt {
+    let mid = [f32::midpoint(a[0], b[0]), f32::midpoint(a[1], b[1])];
     let away = [mid[0] - core[0], mid[1] - core[1]];
-    let len = (away[0] * away[0] + away[1] * away[1]).sqrt().max(1.0);
-    let span = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+    let len = away[0].hypot(away[1]).max(1.0);
+    let span = (b[0] - a[0]).hypot(b[1] - a[1]);
     let lift = 0.3 * span + 20.0;
     [mid[0] + away[0] / len * lift, mid[1] + away[1] / len * lift]
 }
 
 /// The point `t` of the way along the quadratic from `a` through `c` to `b`.
-pub fn along(a: Pt, c: Pt, b: Pt, t: f32) -> Pt {
+pub(crate) fn along(a: Pt, c: Pt, b: Pt, t: f32) -> Pt {
     let u = 1.0 - t;
     [
         u * u * a[0] + 2.0 * u * t * c[0] + t * t * b[0],

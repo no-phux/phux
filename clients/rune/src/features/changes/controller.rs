@@ -35,7 +35,7 @@ impl Changes {
         };
     }
 
-    pub fn close(&mut self) {
+    pub const fn close(&mut self) {
         self.open = false;
     }
 

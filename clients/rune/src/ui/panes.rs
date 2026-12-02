@@ -21,7 +21,7 @@ use divider::divider;
 #[cfg(test)]
 use divider::step_of;
 
-pub fn view(desk: &Desk, ink: &Tokens, cx: &mut Cx<Desk>) -> El {
+pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &mut Cx<Desk>) -> El {
     let t = ink;
     desk.scale.set(cx.env().scale);
     desk.connection.painted.replace(None);
@@ -310,7 +310,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
             d.laid_out(
                 laid.clone(),
                 [x + pad, y + pad, w - 2.0 * pad, h - 2.0 * pad],
-            )
+            );
         });
     let Some((frame, view)) = frame else {
         perf::ACQUIRE_REJECTED.incr();
@@ -414,11 +414,11 @@ fn terminal_layer(
 /// Only terminal cards install terminal mouse, drop, and history handlers.
 fn terminal_input(host: El, desk: &Desk, id: &ResourceId) -> El {
     if desk.phone.is_some()
-        && !desk
+        && desk
             .connection
             .shown
             .as_ref()
-            .is_some_and(|s| &s.resource == id)
+            .is_none_or(|s| &s.resource != id)
     {
         return host.inert();
     }

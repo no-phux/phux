@@ -29,7 +29,7 @@ pub struct Link {
 }
 
 /// Whether `url` names a scheme this client will hand to the system.
-pub fn openable(url: &str) -> bool {
+pub(crate) fn openable(url: &str) -> bool {
     SCHEMES.iter().any(|scheme| {
         url.len() > scheme.len()
             && url
@@ -39,7 +39,7 @@ pub fn openable(url: &str) -> bool {
 }
 
 /// The link at a cell of the frame, if any.
-pub fn at(frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
+pub(crate) fn at(frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
     hyperlink(frame, col, row).or_else(|| written(frame, col, row))
 }
 
@@ -94,7 +94,7 @@ fn written(frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
 
 /// The word under the cell, across soft wraps, without the quotes, brackets
 /// and sentence punctuation around it: a candidate file path, as the `url`.
-pub fn word_at(frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
+pub(crate) fn word_at(frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
     let cells = logical_line(frame, row);
     let at = cells
         .iter()
@@ -155,7 +155,7 @@ fn logical_line(frame: &GridFrame, row: u16) -> Vec<(char, u16, u16)> {
     cells
 }
 
-fn url_char(c: char) -> bool {
+const fn url_char(c: char) -> bool {
     !c.is_whitespace()
         && !c.is_control()
         && !matches!(
@@ -189,7 +189,7 @@ fn trim_end(chars: &[char]) -> usize {
 }
 
 /// The URL in `cells` (character, row, column) covering `(row, col)`.
-pub fn find(cells: &[(char, u16, u16)], row: u16, col: u16) -> Option<Link> {
+pub(crate) fn find(cells: &[(char, u16, u16)], row: u16, col: u16) -> Option<Link> {
     let chars: Vec<char> = cells.iter().map(|c| c.0).collect();
     let mut i = 0;
     while i < chars.len() {
@@ -235,7 +235,7 @@ fn spans(cells: &[(char, u16, u16)]) -> Vec<(u16, u16, u16)> {
 }
 
 /// Why a link can't be opened from this window, for `file://` links.
-pub fn refusal(url: &str, remote: bool) -> Option<String> {
+pub(crate) fn refusal(url: &str, remote: bool) -> Option<String> {
     let scheme = url.get(.."file://".len())?;
     if !scheme.eq_ignore_ascii_case("file://") {
         return None;
@@ -249,7 +249,10 @@ pub fn refusal(url: &str, remote: bool) -> Option<String> {
 /// Hand `url` to the system. Rune's `Tx::open_url` takes only web and mail
 /// links, so the rest go to the platform's opener directly. `failed` hears
 /// why if the opener starts but gives up.
-pub fn open_other(url: &str, failed: impl FnOnce(String) + Send + 'static) -> std::io::Result<()> {
+pub(crate) fn open_other(
+    url: &str,
+    failed: impl FnOnce(String) + Send + 'static,
+) -> std::io::Result<()> {
     if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         let reason = "a link can't hold spaces";
         return Err(std::io::Error::new(
@@ -277,7 +280,7 @@ fn open_with(
 
 /// Start `command` for `url`, detached from the window: `failed` hears why
 /// if it starts but gives up.
-pub fn spawn_opener(
+pub(crate) fn spawn_opener(
     mut command: std::process::Command,
     url: &str,
     failed: impl FnOnce(String) + Send + 'static,
