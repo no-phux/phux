@@ -122,9 +122,7 @@ fn frames(
     theme: Option<&'static crate::theme::Theme>,
     reduced: bool,
 ) {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
-    rt.set_viewport((size.0 as f32, size.1 as f32), 2.0);
+    let (client, mut rt) = detailed_at(size, 2.0);
     rt.set_system_reduced_motion(reduced);
     rt.set_srgb_blend(true);
     rt.update(|d, tx| {
@@ -137,9 +135,7 @@ fn frames(
         tx.blur();
         tx.instant();
     });
-    for _ in 0..90 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 90);
     assert_eq!(
         rt.state.swipe_away(),
         Some(gesture.away),
@@ -164,7 +160,7 @@ fn frames(
     ];
     let at = |travel: [f32; 2]| [from[0] + travel[0], from[1] + travel[1]];
     let mut capture = |rt: &mut Runtime<Desk>, stage: &str, frame: u32| {
-        let image = as_app(gpu, &mut renderer, rt, pixels);
+        let image = renderer.as_app(rt, pixels);
         touch_targets(&rt.accessibility_json(), &name);
         assert!(crate::ui::glass_panels(rt) <= 1, "{name}: one blur");
         let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") else {
@@ -241,13 +237,9 @@ fn frames(
     crate::mobile::touch(&mut rt, 7, Ended, x, y, 1.6);
     rt.frame(1.0 / 60.0);
     capture(&mut rt, "short-release", 2);
-    for _ in 0..6 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 6);
     capture(&mut rt, "short-release-plus-100ms", 8);
-    for _ in 0..60 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 60);
     assert_eq!(rt.state.swipe_away(), Some(gesture.away), "{name} stayed");
     let home = rt.presented(gesture.layer).expect("the page").0;
     assert!(
@@ -266,19 +258,13 @@ fn frames(
     crate::mobile::touch(&mut rt, 7, Ended, x, y, 3.5);
     rt.frame(1.0 / 60.0);
     capture(&mut rt, "release", 70);
-    for _ in 0..6 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 6);
     capture(&mut rt, "release-plus-100ms", 76);
     frost_outlasts_the_list(&rt, gesture, &name);
-    for _ in 0..6 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 6);
     capture(&mut rt, "release-plus-200ms", 82);
     frost_outlasts_the_list(&rt, gesture, &name);
-    for _ in 0..54 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 54);
     capture(&mut rt, "settled", 136);
     if gesture.away == Away::Settings {
         assert_eq!(rt.state.settings_ui.category, None, "{name} went back");

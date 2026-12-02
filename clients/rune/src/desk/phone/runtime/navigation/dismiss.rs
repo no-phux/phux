@@ -65,8 +65,7 @@ fn shift(rt: &Runtime<Desk>) -> [f32; 2] {
 
 #[test]
 fn a_left_swipe_anywhere_on_sessions_closes_it_without_pressing_the_row_under_it() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     page(&mut rt, Page::Sessions);
     let before = rt
         .state
@@ -102,8 +101,7 @@ fn a_left_swipe_anywhere_on_sessions_closes_it_without_pressing_the_row_under_it
 
 #[test]
 fn a_short_sessions_swipe_springs_home_and_a_flick_closes_it() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     page(&mut rt, Page::Sessions);
     drag(&mut rt, [300.0, 500.0], [-60.0, 0.0], 1.0);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
@@ -124,8 +122,7 @@ fn a_short_sessions_swipe_springs_home_and_a_flick_closes_it() {
 
 #[test]
 fn a_swipe_past_its_point_ticks_once_on_the_way_in() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     page(&mut rt, Page::Sessions);
     finger(&mut rt, Started, [350.0, 500.0], 1.0);
     finger(&mut rt, Moved, [300.0, 500.0], 1.05);
@@ -144,8 +141,7 @@ fn a_swipe_past_its_point_ticks_once_on_the_way_in() {
 
 #[test]
 fn vertical_drags_scroll_sessions_taps_still_open_rows_and_fields_keep_their_drags() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     rt.set_viewport((320.0, 568.0), 2.0);
     page(&mut rt, Page::Sessions);
     // Up the list: Rune's pan, never the swipe.
@@ -166,8 +162,7 @@ fn vertical_drags_scroll_sessions_taps_still_open_rows_and_fields_keep_their_dra
 
 #[test]
 fn a_tap_through_the_swipe_path_still_opens_a_row() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     page(&mut rt, Page::Sessions);
     rt.update(|d, _| d.phone.as_mut().unwrap().query.replace_text("build"));
     settle(&mut rt);
@@ -184,8 +179,7 @@ fn a_tap_through_the_swipe_path_still_opens_a_row() {
 
 #[test]
 fn a_held_row_opens_its_menu_and_a_later_move_never_swipes() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     page(&mut rt, Page::Sessions);
     let row = centre(&rt, "phone-session-pane-@3");
     finger(&mut rt, Started, row, 1.0);
@@ -198,8 +192,7 @@ fn a_held_row_opens_its_menu_and_a_later_move_never_swipes() {
 
 #[test]
 fn sheets_lower_on_a_downward_swipe_from_their_top_and_lists_keep_theirs() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     rt.set_viewport((320.0, 568.0), 2.0);
     page(&mut rt, Page::Actions);
     // The actions list is scrolled down: a downward drag on it scrolls it.
@@ -225,8 +218,7 @@ fn sheets_lower_on_a_downward_swipe_from_their_top_and_lists_keep_theirs() {
 
 #[test]
 fn the_inbox_lowers_unless_a_reply_is_typed_and_the_palette_lowers_as_cancel_does() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     rt.set_system_reduced_motion(true);
     rt.update(|d, _| {
         d.toggle_inbox();
@@ -280,8 +272,7 @@ fn a_swipe_in_from_the_left_edge_goes_back_a_level_in_settings() {
 
 #[test]
 fn children_a_page_opens_return_to_it_on_closing() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     page(&mut rt, Page::Actions);
     tap(&mut rt, "phone-action-Settings", 0.1);
     assert!(rt.state.settings_open);
@@ -314,8 +305,7 @@ fn children_a_page_opens_return_to_it_on_closing() {
 
 #[test]
 fn needs_you_opens_the_inbox_in_one_tap_and_comes_back_to_sessions() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     page(&mut rt, Page::Sessions);
     tap(&mut rt, "phone-needs-you-heading", 1.3);
     assert!(rt.state.inbox.open);
@@ -328,8 +318,7 @@ fn needs_you_opens_the_inbox_in_one_tap_and_comes_back_to_sessions() {
 
 #[test]
 fn a_child_that_left_for_another_pane_or_page_does_not_come_back() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     page(&mut rt, Page::Actions);
     tap(&mut rt, "phone-action-Inbox", 0.1);
     rt.update(|d, _| {
@@ -354,8 +343,7 @@ fn a_child_that_left_for_another_pane_or_page_does_not_come_back() {
 
 #[test]
 fn the_inbox_sending_you_to_a_terminal_does_not_bring_the_page_back() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     // The waiting pane is the one on screen, and then one whose view is
     // not ready yet: either way Return on an empty draft goes to it.
     for current in [false, true] {
@@ -382,8 +370,7 @@ fn the_inbox_sending_you_to_a_terminal_does_not_bring_the_page_back() {
 
 #[test]
 fn ios_connections_comes_up_over_the_page_it_was_opened_from() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
     page(&mut rt, Page::Switcher);
     tap(&mut rt, "phone-switcher-computer", 0.1);
@@ -393,8 +380,7 @@ fn ios_connections_comes_up_over_the_page_it_was_opened_from() {
 
 #[test]
 fn sessions_keeps_its_search_and_place_until_a_row_is_picked() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     rt.set_viewport((320.0, 568.0), 2.0);
     page(&mut rt, Page::Sessions);
     rt.update(|d, tx| {
@@ -428,8 +414,7 @@ fn sessions_keeps_its_search_and_place_until_a_row_is_picked() {
 
 #[test]
 fn sessions_opens_on_the_pane_on_screen() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     // Short enough that the current pane starts below the fold.
     rt.set_viewport((320.0, 440.0), 2.0);
     page(&mut rt, Page::Sessions);
@@ -468,8 +453,7 @@ fn sessions_opens_on_the_pane_on_screen() {
 
 #[test]
 fn a_session_headers_more_opens_its_menu_in_one_tap() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     page(&mut rt, Page::Sessions);
     let more = crate::ui::element(&rt, "phone-session-more-1");
     assert!(more.rect[2] >= 44.0 && more.rect[3] >= 44.0, "{more:?}");

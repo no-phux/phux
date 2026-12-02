@@ -8,8 +8,7 @@ use super::*;
 #[test]
 fn bottom_sheets_lower_on_a_downward_swipe_as_their_close_does() {
     use crate::desk::phone::dismiss::Bottom;
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.set_system_reduced_motion(true);
     type Open = fn(&mut Desk);
     let opens: [(Bottom, Open); 3] = [
@@ -58,8 +57,7 @@ fn bottom_sheets_lower_on_a_downward_swipe_as_their_close_does() {
 #[test]
 fn an_edited_rename_stays_under_a_downward_swipe() {
     use crate::desk::phone::dismiss::Bottom;
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.set_system_reduced_motion(true);
     rt.update(|d, tx| {
         let key = phux_protocol::ids::SessionKey::new([1; 16]).unwrap();

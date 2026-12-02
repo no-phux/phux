@@ -7,13 +7,10 @@ use crate::desk::phone::touch::Feedback;
 use rune::TouchPhase::{Ended, Moved, Started};
 
 fn scene() -> (std::sync::Arc<Client>, Runtime<Desk>) {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = false);
     // Let the canvas spring to the laid-out stage before a finger lands.
-    for _ in 0..90 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 90);
     let _ = client.take_outbound();
     (client, rt)
 }
@@ -295,9 +292,7 @@ fn a_reconnect_retires_page_and_drawer_touches_but_a_new_finger_still_works() {
 
         // The cancelled page springs home; the next finger lands on its
         // settled terminal, not on the gap exposed by that animation.
-        for _ in 0..90 {
-            rt.frame(1.0 / 60.0);
-        }
+        run_frames(&mut rt, 90);
         rt.touch(10, Started, x, y, 2.0);
         tick(&mut rt, 2.0);
         rt.touch(10, Moved, x + dx, y, 2.016);
@@ -335,9 +330,7 @@ fn a_failed_page_landing_rebuilds_the_idle_stage_from_the_poll_alone() {
         d.clock = clock;
         d.phone_touch_tick(tx)
     });
-    for _ in 0..180 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 180);
     assert!(swipe(&rt).leaving.is_none(), "the deadline cleared state");
     let page = crate::ui::element(&rt, &key).rect;
     assert!((page[0] - stage[0]).abs() < 1.0, "{page:?} returns onstage");
@@ -408,9 +401,7 @@ fn the_edge_reaches_a_thumb_landing_just_inside_the_screen() {
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
     // Just past it, the same drag pages as the rest of the stage does.
     rt.update(|d, _| d.close_phone_navigation());
-    for _ in 0..90 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 90);
     rt.touch(9, Started, 40.0, y, 3.0);
     tick(&mut rt, 3.0);
     rt.touch(9, Moved, 100.0, y, 3.016);

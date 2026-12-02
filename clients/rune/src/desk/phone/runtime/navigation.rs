@@ -55,6 +55,29 @@ fn set_inventory(rt: &mut Runtime<Desk>, snapshot: SessionSnapshot) {
     rt.update(|d, _| d.connection.topology = Some(Topology::from_snapshot(&snapshot)));
 }
 
+/// The [`fixture`] holding the [`detailed_inventory`].
+fn detailed() -> (std::sync::Arc<Client>, Runtime<Desk>) {
+    let (client, mut rt) = fixture();
+    detailed_inventory(&mut rt);
+    (client, rt)
+}
+
+/// [`detailed`] in a `size` point viewport at `scale`.
+fn detailed_at(size: (u32, u32), scale: f32) -> (std::sync::Arc<Client>, Runtime<Desk>) {
+    let (client, mut rt) = detailed();
+    rt.set_viewport((size.0 as f32, size.1 as f32), scale);
+    (client, rt)
+}
+
+/// The largest accessibility text size, or the default one.
+const fn text_size(largest: bool) -> &'static str {
+    if largest {
+        "UICTContentSizeCategoryAccessibilityXXXL"
+    } else {
+        "UICTContentSizeCategoryL"
+    }
+}
+
 fn detailed_inventory(rt: &mut Runtime<Desk>) {
     let session = SessionId::new(1);
     let window = WindowId::new(1);

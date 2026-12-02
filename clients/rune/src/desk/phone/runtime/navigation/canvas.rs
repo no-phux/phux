@@ -6,8 +6,7 @@ use crate::ui::element;
 fn session_headers_sit_on_ground_over_grouped_cards_of_their_panes() {
     for width in [320.0, 393.0] {
         for contrast in [false, true] {
-            let (_, mut rt) = fixture();
-            detailed_inventory(&mut rt);
+            let (_, mut rt) = detailed();
             rt.set_viewport((width, 852.0), 2.0);
             rt.set_system_increased_contrast(contrast);
             rt.update(|d, _| d.open_phone_sessions());
@@ -70,8 +69,7 @@ fn session_headers_sit_on_ground_over_grouped_cards_of_their_panes() {
 #[test]
 fn boxless_rows_reveal_complete_keyboard_rings_and_keep_pane_selection() {
     for width in [320.0, 393.0] {
-        let (client, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (client, mut rt) = detailed();
         rt.set_viewport((width, 568.0), 2.0);
         // Quiet shown, so its empty session's header is reached too.
         rt.update(|d, _| show_quiet(d));
@@ -123,8 +121,7 @@ pub(super) fn focus_by_tab(rt: &mut Runtime<Desk>, key: &str) {
 #[test]
 fn large_connections_give_text_the_full_measure_and_remain_one_destination() {
     for size in [(320.0, 478.0), (393.0, 759.0)] {
-        let (client, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (client, mut rt) = detailed();
         rt.set_viewport(size, 2.0);
         rt.update(|d, tx| {
             d.native = Some(crate::mobile::Platform::test());
@@ -190,8 +187,7 @@ fn the_sessions_page_keeps_one_grid_at_every_width_and_text_size() {
     for width in [320.0, 393.0] {
         for category in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryXXL"] {
             for native in [false, true] {
-                let (_, mut rt) = fixture();
-                detailed_inventory(&mut rt);
+                let (_, mut rt) = detailed();
                 rt.set_viewport((width, 852.0), 2.0);
                 rt.update(|d, _| {
                     if native {
@@ -213,8 +209,7 @@ fn the_sessions_page_keeps_one_grid_at_every_width_and_text_size() {
 #[test]
 fn sessions_marks_follow_the_largest_text() {
     for width in [320.0, 393.0] {
-        let (_, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (_, mut rt) = detailed();
         rt.set_viewport((width, 852.0), 2.0);
         rt.update(|d, _| {
             d.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL");

@@ -9,8 +9,7 @@ fn no_match_feedback_stays_concise_without_changing_the_search_or_terminal() {
             "UICTContentSizeCategoryL",
             "UICTContentSizeCategoryAccessibilityXXXL",
         ] {
-            let (client, mut rt) = fixture();
-            detailed_inventory(&mut rt);
+            let (client, mut rt) = detailed();
             rt.set_viewport(size, 2.0);
             rt.update(|d, _| {
                 d.native = Some(crate::mobile::Platform::test());

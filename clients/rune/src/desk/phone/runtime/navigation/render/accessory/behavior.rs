@@ -8,8 +8,7 @@ fn accessory_scene(
     light: bool,
     field: &str,
 ) -> (std::sync::Arc<Client>, Runtime<Desk>) {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.set_viewport(size, 2.0);
     rt.set_system_reduced_motion(true);
     rt.update(|d, tx| {

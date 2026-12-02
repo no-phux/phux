@@ -47,8 +47,7 @@ fn closing_from_actions_confirms_the_exact_pane_and_cancel_sends_no_close() {
 
 #[test]
 fn hardware_search_and_escape_release_focus_without_typing_behind_navigation() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.set_system_reduced_motion(true);
     rt.update(|d, _| d.open_phone_sessions());
     settle(&mut rt);
@@ -70,8 +69,7 @@ fn hardware_search_and_escape_release_focus_without_typing_behind_navigation() {
 #[test]
 fn desktop_pointer_and_touch_select_the_same_resource_without_terminal_input() {
     for pointer in [false, true] {
-        let (client, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (client, mut rt) = detailed();
         rt.update(|d, _| d.open_phone_sessions());
         settle(&mut rt);
         let _ = client.take_outbound();
@@ -117,8 +115,7 @@ fn connections_keyboard_activation_requests_native_setup_without_terminal_input(
 #[test]
 fn native_session_search_retains_its_editor_across_large_text_layout_changes() {
     use crate::desk::native_input::{Action, Bridge, Operation};
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.set_viewport((320.0, 340.0), 2.0);
     rt.update(|d, _| {
         d.native = Some(crate::mobile::Platform::test());

@@ -240,9 +240,7 @@ fn frames(
     reduced: bool,
     large: bool,
 ) {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
-    rt.set_viewport((size.0 as f32, size.1 as f32), 2.0);
+    let (client, mut rt) = detailed_at(size, 2.0);
     rt.set_system_reduced_motion(reduced);
     rt.set_srgb_blend(true);
     rt.update(|d, tx| {
@@ -256,16 +254,12 @@ fn frames(
         tx.instant();
     });
     // The terminal is laid out first, as a page is always opened from it.
-    for _ in 0..10 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 10);
     rt.update(|d, tx| {
         (change.before)(d);
         tx.instant();
     });
-    for _ in 0..90 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 90);
     let _ = client.take_outbound();
     let mut renderer = app_renderer(gpu);
     let pixels = (size.0 * 2, size.1 * 2);
@@ -275,7 +269,7 @@ fn frames(
         change.name, size.0, size.1
     );
     let mut capture = |rt: &mut Runtime<Desk>, stage: &str, frame: u32| {
-        let image = as_app(gpu, &mut renderer, rt, pixels);
+        let image = renderer.as_app(rt, pixels);
         touch_targets(&rt.accessibility_json(), &name);
         let glass_ok = glass_whole(rt);
         if let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") {
@@ -311,9 +305,7 @@ fn frames(
     let mut terminal = Vec::new();
     let mut previous = 0;
     for (stage, frame) in STAGES {
-        for _ in previous..frame {
-            rt.frame(1.0 / 60.0);
-        }
+        run_frames(&mut rt, frame - previous);
         capture(&mut rt, stage, frame);
         drawn.push(rt.presented(change.page));
         terminal.push(rt.presented(TERMINAL));
@@ -463,8 +455,7 @@ fn switcher_frames(
     reduced: bool,
 ) {
     use rune::TouchPhase::{Ended, Moved, Started};
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     // The app's poll, where a paged card settles.
     rt.poll = Some(Desk::poll);
     rt.set_viewport((size.0 as f32, size.1 as f32), 2.0);
@@ -476,9 +467,7 @@ fn switcher_frames(
         d.open_phone_switcher();
         tx.instant();
     });
-    for _ in 0..90 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 90);
     let _ = client.take_outbound();
     let mut renderer = app_renderer(gpu);
     let pixels = (size.0 * 2, size.1 * 2);
@@ -488,7 +477,7 @@ fn switcher_frames(
     );
     let mut capture = |rt: &mut Runtime<Desk>, stage: &str, frame: u32| {
         let feedback = rt.state.phone.as_mut().unwrap().feedback.take();
-        let image = as_app(gpu, &mut renderer, rt, pixels);
+        let image = renderer.as_app(rt, pixels);
         touch_targets(&rt.accessibility_json(), &name);
         let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") else {
             return;
@@ -530,13 +519,9 @@ fn switcher_frames(
     rt.touch(1, Ended, x - 160.0, y, 1.04);
     rt.frame(1.0 / 60.0);
     capture(&mut rt, "release", 3);
-    for _ in 0..6 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 6);
     capture(&mut rt, "release-plus-100ms", 9);
-    for _ in 0..54 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 54);
     capture(&mut rt, "settled", 63);
     assert_eq!(
         rt.state.switcher_selection().map(|s| s.1),
