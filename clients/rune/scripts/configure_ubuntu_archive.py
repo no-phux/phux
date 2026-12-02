@@ -1,14 +1,15 @@
 """Use Ubuntu's canonical HTTPS archive on ephemeral Linux CI runners.
 
 Keep the runner's suites, components, architectures and signing keys intact.
-Only the observed EC2 archive URL changes; ARM ports and other sources do not.
+Only regional EC2 archive URLs change; ARM ports and other sources do not.
 """
 from pathlib import Path
 import re
 
 
 EC2_ARCHIVE = re.compile(
-    r"(?<!\S)https?://us-east-2\.ec2\.archive\.ubuntu\.com/ubuntu(?=[/\s]|$)"
+    r"(?<!\S)https?://[a-z]{2}(?:-[a-z]+)+-[0-9]+"
+    r"\.ec2\.archive\.ubuntu\.com/ubuntu(?=[/\s]|$)"
 )
 
 
