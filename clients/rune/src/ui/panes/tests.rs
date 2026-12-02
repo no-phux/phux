@@ -162,10 +162,14 @@ fn a_file_dropped_on_a_terminal_pastes_its_path() {
     rt.frame(0.2);
     rt.state.flush();
     let pasted = crate::test_support::sent(&client).into_iter().any(|frame| {
-        let FrameKind::Command { command, .. } = frame else {
+        let FrameKind::Command {
+            command: Command::ApplyInput { events, .. },
+            ..
+        } = frame
+        else {
             return false;
         };
-        format!("{command:?}").contains("Paste(")
+        events.iter().any(|e| matches!(e, InputEvent::Paste(_)))
     });
     assert!(pasted, "the drop typed nothing");
 }
