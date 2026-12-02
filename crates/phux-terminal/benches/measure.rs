@@ -88,22 +88,6 @@ pub(crate) fn build_terminal(corpus: Corpus) -> GhosttyTerminal<'static, 'static
     }
     terminal
 }
-pub(crate) fn build_unicode_ready_control() -> GhosttyTerminal<'static, 'static> {
-    let mut terminal = {
-        let mut terminal = GhosttyTerminal::new(200, 60).expect("Unicode READY control terminal");
-        terminal
-            .set_scrollback_max_lines(Some(50_000))
-            .expect("Unicode READY control terminal");
-        terminal
-            .set_scrollback_max_bytes(Some(usize::MAX))
-            .expect("Unicode READY control bytes");
-        terminal
-    };
-    for index in 49_940..50_000 {
-        terminal.vt_write(deterministic_line(index).as_bytes());
-    }
-    terminal
-}
 
 pub(crate) fn synthesized_measurement(terminal: &GhosttyTerminal<'_, '_>) -> CaptureMeasurement {
     let synth = SnapshotSynthesizer::new().expect("snapshot synthesizer");

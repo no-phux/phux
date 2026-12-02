@@ -166,11 +166,6 @@ name = "perf"
 path = "tests/perf/main.rs"
 required-features = ["measure"]
 
-# Warm attach over a real socket, the host half of the capture gates.
-[[bench]]
-name = "warm_attach"
-harness = false
-
 # Callgrind instruction counts for the hot paths. No Criterion feature:
 # `cargo bench -p phux-server --bench icount` builds this alone.
 [[bench]]

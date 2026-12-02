@@ -74,13 +74,7 @@ growth and column shrink. Do not add transport glue to the engine.
 
 ## Measuring capture
 
-```sh
-PHUX_CAPTURE_CHECK_ONLY=1 cargo bench -p phux-terminal --features capture-bench --bench capture
-PHUX_CAPTURE_DHAT=1 cargo bench -p phux-terminal --features capture-bench --bench capture
-```
-
-Corpora and thresholds are in `crates/phux-terminal/benches/capture.rs`. To
-time stock encoding and decoding against a separately built install prefix:
+To time stock encoding and decoding against a separately built install prefix:
 
 ```sh
 cc -O2 -I "$prefix/include" crates/phux-terminal/benches/c/libghostty-capture.c \

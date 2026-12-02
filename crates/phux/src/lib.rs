@@ -1,9 +1,6 @@
 //! phux CLI — subcommand parsing and dispatch, exposed as [`run`].
 //!
-//! A library so `src/main.rs` and the `dhat-heap` profiling binary
-//! (`src/bin/dhat_heap.rs`) share it: keeping dhat's allocator in a separate
-//! `required-features` target means `--all-features` never wires it into the
-//! `phux` binary the integration tests spawn.
+//! A library so `src/main.rs` stays a thin shim over it.
 
 #![forbid(unsafe_code)]
 #![allow(

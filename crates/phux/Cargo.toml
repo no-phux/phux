@@ -19,16 +19,6 @@ path = "src/main.rs"
 # Integration tests still build it and receive `CARGO_BIN_EXE_phux`.
 test = false
 
-# Heap-profiling entry point, gated by the `dhat-heap` feature below.
-# Deliberately a SEPARATE binary from `phux` (see src/lib.rs's "Why this is
-# a library crate" and src/bin/dhat_heap.rs) so `--all-features` never wires
-# dhat's global allocator into the `phux` binary that `cargo test`'s
-# integration tests spawn via `CARGO_BIN_EXE_phux`.
-[[bin]]
-name = "phux-dhat-heap"
-path = "src/bin/dhat_heap.rs"
-required-features = ["dhat-heap"]
-
 [dependencies]
 # Native ANSI tokens only; already locked transitively. std::io::IsTerminal
 # owns stream detection and output.rs owns policy, avoiding a styling framework.
@@ -101,7 +91,6 @@ phux-record.workspace = true
 usage.workspace = true
 # `phux pair --qr` renders the pairing connect-link as a scannable terminal QR.
 qrcode.workspace = true
-dhat = { workspace = true, optional = true }
 # `phux snapshot --json` emits the stable ScreenState contract (ADR-0022).
 serde.workspace = true
 serde_json.workspace = true
@@ -163,7 +152,7 @@ phux-tui = { workspace = true, features = ["testkit"] }
 # Command-level wire mocks encode framed replies with the protocol's native
 # BytesMut API; bytes is already a workspace/runtime dependency.
 bytes.workspace = true
-# Raw-PTY harnesses (the PTY e2e suites and examples/pty_screen.rs) that run
+# Raw-PTY harnesses (the PTY e2e suites) that run
 # the real `phux attach` in a pseudoterminal and read what it paints through a
 # libghostty oracle, with no tmux reinterpreting the byte stream.
 portable-pty.workspace = true
@@ -199,20 +188,6 @@ blake2 = "0.11"
 default = ["webtransport"]
 # Omit browser HTTP/3 support with --no-default-features; UDS, WS and QUIC stay.
 webtransport = ["phux-server/webtransport"]
-# Heap profiling via dhat, consumed ONLY by the `phux-dhat-heap` binary
-# above (src/bin/dhat_heap.rs) — never by the `phux` binary itself. See
-# src/lib.rs's module doc: dhat's `Profiler` Drop always writes a summary to
-# stderr with no way to silence it, so keeping this out of the `phux` binary
-# is what makes `cargo test -p phux --all-features` safe (the summary would
-# corrupt the stderr that integration tests spawned via `CARGO_BIN_EXE_phux`
-# assert on).
-#
-# Run with: cargo run --features dhat-heap --bin phux-dhat-heap -- server
-# On clean shutdown, the profiler guard's Drop writes `./dhat-heap.json`
-# (viewable at https://nnethercote.github.io/dh_view/dh_view.html).
-# Warning: the instrumented allocator is significantly slower than the
-# system allocator; do not use in production builds.
-dhat-heap = ["dep:dhat"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 accessibility = "0.2.0"
