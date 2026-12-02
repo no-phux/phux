@@ -8,6 +8,7 @@
 //! runs there outlives the panel and can be attached from anywhere. The main
 //! window leaves that session out of its lists.
 
+#[cfg(target_os = "macos")]
 use crate::num;
 use phux_config_core::RuneCfg;
 use phux_config_core::rune::QuickTerminalEdge;
@@ -215,7 +216,7 @@ fn visible_area_under_pointer() -> Option<[f32; 4]> {
 
 /// Elsewhere the panel keeps its default size at the chosen edge.
 #[cfg(not(target_os = "macos"))]
-fn visible_area_under_pointer() -> Option<[f32; 4]> {
+const fn visible_area_under_pointer() -> Option<[f32; 4]> {
     None
 }
 

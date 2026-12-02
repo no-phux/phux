@@ -45,10 +45,10 @@ pub(crate) const FONTS: &[&[u8]] = &[
 /// the mono slot, so the Nerd Font only ever fills in missing glyphs.
 ///
 /// On Linux, prefer Noto Sans for Inter's missing combining marks (U+0335,
-/// U+0322), preserving the look on Arch where DejaVu Sans may be absent.
+/// U+0322), preserving the look on Arch where `DejaVu Sans` may be absent.
 /// Rune now asks fontconfig for any remaining fallback, in process.
 #[cfg(all(unix, not(target_vendor = "apple")))]
-pub const FAMILIES: (&str, &str) = (
+pub(crate) const FAMILIES: (&str, &str) = (
     "Inter, Noto Sans",
     "ui-monospace, JetBrainsMonoNL Nerd Font Mono",
 );
@@ -65,7 +65,7 @@ pub(crate) const MAX_FONT_SIZE: f32 = 32.0;
 pub(crate) const FONT_CHOICES: &[&str] =
     &["", "JetBrainsMonoNL Nerd Font Mono", "Menlo", "Courier New"];
 #[cfg(not(any(target_os = "macos", target_os = "ios")))]
-pub const FONT_CHOICES: &[&str] = &[
+pub(crate) const FONT_CHOICES: &[&str] = &[
     "",
     "JetBrainsMonoNL Nerd Font Mono",
     "DejaVu Sans Mono",

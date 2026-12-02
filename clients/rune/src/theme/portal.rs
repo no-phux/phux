@@ -32,7 +32,7 @@ const fn scheme_dark(scheme: u8) -> Option<bool> {
 
 /// Follow the portal for as long as Rune runs. Nothing runs off Linux.
 #[cfg(target_os = "linux")]
-pub fn watch(waker: Waker) {
+pub(super) fn watch(waker: Waker) {
     let _ = std::thread::Builder::new()
         .name("phux-appearance".into())
         .spawn(move || {

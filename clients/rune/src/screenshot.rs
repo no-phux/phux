@@ -56,7 +56,7 @@ pub(crate) fn refusal() -> Option<&'static str> {
 }
 
 #[cfg(all(target_os = "linux", not(test)))]
-pub fn refusal() -> Option<&'static str> {
+pub(crate) fn refusal() -> Option<&'static str> {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     tool(wayland, on_path).is_none().then_some(NO_TOOL)
 }

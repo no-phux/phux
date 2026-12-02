@@ -23,4 +23,4 @@ pub(crate) fn badge(count: usize) {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn badge(_count: usize) {}
+pub(crate) const fn badge(_count: usize) {}

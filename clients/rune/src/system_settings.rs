@@ -119,7 +119,7 @@ pub(crate) fn frame() -> Option<([f32; 4], [f32; 4])> {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn frame() -> Option<([f32; 4], [f32; 4])> {
+pub(crate) const fn frame() -> Option<([f32; 4], [f32; 4])> {
     None
 }
 
@@ -172,7 +172,7 @@ pub(crate) fn request(service: crate::onboarding::Service) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn request(_: crate::onboarding::Service) -> bool {
+pub(crate) const fn request(_: crate::onboarding::Service) -> bool {
     false
 }
 
