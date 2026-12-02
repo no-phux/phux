@@ -326,13 +326,3 @@ pub(super) fn add_failure_error(
         ),
     }
 }
-
-/// A field the target registry rejected after enrollment (bad endpoint
-/// scheme, missing pin, sigil name): the registry's message names the fix.
-pub(super) fn reject_enrollment(message: String) -> CliError {
-    CliError::new(
-        codes::REGISTRY,
-        message,
-        "fix the flagged field and rerun `phux host add`",
-    )
-}

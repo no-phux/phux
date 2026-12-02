@@ -40,3 +40,40 @@ pub use pane_icon::IconConfigEntry;
 pub use remote::RemoteConfigEntry;
 pub use rune::RuneCfg;
 pub use session_color::SessionConfigEntry;
+
+/// Whether `path` is a regular file with an execute bit (any file off Unix).
+#[must_use]
+pub fn is_executable(path: &std::path::Path) -> bool {
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        true
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    #[test]
+    fn only_a_regular_file_with_an_execute_bit_is_executable() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("tool");
+        std::fs::write(&file, "").expect("write");
+        assert!(!super::is_executable(&file), "a plain file is not");
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        assert!(super::is_executable(&file));
+        assert!(!super::is_executable(dir.path()), "a directory is not");
+        assert!(!super::is_executable(&dir.path().join("missing")));
+    }
+}

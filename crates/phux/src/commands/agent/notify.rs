@@ -33,9 +33,7 @@ pub(crate) fn run_notify(
         },
         title: title.to_owned(),
         body: body.map(str::to_owned),
-        at: std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX)),
+        at: phux_resource::now_unix_ms(),
     };
     let value = serde_json::to_vec(&note).unwrap_or_default();
     if value.len() > MAX_NOTE_BYTES {

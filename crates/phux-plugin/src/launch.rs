@@ -11,7 +11,7 @@ use phux_config::integration::{
     IntegrationSessionIdentity, IntegrationTemplate, LaunchWorkingDirectory, NativeBackend,
     SessionResumeError,
 };
-use phux_config::loader as config_loader;
+use phux_config::{is_executable, loader as config_loader};
 
 /// Where a plugin ships its integration templates, relative to its root.
 const INTEGRATIONS_DIR: &str = "integrations";

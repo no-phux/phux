@@ -11,10 +11,10 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use phux_client::approvals::{Approval, ApprovalError, Decision};
 use phux_protocol::ids::ApprovalId;
+use phux_resource::now_unix_ms as now_ms;
 
 use crate::commands::confirm;
 use crate::commands::ctx::{self, Ctx};
@@ -241,14 +241,6 @@ fn approval_line(approval: &Approval, now_ms: u64) -> String {
         );
     }
     line
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| {
-            u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 /// Run `phux approve` as parsed.
