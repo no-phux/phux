@@ -124,17 +124,22 @@ pub(super) fn spawn(state: crate::state::SharedState, token: CancellationToken) 
 /// The file table is read before the walk. Hashing and stating happen
 /// outside a transaction. Short immediate transactions then re-check and
 /// append, about [`BATCH`] rows at a time, with one retention and one wake.
-pub(super) fn run(root: BorrowedFd<'_>, conn: &mut Connection, key: &str) -> Result<(), String> {
+pub(super) fn run(
+    root: BorrowedFd<'_>,
+    conn: &mut Connection,
+    key: &str,
+    excludes: &[String],
+) -> Result<(), String> {
     let already = journal::baselined(conn)?;
     let known = journal::tracked(conn)?;
     #[cfg(test)]
     run_hook(&AFTER_SNAPSHOT);
-    let walk = walk_tree(root)?;
+    let walk = walk_tree(root, excludes)?;
     #[cfg(test)]
     let walk = held_incomplete(walk);
     #[cfg(test)]
     run_hook(&AFTER_WALK);
-    apply(root, conn, key, known, &walk, already)
+    apply(root, conn, key, known, &walk, already, excludes)
 }
 
 #[cfg(test)]
@@ -184,9 +189,13 @@ fn apply(
     mut known: std::collections::HashMap<String, Tracked>,
     walk: &Walk,
     already: bool,
+    excludes: &[String],
 ) -> Result<(), String> {
     let mut plans = Vec::new();
     for listed in &walk.files {
+        if path_excluded(&listed.path, excludes) {
+            continue;
+        }
         if let Some(row) = known.remove(&listed.path) {
             if row.size == listed.size
                 && row.mtime_ns == listed.mtime_ns
@@ -221,7 +230,10 @@ fn apply(
         #[cfg(test)]
         run_hook(&BEFORE_REMOVE);
         for (path, row) in known {
-            if SharePath::parse(&path).is_err() || still_there(root, &path) {
+            if path_excluded(&path, excludes)
+                || SharePath::parse(&path).is_err()
+                || still_there(root, &path)
+            {
                 continue;
             }
             plans.push(Plan {
@@ -407,7 +419,12 @@ fn db_delete(conn: &rusqlite::Connection, path: &str) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-fn walk_tree(root: BorrowedFd<'_>) -> Result<Walk, String> {
+fn path_excluded(path: &str, excludes: &[String]) -> bool {
+    SharePath::parse(path)
+        .is_ok_and(|parsed| phux_protocol::share::path::path_is_excluded(&parsed, excludes))
+}
+
+fn walk_tree(root: BorrowedFd<'_>, excludes: &[String]) -> Result<Walk, String> {
     let mut files = Vec::new();
     let mut complete = true;
     let mut budget = FILE_CAP;
@@ -415,62 +432,70 @@ fn walk_tree(root: BorrowedFd<'_>) -> Result<Walk, String> {
         .try_clone_to_owned()
         .map_err(|error| error.to_string())?;
     let mut stack = vec![(String::new(), root_dir)];
-    while let Some((prefix, dir)) = stack.pop() {
-        if !push_dir(
-            root,
-            dir,
-            &prefix,
-            &mut files,
-            &mut stack,
-            &mut budget,
-            &mut complete,
-        ) {
-            break;
+    {
+        let mut accum = Accum {
+            files: &mut files,
+            stack: &mut stack,
+            budget: &mut budget,
+            complete: &mut complete,
+        };
+        loop {
+            let Some((prefix, dir)) = accum.stack.pop() else {
+                break;
+            };
+            if !push_dir(root, dir, &prefix, excludes, &mut accum) {
+                break;
+            }
         }
     }
     Ok(Walk { files, complete })
+}
+
+struct Accum<'a> {
+    files: &'a mut Vec<Listed>,
+    stack: &'a mut Vec<(String, OwnedFd)>,
+    budget: &'a mut usize,
+    complete: &'a mut bool,
 }
 
 fn push_dir(
     root: BorrowedFd<'_>,
     dir: OwnedFd,
     prefix: &str,
-    files: &mut Vec<Listed>,
-    stack: &mut Vec<(String, OwnedFd)>,
-    budget: &mut usize,
-    complete: &mut bool,
+    excludes: &[String],
+    accum: &mut Accum<'_>,
 ) -> bool {
     // `dup` shares the directory offset. A previous `readdir` leaves that
     // offset at the end, so rewind before listing or the next scan sees
     // an empty directory and reports every file removed.
     rewind(&dir);
     let Ok(stat_dir) = dir.try_clone() else {
-        *complete = false;
+        *accum.complete = false;
         return true;
     };
     let Ok((found, truncated)) = phux_beneath::list(dir, DIR_CAP) else {
-        *complete = false;
+        *accum.complete = false;
         return true;
     };
     if truncated {
-        *complete = false;
+        *accum.complete = false;
     }
     for item in found {
-        if *budget == 0 {
-            *complete = false;
+        if *accum.budget == 0 {
+            *accum.complete = false;
             return false;
         }
         let path = child(prefix, &item.name);
-        if SharePath::parse(&path).is_err() || item.symlink {
+        if SharePath::parse(&path).is_err() || item.symlink || path_excluded(&path, excludes) {
             continue;
         }
         if item.directory {
-            push_child(root, &path, stack, complete);
+            push_child(root, &path, accum.stack, accum.complete);
             continue;
         }
         if let Some(times) = fstat_file(&stat_dir, &item.name) {
-            *budget -= 1;
-            files.push(Listed {
+            *accum.budget -= 1;
+            accum.files.push(Listed {
                 path,
                 size: times.size,
                 mtime: times.mtime,
@@ -604,12 +629,13 @@ struct Job {
     name: String,
     root: PathBuf,
     database: PathBuf,
+    excludes: Vec<String>,
 }
 
 fn jobs(state: &crate::state::SharedState) -> Vec<Job> {
-    let (enabled, entries) = state.with(|server| {
+    let (enabled, entries, excludes) = state.with(|server| {
         let share = &server.config().server_env.share;
-        (share.enabled, share.entries.clone())
+        (share.enabled, share.entries.clone(), share.excludes.clone())
     });
     if !enabled {
         return Vec::new();
@@ -617,11 +643,11 @@ fn jobs(state: &crate::state::SharedState) -> Vec<Job> {
     let state_dir = crate::telemetry::state_dir();
     entries
         .iter()
-        .filter_map(|entry| job(entry, &state_dir))
+        .filter_map(|entry| job(entry, &state_dir, &excludes))
         .collect()
 }
 
-fn job(entry: &phux_config::ShareEntry, state_dir: &Path) -> Option<Job> {
+fn job(entry: &phux_config::ShareEntry, state_dir: &Path, excludes: &[String]) -> Option<Job> {
     let root = phux_config::resolve_share_root(&entry.path).ok()?;
     if !root.is_dir() {
         return None;
@@ -630,11 +656,13 @@ fn job(entry: &phux_config::ShareEntry, state_dir: &Path) -> Option<Job> {
         name: entry.name.clone(),
         root,
         database: state_dir.join("share").join(format!("{}.db", entry.name)),
+        excludes: excludes.to_vec(),
     })
 }
 
 fn scan_job(job: &Job) -> Result<(), String> {
     let mut store = ShareStore::open(&job.root, &job.database)?;
+    store.excludes.clone_from(&job.excludes);
     store.scan()
 }
 

@@ -2,8 +2,9 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use phux_protocol::share::{ShareAnswer, ShareCode, ShareRequest};
+use phux_protocol::share::{ShareAnswer, ShareChangeOp, ShareCode, ShareRequest};
 use phux_protocol::wire::frame::CommandResult;
+use sha2::Digest;
 
 use super::{handle, take_pooled};
 
@@ -117,6 +118,84 @@ fn an_edit_honours_the_file_limit_the_quota_and_the_rate() {
         "{quoted:?}"
     );
     assert_eq!(std::fs::read(fix.root.join("note")).unwrap(), b"ab");
+}
+
+#[test]
+fn a_move_onto_an_excluded_name_is_refused() {
+    let fix = Fix::new();
+    let wrote = fix.run(ShareRequest::Write {
+        path: "pub.txt".to_owned(),
+        if_absent: false,
+        idempotency_key: None,
+        upload_id: None,
+        offset: 0,
+        data: b"public".to_vec(),
+        end: true,
+        base_rev: None,
+    });
+    assert!(
+        matches!(wrote, ShareAnswer::Write { staged: false, .. }),
+        "{wrote:?}"
+    );
+    let moved = fix.run(ShareRequest::Mv {
+        from: "pub.txt".to_owned(),
+        to: ".env".to_owned(),
+        from_rev: None,
+        to_rev: None,
+    });
+    assert_eq!(
+        code_detail(&moved),
+        Some((ShareCode::Forbidden, None)),
+        "{moved:?}"
+    );
+    assert!(
+        !fix.root.join(".env").exists(),
+        "the excluded name was created"
+    );
+    assert_eq!(std::fs::read(fix.root.join("pub.txt")).unwrap(), b"public");
+}
+
+#[test]
+fn an_excluded_digest_is_omitted_from_the_change_feed() {
+    let fix = Fix::new();
+    let database = fix.state.join("notes.db");
+    let mut store = super::store::ShareStore::open(&fix.root, &database).unwrap();
+    store.set_actor("feed");
+    let wrote = store.perform(ShareRequest::Write {
+        path: "keep".to_owned(),
+        if_absent: false,
+        idempotency_key: None,
+        upload_id: None,
+        offset: 0,
+        data: b"visible".to_vec(),
+        end: true,
+        base_rev: None,
+    });
+    assert!(matches!(wrote, ShareAnswer::Write { .. }), "{wrote:?}");
+    let secret = hex::encode(sha2::Sha256::digest(b"secret"));
+    super::journal::append_change(
+        &store.db,
+        ".env",
+        ShareChangeOp::Write,
+        1,
+        &secret,
+        6,
+        "feed",
+    )
+    .unwrap();
+    let ShareAnswer::Changes { changes, .. } = store.poll_changes(0, 100).unwrap() else {
+        panic!("feed");
+    };
+    assert!(
+        changes.iter().any(|change| change.path == "keep"),
+        "{changes:?}"
+    );
+    assert!(
+        changes
+            .iter()
+            .all(|change| change.path != ".env" && change.sha256 != secret),
+        "{changes:?}"
+    );
 }
 
 #[test]

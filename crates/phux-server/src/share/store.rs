@@ -220,12 +220,26 @@ impl ShareStore {
     /// it does not retain rows and does not take the write lock.
     pub(super) fn poll_changes(&mut self, after: u64, limit: u32) -> Result<ShareAnswer, String> {
         let lens = self.lens.clone();
-        journal::poll_read(&mut self.db, after, limit, &lens, &self.share)
+        let answer = journal::poll_read(&mut self.db, after, limit, &lens, &self.share)?;
+        Ok(self.hide_excluded(answer))
+    }
+
+    /// Drop a change whose path is excluded. The row stays in the database,
+    /// and the cursor still moves past it, but the digest is not returned.
+    fn hide_excluded(&self, answer: ShareAnswer) -> ShareAnswer {
+        let ShareAnswer::Changes { changes, cursor } = answer else {
+            return answer;
+        };
+        let changes = changes
+            .into_iter()
+            .filter(|change| !change_excluded(&change.path, &self.excludes))
+            .collect();
+        ShareAnswer::Changes { changes, cursor }
     }
 
     /// Look for files changed outside phux.
     pub(super) fn scan(&mut self) -> Result<(), String> {
-        super::scan::run(self.root.as_fd(), &mut self.db, &self.key)
+        super::scan::run(self.root.as_fd(), &mut self.db, &self.key, &self.excludes)
     }
 
     fn read(&self, path: &str, offset: u64, max: u32) -> ShareAnswer {
@@ -501,6 +515,10 @@ fn reserved(name: &str) -> bool {
 
 fn excluded(path: &SharePath, excludes: &[String]) -> bool {
     phux_protocol::share::path::path_is_excluded(path, excludes)
+}
+
+fn change_excluded(path: &str, excludes: &[String]) -> bool {
+    share_path(path).is_ok_and(|parsed| excluded(&parsed, excludes))
 }
 
 pub(super) const fn dir_flags() -> libc::c_int {
