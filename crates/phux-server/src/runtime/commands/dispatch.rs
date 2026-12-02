@@ -228,3 +228,8 @@ pub(super) fn undecodable_kind(kind: phux_protocol::ids::ResourceKind) -> Comman
         ),
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "dispatch_live_tests.rs"]
+mod live_tests;
