@@ -13,14 +13,12 @@ use super::{KernelInput, SessionKernel, agent_stream};
 pub enum KernelSend {
     /// Send one structured protocol input atom.
     Input {
-        /// Explicit target terminal.
         terminal_id: ResourceId,
         /// Owned atom ready for transport framing outside the kernel.
         event: InputEvent,
     },
     /// Acknowledge one successfully applied `StateSync` live frame.
     FrameAck {
-        /// Terminal whose reference advanced.
         terminal_id: ResourceId,
         /// Logical `StateSync` subscription.
         stream_id: StreamId,
@@ -47,7 +45,7 @@ pub enum KernelSend {
         /// `None` subscribes to every Terminal local to the connected server
         /// (hub-local on a federation hub; satellites need `Some`).
         terminal: Option<ResourceId>,
-        /// Journal resume cursor (ADR-0123); `None` is live-only.
+        /// Journal resume cursor; `None` is live-only.
         after_seq: Option<u64>,
     },
 }
@@ -55,9 +53,7 @@ pub enum KernelSend {
 /// Frontend-neutral render invalidation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KernelDamage {
-    /// Damaged terminal.
     pub terminal_id: ResourceId,
-    /// Kind of terminal damage.
     pub kind: KernelDamageKind,
 }
 
@@ -67,12 +63,7 @@ pub enum KernelDamageKind {
     /// Reproject the complete canonical live grid.
     Full,
     /// Reproject an inclusive canonical row range.
-    Rows {
-        /// First damaged row.
-        first: u16,
-        /// Last damaged row.
-        last: u16,
-    },
+    Rows { first: u16, last: u16 },
     /// Remove the terminal's prior projection.
     Removed,
 }
@@ -84,12 +75,10 @@ pub enum KernelStatus {
     Engine {
         /// Exact published generation reporting status.
         key: ReplicaKey,
-        /// Engine status payload.
         status: EngineStatus,
     },
     /// The named generation was invalidated and requires a fresh bootstrap.
     ResyncRequired {
-        /// Terminal requiring replacement.
         terminal_id: ResourceId,
         /// Invalid logical subscription.
         stream_id: StreamId,
@@ -104,7 +93,6 @@ pub enum KernelStatus {
     /// (`ATTACH_RESOURCE`) for a fresh cut; nothing else needs replacing.
     /// The next stall waits longer, and a delivered document resets the count.
     DocumentStalled {
-        /// The document resource.
         terminal_id: ResourceId,
         /// The fence's reason, or `Other` for a cut that stopped arriving.
         reason: TombstoneReason,
@@ -115,7 +103,6 @@ pub enum KernelStatus {
     /// for. Its last document stays display-only; nothing more is asked for
     /// unless a recut arrives anyway.
     DocumentLost {
-        /// The document resource.
         terminal_id: ResourceId,
         /// The last stall's reason.
         reason: TombstoneReason,
@@ -138,37 +125,30 @@ pub enum KernelStatus {
     /// (a newer kind or codec). The kernel ignores that resource's stream;
     /// every other resource and the connection carry on.
     Unsupported {
-        /// The refused resource.
         terminal_id: ResourceId,
         /// The unrecognised `BOOTSTRAP_BEGIN` codec tag.
         codec_tag: u8,
     },
     /// The scoped Terminal's working directory changed (`AgentEvent::CwdChanged`).
     Cwd {
-        /// The Terminal whose cwd changed.
         terminal_id: ResourceId,
         /// The new working directory (absolute, lossy UTF-8).
         cwd: String,
     },
     /// A shell command began executing in the scoped Terminal
     /// (`AgentEvent::CommandStarted`).
-    CommandStarted {
-        /// The Terminal the command started in.
-        terminal_id: ResourceId,
-    },
+    CommandStarted { terminal_id: ResourceId },
     /// A shell command finished in the scoped Terminal
     /// (`AgentEvent::CommandFinished`).
     CommandFinished {
-        /// The Terminal the command finished in.
         terminal_id: ResourceId,
         /// Exit code reported by the shell's OSC-133 `D` mark, or `None`
         /// when the shell did not include one.
         exit_code: Option<i32>,
     },
     /// The Terminal's process exited, from `TerminalControl { action: Exited }`
-    /// (ADR-0124) or `RESOURCE_CLOSED`; reported at most once per terminal.
+    /// or `RESOURCE_CLOSED`; reported at most once per terminal.
     Exited {
-        /// The Terminal that exited.
         terminal_id: ResourceId,
         /// Process exit code, or `None` for signals / unknown.
         exit_status: Option<i32>,
@@ -221,14 +201,12 @@ pub enum KernelEffect {
 /// A replicated document as the server published it, whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentPublication {
-    /// The document resource.
     pub resource_id: ResourceId,
     /// Which kind of document, so the consumer knows the codec: JSON for a
     /// tree, PNG or JPEG for a surface, [`Self::content_type`] for a typed document.
     pub kind: ResourceKind,
     /// The publish sequence this document is, within the resource.
     pub seq: u64,
-    /// The document bytes.
     pub bytes: Vec<u8>,
     /// A typed document's content type, e.g. `text/markdown`; `None` for a
     /// tree or surface.

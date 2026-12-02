@@ -16,7 +16,7 @@ pub(crate) const COMMAND_TAG_GET_STATE: u8 = 0x05;
 pub(crate) const COMMAND_TAG_GET_SCREEN: u8 = 0x07;
 pub(crate) const COMMAND_TAG_ROUTE_INPUT: u8 = 0x08;
 /// Wire tag for [`Command::KillResources`], reusing the slot the dissolved
-/// L2 lifecycle verbs freed (ADR-0019 / ADR-0027).
+/// L2 lifecycle verbs freed.
 pub(crate) const COMMAND_TAG_KILL_RESOURCES: u8 = 0x09;
 pub(crate) const COMMAND_TAG_GET_TERMINAL_STATE: u8 = 0x0c;
 pub(crate) const COMMAND_TAG_SUBSCRIBE_RESOURCE_EVENTS: u8 = 0x0d;
@@ -76,7 +76,7 @@ pub(crate) const COMMAND_TAG_PRIVACY_STATUS: u8 = 0x4c;
 pub(crate) const COMMAND_TAG_CREDENTIALS: u8 = 0x4e;
 /// Wire tag for [`Command::KillResourceIf`]: a new tag rather than a field on
 /// `KILL_RESOURCE`, so a peer without `CONDITIONAL_KILL` fails to decode it
-/// instead of killing unconditionally (ADR-0109).
+/// instead of killing unconditionally.
 pub(crate) const COMMAND_TAG_KILL_RESOURCE_IF: u8 = 0x1b;
 pub(crate) const COMMAND_TAG_OPEN_LISTENER: u8 = 0x1c;
 pub(crate) const COMMAND_TAG_CLOSE_TAB_RESOURCES: u8 = 0x1d;
@@ -105,7 +105,7 @@ pub(crate) const COMMAND_TAG_ARRANGEMENT_GET: u8 = 0x2d;
 pub(crate) const COMMAND_TAG_ARRANGEMENT_REPLACE: u8 = 0x2e;
 }
 
-// Delegated agent credentials (`docs/substrate.md`, ADR-0163), after the
+// Delegated agent credentials (`docs/substrate.md`), after the
 // reserved workspace block. Not organization commands: they are served
 // whatever `ORGANIZATION` says, and answer with ordinary results.
 wire_tags! { Command;

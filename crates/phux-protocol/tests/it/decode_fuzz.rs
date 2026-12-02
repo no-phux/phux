@@ -1,8 +1,7 @@
 //! Structure-aware decode fuzz: every public decoder over untrusted bytes.
 //!
-//! `decode_never_panics` in the wire contract feeds raw random bytes, which
-//! almost never survive the length header and type byte, so the per-frame
-//! body decoders stay unexercised. This loop builds frames whose outer
+//! Raw random bytes almost never survive the length header and type byte,
+//! so they leave the per-frame body decoders unexercised. This loop builds frames whose outer
 //! framing is valid for every one of the 256 type bytes and whose body is a
 //! random walk over the encoding grammar (TLV fields, `u32`-length byte
 //! strings, varints, fixed-width integers, nested to a bounded depth), then

@@ -47,20 +47,8 @@ fn write_cup(out: &mut impl Write, row: u16, col: u16) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::predict::key_text;
     use crate::predict::state::{PredictionState, PredictiveConfig};
-    use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
-
-    fn key_text(s: &str) -> KeyEvent {
-        KeyEvent {
-            action: KeyAction::Press,
-            key: PhysicalKey::A,
-            mods: ModSet::empty(),
-            consumed_mods: ModSet::empty(),
-            composing: false,
-            text: Some(s.to_owned()),
-            unshifted_codepoint: s.chars().next().map(u32::from),
-        }
-    }
 
     /// Predictions are pane-local; the pane origin offsets every CUP so a
     /// non-origin pane never ghosts at the viewport top.

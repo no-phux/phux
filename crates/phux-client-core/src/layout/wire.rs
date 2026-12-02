@@ -37,9 +37,7 @@ use nodes::{append_leaf, node_from_wire, node_to_wire, unique_entry};
 /// has no live handle.
 #[derive(Debug, Clone, PartialEq)]
 struct Unplaced {
-    /// The group it sat in.
     group: [u8; 16],
-    /// The entry.
     entry: EntryRef,
 }
 
@@ -49,7 +47,6 @@ struct Unplaced {
 struct HiddenGroup {
     /// Its index in the stored document.
     index: usize,
-    /// The group as stored.
     group: WireGroup,
 }
 

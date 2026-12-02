@@ -106,7 +106,7 @@ where
         match verdict {
             Verdict::Confirmed => {
                 summary.confirmed += 1;
-                // Only a non-blank insert is echo evidence (ADR-0090): a
+                // Only a non-blank insert is echo evidence: a
                 // blank cell also "confirms" in non-echoing apps.
                 if kind == PredictionKind::Insert && predicted != " " {
                     state.confirm_echo_at(queued_at_ms, now_ms);
@@ -239,31 +239,8 @@ const fn classify_cursor_right(
 mod tests {
     use super::*;
     use crate::predict::state::{PredictionState, PredictiveConfig};
-    use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
-
-    fn key_text(s: &str) -> KeyEvent {
-        KeyEvent {
-            action: KeyAction::Press,
-            key: PhysicalKey::A,
-            mods: ModSet::empty(),
-            consumed_mods: ModSet::empty(),
-            composing: false,
-            text: Some(s.to_owned()),
-            unshifted_codepoint: s.chars().next().map(u32::from),
-        }
-    }
-
-    fn key_named(k: PhysicalKey, mods: ModSet) -> KeyEvent {
-        KeyEvent {
-            action: KeyAction::Press,
-            key: k,
-            mods,
-            consumed_mods: ModSet::empty(),
-            composing: false,
-            text: None,
-            unshifted_codepoint: None,
-        }
-    }
+    use crate::predict::{key_named, key_text};
+    use phux_protocol::input::key::{ModSet, PhysicalKey};
 
     /// Cells not listed are blank; values are full grapheme clusters.
     fn row_reader<'a>(
@@ -365,7 +342,7 @@ mod tests {
 
     use crate::predict::state::PredictionOutcome;
 
-    // -- adaptive tentative display (ADR-0090) ---
+    // -- adaptive tentative display ---
 
     /// Type one char and reconcile against a cell the server painted
     /// differently — a single contradicting per-cell pass driven entirely

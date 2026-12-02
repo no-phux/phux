@@ -1,12 +1,12 @@
 //! [`ServerFeatureExt`]: the bits of the trailing capability word.
 
 define_server_feature_word! {
-    /// Features in the second, trailing server-capability word (ADR-0137).
+    /// Features in the second, trailing server-capability word.
     ServerFeatureExt {
         /// Host-side file/directory browsing and recursive fuzzy path search.
         PathQuery = PATH_QUERY = 0x0000_0001,
         /// `RESIZE_TERMINAL` carries and applies an optional cell pixel size
-        /// (fields 4/5, ADR-0145), so a client can size panes without a
+        /// (fields 4/5), so a client can size panes without a
         /// viewport vote.
         ResizeCellPx = RESIZE_CELL_PX = 0x0000_0002,
         /// A kill's reply follows a commit that is the whole visible teardown

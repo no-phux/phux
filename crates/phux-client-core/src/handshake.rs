@@ -23,7 +23,7 @@ use thiserror::Error;
 /// interoperates; additive behavior is gated by feature bits.
 #[must_use]
 pub const fn protocol_compatible(version: Version) -> bool {
-    version.major == PROTOCOL_VERSION.major
+    PROTOCOL_VERSION.is_compatible_with(version)
 }
 
 /// Why a `HELLO_OK` did not answer the client's advertised handshake.
@@ -38,14 +38,7 @@ pub enum HelloOkError {
         PROTOCOL_VERSION.minor,
         PROTOCOL_VERSION.patch
     )]
-    UnsupportedProtocol {
-        /// Server-selected major.
-        major: u16,
-        /// Server-selected minor.
-        minor: u16,
-        /// Server-selected patch.
-        patch: u16,
-    },
+    UnsupportedProtocol { major: u16, minor: u16, patch: u16 },
     /// Selected bootstrap profile is outside the client's offer.
     #[error("HELLO_OK selected bootstrap profile outside the client's offer: {0:?}")]
     UnadvertisedProfile(BootstrapProfile),
@@ -60,7 +53,6 @@ pub enum HelloOkError {
     LimitsOutsideOffer {
         /// Selected bootstrap chunk bound.
         chunk: u32,
-        /// Selected history page bound.
         history_page: u32,
     },
 }

@@ -9,22 +9,16 @@
 //! A stream that stalls is recovered on its own ([`stall`]): the rest of
 //! the connection carries on.
 
-use std::collections::HashMap;
-
 mod lane;
 mod stall;
 
 pub use lane::DocumentLane;
 
-use super::lane::{
-    AttachSignal, BeginFrame, ChunkFrame, KindLane, LaneCx, LaneRails, OutputFrame, ReadyFrame,
-};
-use super::staging_rules::{
-    StagingClock, chunk_admission, fence_replaced, reject_retired, retire_for_codec_failure,
-};
+use super::lane::{ChunkFrame, LaneCx, OutputFrame, ReadyFrame};
+use super::staging_rules::{GenerationFence, StagingClock, chunk_admission};
 use super::{
     DocumentPublication, EffectBuffer, EngineAdapter, GenerationId, KernelEffect, KernelError,
-    KernelStatus, ResourceId, ResourceKind, TombstoneRecord, mismatch_error,
+    ResourceId, ResourceKind, mismatch_error,
 };
 use stall::RecutWatch;
 
@@ -46,7 +40,7 @@ pub(super) struct DocumentStream {
     /// The published generation and the last document it delivered.
     published: Option<(GenerationId, u64)>,
     staging: Option<DocumentCut>,
-    retired: HashMap<GenerationId, TombstoneRecord>,
+    retired: GenerationFence,
     recut_watch: Option<RecutWatch>,
     /// Consecutive stalls since a document was last delivered.
     stalls: u32,
@@ -59,7 +53,7 @@ impl DocumentStream {
             content_type: None,
             published: None,
             staging: None,
-            retired: HashMap::new(),
+            retired: GenerationFence::default(),
             recut_watch: None,
             stalls: 0,
         }
@@ -89,14 +83,14 @@ impl DocumentStream {
         self.retire_generation(resource_id, generation, last_valid_seq, effects);
     }
 
-    fn begin<E>(
+    pub(super) fn begin<E>(
         &mut self,
         resource_id: &ResourceId,
         generation: GenerationId,
         base_seq: u64,
         started_at_ms: u64,
     ) -> Result<(), KernelError<E>> {
-        self.reject_retired(resource_id, generation)?;
+        self.retired.reject(resource_id, generation)?;
         if self.published_matches(generation) || self.staging_matches(generation) {
             return Err(KernelError::DuplicateGeneration {
                 terminal_id: resource_id.clone(),
@@ -114,7 +108,7 @@ impl DocumentStream {
             clock: StagingClock::start(started_at_ms),
         });
         if let Some(old) = replaced {
-            fence_replaced(&mut self.retired, old.generation, old.base_seq);
+            self.retired.fence_replaced(old.generation, old.base_seq);
         }
         Ok(())
     }
@@ -133,7 +127,7 @@ impl DocumentStream {
         now_ms: u64,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E>> {
-        self.reject_retired(resource_id, generation)?;
+        self.retired.reject(resource_id, generation)?;
         let cut = self
             .staging
             .as_mut()
@@ -167,7 +161,7 @@ impl DocumentStream {
         now_ms: u64,
         effects: &mut EffectBuffer,
     ) -> Result<DocumentPublication, KernelError<E>> {
-        self.reject_retired(resource_id, generation)?;
+        self.retired.reject(resource_id, generation)?;
         let kind = self
             .kind
             .ok_or_else(|| mismatch_error(resource_id, generation))?;
@@ -193,7 +187,7 @@ impl DocumentStream {
             bytes = document.to_vec();
         }
         if let Some((old, last_seq)) = self.published.replace((generation, cut.base_seq)) {
-            fence_replaced(&mut self.retired, old, last_seq);
+            self.retired.fence_replaced(old, last_seq);
         }
         self.stalls = 0;
         Ok(self.publication(resource_id, kind, cut.base_seq, bytes))
@@ -208,7 +202,7 @@ impl DocumentStream {
         seq: u64,
         payload: &[u8],
     ) -> Result<DocumentPublication, KernelError<E>> {
-        self.reject_retired(resource_id, generation)?;
+        self.retired.reject(resource_id, generation)?;
         let kind = self
             .kind
             .ok_or_else(|| mismatch_error(resource_id, generation))?;
@@ -238,12 +232,12 @@ impl DocumentStream {
     pub(super) fn fence_for_unknown_codec(&mut self, generation: GenerationId, base_seq: u64) {
         self.recut_watch = None;
         if let Some(cut) = self.staging.take() {
-            fence_replaced(&mut self.retired, cut.generation, cut.base_seq);
+            self.retired.fence_replaced(cut.generation, cut.base_seq);
         }
         if let Some((published, last_seq)) = self.published.take() {
-            fence_replaced(&mut self.retired, published, last_seq);
+            self.retired.fence_replaced(published, last_seq);
         }
-        fence_replaced(&mut self.retired, generation, base_seq);
+        self.retired.fence_replaced(generation, base_seq);
     }
 
     fn publication(
@@ -260,14 +254,6 @@ impl DocumentStream {
             bytes,
             content_type: self.content_type.clone(),
         }
-    }
-
-    fn reject_retired<E>(
-        &self,
-        resource_id: &ResourceId,
-        generation: GenerationId,
-    ) -> Result<(), KernelError<E>> {
-        reject_retired(&self.retired, resource_id, generation)
     }
 
     fn published_matches(&self, generation: GenerationId) -> bool {
@@ -294,70 +280,13 @@ impl DocumentStream {
         if self.published_matches(generation) {
             self.published = None;
         }
-        retire_for_codec_failure(
-            &mut self.retired,
-            resource_id,
-            generation,
-            last_valid_seq,
-            effects,
-        );
+        self.retired
+            .retire_for_codec_failure(resource_id, generation, last_valid_seq, effects);
     }
-}
 
-impl LaneRails for DocumentStream {
-    /// A lapped viewer is fenced and recut: the fenced generation refuses
-    /// late frames, and the recut's READY carries the newest document.
-    fn on_tombstone(
+    pub(super) fn on_chunk<E: EngineAdapter>(
         &mut self,
-        generation: GenerationId,
-        record: TombstoneRecord,
-        now_ms: u64,
-    ) -> AttachSignal {
-        self.note_external_tombstone(generation, record, now_ms);
-        AttachSignal::Unchanged
-    }
-
-    fn staged_accounting(&self) -> Option<(usize, usize)> {
-        Self::staged_accounting(self)
-    }
-
-    fn expired_staging(&self, now_ms: u64) -> Option<GenerationId> {
-        Self::expired_staging(self, now_ms)
-    }
-
-    fn take_stall(&mut self, resource_id: &ResourceId, now_ms: u64) -> Option<KernelStatus> {
-        Self::take_stall(self, resource_id, now_ms)
-    }
-
-    fn deadline_ms(&self) -> Option<u64> {
-        Self::deadline_ms(self)
-    }
-
-    fn retire_for_limit(
-        &mut self,
-        resource_id: &ResourceId,
-        generation: GenerationId,
-        effects: &mut EffectBuffer,
-    ) {
-        Self::retire_for_limit(self, resource_id, generation, effects);
-    }
-}
-
-/// A document is no attach participant: publishing one never resolves the
-/// ATTACH barrier.
-impl<E: EngineAdapter> KindLane<E> for DocumentStream {
-    fn on_begin(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
-        frame: &BeginFrame,
-        _effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>> {
-        self.begin(cx.resource_id, frame.generation, frame.base_seq, cx.now_ms)
-    }
-
-    fn on_chunk(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
+        cx: &LaneCx<'_, E>,
         frame: &ChunkFrame<'_>,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {
@@ -372,9 +301,9 @@ impl<E: EngineAdapter> KindLane<E> for DocumentStream {
         )
     }
 
-    fn on_ready(
+    pub(super) fn on_ready<E: EngineAdapter>(
         &mut self,
-        cx: &mut LaneCx<'_, E>,
+        cx: &LaneCx<'_, E>,
         frame: &ReadyFrame<'_>,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {
@@ -384,9 +313,9 @@ impl<E: EngineAdapter> KindLane<E> for DocumentStream {
         Ok(())
     }
 
-    fn on_output(
+    pub(super) fn on_output<E: EngineAdapter>(
         &mut self,
-        cx: &mut LaneCx<'_, E>,
+        cx: &LaneCx<'_, E>,
         frame: &OutputFrame<'_>,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E::Error>> {

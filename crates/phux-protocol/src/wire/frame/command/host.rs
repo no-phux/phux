@@ -11,7 +11,7 @@ macro_rules! host_commands {
     ($next:ident!($($rest:tt)*) $($done:tt)*) => {
         $next!($($rest)* $($done)*
     /// Write one acknowledged chunk into the host's server-owned upload
-    /// sandbox (ADR-0059); the server chooses the path. Retries are
+    /// sandbox; the server chooses the path. Retries are
     /// idempotent, and the final chunk carries the SHA-256 digest.
     PutFile {
         /// Non-zero client-generated identifier stable across chunk retries.

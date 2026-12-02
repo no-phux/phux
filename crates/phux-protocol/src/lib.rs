@@ -22,7 +22,7 @@
 #[macro_use]
 mod macros;
 
-// The codec, input atoms, and policy vocabulary are pure Rust (ADR-0024), so
+// The codec, input atoms, and policy vocabulary are pure Rust, so
 // they build for wasm; libghostty conversions live in `phux-vt`.
 pub mod input;
 pub mod wire;

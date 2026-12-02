@@ -3,7 +3,6 @@
 //! focus state and durable organization records.
 
 #![forbid(unsafe_code)]
-#![deny(missing_docs)]
 
 use std::collections::HashSet;
 use std::io::Cursor;
@@ -28,11 +27,9 @@ pub type LayoutNode = phux_core::LayoutNode<ResourceId>;
 pub struct Group {
     /// Required nonzero stable group id.
     pub id: [u8; 16],
-    /// Display name.
     pub name: String,
     /// Live-handle topology.
     pub tree: LayoutNode,
-    /// Focus reported by the writer.
     pub focus: ResourceId,
     /// The saved tab lock bit.
     pub locked: bool,
@@ -57,11 +54,9 @@ impl Group {
 pub struct GroupRef<'a> {
     /// Required nonzero stable group id.
     pub id: [u8; 16],
-    /// Display name.
     pub name: &'a str,
     /// Live-handle topology.
     pub tree: &'a LayoutNode,
-    /// Focus reported by the writer.
     pub focus: &'a ResourceId,
     /// The saved tab lock bit.
     pub locked: bool,

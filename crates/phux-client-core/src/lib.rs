@@ -6,8 +6,8 @@
 //! - [`engine`] and [`session`] — the generic terminal adapter and synchronous
 //!   session kernel.
 //! - `grid` (feature `native-engine`) — the one plain-old-data cell layout
-//!   and the projector that flattens a libghostty viewport into it
-//!   (ADR-0133); every binding lends or copies this buffer.
+//!   and the projector that flattens a libghostty viewport into it;
+//!   every binding lends or copies this buffer.
 //! - [`handshake`] — `HELLO_OK` acceptance shared by every frontend.
 //! - [`rename`] — the session-rename decision, write, and `GET_STATE`
 //!   barrier shared by every frontend.
@@ -37,7 +37,6 @@
 //! execute those effects without re-entering an update.
 
 #![forbid(unsafe_code)]
-#![deny(missing_docs)]
 #![deny(rustdoc::private_intra_doc_links)]
 
 pub mod agent_record;

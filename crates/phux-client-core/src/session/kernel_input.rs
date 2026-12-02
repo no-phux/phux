@@ -25,26 +25,19 @@ pub enum KernelInput<'a> {
     },
     /// Begin staging a replacement replica.
     BootstrapBegin {
-        /// Target terminal.
         terminal_id: &'a ResourceId,
-        /// Logical subscription.
         stream_id: StreamId,
-        /// Replacement generation.
         bootstrap_id: BootstrapId,
         /// Explicit stream-local selected profile.
         profile: BootstrapStreamProfile,
-        /// Authoritative live geometry.
         geometry: CanonicalGeometry,
         /// Actor cut sequence.
         base_seq: u64,
     },
     /// Apply one borrowed bootstrap fragment.
     BootstrapChunk {
-        /// Target terminal.
         terminal_id: &'a ResourceId,
-        /// Logical subscription.
         stream_id: StreamId,
-        /// Replica generation.
         bootstrap_id: BootstrapId,
         /// Zero-based contiguous chunk sequence.
         chunk_seq: u32,
@@ -53,20 +46,15 @@ pub enum KernelInput<'a> {
     },
     /// Mark the protocol half of the dual READY fence.
     BootstrapReady {
-        /// Target terminal.
         terminal_id: &'a ResourceId,
-        /// Logical subscription.
         stream_id: StreamId,
-        /// Replica generation.
         bootstrap_id: BootstrapId,
         /// Opaque newest-page cursor, if the READY cut retained history.
         history_cursor: Option<&'a [u8]>,
     },
     /// Apply one borrowed post-publication native history page.
     HistoryPage {
-        /// Target terminal.
         terminal_id: &'a ResourceId,
-        /// Logical subscription.
         stream_id: StreamId,
         /// Published replica generation.
         bootstrap_id: BootstrapId,
@@ -83,9 +71,7 @@ pub enum KernelInput<'a> {
     },
     /// Invalidate only one progressive-history cursor.
     HistoryTombstone {
-        /// Target terminal.
         terminal_id: &'a ResourceId,
-        /// Logical subscription.
         stream_id: StreamId,
         /// Published replica generation.
         bootstrap_id: BootstrapId,
@@ -96,9 +82,7 @@ pub enum KernelInput<'a> {
     },
     /// Reject one request without advancing or invalidating its cursor.
     HistoryRejected {
-        /// Target terminal.
         terminal_id: &'a ResourceId,
-        /// Logical subscription.
         stream_id: StreamId,
         /// Published replica generation.
         bootstrap_id: BootstrapId,
@@ -113,9 +97,7 @@ pub enum KernelInput<'a> {
     },
     /// Apply one borrowed live output fragment.
     ResourceOutput {
-        /// Target terminal.
         terminal_id: &'a ResourceId,
-        /// Logical subscription.
         stream_id: StreamId,
         /// Published replica generation.
         bootstrap_id: BootstrapId,
@@ -126,27 +108,22 @@ pub enum KernelInput<'a> {
     },
     /// Permanently retire one replica generation.
     Tombstone {
-        /// Target terminal.
         terminal_id: &'a ResourceId,
-        /// Logical subscription.
         stream_id: StreamId,
-        /// Invalidated generation.
         bootstrap_id: BootstrapId,
-        /// Protocol tombstone reason.
         reason: TombstoneReason,
         /// Highest live sequence known valid for the generation.
         last_valid_seq: u64,
     },
     /// Resolve an attach participant by terminal closure.
     ResourceClosed {
-        /// Closed terminal.
         terminal_id: &'a ResourceId,
         /// Process exit code (`_exit(n)`), or `None` for signals / unknown,
         /// mirroring `RESOURCE_CLOSED.exit_status`.
         exit_status: Option<i32>,
         /// Terminating signal number, or `None` when the process exited
         /// without one or the cause is unknown, mirroring
-        /// `RESOURCE_CLOSED.signal` (ADR-0124).
+        /// `RESOURCE_CLOSED.signal`.
         signal: Option<i32>,
         /// Why the resource closed, mirroring `RESOURCE_CLOSED.reason`.
         reason: CloseReason,
@@ -157,9 +134,7 @@ pub enum KernelInput<'a> {
     /// build does not surface as status — including one this decoder does
     /// not recognise (`AgentEvent::Unknown`) — is a no-op.
     Event {
-        /// The Terminal the event concerns.
         terminal_id: &'a ResourceId,
-        /// The borrowed event payload.
         event: &'a AgentEvent,
     },
     /// Register one `AgentSession` resource ahead of its record stream.
@@ -199,7 +174,6 @@ impl<'a> KernelInput<'a> {
 /// fixes its kind and seeds the identity its stream may later refine.
 #[derive(Debug, Clone, Copy)]
 pub struct AgentSessionDeclaration<'a> {
-    /// The resource being declared.
     pub terminal_id: &'a ResourceId,
     /// The Terminal-kind parent the session is bound to.
     pub parent: Option<&'a ResourceId>,
@@ -234,7 +208,6 @@ pub enum InputBlockReason {
     AwaitingAttachReady,
     /// The last published view is frozen pending a replacement bootstrap.
     FrozenReplica,
-    /// The terminal was permanently closed.
     Closed,
     /// The resource is not a Terminal; only Terminal-kind resources accept
     /// input atoms.

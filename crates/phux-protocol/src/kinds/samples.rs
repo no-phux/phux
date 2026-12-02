@@ -1,4 +1,4 @@
-//! Row-exact classifier coverage (ADR-0125).
+//! Row-exact classifier coverage.
 //!
 //! One sample per `Command` variant and per client-originated `FrameKind`
 //! variant, with every payload-dependent split, each pinned to the exact row
@@ -372,7 +372,7 @@ fn dangerous_methods_are_exactly_the_adr_0128_list() {
 }
 
 /// R07: the v2 verbs gate only the organization commands and the
-/// delegation commands that came with them (ADR-0163). Every legacy command
+/// delegation commands that came with them. Every legacy command
 /// and frame keeps exactly the verbs it needed before, so no stored grant
 /// loses an operation, and every organization method is gated on
 /// `features_ext.ORGANIZATION`.

@@ -12,7 +12,6 @@
 pub struct Place {
     /// Satellite or machine name. `None` is the attached server.
     pub host: Option<String>,
-    /// Working directory on that host.
     pub directory: Option<String>,
 }
 
@@ -80,7 +79,6 @@ pub fn last_name<'a>(history: &'a [&'a str], current: &str) -> Option<&'a str> {
 /// One session as a workspace archive records it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrganizedSession {
-    /// Session name.
     pub name: String,
     /// Host. `None` prints `local`.
     pub host: Option<String>,

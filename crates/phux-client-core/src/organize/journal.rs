@@ -11,16 +11,12 @@ pub const JOURNAL_SCHEMA: u8 = 1;
 /// What applying a plan did, in order: enough to undo it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Journal {
-    /// Document schema.
     pub schema_version: u8,
     /// The server whose records the run changed; undo refuses any other.
     #[serde(default)]
     pub authority: Option<AuthorityId>,
-    /// Sessions created.
     pub created: Vec<CreatedSession>,
-    /// Terminals moved.
     pub moved: Vec<MovedPane>,
-    /// Sessions renamed.
     pub renamed: Vec<PlannedRename>,
 }
 
@@ -47,20 +43,15 @@ impl Journal {
 /// A session an organize run created.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CreatedSession {
-    /// Its key.
     pub key: SessionKey,
-    /// Its name.
     pub name: String,
 }
 
 /// A terminal an organize run moved.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MovedPane {
-    /// The terminal.
     pub pane: ResourceKey,
-    /// The session it left.
     pub from: SessionKey,
-    /// The session it joined.
     pub to: SessionKey,
 }
 

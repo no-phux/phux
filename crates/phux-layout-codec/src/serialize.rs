@@ -67,7 +67,6 @@ pub(super) enum CborLayoutNode {
     },
     /// An interior split of two child subtrees.
     Split {
-        /// Split orientation.
         dir: CborSplitDir,
         /// Fraction of the parent given to `left`, in `(0.0, 1.0)`.
         ratio: f32,
@@ -93,13 +92,9 @@ pub(super) enum CborSplitDir {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum CborResourceId {
     /// A terminal local to this server.
-    Local {
-        /// The local numeric id.
-        id: u32,
-    },
+    Local { id: u32 },
     /// A terminal hosted on a federated satellite.
     Satellite {
-        /// The satellite host identifier.
         host: String,
         /// The terminal's id on that host.
         id: u32,

@@ -1,4 +1,4 @@
-//! The kind catalog against the decoder (ADR-0125).
+//! The kind catalog against the decoder.
 //!
 //! `phux_protocol::kinds` is both the discovery catalog and the source of
 //! the workload-auth classifier. A sweep over every command tag and frame

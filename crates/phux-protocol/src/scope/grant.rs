@@ -21,7 +21,7 @@ pub struct ScopeGrant {
     /// Whose resources it covers.
     pub selector: Selector,
     /// The verbs of [`Self::verbs`] held for approval (`?signal`,
-    /// `?terminate`, `?input` on a control selector; ADR-0128). Not part of
+    /// `?terminate`, `?input` on a control selector). Not part of
     /// the canonical image: a decoded grant holds nothing.
     pub held: Verbs,
 }

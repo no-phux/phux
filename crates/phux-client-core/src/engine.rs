@@ -67,23 +67,17 @@ pub enum EngineDamage {
     /// The complete canonical grid changed.
     Full,
     /// An inclusive range of canonical grid rows changed.
-    Rows {
-        /// First damaged row.
-        first: u16,
-        /// Last damaged row.
-        last: u16,
-    },
+    Rows { first: u16, last: u16 },
 }
 
 /// Engine status that a frontend may present without interpreting terminal data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineStatus {
-    /// The terminal emitted a bell.
     Bell,
     /// The engine observed a terminal title change.
     Title(String),
     /// A program asked to set the clipboard (OSC 52) in live output. The
-    /// frontend applies its `clipboard-write` policy (ADR-0158).
+    /// frontend applies its `clipboard-write` policy.
     ClipboardWrite(ClipboardText),
     /// A program asked to read the clipboard (OSC 52 `?`) in live output.
     /// The frontend applies its `clipboard-read` policy and may answer with
@@ -92,7 +86,7 @@ pub enum EngineStatus {
 }
 
 /// Text a program asked to place on the clipboard. `Debug` reports only its
-/// length: clipboards carry secrets (ADR-0028).
+/// length: clipboards carry secrets.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ClipboardText(pub String);
 
@@ -117,7 +111,6 @@ pub enum EngineJob {
 /// drains the queue only after the adapter call returns, preventing re-entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineEffect {
-    /// Report render damage.
     Damage(EngineDamage),
     /// Report frontend-neutral status.
     Status(EngineStatus),
@@ -266,18 +259,14 @@ pub trait EngineAdapter {
 pub enum DocumentSpace {
     /// Scrollback history before the active area.
     History,
-    /// Current visible viewport.
     Viewport,
-    /// Active PTY area.
     Active,
 }
 
 /// A point interpreted only by the selected terminal engine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DocumentPoint {
-    /// Coordinate space.
     pub space: DocumentSpace,
-    /// Cell column.
     pub x: u16,
     /// Physical row in the selected space.
     pub y: u32,

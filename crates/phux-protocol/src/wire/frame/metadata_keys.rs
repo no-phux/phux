@@ -1,6 +1,6 @@
 //! Conventional L3 metadata keys and their value codecs.
 
-/// Conventional L3 metadata key renaming a session (ADR-0019 / ADR-0027): the
+/// Conventional L3 metadata key renaming a session: the
 /// server intercepts a `SET_METADATA` of `current\0new` and applies the
 /// registry rename.
 pub const SESSION_NAME_KEY: &str = "phux.session.name/v1";
@@ -44,7 +44,7 @@ pub const SESSION_CREATE_RESULT_KEY: &str = "phux.session.created/v1";
 /// `request_token` reads `"{prefix}{request_token}"`, consumed on first GET.
 pub const SESSION_CREATE_RESULT_KEY_PREFIX: &str = "phux.session.created/v1/";
 
-/// Global key setting a session's keep-empty mark (ADR-0105).
+/// Global key setting a session's keep-empty mark.
 ///
 /// Value `name\0true` or `name\0false`, applied and broadcast, not stored. Clearing
 /// the mark on a windowless session removes it. Gated on
@@ -167,11 +167,11 @@ pub fn decode_session_keep_empty(value: &[u8]) -> Option<(&str, bool)> {
 pub const RESOURCE_NATIVE_LAUNCH_KEY: &str = "phux.native-launch/v1";
 
 /// Terminal-scoped key holding freeform tags as a JSON array of unique,
-/// non-empty strings (`docs/scripting.md#organizing-panes`, ADR-0027). Stored opaquely.
+/// non-empty strings (`docs/scripting.md#organizing-panes`). Stored opaquely.
 pub const RESOURCE_TAGS_KEY: &str = "phux.tags/v1";
 
 /// Terminal-scoped key holding outgoing link edges as a JSON array of
-/// `{ "target": u32, "kind": str }`; `kind` is an open enum (ADR-0027).
+/// `{ "target": u32, "kind": str }`; `kind` is an open enum.
 /// Stored opaquely.
 pub const RESOURCE_LINK_KEY: &str = "phux.link/v1";
 
@@ -257,7 +257,7 @@ pub const RESOURCE_AGENT_KEY: &str = "phux.agent/v1";
 /// Maximum UTF-8 payload size accepted for a declared agent record.
 pub const MAX_AGENT_RECORD_BYTES: usize = 4 * 1024;
 
-/// Server-owned projection of a pending `AgentEvent::Asked` (ADR-0035, ADR-0136).
+/// Server-owned projection of a pending `AgentEvent::Asked`.
 ///
 /// Value is the single byte `1` while any ask source still holds, and the
 /// key is absent once none does. There is no wire event for a question
@@ -331,7 +331,7 @@ pub const MAX_AGENT_SESSION_RECORD_BYTES: usize = 4 * 1024;
 /// fails. Config never crosses the wire.
 pub const CONFIG_RELOAD_KEY: &str = "phux.config.reload/v1";
 
-/// `Global`-scope key family of the server-owned approval records (ADR-0128).
+/// `Global`-scope key family of the server-owned approval records.
 ///
 /// `phux.approval/v1/<id>` holds one held action's JSON description
 /// (`docs/agents.md#safety`) while it awaits a decision, and is deleted when
@@ -339,7 +339,7 @@ pub const CONFIG_RELOAD_KEY: &str = "phux.config.reload/v1";
 /// delete a key in this family.
 pub const APPROVAL_KEY_PREFIX: &str = "phux.approval/v1/";
 
-/// `Global`-scope key family a decision is written to (ADR-0128).
+/// `Global`-scope key family a decision is written to.
 ///
 /// `SET_METADATA { Global, "phux.approval.decide/v1/<id>" }` with value
 /// `approve` or `deny`. The server intercepts the write, classifies it as

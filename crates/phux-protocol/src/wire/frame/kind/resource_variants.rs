@@ -77,7 +77,7 @@ macro_rules! resource_frames {
         /// New value, or `None` for a deletion (tombstone).
         value: Option<Vec<u8>>,
         /// The connection whose write caused the change, or `None` when the
-        /// server made it. Additive field 4 (ADR-0123), absent when `None`.
+        /// server made it. Additive field 4, absent when `None`.
         actor: Option<ActorRef>,
     },
 
@@ -189,7 +189,7 @@ macro_rules! resource_frames {
     },
 
     /// `MOVE_RESOURCE` — re-parent a live Terminal into the window owning
-    /// `owner_terminal` (`docs/protocol.md#commands-events-resources`; ADR-0056).
+    /// `owner_terminal` (`docs/protocol.md#commands-events-resources`).
     ///
     /// The id and all process state are unchanged; layout stays client L3.
     /// Local-only: satellite ids are refused with
@@ -204,7 +204,7 @@ macro_rules! resource_frames {
         owner_terminal: ResourceId,
     },
 
-    /// `RESOURCE_MOVED` — reply to `MOVE_RESOURCE` (ADR-0056).
+    /// `RESOURCE_MOVED` — reply to `MOVE_RESOURCE`.
     ResourceMoved {
         /// Correlates this reply with a prior `MoveResource.request_id`.
         request_id: u32,
@@ -233,7 +233,7 @@ macro_rules! resource_frames {
         cols: u16,
         /// New height in cells.
         rows: u16,
-        /// Cell size in pixels `(width, height)`, fields 4/5 (ADR-0145).
+        /// Cell size in pixels `(width, height)`, fields 4/5.
         /// `None` keeps the Terminal's last cell size; a server that
         /// predates the fields skips them by length.
         cell_px: Option<(u16, u16)>,
@@ -263,7 +263,7 @@ macro_rules! resource_frames {
         /// Per-Terminal scope, or `None` for every Terminal the client may
         /// observe.
         terminal: Option<ResourceId>,
-        /// Journal cursor (ADR-0123): replay retained events with a greater
+        /// Journal cursor: replay retained events with a greater
         /// `seq` before going live, or report `journal_gap`. `None` is
         /// live-only.
         after_seq: Option<u64>,
@@ -275,7 +275,7 @@ macro_rules! resource_frames {
         terminal: Option<ResourceId>,
         /// The event payload.
         event: AgentEvent,
-        /// The journal stamp (fields 3-6, ADR-0123), or `None` for an
+        /// The journal stamp (fields 3-6), or `None` for an
         /// unjournaled event: everything from a server without
         /// `EVENT_JOURNAL`, and a `journal_gap` notice.
         stamp: Option<Box<EventStamp>>,

@@ -25,12 +25,9 @@ pub enum NoteLevel {
 /// One note.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Note {
-    /// How much it matters.
     #[serde(default)]
     pub level: NoteLevel,
-    /// One line.
     pub title: String,
-    /// More, when there is more.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
     /// Unix milliseconds when it was posted, so the same words posted twice

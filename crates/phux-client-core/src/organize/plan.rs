@@ -36,9 +36,7 @@ impl JudgeKind {
 /// One judge's answer for one terminal.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verdict {
-    /// The terminal.
     pub pane: ResourceKey,
-    /// Where it should go.
     pub destination: Destination,
     /// How sure the judge is, 0 to 1.
     pub confidence: f64,
@@ -47,36 +45,25 @@ pub struct Verdict {
 /// One membership move in a plan.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlannedMove {
-    /// The terminal.
     pub pane: ResourceKey,
-    /// How a person addresses it.
     pub label: String,
-    /// The session it leaves.
     pub from: SessionKey,
-    /// That session's name.
     pub from_name: String,
     /// The session it joins: an existing key, or `None` for a new session.
     pub to: Option<SessionKey>,
-    /// That session's name.
     pub to_name: String,
-    /// The judge's confidence.
     pub confidence: f64,
 }
 
 /// A terminal the plan leaves in place, and why.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Kept {
-    /// The terminal.
     pub pane: ResourceKey,
-    /// How a person addresses it.
     pub label: String,
-    /// Its session's name.
     pub session: String,
-    /// Why it stays.
     pub reason: KeptReason,
     /// Where the judge would have sent it, when that was elsewhere.
     pub suggested: Option<String>,
-    /// The judge's confidence.
     pub confidence: f64,
 }
 
@@ -84,7 +71,6 @@ pub struct Kept {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum KeptReason {
-    /// It is already where it belongs.
     InPlace,
     /// The judge was not sure enough.
     Unsure,
@@ -97,22 +83,16 @@ pub enum KeptReason {
 /// A session the plan renames.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlannedRename {
-    /// The session.
     pub session: SessionKey,
-    /// Its name now.
     pub from: String,
-    /// Its new name.
     pub to: String,
 }
 
 /// What one organize run will do.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
-    /// Which judge decided.
     pub judge: JudgeKind,
-    /// Sessions to create first.
     pub creates: Vec<NewSession>,
-    /// Membership moves.
     pub moves: Vec<PlannedMove>,
     /// Sessions to rename after the moves.
     pub renames: Vec<PlannedRename>,
@@ -131,9 +111,7 @@ impl Plan {
 /// Everything [`plan`] reads.
 #[derive(Debug, Clone, Copy)]
 pub struct PlanInput<'a> {
-    /// Every terminal.
     pub panes: &'a [PaneFacts],
-    /// Which terminals may move.
     pub scope: Scope,
     /// The destinations the judge chose from.
     pub candidates: &'a Candidates,

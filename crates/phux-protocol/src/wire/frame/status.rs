@@ -1,8 +1,8 @@
 //! Structured error codes and teardown/rejection reason enums.
 
 open_wire_enum! { u16; as_wire / from_wire_or_unknown;
-/// Structured error code carried by [`FrameKind::Error`](super::FrameKind::Error)
-///, a big-endian `u16`.
+/// Structured error code carried by [`FrameKind::Error`](super::FrameKind::Error),
+/// a big-endian `u16`.
 ///
 /// Append-only: a newer peer may send a code this build does not know, so
 /// an unallocated value decodes as [`Self::Unknown`] carrying the raw
@@ -45,10 +45,9 @@ pub enum ErrorCode {
     /// The requested client id does not exist.
     ClientNotFound = 105,
     /// A `Satellite` id reached a non-hub server, or a hub that does not
-    /// know the host (ADR-0016).
+    /// know the host.
     UnsupportedSatelliteRoute = 106,
-    /// The hub knows the satellite but its link is down; retryable
-    /// (ADR-0007).
+    /// The hub knows the satellite but its link is down; retryable.
     SatelliteUnreachable = 107,
 
     /// The requested COMMAND payload was structurally invalid.
@@ -60,8 +59,7 @@ pub enum ErrorCode {
     ResourceExhausted = 202,
     /// An untrusted paste in an atomic input batch failed the safety policy.
     UnsafePaste = 203,
-    /// A cooperative `ACQUIRE_INPUT` lost to the current lease holder
-    /// (ADR-0033).
+    /// A cooperative `ACQUIRE_INPUT` lost to the current lease holder.
     InputLeaseHeld = 204,
     /// Input reached the pane write path, but final PTY delivery is unknown.
     InputDeliveryUnknown = 205,
@@ -82,7 +80,7 @@ pub enum ErrorCode {
     /// The append's retained ring or rate budget is exhausted; retry after
     /// backoff.
     Overflow = 211,
-    /// A `KILL_RESOURCE_IF` precondition did not hold (ADR-0109); nothing
+    /// A `KILL_RESOURCE_IF` precondition did not hold; nothing
     /// was killed.
     PreconditionFailed = 212,
     /// A hub refused a keyed retry because the owning satellite restarted,
@@ -212,7 +210,7 @@ wire_enum! { as_wire / from_wire;
 /// `DETACHED`.
 ///
 /// An unrecognised byte decodes as `None` (unstated), never as a frame
-/// error, so a new reason is never a fleet-wide break (ADR-0061).
+/// error, so a new reason is never a fleet-wide break.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DetachReason {
@@ -221,7 +219,7 @@ pub enum DetachReason {
     Requested = 0,
     /// The server process is stopping (`SHUTDOWN`, signal, or supervisor).
     ServerShutdown = 1,
-    /// The group the attach was rooted in was torn down (ADR-0030).
+    /// The group the attach was rooted in was torn down.
     SessionKilled = 2,
     /// Another consumer took over an exclusive attach.
     Replaced = 3,

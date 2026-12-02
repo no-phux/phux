@@ -102,7 +102,7 @@ pub fn physical_key_for_char(ch: char) -> PhysicalKey {
     }
 }
 
-/// `A = 20` .. `Z = 45` (phux-protocol discriminants, ADR-0024).
+/// `A = 20` .. `Z = 45` (phux-protocol discriminants).
 fn letter_key(offset: u32) -> PhysicalKey {
     PhysicalKey::try_from(20 + offset).unwrap_or(PhysicalKey::Unidentified)
 }

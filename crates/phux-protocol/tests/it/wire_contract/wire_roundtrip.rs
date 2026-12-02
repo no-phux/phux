@@ -72,39 +72,6 @@ use layout_and_l3::{
 };
 use strategies::{arb_frame_kind, arb_resource_info, arb_resource_kind};
 
-// -----------------------------------------------------------------------------
-// Strategies
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// ATTACH / ATTACHED generation correlation.
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// The retired `WindowInfo` layout slot (docs/protocol.md, ADR-0030): a present
-// tree is skipped, whatever its ratio, and the fields after it still decode.
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// L3 metadata frames (phux-4li.2).
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// L1 Terminal lifecycle frames (phux-4li.10).
-//
-// Wire substrate for split-pane / kill-pane (phux-4li.5) and post-SIGWINCH
-// per-pane `ioctl(TIOCSWINSZ)` (phux-4li.9). Server-side handler + client-
-// side emission land in follow-up tickets; the codec lands here.
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// Agent-event frames (phux-y2t).
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// Resource kinds: the additive spawn / close / snapshot / command shapes.
-// -----------------------------------------------------------------------------
-
 /// A document's producer liveness rides `RESOURCE_STATE`; unreported stays
 /// `None`.
 #[test]

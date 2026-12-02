@@ -1,11 +1,10 @@
-//! Client-side mirror of the binary split-tree pane layout (ADR-0019).
+//! Client-side mirror of the binary split-tree pane layout.
 //!
-//! The tree is [`LayoutNode`], a consumer convention rather than a wire type
-//! (ADR-0030); the operations are free functions over it. Tiling lives in [`crate::multi_pane::pane_rects`],
+//! The tree is [`LayoutNode`], a consumer convention rather than a wire type;
+//! the operations are free functions over it. Tiling lives in [`crate::multi_pane::pane_rects`],
 //! the same walk paint uses. The whole [`ArrangementDoc`] persists as the v3
 //! CBOR envelope under L3 key `phux.tui.layout/v1` (docs/organization.md);
-//! that codec lives in [`legacy`]. Focus fields are non-authoritative
-//! (ADR-0049).
+//! that codec lives in [`legacy`]. Focus fields are non-authoritative.
 
 use std::borrow::Cow;
 
@@ -14,11 +13,11 @@ use thiserror::Error;
 
 pub use phux_core::arrangement::SplitDir;
 
-/// Binary split tree of a window's panes (ADR-0012) over live handles.
+/// Binary split tree of a window's panes over live handles.
 ///
 /// It is the generic [`phux_core::LayoutNode`] at [`ResourceId`] leaves and
 /// lives in L3 metadata (docs/organization.md), never on the wire. Client
-/// trees may hold the banked `0.0`/`1.0` ratios (ADR-0048), so never run
+/// trees may hold the banked `0.0`/`1.0` ratios, so never run
 /// `validate_ratios` on one.
 pub type LayoutNode = phux_core::LayoutNode<ResourceId>;
 
@@ -29,9 +28,7 @@ pub enum Direction {
     Up,
     /// Move focus downward.
     Down,
-    /// Move focus left.
     Left,
-    /// Move focus right.
     Right,
 }
 
@@ -123,7 +120,7 @@ impl From<phux_core::LayoutError<ResourceId>> for LayoutError {
 }
 
 /// One window's split tree plus this client's focused leaf. Focus is
-/// per-client (ADR-0019); peers ignore a sender's focus (ADR-0049).
+/// per-client; peers ignore a sender's focus.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct LayoutState {
     /// The binary split tree. `None` until the first pane is seeded.

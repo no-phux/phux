@@ -119,7 +119,6 @@ impl DocumentAnchorId {
 /// A frontend viewport follows live output or a stable engine document anchor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ViewportAnchor {
-    /// Follow the live tail.
     Tail,
     /// Keep an engine-tracked document location fixed on screen.
     Pinned(DocumentAnchorId),
@@ -149,9 +148,7 @@ pub enum HistoryLoadState {
 /// Frontend presentation state for progressive history.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryStatus {
-    /// Current load state.
     pub state: HistoryLoadState,
-    /// Retained immutable pages.
     pub loaded_pages: usize,
     /// Retained opaque bytes plus replay fingerprint accounting.
     pub loaded_bytes: usize,
@@ -200,7 +197,6 @@ pub enum HistoryCacheError {
     /// One page alone exceeds the configured opaque byte budget.
     #[error("history page requires {required} bytes, budget is {budget}")]
     PageTooLarge {
-        /// Required payload bytes.
         required: usize,
         /// Configured maximum bytes.
         budget: usize,
@@ -213,25 +209,6 @@ pub enum HistoryCacheError {
         /// Configured maximum rows.
         budget: usize,
     },
-    /// Legacy error from when anchors could pin opaque cache pages.
-    #[error("pinned history requires {required} bytes, budget is {budget}")]
-    PinnedBudget {
-        /// Bytes required while preserving pinned pages.
-        required: usize,
-        /// Configured maximum bytes.
-        budget: usize,
-    },
-    /// Legacy error from when anchors could pin cached projections.
-    #[error("pinned history projection requires {required} rows, budget is {budget}")]
-    PinnedProjectionBudget {
-        /// Rows required while preserving pinned projections.
-        required: usize,
-        /// Configured maximum rows.
-        budget: usize,
-    },
-    /// Legacy error from registering an anchor for an unavailable cache page.
-    #[error("history page is not loaded")]
-    PageUnavailable,
     /// The requested engine anchor is invalidated or unknown.
     #[error("document anchor is unavailable")]
     AnchorUnavailable,

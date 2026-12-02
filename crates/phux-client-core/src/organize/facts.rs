@@ -10,40 +10,30 @@ use serde_json::{Value, json};
 /// One session as the planner sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionFacts {
-    /// Its record key.
     pub key: SessionKey,
-    /// Its name.
     pub name: String,
     /// The designated Intake session: never a destination.
     pub intake: bool,
     /// Its project identity (`project.id`), when it carries one.
     pub project_id: Option<String>,
-    /// Its project display name.
     pub project_name: Option<String>,
-    /// Its project checkout root.
     pub checkout: Option<String>,
 }
 
 /// One terminal as the planner sees it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaneFacts {
-    /// Its record key.
     pub key: ResourceKey,
     /// How a person addresses it (`@3`, else `^ab23cd`).
     pub label: String,
-    /// The session it belongs to now.
     pub session: SessionKey,
-    /// Its name or title.
     pub title: Option<String>,
-    /// Its working directory.
     pub cwd: Option<String>,
     /// The agent running there and its state (`claude blocked`).
     pub agent: Option<String>,
     /// Its state in words (`running`, `failed (exit 1)`).
     pub status: String,
-    /// The project its working directory is in.
     pub project_id: Option<String>,
-    /// That project's display name.
     pub project_name: Option<String>,
     /// That project's checkout root.
     pub checkout: Option<String>,
@@ -139,7 +129,6 @@ pub(crate) fn in_scope(panes: &[PaneFacts], scope: Scope) -> Vec<&PaneFacts> {
 /// record.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Facts {
-    /// Every session.
     pub sessions: Vec<SessionFacts>,
     /// Every terminal with a record.
     pub panes: Vec<PaneFacts>,

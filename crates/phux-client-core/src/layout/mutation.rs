@@ -18,9 +18,7 @@ pub enum LayoutMutation {
     Split {
         /// Existing pane whose leaf is replaced by a split.
         target: ResourceId,
-        /// Already-created pane to insert.
         new_pane: ResourceId,
-        /// Split axis.
         dir: SplitDir,
         /// Fraction assigned to the existing target, in `(0, 1)`.
         ratio: f32,
@@ -30,9 +28,7 @@ pub enum LayoutMutation {
     SplitPreservingFocus {
         /// Existing pane whose leaf is replaced by a split.
         target: ResourceId,
-        /// Already-created pane to insert.
         new_pane: ResourceId,
-        /// Split axis.
         dir: SplitDir,
         /// Fraction assigned to the existing target, in `(0, 1)`.
         ratio: f32,
@@ -44,16 +40,13 @@ pub enum LayoutMutation {
         source: ResourceId,
         /// Existing destination pane.
         target: ResourceId,
-        /// Destination split axis.
         dir: SplitDir,
         /// Fraction assigned to `target`, in `(0, 1)`.
         ratio: f32,
     },
     /// Exchange two leaf positions without changing split geometry.
     Swap {
-        /// First existing pane.
         first: ResourceId,
-        /// Second existing pane.
         second: ResourceId,
     },
     /// Remove `target`, collapsing its parent split (never the final pane).
@@ -73,7 +66,6 @@ pub enum LayoutMutation {
     SlotOut {
         /// The tab to take out.
         pane: ResourceId,
-        /// Split axis.
         dir: SplitDir,
         /// Fraction left to the slot, in `(0, 1)`.
         ratio: f32,
@@ -81,7 +73,6 @@ pub enum LayoutMutation {
     /// Move the stored default of `pane`'s slot `delta` places, wrapping:
     /// what a fresh attach and older clients show.
     SlotStep {
-        /// Any tab of the slot.
         pane: ResourceId,
         /// Places to move; negative moves back.
         delta: isize,
