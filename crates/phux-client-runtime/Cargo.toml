@@ -23,9 +23,6 @@ engine = ["dep:libghostty-vt", "dep:phux-vt", "phux-client-core/native-engine"]
 # Test-only hooks a consumer's tests need to drive session and publication
 # state without a network, the way phux-dial's `testing` feature exposes its fixtures.
 testing = []
-# Builds the `publish_pacing` measurement test target (`#[ignore]`d tests
-# only), so the default test build skips it.
-measure = []
 
 [dependencies]
 # Every dependency below was already carried by phux-client-ffi or the
@@ -115,7 +112,3 @@ phux-server-testkit.workspace = true
 phux-server.workspace = true
 # Frame builders for the fed-frame tests.
 phux-wire-fixtures.workspace = true
-
-[[test]]
-name = "publish_pacing"
-required-features = ["measure"]
