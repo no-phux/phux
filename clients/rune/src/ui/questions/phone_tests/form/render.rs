@@ -185,7 +185,7 @@ fn acp_form_visual_review_frames() {
     }
     assert_eq!(
         count, 152,
-        "keep scripts/visual_acp.py's required inventory matched"
+        "keep test_support/review/inventory.rs (`acp_form`) matched"
     );
     assert!(
         errors.is_empty(),

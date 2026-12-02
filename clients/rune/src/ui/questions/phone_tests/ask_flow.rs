@@ -17,7 +17,7 @@ struct Case {
     phone: bool,
 }
 
-// Matched by scripts/visual_acp.py. Reduced 2× viewports are layout evidence,
+// Matched by test_support/review/inventory.rs (`ask_owner`). Reduced 2× viewports are layout evidence,
 // not a claim that this choice-only request opens a native keyboard.
 const CASES: [Case; 6] = [
     Case {

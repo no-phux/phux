@@ -204,12 +204,18 @@ theme id: Omarchy swaps palettes under one id.
 - Kit overlays mount above the window through `ui::kit_overlay`, and their
   open state is a `Surface` (`Menu`, `Select`, `Toasts`).
 
+`cargo test` also holds the code policy (`tests/policy/`): the lint table
+against the root's, the Rune pins, and the raw-style-literal ratchet, which
+names each literal by file and line with the token to use instead.
+
 `just rune-snap DIR` paints every review frame, the design fixture
 included, blended in sRGB as the app is: each test named
 `*_visual_review_frames` writes under `DIR/<family>/` (`gallery`,
 `settings`, `navigation`, `inbox`, `onboarding`, …) through
 `test_support::snap`, and `RUNE_SNAP_DIR` is the one variable they read.
-`just rune-snap DIR palette` paints only the tests whose names match.
+`DIR` must be absolute and outside the checkout.
+`just rune-snap DIR palette` paints only the tests whose names match, and
+fails when none does.
 A new review test takes that suffix and writes through `snap`, never its
 own variable or path. Without `RUNE_SNAP_DIR` most still paint and check
 their frames; nothing is written.

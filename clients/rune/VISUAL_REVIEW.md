@@ -4,21 +4,23 @@ How a Rune change shows it improved a real task, not just kept its pixels.
 [END_STATE](./END_STATE.md) says where every change is headed.
 
 ```sh
-bash clients/rune/scripts/visual-review.sh /absolute/fresh/before
+just rune-review /absolute/fresh/before
 # implement and test, then:
-bash clients/rune/scripts/visual-review.sh /absolute/fresh/after
+just rune-review /absolute/fresh/after
 ```
 
-The runner paints every review frame with the same run as `just rune-snap`
-(each `*_visual_review_frames` test, through the real Rune
-`Runtime<Desk>`/GPU exporters), then packages the reviewed families (inbox,
-settings, navigation, palette, resources): PNGs, element/accessibility trees,
-`manifest.json`, `index.html` and a `judgments.md` to fill in. It refuses an
-existing output or one inside the Git worktree, and fails on any missing,
-malformed or mis-sized case. `required_inventory()` in
-`scripts/visual_review.py` is the matrix: add a case there and to the nearest
-exporter when a flow lacks one. Behavior (focus, hit bounds, input ownership,
-drafts) is asserted by the Rust tests beside each exporter.
+The recipe claims the fresh directory, paints every review frame with the
+same run as `just rune-snap` (each `*_visual_review_frames` test, through
+the real Rune `Runtime<Desk>`/GPU exporters), then packages the reviewed
+families (inbox, settings, navigation, palette, resources): PNGs,
+element/accessibility trees, `manifest.json`, `index.html` and a
+`judgments.md` to fill in. It refuses an existing output or one inside the
+Git worktree, and fails on any missing, malformed or mis-sized case. The
+packager is `src/test_support/review/`, and `review/inventory.rs` is the
+matrix: add a case there and to the nearest exporter when a flow lacks one.
+`cargo test` checks that every case names a real exporter. Behavior (focus,
+hit bounds, input ownership, drafts) is asserted by the Rust tests beside
+each exporter.
 
 Families outside the package (gallery, onboarding, toast, composer, …) are
 in the same output directory, unpackaged: shared phone notice layout, for

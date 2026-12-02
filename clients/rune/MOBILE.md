@@ -49,7 +49,7 @@ desktop one, so every CI build and release proves it draws a session.
 | Touch capture (`El::touch_drags_at_once`) for terminal holds, the Move handle, the minimap and the arrow pad | `src/ui/panes.rs`, `src/ui/spatial.rs`, `src/ui/phone.rs`, `src/desk/phone/spatial/tests/touch_ownership.rs` |
 | Tab chips and a New tab chip for two or more tabs | `src/ui/phone.rs` |
 | Accessory key bar: commands, modifiers and latches, arrows, Paste, a drag pad, the keyboard toggle and Return | `src/ui/phone/accessory.rs`, `src/desk/phone.rs` |
-| Find, docked above the key bar | `src/ui/phone/find.rs`, `src/desk/find.rs`, `scripts/test_visual_find.py` |
+| Find, docked above the key bar | `src/ui/phone/find.rs`, `src/desk/find.rs`, `src/test_support/review/navigation.rs` |
 | Drawn keyboard for the desktop-hosted phone | `src/ui/phone.rs`, `src/desk/phone.rs` |
 | PTY resize waits for 120 ms of grid stability | `src/desk/phone/refit.rs`, `src/desk/frame.rs`, `ios/bridge/src/host.rs` |
 | Typing into rename, machine setup and inbox reply sheets; machine setup keeps the field editable and its action unavailable with a blank address or while setup is pending | `src/desk/native_input/`, `src/desk/phone/runtime/sheets.rs`, `src/ui/phone.rs`, `src/ui/machines.rs` |
