@@ -336,7 +336,7 @@ pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
         t,
     }
     .nodes(&model.outline(desk), &mut rows);
-    let list = outline::list(desk, t).children(rows);
+    let list = outline::list(t).children(rows);
     let counts: &HashMap<u32, Counts> = &model.counts;
     let waiting = desk.inbox.approvals.len() + counts.values().map(|c| c.waiting()).sum::<usize>();
     let rail = col().key("sidebar-body").w(desk.sidebar_width()).h_full();

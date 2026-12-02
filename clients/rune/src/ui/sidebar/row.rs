@@ -401,8 +401,8 @@ fn render_row(pane: &Row, session: Option<&Header>, t: &Tokens) -> El {
         .kit
         .interactive(base)
         .w_full()
-        .min_h(t.space.s8)
-        .py(t.space.s0_5)
+        .min_h(t.list.row_h)
+        .py(t.list.row_py)
         .pl(t.space.s1)
         .pr(t.space.s2)
         .gap(t.space.s2)

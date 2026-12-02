@@ -6,10 +6,8 @@
 //! one path for every machine, so another machine's sessions are ordinary
 //! groups that fold like any other.
 
-use phux_client_runtime::outline::Density;
 use rune::{El, col, row};
 
-use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
 
 mod drawn;
@@ -33,9 +31,8 @@ pub(super) fn chevron(folded: bool, t: &Tokens) -> El {
     )
 }
 
-/// The list's container, at the view's density.
-pub(super) fn list(desk: &Desk, t: &Tokens) -> El {
-    let compact = desk.views.spec.density == Density::Compact;
+/// The list's container, at the window's density (`t.list`).
+pub(super) fn list(t: &Tokens) -> El {
     col()
         .key("sidebar-list")
         .role("list")
@@ -43,6 +40,6 @@ pub(super) fn list(desk: &Desk, t: &Tokens) -> El {
         .focus_group()
         .focus_follows()
         .w_full()
-        .gap(if compact { 0.0 } else { t.space.s0_5 })
+        .gap(t.list.gap)
         .px(t.space.s2)
 }

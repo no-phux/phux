@@ -97,6 +97,115 @@ fn a_theme_changing_under_one_id_changes_the_version() {
     assert_ne!(a.version, b.version);
 }
 
+/// Each input turned on its own, from `base`. The pattern names every
+/// field with no `..`, so a knob added to `Inputs` does not build until it
+/// is turned here too.
+fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
+    let Inputs {
+        theme,
+        dark,
+        forced,
+        glass,
+        type_scale,
+        increased_contrast,
+        reduce_transparency,
+        density,
+    } = base;
+    let contrast = forced::Forced::from(crate::test_support::visual::forced_colors(true));
+    let nord = crate::theme::find("nord").copied();
+    let other = match density {
+        Density::Comfortable => Density::Compact,
+        Density::Compact => Density::Comfortable,
+    };
+    vec![
+        (
+            "theme",
+            Inputs {
+                theme: if theme.is_some() { None } else { nord },
+                ..base
+            },
+        ),
+        (
+            "dark",
+            Inputs {
+                dark: !dark,
+                ..base
+            },
+        ),
+        (
+            "forced",
+            Inputs {
+                forced: forced.xor(Some(contrast)),
+                ..base
+            },
+        ),
+        (
+            "glass",
+            Inputs {
+                glass: glass + 0.5,
+                ..base
+            },
+        ),
+        (
+            "type_scale",
+            Inputs {
+                type_scale: type_scale * 1.25,
+                ..base
+            },
+        ),
+        (
+            "increased_contrast",
+            Inputs {
+                increased_contrast: !increased_contrast,
+                ..base
+            },
+        ),
+        (
+            "reduce_transparency",
+            Inputs {
+                reduce_transparency: !reduce_transparency,
+                ..base
+            },
+        ),
+        (
+            "density",
+            Inputs {
+                density: other,
+                ..base
+            },
+        ),
+    ]
+}
+
+/// Memos key on `version`, so a knob it missed would leave them painted in
+/// the old look. It hashes the inputs whole: turning any one moves it.
+#[test]
+fn turning_any_input_changes_the_version() {
+    let base = Inputs::system(true);
+    let plain = Tokens::resolve(&base).version;
+    for (name, turned) in each_turned(base) {
+        assert_ne!(turned, base, "{name} turned");
+        assert_ne!(
+            Tokens::resolve(&turned).version,
+            plain,
+            "{name} moved the version"
+        );
+    }
+}
+
+#[test]
+fn density_sets_the_list_rhythm() {
+    let comfortable = system(true);
+    let compact = Tokens::resolve(&Inputs {
+        density: Density::Compact,
+        ..Inputs::system(true)
+    });
+    assert_eq!(comfortable.list, List::at(Density::Comfortable));
+    assert!((comfortable.list.row_h - comfortable.space.s8).abs() < f32::EPSILON);
+    assert!(compact.list.row_h < comfortable.list.row_h);
+    assert!(compact.list.gap < comfortable.list.gap);
+}
+
 #[test]
 fn every_state_has_a_mark_and_the_quiet_pair_differ_by_word() {
     let t = system(true);

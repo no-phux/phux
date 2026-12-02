@@ -1,8 +1,6 @@
 //! Elevation in Rune is matte: a fine edge, a contact shadow and a softer
 //! shadow where a surface actually floats over other content.
 
-use std::hash::{Hash, Hasher};
-
 use phux_design::Roles;
 use phux_design::tokens as tok;
 use rune::{Color, Shadow};
@@ -81,15 +79,5 @@ impl Tiers {
         (self.of(tier).iter())
             .find(|s| !s.inset && s.blur > 0.0)
             .map_or(Color::TRANSPARENT, |s| s.color)
-    }
-
-    pub(crate) fn hash_into(&self, h: &mut impl Hasher) {
-        for stack in [&self.raised, &self.floating, &self.overlay] {
-            for s in stack {
-                [s.x, s.y, s.blur, s.spread].map(f32::to_bits).hash(h);
-                (s.color, s.inset).hash(h);
-            }
-            stack.len().hash(h);
-        }
     }
 }

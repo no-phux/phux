@@ -28,7 +28,7 @@ pub fn watch(waker: rune::Waker) {
     portal::watch(waker);
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Theme {
     pub id: &'static str,
     pub name: &'static str,
