@@ -12,32 +12,12 @@ use phux_protocol::wire::frame::{
     Command, CommandResult, ErrorCode, FrameKind, ListenerTransport, PerfOp, RolePolicy,
     SpawnResource, TYPE_ATTACH, TYPE_INPUT_KEY, TYPE_INPUT_MOUSE, TYPE_PATH_QUERY,
 };
-use tokio::net::UnixStream;
-
-use phux_server_testkit::{
-    await_command_result, encode_frame, recv_until, run_local, spawn_server_connected,
-};
+use phux_server_testkit::{await_command_result, encode_frame, run_local, spawn_server_connected};
 
 use crate::newer_client::{
-    assert_unsupported, assert_usable, command_body, next_error, raw_command, raw_frame, send_raw,
+    LOCAL_1, assert_unsupported, assert_usable, command_body, correlated_error, next_error,
+    raw_command, raw_frame, send_raw,
 };
-
-/// A local `ResourceId` (tag `0`, then the id).
-const LOCAL_1: [u8; 5] = [0, 0, 0, 0, 1];
-
-/// The next `ERROR` correlated to `request_id`.
-async fn correlated_error(stream: &mut UnixStream, request_id: u32) -> (ErrorCode, String) {
-    recv_until(stream, |_, frame| match frame {
-        FrameKind::Error {
-            request_id: Some(got),
-            code,
-            message,
-        } if got == request_id => Some((code, message)),
-        FrameKind::Detached { .. } => panic!("connection ended: {frame:?}"),
-        _ => None,
-    })
-    .await
-}
 
 /// A key event: press of key 0 with these modifier bits and composing byte.
 fn key_event(mods: u16, composing: u8) -> Vec<u8> {

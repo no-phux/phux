@@ -12,6 +12,7 @@ use phux_protocol::caps::ClientCapabilities;
 use phux_protocol::wire::frame::FrameKind;
 use phux_server::ServerConfig;
 use phux_server::workload::WorkloadPaths;
+use phux_server_testkit::relay::RelayHarness;
 use phux_server_testkit::{WIRE_RECV_TIMEOUT, encode_frame};
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
 use tokio::sync::oneshot;
@@ -139,6 +140,61 @@ impl RelayedServer {
     pub(crate) async fn stop(self) {
         let _ = self.stop.send(());
         self.task.await.expect("server task").expect("shutdown");
+    }
+}
+
+/// A relay and one connector-configured server behind `route`, sharing an
+/// owner-only tempdir.
+pub(crate) struct Topology {
+    dir: tempfile::TempDir,
+    relay: Option<RelayHarness>,
+    route: &'static str,
+    token: [u8; 32],
+    pub(crate) addr: SocketAddr,
+    pub(crate) relay_pin: String,
+    pub(crate) server: RelayedServer,
+}
+
+impl Topology {
+    /// Start the relay, then a server whose connector dials it.
+    pub(crate) fn start(
+        route: &'static str,
+        token: [u8; 32],
+        configure: impl FnOnce(&mut ServerConfig, &WorkloadPaths),
+    ) -> Self {
+        let dir = private_dir();
+        let relay = RelayHarness::start(relay_config(dir.path(), loopback(), route, &token));
+        let relay_pin = relay_pin(dir.path());
+        let server = RelayedServer::start(dir.path(), relay.addr, &relay_pin, &token, configure);
+        Self {
+            dir,
+            addr: relay.addr,
+            relay: Some(relay),
+            route,
+            token,
+            relay_pin,
+            server,
+        }
+    }
+
+    /// A consumer dial of the route carrying the server's bearer.
+    pub(crate) fn plan(&self, inner: Option<InnerTls>) -> QuicDial {
+        let token = Some(self.server.bearer.clone());
+        plan(self.addr, &self.relay_pin, self.route, token, inner)
+    }
+
+    pub(crate) async fn stop(self) {
+        self.server.stop().await;
+        self.relay.expect("relay running").stop().await;
+    }
+
+    /// Stop the relay and start a fresh one on the same address.
+    pub(crate) async fn restart_relay(&mut self) {
+        self.relay.take().expect("relay running").stop().await;
+        let config = relay_config(self.dir.path(), self.addr, self.route, &self.token);
+        let restarted = RelayHarness::start(config);
+        assert_eq!(restarted.addr, self.addr);
+        self.relay = Some(restarted);
     }
 }
 

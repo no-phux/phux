@@ -3,12 +3,9 @@
 
 use phux_perf::{MetricValue, PerfReport};
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue};
-use tempfile::TempDir;
 use tokio::net::UnixStream;
 
-use phux_server_testkit::{
-    command, join_after_shutdown, run_local, sh, spawn_server_with_seed_cmd,
-};
+use phux_server_testkit::{SpawnedServer, command, run_local, sh};
 
 use crate::common::{attach_pane, connect_as, full_caps};
 
@@ -84,13 +81,9 @@ async fn wait_until_pty_bytes_quiesce(
 #[test]
 fn get_perf_reports_hot_path_metrics_and_resets_on_request() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket_path = tmp.path().join("phux.sock");
-        let cmd = sh("printf 'perf probe\\n'; sleep 30");
-        let (shutdown_tx, server_handle) =
-            spawn_server_with_seed_cmd(socket_path.clone(), SESSION, cmd);
+        let server = SpawnedServer::seeded(SESSION, sh("printf 'perf probe\\n'; sleep 30"));
 
-        let (mut stream, _) = connect_as(&socket_path, "get-perf", full_caps()).await;
+        let (mut stream, _) = connect_as(&server.socket, "get-perf", full_caps()).await;
         attach_pane(&mut stream, SESSION).await;
 
         // Wait for the seed's printf to travel PTY -> actor -> us.
@@ -144,6 +137,6 @@ fn get_perf_reports_hot_path_metrics_and_resets_on_request() {
         );
 
         drop(stream);
-        join_after_shutdown(shutdown_tx, server_handle).await;
+        server.stop().await;
     });
 }

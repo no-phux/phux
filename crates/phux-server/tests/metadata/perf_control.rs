@@ -7,7 +7,7 @@ use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode
 use tempfile::TempDir;
 use tokio::net::UnixStream;
 
-use phux_server_testkit::{command, join_after_shutdown, run_local, spawn_server_with_seed_cmd};
+use phux_server_testkit::{SpawnedServer, command, run_local};
 
 use crate::common::{advertises, connect_as, full_caps};
 use crate::get_perf::get_perf;
@@ -40,13 +40,10 @@ fn perf_control_writes_a_trace_and_switches_heap_accounting() {
     // any server thread exists; the trace must land in scratch state.
     unsafe { std::env::set_var("XDG_STATE_HOME", state.path()) };
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket_path = tmp.path().join("phux.sock");
         let cmd = phux_server::LaunchCommand::new("/bin/sh");
-        let (shutdown_tx, server_handle) =
-            spawn_server_with_seed_cmd(socket_path.clone(), "perf-control", cmd);
+        let server = SpawnedServer::seeded("perf-control", cmd);
 
-        let (mut stream, hello) = connect_as(&socket_path, "perf-control", full_caps()).await;
+        let (mut stream, hello) = connect_as(&server.socket, "perf-control", full_caps()).await;
         assert!(
             advertises(&hello, ServerFeatureExt::PerfControl),
             "the server advertises PERF_CONTROL"
@@ -102,6 +99,6 @@ fn perf_control_writes_a_trace_and_switches_heap_accounting() {
         ));
 
         drop(stream);
-        join_after_shutdown(shutdown_tx, server_handle).await;
+        server.stop().await;
     });
 }

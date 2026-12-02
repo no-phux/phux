@@ -71,13 +71,10 @@ fn stalled_disk_upload_does_not_block_a_new_connection() {
         phux_server_testkit::send_command(&mut stream, 30, put_file(upload_id, terminal_id, bytes))
             .await;
 
-        timeout(WIRE_RECV_TIMEOUT, async {
-            while !gate.join("held").exists() {
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
-        })
-        .await
-        .expect("admitted upload worker must reach the disk-hold barrier");
+        let held = || gate.join("held").exists().then_some(());
+        let what = "the admitted upload worker to reach the disk-hold barrier";
+        phux_server_testkit::eventually(what, WIRE_RECV_TIMEOUT, Duration::from_millis(10), held)
+            .await;
 
         timeout(Duration::from_secs(5), async {
             let mut peer = server.connect().await;

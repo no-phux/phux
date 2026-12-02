@@ -9,9 +9,8 @@ use super::*;
 #[test]
 fn wheel_input_mouse_reaches_a_mouse_tracking_pane() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
         let tracking = sh("printf '\\033[?1000h\\033[?1002h\\033[?1003h\\033[?1006h'; exec cat");
-        let ((shutdown, _server), mut stream) = seeded(&tmp, tracking).await;
+        let (server, mut stream) = seeded(tracking).await;
         let pane = attach(&mut stream).await;
 
         // (80, 80) px is cell (10, 5) at the default 8x16 cell: `<64;11;6M`.
@@ -47,7 +46,7 @@ fn wheel_input_mouse_reaches_a_mouse_tracking_pane() {
                 }
             }
         }
-        drop(shutdown);
+        drop(server);
     });
 }
 
@@ -60,12 +59,10 @@ fn route_input_delivers_keys_without_resizing_the_pane() {
         // Dumps the server log on failure: a lost input byte on a 2-core
         // runner has been seen here (phux-dacb).
         let _cap = TracingCapture::install("route_input_no_resize");
-        let tmp = TempDir::new().unwrap();
-        let (_server, mut headless) = seeded(&tmp, CommandBuilder::new("cat")).await;
+        let (server, mut headless) = seeded(CommandBuilder::new("cat")).await;
         let pane = focused_resource(&mut headless, 1).await;
 
-        let mut attached =
-            wait_for_socket(&tmp.path().join("phux.sock"), SOCKET_CONNECT_DEADLINE).await;
+        let mut attached = server.connect().await;
         attach(&mut attached).await;
         let resize = FrameKind::ResizeTerminal {
             terminal_id: pane.clone(),
@@ -117,8 +114,7 @@ fn routed_paste_honors_dec_2004_and_trust() {
         })
     };
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let (_server, mut stream) = seeded(&tmp, sh("printf '\\033[?2004hREADY\\n'; cat")).await;
+        let (_server, mut stream) = seeded(sh("printf '\\033[?2004hREADY\\n'; cat")).await;
         let pane = focused_resource(&mut stream, 1).await;
         poll_screen(&mut stream, &pane, |s| s.lines.concat().contains("READY")).await;
         let bracketed = paste(PasteTrust::Trusted, b"bpayload");
@@ -131,8 +127,7 @@ fn routed_paste_honors_dec_2004_and_trust() {
         );
     });
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let (_server, mut stream) = seeded(&tmp, sh("printf 'READY\\n'; cat")).await;
+        let (_server, mut stream) = seeded(sh("printf 'READY\\n'; cat")).await;
         let pane = focused_resource(&mut stream, 1).await;
         poll_screen(&mut stream, &pane, |s| s.lines.concat().contains("READY")).await;
         let evil = paste(PasteTrust::Untrusted, b"evilpayload\nsecond");

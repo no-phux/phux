@@ -5,31 +5,14 @@
 
 use phux_protocol::wire::field;
 use phux_protocol::wire::frame::{
-    ErrorCode, FrameKind, TYPE_ATTACH, TYPE_GET_METADATA, TYPE_INPUT_FOCUS, TYPE_INPUT_KEY,
-    TYPE_INPUT_MOUSE, TYPE_INPUT_PASTE, TYPE_RESIZE_TERMINAL, TYPE_SET_METADATA,
+    ErrorCode, TYPE_ATTACH, TYPE_GET_METADATA, TYPE_INPUT_FOCUS, TYPE_INPUT_KEY, TYPE_INPUT_MOUSE,
+    TYPE_INPUT_PASTE, TYPE_RESIZE_TERMINAL, TYPE_SET_METADATA,
 };
-use tokio::net::UnixStream;
+use phux_server_testkit::{run_local, spawn_server_connected};
 
-use phux_server_testkit::{recv_until, run_local, spawn_server_connected};
-
-use crate::newer_client::{assert_usable, next_error, raw_frame, send_raw};
-
-/// A local `ResourceId` (tag `0`, then the id).
-const LOCAL_1: [u8; 5] = [0, 0, 0, 0, 1];
-
-/// The next `ERROR` correlated to `request_id`.
-async fn correlated_error(stream: &mut UnixStream, request_id: u32) -> (ErrorCode, String) {
-    recv_until(stream, |_, frame| match frame {
-        FrameKind::Error {
-            request_id: Some(got),
-            code,
-            message,
-        } if got == request_id => Some((code, message)),
-        FrameKind::Detached { .. } => panic!("connection ended: {frame:?}"),
-        _ => None,
-    })
-    .await
-}
+use crate::newer_client::{
+    LOCAL_1, assert_usable, correlated_error, next_error, raw_frame, send_raw,
+};
 
 /// A key event: `action`, `key`, then empty mods, not composing, no text,
 /// no unshifted codepoint.

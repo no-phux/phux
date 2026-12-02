@@ -120,16 +120,17 @@ fn server_serves_clients_while_overlay_detection_is_still_running() {
              assertion below would prove nothing",
         );
 
-        let start_deadline = Instant::now() + DETECT_START_DEADLINE;
-        while !DETECT_STARTED.load(Ordering::SeqCst) {
-            assert!(
-                Instant::now() < start_deadline,
-                "overlay detection never ran, so nothing here was exercised. \
-                 The auto-listen gate is closed on this machine: check \
-                 PHUX_PROFILE.",
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        // If this times out nothing here was exercised: the auto-listen
+        // gate is closed on this machine (check PHUX_PROFILE).
+        let started = || DETECT_STARTED.load(Ordering::SeqCst).then_some(());
+        let tick = Duration::from_millis(10);
+        phux_server_testkit::eventually(
+            "overlay detection to run",
+            DETECT_START_DEADLINE,
+            tick,
+            started,
+        )
+        .await;
         assert!(
             !detect_released(),
             "detection returned on its own; the barrier is not holding and \

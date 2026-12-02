@@ -89,6 +89,26 @@ pub(crate) async fn next_error(stream: &mut UnixStream) -> (ErrorCode, String) {
     .await
 }
 
+/// A local `ResourceId` (tag `0`, then the id).
+pub(crate) const LOCAL_1: [u8; 5] = [0, 0, 0, 0, 1];
+
+/// The next `ERROR` correlated to `request_id`.
+pub(crate) async fn correlated_error(
+    stream: &mut UnixStream,
+    request_id: u32,
+) -> (ErrorCode, String) {
+    recv_until(stream, |_, frame| match frame {
+        FrameKind::Error {
+            request_id: Some(got),
+            code,
+            message,
+        } if got == request_id => Some((code, message)),
+        FrameKind::Detached { .. } => panic!("connection ended: {frame:?}"),
+        _ => None,
+    })
+    .await
+}
+
 pub(crate) fn assert_unsupported(result: &CommandResult) {
     assert_command_error(result, ErrorCode::Unsupported);
 }
