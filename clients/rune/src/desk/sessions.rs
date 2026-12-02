@@ -42,9 +42,9 @@ impl Desk {
         self.want(terminal.clone());
         if terminal.host().is_none()
             && !session_name.is_empty()
-            && let Some(intent) = self.connection.view_intents.get(&terminal)
+            && let Some(intent) = self.connection.view_intents.get(terminal)
         {
-            intent.select_terminal_session(&client, &terminal);
+            intent.select_terminal_session(&client, terminal);
         }
         self.open_wanted(&client);
     }

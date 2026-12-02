@@ -140,7 +140,8 @@ mod tests {
         assert!(rt.copy_request.is_none(), "Escape writes nothing");
         rt.update(|d, tx| {
             assert!(d.clipboard_write(id(1), "again".into(), tx));
-            d.connection.resources.clipboard_writes.asked = Some(Instant::now() - PROMPT_ARMING);
+            d.connection.resources.clipboard_writes.asked =
+                Some(Instant::now().checked_sub(PROMPT_ARMING).unwrap());
             let enter = crate::keys::plain(Key::Enter);
             let a = crate::keys::plain(Key::Text("a".into()));
             assert_eq!(d.clipboard_key(&a, tx), Some(false), "A grants reads only");

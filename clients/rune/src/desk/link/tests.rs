@@ -55,7 +55,7 @@ fn embedded() -> Arc<Client> {
 fn a_failed_open_keeps_its_clock_so_a_gone_terminal_is_given_up() {
     let mut desk = desk();
     let client = embedded();
-    let asked = Instant::now() - Duration::from_secs(60);
+    let asked = Instant::now().checked_sub(Duration::from_secs(60)).unwrap();
     desk.connection.topology = Some(topology(vec![pane(1, 1, None)]));
     // Listed but not openable yet: still wanted, and no younger.
     desk.connection.wanted = Some((ResourceId::local(1), asked));
@@ -182,7 +182,7 @@ fn stale(client: Arc<Client>) -> Desk {
     });
     desk.connection.client = Some(client);
     desk.connection.status = Status::Connecting;
-    desk.link.down_since = Some(Instant::now() - Duration::from_secs(5));
+    desk.link.down_since = Some(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
     desk
 }
 

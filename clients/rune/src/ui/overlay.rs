@@ -40,7 +40,7 @@ pub(super) fn link_underline(desk: &Desk, id: &ResourceId, m: &Metrics, p: &Toke
         return Vec::new();
     };
     let thick = t.space.hairline;
-    let ink = t.roles.accent.accent_text.paint();
+    let text_ink = t.roles.accent.accent_text.paint();
     link.spans
         .iter()
         .map(|&(row, start, end)| {
@@ -50,7 +50,7 @@ pub(super) fn link_underline(desk: &Desk, id: &ResourceId, m: &Metrics, p: &Toke
             )
             .w(f32::from(end.saturating_sub(start)) * m.cell_w)
             .h(thick)
-            .fill(ink)
+            .fill(text_ink)
             .inert()
         })
         .collect()

@@ -329,7 +329,7 @@ mod tests {
             ErrorCode::InputDeliveryUnknown,
             "uncertain input",
         );
-        replica.feed("\r\nnew authority".into());
+        replica.feed("\r\nnew authority");
         replica
     }
 
@@ -348,7 +348,7 @@ mod tests {
             replica.client.delivery_fenced(&replica.terminal),
             "building without the drawn callback is not presentation"
         );
-        replica.feed("\r\nreplacement authority".into());
+        replica.feed("\r\nreplacement authority");
         desk.drawn();
         assert!(
             replica.client.delivery_fenced(&replica.terminal),

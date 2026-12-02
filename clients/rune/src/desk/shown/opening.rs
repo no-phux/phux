@@ -81,7 +81,7 @@ impl Desk {
         let phase = self
             .connection
             .opening
-            .entry(id.clone().cloned())
+            .entry(id.cloned())
             .or_insert_with(|| {
                 tx.wake_after(Duration::from_secs_f64(PATIENCE));
                 FirstFrame::WaitingUntil(self.clock + PATIENCE)

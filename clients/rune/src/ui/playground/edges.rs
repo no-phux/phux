@@ -7,8 +7,8 @@ use crate::playground::Rgb;
 /// A radial vignette of `c` at `a` round `[w / 2, cy]`, clear inside `r0`
 /// and darkest at `r1`, as edge bands in screen points.
 pub(crate) fn edges(pen: &mut Pen, [w, h]: [f32; 2], cy: f32, [r0, r1]: [f32; 2], c: Rgb, a: f32) {
-    pen.screen();
     const N: usize = 8;
+    pen.screen();
     for (d, side) in [(w / 2.0, 0), (w / 2.0, 1), (cy, 2), (h - cy, 3)] {
         let depth = d - r0;
         if depth <= 0.0 {

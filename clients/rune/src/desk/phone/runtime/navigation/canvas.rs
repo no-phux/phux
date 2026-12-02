@@ -57,10 +57,11 @@ fn session_headers_sit_on_ground_over_grouped_cards_of_their_panes() {
             let centre = |r: [f32; 4]| r[1] + r[3] / 2.0;
             assert!((centre(current.rect) - centre(pane.rect)).abs() < 0.5);
             assert!(rt.find("phone-session-current-@2").is_none());
-            let last = element(&rt, "phone-session-pane-@3");
+            let final_pane = element(&rt, "phone-session-pane-@3");
             let next = element(&rt, "phone-session-2");
             assert!(
-                next.rect[1] - (last.rect[1] + last.rect[3]) >= phux_design::tokens::SPACE.s5 - 0.5
+                next.rect[1] - (final_pane.rect[1] + final_pane.rect[3])
+                    >= phux_design::tokens::SPACE.s5 - 0.5
             );
         }
     }

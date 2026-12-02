@@ -13,7 +13,8 @@ mod native;
 pub(super) fn hold(rt: &mut Runtime<Desk>, key: &str, at: f64) {
     let row = crate::ui::element(rt, key).rect;
     let list = crate::ui::element(rt, "phone-session-list").rect;
-    if row[1] < list[1] || row[1] + row[3] > list[1] + list[3] {
+    let (row_bottom, list_bottom) = (row[1] + row[3], list[1] + list[3]);
+    if row[1] < list[1] || row_bottom > list_bottom {
         // Measure from the top, then bring the row up under the search field.
         rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 0.0));
         settle_ticks(rt);

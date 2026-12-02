@@ -147,7 +147,7 @@ impl Link {
     /// Render fixtures: the link went down `ago`.
     #[cfg(test)]
     pub(crate) fn down_for(&mut self, ago: Duration) {
-        self.down_since = Some(Instant::now() - ago);
+        self.down_since = Some(Instant::now().checked_sub(ago).unwrap());
     }
 
     fn is_down_for(&self, wait: Duration) -> bool {
@@ -272,7 +272,7 @@ impl Desk {
     /// stands in, and a host that's gone is forgotten for the next launch.
     fn lost_remembered(&mut self, machine: &str, why: &str) {
         let stored = self.prefs.get::<String>("machine");
-        if forgets(self.launch.aimed, stored.as_deref(), machine, &why) {
+        if forgets(self.launch.aimed, stored.as_deref(), machine, why) {
             let _ = self.prefs.set("machine", &String::new());
         }
         self.machines.current = None;

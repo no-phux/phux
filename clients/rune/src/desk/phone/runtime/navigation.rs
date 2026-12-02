@@ -52,7 +52,7 @@ fn set_inventory(rt: &mut Runtime<Desk>, snapshot: &SessionSnapshot) {
             result: CommandResult::OkWith(CommandValue::State(snapshot.clone())),
         })
         .unwrap();
-    rt.update(|d, _| d.connection.topology = Some(Topology::from_snapshot(&snapshot)));
+    rt.update(|d, _| d.connection.topology = Some(Topology::from_snapshot(snapshot)));
 }
 
 /// The [`fixture`] holding the [`detailed_inventory`].

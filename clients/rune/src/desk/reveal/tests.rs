@@ -178,7 +178,7 @@ fn a_session_or_tab_is_found_exactly_or_refused() {
     reveal.link = Link::Tab {
         session: "work".to_owned(),
         index: 1,
-        since: Some(Instant::now() - TAB_WAIT),
+        since: Some(Instant::now().checked_sub(TAB_WAIT).unwrap()),
     };
     assert!(!desk.follow_reveal(), "gives up");
     assert!(notice(&desk).is_some_and(|n| n.contains("didn't load")));

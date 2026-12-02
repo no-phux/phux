@@ -18,11 +18,11 @@ pub(super) fn session(n: u8) -> SessionKey {
 
 /// Embedded protocol driver only: no sockets, desktop, shortcuts or processes.
 pub(super) fn connected() -> (Arc<Client>, Desk) {
+    use phux_protocol::caps::ServerFeatureExt::{Organization, SlotTabs};
     let options = ControlOptions {
         attach: Some(AttachTarget::ByName("work".to_owned())),
         ..ControlOptions::default()
     };
-    use phux_protocol::caps::ServerFeatureExt::{Organization, SlotTabs};
     let (client, sent) = crate::wire_fixture::greeted(
         options,
         crate::wire_fixture::caps(&[Organization, SlotTabs]),

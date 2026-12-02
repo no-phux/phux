@@ -20,9 +20,10 @@ pub(crate) fn beside(sheet: [f32; 4], settings: [f32; 4], screen: [f32; 4]) -> O
     }
     let left = settings[0] - GAP - w;
     let right = settings[0] + settings[2] + GAP;
+    let screen_right = screen[0] + screen[2];
     Some(if left >= screen[0] {
         left
-    } else if right + w <= screen[0] + screen[2] {
+    } else if right + w <= screen_right {
         right
     } else {
         screen[0]

@@ -108,7 +108,7 @@ pub(super) fn checklist(machine: Option<&str>, desk: &Desk, t: &Tokens) -> Optio
     let s = &t.space;
     let here = machine.unwrap_or(crate::machines::LOCAL);
     let held = shown.machine.clone();
-    let head = row()
+    let header = row()
         .w_full()
         .items_center()
         .child(
@@ -132,7 +132,7 @@ pub(super) fn checklist(machine: Option<&str>, desk: &Desk, t: &Tokens) -> Optio
         .pl(GEOMETRY.nested)
         .pb(s.s2)
         .gap(s.s1)
-        .child(head);
+        .child(header);
     let note = |words: String| {
         text(words)
             .font(t.ty.caption)

@@ -37,6 +37,11 @@ pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
 /// balls by depth, confetti, shirt numbers and the dozing; and where each
 /// player is.
 fn art<'a>(root: El, desk: &Desk, r: &'a Pitch, t: &Tokens) -> (El, Vec<Body<'a>>) {
+    // Players and balls by depth, as the prototype sorts its items.
+    enum Item<'p> {
+        Player(&'p crate::pitch::Player, Pt),
+        Ball(&'p crate::pitch::Ball),
+    }
     let full = |e: El| e.absolute(0.0, 0.0).w_full().h_full();
     let ground = day_night(r.stage.nt, |dark| {
         let i = usize::from(dark);
@@ -57,11 +62,6 @@ fn art<'a>(root: El, desk: &Desk, r: &'a Pitch, t: &Tokens) -> (El, Vec<Body<'a>
 
     let mut play = Pen::new();
     players::pigeons(&mut play, r);
-    // Players and balls by depth, as the prototype sorts its items.
-    enum Item<'p> {
-        Player(&'p crate::pitch::Player, Pt),
-        Ball(&'p crate::pitch::Ball),
-    }
     let mut items: Vec<(f32, Item<'_>)> = r
         .players
         .iter()

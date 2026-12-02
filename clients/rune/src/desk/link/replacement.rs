@@ -56,13 +56,13 @@ impl Desk {
     }
 
     fn reset_connection_interactions(&mut self, policy: Replacement) {
+        use crate::desk::phone::navigation::Page;
         if let Some(panel) = self.quick.as_mut() {
             panel.forget_move();
         }
         if let Some(phone) = &mut self.phone {
             phone.reconcile(None, None);
             phone.picker = false;
-            use crate::desk::phone::navigation::Page;
             // Sessions and Actions belong to the window. The switcher's
             // preview and row IDs belong to the retired connection.
             phone.page = match (policy, phone.page) {

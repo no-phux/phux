@@ -82,11 +82,11 @@ impl Desk {
     /// What `config.toml` says to serve to this window's machine.
     #[cfg(not(test))]
     fn agent_to_offer(&self) -> Option<Offer> {
+        use phux_client_runtime::target;
         // The quick terminal's window may be hidden, with nobody to ask.
         if self.quick.is_some() || self.native.is_some() {
             return None;
         }
-        use phux_client_runtime::target;
         let current = target::RemoteTarget::parse(self.machines.current.as_deref()?).ok()?;
         let remotes = phux_config_core::loader::load_client().ok()?.remote;
         let entry = target::find_entry(&remotes, &current).filter(|entry| entry.forward_agent)?;

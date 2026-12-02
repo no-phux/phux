@@ -89,9 +89,13 @@ impl Desk {
         if !self.child_open(child) {
             return;
         }
-        let pane = self.shown_resource().cloned();
+        let shown = self.shown_resource().cloned();
         if let Some(phone) = &mut self.phone {
-            phone.return_to = Some(Return { page, child, pane });
+            phone.return_to = Some(Return {
+                page,
+                child,
+                pane: shown,
+            });
         }
     }
 

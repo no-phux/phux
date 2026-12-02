@@ -56,6 +56,7 @@ impl Ctx<'_> {
     /// the belly, from `y0` down to `y1`, as nested bands. `to` carries a
     /// shape in a frame of its own into the fish's.
     fn shade(&self, pen: &mut Pen, poly: &[Pt], [y0, y1]: [f32; 2], to: &dyn Fn(Pt) -> Pt) {
+        const N: usize = 6;
         let c = self.c;
         let at = |v: f32| {
             let dark = mix(c.body, BLACK, 0.25);
@@ -68,7 +69,6 @@ impl Ctx<'_> {
         };
         let carry = |pts: &[Pt]| -> Vec<Pt> { pts.iter().map(|&p| self.xf.p(to(p))).collect() };
         pen.fill(&carry(poly), at(1.0), 1.0);
-        const N: usize = 6;
         for k in (1..N).rev() {
             let y = y0 + (y1 - y0) * k as f32 / N as f32;
             pen.fill(

@@ -116,12 +116,12 @@ fn jelly(pen: &mut Pen, r: &Reef, j: &Jelly) {
 }
 
 pub(super) fn rays(pen: &mut Pen, r: &Reef) {
+    const N: usize = 6;
     if r.stage.nt > 0.97 {
         return;
     }
     let (t, s, sy) = (r.stage.t, r.s, r.surface_y);
     let depth = r.floor_y - sy + 40.0 * s;
-    const N: usize = 6;
     for ray in &r.rays {
         let a = (0.09 + 0.06 * (t * ray.sp + ray.ph).sin()) * (1.0 - r.stage.nt);
         let x = ray.x + (t * 0.13 + ray.ph).sin() * 20.0 * s;

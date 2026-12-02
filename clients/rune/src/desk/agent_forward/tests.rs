@@ -156,12 +156,12 @@ fn a_signature_waits_in_the_confirm_bar_and_only_the_chord_signs() {
             event.mods.cmd = true;
             event.mods.shift = !cfg!(target_os = "macos");
         }
-        desk.agent_sign_key(&event, &mut tx)
+        desk.agent_sign_key(&event, &tx)
     };
     // Too soon for the chord, and typing never answers.
     assert_eq!(key(&mut desk, Key::Enter, true), Some(false));
     let shown = &mut desk.connection.agent.asking.as_mut().unwrap().1;
-    *shown = shown.map(|at| at - QUESTION_ARMING);
+    *shown = shown.map(|at| at.checked_sub(QUESTION_ARMING).unwrap());
     for typed in [Key::Enter, Key::Text("y".into()), Key::Text("a".into())] {
         assert_eq!(key(&mut desk, typed, false), Some(false));
     }

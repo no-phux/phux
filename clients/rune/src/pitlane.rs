@@ -376,7 +376,7 @@ impl PitLane {
                 ids.map(|c| c.who.id.clone()).collect()
             })
             .collect();
-        let (old_l, old_pl, old_sp) = (self.lap(), self.pit_len(), self.sp);
+        let (old_l, old_pit, old_sp) = (self.lap(), self.pit_len(), self.sp);
         self.portrait = h > w;
         let (y0, y1) = (TOP, (h - FOOT).max(TOP + 1.0));
         if self.portrait {
@@ -456,7 +456,7 @@ impl PitLane {
         if old_l > 0.0 {
             for c in &mut self.cars {
                 c.d = c.d * l / old_l;
-                c.p = c.p * pl / old_pl.max(1.0);
+                c.p = c.p * pl / old_pit.max(1.0);
                 c.q = c.q * self.sp / old_sp.max(1.0);
             }
         }

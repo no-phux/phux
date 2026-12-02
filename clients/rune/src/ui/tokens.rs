@@ -301,10 +301,10 @@ fn solved(inputs: &Inputs) -> Roles {
     match (theme, inputs.increased_contrast) {
         (None, false) => Roles::house(mode),
         (None, true) => Roles::house_contrast_more(mode),
-        (Some(t), more) => {
+        (Some(t), rest) => {
             let input = theme_input(&t);
             let derived = phux_design::derive(&input, &params);
-            if more {
+            if rest {
                 phux_design::contrast_more(&derived, &input.ansi, &params)
             } else {
                 derived

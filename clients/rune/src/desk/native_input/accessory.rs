@@ -239,7 +239,7 @@ pub(super) fn text(d: &mut Desk, text: String, tx: &mut Tx) {
 
 pub(super) fn key(d: &mut Desk, event: &KeyEvent, tx: &mut Tx) {
     if !held(d) || event.mods.cmd {
-        d.key(&event, tx);
+        d.key(event, tx);
         return;
     }
     if let Some(phone) = &mut d.phone {

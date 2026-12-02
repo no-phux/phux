@@ -98,7 +98,7 @@ fn capsule(
         } else {
             p.radius.full
         };
-        let face = phone::surface(labelled(capsule, &dock, words, p).radius(radius), p);
+        let face = phone::surface(labelled(capsule, dock, words, p).radius(radius), p);
         if dock.primary && dock.enabled {
             face.fill(p.stack(p.roles.wash.current, p.roles.layer.raised))
         } else {

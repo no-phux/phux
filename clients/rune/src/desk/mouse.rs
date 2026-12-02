@@ -166,8 +166,8 @@ impl Desk {
             }
             Phase::Move => {
                 self.connection.mouse_capture = Some((terminal.clone(), *press));
-                let mode = self.mouse_mode(terminal);
-                if !matches!(mode, MouseMode::Button | MouseMode::Any)
+                let reporting = self.mouse_mode(terminal);
+                if !matches!(reporting, MouseMode::Button | MouseMode::Any)
                     || !self.remember_position(terminal, position, mods, button)
                 {
                     return;

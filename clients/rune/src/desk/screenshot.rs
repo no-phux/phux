@@ -70,9 +70,9 @@ impl Desk {
         let picker = screenshot::Picker::default();
         let worker_picker = picker.clone();
         let worker = std::thread::spawn(move || {
-            let shot = screenshot::take(&worker_picker);
+            let capture = screenshot::take(&worker_picker);
             if let Ok(mut slot) = slot.lock() {
-                *slot = Some(shot);
+                *slot = Some(capture);
             }
             if let Some(waker) = waker {
                 waker();

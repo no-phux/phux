@@ -30,7 +30,7 @@ fn failed(error: &str) -> Desk {
     desk.connection.client = Some(embedded());
     desk.connection.status = Status::Failed;
     desk.connection.error = Some(error.to_owned());
-    desk.link.down_since = Some(Instant::now() - Duration::from_secs(5));
+    desk.link.down_since = Some(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
     desk
 }
 
@@ -112,7 +112,8 @@ fn the_phone_says_what_to_check_once_a_dial_runs_long() {
             desk.connection.client = Some(embedded());
             desk.connection.status = Status::Connecting;
             assert_eq!(desk.standing(), Standing::Connecting(String::new()));
-            desk.link.down_since = Some(Instant::now() - Duration::from_secs(2));
+            desk.link.down_since =
+                Some(Instant::now().checked_sub(Duration::from_secs(2)).unwrap());
             assert_eq!(desk.standing(), Standing::Connecting(hint.clone()));
             desk.connection.status = Status::Failed;
             desk.connection.error = Some(UNANSWERED.to_owned());

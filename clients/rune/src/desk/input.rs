@@ -319,7 +319,7 @@ impl Desk {
         let others = self.sync_others(&terminal);
         let frame = client.acquire_view(view);
         let behind = frame.as_ref().is_some_and(|f| !f.scrollbar.at_tail());
-        let sent = client.with_control(|control| {
+        let delivered = client.with_control(|control| {
             if !control.input_ready(&terminal) {
                 client.trace_input(false);
                 return false;
@@ -327,9 +327,9 @@ impl Desk {
             if behind {
                 let _ = control.scroll_view(view, Scroll::Bottom);
             }
-            let sent = send(control, &terminal);
-            client.trace_input(sent);
-            if let Some(text) = guess.filter(|_| sent) {
+            let delivered = send(control, &terminal);
+            client.trace_input(delivered);
+            if let Some(text) = guess.filter(|_| delivered) {
                 let _ = control.predict_view_text(view, text);
             }
             for other in &others {
@@ -337,9 +337,9 @@ impl Desk {
                     send(control, other);
                 }
             }
-            sent
+            delivered
         });
-        if !sent {
+        if !delivered {
             self.input_refusals += 1;
             return self.say(NoticeKind::Error, INPUT_PAUSED);
         }
@@ -446,6 +446,7 @@ impl Desk {
         terminal: &ResourceId,
         text: &str,
     ) -> Result<(), &'static str> {
+        use phux_client_core::input_replay::InputSubmission;
         const OFFLINE: &str = "Not connected; nothing was pasted.";
         if self.is_document(terminal) {
             return Err(OFFLINE);
@@ -453,7 +454,6 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return Err(OFFLINE);
         };
-        use phux_client_core::input_replay::InputSubmission;
         match client.apply_user_paste_in_epoch(terminal, text, Some(self.connection.view_epoch)) {
             InputSubmission::NotQueued => return Err(OFFLINE),
             InputSubmission::Refused { .. } => {

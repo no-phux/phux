@@ -237,16 +237,16 @@ fn large_connections_and_search_scroll_without_covering_the_last_action() {
         settle_ticks(&mut rt);
         assert!(element(&rt, "phone-session-connections").rect[1] < connections[1] - 44.0);
         assert!(element(&rt, "phone-session-query").rect[1] < search[1] - 44.0);
-        let last = element(&rt, "phone-session-new");
-        assert!(last.radius <= phux_design::tokens::RADIUS.lg + 0.5);
-        assert!(last.rect[1] >= list[1], "{last:?} vs {list:?}");
-        assert!(last.rect[1] + last.rect[3] <= list[1] + list[3]);
-        assert!(last.visible[3] >= last.rect[3] - 0.5, "{last:?}");
+        let new_row = element(&rt, "phone-session-new");
+        assert!(new_row.radius <= phux_design::tokens::RADIUS.lg + 0.5);
+        assert!(new_row.rect[1] >= list[1], "{new_row:?} vs {list:?}");
+        assert!(new_row.rect[1] + new_row.rect[3] <= list[1] + list[3]);
+        assert!(new_row.visible[3] >= new_row.rect[3] - 0.5, "{new_row:?}");
         let label = element(&rt, "phone-session-new-label");
-        assert!(label.rect[0] >= last.rect[0]);
-        assert!(label.rect[0] + label.rect[2] <= last.rect[0] + last.rect[2]);
-        assert!(label.rect[1] >= last.rect[1]);
-        assert!(label.rect[1] + label.rect[3] <= last.rect[1] + last.rect[3]);
+        assert!(label.rect[0] >= new_row.rect[0]);
+        assert!(label.rect[0] + label.rect[2] <= new_row.rect[0] + new_row.rect[2]);
+        assert!(label.rect[1] >= new_row.rect[1]);
+        assert!(label.rect[1] + label.rect[3] <= new_row.rect[1] + new_row.rect[3]);
     }
 }
 

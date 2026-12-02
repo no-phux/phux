@@ -276,7 +276,7 @@ mod tests {
             crate::wire_fixture::request(&sent, |cmd| matches!(cmd, Command::ApplyInput { .. }))
                 .unwrap();
         crate::wire_fixture::refuse(&client, request, ErrorCode::InputDeliveryUnknown, "unknown");
-        replica.feed("\r\nupdated".into());
+        replica.feed("\r\nupdated");
 
         let mut desk = crate::test_support::window();
         desk.connection.client = Some(client.clone());

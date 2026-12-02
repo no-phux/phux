@@ -7,10 +7,10 @@ use super::*;
 /// terminal.
 #[test]
 fn bottom_sheets_lower_on_a_downward_swipe_as_their_close_does() {
+    type Open = fn(&mut Desk);
     use crate::desk::phone::dismiss::Bottom;
     let (client, mut rt) = detailed();
     rt.set_system_reduced_motion(true);
-    type Open = fn(&mut Desk);
     let opens: [(Bottom, Open); 3] = [
         (Bottom::News, Desk::toggle_news),
         (Bottom::Machines, |d| {

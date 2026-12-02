@@ -7,6 +7,7 @@
 // Credential redaction, with its tests: it depends on nothing.
 mod redact;
 
+use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -141,12 +142,12 @@ fn report_from(dir: Option<&Path>, facts: &[(&str, String)]) -> String {
         std::env::consts::ARCH
     );
     for (name, value) in facts {
-        report.push_str(&format!("{name}: {value}\n"));
+        let _ = writeln!(report, "{name}: {value}");
     }
     for name in [PANICS, EVENTS, UPDATES] {
         let body = dir.and_then(|dir| tail(&dir.join(name)));
         let body = body.as_deref().unwrap_or("(empty)\n");
-        report.push_str(&format!("\n--- {name}\n{body}"));
+        let _ = write!(report, "\n--- {name}\n{body}");
     }
     clean(&report)
 }

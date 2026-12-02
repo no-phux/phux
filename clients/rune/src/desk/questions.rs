@@ -292,6 +292,8 @@ impl Questions {
 
     /// Reconcile exact questions with their session/activation owner.
     pub(crate) fn reconcile(&mut self) {
+        // Survives a connection replacement's fresh Questions value.
+        static GENERATION: AtomicU64 = AtomicU64::new(1);
         let current: Vec<_> = self
             .drafts
             .keys()
@@ -312,8 +314,6 @@ impl Questions {
                 if exists {
                     continue;
                 }
-                // Survives a connection replacement's fresh Questions value.
-                static GENERATION: AtomicU64 = AtomicU64::new(1);
                 let generation = GENERATION
                     .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
                     .expect("question generation exhausted");

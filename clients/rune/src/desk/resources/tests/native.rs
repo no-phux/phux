@@ -35,7 +35,9 @@ fn bootstrap_before_identity_is_adopted_after_organization_seed() {
         .pending
         .get_mut(&id(99))
         .unwrap()
-        .since = Instant::now() - crate::desk::WANTED_GRACE;
+        .since = Instant::now()
+        .checked_sub(crate::desk::WANTED_GRACE)
+        .unwrap();
     rt.state.refresh_resources(&client);
     assert!(
         !rt.state.connection.resources.pending.contains_key(&id(99)),

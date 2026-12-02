@@ -83,7 +83,7 @@ fn window_with(
         });
     }
     let t = |s: &str| locale.say(s);
-    let (phux, site, mobile) = (
+    let (phux, website, mobile) = (
         session(1, t("phux"), 1),
         session(2, t("website"), 2),
         session(3, t("phux-mobile"), 3),
@@ -92,8 +92,8 @@ fn window_with(
         pane(1, &phux, t("restyle sidebar"), Some("~/workspace/phux")),
         pane(2, &phux, t("cargo test"), Some("~/workspace/phux")),
         pane(3, &phux, t("review #2617"), Some("~/workspace/phux")),
-        pane(4, &site, t("docs build"), Some("~/workspace/website")),
-        pane(5, &site, "zsh", Some("~/workspace/website")),
+        pane(4, &website, t("docs build"), Some("~/workspace/website")),
+        pane(5, &website, "zsh", Some("~/workspace/website")),
         pane(
             6,
             &mobile,
@@ -107,7 +107,7 @@ fn window_with(
             Some("~/workspace/phux-mobile"),
         ),
     ];
-    let mut topology = crate::desk::topology(vec![phux, site, mobile], panes);
+    let mut topology = crate::desk::topology(vec![phux, website, mobile], panes);
     server::terminal_resources(&mut topology);
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, Env::new(dark, SCALE));
     rt.on_key = Some(Desk::key);

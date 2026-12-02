@@ -86,7 +86,6 @@ impl FromFleet for Swimmer {
 
 /// A school per connected group of `pairs` over `n` agents.
 fn schools(n: usize, pairs: &[(usize, usize)]) -> Vec<usize> {
-    let mut root: Vec<usize> = (0..n).collect();
     const fn find(root: &mut [usize], i: usize) -> usize {
         let mut i = i;
         while root[i] != i {
@@ -95,6 +94,7 @@ fn schools(n: usize, pairs: &[(usize, usize)]) -> Vec<usize> {
         }
         i
     }
+    let mut root: Vec<usize> = (0..n).collect();
     for &(a, b) in pairs {
         let (ra, rb) = (find(&mut root, a), find(&mut root, b));
         root[ra.max(rb)] = ra.min(rb);

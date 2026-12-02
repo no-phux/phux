@@ -39,7 +39,7 @@ pub(super) fn view(desk: &Desk, t: &Tokens, cx: &mut Cx<Desk>) -> El {
 /// through it, the signs and the neon.
 fn art(root: El, desk: &Desk, k: &Kitchen, t: &Tokens) -> El {
     let backdrop = &desk.kitchen.backdrop;
-    let room = backdrop.room.get(&k.stage, || room::room(k)).clone();
+    let walls = backdrop.room.get(&k.stage, || room::room(k)).clone();
     let mut pen = Pen::new();
     scene(&mut pen, k);
     let mut over = Pen::new();
@@ -53,7 +53,7 @@ fn art(root: El, desk: &Desk, k: &Kitchen, t: &Tokens) -> El {
             .pixels(&backdrop.mask)
     });
     root.child(
-        canvas(room)
+        canvas(walls)
             .key("kitchen-room")
             .absolute(0.0, 0.0)
             .w_full()

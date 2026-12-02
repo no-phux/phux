@@ -57,14 +57,14 @@ fn input_file(source: &str) -> Result<File, String> {
 }
 
 fn command(argv: &[String], width: u16) -> Result<Command, String> {
-    let (executable, args) = argv
+    let (executable, rest) = argv
         .split_first()
         .filter(|(exe, _)| !exe.is_empty())
         .ok_or("Viewer command is empty")?;
     let width = width.to_string();
     let mut command = Command::new(executable);
     command
-        .args(args.iter().map(|arg| arg.replace("{width}", &width)))
+        .args(rest.iter().map(|arg| arg.replace("{width}", &width)))
         .env("COLUMNS", &width);
     // A renderer has no need for the enclosing agent's server credentials.
     for (key, _) in

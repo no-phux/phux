@@ -231,7 +231,7 @@ impl Desk {
 
     /// A tab in a local folder: Finder's service (`services.rs`) or a
     /// `phux://folder/` link (`reveal.rs`).
-    pub fn terminal_at_folder(&mut self, folder: &std::path::PathBuf) {
+    pub fn terminal_at_folder(&mut self, folder: &std::path::Path) {
         if self.machines.current.is_some() {
             return self.say(
                 NoticeKind::Error,

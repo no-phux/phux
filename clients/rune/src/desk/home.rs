@@ -376,10 +376,6 @@ mod tests {
 
     #[test]
     fn the_home_session_is_chosen_by_name_inbox_then_recency() {
-        let existing = |name: &str| Home::Existing(name.into());
-        let pair = [(1, "work", 10), (2, "inbox", 5)];
-        let three = [(1, "old", 10), (2, "recent", 30), (3, "inbox", 20)];
-        let quick = [(1, "work", 10), (2, "quick", 30)];
         // (label, sessions as (id, name, created), named, inbox, expected)
         type Case<'a> = (
             &'a str,
@@ -388,6 +384,10 @@ mod tests {
             Option<&'a str>,
             Home,
         );
+        let existing = |name: &str| Home::Existing(name.into());
+        let pair = [(1, "work", 10), (2, "inbox", 5)];
+        let three = [(1, "old", 10), (2, "recent", 30), (3, "inbox", 20)];
+        let quick = [(1, "work", 10), (2, "quick", 30)];
         let cases: &[Case<'_>] = &[
             (
                 "an explicit name wins",
