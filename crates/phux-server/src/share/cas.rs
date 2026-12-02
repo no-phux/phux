@@ -9,7 +9,7 @@ use std::io::Read;
 use std::os::fd::AsFd;
 
 use phux_beneath::{NodeKind, ensure_parent, open_parent, rename_at, stat_fd, stat_name};
-use phux_protocol::share::{MAX_SHARE_FILE, ShareAnswer, ShareChangeOp, ShareCode};
+use phux_protocol::share::{ShareAnswer, ShareChangeOp, ShareCode};
 use sha2::{Digest, Sha256};
 
 use super::super::db;
@@ -89,6 +89,9 @@ impl super::ShareStore {
         if old.is_empty() {
             return db::error(ShareCode::Forbidden);
         }
+        if let Some(answer) = self.refuse_excluded(&parsed) {
+            return answer;
+        }
         let (rev, sha) = self.observed(path);
         if let Some(expected) = base_rev
             && rev != expected
@@ -110,8 +113,8 @@ impl super::ShareStore {
         next.extend_from_slice(&bytes[..at]);
         next.extend_from_slice(new);
         next.extend_from_slice(&bytes[at + old.len()..]);
-        if next.len() as u64 > MAX_SHARE_FILE {
-            return db::error(ShareCode::TooLarge);
+        if let Some(answer) = self.admit_publish(parsed.as_str(), next.len() as u64) {
+            return answer;
         }
         let written =
             match phux_beneath::write_file(self.root.as_fd(), parsed.as_rel(), &next, false) {
@@ -163,6 +166,12 @@ impl super::ShareStore {
         };
         if from_path.as_str() == to_path.as_str() {
             return db::error(ShareCode::Forbidden);
+        }
+        if let Some(answer) = self.refuse_excluded(&from_path) {
+            return answer;
+        }
+        if let Some(answer) = self.refuse_excluded(&to_path) {
+            return answer;
         }
         let (source_rev, source_sha) = self.observed(from);
         if let Some(expected) = from_rev
@@ -299,9 +308,11 @@ pub(super) struct Pending {
 }
 
 impl super::ShareStore {
-    pub(super) fn discard_stage(&mut self, path: &str, id: &str) {
+    pub(super) fn discard_stage(&self, path: &str, id: &str) {
         let key = stage_key(&self.actor, path, id);
-        self.stages.remove(&key);
+        self.with_stages(|stages| {
+            stages.remove(&key);
+        });
     }
 
     /// Extend the upload's temporary file. A finished chunk is renamed into place.
@@ -318,7 +329,9 @@ impl super::ShareStore {
             return db::error(ShareCode::Forbidden);
         }
         let added = u64::try_from(chunk.data.len()).unwrap_or(u64::MAX);
-        let Some(written) = self.stages.get(&key).map(|pending| pending.written) else {
+        let Some(written) =
+            self.with_stages(|stages| stages.get(&key).map(|pending| pending.written))
+        else {
             return db::error(ShareCode::Forbidden);
         };
         if written != chunk.offset {
@@ -342,7 +355,8 @@ impl super::ShareStore {
             return db::error(ShareCode::Forbidden);
         }
         if !chunk.end {
-            let size = self.stages.get(&key).map_or(0, |pending| pending.written);
+            let size =
+                self.with_stages(|stages| stages.get(&key).map_or(0, |pending| pending.written));
             return staged_answer(&self.db, size);
         }
         let answer = self.finish_stage(&key, path, chunk.upload_id);
@@ -354,15 +368,16 @@ impl super::ShareStore {
         answer
     }
 
-    fn begin_stage(&mut self, key: &str, path: &phux_protocol::share::path::SharePath) -> bool {
+    fn begin_stage(&self, key: &str, path: &phux_protocol::share::path::SharePath) -> bool {
         self.prune_stages();
-        self.stages.remove(key);
         let prefix = format!("{}\0", self.actor);
-        let actor_stages = self
-            .stages
-            .keys()
-            .filter(|existing| existing.starts_with(&prefix))
-            .count();
+        let actor_stages = self.with_stages(|stages| {
+            stages.remove(key);
+            stages
+                .keys()
+                .filter(|existing| existing.starts_with(&prefix))
+                .count()
+        });
         if actor_stages >= usize::try_from(super::super::db::MAX_LIVE_STAGES_PER_ACTOR).unwrap_or(8)
         {
             return false;
@@ -370,48 +385,56 @@ impl super::ShareStore {
         let Ok(file) = phux_beneath::stage_in_parent(self.root.as_fd(), path.as_rel()) else {
             return false;
         };
-        self.stages.insert(
-            key.to_owned(),
-            Pending {
-                file,
-                written: 0,
-                if_absent: false,
-                hasher: Sha256::new(),
-                created: now_secs(),
-            },
-        );
+        self.with_stages(|stages| {
+            stages.insert(
+                key.to_owned(),
+                Pending {
+                    file,
+                    written: 0,
+                    if_absent: false,
+                    hasher: Sha256::new(),
+                    created: now_secs(),
+                },
+            );
+        });
         true
     }
 
     pub(super) fn staged_live_bytes(&self) -> u64 {
-        self.stages.values().map(|pending| pending.written).sum()
+        self.with_stages(|stages| stages.values().map(|pending| pending.written).sum())
     }
 
-    pub(in crate::share) fn prune_stages(&mut self) {
+    pub(in crate::share) fn prune_stages(&self) {
         let cutoff = now_secs().saturating_sub(super::super::db::STAGE_TTL_SECS);
-        self.stages.retain(|_, pending| pending.created > cutoff);
+        self.with_stages(|stages| {
+            stages.retain(|_, pending| pending.created > cutoff);
+        });
     }
 
     #[cfg(test)]
-    pub(in crate::share) fn backdate_stages(&mut self) {
-        for pending in self.stages.values_mut() {
-            pending.created = 0;
-        }
+    pub(in crate::share) fn backdate_stages(&self) {
+        self.with_stages(|stages| {
+            for pending in stages.values_mut() {
+                pending.created = 0;
+            }
+        });
     }
 
-    fn extend_stage(&mut self, key: &str, data: &[u8], if_absent: bool) -> bool {
-        let Some(pending) = self.stages.get_mut(key) else {
-            return false;
-        };
-        if pending.file.append_at(pending.written, data).is_err() {
-            return false;
-        }
-        pending.hasher.update(data);
-        pending.written = pending
-            .written
-            .saturating_add(u64::try_from(data.len()).unwrap_or(0));
-        pending.if_absent = pending.if_absent || if_absent;
-        true
+    fn extend_stage(&self, key: &str, data: &[u8], if_absent: bool) -> bool {
+        self.with_stages(|stages| {
+            let Some(pending) = stages.get_mut(key) else {
+                return false;
+            };
+            if pending.file.append_at(pending.written, data).is_err() {
+                return false;
+            }
+            pending.hasher.update(data);
+            pending.written = pending
+                .written
+                .saturating_add(u64::try_from(data.len()).unwrap_or(0));
+            pending.if_absent = pending.if_absent || if_absent;
+            true
+        })
     }
 
     fn finish_stage(
@@ -420,7 +443,7 @@ impl super::ShareStore {
         path: &phux_protocol::share::path::SharePath,
         upload_id: Option<&str>,
     ) -> ShareAnswer {
-        let Some(pending) = self.stages.remove(key) else {
+        let Some(pending) = self.with_stages(|stages| stages.remove(key)) else {
             return db::error(ShareCode::Forbidden);
         };
         let sha256 = hex::encode(pending.hasher.finalize());
@@ -470,6 +493,42 @@ fn now_secs() -> i64 {
 
 fn stage_key(actor: &str, path: &str, id: &str) -> String {
     format!("{actor}\0{path}\0{id}")
+}
+
+/// Uploads for every share in this process, keyed by the database path.
+/// A command that takes the parked store must not hide them from the next chunk.
+fn stage_pool() -> &'static std::sync::Mutex<
+    std::collections::HashMap<String, std::collections::HashMap<String, Pending>>,
+> {
+    static STAGES: std::sync::LazyLock<
+        std::sync::Mutex<
+            std::collections::HashMap<String, std::collections::HashMap<String, Pending>>,
+        >,
+    > = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+    &STAGES
+}
+
+impl super::ShareStore {
+    fn with_stages<T>(
+        &self,
+        body: impl FnOnce(&mut std::collections::HashMap<String, Pending>) -> T,
+    ) -> T {
+        let mut all = stage_pool()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let share = self.key.clone();
+        let out = {
+            let stages = all.entry(share.clone()).or_default();
+            body(stages)
+        };
+        if all
+            .get(&share)
+            .is_some_and(std::collections::HashMap::is_empty)
+        {
+            all.remove(&share);
+        }
+        out
+    }
 }
 
 fn staged_answer(db: &rusqlite::Connection, size: u64) -> ShareAnswer {

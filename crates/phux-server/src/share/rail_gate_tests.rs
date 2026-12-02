@@ -1,0 +1,247 @@
+//! Edit, move, grep, and remove use the same rails as a write.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use phux_protocol::share::{ShareAnswer, ShareCode, ShareRequest};
+use phux_protocol::wire::frame::CommandResult;
+
+use super::{handle, take_pooled};
+
+static N: AtomicU64 = AtomicU64::new(0);
+
+struct Fix {
+    dir: std::path::PathBuf,
+    root: std::path::PathBuf,
+    state: std::path::PathBuf,
+    cfg: phux_config::ShareCfg,
+    cred: String,
+}
+
+impl Fix {
+    fn new() -> Self {
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("phux-share-gate-{n}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = dir.join("notes");
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let cfg = phux_config::ShareCfg {
+            enabled: true,
+            entries: vec![phux_config::ShareEntry {
+                name: "notes".to_owned(),
+                path: root.display().to_string(),
+                joined: phux_config::JoinedAccess::Rw,
+                exclude: Vec::new(),
+            }],
+            ..phux_config::ShareCfg::default()
+        };
+        Self {
+            state: dir.join("state"),
+            cred: format!("gate-{n}"),
+            dir,
+            root,
+            cfg,
+        }
+    }
+
+    fn run(&self, request: ShareRequest) -> ShareAnswer {
+        match handle(&self.cfg, &self.state, "notes", request, &self.cred) {
+            CommandResult::OkWith(phux_protocol::wire::frame::CommandValue::Json(text)) => {
+                serde_json::from_str(&text).unwrap()
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+impl Drop for Fix {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn code_detail(answer: &ShareAnswer) -> Option<(ShareCode, Option<&str>)> {
+    match answer {
+        ShareAnswer::Error { code, detail, .. } => Some((*code, detail.as_deref())),
+        _ => None,
+    }
+}
+
+#[test]
+fn an_edit_honours_the_file_limit_the_quota_and_the_rate() {
+    let mut fix = Fix::new();
+    let wrote = fix.run(ShareRequest::Write {
+        path: "note".to_owned(),
+        if_absent: false,
+        idempotency_key: None,
+        upload_id: None,
+        offset: 0,
+        data: b"ab".to_vec(),
+        end: true,
+        base_rev: None,
+    });
+    assert!(
+        matches!(wrote, ShareAnswer::Write { staged: false, .. }),
+        "{wrote:?}"
+    );
+
+    fix.cfg.max_file_bytes = 4;
+    let limited = fix.run(edit("note", b"ab", b"hello"));
+    assert_eq!(
+        code_detail(&limited),
+        Some((ShareCode::TooLarge, Some("file limit is 4 bytes"))),
+        "{limited:?}"
+    );
+    assert_eq!(std::fs::read(fix.root.join("note")).unwrap(), b"ab");
+
+    fix.cfg.max_file_bytes = phux_config::DEFAULT_SHARE_FILE_BYTES;
+    fix.cfg.write_rate_bytes = 3;
+    let rated = fix.run(edit("note", b"ab", b"wxyz"));
+    assert!(
+        matches!(
+            code_detail(&rated),
+            Some((ShareCode::TooLarge, Some(detail))) if detail.contains("write rate")
+        ),
+        "{rated:?}"
+    );
+    assert_eq!(std::fs::read(fix.root.join("note")).unwrap(), b"ab");
+
+    fix.cfg.write_rate_bytes = phux_config::DEFAULT_SHARE_WRITE_RATE_BYTES;
+    fix.cfg.max_share_bytes = 4;
+    let quoted = fix.run(edit("note", b"ab", b"abcdef"));
+    assert!(
+        matches!(
+            code_detail(&quoted),
+            Some((ShareCode::TooLarge, Some(detail))) if detail.contains("share limit")
+        ),
+        "{quoted:?}"
+    );
+    assert_eq!(std::fs::read(fix.root.join("note")).unwrap(), b"ab");
+}
+
+#[test]
+fn an_edit_and_a_move_refuse_an_excluded_name() {
+    let fix = Fix::new();
+    std::fs::write(fix.root.join(".env"), b"secret").unwrap();
+    let moved = fix.run(ShareRequest::Mv {
+        from: ".env".to_owned(),
+        to: "pub.txt".to_owned(),
+        from_rev: None,
+        to_rev: None,
+    });
+    assert_eq!(
+        code_detail(&moved),
+        Some((ShareCode::Forbidden, None)),
+        "{moved:?}"
+    );
+    assert!(
+        !fix.root.join("pub.txt").exists(),
+        "mv published the excluded file"
+    );
+    assert_eq!(std::fs::read(fix.root.join(".env")).unwrap(), b"secret");
+
+    let edited = fix.run(edit(".env", b"secret", b"nope"));
+    assert_eq!(
+        code_detail(&edited),
+        Some((ShareCode::Forbidden, None)),
+        "{edited:?}"
+    );
+    assert_eq!(std::fs::read(fix.root.join(".env")).unwrap(), b"secret");
+}
+
+#[test]
+fn grep_uses_the_configured_exclude_list() {
+    let mut fix = Fix::new();
+    fix.cfg.excludes.push("Secret".to_owned());
+    std::fs::create_dir(fix.root.join("secret")).unwrap();
+    std::fs::write(fix.root.join("secret/note"), b"token\n").unwrap();
+    std::fs::write(fix.root.join("keep.txt"), b"token\n").unwrap();
+    let answer = fix.run(ShareRequest::Grep {
+        prefix: String::new(),
+        pattern: "token".to_owned(),
+        fixed: true,
+        context: 0,
+        max_matches: 0,
+        all: false,
+    });
+    let ShareAnswer::Grep { matches, .. } = answer else {
+        panic!("{answer:?}");
+    };
+    let paths: Vec<_> = matches.iter().map(|hit| hit.path.as_str()).collect();
+    assert_eq!(paths, ["keep.txt"], "{paths:?}");
+}
+
+#[test]
+fn rm_of_an_excluded_file_does_not_return_its_digest() {
+    let fix = Fix::new();
+    std::fs::write(fix.root.join(".env"), b"secret").unwrap();
+    let answer = fix.run(ShareRequest::Rm {
+        path: ".env".to_owned(),
+        base_rev: Some(9),
+    });
+    match answer {
+        ShareAnswer::Error {
+            code: ShareCode::Forbidden,
+            current_rev: None,
+            current_sha: None,
+            ..
+        } => {}
+        other => panic!("excluded rm leaked the file: {other:?}"),
+    }
+    assert_eq!(std::fs::read(fix.root.join(".env")).unwrap(), b"secret");
+}
+
+#[test]
+fn a_second_chunk_survives_while_another_command_holds_the_store() {
+    let fix = Fix::new();
+    let id = "4a8ca9499da140a8900219469c5f2fa1";
+    let first = fix.run(chunk(id, 0, b"aa", false));
+    assert!(
+        matches!(
+            first,
+            ShareAnswer::Write {
+                staged: true,
+                size: 2,
+                ..
+            }
+        ),
+        "{first:?}"
+    );
+    let held = take_pooled(&fix.state, "notes").expect("the first chunk parked the store");
+    let second = fix.run(chunk(id, 2, b"bb", true));
+    assert!(
+        matches!(
+            second,
+            ShareAnswer::Write {
+                staged: false,
+                size: 4,
+                ..
+            }
+        ),
+        "{second:?}"
+    );
+    assert_eq!(std::fs::read(fix.root.join("note")).unwrap(), b"aabb");
+    drop(held);
+}
+
+fn edit(path: &str, old: &[u8], new: &[u8]) -> ShareRequest {
+    ShareRequest::Edit {
+        path: path.to_owned(),
+        old: old.to_vec(),
+        new: new.to_vec(),
+        base_rev: None,
+    }
+}
+
+fn chunk(id: &str, offset: u64, data: &[u8], end: bool) -> ShareRequest {
+    ShareRequest::Write {
+        path: "note".to_owned(),
+        if_absent: false,
+        idempotency_key: None,
+        upload_id: Some(id.to_owned()),
+        offset,
+        data: data.to_vec(),
+        end,
+        base_rev: None,
+    }
+}

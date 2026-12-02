@@ -21,14 +21,16 @@ impl ShareStore {
         let Ok(path) = share_path(path) else {
             return db::error(ShareCode::InvalidPath);
         };
+        // Exclude before `observed`. A stale answer would return the revision
+        // and digest of a file the caller is not allowed to read.
+        if let Some(answer) = self.refuse_excluded(&path) {
+            return answer;
+        }
         if let Some(expected) = base_rev {
             let (rev, sha) = self.observed(path.as_str());
             if rev != expected {
                 return db::stale(rev, sha);
             }
-        }
-        if path_is_excluded(&path, &self.excludes) {
-            return db::error(ShareCode::Forbidden);
         }
         let parent = match parent_fd(&self.root, &path) {
             Ok(fd) => fd,

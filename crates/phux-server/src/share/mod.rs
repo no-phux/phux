@@ -426,6 +426,20 @@ pub(super) fn backdate_parked_stages(state_dir: &Path, name: &str) {
     }
 }
 
+/// Take the parked store, as a feed wait does, so a test can overlap a chunk.
+#[cfg(test)]
+pub(in crate::share) fn take_pooled(state_dir: &Path, name: &str) -> Option<ShareStore> {
+    let key = state_dir
+        .join("share")
+        .join(format!("{name}.db"))
+        .to_string_lossy()
+        .into_owned();
+    pool()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&key)
+}
+
 fn park(store: ShareStore) {
     let key = store.key().to_owned();
     let mut pool = pool()
@@ -518,6 +532,10 @@ fn json(answer: &ShareAnswer) -> CommandResult {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod rails_tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod rail_gate_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]

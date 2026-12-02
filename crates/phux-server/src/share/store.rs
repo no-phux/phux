@@ -18,6 +18,8 @@ use super::db;
 
 #[path = "cas.rs"]
 mod cas;
+#[path = "gate.rs"]
+mod gate;
 use super::grep;
 use super::journal;
 
@@ -44,8 +46,6 @@ pub(super) struct ShareStore {
     lens: journal::FeedLens,
     /// Folder name. Rows are filtered as this share.
     share: String,
-    /// In-progress uploads, appended on disk. Keyed by actor, path, and id.
-    stages: std::collections::HashMap<String, cas::Pending>,
 }
 
 pub(super) struct WriteChunk<'a> {
@@ -96,7 +96,6 @@ impl ShareStore {
                 .collect(),
             lens: journal::FeedLens::owner(),
             share: String::new(),
-            stages: std::collections::HashMap::new(),
         };
         store.sweep_expired();
         Ok(store)
@@ -198,12 +197,15 @@ impl ShareStore {
                 all,
             } => grep::search(
                 &self.root,
-                &prefix,
-                &pattern,
-                fixed,
-                context,
-                max_matches,
-                all,
+                &grep::Query {
+                    prefix: &prefix,
+                    pattern: &pattern,
+                    fixed,
+                    context,
+                    max_matches,
+                    all,
+                    excludes: &self.excludes,
+                },
             ),
             ShareRequest::Ls { prefix } => self.ls(&prefix),
             ShareRequest::Rm { path, base_rev } => self.remove(&path, base_rev),
@@ -334,16 +336,7 @@ impl ShareStore {
                 Err(_) => return db::error(ShareCode::Forbidden),
             }
         }
-        if chunk.offset == 0 && chunk.end && chunk.data.len() as u64 > self.file_limit {
-            return db::refusal(
-                ShareCode::TooLarge,
-                format!("file limit is {} bytes", self.file_limit),
-            );
-        }
-        if let Some(answer) = self.over_share(path.as_str(), chunk.data.len() as u64, 0) {
-            return answer;
-        }
-        if let Some(answer) = self.over_rate(true, chunk.data.len() as u64) {
+        if let Some(answer) = self.admit_publish(path.as_str(), chunk.data.len() as u64) {
             return answer;
         }
         if !(chunk.offset == 0 && chunk.end) {
@@ -508,44 +501,6 @@ fn reserved(name: &str) -> bool {
 
 fn excluded(path: &SharePath, excludes: &[String]) -> bool {
     phux_protocol::share::path::path_is_excluded(path, excludes)
-}
-
-impl ShareStore {
-    fn over_rate(&self, publishing: bool, bytes: u64) -> Option<ShareAnswer> {
-        if !publishing
-            || super::rate::admit(&self.rail, bytes, self.write_rate, self.write_rate_window)
-        {
-            return None;
-        }
-        Some(db::refusal(
-            ShareCode::TooLarge,
-            format!(
-                "write rate limit is {} bytes per {}s",
-                self.write_rate, self.write_rate_window
-            ),
-        ))
-    }
-
-    fn over_share(&self, path: &str, next_len: u64, staged_here: u64) -> Option<ShareAnswer> {
-        let Ok(used) = db::bytes_used(&self.db) else {
-            return Some(db::error(ShareCode::Forbidden));
-        };
-        let old = db::file_size(&self.db, path).unwrap_or(0);
-        let live = self.staged_live_bytes();
-        // `staged_here` is a sqlite stage already inside `used`. Live append
-        // stages are only in memory, so they are added once.
-        let next = used
-            .saturating_sub(old)
-            .saturating_sub(staged_here)
-            .saturating_add(live)
-            .saturating_add(next_len);
-        (next > self.share_limit).then(|| {
-            db::refusal(
-                ShareCode::TooLarge,
-                format!("share limit is {} bytes", self.share_limit),
-            )
-        })
-    }
 }
 
 pub(super) const fn dir_flags() -> libc::c_int {
