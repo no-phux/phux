@@ -114,14 +114,23 @@ fn a_cache_miss_bounds_an_extends_file() {
     let dir = tempfile::tempdir().expect("temp");
     let base = dir.path().join("base.toml");
     let root = dir.path().join("config.toml");
-    let cap = 64u64;
-    std::fs::write(&base, " ".repeat(usize::try_from(cap).expect("cap") + 1)).expect("base");
-    std::fs::write(&root, "extends = [\"base.toml\"]\n").expect("root");
-    let text = std::fs::read_to_string(&root).expect("read root");
-    let result = phux_config::parse_with_defaults_file_cap(&text, &root, cap);
+    // Small enough for the stamp read. The hook then grows it past the cap
+    // so the failure is the cache-miss re-read in `read_share_config`.
+    std::fs::write(&base, "# layer\n").expect("base");
+    std::fs::write(
+        &root,
+        "extends = [\"base.toml\"]\n\n[share]\nenabled = true\n",
+    )
+    .expect("root");
+    let cap = usize::try_from(phux_config::SHARE_CONFIG_STAMP_MAX_BYTES).expect("cap");
+    super::share_stamp::before_share_parse(move || {
+        std::fs::write(&base, " ".repeat(cap + 1)).expect("grow past the cap");
+    });
+    let cache = std::sync::Mutex::new(ShareViewCache::default());
+    let result = read_share_config(&cache, &root);
     assert!(
         result.is_err(),
-        "an extends file past the cap is unreadable on a cache miss, got {result:?}"
+        "an extends file past the cap must fail closed through read_share_config"
     );
 }
 

@@ -447,6 +447,10 @@ fn read_share_config(
     path: &Path,
 ) -> ShareConfigRead {
     let stamped = share_stamp::stamp(path)?;
+    // The stamp read already applied the cap. A test grows an `extends`
+    // file here so the cache-miss re-read is what this call guards.
+    #[cfg(test)]
+    share_stamp::run_before_parse();
     let mut cache = cache
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);

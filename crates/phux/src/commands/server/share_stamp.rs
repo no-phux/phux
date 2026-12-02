@@ -175,6 +175,27 @@ pub(super) fn pin_identity_to_current_metadata(path: &Path) {
     seen[index].1.stamp = stamp;
 }
 
+#[cfg(test)]
+thread_local! {
+    static BEFORE_PARSE: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        std::cell::RefCell::new(None);
+}
+
+/// Run `hook` after the stamp read and before the cache-miss parse.
+#[cfg(test)]
+pub(super) fn before_share_parse(hook: impl FnOnce() + 'static) {
+    BEFORE_PARSE.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+}
+
+/// Take and run the hook installed by [`before_share_parse`], if any.
+#[cfg(test)]
+pub(super) fn run_before_parse() {
+    let hook = BEFORE_PARSE.with(|slot| slot.borrow_mut().take());
+    if let Some(hook) = hook {
+        hook();
+    }
+}
+
 /// The stamp stored for `path` after [`pin_identity_to_current_metadata`].
 #[cfg(test)]
 pub(super) fn observed_stamp(path: &Path) -> u128 {
