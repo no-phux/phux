@@ -3,10 +3,6 @@
 //! never written to. Waits are polls with hang ceilings; the loop test counts
 //! repaints via `phux rec` rather than measuring time.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::{Path, PathBuf};

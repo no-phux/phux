@@ -1,9 +1,6 @@
 //! Slot tabs end to end (`docs/organization.md#slot-tabs`): placement by a
 //! hidden tab, and a stored tab strip before and after a cold restart.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;

@@ -8,10 +8,6 @@
 //! (`server_too_old`) cannot be spawned from this checkout, so that refusal
 //! is not covered here.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::Path;

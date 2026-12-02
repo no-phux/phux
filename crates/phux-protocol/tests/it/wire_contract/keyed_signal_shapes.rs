@@ -8,8 +8,6 @@
 //! bytes), never inferred from the bytes left, so a field a newer build
 //! appends after it is skipped by this decoder instead of misread as a key.
 
-#![allow(clippy::unwrap_used, clippy::panic, reason = "tests")]
-
 use phux_protocol::caps::{KEYED_SIGNAL, ServerFeature, ServerFeatureSet};
 use phux_protocol::ids::{IdempotencyKey, ResourceId};
 use phux_protocol::wire::DecodeError;

@@ -1,7 +1,5 @@
 //! Exercise switching through the real CLI with isolated config and no server.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::path::Path;
 
 fn run(root: &Path, args: &[&str]) -> std::process::Output {

@@ -1,10 +1,4 @@
 //! Real CLI, daemon, durable guardian and official Rust ACP connection.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "tests"
-)]
 use crate::common;
 use serde_json::{Value, json};
 use std::{

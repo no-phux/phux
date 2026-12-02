@@ -1,12 +1,6 @@
 //! Fixtures shared by the service suites: one `phux` run against a socket,
 //! and a guarded auto-spawned server.
 
-#![allow(
-    unreachable_pub,
-    reason = "shared by sibling suites in this test binary"
-)]
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::path::{Path, PathBuf};
 use std::process::Output;
 

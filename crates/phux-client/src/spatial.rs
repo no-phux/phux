@@ -288,10 +288,4 @@ async fn execute_cross_move(
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
 mod tests;

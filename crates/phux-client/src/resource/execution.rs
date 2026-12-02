@@ -233,7 +233,6 @@ fn classify(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test assertions")]
 mod tests {
     use super::*;
     use phux_protocol::{

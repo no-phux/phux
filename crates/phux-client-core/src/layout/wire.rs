@@ -249,7 +249,6 @@ fn collect_wire_leaves(node: &WireNode, out: &mut Vec<EntryRef>) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::layout::{LayoutNode, SplitDir, split_at};

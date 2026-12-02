@@ -56,7 +56,6 @@ pub(crate) fn find_live_mcp() -> Option<PathBuf> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test fixture assertions")]
 mod tests {
     use std::fs;
 

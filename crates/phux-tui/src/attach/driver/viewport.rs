@@ -261,7 +261,6 @@ pub(super) fn current_viewport() -> Result<ViewportInfo, AttachError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

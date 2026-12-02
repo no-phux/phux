@@ -7,8 +7,6 @@
 //! with the named golden under `tests/it/snapshots/`. Fixture names are
 //! load-bearing: renaming one or changing its bytes must surface in review.
 
-#![allow(clippy::unwrap_used)]
-
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::FrameKind;
 mod input_metadata;

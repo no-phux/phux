@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
-
 use super::*;
 
 fn area(x: u16, y: u16, w: u16, h: u16) -> crate::layout::Rect {

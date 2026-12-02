@@ -264,7 +264,6 @@ fn pending_notice(path: &Path, suppress: bool) -> Option<UpdateNotice> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

@@ -147,7 +147,6 @@ pub(in crate::attach) fn paint_floating_frame<W: Write>(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

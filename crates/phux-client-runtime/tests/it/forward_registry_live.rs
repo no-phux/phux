@@ -3,10 +3,6 @@
 //! target here, another client lists and stops it, its owner hears, and
 //! after the server comes back the owner listens on the same port again.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use std::sync::Arc;
 use std::time::Duration;
 

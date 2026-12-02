@@ -17,10 +17,6 @@
 //! ([`dense_as_screen_state`] bridges them), and only the server carries
 //! OSC-133 semantics.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use libghostty_vt::Terminal as GhosttyTerminal;
 use phux_core::screen::{
     CellInfo, CellStyle, RenderedFrame, SCHEMA_VERSION, ScreenState, SemanticContent,

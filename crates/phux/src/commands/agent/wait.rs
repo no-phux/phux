@@ -380,7 +380,6 @@ async fn provenance(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, reason = "tests")]
 
     use super::*;
 

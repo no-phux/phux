@@ -187,7 +187,6 @@ pub fn explain(kind: &str, capture: &Capture) -> Option<Explanation> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::{Capture, explain, kinds, resolve_kind};
 

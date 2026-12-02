@@ -1,8 +1,5 @@
 //! `phux forward -L ... -L ...` against a real server.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::process::Stdio;

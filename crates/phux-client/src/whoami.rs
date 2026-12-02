@@ -105,8 +105,6 @@ fn parse(bytes: &[u8]) -> Result<Fetched, WhoamiError> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, reason = "tests")]
-    #![allow(clippy::unwrap_used, reason = "tests")]
 
     use phux_protocol::caps::{ServerFeature, ServerFeatureSet};
     use phux_protocol::wire::frame::{Scope, ServingUser, WHOAMI_KEY, WhoamiRecord};

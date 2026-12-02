@@ -6,12 +6,6 @@
 //! catalog cannot miss one or invent one. Which row each message lands on is
 //! pinned per variant by the unit tests in `src/kinds/samples.rs`.
 
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test assertions fail loudly with the remedy in the message"
-)]
-
 use std::collections::BTreeSet;
 
 use bytes::BytesMut;

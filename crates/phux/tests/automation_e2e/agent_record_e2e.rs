@@ -5,10 +5,6 @@
 //! its `--phux-hook` entry, against a pane painting a real Claude permission
 //! dialog: the record must carry a state only `rules/claude.toml` produces.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::PathBuf;

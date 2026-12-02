@@ -3,8 +3,6 @@
 //! must still accept connections afterwards. `HOME`/`XDG_CONFIG_HOME` point
 //! into the tempdir and `PHUX_PROFILE` is pinned, so no real unit is touched.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::{Path, PathBuf};

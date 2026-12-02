@@ -4,8 +4,6 @@
 //! events, in the `xxd` style of `file_transfer_snapshots.rs`, checked by
 //! `wire_snapshots.rs`.
 
-#![allow(clippy::unwrap_used)]
-
 use phux_protocol::forward::{
     ForwardChunk, ForwardDirection, ForwardListener, ForwardOp, ForwardSpec, ForwardTraffic,
 };

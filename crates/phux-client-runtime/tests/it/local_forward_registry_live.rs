@@ -3,10 +3,6 @@
 //! client closes it here; a local close withdraws it; a reconnect announces
 //! the rest again.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use std::sync::Arc;
 use std::time::Duration;
 

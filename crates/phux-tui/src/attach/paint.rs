@@ -848,11 +848,9 @@ pub(super) fn bar_inset(outer: (u16, u16), sidebar: Option<SidebarReservation>) 
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod kitty_tests;
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::attach::pane_state::published_test_state;

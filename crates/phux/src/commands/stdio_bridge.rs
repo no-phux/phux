@@ -256,8 +256,6 @@ mod flush_tests;
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, reason = "tests")]
-    #![allow(clippy::panic, reason = "tests")]
 
     use bytes::BytesMut;
     use phux_protocol::caps::ClientCapabilities;

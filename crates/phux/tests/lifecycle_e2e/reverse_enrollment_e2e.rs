@@ -9,9 +9,6 @@
 //! Two hermetic machines in two temp dirs, each with its own config, state,
 //! and socket.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use crate::{common, listeners};
 
 use std::path::{Path, PathBuf};

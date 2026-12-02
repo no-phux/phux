@@ -1,7 +1,5 @@
 //! `--distro` spec resolution, with injected search directories.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::fs;
 use std::path::{Path, PathBuf};
 

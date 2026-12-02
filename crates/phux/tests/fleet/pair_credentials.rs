@@ -1,8 +1,6 @@
 //! Real-CLI credential lifecycle and custom-store integrity coverage, plus
 //! the live-listener gate every mint passes first (ADR-0141).
 
-#![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Output, Stdio};

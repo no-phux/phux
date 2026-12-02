@@ -169,7 +169,6 @@ impl RenderOverlay for SidebarCursor {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use std::collections::BTreeMap;
 

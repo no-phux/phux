@@ -9,7 +9,7 @@
 //! allocator (`crate::alloc_probe`), pins both, so the figures are exact on
 //! any machine regardless of load.
 
-#![allow(clippy::unwrap_used, clippy::print_stderr, reason = "measurement test")]
+#![allow(clippy::print_stderr, reason = "measurement test")]
 
 use std::cell::Cell;
 

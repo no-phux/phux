@@ -268,7 +268,6 @@ pub(super) const fn declared_attention_word(attention: PluginAgentAttention) -> 
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

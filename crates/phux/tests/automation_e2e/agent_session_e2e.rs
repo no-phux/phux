@@ -8,10 +8,6 @@
 //! State ordering is asserted on `watch` (the event stream); the final level
 //! is read back from `agent show` and must agree.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::{Path, PathBuf};

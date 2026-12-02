@@ -14,8 +14,6 @@
 //! assertion is deterministic across platforms (it does not depend on whether
 //! the OS overcommits).
 
-#![allow(clippy::unwrap_used)]
-
 use std::cell::Cell;
 
 use phux_protocol::caps::BootstrapLimits;

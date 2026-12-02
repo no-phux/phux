@@ -1,7 +1,5 @@
 //! `CLIPBOARD_REPLY`: a client's answer to a pane's OSC 52 clipboard read.
 
-#![allow(clippy::unwrap_used)]
-
 use bytes::BytesMut;
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::ids::ResourceId;

@@ -1,9 +1,6 @@
 //! Layered config resolution (ADR-0039): merge order, `-append`, layer
 //! errors, and manifest rewriting.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use std::path::Path;
 
 use phux_config::{ConfigError, MAX_EXTENDS_DEPTH, parse_with_defaults};

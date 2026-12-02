@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::time::Duration;
 
 use phux_plugin::{

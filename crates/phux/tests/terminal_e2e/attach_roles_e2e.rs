@@ -7,10 +7,6 @@
 //!
 //! `#[ignore]`: it spawns a real server and PTY clients. Run via `just e2e`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::Path;

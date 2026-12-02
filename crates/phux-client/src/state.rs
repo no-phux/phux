@@ -514,10 +514,4 @@ pub async fn resolve_targets_on(
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
 mod tests;

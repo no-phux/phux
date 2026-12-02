@@ -2,9 +2,6 @@
 //! fetches time out, symlinks are refused, and recorded commits are pinned.
 //! No test contacts the network.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use std::path::Path;
 use std::process::Command;
 

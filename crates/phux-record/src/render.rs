@@ -447,7 +447,6 @@ fn normalize_period_ms(fps: u8) -> u32 {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use phux_core::screen::RenderedFrame;
 

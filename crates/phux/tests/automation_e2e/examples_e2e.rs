@@ -1,7 +1,5 @@
 //! The published introductions must work against the same CLI CI built.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use crate::common;
 
 #[test]

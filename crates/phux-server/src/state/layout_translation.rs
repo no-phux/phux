@@ -219,7 +219,6 @@ fn present_leaves<L: Clone>(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use phux_client_core::layout::{ArrangementDoc, Group, LayoutState, SplitDir};

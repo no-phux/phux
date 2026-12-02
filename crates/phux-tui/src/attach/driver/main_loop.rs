@@ -135,7 +135,6 @@ pub(super) async fn main_loop<W: crate::attach::RenderSink>(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

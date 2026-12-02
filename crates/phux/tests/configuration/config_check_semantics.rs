@@ -3,8 +3,6 @@
 //! suggestion on the human surface, and `--json` must carry the new
 //! fault labels (`unknown name`, `bad chord`) for scripts and CI.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use tempfile::TempDir;
 
 /// Write `config` into a tempdir and run `phux config check` against its

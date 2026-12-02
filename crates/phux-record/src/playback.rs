@@ -84,7 +84,6 @@ pub fn pass_duration(events: &[CastEvent], speed: Speed) -> Duration {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::cast::EventCode;

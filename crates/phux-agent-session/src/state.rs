@@ -318,5 +318,4 @@ pub fn withdraw_state(existing: Option<&[u8]>) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

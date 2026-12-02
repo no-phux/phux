@@ -220,5 +220,5 @@ use ops::{repair_focus, shifted_index};
 pub use slots::Slot;
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, clippy::float_cmp)]
+#[allow(clippy::float_cmp)]
 mod tests;

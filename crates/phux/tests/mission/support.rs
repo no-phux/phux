@@ -1,7 +1,5 @@
 //! Repository, plugin, and invocation fixtures shared by the mission suites.
 
-#![allow(unreachable_pub, reason = "shared by sibling suite modules")]
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

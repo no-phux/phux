@@ -4,13 +4,6 @@
 //! Each case drives one tool against the shared scripted server and
 //! byte-compares its pretty-printed result with `tests/golden/<name>.json`.
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use std::path::PathBuf;
 
 use phux_client::agent_meta::{AgentMetaState, AgentRecord};

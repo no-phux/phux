@@ -5,9 +5,6 @@
 //! `XDG_DATA_HOME` roots, so installs land in a per-test managed plugins
 //! dir and link into a per-test `config.toml`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use std::process::Command;
 
 use crate::support::{TestHome, write_fixture_plugin};

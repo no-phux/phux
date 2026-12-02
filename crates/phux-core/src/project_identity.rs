@@ -209,7 +209,6 @@ pub fn repo_name(path_like: &str) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

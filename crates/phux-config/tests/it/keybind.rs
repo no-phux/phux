@@ -1,7 +1,5 @@
 //! Integration tests for `phux_config::keybind`.
 
-#![allow(clippy::panic, reason = "test helpers panic on bad fixtures")]
-
 use std::collections::BTreeMap;
 
 use phux_config::keybind::{

@@ -1,6 +1,5 @@
 //! Action-dispatch tests: registry handlers, pickers, attention
 //! navigation, and session flows.
-#![allow(clippy::expect_used, reason = "tests")]
 
 use std::collections::HashMap;
 

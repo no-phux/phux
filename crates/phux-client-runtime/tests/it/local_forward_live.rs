@@ -4,10 +4,6 @@
 //! `close` and on drop, and served again after a reconnect. A refusal is
 //! reported from the first connection it stops, once.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

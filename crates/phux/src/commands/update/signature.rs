@@ -55,7 +55,6 @@ pub(crate) fn trust_manifest(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 pub(crate) mod tests {
     use blake2::{Blake2b512, Digest};
     use ring::signature::{Ed25519KeyPair, KeyPair};

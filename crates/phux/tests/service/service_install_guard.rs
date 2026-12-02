@@ -8,8 +8,6 @@
 //! into the tempdir and each refusal test asserts no unit file was written.
 //! Never let these tests proceed past the guard and clean up afterwards.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::Path;

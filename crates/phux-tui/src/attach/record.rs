@@ -460,12 +460,6 @@ impl<W: Write, R: Write + Seek> Write for TeeSink<'_, W, R> {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
 mod tests {
     use super::*;
     use phux_record::cast::{EventCode, read_cast};

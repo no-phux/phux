@@ -2,8 +2,6 @@
 //! the provenance view over a real on-disk `extends` stack, in its
 //! `--json` form.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use tempfile::TempDir;
 
 use crate::common::run_with_xdg;

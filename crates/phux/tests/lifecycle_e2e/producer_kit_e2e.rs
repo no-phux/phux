@@ -3,10 +3,6 @@
 //! and re-adopts its document across a graceful upgrade; `phux agent doc
 //! folder` lists a directory and opens a subdirectory on `navigate`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::io::{BufReader, Write as _};

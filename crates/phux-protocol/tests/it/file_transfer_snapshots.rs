@@ -4,8 +4,6 @@
 //! `xxd` style so the two golden sets read alike. `wire_snapshots.rs` checks
 //! the goldens.
 
-#![allow(clippy::unwrap_used)]
-
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FileChunk, FrameKind};
 
 pub(crate) fn fixtures() -> Vec<(&'static str, FrameKind)> {

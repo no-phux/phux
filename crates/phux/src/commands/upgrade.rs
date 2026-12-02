@@ -431,7 +431,6 @@ pub(crate) fn run_upgrade(socket: Option<PathBuf>, close_agent_sessions: bool) -
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use std::collections::VecDeque;
 

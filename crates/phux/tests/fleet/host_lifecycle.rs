@@ -1,9 +1,6 @@
 //! Satellite-registry lifecycle through the visible `phux host` verbs
 //! (ADR-0066).
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use tempfile::TempDir;
 
 use crate::common::run_with_xdg;

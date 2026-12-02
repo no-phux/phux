@@ -10,9 +10,6 @@
 //! Hermetic, like `remote_session_verbs_e2e`: private config, state, and
 //! runtime dirs; no ssh and no overlay detection.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use crate::{common, listeners, paired};
 
 use std::path::Path;

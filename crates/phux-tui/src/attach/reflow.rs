@@ -48,7 +48,6 @@ pub fn compute_reflow<S: BuildHasher>(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use proptest::prelude::*;
 

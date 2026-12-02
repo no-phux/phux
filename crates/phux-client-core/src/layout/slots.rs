@@ -188,7 +188,6 @@ fn wrap(at: usize, delta: isize, len: usize) -> usize {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use phux_protocol::ResourceId;
     use phux_protocol::ids::ResourceKey;

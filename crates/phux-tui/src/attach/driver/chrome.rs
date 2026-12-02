@@ -471,5 +471,4 @@ pub(super) fn mark_focused_seen(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

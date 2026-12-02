@@ -374,7 +374,6 @@ fn canonical_number(field: &str) -> Option<u64> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::{
         API_RELEASES, Build, Channel, Product, Version, api_asset_url, api_release_lookup, asset,

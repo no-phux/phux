@@ -3,10 +3,6 @@
 //! (`GET_SCREEN`), not the registry. The same read-back proves a real
 //! `phux attach` leaves the grid one row short of the PTY for the status bar.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::time::{Duration, Instant};

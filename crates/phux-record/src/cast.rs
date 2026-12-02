@@ -634,12 +634,6 @@ pub(crate) fn secs_to_ms(secs: f64) -> u64 {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
 mod tests {
     use super::*;
 

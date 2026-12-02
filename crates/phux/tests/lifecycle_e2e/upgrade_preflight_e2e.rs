@@ -3,8 +3,6 @@
 //! irreversible. A stale durable store must also leave a real server serving.
 //! The server's side is in `runtime/upgrade/`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::process::{Command, Output, Stdio};
 
 use crate::common::ServerGuard;

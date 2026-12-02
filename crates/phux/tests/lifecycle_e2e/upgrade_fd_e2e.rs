@@ -2,10 +2,6 @@
 //! long-lived server filled its descriptor table. Repeated upgrades with
 //! several panes must leave the count where the first upgrade left it.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::process::Command;

@@ -80,7 +80,6 @@ pub async fn read_ports(socket: &Path, terminal: &ResourceId) -> Result<PortsRea
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::testkit::{ScriptSpec, serve_one};

@@ -2,13 +2,6 @@
 //! real QUIC listener (`docs/remote.md#who-can-connect`, ADR-0154).
 //! Every refusal has a positive control on the same listener.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;

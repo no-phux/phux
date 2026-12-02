@@ -168,7 +168,6 @@ async fn handle(argv: &[OsString], mut line: String, timeout: Duration) -> Resul
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test setup")]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 

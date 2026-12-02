@@ -1,13 +1,5 @@
 //! A real `ServerRuntime` listening on QUIC, for the production-path tests.
 
-#![allow(unreachable_pub, reason = "items shared by several test modules")]
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "shared test support"
-)]
-
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;

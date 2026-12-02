@@ -301,7 +301,6 @@ fn rule_fenced_body(lines: &[String], end: usize) -> Option<&[String]> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::{Region, Screen, extract, is_rule};
 

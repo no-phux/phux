@@ -339,7 +339,6 @@ impl RenderOverlay for Review {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::panic, reason = "tests")]
 mod tests {
     use super::*;
     use phux_protocol::input::key::ModSet;

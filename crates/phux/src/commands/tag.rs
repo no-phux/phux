@@ -117,7 +117,6 @@ pub(crate) fn run(args: crate::commands::TagArgs, socket: Option<std::path::Path
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests")]
 
     use super::*;
 

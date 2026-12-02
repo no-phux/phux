@@ -1,12 +1,6 @@
 //! Fixtures shared by the plugin suites: a private config/data home, a
 //! deterministic `git`, the checked-in demo plugin, and a fixture manifest.
 
-#![allow(
-    unreachable_pub,
-    reason = "shared by sibling suites in this test binary"
-)]
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::path::{Path, PathBuf};
 use std::process::Command;
 

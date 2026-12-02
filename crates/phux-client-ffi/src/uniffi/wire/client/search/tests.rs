@@ -1,6 +1,3 @@
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use phux_protocol::wire::frame::FrameKind;
 
 use super::*;

@@ -497,5 +497,4 @@ pub(crate) fn client_config(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

@@ -1,10 +1,4 @@
 //! Native windows share server terminals, never client layout or focused input.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "PTY acceptance tests"
-)]
 use crate::common;
 use common::{PtyAttach, ServerGuard};
 use phux_client::{attach::connection::Connection, org};

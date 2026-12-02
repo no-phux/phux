@@ -224,7 +224,6 @@ pub(crate) fn run() -> ExitCode {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test fixture assertions")]
 mod tests {
     use super::*;
 

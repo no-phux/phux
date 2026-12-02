@@ -3,10 +3,6 @@
 //! `wait --until` exits 0 on the marker and 124 on timeout. The nonzero case
 //! uses a `(exit 7)` subshell so the pane's shell survives.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::io::{BufRead, BufReader};

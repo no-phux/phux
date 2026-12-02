@@ -4,9 +4,6 @@
 //! state. Hermetic dirs, no overlay detection; `PHUX_WS_SECURE=1` makes the
 //! loopback listener take the routable (pinned + token) path.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 // Every process here starts from a scrubbed `PHUX_*` environment: run from
 // a phux pane, an inherited `PHUX_WS_TOKENS` / `PHUX_WS_TLS_CERT` would
 // point the far host's server and its `phux pair` at the operator's real

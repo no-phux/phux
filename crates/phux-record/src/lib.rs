@@ -88,7 +88,6 @@ pub use render::{OutputFormat, RenderOptions, RenderStats, render_cast};
 pub use replay::{Replayer, Sampled};
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod pixel_tests {
     use super::{cells_for_pixels, parse_pixel_size};
 

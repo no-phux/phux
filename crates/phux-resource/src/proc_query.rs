@@ -344,7 +344,6 @@ mod platform {
     }
 
     #[cfg(test)]
-    #[allow(clippy::expect_used, reason = "tests")]
     mod tests {
         use super::parse_procargs2;
 
@@ -389,7 +388,6 @@ mod platform {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod start_tests {
     use super::start::{parse_btime, parse_stat_starttime, ticks_since_boot_to_unix_ms};
     use super::{process_parent, process_start_ms, process_start_time};
@@ -494,7 +492,6 @@ mod start_tests {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::{argv0_name, foreground_pgid, process_argv};
 

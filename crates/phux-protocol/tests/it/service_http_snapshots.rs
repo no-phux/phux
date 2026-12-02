@@ -3,8 +3,6 @@
 //! replies, in the `xxd` style of `file_transfer_snapshots.rs`, checked by
 //! `wire_snapshots.rs`.
 
-#![allow(clippy::unwrap_used)]
-
 use phux_protocol::service_http::{ServiceHttpChunk, ServiceHttpHead, ServiceHttpRequest};
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FrameKind};
 

@@ -2,8 +2,6 @@
 //! replica generation and builds the inputs addressed to it; a [`Rig`] owns a
 //! kernel and the effect buffer each update writes into.
 
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use phux_protocol::wire::frame::{CloseReason, TombstoneReason};
 use phux_protocol::{BootstrapId, BootstrapStreamProfile, ResourceId, StreamId};
 

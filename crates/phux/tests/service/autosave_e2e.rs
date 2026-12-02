@@ -4,8 +4,6 @@
 //! `phux archive import` recreates its sessions without starting anything,
 //! and a fresh autosaving server comes back with them.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::Path;

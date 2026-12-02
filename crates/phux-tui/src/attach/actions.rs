@@ -391,7 +391,7 @@ pub(super) fn apply_terminal_closed(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, clippy::float_cmp)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
     use crate::layout::split_at;

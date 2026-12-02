@@ -256,5 +256,4 @@ pub struct SidebarCounts {
 pub const DEFAULT_AGENTS_SHARE: u8 = 50;
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

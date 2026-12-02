@@ -1,12 +1,5 @@
 //! Upload helper acceptance over disposable UDS sockets and upload roots.
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "test assertions"
-)]
-
 use std::path::Path;
 use std::time::Duration;
 

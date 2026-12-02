@@ -2,9 +2,6 @@
 //! finished task and working time into `phux.agent-stats/v1`, and forget
 //! the pane when it exits.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::Path;

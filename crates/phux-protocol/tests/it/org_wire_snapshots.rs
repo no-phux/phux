@@ -4,7 +4,6 @@
 //! frames outside organization keep their goldens in `frame_wire_snapshots.rs`.
 
 #![allow(
-    clippy::unwrap_used,
     clippy::missing_const_for_fn,
     reason = "fixtures: unwrap a known-good key; helpers stay plain fns"
 )]

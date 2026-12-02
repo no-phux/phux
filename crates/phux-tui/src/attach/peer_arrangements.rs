@@ -281,7 +281,6 @@ pub(in crate::attach) async fn read_peers(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 
     use super::*;
 

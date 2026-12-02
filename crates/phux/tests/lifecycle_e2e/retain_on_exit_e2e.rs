@@ -8,10 +8,6 @@
 //! `#[ignore]`: it spawns a real server. Run via `just e2e` (or
 //! `cargo test -p phux --test lifecycle_e2e retain_on_exit_e2e:: -- --ignored`).
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::Path;

@@ -1,8 +1,6 @@
 //! Auto-spawn on a cold socket and graceful socket cleanup. Real binary,
 //! real socket directory.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::time::{Duration, Instant};

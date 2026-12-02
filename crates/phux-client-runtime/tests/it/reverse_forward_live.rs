@@ -4,10 +4,6 @@
 //! another client's listeners, holding the very ids this one used to, are
 //! left alone.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use std::time::Duration;
 
 use phux_client_runtime::control::forward;

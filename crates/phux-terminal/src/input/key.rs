@@ -128,7 +128,6 @@ pub fn legacy_printable(event: &KeyEvent, options: EncoderOptions) -> Option<&st
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use libghostty_vt::key::{Action, Key, Mods};

@@ -89,7 +89,6 @@ impl InputEncoderSnapshot {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod snapshot_tests {
     use super::*;
     use phux_protocol::input::{

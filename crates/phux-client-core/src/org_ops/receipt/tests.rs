@@ -1,9 +1,3 @@
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test assertions"
-)]
 use super::*;
 use crate::org_ops::{OrgJournal, OrgReport};
 use phux_protocol::ids::{ResourceKey, ResourceKind, Revision, SessionKey};

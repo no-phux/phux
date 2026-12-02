@@ -247,7 +247,6 @@ pub(crate) fn peer_leaf(connection: &quinn::Connection) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod tests {
     use super::{Adopted, SatelliteAdopter};
     use phux_protocol::ids::SatelliteHost;

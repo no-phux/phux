@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::PathBuf;

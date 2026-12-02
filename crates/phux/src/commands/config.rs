@@ -496,7 +496,6 @@ fn provenance_word(row: &AgentProjection) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     /// `config reload` judges the file the way the attached clients will: a
     /// binding to a misspelled action parses fine but is refused on reload,

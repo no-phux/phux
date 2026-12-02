@@ -5,10 +5,6 @@
 //!
 //! `#[ignore]`: they spawn a real server. Run via `just e2e`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::Path;

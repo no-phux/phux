@@ -133,7 +133,6 @@ impl<'alloc> RenderPool<'alloc> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use libghostty_vt::{Terminal, render::Dirty};
 

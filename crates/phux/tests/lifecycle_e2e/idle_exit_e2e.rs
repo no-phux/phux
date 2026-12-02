@@ -4,10 +4,6 @@
 //! server exits the counter is read twice to prove the child stopped (and that
 //! it was alive at exit time). Every deadline is a hang detector.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::os::unix::net::UnixStream;

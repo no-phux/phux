@@ -103,7 +103,6 @@ fn write_json(path: &Path, state: &impl Serialize) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

@@ -1,10 +1,4 @@
 //! Two independent CLI environments, a real paired hub, and no production state.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test fixture assertions"
-)]
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

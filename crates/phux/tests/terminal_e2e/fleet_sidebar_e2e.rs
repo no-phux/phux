@@ -4,8 +4,6 @@
 //! sweep directly, so this is the test that fails if it is never sent. The
 //! histogram (not the row, which exists without any sweep) is the assertion.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::time::{Duration, Instant};

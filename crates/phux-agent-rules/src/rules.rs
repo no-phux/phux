@@ -520,7 +520,6 @@ pub fn global() -> Rc<RuleSet> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::panic, reason = "tests")]
 mod tests {
     include!("rules/tests.rs");
 }

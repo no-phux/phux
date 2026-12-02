@@ -18,10 +18,6 @@
 //! found a real bug: `serde_json`'s recursion limit made a 63-pane window's
 //! upgrade blob writable but unreadable.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use phux_client::layout::{ArrangementDoc, LayoutDecodeError, LayoutNode as L3Node, leaves};
 use phux_core::arrangement::SplitDir as CoreDir;
 use phux_server::upgrade::blob::{LayoutBlob, StateBlob};

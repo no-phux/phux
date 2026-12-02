@@ -236,7 +236,6 @@ const fn classify_cursor_right(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::predict::state::{PredictionState, PredictiveConfig};

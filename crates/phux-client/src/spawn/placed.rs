@@ -478,7 +478,6 @@ impl PlacedSpawnError {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test fixture construction")]
 mod tests {
     use super::*;
 

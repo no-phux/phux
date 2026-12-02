@@ -1,5 +1,4 @@
 //! Public MCP calls exercise the production server connection loop and real PTYs.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use phux_protocol::{
     ids::{OperationId, ResourceId},
     wire::frame::{Command, CommandResult, CommandValue, OrgFilter, SessionLifetime},

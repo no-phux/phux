@@ -153,7 +153,6 @@ impl UdpPoller for Writable {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

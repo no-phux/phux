@@ -2,8 +2,6 @@
 //! test that notices changes individually correct and collectively
 //! unreadable.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 

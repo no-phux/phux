@@ -534,7 +534,6 @@ impl Outcome {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::testkit::{OrgFixture, ScriptSpec};

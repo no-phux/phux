@@ -3,8 +3,6 @@
 //! `KeepAlive{SuccessfulExit: false}`, and a deliberate stop must stick
 //! (ADR-0080).
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::support::{LiveServer, phux_on};
 
 /// The server stops and the socket is gone when the command returns, so a

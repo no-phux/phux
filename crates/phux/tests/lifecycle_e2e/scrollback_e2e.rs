@@ -1,8 +1,6 @@
 //! `[restore] scrollback` against a real server: `kill -9`, a restart, and
 //! the old lines above a divider, never on the new screen.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;

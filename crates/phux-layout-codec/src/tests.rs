@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::panic, reason = "test assertions")]
-
 use super::*;
 
 fn group(n: u8) -> Group {

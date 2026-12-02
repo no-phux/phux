@@ -6,10 +6,6 @@
 //! empty answer, and a run with no terminal leave the config alone and
 //! refuse in one line. `--enable` is that yes without a question.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::{common, listeners};
 
 use std::path::{Path, PathBuf};

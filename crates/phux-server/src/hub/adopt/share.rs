@@ -392,6 +392,5 @@ async fn call(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 #[path = "share_tests.rs"]
 mod tests;

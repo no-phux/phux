@@ -2,8 +2,6 @@
 //! browser, the attached TUI asks, and only a deliberate answer opens the
 //! link there.
 
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use std::path::Path;
 use std::time::{Duration, Instant};
 

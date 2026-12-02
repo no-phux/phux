@@ -3,8 +3,6 @@
 //! live frame is a newer whole document. Each reaches the consumer as one
 //! [`KernelEffect::Document`].
 
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use phux_protocol::wire::frame::TombstoneReason;
 use phux_protocol::{
     BootstrapId, BootstrapProfile, BootstrapStreamProfile, ResourceId, ResourceKind, StreamId,

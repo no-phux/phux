@@ -4,9 +4,6 @@
 //! Hermetic: a private home with no vendor credentials, so the collector
 //! finds no plans and makes no request.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::Path;

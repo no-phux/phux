@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, reason = "tests")]
-
 use tempfile::TempDir;
 
 use crate::common::run_with_xdg;

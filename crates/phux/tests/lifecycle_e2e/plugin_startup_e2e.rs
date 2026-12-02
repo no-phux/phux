@@ -2,13 +2,6 @@
 //! server killed with SIGKILL is reaped by the next start. A leader that
 //! honors `SIGTERM` dies with the server and must not leave a grandchild.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(
-    clippy::panic,
-    reason = "the shared server harness panics on a failed wait"
-)]
-
 use crate::common;
 
 use std::path::Path;

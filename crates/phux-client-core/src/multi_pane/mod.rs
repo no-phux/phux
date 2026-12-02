@@ -19,12 +19,7 @@ pub use mouse::{RouteDecision, route_mouse_event};
 pub use rasterize::{DividerCell, DividerHit};
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::unnested_or_patterns,
-    reason = "tests"
-)]
+#[allow(clippy::unnested_or_patterns, reason = "tests")]
 mod tests {
     use super::*;
     use crate::layout::{LayoutNode, LayoutState, Rect, SplitDir, split_at};

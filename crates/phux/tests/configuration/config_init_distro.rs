@@ -6,8 +6,6 @@
 //! carries distro values. Also pins the failure modes: unknown bundled
 //! name, broken distro layer, and the refuse-to-overwrite contract.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;

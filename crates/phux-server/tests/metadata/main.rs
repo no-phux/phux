@@ -4,7 +4,7 @@
     clippy::expect_used,
     clippy::unwrap_used,
     clippy::panic,
-    reason = "tests"
+    reason = "integration tests"
 )]
 #![allow(
     clippy::similar_names,

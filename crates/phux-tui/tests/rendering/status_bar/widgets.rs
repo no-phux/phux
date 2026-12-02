@@ -1,7 +1,5 @@
 //! Integration tests for the status-bar widget runtime.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 

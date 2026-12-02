@@ -1,7 +1,5 @@
 //! WebSocket transport, address parsing and liveness regressions.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use super::*;
 
 mod phases;

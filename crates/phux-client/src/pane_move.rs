@@ -589,7 +589,6 @@ fn tree_has_placement(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     mod slot_tests;
 

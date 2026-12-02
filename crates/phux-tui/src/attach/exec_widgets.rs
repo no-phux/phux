@@ -92,7 +92,6 @@ pub(super) async fn run_once(feed: &ExecFeed) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
     use super::*;
     use crate::render::chrome::status_bar::widgets::{StatusWidget, WidgetContext, WidgetRegistry};

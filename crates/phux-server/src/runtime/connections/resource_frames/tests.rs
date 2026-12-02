@@ -1,12 +1,5 @@
 //! The production client loop must guard and route before selecting an app.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use std::sync::Arc;
 use std::time::Duration;
 

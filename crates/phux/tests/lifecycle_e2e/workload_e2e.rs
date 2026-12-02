@@ -3,9 +3,6 @@
 //! stderr; a revoked credential's next connection is refused with no restart;
 //! and the startup refusals (ADR-0179).
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use crate::{common, listeners};
 
 use std::io::Write;

@@ -2,10 +2,6 @@
 //! revokes at the next handshake, a lost tunnel ends its bridges boundedly, concurrent consumers share a route,
 //! and the `--max-conns` cap refuses with `OVER_CAP`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use phux_dial::relay::{

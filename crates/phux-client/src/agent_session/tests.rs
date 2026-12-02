@@ -1,10 +1,3 @@
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use super::*;
 use crate::testkit::{ScriptSpec, connect_one};
 use phux_protocol::ids::ResourceKind;

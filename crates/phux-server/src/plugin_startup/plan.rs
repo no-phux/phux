@@ -148,7 +148,6 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 
