@@ -556,5 +556,9 @@ mod rail_gate_tests;
 mod exclude_fault_tests;
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod slash_ops_tests;
+
+#[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests;

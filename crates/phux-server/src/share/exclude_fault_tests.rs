@@ -226,6 +226,30 @@ fn open_and_read_names_the_bad_exclude() {
 }
 
 #[test]
+fn parsed_slash_empty_and_whitespace_still_fault_and_keep_defaults() {
+    for raw in ["/", "", "   ", "\t"] {
+        let text = format!("[share]\nexcludes = [{raw:?}]\n");
+        let excludes = phux_config::parse_str(&text, std::path::Path::new("config.toml"))
+            .expect("config still parses")
+            .share
+            .excludes;
+        assert_eq!(excludes.len(), 1, "{raw:?} was dropped: {excludes:?}");
+        assert!(excludes[0].trim().is_empty(), "{raw:?} -> {excludes:?}");
+        let fix = Fix::new(excludes);
+        match fix.read(".env") {
+            CommandResult::Error { code, message } => {
+                assert_eq!(code, ErrorCode::Unavailable, "{message}");
+                assert!(
+                    message.contains("empty") || message.contains("leading slash"),
+                    "{raw:?} missing from {message}"
+                );
+            }
+            other => panic!("defaults dropped for {raw:?}: {other:?}"),
+        }
+    }
+}
+
+#[test]
 fn a_slash_or_empty_entry_still_faults_after_the_parse_trim() {
     for raw in ["/", ""] {
         let kept = vec![raw.trim_end_matches('/').to_owned()];
