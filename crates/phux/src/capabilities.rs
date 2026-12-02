@@ -12,7 +12,7 @@ mod error_codes;
 
 const CAPABILITIES_SCHEMA_VERSION: u8 = 1;
 
-/// The build-time kind catalog (ADR-0125): the server-level and substrate
+/// The build-time kind catalog: the server-level and substrate
 /// methods, then one entry per resource kind. The verbs come from the same
 /// rows the workload-auth classifier reads.
 fn kinds_catalog() -> Value {
@@ -281,8 +281,6 @@ mod tests {
         assert_eq!(kinds[4]["tag"], 4);
     }
 
-    /// `kinds` is the compiled catalog: every kind with its facet, and every
-    /// method with the verbs the workload-auth classifier requires.
     #[test]
     fn capabilities_json_lists_kinds_with_verbs() {
         let doc = document(crate::Cli::spec().root, None);

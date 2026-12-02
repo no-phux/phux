@@ -1,4 +1,4 @@
-//! `phux play` — replay a recording *as a pane* (ADR-0064): an ordinary
+//! `phux play` — replay a recording *as a pane*: an ordinary
 //! Terminal whose PTY is fed from the cast, so it can be attached, snapshot,
 //! resized, observed, and killed like any pane.
 //!

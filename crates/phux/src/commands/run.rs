@@ -19,7 +19,7 @@ const RUN_DEFAULT_TIMEOUT_SECS: u64 = 600;
 
 /// Exit code `run` returns when it gives up waiting for the sentinel.
 /// Distinct from a mirrored child code (the wrapper-failure convention).
-/// Canonical value in `crate::exit_codes` (phux-i0e8.11.4).
+/// Canonical value in `crate::exit_codes`.
 const RUN_TIMEOUT_EXIT_CODE: u8 = crate::exit_codes::EXIT_RUN_TIMEOUT;
 
 /// `phux run TARGET CMD...` — run a command in one pane (the selected pane
@@ -357,8 +357,6 @@ mod tests {
         assert_ne!(run_nonce(), run_nonce());
     }
 
-    /// A refusal names what IS in the foreground, says nothing was sent,
-    /// and carries the same stable code `agent start`'s precondition does.
     #[test]
     fn the_refusal_names_the_foreground_process_and_the_escape_hatch() {
         let err = not_available_error(

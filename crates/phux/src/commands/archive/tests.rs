@@ -70,7 +70,7 @@ mod tests {
 
 
     /// Against an `ORGANIZATION` server the archive reads and writes the
-    /// typed arrangement, never the `phux.tui.layout/v1` key (ADR-0161 §9).
+    /// typed arrangement, never the `phux.tui.layout/v1` key.
     mod organization {
         use phux_client::layout::wire::wire_leaves;
         use phux_client::testkit::{OrgFixture, ScriptSpec, serve_one};

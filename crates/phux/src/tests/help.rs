@@ -222,9 +222,6 @@ fn misplaced_flag_hint_follows_the_flag_position() {
     assert!(!relative.contains("`phux ls`"), "{relative}");
 }
 
-/// A required flag reads as it is typed in a usage line, `--route <NAME>`,
-/// not angled like a positional; values, positionals, and the `--`
-/// separator keep their brackets, and prose is untouched.
 #[test]
 fn usage_lines_write_required_flags_bare() {
     let bare = crate::help::bare_required_flags;

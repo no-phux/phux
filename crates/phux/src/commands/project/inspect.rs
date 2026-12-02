@@ -27,17 +27,15 @@ pub(crate) fn run_inspect(path: &Path, json: bool) -> ExitCode {
     match inspect_repo(path) {
         Ok(report) if json => print_json(&report),
         Ok(report) => print_human(&report),
-        // The shared error contract (phux-i0e8.8.3): one JSON document under
+        // The shared error contract: one JSON document under
         // `--json`, the message and its remedy as prose otherwise.
-        Err(err) => crate::commands::json_err::emit(
-            json,
-            &crate::commands::json_err::CliError::new(
-                crate::commands::json_err::codes::WORKSPACE,
-                err,
-                "run this inside a git repository, or pass a path to one",
-            ),
+        Err(err) => crate::commands::json_err::Refusal::new(
+            crate::commands::json_err::codes::WORKSPACE,
+            err,
+            "run this inside a git repository, or pass a path to one",
             1,
-        ),
+        )
+        .emit(json),
     }
 }
 

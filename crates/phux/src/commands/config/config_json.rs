@@ -58,7 +58,7 @@ pub(super) fn print_plugins_json(plugins: &[LoadedPlugin]) -> ExitCode {
     }))
 }
 
-/// The merged agents document (phux-r82.10). `schema_version` bumped
+/// The merged agents document. `schema_version` bumped
 /// 1 -> 2 when the rows grew `source` / `declared` / `runtime` and
 /// `state`/`attention` became the *effective* (runtime-first) values; the
 /// document also gained the top-level `live` flag. See

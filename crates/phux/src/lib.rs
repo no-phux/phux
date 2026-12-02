@@ -85,7 +85,7 @@ struct Cli {
     rec: commands::RecOpts,
 
     /// Server socket to dial (default: `$PHUX_SOCKET`)
-    // Global (ADR-0065): `phux --socket X ls` == `phux ls --socket X`.
+    // Global: `phux --socket X ls` == `phux ls --socket X`.
     // Verbs that never dial refuse it (`commands::socketless_verb`).
     #[usage(long, global, value_name = "PATH")]
     socket: Option<std::path::PathBuf>,

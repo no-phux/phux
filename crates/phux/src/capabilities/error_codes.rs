@@ -64,7 +64,6 @@ fn code_literal(line: &str) -> Option<&str> {
 mod tests {
     use super::*;
 
-    /// Every constant in `codes.rs` is catalogued once, with a meaning.
     #[test]
     fn every_cli_code_is_catalogued_with_a_meaning() {
         let catalogue = catalogue();

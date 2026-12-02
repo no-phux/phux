@@ -1,5 +1,5 @@
 //! `phux pick`: a chooser for scripts. The list is drawn on the calling
-//! terminal, and inside a phux pane the `phux-ask` title sentinel (ADR-0035)
+//! terminal, and inside a phux pane the `phux-ask` title sentinel
 //! offers the same items as an ask, so a client's question card can answer
 //! it. Either way the answer is a line typed into this terminal, so there is
 //! one reader and no new wire message.

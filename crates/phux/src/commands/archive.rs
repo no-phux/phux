@@ -182,7 +182,7 @@ impl Imported {
 /// becomes a persistent session carrying the archived host, project, and
 /// directory, with its local panes as dormant records in its arrangement
 /// ([`import_dormant_panes`]). Each also carries `attrs`, such as a project
-/// identity (ADR-0168). A session that cannot be created is reported in
+/// identity. A session that cannot be created is reported in
 /// [`Imported`] rather than aborting the rest.
 pub(crate) async fn import_archive(
     socket_path: &Path,

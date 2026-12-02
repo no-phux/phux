@@ -172,7 +172,6 @@ mod tests {
 
     use super::*;
 
-    /// Every verb shape maps to the request it promises.
     #[test]
     fn each_verb_maps_to_its_checkout_request() {
         let area = |area| CheckoutRequest::Diff {

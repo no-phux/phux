@@ -389,8 +389,7 @@ pub(crate) fn resolve_socket(socket: Option<PathBuf>) -> (PathBuf, Option<PathBu
     (socket.clone().unwrap_or_else(default_socket_path), socket)
 }
 
-/// `phux upgrade` — ask the running server to graceful-upgrade itself in place
-/// (ADR-0032).
+/// `phux upgrade` — ask the running server to graceful-upgrade itself in place.
 ///
 /// The server snapshots every pane, re-execs the on-disk binary, and re-adopts
 /// the live PTYs, so the shells / editors / agents in every session survive

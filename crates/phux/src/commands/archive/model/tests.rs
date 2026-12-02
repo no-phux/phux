@@ -248,7 +248,6 @@ fn legacy_or_invalid_agent_records_fail_closed() {
     );
 }
 
-/// Read through [`parse_archive`], the reader `workspace restore` uses.
 #[test]
 fn frozen_workspace_archive() {
     phux_frozen::custom_json("workspace-archive", |bytes| {

@@ -143,7 +143,6 @@ mod tests {
         }
     }
 
-    /// The page has one table row per tool.
     #[test]
     fn parity_page_lists_every_tool() {
         let body = page().body;

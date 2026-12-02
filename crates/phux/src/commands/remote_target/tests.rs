@@ -66,8 +66,6 @@ fn quic_candidate_derives_the_route_a_wss_entry_moves_to() {
     assert_eq!(quic_candidate(&routed), None, "a relay has no ws leg");
 }
 
-/// An entry already on QUIC, or with nothing to try, is reported as such
-/// without dialing anything.
 #[test]
 fn upgrade_to_quic_needs_no_dial_to_say_no() {
     use super::{QuicUpgrade, upgrade_to_quic};

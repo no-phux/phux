@@ -58,7 +58,7 @@ const NO_MARKS_NOTE: &str = "wait --output-only: this pane reports no OSC-133 sh
      so no line can be identified as your typed input; matching every line. \
      Enable shell integration, or match on text that appears only in output.";
 
-/// `phux wait [TARGET]` — poll until a pane meets a condition (ADR-0022 §4):
+/// `phux wait [TARGET]` — poll until a pane meets a condition:
 /// `--until TEXT`, `--regex PATTERN`, or `--idle MS` (the default). Exits 0 when
 /// met, 124 on `--timeout`. Reads via side-effect-free `GET_SCREEN`, matching
 /// against soft-wrap-joined lines so a needle across the right edge is found.
@@ -197,16 +197,14 @@ fn report_result(result: &phux_client::wait::WaitResult, json: bool) -> ExitCode
         WaitOutcome::Met => ExitCode::SUCCESS,
         // The screen above is still printed: what the pane shows when the
         // budget ran out is the evidence a caller needs next.
-        WaitOutcome::TimedOut => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::TIMED_OUT,
-                format!("wait timed out after {} polls", result.polls),
-                "raise `--timeout`, or read the pane with `phux snapshot` to see why the \
+        WaitOutcome::TimedOut => json_err::Refusal::new(
+            json_err::codes::TIMED_OUT,
+            format!("wait timed out after {} polls", result.polls),
+            "raise `--timeout`, or read the pane with `phux snapshot` to see why the \
                  condition never held",
-            ),
             crate::exit_codes::EXIT_WAIT_TIMEOUT,
-        ),
+        )
+        .emit(json),
     }
 }
 

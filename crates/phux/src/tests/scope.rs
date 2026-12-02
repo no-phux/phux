@@ -199,8 +199,6 @@ fn socketless_verbs_are_named_and_socket_consumers_are_not() {
     }
 }
 
-/// `project link` and `unlink` take a session, `--json` and the verb's
-/// own `--remote`, and dial a server, so `--socket` is theirs too.
 #[test]
 fn project_link_and_unlink_parse_their_target_and_remote() {
     use crate::commands::ProjectAction;
@@ -238,8 +236,6 @@ fn project_link_and_unlink_parse_their_target_and_remote() {
     crate::parse_cli(["phux", "project", "link", "notes"]).expect_err("link needs a NAME");
 }
 
-/// ADR-0127: `--viewer` and `--take` parse on `attach`, refuse each
-/// other at clap, and map onto the declared role every ATTACH carries.
 #[test]
 fn attach_viewer_and_take_parse_refuse_each_other_and_map_to_roles() {
     use phux_protocol::wire::frame::RolePolicy;

@@ -1,5 +1,5 @@
-//! `phux rec` — capture a pane and export it as a cast, a GIF, or an APNG
-//! (ADR-0060). [`run_rec`] is the headless verb (a pure observer via
+//! `phux rec` — capture a pane and export it as a cast, a GIF, or an APNG.
+//! [`run_rec`] is the headless verb (a pure observer via
 //! `phux_client::record`, or a zero-vote composited attach); [`finalize`] is
 //! the tail of the interactive `--rec` path, whose cast is already on disk.
 //! Both go through [`spec::plan`]. [`mark::run_mark`] posts an asciicast `m` event
@@ -185,15 +185,13 @@ pub(crate) fn run_rec(args: RecArgs<'_>) -> ExitCode {
 
 /// `phux rec` without `--out`. `phux rec mark` never reaches here.
 pub(crate) fn missing_out(json: bool) -> ExitCode {
-    json_err::emit(
-        json,
-        &json_err::CliError::new(
-            json_err::codes::IO,
-            "rec needs --out PATH to capture or re-render",
-            "`phux rec -o demo.cast` records; `phux rec mark LABEL` posts a marker and writes no file",
-        ),
+    json_err::Refusal::new(
+        json_err::codes::IO,
+        "rec needs --out PATH to capture or re-render",
+        "`phux rec -o demo.cast` records; `phux rec mark LABEL` posts a marker and writes no file",
         2,
     )
+    .emit(json)
 }
 
 /// `--speed-marked` must sit in `(1, 100]`. `None` leaves timing alone.
@@ -204,15 +202,13 @@ fn checked_speed(speed: Option<f64>, json: bool) -> Result<Option<f64>, ExitCode
     if speed.is_finite() && speed > 1.0 && speed <= 100.0 {
         return Ok(Some(speed));
     }
-    Err(json_err::emit(
-        json,
-        &json_err::CliError::new(
-            json_err::codes::IO,
-            format!("--speed-marked must be greater than 1 and at most 100 (got {speed})"),
-            "pass a factor such as 2, or omit the flag to keep original timing",
-        ),
+    Err(json_err::Refusal::new(
+        json_err::codes::IO,
+        format!("--speed-marked must be greater than 1 and at most 100 (got {speed})"),
+        "pass a factor such as 2, or omit the flag to keep original timing",
         2,
-    ))
+    )
+    .emit(json))
 }
 
 /// Map the `--cast-version` integer clap already range-checked.

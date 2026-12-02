@@ -1,5 +1,5 @@
 //! Live agent-state feed for `phux config agents`. Manifest `[[agents]]`
-//! entries are declared baselines (ADR-0040); this reads the per-pane
+//! entries are declared baselines; this reads the per-pane
 //! `phux.agent/v1` records and asks from a running server, best-effort, and
 //! overlays them (the record outranks the `phux-ask` title sentinel). One
 //! `GET_STATE`, pipelined `GET_METADATA`, and a `GET_SCREEN` per recorded
@@ -193,7 +193,7 @@ fn best_binding(agent_id: &str, feed: &LiveAgentFeed) -> Option<RuntimeBinding> 
 }
 
 /// The identity slug a record advertises: its `kind`, else the lowercased
-/// name — the same derivation the `phux agent` detector uses (ADR-0040).
+/// name — the same derivation the `phux agent` detector uses.
 fn record_slug(record: &AgentRecord) -> String {
     record
         .kind
@@ -307,8 +307,6 @@ mod tests {
         }
     }
 
-    /// Merge semantics: a matching runtime record overrides the declared
-    /// manifest state, and the declared values remain visible as fallback.
     #[test]
     fn runtime_record_overrides_manifest_state() {
         let rows = vec![manifest_row("codex", PluginAgentState::Idle)];
@@ -333,8 +331,6 @@ mod tests {
         assert!(!binding.asked);
     }
 
-    /// Asked propagation: an active ADR-0035 ask elevates a record that
-    /// declares no state to blocked/high and flags the binding.
     #[test]
     fn asked_pane_elevates_stateless_record_to_blocked() {
         let rows = vec![manifest_row("codex", PluginAgentState::Idle)];
@@ -396,8 +392,6 @@ mod tests {
         }
     }
 
-    /// A record with no kind slug matches via its lowercased name — the
-    /// same identity derivation the `phux agent` detector uses.
     #[test]
     fn kindless_record_matches_by_lowercased_name() {
         let rows = vec![manifest_row("codex", PluginAgentState::Idle)];
@@ -412,8 +406,6 @@ mod tests {
         assert_eq!(merged[0].state, "working");
     }
 
-    /// Several panes declaring the same agent reduce to the most
-    /// attention-worthy binding.
     #[test]
     fn most_attention_worthy_pane_wins() {
         let rows = vec![manifest_row("codex", PluginAgentState::Idle)];

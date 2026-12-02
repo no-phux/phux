@@ -121,7 +121,7 @@ fn a_pinned_routable_entry_carries_its_pin() {
         panic!("expected a QUIC dial, got {:?}", quic.dial);
     };
     // No CA is pinned for this leaf, so the dial pins the leaf and learns
-    // nothing (ADR-0179).
+    // nothing.
     assert_eq!(dial.trust, CertTrust::Pinned("ab".to_owned()));
 
     // A routable wss:// dial also needs a bearer token, as under attach.
@@ -138,7 +138,6 @@ fn a_pinned_routable_entry_carries_its_pin() {
     assert_eq!(dial.trust, CertTrust::Pinned("cd".to_owned()));
 }
 
-/// Credential gaps are refused, as attach refuses them.
 #[test]
 fn unauthenticated_routable_entries_are_refused() {
     let rt = runtime();
@@ -233,7 +232,6 @@ fn only_a_dns_name_earns_the_overlay_hint() {
     );
 }
 
-/// The ssh:// refusal names the command actually being run.
 #[test]
 fn the_ssh_refusal_names_the_verb() {
     let err = ssh_only_refusal("mini", "me@box", "phux", "kill");
@@ -267,9 +265,6 @@ fn a_ladder_refusal_splits_into_message_and_remedy() {
     );
 }
 
-/// A remote failure names the host and endpoint and maps onto the
-/// shared transport vocabulary; the resolved target reports itself as
-/// remote, with no local socket and the planned dial.
 #[test]
 fn a_remote_failure_names_the_host_and_uses_the_transport_codes() {
     let remote = dial_entry(

@@ -37,15 +37,13 @@ pub(crate) fn run(args: &OnArgs, socket: Option<PathBuf>) -> ExitCode {
             .copied()
             .filter(|name| dispatchable(name))
             .collect();
-        return json_err::emit(
-            false,
-            &json_err::CliError::new(
-                json_err::codes::UNKNOWN_EVENT_NAME,
-                format!("'{}' is not a dispatchable event", args.event),
-                format!("use one of: {}", names.join(", ")),
-            ),
+        return json_err::Refusal::new(
+            json_err::codes::UNKNOWN_EVENT_NAME,
+            format!("'{}' is not a dispatchable event", args.event),
+            format!("use one of: {}", names.join(", ")),
             crate::exit_codes::EXIT_USAGE,
-        );
+        )
+        .emit(false);
     }
     let rt = match cli_runtime() {
         Ok(rt) => rt,

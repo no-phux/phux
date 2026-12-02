@@ -26,7 +26,7 @@ pub(crate) fn run_export(
         return ExitCode::SUCCESS;
     };
     // Atomic, so an interrupted save never replaces a good archive with a
-    // torn one (ADR-0150).
+    // torn one.
     match phux_server::autosave::write_atomic(path, rendered.as_bytes()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => fail(&format!("could not write {}: {err}", path.display())),
@@ -62,7 +62,7 @@ async fn capture_archive(
         })?;
     let native_launches = capture_native_launches(socket_path, &snapshot).await?;
     // Agents started inside an existing shell carry a live `AgentSession`
-    // instead of a launch record (ADR-0151).
+    // instead of a launch record.
     let (agent_sessions, bridge_warnings) = bridge::bridge_live_agent_sessions(
         &snapshot,
         recorded,
@@ -151,7 +151,7 @@ async fn capture_native_launches(
     Ok(records)
 }
 
-/// The `phux server --autosave` archiver (ADR-0150), now an export schedule:
+/// The `phux server --autosave` archiver, now an export schedule:
 /// the same capture as `phux archive export`, run on the autosave thread
 /// against the server's own socket. The organization store keeps sessions
 /// across a restart, so a cold start only imports what the store lacks, and

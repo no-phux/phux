@@ -27,7 +27,7 @@ pub(crate) const fn dial_auth_without_transport(
     }
 }
 
-/// The relay hop a one-off `--quic` dial names (ADR-0180): `--tls-server-name`
+/// The relay hop a one-off `--quic` dial names: `--tls-server-name`
 /// is the route and `--ca-fingerprint` the server behind it. `None` for a
 /// direct dial or a WebSocket one, whose server name is only SNI.
 ///
@@ -99,7 +99,7 @@ fn plan_rec(opts: &commands::RecOpts) -> Result<Option<commands::rec::RecordSpec
         .transpose()
 }
 
-/// The attach role `--viewer` / `--take` declare (ADR-0127); the parser
+/// The attach role `--viewer` / `--take` declare; the parser
 /// already refuses both at once.
 pub(crate) const fn declared_attach_role(
     viewer: bool,

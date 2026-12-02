@@ -65,7 +65,7 @@ pub(crate) const WATCH_EVENT_NAMES: &[&str] = &[
     "unknown",
 ];
 
-/// The `--until` gate names frozen at 1.0 (ADR-0071 point 6). `--until
+/// The `--until` gate names frozen at 1.0. `--until
 /// unknown` keeps matching events named later, which printed as `unknown`
 /// before they had names.
 pub(crate) const FROZEN_GATE_NAMES: &[&str] = &[
@@ -124,15 +124,13 @@ pub(crate) fn run_watch(args: WatchArgs<'_>) -> ExitCode {
     // silent wait to the deadline instead of an answer.
     for name in until {
         if !WATCH_EVENT_NAMES.contains(&name.as_str()) {
-            return json_err::emit(
-                json,
-                &json_err::CliError::new(
-                    json_err::codes::UNKNOWN_EVENT_NAME,
-                    format!("'{name}' is not an event this stream emits"),
-                    format!("use one of: {}", WATCH_EVENT_NAMES.join(", ")),
-                ),
+            return json_err::Refusal::new(
+                json_err::codes::UNKNOWN_EVENT_NAME,
+                format!("'{name}' is not an event this stream emits"),
+                format!("use one of: {}", WATCH_EVENT_NAMES.join(", ")),
                 crate::exit_codes::EXIT_USAGE,
-            );
+            )
+            .emit(json);
         }
     }
     let after = match after.map(str::parse::<Cursor>).transpose() {
@@ -203,33 +201,29 @@ fn watch_exit(
 ) -> ExitCode {
     match result {
         Ok(WatchOutcome::Stopped) => ExitCode::SUCCESS,
-        Ok(WatchOutcome::TimedOut) => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::TIMED_OUT,
-                format!(
-                    "watch timed out after {}s{}",
-                    deadline.map_or(0, |d| d.as_secs()),
-                    describe_gate(until),
-                ),
-                "raise `--timeout`, or read the pane with `phux snapshot`",
+        Ok(WatchOutcome::TimedOut) => json_err::Refusal::new(
+            json_err::codes::TIMED_OUT,
+            format!(
+                "watch timed out after {}s{}",
+                deadline.map_or(0, |d| d.as_secs()),
+                describe_gate(until),
             ),
+            "raise `--timeout`, or read the pane with `phux snapshot`",
             crate::exit_codes::EXIT_WAIT_TIMEOUT,
-        ),
+        )
+        .emit(json),
         Ok(WatchOutcome::Ended) if until.is_empty() => ExitCode::SUCCESS,
-        Ok(WatchOutcome::Ended) => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::STREAM_ENDED,
-                format!(
-                    "the server closed the event stream before {} arrived",
-                    gate_alternatives(until),
-                ),
-                "the pane's session ended or the server exited; \
-                 `phux ls` shows what is left",
+        Ok(WatchOutcome::Ended) => json_err::Refusal::new(
+            json_err::codes::STREAM_ENDED,
+            format!(
+                "the server closed the event stream before {} arrived",
+                gate_alternatives(until),
             ),
+            "the pane's session ended or the server exited; \
+                 `phux ls` shows what is left",
             crate::exit_codes::EXIT_FAILURE,
-        ),
+        )
+        .emit(json),
         Err(err @ AttachError::Io(_)) => {
             json_err::report_no_server(json, &err, socket_path, "watch")
         }
@@ -246,7 +240,7 @@ pub(crate) fn cursor_json(cursor: Option<&str>, cursor_void: bool) -> serde_json
     serde_json::json!({ "cursor": cursor, "cursor_void": cursor_void })
 }
 
-/// The last stderr line: where to resume with `--after` (ADR-0123), as JSON
+/// The last stderr line: where to resume with `--after`, as JSON
 /// under `--json`. Nothing without an event journal.
 fn report_cursor(resume: &ResumeState, json: bool) {
     let cursor = resume.cursor();

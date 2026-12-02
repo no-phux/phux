@@ -42,7 +42,6 @@ pub(crate) fn page() -> Page {
 mod tests {
     use super::{ENV_VARS, page};
 
-    /// One table row per variable, and no extras.
     #[test]
     fn environment_page_has_a_row_per_variable() {
         let page = page();

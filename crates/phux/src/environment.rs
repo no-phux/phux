@@ -392,8 +392,6 @@ mod tests {
         }
     }
 
-    /// Every variable lands on its own line, in table order, and the
-    /// rendered block stays inside an 80-column terminal.
     #[test]
     fn section_lists_every_variable_within_eighty_columns() {
         let section = environment_section();

@@ -62,7 +62,7 @@ pub(crate) struct WorkspacePane {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) native_launch: Option<phux_protocol::native_agent::SpawnNativeAgent>,
     /// Extra environment for this pane's process. Written by a project
-    /// recipe (ADR-0152); `archive export` never captures a live pane's env.
+    /// recipe; `archive export` never captures a live pane's env.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) env: BTreeMap<String, String>,
     #[serde(default)]
@@ -161,7 +161,7 @@ pub(crate) struct CreateRequest {
     /// pane the session-create call itself produces. `None` when the
     /// session has no panes at all.
     pub(crate) seed_position: Option<(usize, usize)>,
-    /// The full archived window/pane structure (ADR-0129): every other
+    /// The full archived window/pane structure: every other
     /// pane here is spawned and placed to replay the captured split tree
     /// after the seed pane exists. Empty for a schema-1 archive or a
     /// session with no windows.

@@ -1,5 +1,5 @@
 //! `phux stdio-bridge` — splice stdin/stdout to the local server socket: the
-//! remote end of the SSH-stdio transport (ADR-0007), run as
+//! remote end of the SSH-stdio transport, run as
 //! `ssh HOST phux stdio-bridge`.
 //!
 //! Byte-transparent except for the opening HELLO, which it stamps with the

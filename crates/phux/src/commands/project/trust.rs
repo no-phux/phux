@@ -1,4 +1,4 @@
-//! Machine-local approval of repository recipes (ADR-0152).
+//! Machine-local approval of repository recipes.
 //!
 //! An approval names three things: the repository's identity (its git
 //! common directory, so every worktree of one repository shares it, or the

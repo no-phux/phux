@@ -157,8 +157,8 @@ pub(crate) const DEFAULT_SESSION_NAME: &str = "default";
 /// The verb's display name when the resolved (sub)command never dials a
 /// server socket, or `None` when it consumes the root `--socket` global.
 ///
-/// `--socket` is declared once, `global`, on the root `Cli`
-/// (ADR-0065), so clap accepts it on every invocation path — including the
+/// `--socket` is declared once, `global`, on the root `Cli`,
+/// so clap accepts it on every invocation path — including the
 /// verbs that are pure local operations (config scaffolding, registry
 /// edits, completions). Those must refuse a provided `--socket` rather
 /// than silently ignore it: a user who typed `phux pair --socket X`
@@ -232,7 +232,7 @@ pub(crate) const fn socketless_verb(command: &Command) -> Option<&'static str> {
         },
         Command::Host(..) => Some("host"),
         Command::Relay(..) => Some("relay"),
-        // Minting asks the server what it has bound (ADR-0141); the
+        // Minting asks the server what it has bound; the
         // lifecycle actions only edit the store.
         Command::Pair(PairArgs { action, .. }) => match action {
             None => None,

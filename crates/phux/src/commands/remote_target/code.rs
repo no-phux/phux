@@ -16,7 +16,7 @@ pub(super) fn register_from_code(target: &RemoteTarget, code: &str) -> Result<Re
     let new = validated(&name, &link)?;
     // A failure is a warning, as for `host add` over ssh: the host is still
     // registered, though a `paired` server, the only kind with a remote
-    // listener (ADR-0179), admits no dial without a certificate.
+    // listener, admits no dial without a certificate.
     let identity = match redeem_ticket(&name, &link, false) {
         Ok(identity) => identity,
         Err(err) => {
@@ -102,7 +102,7 @@ fn held_identity(name: &str) -> Option<(std::path::PathBuf, std::path::PathBuf)>
 /// add` uses, and for the same reason.
 fn validated(name: &str, link: &pair::ConnectLink) -> Result<remote::NewRemote, String> {
     let token_file = enroll::token_path(&phux_config::instance::state_dir(), name);
-    // A relay link registers the relay with its route (ADR-0149); any other
+    // A relay link registers the relay with its route; any other
     // prefers its supplied WebSocket url, with its QUIC route kept beside it
     // for attach to promote once it answers. A QUIC-only code registers QUIC.
     let endpoint = link
@@ -158,8 +158,8 @@ fn save(
     enroll::write_token(&token_file, &link.token).map_err(|err| format!("--code: {err}"))?;
     remote::add_or_update(&new).map_err(|err| format!("--code: {err}"))?;
     // A relay link pins the relay's leaf, and its `ca` is the server's,
-    // which the end-to-end session inside the relayed stream verifies
-    // (ADR-0154): keyed by the route beside the relay's leaf.
+    // which the end-to-end session inside the relayed stream verifies:
+    // keyed by the route beside the relay's leaf.
     remote::pin_authority(
         &new.name,
         link.cert_fingerprint.as_deref(),
@@ -170,7 +170,7 @@ fn save(
 }
 
 /// Enroll a workload certificate with the link's single-use ticket, when it
-/// carries one (ADR-0154). `Ok(None)` when it carries none.
+/// carries one. `Ok(None)` when it carries none.
 fn redeem_ticket(
     name: &str,
     link: &pair::ConnectLink,

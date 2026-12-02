@@ -1,6 +1,6 @@
-//! `phux project` — named checkouts and trusted session recipes (ADR-0152).
+//! `phux project` — named checkouts and trusted session recipes.
 //!
-//! A composition layer like `phux worktree` (ADR-0054): it resolves a
+//! A composition layer like `phux worktree`: it resolves a
 //! checkout, names its session with the same pure function, compiles the
 //! checkout's `.phux/project.toml` into a session archive, and builds it
 //! with `phux archive`'s engine: an import, then a relaunch of its panes. The server learns nothing about
@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use phux_config::socket::default_socket_path;
 
 use crate::commands::archive::{ImportKind, RestoreError, import_archive, relaunch_imported};
-use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::json_err::{self, codes};
 use crate::commands::worktree::{live_session_names, session_name_for};
 use crate::commands::{ProjectAction, cli_runtime};
 
@@ -800,7 +800,7 @@ fn refuse(json: bool, code: &'static str, message: &str, remedy: &str) -> ExitCo
 /// One failure, as the shared `--json` error document or a prose line.
 fn refuse_with(json: bool, code: &'static str, message: &str, remedy: &str, exit: u8) -> ExitCode {
     if json {
-        return json_err::emit(true, &CliError::new(code, message.to_owned(), remedy), exit);
+        return json_err::Refusal::new(code, message.to_owned(), remedy, exit).emit(true);
     }
     error!("{message}");
     hint!("{remedy}");

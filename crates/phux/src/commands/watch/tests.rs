@@ -230,8 +230,6 @@ fn until_matches_exactly_the_name_the_json_line_carries() {
     }
 }
 
-/// `unknown` stays a waitable name; the journal-era events (ADR-0123) have
-/// their own.
 #[test]
 fn items_and_journal_era_events_are_named_and_unknown_tags_stay_unknown() {
     let item = WatchItem::AgentState(AgentStateUpdate {
@@ -262,8 +260,6 @@ fn items_and_journal_era_events_are_named_and_unknown_tags_stay_unknown() {
     );
 }
 
-/// A journaled event's line carries `seq`, `ts_ms`, and the `actor`; an
-/// unjournaled one carries none of them (keys absent, not null).
 #[test]
 fn a_stamped_line_carries_seq_ts_and_actor() {
     use phux_protocol::ids::ClientId;

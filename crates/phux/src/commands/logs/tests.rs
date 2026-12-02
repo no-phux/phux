@@ -70,8 +70,6 @@ fn inventory_reports_existing_files_with_size_and_age() {
     );
 }
 
-/// `--client` picks the newest log by mtime; `--pid` overrides with the
-/// exact per-pid file.
 #[test]
 fn client_selection_prefers_newest_and_honors_pid() {
     let dir = tempfile::tempdir().unwrap();

@@ -1,5 +1,5 @@
 //! `phux service` — generate and manage the per-user service unit that keeps
-//! a phux server running across logout and reboot (ADR-0055): a `launchd`
+//! a phux server running across logout and reboot: a `launchd`
 //! `LaunchAgent` on macOS, a systemd user unit on Linux.
 //!
 //! The server's environment is materialized into the unit; a hand-written unit
@@ -50,7 +50,7 @@ const SYSTEMD_UNIT: &str = "phux.service";
 /// launchd's job label for the active profile. The default profile keeps the
 /// bare `com.phux.server` so an already-loaded job is not orphaned on upgrade;
 /// other profiles are suffixed so a dev-profile install cannot replace the
-/// production job (ADR-0080).
+/// production job.
 fn launchd_label() -> String {
     launchd_label_for(profile_suffix().as_deref())
 }
@@ -158,7 +158,7 @@ impl Manager {
 }
 
 /// Render the `--restore` wrapper script. The server keeps its sessions in
-/// its organization store across a restart, and `--autosave` (ADR-0150)
+/// its organization store across a restart, and `--autosave`
 /// keeps exporting an archive as they change. launchd has no `ExecStopPre`,
 /// so the wrapper adds the final export on `TERM` for both platforms.
 pub(crate) fn render_wrapper_script(plan: &ServicePlan) -> String {
@@ -341,7 +341,7 @@ fn write_hub_patch(unit_path: &Path, patched: String, manager: Manager) -> Local
         return LocalHub::Skipped(format!("could not write {}: {err}", unit_path.display()));
     }
     // systemd re-reads ExecStart on daemon-reload without touching the running
-    // service; launchd keeps the loaded argv until bootout (ADR-0083).
+    // service; launchd keeps the loaded argv until bootout.
     if manager == Manager::Systemd {
         let _ = run_tool(
             "systemctl",
@@ -879,7 +879,7 @@ fn render_unit(manager: Manager, plan: &ServicePlan) -> String {
 
 /// Render the unit (and restore wrapper) for `--print` without touching the
 /// filesystem. With no generator for this platform, the systemd unit is the
-/// reference rendering (ADR-0055).
+/// reference rendering.
 fn dry_run_text(manager: Option<Manager>, plan: &ServicePlan) -> String {
     let mut text = render_unit(manager.unwrap_or(Manager::Systemd), plan);
     if plan.restore.is_some() {
@@ -889,8 +889,7 @@ fn dry_run_text(manager: Option<Manager>, plan: &ServicePlan) -> String {
     text
 }
 
-/// What an install does about a server that already holds the socket
-/// (ADR-0088).
+/// What an install does about a server that already holds the socket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Takeover {
     /// Refuse: a supervised server could not bind the incumbent's socket and
@@ -937,7 +936,7 @@ pub(crate) fn run_install(
     }
 
     let Some(manager) = Manager::host() else {
-        // No generator: print the unit as a starting point (ADR-0055), but exit
+        // No generator: print the unit as a starting point, but exit
         // non-zero because nothing was installed.
         out!("{}", dry_run_text(None, &plan));
         info!(
@@ -950,7 +949,7 @@ pub(crate) fn run_install(
 
     // Refuse rather than install a unit that cannot work: the supervised server
     // would fail to bind the live incumbent's socket and retry forever. Stopping
-    // the incumbent would kill its panes; `--adopt` arms instead (ADR-0088).
+    // the incumbent would kill its panes; `--adopt` arms instead.
     let incumbent_live = socket::probe(&plan.socket_path) == SocketState::Live;
     if incumbent_live && takeover == Takeover::Refuse {
         error!(
@@ -1014,7 +1013,7 @@ pub(crate) fn run_install(
         return before.refuse(&plan, &err);
     }
 
-    // Adoption: same unit on disk, but armed rather than loaded (ADR-0088).
+    // Adoption: same unit on disk, but armed rather than loaded.
     if incumbent_live {
         // A failed arming only loses the login trigger; the phux-side hand-over
         // still works, so report it and keep the success.
@@ -1497,7 +1496,7 @@ struct StatusReport {
 
 /// The report as a pure function of the armed record and the probe. The
 /// probe's stderr never reaches it, and an armed unit's not-found answer is
-/// the expected state (ADR-0088), not a fault. The probe still runs when armed
+/// the expected state, not a fault. The probe still runs when armed
 /// because login bootstrap can complete the hand-over without clearing the
 /// marker.
 fn status_report(

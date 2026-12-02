@@ -22,9 +22,10 @@ use crate::commands::{ResourceAction, cli_runtime, parse_selector, resolve_targe
 use crate::exit_codes::{EXIT_FAILURE, EXIT_PARTIAL_VIEW, EXIT_USAGE, EXIT_WAIT_TIMEOUT};
 
 /// `phux resource <action>`.
-pub(crate) fn run_resource(action: &ResourceAction, socket: Option<PathBuf>) -> ExitCode {
+pub(crate) fn run(args: crate::commands::ResourceArgs, socket: Option<PathBuf>) -> ExitCode {
     let local_socket = || socket.clone().unwrap_or_else(default_socket_path);
-    match action {
+    let action = args.action;
+    match &action {
         ResourceAction::Execution {
             request_json,
             remote,
@@ -165,15 +166,14 @@ async fn show_key(socket: &Path, key: phux_protocol::ids::ResourceKey, json: boo
             }
             ExitCode::SUCCESS
         }
-        Err(error) => json_err::emit(
-            json,
-            &CliError::new(
-                error.code(),
-                error.to_string(),
-                "use the full durable resource key on its owning authority; removed or out-of-scope records are absent",
-            ),
+        Err(error) => json_err::Refusal::new(
+            error.code(),
+            error.to_string(),
+            "use the full durable resource key on its owning authority; \
+             removed or out-of-scope records are absent",
             EXIT_FAILURE,
-        ),
+        )
+        .emit(json),
     }
 }
 
@@ -221,15 +221,13 @@ fn run_wait(
             Some(Ok(id)) => id,
             Some(Err(code)) => return code,
             None => {
-                return json_err::emit(
-                    json,
-                    &CliError::new(
-                        codes::TIMED_OUT,
-                        format!("resource wait timed out resolving {target}"),
-                        "raise `--timeout`, or check the server with `phux status`",
-                    ),
+                return json_err::Refusal::new(
+                    codes::TIMED_OUT,
+                    format!("resource wait timed out resolving {target}"),
+                    "raise `--timeout`, or check the server with `phux status`",
                     EXIT_WAIT_TIMEOUT,
-                );
+                )
+                .emit(json);
             }
         };
         let wait =
@@ -243,16 +241,14 @@ fn run_wait(
 }
 
 pub(crate) fn invalid_cursor(json: bool, err: &dyn std::fmt::Display) -> ExitCode {
-    json_err::emit(
-        json,
-        &CliError::new(
-            codes::INVALID_CURSOR,
-            err.to_string(),
-            "pass the `cursor` a previous `phux resource wait` or `phux watch` printed, \
+    json_err::Refusal::new(
+        codes::INVALID_CURSOR,
+        err.to_string(),
+        "pass the `cursor` a previous `phux resource wait` or `phux watch` printed, \
              or omit --after",
-        ),
         EXIT_USAGE,
     )
+    .emit(json)
 }
 
 fn report_wait(wait: &ResourceWait, json: bool) -> ExitCode {
@@ -418,15 +414,15 @@ fn warn_unreachable(notices: &[String]) {
 fn report_lookup_error(json: bool, socket: &Path, verb: &str, err: &LookupError) -> ExitCode {
     match err {
         LookupError::Attach(err) => json_err::report_no_server(json, err, socket, verb),
-        LookupError::NotFound { unreachable, .. } if unreachable.is_empty() => json_err::emit(
-            json,
-            &CliError::new(
+        LookupError::NotFound { unreachable, .. } if unreachable.is_empty() => {
+            json_err::Refusal::new(
                 codes::NO_SUCH_TARGET,
                 err.to_string(),
                 "`phux ls --json` lists the resources this server holds",
-            ),
-            EXIT_FAILURE,
-        ),
+                EXIT_FAILURE,
+            )
+            .emit(json)
+        }
         LookupError::NotFound { unreachable, .. } => partial_view(json, unreachable),
     }
 }
@@ -470,15 +466,6 @@ fn report_wait_failure(json: bool, socket: &Path, err: &ResourceWaitError) -> Ex
         failure.remedy = format!("{}; resume with --after {cursor}", failure.remedy);
     }
     json_err::emit(json, &failure, code)
-}
-
-/// Run `phux resource` as parsed.
-pub(crate) fn run(
-    args: crate::commands::ResourceArgs,
-    socket: Option<std::path::PathBuf>,
-) -> ExitCode {
-    let crate::commands::ResourceArgs { action } = args;
-    run_resource(&action, socket)
 }
 
 #[cfg(test)]
