@@ -90,7 +90,8 @@ pub fn parse_table(input: &str, path: &Path) -> Result<toml::Table, ConfigError>
 ///
 /// `path` anchors relative `extends` entries; with no `extends`, no I/O
 /// occurs. `max_read_bytes` bounds `user_input` plus every inherited file,
-/// the embedded defaults excluded.
+/// the embedded defaults excluded. `max_file_bytes`, when set, refuses an
+/// inherited file that is not a regular file or that yields more bytes.
 ///
 /// # Errors
 ///
@@ -104,10 +105,11 @@ pub fn merged_with_budget(
     user_input: &str,
     path: &Path,
     max_read_bytes: Option<usize>,
+    max_file_bytes: Option<u64>,
 ) -> Result<(toml::Table, ConfigProvenance), ConfigError> {
     let defaults_path = Path::new(DEFAULTS_DISPLAY_PATH);
     let default_table = parse_table(defaults, defaults_path)?;
-    let stack = resolve_user_stack(user_input, path, max_read_bytes, None, false)?;
+    let stack = resolve_user_stack(user_input, path, max_read_bytes, max_file_bytes, false)?;
 
     let mut layers = vec![LayerSource::Defaults];
     let mut recorded = BTreeMap::new();
@@ -277,11 +279,10 @@ impl ReadBudget {
 
     fn read(&mut self, path: &Path, parent: &Path) -> Result<String, ConfigError> {
         if let Some(max_file) = self.max_file {
-            let meta =
-                std::fs::metadata(path).map_err(|err| layer_read_error(path, parent, err))?;
-            if let Some(err) = sources::reject_unreadable(&meta, max_file) {
-                return Err(layer_read_error(path, parent, err));
-            }
+            let text = sources::read_text(path, Some(max_file))
+                .map_err(|err| layer_read_error(path, parent, err))?;
+            self.consume(text.len(), path, parent)?;
+            return Ok(text);
         }
         let Some(remaining) = self.remaining else {
             return std::fs::read_to_string(path)

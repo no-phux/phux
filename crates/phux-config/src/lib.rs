@@ -134,6 +134,7 @@ pub fn parse_with_defaults(user_input: &str, path: &Path) -> Result<Config, Conf
         user_input,
         path,
         None,
+        None,
     )?);
     settled.into_config(user_input, path)
 }
@@ -154,6 +155,7 @@ pub fn parse_with_defaults_bounded(
         user_input,
         path,
         Some(max_read_bytes),
+        None,
     )?);
     settled.into_config(user_input, path)
 }
@@ -199,8 +201,32 @@ pub fn merged_config_with_provenance(
         user_input,
         path,
         None,
+        None,
     )?);
     Ok((settled.merged, settled.provenance))
+}
+
+/// [`parse_with_defaults`] that also caps each `extends` file.
+///
+/// A layer that is not a regular file, or that yields more than
+/// `max_file_bytes`, is unreadable. The root text is the string already read.
+///
+/// # Errors
+///
+/// As [`parse_with_defaults`], plus that per-file cap.
+pub fn parse_with_defaults_file_cap(
+    user_input: &str,
+    path: &Path,
+    max_file_bytes: u64,
+) -> Result<Config, ConfigError> {
+    let settled = settled(layer::merged_with_budget(
+        DEFAULT_CONFIG_TOML,
+        user_input,
+        path,
+        None,
+        Some(max_file_bytes),
+    )?);
+    settled.into_config(user_input, path)
 }
 
 /// A merged layer stack with its binding tables settled.

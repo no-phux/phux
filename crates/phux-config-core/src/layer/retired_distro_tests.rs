@@ -18,7 +18,7 @@ fn a_missing_herdr_layer_loads_the_starter_beside_it() {
     let user = dir.path().join("config.toml");
     let input = format!("extends = [\"{}\"]\n", herdr.display());
     let (merged, _) =
-        merged_with_budget("", &input, &user, None).expect("retired path still loads");
+        merged_with_budget("", &input, &user, None, None).expect("retired path still loads");
     assert_eq!(
         merged["defaults"]["history-limit"].as_integer(),
         Some(12345)

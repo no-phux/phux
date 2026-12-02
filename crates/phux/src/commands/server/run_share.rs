@@ -109,6 +109,22 @@ fn an_oversized_share_config_is_unreadable() {
     );
 }
 
+#[test]
+fn a_cache_miss_bounds_an_extends_file() {
+    let dir = tempfile::tempdir().expect("temp");
+    let base = dir.path().join("base.toml");
+    let root = dir.path().join("config.toml");
+    let cap = 64u64;
+    std::fs::write(&base, " ".repeat(usize::try_from(cap).expect("cap") + 1)).expect("base");
+    std::fs::write(&root, "extends = [\"base.toml\"]\n").expect("root");
+    let text = std::fs::read_to_string(&root).expect("read root");
+    let result = phux_config::parse_with_defaults_file_cap(&text, &root, cap);
+    assert!(
+        result.is_err(),
+        "an extends file past the cap is unreadable on a cache miss, got {result:?}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_fifo_share_config_is_unreadable() {

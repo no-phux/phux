@@ -452,9 +452,13 @@ fn read_share_config(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let text = stamped.text;
     cache.get(stamped.stamp, || {
-        phux_config::parse_with_defaults(&text, path)
-            .map(|config| (config.share, config.satellites))
-            .map_err(|err| err.to_string())
+        phux_config::parse_with_defaults_file_cap(
+            &text,
+            path,
+            phux_config::SHARE_CONFIG_STAMP_MAX_BYTES,
+        )
+        .map(|config| (config.share, config.satellites))
+        .map_err(|err| err.to_string())
     })
 }
 

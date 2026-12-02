@@ -84,7 +84,7 @@ impl ClientConfig {
 /// in a table [`ClientConfig`] reads; the layer-resolution errors of
 /// [`layer::merged_with_budget`].
 pub fn parse_client(user_input: &str, path: &Path) -> Result<ClientConfig, ConfigError> {
-    let (merged, _) = layer::merged_with_budget("", user_input, path, None)?;
+    let (merged, _) = layer::merged_with_budget("", user_input, path, None, None)?;
     toml::Value::Table(merged)
         .try_into()
         .map_err(|e: toml::de::Error| ConfigError::parse(path, user_input, e.span(), e.message()))

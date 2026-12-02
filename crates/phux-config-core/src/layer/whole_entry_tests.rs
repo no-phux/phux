@@ -9,7 +9,7 @@ fn a_rebound_key_drops_the_replaced_bindings_arguments() {
         "[keybindings.prefix-table]\n\"0\" = { action = \"select-window\", index = 0 }\n";
     let user = "[keybindings.prefix-table]\n\"0\" = { action = \"toggle-zoom\" }\n";
     let (merged, provenance) =
-        merged_with_budget(defaults, user, Path::new("config.toml"), None).expect("merges");
+        merged_with_budget(defaults, user, Path::new("config.toml"), None, None).expect("merges");
     let entry = merged["keybindings"]["prefix-table"]["0"]
         .as_table()
         .expect("table binding");

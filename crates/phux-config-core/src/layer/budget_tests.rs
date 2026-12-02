@@ -11,7 +11,7 @@ fn aggregate_budget_counts_unique_diamond_layers_and_preserves_unbounded_loading
     std::fs::write(dir.path().join("b.toml"), branch).expect("b");
     std::fs::write(dir.path().join("common.toml"), common).expect("common");
     let exact = input.len() + 2 * branch.len() + common.len();
-    let merge = |budget| merged_with_budget("", input, &root, budget).map(|(table, _)| table);
+    let merge = |budget| merged_with_budget("", input, &root, budget, None).map(|(table, _)| table);
     let ordinary = merge(None).expect("ordinary loader");
     assert_eq!(merge(Some(exact)).expect("exact budget"), ordinary);
     assert!(merge(Some(exact - 1)).is_err());
