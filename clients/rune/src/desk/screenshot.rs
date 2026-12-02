@@ -61,7 +61,11 @@ impl Desk {
             return self.say(NoticeKind::Error,
                 "Screenshot not taken: this terminal's live execution cannot be verified. Reconnect to its host directly; older servers and satellite panes aren't supported.");
         };
-        if let Some(why) = screenshot::refusal() {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let refusal = screenshot::refusal();
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let refusal = Some(screenshot::UNSUPPORTED);
+        if let Some(why) = refusal {
             return self.say(NoticeKind::Error, why);
         }
         let terminal = terminal.clone();

@@ -62,9 +62,7 @@ pub(crate) fn refusal() -> Option<&'static str> {
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-pub fn refusal() -> Option<&'static str> {
-    Some("Screenshots aren't available on this device.")
-}
+pub(crate) const UNSUPPORTED: &str = "Screenshots aren't available on this device.";
 
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
 #[expect(

@@ -50,24 +50,18 @@ pub struct Pointer {
 impl Desk {
     pub(super) fn link_at(&self, terminal: &ResourceId, x: f32, y: f32) -> Option<Link> {
         let (frame, col, row) = self.cell_at(terminal, x, y)?;
-        links::at(&frame, col, row)
-            .or_else(|| self.handled_word(&frame, col, row))
-            .or_else(|| self.file_at(terminal, &frame, col, row))
+        let link = links::at(&frame, col, row);
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        let link = link.or_else(|| self.handled_word(&frame, col, row));
+        link.or_else(|| self.file_at(terminal, &frame, col, row))
     }
 
     /// The word under the cell, when a configured `[[links]]` handler takes
     /// it: a handler opts its pattern in, on any machine's pane.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn handled_word(&self, frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
-        {
-            let word = links::word_at(frame, col, row)?;
-            self.link_handler(&word.url).is_some().then_some(word)
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-        {
-            let _ = (frame, col, row);
-            None
-        }
+        let word = links::word_at(frame, col, row)?;
+        self.link_handler(&word.url).is_some().then_some(word)
     }
 
     /// A path to an existing file, as compilers and agents print them. Only
@@ -158,11 +152,16 @@ impl Desk {
     /// ⌘ is down or up. Pressing it reloads the `[[links]]` handlers.
     // ponytail: a click in the few milliseconds the reload takes uses the
     // handlers from before; load at connect if that ever bites.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     fn set_cmd(&mut self, cmd: bool) {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
         if cmd && !self.pointer.cmd && self.phone.is_none() {
             self.refresh_plugin_actions();
         }
+        self.pointer.cmd = cmd;
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    const fn set_cmd(&mut self, cmd: bool) {
         self.pointer.cmd = cmd;
     }
 
