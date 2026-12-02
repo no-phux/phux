@@ -15,7 +15,6 @@ docs/spec/config.schema.json linguist-generated=true
 docs/spec/plugin.schema.json linguist-generated=true
 # Design-token exports written by `just design-gen`. JSON carries no
 # @generated header, so the size gate exempts every token JSON export.
-crates/phux-design/tokens/themes.json linguist-generated=true
 crates/phux-design/tokens/derive-vectors.subset.json linguist-generated=true
 clients/rune/ios/Assets/AccentColor.colorset/Contents.json linguist-generated=true
 clients/rune/ios/Widgets/Assets/*.colorset/Contents.json linguist-generated=true
