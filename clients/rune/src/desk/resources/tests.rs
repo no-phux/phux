@@ -72,7 +72,7 @@ fn seed(client: &Client, records: &[ResourceRecord]) -> Option<u32> {
     let page = OrganizationPage::new(AuthorityId::new([1; 16]).unwrap(), Revision::new(1), 0)
         .with_sessions(vec![
             SessionRecord::new(session(), "work", Revision::new(1))
-                .with_members(records.len() as u32)
+                .with_members(u32::try_from(records.len()).unwrap())
                 .with_arrangement(Some(arrangement()))
                 .with_live(Some(SessionId::new(1))),
         ])

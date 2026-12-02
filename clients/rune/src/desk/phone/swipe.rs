@@ -8,6 +8,7 @@
 
 use super::super::Desk;
 use super::touch::Feedback;
+use crate::num;
 
 /// Points from the left edge where a sideways drag pulls the drawer (or,
 /// in Settings, goes back): a thumb's reach past a case's lip and a little
@@ -94,7 +95,7 @@ impl Across {
     }
 
     pub(super) fn sample(&mut self, dx: f32, clock: f64) {
-        let dt = (clock - self.sampled) as f32;
+        let dt = num::narrow(clock - self.sampled);
         // A finger that rested has no speed left to throw with, whatever
         // the roll-off of its lift adds.
         if f64::from(dt) > SETTLE {

@@ -8,6 +8,7 @@
 //! runs there outlives the panel and can be attached from anywhere. The main
 //! window leaves that session out of its lists.
 
+use crate::num;
 use phux_config_core::RuneCfg;
 use phux_config_core::rune::QuickTerminalEdge;
 use rune::{
@@ -200,7 +201,7 @@ fn visible_area_under_pointer() -> Option<[f32; 4]> {
             inside.then(|| {
                 let top = frame.origin.y + frame.size.height - (free.origin.y + free.size.height);
                 let left = free.origin.x - frame.origin.x;
-                [left, top, free.size.width, free.size.height].map(|v| v as f32)
+                [left, top, free.size.width, free.size.height].map(|v| num::narrow(v))
             })
         })
     }

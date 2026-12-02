@@ -5,6 +5,7 @@
 //! tiny-skia as the prototype paints an offscreen canvas, so a frame shows
 //! it as one image instead of re-tessellating thousands of seats.
 
+use crate::num;
 use std::f32::consts::{PI, TAU};
 
 use tiny_skia::{
@@ -46,7 +47,7 @@ fn stroke(w: f32) -> Stroke {
 
 /// Points round an arc as line segments: tiny-skia's paths have no arcs.
 fn arc(pb: &mut PathBuilder, c: [f32; 2], r: f32, a0: f32, a1: f32, join: bool) {
-    let n = ((r * (a1 - a0).abs()) / 2.0).clamp(8.0, 96.0) as usize;
+    let n = num::sat_usize(((r * (a1 - a0).abs()) / 2.0).clamp(8.0, 96.0));
     for k in 0..=n {
         let a = a0 + (a1 - a0) * k as f32 / n as f32;
         let (x, y) = (c[0] + r * a.cos(), c[1] + r * a.sin());
@@ -145,7 +146,7 @@ pub(crate) fn glow_tile() -> Vec<u8> {
                 (i / GLOW) as f32 + 0.5 - half,
             );
             let a = (1.0 - x.hypot(y) / half).max(0.0);
-            [10, 30, 40, (a * 255.0).round() as u8]
+            [10, 30, 40, num::sat_u8((a * 255.0).round())]
         })
         .collect()
 }
@@ -156,7 +157,10 @@ pub(crate) const GLOW: u32 = 128;
 /// RGBA at [`DPR`], or `None` before a layout.
 pub(crate) fn render(pitch: &Pitch, night: bool) -> Option<(u32, u32, Vec<u8>)> {
     let (w, h) = (pitch.stage.w, pitch.stage.h);
-    let pm = Pixmap::new((w * DPR).ceil() as u32, (h * DPR).ceil() as u32)?;
+    let pm = Pixmap::new(
+        num::sat_u32((w * DPR).ceil()),
+        num::sat_u32((h * DPR).ceil()),
+    )?;
     let base = Transform::from_scale(DPR, DPR);
     let mut c = Cv { pm, ts: base };
     let pal = if night { NIGHT } else { DAY };
@@ -186,7 +190,11 @@ pub(crate) fn render(pitch: &Pitch, night: bool) -> Option<(u32, u32, Vec<u8>)> 
     c.ts = base;
     floodlights(&mut c, pitch, night);
     let data = c.pm.take();
-    Some(((w * DPR).ceil() as u32, (h * DPR).ceil() as u32, data))
+    Some((
+        num::sat_u32((w * DPR).ceil()),
+        num::sat_u32((h * DPR).ceil()),
+        data,
+    ))
 }
 
 /// Rings of seats round the ground, every twelfth a concourse, under a roof.
@@ -243,7 +251,7 @@ fn stands(c: &mut Cv, pitch: &Pitch, pal: &Pal, night: bool) {
                 [x0, y0, x0, y1],
                 [x1, y0, x1, y1],
             ] {
-                let n = ((bx - ax).hypot(by - ay) / 6.0).floor().max(1.0) as usize;
+                let n = num::sat_usize(((bx - ax).hypot(by - ay) / 6.0).floor().max(1.0));
                 for i in 0..=n {
                     if i % 22 == 11 {
                         continue; // an aisle
@@ -256,7 +264,8 @@ fn stands(c: &mut Cv, pitch: &Pitch, pal: &Pal, night: bool) {
                         continue;
                     }
                     let seat = if r.next() < 0.84 {
-                        let f = FANS[((r.next() * FANS.len() as f32) as usize).min(FANS.len() - 1)];
+                        let f =
+                            FANS[num::sat_usize(r.next() * FANS.len() as f32).min(FANS.len() - 1)];
                         if night && r.next() < 0.03 {
                             paint([220.0, 235.0, 255.0], 0.9)
                         } else {

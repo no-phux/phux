@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::desk::phone::navigation::Page;
+use crate::num;
 use serde_json::Value;
 
 const TOP: [&str; 2] = ["phone-back", "phone-more"];
@@ -60,7 +61,7 @@ fn the_top_bar_is_native_glass_at_rune_layout_with_no_rune_paint() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|v| v.as_f64().unwrap() as f32)
+            .map(|v| num::narrow(v.as_f64().unwrap()))
             .collect();
         assert_eq!(exported, rect, "{id} sits exactly where Rune laid it out");
         assert!(

@@ -1,6 +1,7 @@
 //! Choosing what is on screen across sessions: show a terminal, make a
 //! terminal or session, step through them.
 
+use crate::num;
 use phux_client_runtime::control::{
     ControlOptions, PredictionStyle, SessionDescriptor, SessionRecovery, SpawnRequest, Status,
     Topology,
@@ -231,7 +232,7 @@ impl Desk {
             .as_ref()
             .and_then(|s| all.iter().position(|r| r.id == s.resource))
             .unwrap_or(0);
-        let next = (current as isize + step).rem_euclid(all.len() as isize) as usize;
+        let next = num::stepped(current, step, all.len());
         let next = all[next].clone();
         self.show(next.id, &next.session);
     }
@@ -254,7 +255,7 @@ impl Desk {
             .as_ref()
             .and_then(|s| all.iter().position(|r| *r == s.resource))
             .unwrap_or(0);
-        let next = all[stepped(current, step, all.len())].clone();
+        let next = all[num::stepped(current, step, all.len())].clone();
         self.connection.zoomed = None;
         self.show(next, &session);
     }
@@ -273,7 +274,7 @@ impl Desk {
             .selected_session_name()
             .and_then(|name| names.iter().position(|n| *n == name))
             .unwrap_or(0);
-        self.show_session(&names[stepped(current, step, names.len())]);
+        self.show_session(&names[num::stepped(current, step, names.len())]);
     }
 
     /// The window title: the focused resource's label and its session, set
@@ -336,11 +337,6 @@ impl Desk {
         }
         self.generation += 1;
     }
-}
-
-/// `step` along from `at` in a list of `len`, wrapping.
-const fn stepped(at: usize, step: isize, len: usize) -> usize {
-    (at as isize + step).rem_euclid(len as isize) as usize
 }
 
 /// The pane to show in `session`: the server's focus when it's there.

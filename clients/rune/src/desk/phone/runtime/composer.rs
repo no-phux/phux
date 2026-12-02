@@ -1,5 +1,6 @@
 use super::*;
 use crate::desk::native_input::{Action, Bridge, Operation};
+use crate::num;
 use crate::ui::element;
 use phux_client_runtime::control::DeliveryOutcome;
 use phux_protocol::input::{InputEvent, paste::PasteTrust};
@@ -172,7 +173,7 @@ fn composer_keyboard_fit_visual_review_frames() {
         assert!(send[2] >= 44.0 && send[3] >= 44.0 && send[1] + send[3] <= height);
         if crate::test_support::snap::dir("composer").is_some() {
             run_frames(&mut rt, 90);
-            let size = (width as u32 * 2, height as u32 * 2);
+            let size = (num::sat_u32(width) * 2, num::sat_u32(height) * 2);
             let pixels = crate::ui::offscreen_as_app(crate::test_support::gpu(), &mut rt, size);
             let scenario = "native-sized, keyboard-reduced viewport";
             let name = format!("composer-{width}");

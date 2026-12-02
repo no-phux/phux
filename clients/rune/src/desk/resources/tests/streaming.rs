@@ -26,7 +26,7 @@ fn png(marker: u32) -> Vec<u8> {
     let pixels: Vec<_> = (0..w * h)
         .flat_map(|i| {
             if i / w < h / 8 {
-                [marker as u8, 255, (marker / 256) as u8, 255]
+                [marker.to_le_bytes()[0], 255, marker.to_le_bytes()[1], 255]
             } else if i % w < w / 2 {
                 [255, 0, 0, 255]
             } else {
@@ -54,7 +54,7 @@ fn stamped(base: &[u8], seq: u64) -> Vec<u8> {
     let mut chunk = b"tEXtframe\0".to_vec();
     chunk.extend_from_slice(seq.to_string().as_bytes());
     let mut bytes = base[..base.len() - 12].to_vec();
-    bytes.extend_from_slice(&((chunk.len() - 4) as u32).to_be_bytes());
+    bytes.extend_from_slice(&u32::try_from(chunk.len() - 4).unwrap().to_be_bytes());
     bytes.extend_from_slice(&chunk);
     bytes.extend_from_slice(&crc(&chunk).to_be_bytes());
     bytes.extend_from_slice(&base[base.len() - 12..]);
@@ -166,7 +166,7 @@ fn sustained_unique_png_wire_bursts_render_first_and_subsequent_complete_frames(
         for batch in 1..=512 {
             // Far apart in colour: the render pipeline rounds markers one
             // step apart to the same pixel, so adjacent batches looked alike.
-            let base = png(batch as u32 * 40 % 256);
+            let base = png(u32::try_from(batch).unwrap() * 40 % 256);
             for seq in ((batch - 1) * 64 + 1)..=(batch * 64) {
                 update(&producer_client, seq, &stamped(&base, seq));
             }
@@ -212,7 +212,7 @@ fn sustained_unique_png_wire_bursts_render_first_and_subsequent_complete_frames(
             "at most one queued/running decode"
         );
         assert!(
-            d.surface.started < published as usize,
+            d.surface.started < usize::try_from(published).unwrap(),
             "bursts coalesce rather than queue every PNG"
         );
         if rendered.len() >= 3 {

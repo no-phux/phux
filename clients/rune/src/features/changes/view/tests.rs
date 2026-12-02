@@ -2,6 +2,7 @@
 //! the diff on the `diff.*` roles. Each frame is
 //! `gallery/overlay-changes-LOOK` (`test_support::snap`).
 
+use crate::num;
 use phux_protocol::checkout::{CheckoutArea, CheckoutDiff, CheckoutEntry, CheckoutStatus};
 use rune::{Env, Runtime};
 
@@ -103,7 +104,10 @@ fn changes_sheet_visual_review_frames() {
         );
         assert_eq!(element(&rt, "changes-refresh").role, "button");
         rt.set_srgb_blend(true);
-        let (w, h) = ((GALLERY.0 * SCALE) as u32, (GALLERY.1 * SCALE) as u32);
+        let (w, h) = (
+            num::sat_u32(GALLERY.0 * SCALE),
+            num::sat_u32(GALLERY.1 * SCALE),
+        );
         let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, (w, h));
         assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]));
         crate::test_support::snap::png(

@@ -2,6 +2,7 @@
 //! The hive in motion: the prototype's per-frame motion, the camera, and
 //! keeping the bees in step with the fleet.
 
+use crate::num;
 use std::f32::consts::{PI, TAU};
 
 use super::{Bee, Hive, Pt, Task};
@@ -161,7 +162,7 @@ impl Scene for Hive {
                         b.timer -= dt;
                         if b.task == Task::AtCell && b.timer < 0.0 {
                             b.task = Task::ToFlower;
-                            b.fi = (r1 * nf as f32) as usize;
+                            b.fi = num::sat_usize(r1 * nf as f32);
                         }
                     }
                 }
@@ -250,7 +251,7 @@ impl Scene for Hive {
 
 impl Hive {
     fn pick_flower(&mut self) -> usize {
-        (self.rng.next() * self.flowers.len() as f32) as usize
+        num::sat_usize(self.rng.next() * self.flowers.len() as f32)
     }
 
     /// World to screen through the camera: `world * z + o`.
@@ -274,7 +275,7 @@ impl Hive {
 /// A new bee, its rhythm seeded from who it is.
 fn hatch(who: Who, flowers: usize) -> Bee {
     let mut r = Rng::new(hash(&who.name));
-    let fi = (r.next() * flowers as f32) as usize;
+    let fi = num::sat_usize(r.next() * flowers as f32);
     let wp = r.next() * TAU;
     let honey = 0.2 + r.next() * 0.5;
     let ph = r.next() * TAU;

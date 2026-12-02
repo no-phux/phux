@@ -6,6 +6,7 @@
 //! with its geometry and accessibility tree, is in the `palette` family
 //! (`test_support::snap`).
 
+use crate::num;
 use rune::Runtime;
 
 use super::{Locale, settle, window_on};
@@ -68,12 +69,7 @@ pub(super) fn palette_window(
 fn snap(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, size: (f32, f32), name: &str) {
     rt.set_srgb_blend(true);
     settle(rt);
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a fixed size"
-    )]
-    let px = ((size.0 * SCALE) as u32, (size.1 * SCALE) as u32);
+    let px = (num::sat_u32(size.0 * SCALE), num::sat_u32(size.1 * SCALE));
     let pixels = crate::ui::offscreen_as_app(gpu, rt, px);
     assert!(
         pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]),

@@ -5,6 +5,7 @@
 //! them (the choice rings, the groups and the glass slider) is on tokens.
 
 use super::*;
+use crate::num;
 use crate::ui::tokens::Voice;
 
 /// The drawings' own sizes and colours: illustration constants.
@@ -247,7 +248,7 @@ fn glass_slider(percent: u8, t: &Tokens) -> El {
     let at = f32::from(percent) / 100.0;
     let set_from = |d: &mut Desk, drag: &mut rune::Drag, _: &mut rune::Tx| {
         let at = (drag.x / drag.w.max(1.0)).clamp(0.0, 1.0);
-        d.set_glass((at * 100.0).round() as u8);
+        d.set_glass(num::sat_u8((at * 100.0).round()));
     };
     let knob = t.icon.size.lg;
     let track = row()

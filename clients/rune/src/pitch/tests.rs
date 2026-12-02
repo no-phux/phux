@@ -1,3 +1,4 @@
+use crate::num;
 use phux_protocol::ids::ResourceId;
 
 use super::*;
@@ -12,7 +13,7 @@ fn pitch(agents: Vec<Who>) -> Pitch {
 }
 
 fn run(p: &mut Pitch, secs: f32) {
-    for _ in 0..(secs / STEP) as usize {
+    for _ in 0..num::sat_usize(secs / STEP) {
         p.step(STEP);
     }
 }
@@ -143,7 +144,7 @@ fn finishing_celebrates_once_with_confetti() {
 fn a_squad_passes_its_ball_around() {
     let mut p = pitch((1..=3).map(|i| agent(i, 1, Mood::Working)).collect());
     let mut owners = std::collections::HashSet::new();
-    for _ in 0..(20.0 / STEP) as usize {
+    for _ in 0..num::sat_usize(20.0 / STEP) {
         p.step(STEP);
         if let Some(o) = &p.zones[1].ball.owner {
             owners.insert(o.clone());

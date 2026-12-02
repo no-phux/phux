@@ -1,6 +1,7 @@
 //! What a native host does for the runtime it embeds: it owns the
 //! pasteboard, the link opener, haptics and the screen outside the surface.
 
+use crate::num;
 use serde_json::{Value, json};
 
 use super::State;
@@ -239,7 +240,10 @@ pub fn controls(rt: &rune::Runtime<State>) -> Value {
     // A row's controls share a centre line whatever their heights.
     shown.sort_by_key(|c| {
         let r = |i: usize| c["rect"][i].as_f64().unwrap_or_default();
-        ((r(1) + r(3) / 2.0).round() as i64, r(0).round() as i64)
+        (
+            num::sat_i64((r(1) + r(3) / 2.0).round()),
+            num::sat_i64(r(0).round()),
+        )
     });
     Value::Array(shown)
 }

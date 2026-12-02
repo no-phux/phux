@@ -64,7 +64,7 @@ fn moods_send_chefs_to_their_spots() {
     );
     assert_eq!(goals[5], Goal::Break(0));
     // Every station taken: the rest share, nobody is lost.
-    let crowd: Vec<(Mood, u32)> = (0..l.work.len() as u32 + 3)
+    let crowd: Vec<(Mood, u32)> = (0..u32::try_from(l.work.len()).unwrap() + 3)
         .map(|n| (Mood::Working, n))
         .collect();
     assert_eq!(plan(l, &crowd).len(), crowd.len());

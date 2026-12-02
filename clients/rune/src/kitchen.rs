@@ -10,6 +10,7 @@
 //! where the prototype cut straight through them.
 
 use crate::creature;
+use crate::num;
 use crate::playground::{Mood, Pt, Rng, Stage, Who, hash};
 
 mod sim;
@@ -159,11 +160,16 @@ pub(crate) fn line(
         iy,
         grain: [0.0; 5],
     };
-    let n_c = ((lw - 24.0) / (40.0 * cs)).floor().max(4.0) as usize;
+    let n_c = num::sat_usize(((lw - 24.0) / (40.0 * cs)).floor().max(4.0));
     let mut work: Vec<Station> = (0..n_c)
         .map(|k| {
             let x = x0 + 12.0 + (k as f32 + 0.5) * (lw - 24.0) / n_c as f32;
-            station(x, cy1 + 30.0 * cs, ((k + i) % 3) as u8, cy0 + ch * 0.48)
+            station(
+                x,
+                cy1 + 30.0 * cs,
+                u8::try_from((k + i) % 3).unwrap_or_default(),
+                cy0 + ch * 0.48,
+            )
         })
         .collect();
     let island = (h > 330.0).then(|| {
@@ -176,7 +182,7 @@ pub(crate) fn line(
         }
     });
     if let Some(is) = island {
-        let n_i = ((is.x1 - is.x0) / (40.0 * cs)).floor().max(3.0) as usize;
+        let n_i = num::sat_usize(((is.x1 - is.x0) / (40.0 * cs)).floor().max(3.0));
         for k in 0..n_i {
             let x = is.x0 + (k as f32 + 0.5) * (is.x1 - is.x0) / n_i as f32;
             let kind = if k % 2 == 1 { 1 } else { 3 };
@@ -188,7 +194,7 @@ pub(crate) fn line(
             ));
         }
     }
-    let n_p = ((lw - brk - 16.0) / (36.0 * cs)).floor().max(4.0) as usize;
+    let n_p = num::sat_usize(((lw - brk - 16.0) / (36.0 * cs)).floor().max(4.0));
     let pass: Vec<Pt> = (0..n_p)
         .map(|k| {
             [
@@ -204,7 +210,7 @@ pub(crate) fn line(
         })
         .collect();
     let tickets = pass.iter().map(|_| r.next() < 0.45).collect();
-    let nl = ((lw / 170.0).round() as usize).max(2);
+    let nl = num::sat_usize((lw / 170.0).round()).max(2);
     let mut lamps: Vec<Pt> = (0..nl)
         .map(|k| [x0 + (k as f32 + 0.5) * lw / nl as f32, cy1 + 22.0 * cs])
         .collect();

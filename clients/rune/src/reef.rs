@@ -7,6 +7,7 @@
 //! and draw order. Pure, in world points (the view's size), so the painter,
 //! the camera and the tests read one source.
 
+use crate::num;
 use std::f32::consts::TAU;
 
 use crate::creature::{Form, TIERS};
@@ -435,7 +436,7 @@ impl Reef {
         };
         self.far_b = ridge(70.0, 120.0);
         self.far_a = ridge(50.0, 60.0);
-        self.pebbles = (0..(w / 22.0).round() as usize)
+        self.pebbles = (0..num::sat_usize((w / 22.0).round()))
             .map(|_| Pebble {
                 x: r.next() * w,
                 dy: r.next(),

@@ -2,6 +2,7 @@
 //! with an accessory bar and a drawn keyboard standing in for the system's
 //! until Rune has one on a phone (clients/rune/MOBILE.md).
 
+use crate::num;
 use rune::{Key, Mods, Phase, Tx};
 
 use super::Desk;
@@ -221,7 +222,7 @@ impl Phone {
 
 /// How many whole steps `travel` has crossed, toward its sign.
 fn steps(travel: f32) -> i32 {
-    (travel / PAD_STEP).trunc() as i32
+    num::sat_i32((travel / PAD_STEP).trunc())
 }
 
 impl Desk {

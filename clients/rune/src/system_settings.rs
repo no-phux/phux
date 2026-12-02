@@ -62,7 +62,14 @@ pub(crate) fn frame() -> Option<([f32; 4], [f32; 4])> {
     }
     const ON_SCREEN_ONLY: u32 = 1;
     const EXCLUDE_DESKTOP: u32 = 1 << 4;
-    let points = |r: Rect| [r.x as f32, r.y as f32, r.w as f32, r.h as f32];
+    let points = |r: Rect| {
+        [
+            crate::num::narrow(r.x),
+            crate::num::narrow(r.y),
+            crate::num::narrow(r.w),
+            crate::num::narrow(r.h),
+        ]
+    };
 
     // Safety: CoreGraphics and AppKit queries with no shared state; the
     // window list is a +1 CFArray (toll-free an NSArray) that `Retained`

@@ -1,5 +1,6 @@
 //! Every step through the real window, and fixture renders of each.
 
+use crate::num;
 use rune::accesskit::Action;
 use rune::{Env, Key, Runtime};
 
@@ -56,7 +57,7 @@ fn snap(rt: &mut Runtime<Desk>, name: &str) {
     if crate::test_support::snap::dir("onboarding").is_none() {
         return;
     }
-    let (w, h) = ((SIZE.0 * SCALE) as u32, (SIZE.1 * SCALE) as u32);
+    let (w, h) = (num::sat_u32(SIZE.0 * SCALE), num::sat_u32(SIZE.1 * SCALE));
     let gpu = crate::test_support::gpu();
     let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
     let pixels = crate::ui::offscreen(gpu, &mut renderer, rt, (w, h));
@@ -374,7 +375,7 @@ fn onboarding_modes_visual_review_frames() {
                         step.id()
                     );
                     assert!(has(&rt, &format!("onboarding-{}", step.id())), "{tag}");
-                    let (w, h) = (size.0 as u32, size.1 as u32);
+                    let (w, h) = (num::sat_u32(size.0), num::sat_u32(size.1));
                     let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, (w, h));
                     crate::test_support::snap::png("onboarding", &tag, (w, h), &pixels);
                 }

@@ -9,6 +9,7 @@
 //! overlap the next by a screen point (painted over, so no seam shows), and
 //! no area is painted twice for a gradient.
 
+use crate::num;
 use std::f32::consts::TAU;
 
 use rune::color::srgb_decode;
@@ -100,7 +101,7 @@ impl Pen {
     pub(crate) fn ellipse(&self, c: Pt, rx: f32, ry: f32, rot: f32, from: f32, to: f32) -> Vec<Pt> {
         let span = ((to - from).abs() / TAU).min(1.0);
         // Round at any size: a small circle still takes 16 sides.
-        let n = ((rx.max(ry) * self.z * 0.7).max(16.0) * span) as usize;
+        let n = num::sat_usize((rx.max(ry) * self.z * 0.7).max(16.0) * span);
         ellipse_n(c, rx, ry, rot, from, to, n.clamp(4, 64))
     }
 
@@ -126,10 +127,10 @@ impl Pen {
         if a < 0.01 || r * self.z < 0.5 {
             return;
         }
-        let n = ((r * self.z / 4.0) as usize).clamp(3, 16);
+        let n = num::sat_usize(r * self.z / 4.0).clamp(3, 16);
         // Soft and faint, a ring needs few sides; each side is a fan
         // triangle the GPU fills the box of.
-        let sides = ((r * self.z * 0.5) as usize).clamp(12, 64);
+        let sides = num::sat_usize(r * self.z * 0.5).clamp(12, 64);
         for k in 0..n {
             let rk = r * (1.0 - k as f32 / n as f32);
             let mut pts = ellipse_n(c, rk, rk, 0.0, 0.0, TAU, sides);

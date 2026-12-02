@@ -3,6 +3,7 @@
 //! tiled floor, the back wall, and each line's mats, counters, stations,
 //! drain, pass and break corner. Gradients are bands.
 
+use crate::num;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use crate::kitchen::{Kitchen, Line, Station};
@@ -84,7 +85,10 @@ pub(super) fn room(k: &Kitchen) -> rune::Shape {
     let (w, h, cs) = (k.stage.w, k.stage.h, k.cs);
     // The floor: soft check tiles with grout.
     let t = 24.0 * cs;
-    let (nx, ny) = ((w / t).ceil() as i32 + 1, (h / t).ceil() as i32 + 1);
+    let (nx, ny) = (
+        num::sat_i32((w / t).ceil()) + 1,
+        num::sat_i32((h / t).ceil()) + 1,
+    );
     for j in 0..ny {
         for i in 0..nx {
             let v = (hash(&format!("{i}|{j}")) % 9) as f32 - 4.0;

@@ -4,6 +4,7 @@
 //! [`crate::playground::Scene`]; each view says the rest through
 //! [`FleetScene`]. The galaxy has its own camera and clock and stays apart.
 
+use crate::num;
 use std::cell::Cell;
 use std::fmt::Debug;
 use std::time::Duration;
@@ -113,7 +114,7 @@ impl Desk {
         self.refresh_scene::<S>();
         let clock = self.clock;
         let host = S::host(self);
-        let dt = host.last.map_or(0.0, |last| (clock - last) as f32);
+        let dt = host.last.map_or(0.0, |last| num::narrow(clock - last));
         host.last = Some(clock);
         host.scene.advance(dt);
         host.scene.after_advance(&mut host.backdrop);

@@ -292,10 +292,10 @@ pub(crate) fn us_char(code: PhysicalKeyCode) -> Option<char> {
         C::Digit9,
     ];
     if let Some(i) = LETTERS.iter().position(|k| *k == code) {
-        return char::from_u32('a' as u32 + i as u32);
+        return char::from_u32('a' as u32 + u32::try_from(i).ok()?);
     }
     if let Some(i) = DIGITS.iter().position(|k| *k == code) {
-        return char::from_digit(i as u32, 10);
+        return char::from_digit(u32::try_from(i).ok()?, 10);
     }
     Some(match code {
         C::Minus => '-',

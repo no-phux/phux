@@ -1,6 +1,7 @@
 //! The main window's frame across launches, and the display a new window
 //! opens on (`[rune] new-window-screen`).
 
+use crate::num;
 use std::cell::RefCell;
 
 use phux_config_core::rune::NewWindowScreen;
@@ -34,7 +35,7 @@ impl Frame {
             return None;
         }
         let (position, (w, h)) = at.restore.unwrap_or((at.position, at.content_size));
-        let points = |px: u32| (f64::from(px) / at.scale) as f32;
+        let points = |px: u32| num::narrow(f64::from(px) / at.scale);
         Some(Self {
             size: (points(w), points(h)),
             position,

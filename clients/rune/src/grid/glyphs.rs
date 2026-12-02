@@ -5,6 +5,7 @@
 //! cells, and clipped to them, so it can't shift the text after it or spill
 //! onto its neighbours.
 
+use crate::num;
 use phux_client_runtime::draw::TextRun;
 use phux_client_runtime::draw::boxes::{self, Bend, Piece, Rect};
 use rune::text::advance;
@@ -100,7 +101,8 @@ impl<'m> Marks<'m> {
         if glyphs.is_empty() {
             return;
         }
-        let col = col + (trimmed.len() - glyphs.len()) as u16;
+        let skipped = u16::try_from(trimmed.len() - glyphs.len()).unwrap_or(u16::MAX);
+        let col = col.saturating_add(skipped);
         let x = f32::from(col) * self.metrics.cell_w;
         perf::SHAPED.incr();
         self.els.push(
@@ -130,7 +132,7 @@ impl<'m> Marks<'m> {
     /// drawn here so it is never shaped (`missing`).
     fn empty_box(&mut self, col: u16, cells: u16, color: Color) {
         let m = self.metrics;
-        let device = |points: f32| (points * m.scale).round() as i32;
+        let device = |points: f32| num::sat_i32((points * m.scale).round());
         let (left, right) = (
             device(f32::from(col) * m.cell_w),
             device(f32::from(col + cells) * m.cell_w),
@@ -152,7 +154,7 @@ impl<'m> Marks<'m> {
     /// Draw `ch` from its cell's edges, when it is drawn rather than set.
     fn drawn(&mut self, ch: char, col: u16, color: Color) -> bool {
         let m = self.metrics;
-        let device = |points: f32| (points * m.scale).round() as i32;
+        let device = |points: f32| num::sat_i32((points * m.scale).round());
         let cell = boxes::Cell {
             left: device(f32::from(col) * m.cell_w),
             top: 0,
@@ -254,7 +256,7 @@ mod tests {
         TextRun {
             row: 0,
             col: 2,
-            cells: content.chars().count() as u16,
+            cells: u16::try_from(content.chars().count()).unwrap(),
             text: 0..content.len(),
             face: Face::default(),
             color: Color::WHITE,
@@ -307,7 +309,7 @@ mod tests {
         assert!(single.els.is_empty());
         assert_eq!(single.quads.len(), 1);
         let (left, _, right, _) = single.quads[0].rect;
-        let cell = (m.cell_w * m.scale).round() as i32;
+        let cell = num::sat_i32((m.cell_w * m.scale).round());
         assert_eq!((left, right), (2 * cell, 6 * cell));
         assert_eq!(marks(&m, "════", false).quads.len(), 2);
     }

@@ -11,6 +11,7 @@
 //! - Option-click (Alt-click) on the line a shell prompt is reading moves
 //!   its cursor there with arrow keys, as Ghostty and iTerm do.
 
+use crate::num;
 use phux_client_runtime::Client;
 use phux_client_runtime::engine::{MouseMode, ReplicaPrompt, Scroll};
 use phux_protocol::ids::ResourceId;
@@ -389,7 +390,7 @@ impl Desk {
         self.connection.wheel_rows += dy / self.metrics().cell_h;
         let rows = self.connection.wheel_rows.trunc();
         self.connection.wheel_rows -= rows;
-        (rows as i64).clamp(-MAX_WHEEL_STEPS, MAX_WHEEL_STEPS)
+        num::sat_i64(rows).clamp(-MAX_WHEEL_STEPS, MAX_WHEEL_STEPS)
     }
 }
 
@@ -405,9 +406,11 @@ fn tracking_position(
     }
     let (cw, ch) = metrics.cell_px();
     let axis = |point: f32, cell: f32, px: u16, cells: u16| {
-        (f64::from(point) / f64::from(cell) * f64::from(px))
-            .floor()
-            .clamp(0.0, f64::from(u32::from(px) * u32::from(cells)) - 1.0) as u32
+        num::sat_u32(
+            (f64::from(point) / f64::from(cell) * f64::from(px))
+                .floor()
+                .clamp(0.0, f64::from(u32::from(px) * u32::from(cells)) - 1.0),
+        )
     };
     Position::Pixel(
         axis(x, metrics.cell_w, cw, cols),

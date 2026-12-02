@@ -8,6 +8,7 @@
 //! backwards: one whose spot is behind it (a finished car going back to its
 //! garage) rejoins the circuit and boxes again next time round.
 
+use crate::num;
 use std::f32::consts::{PI, TAU};
 
 use super::{Bit, Car, Ember, GOLD, MINT, Mode, PitLane, at};
@@ -284,7 +285,7 @@ impl PitLane {
                     playground::GEMINI,
                     playground::OTHER,
                 ];
-                let col = kinds[((r.next() * 5.0) as usize).min(4)].body;
+                let col = kinds[num::sat_usize(r.next() * 5.0).min(4)].body;
                 for i in 0..46 {
                     let an = i as f32 / 46.0 * TAU;
                     let v = 60.0 + r.next() * 50.0;

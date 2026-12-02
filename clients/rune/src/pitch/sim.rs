@@ -3,6 +3,7 @@
 //! pigeons and confetti, at a fixed step, and keeping the players in step
 //! with the fleet.
 
+use crate::num;
 use std::f32::consts::{PI, TAU};
 
 use super::{Flash, Flight, GOLD, MINT, Mood, Part, Pitch, Player, Rng, hash, lerp, post};
@@ -182,7 +183,8 @@ impl Pitch {
                     })
                 {
                     let cones = &self.zones[zi].cones;
-                    let q = &cones[((r.next() * cones.len() as f32) as usize).min(cones.len() - 1)];
+                    let q =
+                        &cones[num::sat_usize(r.next() * cones.len() as f32).min(cones.len() - 1)];
                     let (a, b) = (r.next(), r.next());
                     p.tl = Some([
                         (q.l + (a - 0.5) * 70.0 * k).clamp(z0 + zw * 0.1, z0 + zw * 0.9),
@@ -288,7 +290,7 @@ impl Pitch {
                     b.hold -= dt;
                     if b.hold <= 0.0 && work.len() > 1 {
                         let others: Vec<usize> = work.iter().copied().filter(|&w| w != o).collect();
-                        let pick = (self.rng.next() * others.len() as f32) as usize;
+                        let pick = num::sat_usize(self.rng.next() * others.len() as f32);
                         let rp = &self.players[others[pick.min(others.len() - 1)]];
                         let d = (rp.l - l).hypot(rp.s - s);
                         let loft = if d > 110.0 * k && self.rng.next() < 0.5 {
@@ -419,7 +421,7 @@ fn kick_off(who: Who) -> Player {
     let mut r = Rng::new(hash(&format!("{}{:?}", who.name, who.id)));
     Player {
         phase: r.next() * 6.0,
-        look: (r.next() * 36.0) as usize,
+        look: num::sat_usize(r.next() * 36.0),
         who,
         l: 0.0,
         s: 0.0,

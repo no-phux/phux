@@ -5,6 +5,7 @@
 //! tyre walls, trees and floodlights. Translucent lines over one colour are
 //! mixed into it first, as a translucent stroke blends twice at each joint.
 
+use crate::num;
 use std::f32::consts::{PI, TAU};
 
 use crate::pitlane::{MINT, PARC, PitLane, SPACING, at};
@@ -236,7 +237,7 @@ pub(super) fn paint(r: &PitLane, night: bool) -> rune::Shape {
     while x < pf[2] {
         let mut y = 0.0;
         while y < pf[3] {
-            if ((x + y) / cell) as i64 % 2 == 0 {
+            if num::sat_i64((x + y) / cell) % 2 == 0 {
                 pen.rect(
                     pf[0] + x,
                     pf[1] + y,
@@ -329,7 +330,7 @@ fn light(pen: &mut Pen, c: Pt, r: f32) {
             r * b as f32 / BANDS as f32,
             r * (b + 1) as f32 / BANDS as f32,
         );
-        let alpha = 1.0 - (1.0 - one).powi((BANDS - b) as i32);
+        let alpha = 1.0 - (1.0 - one).powi(i32::try_from(BANDS - b).unwrap_or(i32::MAX));
         for from in [0.0, PI] {
             let mut half = arc(r1, from);
             if b == 0 {
@@ -346,7 +347,7 @@ fn light(pen: &mut Pen, c: Pt, r: f32) {
 fn resample_open(pts: &[Pt]) -> Vec<Pt> {
     let mut out = vec![pts[0]];
     for w in pts.windows(2) {
-        let n = (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]).ceil().max(1.0) as usize;
+        let n = num::sat_usize((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]).ceil().max(1.0));
         out.extend((1..=n).map(|k| {
             let t = k as f32 / n as f32;
             [
@@ -369,7 +370,7 @@ fn stand(pen: &mut Pen, r: &PitLane, pal: &Pal, night: bool) {
     } else {
         (gs[2], gs[3])
     };
-    for i in 0..(across / 6.0).floor() as usize {
+    for i in 0..num::sat_usize((across / 6.0).floor()) {
         let mut j = 0;
         while (j as f32) < along / 6.0 {
             if j % 24 != 12 {
@@ -379,7 +380,7 @@ fn stand(pen: &mut Pen, r: &PitLane, pal: &Pal, night: bool) {
                 } else {
                     (gs[0] + ji * 6.0 + 3.0, gs[1] + gs[3] - 4.0 - fi * 6.0)
                 };
-                let f = FANS[((rng.next() * 8.0) as usize).min(7)];
+                let f = FANS[num::sat_usize(rng.next() * 8.0).min(7)];
                 if night && rng.next() < 0.03 {
                     pen.rect(x - 1.5, y - 1.5, 3.0, 3.0, [220.0, 235.0, 255.0], 0.9);
                 } else {

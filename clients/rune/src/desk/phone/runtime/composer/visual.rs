@@ -1,4 +1,5 @@
 use super::*;
+use crate::num;
 
 mod offers;
 
@@ -123,7 +124,7 @@ fn capture(
 ) {
     crate::test_support::drive::settle(rt);
     let (width, height) = rt.viewport;
-    let size = (width as u32 * 2, height as u32 * 2);
+    let size = (num::sat_u32(width) * 2, num::sat_u32(height) * 2);
     let pixels = crate::ui::offscreen_as_app_with_renderer(gpu, renderer, rt, size);
     let theme = if light { "light" } else { "dark" };
     let text = if large { "ax5" } else { "standard" };

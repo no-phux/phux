@@ -276,7 +276,7 @@ fn seed(client: &Client, server: u8, attaches: u64, shape: Shape) -> Vec<Resourc
         .or_else(|| attach_id(&decoded(client)))
         .expect("attach request");
     let ids: Vec<_> = (1..=terminals).map(ResourceId::local).collect();
-    let session_of = |index: usize| SessionId::new(index as u32 % sessions + 1);
+    let session_of = |index: usize| SessionId::new(u32::try_from(index).unwrap() % sessions + 1);
     let resources = ids
         .iter()
         .enumerate()

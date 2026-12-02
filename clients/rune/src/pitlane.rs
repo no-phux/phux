@@ -8,6 +8,7 @@
 //! constants, rng and draw order. Pure, in view points, so the painter and
 //! the tests read one source.
 
+use crate::num;
 use phux_protocol::ids::ResourceId;
 
 pub(crate) use crate::playground::{AMBER, MINT};
@@ -244,10 +245,10 @@ pub(crate) fn at(arr: &[Pt], d: f32, closed: bool) -> (Pt, f32, usize) {
     let n = arr.len();
     let f = d / SPACING;
     let (i, j, t) = if closed {
-        let i = (f.floor() as i64).rem_euclid(n as i64) as usize;
+        let i = num::sat_usize(f.floor().rem_euclid(n as f32));
         (i, (i + 1) % n, f - f.floor())
     } else {
-        let i = (f.floor().max(0.0) as usize).min(n - 2);
+        let i = num::sat_usize(f.floor().max(0.0)).min(n - 2);
         (i, i + 1, (f - i as f32).clamp(0.0, 1.0))
     };
     let (a, b) = (arr[i], arr[j]);
@@ -310,13 +311,14 @@ impl PitLane {
 
     /// A Catmull-Rom spline through `ctrl`, resampled.
     fn spline(&self, ctrl: &[Pt], closed: bool) -> Vec<Pt> {
-        let n = ctrl.len() as i64;
+        let n = i64::try_from(ctrl.len()).unwrap_or(i64::MAX);
         let get = |i: i64| {
-            if closed {
-                ctrl[i.rem_euclid(n) as usize]
+            let i = if closed {
+                i.rem_euclid(n)
             } else {
-                ctrl[i.clamp(0, n - 1) as usize]
-            }
+                i.clamp(0, n - 1)
+            };
+            ctrl[usize::try_from(i).unwrap_or_default()]
         };
         let mut pts = Vec::new();
         for i in 0..(if closed { n } else { n - 1 }) {
@@ -487,7 +489,7 @@ impl PitLane {
                 self.trees.push(Tree { at: [x, y], r: rr });
             }
         }
-        let gap = (150.0 / SPACING).round() as usize;
+        let gap = num::sat_usize((150.0 / SPACING).round());
         self.poles = (0..self.trk.len())
             .step_by(gap)
             .map(|i| {

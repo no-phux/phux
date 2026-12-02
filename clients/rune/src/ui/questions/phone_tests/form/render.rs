@@ -1,5 +1,6 @@
 //! 152 explicitly inventoried form frames; no production geometry expectations.
 use super::*;
+use crate::num;
 
 struct Capture<'a> {
     gpu: &'a rune::render::Gpu,
@@ -24,7 +25,7 @@ impl<'a> Capture<'a> {
 
     fn frame(&mut self, rt: &mut Runtime<Desk>, scale: u32, stage: &str) -> usize {
         settle_animations(rt);
-        let size = (rt.viewport.0 as u32, rt.viewport.1 as u32);
+        let size = (num::sat_u32(rt.viewport.0), num::sat_u32(rt.viewport.1));
         let pixels = (size.0 * scale, size.1 * scale);
         let rgba =
             crate::ui::offscreen_as_app_with_renderer(self.gpu, &mut self.renderer, rt, pixels);

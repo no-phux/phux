@@ -29,6 +29,7 @@ mod launch;
 mod links;
 mod machines;
 pub mod mobile;
+mod num;
 mod onboarding;
 mod pair;
 mod palette;

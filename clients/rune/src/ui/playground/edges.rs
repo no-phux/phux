@@ -27,7 +27,7 @@ pub(crate) fn edges(pen: &mut Pen, [w, h]: [f32; 2], cy: f32, [r0, r1]: [f32; 2]
                 2 => (0.0, from, w, to - from),
                 _ => (0.0, h - to, w, to - from),
             };
-            let stacked = 1.0 - (1.0 - edge).powi((N - b) as i32);
+            let stacked = 1.0 - (1.0 - edge).powi(i32::try_from(N - b).unwrap_or(i32::MAX));
             pen.rect(x, y, rw, rh, c, stacked);
         }
     }

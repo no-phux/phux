@@ -4,6 +4,7 @@
 //! Scene-specific geometry and simulation stay with each scene.
 
 use crate::activity::Mark;
+use crate::num;
 
 pub(crate) mod stage;
 
@@ -155,7 +156,7 @@ impl Rng {
         let mut x = self.0;
         x = (x ^ (x >> 15)).wrapping_mul(x | 1);
         x ^= x.wrapping_add((x ^ (x >> 7)).wrapping_mul(x | 61));
-        (f64::from(x ^ (x >> 14)) / 4_294_967_296.0) as f32
+        num::narrow(f64::from(x ^ (x >> 14)) / 4_294_967_296.0)
     }
 }
 

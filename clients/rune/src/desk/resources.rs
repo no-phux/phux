@@ -1,6 +1,7 @@
 //! Live document mirrors. Organization keys are identity; handles are only
 //! addresses on the current connection. No terminal view is ever allocated.
 
+use crate::num;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
@@ -171,7 +172,12 @@ impl Desk {
             .keys()
             .filter_map(|id| {
                 let [width, _] = self.pane_area(id)?;
-                (width > 0.0).then(|| (id.clone(), (width / 7.5).floor().clamp(10.0, 100.0) as u16))
+                (width > 0.0).then(|| {
+                    (
+                        id.clone(),
+                        num::sat_u16((width / 7.5).floor().clamp(10.0, 100.0)),
+                    )
+                })
             })
             .collect();
         let resources = &mut self.connection.resources;

@@ -2,6 +2,7 @@
 //! looks for Settings' window and moves this one so the two sit side by side,
 //! and puts it back once the grant comes through or the sheet closes.
 
+use crate::num;
 use std::time::Duration;
 
 use rune::Tx;
@@ -73,7 +74,7 @@ impl Desk {
             // Full-size content: the content's origin is the window's.
             let [gx, gy, ..] = dock.sheet_at;
             let [wx, wy, ..] = dock.sheet_in_window;
-            let px = |v: f32| (v * scale).round() as i32;
+            let px = |v: f32| num::sat_i32((v * scale).round());
             dock.home.get_or_insert_with(|| (px(gx - wx), px(gy - wy)));
             window.set_position((px(x - wx), px(gy - wy)));
         }

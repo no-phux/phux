@@ -438,9 +438,12 @@ mod tests {
         let pixel = |x: u32, y: u32| rgba[((y * side + x) * 4) as usize];
         assert_eq!(pixel(0, 0), 255, "quiet zone is white");
         let scale = side
-            / (qrcode::QrCode::new(b"https://phux.sh/connect?url=wss://h:1")
-                .unwrap()
-                .width() as u32
+            / (u32::try_from(
+                qrcode::QrCode::new(b"https://phux.sh/connect?url=wss://h:1")
+                    .unwrap()
+                    .width(),
+            )
+            .unwrap()
                 + 8);
         assert_eq!(pixel(4 * scale, 4 * scale), 0, "finder corner is dark");
     }

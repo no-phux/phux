@@ -312,7 +312,7 @@ mod tests {
             .flat_map(|(r, text)| {
                 text.chars()
                     .enumerate()
-                    .map(move |(c, ch)| (ch, r as u16, c as u16))
+                    .map(move |(c, ch)| (ch, u16::try_from(r).unwrap(), u16::try_from(c).unwrap()))
             })
             .collect()
     }
@@ -351,7 +351,7 @@ mod tests {
         let mut buffer = GridBuffer::default();
         let uri = link.as_ref().map(|(uri, _)| {
             buffer.utf8.extend_from_slice(uri.as_bytes());
-            (0u32, uri.len() as u32)
+            (0u32, u32::try_from(uri.len()).unwrap())
         });
         for (r, text) in rows.iter().enumerate() {
             let last = text.chars().count() >= usize::from(cols);
@@ -360,8 +360,8 @@ mod tests {
             for c in 0..cols {
                 let mut cell = Cell::default();
                 if let Some(ch) = chars.get(usize::from(c)).filter(|ch| **ch != ' ') {
-                    cell.utf8_offset = buffer.utf8.len() as u32;
-                    cell.utf8_len = ch.len_utf8() as u16;
+                    cell.utf8_offset = u32::try_from(buffer.utf8.len()).unwrap();
+                    cell.utf8_len = u16::try_from(ch.len_utf8()).unwrap();
                     buffer.utf8.extend_from_slice(ch.to_string().as_bytes());
                 }
                 if let (Some((offset, len)), Some((_, range))) = (uri, &link)
@@ -382,7 +382,7 @@ mod tests {
             bootstrap_id: 0,
             last_seq: 0,
             cols,
-            rows: rows.len() as u16,
+            rows: u16::try_from(rows.len()).unwrap(),
             cursor: Default::default(),
             scrollbar: Default::default(),
             colors: Default::default(),

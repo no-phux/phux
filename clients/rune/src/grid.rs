@@ -10,6 +10,7 @@
 //! keeps long runs aligned with the backgrounds and the cursor beneath them;
 //! `glyphs` keeps the rest on the grid.
 
+use crate::num;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::time::Instant;
@@ -138,25 +139,30 @@ impl Metrics {
     /// The integer cell `RESIZE_TERMINAL` reports, in device pixels.
     pub fn cell_px(&self) -> (u16, u16) {
         let px = |points: f32| {
-            (points * self.scale)
-                .round()
-                .clamp(1.0, f32::from(u16::MAX)) as u16
+            num::sat_u16(
+                (points * self.scale)
+                    .round()
+                    .clamp(1.0, f32::from(u16::MAX)),
+            )
         };
         (px(self.cell_w), px(self.cell_h))
     }
 
     /// Whole cells that fit in `size` points; at least one each way.
     pub fn fit(&self, size: [f32; 2]) -> (u16, u16) {
-        let cells = |points: f32, cell: f32| (points / cell).floor().clamp(1.0, 500.0) as u16;
+        let cells =
+            |points: f32, cell: f32| num::sat_u16((points / cell).floor().clamp(1.0, 500.0));
         (cells(size[0], self.cell_w), cells(size[1], self.cell_h))
     }
 
     /// The cell under a point in the grid's own points, clamped to the grid.
     pub fn cell_at(&self, x: f32, y: f32, cols: u16, rows: u16) -> (u16, u16) {
         let clamp = |v: f32, cell: f32, n: u16| {
-            (v / cell)
-                .floor()
-                .clamp(0.0, f32::from(n.saturating_sub(1))) as u16
+            num::sat_u16(
+                (v / cell)
+                    .floor()
+                    .clamp(0.0, f32::from(n.saturating_sub(1))),
+            )
         };
         (clamp(x, self.cell_w, cols), clamp(y, self.cell_h, rows))
     }

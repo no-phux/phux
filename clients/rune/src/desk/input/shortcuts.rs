@@ -1,5 +1,6 @@
 //! App commands from key chords and menu picks, including tab navigation.
 
+use crate::num;
 use phux_client_core::layout::{Direction, SplitDir};
 use phux_client_runtime::engine::Scroll;
 use rune::Tx;
@@ -118,9 +119,9 @@ impl Desk {
 
     /// The tab `step` along from the active one, wrapping.
     fn step_tab(&mut self, step: isize) {
-        let count = self.connection.tabs.list.len() as isize;
+        let count = self.connection.tabs.list.len();
         if let Some(index) = self.active_tab() {
-            let next = (index as isize + step).rem_euclid(count) as usize;
+            let next = num::stepped(index, step, count);
             self.select_tab(next);
         }
     }

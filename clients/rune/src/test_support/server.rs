@@ -1,6 +1,7 @@
 //! A populated server for the painted galleries: sessions, terminals, agent
 //! reports, and the frame as the app shows it.
 
+use crate::num;
 use phux_client_runtime::control::{
     Event, PaneDescriptor, ResourceDescriptor, SessionDescriptor, Topology,
 };
@@ -158,12 +159,7 @@ fn settled_pixels(
 ) -> (Vec<u8>, (u32, u32)) {
     rt.set_srgb_blend(true);
     super::drive::settle(rt);
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a fixed size"
-    )]
-    let px = ((size.0 * scale) as u32, (size.1 * scale) as u32);
+    let px = (num::sat_u32(size.0 * scale), num::sat_u32(size.1 * scale));
     let pixels = crate::ui::offscreen_as_app(gpu, rt, px);
     assert!(
         pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]),

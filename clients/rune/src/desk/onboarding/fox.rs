@@ -3,6 +3,7 @@
 //! clock. Welcome idles; All set celebrates once, then idles. Reduced motion
 //! holds the still pose.
 
+use crate::num;
 use std::cell::Cell;
 use std::time::Duration;
 
@@ -51,7 +52,7 @@ pub(super) enum Pose {
 /// the fox idles on a loop.
 pub(super) fn pose(celebrating: bool, elapsed: f64) -> Pose {
     let elapsed = elapsed.max(0.0);
-    let frame = |t: f64, len: f64| ((t / len * FRAMES as f64) as usize).min(FRAMES - 1);
+    let frame = |t: f64, len: f64| num::sat_usize(t / len * FRAMES as f64).min(FRAMES - 1);
     if celebrating && elapsed < CELEBRATE_S {
         return Pose::Celebrate(frame(elapsed, CELEBRATE_S));
     }
@@ -85,7 +86,7 @@ fn frames(png_bytes: &[u8]) -> Option<(u32, Vec<Vec<u8>>)> {
                 .collect()
         })
         .collect();
-    Some((side as u32, cut))
+    Some((u32::try_from(side).ok()?, cut))
 }
 
 fn strip(cache: &rune::ImageCache, png_bytes: &[u8]) -> Option<Vec<rune::Image>> {

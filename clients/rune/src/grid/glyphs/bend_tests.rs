@@ -4,6 +4,7 @@
 //! and ordinary cells, at every scale.
 
 use super::*;
+use crate::num;
 use phux_client_runtime::draw::boxes::Cell;
 
 type Scene = (Rect, Bend, f32);
@@ -20,7 +21,10 @@ fn paint(gpu: &rune::render::Gpu, ch: char, cell: Cell, scale: f32) -> (Piece, V
     let [piece] = pieces[..] else {
         panic!("{ch} is one piece: {pieces:?}")
     };
-    let size = ((cell.right + 2) as u32, (cell.bottom + 2) as u32);
+    let size = (
+        u32::try_from(cell.right + 2).unwrap(),
+        u32::try_from(cell.bottom + 2).unwrap(),
+    );
     let viewport = (size.0 as f32 / scale, size.1 as f32 / scale);
     let scene = (piece.rect, piece.bend.expect("a bend"), scale);
     let env = rune::Env::new(false, scale);
@@ -38,7 +42,7 @@ fn rounded_corners_end_square_on_their_open_edges() {
     for scale in [1.0_f32, 1.25, 1.5, 2.0, 3.0] {
         // A thin cell, an ordinary one and a large one, in points.
         for (w, h) in [(4.0_f32, 9.0_f32), (7.8, 17.0), (12.0, 26.0)] {
-            let device = |points: f32| (points * scale).round() as i32;
+            let device = |points: f32| num::sat_i32((points * scale).round());
             let cell = Cell {
                 left: 0,
                 top: 0,
@@ -47,7 +51,9 @@ fn rounded_corners_end_square_on_their_open_edges() {
             };
             for (corner, ch) in ['╭', '╮', '╯', '╰'].into_iter().enumerate() {
                 let (piece, alpha, width) = paint(gpu, ch, cell, scale);
-                let at = |x: i32, y: i32| alpha[y as usize * width + x as usize];
+                let at = |x: i32, y: i32| {
+                    alpha[usize::try_from(y).unwrap() * width + usize::try_from(x).unwrap()]
+                };
                 let (left, top, right, bottom) = piece.rect;
                 let line = piece.bend.expect("a bend");
                 let t = line.thickness;
@@ -68,19 +74,23 @@ fn rounded_corners_end_square_on_their_open_edges() {
                 // An arm no wider than two lines is all arc, so it meets
                 // the edge at its tangent, antialiased.
                 if right - left > 2 * t {
-                    for y in 0..alpha.len() as i32 / width as i32 {
+                    for y in 0..i32::try_from(alpha.len()).unwrap() / i32::try_from(width).unwrap()
+                    {
                         let want = if (row..row + t).contains(&y) { 255 } else { 0 };
                         assert_eq!(at(open_x, y), want, "{tag}: horizontal end, row {y}");
                     }
                 }
                 if bottom - top > 2 * t {
-                    for x in 0..width as i32 {
+                    for x in 0..i32::try_from(width).unwrap() {
                         let want = if (col..col + t).contains(&x) { 255 } else { 0 };
                         assert_eq!(at(x, open_y), want, "{tag}: vertical end, column {x}");
                     }
                 }
                 for (i, &a) in alpha.iter().enumerate() {
-                    let (x, y) = ((i % width) as i32, (i / width) as i32);
+                    let (x, y) = (
+                        i32::try_from(i % width).unwrap(),
+                        i32::try_from(i / width).unwrap(),
+                    );
                     let within = (left..right).contains(&x) && (top..bottom).contains(&y);
                     assert!(within || a == 0, "{tag}: paints ({x}, {y}) past its piece");
                 }

@@ -224,7 +224,7 @@ pub(crate) fn waited(since: Instant) -> String {
 pub(crate) fn expiry(approval: &Approval) -> String {
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |t| t.as_millis() as u64);
+        .map_or(0, |t| u64::try_from(t.as_millis()).unwrap_or(u64::MAX));
     let left = approval.expires_at_ms.saturating_sub(now_ms) / 1000;
     format!("expires in {}", age(left))
 }

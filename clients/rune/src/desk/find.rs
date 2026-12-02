@@ -4,6 +4,7 @@
 //! Search starts from the newest output, so ↩ walks back in time and ⇧↩
 //! forward, as in iTerm and Ghostty.
 
+use crate::num;
 use phux_client_runtime::ViewId;
 use phux_protocol::ids::ResourceId;
 use rune::{Key, KeyEvent, TextEdit, Tx};
@@ -129,8 +130,7 @@ impl Desk {
         let Some(index) = find.index else {
             return self.run_search();
         };
-        let len = find.matches.len() as isize;
-        find.index = Some((index as isize + delta).rem_euclid(len) as usize);
+        find.index = Some(num::stepped(index, delta, find.matches.len()));
         self.show_match();
     }
 

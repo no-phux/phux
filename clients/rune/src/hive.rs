@@ -8,6 +8,7 @@
 //! world points (the view's size), so the painter, the camera and the tests
 //! read one source.
 
+use crate::num;
 use std::f32::consts::TAU;
 
 pub(crate) use crate::playground::{AMBER, MINT};
@@ -220,11 +221,11 @@ pub(crate) fn frame_rects(
     }
     let (gap, cols, rows) = if portrait {
         let gap = 14.0;
-        let rows = (((bot - top + gap) / (MIN_H + gap)) as usize).clamp(1, n);
+        let rows = num::sat_usize((bot - top + gap) / (MIN_H + gap)).clamp(1, n);
         (gap, n.div_ceil(rows), rows)
     } else {
         let gap = 22.0;
-        let cols = (((x1 - x0 + gap) / (MIN_W + gap)) as usize).clamp(1, n);
+        let cols = num::sat_usize((x1 - x0 + gap) / (MIN_W + gap)).clamp(1, n);
         (gap, cols, n.div_ceil(cols))
     };
     let mut fw = (x1 - x0 - gap * (cols - 1) as f32) / cols as f32;
@@ -289,7 +290,7 @@ pub(crate) fn claim(f: &mut Frame, rad: f32, r: &mut Rng) -> usize {
     let dist = |a: Pt, b: Pt| (a[0] - b[0]).hypot(a[1] - b[1]);
     let mut best = None;
     for _ in 0..120 {
-        let Some(&i) = pool.get((r.next() * pool.len() as f32) as usize) else {
+        let Some(&i) = pool.get(num::sat_usize(r.next() * pool.len() as f32)) else {
             continue;
         };
         let c = &f.cells[i];
@@ -370,9 +371,11 @@ impl Hive {
             })
             .collect();
         let r0 = &mut Rng::new(hash("hive-meadow"));
-        let n = ((bot - top) / if portrait { 58.0 } else { 64.0 })
-            .floor()
-            .max(4.0) as usize;
+        let n = num::sat_usize(
+            ((bot - top) / if portrait { 58.0 } else { 64.0 })
+                .floor()
+                .max(4.0),
+        );
         const PETALS: [Rgb; 5] = [
             [255.0, 120.0, 160.0],
             [255.0, 248.0, 236.0],
@@ -387,8 +390,8 @@ impl Hive {
                 let bx = mw * (0.2 + r0.next() * 0.6);
                 let ph = r0.next() * TAU;
                 let pr = if portrait { 7.0 } else { 10.0 } * s.max(0.8) * (0.8 + r0.next() * 0.4);
-                let petals = 5 + (r0.next() * 4.0) as usize;
-                let c = PETALS[((r0.next() * 5.0) as usize).min(4)];
+                let petals = 5 + num::sat_usize(r0.next() * 4.0);
+                let c = PETALS[num::sat_usize(r0.next() * 5.0).min(4)];
                 Flower {
                     bx,
                     by: y,

@@ -2,6 +2,7 @@
 //! the camera, and the way from an agent to its terminal. The geometry is in
 //! `crate::galaxy`.
 
+use crate::num;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::time::Duration;
@@ -61,7 +62,7 @@ impl Desk {
         if self.galaxy.still.get() {
             0.0
         } else {
-            (self.clock - self.galaxy.opened_at) as f32
+            num::narrow(self.clock - self.galaxy.opened_at)
         }
     }
 
@@ -95,7 +96,7 @@ impl Desk {
     /// How much of agent `id`'s level-up burst is left, 1 to 0 over 2.2 s.
     pub fn level_up(&self, id: &ResourceId) -> f32 {
         self.galaxy.grades.get(id).map_or(0.0, |(_, up)| {
-            (1.0 - (self.clock - up) as f32 * 0.45).clamp(0.0, 1.0)
+            (1.0 - num::narrow(self.clock - up) * 0.45).clamp(0.0, 1.0)
         })
     }
 

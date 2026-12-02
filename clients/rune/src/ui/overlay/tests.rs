@@ -3,6 +3,7 @@
 //! keyboard, and recorded by the motion gate. Each frame is
 //! `gallery/overlay-NAME` (`test_support::snap`).
 
+use crate::num;
 use rune::{Env, Key, KeyEvent, Mods, PointerPress, Runtime};
 
 use crate::desk::{Desk, NoticeKind};
@@ -65,8 +66,8 @@ fn paint(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, name: &str) -> Vec<u8>
 
 /// The pixel at window point `(x, y)`.
 fn at(pixels: &[u8], x: f32, y: f32) -> [u8; 4] {
-    let w = (GALLERY.0 * SCALE) as usize;
-    let (px, py) = ((x * SCALE) as usize, (y * SCALE) as usize);
+    let w = num::sat_usize(GALLERY.0 * SCALE);
+    let (px, py) = (num::sat_usize(x * SCALE), num::sat_usize(y * SCALE));
     let i = (py * w + px) * 4;
     [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
 }

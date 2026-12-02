@@ -4,6 +4,7 @@
 use super::*;
 use crate::desk::phone::navigation::Held;
 use crate::desk::phone::touch::Feedback;
+use crate::num;
 
 mod native;
 
@@ -431,7 +432,7 @@ fn the_native_host_opens_the_systems_menu_once_and_runs_its_pick() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|v| v.as_f64().unwrap() as f32)
+        .map(|v| num::narrow(v.as_f64().unwrap()))
         .collect();
     assert_eq!(rect, row, "it opens from the held row");
     let items = ask["items"].as_array().unwrap();

@@ -341,7 +341,7 @@ fn waiting_surface_gets_a_freed_slot() {
     for n in 2..=5 {
         rt.state.connection.resources.entries.insert(
             id(n),
-            Document::new(record(n as u8, ResourceKind::PixelSurface)),
+            Document::new(record(u8::try_from(n).unwrap(), ResourceKind::PixelSurface)),
         );
     }
     let ids: Vec<_> = rt

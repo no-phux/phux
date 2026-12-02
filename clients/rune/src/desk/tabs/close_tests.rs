@@ -66,7 +66,7 @@ fn fixture() -> (Arc<Client>, Desk) {
     desk.connection.status = Status::Attached;
     desk.connection.topology = Some(Topology::from_snapshot(&snapshot));
     for session in &mut desk.connection.topology.as_mut().unwrap().sessions {
-        session.key = Some(key(session.id as u8));
+        session.key = Some(key(u8::try_from(session.id).unwrap()));
     }
     // The window observed this server's HELLO: selection is scoped to it.
     desk.connection.seed_view_sources(vec![1; 16], &[]);

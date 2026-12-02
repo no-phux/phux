@@ -2,6 +2,7 @@
 //! A reef's coral, seeded from its host's name in the prototype's rng
 //! order, and the caustic tile the sand's light is drawn with.
 
+use crate::num;
 use std::f32::consts::{PI, TAU};
 
 use super::{Pt, Rgb, Rng, hash};
@@ -121,7 +122,7 @@ pub(crate) fn zone(host: &str, known: bool, i: usize, zw: f32, s: f32, floor_y: 
     let cx = zw * (i as f32 + 0.5);
     let spread = (zw * 0.42).min(230.0 * s);
     let at = |r: &mut Rng| cx + (r.next() - 0.5) * spread * 1.7;
-    let pick = |r: &mut Rng| CORALS[(r.next() * CORALS.len() as f32) as usize % CORALS.len()];
+    let pick = |r: &mut Rng| CORALS[num::sat_usize(r.next() * CORALS.len() as f32) % CORALS.len()];
     let vent_x = at(&mut r);
     let vent_next = r.next() * 3.0;
     let rocks = (0..3)
@@ -249,7 +250,7 @@ pub(crate) fn caustic_tile() -> Vec<u8> {
             let v = (1.0 - (f2.sqrt() - f1.sqrt()) / 9.0)
                 .clamp(0.0, 1.0)
                 .powf(2.4);
-            out.extend_from_slice(&[255, 250, 225, (v * 255.0) as u8]);
+            out.extend_from_slice(&[255, 250, 225, num::sat_u8(v * 255.0)]);
         }
     }
     out

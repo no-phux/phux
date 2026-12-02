@@ -61,10 +61,13 @@ fn question(desk: &mut Desk, suggestions: &[&str]) {
 }
 
 fn approval() -> Approval {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64;
+    let now = u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap();
     Approval {
         id: APPROVAL_ID.into(),
         requester: Requester {

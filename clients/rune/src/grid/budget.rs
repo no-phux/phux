@@ -78,7 +78,7 @@ struct Work {
 fn phase(name: &str, frames: u64, mut tick: impl FnMut(u64)) -> Work {
     let snapshot = || phux_perf::snapshot("client", perf::TABLE, std::time::Duration::ZERO);
     let before = snapshot();
-    let mut micros = Vec::with_capacity(frames as usize);
+    let mut micros = Vec::with_capacity(usize::try_from(frames).unwrap());
     for index in 0..frames {
         let started = Instant::now();
         tick(index);
@@ -269,7 +269,7 @@ fn window_phase() {
 /// replaces the last, as an animating program does.
 fn kitty_frame(index: u64) -> String {
     const SIDE: usize = 128;
-    let shade = (index % 256) as u8;
+    let shade = index.to_le_bytes()[0];
     let rgba: Vec<u8> = [shade, 255 - shade, 128, 255].repeat(SIDE * SIDE);
     format!(
         "\x1b[1;1H\x1b_Ga=T,f=32,s={SIDE},v={SIDE},i=1,p=1,c=40,r=20,C=1,q=2;{}\x1b\\",

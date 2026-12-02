@@ -1,3 +1,4 @@
+use crate::num;
 use phux_protocol::ids::ResourceId;
 
 use super::*;
@@ -33,9 +34,9 @@ fn cars_brake_for_bends_not_on_the_main_straight() {
     let s = scene(vec![driver(1, 0, Mood::Working)], &["mini"]);
     assert!(s.slow.iter().all(|v| (0.42..=1.0).contains(v)));
     let straight = nearest(&s.trk, s.to_s(0.4, 0.1)) / SPACING;
-    assert!(s.slow[straight as usize] > 0.95);
+    assert!(s.slow[num::sat_usize(straight)] > 0.95);
     let hairpin = nearest(&s.trk, s.to_s(0.03, 0.16)) / SPACING;
-    assert!(s.slow[hairpin as usize] < 0.75);
+    assert!(s.slow[num::sat_usize(hairpin)] < 0.75);
 }
 
 #[test]

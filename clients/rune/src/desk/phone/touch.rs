@@ -9,6 +9,7 @@
 //! Rune's drag carries no time. Every clock here is the app clock: a frame
 //! polls before it delivers its input, so a handler reads that frame's.
 
+use crate::num;
 use std::time::Duration;
 
 use phux_client_runtime::engine::MouseMode;
@@ -317,7 +318,7 @@ impl Desk {
                 if clock - touch.moved > SETTLE {
                     touch.velocity = 0.0;
                 }
-                let dt = (clock - touch.sampled) as f32;
+                let dt = num::narrow(clock - touch.sampled);
                 if touch.untimed != 0.0 && dt > 0.0 {
                     let now = touch.untimed / dt;
                     touch.velocity = f32::midpoint(touch.velocity, now);
@@ -428,7 +429,7 @@ impl Desk {
             self.stop_coast();
             return false;
         }
-        let dt = (clock - fling.stamp).clamp(0.0, MAX_STEP) as f32;
+        let dt = num::narrow((clock - fling.stamp).clamp(0.0, MAX_STEP));
         let [x, y] = fling.at;
         self.wheel(&fling.terminal, x, y, fling.velocity * dt, Mods::default());
         let friction = if self.scrolls_history(&fling.terminal) {

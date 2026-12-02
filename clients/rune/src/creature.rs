@@ -5,6 +5,7 @@
 //! the galaxy alike. The key is opt-in: absent, unreadable, another version,
 //! or an agent it doesn't list is tier 1, the plain reef fish.
 
+use crate::num;
 use std::collections::HashMap;
 
 use phux_protocol::ids::ResourceId;
@@ -166,7 +167,7 @@ impl Stats {
                     .filter_map(|(id, a)| {
                         let n = |k: &str| a.get(k).and_then(Value::as_f64).filter(|v| *v >= 0.0);
                         let work = Work {
-                            turns: n("turns")? as u64,
+                            turns: num::sat_u64(n("turns")?),
                             working_s: n("working_s")?,
                         };
                         Some((id.parse().ok()?, work))

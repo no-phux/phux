@@ -45,7 +45,8 @@ pub struct Theme {
 }
 
 const fn bytes(hex: u32) -> [u8; 3] {
-    [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8]
+    let [_, r, g, b] = hex.to_be_bytes();
+    [r, g, b]
 }
 
 /// `hex` as a Rune colour, decoded the way grid cells are.

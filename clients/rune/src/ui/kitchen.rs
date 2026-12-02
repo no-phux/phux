@@ -9,6 +9,7 @@
 //! canvas, the stations, pass, chefs, air and night in another, then the
 //! line signs, the neon, name pills, the chefs' press targets and the readout.
 
+use crate::num;
 use rune::{Cx, El, TextStyle, canvas, el, row, text};
 
 use super::Tokens;
@@ -181,19 +182,20 @@ fn night(k: &Kitchen) -> (u32, u32, Vec<u8>) {
             .map(|p| ([p.x, p.y], p.r * 4.0, 0.5)),
     );
     lit.push((k.neon, 70.0, 0.8));
-    let (nx, ny) = (
-        (k.stage.w / CELL).ceil() as usize,
-        (k.stage.h / CELL).ceil() as usize,
+    let (cols, rows) = (
+        num::sat_u32((k.stage.w / CELL).ceil()),
+        num::sat_u32((k.stage.h / CELL).ceil()),
     );
+    let (nx, ny) = (cols as usize, rows as usize);
     let mut left = vec![1.0f32; nx * ny];
     for (at, r, a) in lit {
         let (i0, i1) = (
-            ((at[0] - r) / CELL).floor().max(0.0) as usize,
-            (((at[0] + r) / CELL).ceil() as usize).min(nx),
+            num::sat_usize(((at[0] - r) / CELL).floor().max(0.0)),
+            num::sat_usize(((at[0] + r) / CELL).ceil()).min(nx),
         );
         let (j0, j1) = (
-            ((at[1] - r) / CELL).floor().max(0.0) as usize,
-            (((at[1] + r) / CELL).ceil() as usize).min(ny),
+            num::sat_usize(((at[1] - r) / CELL).floor().max(0.0)),
+            num::sat_usize(((at[1] + r) / CELL).ceil()).min(ny),
         );
         for j in j0..j1 {
             for i in i0..i1 {
@@ -207,9 +209,9 @@ fn night(k: &Kitchen) -> (u32, u32, Vec<u8>) {
     let dark = 0.78 * k.stage.nt;
     let rgba = left
         .iter()
-        .flat_map(|v| [8, 8, 24, (v * dark * 255.0).round() as u8])
+        .flat_map(|v| [8, 8, 24, num::sat_u8((v * dark * 255.0).round())])
         .collect();
-    (nx as u32, ny as u32, rgba)
+    (cols, rows, rgba)
 }
 
 /// A line's sign: its machine, a lamp, and how many there need you.
