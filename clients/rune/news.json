@@ -1,6 +1,41 @@
 [
   {
     "date": "2026-12-02",
+    "title": "Keep a folded section's chevron under the pointer, and offer rex's new terminal",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Normalize regional archives before qualification",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Wait for an address before offering machine setup",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Remove the legacy layout-key path and the layout codec",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Repair iOS platform lint paths",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Clear strict Linux lint failures",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Remove the reef, pitch, kitchen, pit lane and hive scenes",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
     "title": "Keep screenshot scratch folders apart when made at once",
     "body": "In Rune 0.1.77."
   },
