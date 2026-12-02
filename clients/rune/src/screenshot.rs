@@ -100,10 +100,14 @@ impl Drop for Cleanup {
 /// A new folder only this user can read, for the picker to write into: a
 /// shared temp folder must not hand anyone else the name first.
 fn scratch() -> std::io::Result<PathBuf> {
+    // The clock alone can repeat (macOS steps it by microseconds), so a
+    // per-process count keeps two folders made at once apart.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let nth = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let dir = std::env::temp_dir().join(format!("phux-shot-{}-{nanos}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("phux-shot-{}-{nanos}-{nth}", std::process::id()));
     let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
