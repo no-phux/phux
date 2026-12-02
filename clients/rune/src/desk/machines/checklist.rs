@@ -247,21 +247,23 @@ impl Desk {
     /// is on that machine, else a short-lived one.
     pub fn ask_checklist(&mut self, machine: Option<String>) {
         let inbox = Arc::new(Mutex::new(None));
-        let job: Box<dyn FnOnce() -> Result<Vec<Item>, String> + Send> =
-            if machine == self.machines.current {
-                let call = match &self.connection.client {
-                    Some(client) => client
-                        .with_control(phux_client_runtime::control::ControlPlane::host_checklist),
-                    None => Err(ChecklistError::NotConnected),
-                };
-                Box::new(move || {
-                    let doc = pollster::block_on(call.map_err(|e| words(&e))?);
-                    doc.map(|doc| parse(&doc)).map_err(|e| words(&e))
-                })
-            } else {
-                let target = self.checklist_target(machine.as_deref());
-                Box::new(move || ask(&dial(target?)?))
-            };
+        let job: Box<dyn FnOnce() -> Result<Vec<Item>, String> + Send> = if machine
+            == self.machines.current
+        {
+            let call = self.connection.client.as_ref().map_or_else(
+                || Err(ChecklistError::NotConnected),
+                |client| {
+                    client.with_control(phux_client_runtime::control::ControlPlane::host_checklist)
+                },
+            );
+            Box::new(move || {
+                let doc = pollster::block_on(call.map_err(|e| words(&e))?);
+                doc.map(|doc| parse(&doc)).map_err(|e| words(&e))
+            })
+        } else {
+            let target = self.checklist_target(machine.as_deref());
+            Box::new(move || ask(&dial(target?)?))
+        };
         let (filled, waker) = (inbox.clone(), self.waker.clone());
         std::thread::spawn(move || {
             let result = job();

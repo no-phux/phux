@@ -378,7 +378,7 @@ fn choices(
     multi: bool,
     t: &Tokens,
 ) -> El {
-    let chosen = draft.choices.get(item).map(Vec::as_slice).unwrap_or(&[]);
+    let chosen = draft.choices.get(item).map_or(&[][..], Vec::as_slice);
     let pick = |option: &NativeOption| {
         let (owner, item, id) = (at.owner.clone(), item.to_owned(), option.id.clone());
         move |d: &mut Desk| d.inbox.questions.choose(&owner, &item, &id, multi)

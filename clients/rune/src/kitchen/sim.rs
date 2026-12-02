@@ -151,7 +151,7 @@ impl Kitchen {
                 let d = dx.hypot(dy);
                 c.up = dy < -2.0;
                 if d <= sp {
-                    (c.x, c.y) = (to[0], to[1]);
+                    [c.x, c.y] = to;
                     sp -= d;
                     c.path.remove(0);
                 } else {
@@ -166,11 +166,10 @@ impl Kitchen {
             } else {
                 c.walk = (c.walk - dt * 6.0).max(0.0);
             }
-            if c.path.is_empty() {
-                c.up = c.who.mood == Mood::Working;
-            } else {
+            if !c.path.is_empty() {
                 continue;
             }
+            c.up = c.who.mood == Mood::Working;
             let (x, y, ph, mood, goal) = (c.x, c.y, c.ph, c.who.mood, c.goal);
             let l = self.line_of(&self.chefs[i]);
             match (mood, goal) {

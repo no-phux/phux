@@ -80,7 +80,7 @@ fn form_field(draft: &Draft, id: &str, schema: &Value) -> Result<Option<Value>, 
         return Err(format!("Choose an explicit option for ‘{id}’."));
     }
     let value = if offered && array {
-        selected_array(selected.map(Vec::as_slice).unwrap_or(&[]))
+        selected_array(selected.map_or(&[][..], Vec::as_slice))
     } else {
         let first = selected.and_then(|values| values.first());
         form_value(schema, &raw, first.map(String::as_str))

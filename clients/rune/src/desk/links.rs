@@ -15,6 +15,10 @@ use super::{Desk, NoticeKind};
 use crate::links::{self, Link};
 
 #[derive(Default, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the pointer, not states of one machine"
+)]
 pub struct Pointer {
     /// The link ⌘ is over, and its pane.
     pub hover: Option<(ResourceId, Link)>,

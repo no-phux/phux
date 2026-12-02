@@ -55,7 +55,7 @@ fn fleet() -> (Desk, crate::test_support::terminal::Replica) {
     let mut desk = crate::test_support::window();
     desk.connection.client = Some(std::sync::Arc::clone(&replica.client));
     desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
+        .seed_view_sources(&[1; 16], &replica.sources);
     let phux = session(1, "phux", 1);
     let panes = (1..=5)
         .map(|n| pane(n, &phux, format!("pane {n}"), None))

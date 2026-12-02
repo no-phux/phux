@@ -69,7 +69,7 @@ fn fixture() -> (Arc<Client>, Desk) {
         session.key = Some(key(u8::try_from(session.id).unwrap()));
     }
     // The window observed this server's HELLO: selection is scoped to it.
-    desk.connection.seed_view_sources(vec![1; 16], &[]);
+    desk.connection.seed_view_sources(&[1; 16], &[]);
     let _ = sent(&client);
     (client, desk)
 }

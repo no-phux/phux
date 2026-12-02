@@ -161,9 +161,11 @@ pub fn menu_pick(rt: &mut Runtime<Desk>, request: u64, id: &str) -> bool {
     true
 }
 
-/// Visual dismissal is not proof of cancellation: `UIKit` does not guarantee
-/// action/disappearance callback ordering. Keep at most this one correlated
-/// answer until selection or explicit navigation/source/lifecycle invalidation.
+/// Visual dismissal is not proof of cancellation.
+///
+/// `UIKit` does not guarantee action/disappearance callback ordering. Keep
+/// at most this one correlated answer until selection or explicit
+/// navigation/source/lifecycle invalidation.
 pub fn menu_dismiss(rt: &mut Runtime<Desk>, request: u64) {
     if current(&mut rt.state) != Some(request) {
         return;

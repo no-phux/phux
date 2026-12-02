@@ -159,7 +159,7 @@ impl Desk {
     /// work, so the window stays and only offers, and the sidebar opens the
     /// machine to show its sessions: moving the window would send their
     /// next keys to another computer.
-    pub(super) fn landed(&mut self, host: String) {
+    pub(super) fn landed(&mut self, host: &str) {
         if !self.machines.open {
             self.machines.outcome = Some(Ok(format!("{host} is set up.")));
             let group = format!("host:{host}");
@@ -167,13 +167,13 @@ impl Desk {
                 self.toggle_fold(&group, true);
             }
             // The registry may not list it yet; its group lists it now.
-            self.machines.peek(Some(host.clone()), self.clock);
+            self.machines.peek(Some(host.to_owned()), self.clock);
             let offer = format!("{host} is set up. Switch to it from Machines.");
             return self.say(NoticeKind::Info, offer);
         }
-        self.rebuild(Some(host.clone()), None);
+        self.rebuild(Some(host.to_owned()), None);
         self.machines.open = true;
-        if self.machines.current.as_ref() == Some(&host) {
+        if self.machines.current.as_deref() == Some(host) {
             self.machines.outcome = Some(Ok(format!("{host} is set up.")));
         }
     }

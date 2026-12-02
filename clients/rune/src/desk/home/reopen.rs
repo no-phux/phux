@@ -74,7 +74,7 @@ fn open(path: &Path, authority: u8, key: u8, handle: u32, native: bool) -> (Arc<
     desk.connection.client = Some(client.clone());
     desk.connection.status = client.status();
     desk.connection.topology = client.topology();
-    desk.connection.seed_view_sources(vec![1; 16], &[]);
+    desk.connection.seed_view_sources(&[1; 16], &[]);
     assert!(client.selected_session().is_none());
     (client, desk)
 }

@@ -1,5 +1,7 @@
 //! Nested wheel routing through the real Changes consumer, not a stand-in UI.
 
+use std::fmt::Write as _;
+
 use super::*;
 
 const PANES: [&str; 2] = ["changes-files", "changes-diff"];
@@ -28,9 +30,10 @@ fn short_sheet() -> (Arc<Client>, Runtime<Desk>) {
             area: CheckoutArea::Unstaged,
             text: format!(
                 "@@ -0,0 +1,80 @@\n{}",
-                (0..80)
-                    .map(|i| format!("+wheel-proof-{i:02}\n"))
-                    .collect::<String>()
+                (0..80).fold(String::new(), |mut out, i| {
+                    let _ = writeln!(out, "+wheel-proof-{i:02}");
+                    out
+                })
             ),
             truncated: false,
             binary: false,

@@ -53,8 +53,10 @@ pub fn viewport_changed(rt: &mut rune::Runtime<State>) {
     rt.update(|state, _| state.phone_viewport_changed());
 }
 
-/// What the last frame asked of the system. An embedded runtime reaches no
-/// pasteboard, link opener or haptics; the host that owns them answers.
+/// What the last frame asked of the system.
+///
+/// An embedded runtime reaches no pasteboard, link opener or haptics; the
+/// host that owns them answers.
 /// Every copy here is plain: this app writes no secret to the clipboard.
 pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     use crate::desk::phone::touch::Feedback;
@@ -98,9 +100,11 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
         "attached": attached})
 }
 
-/// A tap on the phone's card, widget or Dynamic Island: `phux://inbox`, or a
-/// pane to show once the computer's sessions are known. The host holds it
-/// until attached. False for any other link, which is the host's to handle.
+/// A tap on the phone's card, widget or Dynamic Island.
+///
+/// `phux://inbox`, or a pane to show once the computer's sessions are known.
+/// The host holds it until attached. False for any other link, which is the
+/// host's to handle.
 pub fn open_link(rt: &mut rune::Runtime<State>, url: &str) -> bool {
     use crate::desk::presence::INBOX;
     use crate::desk::reveal::{Link, target};
@@ -204,9 +208,10 @@ pub fn edge_srgb(rt: &rune::Runtime<State>) -> [f32; 3] {
     srgb(crate::ui::phone_edge_color(&rt.state))
 }
 
-/// The floating controls `UIKit` draws as Liquid Glass this frame, where the
-/// frame drew them (view points) and how opaque: `[]` off the native host
-/// or where glass may not draw. A control something else covers (a sheet,
+/// The floating controls `UIKit` draws as Liquid Glass this frame.
+///
+/// Where the frame drew them (view points) and how opaque: `[]` off the
+/// native host or where glass may not draw. A control something else covers (a sheet,
 /// a page, a menu) is left out, so its glass never floats over a modal or
 /// takes a tap meant for it.
 pub fn controls(rt: &rune::Runtime<State>) -> Value {

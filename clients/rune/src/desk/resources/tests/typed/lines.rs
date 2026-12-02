@@ -1,5 +1,6 @@
 //! Plain publications keep one selectable source across successive updates.
 use super::*;
+use std::fmt::Write as _;
 
 fn publish_source(client: &Client, source: &str) {
     let payload = phux_protocol::wire::frame::typed_document::encode_bootstrap(
@@ -78,13 +79,13 @@ fn large_source_visual_review_frames() {
             crate::test_support::snap::frame("document", &name, rt, (1200, 675), &pixels, state);
         }
     };
-    let prefix: String = (0..1600)
-        .map(|line| {
-            format!(
-                "Record {line:04}: stable source text, read-only native document publication.\n"
-            )
-        })
-        .collect();
+    let prefix = (0..1600).fold(String::new(), |mut out, line| {
+        let _ = writeln!(
+            out,
+            "Record {line:04}: stable source text, read-only native document publication."
+        );
+        out
+    });
     assert!(prefix.len() < phux_client_core::document_view::MAX_TEXT);
     publish_source(&client, &prefix);
     step(&mut rt);

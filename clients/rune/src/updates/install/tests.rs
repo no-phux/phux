@@ -43,6 +43,10 @@ fn release(archive_sha: &str) -> Release {
     }
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "stands in for a download, which can fail"
+)]
 fn signed_files(url: &str) -> Result<Vec<u8>, String> {
     if url.ends_with(".minisig") {
         Ok(MINISIG.to_vec())
@@ -107,7 +111,7 @@ fn the_download_must_match_its_digest() {
             .contains("does not match")
     );
     let digest = Sha256::digest(b"phux");
-    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let hex = crate::num::hex(&digest);
     check_digest(&file, &hex).unwrap();
 }
 

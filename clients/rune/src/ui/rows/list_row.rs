@@ -148,6 +148,10 @@ type Press = Box<dyn Fn(&mut Desk, &mut rune::Tx)>;
 
 /// One row in a list. Build it with [`ListRow::new`] and the parts it has;
 /// its look (sizes, selection, ring, press) is not the caller's to set.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent parts a row may have"
+)]
 pub(crate) struct ListRow {
     key: String,
     rhythm: Rhythm,

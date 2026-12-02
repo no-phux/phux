@@ -22,6 +22,7 @@ use phux_protocol::{
     },
 };
 use rune::Runtime;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use super::*;
@@ -152,9 +153,10 @@ fn boot(client: &Client) {
         .filter(|r| r.kind == ResourceKind::Terminal)
     {
         let n = record.live.as_ref().unwrap().local_id().unwrap();
-        let payload = (0..100)
-            .map(|line| format!("Pane {n} history line {line}\r\n"))
-            .collect::<String>();
+        let payload = (0..100).fold(String::new(), |mut out, line| {
+            let _ = write!(out, "Pane {n} history line {line}\r\n");
+            out
+        });
         bootstrap(
             client,
             &id(n),

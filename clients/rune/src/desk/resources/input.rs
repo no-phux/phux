@@ -194,10 +194,10 @@ impl Desk {
         // ponytail: a drag that ends in the letterbox is dropped; clamp it
         // to the image's edge if selecting past the edge matters.
         let at = |p: [f32; 2]| frame_point([0.0, 0.0, w, h], frame, p);
-        if let (Some([x0, y0]), Some([x1, y1])) = (at(from), at(to)) {
+        if let (Some(from), Some(to)) = (at(from), at(to)) {
             let drag = DocumentInput::Drag {
-                from: (x0, y0),
-                to: (x1, y1),
+                from: from.into(),
+                to: to.into(),
             };
             self.send_document_input(id, drag);
         }

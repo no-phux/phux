@@ -64,6 +64,7 @@ impl Cap {
 
 /// A key and exactly the modifiers held with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(clippy::struct_excessive_bools, reason = "one flag per modifier key")]
 pub(crate) struct Chord {
     pub cap: Cap,
     /// ⌘ on macOS, Super elsewhere.

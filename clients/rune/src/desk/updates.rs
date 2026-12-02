@@ -70,6 +70,10 @@ enum Done {
     CopiedShown,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the updater, not states of one machine"
+)]
 pub struct Updater {
     pub automatic: bool,
     pub manage_phux: bool,

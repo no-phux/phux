@@ -187,17 +187,12 @@ impl Bridge {
             self.retire();
             return Ok(true);
         }
-        let accepted = self.dispatch(rt, &target, operation.action)?;
+        let accepted = Self::dispatch(rt, &target, operation.action)?;
         self.snapshot(rt);
         Ok(accepted)
     }
 
-    fn dispatch(
-        &self,
-        rt: &mut Runtime<Desk>,
-        target: &Target,
-        action: Action,
-    ) -> Result<bool, String> {
+    fn dispatch(rt: &mut Runtime<Desk>, target: &Target, action: Action) -> Result<bool, String> {
         if let Action::Key {
             name,
             ctrl,
@@ -315,6 +310,10 @@ fn dismiss(rt: &mut Runtime<Desk>, target: &Target) {
     });
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "one flag per modifier key, as the native host sends them"
+)]
 fn event(
     name: &str,
     ctrl: bool,

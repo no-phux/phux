@@ -456,7 +456,7 @@ impl Desk {
                     self.machines.peers = peers;
                     self.want_glances();
                     if let Some(host) = self.machines.take_added(refresh) {
-                        self.landed(host);
+                        self.landed(&host);
                     }
                 }
                 Done::Step(step) => {

@@ -56,6 +56,10 @@ fn input_file(source: &str) -> Result<File, String> {
     Ok(input)
 }
 
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "`{width}` is the viewer argv placeholder, not a format argument"
+)]
 fn command(argv: &[String], width: u16) -> Result<Command, String> {
     let (executable, rest) = argv
         .split_first()

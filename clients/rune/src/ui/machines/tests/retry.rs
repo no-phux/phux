@@ -9,6 +9,10 @@ const SIZES: [((u32, u32), bool); 4] = [
     ((393, 480), true),
 ];
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "one flag per axis of the review matrix"
+)]
 fn fixture(size: (u32, u32), native: bool, dark: bool, large: bool, remote: bool) -> Runtime<Desk> {
     let mut desk = crate::test_support::window().with_phone(true);
     desk.machines.open = true;

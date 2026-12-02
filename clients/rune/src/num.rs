@@ -49,6 +49,17 @@ pub(crate) fn steps(from: f32, by: f32) -> impl Iterator<Item = f32> {
     std::iter::successors(Some(from), move |x| Some(x + by))
 }
 
+/// `bytes` as lowercase hex, two digits each.
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut out, b| {
+            let _ = write!(out, "{b:02x}");
+            out
+        })
+}
+
 /// `step` along from `at` in a list of `len`, wrapping; 0 in an empty list.
 pub(crate) const fn stepped(at: usize, step: isize, len: usize) -> usize {
     if len == 0 {
@@ -115,6 +126,12 @@ mod tests {
             .map(f32::to_bits)
             .collect();
         assert_eq!(walked, expected);
+    }
+
+    #[test]
+    fn hex_is_two_lowercase_digits_a_byte() {
+        assert_eq!(hex(&[0x00, 0x0f, 0xab]), "000fab");
+        assert_eq!(hex(&[]), "");
     }
 
     #[test]

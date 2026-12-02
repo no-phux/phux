@@ -223,7 +223,7 @@ impl std::fmt::Debug for Dismiss {
             .field("shift", &self.shift.get())
             .field("shown", &self.shown.get())
             .field("finger", &self.finger)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

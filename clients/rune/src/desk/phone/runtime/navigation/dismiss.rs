@@ -49,8 +49,7 @@ fn page(rt: &mut Runtime<Desk>, page: Page) {
 }
 
 fn centre(rt: &Runtime<Desk>, key: &str) -> [f32; 2] {
-    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
-    [x, y]
+    rt.find(key).unwrap_or_else(|| panic!("no {key}")).into()
 }
 
 /// How far Terminal actions' list is scrolled, as it reported.

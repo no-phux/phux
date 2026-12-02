@@ -174,14 +174,14 @@ fn draw(runtime: &mut Runtime<Panes>) {
 
 /// Every row changes, as in cmatrix: printable ASCII stamped by the frame.
 fn redraw(rows: u16, cols: u16, index: u64) -> String {
-    (0..u64::from(rows))
-        .map(|row| {
-            let line: String = (0..u64::from(cols) - 1)
-                .map(|col| char::from(b' ' + ((index + row * 7 + col * 11) % 95) as u8))
-                .collect();
-            format!("\x1b[{};1H{line}", row + 1)
-        })
-        .collect()
+    use std::fmt::Write as _;
+    (0..u64::from(rows)).fold(String::new(), |mut out, row| {
+        let line: String = (0..u64::from(cols) - 1)
+            .map(|col| char::from(b' ' + ((index + row * 7 + col * 11) % 95) as u8))
+            .collect();
+        let _ = write!(out, "\x1b[{};1H{line}", row + 1);
+        out
+    })
 }
 
 fn terminal_phases() {

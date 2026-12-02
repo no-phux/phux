@@ -49,6 +49,10 @@ fn an_unresolved_app_path_never_selects_a_working_directory_executable() {
 }
 
 #[test]
+#[expect(
+    clippy::literal_string_with_formatting_args,
+    reason = "`{width}` is the viewer argv placeholder, not a format argument"
+)]
 fn configured_argv_gets_only_stdin_data_and_width_not_shell_expansion() {
     let source = "# $(touch /never) `echo nope`\n";
     let output = process::render(&argv(&["/bin/cat"]), source, 72).unwrap();

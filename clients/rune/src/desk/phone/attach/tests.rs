@@ -145,7 +145,7 @@ fn a_delayed_pick_cannot_cross_a_replaced_runtime_even_with_the_same_pane_id() {
             "old request uploaded after replacement"
         );
         desk.connection
-            .seed_view_sources(vec![1; 16], &replacement.sources);
+            .seed_view_sources(&[1; 16], &replacement.sources);
         let next = ask(&mut desk);
         assert!(next > id, "request IDs cannot regain an old callback");
         desk.attach_from_host(id, "png", Some(vec![1]));

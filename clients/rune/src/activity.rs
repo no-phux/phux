@@ -22,6 +22,10 @@ const LONG_COMMAND: Duration = Duration::from_secs(5);
 mod seen;
 
 #[derive(Debug, Clone, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one pane, not states of one machine"
+)]
 pub(crate) struct Activity {
     /// The declared agent's name and state, with its attention.
     pub agent: Option<Agent>,

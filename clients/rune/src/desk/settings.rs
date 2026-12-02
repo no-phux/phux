@@ -121,6 +121,10 @@ pub struct SettingsUi {
 /// `config.toml`'s `[rune]` keys laid over it ([`Settings::over`]), the one
 /// place a file beats a saved preference.
 #[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is a separate stored toggle"
+)]
 pub struct Settings {
     pub theme: Option<&'static Theme>,
     /// Terminal text size in points; zooming changes it.

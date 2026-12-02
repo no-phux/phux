@@ -276,11 +276,11 @@ impl Connection {
     #[cfg(test)]
     pub(crate) fn seed_view_sources(
         &mut self,
-        server: Vec<u8>,
+        server: &[u8],
         sources: &[phux_client_runtime::engine::ViewSource],
     ) {
-        self.view_server = Some(server.clone());
-        self.receipts.seed_server(server.clone());
+        self.view_server = Some(server.to_vec());
+        self.receipts.seed_server(server.to_vec());
         let client = self.client.as_ref().expect("fixture client");
         self.epoch = client.connection_epoch();
         self.view_epoch = self.epoch;
@@ -289,7 +289,7 @@ impl Connection {
                 source.terminal_id().clone(),
                 super::view_intent::ViewIntent::from_source(
                     client,
-                    server.clone(),
+                    server.to_vec(),
                     self.epoch,
                     source.clone(),
                 ),

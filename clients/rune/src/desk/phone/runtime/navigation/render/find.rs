@@ -16,6 +16,10 @@ const SIZES: [((u32, u32), bool, bool); 8] = [
     ((1100, 720), false, false),
 ];
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "one flag per axis of the review matrix"
+)]
 fn scene(
     size: (u32, u32),
     phone: bool,
@@ -78,6 +82,10 @@ fn terminal_find_visual_review_frames() {
     }
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "one flag per axis of the review matrix"
+)]
 fn frames(
     gpu: &rune::render::Gpu,
     size: (u32, u32),

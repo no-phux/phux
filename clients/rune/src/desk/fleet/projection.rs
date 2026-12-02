@@ -60,7 +60,7 @@ impl Desk {
             .filter(|host| *host != current)
             .map(|host| {
                 let watch = self.fleet.watches.get(&host);
-                let agents = watch.and_then(|w| w.agents(&host, self.clock));
+                let agents = watch.and_then(|w| w.agents(host.as_deref(), self.clock));
                 let glance = self.machines.glances.get(&host);
                 let note = match glance {
                     Some(Ok(sessions)) => {

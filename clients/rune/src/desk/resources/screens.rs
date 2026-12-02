@@ -82,12 +82,12 @@ impl Desk {
     }
 
     /// Start `target` on `host`; its surface opens once it answers.
-    pub(in crate::desk) fn start_screen(&mut self, host: Option<String>, target: String) {
+    pub(in crate::desk) fn start_screen(&mut self, host: Option<String>, target: &str) {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
         let op = MirrorOp::Start {
-            target: target.clone(),
+            target: target.to_owned(),
             jpeg: false,
         };
         let call = client.with_control(|c| c.mirror(host.clone(), op));

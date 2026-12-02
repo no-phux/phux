@@ -1,6 +1,8 @@
-//! Safe application interface for a native phone host. `UIKit` owns its
-//! window, input services and lifecycle; Rune owns the same Desk and view
-//! as the desktop. The small iOS bridge crate owns the C ABI's unsafe code.
+//! Safe application interface for a native phone host.
+//!
+//! `UIKit` owns its window, input services and lifecycle; Rune owns the same
+//! Desk and view as the desktop. The small iOS bridge crate owns the C ABI's
+//! unsafe code.
 
 use phux_client_runtime::Target;
 use serde::Deserialize;
@@ -20,6 +22,10 @@ pub use rune;
 
 /// Native-only state, absent from the desktop-hosted `--phone` form.
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts the host reports, not states of one machine"
+)]
 pub struct Platform {
     pub(crate) target: Target,
     /// The distributed app and its version ("phux 0.4.98"), when it says.
@@ -58,6 +64,10 @@ pub struct Platform {
 /// same size in its place, so layout, hit testing and its accessibility
 /// node are unchanged; a tap on the native control runs that node's press.
 #[derive(Clone, Debug, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one control, not states of one machine"
+)]
 pub(crate) struct Control {
     /// The Rune element's key, which the host's tap names back.
     pub key: String,

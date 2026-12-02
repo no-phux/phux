@@ -367,7 +367,7 @@ impl Desk {
         }
         match held {
             Held::Session(id) => self.session_verb(id, verb),
-            Held::Pane(id, session) => self.pane_verb(id, &session, verb),
+            Held::Pane(id, session) => self.pane_verb(&id, &session, verb),
         }
     }
 
@@ -401,15 +401,15 @@ impl Desk {
         }
     }
 
-    fn pane_verb(&mut self, id: ResourceId, session: &str, verb: Verb) {
+    fn pane_verb(&mut self, id: &ResourceId, session: &str, verb: Verb) {
         match verb {
             Verb::Open => {
                 self.close_phone_sessions_picked();
-                self.show(&id, session);
+                self.show(id, session);
             }
             Verb::NewPane => {
                 let topology = self.connection.topology.as_ref();
-                let pane = topology.and_then(|t| t.pane(&id));
+                let pane = topology.and_then(|t| t.pane(id));
                 let cwd = pane.and_then(|p| p.cwd.clone()).filter(|c| !c.is_empty());
                 let owner = topology
                     .and_then(|t| t.sessions.iter().find(|s| s.name == session))
@@ -422,9 +422,9 @@ impl Desk {
                 self.close_resource(id.clone());
                 // A busy terminal asks first; the question is about the pane
                 // on screen, so go to it.
-                if matches!(&self.pending, Some(Pending::Close(asked)) if *asked == id) {
+                if matches!(&self.pending, Some(Pending::Close(asked)) if *asked == *id) {
                     self.close_phone_navigation();
-                    self.show(&id, session);
+                    self.show(id, session);
                 }
             }
             Verb::Rename | Verb::Fold => {}

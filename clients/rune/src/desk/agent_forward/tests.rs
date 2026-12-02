@@ -149,8 +149,8 @@ fn a_signature_waits_in_the_confirm_bar_and_only_the_chord_signs() {
     for needle in ["pane @4 on mini", "SHA256:", "(me@here)"] {
         assert!(text.contains(needle), "{needle}: {text}");
     }
-    let mut tx = Tx::default();
-    let mut key = |desk: &mut Desk, key: Key, chord: bool| {
+    let tx = Tx::default();
+    let key = |desk: &mut Desk, key: Key, chord: bool| {
         let mut event = crate::keys::plain(key);
         if chord {
             event.mods.cmd = true;

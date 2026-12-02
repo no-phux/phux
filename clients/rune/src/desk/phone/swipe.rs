@@ -202,9 +202,7 @@ impl Desk {
         let session = self.selected_session_name().unwrap_or_default();
         let tab = self.connection.tabs.list.iter().position(|t| t.active);
         let tab = tab.map(|at| self.connection.tabs.list[at].id);
-        let tab: String = tab.map_or_else(String::new, |id| {
-            id.iter().map(|b| format!("{b:02x}")).collect()
-        });
+        let tab: String = tab.map_or_else(String::new, |id| crate::num::hex(&id));
         format!("{session}/{tab}")
     }
 

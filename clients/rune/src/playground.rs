@@ -155,7 +155,7 @@ impl Rng {
         self.0 = self.0.wrapping_add(0x6D2B_79F5);
         let mut x = self.0;
         x = (x ^ (x >> 15)).wrapping_mul(x | 1);
-        x ^= x.wrapping_add((x ^ (x >> 7)).wrapping_mul(x | 61));
+        x ^= x.wrapping_add((x ^ (x >> 7)).wrapping_mul(x | 0x3d));
         num::narrow(f64::from(x ^ (x >> 14)) / 4_294_967_296.0)
     }
 }

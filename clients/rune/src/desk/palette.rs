@@ -420,7 +420,7 @@ impl Desk {
             Target::Mirror(source) => self.open_palette(Mode::Mirror(source)),
             Target::StartMirror(source, target) => self.ask_mirror(source, target),
             Target::Screens => self.open_screens(),
-            Target::Screen(host, target) => self.start_screen(host, target),
+            Target::Screen(host, target) => self.start_screen(host, &target),
             Target::Terminal { id, session } => self.show(&id, &session),
             Target::Session(name) => self.show_session(&name),
             Target::Action(action) => self.shortcut(action, tx),

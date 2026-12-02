@@ -344,8 +344,7 @@ fn desktop_available_acp_submit_and_cancel_send_one_native_answer() {
         let client = replica.client.clone();
         rt.update(|d, _| {
             d.connection.client = Some(client.clone());
-            d.connection
-                .seed_view_sources(vec![1; 16], &replica.sources);
+            d.connection.seed_view_sources(&[1; 16], &replica.sources);
             d.connection.shown.as_mut().unwrap().view = Some(replica.views[0]);
         });
         settle_animations(&mut rt);

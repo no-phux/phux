@@ -185,7 +185,7 @@ fn successful_receipt_refreshes_inventory_and_follows_only_the_still_selected_re
             "submission does not switch session"
         );
         if navigate_away {
-            desk.connection.shown = shown(8);
+            desk.connection.shown = Some(shown(8));
         }
         accept(&client, &mut desk, request, operation);
         assert_eq!(
@@ -320,7 +320,7 @@ fn satellite_or_missing_tab_members_cannot_be_silently_omitted_from_a_tab_drop()
 fn accepted_resource_move_is_placed_in_an_unselected_destination_arrangement() {
     use phux_client_core::layout::ArrangementDoc;
     let (client, mut desk) = connected();
-    desk.connection.shown = shown(8);
+    desk.connection.shown = Some(shown(8));
     desk.drag_at(Grab::Resource(7, key(1)), Phase::Up, [50.0, 160.0], false);
     let (request, operation) = move_request(&client);
     accept(&client, &mut desk, request, operation);
@@ -426,15 +426,15 @@ fn show(desk: &mut Desk, n: u32) {
         desk.connection.view_epoch,
     );
     desk.connection.view_intents.insert(live(n), intent);
-    desk.connection.shown = shown(n);
+    desk.connection.shown = Some(shown(n));
 }
 
 /// `@n` on screen, without a view.
-fn shown(n: u32) -> Option<crate::desk::Shown> {
-    Some(crate::desk::Shown {
+fn shown(n: u32) -> crate::desk::Shown {
+    crate::desk::Shown {
         resource: live(n),
         view: None,
-    })
+    }
 }
 
 /// Add an active, unlocked tab `id` of `resources`.

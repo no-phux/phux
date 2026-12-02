@@ -60,7 +60,7 @@ fn meadow(pen: &mut Pen, h: &Hive, n: bool) {
         pen.glow(sun, 160.0, [255.0, 240.0, 180.0], 0.5);
         pen.glow(sun, 32.0, [255.0, 250.0, 214.0], 0.5);
     }
-    let (lo, hi) = pick2(
+    let [lo, hi] = pick2(
         n,
         [[18.0, 52.0, 48.0], [30.0, 70.0, 66.0]],
         [[92.0, 160.0, 70.0], [150.0, 200.0, 96.0]],
@@ -82,14 +82,13 @@ fn meadow(pen: &mut Pen, h: &Hive, n: bool) {
     }
 }
 
-const fn pick2(n: bool, night: [Rgb; 2], day: [Rgb; 2]) -> (Rgb, Rgb) {
-    let [a, b] = if n { night } else { day };
-    (a, b)
+const fn pick2(n: bool, night: [Rgb; 2], day: [Rgb; 2]) -> [Rgb; 2] {
+    if n { night } else { day }
 }
 
 fn hive_box(pen: &mut Pen, h: &Hive, n: bool) {
     let (w, hh, mw) = (h.stage.w, h.stage.h, h.mw);
-    let (c0, c1) = pick2(
+    let [c0, c1] = pick2(
         n,
         [[34.0, 20.0, 10.0], [22.0, 13.0, 7.0]],
         [[110.0, 66.0, 32.0], [78.0, 46.0, 22.0]],
@@ -124,7 +123,7 @@ fn frame(pen: &mut Pen, h: &Hive, i: usize, n: bool) {
     let wax = pick(n, [96.0, 62.0, 24.0], [226.0, 176.0, 80.0]);
     let waxd = pick(n, [52.0, 32.0, 12.0], [176.0, 122.0, 44.0]);
     pen.rect(f.x + 5.0, f.y + 7.0, f.w, f.h, [0.0; 3], 0.45);
-    let (w0, w1) = pick2(
+    let [w0, w1] = pick2(
         n,
         [[92.0, 62.0, 36.0], [64.0, 42.0, 24.0]],
         [[214.0, 166.0, 106.0], [176.0, 128.0, 74.0]],
@@ -157,7 +156,7 @@ fn frame(pen: &mut Pen, h: &Hive, i: usize, n: bool) {
         pen.fill(&hex(c.at, rad * 0.98), wax, 1.0);
         match c.kind {
             Kind::Brood => {
-                let (inner, outer) = pick2(
+                let [inner, outer] = pick2(
                     n,
                     [[150.0, 120.0, 80.0], [104.0, 76.0, 40.0]],
                     [[252.0, 230.0, 178.0], [214.0, 170.0, 100.0]],
@@ -166,7 +165,7 @@ fn frame(pen: &mut Pen, h: &Hive, i: usize, n: bool) {
             }
             Kind::Honey => honey(pen, c.at, ri, c.lvl, waxd, n),
             Kind::Empty => {
-                let (inner, outer) = pick2(
+                let [inner, outer] = pick2(
                     n,
                     [[70.0, 44.0, 16.0], [104.0, 70.0, 30.0]],
                     [[196.0, 134.0, 52.0], [238.0, 194.0, 108.0]],
@@ -215,7 +214,7 @@ pub(super) fn lit_cell(pen: &mut Pen, at: Pt, ri: f32, outer: Rgb, inner: Rgb, t
 fn honey(pen: &mut Pen, at: Pt, ri: f32, lvl: f32, waxd: Rgb, n: bool) {
     let cell = hex(at, ri);
     pen.fill(&cell, waxd, 1.0);
-    let (top, bottom) = pick2(
+    let [top, bottom] = pick2(
         n,
         [[200.0, 116.0, 20.0], [130.0, 60.0, 8.0]],
         [[255.0, 196.0, 60.0], [222.0, 132.0, 18.0]],

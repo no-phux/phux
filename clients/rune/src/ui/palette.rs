@@ -292,12 +292,12 @@ fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
     }
 }
 
-fn rows<'a>(desk: &'a Desk, t: &'a Tokens, g: Grid, hits: &[Hit], bare_themes: bool) -> Rows<'a> {
+fn rows<'a>(desk: &'a Desk, t: &'a Tokens, g: &Grid, hits: &[Hit], bare_themes: bool) -> Rows<'a> {
     let current_terminal = desk.shown_resource().cloned();
     Rows {
         desk,
         t,
-        grid: g,
+        grid: *g,
         picked: desk.palette_picked.min(hits.len().saturating_sub(1)),
         show_pick: desk.palette_pick_shown(),
         ground: if g.phone {
@@ -396,7 +396,7 @@ pub(super) fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
     let hits = &hits[..found.min(crate::palette::ROWS)];
     let headings = desk.palette_headings(hits);
     let bare = mode == Mode::Themes || !headings.is_empty();
-    let rows = rows(desk, t, g, hits, bare);
+    let rows = rows(desk, t, &g, hits, bare);
     let results = notes(desk, list(&rows, hits, &headings), hits, &g, t);
     let (width, cap) = if mode == Mode::Paths {
         (EXTENTS.paths_w, EXTENTS.paths_rows_h)

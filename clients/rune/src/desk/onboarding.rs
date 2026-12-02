@@ -124,6 +124,10 @@ enum Done {
 }
 
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent answers the person gave, not states of one machine"
+)]
 pub struct Onboarding {
     pub open: bool,
     pub step: Step,

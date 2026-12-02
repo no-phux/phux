@@ -157,8 +157,7 @@ impl Replica {
     /// Give `desk` this server's client and its view sources.
     pub(crate) fn attach(&self, desk: &mut crate::desk::Desk) {
         desk.connection.client = Some(self.client.clone());
-        desk.connection
-            .seed_view_sources(vec![1; 16], &self.sources);
+        desk.connection.seed_view_sources(&[1; 16], &self.sources);
     }
 
     /// [`Self::attach`], with the first terminal on screen alone.
@@ -194,7 +193,7 @@ pub(crate) fn organized(capabilities: ServerCapabilities) -> ServerCapabilities 
 }
 
 fn bootstrap(client: &Client, id: &ResourceId, ids: [u64; 2], size: (u16, u16), payload: &str) {
-    for frame in bootstrap_frames(id, ids, [size.0, size.1], payload.as_bytes()) {
+    for frame in bootstrap_frames(id, ids, size.into(), payload.as_bytes()) {
         client.feed(frame).expect("bootstrap");
     }
 }

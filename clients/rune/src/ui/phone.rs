@@ -269,7 +269,7 @@ fn returning(e: El, desk: &Desk) -> El {
 /// Modals precede the drawn keyboard so its keys belong to their fields.
 /// While Settings comes or goes, the stage lands where it goes at once
 /// (the bar's slot holds its top), so only the page moves.
-fn phone_stage(desk: &Desk, p: &Look, cx: &mut Cx<Desk>) -> El {
+fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
     let stage = col().key("phone-stage");
     let stage = if desk.settings_settling() {
         // Over the top bar it replaces, too, as that fades where it stood.

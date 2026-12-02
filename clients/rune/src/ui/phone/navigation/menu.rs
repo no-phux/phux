@@ -72,7 +72,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
     for (verb, name, glyph, _) in verbs {
         surface = surface
             .child(separator_at(p.space.s3, p))
-            .child(verb_row(verb, name, glyph, p));
+            .child(verb_row(verb, &name, glyph, p));
     }
     let surface = p
         .elevate(surface, Tier::Overlay)
@@ -175,20 +175,20 @@ fn pane_menu(desk: &Desk, id: &ResourceId, session: &str) -> Option<(String, Str
     Some((name, session.to_owned(), verbs))
 }
 
-fn verb_row(verb: Verb, name: String, glyph: &'static rune::Icon, p: &Look) -> El {
+fn verb_row(verb: Verb, name: &str, glyph: &'static rune::Icon, p: &Look) -> El {
     let ink = if verb.destructive() {
         p.status.state(State::Failed).tone.ink
     } else {
         p.roles.text.text.paint()
     };
-    control(&format!("phone-menu-{verb:?}"), &name, p, move |d, _| {
+    control(&format!("phone-menu-{verb:?}"), name, p, move |d, _| {
         d.phone_menu_pick(verb);
     })
     .w_full()
     .gap(p.space.s2)
     .radius(nested(p))
     .child(
-        text(name.clone())
+        text(name)
             .font(p.phone.label.medium())
             .color(ink)
             .grow(1.0)

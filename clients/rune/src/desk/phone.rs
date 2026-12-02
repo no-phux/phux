@@ -39,6 +39,10 @@ pub enum Soft {
 }
 
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the phone form, not states of one machine"
+)]
 pub struct Phone {
     /// The pruned active group, not the phone's single visible leaf.
     pub tree: Option<phux_client_core::layout::LayoutNode>,
@@ -232,6 +236,7 @@ fn steps(travel: f32) -> i32 {
 }
 
 impl Desk {
+    #[must_use]
     pub fn with_phone(mut self, phone: bool) -> Self {
         self.phone = phone.then(Phone::default);
         self

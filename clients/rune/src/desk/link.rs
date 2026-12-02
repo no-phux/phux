@@ -46,6 +46,10 @@ const INCOMPATIBLE: &str = "VersionIncompatible";
 type Found = (u64, Result<Resolved, String>);
 
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the hovered link, not states of one machine"
+)]
 pub struct Link {
     /// The network path a remote attach rides, watched for a move.
     path: path::Path,

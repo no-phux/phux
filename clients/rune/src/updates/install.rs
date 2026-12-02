@@ -97,11 +97,7 @@ fn check_digest(path: &Path, expected: &str) -> Result<(), String> {
         }
         hasher.update(&buffer[..read]);
     }
-    let digest: String = hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let digest = crate::num::hex(&hasher.finalize());
     if digest == expected {
         Ok(())
     } else {

@@ -12,7 +12,7 @@ use super::*;
 struct Change {
     name: &'static str,
     before: fn(&mut Desk),
-    change: fn(&mut Desk),
+    apply: fn(&mut Desk),
     page: &'static str,
     way: [f32; 2],
     enters: bool,
@@ -46,7 +46,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "sessions-open",
         before: nothing,
-        change: Desk::open_phone_sessions,
+        apply: Desk::open_phone_sessions,
         page: "phone-navigation-layer",
         way: LEFT,
         enters: true,
@@ -54,7 +54,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "sessions-close",
         before: Desk::open_phone_sessions,
-        change: Desk::close_phone_navigation,
+        apply: Desk::close_phone_navigation,
         page: "phone-navigation-layer",
         way: LEFT,
         enters: false,
@@ -62,7 +62,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "actions-open",
         before: nothing,
-        change: Desk::open_phone_actions,
+        apply: Desk::open_phone_actions,
         page: "phone-actions-layer",
         way: DOWN,
         enters: true,
@@ -70,7 +70,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "actions-close",
         before: Desk::open_phone_actions,
-        change: Desk::close_phone_navigation,
+        apply: Desk::close_phone_navigation,
         page: "phone-actions-layer",
         way: DOWN,
         enters: false,
@@ -78,7 +78,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "switcher-open",
         before: nothing,
-        change: Desk::open_phone_switcher,
+        apply: Desk::open_phone_switcher,
         page: "phone-switcher-layer",
         way: DOWN,
         enters: true,
@@ -86,7 +86,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "switcher-to-sessions",
         before: Desk::open_phone_switcher,
-        change: |d| {
+        apply: |d| {
             d.close_phone_navigation();
             d.open_phone_sessions();
         },
@@ -97,7 +97,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "inbox-open",
         before: nothing,
-        change: Desk::toggle_inbox,
+        apply: Desk::toggle_inbox,
         page: "inbox",
         way: DOWN,
         enters: true,
@@ -105,7 +105,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "inbox-close",
         before: Desk::toggle_inbox,
-        change: Desk::close_inbox,
+        apply: Desk::close_inbox,
         page: "inbox",
         way: DOWN,
         enters: false,
@@ -113,7 +113,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "palette-open",
         before: nothing,
-        change: Desk::toggle_palette,
+        apply: Desk::toggle_palette,
         page: "palette",
         way: DOWN,
         enters: true,
@@ -121,7 +121,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "settings-open",
         before: nothing,
-        change: Desk::toggle_settings,
+        apply: Desk::toggle_settings,
         page: "settings",
         way: RIGHT,
         enters: true,
@@ -129,7 +129,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "settings-push",
         before: Desk::toggle_settings,
-        change: |d| d.settings_category(crate::desk::settings::Category::Appearance),
+        apply: |d| d.settings_category(crate::desk::settings::Category::Appearance),
         page: "settings-content-appearance",
         way: RIGHT,
         enters: true,
@@ -137,7 +137,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "settings-pop",
         before: appearance,
-        change: Desk::settings_back,
+        apply: Desk::settings_back,
         page: "settings-content",
         way: LEFT,
         enters: true,
@@ -145,7 +145,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "settings-close",
         before: Desk::toggle_settings,
-        change: Desk::close_settings,
+        apply: Desk::close_settings,
         page: "settings",
         way: RIGHT,
         enters: false,
@@ -153,7 +153,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "rename-open",
         before: nothing,
-        change: rename,
+        apply: rename,
         page: "rename",
         way: DOWN,
         enters: true,
@@ -161,7 +161,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "find-open",
         before: nothing,
-        change: Desk::open_find,
+        apply: Desk::open_find,
         page: "phone-find",
         way: DOWN,
         enters: true,
@@ -169,7 +169,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "machines-open",
         before: nothing,
-        change: machines,
+        apply: machines,
         page: "machines",
         way: DOWN,
         enters: true,
@@ -177,7 +177,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "news-open",
         before: nothing,
-        change: Desk::toggle_news,
+        apply: Desk::toggle_news,
         page: "news",
         way: DOWN,
         enters: true,
@@ -298,7 +298,7 @@ fn frames(
     let idle_terminal = rt.presented(TERMINAL).map(|(rect, _)| rect);
     // The press: a commit an input caused, so its motion plays.
     rt.update(|d, tx| {
-        (change.change)(d);
+        (change.apply)(d);
         tx.animated();
     });
     let mut drawn = Vec::new();
