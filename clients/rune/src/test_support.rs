@@ -198,7 +198,7 @@ pub(crate) fn assert_no_typing(client: &Client) {
     }
 }
 
-fn sent(client: &Client) -> Vec<FrameKind> {
+pub(crate) fn sent(client: &Client) -> Vec<FrameKind> {
     (client.take_outbound().iter())
         .map(|bytes| FrameKind::decode(bytes).expect("an outbound frame").0)
         .collect()

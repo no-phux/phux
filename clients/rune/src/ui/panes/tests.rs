@@ -133,3 +133,39 @@ fn find_stays_clickable_when_a_real_split_is_too_narrow_to_hold_it() {
     settle(&mut rt);
     assert!(rt.state.connection.find.is_none());
 }
+
+/// A photo dropped on a terminal types its quoted path there, as Finder's
+/// drags do in Terminal: the drop reaches the pane under the pointer.
+#[test]
+fn a_file_dropped_on_a_terminal_pastes_its_path() {
+    use phux_protocol::input::InputEvent;
+    use phux_protocol::wire::frame::{Command, FrameKind};
+    let (client, mut rt) = crate::test_support::input_fixture();
+    rt.frame(0.0);
+    rt.state.flush();
+    crate::test_support::sent(&client);
+    let pane = (rt.state.connection.shown.as_ref())
+        .expect("the pane")
+        .resource
+        .clone();
+    let (x, y) = rt
+        .find(&crate::ui::questions::pane_focus(&pane))
+        .expect("the pane");
+    let photo = vec!["/tmp/Photo 1.png".into()];
+    rt.drag_files(photo.clone(), Some((x, y)));
+    rt.frame(0.1);
+    assert!(
+        rt.drop_hovered()
+            .is_some_and(|k| k.starts_with("pane-host"))
+    );
+    rt.drop_files(photo, Some((x, y)));
+    rt.frame(0.2);
+    rt.state.flush();
+    let pasted = crate::test_support::sent(&client).into_iter().any(|frame| {
+        let FrameKind::Command { command, .. } = frame else {
+            return false;
+        };
+        format!("{command:?}").contains("Paste(")
+    });
+    assert!(pasted, "the drop typed nothing");
+}
