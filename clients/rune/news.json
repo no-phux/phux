@@ -1,6 +1,31 @@
 [
   {
     "date": "2026-12-02",
+    "title": "Keep screenshot scratch folders apart when made at once",
+    "body": "In Rune 0.1.77."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Emit ios type and spacing, and count panes, sessions, terminals",
+    "body": "In Rune 0.1.77."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Take every appearance setting through Settings::over",
+    "body": "In Rune 0.1.77."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Take the galaxy's state words from the status vocabulary",
+    "body": "In Rune 0.1.77."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Sidebar reads as projects, sessions and rows at a glance",
+    "body": "In Rune 0.1.77."
+  },
+  {
+    "date": "2026-12-02",
     "title": "Clearer empty Find navigation",
     "body": "In Rune 0.1.76: phone and desktop Find arrows are disabled when the search query is empty, while the search field keeps focus."
   },
