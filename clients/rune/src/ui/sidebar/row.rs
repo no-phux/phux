@@ -14,7 +14,6 @@ use super::{Header, drag, return_from_sidebar};
 use crate::activity::Mark;
 use crate::addressable::Identity;
 use crate::desk::Desk;
-use crate::host_color;
 use crate::ui::tokens::Voice;
 
 /// The session a row belongs to, for its press, its drag and its colour,
@@ -67,8 +66,6 @@ pub(super) struct Row<'a> {
     pub(super) selected: bool,
     /// Actual tab members, for the inline controls. Empty for singles.
     pub(super) members: Vec<Member>,
-    /// The terminal's machine and its colour, so a recolour redraws.
-    pub(super) host: (&'a str, u32),
     /// The session's colour, for its quiet mark.
     pub(super) color: Option<u32>,
 }
@@ -95,9 +92,12 @@ impl<'a> Row<'a> {
         let place = if twin {
             Some(id.to_string())
         } else {
-            place(desk, presentation.detail, owner.name)
+            place(
+                desk,
+                cwd(desk, id).unwrap_or(presentation.detail),
+                owner.name,
+            )
         };
-        let here = desk.machines.label();
         Self {
             id,
             target: press_target(desk, item, id),
@@ -111,7 +111,6 @@ impl<'a> Row<'a> {
             panes: item.members().len(),
             selected: item.shown(desk),
             members: Member::inline(desk, item),
-            host: (here, host_color::entry(here).0),
             color: owner.color,
         }
     }
@@ -134,14 +133,13 @@ impl<'a> Row<'a> {
             panes: 1,
             selected: desk.shown_resource() == Some(id),
             members: Vec::new(),
-            host: (host, host_color::entry(host).0),
             color: None,
         }
     }
 
-    /// The existing identity tile, with its spoken state kept beside the row.
+    /// The row's app tile, with its spoken state kept beside the row.
     fn identity(&self, ground: Color, t: &Tokens) -> El {
-        let lead = tile::tile(&self.identity, self.mark, self.panes, ground, t);
+        let lead = tile::app(&self.identity, self.mark, self.panes, ground, t);
         match (self.mark != Mark::None)
             .then(|| face(self.mark, t).word)
             .flatten()
@@ -177,8 +175,9 @@ impl<'a> Row<'a> {
         (!words.is_empty()).then_some((words, tinted))
     }
 
-    /// Attention earns a word on the context line. The leading glyph
-    /// already shows routine states, and every state is named in the row.
+    /// Attention earns a word in the row, in its state's tone. The tile's
+    /// badge already shows routine states, and every state is named in the
+    /// row's description.
     fn attention(&self, t: &Tokens) -> Option<El> {
         if !self.mark.needs_you() || self.mark == Mark::Done {
             return None;
@@ -205,6 +204,27 @@ impl<'a> Row<'a> {
 
     fn context(&self, quiet: Color, t: &Tokens) -> Option<El> {
         self.attention(t).or_else(|| self.place(quiet, t))
+    }
+
+    /// What follows the name on a single's one line. What needs you keeps
+    /// its word whole and the name gives way; else where it is, in the
+    /// title's size and dim ink, takes only the room the name leaves and
+    /// fades out there, as a prompt's path runs off a narrow window.
+    fn inline(&self, t: &Tokens) -> Option<El> {
+        if let Some(word) = self.attention(t) {
+            return Some(word);
+        }
+        let place = self.place.clone()?;
+        Some(
+            text(place)
+                .font(Rhythm::List.metrics(t).title)
+                .color(t.roles.text.dim.paint())
+                .truncate_fade()
+                .w(0.0)
+                .grow(1.0)
+                .min_w(0.0)
+                .a11y_hidden(),
+        )
     }
 
     /// Keep the title's full width and let location elide before the status or count.
@@ -287,14 +307,15 @@ fn member(member: &Member, session: &str, t: &Tokens) -> El {
 }
 
 /// What stands under a row's name: its session's line where the header
-/// shares it, else its split's members and count, else its context.
+/// shares it, else its split's members and count. A single has none: its
+/// context shares the name's line (`Row::inline`).
 fn lines(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> Vec<El> {
     let quiet = t.roles.text.dim.paint();
     if let Some(session) = session {
         return vec![session_line(pane, session, quiet, t)];
     }
     if pane.members.is_empty() {
-        return pane.context(quiet, t).into_iter().collect();
+        return Vec::new();
     }
     // Keep the declared order (also the Left/Right order). Wrap whole
     // targets before long captions can squeeze a neighbour out of the row.
@@ -373,7 +394,6 @@ fn single_row(pane: &Row<'_>, session: &Header<'_>, t: &Tokens) -> El {
 
 fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
     let sidebar = t.roles.layer.sidebar.paint();
-    let host = host_color::on(pane.host.0, sidebar);
     let said = pane.detail(t).map(|(words, _)| words).unwrap_or_default();
     let tip = if said.is_empty() {
         pane.name.clone()
@@ -388,10 +408,11 @@ fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
         ),
         ListRow::line,
     );
+    let one_line = session.is_none() && pane.members.is_empty();
     let row = row
+        .inline(one_line.then(|| pane.inline(t)).flatten())
         .title_key("sidebar-resource-title")
         .leading(pane.identity(sidebar, t))
-        .trailing(pane.selected.then(|| host_color::stripe(host, t)))
         .selected(pane.selected)
         .label(format!("{} in session {}", pane.name, pane.session))
         .description(said)
@@ -452,7 +473,14 @@ fn step(members: &[(ResourceId, bool)], next: bool) -> Option<&ResourceId> {
     Some(&members[index].0)
 }
 
-/// What tells a row apart under its name, where the view shows detail:
+/// Where a terminal is, as its prompt would say it (`~/workspace/phux`).
+fn cwd(desk: &Desk, id: &ResourceId) -> Option<String> {
+    let topology = desk.connection.topology.as_ref()?;
+    let cwd = topology.pane(id)?.cwd.as_deref()?;
+    Some(phux_client_core::pane_label::home_path(cwd))
+}
+
+/// What tells a row apart beside its name, where the view shows detail:
 /// where it is, unless that only repeats its session's name.
 fn place(desk: &Desk, detail: String, session: &str) -> Option<String> {
     let says_more = !detail.is_empty() && detail != session;

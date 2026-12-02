@@ -14,7 +14,7 @@ machines and rows it shows, their order, what starts folded and how dense it
 draws. The shared outline engine (`phux_client_runtime::outline`) turns the
 window's facts into that tree; `src/ui/sidebar/outline.rs` draws it.
 
-Built in: **Sessions** (machine, project, session; other machines folded),
+Built in: **Sessions** (machine, session; other machines folded),
 **Projects**, **Machines**, **Needs attention** (by state, loudest first)
 and **Flat**. "Sidebar view" in the palette lists them with every
 `[sidebar.views]` table. The pick is remembered.
@@ -57,11 +57,17 @@ folded or not.
 ## Sessions and moving work
 
 Every session is the same shape: a quiet label over its rows, however many
-it has. A project heading, led by a folder, sits above its sessions; rows
-lead with the program they run. What you are looking at has the one filled
-row; when its session is folded, the session label takes the fill instead.
-An open session's rows show their own state, so only a folded session
-summarizes it. `merge-single = true` draws a one-row session as that row,
+it has, its left edge on the rows' tiles. At rest the label is all it
+shows ("empty" when it has no rows); hovering it offers a new terminal and
+the fold. A row is one line: an app tile in the program's colour (a
+shell's terminal, an agent's brand, another tool's initial), its name, and
+where it is in dim ink, which gives way first. State rides on the tile's
+badge, and what needs you also takes the detail's place in its tone. A
+view that nests by project (**Projects**, or your own) draws a project
+heading, led by a folder, above its sessions. What you are looking at has
+the one filled row; when its session is folded, the session label takes
+the fill instead. An open session's rows show their own state, so only a
+folded session keeps a dot for what waits inside. `merge-single = true` draws a one-row session as that row,
 its name beside it; the name is still its select, rename and reorder handle.
 Every local session keeps a **×** close action on hover. Closing asks before
 ending the named session and its running work. Click a header to open it,

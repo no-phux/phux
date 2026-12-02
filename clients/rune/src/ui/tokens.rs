@@ -21,6 +21,7 @@ use crate::theme::Theme;
 
 mod form;
 pub(crate) mod glass;
+pub(crate) mod identity;
 mod kit;
 pub(crate) mod layout;
 mod list;

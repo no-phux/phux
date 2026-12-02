@@ -157,6 +157,7 @@ pub(crate) struct ListRow {
     rhythm: Rhythm,
     title: Title,
     aside: Option<El>,
+    inline: Option<El>,
     leading: Option<El>,
     lines: Vec<El>,
     trailing: Vec<El>,
@@ -183,6 +184,7 @@ impl ListRow {
             rhythm,
             title: Title::new(title.into()),
             aside: None,
+            inline: None,
             leading: None,
             lines: Vec::new(),
             trailing: Vec::new(),
@@ -230,6 +232,14 @@ impl ListRow {
     /// row is narrow: a phone's form sets a link's value here.
     pub(crate) fn aside(mut self, value: El) -> Self {
         self.aside = Some(value);
+        self
+    }
+
+    /// Words after the title on its own line. The title shrinks and
+    /// truncates when they leave it too little room; words that should
+    /// give way first take a zero basis that grows (`w(0).grow(1)`).
+    pub(crate) fn inline(mut self, words: impl Into<Option<El>>) -> Self {
+        self.inline = words.into();
         self
     }
 
@@ -343,7 +353,10 @@ impl ListRow {
         let m = self.rhythm.metrics(t);
         let base = self.shell(&m);
         let base = if self.selected { lifted(base, t) } else { base };
-        let lead = (self.leading.take()).map(|mark| match m.lead_top {
+        // A mark sits on the title's line over a row of several lines;
+        // a one-line row centres it.
+        let top = m.lead_top.filter(|_| !self.lines.is_empty());
+        let lead = (self.leading.take()).map(|mark| match top {
             Some(top) => mark.self_start().mt(top),
             None => mark,
         });
@@ -373,7 +386,19 @@ impl ListRow {
     /// The title's line (with what stands beside it) over the row's lines.
     fn body(&mut self, inline: Option<El>, m: &Metrics, t: &Tokens) -> El {
         let title = std::mem::replace(&mut self.title, Title::new(String::new()));
-        let title = title.build(self.selected, self.disabled, !self.wrapping, m, t);
+        let after = self.inline.take();
+        let fill = !self.wrapping && after.is_none();
+        let title = title.build(self.selected, self.disabled, fill, m, t);
+        let title = match after {
+            Some(after) => row()
+                .w_full()
+                .min_w(0.0)
+                .gap(m.gap)
+                .items_center()
+                .child(title)
+                .child(after),
+            None => title,
+        };
         let line = title_line(title, self.aside.take(), inline, t);
         let body = if self.wrapping {
             col().min_w(0.0).shrink()

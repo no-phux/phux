@@ -290,7 +290,8 @@ fn crowded_split_targets_wrap_before_squeezing_and_keep_trailing_context() {
                 assert!(caption.rect[2] >= min * 2.0, "{caption:?}");
                 assert!(caption.rect[0] + caption.rect[2] <= target.rect[0] + target.rect[2]);
             }
-            let place = lookup(PLACE);
+            // Where it is reads as its prompt writes the cwd.
+            let place = lookup(&format!("/workspace/{PLACE}"));
             let attention = lookup("needs you");
             let count = lookup("3");
             let title = lookup("Polish session navigation");

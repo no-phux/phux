@@ -19,8 +19,8 @@ pub(super) enum Level {
     Project,
     /// A state or kind: a quiet caption over its rows.
     Group,
-    /// A session: a label over its rows, quieter than the rows and the
-    /// project above it.
+    /// A session: a quiet caption over its rows, its left edge on their
+    /// tiles' and room above it, as a launcher labels a group.
     Session,
 }
 
@@ -30,7 +30,7 @@ impl Level {
     const fn top(self, t: &Tokens) -> f32 {
         match self {
             Self::Host | Self::Project | Self::Group => t.space.s3,
-            Self::Session => t.space.s2,
+            Self::Session => t.space.s1,
         }
     }
 
@@ -47,7 +47,7 @@ impl Level {
             Self::Host => t.ty.label,
             Self::Project => t.ty.label.semibold(),
             Self::Group => t.ty.caption.semibold(),
-            Self::Session => t.ty.caption,
+            Self::Session => t.ty.caption.medium(),
         }
     }
 

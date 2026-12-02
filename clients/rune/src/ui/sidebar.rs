@@ -21,7 +21,7 @@ use phux_protocol::ids::SessionKey;
 use rune::{El, Key, col, el, row, text};
 
 use super::element_keys;
-use super::state_marks::{Counts, dot_size, histogram};
+use super::state_marks::{Counts, attention_dot, dot_size};
 use super::{Paint, Pressable, Tokens, under_pointer};
 use crate::desk::{Desk, Grab};
 use crate::host_color;
@@ -159,14 +159,18 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     let fold_state = session.fold.clone();
     let sidebar = t.roles.layer.sidebar.paint();
     // Where you are reads from the row's fill, so the label only
-    // brightens; a folded session takes the fill itself.
+    // brightens, at its own weight; a folded session takes the fill itself.
     let here = session.current && !inline;
     let ink = if here {
         t.roles.text.text
     } else {
         Heading::Session.ink(t)
     };
-    let font = super::rows::label_font(Heading::Session.font(t), here);
+    let font = if inline {
+        super::rows::label_font(Heading::Session.font(t), session.current)
+    } else {
+        Heading::Session.font(t)
+    };
     let host = session.host.map(|(host, _)| host);
     let leading = session_marks(host, session.color, session.branch, sidebar, t);
     let heading = row()
@@ -185,6 +189,13 @@ fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     } else {
         name_line.truncate()
     });
+    // An empty session says so beside its name, where a row's detail sits.
+    let heading = heading.children((session.count == 0 && !inline).then(|| {
+        text("empty")
+            .font(t.ty.caption)
+            .color(t.roles.text.faint.paint())
+            .a11y_hidden()
+    }));
     match key {
         Some(key) => {
             heading
@@ -249,19 +260,13 @@ fn return_from_sidebar(desk: &mut Desk, tx: &mut rune::Tx) {
 
 fn session_header(session: &Header<'_>, t: &Tokens) -> El {
     let key = session.key;
-    // An open session's rows show their own state; the summary is for a
-    // session whose rows are hidden.
+    // At rest a session is its label: an open session's rows show their
+    // own state, so only a folded one keeps a dot for what waits inside.
     let folded = session.fold.as_ref().is_none_or(|(_, folded)| *folded);
     let header = Heading::Session
         .shell(session.element_key(), t)
         .child(session_heading(session, false, t).grow(1.0))
-        .children((session.count == 0).then(|| {
-            text("empty")
-                .font(t.ty.caption)
-                .color(t.roles.text.faint.paint())
-                .a11y_hidden()
-        }))
-        .children(folded.then(|| histogram(session.counts, t)))
+        .children(folded.then(|| attention_dot(session.counts, t)).flatten())
         // A new terminal waits under the pointer, then the fold: Rex's
         // header. Ending a session is the File menu's and the palette's.
         .child(under_pointer(actions::new_terminal(key, session.name, t)))

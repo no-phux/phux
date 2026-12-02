@@ -148,20 +148,6 @@ pub(crate) fn eased(rgb: u32, ground: Color) -> Color {
         .paint()
 }
 
-/// A short bar in `color` down the selected row's leading edge: the fill
-/// stays the theme's, so its text reads as before.
-pub(crate) fn stripe(color: Color, t: &crate::ui::Tokens) -> El {
-    // Inside the row's lit edge, clear of its corners: on the edge itself
-    // it read as a stray mark on the border.
-    let inset = Some(t.space.s2);
-    el().pin(Some(t.space.s1), inset, None, inset)
-        .w(t.space.s0_5)
-        .radius(t.radius.full)
-        .fill(color)
-        .inert()
-        .a11y_hidden()
-}
-
 /// A round mark in `name`'s colour.
 pub(crate) fn dot(name: &str, size: f32, ground: Color) -> El {
     mark(entry(name).0, size, ground)
