@@ -192,3 +192,34 @@ impl WorkloadCredential {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{CredentialKind, WorkloadCredential};
+
+    fn credential(expires_at: Option<i64>) -> WorkloadCredential {
+        WorkloadCredential {
+            id: "sha256:ab".to_owned(),
+            public_key: vec![1],
+            kind: CredentialKind::Terminal {
+                ceiling: Vec::new(),
+            },
+            expires_at,
+            revoked_at: None,
+            recorded_for: None,
+            subject: None,
+            managed: None,
+        }
+    }
+
+    #[test]
+    fn a_past_expiry_is_not_active() {
+        let credential = credential(Some(50));
+        assert!(
+            !credential.is_active_at(50),
+            "an expiry equal to now has passed"
+        );
+        assert!(!credential.is_active_at(51), "a later instant has passed");
+        assert!(credential.is_active_at(49));
+    }
+}
