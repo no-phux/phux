@@ -11,7 +11,7 @@ capabilities = ["terminal-control", "code-editing", "human-question"]
 [detect]
 mode = "opt-in"
 command = "grok"
-env = "PHUX_AGENT_TOOLS_DETECT"
+env = "AGENT_TOOLS_DETECT"
 
 [link]
 mode = "state-file"

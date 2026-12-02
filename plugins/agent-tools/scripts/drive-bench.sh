@@ -4,8 +4,8 @@
 # shellcheck disable=SC2154
 . "$(CDPATH=; cd -- "$(dirname -- "$0")" && pwd)/bench-common.sh"
 
-role=${PHUX_AGENT_BENCH_ROLE:-codex}
-keys=${PHUX_AGENT_BENCH_KEYS:-"echo phux-agent-bench"}
+role=${AGENT_BENCH_ROLE:-codex}
+keys=${AGENT_BENCH_KEYS:-"echo phux-agent-bench"}
 
 if [ ! -f "$bench_state" ]; then
   printf 'phux-agent-bench: no state file at %s\n' "$bench_state" >&2

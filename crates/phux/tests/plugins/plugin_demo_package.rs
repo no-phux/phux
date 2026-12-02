@@ -113,8 +113,8 @@ fn agent_detection_is_opt_in_and_path_overridable() {
     let (code, stdout, stderr) = Out::of(
         std::process::Command::new("/bin/sh")
             .arg(repo_root().join("plugins/agent-tools/scripts/detect-agents.sh"))
-            .env("PHUX_AGENT_TOOLS_DETECT", "1")
-            .env("PHUX_AGENT_TOOLS_PATH", fake_path),
+            .env("AGENT_TOOLS_DETECT", "1")
+            .env("AGENT_TOOLS_PATH", fake_path),
     )
     .into_parts();
     assert_eq!(code, 0, "opt-in detection should succeed; stderr={stderr}");

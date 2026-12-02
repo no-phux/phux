@@ -32,6 +32,11 @@ pub(super) fn log_startup(socket_path: &Path) {
         "phux server started",
     );
     phux_server::health::record_start(pid, env!("CARGO_PKG_VERSION"));
+    // A unit file's typo is otherwise silent: nobody watches a daemon's stderr.
+    let unknown = crate::environment::reserved::unknown();
+    if let Some(message) = crate::environment::reserved::report(&unknown) {
+        tracing::warn!("{message}");
+    }
 }
 
 pub(super) fn select_connectors(

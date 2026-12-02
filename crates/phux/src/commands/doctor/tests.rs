@@ -134,6 +134,15 @@ fn an_unwritable_state_dir_warns_with_a_hint() {
     assert!(hint.contains(&dir.path().display().to_string()));
 }
 
+/// A `PHUX_*` variable nothing reads warns and names it; none passes.
+#[test]
+fn an_unknown_phux_variable_is_a_warning_that_names_it() {
+    assert_eq!(check_environment(&[]).status, Status::Pass);
+    let check = check_environment(&["PHUX_SOCKT".to_owned()]);
+    assert_eq!((check.name, check.status), ("environment", Status::Warn));
+    assert!(check.detail.starts_with("PHUX_SOCKT is not a variable"));
+}
+
 /// A check name longer than the old fixed 12-column field still lines
 /// its detail up with every other row; a hint sits under its row's detail
 /// without repeating the check's name.
