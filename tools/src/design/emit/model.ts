@@ -309,15 +309,8 @@ function nestDotted(o: Record<string, string>): Record<string, Record<string, st
   return out;
 }
 
-export function modelFor(
-  R: Resolved,
-  S: Sources,
-  sha: string,
-  platform: Platform,
-  also: { key: string; value: unknown; doc: string }[] = [],
-): Model {
-  const roots = tokenRoots(R, S, sha).map((r) => ({ ...r, value: forPlatform(r.value, platform) }));
-  return build([...roots, ...also]);
+export function modelFor(R: Resolved, S: Sources, sha: string, platform: Platform): Model {
+  return build(tokenRoots(R, S, sha).map((r) => ({ ...r, value: forPlatform(r.value, platform) })));
 }
 
 /**
