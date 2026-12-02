@@ -4,7 +4,8 @@
 use rune::{El, row, text};
 
 use crate::desk::{Desk, NoticeKind};
-use crate::ui::tokens::{Paint, Tokens, Voice};
+use crate::ui::tokens::{Paint, Tokens};
+use crate::ui::{Level, heading};
 
 /// The drawer's title and count. A phone has no Escape key, so it also
 /// shows Close, a full touch target that dismisses as Escape does.
@@ -12,13 +13,8 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
     // A phone's title is every sheet's, in the phone's own type.
-    let font = if desk.phone.is_some() {
-        crate::ui::phone::sheet::title_type(t)
-    } else {
-        t.ty.lead.semibold()
-    };
     let heading = crate::ui::questions::retirement_target(
-        text("Inbox").font(font).color(r.text.text.paint()),
+        heading(Level::Title, "Inbox", desk.phone.is_some(), t),
         crate::ui::questions::INBOX_FOCUS,
     );
     let count = (count > 0).then(|| {

@@ -150,10 +150,9 @@ pub(super) fn phone_header(desk: &Desk, t: &Tokens, g: &Grid) -> El {
     let s = &t.space;
     let margin = crate::ui::tokens::phone::page_margin();
     let dim = t.roles.text.dim.paint();
-    // The lead role: an iOS field under 16 points zooms the page. A field
-    // sets its line from its top padding, so the padding is what centres
-    // it: equal room above and below the line, on the magnifier's centre,
-    // at every text size.
+    // The lead role: an iOS field under 16 points zooms the page. Its line
+    // sits on the magnifier's centre, with at least a step above and below
+    // it at every text size.
     let font = bar_type(t).lead;
     let line = font.line_px();
     let search = row()
@@ -177,11 +176,11 @@ pub(super) fn phone_header(desk: &Desk, t: &Tokens, g: &Grid) -> El {
         ))
         // The hint says what is searched without taking the field's room
         // for a separate scope label at large text sizes.
-        .child(
-            field(desk, t, font, true)
-                .min_h(s.touch_min)
-                .py(((s.touch_min - line) / 2.0).max(s.s2)),
-        );
+        .child(crate::ui::centred_line(
+            field(desk, t, font, true),
+            font,
+            s.touch_min.max(line + 2.0 * s.s2),
+        ));
     // Increased contrast keeps the field's edge.
     let search = if t.increased_contrast {
         search.border(s.hairline, t.roles.border.control.paint())

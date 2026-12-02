@@ -105,9 +105,15 @@ pub(super) fn machines(desk: &Desk, t: &Tokens) -> El {
             1 => "Set up 1 machine".to_owned(),
             n => format!("Set up {n} machines"),
         };
-        action("onboarding-machines-set-up", label, true, t)
-            .on_press(Desk::set_up_picked)
-            .self_center()
+        button(
+            "onboarding-machines-set-up",
+            label,
+            ButtonVariant::Submit,
+            Size::LARGE,
+            t,
+        )
+        .on_press(Desk::set_up_picked)
+        .self_center()
     });
     col()
         .w_full()

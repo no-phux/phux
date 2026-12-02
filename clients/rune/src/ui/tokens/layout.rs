@@ -49,7 +49,6 @@ pub(crate) struct Overlay {
     pub(crate) toast_w: f32,
     /// The share of the window the popup takes, each way.
     pub(crate) popup_share: f32,
-    pub(crate) news_w: f32,
     /// The chief's composer field: room for a dictated paragraph.
     pub(crate) chief_field_h: f32,
     /// The most of the window a held link takes before it scrolls.
@@ -74,24 +73,58 @@ pub(crate) const OVERLAY: Overlay = Overlay {
     find_inline_w: 240.0,
     toast_w: 420.0,
     popup_share: 0.8,
-    news_w: 440.0,
     chief_field_h: 96.0,
     link_h: 160.0,
 };
 
-/// The tallest a sheet grows before its body scrolls.
-pub(crate) const SHEET_MAX_H: f32 = 620.0;
+/// How wide a modal sheet is: one scale, so two sheets of the same kind
+/// never differ by a few points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SheetWidth {
+    /// A list or a short form: Machines, What's new, permissions.
+    Compact,
+    /// The phone column's measure: the chief's composer.
+    Column,
+    /// Long reading, or a rail beside its detail: Settings, a raw recipe.
+    Wide,
+    /// Two panes of reading side by side: Changes' files beside the diff.
+    Split,
+}
+
+impl SheetWidth {
+    /// The most the sheet takes; a narrower window gives it less.
+    pub(crate) const fn max(self) -> f32 {
+        match self {
+            Self::Compact => 440.0,
+            Self::Column => LAYOUT.content_max.phone_column,
+            Self::Wide => 840.0,
+            Self::Split => 940.0,
+        }
+    }
+}
+
+/// Where every desktop sheet sits and how tall it grows.
+pub(crate) struct Sheet {
+    /// The room above a sheet when the window has it: the palette's drop,
+    /// so every modal starts on one line.
+    pub(crate) top: f32,
+    /// The tallest a sheet grows before its body scrolls.
+    pub(crate) max_h: f32,
+}
+
+pub(crate) const SHEET: Sheet = Sheet {
+    top: OVERLAY.palette_top,
+    max_h: 620.0,
+};
 
 /// The changes sheet.
 pub(crate) struct Changes {
-    pub(crate) width: f32,
     pub(crate) list_w: f32,
     /// The files and the diff each scroll inside this.
     pub(crate) body_h: f32,
 }
 
 pub(crate) const CHANGES: Changes = Changes {
-    width: 940.0,
     list_w: 290.0,
     body_h: 440.0,
 };
@@ -111,22 +144,14 @@ pub(crate) const PAIR: Pair = Pair {
 
 /// The machines sheet.
 pub(crate) struct Machines {
-    pub(crate) sheet_w: f32,
-    /// Where the sheet sits when the window has room.
-    pub(crate) sheet_top: f32,
     /// What a row's swatches and checklist indent by: past its colour dot.
     pub(crate) nested: f32,
 }
 
-pub(crate) const MACHINES: Machines = Machines {
-    sheet_w: 420.0,
-    sheet_top: OVERLAY.palette_top,
-    nested: 40.0,
-};
+pub(crate) const MACHINES: Machines = Machines { nested: 40.0 };
 
 /// Settings (840×600 with a rail).
 pub(crate) struct Settings {
-    pub(crate) sheet_w: f32,
     pub(crate) sheet_h: f32,
     pub(crate) rail_w: f32,
     /// Where a phone row's title wraps above its value.
@@ -135,7 +160,6 @@ pub(crate) struct Settings {
 }
 
 pub(crate) const SETTINGS: Settings = Settings {
-    sheet_w: 840.0,
     sheet_h: 600.0,
     rail_w: 190.0,
     phone_title_min: 100.0,

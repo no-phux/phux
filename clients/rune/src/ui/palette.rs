@@ -10,10 +10,10 @@ use std::ops::Range;
 use crate::ui::tokens::Voice;
 use rune::{El, col, el, row, text};
 
-use super::overlay::{EXTENTS, Glass, empty_note, glass, key_hint, pop};
+use super::overlay::{EXTENTS, Glass, glass, pop};
 use super::state_marks::attention_count;
 use super::tokens::{Paint, Tier, Tokens, Type};
-use super::{element_keys, icons};
+use super::{Rule, element_keys, empty_state, footer_hints, icons};
 use crate::desk::Desk;
 use crate::palette::{Hit, Mode};
 use crate::ui::Cover;
@@ -195,7 +195,6 @@ fn runs(
 /// corners the card's.
 fn card(rows: &Rows<'_>, hits: &[Hit], range: Range<usize>) -> El {
     let t = rows.t;
-    let s = &t.space;
     let g = &rows.grid;
     let mut card = col()
         .w_full()
@@ -206,16 +205,7 @@ fn card(rows: &Rows<'_>, hits: &[Hit], range: Range<usize>) -> El {
     let first = range.start;
     for index in range {
         if index > first {
-            card = card.child(
-                el().w_full()
-                    .pl(g.pad + g.slot + g.gap)
-                    .child(
-                        el().w_full()
-                            .h(s.hairline)
-                            .fill(t.roles.border.muted.paint()),
-                    )
-                    .a11y_hidden(),
-            );
+            card = card.child(Rule::Muted.from(g.pad + g.slot + g.gap, t));
         }
         card = card.child(rows.row(&hits[index], index));
     }
@@ -275,7 +265,7 @@ fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
             _ if desk.palette_mode == Mode::Popup => "Type the shell command to run in a popup.",
             _ => "Nothing matches",
         };
-        return results.child(empty_note(empty, t));
+        return results.child(empty_state(None, empty, None, &g.ty, t));
     }
     match search.and_then(|s| s.note.clone()) {
         Some(note) => results.child(
@@ -426,29 +416,15 @@ pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
         .clip_rounded(t.radius.lg)
         .transition(pop(t))
         .child(desktop_header(desk, t, &g, found))
-        .child(el().w_full().px(g.lead()).child(
-            rune::rule(s.hairline, r.border.muted.paint())
-                .w_full()
-                .key("palette-header-rule"),
-        ))
+        .child(Rule::Muted.inset(g.lead(), t).key("palette-header-rule"))
         .child(scroller(results, &g, cap, t))
-        .child(el().w_full().px(g.lead()).child(
-            rune::rule(s.hairline, r.border.muted.paint())
-                .w_full()
-                .key("palette-footer-rule"),
-        ))
+        .child(Rule::Muted.inset(g.lead(), t).key("palette-footer-rule"))
         .child(
-            row()
-                .key("palette-footer")
+            el().key("palette-footer")
                 .w_full()
                 .px(g.lead())
                 .py(s.s2)
-                .gap(s.s4)
-                .items_center()
-                // Nothing to move to or open: only Escape does anything.
-                .children((!hits.is_empty()).then(|| key_hint("↑↓", "move", t)))
-                .children((!hits.is_empty()).then(|| key_hint("↩", verb, t)))
-                .child(key_hint("esc", "close", t)),
+                .child(footer_hints(&hints(!hits.is_empty(), verb), t)),
         );
     let panel = t.elevate_framed(
         glass(panel, t, r.layer.overlay, Glass::Overlay, false),
@@ -470,6 +446,14 @@ pub fn view(desk: &Desk, p: &Tokens, top: f32) -> El {
             .items_center()
             .child(panel),
     )
+}
+
+/// The keys the foot teaches: with nothing to move to or open, only
+/// Escape does anything.
+fn hints(rows: bool, verb: &'static str) -> Vec<(&'static str, &'static str)> {
+    let moves = [("↑↓", "move"), ("↩", verb)];
+    let moves = if rows { &moves[..] } else { &[] };
+    moves.iter().copied().chain([("esc", "close")]).collect()
 }
 
 /// The room above the desktop panel: its usual drop, or a share of a short
@@ -517,39 +501,12 @@ const fn try_hint(mode: Mode) -> &'static str {
 /// A search that found nothing: what was looked for, quoted, and what the
 /// list holds, so the next try is a better one.
 fn no_results(query: &str, mode: Mode, g: &Grid, t: &Tokens) -> El {
-    let s = &t.space;
-    let r = &t.roles;
-    col()
+    let detail = format!(
+        "Nothing matches \u{201c}{query}\u{201d}. {}",
+        try_hint(mode)
+    );
+    empty_state(Some(&icons::SEARCH), "No Results", Some(detail), &g.ty, t)
         .key("palette-no-results")
-        .role("status")
-        .w_full()
-        .px(s.s6)
-        .py(s.s8)
-        .gap(s.s2)
-        .items_center()
-        .child(
-            rune::icon(&icons::SEARCH, t.icon.size.xl)
-                .color(r.text.faint.paint())
-                .a11y_hidden(),
-        )
-        .child(
-            text("No Results")
-                .font(g.ty.lead.semibold())
-                .color(r.text.text.paint())
-                .align(rune::Align::Center),
-        )
-        .child(
-            text(format!(
-                "Nothing matches \u{201c}{query}\u{201d}. {}",
-                try_hint(mode)
-            ))
-            .font(g.ty.body)
-            .color(r.text.dim.paint())
-            .align(rune::Align::Center)
-            .wrap()
-            .w_full()
-            .max_w(EXTENTS.ask_w),
-        )
 }
 
 /// `at` moved back so `size` fits in `window`, `gap` from its edge. A

@@ -469,14 +469,5 @@ pub fn history(
     vec![rail, pill]
 }
 
-/// A column of words a surface shows in place of content.
-pub(super) fn empty_note(words: impl Into<String>, t: &Tokens) -> El {
-    col().w_full().py(t.space.s4).items_center().child(
-        text(words.into())
-            .font(t.ty.caption)
-            .color(t.roles.text.dim.paint()),
-    )
-}
-
 #[cfg(test)]
 mod tests;

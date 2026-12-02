@@ -7,12 +7,11 @@
 
 use phux_design::State;
 use rune::{Align, Color, Cx, DragItem, El, TextStyle, Transition, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
 use super::badge::tone_badge;
-use super::settings::grown;
 use super::tokens::{Paint, Tier, Tokens, Voice};
-use super::{icons, panes};
+use super::{Level, Size, button, heading as level_heading, icons, panes};
 use crate::desk::Desk;
 use crate::desk::onboarding::{Migrate, Probe};
 use crate::keys::{self, Shortcut};
@@ -40,7 +39,6 @@ struct Geometry {
     list_max: f32,
     machines_max: f32,
     status_max: f32,
-    sheet_max: f32,
     /// One of the Agents step's cards.
     card_w: f32,
     card_min_h: f32,
@@ -63,7 +61,6 @@ const GEOMETRY: Geometry = Geometry {
     list_max: 400.0,
     machines_max: 460.0,
     status_max: 420.0,
-    sheet_max: 480.0,
     card_w: 236.0,
     card_min_h: 220.0,
     hero_tile: 48.0,
@@ -205,31 +202,9 @@ fn tile(glyph: &'static rune::Icon, size: f32, t: &Tokens) -> El {
         .a11y_hidden()
 }
 
-/// The step's one primary action (kit `Submit`): Continue, Start.
-fn primary(key: &'static str, label: &'static str, t: &Tokens, press: fn(&mut Desk)) -> El {
-    Button::new(label)
-        .variant(ButtonVariant::Submit)
-        .control_size(ControlSize::ExtraLarge)
-        .on_press(press)
-        .build(&t.kit)
-        .key(key)
-        .focusable(true)
-        .min_h(grown(t.ty.body, t.space.s4))
-}
-
 /// A secondary action (kit `Outline`).
 fn quiet(key: impl Into<String>, label: impl Into<String>, t: &Tokens) -> El {
-    action(key, label.into(), false, t)
-}
-
-/// A kit button: `Submit` when `accent`, else `Outline`.
-fn action(key: impl Into<String>, label: String, accent: bool, t: &Tokens) -> El {
-    let variant = if accent {
-        ButtonVariant::Submit
-    } else {
-        ButtonVariant::Outline
-    };
-    super::settings::kit_button(key, label, variant, t)
+    button(key, label, ButtonVariant::Outline, Size::LARGE, t)
 }
 
 /// A neutral word on a hairline: Recommended. Not a status, so no tone.
@@ -282,12 +257,16 @@ fn nav(desk: &Desk, t: &Tokens) -> Option<El> {
             .gap(t.space.s3)
             .items_center()
             .child(back)
-            .child(primary(
-                "onboarding-continue",
-                "Continue",
-                t,
-                Desk::onboarding_continue,
-            )),
+            .child(
+                button(
+                    "onboarding-continue",
+                    "Continue",
+                    ButtonVariant::Submit,
+                    Size::HERO,
+                    t,
+                )
+                .on_press(Desk::onboarding_continue),
+            ),
     )
 }
 
@@ -332,21 +311,25 @@ fn welcome(desk: &Desk, t: &Tokens) -> El {
                 .flex_wrap()
                 .justify_center()
                 .items_center()
-                .child(primary(
-                    "onboarding-continue",
-                    "Choose appearance",
-                    t,
-                    Desk::onboarding_continue,
-                ))
                 .child(
-                    Button::new("Skip for now")
-                        .variant(ButtonVariant::Ghost)
-                        .control_size(ControlSize::Large)
-                        .on_press(Desk::skip_onboarding)
-                        .build(&t.kit)
-                        .key("onboarding-skip")
-                        .focusable(true)
-                        .min_h(grown(t.ty.body, t.space.s2)),
+                    button(
+                        "onboarding-continue",
+                        "Choose appearance",
+                        ButtonVariant::Submit,
+                        Size::HERO,
+                        t,
+                    )
+                    .on_press(Desk::onboarding_continue),
+                )
+                .child(
+                    button(
+                        "onboarding-skip",
+                        "Skip for now",
+                        ButtonVariant::Ghost,
+                        Size::LARGE,
+                        t,
+                    )
+                    .on_press(Desk::skip_onboarding),
                 ),
         )
 }

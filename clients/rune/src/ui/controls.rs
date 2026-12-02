@@ -1,117 +1,25 @@
-//! The chrome's shared controls under their long-standing names: sheets,
-//! presses, keycaps, tooltips, buttons. Each takes anything that holds the
-//! window's [`Tokens`] and is built only from tokens and the kit.
+//! The chrome's shared controls: one way to build each of a sheet, a
+//! heading, a button, a field, an empty place, a foot and a rule, and the
+//! presses, keycaps and tooltips around them. Each takes the window's
+//! [`Tokens`] and is built only from tokens and the kit.
 
-use rune::{El, Transition, col, el, row, text};
+use rune::{El, Transition, el};
 use rune_kit::{IconButton, IconButtonVariant, Keybind};
 
-use super::tokens::{Paint, SHEET_MAX_H, Tier, Tokens};
+use super::tokens::{Paint, Tokens};
 use crate::desk::Desk;
 
-/// A modal sheet (OWN): scrim, header with a close button,
-/// scrolling body, footer. Kit `Dialog` cannot hold its top offset, footer
-/// rule or scrolling body, so phux keeps its own on tokens, with Rune's
-/// `.modal` for the focus trap and its return.
-pub(crate) struct Sheet {
-    pub(crate) key: &'static str,
-    pub(crate) title: &'static str,
-    pub(crate) width: f32,
-    /// Where the sheet sits when the window has room for that.
-    pub(crate) top: f32,
-    pub(crate) close: fn(&mut Desk),
-}
+mod button;
+mod chrome;
+mod field;
+mod sheet;
+mod words;
 
-impl Sheet {
-    /// `body` scrolls when the window can't hold it; the header and `foot`
-    /// always show, down to the smallest window. A phone has no keys for a
-    /// foot to teach, so it may have none.
-    pub(crate) fn build(self, aside: Option<El>, body: El, foot: Option<El>, p: &Tokens) -> El {
-        let t = p;
-        let s = &t.space;
-        let line = || rune::rule(s.hairline, t.roles.border.muted.paint()).w_full();
-        let header = sheet_header(self.title, self.key, aside, self.close, p)
-            .h(s.row_h + s.s4)
-            .pl(s.sheet_pad)
-            .pr(s.s2);
-        let panel = col()
-            .key(self.key)
-            // A narrow window (the phone form) takes what it has.
-            .w_full()
-            .max_w(self.width)
-            .max_h(SHEET_MAX_H)
-            .shrink()
-            .min_h(0.0)
-            .radius(t.radius.lg)
-            .clip_rounded(t.radius.lg)
-            .fill(t.roles.layer.overlay.paint())
-            .transition(t.enter())
-            .child(header)
-            .child(line().key("sheet-header-rule"))
-            .child(
-                col()
-                    .w_full()
-                    .shrink()
-                    .min_h(0.0)
-                    .scroll(rune::ScrollSpec {
-                        stick_bottom: false,
-                    })
-                    // What scrolls under the footer fades: there is more.
-                    .scroll_edge_fade(s.s6)
-                    .scroll_margin(s.s6)
-                    .child(body),
-            )
-            .children(foot.map(|foot| {
-                col()
-                    .w_full()
-                    .child(line().key("sheet-footer-rule"))
-                    .child(el().w_full().px(s.sheet_pad).py(s.s2).child(foot))
-            }));
-        let panel = t.elevate_framed(panel, Tier::Overlay);
-        scrim(
-            col()
-                .key(format!("{}-scrim", self.key))
-                .py(s.s4)
-                .px(s.s4)
-                .items_center(),
-            self.title,
-            Some(self.close),
-            t,
-        )
-        .child(el().grow(1.0).max_h(self.top - s.s4))
-        .child(panel)
-    }
-}
-
-/// A modal sheet's header: its title (a heading) and close button, with
-/// `aside` between them. `{key}-close` keys the button.
-pub(crate) fn sheet_header(
-    title: &'static str,
-    key: &str,
-    aside: Option<El>,
-    close: fn(&mut Desk),
-    t: &Tokens,
-) -> El {
-    row()
-        .w_full()
-        .gap(t.space.s2)
-        .items_center()
-        .child(
-            text(title)
-                .font(t.ty.title)
-                .color(t.roles.text.text.paint())
-                .role("heading")
-                .level(2),
-        )
-        .child(el().grow(1.0))
-        .children(aside)
-        .child(icon_press(
-            &super::icons::CLOSE,
-            "Close",
-            format!("{key}-close"),
-            t,
-            close,
-        ))
-}
+pub(crate) use button::{Button, Size, button, grown};
+pub(crate) use chrome::{Rule, footer_hints};
+pub(crate) use field::{Field, centred_line};
+pub(crate) use sheet::Sheet;
+pub(crate) use words::{Level, empty_state, error_line, form_type, heading};
 
 /// The one scrim every modal sits on (`layer.scrim`): `base` over the
 /// whole window, fading in and out, trapping focus as a modal named
@@ -215,8 +123,13 @@ pub(crate) use super::rows::lifted;
 
 /// A key as the chrome draws one, wherever it names a chord (kit `Keybind`).
 pub(crate) fn keycap(key: impl Into<String>, p: &Tokens) -> El {
-    let key: String = key.into();
-    Keybind::new(&[key]).build(&p.kit).a11y_hidden()
+    keycaps(&[key.into()], p)
+}
+
+/// A chord's keys as caps, one per key (`Command::keycaps`): drawing
+/// only, since what it does names the chord.
+pub(crate) fn keycaps(keys: &[String], p: &Tokens) -> El {
+    Keybind::new(keys).build(&p.kit).a11y_hidden()
 }
 
 /// A tooltip for `el`: what pressing it does, and the chord that does the

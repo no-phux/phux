@@ -39,13 +39,7 @@ fn group(title: &'static str, body: El, t: &Tokens) -> El {
     col()
         .gap(t.space.s2)
         .min_w(0.0)
-        .child(
-            text(title)
-                .font(t.ty.label)
-                .color(t.roles.text.dim.paint())
-                .role("heading")
-                .level(2),
-        )
+        .child(level_heading(Level::Section, title, false, t))
         .child(body)
 }
 

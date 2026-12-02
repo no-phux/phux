@@ -7,12 +7,11 @@ use crate::ui::tokens::Voice;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::native_agent::{NativeOption, NativeQuestion, NativeView};
 use rune::{El, TextEdit, TextStyle, col, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, Checkbox, RadioGroup, RadioItem};
+use rune_kit::{ButtonVariant, Checkbox, RadioGroup, RadioItem};
 use serde_json::{Value, json};
 
-use super::inbox::{field_shell, touch_input};
-
 use super::tokens::{Paint, Tokens};
+use super::{Button, Field, Size, error_line};
 use crate::activity::Ask;
 use crate::desk::Desk;
 use crate::desk::questions::{CLOSED, Draft, Owner, Questions, Widget, response};
@@ -148,12 +147,7 @@ fn status(mut panel: El, questions: &Questions, view: &NativeView, at: &At, t: &
         panel = panel.child(say(status, at.font(t.ty.caption, t), t).role("status"));
     }
     if let Some(error) = questions.error.get(at.owner) {
-        // The invalid state's message: the failed tone, caption type.
-        let line = text(error.clone())
-            .font(at.font(t.ty.caption, t))
-            .color(t.roles.status.failed.paint())
-            .wrap();
-        panel = panel.child(line.role("alert"));
+        panel = panel.child(error_line(error.clone(), at.font(t.ty.caption, t), t));
     }
     panel
 }
@@ -312,12 +306,10 @@ fn action(
         let on = matches!(variant, ButtonVariant::Submit);
         return touch_row(at, key, label, on, press, t).role("button");
     }
-    Button::new(label)
-        .variant(variant)
+    Button::new(key, label, variant, Size::LARGE)
         .disabled(at.held)
+        .build(t)
         .on_press(press)
-        .build(&t.kit)
-        .key(key)
 }
 
 /// A phone's control: a full-width touch target in the control outline,
@@ -452,7 +444,12 @@ fn field(at: &At, draft: &Draft, id: &str, label: &str, multiline: bool, t: &Tok
         .color(ink.paint())
         .label(label.to_owned())
         .disabled(at.held);
-    input = touch_input(input, font, at.phone, t);
+    let frame = Field {
+        fill: None,
+        touch: at.phone,
+        enabled: !at.held,
+    };
+    input = frame.fit(input, font, t);
     if !multiline {
         input = input.single_line();
     }
@@ -468,7 +465,7 @@ fn field(at: &At, draft: &Draft, id: &str, label: &str, multiline: bool, t: &Tok
             }
         });
     }
-    Some(field_shell(input, t, !at.held))
+    Some(frame.shell(t).child(input))
 }
 
 #[cfg(test)]

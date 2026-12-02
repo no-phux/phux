@@ -6,13 +6,13 @@
 use super::tokens::layout::MACHINES as GEOMETRY;
 use crate::ui::tokens::Voice;
 use rune::{Color, El, col, el, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
-use super::settings::{grown, section};
-use super::tokens::{Paint, Tokens};
-use super::{Sheet, pressable};
+use super::tokens::{Paint, SheetWidth, Tokens};
+use super::{Field, Level, Sheet, Size, button, grown, heading, pressable};
 use crate::desk::Desk;
 use crate::desk::machines::ssh::Offered;
+use crate::desk::phone::dismiss::Bottom;
 use crate::host_color;
 use crate::machines::{Host, LOCAL, Peer};
 use phux_config_core::host_color::PALETTE;
@@ -52,18 +52,8 @@ pub fn switch(desk: &Desk, p: &Tokens) -> El {
         .help("Choose a machine")
 }
 
-/// The least height a row's action takes: its label's line, or on a phone
-/// the 44-point touch target (§1.6).
-fn reach(phone: bool, t: &Tokens) -> f32 {
-    let line = grown(t.ty.caption, t.space.icon_gap);
-    if phone {
-        line.max(t.space.touch_min)
-    } else {
-        line
-    }
-}
-
-/// A small action in a row: a kit ghost button, in the Tab order.
+/// A small action in a row: a kit ghost button, in the Tab order; on a
+/// phone a whole touch target (§1.6).
 fn chip(
     label: &'static str,
     key: String,
@@ -71,17 +61,17 @@ fn chip(
     t: &Tokens,
     press: impl Fn(&mut Desk) + 'static,
 ) -> El {
-    Button::new(label)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
-        .on_press(press)
-        .build(&t.kit)
-        .key(key)
-        .focusable(true)
-        .min_h(reach(phone, t))
+    button(
+        key,
+        label,
+        ButtonVariant::Ghost,
+        Size::SMALL.touch(phone),
+        t,
+    )
+    .on_press(press)
 }
 
-/// A destructive action: the kit danger button.
+/// A destructive action: the kit danger button, a chip's size.
 fn danger(
     label: &'static str,
     key: String,
@@ -89,14 +79,7 @@ fn danger(
     t: &Tokens,
     press: impl Fn(&mut Desk) + 'static,
 ) -> El {
-    Button::new(label)
-        .variant(t.danger_button())
-        .control_size(ControlSize::Small)
-        .on_press(press)
-        .build(&t.kit)
-        .key(key)
-        .focusable(true)
-        .min_h(reach(phone, t))
+    button(key, label, t.danger_button(), Size::SMALL.touch(phone), t).on_press(press)
 }
 
 /// Opens or closes the machine's What works here.
@@ -206,7 +189,9 @@ fn picker(name: &str, desk: &Desk, t: &Tokens) -> Option<El> {
         .label(format!("Colour for {name}"));
     // A scaled swatch must fit inside its own touch target, not its neighbours'.
     let side = if desk.phone.is_some() {
-        reach(true, t).max(t.icon.size.md + s.s2)
+        grown(t.ty.caption, s.icon_gap)
+            .max(s.touch_min)
+            .max(t.icon.size.md + s.s2)
     } else {
         s.pointer_min
     };
@@ -430,50 +415,39 @@ fn ssh_host(alias: &str, desk: &Desk, t: &Tokens) -> El {
         .child(word)
 }
 
-/// The address field: Rune's native editor (native input targets it by
-/// key) in a kit `TextInput`'s frame, and the step's one primary action.
+/// The address field, and the step's one primary action.
 fn field(desk: &Desk, t: &Tokens) -> El {
-    let s = &t.space;
     let r = &t.roles;
     let phone = desk.phone.is_some();
-    let tall = |least: f32| if phone { least.max(s.touch_min) } else { least };
+    let font = t.ty.body.machine();
+    let input = text_input(&desk.machines.field, font)
+        .key("machine-field")
+        .label("Computer SSH address")
+        .single_line()
+        .grow(1.0)
+        .color(r.text.text.paint())
+        .placeholder("me@host", r.text.faint.paint())
+        .on_edit(|d: &mut Desk| &mut d.machines.field)
+        .on_submit(|d: &mut Desk, _| d.add_typed_machine());
+    let field = Field {
+        fill: Some(r.layer.ground.paint()),
+        touch: phone,
+        enabled: true,
+    };
     row()
         .w_full()
-        .gap(s.s2)
+        .gap(t.space.s2)
         .items_center()
+        .child(field.shell(t).grow(1.0).child(field.fit(input, font, t)))
         .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .min_h(tall(s.pointer_min + s.s1))
-                .px(s.s2)
-                .py(s.s1)
-                .radius(t.radius.sm)
-                .items_center()
-                .fill(r.layer.ground.paint())
-                .border(s.hairline, r.border.control.paint())
-                .child(
-                    text_input(&desk.machines.field, t.ty.body.machine())
-                        .key("machine-field")
-                        .label("Computer SSH address")
-                        .single_line()
-                        .grow(1.0)
-                        .color(r.text.text.paint())
-                        .placeholder("me@host", r.text.faint.paint())
-                        .on_edit(|d: &mut Desk| &mut d.machines.field)
-                        .on_input_key(|d: &mut Desk, event, tx| d.machines_key(event, tx))
-                        .on_submit(|d: &mut Desk, _| d.add_typed_machine()),
-                ),
-        )
-        .child(
-            Button::new("Set up")
-                .variant(ButtonVariant::Submit)
-                .control_size(ControlSize::Large)
-                .on_press(|d: &mut Desk| d.add_typed_machine())
-                .build(&t.kit)
-                .key("machine-add")
-                .focusable(true)
-                .min_h(tall(grown(t.ty.body, t.space.s2))),
+            button(
+                "machine-add",
+                "Set up",
+                ButtonVariant::Submit,
+                Size::LARGE.touch(phone),
+                t,
+            )
+            .on_press(|d: &mut Desk| d.add_typed_machine()),
         )
 }
 
@@ -494,7 +468,6 @@ pub fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
     }
     let mut body = col()
         .w_full()
-        .padding(s.s4)
         .gap(s.s1)
         .children(offer(desk, t))
         .child(local_machine(desk, t))
@@ -506,7 +479,14 @@ pub fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
             .children(picker(&host.name, desk, t))
             .children(checklist::checklist(Some(&host.name), desk, t));
     }
-    let head = |title| col().w_full().pt(s.s3).pb(s.s1).child(section(title, t));
+    let phone = desk.phone.is_some();
+    let head = |title| {
+        col()
+            .w_full()
+            .pt(s.s3)
+            .pb(s.s1)
+            .child(heading(Level::Section, title, phone, t))
+    };
     if !list.peers.is_empty() {
         body = body.child(head("On your tailnet"));
         for tailnet in &list.peers {
@@ -540,36 +520,14 @@ pub fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
         Some(Err(why)) => body = body.child(outcome(why.clone(), phux_design::Tone::Failed, t)),
         None => {}
     }
-    // A phone's rests on the bottom edge, its field above the keyboard,
-    // and closes from its header's button or a swipe down.
-    if desk.phone.is_some() {
-        let sheet = super::phone::sheet::BottomSheet {
-            which: crate::desk::phone::dismiss::Bottom::Machines,
-            title: "Machines",
-            close: Desk::close_machines,
-            body,
-            foot: None,
-        };
-        return Some(super::phone::sheet::bottom(desk, sheet, t));
-    }
-    let foot = Some({
-        row()
-            .w_full()
-            .gap(s.icon_gap)
-            .items_center()
-            .child(super::keycap("esc", t))
-            .child(
-                text("close")
-                    .font(t.ty.caption)
-                    .color(t.roles.text.dim.paint()),
-            )
-    });
-    let sheet = Sheet {
-        key: "machines",
-        title: "Machines",
-        width: GEOMETRY.sheet_w,
-        top: GEOMETRY.sheet_top,
-        close: Desk::close_machines,
-    };
-    Some(sheet.build(None, body, foot, t))
+    // A phone's rests on the bottom edge, its field above the keyboard.
+    let sheet = Sheet::new(
+        "machines",
+        "Machines",
+        SheetWidth::Compact,
+        Desk::close_machines,
+    )
+    .bottom(Bottom::Machines)
+    .hints(vec![("esc", "close")]);
+    Some(sheet.build(desk, body, t))
 }

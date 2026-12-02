@@ -7,18 +7,19 @@ mod phux;
 use super::tokens::layout::UPDATES as GEOMETRY;
 use crate::ui::tokens::Voice;
 use rune::{El, TextStyle, Transition, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Progress};
+use rune_kit::{ButtonVariant, Progress};
 
-use super::settings::{Toggle, grown, kit_button, primary, secondary, section, toggle};
+use super::settings::{Toggle, primary, secondary, toggle};
 use super::tokens::{Paint, Tier, Tokens};
+use super::{Level, Size, button, heading};
 use crate::desk::Desk;
 use crate::desk::updates::{Action, Updater, Work};
 use crate::updates::VERSION;
 
 /// The update's one primary action, a kit `Submit` button in the Tab
 /// order.
-fn act_button(action: Action, key: &'static str, t: &Tokens) -> El {
-    kit_button(key, action.label(), ButtonVariant::Submit, t)
+fn act_button(action: Action, key: &'static str, size: Size, t: &Tokens) -> El {
+    button(key, action.label(), ButtonVariant::Submit, size, t)
         .on_press_tx(|d: &mut Desk, tx| d.update_act(tx))
 }
 
@@ -138,7 +139,7 @@ pub fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
         .children(
             updater
                 .action()
-                .map(|action| row().child(act_button(action, "update-act", t))),
+                .map(|action| row().child(act_button(action, "update-act", Size::LARGE, t))),
         );
     Some(
         row()
@@ -157,15 +158,15 @@ pub fn pill(desk: &Desk, p: &Tokens) -> Option<El> {
     let updater = &desk.updater;
     let due = updater.action().is_some() || !matches!(updater.work, Work::Idle | Work::Checking);
     (due && !updater.card_open()).then(|| {
-        Button::new("Update ready")
-            .variant(ButtonVariant::Submit)
-            .control_size(ControlSize::Small)
-            .on_press(|d: &mut Desk| d.updater.reopen())
-            .build(&t.kit)
-            .key("update-pill")
-            .focusable(true)
-            .min_h(grown(t.ty.caption, t.space.icon_gap))
-            .radius(t.radius.full)
+        button(
+            "update-pill",
+            "Update ready",
+            ButtonVariant::Submit,
+            Size::SMALL,
+            t,
+        )
+        .on_press(|d: &mut Desk| d.updater.reopen())
+        .radius(t.radius.full)
     })
 }
 
@@ -187,7 +188,7 @@ pub fn settings(desk: &Desk, t: &Tokens) -> El {
     let dim = t.roles.text.dim.paint();
     if desk.native.is_some() {
         return col().w_full().gap(s.s2)
-            .child(section("Updates", t))
+            .child(heading(Level::Group, "Updates", desk.phone.is_some(), t))
             .child(text(version(desk)).font(primary(desk, t)).color(t.roles.text.text.paint()))
             .child(text("Native iOS builds update through their distribution channel. This app never installs a desktop binary or starts a local server.")
                 .font(secondary(desk, t)).color(dim).wrap());
@@ -195,17 +196,22 @@ pub fn settings(desk: &Desk, t: &Tokens) -> El {
     let updater = &desk.updater;
     let mut buttons = row().w_full().gap(s.s2).flex_wrap();
     if let Some(action) = updater.action() {
-        let mut button = act_button(action, "update-act-settings", t).min_h(s.touch_min);
+        let mut act = act_button(action, "update-act-settings", Size::LARGE.touch(true), t);
         if desk.phone.is_some() {
-            button = button.w_full().min_w(0.0);
+            act = act.w_full().min_w(0.0);
         }
-        buttons = buttons.child(button);
+        buttons = buttons.child(act);
     }
     if !updater.busy() {
         buttons = buttons.child(
-            kit_button("update-check", "Check now", ButtonVariant::Outline, t)
-                .min_h(s.touch_min)
-                .on_press(|d: &mut Desk| d.updater.check_now()),
+            button(
+                "update-check",
+                "Check now",
+                ButtonVariant::Outline,
+                Size::LARGE.touch(true),
+                t,
+            )
+            .on_press(|d: &mut Desk| d.updater.check_now()),
         );
     }
     let installed = updater
@@ -215,7 +221,7 @@ pub fn settings(desk: &Desk, t: &Tokens) -> El {
     let mut section = col()
         .w_full()
         .gap(s.s2)
-        .child(section("Updates", t).font(super::settings::heading_type(desk, t)))
+        .child(heading(Level::Group, "Updates", desk.phone.is_some(), t))
         .child(
             col()
                 .w_full()

@@ -66,7 +66,7 @@ impl Paint for Rgb8 {
 /// Space between the terminal area's edge and its grid: the terminal's
 /// own inset, not chrome spacing.
 pub(crate) const TERMINAL_PAD: f32 = 10.0;
-pub(crate) use layout::SHEET_MAX_H;
+pub(crate) use layout::{SHEET, SheetWidth};
 /// The chrome's mono face (bundled in `grid::FONTS`).
 pub(crate) const MONO: Family = Family::Named("Paper Mono");
 

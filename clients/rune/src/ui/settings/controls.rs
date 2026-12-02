@@ -4,62 +4,32 @@
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::RECORDER as GEOMETRY;
 use rune::{El, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Switch};
+use rune_kit::{ButtonVariant, ControlSize, Switch};
 
 use super::{primary, secondary};
 use crate::desk::Desk;
 use crate::desk::INTERFACE_SIZES;
 use crate::grid::{MAX_FONT_SIZE, MIN_FONT_SIZE};
-use crate::ui::pressable;
 use crate::ui::tokens::{Paint, Tokens};
+use crate::ui::{Level, Rule, grown, heading, pressable};
 
-/// A kit `Button` (ADOPT) under phux's key, in the Tab order.
-/// `Submit` is the one primary action per view; `Outline` the others.
+/// The large kit button under phux's key, as the status bar still asks
+/// for it by this name; new code calls [`crate::ui::button`].
 pub(in crate::ui) fn kit_button(
     key: impl Into<String>,
     label: impl Into<String>,
     variant: ButtonVariant,
     t: &Tokens,
 ) -> El {
-    Button::new(label)
-        .variant(variant)
-        .control_size(ControlSize::Large)
-        .build(&t.kit)
-        .key(key)
-        .focusable(true)
-        .min_h(grown(t.ty.body, t.space.s2))
-}
-
-/// The height a kit control needs for its label at this window's text
-/// scale: kit control heights are fixed (AppKit metrics), so at a larger
-/// text size the control grows to its label's `style` line plus `pad`
-/// instead of clipping it. At the default scale this is the kit's height.
-pub(in crate::ui) fn grown(style: rune::TextStyle, pad: f32) -> f32 {
-    style.line_px() + pad
-}
-
-pub(in crate::ui) fn section(title: &'static str, t: &Tokens) -> El {
-    text(title)
-        .font(t.ty.label.semibold())
-        .color(t.roles.text.dim.paint())
-        .role("heading")
-        .level(2)
+    crate::ui::button(key, label, variant, crate::ui::Size::LARGE, t)
 }
 
 /// Rows share the page surface, with inset rules between neighbors.
 pub(super) fn rows(rows: Vec<El>, t: &Tokens) -> El {
-    let s = &t.space;
-    let rule = t.roles.border.base.paint();
     let mut group = col().w_full();
     for (index, item) in rows.into_iter().enumerate() {
         if index > 0 {
-            group = group.child(
-                el().h(s.hairline)
-                    .w_full()
-                    .px(s.s4)
-                    .child(el().w_full().h(s.hairline).fill(rule))
-                    .a11y_hidden(),
-            );
+            group = group.child(Rule::Strong.inset(t.space.s4, t));
         }
         group = group.child(item);
     }
@@ -348,11 +318,7 @@ pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
         .key("settings-preview")
         .w_full()
         .gap(s.s2)
-        .child(
-            section("Preview", t)
-                .font(super::heading_type(desk, t))
-                .px(s.s4),
-        )
+        .child(heading(Level::Group, "Preview", desk.phone.is_some(), t).px(s.s4))
         .child(
             col()
                 .w_full()

@@ -5,7 +5,7 @@ use rune::{El, col, row, text};
 
 use super::super::super::pressable;
 use super::super::controls;
-use super::{Entry, chevron};
+use super::{Spec, chevron};
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens};
 
@@ -26,7 +26,7 @@ pub(super) fn lab_toggle(lab: &'static Lab, desk: &Desk, t: &Tokens) -> El {
     )
 }
 
-pub(super) fn diagnostics(desk: &Desk, t: &Tokens) -> El {
+pub(super) fn diagnostics(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     pressable("copy-diagnostics", t)
         .w_full()
@@ -35,7 +35,7 @@ pub(super) fn diagnostics(desk: &Desk, t: &Tokens) -> El {
         .py(s.s3)
         .focusable(true)
         .label("Copy diagnostics")
-        .description(Entry::Diagnostics.detail())
+        .description((spec.detail)())
         .on_press_tx(|d: &mut Desk, tx| d.copy_diagnostics(tx))
         .child(
             row()
@@ -58,7 +58,7 @@ pub(super) fn diagnostics(desk: &Desk, t: &Tokens) -> El {
                             .wrap(),
                         )
                         .child(
-                            text(Entry::Diagnostics.detail())
+                            text((spec.detail)())
                                 .font(super::super::secondary(desk, t))
                                 .color(t.roles.text.dim.paint())
                                 .wrap(),

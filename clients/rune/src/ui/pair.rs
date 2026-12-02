@@ -7,8 +7,9 @@ use crate::ui::tokens::Voice;
 use rune::{El, TextStyle, col, el, row, text};
 use rune_kit::ButtonVariant;
 
-use super::settings::{kit_button, primary, secondary};
+use super::settings::{primary, secondary};
 use super::tokens::{Paint, Tokens};
+use super::{Level, Size, empty_state, form_type, heading};
 use crate::desk::Desk;
 use crate::pair::{self, countdown, last_seen, needs_enable, no_address, trouble};
 
@@ -25,7 +26,7 @@ const NO_ADDRESS: &str = "Phones reach this computer over Tailscale, and it isn'
      yet. Install Tailscale here and on your phone, and sign in to the same account on both. \
      The code appears when you come back.";
 
-/// A kit button at the touch target: `Submit` for the step's one primary
+/// A button at the touch target: `Submit` for the step's one primary
 /// action, `Outline` for the rest.
 fn button(key: &'static str, label: &'static str, accent: bool, t: &Tokens) -> El {
     let variant = if accent {
@@ -33,9 +34,7 @@ fn button(key: &'static str, label: &'static str, accent: bool, t: &Tokens) -> E
     } else {
         ButtonVariant::Outline
     };
-    kit_button(key, label, variant, t)
-        .min_h(t.space.touch_min)
-        .self_start()
+    super::button(key, label, variant, Size::LARGE.touch(true), t).self_start()
 }
 
 /// A row title: the primary copy at the label weight.
@@ -189,13 +188,13 @@ fn code(desk: &Desk, t: &Tokens) -> El {
 fn devices(desk: &Desk, t: &Tokens) -> Option<El> {
     let s = &t.space;
     let listed = desk.settings_ui.pairing.devices.as_ref()?;
-    let mut list = col().key("pair-devices").w_full().gap(s.s1).child(
-        text("Paired devices")
-            .font(secondary(desk, t).semibold())
-            .color(t.roles.text.dim.paint())
-            .role("heading")
-            .level(3),
-    );
+    let phone = desk.phone.is_some();
+    let mut list = col().key("pair-devices").w_full().gap(s.s1).child(heading(
+        Level::Group,
+        "Paired devices",
+        phone,
+        t,
+    ));
     let now = pair::now();
     let devices: Vec<_> = match listed {
         Err(_) => {
@@ -211,7 +210,8 @@ fn devices(desk: &Desk, t: &Tokens) -> Option<El> {
             .collect(),
     };
     if devices.is_empty() {
-        return Some(list.child(words("No devices yet.", desk, t)));
+        let ty = form_type(phone, t);
+        return Some(list.child(empty_state(None, "No devices yet.", None, &ty, t)));
     }
     for (at, device) in devices.into_iter().enumerate() {
         let id = device.id.clone();
@@ -262,13 +262,12 @@ pub(super) fn panel(desk: &Desk, t: &Tokens, with_devices: bool) -> El {
             col()
                 .w_full()
                 .gap(s.s0_5)
-                .child(
-                    text("Pair a phone")
-                        .font(title(desk, t))
-                        .color(t.roles.text.text.paint())
-                        .role("heading")
-                        .level(3),
-                )
+                .child(heading(
+                    Level::Group,
+                    "Pair a phone",
+                    desk.phone.is_some(),
+                    t,
+                ))
                 .child(words(DETAIL, desk, t)),
         )
         .child(code(desk, t))

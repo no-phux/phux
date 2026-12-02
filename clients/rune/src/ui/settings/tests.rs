@@ -90,10 +90,14 @@ fn minimum_desktop_rail_reveals_every_destination_by_tab_and_activates_it() {
             category.name(),
             item.visible
         );
+        let rule = crate::ui::element(&rt, "settings-header-rule").rect;
+        let panel = crate::ui::element(&rt, "settings").rect;
         assert!(
-            item.visible[1] >= 84.0 && item.visible[1] + item.visible[3] <= 328.0,
-            "{} stays between panel header and bottom",
-            category.name()
+            item.visible[1] >= rule[1] + rule[3]
+                && item.visible[1] + item.visible[3] <= panel[1] + panel[3],
+            "{} stays between panel header and bottom: {:?} in {panel:?}",
+            category.name(),
+            item.visible
         );
         rt.key(crate::keys::plain(Key::Text(" ".into())));
         rt.frame(1.0);
