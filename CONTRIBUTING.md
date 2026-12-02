@@ -35,7 +35,6 @@ and why. A GitHub issue or PR is enough to coordinate.
 - `unsafe` needs a `// SAFETY:` comment naming the invariant. Library crates
   forbid it by default.
 - Public items in library crates have doc comments.
-- No emoji in committed files.
 
 ## Docs
 
@@ -46,9 +45,7 @@ and `docs/spec/`; link to it rather than restating it, so there is one
 place to be wrong. Leave out version numbers, dates, and counts that will
 rot. Plain sentences; sentence-case headings; no frontmatter.
 
-`just docs-check` fails on a dead link, a dead anchor, a `phux` or `just`
-command in a code block that does not exist, or a crate missing from the
-architecture page.
+`just docs-check` gates them.
 
 Public behavior changes update their live task/interface home together
 with relevant tests, examples and generated references. Keep generated
@@ -77,23 +74,12 @@ parallel narrative for every function or TODO ledger is needed.
 
 ## Git
 
-Run `just hooks-install` once per clone. The staged-file budget is 5,000
-tokens (bytes/4). During a real merge, only a byte-identical blob at the
-same path in an actual merge parent is inherited. Edited parent files,
-manual resolutions, and automatic combinations still meet the limit;
-parent size is not a waiver. Split by responsibility, never strip comments
-or mark authored content generated to evade the gate.
+Run `just hooks-install` once per clone.
 
-- Linear history on `main`: rebase and fast-forward, never `--no-ff`.
-- One commit per task; squash before merge. The squashed subject is what
-  Release Please reads: `feat:` bumps the minor, `fix:` the patch, and a
-  non-conventional subject is left out of the changelog.
-- `commitlint` checks every commit in the PR and the title against
-  [`commitlint.config.mjs`](./commitlint.config.mjs). Never `--no-verify`.
+- PRs are squash-merged. The squashed subject is what Release Please reads:
+  `feat:` bumps the minor, `fix:` the patch, and a non-conventional subject
+  is left out of the changelog.
 - Draft PRs skip the compile lanes and report a passing `ci (draft)`; the required `ci` stays pending until ready. `commitlint` still runs.
-- Work in a branch and a linked worktree, never on `main` in the primary
-  checkout. Build and test recipes lease a worktree to one agent session at
-  a time ([development](./docs/development.md#worktrees)).
 
 ## Before you open the PR
 

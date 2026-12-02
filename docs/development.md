@@ -170,23 +170,17 @@ count for routing, not for the merge simulation.
 Test processes never inherit `PHUX_*`: `dev/test-env-runner.sh` strips
 all but its listed knobs, so add a new test knob there.
 
-Easy to forget:
-
-- A CLI, config, or widget change needs `just docs-gen`; a unit test
-  byte-compares `docs/reference/`.
-- A design-token change needs `just design-gen` ([design language](./design-language.md)).
-- A wire change needs `docs/spec/wire-schema.json` regenerated
-  ([protocol](./protocol.md#changing-the-wire)).
-- Every commit and the PR title must be a conventional commit (`commitlint`).
-- A new `crates/*` directory must be listed in [architecture](./architecture.md).
-- Tests read the `.cast` recordings under `docs/assets/`; keep them there.
+Generated files (`just docs-gen`, `just design-gen`, the
+[wire schema](./protocol.md#changing-the-wire)) are byte-compared by tests
+that name their remedy. Tests read the `.cast` recordings under
+`docs/assets/`; keep them there.
 
 ### Worktrees
 
-Never develop on `main` or in the primary checkout; use a branch in a linked
-worktree. Gate recipes lease the worktree to the session that runs them and
-refuse another live session with exit 3. `just worktree-release` hands one
-on; `PHUX_WORKTREE_TAKEOVER=1` is for a deliberate handoff.
+Gate recipes refuse an agent session in the primary checkout, on `main`, or
+in a worktree another live session leases (exit 3). `just worktree-release`
+hands one on; `PHUX_WORKTREE_TAKEOVER=1` takes a live one over and
+`PHUX_PRIMARY_CHECKOUT=1` allows a deliberate integration run.
 
 Finished worktrees keep their build output until someone removes them.
 `just worktree-prune` reports what it would reclaim from idle linked
@@ -209,8 +203,8 @@ just rebuild      # install, then hot-swap the dev server, keeping its sessions
 ```
 
 A development build uses the `dev` profile, with its own socket, state and
-server; it refuses the installed release's socket. Never replace the installed
-`phux` or `phux upgrade` the production server.
+server. Never replace the installed `phux` or `phux upgrade` the production
+server.
 
 ## Performance
 
