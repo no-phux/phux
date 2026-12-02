@@ -39,7 +39,7 @@ fn write(conn: &mut Connection, path: &str, actor: &str) {
 }
 
 fn read(conn: &mut Connection, after: u64, limit: u32) -> ShareAnswer {
-    poll_read(conn, after, limit, &FeedLens::owner(), "notes").unwrap()
+    poll_read(conn, after, limit, &FeedLens::owner(), "notes", &[]).unwrap()
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn a_read_does_not_wait_on_a_writer_lock() {
     let writer = Connection::open(&database).unwrap();
     writer.execute_batch("BEGIN IMMEDIATE").unwrap();
     let started = std::time::Instant::now();
-    let answer = poll_read(&mut reader, 0, 10, &FeedLens::owner(), "notes").unwrap();
+    let answer = poll_read(&mut reader, 0, 10, &FeedLens::owner(), "notes", &[]).unwrap();
     let elapsed = started.elapsed();
     writer.execute_batch("ROLLBACK").unwrap();
     let _ = std::fs::remove_dir_all(&dir);
@@ -215,7 +215,8 @@ fn a_scoped_reader_hides_other_paths_and_other_credentials() {
     write(&mut conn, "a/one", "alice");
     write(&mut conn, "b/two", "bob");
     let lens = FeedLens::from_principal("alice", &["read@share:notes/a".to_owned()], false);
-    let ShareAnswer::Changes { changes, .. } = poll_read(&mut conn, 0, 10, &lens, "notes").unwrap()
+    let ShareAnswer::Changes { changes, .. } =
+        poll_read(&mut conn, 0, 10, &lens, "notes", &[]).unwrap()
     else {
         panic!("scoped");
     };
@@ -224,13 +225,14 @@ fn a_scoped_reader_hides_other_paths_and_other_credentials() {
     assert_eq!(changes[0].actor_credential, "alice");
     let hidden = FeedLens::from_principal("carol", &["read@share:notes/a".to_owned()], false);
     let ShareAnswer::Changes { changes, .. } =
-        poll_read(&mut conn, 0, 10, &hidden, "notes").unwrap()
+        poll_read(&mut conn, 0, 10, &hidden, "notes", &[]).unwrap()
     else {
         panic!("hidden actor");
     };
     assert_eq!(changes[0].actor_credential, "");
     let rw = FeedLens::from_principal("bob", &["rw@share:notes/b".to_owned()], false);
-    let ShareAnswer::Changes { changes, .. } = poll_read(&mut conn, 0, 10, &rw, "notes").unwrap()
+    let ShareAnswer::Changes { changes, .. } =
+        poll_read(&mut conn, 0, 10, &rw, "notes", &[]).unwrap()
     else {
         panic!("rw");
     };
@@ -238,7 +240,8 @@ fn a_scoped_reader_hides_other_paths_and_other_credentials() {
     assert_eq!(changes[0].path, "b/two");
     assert_eq!(changes[0].actor_credential, "bob");
     let none = FeedLens::from_principal("carol", &["read@share:other".to_owned()], false);
-    let ShareAnswer::Changes { changes, .. } = poll_read(&mut conn, 0, 10, &none, "notes").unwrap()
+    let ShareAnswer::Changes { changes, .. } =
+        poll_read(&mut conn, 0, 10, &none, "notes", &[]).unwrap()
     else {
         panic!("no grant");
     };
@@ -265,7 +268,7 @@ fn a_hidden_row_does_not_skip_the_next_batch() {
     conn.execute("UPDATE meta SET seq = 4", []).unwrap();
     let lens = FeedLens::from_principal("alice", &["read@share:notes/keep".to_owned()], false);
     let ShareAnswer::Changes { changes, cursor } =
-        poll_read(&mut conn, 0, 2, &lens, "notes").unwrap()
+        poll_read(&mut conn, 0, 2, &lens, "notes", &[]).unwrap()
     else {
         panic!("first page");
     };
@@ -275,7 +278,7 @@ fn a_hidden_row_does_not_skip_the_next_batch() {
     );
     assert_eq!(cursor, 3, "a full page must not consume the next row");
     let ShareAnswer::Changes { changes, .. } =
-        poll_read(&mut conn, cursor, 2, &lens, "notes").unwrap()
+        poll_read(&mut conn, cursor, 2, &lens, "notes", &[]).unwrap()
     else {
         panic!("second page");
     };
@@ -290,21 +293,21 @@ fn an_unknown_principal_sees_nothing() {
     write(&mut conn, "keep/a", "alice");
     let missing = FeedLens::from_principal("", &[], false);
     let ShareAnswer::Changes { changes, .. } =
-        poll_read(&mut conn, 0, 10, &missing, "notes").unwrap()
+        poll_read(&mut conn, 0, 10, &missing, "notes", &[]).unwrap()
     else {
         panic!("missing");
     };
     assert!(changes.is_empty(), "a missing principal sees nothing");
     let unknown = FeedLens::from_principal("carol", &["observe@host".to_owned()], false);
     let ShareAnswer::Changes { changes, .. } =
-        poll_read(&mut conn, 0, 10, &unknown, "notes").unwrap()
+        poll_read(&mut conn, 0, 10, &unknown, "notes", &[]).unwrap()
     else {
         panic!("unknown");
     };
     assert!(changes.is_empty(), "an unknown principal sees nothing");
     let owner = FeedLens::from_principal("owner", &[], true);
     let ShareAnswer::Changes { changes, .. } =
-        poll_read(&mut conn, 0, 10, &owner, "notes").unwrap()
+        poll_read(&mut conn, 0, 10, &owner, "notes", &[]).unwrap()
     else {
         panic!("owner");
     };

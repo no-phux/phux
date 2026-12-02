@@ -220,12 +220,13 @@ impl ShareStore {
     /// it does not retain rows and does not take the write lock.
     pub(super) fn poll_changes(&mut self, after: u64, limit: u32) -> Result<ShareAnswer, String> {
         let lens = self.lens.clone();
-        journal::poll_read(&mut self.db, after, limit, &lens, &self.share)
+        let excludes = self.excludes.clone();
+        journal::poll_read(&mut self.db, after, limit, &lens, &self.share, &excludes)
     }
 
     /// Look for files changed outside phux.
     pub(super) fn scan(&mut self) -> Result<(), String> {
-        super::scan::run(self.root.as_fd(), &mut self.db, &self.key)
+        super::scan::run(self.root.as_fd(), &mut self.db, &self.key, &self.excludes)
     }
 
     fn read(&self, path: &str, offset: u64, max: u32) -> ShareAnswer {
@@ -423,10 +424,16 @@ impl ShareStore {
             } else {
                 format!("{prefix}/{}", item.name)
             };
-            let rev = db::file(&self.db, &full)
-                .ok()
-                .flatten()
-                .map_or(0, |row| row.rev);
+            // The name stays visible. Its recorded revision does not: that
+            // number is how a caller learns the share has hashed the file.
+            let rev = if share_path(&full).is_ok_and(|path| excluded(&path, &self.excludes)) {
+                0
+            } else {
+                db::file(&self.db, &full)
+                    .ok()
+                    .flatten()
+                    .map_or(0, |row| row.rev)
+            };
             entries.push(ShareEntry {
                 name: item.name,
                 directory: item.directory,

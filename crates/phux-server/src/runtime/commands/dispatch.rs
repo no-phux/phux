@@ -147,8 +147,7 @@ pub(super) async fn dispatch_local(
             if matches!(request, phux_protocol::share::ShareRequest::Changes { .. }) {
                 let token = ctx.token.clone();
                 return crate::share::follow(
-                    cfg.enabled,
-                    &cfg.entries,
+                    &cfg,
                     &state_dir,
                     &name,
                     request,

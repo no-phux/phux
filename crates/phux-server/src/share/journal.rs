@@ -315,6 +315,7 @@ pub(super) fn poll_read(
     limit: u32,
     lens: &FeedLens,
     share: &str,
+    excludes: &[String],
 ) -> Result<ShareAnswer, String> {
     #[cfg(test)]
     if BLOCK_READ.load(Ordering::Relaxed) {
@@ -327,7 +328,7 @@ pub(super) fn poll_read(
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Deferred)
         .map_err(|error| error.to_string())?;
-    let answer = read_changes(&tx, after, limit, lens, share)?;
+    let answer = read_changes(&tx, after, limit, lens, share, excludes)?;
     tx.commit().map_err(|error| error.to_string())?;
     Ok(answer)
 }
@@ -404,6 +405,7 @@ fn read_changes(
     limit: u32,
     lens: &FeedLens,
     share: &str,
+    excludes: &[String],
 ) -> Result<ShareAnswer, String> {
     let oldest = min_seq(conn)?;
     let head = db::seq(conn)?;
@@ -419,7 +421,7 @@ fn read_changes(
     } else if head > 0 && after < head {
         return Ok(ShareAnswer::CursorExpired { oldest: head });
     }
-    let (changes, cursor) = collect(conn, after, limit, lens, share)?;
+    let (changes, cursor) = collect(conn, after, limit, lens, share, excludes)?;
     Ok(ShareAnswer::Changes { changes, cursor })
 }
 
@@ -429,6 +431,7 @@ fn collect(
     limit: u32,
     lens: &FeedLens,
     share: &str,
+    excludes: &[String],
 ) -> Result<(Vec<ShareChange>, u64), String> {
     let limit = limit.min(MAX_SHARE_CHANGES);
     let page = usize::try_from(limit).unwrap_or(0);
@@ -467,11 +470,16 @@ fn collect(
         }
         let n = fetched.len();
         let mut visible = 0usize;
+        let mut skipped_excluded = 0usize;
         for (seq, path, op, rev, sha256, size, actor, ts) in fetched {
             if out.len() >= page {
                 break;
             }
             cursor = seq;
+            if row_excluded(&path, excludes) {
+                skipped_excluded += 1;
+                continue;
+            }
             let Ok(parsed) = SharePath::parse(&path) else {
                 continue;
             };
@@ -493,12 +501,18 @@ fn collect(
                 ts,
             });
         }
-        // A page whose rows are all withheld still moves `cursor`.
-        if out.len() >= page || n < page || visible == 0 {
+        // A page whose rows are all withheld still moves `cursor`. Excluded
+        // rows do not end the read: the next row may be one the caller can see.
+        if out.len() >= page || n < page || (visible == 0 && skipped_excluded == 0) {
             break;
         }
     }
     Ok((out, cursor))
+}
+
+fn row_excluded(path: &str, excludes: &[String]) -> bool {
+    SharePath::parse(path)
+        .is_ok_and(|parsed| phux_protocol::share::path::path_is_excluded(&parsed, excludes))
 }
 
 fn min_seq(conn: &Connection) -> Result<Option<u64>, String> {
