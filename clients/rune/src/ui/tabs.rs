@@ -17,8 +17,8 @@ use super::item::Item;
 use super::rows::drop_outline;
 use super::state_marks::face;
 use super::{
-    CloseAt, Cover, Paint, Pressable, Tokens, close_button, element_keys, icons, lifted, reveal,
-    tip,
+    CloseAt, Cover, Paint, Pressable, Tokens, close_button, element_keys, icons, lifted, tip,
+    under_pointer, until_pointer,
 };
 use crate::activity::Mark;
 use crate::desk::{Desk, Grab, Renaming, Tab};
@@ -120,11 +120,10 @@ fn trailing(index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
         return Some(close);
     }
     let hint = chord(index).map(|hint| {
-        reveal(
+        until_pointer(
             text(hint)
                 .font(t.ty.caption)
                 .color(t.roles.text.faint.paint()),
-            false,
         )
         .a11y_hidden()
     });
@@ -135,7 +134,7 @@ fn trailing(index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
             .items_center()
             .justify_end()
             .children(hint)
-            .child(reveal(close.pin(None, Some(0.0), Some(0.0), None), true)),
+            .child(under_pointer(close.pin(None, Some(0.0), Some(0.0), None))),
     )
 }
 

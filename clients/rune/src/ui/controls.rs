@@ -19,7 +19,7 @@ mod words;
 
 pub(crate) use button::{Button, Size, button, grown};
 pub(crate) use chrome::{Rule, footer_hints};
-pub(crate) use close::{CloseAt, close_button};
+pub(crate) use close::{CloseAt, close_button, row_action};
 pub(crate) use field::{Field, centred_line};
 pub(crate) use sheet::Sheet;
 pub(crate) use surface::{Edging, Ground, Surface};
@@ -121,14 +121,26 @@ pub(crate) fn pressable(key: impl Into<String>, p: &Tokens) -> El {
     el().key(key).pressable(p)
 }
 
-/// Shown at rest and hidden while the pointer is on the nearest hover
-/// group, or (`on_hover`) the other way round: one of two things in the
-/// same place. The chrome's one sanctioned opacity outside the owner
-/// paths (DEVELOP.md, "Design tokens"): Rune's `group_opacity` swaps them
-/// on the pointer without rebuilding the view, which a token colour swap
-/// would need. It is a reveal of 0 or 1, never a dimmed look.
-pub(crate) fn reveal(e: El, on_hover: bool) -> El {
-    let (rest, hover) = if on_hover { (0.0, 1.0) } else { (1.0, 0.0) };
+/// Shown only while the pointer is on the nearest hover group, and only
+/// then pressed: a control that waits beside a name. The chrome's one
+/// sanctioned opacity outside the owner paths (DEVELOP.md, "Design
+/// tokens"): Rune's `group_opacity` swaps it on the pointer without
+/// rebuilding the view. A reveal of 0 or 1, never a dimmed look.
+pub(crate) fn under_pointer(e: El) -> El {
+    swap_on_pointer(e, true)
+}
+
+/// Shown at rest and gone while the pointer is on the nearest hover group:
+/// the other of two things in one place, giving way to what
+/// [`under_pointer`] brings (a tab's chord hint, under its close).
+pub(crate) fn until_pointer(e: El) -> El {
+    swap_on_pointer(e, false)
+}
+
+/// All or nothing at rest and under the pointer, never a dimmed look;
+/// private so a caller names which of the two it means.
+fn swap_on_pointer(e: El, under: bool) -> El {
+    let (rest, hover) = if under { (0.0, 1.0) } else { (1.0, 0.0) };
     e.group_opacity(rest, hover)
 }
 

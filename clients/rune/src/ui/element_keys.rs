@@ -49,6 +49,11 @@ pub(crate) fn select_satellite(index: usize) -> String {
     format!("select-satellite-{index}")
 }
 
+/// A session header's new-terminal control.
+pub(crate) fn session_new_terminal(key: SessionKey) -> String {
+    format!("session-new-{key}")
+}
+
 /// A session's close control.
 pub(crate) fn session_close(key: SessionKey) -> String {
     format!("session-close-{key}")

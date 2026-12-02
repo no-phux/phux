@@ -340,10 +340,11 @@ fn session_line(pane: &Row<'_>, session: &Header<'_>, quiet: Color, t: &Tokens) 
         // Closing belongs to the session line, not a blank column
         // beside the resource title. Its target and hover group stay.
         .children(session.key.map(|key| {
-            super::super::reveal(
-                super::actions::session_controls(Some(key), session.name, t),
-                true,
-            )
+            super::super::under_pointer(super::actions::session_controls(
+                Some(key),
+                session.name,
+                t,
+            ))
         }))
 }
 

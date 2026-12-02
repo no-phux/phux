@@ -6,7 +6,7 @@
 
 use rune::{El, TextStyle, row, text};
 
-use super::super::reveal;
+use super::super::under_pointer;
 use crate::ui::tokens::{Paint, Tokens, Voice};
 
 /// Where a heading sits in the sidebar's outline.
@@ -106,5 +106,11 @@ impl Level {
 
 /// The fold's chevron: shown while folded, else under the pointer.
 pub(super) fn disclosure(folded: bool, t: &Tokens) -> El {
-    reveal(super::outline::chevron(folded, t), !folded)
+    folded_or_hovered(super::outline::chevron(folded, t), folded)
+}
+
+/// `e` always while folded, so the way back is in sight and in reach;
+/// while open, under the pointer.
+pub(super) fn folded_or_hovered(e: El, folded: bool) -> El {
+    if folded { e } else { under_pointer(e) }
 }

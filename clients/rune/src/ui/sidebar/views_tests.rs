@@ -94,3 +94,51 @@ fn a_folded_session_keeps_its_header_drawn_and_hides_its_rows() {
             .is_none()
     );
 }
+
+/// A click on a session's chevron folds it and a second click opens it,
+/// the pointer on the header first, as a hand finds it: the folded
+/// chevron stays in sight and in reach under the pointer.
+#[test]
+fn clicking_a_session_chevron_folds_and_opens_it() {
+    let mut rt = listed(true);
+    let path = session_fold_path(&rt);
+    let fold = crate::ui::element_keys::fold(&path);
+    for want in [true, false] {
+        click(&mut rt, &fold);
+        assert_eq!(rt.state.views.fold(&path), Some(want), "click {want}");
+    }
+}
+
+/// A session header's ⊕ is under the pointer and asks for a terminal in
+/// that session (the spawn itself: `desk::resources::tests::receipts`).
+#[test]
+fn a_session_header_offers_a_new_terminal_under_the_pointer() {
+    let mut rt = listed(true);
+    let key = rt.state.connection.topology.as_ref().unwrap().sessions[0]
+        .key
+        .unwrap();
+    let plus = crate::ui::element_keys::session_new_terminal(key);
+    click(&mut rt, &plus);
+    assert!(rt.find(&plus).is_some());
+}
+
+fn session_fold_path(rt: &rune::Runtime<crate::desk::Desk>) -> String {
+    let d = &rt.state;
+    let key = d.connection.topology.as_ref().unwrap().sessions[0]
+        .key
+        .unwrap();
+    let host = d.machines.label();
+    format!("host:{host}/session:{host}#{key}")
+}
+
+/// The pointer onto `key`, a pause, then a press and release there.
+fn click(rt: &mut rune::Runtime<crate::desk::Desk>, key: &str) {
+    rt.pointer_move(500.0, 400.0);
+    rt.frame(2.0);
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
+    rt.pointer_move(x, y);
+    rt.frame(2.0);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(2.0);
+}

@@ -56,8 +56,30 @@ pub(crate) fn close_button(
     t: &Tokens,
     press: impl Fn(&mut Desk) + 'static,
 ) -> El {
-    let name = name.into();
-    let button = IconButton::new(&icons::CLOSE)
+    icon_control(&icons::CLOSE, key, name.into(), place, t, press)
+}
+
+/// Another action beside a list row's name, in the close button's slot and
+/// ink (a session header's new terminal). `name` is spoken and shown.
+pub(crate) fn row_action(
+    icon: &'static rune::Icon,
+    key: impl Into<String>,
+    name: impl Into<String>,
+    t: &Tokens,
+    press: impl Fn(&mut Desk) + 'static,
+) -> El {
+    icon_control(icon, key, name.into(), CloseAt::Row, t, press)
+}
+
+fn icon_control(
+    icon: &'static rune::Icon,
+    key: impl Into<String>,
+    name: String,
+    place: CloseAt,
+    t: &Tokens,
+    press: impl Fn(&mut Desk) + 'static,
+) -> El {
+    let button = IconButton::new(icon)
         .variant(place.variant())
         .label(name.clone());
     let button = if place == CloseAt::Tab {

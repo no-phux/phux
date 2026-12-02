@@ -102,13 +102,32 @@ impl Desk {
         self.new_terminal_at(self.focused_cwd());
     }
 
+    /// A new terminal in the session keyed `key`, whether or not it is the
+    /// selected one: a sidebar header's ⊕. A key no longer in the topology
+    /// (the session ended under a memoized header) spawns nothing.
+    pub fn new_terminal_in_session(&mut self, key: SessionKey) {
+        let Some(client) = self.connection.client.clone() else {
+            return;
+        };
+        let topology = self.connection.topology.as_ref();
+        let Some(id) = topology.and_then(|t| t.session_keyed(&key)).map(|s| s.id) else {
+            return;
+        };
+        self.spawn_into(&client, Some(id), None);
+    }
+
     pub(super) fn new_terminal_at(&mut self, cwd: Option<String>) {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
         let session_id = client.selected_session();
+        self.spawn_into(&client, session_id, cwd);
+    }
+
+    /// A terminal spawned into `session_id` (`None`: the attached one).
+    fn spawn_into(&mut self, client: &Client, session_id: Option<u32>, cwd: Option<String>) {
         let Some(request) = self.spawn_request(
-            &client,
+            client,
             SpawnRequest {
                 command: None,
                 cwd,

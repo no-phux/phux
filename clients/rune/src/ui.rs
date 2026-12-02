@@ -19,7 +19,8 @@ mod controls;
 pub(crate) use controls::{
     Button, CloseAt, Cover, Field, Level, Pressable, Rule, Sheet, Size, button, centred_line,
     close_button, empty_state, error_line, footer_hints, form_type, grown, heading, icon_press,
-    keep_from_pane, keycap, keycaps, lifted, pressable, reveal, scrim, tip,
+    keep_from_pane, keycap, keycaps, lifted, pressable, row_action, scrim, tip, under_pointer,
+    until_pointer,
 };
 mod documents;
 pub(crate) mod element_keys;

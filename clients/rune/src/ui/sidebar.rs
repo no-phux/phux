@@ -22,7 +22,7 @@ use rune::{El, Key, col, el, row, text};
 
 use super::element_keys;
 use super::state_marks::{Counts, dot_size, histogram};
-use super::{Paint, Pressable, Tokens, reveal};
+use super::{Paint, Pressable, Tokens, under_pointer};
 use crate::desk::{Desk, Grab};
 use crate::host_color;
 use crate::keys::Shortcut;
@@ -262,10 +262,10 @@ fn session_header(session: &Header<'_>, t: &Tokens) -> El {
                 .a11y_hidden()
         }))
         .children(folded.then(|| histogram(session.counts, t)))
-        .children(session.fold.as_ref().map(|(path, folded)| fold_button(path, *folded, t)))
-        // Close waits under the pointer: one on every header is a lot of
-        // ink beside the names.
-        .child(reveal(actions::session_controls(key, session.name, t), true));
+        // A new terminal waits under the pointer, then the fold: Rex's
+        // header. Ending a session is the File menu's and the palette's.
+        .child(under_pointer(actions::new_terminal(key, session.name, t)))
+        .children(session.fold.as_ref().map(|(path, folded)| fold_button(path, *folded, t)));
     // Folded over what you are looking at, the session is where you are.
     let header = if session.current && folded {
         super::lifted(header, t)
@@ -288,8 +288,9 @@ fn fold_button(path: &str, folded: bool, t: &Tokens) -> El {
         .help(help)
         .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
         .child(outline::chevron(folded, t));
-    // The button, not only its chevron, waits under the pointer.
-    reveal(button, !folded)
+    // The button, not only its chevron: in sight and in reach while
+    // folded, under the pointer while open.
+    heading::folded_or_hovered(button, folded)
 }
 
 /// Native controls keep their own band; the machine menu gets a readable row.

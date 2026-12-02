@@ -1,6 +1,6 @@
 //! Session actions in a stable slot, separate from the header's select/drag hit.
 
-use super::super::{CloseAt, Tokens, close_button};
+use super::super::{CloseAt, Tokens, close_button, icons, row_action};
 use crate::desk::Desk;
 use phux_protocol::ids::SessionKey;
 use rune::{El, el};
@@ -20,6 +20,19 @@ pub(super) fn session_controls(key: Option<SessionKey>, name: &str, t: &Tokens) 
         CloseAt::Row,
         t,
         move |d: &mut Desk| d.close_session_key(key),
+    )
+}
+
+/// A new terminal in this session, without selecting it first: the
+/// header's ⊕. Satellites take no session mutation on this connection.
+pub(super) fn new_terminal(key: Option<SessionKey>, name: &str, t: &Tokens) -> El {
+    let Some(key) = key else { return el() };
+    row_action(
+        &icons::PLUS,
+        super::element_keys::session_new_terminal(key),
+        format!("New terminal in {name}"),
+        t,
+        move |d: &mut Desk| d.new_terminal_in_session(key),
     )
 }
 
