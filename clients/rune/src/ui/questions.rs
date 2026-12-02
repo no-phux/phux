@@ -306,10 +306,14 @@ fn action(
         let on = matches!(variant, ButtonVariant::Submit);
         return touch_row(at, key, label, on, press, t).role("button");
     }
-    Button::new(key, label, variant, Size::LARGE)
+    let button = Button::new(key, label, variant, Size::LARGE)
         .disabled(at.held)
-        .build(t)
-        .on_press(press)
+        .build(t);
+    if at.held {
+        button
+    } else {
+        button.on_press(press)
+    }
 }
 
 /// A phone's control: a full-width touch target in the control outline,
