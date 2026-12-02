@@ -16,8 +16,7 @@ workspace = true
 # Exposes the driver's test-only seams (`ReplicaWalk::for_test`) and turns on
 # `phux_client::testkit`, the scripted server the driver's unit tests speak
 # to. Off by default because it is test scaffolding, not product surface;
-# this crate's own `#[cfg(test)]` build gets it without the feature, and the
-# `render_frame` bench opts in.
+# this crate's own `#[cfg(test)]` build gets it without the feature.
 testkit = ["phux-client/testkit"]
 
 [dependencies]
@@ -151,19 +150,3 @@ proptest.workspace = true
 # subscriber, never the production `telemetry::init`.
 tracing-subscriber = { workspace = true }
 tracing-core = { workspace = true }
-
-# Cell-emission gate for `attach::render` (phux-l96p.2). `harness = false`:
-# a plain `main` that prints ns/frame, bytes/frame, allocs/frame and
-# flushes/frame -- no criterion, no new dependency row. It builds a
-# `ReplicaWalk` through `ReplicaWalk::for_test`, which the `testkit` build of
-# this crate exposes.
-[[bench]]
-name = "render_frame"
-harness = false
-required-features = ["testkit"]
-
-# Evidence-only prediction reconciliation timing against the real native reader.
-[[bench]]
-name = "predict_reconcile"
-harness = false
-required-features = ["testkit"]

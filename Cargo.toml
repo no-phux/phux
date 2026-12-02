@@ -113,10 +113,8 @@ unicode-width = "0.2"
 unicode-segmentation = "1"
 # Wire compression uses the pure-Rust backend on native and wasm targets.
 flate2 = "1.1"
-criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 # Dev-only instruction-count benchmarks; Valgrind is a separate host tool.
 iai-callgrind = "0.16"
-dhat = "0.3"
 tokio = { version = "1", features = ["macros", "rt", "net", "io-util", "sync", "signal", "time", "process"] }
 portable-pty = "0.9"
 # Pairing renders text QR codes only; do not pull in the image stack.

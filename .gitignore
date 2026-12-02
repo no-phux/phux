@@ -36,9 +36,6 @@ flamegraph.svg
 # Regenerable Pi Fabric session state, never product inputs or shared config.
 /.pi/fabric/
 
-# dhat heap profiler output (emitted when built with --features dhat-heap)
-dhat-heap.json
-**/dhat-heap.json
 
 # `just scaffold-config` writes a throwaway config here for local testing.
 .phux-xdg/
