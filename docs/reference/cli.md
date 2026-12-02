@@ -114,7 +114,7 @@ More:
   worktree      Manage git worktrees and their bound sessions
   mcp           Run the bundled MCP stdio adapter
   skill         Print the agent skill this binary ships with
-  completion    Print a shell completion script
+  completion    Print or install a shell completion script
   man           Print the phux(1) manual page
 
 Flags:
@@ -2459,23 +2459,30 @@ Global flags:
 ## `phux completion`
 
 ```text
-Print a shell completion script on stdout.
+Print a shell completion script on stdout, or with `--install` write it where
+the shell looks.
 
-The script is generated from this binary's argument parser; it contacts no
-server and reads no config. Regenerate it after upgrading phux.
+The script asks this binary for candidates on every Tab, so it does not go stale
+after an upgrade. Nothing here contacts a server or reads config. `--install`
+never edits a startup file: when the shell needs a line added once, it is
+printed.
 
 Examples:
+phux completion zsh --install
 phux completion zsh > ~/.zfunc/_phux (~/.zfunc must be on $fpath)
-phux completion bash > ~/.local/share/bash-completion/completions/phux
 phux completion fish > ~/.config/fish/completions/phux.fish
 
-Usage: phux completion <SHELL>
+Usage: phux completion [--install] [--force] <SHELL>
 
 Arguments:
   <SHELL>  Shell dialect to generate for.
            [possible values: bash, elvish, zsh, fish, nu, powershell]
 
 Flags:
+      --install        Write the script where the shell looks for it instead of
+                       printing it.
+      --force          With `--install`, replace a file phux did not generate.
+                       No backup is kept.
   -h, --help           Print help
 
 Global flags:

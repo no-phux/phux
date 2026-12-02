@@ -155,6 +155,9 @@ pub(crate) enum ForwardAction {
     reason = "one independent CLI flag per bool, as the verb declares them"
 )]
 #[derive(Debug, Args)]
+// Every flag here mints a credential or is a global the actions repeat, so
+// one in front of `ls`, `prune`, `rotate` or `revoke` is a mistake.
+#[usage(args_conflicts_with_subcommands = true)]
 pub(crate) struct PairArgs {
     #[usage(subcommand)]
     pub(crate) action: Option<PairAction>,

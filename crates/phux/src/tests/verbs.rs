@@ -47,7 +47,8 @@ fn completion_accepts_every_powershell_spelling() {
             matches!(
                 cli.command,
                 Some(Command::Completion(crate::commands::CompletionArgs {
-                    shell: crate::commands::CompletionShell::PowerShell
+                    shell: crate::commands::CompletionShell::PowerShell,
+                    ..
                 }))
             ),
             "{word}"

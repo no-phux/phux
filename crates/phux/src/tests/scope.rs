@@ -260,6 +260,22 @@ fn attach_viewer_and_take_parse_refuse_each_other_and_map_to_roles() {
     );
 }
 
+/// Every flag on `phux pair` mints a credential or is a global the actions
+/// take themselves, so one in front of an action is refused by the parser.
+#[test]
+fn pair_refuses_a_flag_in_front_of_an_action() {
+    assert_parses(&[
+        ("phux pair --qr --expires 15m", true),
+        ("phux pair ls --json --tokens /tmp/t.json", true),
+        ("phux pair revoke id --tokens /tmp/t.json", true),
+        ("phux pair --qr ls", false),
+        ("phux pair --expires 1d revoke id", false),
+        ("phux pair --host 10.0.0.1:8787 rotate id", false),
+        ("phux pair --json ls", false),
+        ("phux pair --tokens /tmp/t.json prune", false),
+    ]);
+}
+
 /// `phux forward` forwards `-L`, `@N` and `-R` together, or `--agent` alone,
 /// and `ls` and `close` dial their own `--remote`, else the one before them.
 #[test]

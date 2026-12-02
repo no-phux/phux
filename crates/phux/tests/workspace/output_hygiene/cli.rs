@@ -18,6 +18,15 @@ const USAGE_REFUSALS: &[(&[&str], &[&str])] = &[
         &["config", "path", "--socket", SOCKETLESS_SOCKET],
         &["--socket", "never dials a server"],
     ),
+    // A mint flag in front of a credential action is the parser's refusal.
+    (
+        &["pair", "--qr", "ls"],
+        &["'ls'", "cannot be used with arguments on its parent command"],
+    ),
+    (
+        &["completion", "zsh", "--force"],
+        &["--install"],
+    ),
     (
         &["pair", "ls", "--socket", SOCKETLESS_SOCKET],
         &["--socket", "never dials a server"],
@@ -238,4 +247,40 @@ fn config_path_is_one_clean_line() {
         stdout.lines().count() == 1 && !stdout.trim().is_empty(),
         "{stdout:?}"
     );
+}
+
+/// `--install` writes the script under the user's own directories, reports
+/// the path on stderr and leaves stdout empty; a file it did not write stays
+/// until `--force`.
+#[test]
+fn completion_install_writes_the_script_and_spares_a_foreign_file() {
+    let home = tempfile::tempdir().expect("tempdir");
+    let installed = home.path().join(".config/fish/completions/phux.fish");
+    let install = |extra: &[&str]| {
+        let out = phux()
+            .args(["completion", "fish", "--install"])
+            .args(extra)
+            .env("HOME", home.path())
+            .env("XDG_CONFIG_HOME", home.path().join(".config"))
+            .output()
+            .expect("run phux completion --install");
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+
+    let (ok, stdout, stderr) = install(&[]);
+    assert!(ok && stdout.is_empty(), "stdout={stdout} stderr={stderr}");
+    assert!(stderr.contains("installed") && stderr.contains("phux.fish"), "{stderr}");
+    let script = std::fs::read_to_string(&installed).expect("installed script");
+    assert!(script.contains("__complete_word__"), "{script}");
+
+    std::fs::write(&installed, "# mine\n").expect("overwrite");
+    let (ok, _, stderr) = install(&[]);
+    assert!(!ok, "a foreign file must be refused: {stderr}");
+    assert_eq!(std::fs::read_to_string(&installed).expect("read"), "# mine\n");
+    let (ok, _, stderr) = install(&["--force"]);
+    assert!(ok && stderr.contains("replaced"), "{stderr}");
 }

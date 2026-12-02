@@ -101,23 +101,34 @@ pub(crate) struct BootstrapArgs {
     pub(crate) linger: u32,
 }
 
-/// Print a shell completion script on stdout.
+/// Print a shell completion script on stdout, or install it.
 #[derive(Debug, Args)]
 #[usage(
-    about = "Print a shell completion script",
-    long_about = "Print a shell completion script on stdout.\n\n\
-            The script is generated from this binary's argument parser; it \
-            contacts no server and reads no config. Regenerate it after \
-            upgrading phux.\n\n\
+    about = "Print or install a shell completion script",
+    long_about = "Print a shell completion script on stdout, or with `--install` \
+            write it where the shell looks.\n\n\
+            The script asks this binary for candidates on every Tab, so it \
+            does not go stale after an upgrade. Nothing here contacts a \
+            server or reads config. `--install` never edits a startup file: \
+            when the shell needs a line added once, it is printed.\n\n\
             Examples:\n  \
+            phux completion zsh --install\n  \
             phux completion zsh  > ~/.zfunc/_phux   (~/.zfunc must be on $fpath)\n  \
-            phux completion bash > ~/.local/share/bash-completion/completions/phux\n  \
             phux completion fish > ~/.config/fish/completions/phux.fish"
 )]
 pub(crate) struct CompletionArgs {
     /// Shell dialect to generate for.
     #[usage(value_enum, value_name = "SHELL")]
     pub(crate) shell: CompletionShell,
+
+    /// Write the script where the shell looks for it instead of printing it.
+    #[usage(long)]
+    pub(crate) install: bool,
+
+    /// With `--install`, replace a file phux did not generate. No backup
+    /// is kept.
+    #[usage(long, requires("--install"))]
+    pub(crate) force: bool,
 }
 
 /// Run the bundled MCP stdio adapter
