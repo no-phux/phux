@@ -217,6 +217,9 @@ fn excluded_names_fold_like_dotgit() {
             component_key(name)
         );
     }
+    assert_eq!(component_key("secret/"), component_key("secret"));
+    assert_eq!(component_key("Secret/"), component_key("secret"));
+    assert!(is_excluded_name("secret", &["secret/"]));
     for name in [
         ".env.local",
         "targets",
