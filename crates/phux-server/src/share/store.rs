@@ -339,7 +339,14 @@ impl ShareStore {
         if let Some(answer) = self.admit_publish(path.as_str(), chunk.data.len() as u64) {
             return answer;
         }
-        if !(chunk.offset == 0 && chunk.end) {
+        let staging = !(chunk.offset == 0 && chunk.end);
+        #[cfg(test)]
+        if staging {
+            // After admission and before the stage lock. A test parks both
+            // writers here so the reservation itself is what stops the overshoot.
+            super::wait_stage_quota_gate();
+        }
+        if staging {
             return self.append_chunk(&path, chunk);
         }
         let bytes = chunk.data;

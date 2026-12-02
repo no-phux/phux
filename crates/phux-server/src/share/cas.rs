@@ -351,8 +351,8 @@ impl super::ShareStore {
                 return db::stale(rev, sha);
             }
         }
-        if !self.extend_stage(&key, chunk.data, chunk.if_absent) {
-            return db::error(ShareCode::Forbidden);
+        if let Err(answer) = self.extend_stage(&key, path.as_str(), chunk.data, chunk.if_absent) {
+            return answer;
         }
         if !chunk.end {
             let size =
@@ -420,20 +420,29 @@ impl super::ShareStore {
         });
     }
 
-    fn extend_stage(&self, key: &str, data: &[u8], if_absent: bool) -> bool {
+    fn extend_stage(
+        &self,
+        key: &str,
+        path: &str,
+        data: &[u8],
+        if_absent: bool,
+    ) -> Result<(), ShareAnswer> {
         self.with_stages(|stages| {
+            let live = stages.values().map(|pending| pending.written).sum();
+            let added = u64::try_from(data.len()).unwrap_or(u64::MAX);
+            if let Some(answer) = self.quota_with_live(path, added, live) {
+                return Err(answer);
+            }
             let Some(pending) = stages.get_mut(key) else {
-                return false;
+                return Err(db::error(ShareCode::Forbidden));
             };
             if pending.file.append_at(pending.written, data).is_err() {
-                return false;
+                return Err(db::error(ShareCode::Forbidden));
             }
             pending.hasher.update(data);
-            pending.written = pending
-                .written
-                .saturating_add(u64::try_from(data.len()).unwrap_or(0));
+            pending.written = pending.written.saturating_add(added);
             pending.if_absent = pending.if_absent || if_absent;
-            true
+            Ok(())
         })
     }
 
