@@ -3,7 +3,6 @@
 
 #[allow(
     unused_imports,
-    clippy::wildcard_imports,
     reason = "the parent's namespace is shared across this split"
 )]
 use super::*;

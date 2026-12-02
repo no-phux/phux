@@ -9,11 +9,6 @@
 //! connection still works. Only truly malformed bytes still close it.
 //! The sibling `newer_client_*` suites reuse this file's frame helpers.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::time::Duration;
 
 use bytes::BytesMut;

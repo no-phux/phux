@@ -1,10 +1,5 @@
 //! Helpers shared by the terminal suites.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::time::Duration;
 
 use phux_protocol::ids::ResourceId;

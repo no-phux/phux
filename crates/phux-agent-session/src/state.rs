@@ -22,11 +22,6 @@
 //! decode alike), so it is tracked explicitly, fed only by the
 //! `SET_METADATA` entry point, which the detector's drain never passes.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "items shared inside the crate; pub would widen its API"
-)]
-
 use std::collections::HashMap;
 
 use phux_protocol::ids::ResourceId as WireResourceId;

@@ -5,11 +5,6 @@
 //! Each private module owns its implementation and imports its dependencies;
 //! only the server operations below are shared with the rest of the runtime.
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "private implementation modules re-export crate-scoped operations through this facade; pub would violate unreachable_pub"
-)]
-
 mod commands;
 pub(in crate::runtime) mod dispatch;
 mod frames;

@@ -17,10 +17,6 @@ mod state_journal;
 
 /// Stable frame fixtures in protocol order. Profile-bound output, attach
 /// bootstrap, and handshake frames are covered by semantic wire tests.
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "`pub` alone trips `unreachable_pub`; `wire_snapshots.rs` checks these"
-)]
 pub(crate) fn fixtures() -> Vec<(&'static str, FrameKind)> {
     let mut fixtures = input_metadata::fixtures();
     fixtures.extend(lifecycle::fixtures());

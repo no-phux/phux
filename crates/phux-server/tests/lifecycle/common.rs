@@ -1,10 +1,5 @@
 //! Helpers shared by the lifecycle suites.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::time::Duration;
 
 use phux_protocol::caps::BootstrapStreamProfile;

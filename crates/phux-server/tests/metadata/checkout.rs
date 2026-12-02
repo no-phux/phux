@@ -1,11 +1,6 @@
 //! `CHECKOUT` over the real socket: the checkout is the one the Terminal's
 //! process is in, answers are typed, and paths outside it are refused.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::path::Path;
 
 use phux_protocol::caps::ServerFeatureExt;

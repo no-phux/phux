@@ -3,11 +3,6 @@
 //! file. Every session-scoped field is rebuilt by [`SessionLoop::new`], so a
 //! re-attach starts clean.
 
-#![allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
-
 pub(super) use std::collections::{HashMap, HashSet};
 pub(super) use std::sync::atomic::{AtomicBool, Ordering};
 pub(super) use std::time::Duration;

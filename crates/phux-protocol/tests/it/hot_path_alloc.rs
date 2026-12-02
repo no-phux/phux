@@ -27,10 +27,6 @@ std::thread_local! {
 
 /// Count one allocation request of `size` bytes while `measure` runs. The
 /// binary's global allocator (`crate::alloc_probe`) calls this.
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "`pub` alone trips `unreachable_pub`; the allocator in `main.rs` calls this"
-)]
 pub(crate) fn note(size: usize) {
     if COUNTING.try_with(Cell::get).unwrap_or(false) {
         let _ = ALLOCS.try_with(|n| n.set(n.get() + 1));

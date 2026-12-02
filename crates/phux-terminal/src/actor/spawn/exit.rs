@@ -1,10 +1,5 @@
 //! Mapping a PTY child exit status to an [`ExitOutcome`].
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private submodule re-exported by spawn at crate visibility"
-)]
-
 use phux_core::process::ExitOutcome;
 
 /// Map a `portable_pty::ExitStatus` to an [`ExitOutcome`].

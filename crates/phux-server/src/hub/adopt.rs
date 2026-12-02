@@ -13,11 +13,6 @@
 //!
 //! [`SATELLITE_ALPN`]: phux_protocol::policy::SATELLITE_ALPN
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) module; pub would be crate-visible and unreachable_pub would reject it"
-)]
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;

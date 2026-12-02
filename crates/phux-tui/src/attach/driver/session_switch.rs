@@ -16,10 +16,6 @@ use super::session_io::{send_attach, wait_for_attached_serving};
 /// Re-handshake against `target` on the same connection and return the new
 /// `ATTACHED`. The glass is not cleared: the next entry's held first paint
 /// replaces the old frame in one synchronized frame (`handover`).
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 pub(super) async fn switch_session(
     conn: &mut Connection,
     target: ReattachTarget,

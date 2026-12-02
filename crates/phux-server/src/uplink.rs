@@ -229,10 +229,6 @@ pub(crate) fn reload_uplinks(state: &crate::state::SharedState) {
 }
 
 /// Keep one uplink up until `cancel`.
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: uplink supervisors run on the server's LocalSet"
-)]
 async fn supervise(spec: UplinkSpec, socket: PathBuf, cancel: CancellationToken) {
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_CAP);
     loop {

@@ -1,5 +1,4 @@
 #![allow(
-    clippy::wildcard_imports,
     clippy::unwrap_used,
     clippy::significant_drop_in_scrutinee,
     clippy::significant_drop_tightening,

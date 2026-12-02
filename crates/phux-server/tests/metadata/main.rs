@@ -6,7 +6,6 @@
     clippy::panic,
     reason = "tests"
 )]
-#![allow(clippy::future_not_send, reason = "LocalSet-driven tests")]
 #![allow(
     clippy::similar_names,
     reason = "tests name clients and their streams alike"

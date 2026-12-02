@@ -7,10 +7,6 @@
 //! never read, and pgids and argv are logged at `trace` at most.
 
 #![allow(
-    clippy::redundant_pub_crate,
-    reason = "items shared inside the crate; pub would widen the app's API"
-)]
-#![allow(
     clippy::similar_names,
     reason = "`argc` and `argv` are the kernel's own names for these two fields of \
               KERN_PROCARGS2; renaming them for the linter's benefit would obscure the format"

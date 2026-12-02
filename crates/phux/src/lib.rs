@@ -12,10 +12,6 @@
 )]
 // No crate-level `clippy::print_stdout` allow: stdout goes through
 // `outln!` / `out!`, which survive a closed reader (`phux ls | head`).
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "internal submodules expose items to the crate root via pub(crate) rather than plain `pub`; the crate's only real public API is `run`, everything else stays crate-private on purpose"
-)]
 
 // usage 7's derive output names the package, even when Cargo calls it `usage`.
 extern crate usage as usage_rs;

@@ -1,10 +1,5 @@
 //! Native lock handoff and engine execution for one ordered transport batch.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "crate-wide items in a private module: `pub` trips `unreachable_pub` instead"
-)]
-
 use std::sync::MutexGuard;
 
 use bytes::Bytes;

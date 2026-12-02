@@ -1,5 +1,3 @@
-#![allow(clippy::redundant_pub_crate, reason = "the codec shadows are private")]
-
 use serde::{Deserialize, Serialize};
 
 use phux_protocol::ResourceId;

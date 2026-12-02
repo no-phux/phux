@@ -4,10 +4,6 @@
     clippy::panic,
     reason = "tests"
 )]
-#![allow(
-    clippy::future_not_send,
-    reason = "the futures under test are !Send by design"
-)]
 
 use phux_protocol::wire::frame::{MAX_APPLY_INPUT_COMMAND_BODY, MAX_APPLY_INPUT_EVENTS};
 

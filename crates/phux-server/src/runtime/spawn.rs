@@ -1,11 +1,6 @@
 //! `SPAWN_RESOURCE` routing: the host reads the requested kind once and hands
 //! the whole request to that kind's app, which validates and answers it.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private module shared across the runtime; pub would violate unreachable_pub"
-)]
-
 use phux_protocol::caps::{
     BootstrapLimits, BootstrapProfile, BootstrapStreamProfile, ResourceKindSet,
 };

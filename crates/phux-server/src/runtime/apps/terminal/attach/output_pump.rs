@@ -1,8 +1,4 @@
 //! Per-pane output pump context: forwarding, control, and native capture.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the split attach modules share the parent attach namespace"
-)]
 
 use super::*;
 

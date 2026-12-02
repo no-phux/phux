@@ -33,10 +33,6 @@ pub(in crate::attach) use types::{PendingSessionRename, encode_layout_or_log};
 /// Apply a resolved action's side effects, shared by keybindings and overlay
 /// commits. The applier order is observable, and is the one thing this
 /// function encodes. Returns `true` if the layout changed.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 pub(super) async fn apply_action_effects<W: crate::attach::RenderSink>(
     effects: ActionEffects,
     out: &mut W,
@@ -130,7 +126,6 @@ fn write_local_output<W: crate::attach::RenderSink>(
     }
 }
 
-#[allow(clippy::future_not_send, reason = "current-thread TUI connection")]
 async fn broadcast_changed_layout(
     changed: bool,
     conn: &mut Connection,
@@ -142,7 +137,6 @@ async fn broadcast_changed_layout(
     Ok(())
 }
 
-#[allow(clippy::future_not_send, reason = "current-thread TUI connection")]
 async fn send_spawn_requests(
     terminal: Option<(u32, actions::PendingSplit, FrameKind)>,
     window: Option<(u32, actions::PendingWindow, FrameKind)>,
@@ -166,7 +160,6 @@ async fn send_spawn_requests(
     Ok(())
 }
 
-#[allow(clippy::future_not_send, reason = "current-thread TUI connection")]
 async fn send_path_query(
     query: Option<(crate::attach::path_picker::PendingPath, FrameKind)>,
     conn: &mut Connection,
@@ -205,10 +198,6 @@ fn queue_driver_requests(
 /// shell command or an Enter key. A placeholder leaf takes no paste, and a
 /// Terminal with no stream yet cannot carry one: bell instead of failing
 /// the send.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 async fn send_path_insert<W: crate::attach::RenderSink>(
     insert: Option<(ResourceId, String)>,
     out: &mut W,
@@ -233,10 +222,6 @@ async fn send_path_insert<W: crate::attach::RenderSink>(
 /// Execute a picker-committed pane move on a dedicated control connection:
 /// the attach connection's correlated helpers would consume interleaved pane
 /// output, and a failure stays a toast instead of ending the attach.
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0003 binds TUI state and its async dispatcher to the current thread"
-)]
 async fn apply_pane_move(
     intent: Option<PaneMoveIntent>,
     ctx: &mut DispatchCtx<'_>,
@@ -380,10 +365,6 @@ fn apply_focus_effect(
 /// Broadcast the workspace on this session's layout key (`SET_METADATA`),
 /// once the initial shared read has landed; with an arrangement record,
 /// leave the write to the driver after the batch.
-#[allow(
-    clippy::future_not_send,
-    reason = "DispatchCtx holds current-thread state"
-)]
 pub(super) async fn broadcast_layout(
     conn: &mut Connection,
     ctx: &mut DispatchCtx<'_>,

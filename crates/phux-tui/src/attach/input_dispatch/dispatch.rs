@@ -146,10 +146,6 @@ struct EventEnv<'a, 'c, W: crate::attach::RenderSink> {
 
 /// Translate a batch of parser events into wire frames and ship them. A
 /// resolved chord runs its action and is not forwarded.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 pub(in crate::attach) async fn dispatch_input_events<W: crate::attach::RenderSink>(
     out: &mut W,
     conn: &mut Connection,
@@ -230,10 +226,6 @@ const fn is_key_press(ev: &InputEvent) -> bool {
     )
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// Walk one event through the stages (popup dismissal, overlay capture,
     /// chord, mouse) and forward what none claimed to the focused pane.
@@ -277,10 +269,6 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     }
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "the attach loop and its RefCell replay journal are current-thread state"
-)]
 /// Send a replay batch in request order; on a failed write, the frames not
 /// yet handed to the transport roll back to their previous definite state.
 pub(in crate::attach) async fn send_replay_frames(

@@ -1,10 +1,5 @@
 //! The [`WireEvent`] vocabulary and its redacting `Debug`.
 
-#![allow(
-    clippy::wildcard_imports,
-    reason = "wire records intentionally share the parent UniFFI enum namespace"
-)]
-
 use super::*;
 
 /// A state change pushed by the server, drained by Swift via `take_events()`

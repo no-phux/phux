@@ -42,10 +42,6 @@ std::thread_local! {
 
 /// Record an allocation request of `size` bytes while a decode is being
 /// measured. The binary's global allocator (`crate::alloc_probe`) calls this.
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "`pub` alone trips `unreachable_pub`; the allocator in `main.rs` calls this"
-)]
 pub(crate) fn record(size: usize) {
     if RECORDING.try_with(Cell::get).unwrap_or(false) {
         let _ = MAX_ALLOC.try_with(|max| max.set(max.get().max(size)));

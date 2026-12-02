@@ -41,10 +41,6 @@ pub(crate) struct SocketGuard {
 
 impl SocketGuard {
     /// Watch the path until shutdown, serving every listener it rebinds.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: accept loops run on the server's LocalSet"
-    )]
     pub(crate) async fn run(self) -> Result<(), ServerError> {
         let mut healed: JoinSet<Result<(), ServerError>> = JoinSet::new();
         // A lock file deleted with its directory is re-taken beside the new

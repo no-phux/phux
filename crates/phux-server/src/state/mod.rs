@@ -10,11 +10,6 @@
 //! `Send` handles and is used in a few sync contexts; critical sections are
 //! short and never `.await` with the lock held.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private server module shared by sibling runtime/state modules"
-)]
-
 use std::cell::Cell;
 use std::sync::{Arc, Mutex, MutexGuard};
 

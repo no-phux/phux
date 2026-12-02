@@ -481,10 +481,6 @@ fn replay_window(
 
 /// The low-latency half: fold `METADATA_CHANGED` pushes in until one decides
 /// the wait, then park forever if the stream ends without deciding.
-#[allow(
-    clippy::future_not_send,
-    reason = "halves share a RefCell on one task (ADR-0003)"
-)]
 pub(crate) async fn watch_pushes(
     conn: &mut Connection,
     shared: &WaitShared,
@@ -514,10 +510,6 @@ pub(crate) async fn watch_pushes(
 /// The recovery half: re-read the record on the `wait` cadence and decide
 /// from any level that differs from the one last held. With `fail_after`,
 /// gives up after that many consecutive failures once the push half ended.
-#[allow(
-    clippy::future_not_send,
-    reason = "halves share a RefCell on one task (ADR-0003)"
-)]
 pub(crate) async fn poll_floor(
     socket: &Path,
     terminal: &ResourceId,
@@ -599,10 +591,6 @@ pub(crate) fn finish(
 /// [`AgentWaitError::NoRecord`] when the pane declares no record at subscribe
 /// time; [`AgentWaitError::Departed`] when the agent goes away mid-wait;
 /// [`AgentWaitError::Transport`] on connect/transport failure.
-#[allow(
-    clippy::future_not_send,
-    reason = "halves share a RefCell on one task (ADR-0003)"
-)]
 pub async fn wait_for_agent_state(
     socket: &Path,
     terminal: &ResourceId,
@@ -983,7 +971,6 @@ mod tests {
         clippy::panic,
         reason = "tests"
     )]
-    #![allow(clippy::future_not_send, reason = "the wait is !Send by design")]
 
     use tokio::net::UnixListener;
 

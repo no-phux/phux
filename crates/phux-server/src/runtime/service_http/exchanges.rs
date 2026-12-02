@@ -66,10 +66,6 @@ struct Table {
 
 /// A connection's exchange table. Cloning shares it.
 #[derive(Debug, Clone, Default)]
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "the connection dispatcher owns one per connection"
-)]
 pub(crate) struct Exchanges(Rc<RefCell<Table>>);
 
 impl Exchanges {

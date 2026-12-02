@@ -177,10 +177,6 @@ fn finish_history_reply(
 
 /// Use the real client kernel's READY-triggered requests, including authenticated
 /// FINISH, without granting the server publication request an earlier turn.
-#[allow(
-    clippy::future_not_send,
-    reason = "real native actor and client kernel are LocalSet-only"
-)]
 async fn complete_history(
     actor: &mut TerminalActor,
     pump: Pump,

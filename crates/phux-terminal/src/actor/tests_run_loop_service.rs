@@ -46,10 +46,6 @@ async fn idle_subscribed_actors_do_not_consume_tick_deadlines() {
     .await;
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "test actors own !Send terminals on a LocalSet"
-)]
 async fn idle_subscribed_actor(
     ready: tokio::sync::mpsc::Sender<()>,
     mut stop: tokio::sync::watch::Receiver<bool>,

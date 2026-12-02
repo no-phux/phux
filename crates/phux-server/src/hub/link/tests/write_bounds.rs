@@ -87,7 +87,6 @@ impl LinkTransport for ScriptTransport {
     type Conn = ScriptConn;
 
     #[allow(
-        clippy::future_not_send,
         clippy::unused_async_trait_impl,
         reason = "test transport is Rc-scripted and driven on a LocalSet; its trait methods remain async to match production"
     )]

@@ -7,7 +7,6 @@
     clippy::panic,
     reason = "shared test support"
 )]
-#![allow(clippy::future_not_send, reason = "ServerRuntime owns LocalSet actors")]
 
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};

@@ -1,11 +1,6 @@
 //! The relay topology the `relay_*` suites share: a production relay on
 //! loopback and servers whose connectors hold a route on it.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 

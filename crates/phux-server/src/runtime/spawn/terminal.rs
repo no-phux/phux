@@ -1,8 +1,4 @@
 //! `SPAWN_RESOURCE` handling, including satellite relay.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the split attach modules share the parent attach namespace"
-)]
 
 mod plan;
 pub(in crate::runtime) mod publication;

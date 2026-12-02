@@ -1,8 +1,4 @@
 //! Per-pane `ATTACH` capture: native bootstrap and snapshot requests.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the split attach modules share the parent attach namespace"
-)]
 
 use super::*;
 use phux_terminal_api::actor::TerminalResource as _;

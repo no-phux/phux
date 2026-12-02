@@ -89,7 +89,6 @@ pub(super) fn walk<'a, S: Source>(
 
 /// The object the node `id` names, found by walking its path from `root`
 /// through the same children the walk numbers.
-#[allow(clippy::future_not_send, reason = "the CLI runtime is single-threaded")]
 pub(super) async fn resolve<S: Source>(source: &S, root: S::Ref, id: &str) -> Option<S::Ref> {
     let mut at = root;
     for index in super::mirror::node_path(id)? {
@@ -197,10 +196,6 @@ mod bus {
         }
 
         /// The whole tree, or `Null` once the application stops answering.
-        #[allow(
-            clippy::future_not_send,
-            reason = "the walk is not Send; the CLI runtime is single-threaded"
-        )]
         pub(in crate::commands::agent::tree) async fn read(&self, depth: usize) -> Value {
             let mut budget = MAX_NODES;
             walk(self, &self.root, "0".to_owned(), depth, &mut budget).await
@@ -211,7 +206,6 @@ mod bus {
         /// skipped.
         // ponytail: no pixel fallback here; Linux input lives in the window
         // surface's mirror (`phux agent tree click --pixel`).
-        #[allow(clippy::future_not_send, reason = "the CLI runtime is single-threaded")]
         pub(in crate::commands::agent::tree) async fn activate(&self, id: &str) {
             let Some(at) = super::resolve(self, self.root.clone(), id).await else {
                 eprintln!("phux: activate {id} skipped: no such node");

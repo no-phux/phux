@@ -211,10 +211,6 @@ const PROGRAM_TITLE: &str = "vim README.md";
 /// One pane whose actor saw `seed`, with `user_title` on its registry
 /// entry, carried through blob -> rebuild -> a second blob (a second
 /// upgrade). Returns the twice-upgraded state.
-#[allow(
-    clippy::future_not_send,
-    reason = "test helper driving pane actors on the current-thread LocalSet"
-)]
 async fn upgrade_twice(user_title: Option<&str>, seed: &[u8]) -> ServerState {
     let mut state = ServerState::new();
     let (sid, tid) = state.seed_session("main");
@@ -256,10 +252,6 @@ fn get_state_title(state: &mut ServerState) -> Option<String> {
 }
 
 /// `GET_SCREEN`'s `title` for the state's only pane: the engine's OSC title.
-#[allow(
-    clippy::future_not_send,
-    reason = "test helper driving pane actors on the current-thread LocalSet"
-)]
 async fn get_screen_title(state: &ServerState) -> Option<String> {
     let handles = state.upgrade_handles();
     assert_eq!(handles.len(), 1);
@@ -387,10 +379,6 @@ impl ServerState {
     /// asking each pane actor for its PTY descriptors and replay snapshot.
     /// Runs inside the actors' `LocalSet`; an unreachable pane is recorded
     /// without a handoff.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: the server runs on a LocalSet; pane actors are reached through !Send local futures"
-    )]
     pub(crate) async fn build_upgrade_blob(&mut self, listener_fd: RawFd) -> StateBlob {
         self.intern_upgrade_wires();
         let mut handoffs = std::collections::HashMap::new();

@@ -3,11 +3,6 @@
 //! list and sign reach the offering client; and a
 //! client that disconnects mid-request fails it at once.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 

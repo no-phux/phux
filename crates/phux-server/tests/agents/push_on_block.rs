@@ -4,11 +4,6 @@
 //! `asked` event is ever raised here, so before the blocked notice existed
 //! nothing was sent.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::Path;

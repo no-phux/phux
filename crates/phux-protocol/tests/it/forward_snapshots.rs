@@ -43,10 +43,6 @@ const fn event(event: phux_protocol::wire::frame::AgentEvent) -> FrameKind {
     }
 }
 
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "`pub` alone trips `unreachable_pub`; `wire_snapshots.rs` checks these"
-)]
 pub(crate) fn fixtures() -> Vec<(&'static str, FrameKind)> {
     vec![
         // FORWARD_OPEN (tag 0x44).

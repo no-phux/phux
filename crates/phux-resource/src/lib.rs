@@ -15,11 +15,6 @@
 //! [`companions`].
 //! Engines follow ADR-0014: `!Send` state stays in one `spawn_local` task.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "items shared inside the crate; pub would widen the app's API"
-)]
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bytes::Bytes;

@@ -6,7 +6,6 @@
     clippy::panic,
     reason = "test assertions"
 )]
-#![allow(clippy::future_not_send, reason = "ServerRuntime owns LocalSet actors")]
 
 use std::path::Path;
 use std::time::Duration;

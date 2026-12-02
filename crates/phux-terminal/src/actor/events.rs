@@ -465,9 +465,5 @@ impl TerminalActor {
 
 mod control;
 
-#[allow(
-    unused_imports,
-    clippy::wildcard_imports,
-    reason = "re-export for siblings"
-)]
+#[allow(unused_imports, reason = "re-export for siblings")]
 use control::*;

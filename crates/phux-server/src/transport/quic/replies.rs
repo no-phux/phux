@@ -4,10 +4,6 @@
 //! no return route to a peer (`EHOSTUNREACH`) looks healthy to every local
 //! check: the listener is bound and a loopback probe answers. This is
 //! quinn's Tokio socket with the last failure kept.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private quic module; server state reads it through the quic re-export"
-)]
 
 use std::io;
 use std::net::SocketAddr;

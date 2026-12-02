@@ -279,11 +279,7 @@ fn org_command_samples() -> Vec<(Command, &'static Rule)> {
     ]
 }
 
-#[allow(
-    clippy::too_many_lines,
-    clippy::redundant_pub_crate,
-    reason = "one sample per Command variant, kept as one flat table; the wire schema's round-trip test, outside `kinds`, reads it"
-)]
+#[allow(clippy::too_many_lines, reason = "one sample per Command variant, kept as one flat table; the wire schema's round-trip test, outside `kinds`, reads it")]
 pub(crate) fn command_samples() -> Vec<(Command, &'static Rule)> {
     let focus = InputEvent::Focus(FocusEvent::Gained);
     native_command_samples().into_iter().chain([

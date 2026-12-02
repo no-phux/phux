@@ -25,10 +25,6 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 #![deny(rustdoc::private_intra_doc_links)]
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) in private modules keeps unreachable_pub quiet"
-)]
 
 pub mod cast;
 pub mod error;

@@ -53,10 +53,6 @@ pub(super) const fn frame_defers_paint(deferred_by_coalesce: bool, _frame: &Fram
 /// Drive the `select!` loop until detach or a session switch, replaying the
 /// `ATTACHED` frame first; every session-scoped local is rebuilt per entry.
 #[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
-#[allow(
     clippy::too_many_arguments,
     reason = "per-entry knobs from attach_session's outer loop (foz-6 onboarding, the cross-session pick, the connection-lifetime carries); the list is the call contract with `entry.rs`, and the driver folds it into `SessionLoop` on the first statement"
 )]

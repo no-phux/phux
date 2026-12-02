@@ -11,10 +11,6 @@ impl HeadlessSession {
     }
 
     /// Read each pane's metadata and every admitted agent's retained stream.
-    #[allow(
-        clippy::future_not_send,
-        reason = "native terminal owner stays on its current thread"
-    )]
     pub(super) async fn request_agent_records(
         &mut self,
         conn: &mut Connection,
@@ -42,10 +38,6 @@ impl HeadlessSession {
         self.request_agent_streams(conn, &agents).await
     }
 
-    #[allow(
-        clippy::future_not_send,
-        reason = "native terminal owner stays on its current thread"
-    )]
     pub(super) async fn request_agent_streams(
         &mut self,
         conn: &mut Connection,

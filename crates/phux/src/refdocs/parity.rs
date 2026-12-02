@@ -10,10 +10,6 @@ use std::fmt::Write as _;
 
 use super::Page;
 
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "the table is written for the adapter crate, where pub(crate) is load-bearing"
-)]
 #[path = "../../../phux-mcp/src/tool_table/mod.rs"]
 mod tool_table;
 

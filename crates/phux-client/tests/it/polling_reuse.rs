@@ -6,7 +6,6 @@
     clippy::panic,
     reason = "production-path test harness"
 )]
-#![allow(clippy::future_not_send, reason = "ServerRuntime owns LocalSet actors")]
 
 use std::future::Future;
 use std::path::{Path, PathBuf};

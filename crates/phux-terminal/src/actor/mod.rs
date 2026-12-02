@@ -76,9 +76,7 @@ mod tests_resize;
 mod tests_state_sync;
 pub mod tick;
 
-#[allow(clippy::wildcard_imports, reason = "shared across this module")]
 use ask_marker::*;
-#[allow(clippy::wildcard_imports, reason = "shared across this module")]
 use canonical::*;
 use hangup::HangupPolicy;
 

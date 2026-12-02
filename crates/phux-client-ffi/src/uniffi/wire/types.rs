@@ -1,8 +1,3 @@
-#![allow(
-    clippy::wildcard_imports,
-    reason = "wire records intentionally share the parent UniFFI enum namespace"
-)]
-
 //! The Swift/Kotlin-facing records and their lowering from runtime values.
 //! The foreign names are a published surface; the mirrors are `From` impls.
 

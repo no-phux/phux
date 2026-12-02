@@ -103,10 +103,6 @@ mod events;
 mod results;
 
 /// Every organization fixture: commands, then results, then events.
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "`pub` alone trips `unreachable_pub`; `wire_snapshots.rs` checks these"
-)]
 pub(crate) fn fixtures() -> Vec<(&'static str, FrameKind)> {
     let mut fixtures = command_fixtures();
     fixtures.extend(result_fixtures());

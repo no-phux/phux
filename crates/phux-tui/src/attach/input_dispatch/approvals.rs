@@ -29,7 +29,6 @@ pub(in crate::attach) fn queue(
     effects.approval = Some(resolved.clone());
 }
 
-#[allow(clippy::future_not_send, reason = "TUI state is current-thread bound")]
 pub(super) async fn apply(action: Option<ResolvedAction>, ctx: &mut DispatchCtx<'_>) {
     let Some(action) = action else { return };
     let result = tokio::time::timeout(Duration::from_secs(10), async {

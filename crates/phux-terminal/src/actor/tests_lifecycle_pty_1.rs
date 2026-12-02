@@ -42,10 +42,6 @@ fn adoptable_cat_pty() -> (
 async fn adopted_actor_replays_seed_and_serves_live_pty() {
     use std::io::Write;
 
-    #[allow(
-        clippy::future_not_send,
-        reason = "current-thread test helper; the actor's TerminalHandle is intentionally !Sync"
-    )]
     async fn snapshot(handle: &ResourceHandle) -> String {
         let (reply, rx) = oneshot::channel();
         handle
@@ -122,10 +118,6 @@ async fn adopted_actor_replays_seed_and_serves_live_pty() {
     reason = "end-to-end PTY signal test: three signal round-trips plus subscriber setup"
 )]
 async fn signal_freezes_resumes_and_kills_the_child() {
-    #[allow(
-        clippy::future_not_send,
-        reason = "current-thread test helper; the actor's TerminalHandle is intentionally !Sync"
-    )]
     async fn next_control(
         rx: &mut mpsc::Receiver<phux_resource::event_sink::Emitted>,
     ) -> (

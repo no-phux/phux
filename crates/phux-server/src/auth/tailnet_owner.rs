@@ -7,11 +7,6 @@
 //! admission builds it, after the check, and the `paired` engine turns it
 //! into a paired person's device grant only when the mode is on.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private auth module; the QUIC admission and tests use these through the auth re-export"
-)]
-
 use std::net::IpAddr;
 
 use super::AuthenticatedCredential;

@@ -1,11 +1,6 @@
 //! Bootstrapping a consumer onto an `AgentSession` stream: one atomic cut,
 //! then live records.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private module of the agent session app"
-)]
-
 use bytes::Bytes;
 use phux_agent_session::session::AgentSessionResource as _;
 use phux_protocol::caps::{BootstrapLimits, BootstrapStreamProfile};

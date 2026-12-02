@@ -6,10 +6,6 @@ use super::{
     scroll_focused_pane_viewport,
 };
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// ADR-0147: close the floating overlay, if one is open, by killing its
     /// Terminal. The slot goes at once so input and paint return to the

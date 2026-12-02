@@ -7,7 +7,6 @@
 #![allow(clippy::expect_used, reason = "tests")]
 #![allow(clippy::unwrap_used, reason = "tests")]
 #![allow(clippy::panic, reason = "tests")]
-#![allow(clippy::future_not_send, reason = "ServerRuntime owns LocalSet actors")]
 
 use std::path::Path;
 use std::time::Duration;

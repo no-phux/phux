@@ -1,8 +1,4 @@
 //! WebSocket upgrade authorization: bearer and browser credentials, origins, and refusal warnings.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private transport module; the accept loop uses these through the transport re-export"
-)]
 
 use std::io;
 use std::net::IpAddr;

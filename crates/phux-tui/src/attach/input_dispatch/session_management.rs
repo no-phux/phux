@@ -95,7 +95,6 @@ pub(in crate::attach) fn queue(
     effects.session_management = Some(action);
 }
 
-#[allow(clippy::future_not_send, reason = "TUI state is current-thread bound")]
 pub(super) async fn apply(action: Option<ResolvedAction>, ctx: &mut DispatchCtx<'_>) {
     let Some(action) = action else {
         return;

@@ -329,10 +329,6 @@ impl Cdp {
 /// and every input intent a viewer sends is carried out, then the tree is
 /// read again. A lost connection (a server upgrade) is redialed and the
 /// last frame and tree published again, which re-adopts both resources.
-#[allow(
-    clippy::future_not_send,
-    reason = "the CLI runtime is single-threaded; the connection is not shared"
-)]
 async fn mirror(
     publisher: &mut Publisher,
     (tree_res, surface, ws_url): (&ResourceId, &ResourceId, &str),
@@ -412,7 +408,6 @@ async fn mirror(
 }
 
 /// Collect the frame, or re-adopt the surface and tree after a redial.
-#[allow(clippy::future_not_send, reason = "the CLI runtime is single-threaded")]
 async fn receive(
     publisher: &mut Publisher,
     frame: Result<phux_protocol::wire::frame::FrameKind, phux_client::attach::AttachError>,
