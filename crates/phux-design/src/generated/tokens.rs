@@ -1010,6 +1010,12 @@ pub struct CountPlurals {
     pub failed: &'static str,
     /// `done`.
     pub done: &'static str,
+    /// `panes`.
+    pub panes: &'static str,
+    /// `sessions`.
+    pub sessions: &'static str,
+    /// `terminals`.
+    pub terminals: &'static str,
 }
 
 /// Token group `Plurals`.
@@ -3696,6 +3702,9 @@ pub const VOCABULARY: Vocabulary = Vocabulary {
             needs_you: "{count, plural, one {# needs you} other {# need you}}",
             failed: "{count, plural, one {# failed} other {# failed}}",
             done: "{count, plural, one {# done} other {# done}}",
+            panes: "{count, plural, =0 {No panes} one {# pane} other {# panes}}",
+            sessions: "{count, plural, one {# session} other {# sessions}}",
+            terminals: "{count, plural, one {# terminal} other {# terminals}}",
         },
     },
 };
@@ -4057,4 +4066,99 @@ pub const DERIVE: Params = Params {
         },
     },
     wash_selected_source: "fg",
+};
+
+/// The seven type roles at the iOS values: the phone form's.
+pub const IOS_TYPE_ROLE: TypeRoles = TypeRoles {
+    micro: TypeRole {
+        family: "ui",
+        weight: 500,
+        tracking_em: 0.02,
+        features: &["tnum"],
+        size: 11.0,
+        line_height: 13.0,
+    },
+    caption: TypeRole {
+        family: "ui",
+        weight: 500,
+        tracking_em: 0.02,
+        features: &[],
+        size: 12.0,
+        line_height: 16.0,
+    },
+    label: TypeRole {
+        family: "ui",
+        weight: 500,
+        tracking_em: 0.0,
+        features: &[],
+        size: 14.0,
+        line_height: 18.0,
+    },
+    body: TypeRole {
+        family: "ui",
+        weight: 400,
+        tracking_em: -0.003,
+        features: &[],
+        size: 14.0,
+        line_height: 20.0,
+    },
+    lead: TypeRole {
+        family: "ui",
+        weight: 400,
+        tracking_em: -0.009,
+        features: &[],
+        size: 16.0,
+        line_height: 22.0,
+    },
+    title: TypeRole {
+        family: "ui",
+        weight: 600,
+        tracking_em: -0.014,
+        features: &[],
+        size: 22.0,
+        line_height: 28.0,
+    },
+    display: TypeRole {
+        family: "ui",
+        weight: 600,
+        tracking_em: -0.021,
+        features: &[],
+        size: 28.0,
+        line_height: 34.0,
+    },
+};
+
+/// Named spacing at the iOS values: the phone form's.
+pub const IOS_SPACE: Space = Space {
+    s0: 0.0,
+    s0_5: 2.0,
+    s1: 4.0,
+    s2: 8.0,
+    s3: 12.0,
+    s4: 16.0,
+    s5: 20.0,
+    s6: 24.0,
+    s8: 32.0,
+    s10: 40.0,
+    s12: 48.0,
+    s16: 64.0,
+    row_h: 28.0,
+    row_h_touch: 44.0,
+    row_inset_x: 8.0,
+    icon_gap: 6.0,
+    card_gap: 8.0,
+    card_inset: 12.0,
+    sheet_pad: 20.0,
+    page_margin: 16.0,
+    section: 24.0,
+    pointer_min: 24.0,
+    touch_min: 44.0,
+    bottom_bar_touch: 44.0,
+    titlebar_h: 38.0,
+    sidebar_w: 236.0,
+    hairline: 1.0,
+    focus_ring: FocusRing {
+        width: 2.0,
+        offset: 2.0,
+    },
 };

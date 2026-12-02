@@ -2,9 +2,8 @@
 //! page margin at the brand's iOS values, the iOS text size the bridge
 //! reports, and the tokens for a terminal ground.
 //!
-//! The generated Rust carries desktop values only; the phone's sizes are
-//! the tokens' iOS values (`type.role.*.ios`, `space.page_margin.ios`),
-//! with every other field of a role taken from the generated desktop role.
+//! The phone's sizes are the tokens' iOS values, which design-gen emits
+//! beside the desktop ones (`IOS_TYPE_ROLE`, `IOS_SPACE`).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -17,42 +16,19 @@ use crate::desk::Desk;
 use crate::desk::accessibility::ContentSize;
 use crate::theme::Theme;
 
-/// The phone's (size, line height) per role, `micro` to `display`.
-const IOS_ROLES: [(f32, f32); 7] = [
-    (11.0, 13.0),
-    (12.0, 16.0),
-    (14.0, 18.0),
-    (14.0, 20.0),
-    (16.0, 22.0),
-    (22.0, 28.0),
-    (28.0, 34.0),
-];
-
-/// A phone page's inset from the screen's edge (`space.page_margin.ios`).
-const IOS_PAGE_MARGIN: f32 = 16.0;
-
-/// The seven roles at the phone's sizes, unscaled.
-fn roles() -> [tok::TypeRole; 7] {
-    let r = &tok::TYPE.role;
-    let mut roles = [
-        r.micro, r.caption, r.label, r.body, r.lead, r.title, r.display,
-    ];
-    for (role, (size, line_height)) in roles.iter_mut().zip(IOS_ROLES) {
-        role.size = size;
-        role.line_height = line_height;
-    }
-    roles
-}
-
 /// The seven roles at the phone's sizes, times `scale`; `mono` is `label`
 /// in the chrome's mono face.
 pub(crate) fn ty(scale: f32) -> Type {
-    Type::from_roles(roles().map(|r| style(&r, scale)))
+    let r = &tok::IOS_TYPE_ROLE;
+    let roles = [
+        r.micro, r.caption, r.label, r.body, r.lead, r.title, r.display,
+    ];
+    Type::from_roles(roles.map(|r| style(&r, scale)))
 }
 
 /// A phone page's inset from the screen's edge.
 pub(crate) const fn page_margin() -> f32 {
-    IOS_PAGE_MARGIN
+    tok::IOS_SPACE.page_margin
 }
 
 /// The system contrast the phone's view read on its latest run, for the

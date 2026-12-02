@@ -60,9 +60,13 @@ const NAMES: [string, string][] = [
   ["type.weights", "Weights"],
   ["type.role", "TypeRoles"],
   ["type.role.*", "TypeRole"],
+  ["ios_type_role", "TypeRoles"],
+  ["ios_type_role.*", "TypeRole"],
   ["radius", "Radius"],
   ["space", "Space"],
   ["space.focus_ring", "FocusRing"],
+  ["ios_space", "Space"],
+  ["ios_space.focus_ring", "FocusRing"],
   ["icon", "Icon"],
   ["icon.size", "IconSize"],
   ["icon.button", "IconButton"],
@@ -305,8 +309,35 @@ function nestDotted(o: Record<string, string>): Record<string, Record<string, st
   return out;
 }
 
-export function modelFor(R: Resolved, S: Sources, sha: string, platform: Platform): Model {
-  return build(tokenRoots(R, S, sha).map((r) => ({ ...r, value: forPlatform(r.value, platform) })));
+export function modelFor(
+  R: Resolved,
+  S: Sources,
+  sha: string,
+  platform: Platform,
+  also: { key: string; value: unknown; doc: string }[] = [],
+): Model {
+  const roots = tokenRoots(R, S, sha).map((r) => ({ ...r, value: forPlatform(r.value, platform) }));
+  return build([...roots, ...also]);
+}
+
+/**
+ * The type roles and spacing at the iOS values, beside a desktop export's own: a client that
+ * draws both forms (Rune's phone form) reads them here, never copied by hand.
+ */
+export function iosRoots(R: Resolved): { key: string; value: unknown; doc: string }[] {
+  const d = R.doc;
+  return [
+    {
+      key: "ios_type_role",
+      doc: "The seven type roles at the iOS values: the phone form's.",
+      value: forPlatform(d.type.role, "ios"),
+    },
+    {
+      key: "ios_space",
+      doc: "Named spacing at the iOS values: the phone form's.",
+      value: forPlatform(d.space, "ios"),
+    },
+  ];
 }
 
 export const snake = (k: string) => k;

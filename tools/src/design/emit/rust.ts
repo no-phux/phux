@@ -1,6 +1,6 @@
 /** tokens/rust/phux_tokens.rs for phux-design: plain const data, no dependencies, wasm-clean. */
 import type { Resolved, Sources } from "../tokens.ts";
-import { HEADER, modelFor, rgbaHex, type Model, type Ty } from "./model.ts";
+import { HEADER, iosRoots, modelFor, rgbaHex, type Model, type Ty } from "./model.ts";
 import { literalPrinter, scalarLiterals, typePrinter } from "./render.ts";
 
 const KEYWORDS = new Set([
@@ -85,7 +85,7 @@ const ty = typePrinter(
 );
 
 export function emitRust({ R, S, sha }: { R: Resolved; S: Sources; sha: string }): string {
-  const model = modelFor(R, S, sha, "desktop");
+  const model = modelFor(R, S, sha, "desktop", iosRoots(R));
   const value = literalPrinter(model, {
     scalar: {
       ...scalarLiterals,
