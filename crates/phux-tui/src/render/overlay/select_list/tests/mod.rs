@@ -381,7 +381,7 @@ fn refresh_needs_the_live_key_and_keeps_query_and_target() {
     assert_eq!(commit(&mut sl).as_deref(), Some("only"));
 }
 
-/// phux-kmlrz: a live rename changes the display name inside the action.
+/// A live rename changes the display name inside the action.
 /// Selection stays on that session's host-qualified id, including when a
 /// same-numbered session on another host is listed first.
 #[test]

@@ -1,23 +1,8 @@
 use super::*;
+use crate::test_util::click;
 
 fn file_text(page: &SettingsOverlay) -> String {
     std::fs::read_to_string(&page.path).unwrap_or_default()
-}
-
-fn mouse(action: MouseAction, button: MouseButton, (x, y): (u16, u16)) -> MouseEvent {
-    MouseEvent {
-        action,
-        button,
-        mods: ModSet::empty(),
-        x: f64::from(x),
-        y: f64::from(y),
-    }
-}
-
-/// A left press and release on `at`: one click.
-fn click(page: &mut SettingsOverlay, at: (u16, u16)) -> OverlayCommand {
-    page.handle_mouse(&mouse(MouseAction::Press, MouseButton::Left, at));
-    page.handle_mouse(&mouse(MouseAction::Release, MouseButton::Left, at))
 }
 
 /// The cell where `needle` first paints at 100x30, searching rows from

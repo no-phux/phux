@@ -8,26 +8,14 @@ use super::super::selection::SearchMatch;
 use super::click::REPEAT_CLICK;
 use super::*;
 
-use crate::test_util::press_mods as press;
-
-fn mouse(action: MouseAction, button: MouseButton, x: f64, y: f64) -> MouseEvent {
-    MouseEvent {
-        action,
-        button,
-        x,
-        y,
-        mods: ModSet::empty(),
-    }
-}
+use crate::test_util::{mouse_event as mouse, press_mods as press};
 
 fn wheel(button: MouseButton) -> MouseEvent {
-    mouse(MouseAction::Press, button, 0.0, 0.0)
+    mouse(MouseAction::Press, button, 0, 0)
 }
 
 fn corners(overlay: &CopyModeOverlay) -> (u16, u16, u16, u16) {
-    let sel = overlay
-        .copy_selection()
-        .expect("copy-mode always has a selection");
+    let sel = overlay.copy_selection();
     (sel.start_row, sel.start_col, sel.end_row, sel.end_col)
 }
 
@@ -87,7 +75,7 @@ fn keys_map_to_grabs_scrolls_and_exits() {
 
 /// Tab cycles Char -> Line -> Rect -> Char; Rect requests block
 /// extraction, Char and Line linear, and Line spans whole rows on both
-/// the highlight and the copy request (ADR-0045).
+/// the highlight and the copy request.
 #[test]
 fn tab_cycles_modes_and_each_mode_shapes_the_selection() {
     let mut overlay = CopyModeOverlay::new(1, 3, 80, 24);
@@ -159,11 +147,11 @@ fn mouse_drags_select_and_copy_while_a_click_exits() {
 
     let anchor = ScreenSelectionPoint { col: 4, row: 123 };
     overlay.set_mouse_anchor_screen(anchor);
-    overlay.handle_mouse(&mouse(MouseAction::Press, MouseButton::Left, 4.0, 2.0));
-    overlay.handle_mouse(&mouse(MouseAction::Motion, MouseButton::Left, 8.0, 3.0));
+    overlay.handle_mouse(&mouse(MouseAction::Press, MouseButton::Left, 4, 2));
+    overlay.handle_mouse(&mouse(MouseAction::Motion, MouseButton::Left, 8, 3));
     assert_eq!(corners(&overlay), (2, 4, 3, 8));
     let OverlayCommand::Copy(req) =
-        overlay.handle_mouse(&mouse(MouseAction::Release, MouseButton::Left, 8.0, 3.0))
+        overlay.handle_mouse(&mouse(MouseAction::Release, MouseButton::Left, 8, 3))
     else {
         panic!("a dragged release copies");
     };
@@ -176,9 +164,9 @@ fn mouse_drags_select_and_copy_while_a_click_exits() {
 
     // A click without a drag must exit rather than trap the keyboard.
     let mut overlay = CopyModeOverlay::new(0, 0, 80, 24);
-    overlay.handle_mouse(&mouse(MouseAction::Press, MouseButton::Left, 4.0, 2.0));
+    overlay.handle_mouse(&mouse(MouseAction::Press, MouseButton::Left, 4, 2));
     assert_eq!(
-        overlay.handle_mouse(&mouse(MouseAction::Release, MouseButton::Left, 4.0, 2.0)),
+        overlay.handle_mouse(&mouse(MouseAction::Release, MouseButton::Left, 4, 2)),
         OverlayCommand::Dismiss
     );
 }
@@ -228,9 +216,9 @@ fn a_slow_moved_or_other_pane_press_is_a_single_click() {
 fn a_repeated_click_copies_its_grab_at_the_pressed_cell() {
     let mut overlay = CopyModeOverlay::new(0, 0, 80, 24);
     overlay.set_click_grab(Some(SelectionGrab::Word));
-    overlay.handle_mouse(&mouse(MouseAction::Press, MouseButton::Left, 6.0, 3.0));
+    overlay.handle_mouse(&mouse(MouseAction::Press, MouseButton::Left, 6, 3));
     let OverlayCommand::Copy(req) =
-        overlay.handle_mouse(&mouse(MouseAction::Release, MouseButton::Left, 6.0, 3.0))
+        overlay.handle_mouse(&mouse(MouseAction::Release, MouseButton::Left, 6, 3))
     else {
         panic!("a double-click copies its word");
     };
@@ -241,10 +229,10 @@ fn a_repeated_click_copies_its_grab_at_the_pressed_cell() {
 
     let mut overlay = CopyModeOverlay::new(0, 0, 80, 24);
     overlay.set_click_grab(Some(SelectionGrab::Line));
-    overlay.handle_mouse(&mouse(MouseAction::Press, MouseButton::Left, 6.0, 3.0));
-    overlay.handle_mouse(&mouse(MouseAction::Motion, MouseButton::Left, 9.0, 3.0));
+    overlay.handle_mouse(&mouse(MouseAction::Press, MouseButton::Left, 6, 3));
+    overlay.handle_mouse(&mouse(MouseAction::Motion, MouseButton::Left, 9, 3));
     let OverlayCommand::Copy(req) =
-        overlay.handle_mouse(&mouse(MouseAction::Release, MouseButton::Left, 9.0, 3.0))
+        overlay.handle_mouse(&mouse(MouseAction::Release, MouseButton::Left, 9, 3))
     else {
         panic!("a drag copies");
     };
@@ -262,7 +250,7 @@ fn a_repeated_click_copies_its_grab_at_the_pressed_cell() {
 fn mouse_drag_highlight_stays_with_the_clicked_cell_while_scrolling() {
     let mut overlay = CopyModeOverlay::new(6, 5, 80, 24);
     overlay.set_mouse_anchor_screen(ScreenSelectionPoint { col: 5, row: 106 });
-    overlay.handle_mouse(&mouse(MouseAction::Press, MouseButton::Left, 5.0, 6.0));
+    overlay.handle_mouse(&mouse(MouseAction::Press, MouseButton::Left, 5, 6));
     overlay.handle_mouse(&wheel(MouseButton::Four));
     let (start_row, _, end_row, _) = corners(&overlay);
     assert_eq!((start_row, end_row), (6, 9));

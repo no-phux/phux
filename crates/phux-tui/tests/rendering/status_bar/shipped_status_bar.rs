@@ -5,17 +5,10 @@
 use std::path::Path;
 use std::time::{Duration, UNIX_EPOCH};
 
+use super::win;
 use phux_tui::render::chrome::status_bar::widgets::{
     CellHit, StatusBar, WidgetContext, WidgetRegistry, WindowInfo, row_to_string,
 };
-
-fn win(name: &str, active: bool) -> WindowInfo {
-    WindowInfo {
-        name: name.to_owned(),
-        active,
-        ..WindowInfo::default()
-    }
-}
 
 /// The bar built from the shipped defaults, rendered at `width`.
 fn shipped_row(

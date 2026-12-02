@@ -1,13 +1,9 @@
 //! Prompt overlay: a ratcn [`Input`] in a [`Dialog`](ratcn::Dialog), committing
 //! `action { arg_key: <text> }`.
 //!
-//! Enter in the field (or on the verb button) commits. A blank field keeps
-//! the dialog open with an inline error. Esc and `Cancel` dismiss. Tab is
-//! inert so shell habit cannot move focus onto Cancel before Enter.
-//!
-//! The field keeps the readline set (`C-a`/`C-e`/`C-b`/`C-f`, `C-h`/`C-d`,
-//! `C-k`, `C-w`), and the two edits ratcn's editor leaves out are made here:
-//! `C-u` kills to the start, and Ctrl+Backspace (the legacy BS byte) is a
+//! Enter commits; a blank field stays open with an inline error; Esc and
+//! `Cancel` dismiss; Tab is inert so shell habit cannot focus Cancel. On top
+//! of ratcn's readline set, `C-u` kills to the start and Ctrl+Backspace is a
 //! Backspace. Pastes and multi-character key text insert literally.
 
 use std::collections::BTreeMap;
@@ -56,7 +52,7 @@ enum Msg {
 
 /// A single-line text-input modal that commits to an action.
 #[derive(Debug)]
-pub struct PromptOverlay {
+pub(crate) struct PromptOverlay {
     /// Modal title (e.g. `"Rename tab"`).
     title: String,
     /// The action name to run on commit (e.g. `"rename-window"`).
@@ -88,7 +84,13 @@ impl PromptOverlay {
     /// A prompt committing `action { arg_key: <text> }`, pre-filled with
     /// `initial`.
     #[must_use]
-    pub fn new(title: &str, action: &str, arg_key: &str, initial: &str, theme: &Theme) -> Self {
+    pub(crate) fn new(
+        title: &str,
+        action: &str,
+        arg_key: &str,
+        initial: &str,
+        theme: &Theme,
+    ) -> Self {
         Self {
             title: title.to_owned(),
             action: action.to_owned(),
@@ -107,7 +109,7 @@ impl PromptOverlay {
     /// The `rename-window` prompt, pre-filled with the window's current
     /// name (empty for an auto-named tab) and styled with `theme`.
     #[must_use]
-    pub fn rename_window(current_name: &str, theme: &Theme) -> Self {
+    pub(crate) fn rename_window(current_name: &str, theme: &Theme) -> Self {
         Self {
             verb: "Rename",
             placeholder: "Tab name",
@@ -117,7 +119,7 @@ impl PromptOverlay {
 
     /// The `rename-session` prompt, pre-filled with the current name.
     #[must_use]
-    pub fn rename_session(current_name: &str, theme: &Theme) -> Self {
+    pub(crate) fn rename_session(current_name: &str, theme: &Theme) -> Self {
         Self {
             verb: "Rename",
             placeholder: "Session name",
@@ -133,7 +135,7 @@ impl PromptOverlay {
 
     /// The `new-session` prompt; committing re-attaches to the new session.
     #[must_use]
-    pub fn new_session(theme: &Theme) -> Self {
+    pub(crate) fn new_session(theme: &Theme) -> Self {
         Self {
             verb: "Create",
             placeholder: "Session name",
@@ -143,7 +145,7 @@ impl PromptOverlay {
 
     /// The `popup` prompt; committing runs the command in a floating pane.
     #[must_use]
-    pub fn popup(theme: &Theme) -> Self {
+    pub(crate) fn popup(theme: &Theme) -> Self {
         Self {
             verb: "Run",
             placeholder: "Shell command",
@@ -154,7 +156,7 @@ impl PromptOverlay {
     /// The `new-worktree` prompt; committing creates the worktree and
     /// switches to its session.
     #[must_use]
-    pub fn new_worktree(theme: &Theme) -> Self {
+    pub(crate) fn new_worktree(theme: &Theme) -> Self {
         Self {
             verb: "Create",
             placeholder: "Branch name",

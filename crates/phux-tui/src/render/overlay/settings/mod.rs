@@ -1,21 +1,11 @@
-//! Settings page (ADR-0101): a schema-driven editor of the user's
-//! `config.toml`, built on ratcn.
+//! Settings page: a schema-driven editor of the user's `config.toml` on
+//! ratcn's [`Tabs`], [`ScrollArea`], [`Checkbox`], [`Cycle`] and [`Input`].
 //!
-//! Each row is one key with its effective value, origin layer, description, and
-//! when a change applies; each edit sets or removes one leaf
-//! (`phux_config::settings::write_edit`) and then reloads.
-//!
-//! The sections are a ratcn [`Tabs`] row, the setting rows a [`ScrollArea`].
-//! A row's value is the control its kind wants: a [`Checkbox`] for a bool, a
-//! [`Cycle`] for a choice or a tri-state, and, while one is being edited, an
-//! [`Input`] in place of the value text. A click on a tab, a box, or a cycle
-//! acts on it; a click elsewhere on a row selects it.
-//!
-//! The keyboard stays the page's own: ratcn's controls answer `h`/`l` and
-//! `C-n`/`C-p`, but here letters are always filter text, so no query can
-//! write the file, and Tab steps sections. Keys reach ratcn only while the
-//! value editor is open, where its [`Input`] is the line editor. A key set by
-//! an `extends` layer refuses a reset, naming that file.
+//! Each row is one key with its effective value, origin layer and when a
+//! change applies; each edit sets or removes one leaf
+//! (`phux_config::settings::write_edit`) and then reloads. Letters are always
+//! filter text, so no query can write the file; keys reach ratcn only while
+//! the value editor is open. A key set by an `extends` layer refuses a reset.
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -114,7 +104,7 @@ enum Status {
 }
 
 /// The settings page overlay.
-pub struct SettingsOverlay {
+pub(crate) struct SettingsOverlay {
     /// The user's config file: read for the snapshot, written by edits.
     path: PathBuf,
     /// The path as the header shows it (`~` for the home directory).
@@ -180,7 +170,7 @@ impl SettingsOverlay {
     /// Open the page over the config file at `path`; every edit re-reads the
     /// file, so the page shows what is on disk.
     #[must_use]
-    pub fn open(path: PathBuf, theme: &Theme) -> Self {
+    pub(crate) fn open(path: PathBuf, theme: &Theme) -> Self {
         let mut specs: Vec<&'static SettingSpec> = Vec::new();
         for section in SettingSection::ALL {
             specs.extend(CATALOG.iter().filter(|s| s.section == *section));

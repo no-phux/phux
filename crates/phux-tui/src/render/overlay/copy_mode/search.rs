@@ -10,22 +10,22 @@ use super::CopyModeOverlay;
 /// A search the overlay asks the dispatcher to run: find `needle` after
 /// (or, `backward`, before) the pane-local cursor, wrapping around.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CopySearchRequest {
+pub(crate) struct CopySearchRequest {
     /// The text to find (the engine's case policy applies).
-    pub needle: String,
+    pub(crate) needle: String,
     /// Search toward older output (`?`, `N` after `/`).
-    pub backward: bool,
+    pub(crate) backward: bool,
     /// Pane-local cursor row the search starts from.
-    pub cursor_row: u16,
+    pub(crate) cursor_row: u16,
     /// Pane-local cursor column the search starts from.
-    pub cursor_col: u16,
+    pub(crate) cursor_col: u16,
     /// The pane's visible rows: a hit outside them scrolls into view.
-    pub pane_rows: u16,
+    pub(crate) pane_rows: u16,
 }
 
 /// What a [`CopySearchRequest`] found.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CopySearchResult {
+pub(crate) enum CopySearchResult {
     /// Every loaded hit in document order, the one jumped to, and the
     /// document row now at the top of the (possibly scrolled) viewport.
     Found {
@@ -51,17 +51,17 @@ pub(super) struct SearchState {
 
 /// What the painter shows for copy-mode search.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CopySearchView<'a> {
+pub(crate) struct CopySearchView<'a> {
     /// Every hit, oldest first, in document rows.
-    pub matches: &'a [SearchMatch],
+    pub(crate) matches: &'a [SearchMatch],
     /// The hit the selection covers, if any.
-    pub current: Option<usize>,
+    pub(crate) current: Option<usize>,
 }
 
 impl CopyModeOverlay {
     /// Adopt a search result: jump the cursor to the current hit and select
     /// it, so Enter copies it and the painter inverts it.
-    pub fn apply_search_result(&mut self, result: CopySearchResult) {
+    pub(crate) fn apply_search_result(&mut self, result: CopySearchResult) {
         let Some(search) = self.search.as_mut() else {
             return;
         };
@@ -94,7 +94,7 @@ impl CopyModeOverlay {
 
     /// The search hits for the painter, or `None` before any search.
     #[must_use]
-    pub fn search_view(&self) -> Option<CopySearchView<'_>> {
+    pub(crate) fn search_view(&self) -> Option<CopySearchView<'_>> {
         self.search.as_ref().map(|search| CopySearchView {
             matches: &search.matches,
             current: search.current,
@@ -104,7 +104,7 @@ impl CopyModeOverlay {
     /// The search part of the status strip: the line being typed, or the
     /// last search with its position (`/foo 2/7`, `/foo: no match`).
     #[must_use]
-    pub fn search_status(&self) -> Option<String> {
+    pub(crate) fn search_status(&self) -> Option<String> {
         if let Some((edit, backward)) = &self.search_input {
             let prompt = if *backward { '?' } else { '/' };
             return Some(format!("{prompt}{}_", edit.as_str()));

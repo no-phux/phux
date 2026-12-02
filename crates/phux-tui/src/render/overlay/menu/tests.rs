@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_util::{mouse_event as mouse, rendered as painted};
 
 fn area(x: u16, y: u16, w: u16, h: u16) -> crate::layout::Rect {
     crate::layout::Rect { x, y, w, h }
@@ -26,16 +27,6 @@ fn menu_at(x: u16, y: u16) -> ContextMenu {
     menu_in((x, y), area(0, 0, 80, 24))
 }
 
-fn mouse(action: MouseAction, button: MouseButton, x: u16, y: u16) -> MouseEvent {
-    MouseEvent {
-        action,
-        button,
-        mods: ModSet::empty(),
-        x: f64::from(x),
-        y: f64::from(y),
-    }
-}
-
 fn press(x: u16, y: u16) -> MouseEvent {
     mouse(MouseAction::Press, MouseButton::Left, x, y)
 }
@@ -47,16 +38,6 @@ fn committed(cmd: OverlayCommand) -> String {
         OverlayCommand::Commit(a) => a.action,
         other => panic!("expected a commit, got {other:?}"),
     }
-}
-
-fn painted(menu: &ContextMenu, cols: u16, rows_h: u16) -> String {
-    let area = Rect::new(0, 0, cols, rows_h);
-    let mut buf = Buffer::empty(area);
-    menu.render(area, &mut buf);
-    (0..rows_h)
-        .flat_map(|y| (0..cols).map(move |x| (x, y)))
-        .map(|(x, y)| buf[(x, y)].symbol().to_owned())
-        .collect()
 }
 
 #[test]

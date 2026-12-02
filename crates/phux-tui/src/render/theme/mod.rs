@@ -1,19 +1,11 @@
-//! Chrome and overlay color theme: one [`Theme`] of named slots.
+//! Chrome and overlay color theme: one `Theme` of named slots, pinned to
+//! [`SLOT_SPECS`] by tests.
 //!
-//! The slots are pinned to [`SLOT_SPECS`] by tests and filled from the phux
-//! design language (`phux_design`).
-//!
-//! Theme sources layer in order:
-//!
-//! 1. the house look (`phux` / `phux-light`), solved against the terminal's
-//!    reported background when it answered OSC 11;
-//! 2. a `[theme] name|file` selection, solved by [`phux_design::derive`];
-//! 3. per-slot `[theme]` overrides, which always win.
-//!
-//! The solver puts every text and rule slot at 4.5:1 or better on
-//! [`Theme::surface`] (`text.faint` for rules, `text.dim` for recessive
-//! text, `accent.accent_text` for focus). [`Term`] then fits the slots to
-//! the terminal's colour depth (truecolor, 256, 16, or `NO_COLOR`).
+//! Sources layer in order: the house look solved against the terminal's
+//! reported background, a `[theme] name|file` selection solved by
+//! [`phux_design::derive`], then per-slot `[theme]` overrides. Every text and
+//! rule slot lands at 4.5:1 or better on `Theme::surface`; `Term` then
+//! fits the slots to the terminal's colour depth.
 
 mod depth;
 mod term;
@@ -22,84 +14,87 @@ use std::str::FromStr;
 
 use phux_config::plugin::PluginManifest;
 use phux_config::theme::{ThemeColors, ThemeError, ThemeMode};
-pub use phux_config::theme_slots::SLOT_SPECS;
+pub(crate) use phux_config::theme_slots::SLOT_SPECS;
 use phux_design::{Mode, Rgb8, Rgba8, Roles};
 use ratatui::style::{Color, Modifier, Style};
 
-pub use depth::{identity_256, is_24_bit, nearest_256, xterm_rgb};
-pub use term::{Depth, Glyphs, Outer, Term, record_reported};
+#[cfg(test)]
+pub(crate) use depth::xterm_rgb;
+pub(crate) use depth::{identity_256, is_24_bit};
+pub use term::Glyphs;
+pub(crate) use term::{Depth, Outer, Term, record_reported};
 
 /// Named color slots for chrome + overlay painting (ratatui [`Color`]s),
 /// plus the [`Term`] they were fitted to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Theme {
+pub(crate) struct Theme {
     /// Modal titles (help / prompt border title text).
-    pub accent: Color,
+    pub(crate) accent: Color,
     /// Keybinding chords in the help table: body text, drawn bold, so a
     /// chord never borrows a status hue.
-    pub chord: Color,
+    pub(crate) chord: Color,
     /// Action labels. Distinct slot so a theme can diverge chord vs
     /// action coloring without a code change.
-    pub action: Color,
+    pub(crate) action: Color,
     /// De-emphasized text: footer hints, the "no bindings" notice.
-    pub dim: Color,
+    pub(crate) dim: Color,
     /// Modal borders.
-    pub border: Color,
+    pub(crate) border: Color,
     /// Window / section titles where a theme wants them distinct from
     /// `text`. Defaults to body text.
-    pub title: Color,
+    pub(crate) title: Color,
     /// Section headings inside grouped discovery surfaces.
-    pub section_header: Color,
+    pub(crate) section_header: Color,
     /// Error / alarm text: the `failed` status tone.
-    pub error: Color,
+    pub(crate) error: Color,
     /// Panel fill shared by floating overlays and the sidebar
     /// (`layer.sidebar`). Override with `Reset` to inherit the terminal
     /// background.
-    pub surface: Color,
+    pub(crate) surface: Color,
     /// Drop-shadow color painted one cell below + right of a floating
     /// modal. `Reset` (the shipped default) disables the shadow so the
     /// overlay is a sheet, not a window. Set a dark colour to opt in.
-    pub shadow: Color,
+    pub(crate) shadow: Color,
     /// Foreground of selection chrome: the copy-mode status strip and
     /// selected list rows.
-    pub selection_fg: Color,
+    pub(crate) selection_fg: Color,
     /// Background of selection chrome: the copy-mode status strip and
     /// selected list rows.
-    pub selection_bg: Color,
+    pub(crate) selection_bg: Color,
     /// Attention chrome: the sidebar tab marker and the status-bar hint
     /// painted when an agent in a pane needs you (ADR-0035
     /// `AgentEvent::Asked`).
-    pub attention: Color,
+    pub(crate) attention: Color,
     /// Sidebar section headers: the faint lowercase headings.
-    pub sidebar_section: Color,
+    pub(crate) sidebar_section: Color,
     /// Agent lifecycle coloring: an `idle` agent.
-    pub agent_idle: Color,
+    pub(crate) agent_idle: Color,
     /// Agent lifecycle coloring: a `working` agent.
-    pub agent_working: Color,
+    pub(crate) agent_working: Color,
     /// Agent lifecycle coloring: an agent that needs you.
-    pub agent_blocked: Color,
+    pub(crate) agent_blocked: Color,
     /// Agent lifecycle coloring: a `done` agent.
-    pub agent_done: Color,
+    pub(crate) agent_done: Color,
     /// Agent lifecycle coloring: a pane that `failed` (nonzero exit,
     /// crashed, or its host was lost).
-    pub agent_failed: Color,
+    pub(crate) agent_failed: Color,
     /// Rules not touching the focused pane: recessive scaffolding, the same
     /// tone as `border` so every rule reads as one material.
-    pub divider: Color,
+    pub(crate) divider: Color,
     /// Rules bounding the focused pane. Focus is colour (plus bold), never a
     /// heavier stroke: mixed-weight junctions are broken in most fonts.
-    pub divider_focus: Color,
+    pub(crate) divider_focus: Color,
     /// A pane's label, inset into its top rule, when the pane is not
     /// focused. Recessive like every other unfocused affordance.
-    pub pane_title: Color,
+    pub(crate) pane_title: Color,
     /// The focused pane's label. Rides `accent` (with `BOLD`) so "where
     /// am I typing" is answerable from the frame alone.
-    pub pane_title_focus: Color,
+    pub(crate) pane_title_focus: Color,
     /// Body copy on a filled `surface` panel. A panel supplies its own
     /// background, so its text must supply its own foreground.
-    pub text: Color,
+    pub(crate) text: Color,
     /// The terminal the slots were fitted to (not a `[theme]` slot).
-    pub term: Term,
+    pub(crate) term: Term,
 }
 
 impl Default for Theme {
@@ -123,11 +118,11 @@ const fn rgb8(c: phux_config::theme::Rgb) -> Rgb8 {
 }
 
 impl Theme {
-    /// The selected theme (ADR-0157) or the house look, with `[theme]` slot
+    /// The selected theme or the house look, with `[theme]` slot
     /// overrides layered on, for the terminal this process paints. Tolerant:
     /// what does not load or parse is warned about and the default stands.
     #[must_use]
-    pub fn from_cfg(cfg: &phux_config::ThemeCfg, plugins: &[PluginManifest]) -> Self {
+    pub(crate) fn from_cfg(cfg: &phux_config::ThemeCfg, plugins: &[PluginManifest]) -> Self {
         let outer = Outer::detect();
         let base = match phux_config::theme::resolve_selected(cfg, plugins) {
             Ok(Some(colors)) => Self::from_colors_in(&colors, &outer),
@@ -146,7 +141,7 @@ impl Theme {
     /// # Errors
     ///
     /// The [`ThemeError`] naming what did not load.
-    pub fn resolve(
+    pub(crate) fn resolve(
         cfg: &phux_config::ThemeCfg,
         plugins: &[PluginManifest],
     ) -> Result<Self, ThemeError> {
@@ -163,7 +158,7 @@ impl Theme {
     /// the ground chrome text sits on; otherwise the authored roles in the
     /// `COLORFGBG` mode, else dark.
     #[must_use]
-    pub fn house(outer: &Outer) -> Self {
+    pub(crate) fn house(outer: &Outer) -> Self {
         let Some(bg) = outer.background else {
             let mode = outer.hinted_mode.unwrap_or(Mode::Dark);
             return Self::from_roles(&Roles::house(mode), outer, false);
@@ -204,7 +199,7 @@ impl Theme {
     /// `foreground`, ANSI ← `color0..15`, accent ← `accent`, selection ←
     /// `selection`, cursor ← `cursor`.
     #[must_use]
-    pub fn from_colors_in(colors: &ThemeColors, outer: &Outer) -> Self {
+    pub(crate) fn from_colors_in(colors: &ThemeColors, outer: &Outer) -> Self {
         let input = phux_design::Theme {
             bg: rgb8(colors.background()),
             fg: rgb8(colors.foreground()),
@@ -220,14 +215,14 @@ impl Theme {
     /// Solve one terminal theme for `outer`. The ground is known only when
     /// the terminal reported this very background.
     #[must_use]
-    pub fn from_input(input: &phux_design::Theme, outer: &Outer) -> Self {
+    pub(crate) fn from_input(input: &phux_design::Theme, outer: &Outer) -> Self {
         let roles = phux_design::derive(input, &phux_design::Params::house());
         Self::from_roles(&roles, outer, outer.background == Some(input.bg))
     }
 
     /// The slot map, fitted to `outer`'s depth.
     #[must_use]
-    pub fn from_roles(roles: &Roles, outer: &Outer, ground_known: bool) -> Self {
+    pub(crate) fn from_roles(roles: &Roles, outer: &Outer, ground_known: bool) -> Self {
         let text = rgb(roles.text.text);
         let dim = rgb(roles.text.dim);
         let faint = rgb(roles.text.faint);
@@ -279,7 +274,7 @@ impl Theme {
     /// background, or when the slots are the terminal's own ANSI colours;
     /// otherwise `surface`, since no ink is safe on an unknown ground.
     #[must_use]
-    pub const fn ground_fill(&self) -> Color {
+    pub(crate) const fn ground_fill(&self) -> Color {
         match self.term.depth {
             Depth::TrueColor | Depth::Ansi256 if !self.term.ground_known => self.surface,
             _ => Color::Reset,
@@ -289,14 +284,14 @@ impl Theme {
     /// Whether a selection is reverse video rather than a fill: with 16
     /// colours or none, no fill is legible under every ink.
     #[must_use]
-    pub const fn selection_reverses(&self) -> bool {
+    pub(crate) const fn selection_reverses(&self) -> bool {
         matches!(self.term.depth, Depth::Ansi16 | Depth::Mono)
     }
 
     /// `style` on the selection bed, or in reverse video where the depth
     /// has no safe fill ([`Self::selection_reverses`]).
     #[must_use]
-    pub const fn on_selection(&self, style: Style) -> Style {
+    pub(crate) const fn on_selection(&self, style: Style) -> Style {
         let style = style.bg(self.selection_bg);
         if self.selection_reverses() {
             style.add_modifier(Modifier::REVERSED)
@@ -310,7 +305,7 @@ impl Theme {
     /// the surface by construction, and contrast is symmetric. Without
     /// colour, reverse video carries the strip.
     #[must_use]
-    pub fn alarm(&self) -> Style {
+    pub(crate) fn alarm(&self) -> Style {
         self.chip(self.error)
     }
 
@@ -319,7 +314,7 @@ impl Theme {
     /// clears 4.5:1 against the surface, and contrast is symmetric. Without
     /// colour, reverse video carries the fill.
     #[must_use]
-    pub fn chip(&self, tone: Color) -> Style {
+    pub(crate) fn chip(&self, tone: Color) -> Style {
         let style = Style::default()
             .fg(self.surface)
             .bg(tone)
@@ -333,7 +328,7 @@ impl Theme {
 
     /// An identity colour (`[[sessions]]`, a host) fitted to the depth.
     #[must_use]
-    pub fn identity(&self, color: Color) -> Color {
+    pub(crate) fn identity(&self, color: Color) -> Color {
         match self.term.depth {
             Depth::TrueColor | Depth::Ansi16 => color,
             Depth::Ansi256 => identity_256(color),
@@ -367,7 +362,7 @@ impl Theme {
     /// The color in the slot named `key`, or `None` if `key` is not a
     /// recognized slot. Slot names match the field names.
     #[must_use]
-    pub fn slot(&self, key: &str) -> Option<Color> {
+    pub(crate) fn slot(&self, key: &str) -> Option<Color> {
         let mut copy = *self;
         copy.slot_mut(key).map(|slot| *slot)
     }
@@ -420,7 +415,7 @@ fn parse_color(spec: &str) -> Option<Color> {
 /// RGB, the index for an indexed color, the lowercase name otherwise
 /// (`reset` for the terminal default).
 #[must_use]
-pub fn color_to_string(color: Color) -> String {
+pub(crate) fn color_to_string(color: Color) -> String {
     match color {
         Color::Rgb(r, g, b) => format!("#{r:02x}{g:02x}{b:02x}"),
         Color::Indexed(index) => index.to_string(),

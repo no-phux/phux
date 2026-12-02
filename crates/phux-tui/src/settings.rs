@@ -1,6 +1,6 @@
 //! Config-derived TUI state: built once per attach, swapped whole on reload.
 //!
-//! * [`TuiSettings::load_tolerant`] (attach): a malformed config never blocks
+//! * `TuiSettings::load_tolerant` (attach): a malformed config never blocks
 //!   attach; failures fall back to defaults with an error line on the bar.
 //! * [`TuiSettings::load_strict`] (reload): any failure fails the whole
 //!   reload and the previous settings stay.
@@ -27,28 +27,28 @@ use crate::render::{ChromeBreakpoints, Theme};
 /// The which-key popup knobs (`[keybindings] which-key` /
 /// `which-key-delay-ms`, phux-foz.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WhichKey {
+pub(crate) struct WhichKey {
     /// Whether the popup is armed at all.
-    pub enabled: bool,
+    pub(crate) enabled: bool,
     /// How long the resolver may sit at a prefix before the popup shows.
-    pub delay: Duration,
+    pub(crate) delay: Duration,
 }
 
 /// `[sidebar]`, folded to what the reservation math needs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SidebarSettings {
+pub(crate) struct SidebarSettings {
     /// `[sidebar] enabled` -- the FIRST attach's seed for the runtime
     /// `toggle-sidebar` state, which lives on the loop, not here.
-    pub enabled: bool,
+    pub(crate) enabled: bool,
     /// `[sidebar] rail`: keep the collapsed rail while the strip is off.
-    pub rail: bool,
+    pub(crate) rail: bool,
     /// `[sidebar] width`, in columns.
-    pub width: u16,
+    pub(crate) width: u16,
     /// `[sidebar] position`, folded to the reservation's edge.
-    pub edge: SidebarEdge,
+    pub(crate) edge: SidebarEdge,
     /// `[sidebar] agents-share`: percent of the body the Agents panel keeps
     /// whatever its population; `0` drops it.
-    pub agents_share: u8,
+    pub(crate) agents_share: u8,
 }
 
 /// Everything the TUI derives from the on-disk config, loaded before any
@@ -56,48 +56,48 @@ pub struct SidebarSettings {
 pub struct TuiSettings {
     /// Plugin-merged snapshot and the resolver built from it. Both are
     /// required, including when a failed load falls back to shipped defaults.
-    pub keybindings: KeybindingsCfg,
+    pub(crate) keybindings: KeybindingsCfg,
     /// The resolver built from `keybindings`; never paired with another snapshot.
-    pub resolver: Resolver,
+    pub(crate) resolver: Resolver,
     /// Single source of truth for chrome + overlay colors.
-    pub theme: Theme,
+    pub(crate) theme: Theme,
     /// The responsive-chrome thresholds.
-    pub chrome: ChromeBreakpoints,
+    pub(crate) chrome: ChromeBreakpoints,
     /// Status-bar painter, or `None` when the config composes an
     /// empty bar (the driver then reclaims the bar row).
-    pub status_bar: Option<StatusBarPainter>,
+    pub(crate) status_bar: Option<StatusBarPainter>,
     /// Palette rows + manifest `keys` merged into the prefix
     /// table.
-    pub plugin_actions: Vec<PluginActionEntry>,
+    pub(crate) plugin_actions: Vec<PluginActionEntry>,
     /// The hostable pane entries committing `plugin-pane`.
-    pub plugin_panes: Vec<PluginPaneEntry>,
-    /// Enabled plugins' `[[sidebar]]` sections (ADR-0148).
-    pub plugin_sidebar: Vec<PluginSectionSpec>,
+    pub(crate) plugin_panes: Vec<PluginPaneEntry>,
+    /// Enabled plugins' `[[sidebar]]` sections.
+    pub(crate) plugin_sidebar: Vec<PluginSectionSpec>,
     /// `[[sessions]]`: the colour each named session is drawn in. Live on
     /// reload.
-    pub sessions: Vec<phux_config::SessionConfigEntry>,
+    pub(crate) sessions: Vec<phux_config::SessionConfigEntry>,
     /// The which-key popup knobs.
-    pub which_key: WhichKey,
+    pub(crate) which_key: WhichKey,
     /// `[sidebar]` geometry; attach-time only.
-    pub sidebar: SidebarSettings,
+    pub(crate) sidebar: SidebarSettings,
     /// `[sidebar]` hosts keys: the machine-segment provider; attach-time only.
-    pub hosts: crate::attach::hosts::HostsSettings,
+    pub(crate) hosts: crate::attach::hosts::HostsSettings,
     /// The global `defaults.mouse` gate the `RawModeGuard` install reads;
     /// attach-time only.
-    pub mouse_capture: bool,
+    pub(crate) mouse_capture: bool,
     /// `defaults.clipboard-write`: what a pane's OSC 52 write does
     /// (ADR-0158). Live on reload.
-    pub clipboard_write: phux_config::ClipboardWrite,
+    pub(crate) clipboard_write: phux_config::ClipboardWrite,
     /// `defaults.clipboard-read`: what a pane's OSC 52 read does. Live on
     /// reload.
-    pub clipboard_read: phux_config::ClipboardRead,
+    pub(crate) clipboard_read: phux_config::ClipboardRead,
     /// `[notifications]`: agent notification delivery. Live on reload.
-    pub notifications: phux_config::NotificationsCfg,
+    pub(crate) notifications: phux_config::NotificationsCfg,
     /// `[chrome] title`: the outer window title format. Live on reload.
-    pub outer_title: String,
+    pub(crate) outer_title: String,
     /// Whether any host names a theme: only then does a focus that crosses
     /// machines rebuild the chrome. Live on reload.
-    pub host_themes: bool,
+    pub(crate) host_themes: bool,
 }
 
 impl std::fmt::Debug for TuiSettings {
@@ -128,7 +128,7 @@ impl TuiSettings {
     /// Attach-time load with every failure degraded; a file that does not
     /// load yields the shipped defaults and the load error on the bar.
     #[must_use]
-    pub fn load_tolerant() -> Self {
+    pub(crate) fn load_tolerant() -> Self {
         match phux_config::loader::load() {
             Ok(cfg) => Self::tolerant_from(&cfg),
             Err(err) => Self::without_config(&err),
@@ -148,7 +148,7 @@ impl TuiSettings {
 
     /// A cache-cold sidebar painter carrying everything the config gives it.
     #[must_use]
-    pub fn sidebar_painter(&self) -> SidebarPainter {
+    pub(crate) fn sidebar_painter(&self) -> SidebarPainter {
         SidebarPainter::new(self.theme)
             .with_plugin_specs(self.plugin_sidebar.clone())
             .with_agents_share(self.sidebar.agents_share)
@@ -161,7 +161,7 @@ impl TuiSettings {
     /// # Errors
     ///
     /// The [`Self::load_strict`] message.
-    pub fn reload_in_place(&mut self, path: &Path) -> Result<(), String> {
+    pub(crate) fn reload_in_place(&mut self, path: &Path) -> Result<(), String> {
         let new = Self::load_strict(path)?;
         self.adopt_reload(new);
         Ok(())
@@ -169,7 +169,7 @@ impl TuiSettings {
 
     /// Take the reloadable subset from `new` (sidebar geometry and the mouse
     /// gate take effect on the next attach).
-    pub fn adopt_reload(&mut self, new: Self) {
+    pub(crate) fn adopt_reload(&mut self, new: Self) {
         self.keybindings = new.keybindings;
         self.resolver = new.resolver;
         self.theme = new.theme;
@@ -208,7 +208,7 @@ impl TuiSettings {
     /// resolver is lenient, and its diagnostics take the bar row unless a
     /// config error already does.
     #[must_use]
-    pub fn tolerant_from(cfg: &Config) -> Self {
+    pub(crate) fn tolerant_from(cfg: &Config) -> Self {
         let manifests = enabled_manifests(cfg);
         let mut status_bar = match compose_status_bar(cfg, &manifests) {
             Ok(painter) => painter,
@@ -249,7 +249,7 @@ impl TuiSettings {
     /// # Errors
     ///
     /// The widget or keybinding error, rendered for a toast.
-    pub fn strict_from(cfg: &Config) -> Result<Self, String> {
+    pub(crate) fn strict_from(cfg: &Config) -> Result<Self, String> {
         let manifests = enabled_manifests(cfg);
         // Widget composition is the one post-parse validation step that can
         // still reject the config.
@@ -350,7 +350,7 @@ fn viewed_theme(cfg: &Config) -> std::borrow::Cow<'_, phux_config::ThemeCfg> {
 
 /// `[sidebar] position`, folded to the reservation's edge.
 #[must_use]
-pub const fn sidebar_edge(position: SidebarPosition) -> SidebarEdge {
+pub(crate) const fn sidebar_edge(position: SidebarPosition) -> SidebarEdge {
     match position {
         SidebarPosition::Right => SidebarEdge::Right,
         SidebarPosition::Left => SidebarEdge::Left,
@@ -383,7 +383,7 @@ fn merged_keybindings(cfg: &Config, plugin_actions: &[PluginActionEntry]) -> Key
 /// # Errors
 ///
 /// The [`crate::render::chrome::status_bar::widgets::StatusBar::build`] error.
-pub fn compose_status_bar(
+pub(crate) fn compose_status_bar(
     cfg: &Config,
     manifests: &[PluginManifest],
 ) -> Result<Option<StatusBarPainter>, WidgetError> {
@@ -405,7 +405,7 @@ pub fn compose_status_bar(
 /// diagnostic disables only the binding it names (one bad chord once
 /// disabled every binding, `detach` included). Reload stays strict.
 #[must_use]
-pub fn build_resolver_from(kb: &KeybindingsCfg) -> (Resolver, Vec<BindingDiagnostic>) {
+pub(crate) fn build_resolver_from(kb: &KeybindingsCfg) -> (Resolver, Vec<BindingDiagnostic>) {
     let (resolver, diagnostics) = Resolver::new_lenient(kb);
     for diag in &diagnostics {
         tracing::warn!(binding = %diag.binding, error = %diag.error, "keybinding disabled");
@@ -417,7 +417,7 @@ pub fn build_resolver_from(kb: &KeybindingsCfg) -> (Resolver, Vec<BindingDiagnos
 /// chord, the reason, how many more, and `phux config check`. Empty input
 /// formats empty.
 #[must_use]
-pub fn keybind_error_line(diags: &[BindingDiagnostic]) -> String {
+pub(crate) fn keybind_error_line(diags: &[BindingDiagnostic]) -> String {
     let Some(first) = diags.first() else {
         return String::new();
     };
@@ -437,7 +437,7 @@ pub fn keybind_error_line(diags: &[BindingDiagnostic]) -> String {
 
 /// A one-line config error for the bar, pointing at `phux config check`
 /// (which diagnoses; `config show` only renders).
-pub fn config_error_line(err: &impl std::fmt::Display) -> String {
+pub(crate) fn config_error_line(err: &impl std::fmt::Display) -> String {
     format!("config error: {err} (run: phux config check)")
 }
 

@@ -37,7 +37,7 @@ fn row_model_reserves_footer_and_truncates_blocks() {
 
 /// Agents keep a fixed share of the body: Sessions land on the same row
 /// whatever the population, and a calm panel keeps its header and a quiet
-/// placeholder (ADR-0112).
+/// placeholder.
 #[test]
 fn row_model_fixes_the_agents_band_above_sessions() {
     // 2 agents + 1 tab in 10 rows: header, filter chips, two agent rows,

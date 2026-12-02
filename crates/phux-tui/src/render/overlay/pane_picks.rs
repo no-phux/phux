@@ -35,7 +35,7 @@ const fn no_box(content: Rect) -> Rect {
 /// with the `focus-pane` that picks it. A digit picks; any other key
 /// dismisses.
 #[derive(Debug)]
-pub struct PaneNumbers {
+pub(crate) struct PaneNumbers {
     panes: Vec<ResourceId>,
     picks: Vec<ResolvedAction>,
 }
@@ -44,10 +44,17 @@ impl PaneNumbers {
     /// Number `panes`, at most nine (one key each); `picks[i]` focuses
     /// `panes[i]`.
     #[must_use]
-    pub fn new(mut panes: Vec<ResourceId>, mut picks: Vec<ResolvedAction>) -> Self {
+    pub(crate) fn new(mut panes: Vec<ResourceId>, mut picks: Vec<ResolvedAction>) -> Self {
         panes.truncate(9);
         picks.truncate(panes.len());
         Self { panes, picks }
+    }
+}
+
+impl PaneNumbers {
+    /// The panes to number, in their numbers' order.
+    pub(super) fn panes(&self) -> &[ResourceId] {
+        &self.panes
     }
 }
 
@@ -68,15 +75,11 @@ impl RenderOverlay for PaneNumbers {
                 OverlayCommand::Commit(action.clone())
             })
     }
-
-    fn pane_numbers(&self) -> Option<&[ResourceId]> {
-        Some(&self.panes)
-    }
 }
 
 /// Draw each pane's number boxed at its centre: `(number, pane rect,
 /// focused)`. A pane too small for the box gets the bare digit.
-pub fn paint_numbers(
+pub(crate) fn paint_numbers(
     out: &mut impl Write,
     spots: impl IntoIterator<Item = (usize, crate::layout::Rect, bool)>,
     theme: &Theme,
@@ -110,7 +113,7 @@ pub fn paint_numbers(
 /// `focus-sidebar`: a keyboard cursor over the sidebar's rows. Up/Down or
 /// k/j move, Enter commits the row's action, Esc or q goes back to the pane.
 #[derive(Debug)]
-pub struct SidebarCursor {
+pub(crate) struct SidebarCursor {
     /// The row the cursor starts on, by what it commits.
     start: Option<ResolvedAction>,
     rows: SidebarRows,
@@ -120,12 +123,26 @@ pub struct SidebarCursor {
 impl SidebarCursor {
     /// A cursor that starts on the row committing `start`, else the first.
     #[must_use]
-    pub const fn new(start: Option<ResolvedAction>) -> Self {
+    pub(crate) const fn new(start: Option<ResolvedAction>) -> Self {
         Self {
             start,
             rows: Vec::new(),
             at: None,
         }
+    }
+}
+
+impl SidebarCursor {
+    /// Take the sidebar's actionable rows and return the row to light.
+    pub(super) fn sidebar_rows(&mut self, rows: &dyn Fn() -> SidebarRows) -> Option<u16> {
+        self.rows = rows();
+        let start = || {
+            let start = self.start.as_ref()?;
+            self.rows.iter().position(|(_, action)| action == start)
+        };
+        let at = self.at.or_else(start).unwrap_or(0);
+        self.at = Some(at.min(self.rows.len().saturating_sub(1)));
+        self.rows.get(self.at?).map(|(row, _)| *row)
     }
 }
 
@@ -155,17 +172,6 @@ impl RenderOverlay for SidebarCursor {
         }
         OverlayCommand::Stay
     }
-
-    fn sidebar_rows(&mut self, rows: &dyn Fn() -> SidebarRows) -> Option<u16> {
-        self.rows = rows();
-        let start = || {
-            let start = self.start.as_ref()?;
-            self.rows.iter().position(|(_, action)| action == start)
-        };
-        let at = self.at.or_else(start).unwrap_or(0);
-        self.at = Some(at.min(self.rows.len().saturating_sub(1)));
-        self.rows.get(self.at?).map(|(row, _)| *row)
-    }
 }
 
 #[cfg(test)]
@@ -187,7 +193,7 @@ mod tests {
         let panes: Vec<ResourceId> = (1..=4).map(ResourceId::local).collect();
         let picks: Vec<_> = ["a", "b", "c", "d"].map(action).into();
         let mut numbers = PaneNumbers::new(panes.clone(), picks);
-        assert_eq!(numbers.pane_numbers(), Some(panes.as_slice()));
+        assert_eq!(numbers.panes(), panes.as_slice());
         let three = press_text(PhysicalKey::Digit3, Some("3"));
         assert_eq!(
             numbers.handle_key(&three),

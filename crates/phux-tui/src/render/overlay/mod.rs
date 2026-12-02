@@ -1,7 +1,7 @@
 //! Overlay layer: modals, the action finder, and pickers.
 //!
-//! [`OverlayState`] is a stack: the top captures input and pauses pane
-//! flushes (ADR-0020); dismiss triggers a full repaint.
+//! `OverlayState` is a stack: the top captures input and pauses pane
+//! flushes; dismiss triggers a full repaint.
 
 use std::io::{self, Write};
 
@@ -17,43 +17,43 @@ use emit::emit_row_span;
 use emit::{emit_buffer, emit_buffer_clipped};
 
 mod command;
-pub mod confirm;
-pub mod copy_mode;
+pub(crate) mod confirm;
+pub(crate) mod copy_mode;
 pub(crate) mod dialog;
 mod dismiss;
 mod emit;
-pub mod line_edit;
-pub mod menu;
-pub mod pane_picks;
-pub mod path_picker;
-pub mod prompt;
-pub mod select_list;
+pub(crate) mod line_edit;
+pub(crate) mod menu;
+pub(crate) mod pane_picks;
+pub(crate) mod path_picker;
+pub(crate) mod prompt;
+pub(crate) mod select_list;
 pub mod selection;
-// The settings page (ADR-0101).
-pub mod settings;
-pub mod toast;
+// The settings page.
+pub(crate) mod settings;
+pub(crate) mod toast;
 pub mod which_key;
-pub mod widgets;
+pub(crate) mod widgets;
 
-pub use command::{OverlayCommand, OverlayOutcome};
-pub use confirm::{ConfirmOverlay, SharedTarget};
-pub use copy_mode::{
+pub(crate) use command::{OverlayCommand, OverlayOutcome};
+pub(crate) use confirm::{ConfirmOverlay, SharedTarget};
+pub(crate) use copy_mode::{
     CopyModeOverlay, CopyMotionRequest, CopySearchRequest, CopySearchResult, CopySearchView,
 };
-pub use menu::{ContextMenu, MenuRow};
-pub use pane_picks::{PaneNumbers, SidebarCursor};
-pub use path_picker::PathPicker;
-pub use prompt::PromptOverlay;
-pub use select_list::{SelectItem, SelectList};
-pub use settings::SettingsOverlay;
-// The shared copy-mode selection contract (ADR-0045): the selection UX and
+pub(crate) use menu::{ContextMenu, MenuRow};
+pub(crate) use pane_picks::{PaneNumbers, SidebarCursor};
+pub(crate) use path_picker::PathPicker;
+pub(crate) use prompt::PromptOverlay;
+pub(crate) use select_list::{SelectItem, SelectList};
+pub(crate) use settings::SettingsOverlay;
+// The shared copy-mode selection contract: the selection UX and
 // the renderer import these from one owner so they cannot disagree.
-pub use selection::{
+pub(crate) use selection::{
     CopyMarks, CopyRequest, ScreenSelectionPoint, SearchMatch, SelectionGrab, SelectionMode,
     SelectionRect,
 };
-pub use toast::ToastOverlay;
-pub use which_key::WhichKeyOverlay;
+pub(crate) use toast::ToastOverlay;
+pub(crate) use which_key::WhichKeyOverlay;
 
 /// Test double: records every key handed to it and never dismisses.
 #[cfg(test)]
@@ -74,7 +74,7 @@ impl RenderOverlay for RecordingOverlay {
 ///
 /// It paints into a ratatui [`Buffer`] over the viewport and takes protocol input atoms
 /// (ADR-0006/0008), deciding when it is done via [`OverlayCommand`].
-pub trait RenderOverlay {
+pub(crate) trait RenderOverlay: std::any::Any {
     /// Paint into `buf` covering `area` (usually the full viewport).
     fn render(&self, area: Rect, buf: &mut Buffer);
 
@@ -97,44 +97,9 @@ pub trait RenderOverlay {
         None
     }
 
-    /// The active copy-mode selection (pane-local cells), or `None`. Copy
-    /// mode is a highlight over the live pane, not a modal: the driver
-    /// repaints the pane with these cells inverted.
-    fn copy_selection(&self) -> Option<SelectionRect> {
-        None
-    }
-
-    /// Copy-mode search hits to mark on the pane, or `None`.
-    fn copy_search_view(&self) -> Option<CopySearchView<'_>> {
-        None
-    }
-
-    /// Copy-mode search text for the status strip, or `None`.
-    fn copy_search_status(&self) -> Option<String> {
-        None
-    }
-
-    /// Adopt the result of the [`OverlayCommand::Search`] this overlay asked
-    /// for; overlays that never search ignore it.
-    fn apply_copy_search(&mut self, _result: CopySearchResult) {}
-
-    /// Adopt the column the [`OverlayCommand::Motion`] this overlay asked
-    /// for resolved to.
-    fn apply_copy_motion(&mut self, _col: u16) {}
-
-    /// Learn the full-screen row now on the focused pane's viewport row 0
-    /// (copy-mode keeps a selection's anchor on its cell across scrolls).
-    fn set_copy_viewport_top(&mut self, _screen_top: u32) {}
-
     /// A display-only overlay (which-key) that never captures input: the
     /// dispatcher dismisses it and processes the event as if it were absent.
     fn is_input_passthrough(&self) -> bool {
-        false
-    }
-
-    /// Whether Escape cancels the pending prefix for this passthrough overlay
-    /// (which-key only).
-    fn passthrough_escape_cancels_prefix(&self) -> bool {
         false
     }
 
@@ -145,12 +110,6 @@ pub trait RenderOverlay {
     /// Adopt a reloaded [`Theme`] (overlays copy their colors at
     /// construction; the settings page shows theme edits live).
     fn set_theme(&mut self, _theme: &Theme) {}
-
-    /// Hover-tracks the pointer with no button held (the context menu): the
-    /// driver raises any-motion reporting (`?1003h`) only while one is up.
-    fn wants_pointer_hover(&self) -> bool {
-        false
-    }
 
     /// Whether it stopped being answerable: [`OverlayState::dismiss_expired`]
     /// drops it.
@@ -178,42 +137,15 @@ pub trait RenderOverlay {
     fn refresh_items(&mut self, _key: &str, _items: &[SelectItem]) -> bool {
         false
     }
-
-    /// The request id this placeholder overlay ([`ToastOverlay::listing`]) awaits.
-    fn pending_request(&self) -> Option<u32> {
-        None
-    }
-
-    /// Active host-path discovery query, if this is a path picker.
-    fn path_search(&self) -> Option<(&str, &str)> {
-        None
-    }
-
-    /// Refresh one active path picker with a correlated host reply.
-    fn update_paths(&mut self, _result: &phux_protocol::wire::frame::PathQueryResult) -> bool {
-        false
-    }
-
-    /// The panes to number over the view, in their numbers' order
-    /// (`display-panes`); `None` draws no numbers.
-    fn pane_numbers(&self) -> Option<&[phux_protocol::ResourceId]> {
-        None
-    }
-
-    /// Take the sidebar's actionable rows (strip-relative row, what it
-    /// commits) and return the row to light (`focus-sidebar`).
-    fn sidebar_rows(&mut self, _rows: &dyn Fn() -> SidebarRows) -> Option<u16> {
-        None
-    }
 }
 
 /// The sidebar's actionable rows: strip-relative row and what it commits.
-pub type SidebarRows = Vec<(u16, phux_config::keybind::ResolvedAction)>;
+pub(crate) type SidebarRows = Vec<(u16, phux_config::keybind::ResolvedAction)>;
 
 /// Stacked overlay state: the top captures input; rendering walks the stack
 /// bottom-up.
 #[derive(Default)]
-pub struct OverlayState {
+pub(crate) struct OverlayState {
     /// Bottom-to-top stack; the last element is the input target.
     stack: Vec<Box<dyn RenderOverlay>>,
     /// The attach's `[chrome]` breakpoints, stamped onto every pushed overlay.
@@ -233,10 +165,25 @@ impl std::fmt::Debug for OverlayState {
     }
 }
 
+/// `overlay` as the concrete type `T`, for the hooks only one overlay has.
+fn cast<T: RenderOverlay>(overlay: &dyn RenderOverlay) -> Option<&T> {
+    (overlay as &dyn std::any::Any).downcast_ref()
+}
+
 impl OverlayState {
+    /// The top overlay, when it is a `T`.
+    fn top<T: RenderOverlay>(&self) -> Option<&T> {
+        cast(self.stack.last()?.as_ref())
+    }
+
+    /// The top overlay, mutably, when it is a `T`.
+    fn top_mut<T: RenderOverlay>(&mut self) -> Option<&mut T> {
+        (self.stack.last_mut()?.as_mut() as &mut dyn std::any::Any).downcast_mut()
+    }
+
     /// Count a copy-mode press on `pane`'s `(col, row)` at `now`: 1 for a
     /// single click, 2 for a double, 3 for a triple.
-    pub fn count_click(
+    pub(crate) fn count_click(
         &mut self,
         pane: &phux_protocol::ResourceId,
         col: u16,
@@ -248,7 +195,7 @@ impl OverlayState {
 
     /// Empty state — no overlay active, shipped breakpoints.
     #[must_use]
-    pub const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self {
             stack: Vec::new(),
             breakpoints: ChromeBreakpoints::DEFAULT,
@@ -258,7 +205,7 @@ impl OverlayState {
 
     /// Adopt the attach's `[chrome]` breakpoints, re-stamping stacked
     /// overlays so a reload reaches an open modal.
-    pub fn set_breakpoints(&mut self, bp: ChromeBreakpoints) {
+    pub(crate) fn set_breakpoints(&mut self, bp: ChromeBreakpoints) {
         self.breakpoints = bp;
         for overlay in &mut self.stack {
             overlay.set_breakpoints(bp);
@@ -267,107 +214,117 @@ impl OverlayState {
 
     /// Re-stamp every stacked overlay with a reloaded [`Theme`]; see
     /// [`RenderOverlay::set_theme`].
-    pub fn set_theme(&mut self, theme: &Theme) {
+    pub(crate) fn set_theme(&mut self, theme: &Theme) {
         for overlay in &mut self.stack {
             overlay.set_theme(theme);
         }
     }
 
-    /// The top overlay's numbered panes; see [`RenderOverlay::pane_numbers`].
+    /// The panes to number over the view, in their numbers' order
+    /// (`display-panes`); `None` draws no numbers.
     #[must_use]
-    pub fn pane_numbers(&self) -> Option<&[phux_protocol::ResourceId]> {
-        self.stack.last()?.pane_numbers()
+    pub(crate) fn pane_numbers(&self) -> Option<&[phux_protocol::ResourceId]> {
+        Some(self.top::<PaneNumbers>()?.panes())
     }
 
-    /// The top overlay's lit sidebar row; see [`RenderOverlay::sidebar_rows`].
-    pub fn sidebar_rows(&mut self, rows: &dyn Fn() -> SidebarRows) -> Option<u16> {
-        self.stack.last_mut()?.sidebar_rows(rows)
+    /// Hand the top [`SidebarCursor`] the sidebar's actionable rows and
+    /// return the row to light (`focus-sidebar`).
+    pub(crate) fn sidebar_rows(&mut self, rows: &dyn Fn() -> SidebarRows) -> Option<u16> {
+        self.top_mut::<SidebarCursor>()?.sidebar_rows(rows)
     }
 
     /// `true` when at least one overlay is active.
     #[must_use]
-    pub const fn is_active(&self) -> bool {
+    pub(crate) const fn is_active(&self) -> bool {
         !self.stack.is_empty()
     }
 
-    /// The top overlay's copy-mode selection, when copy-mode is on top.
+    /// The copy-mode selection (pane-local cells), when copy-mode is on top:
+    /// a highlight over the live pane, which the driver repaints inverted.
     #[must_use]
-    pub fn copy_selection(&self) -> Option<SelectionRect> {
-        self.stack.last().and_then(|o| o.copy_selection())
+    pub(crate) fn copy_selection(&self) -> Option<SelectionRect> {
+        Some(self.top::<CopyModeOverlay>()?.copy_selection())
     }
 
     /// Number of overlays currently stacked (0 when inactive).
     #[must_use]
-    pub fn depth(&self) -> usize {
+    pub(crate) fn depth(&self) -> usize {
         self.stack.len()
     }
 
     /// `true` when the top overlay is input-passthrough (which-key).
     #[must_use]
-    pub fn top_is_passthrough(&self) -> bool {
+    pub(crate) fn top_is_passthrough(&self) -> bool {
         self.stack.last().is_some_and(|o| o.is_input_passthrough())
     }
 
+    /// Whether Escape cancels the pending prefix: which-key is on top.
     #[must_use]
-    /// Whether the active passthrough overlay gives Escape the which-key
-    /// prefix-cancellation behavior.
-    pub fn passthrough_escape_cancels_prefix(&self) -> bool {
-        self.stack
-            .last()
-            .is_some_and(|o| o.passthrough_escape_cancels_prefix())
+    pub(crate) fn passthrough_escape_cancels_prefix(&self) -> bool {
+        self.top::<WhichKeyOverlay>().is_some()
     }
 
-    /// `true` when any stacked overlay hover-tracks the pointer.
+    /// `true` while a context menu is up: it hover-tracks the pointer with no
+    /// button held, so the driver raises any-motion reporting (`?1003h`).
     #[must_use]
-    pub fn wants_pointer_hover(&self) -> bool {
-        self.stack.iter().any(|o| o.wants_pointer_hover())
+    pub(crate) fn wants_pointer_hover(&self) -> bool {
+        self.stack
+            .iter()
+            .any(|o| cast::<ContextMenu>(o.as_ref()).is_some())
     }
 
     /// Hand every surviving overlay the focused pane's new size; runs after
     /// [`Self::dismiss_stale_on_resize`].
-    pub fn on_viewport_resize(&mut self, pane_cols: u16, pane_rows: u16) {
+    pub(crate) fn on_viewport_resize(&mut self, pane_cols: u16, pane_rows: u16) {
         for overlay in &mut self.stack {
             overlay.on_viewport_resize(pane_cols, pane_rows);
         }
     }
 
     /// Push `overlay` on top, stamped with the attach's breakpoints.
-    pub fn push(&mut self, mut overlay: Box<dyn RenderOverlay>) {
+    pub(crate) fn push(&mut self, mut overlay: Box<dyn RenderOverlay>) {
         overlay.set_breakpoints(self.breakpoints);
         self.stack.push(overlay);
     }
 
     /// The request id the top overlay is a placeholder for, if any.
     #[must_use]
-    pub fn top_pending_request(&self) -> Option<u32> {
-        self.stack.last()?.pending_request()
+    pub(crate) fn top_pending_request(&self) -> Option<u32> {
+        self.top::<ToastOverlay>()?.pending_request()
     }
 
-    /// Never update a hidden picker below another modal.
+    /// The top path picker's `(root, query)`; never a hidden one's.
     #[must_use]
-    pub fn path_search(&self) -> Option<(&str, &str)> {
-        self.stack.last()?.path_search()
+    pub(crate) fn path_search(&self) -> Option<(&str, &str)> {
+        Some(self.top::<PathPicker>()?.path_search())
     }
 
     /// Refresh only the active path picker; a covered or dismissed one stays inert.
-    pub fn update_paths(&mut self, result: &phux_protocol::wire::frame::PathQueryResult) -> bool {
-        self.stack
-            .last_mut()
+    pub(crate) fn update_paths(
+        &mut self,
+        result: &phux_protocol::wire::frame::PathQueryResult,
+    ) -> bool {
+        self.top_mut::<PathPicker>()
             .is_some_and(|top| top.update_paths(result))
     }
 
     /// `true` while some stacked placeholder awaits `request_id`.
     #[must_use]
-    pub fn awaits(&self, request_id: u32) -> bool {
-        self.stack
-            .iter()
-            .any(|overlay| overlay.pending_request() == Some(request_id))
+    pub(crate) fn awaits(&self, request_id: u32) -> bool {
+        self.stack.iter().any(|overlay| {
+            cast::<ToastOverlay>(overlay.as_ref())
+                .is_some_and(|toast| toast.pending_request() == Some(request_id))
+        })
     }
 
     /// Replace the top overlay only when it is the placeholder for
     /// `request_id`: a reply for a dismissed or covered placeholder opens
     /// nothing (it would steal the user's next keystroke).
-    pub fn replace_pending(&mut self, request_id: u32, overlay: Box<dyn RenderOverlay>) -> bool {
+    pub(crate) fn replace_pending(
+        &mut self,
+        request_id: u32,
+        overlay: Box<dyn RenderOverlay>,
+    ) -> bool {
         if self.top_pending_request() != Some(request_id) {
             return false;
         }
@@ -377,7 +334,7 @@ impl OverlayState {
     }
 
     /// Pop the top overlay (no-op when empty).
-    pub fn dismiss(&mut self) {
+    pub(crate) fn dismiss(&mut self) {
         self.stack.pop();
     }
 
@@ -385,14 +342,14 @@ impl OverlayState {
     /// "running" toast), so the job's result replaces it rather than
     /// stacking on it. The which-key panel is passthrough too but stays: it
     /// belongs to the pending prefix, not to the job.
-    pub fn dismiss_passthrough_notice(&mut self) {
+    pub(crate) fn dismiss_passthrough_notice(&mut self) {
         if self.top_is_passthrough() && !self.passthrough_escape_cancels_prefix() {
             self.stack.pop();
         }
     }
 
     /// Dispatch a key to the top overlay (see `settle`).
-    pub fn handle_key(&mut self, key: &KeyEvent) -> OverlayOutcome {
+    pub(crate) fn handle_key(&mut self, key: &KeyEvent) -> OverlayOutcome {
         let Some(top) = self.stack.last_mut() else {
             return OverlayOutcome::None;
         };
@@ -433,42 +390,43 @@ impl OverlayState {
         }
     }
 
-    /// Hand a resolved copy-mode cursor column to the top overlay.
-    pub fn apply_copy_motion(&mut self, col: u16) {
-        if let Some(top) = self.stack.last_mut() {
+    /// Hand copy-mode the column its [`OverlayCommand::Motion`] resolved to.
+    pub(crate) fn apply_copy_motion(&mut self, col: u16) {
+        if let Some(top) = self.top_mut::<CopyModeOverlay>() {
             top.apply_copy_motion(col);
         }
     }
 
-    /// Tell the top overlay which full-screen row its pane's viewport starts on.
-    pub fn set_copy_viewport_top(&mut self, screen_top: u32) {
-        if let Some(top) = self.stack.last_mut() {
+    /// Tell copy-mode the full-screen row now on its pane's viewport row 0,
+    /// so a selection's anchor stays on its cell across scrolls.
+    pub(crate) fn set_copy_viewport_top(&mut self, screen_top: u32) {
+        if let Some(top) = self.top_mut::<CopyModeOverlay>() {
             top.set_copy_viewport_top(screen_top);
         }
     }
 
-    /// Hand a copy-mode search result to the top overlay.
-    pub fn apply_copy_search(&mut self, result: CopySearchResult) {
-        if let Some(top) = self.stack.last_mut() {
-            top.apply_copy_search(result);
+    /// Hand copy-mode the result of its [`OverlayCommand::Search`].
+    pub(crate) fn apply_copy_search(&mut self, result: CopySearchResult) {
+        if let Some(top) = self.top_mut::<CopyModeOverlay>() {
+            top.apply_search_result(result);
         }
     }
 
-    /// The top overlay's copy-mode search hits, if it is searching.
+    /// Copy-mode's search hits to mark on the pane, if it is searching.
     #[must_use]
-    pub fn copy_search_view(&self) -> Option<CopySearchView<'_>> {
-        self.stack.last().and_then(|o| o.copy_search_view())
+    pub(crate) fn copy_search_view(&self) -> Option<CopySearchView<'_>> {
+        self.top::<CopyModeOverlay>()?.search_view()
     }
 
-    /// The top overlay's copy-mode search status text.
+    /// Copy-mode's search text for the status strip.
     #[must_use]
-    pub fn copy_search_status(&self) -> Option<String> {
-        self.stack.last().and_then(|o| o.copy_search_status())
+    pub(crate) fn copy_search_status(&self) -> Option<String> {
+        self.top::<CopyModeOverlay>()?.search_status()
     }
 
     /// Insert a paste into the top overlay, control characters removed so a
     /// pasted Enter or Escape never becomes a command.
-    pub fn handle_paste(&mut self, text: &str) {
+    pub(crate) fn handle_paste(&mut self, text: &str) {
         if let Some(top) = self.stack.last_mut() {
             let text: String = text.chars().filter(|ch| !ch.is_control()).collect();
             top.handle_paste(&text);
@@ -477,7 +435,7 @@ impl OverlayState {
 
     /// Hand a rebuilt row set to the stack top-down; `true` when a live
     /// overlay accepted it.
-    pub fn refresh_items(&mut self, key: &str, items: &[SelectItem]) -> bool {
+    pub(crate) fn refresh_items(&mut self, key: &str, items: &[SelectItem]) -> bool {
         self.stack
             .iter_mut()
             .rev()
@@ -485,7 +443,7 @@ impl OverlayState {
     }
 
     /// Dispatch a mouse event to the top overlay (see `settle`).
-    pub fn handle_mouse(&mut self, mouse: &MouseEvent) -> OverlayOutcome {
+    pub(crate) fn handle_mouse(&mut self, mouse: &MouseEvent) -> OverlayOutcome {
         let Some(top) = self.stack.last_mut() else {
             return OverlayOutcome::None;
         };
@@ -498,7 +456,7 @@ impl OverlayState {
     /// `None` when any overlay is full-screen (the driver then clears and
     /// paints the whole viewport).
     #[must_use]
-    pub fn active_bounds(&self, content: Rect) -> Option<Rect> {
+    pub(crate) fn active_bounds(&self, content: Rect) -> Option<Rect> {
         if self.stack.is_empty() {
             return None;
         }
@@ -513,7 +471,7 @@ impl OverlayState {
 
     /// Paint the stack bottom-up into a full-viewport buffer and emit it.
     /// Not a diff: callers clear the screen first.
-    pub fn paint(&self, out: &mut impl Write, viewport_dims: (u16, u16)) -> io::Result<()> {
+    pub(crate) fn paint(&self, out: &mut impl Write, viewport_dims: (u16, u16)) -> io::Result<()> {
         if self.stack.is_empty() {
             return Ok(());
         }
@@ -528,7 +486,7 @@ impl OverlayState {
     /// Paint the stack against `content` but emit only the cells inside
     /// `clip` plus a one-cell `shadow` below and right (`Color::Reset`
     /// disables it): the floating-modal path over already-painted panes.
-    pub fn paint_clipped(
+    pub(crate) fn paint_clipped(
         &self,
         out: &mut impl Write,
         viewport_dims: (u16, u16),

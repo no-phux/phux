@@ -1,8 +1,8 @@
 //! Status-bar chrome.
 //!
-//! [`StatusBarPainter`] lays the composed [`widgets::StatusBar`]
+//! `StatusBarPainter` lays the composed [`widgets::StatusBar`]
 //! row into a `cols x 1` buffer and emits raw VT ending in an SGR reset; the
-//! caller restores the pane cursor (ADR-0020). Defaults to [`Position::Top`].
+//! caller restores the pane cursor. Defaults to `Position::Top`.
 
 use std::time::SystemTime;
 
@@ -13,7 +13,7 @@ use crate::render::theme::Theme;
 /// Where the status bar lives in the outer terminal. Defaults to
 /// [`Self::Top`] per `docs/status-bar.md#the-status-bar`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Position {
+pub(crate) enum Position {
     /// One row at the very bottom of the outer terminal.
     Bottom,
     /// One row at the very top of the outer terminal. Surfaced by the
@@ -25,7 +25,7 @@ pub enum Position {
 impl From<phux_config::StatusPosition> for Position {
     /// Map the `[status] position` config value onto the render enum.
     /// The mapping lives at this boundary so `phux-config`
-    /// stays free of render types (ADR-0020).
+    /// stays free of render types.
     fn from(pos: phux_config::StatusPosition) -> Self {
         match pos {
             phux_config::StatusPosition::Bottom => Self::Bottom,
@@ -36,31 +36,31 @@ impl From<phux_config::StatusPosition> for Position {
 
 /// Inputs for one frame of the bar, borrowed across the ratatui boundary.
 #[derive(Debug, Clone, Copy)]
-pub struct StatusBarContext<'a> {
+pub(crate) struct StatusBarContext<'a> {
     /// Wall-clock time the bar is rendering at.
-    pub now: SystemTime,
+    pub(crate) now: SystemTime,
     /// Current session name (`""` if not in a session).
-    pub session_name: &'a str,
+    pub(crate) session_name: &'a str,
     /// Configured prefix chord.
-    pub prefix: &'a str,
+    pub(crate) prefix: &'a str,
     /// The TUI's windows in display order (active one flagged), consumed
     /// by the `windows` widget. Empty ⇒ no window bar. TUI-side data fed
     /// into the widget pipeline via [`Self::as_widget`].
-    pub windows: &'a [WindowInfo],
+    pub(crate) windows: &'a [WindowInfo],
     /// The focused pane's live working directory (`""` when
     /// unknown), consumed by the `cwd` widget. Injected by the painter
     /// from driver-fed state, like `windows`.
-    pub cwd: &'a str,
+    pub(crate) cwd: &'a str,
     /// The focused pane's last known command exit code
     /// (OSC-133 `command_finished`), consumed by the `exit` widget.
-    pub last_exit: Option<i32>,
+    pub(crate) last_exit: Option<i32>,
 }
 
 impl<'a> StatusBarContext<'a> {
     /// Convert to the lower-level [`WidgetContext`] expected by
     /// [`StatusBar::render`].
     #[must_use]
-    pub const fn as_widget(&self) -> WidgetContext<'a> {
+    pub(crate) const fn as_widget(&self) -> WidgetContext<'a> {
         WidgetContext {
             now: self.now,
             session_name: self.session_name,
@@ -77,7 +77,7 @@ impl<'a> StatusBarContext<'a> {
     /// `min-cols` / `max-cols` gate on the terminal, not the narrower row a
     /// sidebar or the key chip leaves the bar.
     #[must_use]
-    pub const fn as_widget_in(&self, terminal_cols: u16) -> WidgetContext<'a> {
+    pub(crate) const fn as_widget_in(&self, terminal_cols: u16) -> WidgetContext<'a> {
         WidgetContext {
             cols: terminal_cols,
             ..self.as_widget()
@@ -88,7 +88,7 @@ impl<'a> StatusBarContext<'a> {
 /// Build a [`StatusBarContext`] for one render pass. Window list, cwd, and
 /// last exit are injected by the painter.
 #[must_use]
-pub const fn make_context(session_name: &str, now: SystemTime) -> StatusBarContext<'_> {
+pub(crate) const fn make_context(session_name: &str, now: SystemTime) -> StatusBarContext<'_> {
     StatusBarContext {
         now,
         session_name,
@@ -109,21 +109,21 @@ pub use notice::{NOTICE_TTL, Notice, NoticeSeverity};
 /// Columns the bar yields at each viewport edge to a docked sidebar, so its
 /// tabs never paint under the strip. [`Self::NONE`] is a full-width bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct BarInset {
+pub(crate) struct BarInset {
     /// Columns yielded at the left edge.
-    pub left: u16,
+    pub(crate) left: u16,
     /// Columns yielded at the right edge.
-    pub right: u16,
+    pub(crate) right: u16,
 }
 
 impl BarInset {
     /// The full-width bar: no sidebar docked, nothing yielded.
-    pub const NONE: Self = Self { left: 0, right: 0 };
+    pub(crate) const NONE: Self = Self { left: 0, right: 0 };
 
     /// The bar's origin column and width in a `cols`-wide viewport
     /// (saturating: an oversized inset is a zero-width, no-op bar).
     #[must_use]
-    pub const fn span(self, cols: u16) -> (u16, u16) {
+    pub(crate) const fn span(self, cols: u16) -> (u16, u16) {
         // `Ord::min` is not const for u16.
         let x = if self.left < cols { self.left } else { cols };
         let width = cols.saturating_sub(self.left).saturating_sub(self.right);
@@ -147,7 +147,7 @@ pub(crate) enum ComposePolicy {
 
 /// VT painter for a composed [`StatusBar`], caching the last row so an
 /// unchanged repaint is a no-op.
-pub struct StatusBarPainter {
+pub(crate) struct StatusBarPainter {
     bar: StatusBar,
     position: Position,
     /// Last painted strip with its `(x, width)` span (a sidebar toggle moves
@@ -222,7 +222,7 @@ impl std::fmt::Debug for StatusBarPainter {
 impl StatusBarPainter {
     /// Build a painter from an already-composed [`StatusBar`].
     #[must_use]
-    pub fn new(bar: StatusBar, position: Position) -> Self {
+    pub(crate) fn new(bar: StatusBar, position: Position) -> Self {
         Self {
             bar,
             position,
@@ -247,7 +247,7 @@ impl StatusBarPainter {
     /// config fails to load: it is never empty and always polls, so the
     /// diagnostic (pointing at `phux config check`) stays on screen.
     #[must_use]
-    pub fn error_line(message: impl Into<String>) -> Self {
+    pub(crate) fn error_line(message: impl Into<String>) -> Self {
         Self {
             bar: StatusBar::empty(),
             position: Position::default(),
@@ -271,7 +271,7 @@ impl StatusBarPainter {
     /// Whether this painter shows the config-error line (a lesser diagnostic
     /// must not replace it).
     #[must_use]
-    pub const fn is_error_line(&self) -> bool {
+    pub(crate) const fn is_error_line(&self) -> bool {
         self.error.is_some()
     }
 
@@ -279,12 +279,12 @@ impl StatusBarPainter {
     /// [`Position::Top`]). The paint/layout helpers read this so the pane
     /// content rect and the bar row agree on the reservation.
     #[must_use]
-    pub const fn position(&self) -> Position {
+    pub(crate) const fn position(&self) -> Position {
         self.position
     }
 
     /// Set the configured prefix chord exposed to prefix-aware widgets.
-    pub fn set_prefix(&mut self, prefix: impl Into<String>) {
+    pub(crate) fn set_prefix(&mut self, prefix: impl Into<String>) {
         let prefix = prefix.into();
         if self.prefix != prefix {
             self.prefix = prefix;
@@ -294,7 +294,7 @@ impl StatusBarPainter {
 
     /// Update the `windows` widget's list; true when it changed. A change
     /// invalidates the row cache.
-    pub fn set_windows(&mut self, windows: Vec<WindowInfo>) -> bool {
+    pub(crate) fn set_windows(&mut self, windows: Vec<WindowInfo>) -> bool {
         if self.windows == windows {
             return false;
         }
@@ -305,7 +305,7 @@ impl StatusBarPainter {
 
     /// Point (or clear) the tab-drag insertion marker at window `drop_at`;
     /// true when it changed. No-op on the error line.
-    pub fn set_drop_index(&mut self, drop_at: Option<usize>) -> bool {
+    pub(crate) fn set_drop_index(&mut self, drop_at: Option<usize>) -> bool {
         if self.error.is_some() || self.drop_at == drop_at {
             return false;
         }
@@ -317,7 +317,7 @@ impl StatusBarPainter {
     /// Set (or clear, with `None`) the focused pane's live
     /// working directory rendered by the `cwd` widget. Returns `true` if
     /// the value actually changed; a change invalidates the row cache.
-    pub fn set_focused_cwd(&mut self, cwd: Option<String>) -> bool {
+    pub(crate) fn set_focused_cwd(&mut self, cwd: Option<String>) -> bool {
         if self.focused_cwd == cwd {
             return false;
         }
@@ -329,7 +329,7 @@ impl StatusBarPainter {
     /// Set (or clear, with `None`) the focused pane's last
     /// command exit code rendered by the `exit` widget. Returns `true` if
     /// the value actually changed; a change invalidates the row cache.
-    pub fn set_last_exit(&mut self, last_exit: Option<i32>) -> bool {
+    pub(crate) fn set_last_exit(&mut self, last_exit: Option<i32>) -> bool {
         if self.last_exit == last_exit {
             return false;
         }
@@ -342,7 +342,7 @@ impl StatusBarPainter {
     /// one; true when accepted. Refused (logged instead) under the error line,
     /// or on an empty bar, which reserves no row to paint it on
     /// (`docs/status-bar.md#the-status-bar`).
-    pub fn set_notice(&mut self, notice: Notice, now: std::time::Instant) -> bool {
+    pub(crate) fn set_notice(&mut self, notice: Notice, now: std::time::Instant) -> bool {
         if self.error.is_some() {
             tracing::info!(
                 severity = ?notice.severity,
@@ -366,7 +366,7 @@ impl StatusBarPainter {
 
     /// Drop the notice once its deadline passes (from the status tick); true
     /// when cleared.
-    pub fn clear_expired_notice(&mut self, now: std::time::Instant) -> bool {
+    pub(crate) fn clear_expired_notice(&mut self, now: std::time::Instant) -> bool {
         match &self.notice {
             Some((_, deadline)) if now >= *deadline => {
                 self.notice = None;
@@ -384,9 +384,9 @@ impl StatusBarPainter {
             .is_some_and(|(notice, _)| notice.text == expected)
     }
 
-    /// ADR-0033: set or clear the supervisory badge; true when it changed. A
+    /// Set or clear the supervisory badge; true when it changed. A
     /// no-op under the error line, where the badge cannot show.
-    pub fn set_supervisory(&mut self, badge: Option<String>) -> bool {
+    pub(crate) fn set_supervisory(&mut self, badge: Option<String>) -> bool {
         if self.error.is_some() || self.supervisory == badge {
             return false;
         }
@@ -396,7 +396,7 @@ impl StatusBarPainter {
     }
 
     /// Set or clear the attention hint; same contract as the badge.
-    pub fn set_attention(&mut self, hint: Option<String>) -> bool {
+    pub(crate) fn set_attention(&mut self, hint: Option<String>) -> bool {
         if self.error.is_some() || self.attention == hint {
             return false;
         }
@@ -408,13 +408,13 @@ impl StatusBarPainter {
     /// Show how many panes need you as the ladder mark and count (` ●N `,
     /// in the `attention` tone), or clear the chip at zero. The bar is too
     /// narrow for the word; the mark carries it.
-    pub fn set_needs_you(&mut self, count: usize) -> bool {
+    pub(crate) fn set_needs_you(&mut self, count: usize) -> bool {
         self.set_attention(crate::render::chrome::needs_you_chip(&self.theme, count))
     }
 
     /// Adopt `theme` for every bar colour; a change invalidates the row
     /// cache. The driver calls this at attach and on each config reload.
-    pub fn set_theme(&mut self, theme: &Theme) {
+    pub(crate) fn set_theme(&mut self, theme: &Theme) {
         if self.theme != *theme {
             self.theme = *theme;
             self.invalidate();
@@ -423,7 +423,7 @@ impl StatusBarPainter {
 
     /// Show or clear the prefix chip; true when it changed, so the caller
     /// repaints the row. Nothing under the error line.
-    pub fn set_prefix_pending(&mut self, pending: bool) -> bool {
+    pub(crate) fn set_prefix_pending(&mut self, pending: bool) -> bool {
         if self.error.is_some() || self.prefix_pending == pending {
             return false;
         }
@@ -434,7 +434,7 @@ impl StatusBarPainter {
 
     /// Show the active key mode's name on the key chip, or clear it; true
     /// when it changed. Nothing under the error line.
-    pub fn set_key_mode(&mut self, mode: Option<&str>) -> bool {
+    pub(crate) fn set_key_mode(&mut self, mode: Option<&str>) -> bool {
         if self.error.is_some() || self.key_mode.as_deref() == mode {
             return false;
         }
@@ -446,7 +446,7 @@ impl StatusBarPainter {
     /// Whether the prefix chip is up, for driver tests.
     #[cfg(test)]
     #[must_use]
-    pub const fn prefix_pending_for_test(&self) -> bool {
+    pub(crate) const fn prefix_pending_for_test(&self) -> bool {
         self.prefix_pending
     }
 }

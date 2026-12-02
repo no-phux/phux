@@ -14,7 +14,7 @@ use crate::render::{ChromeBreakpoints, Theme, clip_text, display_width};
 
 /// Horizontal inner padding of a floating modal, in cells. Text never sits
 /// flush against the border.
-pub const MODAL_PAD: u16 = 1;
+pub(crate) const MODAL_PAD: u16 = 1;
 
 /// Prefer whole buttons on separate rows when the normal dialog footer
 /// (one padding cell and border per side, two cells between actions) cannot fit.
@@ -47,14 +47,14 @@ pub(super) fn dialog_actions<S: 'static, M: 'static>(
 /// Interior text width of a modal: two border columns plus [`MODAL_PAD`]
 /// on each side.
 #[must_use]
-pub const fn modal_inner_width(area_width: u16) -> u16 {
+pub(crate) const fn modal_inner_width(area_width: u16) -> u16 {
     area_width.saturating_sub(2 + MODAL_PAD * 2)
 }
 
 /// Cells the footer's left status may use: the border minus both corners,
 /// the key legend with its padding, the status's own padding and one gap.
 #[must_use]
-pub fn footer_status_budget(modal_width: u16, keys: &str) -> usize {
+pub(crate) fn footer_status_budget(modal_width: u16, keys: &str) -> usize {
     let keys_w = crate::render::display_width(keys) + 2;
     usize::from(modal_width).saturating_sub(2 + keys_w + 2 + 1)
 }
@@ -63,7 +63,7 @@ pub fn footer_status_budget(modal_width: u16, keys: &str) -> usize {
 /// pre-styled body [`Line`]s. Render with [`Modal::render_into`] into a rect
 /// from [`centered`] or [`centered_panel`].
 #[derive(Debug, Clone)]
-pub struct Modal<'a> {
+pub(crate) struct Modal<'a> {
     theme: Theme,
     title: String,
     body: Vec<Line<'a>>,
@@ -76,7 +76,7 @@ pub struct Modal<'a> {
 impl<'a> Modal<'a> {
     /// A modal titled `title` over `body`, wrapping off (see [`Self::wrap`]).
     #[must_use]
-    pub fn new(theme: &Theme, title: impl Into<String>, body: Vec<Line<'a>>) -> Self {
+    pub(crate) fn new(theme: &Theme, title: impl Into<String>, body: Vec<Line<'a>>) -> Self {
         Self {
             theme: *theme,
             title: title.into(),
@@ -90,14 +90,14 @@ impl<'a> Modal<'a> {
     /// the border, both dim. The border row costs nothing extra, so every
     /// modal can say where the user is and what the keys do.
     #[must_use]
-    pub fn footer(mut self, status: impl Into<String>, keys: impl Into<String>) -> Self {
+    pub(crate) fn footer(mut self, status: impl Into<String>, keys: impl Into<String>) -> Self {
         self.footer = (status.into(), keys.into());
         self
     }
 
     /// Enable word wrapping of the body (preserving leading whitespace).
     #[must_use]
-    pub const fn wrap(mut self, wrap: bool) -> Self {
+    pub(crate) const fn wrap(mut self, wrap: bool) -> Self {
         self.wrap = wrap;
         self
     }
@@ -106,7 +106,7 @@ impl<'a> Modal<'a> {
     /// box is opaque: every cell under it is reset first, so an overlay
     /// painted over another (a job's result over its running notice) never
     /// shows the glyphs beneath where its own text is shorter.
-    pub fn render_into(&self, area: Rect, buf: &mut Buffer) {
+    pub(crate) fn render_into(&self, area: Rect, buf: &mut Buffer) {
         let keys = fitted_keys(&self.footer.1, &self.footer.0, area.width);
         if keys != self.footer.1 {
             let mut fitted = self.clone();
@@ -126,7 +126,7 @@ impl<'a> Modal<'a> {
     /// Rows this modal needs at `width` to show its whole body, borders
     /// included, wrapping exactly as [`Self::render_into`] does.
     #[must_use]
-    pub fn height_for(&self, width: u16) -> u16 {
+    pub(crate) fn height_for(&self, width: u16) -> u16 {
         // `line_count` wraps at the width it is handed and adds the block's
         // rows, so it takes the interior width: a body line that wraps once
         // the borders and padding are in counts as two rows here too.
@@ -141,7 +141,7 @@ impl<'a> Modal<'a> {
             // table cell of the pane grid (whose rules stay square).
             .border_type(BorderType::Rounded)
             // Fill with the theme surface: the pane cells behind cannot be
-            // dimmed (ADR-0020), so the panel's contrast and the drop shadow
+            // dimmed, so the panel's contrast and the drop shadow
             // separate it. `[theme] surface = "reset"` makes it transparent.
             .style(Style::default().fg(self.theme.text).bg(self.theme.surface))
             .border_style(Style::default().fg(self.theme.border))
@@ -204,7 +204,7 @@ fn fitted_keys(keys: &str, status: &str, width: u16) -> String {
 /// A centered [`Rect`] at `frac_num`/10 of `outer`, at least `min_w`x`min_h`
 /// (clamped to `outer`). Prefer [`centered_panel`] for content.
 #[must_use]
-pub fn centered(outer: Rect, frac_num: u16, min_w: u16, min_h: u16) -> Rect {
+pub(crate) fn centered(outer: Rect, frac_num: u16, min_w: u16, min_h: u16) -> Rect {
     let w = outer.width.saturating_mul(frac_num) / 10;
     let h = outer.height.saturating_mul(frac_num) / 10;
     let w = w.clamp(min_w.min(outer.width), outer.width);
@@ -214,18 +214,11 @@ pub fn centered(outer: Rect, frac_num: u16, min_w: u16, min_h: u16) -> Rect {
     Rect::new(x, y, w, h)
 }
 
-/// Whether `outer` is starved on either axis under `bp` (the one breakpoint
-/// the whole chrome shares).
-#[must_use]
-pub const fn is_compact(outer: Rect, bp: ChromeBreakpoints) -> bool {
-    bp.is_col_starved(outer.width) || bp.is_row_starved(outer.height)
-}
-
 /// [`centered`], going full-bleed on each starved axis independently: a
 /// floating box on a roomy viewport, a screen on a cramped one (a short, wide
 /// viewport gets full height with a centered width).
 #[must_use]
-pub fn centered_panel(
+pub(crate) fn centered_panel(
     outer: Rect,
     frac_num: u16,
     min_w: u16,
@@ -246,7 +239,7 @@ pub fn centered_panel(
 
 /// Greedy word wrap to `width` cells; a word wider than the line is cut.
 #[must_use]
-pub fn wrap_words(text: &str, width: usize) -> Vec<String> {
+pub(crate) fn wrap_words(text: &str, width: usize) -> Vec<String> {
     if width == 0 {
         return Vec::new();
     }
@@ -275,7 +268,12 @@ pub fn wrap_words(text: &str, width: usize) -> Vec<String> {
 /// over `total` rows, clamped to the content: the view holds still while the
 /// cursor stays inside. `0` when everything fits.
 #[must_use]
-pub const fn scroll_into_view(offset: usize, cursor: usize, total: usize, height: usize) -> usize {
+pub(crate) const fn scroll_into_view(
+    offset: usize,
+    cursor: usize,
+    total: usize,
+    height: usize,
+) -> usize {
     if height == 0 || total <= height {
         return 0;
     }
@@ -298,7 +296,13 @@ pub const fn scroll_into_view(offset: usize, cursor: usize, total: usize, height
 /// Paint a scrollbar into `track` (the modal's right border column): a
 /// [`Theme::dim`] thumb sized and placed by `total`/`offset` over border-glyph
 /// track cells. No-op when the content fits.
-pub fn paint_scrollbar(buf: &mut Buffer, track: Rect, theme: &Theme, total: usize, offset: usize) {
+pub(crate) fn paint_scrollbar(
+    buf: &mut Buffer,
+    track: Rect,
+    theme: &Theme,
+    total: usize,
+    offset: usize,
+) {
     let height = track.height as usize;
     if track.width == 0 || height == 0 || total <= height {
         return;
@@ -403,7 +407,6 @@ mod tests {
     fn centered_panel_floats_or_goes_full_bleed_per_axis() {
         let bp = ChromeBreakpoints::DEFAULT;
         let roomy = Rect::new(0, 0, 120, 40);
-        assert!(!is_compact(roomy, bp));
         let r = centered_panel(roomy, 6, 30, 10, bp);
         assert_eq!(r, centered(roomy, 6, 30, 10));
         assert!(r.x > 0 && r.y > 0 && r.width < 120 && r.height < 40);

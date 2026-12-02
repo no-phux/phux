@@ -172,8 +172,9 @@ pub(super) fn fill_buffer(
     }
 }
 
-/// Emit row 0 of `buffer` at (`row_index`, `x`) as raw VT: CUP, SGR reset,
-/// per-cell symbols, SGR reset. The cursor is left for the caller.
+/// Emit row 0 of `buffer` at (`row_index`, `x`) as raw VT. The cursor is left
+/// for the caller, and never hidden: a hide without a guaranteed show strands
+/// it invisible.
 pub(super) fn write_buffer<W: Write>(
     out: &mut W,
     buffer: &Buffer,
@@ -181,37 +182,11 @@ pub(super) fn write_buffer<W: Write>(
     x: u16,
     cols: u16,
 ) -> io::Result<()> {
-    let one_based_row = row_index.saturating_add(1);
-    let one_based_col = x.saturating_add(1);
-    // No `?25l` here: a hide without a guaranteed show once stranded the
-    // cursor invisible when the caller had nothing to restore.
-    write!(out, "\x1b[{one_based_row};{one_based_col}H\x1b[0m")?;
-    let mut prev_styled = None;
-    let mut x = 0;
-    while x < cols {
-        let cell = &buffer[(x, 0)];
-        // Per-cell SGR (shared with the overlay painter).
-        crate::render::sgr::emit_cell_sgr(out, cell, &mut prev_styled)?;
-        let sym = cell.symbol();
-        // One run from one CUP must advance exactly `cols` columns, so the
-        // cell a wide glyph claims is skipped rather than written.
-        let advance = if sym.is_empty() {
-            out.write_all(b" ")?;
-            1
-        } else {
-            out.write_all(sym.as_bytes())?;
-            u16::try_from(crate::render::display_width(sym))
-                .unwrap_or(1)
-                .max(1)
-        };
-        x = x.saturating_add(advance);
-    }
-    // SGR reset on exit so the next paint inherits no attributes from us.
-    out.write_all(b"\x1b[0m")?;
+    crate::render::sgr::emit_row(out, buffer, 0, 0..cols, (row_index, x))?;
     out.flush()
 }
 
-/// ADR-0033: the supervisory badge's columns, right-aligned `right_offset`
+/// The supervisory badge's columns, right-aligned `right_offset`
 /// cells in from the bar's own right edge (ASCII-only, so chars are cells).
 pub(super) fn badge_span(badge: &str, cols: u16, right_offset: u16) -> std::ops::Range<u16> {
     let end = cols.saturating_sub(right_offset);
@@ -302,7 +277,7 @@ pub(super) fn overlay_notice_into_buffer(
     }
 }
 
-/// ADR-0033 / phux-foz.1: overlay a badge into a composed bar buffer (the
+/// Overlay a badge into a composed bar buffer (the
 /// `phux snapshot --rendered` path), right-aligned `right_offset` cells in
 /// from the right edge, so the dense-cell snapshot matches the live VT paint.
 pub(super) fn overlay_badge_into_buffer(

@@ -1,14 +1,8 @@
-//! The [`ratcn`] bridge: overlays build on ratcn's components and interaction
-//! runtime, fed from phux's own theme and protocol input.
-//!
-//! - [`theme`] maps the solved phux [`Theme`] onto ratcn's roles, so ratcn
-//!   components paint in the phux design language at the terminal's depth.
-//! - [`key`] / [`mouse`] translate protocol input atoms (ADR-0006/0008) into
-//!   ratcn's backend-neutral [`Event`]; ratcn never reads the terminal.
-//! - [`Surface`] owns one retained [`Ratcn`] runtime for an overlay. Painting
-//!   goes through `&self` (the [`RenderOverlay`](super::overlay::RenderOverlay)
-//!   contract), and routing an event before the first paint declares the
-//!   surface offscreen first, since ratcn ignores input until it has rendered.
+//! The [`ratcn`] bridge. [`theme`] maps the solved phux [`Theme`] onto ratcn's
+//! roles; [`key`] / [`mouse`] translate protocol input into ratcn's [`Event`]
+//! (ratcn never reads the terminal); [`Surface`] owns one retained [`Ratcn`]
+//! runtime per overlay, declaring it offscreen when input arrives before the
+//! first paint, since ratcn ignores input until it has rendered.
 
 use std::cell::{Cell, RefCell};
 
@@ -52,7 +46,7 @@ const GROUND: Color = Color::Black;
 /// it; the selected-row pair carries ratcn's `primary` (default buttons,
 /// selected rows), focus rides the accent like every other phux focus cue.
 #[must_use]
-pub const fn theme(t: &Theme) -> ratcn::Theme {
+pub(crate) const fn theme(t: &Theme) -> ratcn::Theme {
     let mut out = ratcn::Theme::default_dark();
     out.foreground = t.text;
     out.muted_foreground = t.dim;
@@ -108,7 +102,7 @@ fn depth_of(theme: &ratcn::Theme) -> Depth {
 ///   becomes reverse video on the terminal's own pair; the ground
 ///   stand-in becomes `Reset`; an `Rgb` ink becomes `Reset`. At 16 colours
 ///   the theme's own ANSI slots (an error fill, an accent) stay.
-pub fn fit(buf: &mut Buffer, area: Rect, depth: Depth) {
+pub(crate) fn fit(buf: &mut Buffer, area: Rect, depth: Depth) {
     if depth == Depth::TrueColor {
         return;
     }
@@ -140,7 +134,7 @@ fn fit_cell(cell: &mut ratatui::buffer::Cell, depth: Depth) {
 /// A protocol key press as a ratcn [`Event`], or `None` for a release, an
 /// IME composition step, or a key ratcn has no name for.
 #[must_use]
-pub fn key(key: &KeyEvent) -> Option<Event> {
+pub(crate) fn key(key: &KeyEvent) -> Option<Event> {
     if key.action == KeyAction::Release || key.composing {
         return None;
     }
@@ -178,7 +172,7 @@ fn key_code(key: &KeyEvent, shift: bool) -> Option<KeyCode> {
 /// any Enter (Shift/Ctrl/Alt included), while ratcn's lists and inputs
 /// answer only an unmodified one.
 #[must_use]
-pub fn plain_enter(event: Event) -> Event {
+pub(crate) fn plain_enter(event: Event) -> Event {
     match event {
         Event::Key(rt::KeyEvent {
             code: KeyCode::Enter,
@@ -224,7 +218,7 @@ fn char_key(key: &KeyEvent) -> Option<KeyCode> {
 /// the attach driver hands overlays) as a ratcn [`Event`], or `None` for a
 /// button ratcn does not track.
 #[must_use]
-pub fn mouse(mouse: &MouseEvent) -> Option<Event> {
+pub(crate) fn mouse(mouse: &MouseEvent) -> Option<Event> {
     let kind = match (mouse.action, mouse.button) {
         (MouseAction::Press, MouseButton::Four) => MouseKind::Scroll(ScrollDirection::Up),
         (MouseAction::Press, MouseButton::Five) => MouseKind::Scroll(ScrollDirection::Down),
@@ -272,7 +266,7 @@ fn cell(p: f64) -> u16 {
 /// The overlay keeps its model `S` itself and declares its components from
 /// it each frame; the runtime keeps only what ratcn retains between frames
 /// (the declared surface, pointer gestures, hover).
-pub struct Surface<S, M> {
+pub(crate) struct Surface<S, M> {
     runtime: RefCell<Ratcn<S, M>>,
     /// The area of the last paint, so an offscreen declaration before the
     /// next one lays out the same geometry the user is looking at.
@@ -292,7 +286,7 @@ impl<S, M> std::fmt::Debug for Surface<S, M> {
 impl<S: 'static, M: 'static> Surface<S, M> {
     /// Wrap a configured runtime (focus/modal bindings already attached).
     #[must_use]
-    pub const fn new(runtime: Ratcn<S, M>) -> Self {
+    pub(crate) const fn new(runtime: Ratcn<S, M>) -> Self {
         Self {
             runtime: RefCell::new(runtime),
             area: Cell::new(None),
@@ -301,7 +295,7 @@ impl<S: 'static, M: 'static> Surface<S, M> {
     }
 
     /// Declare and paint this frame's components into `buf` over `area`.
-    pub fn paint(
+    pub(crate) fn paint(
         &self,
         buf: &mut Buffer,
         area: Rect,
@@ -320,7 +314,7 @@ impl<S: 'static, M: 'static> Surface<S, M> {
     /// Route `event` through the surface last declared. Before any paint the
     /// surface is first declared offscreen with `declare`, so input that
     /// arrives ahead of the first frame (or in a headless test) still lands.
-    pub fn route(
+    pub(crate) fn route(
         &mut self,
         event: Event,
         state: &S,
@@ -342,7 +336,7 @@ impl<S: 'static, M: 'static> Surface<S, M> {
 
     /// Mark the retained surface stale (after a resize or a layout change),
     /// so the next routed event re-declares before it hit-tests.
-    pub fn invalidate(&self) {
+    pub(crate) fn invalidate(&self) {
         self.stale.set(true);
     }
 }

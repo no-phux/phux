@@ -1,12 +1,9 @@
-//! Server-backed host path browse/search, distinct from the spawn-only
-//! directory picker: a ratcn [`Input`] over a ratcn [`List`] in a
-//! [`Dialog`](ratcn::Dialog).
+//! Server-backed host path browse/search: a ratcn [`Input`] over a ratcn
+//! [`List`] in a [`Dialog`](ratcn::Dialog).
 //!
-//! The field is the query; nonempty, it asks the host for a recursive fuzzy
-//! search, empty, it browses one directory level. The rows are the host's
-//! answer in the host's order. Up/Down (and `C-p`/`C-n`, the wheel, and the
-//! Page keys) move the highlighted row while typing stays in the field;
-//! Enter or a click commits a row, Esc closes.
+//! A nonempty query asks the host for a recursive fuzzy search; empty, it
+//! browses one directory level. Rows are the host's answer in the host's
+//! order. Enter or a click commits a row, Esc closes.
 
 mod rows;
 
@@ -69,7 +66,7 @@ enum Msg {
 /// A host path picker. Nonempty input requests recursive fuzzy search on
 /// the host; empty input browses one directory level.
 #[derive(Debug)]
-pub struct PathPicker {
+pub(crate) struct PathPicker {
     root: String,
     /// The root as the footer shows it (`~` for home).
     status: String,
@@ -83,7 +80,7 @@ pub struct PathPicker {
 impl PathPicker {
     /// Open a host-backed picker rooted at a directory (empty means home).
     #[must_use]
-    pub fn new(root: String, theme: &Theme) -> Self {
+    pub(crate) fn new(root: String, theme: &Theme) -> Self {
         let home = std::env::var("HOME").ok();
         let status = home_to_tilde(&root, home.as_deref());
         Self {
@@ -337,6 +334,19 @@ fn footer_line(root: &str, can_select: bool, width: u16, theme: &Theme) -> Line<
     ])
 }
 
+impl PathPicker {
+    /// The active host-path discovery query: `(root, query)`.
+    pub(super) fn path_search(&self) -> (&str, &str) {
+        (&self.root, self.model.query.value())
+    }
+
+    /// Show a correlated host reply.
+    pub(super) fn update_paths(&mut self, result: &PathQueryResult) -> bool {
+        self.set_rows(rows(result, self.model.query.value().is_empty()));
+        true
+    }
+}
+
 impl RenderOverlay for PathPicker {
     dialog_lifecycle!(ui, model, modal_area, declare);
 
@@ -376,15 +386,6 @@ impl RenderOverlay for PathPicker {
             _ => return kit::mouse(mouse).map_or(OverlayCommand::Stay, |e| self.route(e)),
         }
         OverlayCommand::Stay
-    }
-
-    fn path_search(&self) -> Option<(&str, &str)> {
-        Some((&self.root, self.model.query.value()))
-    }
-
-    fn update_paths(&mut self, result: &PathQueryResult) -> bool {
-        self.set_rows(rows(result, self.model.query.value().is_empty()));
-        true
     }
 }
 

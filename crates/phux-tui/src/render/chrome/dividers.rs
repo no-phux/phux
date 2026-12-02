@@ -1,17 +1,10 @@
 //! Pane dividers, pane titles, and the pane-grid rail.
 //!
-//! Panes share their rules (one cell of chrome per split), and the grid is
-//! closed at the top by a rail row carrying each pane's title. Every rule is
-//! the light box-drawing set (heavy focus rules forced mixed-weight
-//! junctions most fonts cannot draw); focus is colour: the focused pane's
-//! frame and title take `divider_focus`, the rest `divider`. Emphasis is
-//! resolved here from the client's focused pane, not the layout tree's
-//! remembered focus, which lags.
-//!
-//! The composer collects only chrome cells and emits them as positioned,
-//! style-coalesced runs between SGR resets; it never writes inside a pane
-//! interior (the ADR-0020 skip-cell carve-out: libghostty owns those cells)
-//! and leaves the cursor to the focused pane's render.
+//! Panes share their rules, and a rail row carrying each pane's title closes
+//! the grid at the top. Rules are the light box-drawing set; focus is colour
+//! (`divider_focus`), resolved from the client's focused pane rather than the
+//! layout tree's, which lags. Only chrome cells are emitted: never a pane
+//! interior, and the cursor is left to the focused pane's render.
 
 use std::borrow::Cow;
 use std::io::{self, Write};
@@ -40,47 +33,47 @@ const CELL_BYTES: usize = 16;
 /// What to write into one pane's top rule, borrowed from the caller's cached
 /// title.
 #[derive(Debug, Clone)]
-pub struct PaneLabel<'a> {
+pub(crate) struct PaneLabel<'a> {
     /// The pane's display name, as every list names it (`pane_label`): an
     /// agent's task, else what runs and where (`bash · phux`), never a
     /// shell's `user@host:path` prompt, which would clip to the user.
-    pub text: Cow<'a, str>,
+    pub(crate) text: Cow<'a, str>,
     /// The pane's place among its slot's tabs, `(position, count)` from 1,
     /// drawn as `2/3` ahead of the title.
-    pub slot_tab: Option<(usize, usize)>,
+    pub(crate) slot_tab: Option<(usize, usize)>,
     /// The pane's declared agent lifecycle state, when it runs an agent
     /// (ADR-0040). `None` for an ordinary shell pane.
-    pub agent: Option<AgentMetaState>,
+    pub(crate) agent: Option<AgentMetaState>,
     /// `true` when the pane is waiting on a human (ADR-0035 asked).
-    pub attention: bool,
+    pub(crate) attention: bool,
     /// `true` once the user has visited the pane since its last state
     /// change; drives the "finished but unread" badge.
-    pub seen: bool,
+    pub(crate) seen: bool,
     /// Satellite that hosts this pane, drawn as a badge ahead of the title.
     /// `None` for a pane on the attached server.
-    pub host: Option<&'a str>,
+    pub(crate) host: Option<&'a str>,
     /// The satellite link is down: title and badge draw in the recessive
     /// divider tone, and the pane's frame is not the focus colour.
-    pub unreachable: bool,
+    pub(crate) unreachable: bool,
     /// Transient origin of the latest input (`input_activity`), drawn as
     /// `[name]` and dimmed once the fade has started.
-    pub origin: Option<OriginBadge<'a>>,
+    pub(crate) origin: Option<OriginBadge<'a>>,
     /// Rows between the viewport's bottom and the live tail while the user
     /// has scrolled into history; `None` at the tail. Drawn as `↑ N` at the
     /// right end of the rule.
-    pub scrolled_back: Option<u64>,
-    /// The retained pane's exit status (ADR-0124), once it exited: nonzero
+    pub(crate) scrolled_back: Option<u64>,
+    /// The retained pane's exit status, once it exited: nonzero
     /// wears the failed mark, zero the ended (or done) one.
-    pub exit: Option<i32>,
+    pub(crate) exit: Option<i32>,
 }
 
 /// A fading `[origin]` mark inset into the pane's title rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OriginBadge<'a> {
+pub(crate) struct OriginBadge<'a> {
     /// The origin label. Empty draws nothing.
-    pub text: &'a str,
+    pub(crate) text: &'a str,
     /// `true` once the badge has left its bright interval.
-    pub dim: bool,
+    pub(crate) dim: bool,
 }
 
 impl PaneLabel<'_> {
@@ -108,7 +101,7 @@ mod cells;
 mod drag_handle;
 mod emit;
 use cells::{ChromeCells, Sym};
-pub use drag_handle::title_span;
+pub(crate) use drag_handle::title_span;
 use emit::emit_cells;
 
 thread_local! {
@@ -129,7 +122,7 @@ thread_local! {
 /// # Errors
 ///
 /// Forwards any `io::Error` from `out`.
-pub fn render_dividers<'p, W, F>(
+pub(crate) fn render_dividers<'p, W, F>(
     out: &mut W,
     layout: &PaneLayout,
     content: Rect,
@@ -483,7 +476,7 @@ fn put_measured(cells: &mut ChromeCells, x: u16, y: u16, symbol: &str, style: St
 /// Reserve the trailing cells of a `width`-wide glyph with [`Sym::EMPTY`]
 /// and return the next column. That keeps the rule from showing through the
 /// glyph's right half and re-anchors the emitter, which would otherwise
-/// drift right per wide glyph and wrap into the pane (ADR-0020).
+/// drift right per wide glyph and wrap into the pane.
 fn blank_continuations(cells: &mut ChromeCells, x: u16, y: u16, width: usize, style: Style) -> u16 {
     let mut cur = x.saturating_add(1);
     for _ in 1..width {
