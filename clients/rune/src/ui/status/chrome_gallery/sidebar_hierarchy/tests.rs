@@ -1,20 +1,5 @@
 use super::*;
 use crate::ui::tokens::Paint;
-use phux_protocol::wire::frame::FrameKind;
-
-pub(super) fn no_terminal_input(rt: &Runtime<Desk>) {
-    let client = rt.state.connection.client.as_ref().unwrap();
-    for bytes in client.take_outbound() {
-        let frame = phux_wire_fixtures::decode_one(&bytes);
-        assert!(
-            !matches!(
-                frame,
-                FrameKind::InputKey { .. } | FrameKind::InputPaste { .. }
-            ),
-            "disclosure sent terminal input: {frame:?}"
-        );
-    }
-}
 
 #[test]
 fn local_rows_are_visible_and_arrow_free_including_terminal_descendants() {
@@ -99,7 +84,7 @@ fn local_horizontal_keys_keep_focus_fold_sessions_and_send_no_terminal_input() {
                 );
             }
         }
-        no_terminal_input(&rt);
+        crate::test_support::no_terminal_input(&rt.state);
     }
 }
 
@@ -146,7 +131,7 @@ fn a_single_session_keeps_separate_session_and_resource_drag_ownership() {
         rt.frame(3.0);
         assert_eq!(rt.state.connection.layout, layout);
         assert!(rt.state.connection.reorder.held.is_none());
-        no_terminal_input(&rt);
+        crate::test_support::no_terminal_input(&rt.state);
     }
 }
 
@@ -172,7 +157,7 @@ fn a_flat_single_keeps_close_confirmation_without_selecting_or_dragging() {
     assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
     assert_eq!(rt.state.connection.layout, layout);
     assert!(rt.state.connection.reorder.held.is_none());
-    no_terminal_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
 }
 
 #[test]
@@ -352,7 +337,7 @@ fn inline_member_gestures_own_their_press_and_never_drag_or_type_into_a_terminal
     assert_eq!(rt.state.connection.layout, layout);
     assert!(rt.state.connection.reorder.held.is_none());
     rt.update(|_, tx| assert_eq!(tx.focused(), None));
-    no_terminal_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
 }
 
 #[test]
@@ -375,7 +360,7 @@ fn split_keyboard_navigation_keeps_the_row_without_terminal_input() {
         "lead identity stays put"
     );
     assert_eq!(rt.state.connection.layout, layout);
-    no_terminal_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
 }
 
 #[test]
@@ -388,7 +373,7 @@ fn selecting_a_split_member_in_a_peek_returns_to_the_unchanged_stage() {
     assert!(wanted_or_shown(&rt, 2));
     assert!(!rt.state.sidebar_shown());
     assert_eq!(crate::ui::element(&rt, "stage").rect, stage);
-    no_terminal_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
 }
 
 #[test]

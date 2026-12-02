@@ -373,18 +373,11 @@ fn accessible_send_works_without_taking_the_native_editor() {
 fn phone_keyboard_tab_keeps_question_navigation_and_return_answers_that_question() {
     use phux_protocol::ids::ResourceId;
     let replica = crate::test_support::terminal::Replica::new(120, 40, 2);
-    let client = replica.client;
+    let client = replica.client.clone();
     let mut desk = crate::test_support::window();
     desk.phone = Some(crate::desk::phone::Phone::default());
-    desk.connection.client = Some(client.clone());
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
+    replica.show(&mut desk);
     desk.connection.topology = client.topology();
-    desk.connection.shown = Some(crate::desk::Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
-    desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(replica.terminal));
     let mut rt = crate::test_support::runtime(
         desk,
         crate::ui::view,

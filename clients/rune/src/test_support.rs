@@ -6,7 +6,7 @@ use std::sync::Arc;
 use phux_client_runtime::Client;
 use rune::{Env, Runtime};
 
-use crate::desk::{Desk, Shown};
+use crate::desk::Desk;
 use crate::launch::Resolved;
 
 pub mod server;
@@ -131,16 +131,7 @@ pub fn input_fixture_showing(output: &str) -> (Arc<Client>, Runtime<Desk>) {
         replica.feed(output.to_owned());
     }
     let mut desk = window();
-    desk.connection.client = Some(Arc::clone(&replica.client));
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
-    desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
-        replica.terminal.clone(),
-    ));
-    desk.connection.shown = Some(Shown {
-        resource: replica.terminal,
-        view: Some(replica.views[0]),
-    });
+    replica.show(&mut desk);
     let mut rt = crate::test_support::app(desk, SIZE, SCALE);
     rt.on_key = Some(Desk::key);
     (replica.client, rt)
@@ -149,4 +140,20 @@ pub fn input_fixture_showing(output: &str) -> (Arc<Client>, Runtime<Desk>) {
 /// The text of the notice `desk` shows; panics when it shows none.
 pub fn notice(desk: &Desk) -> &str {
     &desk.notice.as_ref().expect("a notice is showing").text
+}
+
+/// Nothing the window's client queued types into a terminal; drains the queue.
+pub fn no_terminal_input(desk: &Desk) {
+    use phux_protocol::wire::frame::FrameKind;
+    let client = desk.connection.client.as_ref().expect("a client");
+    for bytes in client.take_outbound() {
+        let frame = FrameKind::decode(&bytes).unwrap().0;
+        assert!(
+            !matches!(
+                frame,
+                FrameKind::InputKey { .. } | FrameKind::InputPaste { .. }
+            ),
+            "terminal input leaked: {frame:?}"
+        );
+    }
 }

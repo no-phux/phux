@@ -24,6 +24,14 @@ pub fn forced_colors(dark: bool) -> rune::SystemContrast {
     }
 }
 
+/// [`write`] `$var/NAME.png` when `var` names a directory; `name` is the scenario.
+pub fn snap(var: &str, rt: &rune::Runtime<Desk>, size: (u32, u32), pixels: &[u8], name: &str) {
+    if let Some(dir) = std::env::var_os(var) {
+        let path = Path::new(&dir).join(format!("{name}.png"));
+        write(&path, rt, size, pixels, name);
+    }
+}
+
 /// Export pixels and an explicitly scoped geometry/focus/accessibility projection.
 pub fn write(
     path: &Path,

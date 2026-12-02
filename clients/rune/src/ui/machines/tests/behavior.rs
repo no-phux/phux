@@ -84,22 +84,9 @@ fn input_fixture() -> (std::sync::Arc<phux_client_runtime::Client>, Runtime<Desk
     (client, rt)
 }
 
-fn no_terminal_input(client: &phux_client_runtime::Client) {
-    use phux_protocol::wire::frame::FrameKind;
-    for bytes in client.take_outbound() {
-        assert!(
-            !matches!(
-                FrameKind::decode(&bytes).unwrap().0,
-                FrameKind::InputKey { .. } | FrameKind::InputPaste { .. }
-            ),
-            "a colour choice must not type into the terminal"
-        );
-    }
-}
-
 #[test]
 fn extended_colour_targets_support_touch_keyboard_and_accessibility() {
-    let (client, mut rt) = input_fixture();
+    let (_, mut rt) = input_fixture();
     let layout = rt.state.connection.layout.clone();
     let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
     let key = format!("machine-swatch-{LOCAL}-blue");
@@ -129,12 +116,12 @@ fn extended_colour_targets_support_touch_keyboard_and_accessibility() {
     assert!(!rt.state.phone.as_ref().unwrap().keyboard);
     assert_eq!(rt.state.connection.layout, layout);
     assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
-    no_terminal_input(&client);
+    crate::test_support::no_terminal_input(&rt.state);
 }
 
 #[test]
 fn cancelled_colour_press_does_not_choose_or_type() {
-    let (client, mut rt) = input_fixture();
+    let (_, mut rt) = input_fixture();
     let key = format!("machine-swatch-{LOCAL}-blue");
     let [x, y, w, h] = crate::ui::element(&rt, &key).rect;
     let (x, y) = (x + w / 2.0, y + h / 2.0);
@@ -144,5 +131,5 @@ fn cancelled_colour_press_does_not_choose_or_type() {
     settle(&mut rt);
     assert_eq!(rt.state.machines.picking.as_deref(), Some(LOCAL));
     assert_eq!(rt.state.machines.field.text, "draft@computer");
-    no_terminal_input(&client);
+    crate::test_support::no_terminal_input(&rt.state);
 }

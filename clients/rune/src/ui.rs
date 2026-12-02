@@ -413,7 +413,8 @@ mod test_support;
 
 #[cfg(test)]
 pub use test_support::{
-    element, glass_panels, offscreen, offscreen_as_app, offscreen_as_app_with_renderer,
+    element, glass_panels, keyed, offscreen, offscreen_as_app, offscreen_as_app_with_renderer,
+    shows,
 };
 
 #[cfg(test)]

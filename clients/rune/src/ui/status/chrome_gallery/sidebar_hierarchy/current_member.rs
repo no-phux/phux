@@ -119,5 +119,5 @@ fn pending_or_cancelled_member_presses_do_not_move_the_current_cue() {
     );
     assert_current(&rt, Some(1));
     assert_eq!(rt.state.connection.layout, layout);
-    super::tests::no_terminal_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
 }

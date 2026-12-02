@@ -25,7 +25,6 @@ use phux_protocol::wire::frame::FrameKind;
 use rune::{Cx, El, Env, Runtime, row};
 
 use super::{Bold, DEFAULT_FONT_SIZE, Metrics, paint};
-use crate::desk::Shown;
 use crate::perf;
 
 mod crowd;
@@ -252,16 +251,7 @@ fn window_phase() {
     let (cols, rows) = (120, 40);
     let mut replica = Replica::new(cols, rows, 1);
     let mut desk = crate::test_support::window();
-    desk.connection.client = Some(Arc::clone(&replica.client));
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
-    desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
-        replica.terminal.clone(),
-    ));
-    desk.connection.shown = Some(Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
+    replica.show(&mut desk);
     let mut runtime = crate::test_support::app(desk, SIZE, SCALE);
     runtime.frame(0.0);
     replica.feed(scroll_line(rows, 9999));

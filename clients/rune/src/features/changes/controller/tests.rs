@@ -14,7 +14,7 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode, FrameKind};
 use rune::{Key, KeyEvent, Mods, Runtime};
 
-use crate::desk::{Desk, Shown};
+use crate::desk::Desk;
 use crate::features::changes::presentation::Line;
 use crate::keys::Shortcut;
 
@@ -29,21 +29,13 @@ fn fixture(checkout: bool) -> (Arc<Client>, Runtime<Desk>) {
         ServerCapabilities::new()
     };
     let replica = crate::test_support::terminal::Replica::with_capabilities(120, 40, 1, caps);
-    let client = replica.client;
-    let terminal = replica.terminal;
+    let client = Arc::clone(&replica.client);
     let mut desk = crate::test_support::window();
-    desk.connection.client = Some(Arc::clone(&client));
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
+    replica.show(&mut desk);
     desk.connection.status = Status::Attached;
     // Replica starts with its activity drained. Adopt the retained inventory
     // before polling so reconnect reconciliation can reopen the shown view.
     desk.connection.topology = client.topology();
-    desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(terminal.clone()));
-    desk.connection.shown = Some(Shown {
-        view: Some(replica.views[0]),
-        resource: terminal,
-    });
     let mut rt = crate::test_support::app(desk, (1100.0, 720.0), 2.0);
     rt.on_key = Some(Desk::key);
     rt.frame(0.0);

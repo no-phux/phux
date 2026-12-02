@@ -42,8 +42,6 @@ mod heading;
 use heading::Level as Heading;
 mod hosts;
 mod outline;
-mod projects;
-use projects::branch_mark;
 
 /// Which session a header heads: a local one, by its id, or another
 /// machine's, by its place in the outline's model. The two never share an
@@ -390,3 +388,10 @@ pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
 pub(in crate::ui) mod tests;
 #[cfg(test)]
 mod views_tests;
+
+/// A linked worktree's branch, drawn in the same icon language as its controls.
+fn branch_mark(t: &Tokens) -> El {
+    rune::icon(&super::icons::BRANCH, t.icon.size.sm)
+        .color(t.roles.text.dim.paint())
+        .a11y_hidden()
+}

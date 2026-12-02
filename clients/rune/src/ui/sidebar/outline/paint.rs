@@ -114,7 +114,7 @@ impl Painter<'_, '_> {
         // holds only its own work.
         let lead = (level == Heading::Project).then(|| {
             if group.children.is_empty() && !folded {
-                super::super::projects::branch_mark(t)
+                super::super::branch_mark(t)
             } else {
                 rune::icon(&crate::ui::icons::FOLDER, t.icon.size.sm)
                     .color(t.roles.text.dim.paint())

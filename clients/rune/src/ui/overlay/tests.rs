@@ -27,16 +27,7 @@ fn window(dark: bool, theme: Option<&'static Theme>, waiting: bool) -> Runtime<D
     replica.feed(SCREEN.to_owned());
     let mut desk = crate::test_support::window();
     desk.settings.theme = theme;
-    desk.connection.client = Some(std::sync::Arc::clone(&replica.client));
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
-    desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
-        replica.terminal.clone(),
-    ));
-    desk.connection.shown = Some(crate::desk::Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
+    replica.show(&mut desk);
     let (phux, site) = (session(1, "phux", 1), session(2, "website", 2));
     let panes = vec![
         pane(1, &phux, "restyle overlays", None),

@@ -87,15 +87,14 @@ fn attention_contrast_visual_review_frames() {
                         "RUNE_NAVIGATION_SNAP",
                         &name,
                     );
-                    if let Some(dir) = std::env::var_os("RUNE_NAVIGATION_SNAP") {
-                        crate::test_support::visual::write(
-                            &std::path::Path::new(&dir).join(format!("{name}.png")),
-                            &rt,
-                            (u32::from(size.0) * 2, u32::from(size.1) * 2),
-                            &pixels,
-                            &name,
-                        );
-                    }
+                    let px = (u32::from(size.0) * 2, u32::from(size.1) * 2);
+                    crate::test_support::visual::snap(
+                        "RUNE_NAVIGATION_SNAP",
+                        &rt,
+                        px,
+                        &pixels,
+                        &name,
+                    );
                 }
             }
         }

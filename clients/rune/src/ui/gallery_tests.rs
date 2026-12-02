@@ -11,7 +11,7 @@ use crate::desk::Desk;
 use crate::test_support::server::{self, agent, pane, session, settle};
 use crate::theme::Theme;
 
-mod fixture;
+pub(super) mod fixture;
 mod palette;
 mod sheets;
 mod states;
@@ -71,28 +71,19 @@ fn window_with(
     replica.feed(SCREEN.to_owned());
     let mut desk = crate::test_support::window().with_phone(phone);
     desk.settings.theme = theme;
-    desk.connection.client = Some(std::sync::Arc::clone(&replica.client));
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
-    let first = LayoutNode::Leaf(replica.terminal.clone());
-    desk.connection.layout = Some(if split {
+    replica.show(&mut desk);
+    if split {
         let second = phux_protocol::ids::ResourceId::local(2);
         desk.connection
             .others
             .insert(second.clone(), Some(replica.views[1]));
-        LayoutNode::Split {
+        desk.connection.layout = Some(LayoutNode::Split {
             dir: SplitDir::Horizontal,
             ratio: 0.5,
-            left: Box::new(first),
+            left: Box::new(LayoutNode::Leaf(replica.terminal.clone())),
             right: Box::new(LayoutNode::Leaf(second)),
-        }
-    } else {
-        first
-    });
-    desk.connection.shown = Some(crate::desk::Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
+        });
+    }
     let t = |s: &str| locale.say(s);
     let (phux, site, mobile) = (
         session(1, t("phux"), 1),

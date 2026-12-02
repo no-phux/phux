@@ -209,8 +209,8 @@ theme id: Omarchy swaps palettes under one id.
   paints an inside rim. `t.elevate_outlined(…)` keeps it outside for
   full-bleed content that would cover the inside edge.
   Attention keeps its mark and word, and keyboard focus keeps its own ring.
-- phux's own rows are `ui::rows::Row`, with a forced `State` for the
-  gallery; kit components take `&t.kit`.
+- phux's own row pieces are in `ui::rows` (`lifted`, `contrast_cue`,
+  `disclosure`); kit components take `&t.kit`.
 - Kit overlays mount above the window through `ui::kit_overlay`, and their
   open state is a `Surface` (`Menu`, `Select`, `Toasts`).
 
@@ -247,7 +247,7 @@ The gallery's states page paints each, so a kit bump is reviewed.
 | Kit controls draw disabled with `layer_opacity` 0.4–0.5 | Accepted for kit controls; phux's own use faint ink | kit disabled through `text_faint` |
 | `Dialog` and `Menu` enter on `k.motion.overlay` with no scale | Accepted; phux's own surfaces scale from `motion.enter_scale` | an overlay enter-scale token |
 | `TabStrip` (active treatment, fixed 28 row, `MORPH` lift, accent busy dot, no done word, internal keys) | Tabs are phux's own | selected-treatment and status hooks, `TabWords::done`, a height setting |
-| `List` is label-only at 14/500 | Rows are phux's own (`ui::rows`) | a row builder with details and spans |
+| `List` is label-only at 14/500 | Rows are phux's own (`ui/sidebar/row.rs`, `ui/palette/rows.rs`) | kit rows with details and spans |
 | `Badge` fills are fixed and it is a live region | `ui::badge::tone_badge` | `Badge::tone` and `.live(false)` |
 | `Dialog` has a fixed height, no footer or scrolling body | `ui::Sheet` is phux's own, on Rune's `.modal` | a footer slot, top offset and scroll body |
 | English kit strings (`SidebarHeader` "N items", `SidebarRow` state words) | Row descriptions are overridden; "N items" stands | kit `Words` |

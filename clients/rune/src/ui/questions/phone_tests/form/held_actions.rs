@@ -100,15 +100,6 @@ fn draft_state(rt: &Runtime<Desk>) -> Value {
     json!({"question": draft.question, "texts": texts, "choices": draft.choices})
 }
 
-fn control_node<'a>(tree: &'a Value, key: &str) -> Option<&'a Value> {
-    match tree {
-        Value::Object(fields) if fields.get("key").is_some_and(|value| value == key) => Some(tree),
-        Value::Object(fields) => fields.values().find_map(|value| control_node(value, key)),
-        Value::Array(values) => values.iter().find_map(|value| control_node(value, key)),
-        _ => None,
-    }
-}
-
 fn disabled_control(rt: &Runtime<Desk>, key: &str, context: &str) {
     let element = crate::ui::element(rt, key);
     assert!(
@@ -120,7 +111,7 @@ fn disabled_control(rt: &Runtime<Desk>, key: &str, context: &str) {
         "{context}: disabled control did not take focus"
     );
     let tree = rt.accessibility_json();
-    let node = control_node(&tree, key).expect("the actual disabled button");
+    let node = crate::ui::keyed(&tree, key).expect("the actual disabled button");
     assert_eq!(node["role"], "button", "{context}: keep the button role");
     assert!(
         node["states"]
