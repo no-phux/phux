@@ -162,9 +162,12 @@ impl Desk {
     pub(super) fn landed(&mut self, host: String) {
         if !self.machines.open {
             self.machines.outcome = Some(Ok(format!("{host} is set up.")));
-            if self.machines.expanded.insert(Some(host.clone())) {
-                self.machines.peek(Some(host.clone()), self.clock);
+            let group = format!("host:{host}");
+            if self.views.fold(&group) != Some(false) {
+                self.toggle_fold(&group, true);
             }
+            // The registry may not list it yet; its group lists it now.
+            self.machines.peek(Some(host.clone()), self.clock);
             let offer = format!("{host} is set up. Switch to it from Machines.");
             return self.say(NoticeKind::Info, offer);
         }

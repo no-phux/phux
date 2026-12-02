@@ -17,7 +17,7 @@ use crate::ui::item::Item;
 use crate::ui::state_marks::{Counts, state_of};
 
 /// Where a session came from, so it draws and acts as its kind.
-pub(super) enum Source<'a> {
+pub(in crate::ui) enum Source<'a> {
     Local(&'a SessionDescriptor),
     Satellite,
     /// Another machine's session, known by its listing only. `machine` is
@@ -30,14 +30,14 @@ pub(super) enum Source<'a> {
 }
 
 /// What a row is.
-pub(super) enum Unit<'a> {
+pub(in crate::ui) enum Unit<'a> {
     Local(Item<'a>),
     Satellite(Satellite<'a>),
 }
 
 impl Unit<'_> {
     /// Whether the row holds the pane the window shows.
-    pub(super) fn shown(&self, desk: &Desk) -> bool {
+    pub(in crate::ui) fn shown(&self, desk: &Desk) -> bool {
         match self {
             Unit::Local(item) => item.shown(desk),
             Unit::Satellite(satellite) => desk.shown_resource() == Some(satellite.id),
@@ -47,8 +47,8 @@ impl Unit<'_> {
 
 /// A pane of a session on another machine, which a hub relays: known by
 /// its id, its label and its kind, not by this window's own listing.
-pub(in crate::ui::sidebar) struct Satellite<'a> {
-    pub(in crate::ui::sidebar) id: &'a ResourceId,
+pub(in crate::ui) struct Satellite<'a> {
+    pub(in crate::ui) id: &'a ResourceId,
     label: String,
     kind: ResourceKind,
 }
@@ -72,7 +72,7 @@ impl Satellite<'_> {
 }
 
 /// What a machine's heading says beyond its name.
-pub(super) enum Listing {
+pub(in crate::ui) enum Listing {
     Here,
     Live,
     Listed(Result<usize, String>),
@@ -80,15 +80,15 @@ pub(super) enum Listing {
 }
 
 /// The window's work as flat facts, and what each fact stands for.
-pub(in crate::ui::sidebar) struct Model<'a> {
-    pub(super) hosts: Vec<Host>,
-    pub(super) listings: Vec<Listing>,
-    pub(super) sessions: Vec<Session>,
-    pub(super) sources: Vec<Source<'a>>,
-    pub(super) leaves: Vec<Leaf>,
-    pub(super) units: Vec<Unit<'a>>,
+pub(in crate::ui) struct Model<'a> {
+    pub(in crate::ui) hosts: Vec<Host>,
+    pub(in crate::ui) listings: Vec<Listing>,
+    pub(in crate::ui) sessions: Vec<Session>,
+    pub(in crate::ui) sources: Vec<Source<'a>>,
+    pub(in crate::ui) leaves: Vec<Leaf>,
+    pub(in crate::ui) units: Vec<Unit<'a>>,
     /// Marks that need you, by local session id.
-    pub(in crate::ui::sidebar) counts: HashMap<u32, Counts>,
+    pub(in crate::ui) counts: HashMap<u32, Counts>,
 }
 
 fn kind_of(kind: ResourceKind) -> Kind {
@@ -113,7 +113,7 @@ fn state(mark: crate::activity::Mark) -> State {
 }
 
 impl<'a> Model<'a> {
-    pub(in crate::ui::sidebar) fn new(desk: &'a Desk, all: &'a [Addressable]) -> Self {
+    pub(in crate::ui) fn new(desk: &'a Desk, all: &'a [Addressable]) -> Self {
         let mut model = Model {
             hosts: Vec::new(),
             listings: Vec::new(),
@@ -128,6 +128,7 @@ impl<'a> Model<'a> {
             model.counts = counts_by_session(desk, topology);
             model.local(desk, all, here);
             model.satellites(desk, topology);
+            model.loose_satellites(desk, all);
         }
         model.glances(desk);
         model
@@ -237,9 +238,67 @@ impl<'a> Model<'a> {
         }
     }
 
+    /// A hub's panes that none of its satellite sessions lists: each
+    /// under its machine, in a session of the name the pane reports.
+    fn loose_satellites(&mut self, desk: &Desk, all: &'a [Addressable]) {
+        for resource in all {
+            let Some(machine) = resource.id.host().map(|h| h.as_str()) else {
+                continue;
+            };
+            let listed = (self.units.iter())
+                .any(|u| matches!(u, Unit::Satellite(s) if s.id == &resource.id));
+            if listed {
+                continue;
+            }
+            let host = self.host(machine, false, Listing::Live);
+            let name = if resource.session.is_empty() {
+                machine
+            } else {
+                &resource.session
+            };
+            let session = self.satellite_session(host, name);
+            self.leaves.push(Leaf {
+                session,
+                state: state(desk.activities.mark(&resource.id)),
+                kind: kind_of(resource.kind),
+            });
+            self.units.push(Unit::Satellite(Satellite {
+                id: &resource.id,
+                label: resource.label.clone(),
+                kind: resource.kind,
+            }));
+        }
+    }
+
+    /// Satellite session `name` on `host`, added if new.
+    fn satellite_session(&mut self, host: usize, name: &str) -> usize {
+        let known = (self.sessions.iter().zip(&self.sources)).position(|(s, source)| {
+            s.host == host && s.name == name && matches!(source, Source::Satellite)
+        });
+        if let Some(index) = known {
+            return index;
+        }
+        self.sessions.push(Session {
+            host,
+            key: name.to_owned(),
+            name: name.to_owned(),
+            project: None,
+            linked: false,
+            recent: 0,
+        });
+        self.sources.push(Source::Satellite);
+        self.sessions.len() - 1
+    }
+
     /// Every machine but this window's, with what its listing holds. A
     /// machine a hub already relays live is not listed twice.
     fn glances(&mut self, desk: &'a Desk) {
+        // Native iOS has no local CLI or server to list machines with:
+        // UIKit's Connections sheet holds them. Never offer a phantom
+        // "This Mac" whose listing cannot run.
+        if desk.native.is_some() {
+            return;
+        }
         let machines = &desk.machines;
         let current = machines.current.as_ref();
         let this = current.is_some().then_some((None, LOCAL, true));
@@ -296,14 +355,24 @@ impl<'a> Model<'a> {
             .map(Selected::Session)
     }
 
-    pub(in crate::ui::sidebar) fn outline(&self, desk: &Desk) -> Vec<Node> {
-        let fold = |path: &str| desk.views.fold(path);
+    /// The outline as the window's view nests it, folded as the person
+    /// left it.
+    pub(in crate::ui) fn outline(&self, desk: &Desk) -> Vec<Node> {
+        self.outline_folded(desk, &|path: &str| desk.views.fold(path))
+    }
+
+    /// The outline with `folded` standing in for the person's fold choices.
+    pub(in crate::ui) fn outline_folded(
+        &self,
+        desk: &Desk,
+        folded: &dyn Fn(&str) -> Option<bool>,
+    ) -> Vec<Node> {
         outline::outline(&Input {
             spec: &desk.views.spec,
             hosts: &self.hosts,
             sessions: &self.sessions,
             leaves: &self.leaves,
-            folded: &fold,
+            folded,
             selected: self.selected(desk),
         })
     }

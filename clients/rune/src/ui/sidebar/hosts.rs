@@ -71,10 +71,7 @@ pub(super) fn glance_row(
     dial: bool,
     t: &Tokens,
 ) -> El {
-    let terminals = match glance.terminals {
-        1 => "1 terminal".to_owned(),
-        n => format!("{n} terminals"),
-    };
+    let terminals = phux_design::plural("count.terminals", glance.terminals).unwrap_or_default();
     let mark = el().w(t.icon.grid).center().child(host_color::dot(
         label,
         dot_size(t),

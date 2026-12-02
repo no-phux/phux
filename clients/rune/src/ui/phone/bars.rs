@@ -385,7 +385,7 @@ fn tab_pill(desk: &Desk, index: usize, tab: &crate::desk::Tab, p: &Look) -> El {
         (false, _) => chip,
     };
     let pill = el()
-        .key(format!("phone-tab-{index}"))
+        .key(crate::ui::element_keys::phone_tab(index))
         .h(s.touch_min)
         .min_w(s.touch_min)
         .radius(p.radius.full)

@@ -74,7 +74,7 @@ fn boxless_rows_reveal_complete_keyboard_rings_and_keep_pane_selection() {
         detailed_inventory(&mut rt);
         rt.set_viewport((width, 568.0), 2.0);
         // Quiet shown, so its empty session's header is reached too.
-        rt.update(|d, _| d.phone.as_mut().unwrap().quiet_shown = true);
+        rt.update(|d, _| show_quiet(d));
         rt.update(|d, _| d.open_phone_sessions());
         settle(&mut rt);
         for key in [

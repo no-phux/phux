@@ -15,12 +15,10 @@ fn automatic_retry_keeps_the_page_but_discards_server_scoped_rows() {
         let phone = desk.phone.as_mut().unwrap();
         phone.page = Some(page);
         phone.query = rune::TextEdit::new("build");
-        phone.folded.insert(1);
         desk.renew();
         let phone = desk.phone.as_ref().unwrap();
         assert_eq!(phone.page, Some(expected));
         assert_eq!(phone.query.text, "build");
-        assert!(phone.folded.is_empty());
         desk.replace_connection(Replacement::Machine);
         let phone = desk.phone.as_ref().unwrap();
         assert_eq!(phone.page, None);

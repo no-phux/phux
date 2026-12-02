@@ -51,10 +51,6 @@ pub struct Phone {
     pub composer: composer::Composer,
     /// Words heard for a session, waiting for it to show.
     pub dictation: Option<dictation::Dictation>,
-    /// Sessions folded to their header on the Sessions page, by id.
-    pub folded: std::collections::HashSet<u32>,
-    /// The quiet sessions are unfolded under their band.
-    pub quiet_shown: bool,
     /// The long-press menu over a Sessions row.
     pub menu: Option<navigation::Menu>,
     /// The navigation page's laid-out size, so a menu opens on screen.
@@ -104,8 +100,6 @@ impl Default for Phone {
             query: rune::TextEdit::new(""),
             composer: composer::Composer::default(),
             dictation: None,
-            folded: std::collections::HashSet::new(),
-            quiet_shown: false,
             menu: None,
             page_size: [0.0; 2],
             navigation: None,

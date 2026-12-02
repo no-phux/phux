@@ -43,7 +43,7 @@ fn hidden_machine_listings_stop_their_timer_and_refresh_on_show() {
     }
     let host = Some("mini".to_owned());
     let mut machines = Machines::new(None, None);
-    machines.expanded.insert(host.clone());
+    machines.wanted.insert(host.clone());
     machines.glanced.insert(host.clone(), -GLANCE_EVERY - 1.0);
     let mut rt = rune::Runtime::new(
         Probe {
@@ -121,7 +121,7 @@ fn an_add_finishing_behind_a_closed_sheet_stays_put_and_offers() {
     let mut desk = desk();
     desk.landed("mini".to_owned());
     assert_eq!(desk.machines.current, None);
-    assert!(desk.machines.expanded.contains(&Some("mini".to_owned())));
+    assert_eq!(desk.views.fold("host:mini"), Some(false), "its group opens");
     assert_eq!(
         desk.machines.outcome,
         Some(Ok("mini is set up.".to_owned()))

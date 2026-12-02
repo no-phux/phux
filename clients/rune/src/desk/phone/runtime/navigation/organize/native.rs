@@ -15,7 +15,7 @@ fn asked() -> (std::sync::Arc<Client>, Runtime<Desk>, u64) {
 
 fn refused(rt: &mut Runtime<Desk>, request: u64) {
     assert!(!crate::mobile::menu_pick(rt, request, "fold"));
-    assert!(!rt.state.phone.as_ref().unwrap().folded.contains(&2));
+    assert!(!folded(rt, 2));
 }
 
 #[test]
@@ -101,7 +101,7 @@ fn native_menu_can_dismiss_without_selection_and_a_new_hold_gets_new_identity() 
     crate::mobile::menu_dismiss(&mut rt, request);
     crate::mobile::menu_dismiss(&mut rt, request);
     assert_eq!(menu(&rt), None);
-    assert!(!rt.state.phone.as_ref().unwrap().folded.contains(&2));
+    assert!(!folded(&rt, 2));
     hold(&mut rt, "phone-session-2", 2.0);
     let next = crate::mobile::take_requests(&mut rt)["menu"]["request"]
         .as_u64()

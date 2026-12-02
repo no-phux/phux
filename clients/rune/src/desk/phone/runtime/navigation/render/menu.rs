@@ -47,8 +47,8 @@ fn phone_session_menu_visual_review_frames() {
             );
             rt.update(|d, _| {
                 d.close_phone_menu();
-                d.toggle_phone_fold(2);
-                d.phone.as_mut().unwrap().quiet_shown = true;
+                d.toggle_session_fold(2);
+                show_quiet(d);
             });
             rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
             settle_for_snapshot(&mut rt);

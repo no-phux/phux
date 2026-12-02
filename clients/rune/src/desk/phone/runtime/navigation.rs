@@ -17,6 +17,16 @@ mod swipe;
 mod switcher;
 mod wheel;
 
+/// Whether local session `id` is folded in the view's fold store.
+fn folded(rt: &Runtime<Desk>, id: u32) -> bool {
+    crate::ui::sidebar_session_fold(&rt.state, id).is_some_and(|(_, folded)| folded)
+}
+
+/// Unfold the Sessions page's Quiet band.
+fn show_quiet(desk: &mut Desk) {
+    desk.toggle_fold(crate::desk::phone::navigation::QUIET, true);
+}
+
 fn inventory(rt: &mut Runtime<Desk>) {
     let session = SessionId::new(1);
     let window = WindowId::new(1);

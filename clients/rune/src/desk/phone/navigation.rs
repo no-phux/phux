@@ -16,6 +16,10 @@ mod reveal;
 pub use returns::Return;
 pub use reveal::Reveal;
 
+/// The Sessions page's Quiet band's fold path, kept in the sidebar view's
+/// fold store beside its groups': the band starts folded.
+pub const QUIET: &str = "phone:quiet";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Sessions,
@@ -268,18 +272,11 @@ impl Desk {
 
 // Folding and the long-press menu: the Sessions page's organisation.
 impl Desk {
-    /// Fold a session to its header, or unfold it.
-    pub fn toggle_phone_fold(&mut self, session: u32) {
-        let Some(phone) = &mut self.phone else { return };
-        if !phone.folded.remove(&session) {
-            phone.folded.insert(session);
-        }
-    }
-
-    /// Show or fold the quiet sessions under their band.
-    pub fn toggle_phone_quiet(&mut self) {
-        if let Some(phone) = &mut self.phone {
-            phone.quiet_shown = !phone.quiet_shown;
+    /// Fold local session `id` to its header, or unfold it, where the
+    /// view nests by session: the sidebar folds it with it.
+    pub fn toggle_session_fold(&mut self, id: u32) {
+        if let Some((path, folded)) = crate::ui::sidebar_session_fold(self, id) {
+            self.toggle_fold(&path, folded);
         }
     }
 
@@ -382,7 +379,7 @@ impl Desk {
         match verb {
             Verb::Open => self.phone_session(&name),
             Verb::NewPane => self.phone_new_pane(id, None),
-            Verb::Fold => self.toggle_phone_fold(id),
+            Verb::Fold => self.toggle_session_fold(id),
             Verb::Rename => {
                 if let Some(key) = key {
                     self.close_phone_navigation();

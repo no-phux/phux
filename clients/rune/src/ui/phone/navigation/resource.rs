@@ -6,8 +6,8 @@ use super::{Desk, Look, control, grid};
 use crate::activity::Mark;
 use crate::addressable::Addressable;
 use crate::desk::phone::navigation::Held;
-use crate::ui::icons;
 use crate::ui::tokens::{Paint, Voice};
+use crate::ui::{element_keys, icons};
 
 /// Where a pane row is listed. Outside its session's card (Needs you,
 /// another machine) the detail names its session, and a row listed twice
@@ -20,6 +20,8 @@ pub(super) enum Place {
 }
 
 impl Place {
+    /// The row's key prefix: a row listed twice keeps a key of its own in
+    /// each place.
     const fn key(self) -> &'static str {
         match self {
             Self::NeedsYou => "phone-needs-you-pane",
@@ -59,7 +61,7 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
     };
     let (id, session) = (resource.id.clone(), resource.session.clone());
     let held = Held::Pane(id.clone(), session.clone());
-    let row_key = format!("{}-{}", place.key(), resource.id);
+    let row_key = element_keys::phone_pane(&resource.id, place == Place::NeedsYou);
     let label = format!(
         "{} · {} · {detail}{}",
         presentation.name,

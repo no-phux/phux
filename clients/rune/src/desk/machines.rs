@@ -49,11 +49,10 @@ pub struct Machines {
     pub removing: Option<String>,
     /// The row whose colour swatches are out; [`machines::LOCAL`] is this one.
     pub picking: Option<String>,
-    /// The other machines whose sessions the sidebar shows; `None` is this computer.
-    pub expanded: HashSet<Option<String>>,
-    /// The other machines the sidebar's view shows, so lists as well.
+    /// The other machines the sidebar's view shows, so lists; `None` is
+    /// this computer.
     wanted: HashSet<Option<String>>,
-    /// What each expanded or wanted machine last listed.
+    /// What each wanted machine last listed.
     pub glances: HashMap<Option<String>, Result<Vec<Glance>, String>>,
     /// When each machine's listing last started, on the app clock, and the
     /// ones still out.
@@ -97,7 +96,6 @@ impl Machines {
             outcome: None,
             removing: None,
             picking: None,
-            expanded: HashSet::new(),
             wanted: HashSet::new(),
             glances: HashMap::new(),
             glanced: HashMap::new(),
@@ -171,14 +169,13 @@ impl Machines {
         self.wanted = wanted;
     }
 
-    /// Relist expanded machines whose listing has gone stale, and wake for the next.
+    /// Relist wanted machines whose listing has gone stale, and wake for the next.
     pub(super) fn tick_glances(&mut self, clock: f64, tx: &mut Tx) {
         if !tx.window_visible() {
             return;
         }
         let mut next = None::<f64>;
-        let listed: HashSet<_> = self.expanded.union(&self.wanted).cloned().collect();
-        for host in listed {
+        for host in self.wanted.clone() {
             let due = self
                 .glanced
                 .get(&host)
@@ -264,13 +261,6 @@ impl Machines {
 
 impl Desk {
     /// Open or close another machine's session preview in the navigator.
-    pub fn toggle_host(&mut self, host: Option<String>) {
-        if !self.machines.expanded.remove(&host) {
-            self.machines.expanded.insert(host.clone());
-            self.machines.peek(host, self.clock);
-        }
-    }
-
     /// Move this window to `machine` and open `session` there.
     pub fn open_on(&mut self, machine: Option<String>, session: String) {
         self.go(machine, Some(session));

@@ -26,7 +26,9 @@ mod switcher;
 use crate::ui::Cover;
 use actions::actions;
 use connections::view as connections;
-use inventory::{matches, session_list};
+#[cfg(test)]
+use inventory::matches;
+use inventory::session_list;
 pub(in crate::ui) use layer::frost;
 use layer::{drawer, layer};
 pub(crate) use menu::native as native_menu;
@@ -393,90 +395,9 @@ fn separator_at(lead: f32, p: &Look) -> El {
         .a11y_hidden()
 }
 
-fn other_hosts(mut list: El, desk: &Desk, query: &str, p: &Look) -> El {
-    // Native iOS has no local CLI or local server. Connections delegates to
-    // UIKit; never offer a phantom “This Mac” whose listing cannot run.
-    if desk.native.is_some() {
-        return list;
-    }
-    let local = desk
-        .machines
-        .current
-        .is_some()
-        .then_some((None, crate::machines::LOCAL));
-    let hosts = desk
-        .machines
-        .hosts
-        .iter()
-        .filter(|h| !h.paused && desk.machines.current.as_ref() != Some(&h.name))
-        .map(|h| (Some(h.name.clone()), h.name.as_str()));
-    for (host, label) in local.into_iter().chain(hosts) {
-        let held = host.clone();
-        list = list.child(
-            button(
-                &format!("phone-sessions-host-{label}"),
-                label,
-                p,
-                move |d, _| d.toggle_host(held.clone()),
-            )
-            .w_full(),
-        );
-        if !desk.machines.expanded.contains(&host) {
-            continue;
-        }
-        match desk.machines.glances.get(&host) {
-            Some(Ok(sessions)) => {
-                for session in sessions
-                    .iter()
-                    .filter(|s| matches(query, &[label, &s.name]))
-                {
-                    let (host, name) = (host.clone(), session.name.clone());
-                    list = list.child(
-                        button(
-                            &remote_key(&host, &name),
-                            &format!("{name} · {} terminals", session.terminals),
-                            p,
-                            move |d, _| {
-                                d.close_phone_sessions_picked();
-                                d.open_on(host.clone(), name.clone());
-                            },
-                        )
-                        .w_full(),
-                    );
-                }
-                if sessions.is_empty() {
-                    list = list.child(note("No sessions", p));
-                }
-            }
-            Some(Err(error)) => list = list.child(note(error.clone(), p)),
-            None => list = list.child(note("Listing…", p)),
-        }
-    }
-    list
-}
-
-fn remote_key(host: &Option<String>, session: &str) -> String {
-    format!(
-        "phone-remote-{}",
-        serde_json::to_string(&(host, session)).expect("string tuple")
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn remote_row_identity_keeps_host_and_session_boundaries() {
-        assert_ne!(
-            remote_key(&Some("a".into()), "b-c"),
-            remote_key(&Some("a-b".into()), "c")
-        );
-        assert_ne!(
-            remote_key(&None, "work"),
-            remote_key(&Some(crate::machines::LOCAL.into()), "work")
-        );
-    }
 
     #[test]
     fn session_search_matches_words_across_inventory_fields() {

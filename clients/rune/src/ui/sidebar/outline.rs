@@ -13,8 +13,8 @@ use crate::ui::tokens::{Paint, Tokens};
 mod drawn;
 mod model;
 mod paint;
-pub(crate) use drawn::{Drawn, drawn};
-pub(super) use model::{Model, Satellite};
+pub(crate) use drawn::{Drawn, drawn, session_fold};
+pub(in crate::ui) use model::{Listing, Model, Satellite, Source, Unit};
 pub(super) use paint::Painter;
 
 /// A fold's disclosure: right while folded, down while open.

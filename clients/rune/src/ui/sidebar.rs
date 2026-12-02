@@ -31,7 +31,8 @@ use crate::keys::Shortcut;
 mod actions;
 mod items;
 pub(crate) use items::focus_target;
-pub(crate) use outline::{Drawn, drawn};
+pub(crate) use outline::{Drawn, drawn, session_fold};
+pub(in crate::ui) use outline::{Listing, Model, Source, Unit};
 mod row;
 use row::Owner;
 mod chrome;
@@ -170,15 +171,8 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
     } else {
         t.ty.caption
     };
-    let leading = [
-        session
-            .host
-            .map(|(host, _)| host_color::dot(host, dot_size(t), sidebar)),
-        session
-            .color
-            .map(|rgb| host_color::mark(rgb, dot_size(t), sidebar)),
-        session.branch.then(|| branch_mark(t)),
-    ];
+    let host = session.host.map(|(host, _)| host);
+    let leading = session_marks(host, session.color, session.branch, sidebar, t);
     let heading = row()
         .key(session.heading_key())
         .min_w(0.0)
@@ -188,7 +182,7 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
         .items_center();
     // Marks lead the name inline, so the label starts where the rows'
     // program icons do instead of behind an empty column.
-    let heading = heading.children(leading.into_iter().flatten());
+    let heading = heading.children(leading);
     let name_line = text(session.name.to_owned()).font(font).color(ink.paint());
     let heading = heading.child(if session.branch {
         name_line.truncate_middle()
@@ -228,6 +222,25 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
         }
         None => heading.label(session.name.to_owned()),
     }
+}
+
+/// What leads a session's name, on every surface that heads one: its
+/// machine's dot (another machine's), its own `[[sessions]]` colour, and the
+/// branch of a linked worktree. `ground` is what the dots sit on.
+pub(in crate::ui) fn session_marks(
+    host: Option<&str>,
+    color: Option<u32>,
+    branch: bool,
+    ground: rune::Color,
+    t: &Tokens,
+) -> impl Iterator<Item = El> {
+    [
+        host.map(|host| host_color::dot(host, dot_size(t), ground)),
+        color.map(|rgb| host_color::mark(rgb, dot_size(t), ground)),
+        branch.then(|| branch_mark(t)),
+    ]
+    .into_iter()
+    .flatten()
 }
 
 /// Pointer selection finishes a peek; arrow navigation keeps the rail open.

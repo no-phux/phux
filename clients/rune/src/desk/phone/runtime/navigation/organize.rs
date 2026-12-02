@@ -96,7 +96,10 @@ fn needs_you_leads_and_quiet_sessions_fold_under_their_names() {
             .contains("folded")
     );
     tap(&mut rt, "phone-quiet", 0.1);
-    assert!(rt.state.phone.as_ref().unwrap().quiet_shown);
+    assert_eq!(
+        rt.state.views.fold(crate::desk::phone::navigation::QUIET),
+        Some(false)
+    );
     assert!(rt.find("phone-session-section-3").is_some());
     // A search lists every match in place; the triage band steps aside.
     rt.update(|d, tx| {
@@ -278,7 +281,7 @@ fn a_session_menu_folds_renames_and_asks_before_closing() {
     hold(&mut rt, "phone-session-2", 0.1);
     assert_eq!(menu(&rt), Some(Held::Session(2)));
     tap(&mut rt, "phone-menu-Fold", 1.0);
-    assert!(rt.state.phone.as_ref().unwrap().folded.contains(&2));
+    assert!(folded(&rt, 2));
     assert!(rt.find("phone-session-pane-@5").is_none());
     assert_eq!(menu(&rt), None);
     // Rename opens the rename sheet on that session, by its key, named.
@@ -319,7 +322,7 @@ fn a_search_offers_no_fold_and_shows_folded_sessions_whole() {
     let (_, mut rt) = fixture();
     detailed_inventory(&mut rt);
     open(&mut rt);
-    rt.update(|d, _| d.toggle_phone_fold(1));
+    rt.update(|d, _| d.toggle_session_fold(1));
     rt.update(|d, tx| {
         d.phone.as_mut().unwrap().query.replace_text("phux");
         d.phone_search_edited(tx);
@@ -416,9 +419,9 @@ fn a_late_native_menu_pick_cannot_consume_a_newer_menu() {
     assert!(!crate::mobile::menu_pick(&mut rt, old, "fold"));
     crate::mobile::menu_dismiss(&mut rt, old);
     assert_eq!(menu(&rt), Some(Held::Session(1)));
-    assert!(!rt.state.phone.as_ref().unwrap().folded.contains(&1));
+    assert!(!folded(&rt, 1));
     assert!(crate::mobile::menu_pick(&mut rt, new, "fold"));
-    assert!(rt.state.phone.as_ref().unwrap().folded.contains(&1));
+    assert!(folded(&rt, 1));
 }
 
 #[test]
@@ -469,11 +472,64 @@ fn the_native_host_opens_the_systems_menu_once_and_runs_its_pick() {
         "once only"
     );
     settle(&mut rt);
-    assert!(rt.state.phone.as_ref().unwrap().folded.contains(&2));
+    assert!(folded(&rt, 2));
     assert_eq!(menu(&rt), None);
     // A menu UIKit dismissed leaves Escape to close the page.
     hold(&mut rt, "phone-session-2", 2.0);
     rt.key(crate::keys::plain(Key::Escape));
     settle(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
+}
+
+#[test]
+fn the_phone_folds_a_session_in_the_sidebars_store() {
+    let (_, mut rt) = fixture();
+    detailed_inventory(&mut rt);
+    open(&mut rt);
+    let pane = ResourceId::local(3);
+    assert!(crate::ui::sidebar_drawn(&rt.state).rows.contains(&pane));
+    tap(&mut rt, "phone-session-1", 0.1);
+    assert!(folded(&rt, 1));
+    assert!(rt.find("phone-session-pane-@3").is_none());
+    // One fold, by the view's path: the sidebar hides the same rows.
+    assert!(!crate::ui::sidebar_drawn(&rt.state).rows.contains(&pane));
+    rt.update(|d, _| d.toggle_session_fold(1));
+    settle(&mut rt);
+    assert!(rt.find("phone-session-pane-@3").is_some());
+}
+
+#[test]
+fn another_machine_is_a_group_of_the_shared_outline() {
+    let (_, mut rt) = fixture();
+    detailed_inventory(&mut rt);
+    rt.update(|d, _| {
+        d.machines.hosts = vec![crate::machines::Host {
+            name: "mini".into(),
+            ssh: None,
+            ssh_only: false,
+            paused: false,
+        }];
+        let work = crate::machines::Glance {
+            name: "work".into(),
+            terminals: 2,
+            running: 0,
+        };
+        d.machines
+            .glances
+            .insert(Some("mini".into()), Ok(vec![work]));
+    });
+    open(&mut rt);
+    let row = crate::ui::element_keys::phone_remote(Some("mini"), "work");
+    let heading = crate::ui::element_keys::phone_host("mini");
+    // Folded at first, as the sidebar starts another machine.
+    assert_eq!(crate::ui::element(&rt, &heading).expanded, Some(false));
+    assert!(rt.find(&row).is_none());
+    rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
+    settle(&mut rt);
+    tap(&mut rt, &heading, 0.1);
+    assert_eq!(rt.state.views.fold("host:mini"), Some(false));
+    rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
+    settle(&mut rt);
+    let line = crate::ui::element(&rt, &row);
+    assert_eq!(line.label.as_deref(), Some("work · 2 terminals"));
 }

@@ -38,7 +38,7 @@ impl Desk {
         }
         if let Some((index, _)) = active {
             if phone {
-                tx.scroll_into_view_in("phone-tabs", format!("phone-tab-{index}"));
+                tx.scroll_into_view_in("phone-tabs", crate::ui::element_keys::phone_tab(index));
             } else {
                 reveal_desktop_tab(index, tx);
             }

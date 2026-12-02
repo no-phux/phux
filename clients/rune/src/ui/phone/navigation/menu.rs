@@ -129,19 +129,17 @@ fn session_menu(desk: &Desk, id: u32) -> Option<(String, String, Verbs)> {
         .iter()
         .filter(|r| r.session_id == id)
         .count();
-    let detail = match panes {
-        0 => "No panes".to_owned(),
-        1 => "1 pane".to_owned(),
-        n => format!("{n} panes"),
-    };
+    let detail = phux_design::plural("count.panes", panes as u64).unwrap_or_default();
     let mut verbs: Verbs = vec![
         (Verb::Open, "Open".into(), &icons::WINDOW, "macwindow"),
         (Verb::NewPane, "New Pane".into(), &icons::PLUS, "plus"),
     ];
     // A search shows every match unfolded, so it offers no fold.
     let searching = !phone.query.text.trim().is_empty();
-    if panes > 0 && !searching {
-        let folded = phone.folded.contains(&id);
+    let fold = (panes > 0 && !searching)
+        .then(|| crate::ui::sidebar_session_fold(desk, id))
+        .flatten();
+    if let Some((_, folded)) = fold {
         verbs.push(if folded {
             (
                 Verb::Fold,
