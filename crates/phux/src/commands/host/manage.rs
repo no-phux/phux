@@ -179,15 +179,13 @@ pub(super) fn run_attach(name: &str) -> ExitCode {
     } else {
         "`phux host ls --role remote` lists attachable hosts"
     };
-    json_err::emit(
-        false,
-        &CliError::new(
-            codes::REGISTRY,
-            format!("no remote host named {name:?}"),
-            remedy,
-        ),
+    json_err::Refusal::new(
+        codes::REGISTRY,
+        format!("no remote host named {name:?}"),
+        remedy,
         1,
     )
+    .emit(false)
 }
 
 /// Change only the named field on the exact root entry, under the shared

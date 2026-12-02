@@ -23,9 +23,6 @@ fn refused_io() -> AttachError {
     AttachError::Io(std::io::Error::from(std::io::ErrorKind::ConnectionRefused))
 }
 
-/// The CLI spells every `%name` refusal with the same code the client,
-/// the spatial verbs, and MCP report, and a partial index exits 3 except
-/// behind the shared single-pane resolver, which keeps its status.
 #[test]
 fn agent_resolve_exit_matches_the_refusal_unless_status_is_kept() {
     use phux_client::selector::AgentResolveError;

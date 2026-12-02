@@ -51,15 +51,13 @@ pub(super) struct MirrorArgs<'a> {
 pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use crate::commands::json_err;
     use crate::exit_codes::EXIT_USAGE;
-    json_err::emit(
-        args.json,
-        &json_err::CliError::new(
-            json_err::codes::USAGE_ERROR,
-            "`phux agent surface mirror` captures on macOS or a wlroots Wayland compositor; this build is neither",
-            "run the mirror on the machine that shows the window",
-        ),
+    json_err::Refusal::new(
+        json_err::codes::USAGE_ERROR,
+        "`phux agent surface mirror` captures on macOS or a wlroots Wayland compositor; this build is neither",
+        "run the mirror on the machine that shows the window",
         EXIT_USAGE,
     )
+    .emit(args.json)
 }
 
 /// What input to the mirror controls: `display` or `display:OUTPUT` is a
@@ -103,15 +101,13 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     let target = match platform::target(window, window_id) {
         Ok(target) => target,
         Err(message) => {
-            return json_err::emit(
-                json,
-                &json_err::CliError::new(
-                    json_err::codes::NO_SUCH_TARGET,
-                    message,
-                    platform::TARGET_HINT,
-                ),
+            return json_err::Refusal::new(
+                json_err::codes::NO_SUCH_TARGET,
+                message,
+                platform::TARGET_HINT,
                 EXIT_USAGE,
-            );
+            )
+            .emit(json);
         }
     };
     run_command(async {
@@ -297,11 +293,13 @@ async fn publish_until_gone(
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn refused(json: bool, message: &str) -> ExitCode {
     use crate::commands::json_err;
-    json_err::emit(
-        json,
-        &json_err::CliError::new(json_err::codes::WORKLOAD, message, platform::REFUSED_HINT),
+    json_err::Refusal::new(
+        json_err::codes::WORKLOAD,
+        message,
+        platform::REFUSED_HINT,
         crate::exit_codes::EXIT_FAILURE,
     )
+    .emit(json)
 }
 
 #[cfg(target_os = "macos")]

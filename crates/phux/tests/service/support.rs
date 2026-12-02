@@ -17,7 +17,7 @@ pub fn phux_on(socket: &Path, args: &[&str]) -> Output {
 
 /// A server auto-spawned on `<tempdir>/phux.sock`. Drop stops it and then
 /// removes the directory, so a failing assertion cannot leak a daemon
-/// holding a PTY (phux-whhd).
+/// holding a PTY.
 pub struct LiveServer {
     pub socket: PathBuf,
     server: common::AutoSpawnedServer,

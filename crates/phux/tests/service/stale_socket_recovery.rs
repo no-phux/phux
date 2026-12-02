@@ -44,7 +44,7 @@ fn sigterm_unlinks_the_socket_instead_of_leaving_a_stale_entry() {
 
     // The guard matters even though the body ends by stopping the server: an
     // assertion that fails before the SIGTERM would otherwise leak a daemon
-    // holding a PTY (phux-whhd). It is idempotent against an already-stopped
+    // holding a PTY. It is idempotent against an already-stopped
     // server -- `status` then reports no pid and the guard returns.
     let out = phux_on(&socket, &["new", "--session", "graceful", "--json"]);
     assert!(

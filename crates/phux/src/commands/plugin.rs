@@ -277,19 +277,17 @@ fn signal_startup_reload(json: bool) {
 
 /// Report a plugin-registry failure: the historical prose line without
 /// `--json` (byte-identical, so scripts that grep stderr keep working), or
-/// one line of the shared JSON error contract with it (phux-i0e8.8.3).
+/// one line of the shared JSON error contract with it.
 pub(super) fn fail(json: bool, message: &str) -> ExitCode {
     if json {
-        return crate::commands::json_err::emit(
-            true,
-            &crate::commands::json_err::CliError::new(
-                crate::commands::json_err::codes::REGISTRY,
-                message,
-                "run `phux plugin list` to see configured plugins; \
+        return crate::commands::json_err::Refusal::new(
+            crate::commands::json_err::codes::REGISTRY,
+            message,
+            "run `phux plugin list` to see configured plugins; \
                  `phux config path` names the config file",
-            ),
             1,
-        );
+        )
+        .emit(true);
     }
     error!("{message}");
     ExitCode::FAILURE

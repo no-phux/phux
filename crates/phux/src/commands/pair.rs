@@ -1842,8 +1842,6 @@ mod tests {
         );
     }
 
-    /// `write_paired_mode` creates a missing file and, on an existing one,
-    /// keeps every other key and comment.
     #[test]
     fn write_paired_mode_preserves_existing_keys_and_comments() {
         let dir = tempfile::tempdir().expect("tempdir");

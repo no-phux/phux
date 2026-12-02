@@ -126,8 +126,6 @@ mod tests {
         );
     }
 
-    /// The `phux tag --json` shape is pinned: `schema_version` 1, `terminal`,
-    /// and the full `tags` list.
     #[test]
     fn tags_document_pins_the_shape() {
         let rows = vec![

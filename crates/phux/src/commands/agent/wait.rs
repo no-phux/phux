@@ -113,21 +113,19 @@ pub(super) fn run_agent_wait(
         let result = match outcome {
             Ok(result) => result,
             Err(AgentWaitError::NoRecord) => {
-                return json_err::emit(
-                    json,
-                    &json_err::CliError::new(
-                        json_err::codes::NO_AGENT_RECORD,
-                        format!(
-                            "{} declares no phux.agent/v1 record, so it has no agent \
+                return json_err::Refusal::new(
+                    json_err::codes::NO_AGENT_RECORD,
+                    format!(
+                        "{} declares no phux.agent/v1 record, so it has no agent \
                              lifecycle to wait on",
-                            phux_client::selector::format_terminal_id(&terminal)
-                        ),
-                        "declare one with `phux agent set <TARGET> --name ...`, or run \
+                        phux_client::selector::format_terminal_id(&terminal)
+                    ),
+                    "declare one with `phux agent set <TARGET> --name ...`, or run \
                          `phux agent install-claude` so the agent publishes its own; \
                          `phux wait` waits on screen content instead",
-                    ),
                     crate::exit_codes::EXIT_USAGE,
-                );
+                )
+                .emit(json);
             }
             Err(AgentWaitError::Departed {
                 from,
@@ -137,21 +135,19 @@ pub(super) fn run_agent_wait(
                 let who = last_record
                     .as_ref()
                     .map_or_else(|| "the agent".to_owned(), |rec| format!("'{}'", rec.name));
-                return json_err::emit(
-                    json,
-                    &json_err::CliError::new(
-                        json_err::codes::AGENT_DEPARTED,
-                        format!(
-                            "{who} departed from '{}' while waiting: {}",
-                            from.as_str(),
-                            reason.as_str()
-                        ),
-                        "a departure is not a completion — the agent went away rather \
+                return json_err::Refusal::new(
+                    json_err::codes::AGENT_DEPARTED,
+                    format!(
+                        "{who} departed from '{}' while waiting: {}",
+                        from.as_str(),
+                        reason.as_str()
+                    ),
+                    "a departure is not a completion — the agent went away rather \
                          than settling; inspect the pane with `phux agent explain` or \
                          `phux snapshot`",
-                    ),
                     crate::exit_codes::EXIT_FAILURE,
-                );
+                )
+                .emit(json);
             }
             Err(err) => return report_wait_error(err, &socket_path, json),
         };
@@ -167,37 +163,31 @@ fn report_wait_error(err: AgentWaitError, socket_path: &Path, json: bool) -> Exi
         AgentWaitError::Transport(err @ AttachError::Io(_)) => {
             json_err::report_no_server(json, &err, socket_path, "agent wait")
         }
-        AgentWaitError::Transport(err) => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::TRANSPORT,
-                format!("agent wait failed: {err}"),
-                "run `phux doctor` for a health check",
-            ),
+        AgentWaitError::Transport(err) => json_err::Refusal::new(
+            json_err::codes::TRANSPORT,
+            format!("agent wait failed: {err}"),
+            "run `phux doctor` for a health check",
             crate::exit_codes::EXIT_FAILURE,
-        ),
-        AgentWaitError::NoRecord => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::NO_AGENT_RECORD,
-                "the selected pane declares no phux.agent/v1 record",
-                "declare an agent record before waiting",
-            ),
+        )
+        .emit(json),
+        AgentWaitError::NoRecord => json_err::Refusal::new(
+            json_err::codes::NO_AGENT_RECORD,
+            "the selected pane declares no phux.agent/v1 record",
+            "declare an agent record before waiting",
             crate::exit_codes::EXIT_USAGE,
-        ),
-        AgentWaitError::Departed { from, reason, .. } => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::AGENT_DEPARTED,
-                format!(
-                    "agent departed from '{}' while waiting: {}",
-                    from.as_str(),
-                    reason.as_str()
-                ),
-                "a departure is not a completion",
+        )
+        .emit(json),
+        AgentWaitError::Departed { from, reason, .. } => json_err::Refusal::new(
+            json_err::codes::AGENT_DEPARTED,
+            format!(
+                "agent departed from '{}' while waiting: {}",
+                from.as_str(),
+                reason.as_str()
             ),
+            "a departure is not a completion",
             crate::exit_codes::EXIT_FAILURE,
-        ),
+        )
+        .emit(json),
     }
 }
 
@@ -346,11 +336,13 @@ fn report(
 
 /// A wait that ran out of budget: `timed_out` under `--json`, prose otherwise.
 pub(super) fn timed_out(json: bool, message: String, remedy: &str) -> ExitCode {
-    json_err::emit(
-        json,
-        &json_err::CliError::new(json_err::codes::TIMED_OUT, message, remedy),
+    json_err::Refusal::new(
+        json_err::codes::TIMED_OUT,
+        message,
+        remedy,
         crate::exit_codes::EXIT_WAIT_TIMEOUT,
     )
+    .emit(json)
 }
 
 /// The detector's report for `terminal`, with `record` folded in as the

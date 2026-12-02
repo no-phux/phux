@@ -10,7 +10,7 @@ use phux_client::run::{RunOutcome, Submission};
 use phux_config::socket::default_socket_path;
 
 use crate::commands::json_err::codes;
-use crate::commands::{cli_runtime, json_err, parse_selector, resolve_target_for_input};
+use crate::commands::{block_on, json_err, parse_selector, resolve_target_for_input};
 
 /// Default `run` timeout when `--timeout` is unset. Bounds the poll so an
 /// interactive or never-returning command does not hang forever; users opt
@@ -49,12 +49,7 @@ pub(crate) fn run_run(
     };
     let nonce = run_nonce();
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-
-    rt.block_on(async move {
+    block_on(async move {
         let deadline = Deadline::new(timeout);
         let pane = match deadline
             .run(resolve_target_for_input(&socket_path, &selector, Verb::Run))

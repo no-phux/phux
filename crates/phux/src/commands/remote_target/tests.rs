@@ -9,9 +9,6 @@ fn entry(name: &str, endpoint: &str) -> RemoteEntry {
     }
 }
 
-/// A `wss://` entry's QUIC route is a kept `direct` one, else the same
-/// host on the default QUIC port; nothing upgrades a QUIC, plaintext,
-/// relay-routed, or bare-ssh entry.
 #[test]
 fn quic_candidate_derives_the_route_a_wss_entry_moves_to() {
     use super::quic_upgrade::quic_candidate;

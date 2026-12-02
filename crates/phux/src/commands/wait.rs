@@ -8,7 +8,7 @@ use phux_client::read::{Resolved, Route, Verb};
 use phux_client::wait::{Condition, MatchRegex, MatchScope};
 use phux_config::socket::default_socket_path;
 
-use crate::commands::{cli_runtime, json_err, parse_selector, read_kind, resolve_resource};
+use crate::commands::{block_on, json_err, parse_selector, read_kind, resolve_resource};
 
 /// Row count a bare `--tail` requests; pinned to the attribute literal and
 /// the `phux-core` constant by [`tests::bare_tail_matches_the_documented_constant`].
@@ -82,12 +82,7 @@ pub(crate) fn run_wait(mut args: WaitArgs<'_>) -> ExitCode {
     let condition = condition_for(&mut args);
     let timeout = args.timeout.map(Duration::from_secs);
     let socket_path = args.socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-
-    rt.block_on(async move {
+    block_on(async move {
         let deadline = Deadline::new(timeout);
         let preparation = async {
             let (resolved, route) =

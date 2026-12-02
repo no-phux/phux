@@ -1,6 +1,5 @@
 use super::*;
 
-/// An over-long socket path fails with a hint.
 #[test]
 fn an_over_long_socket_path_fails_with_a_hint() {
     let long = PathBuf::from(format!("/tmp/{}/phux.sock", "x".repeat(200)));
@@ -40,7 +39,6 @@ fn one_failure_fails_the_run() {
     assert_eq!(exit_code(&checks), ExitCode::FAILURE);
 }
 
-/// A stale shim warns with both schema numbers and the reinstall command.
 #[test]
 fn a_stale_claude_shim_warns_and_names_the_reinstall_command() {
     let path = std::path::Path::new("/data/phux/shims/claude");
@@ -66,7 +64,6 @@ fn a_stale_claude_shim_warns_and_names_the_reinstall_command() {
     );
 }
 
-/// A newer shim warns with the opposite remedy; absent or current passes.
 #[test]
 fn a_shim_newer_than_the_binary_warns_with_the_other_remedy() {
     let check = shim_check(Some(4), 3, std::path::Path::new("/data/phux/shims/claude"));
@@ -85,7 +82,6 @@ fn a_shim_newer_than_the_binary_warns_with_the_other_remedy() {
     }
 }
 
-/// The logs line names the server log, counts client logs, names the dir.
 #[test]
 #[allow(clippy::unwrap_used, reason = "test code")]
 fn logs_check_names_paths_and_counts_clients() {
@@ -103,7 +99,6 @@ fn logs_check_names_paths_and_counts_clients() {
     assert!(!check.detail.contains("not created yet"));
 }
 
-/// A fresh machine's absent logs are normal.
 #[test]
 #[allow(clippy::unwrap_used, reason = "test code")]
 fn logs_check_reports_absent_logs_as_normal() {
@@ -118,7 +113,6 @@ fn logs_check_reports_absent_logs_as_normal() {
     assert!(check.detail.contains(&server_log.display().to_string()));
 }
 
-/// An unwritable state dir warns with a hint.
 #[cfg(unix)]
 #[test]
 #[allow(clippy::unwrap_used, reason = "test code")]

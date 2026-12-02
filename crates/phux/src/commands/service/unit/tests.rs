@@ -268,7 +268,6 @@ fn systemd_escape_doubles_percent_and_dollar() {
     assert_eq!(systemd_quote("${FOO}"), "$${FOO}");
 }
 
-/// The unescapers are exact inverses of the escapers.
 #[test]
 fn the_unescapers_invert_the_escapers() {
     for value in [

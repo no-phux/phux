@@ -15,7 +15,7 @@ use phux_config::socket::default_socket_path;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::info::SessionSnapshot;
 
-use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::json_err::{self, codes};
 use crate::commands::server_target::ServerTarget;
 use crate::commands::{partial, resolve_targets, warn_interleaved_degradation};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
@@ -135,18 +135,16 @@ fn report_outcome(
             write.action()
         ),
     };
-    json_err::emit(
-        json,
-        &CliError::new(
-            codes::AGENT_RECORD_UNCONFIRMED,
-            message,
-            format!(
-                "check with `phux agent show {selector}`, then retry; run `phux doctor` if \
+    json_err::Refusal::new(
+        codes::AGENT_RECORD_UNCONFIRMED,
+        message,
+        format!(
+            "check with `phux agent show {selector}`, then retry; run `phux doctor` if \
                  writes keep failing"
-            ),
         ),
         EXIT_FAILURE,
     )
+    .emit(json)
 }
 
 /// The confirmation: the `SELECTOR<TAB>record-json` line, or under `json`
@@ -182,11 +180,13 @@ fn record_document(
 }
 
 fn usage_error(json: bool, message: &str) -> ExitCode {
-    json_err::emit(
-        json,
-        &CliError::new(codes::USAGE_ERROR, message, "see `phux agent set --help`"),
+    json_err::Refusal::new(
+        codes::USAGE_ERROR,
+        message,
+        "see `phux agent set --help`",
         EXIT_USAGE,
     )
+    .emit(json)
 }
 
 /// Resolve `target` to exactly one pane (focused-pane fallback, like
@@ -238,15 +238,13 @@ where
         Ok(selector) => selector.unwrap_or(phux_client::selector::Selector::Current),
         Err(err) => {
             let raw = target.unwrap_or_default();
-            return json_err::emit(
-                json,
-                &CliError::new(
-                    codes::INVALID_SELECTOR,
-                    format!("invalid target '{raw}': {err}"),
-                    "selector forms: NAME, NAME:WIN, NAME:WIN.PANE, @ID, `.`, #TAG, %NAME",
-                ),
+            return json_err::Refusal::new(
+                codes::INVALID_SELECTOR,
+                format!("invalid target '{raw}': {err}"),
+                "selector forms: NAME, NAME:WIN, NAME:WIN.PANE, @ID, `.`, #TAG, %NAME",
                 EXIT_FAILURE,
-            );
+            )
+            .emit(json);
         }
     };
     let socket_path = socket.unwrap_or_else(default_socket_path);
@@ -374,7 +372,6 @@ mod tests {
         }
     }
 
-    /// The `--json` confirmation is the document the MCP tools return.
     #[test]
     fn the_json_confirmation_matches_the_mcp_document() {
         let pane = ResourceId::local(7);

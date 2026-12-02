@@ -18,7 +18,7 @@ use phux_config::socket::default_socket_path;
 use phux_protocol::ids::ResourceId;
 
 use crate::commands::json_err::{self, CliError, codes};
-use crate::commands::{ResourceAction, cli_runtime, parse_selector, resolve_target};
+use crate::commands::{ResourceAction, block_on, parse_selector, resolve_target};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_PARTIAL_VIEW, EXIT_USAGE, EXIT_WAIT_TIMEOUT};
 
 /// `phux resource <action>`.
@@ -128,11 +128,7 @@ async fn resolve(
 }
 
 fn run_show(socket: &Path, target: Option<&str>, json: bool) -> ExitCode {
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async {
+    block_on(async {
         if let Some(key) = target
             .and_then(|target| target.strip_prefix('^'))
             .and_then(phux_protocol::ids::ResourceKey::parse)
@@ -178,11 +174,7 @@ async fn show_key(socket: &Path, key: phux_protocol::ids::ResourceKey, json: boo
 }
 
 fn run_methods(socket: &Path, target: &str, json: bool) -> ExitCode {
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async {
+    block_on(async {
         let id = match resolve(socket, Some(target), "resource methods", json).await {
             Ok(id) => id,
             Err(code) => return code,
@@ -205,11 +197,7 @@ fn run_wait(
         Ok(after) => after,
         Err(err) => return invalid_cursor(json, &err),
     };
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async {
+    block_on(async {
         let deadline = Deadline::new(timeout.map(Duration::from_secs));
         // Resolution shares the budget but always gets the first-read floor,
         // so `--timeout 0` still answers once, as `phux wait` does.

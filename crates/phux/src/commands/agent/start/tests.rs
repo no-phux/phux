@@ -6,8 +6,6 @@ fn argv(words: &[&str]) -> Vec<String> {
     words.iter().map(|w| (*w).to_owned()).collect()
 }
 
-/// The grammar this verb binds is the one reserved for the proposed
-/// `%name` selector.
 #[test]
 fn bound_names_are_addressable_names() {
     for name in ["build", "a", "rev-2", "with_underscore", &"x".repeat(32)] {

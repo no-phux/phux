@@ -11,7 +11,7 @@ use phux_client_core::note::{MAX_NOTE_BYTES, Note, NoteLevel, parse_note};
 use phux_protocol::wire::frame::PaneNotify;
 
 use super::record::{with_target_pane, with_targets};
-use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::json_err::{self, codes};
 use crate::commands::{NoteLevelArg, NotifyModeArg, warn_interleaved_degradation};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
@@ -59,15 +59,13 @@ pub(crate) fn run_notify(
                 warn_interleaved_degradation(&degradation);
                 let selector = phux_client::selector::format_terminal_id(&pane);
                 if !held {
-                    return Ok(json_err::emit(
-                        json,
-                        &CliError::new(
-                            codes::AGENT_RECORD_UNCONFIRMED,
-                            format!("the note for {selector} could not be confirmed"),
-                            "retry; run `phux doctor` if notes keep failing",
-                        ),
+                    return Ok(json_err::Refusal::new(
+                        codes::AGENT_RECORD_UNCONFIRMED,
+                        format!("the note for {selector} could not be confirmed"),
+                        "retry; run `phux doctor` if notes keep failing",
                         EXIT_FAILURE,
-                    ));
+                    )
+                    .emit(json));
                 }
                 if json {
                     return Ok(crate::output::json(&serde_json::json!({
@@ -113,15 +111,13 @@ pub(crate) fn run_notify_mode(
                     warn_interleaved_degradation(&degradation);
                     let selector = phux_client::selector::format_terminal_id(&pane);
                     if !held {
-                        return Ok(json_err::emit(
-                            json,
-                            &CliError::new(
-                                codes::AGENT_RECORD_UNCONFIRMED,
-                                format!("the notify mode of {selector} could not be confirmed"),
-                                "retry; run `phux doctor` if it keeps failing",
-                            ),
+                        return Ok(json_err::Refusal::new(
+                            codes::AGENT_RECORD_UNCONFIRMED,
+                            format!("the notify mode of {selector} could not be confirmed"),
+                            "retry; run `phux doctor` if it keeps failing",
                             EXIT_FAILURE,
-                        ));
+                        )
+                        .emit(json));
                     }
                     set.push(selector);
                 }
@@ -139,9 +135,11 @@ pub(crate) fn run_notify_mode(
 }
 
 fn usage_error(json: bool, message: &str) -> ExitCode {
-    json_err::emit(
-        json,
-        &CliError::new(codes::USAGE_ERROR, message, "see `phux notify --help`"),
+    json_err::Refusal::new(
+        codes::USAGE_ERROR,
+        message,
+        "see `phux notify --help`",
         EXIT_USAGE,
     )
+    .emit(json)
 }

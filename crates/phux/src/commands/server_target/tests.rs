@@ -105,8 +105,6 @@ fn a_loopback_quic_entry_dials_without_a_pin() {
     assert_eq!(quic.addr.port(), 8788);
 }
 
-/// A pinned routable entry carries its registered pin into the dial, on
-/// both transports.
 #[test]
 fn a_pinned_routable_entry_carries_its_pin() {
     let quic = dial_entry(
@@ -250,8 +248,6 @@ fn the_ssh_refusal_names_the_verb() {
     assert!(!err.remedy.contains("phux ls"), "{}", err.remedy);
 }
 
-/// The ladder's multi-line refusal becomes one contract error: headline
-/// as the message, remedies as the remedy, `phux:` prefixes gone.
 #[test]
 fn a_ladder_refusal_splits_into_message_and_remedy() {
     let err = ladder_refusal_error(

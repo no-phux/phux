@@ -81,48 +81,42 @@ pub(super) fn run_agent_send_keys(
 ) -> ExitCode {
     let json = flags.json;
     if keys.is_empty() {
-        return json_err::emit(
-            json,
-            &json_err::CliError::new(
-                codes::INVALID_KEY_SPEC,
-                "no keys to send",
-                "pass at least one key spec, e.g. `phux agent send-keys @7 \"yes\" Enter`",
-            ),
+        return json_err::Refusal::new(
+            codes::INVALID_KEY_SPEC,
+            "no keys to send",
+            "pass at least one key spec, e.g. `phux agent send-keys @7 \"yes\" Enter`",
             crate::exit_codes::EXIT_USAGE,
-        );
+        )
+        .emit(json);
     }
     // Contract 1: validate the whole batch before opening a connection.
     if let Err(err) = validate_key_specs(keys) {
-        return json_err::emit(
-            json,
-            &json_err::CliError::new(
-                codes::INVALID_KEY_SPEC,
-                format!(
-                    "key {} ('{}') is not a key spec: {}",
-                    err.index.saturating_add(1),
-                    err.spec,
-                    err.reason
-                ),
-                "nothing was sent — all keys are validated before any byte is written",
+        return json_err::Refusal::new(
+            codes::INVALID_KEY_SPEC,
+            format!(
+                "key {} ('{}') is not a key spec: {}",
+                err.index.saturating_add(1),
+                err.spec,
+                err.reason
             ),
+            "nothing was sent — all keys are validated before any byte is written",
             crate::exit_codes::EXIT_USAGE,
-        );
+        )
+        .emit(json);
     }
     let events = phux_client::send_keys::events_for(keys);
     // A literal run not followed by Enter is one event per character, so the
     // event cap is reachable; refuse rather than split the batch.
     if let Err(refusal) = validate_batch(&events) {
-        return json_err::emit(
-            json,
-            &json_err::CliError::new(
-                refusal_code(&refusal),
-                format!("{refusal}; nothing was sent"),
-                "send fewer keys per invocation. phux will not split one batch across two \
+        return json_err::Refusal::new(
+            refusal_code(&refusal),
+            format!("{refusal}; nothing was sent"),
+            "send fewer keys per invocation. phux will not split one batch across two \
                  operations: a half-delivered key sequence is the failure all-or-nothing \
                  exists to prevent",
-            ),
             crate::exit_codes::EXIT_USAGE,
-        );
+        )
+        .emit(json);
     }
 
     let selector = match parse_selector(Some(target)) {
@@ -130,15 +124,13 @@ pub(super) fn run_agent_send_keys(
         Err(code) => return code,
     };
     let Some(operation_id) = InputOperationId::new(uuid::Uuid::new_v4().into_bytes()) else {
-        return json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::INTERNAL_ERROR,
-                "could not generate an input operation id",
-                "report this: a v4 UUID is all-zero with probability 2^-128",
-            ),
+        return json_err::Refusal::new(
+            json_err::codes::INTERNAL_ERROR,
+            "could not generate an input operation id",
+            "report this: a v4 UUID is all-zero with probability 2^-128",
             crate::exit_codes::EXIT_FAILURE,
-        );
+        )
+        .emit(json);
     };
     let socket_path = socket.unwrap_or_else(default_socket_path);
     let (expect_agent, expect_kind) = (flags.expect_agent.clone(), flags.expect_kind.clone());

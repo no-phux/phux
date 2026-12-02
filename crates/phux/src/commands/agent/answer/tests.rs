@@ -81,8 +81,6 @@ fn an_ask_with_no_id_is_refused_rather_than_matched_on_text() {
     assert_eq!(refusal.err.code, super::codes::ASK_UNIDENTIFIED);
 }
 
-/// `--choice N` is 1-based and sends the published string verbatim — the
-/// central contract of the verb.
 #[test]
 fn choice_sends_the_published_suggestion_verbatim() {
     let ask = marker("deploy", &["Yes", "No", "Hold"]);
@@ -91,8 +89,6 @@ fn choice_sends_the_published_suggestion_verbatim() {
     assert_eq!(source, AnswerSource::Choice);
 }
 
-/// Out-of-range and 0 are refused, and the diagnostic lists what the valid
-/// choices actually were.
 #[test]
 fn an_out_of_range_choice_is_refused_and_lists_the_options() {
     let ask = marker("deploy", &["Yes", "No"]);
@@ -126,8 +122,6 @@ fn listed_text_is_accepted_trimmed_and_case_insensitively() {
     assert_eq!(source, AnswerSource::Text);
 }
 
-/// The default refusal for a free-form answer to a closed set, and the
-/// explicit override.
 #[test]
 fn unlisted_text_is_refused_unless_explicitly_allowed() {
     let ask = marker("deploy", &["Yes", "No"]);

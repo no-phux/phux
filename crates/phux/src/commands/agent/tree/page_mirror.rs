@@ -176,15 +176,13 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
         match mirror(&mut publisher, ends, screencast(frames), interval).await {
             Ok(()) => Ok(ExitCode::SUCCESS),
             Err(Failure::Tree(err)) => Err(report(json, &err)),
-            Err(Failure::Browser(message)) => Err(json_err::emit(
-                json,
-                &json_err::CliError::new(
-                    json_err::codes::WORKLOAD,
-                    format!("the browser connection failed: {message}"),
-                    "start the browser with `--remote-debugging-port` and keep the page open",
-                ),
+            Err(Failure::Browser(message)) => Err(json_err::Refusal::new(
+                json_err::codes::WORKLOAD,
+                format!("the browser connection failed: {message}"),
+                "start the browser with `--remote-debugging-port` and keep the page open",
                 EXIT_FAILURE,
-            )),
+            )
+            .emit(json)),
         }
     })
 }
@@ -438,15 +436,13 @@ fn screencast(frames: Frames) -> serde_json::Value {
 }
 
 fn usage(json: bool, message: &str) -> ExitCode {
-    json_err::emit(
-        json,
-        &json_err::CliError::new(
-            json_err::codes::USAGE_ERROR,
-            message,
-            "start the browser with `--remote-debugging-port=9222`, run inside a pane or pass `--pane @N`",
-        ),
+    json_err::Refusal::new(
+        json_err::codes::USAGE_ERROR,
+        message,
+        "start the browser with `--remote-debugging-port=9222`, run inside a pane or pass `--pane @N`",
         EXIT_USAGE,
     )
+    .emit(json)
 }
 
 /// The pane this process runs in, from the injected `PHUX_TERMINAL_ID`.

@@ -7,7 +7,7 @@ use phux_client::resource::cursor::{Cursor, ResumeState};
 use phux_client::watch::{WatchItem, WatchOutcome};
 use phux_config::socket::default_socket_path;
 
-use crate::commands::{cli_runtime, json_err, parse_selector, resolve_target};
+use crate::commands::{block_on, json_err, parse_selector, resolve_target};
 
 pub(crate) mod on;
 mod render;
@@ -144,12 +144,7 @@ pub(crate) fn run_watch(args: WatchArgs<'_>) -> ExitCode {
     };
     let deadline = timeout.map(Duration::from_secs);
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-
-    rt.block_on(async move {
+    block_on(async move {
         // A resumed `@N` needs no live inventory: the replay can reach the
         // events of a pane that has since closed and was not retained.
         let direct = after.is_some().then(|| selector.explicit_id()).flatten();

@@ -16,15 +16,13 @@ use crate::exit_codes::EXIT_USAGE;
 pub(super) fn parse_key(name: &str, json: bool) -> Result<DocumentKey, ExitCode> {
     DocumentKey::parse(name).ok_or_else(|| {
         let keys: Vec<&str> = DocumentKey::ALL.iter().map(|key| key.name()).collect();
-        json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::USAGE_ERROR,
-                format!("unknown key {name:?}"),
-                format!("name one of {}", keys.join(", ")),
-            ),
+        json_err::Refusal::new(
+            json_err::codes::USAGE_ERROR,
+            format!("unknown key {name:?}"),
+            format!("name one of {}", keys.join(", ")),
             EXIT_USAGE,
         )
+        .emit(json)
     })
 }
 

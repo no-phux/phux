@@ -22,7 +22,7 @@ pub(super) fn run_add_from_code(raw_name: &str, link: &str, opts: &AddOpts) -> E
         Ok(target) => target,
         Err(err) => {
             let remedy = "name the machine with a plain word: `phux host add mini --code LINK`";
-            return json_err::emit(json, &CliError::new(codes::REGISTRY, err, remedy), 2);
+            return json_err::Refusal::new(codes::REGISTRY, err, remedy, 2).emit(json);
         }
     };
     let link = match read_link(link) {

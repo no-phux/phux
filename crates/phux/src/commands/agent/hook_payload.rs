@@ -135,8 +135,6 @@ mod tests {
         assert!(!line.contains("SECRET"));
     }
 
-    /// `Notification` carries its kind; `SessionEnd` its reason;
-    /// `SessionStart` its source.
     #[test]
     fn notification_type_reason_and_source_ride_their_own_slots() {
         let notification = serde_json::json!({
@@ -180,9 +178,6 @@ mod tests {
         assert_eq!(absent_line(), "- - - - 0 - -");
     }
 
-    /// Anything that could split a word, glob, or break out of a quote is
-    /// flattened to `_`; the output is safe for `set --` and for splicing
-    /// into a JSON string literal.
     #[test]
     fn sanitizer_leaves_only_shell_and_json_safe_tokens() {
         assert_eq!(sanitize(Some("mcp__phux__phux_ls")), "mcp__phux__phux_ls");

@@ -82,15 +82,13 @@ pub(super) fn run_session_open(
     socket: Option<PathBuf>,
 ) -> ExitCode {
     if provider.trim().is_empty() {
-        return json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::RECORD_INVALID,
-                "--provider must not be empty",
-                "name the harness, e.g. `--provider claude`",
-            ),
+        return json_err::Refusal::new(
+            json_err::codes::RECORD_INVALID,
+            "--provider must not be empty",
+            "name the harness, e.g. `--provider claude`",
             EXIT_USAGE,
-        );
+        )
+        .emit(json);
     }
     let verb = "agent session open";
     let open = async |mut scope: Scope, parent: ResourceId, socket_path: &Path| {

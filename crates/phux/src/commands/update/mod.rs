@@ -365,15 +365,13 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode
     let probe = match source::Probe::from_process() {
         Ok(probe) => probe,
         Err(err) => {
-            return json_err::emit(
-                opts.json,
-                &CliError::new(
-                    codes::INTERNAL_ERROR,
-                    format!("could not resolve this binary's own path: {err}"),
-                    "phux update needs to know which file it would replace".to_owned(),
-                ),
+            return json_err::Refusal::new(
+                codes::INTERNAL_ERROR,
+                format!("could not resolve this binary's own path: {err}"),
+                "phux update needs to know which file it would replace".to_owned(),
                 EXIT_FAILURE,
-            );
+            )
+            .emit(opts.json);
         }
     };
     let install = source::detect(&probe);
@@ -414,15 +412,13 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<PathBuf>) -> ExitCode
             let shadow = std::env::var_os("PATH")
                 .and_then(|path| shadowing_phux(&outcome.plan.install, &path));
             if let Err(err) = print_outcome(&outcome, shadow.as_deref(), opts.json) {
-                return json_err::emit(
-                    true,
-                    &CliError::new(
-                        codes::JSON_SERIALIZE,
-                        format!("could not render the update document: {err}"),
-                        "report this at https://github.com/no-phux/phux/issues".to_owned(),
-                    ),
+                return json_err::Refusal::new(
+                    codes::JSON_SERIALIZE,
+                    format!("could not render the update document: {err}"),
+                    "report this at https://github.com/no-phux/phux/issues".to_owned(),
                     EXIT_FAILURE,
-                );
+                )
+                .emit(true);
             }
             reconcile_installed(outcome.action, opts.json, |print| {
                 super::service::reconcile_after_update(print);

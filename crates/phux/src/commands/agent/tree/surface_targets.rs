@@ -37,15 +37,13 @@ pub(super) fn run_targets(json: bool) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(message) => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::WORKLOAD,
-                message,
-                "capture targets are listed on macOS and on Linux under Hyprland",
-            ),
+        Err(message) => json_err::Refusal::new(
+            json_err::codes::WORKLOAD,
+            message,
+            "capture targets are listed on macOS and on Linux under Hyprland",
             EXIT_FAILURE,
-        ),
+        )
+        .emit(json),
     }
 }
 

@@ -5,8 +5,6 @@ use phux_client::record::HeadlessRecording;
 use phux_record::cast::{CastEvent, CastVersion, EventCode};
 use phux_record::render::OutputFormat;
 
-/// `phux rec --json` pins `schema_version` 1 plus the documented result
-/// fields.
 #[test]
 fn rec_json_pins_the_contract_shape() {
     let outcome = RecOutcome {

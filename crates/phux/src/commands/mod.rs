@@ -289,7 +289,7 @@ pub(crate) fn sh_quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
 }
 
-/// Fail fast when `socket_path` cannot fit in a `sockaddr_un` (phux-iwuc).
+/// Fail fast when `socket_path` cannot fit in a `sockaddr_un`.
 ///
 /// A too-long path can never bind or connect, so naming the platform's
 /// UDS path-length limit here beats the downstream misdirection (a 2s
@@ -309,6 +309,11 @@ pub(crate) fn cli_runtime() -> Result<tokio::runtime::Runtime, ExitCode> {
         error!("failed to build runtime: {err}");
         ExitCode::FAILURE
     })
+}
+
+/// Drive a verb's async `body` on a fresh [`cli_runtime`].
+pub(crate) fn block_on(body: impl Future<Output = ExitCode>) -> ExitCode {
+    cli_runtime().map_or_else(|code| code, |rt| rt.block_on(body))
 }
 
 /// A current-thread tokio runtime with IO and time enabled, the one every

@@ -49,15 +49,13 @@ pub(super) fn run(path: &Path, flags: &super::action_flags::ExplainFlags) -> Exi
     let (title, title_origin) = resolve_title(title, captured_title);
     let capture = Capture { title, lines };
     let Some(explanation) = agent_explain::explain(&kind, &capture) else {
-        return json_err::emit(
-            json,
-            &CliError::new(
-                codes::INTERNAL_ERROR,
-                format!("manifest for `{kind}` disappeared between lookup and evaluation"),
-                "re-run; if it persists this is a bug in phux",
-            ),
+        return json_err::Refusal::new(
+            codes::INTERNAL_ERROR,
+            format!("manifest for `{kind}` disappeared between lookup and evaluation"),
+            "re-run; if it persists this is a bug in phux",
             EXIT_FAILURE,
-        );
+        )
+        .emit(json);
     };
 
     if json {

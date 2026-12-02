@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tempfile::TempDir;
 
-use crate::hermetic::{self, Server};
+use crate::hermetic::{self, Server, text};
 use crate::listeners;
 
 mod journey;
@@ -122,10 +122,6 @@ fn invoke(dir: &Path, args: &[&str], input: &[u8]) -> std::process::Output {
             ("XDG_DATA_HOME", dir.join("data")),
         ],
     )
-}
-
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
 }
 
 fn success(output: &std::process::Output) -> Value {

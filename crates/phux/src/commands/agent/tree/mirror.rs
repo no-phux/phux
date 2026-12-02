@@ -72,15 +72,13 @@ pub(super) const MAX_NODES: usize = 20_000;
 pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use crate::commands::json_err;
     use crate::exit_codes::EXIT_USAGE;
-    json_err::emit(
-        args.json,
-        &json_err::CliError::new(
-            json_err::codes::USAGE_ERROR,
-            "`phux agent tree mirror` reads the macOS Accessibility API or Linux AT-SPI; this build is neither",
-            "run the mirror on the machine that runs the application",
-        ),
+    json_err::Refusal::new(
+        json_err::codes::USAGE_ERROR,
+        "`phux agent tree mirror` reads the macOS Accessibility API or Linux AT-SPI; this build is neither",
+        "run the mirror on the machine that runs the application",
         EXIT_USAGE,
     )
+    .emit(args.json)
 }
 
 #[cfg(target_os = "linux")]
@@ -229,29 +227,25 @@ mod macos {
 
         fn find_now(app: &str, pid: Option<u32>, json: bool) -> Result<Self, ExitCode> {
             let pid = pid.map_or_else(|| pid_of(app), Ok).map_err(|message| {
-                json_err::emit(
-                    json,
-                    &json_err::CliError::new(
-                        json_err::codes::NO_SUCH_TARGET,
-                        message,
-                        "name a running application's process, or pass `--pid`",
-                    ),
+                json_err::Refusal::new(
+                    json_err::codes::NO_SUCH_TARGET,
+                    message,
+                    "name a running application's process, or pass `--pid`",
                     EXIT_USAGE,
                 )
+                .emit(json)
             })?;
             let root = AXUIElement::application(pid.cast_signed());
             // Trust is learned from the first read: an untrusted process gets
             // `kAXErrorAPIDisabled` for every element.
             if let Err(error) = root.role() {
-                return Err(json_err::emit(
-                    json,
-                    &json_err::CliError::new(
-                        json_err::codes::WORKLOAD,
-                        format!("cannot read {app} (pid {pid}): {error}"),
-                        "grant the terminal (or phux) Accessibility in System Settings, Privacy & Security, then run again",
-                    ),
+                return Err(json_err::Refusal::new(
+                    json_err::codes::WORKLOAD,
+                    format!("cannot read {app} (pid {pid}): {error}"),
+                    "grant the terminal (or phux) Accessibility in System Settings, Privacy & Security, then run again",
                     EXIT_FAILURE,
-                ));
+                )
+                .emit(json));
             }
             Ok(Self { root, pid })
         }

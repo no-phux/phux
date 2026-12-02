@@ -55,16 +55,14 @@ pub(super) fn run_agent_prompt(
     let (wait, until, timeout, json) = (flags.wait, &flags.until, flags.timeout, flags.json);
     // `--until`/`--timeout` without `--wait` would be misread as a completion gate.
     if !wait && (!until.is_empty() || timeout.is_some()) {
-        return json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::INVALID_SELECTOR,
-                "--until and --timeout describe a completion gate, which only --wait opens",
-                "add --wait, or drop them: without --wait this verb reports delivery, \
+        return json_err::Refusal::new(
+            json_err::codes::INVALID_SELECTOR,
+            "--until and --timeout describe a completion gate, which only --wait opens",
+            "add --wait, or drop them: without --wait this verb reports delivery, \
                  which is a different answer from completion",
-            ),
             crate::exit_codes::EXIT_USAGE,
-        );
+        )
+        .emit(json);
     }
     let targets = match super::wait::resolve_until(until) {
         Ok(targets) => targets,
@@ -72,15 +70,13 @@ pub(super) fn run_agent_prompt(
     };
 
     let Some(operation_id) = mint_operation_id() else {
-        return json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::INTERNAL_ERROR,
-                "could not generate an input operation id",
-                "report this: a v4 UUID is all-zero with probability 2^-128",
-            ),
+        return json_err::Refusal::new(
+            json_err::codes::INTERNAL_ERROR,
+            "could not generate an input operation id",
+            "report this: a v4 UUID is all-zero with probability 2^-128",
             crate::exit_codes::EXIT_FAILURE,
-        );
+        )
+        .emit(json);
     };
 
     let selector = match parse_selector(Some(target)) {

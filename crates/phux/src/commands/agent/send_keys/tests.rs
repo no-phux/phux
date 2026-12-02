@@ -13,8 +13,6 @@ fn record(name: &str, kind: Option<&str>) -> AgentRecord {
     }
 }
 
-/// Named keys, chords, and literal text pass; near-miss chord shapes
-/// refuse the whole batch, naming the argument's position.
 #[test]
 fn key_specs_pass_or_refuse_the_whole_batch() {
     assert_eq!(
@@ -62,8 +60,6 @@ fn a_batch_past_the_event_cap_is_refused_whole_and_never_split() {
     assert_eq!(validate_batch(&submitted), Ok(()));
 }
 
-/// Names and kinds compare trimmed and case-insensitively; a different
-/// occupant is a mismatch naming both.
 #[test]
 fn names_and_kinds_compare_trimmed_and_case_insensitively() {
     assert_eq!(
