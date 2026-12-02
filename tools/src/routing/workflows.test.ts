@@ -100,7 +100,7 @@ test("each lane's jobs are gated on its plan output and together run its recipes
     const commands = owners.flatMap(([, laneJob]) => {
       const called = uses(laneJob).replace("./.github/workflows/", "");
       const laneJobs = called === "" ? [laneJob] : Object.values(jobs(workflow(called)));
-      return laneJobs.flatMap(executed);
+      return laneJobs.flatMap((laneJob) => executed(laneJob));
     });
     for (const argv of LANE_RECIPES[lane]) {
       const [recipe] = argv;
@@ -179,6 +179,30 @@ test("recipe parity retains job defaults, step overrides and legacy invocation p
   expect(
     runsRecipe(["check", "arg"], ["bash check.sh"], [{ script: "bash check.sh", cwd: "." }]),
   ).toBe(false);
+});
+
+test("recipe parity never inherits job run defaults inside a composite action", () => {
+  const body = RECIPES["rune-check"] ?? [];
+  const check = steps(action("rune-host")).find((step) => step["name"] === "Check the Rune client");
+  const script = run(check ?? {});
+  const lane = {
+    defaults: { run: { "working-directory": "clients/rune" } },
+    steps: [{ uses: "./.github/actions/rune-host" }],
+  };
+  const composite = executed(lane, (name) => {
+    expect(name).toBe("rune-host");
+    return { runs: { steps: [{ run: script }] } };
+  });
+  expect(composite).toEqual([{ script, cwd: "." }]);
+  expect(runsRecipe(["rune-check"], body, composite)).toBe(false);
+  const direct = executed({ ...lane, steps: [{ run: script }] });
+  expect(direct).toEqual([{ script, cwd: "clients/rune" }]);
+  expect(runsRecipe(["rune-check"], body, direct)).toBe(true);
+  const explicit = executed(lane, () => ({
+    runs: { steps: [{ run: script, "working-directory": "clients/rune" }] },
+  }));
+  expect(explicit).toEqual([{ script, cwd: "clients/rune" }]);
+  expect(runsRecipe(["rune-check"], body, explicit)).toBe(true);
 });
 
 test("the strict ci aggregate needs every lane and rejects missing plan evidence", () => {

@@ -6,14 +6,16 @@ import { action, run, steps, uses } from "../policy/workflows.ts";
 export type Script = { script: string; cwd: string };
 
 /** Keep each run step's directory, including steps inside local actions. */
-export function executed(lane: Table): Script[] {
+export function executed(lane: Table, readAction: typeof action = action): Script[] {
   const cwd = str(table(table(lane["defaults"])["run"])["working-directory"]) ?? ".";
   return steps(lane).flatMap((step) => {
     const local = /^\.\/\.github\/actions\/([^/@]+)$/.exec(uses(step))?.[1];
-    const commands = local === undefined ? [step] : steps(action(local));
+    const commands = local === undefined ? [step] : steps(readAction(local));
+    // Composite run steps do not inherit the caller's defaults.run.
+    const fallback = local === undefined ? cwd : ".";
     return commands.map((command) => ({
       script: run(command),
-      cwd: str(command["working-directory"]) ?? cwd,
+      cwd: str(command["working-directory"]) ?? fallback,
     }));
   });
 }
