@@ -70,16 +70,11 @@ fn default_excludes() -> Vec<String> {
 
 /// Drop trailing slashes. `secret/` is the name `secret`; a slash in the
 /// middle stays, so this is not a path prefix.
-fn deserialize_excludes<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let raw = Vec::<String>::deserialize(deserializer)?;
-    Ok(raw
-        .into_iter()
+fn strip_exclude_slashes(raw: Vec<String>) -> Vec<String> {
+    raw.into_iter()
         .map(|name| name.trim_end_matches('/').to_owned())
         .filter(|name| !name.is_empty())
-        .collect())
+        .collect()
 }
 
 const fn default_enabled() -> bool {
@@ -143,11 +138,7 @@ pub struct ShareCfg {
     pub bulk_delete_window_secs: u64,
     /// Directory and file names that are listed and refused for read,
     /// write, and removal. Compared with the same fold as `.git`.
-    /// A trailing slash is not part of the name.
-    #[serde(
-        default = "default_excludes",
-        deserialize_with = "deserialize_excludes"
-    )]
+    #[serde(default = "default_excludes")]
     pub excludes: Vec<String>,
 }
 
@@ -227,8 +218,12 @@ where
 {
     let value = toml::Value::deserialize(deserializer).map_err(serde::de::Error::custom)?;
     match value {
-        toml::Value::Table(table) => ShareCfg::deserialize(toml::Value::Table(table))
-            .map_err(|err| serde::de::Error::custom(first_line(&err.to_string()))),
+        toml::Value::Table(table) => {
+            let mut cfg = ShareCfg::deserialize(toml::Value::Table(table))
+                .map_err(|err| serde::de::Error::custom(first_line(&err.to_string())))?;
+            cfg.excludes = strip_exclude_slashes(cfg.excludes);
+            Ok(cfg)
+        }
         toml::Value::Array(items) => legacy_share(items).map_err(serde::de::Error::custom),
         other => Err(serde::de::Error::custom(format!(
             "invalid type: {}, expected a [share] table or a [[share]] array",
