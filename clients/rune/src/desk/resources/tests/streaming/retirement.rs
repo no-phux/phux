@@ -67,7 +67,7 @@ fn busy_cache(rt: &mut Runtime<Desk>, base: &[u8]) -> (Release, mpsc::Receiver<(
     })));
     let release = Release { blocked }; // releases workers even if an assertion panics.
     let workers = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
+        .map_or(1, std::num::NonZero::get)
         .min(surface::MAX_DECODES);
     for n in 0..workers {
         // Warmers deliberately bypass the application's admission gate: they

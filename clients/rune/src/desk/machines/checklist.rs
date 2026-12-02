@@ -154,7 +154,7 @@ fn ask(client: &Client) -> Result<Vec<Item>, String> {
     // ponytail: a server that never answers leaves the row asking; Refresh
     // asks again. Put a deadline on it if that is ever seen.
     let call = client
-        .with_control(|c| c.host_checklist())
+        .with_control(phux_client_runtime::control::ControlPlane::host_checklist)
         .map_err(|e| words(&e))?;
     pollster::block_on(call)
         .map(|doc| parse(&doc))
@@ -219,10 +219,10 @@ fn start(target: Target, base: &str, command: Vec<String>) -> Result<String, Str
 impl Desk {
     /// Where to dial `machine` from this window: `None` is this computer.
     fn checklist_target(&self, machine: Option<&str>) -> Result<Target, String> {
-        match machine {
-            Some(host) => Target::resolve(host, None),
-            None => self.launch.socket.clone().map(Target::uds),
-        }
+        machine.map_or_else(
+            || self.launch.socket.clone().map(Target::uds),
+            |host| Target::resolve(host, None),
+        )
     }
 
     /// Show `machine`'s checklist under its row, or put it away.
@@ -246,7 +246,8 @@ impl Desk {
         let job: Box<dyn FnOnce() -> Result<Vec<Item>, String> + Send> =
             if machine == self.machines.current {
                 let call = match &self.connection.client {
-                    Some(client) => client.with_control(|c| c.host_checklist()),
+                    Some(client) => client
+                        .with_control(phux_client_runtime::control::ControlPlane::host_checklist),
                     None => Err(ChecklistError::NotConnected),
                 };
                 Box::new(move || {

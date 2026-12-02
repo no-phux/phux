@@ -194,7 +194,10 @@ impl Alerts {
     pub fn listen(&self, waker: Waker) {
         let clicks = self.clicks.clone();
         let click = move |id: String| {
-            clicks.lock().unwrap_or_else(|e| e.into_inner()).push(id);
+            clicks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(id);
             waker();
         };
         #[cfg(target_os = "linux")]
@@ -264,13 +267,18 @@ impl Alerts {
         !self
             .clicks
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .is_empty()
     }
 
     /// Where the clicks since the last call lead.
     pub fn take_clicks(&mut self) -> Vec<Target> {
-        let clicks = std::mem::take(&mut *self.clicks.lock().unwrap_or_else(|e| e.into_inner()));
+        let clicks = std::mem::take(
+            &mut *self
+                .clicks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         clicks
             .iter()
             .filter_map(|id| {

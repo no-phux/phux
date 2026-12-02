@@ -48,18 +48,20 @@ fn list(topology: &Topology, wanted: impl Fn(&ResourceId) -> bool) -> Vec<Addres
         .iter()
         .filter(|r| (r.kind.is_terminal() || r.kind.is_document()) && wanted(&r.id))
         .map(|r| {
-            let session = match r.id.host() {
-                Some(host) => host.as_str().to_owned(),
-                None => sessions
-                    .get(&r.session_id)
-                    .map(|name| (*name).to_owned())
-                    .unwrap_or_default(),
-            };
+            let session = r.id.host().map_or_else(
+                || {
+                    sessions
+                        .get(&r.session_id)
+                        .map(|name| (*name).to_owned())
+                        .unwrap_or_default()
+                },
+                |host| host.as_str().to_owned(),
+            );
             let titled = r.title.clone().filter(|t| !t.trim().is_empty());
-            let label = match panes.get(&r.id) {
-                Some(pane) => pane_label(pane),
-                None => titled.unwrap_or_else(|| kind_name(r.kind).to_owned()),
-            };
+            let label = panes.get(&r.id).map_or_else(
+                || titled.unwrap_or_else(|| kind_name(r.kind).to_owned()),
+                |pane| pane_label(pane),
+            );
             Addressable {
                 id: r.id.clone(),
                 label,

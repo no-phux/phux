@@ -196,9 +196,11 @@ pub(crate) fn parse_devices(bytes: &[u8]) -> Result<Vec<Device>, String> {
         .ok_or("phux listed no credentials")?;
     Ok(rows
         .iter()
-        .filter(|row| match row["status"].as_str() {
-            Some(status) => status == "active" && row["link_expires_at"].is_null(),
-            None => row["revoked"] == false,
+        .filter(|row| {
+            row["status"].as_str().map_or_else(
+                || row["revoked"] == false,
+                |status| status == "active" && row["link_expires_at"].is_null(),
+            )
         })
         .filter_map(|row| {
             Some(Device {

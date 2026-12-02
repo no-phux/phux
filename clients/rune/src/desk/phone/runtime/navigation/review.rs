@@ -160,7 +160,7 @@ fn native_session_search_retains_its_editor_across_large_text_layout_changes() {
         assert!(editor.visible[3] >= editor.rect[3] - 0.5, "{editor:?}");
         no_terminal_input(&client);
     }
-    rt.update(|d, tx| d.blur_phone_search(tx));
+    rt.update(crate::desk::Desk::blur_phone_search);
     settle_ticks(&mut rt);
     assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "build");
     assert!(rt.find("phone-session-connections").is_some());

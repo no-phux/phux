@@ -12,10 +12,9 @@ const BAD_LINK: &str = "That file link wasn't opened.";
 /// Why `url` must not open; `None` when it may.
 pub(super) fn check_file(url: &str) -> Option<String> {
     let rest = url.get("file://".len()..)?;
-    let (authority, raw) = match rest.find('/') {
-        Some(slash) => rest.split_at(slash),
-        None => (rest, "/"),
-    };
+    let (authority, raw) = rest
+        .find('/')
+        .map_or((rest, "/"), |slash| rest.split_at(slash));
     let Some(authority) = percent_decode(authority) else {
         return Some(BAD_LINK.to_owned());
     };

@@ -290,10 +290,10 @@ fn form_field(
 }
 
 fn labelled(option: &NativeOption) -> String {
-    match &option.description {
-        Some(detail) => format!("{} — {detail}", option.label),
-        None => option.label.clone(),
-    }
+    option.description.as_ref().map_or_else(
+        || option.label.clone(),
+        |detail| format!("{} — {detail}", option.label),
+    )
 }
 
 /// A button that answers (`response`) or submits the draft (`None`). While

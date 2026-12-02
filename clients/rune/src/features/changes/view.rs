@@ -264,12 +264,21 @@ fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
         .font(t.ty.caption)
         .color(r.text.dim.paint())
         .wrap_anywhere();
-    let result = match listing.rows.get(changes.picked) {
-        Some(file) => row()
-            .w_full()
-            .h(EXTENTS.body_h)
-            .child(
-                scrolls("changes-files")
+    let result = listing.rows.get(changes.picked).map_or_else(
+        || {
+            message(
+                "No changed files",
+                "When you make a change in this checkout, use Refresh to see it here.",
+                t,
+            )
+            .role("status")
+        },
+        |file| {
+            row()
+                .w_full()
+                .h(EXTENTS.body_h)
+                .child(
+                    scrolls("changes-files")
                     // Keep most of the available width for the diff, even at
                     // the desktop minimum, without wasting it on a wide rail.
                     .w_frac(0.4)
@@ -282,21 +291,16 @@ fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
                     .children(listing.rows.iter().enumerate().map(|(i, file)| {
                         file_row(file, i, i == changes.picked, t)
                     })),
-            )
-            .child(
-                el().w(s.hairline)
-                    .h_full()
-                    .fill(r.border.base.paint())
-                    .a11y_hidden(),
-            )
-            .child(diff_pane(file, changes.diff.as_ref(), t)),
-        None => message(
-            "No changed files",
-            "When you make a change in this checkout, use Refresh to see it here.",
-            t,
-        )
-        .role("status"),
-    };
+                )
+                .child(
+                    el().w(s.hairline)
+                        .h_full()
+                        .fill(r.border.base.paint())
+                        .a11y_hidden(),
+                )
+                .child(diff_pane(file, changes.diff.as_ref(), t))
+        },
+    );
     col()
         .w_full()
         .child(summary)

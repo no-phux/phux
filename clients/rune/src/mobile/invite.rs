@@ -11,13 +11,10 @@ use super::{Configuration, is_hex_secret};
 /// No connection or enrollment starts until the native host obtains consent.
 pub fn parse_pairing_invite(raw: &str) -> Result<Value, String> {
     validate_invite_input(raw)?;
-    let normalized;
-    let link = if let Some(query) = raw.strip_prefix("phux-rune://connect?") {
-        normalized = format!("https://phux.sh/connect?{query}");
-        normalized.as_str()
-    } else {
-        raw
-    };
+    let normalized = raw
+        .strip_prefix("phux-rune://connect?")
+        .map(|query| format!("https://phux.sh/connect?{query}"));
+    let link = normalized.as_deref().unwrap_or(raw);
     let invite = phux_client_runtime::pairing::parse_connect_link(link)?;
     let configuration = invite_configuration(&invite)?;
     let ticket = invite

@@ -69,7 +69,10 @@ impl Desk {
                 self.connection.view_epoch,
             )
         });
-        if intent.as_ref().is_some_and(|intent| intent.refused()) {
+        if intent
+            .as_ref()
+            .is_some_and(super::super::view_intent::ViewIntent::refused)
+        {
             finish(Err(
                 "The quick terminal's original server view is no longer available.".to_owned(),
             ));

@@ -512,10 +512,9 @@ impl Entry {
             Self::Lab(lab) => (
                 lab.title,
                 lab.detail,
-                match desk.labs.get(lab.id) {
-                    Some(value) => on_off(value),
-                    None => "Default".to_owned(),
-                },
+                desk.labs
+                    .get(lab.id)
+                    .map_or_else(|| "Default".to_owned(), |value| on_off(value)),
                 "labs feature flag experimental preview",
             ),
         };

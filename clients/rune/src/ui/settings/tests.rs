@@ -390,7 +390,7 @@ fn settings_native_visual_review_frames() {
         rt.key(crate::keys::plain(Key::Text("clipboard".into())));
         rt.frame(0.0);
         camera.shoot(&mut rt, "-typed-search");
-        rt.update(|d, tx| d.clear_settings_search(tx));
+        rt.update(crate::desk::Desk::clear_settings_search);
         rt.key(crate::keys::plain(Key::Text("no-such-setting".into())));
         rt.frame(0.0);
         camera.shoot(&mut rt, "-no-match");

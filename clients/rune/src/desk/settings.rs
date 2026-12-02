@@ -153,10 +153,9 @@ impl Settings {
         Self {
             // Never chosen: Omarchy's theme where there is one. An empty id
             // is System, picked on purpose.
-            theme: match prefs.get::<String>("theme") {
-                None => theme::omarchy(),
-                Some(id) => theme::find(&id),
-            },
+            theme: prefs
+                .get::<String>("theme")
+                .map_or_else(theme::omarchy, |id| theme::find(&id)),
             font_size: font_size(prefs.get("font_size")),
             interface_size: interface_size(prefs.get("interface_size")),
             font_family: prefs.get("font_family").unwrap_or_default(),

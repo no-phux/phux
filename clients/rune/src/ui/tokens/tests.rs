@@ -308,6 +308,10 @@ fn role_colors(roles: &Roles) -> Vec<rune::Color> {
     out
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "a runtime view takes its state by reference"
+)]
 fn kit_parts(_: &(), cx: &mut rune::Cx<()>) -> rune::El {
     let t = Tokens::resolve(&Inputs::system(cx.system_dark()));
     let k = &t.kit;

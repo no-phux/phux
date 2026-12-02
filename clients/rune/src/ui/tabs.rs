@@ -143,20 +143,24 @@ fn trailing(index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
 /// the prompt; badged with its loudest state. The sidebar's rows lead with
 /// the same tile, from the same [`Item`].
 fn lead(desk: &Desk, item: Option<&Item<'_>>, t: &Tokens) -> El {
-    let (identity, mark, members) = match item {
-        Some(item) => (
-            item.lead(&desk.activities).presentation(desk).identity,
-            item.loudest(&desk.activities).unwrap_or(Mark::None),
-            item.members().len(),
-        ),
-        None => (
-            crate::addressable::Identity::kind(phux_protocol::ids::ResourceKind::Unknown {
-                tag: 0,
-            }),
-            Mark::None,
-            0,
-        ),
-    };
+    let (identity, mark, members) = item.map_or_else(
+        || {
+            (
+                crate::addressable::Identity::kind(phux_protocol::ids::ResourceKind::Unknown {
+                    tag: 0,
+                }),
+                Mark::None,
+                0,
+            )
+        },
+        |item| {
+            (
+                item.lead(&desk.activities).presentation(desk).identity,
+                item.loudest(&desk.activities).unwrap_or(Mark::None),
+                item.members().len(),
+            )
+        },
+    );
     super::tile::tile(&identity, mark, members, t.roles.layer.ground.paint(), t)
 }
 

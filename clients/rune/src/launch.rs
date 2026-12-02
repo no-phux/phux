@@ -177,12 +177,13 @@ pub(crate) fn resolve(options: &Options) -> Resolved {
             .iter()
             .any(|key| std::env::var_os(key).is_some());
     let pinned = explicit.clone();
-    let socket = match explicit {
-        Some(socket) => Ok(socket),
-        None => phux
-            .clone()
-            .and_then(|_| Err("The server hasn't been asked yet.".to_owned())),
-    };
+    let socket = explicit.map_or_else(
+        || {
+            phux.clone()
+                .and_then(|_| Err("The server hasn't been asked yet.".to_owned()))
+        },
+        |socket| Ok(socket),
+    );
     Resolved {
         socket,
         session,

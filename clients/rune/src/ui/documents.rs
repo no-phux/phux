@@ -21,10 +21,10 @@ pub(super) fn view(desk: &Desk, id: &ResourceId, p: &Tokens) -> El {
         (Body::Tree(source), Some(viewer)) => Some(viewer.text(source)),
         _ => None,
     };
-    let content = match shown {
-        Some(words) => source_text(words, ink, id),
-        None => body(&document.body, area, ink, id),
-    };
+    let content = shown.map_or_else(
+        || body(&document.body, area, ink, id),
+        |words| source_text(words, ink, id),
+    );
     let interactive = desk.document_input_frame(id).is_some();
     let state = match desk.document_input_refused(id) {
         Some(reason) => format!("View only: {reason}"),

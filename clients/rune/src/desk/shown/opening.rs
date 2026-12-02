@@ -112,7 +112,7 @@ impl Desk {
         self.connection
             .view_intents
             .get(pane)
-            .is_some_and(|intent| intent.refused())
+            .is_some_and(super::super::view_intent::ViewIntent::refused)
     }
 
     pub(crate) fn opening_stalled(&self, pane: Option<&ResourceId>) -> bool {

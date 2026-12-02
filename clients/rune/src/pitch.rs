@@ -426,13 +426,8 @@ impl Pitch {
                         },
                     })
                     .collect();
-                let ball = match old.get(i) {
-                    Some(z) => Ball {
-                        l: z.ball.l * kl,
-                        s: z.ball.s * ks,
-                        ..z.ball.clone()
-                    },
-                    None => Ball {
+                let ball = old.get(i).map_or_else(
+                    || Ball {
                         l: z0 + zw / 2.0,
                         s: sp / 2.0,
                         h: 0.0,
@@ -440,7 +435,12 @@ impl Pitch {
                         fl: None,
                         hold: 0.0,
                     },
-                };
+                    |z| Ball {
+                        l: z.ball.l * kl,
+                        s: z.ball.s * ks,
+                        ..z.ball.clone()
+                    },
+                );
                 Zone {
                     host: host.clone(),
                     known: *known,

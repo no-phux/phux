@@ -29,14 +29,10 @@ pub(crate) fn answer() -> Option<i32> {
         return None;
     }
     let prompt = std::env::args().nth(1).unwrap_or_default();
-    Some(match ask(&prompt) {
-        Some(answer) => {
-            println!("{answer}");
-            0
-        }
-        // Cancelled: ssh counts the prompt as failed.
-        None => 1,
-    })
+    Some(ask(&prompt).map_or(1, |answer| {
+        println!("{answer}");
+        0
+    }))
 }
 
 #[cfg(target_os = "macos")]

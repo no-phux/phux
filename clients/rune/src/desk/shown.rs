@@ -249,16 +249,20 @@ impl Desk {
         }
         let topology = self.connection.topology.as_ref()?;
         let name = self.connection.pending_session.as_ref()?;
-        let session = match self.link.created {
-            Some(key) => topology
-                .sessions
-                .iter()
-                .find(|session| session.key == Some(key)),
-            None => topology
-                .sessions
-                .iter()
-                .find(|session| &session.name == name),
-        }?;
+        let session = self.link.created.map_or_else(
+            || {
+                topology
+                    .sessions
+                    .iter()
+                    .find(|session| &session.name == name)
+            },
+            |key| {
+                topology
+                    .sessions
+                    .iter()
+                    .find(|session| session.key == Some(key))
+            },
+        )?;
         if client.selected_session() != Some(session.id) {
             return None;
         }
@@ -326,7 +330,7 @@ impl Desk {
             .connection
             .view_intents
             .get(target)
-            .is_some_and(|intent| intent.refused())
+            .is_some_and(super::view_intent::ViewIntent::refused)
         {
             self.connection.wanted = None;
             return;

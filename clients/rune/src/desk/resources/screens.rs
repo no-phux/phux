@@ -175,10 +175,10 @@ impl Desk {
                 format!("The mirror runs in {session}; its first frame has not come yet. Open it from the palette once it shows."),
             );
         };
-        let surface = match &host {
-            Some(host) => ResourceId::satellite(host.clone(), id),
-            None => ResourceId::local(id),
-        };
+        let surface = host.as_ref().map_or_else(
+            || ResourceId::local(id),
+            |host| ResourceId::satellite(host.clone(), id),
+        );
         self.show(surface, &session);
     }
 

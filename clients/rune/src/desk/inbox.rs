@@ -169,7 +169,7 @@ impl Desk {
         let items = self.inbox_items();
         let (count, at) = (items.len(), self.picked_index(&items).unwrap_or(0));
         let chord = decision_chord(
-            &event.mods,
+            event.mods,
             cfg!(any(target_os = "macos", target_os = "ios")),
         ) && !tx.key_repeat();
         if let Some(next) = super::input::list_nav(count, at, &event.key) {
@@ -224,7 +224,7 @@ impl Desk {
         let Some(Item::Terminal(waiting)) = self.picked_item() else {
             return;
         };
-        let Some(ask) = waiting.ask.filter(|ask| ask.typed()) else {
+        let Some(ask) = waiting.ask.filter(super::super::activity::Ask::typed) else {
             return;
         };
         let draft = self.inbox.reply.text.trim().to_owned();
@@ -237,7 +237,7 @@ impl Desk {
         let Some(Item::Terminal(waiting)) = self.picked_item() else {
             return;
         };
-        let Some(ask) = waiting.ask.filter(|ask| ask.typed()) else {
+        let Some(ask) = waiting.ask.filter(super::super::activity::Ask::typed) else {
             return;
         };
         if let Some(text) = ask.suggestions.get(index) {
@@ -514,7 +514,7 @@ impl Desk {
 
 /// The exact chord a decision takes: ⌘ on macOS, Ctrl+Shift elsewhere, where
 /// Ctrl alone belongs to the reply field. Plain Return never qualifies.
-pub(super) const fn decision_chord(mods: &Mods, macos: bool) -> bool {
+pub(super) const fn decision_chord(mods: Mods, macos: bool) -> bool {
     mods.cmd && mods.shift != macos && !mods.alt
 }
 

@@ -257,7 +257,7 @@ impl Desk {
             return None;
         }
         let macos = cfg!(any(target_os = "macos", target_os = "ios"));
-        let chord = inbox::decision_chord(&event.mods, macos) && !tx.key_repeat();
+        let chord = inbox::decision_chord(event.mods, macos) && !tx.key_repeat();
         Some(match event.key {
             rune::Key::Escape => self.answer_agent_question(false),
             rune::Key::Enter if chord => self.answer_agent_question(true),

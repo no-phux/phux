@@ -205,7 +205,8 @@ impl Desk {
     /// Find and confirmation live inside the pane. They block navigation,
     /// but must not inert their own field along with the terminal canvas.
     pub fn phone_content_blocked(&self) -> bool {
-        self.modal().is_some_and(|modal| modal.takes_pointer())
+        self.modal()
+            .is_some_and(super::super::input::Modal::takes_pointer)
     }
 
     pub fn phone_picker_visible(&self) -> bool {

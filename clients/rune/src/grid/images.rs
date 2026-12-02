@@ -97,7 +97,7 @@ fn texture(
 /// placeholder cell's slice) shows through a clip the size of the
 /// destination.
 fn image_el(placement: &ImagePlacement, pixels: &Pixels, m: &Metrics) -> Option<El> {
-    let [sx, sy, sw, sh] = placement.source.map(|v| num::narrow(v));
+    let [sx, sy, sw, sh] = placement.source.map(num::narrow);
     let (width, height) = (placement.image.width as f32, placement.image.height as f32);
     if sw <= 0.0 || sh <= 0.0 || width <= 0.0 || height <= 0.0 {
         return None;

@@ -354,7 +354,7 @@ mod tests {
                     let ch = symbol.chars().next().expect("one character");
                     assert_ne!(id, 0, "{symbol} in {family:?} is .notdef");
                     assert_eq!(
-                        map.map(ch).map(|glyph| glyph.to_u32()),
+                        map.map(ch).map(skrifa::GlyphId::to_u32),
                         Some(id),
                         "{symbol} in {family:?} must be its face's real glyph"
                     );

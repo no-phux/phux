@@ -114,7 +114,7 @@ fn a_chef_walks_to_its_new_spot_and_stays_in_its_line() {
         vec![cook(1, 1, Mood::Idle), cook(2, 1, Mood::Working)],
     );
     assert!(
-        k.chefs.iter().all(|c| c.arrived()),
+        k.chefs.iter().all(super::Chef::arrived),
         "new chefs start at their spots"
     );
     let start = [k.chefs[0].x, k.chefs[0].y];

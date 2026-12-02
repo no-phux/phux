@@ -137,14 +137,14 @@ impl Rows<'_> {
         const PREFIX: &str = "Theme: ";
         let title = &hit.item.title;
         let bare = matches!(hit.item.target, Target::Theme(_)) && self.bare_themes;
-        match title.strip_prefix(PREFIX).filter(|_| bare) {
-            Some(rest) => {
+        title.strip_prefix(PREFIX).filter(|_| bare).map_or_else(
+            || (title.clone(), hit.matched.clone()),
+            |rest| {
                 let skip = PREFIX.chars().count();
                 let matched = hit.matched.iter().filter_map(|&at| at.checked_sub(skip));
                 (rest.to_owned(), matched.collect())
-            }
-            None => (title.clone(), hit.matched.clone()),
-        }
+            },
+        )
     }
 
     /// Where the row is (keys for a command), what it is up to, then the

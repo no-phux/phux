@@ -150,7 +150,7 @@ fn the_active_tab_is_brought_whole_into_the_strip() {
         before[0] + before[2] > strip[0] + strip[2],
         "six tabs overflow the strip"
     );
-    rt.update(|d, tx| d.reveal_active_tab(tx));
+    rt.update(crate::desk::Desk::reveal_active_tab);
     for frame in 1..120 {
         rt.frame(f64::from(frame) / 60.0);
     }

@@ -92,16 +92,18 @@ pub(crate) fn learn(doc: &Value) {
 /// The payload for `resource` on `machine`; `None` is this computer.
 pub(crate) fn payload(machine: Option<&str>, resource: &ResourceId) -> Payload {
     let known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
-    let (host, fp) = match machine {
-        Some(name) => (name.to_owned(), known.pins.get(name).cloned()),
-        None => (
-            known
-                .local
-                .clone()
-                .unwrap_or_else(phux_config_core::instance::local_host_name),
-            known.local_pin.clone(),
-        ),
-    };
+    let (host, fp) = machine.map_or_else(
+        || {
+            (
+                known
+                    .local
+                    .clone()
+                    .unwrap_or_else(phux_config_core::instance::local_host_name),
+                known.local_pin.clone(),
+            )
+        },
+        |name| (name.to_owned(), known.pins.get(name).cloned()),
+    );
     Payload {
         host,
         fp,

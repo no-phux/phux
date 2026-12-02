@@ -253,8 +253,8 @@ impl Bridge {
 
     fn terminal(&self, rt: &mut Runtime<Desk>, action: Action) -> Result<bool, String> {
         match action {
-            Action::Copy => rt.update(|d, tx| d.copy(tx)),
-            Action::SelectAll => rt.update(|d, tx| d.select_all(tx)),
+            Action::Copy => rt.update(super::Desk::copy),
+            Action::SelectAll => rt.update(super::Desk::select_all),
             Action::Text { text } => {
                 rt.update(|d, tx| {
                     accessory::text(d, text, tx);

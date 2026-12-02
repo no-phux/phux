@@ -353,7 +353,7 @@ fn the_inbox_sending_you_to_a_terminal_does_not_bring_the_page_back() {
         page(&mut rt, Page::Actions);
         tap(&mut rt, "phone-action-Inbox", 0.1);
         assert!(rt.state.inbox.open);
-        rt.update(|d, tx| d.submit_picked(tx));
+        rt.update(crate::desk::Desk::submit_picked);
         assert!(!rt.state.inbox.open, "current={current}");
         poll(&mut rt);
         assert_eq!(rt.state.phone_page(), None, "current={current}");
@@ -363,7 +363,7 @@ fn the_inbox_sending_you_to_a_terminal_does_not_bring_the_page_back() {
     // Needs you, from Sessions, the same.
     page(&mut rt, Page::Sessions);
     tap(&mut rt, "phone-needs-you-heading", 1.3);
-    rt.update(|d, tx| d.submit_picked(tx));
+    rt.update(crate::desk::Desk::submit_picked);
     poll(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
 }

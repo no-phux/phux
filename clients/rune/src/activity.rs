@@ -133,10 +133,10 @@ impl Mark {
 
     /// The mark's word, from the status vocabulary; empty for none.
     pub fn word(self) -> &'static str {
-        match self.state() {
-            Some(state) => state.word().unwrap_or_default(),
-            None => phux_design::word("bell").unwrap_or_default(),
-        }
+        self.state().map_or_else(
+            || phux_design::word("bell").unwrap_or_default(),
+            |state| state.word().unwrap_or_default(),
+        )
     }
 }
 

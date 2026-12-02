@@ -47,16 +47,18 @@ fn in_file(file: &RuneCfg) -> Option<Option<&str>> {
 /// file's, else what Settings saved. Off by default: any chord taken
 /// globally is taken from every other app.
 pub(super) fn at_launch(file: &RuneCfg, prefs: &Prefs) -> (bool, String) {
-    match in_file(file) {
-        Some(chord) => (chord.is_some(), chord.unwrap_or(DEFAULT).to_owned()),
-        None => (
-            prefs.get(ON).unwrap_or(false),
-            prefs
-                .get::<String>(CHORD)
-                .filter(|chord| !chord.is_empty())
-                .unwrap_or_else(|| DEFAULT.to_owned()),
-        ),
-    }
+    in_file(file).map_or_else(
+        || {
+            (
+                prefs.get(ON).unwrap_or(false),
+                prefs
+                    .get::<String>(CHORD)
+                    .filter(|chord| !chord.is_empty())
+                    .unwrap_or_else(|| DEFAULT.to_owned()),
+            )
+        },
+        |chord| (chord.is_some(), chord.unwrap_or(DEFAULT).to_owned()),
+    )
 }
 
 /// A refusal in words, naming who holds the chord when that's known.

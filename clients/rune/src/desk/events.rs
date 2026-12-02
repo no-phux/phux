@@ -114,15 +114,16 @@ impl Desk {
 
     /// The terminals in front of the person.
     pub(super) fn on_screen(&self) -> Vec<ResourceId> {
-        match &self.connection.layout {
-            Some(tree) => phux_client_core::layout::leaves(tree),
-            None => self
-                .connection
-                .shown
-                .iter()
-                .map(|s| s.resource.clone())
-                .collect(),
-        }
+        self.connection.layout.as_ref().map_or_else(
+            || {
+                self.connection
+                    .shown
+                    .iter()
+                    .map(|s| s.resource.clone())
+                    .collect()
+            },
+            |tree| phux_client_core::layout::leaves(tree),
+        )
     }
 
     fn apply_view(&mut self, client: &Client, event: Event, tx: &mut Tx) -> bool {

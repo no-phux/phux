@@ -6,7 +6,7 @@ fn phone_header_allocates_its_inner_width_to_the_current_pane_name() {
     for width in [320.0, 393.0] {
         let (_, mut rt) = detailed();
         rt.set_viewport((width, 568.0), 1.0);
-        rt.update(|d, tx| d.title(tx));
+        rt.update(crate::desk::Desk::title);
         settle_for_snapshot(&mut rt);
         let capsule = rt.presented("phone-place").unwrap().0;
         let name = rt

@@ -19,13 +19,10 @@ impl Activity {
 
     /// An agent's finish is held for you.
     pub(super) fn held_done(&self) -> bool {
-        match self.unseen {
-            None => self.done_unseen,
-            Some(mark) => {
-                mark == PaneUnseen::Finished
-                    && (self.agent.as_ref()).is_some_and(|a| a.state == AgentState::Done)
-            }
-        }
+        self.unseen.map_or(self.done_unseen, |mark| {
+            mark == PaneUnseen::Finished
+                && (self.agent.as_ref()).is_some_and(|a| a.state == AgentState::Done)
+        })
     }
 
     /// A bell is held for you.

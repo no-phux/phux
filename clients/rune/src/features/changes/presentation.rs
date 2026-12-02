@@ -83,10 +83,10 @@ fn row(entry: &CheckoutEntry) -> Row {
 pub(super) fn listing(status: &CheckoutStatus) -> Listing {
     let mut parts = vec![status.branch.clone().unwrap_or_else(|| {
         let head = status.head.as_deref().unwrap_or_default();
-        match head.get(..7) {
-            Some(short) => format!("detached at {short}"),
-            None => "no commits yet".to_owned(),
-        }
+        head.get(..7).map_or_else(
+            || "no commits yet".to_owned(),
+            |short| format!("detached at {short}"),
+        )
     })];
     if status.ahead > 0 {
         parts.push(format!("{} ahead", status.ahead));

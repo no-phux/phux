@@ -59,10 +59,10 @@ fn returning<'a>(
     name: &str,
     key: Option<SessionKey>,
 ) -> Option<&'a SessionDescriptor> {
-    match key {
-        Some(key) => topology.session_keyed(&key),
-        None => topology.session_named(name),
-    }
+    key.map_or_else(
+        || topology.session_named(name),
+        |key| topology.session_keyed(&key),
+    )
 }
 
 impl Desk {

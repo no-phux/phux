@@ -492,10 +492,10 @@ impl Kitchen {
     /// A chef's card: its rank always, its work when published.
     pub fn rank_card(who: &Who) -> String {
         let rank = RANK[who.tier.min(RANK.len() - 1)];
-        match who.work {
-            Some(w) => format!("Rank: {rank} · Work: {}", creature::work_line(&w)),
-            None => format!("Rank: {rank}"),
-        }
+        who.work.map_or_else(
+            || format!("Rank: {rank}"),
+            |w| format!("Rank: {rank} · Work: {}", creature::work_line(&w)),
+        )
     }
 }
 

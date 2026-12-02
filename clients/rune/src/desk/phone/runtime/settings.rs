@@ -83,7 +83,7 @@ fn native_find_focuses_settings_search_instead_of_the_terminal() {
         settle_ticks(&mut rt);
         assert!(rt.state.settings_search_focused());
         assert!(rt.state.connection.find.is_none());
-        rt.update(|d, tx| d.blur_settings_search(tx));
+        rt.update(crate::desk::Desk::blur_settings_search);
         settle_ticks(&mut rt);
         rt.update(|d, tx| d.modal_command(Modal::Settings, Shortcut::Find, tx));
         settle_ticks(&mut rt);

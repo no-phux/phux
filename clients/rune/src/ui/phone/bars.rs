@@ -255,10 +255,9 @@ fn place_detail(desk: &Desk, session: &str) -> String {
         .shown
         .as_ref()
         .map(|shown| desk.activities.mark(&shown.resource).word());
-    let mut detail = match state.filter(|word| !word.is_empty()) {
-        Some(word) => format!("{session} · {word}"),
-        None => session.to_owned(),
-    };
+    let mut detail = state
+        .filter(|word| !word.is_empty())
+        .map_or_else(|| session.to_owned(), |word| format!("{session} · {word}"));
     // With the strip tucked away the title says which tab this is; a
     // sideways swipe still pages between them.
     if let Some((at, of)) = tucked_tab(desk) {

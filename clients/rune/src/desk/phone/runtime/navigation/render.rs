@@ -47,7 +47,7 @@ fn session_browser_visual_review_frames() {
             rt.update(|d, _| {
                 d.phone.as_mut().unwrap().query.replace_text("review");
             });
-            rt.update(|d, tx| d.phone_search_edited(tx));
+            rt.update(crate::desk::Desk::phone_search_edited);
             settle_for_snapshot(&mut rt);
             assert!(rt.find("phone-session-pane-@2").is_some());
             renderer.paint(&mut rt, size, &format!("matching-{appearance}"));
@@ -58,7 +58,7 @@ fn session_browser_visual_review_frames() {
                     .query
                     .replace_text("nothing matches");
             });
-            rt.update(|d, tx| d.phone_search_edited(tx));
+            rt.update(crate::desk::Desk::phone_search_edited);
             renderer.snap(&mut rt, size, &format!("search-{appearance}"));
             rt.update(|d, tx| {
                 d.close_phone_navigation();

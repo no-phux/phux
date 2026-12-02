@@ -19,23 +19,23 @@ pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
     let r = &t.roles;
     let command = desk.connection.popup.command()?;
     let pad = terminal_padding(desk);
-    let body = match desk.connection.popup.terminal() {
-        Some(id) => panes::pane(desk, id, false, p),
-        // Laid out first, so the command starts at the size it will have.
-        None => el()
-            .key("popup-opening")
-            .w_full()
-            .h_full()
-            .center()
-            .on_layout(move |d: &mut Desk, [_, _, w, h]| {
-                d.popup_laid_out([w - 2.0 * pad, h - 2.0 * pad]);
-            })
-            .child(
-                text("Opening…")
-                    .font(t.ty.caption)
-                    .color(r.text.dim.paint()),
-            ),
-    };
+    let body = desk.connection.popup.terminal().map_or_else(
+        || {
+            el().key("popup-opening")
+                .w_full()
+                .h_full()
+                .center()
+                .on_layout(move |d: &mut Desk, [_, _, w, h]| {
+                    d.popup_laid_out([w - 2.0 * pad, h - 2.0 * pad]);
+                })
+                .child(
+                    text("Opening…")
+                        .font(t.ty.caption)
+                        .color(r.text.dim.paint()),
+                )
+        },
+        |id| panes::pane(desk, id, false, p),
+    );
     let header = row()
         .w_full()
         .min_h(s.row_h + s.s1)

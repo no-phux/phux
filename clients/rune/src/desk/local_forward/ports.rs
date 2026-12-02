@@ -169,7 +169,10 @@ impl Desk {
     }
 
     fn running_forwards(&self) -> Vec<Forward> {
-        (self.connection.forwards.running.as_ref()).map_or_else(Vec::new, |running| running.list())
+        (self.connection.forwards.running.as_ref()).map_or_else(
+            Vec::new,
+            phux_client_runtime::local_forward::LocalForwards::list,
+        )
     }
 
     fn pane_name(&self, terminal: &ResourceId) -> String {

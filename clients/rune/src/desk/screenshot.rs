@@ -122,7 +122,7 @@ impl Desk {
             None
         };
         if let Some(why) = refusal {
-            self.say(NoticeKind::Error, why)
+            self.say(NoticeKind::Error, why);
         } else {
             let Some(client) = &self.connection.client else {
                 return;

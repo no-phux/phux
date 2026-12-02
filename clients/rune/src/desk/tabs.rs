@@ -369,13 +369,17 @@ impl Desk {
         let Some(client) = &self.connection.client else {
             return false;
         };
-        match client.with_control(|control| control.command_state(terminal)) {
-            Some(running) => !running,
-            None => client.engine().is_some_and(|engine| {
-                engine.replica_prompt(terminal)
-                    == phux_client_runtime::engine::ReplicaPrompt::AtPrompt
-            }),
-        }
+        client
+            .with_control(|control| control.command_state(terminal))
+            .map_or_else(
+                || {
+                    client.engine().is_some_and(|engine| {
+                        engine.replica_prompt(terminal)
+                            == phux_client_runtime::engine::ReplicaPrompt::AtPrompt
+                    })
+                },
+                |running| !running,
+            )
     }
 
     pub(super) fn close_now(&mut self, terminal: &ResourceId) {

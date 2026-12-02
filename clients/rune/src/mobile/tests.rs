@@ -457,27 +457,30 @@ fn mobile_and_native_planners_agree_before_phone_enrollment_policy() {
         configuration.tls_server_name = route.map(str::to_owned);
         configuration.token = bearer.map(str::to_owned);
         let mobile = configuration.target();
-        let native = if let Some(addr) = endpoint.strip_prefix("quic://") {
-            QuicDial::plan(
-                addr.parse().expect("numeric fixture"),
-                "localhost".into(),
-                bearer,
-                pin,
-                authority,
-                route,
-                Some(TlsClientIdentity::None),
-            )
-            .map(|_| ())
-        } else {
-            WsTarget::parse(endpoint)
-                .expect("WebSocket fixture")
-                .credentials(
-                    CertTrust::from_route_pins(pin, authority, route),
-                    bearer.map(str::to_owned),
+        let native = endpoint.strip_prefix("quic://").map_or_else(
+            || {
+                WsTarget::parse(endpoint)
+                    .expect("WebSocket fixture")
+                    .credentials(
+                        CertTrust::from_route_pins(pin, authority, route),
+                        bearer.map(str::to_owned),
+                        route,
+                    )
+                    .map(|_| ())
+            },
+            |addr| {
+                QuicDial::plan(
+                    addr.parse().expect("numeric fixture"),
+                    "localhost".into(),
+                    bearer,
+                    pin,
+                    authority,
                     route,
+                    Some(TlsClientIdentity::None),
                 )
                 .map(|_| ())
-        };
+            },
+        );
         assert_eq!(mobile.is_ok(), allowed, "mobile {endpoint}: {mobile:?}");
         assert_eq!(native.is_ok(), allowed, "native {endpoint}: {native:?}");
     }

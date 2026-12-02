@@ -32,12 +32,13 @@ const fn words_font(t: &Tokens, phone: bool) -> TextStyle {
 /// `mark`'s vector mark and tone, colour and shape together.
 fn mark_icon(mark: Mark, t: &Tokens) -> El {
     let size = t.icon.size.sm;
-    if let Some(state) = mark.state() {
-        badge::mark(t, state, size).a11y_hidden()
-    } else {
-        let ink = t.status.tone(Tone::Bell).ink;
-        rune::icon(&icons::BELL, size).color(ink).a11y_hidden()
-    }
+    mark.state().map_or_else(
+        || {
+            let ink = t.status.tone(Tone::Bell).ink;
+            rune::icon(&icons::BELL, size).color(ink).a11y_hidden()
+        },
+        |state| badge::mark(t, state, size).a11y_hidden(),
+    )
 }
 
 /// One suggested answer, with its shortcut while the row is picked.

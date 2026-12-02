@@ -208,8 +208,7 @@ pub(crate) fn receipt(disposition: NativeDisposition, detail: Option<&str>) -> S
             "Outcome unknown. Read the agent before answering again; never retried"
         }
     };
-    match detail.filter(|detail| !detail.is_empty()) {
-        Some(detail) => format!("{stage}: {detail}"),
-        None => stage.to_owned(),
-    }
+    detail
+        .filter(|detail| !detail.is_empty())
+        .map_or_else(|| stage.to_owned(), |detail| format!("{stage}: {detail}"))
 }

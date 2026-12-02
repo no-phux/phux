@@ -149,7 +149,7 @@ pub(crate) fn keycaps(keys: &[String], p: &Tokens) -> El {
 /// A tooltip for `el`: what pressing it does, and the chord that does the
 /// same from the keyboard.
 pub(crate) fn tip(el: El, words: impl Into<String>, action: crate::keys::Shortcut) -> El {
-    let keys = crate::keys::command(action).map_or_else(Vec::new, |command| command.keycaps());
+    let keys = crate::keys::command(action).map_or_else(Vec::new, crate::keys::Command::keycaps);
     el.help(words).help_keys(keys)
 }
 

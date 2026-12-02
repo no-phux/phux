@@ -242,7 +242,7 @@ impl<'a> Model<'a> {
     /// under its machine, in a session of the name the pane reports.
     fn loose_satellites(&mut self, desk: &Desk, all: &'a [Addressable]) {
         for resource in all {
-            let Some(machine) = resource.id.host().map(|h| h.as_str()) else {
+            let Some(machine) = resource.id.host().map(phux_protocol::SatelliteHost::as_str) else {
                 continue;
             };
             let listed = (self.units.iter())
