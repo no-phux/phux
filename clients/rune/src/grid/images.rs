@@ -123,7 +123,6 @@ fn image_el(placement: &ImagePlacement, pixels: &Pixels, m: &Metrics) -> Option<
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod tests {
     use crate::test_support::{SCALE, SIZE, input_fixture_showing};
     use phux_protocol::ResourceId;

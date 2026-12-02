@@ -43,7 +43,6 @@ fn release(archive_sha: &str) -> Release {
     }
 }
 
-#[allow(clippy::unnecessary_wraps)]
 fn signed_files(url: &str) -> Result<Vec<u8>, String> {
     if url.ends_with(".minisig") {
         Ok(MINISIG.to_vec())

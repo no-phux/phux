@@ -53,7 +53,6 @@ impl Fit {
     /// widest. The active tab keeps its least first, and the strip scrolls
     /// once the others reach their label budget. Before layout, tabs can
     /// take their natural width up to the usual cap.
-    #[allow(clippy::cast_precision_loss, reason = "a strip holds few tabs")]
     fn share(self, room: f32, count: usize) -> f32 {
         if room <= 0.0 || count == 0 {
             return self.widest;
