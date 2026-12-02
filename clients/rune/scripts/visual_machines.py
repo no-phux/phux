@@ -2,6 +2,26 @@
 from itertools import product
 
 
+def machine_exporter_for(stem):
+    for kind in ("setup", "colour", "retry"):
+        if stem.startswith(f"machine-{kind}-"):
+            return f"machine_{kind}_visual_review_frames"
+    return None
+
+
+def machine_setup_inventory(themes=("dark", "light")):
+    forms = (("desktop", 1100, 720, 1), ("desktop-min", 640, 360, 1),
+             ("phone", 393, 852, 1), ("small", 320, 568, 1),
+             ("native-keyboard", 393, 480, 2), ("native-small-keyboard", 320, 340, 2))
+    cases = {}
+    for (form, width, height, scale), theme, state in product(
+        forms, themes, ("empty", "ready", "pending")
+    ):
+        name = f"settings/machine-setup-{form}-{state}-{theme}-{scale}x.png"
+        cases[name] = (width, height, scale)
+    return cases
+
+
 def machine_colour_inventory(themes=("dark", "light")):
     desktop = (("desktop", 1100, 720, 1), ("desktop-min", 640, 360, 1))
     phone = (("phone", 393, 852, 1), ("small", 320, 568, 1),

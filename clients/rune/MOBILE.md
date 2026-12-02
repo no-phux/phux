@@ -52,7 +52,7 @@ desktop one, so every CI build and release proves it draws a session.
 | Find, docked above the key bar | `src/ui/phone/find.rs`, `src/desk/find.rs`, `scripts/test_visual_find.py` |
 | Drawn keyboard for the desktop-hosted phone | `src/ui/phone.rs`, `src/desk/phone.rs` |
 | PTY resize waits for 120 ms of grid stability | `src/desk/phone/refit.rs`, `src/desk/frame.rs`, `ios/bridge/src/host.rs` |
-| Typing into rename, machine setup and inbox reply sheets | `src/desk/native_input/`, `src/desk/phone/runtime/sheets.rs`, `src/ui/phone.rs` |
+| Typing into rename, machine setup and inbox reply sheets; machine setup keeps the field editable and its action unavailable with a blank address or while setup is pending | `src/desk/native_input/`, `src/desk/phone/runtime/sheets.rs`, `src/ui/phone.rs`, `src/ui/machines.rs` |
 | Inbox as a bottom sheet with typed, ACP and approval answers | `src/ui/inbox.rs`, `src/ui/questions.rs`, `src/ui/inbox/tests.rs`, `VISUAL_REVIEW.md` |
 | Structured agent form renderer | `src/ui/questions.rs`, `src/ui/questions/phone_tests/form/` |
 | Inbox reply delivery: a Send control, receipts, and drafts kept on a refused or unconfirmed answer | `src/desk/inbox.rs`, `src/ui/inbox/tests/delivery.rs` |
