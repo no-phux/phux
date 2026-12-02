@@ -15,6 +15,10 @@ use super::ghostty::{hex, lines, parse};
 
 /// The theme as last read: `None` until the first read, then the theme or
 /// `None` off Omarchy.
+#[expect(
+    clippy::option_option,
+    reason = "None: not read yet; Some(None): read, and not on Omarchy"
+)]
 static CURRENT: Mutex<Option<Option<&'static Theme>>> = Mutex::new(None);
 
 /// How often the worker looks for a new Omarchy theme.

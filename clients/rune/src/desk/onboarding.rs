@@ -31,6 +31,10 @@ const STEP_KEY: &str = "onboarding_step";
 /// The server state directory in a real run. Tests pass their own directory
 /// so nothing here reads the user's onboarding file.
 #[cfg(not(test))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the test build's twin returns None"
+)]
 pub(super) fn default_state_dir() -> Option<PathBuf> {
     Some(phux_config::instance::state_dir())
 }

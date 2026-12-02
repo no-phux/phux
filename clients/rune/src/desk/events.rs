@@ -232,10 +232,15 @@ impl Desk {
             }
             // The server ended this attach and keeps the socket. Nothing is
             // lost: `settle_home` picks another session on this connection.
+            // A new foreground renames the pane in the sidebar.
             Event::Detached {
                 reason: Some(DetachReason::SessionKilled),
                 ..
-            } => true,
+            }
+            | Event::StatusChanged(_)
+            | Event::TopologyChanged
+            | Event::OrganizationChanged
+            | Event::BackgroundWork { .. } => true,
             Event::Detached { reason, message } => {
                 let said = reason.map(|reason| reason.describe().to_owned());
                 self.link.ended = said.or_else(|| (!message.is_empty()).then_some(message));
@@ -258,11 +263,6 @@ impl Desk {
                 self.composer_delivered(delivery_id, outcome, &message)
                     || self.paste_delivered(delivery_id, outcome)
             }
-            // A new foreground renames the pane in the sidebar.
-            Event::StatusChanged(_)
-            | Event::TopologyChanged
-            | Event::OrganizationChanged
-            | Event::BackgroundWork { .. } => true,
             Event::Attached { .. } => {
                 self.connection.in_view.clear();
                 if self.connection.size_locked {

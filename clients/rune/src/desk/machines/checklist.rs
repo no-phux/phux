@@ -352,13 +352,14 @@ impl Desk {
         let Some(checklist) = &mut self.machines.checklist else {
             return false;
         };
-        let mut changed = false;
-        if checklist.answer.is_none()
+        let changed = if checklist.answer.is_none()
             && let Some(answer) = checklist.inbox.lock().ok().and_then(|mut a| a.take())
         {
             checklist.answer = Some(answer);
-            changed = true;
-        }
+            true
+        } else {
+            false
+        };
         let Some(ran) = checklist.ran.lock().ok().and_then(|mut ran| ran.take()) else {
             return changed;
         };

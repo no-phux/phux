@@ -65,6 +65,10 @@ fn whole(rt: &Runtime<Desk>, key: &str) {
     }
 }
 
+#[expect(
+    clippy::print_stdout,
+    reason = "the printed geometry is this acceptance test's evidence"
+)]
 fn focus(rt: &mut Runtime<Desk>, key: &str) {
     super::super::super::canvas::focus_by_tab(rt, key);
     settle_for_snapshot(rt);

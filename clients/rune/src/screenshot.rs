@@ -67,6 +67,10 @@ pub fn refusal() -> Option<&'static str> {
 }
 
 #[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the desktop build's twin may allow capture"
+)]
 pub(crate) const fn refusal() -> Option<&'static str> {
     // Tests may drive a shortcut, but never own OS screen permission.
     Some("Screen capture is disabled in headless tests.")

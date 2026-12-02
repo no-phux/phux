@@ -229,6 +229,10 @@ impl Desk {
     }
 
     /// Settle a reply to a send; true when it was one.
+    #[expect(
+        clippy::print_stderr,
+        reason = "nothing in the window can show it; stderr is the app's log"
+    )]
     pub(in crate::desk) fn document_input_result(
         &mut self,
         request: u32,

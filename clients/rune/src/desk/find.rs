@@ -215,8 +215,7 @@ impl Desk {
             // Over copy mode the field reads its search (`/`, `?`).
             Key::Enter if self.copy_search_commit() => tx.blur(),
             Key::Enter if event.mods.shift => self.step_find(1),
-            Key::Enter => self.step_find(-1),
-            Key::Up => self.step_find(-1),
+            Key::Enter | Key::Up => self.step_find(-1),
             Key::Down => self.step_find(1),
             Key::Escape => {
                 self.close_find();

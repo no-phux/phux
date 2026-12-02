@@ -421,16 +421,18 @@ impl Desk {
         if self.connection.status != Status::Attached {
             return false;
         }
-        let mut changed = false;
-        if let (true, Some(topology)) = (self.inbox.relist, &self.connection.topology) {
-            let listed: Vec<ResourceId> = topology
-                .panes
-                .iter()
-                .map(|pane| pane.terminal_id.clone())
-                .collect();
-            self.inbox.relist = false;
-            changed = self.activities.reconnected(&listed);
-        }
+        let mut changed =
+            if let (true, Some(topology)) = (self.inbox.relist, &self.connection.topology) {
+                let listed: Vec<ResourceId> = topology
+                    .panes
+                    .iter()
+                    .map(|pane| pane.terminal_id.clone())
+                    .collect();
+                self.inbox.relist = false;
+                self.activities.reconnected(&listed)
+            } else {
+                false
+            };
         if !self.inbox.relist && self.activities.unproven() {
             changed |= self.prove_commands();
         }

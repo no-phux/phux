@@ -83,6 +83,10 @@ fn runtime_shapes_with_the_app_families_and_embedded_inter() {
 /// Exercise production preference-opening factories in a private child process.
 /// `full_test_name` is the exact libtest name, without the crate prefix.
 /// Call before constructing any fixture; the parent never changes its environment.
+#[expect(
+    clippy::print_stdout,
+    reason = "the parent test process reads this done line"
+)]
 pub(crate) fn isolated_preferences(full_test_name: &str, body: impl FnOnce()) {
     const CHILD: &str = "RUNE_TEST_PRIVATE_PREFERENCES";
     const DONE: &str = "private preferences body completed:";

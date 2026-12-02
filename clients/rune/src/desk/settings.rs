@@ -340,9 +340,9 @@ impl Desk {
         self.worn.set(theme);
         if let Some(client) = &self.connection.client {
             let dark = self.system_dark.get().unwrap_or(true);
-            client.set_terminal_theme(
-                theme.map_or_else(|| Theme::system_terminal(dark), |t| Some(t.terminal())),
-            );
+            client.set_terminal_theme(Some(
+                theme.map_or_else(|| Theme::system_terminal(dark), Theme::terminal),
+            ));
         }
     }
 

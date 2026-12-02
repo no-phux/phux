@@ -113,6 +113,7 @@ pub(crate) fn payload(machine: Option<&str>, resource: &ResourceId) -> Payload {
 
 /// Offer `wanted` to the person's other devices, or nothing. Call it freely:
 /// only a change reaches the system.
+#[expect(clippy::print_stderr, reason = "stderr is the app's log")]
 pub(crate) fn offer(wanted: Option<Payload>) {
     static OFFERED: Mutex<Option<Payload>> = Mutex::new(None);
     let mut offered = OFFERED.lock().unwrap_or_else(PoisonError::into_inner);

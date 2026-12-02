@@ -314,13 +314,13 @@ pub(crate) fn run_for(phux: &Path, args: &[&str], timeout: Duration) -> Result<V
 
 /// `socket` keeps a named server named; without it the CLI picks its own.
 fn ensure_server(phux: &Path, socket: Option<&Path>) -> Result<PathBuf, String> {
-    let mut at: Vec<&str> = Vec::new();
-    if let Some(socket) = socket {
-        at = vec![
+    let at: Vec<&str> = match socket {
+        Some(socket) => vec![
             "--socket",
             socket.to_str().ok_or("socket path isn't UTF-8")?,
-        ];
-    }
+        ],
+        None => Vec::new(),
+    };
     let call = |args: &[&'static str]| run(phux, &[at.as_slice(), args].concat());
     // The window picks its own session (README: it never creates one), so a
     // server started here seeds none. A CLI older than `--no-seed` refuses

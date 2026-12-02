@@ -54,7 +54,7 @@ pub(super) fn held(e: El, selected: bool, state: State, t: &Tokens) -> El {
         _ => None,
     };
     let e = match (selected, wash) {
-        (true, Some(wash)) => e.fill(t.stack(wash, r.wash.selected)),
+        (true, Some(wash)) => e.fill(Tokens::stack(wash, r.wash.selected)),
         (false, Some(wash)) => e.fill(wash.paint()),
         (_, None) => e,
     };

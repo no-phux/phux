@@ -368,6 +368,10 @@ fn native_accessory_overflow_cue_tracks_scroll_without_covering_keys() {
 }
 
 #[test]
+#[expect(
+    clippy::print_stdout,
+    reason = "the printed geometry is this acceptance test's evidence"
+)]
 fn native_accessory_cue_stays_inside_presented_width_during_layout_springs() {
     let (client, mut rt) = accessory_scene(
         (320.0, 340.0),

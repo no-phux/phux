@@ -51,6 +51,10 @@ fn document_paragraphs_preserve_wrapping_crlf_and_copy_bytes() {
 
 /// Large source publications preserve scroll extent and latest copy.
 #[test]
+#[expect(
+    clippy::print_stderr,
+    reason = "the printed timings are this acceptance test's evidence"
+)]
 fn large_source_visual_review_frames() {
     let (client, mut rt) = fixture(
         &[record(1, ResourceKind::Document)],

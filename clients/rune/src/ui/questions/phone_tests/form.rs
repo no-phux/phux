@@ -211,6 +211,10 @@ fn edit(rt: &mut Runtime<Desk>, view: View) {
     clippy::float_cmp,
     reason = "fully visible means the clip rect is the element rect"
 )]
+#[expect(
+    clippy::print_stderr,
+    reason = "the printed geometry is this acceptance test's evidence"
+)]
 fn heading(rt: &mut Runtime<Desk>) {
     rt.update(|_, tx| tx.scroll_to_instant("inbox-scroll", 0.0, 0.0));
     settle_animations(rt);

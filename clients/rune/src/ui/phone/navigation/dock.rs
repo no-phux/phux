@@ -7,7 +7,7 @@ use rune::{Color, El, text};
 
 use super::{Desk, Look, control};
 use crate::mobile::Control;
-use crate::ui::tokens::{Paint, Voice};
+use crate::ui::tokens::{Paint, Tokens, Voice};
 use crate::ui::{icons, phone};
 
 /// One dock action: what it says and shows, and what it does.
@@ -100,7 +100,7 @@ fn capsule(
         };
         let face = phone::surface(labelled(capsule, dock, words, p).radius(radius), p);
         if dock.primary && dock.enabled {
-            face.fill(p.stack(p.roles.wash.current, p.roles.layer.raised))
+            face.fill(Tokens::stack(p.roles.wash.current, p.roles.layer.raised))
         } else {
             face
         }

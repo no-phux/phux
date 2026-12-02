@@ -75,6 +75,10 @@ struct Work {
 }
 
 /// Run `tick` `frames` times; print the phase's line and return its work.
+#[expect(
+    clippy::print_stdout,
+    reason = "the budget report is this benchmark's output"
+)]
 fn phase(name: &str, frames: u64, mut tick: impl FnMut(u64)) -> Work {
     let snapshot = || phux_perf::snapshot("client", perf::TABLE, std::time::Duration::ZERO);
     let before = snapshot();
@@ -375,6 +379,10 @@ fn non_typing_keys_follow_runtime_input_and_stop_at_settings() {
 }
 
 #[test]
+#[expect(
+    clippy::print_stdout,
+    reason = "the budget report is this benchmark's output"
+)]
 fn perf_budget() {
     if std::env::var_os(ALONE).is_some() {
         terminal_phases();

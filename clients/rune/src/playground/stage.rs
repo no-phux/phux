@@ -114,13 +114,13 @@ impl Stage {
         (self.w, self.h, self.roster) = (w, h, roster);
         self.hosts = hosts.to_vec();
         self.generation += 1;
-        if !self.was_laid_out(old) {
+        if !Self::was_laid_out(old) {
             self.nt = self.nt_target;
         }
         Some(old)
     }
 
-    fn was_laid_out(&self, [w, _]: [f32; 2]) -> bool {
+    fn was_laid_out([w, _]: [f32; 2]) -> bool {
         w > 0.0
     }
 

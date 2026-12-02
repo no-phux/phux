@@ -36,6 +36,10 @@ impl Activity {
     ///
     /// ponytail: one that ended in view of another device shows here once the
     /// pane prints again; a server-side command mark would be exact.
+    #[expect(
+        clippy::option_option,
+        reason = "None: nothing finished; Some(None): finished without a code"
+    )]
     pub(super) fn held_finish(&self) -> Option<Option<i32>> {
         self.finished
             .filter(|_| self.unseen.is_none_or(|mark| mark > PaneUnseen::Seen))

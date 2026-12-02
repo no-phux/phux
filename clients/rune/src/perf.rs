@@ -79,6 +79,10 @@ fn path_from(name: &str) -> Option<PathBuf> {
 
 /// Keep `RUNE_PERF_JSON`'s file current. A headless run exits without a
 /// hook, so a thread rewrites it rather than one report at the end.
+#[expect(
+    clippy::print_stderr,
+    reason = "a bad perf setting is reported where the developer launched it"
+)]
 pub(crate) fn report_to_file() {
     LazyLock::force(&STARTED);
     let Some(path) = path_from("RUNE_PERF_JSON") else {
@@ -138,6 +142,10 @@ pub(crate) fn frame_hook() -> Option<impl FnMut(&FrameEncoded) + 'static> {
     })
 }
 
+#[expect(
+    clippy::print_stderr,
+    reason = "a bad perf setting is reported where the developer launched it"
+)]
 fn frame_recorder() -> Option<rune_perf::Recorder> {
     let directory = path_from("RUNE_PERF_DIR")?;
     let config = rune_perf::Config::new(directory, "phux-rune").build(crate::updates::VERSION);

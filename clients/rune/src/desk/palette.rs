@@ -194,7 +194,7 @@ impl Desk {
                     topology,
                     self.connection.reorder.order(),
                     native,
-                    self.resource_items(),
+                    Self::resource_items(),
                 );
                 self.sectioned(palette::rank(items, query))
             }
@@ -236,12 +236,12 @@ impl Desk {
                 items.extend(super::views::items(&self.views));
                 items.extend(self.forward_items());
                 items.extend(self.port_offer_items());
-                items.extend(self.resource_items());
+                items.extend(Self::resource_items());
                 let listed: Vec<_> = shown.into_iter().map(|r| r.id).collect();
                 let tabs = self.palette_tabs(&listed);
                 self.sectioned(palette::rank_grouped(items, &tabs, query))
             }
-            Mode::Mirror(source) => self.mirror_items(source, query),
+            Mode::Mirror(source) => Self::mirror_items(source, query),
             Mode::Screens => self.screen_hits(query),
             Mode::Shortcuts => palette::rank(palette::shortcut_items(), query),
             Mode::Essentials => palette::rank(palette::essential_items(), query),

@@ -81,6 +81,11 @@ const INSTANCE_ID: &str = if cfg!(debug_assertions) {
     APP_ID
 };
 
+#[expect(
+    clippy::print_stderr,
+    clippy::print_stdout,
+    reason = "command-line output before any window exists"
+)]
 pub fn run_desktop() {
     // Before any write: the log's first line can already be past the limit.
     file_size::fail_writes_past_the_limit();

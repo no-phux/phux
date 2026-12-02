@@ -46,7 +46,7 @@ impl Ctx<'_> {
         pen.stroke(&self.xf.all(pts), false, w, c, a);
     }
 
-    fn oval(&self, pen: &Pen, at: Pt, rx: f32, ry: f32, rot: f32) -> Vec<Pt> {
+    fn oval(pen: &Pen, at: Pt, rx: f32, ry: f32, rot: f32) -> Vec<Pt> {
         let mut pts = pen.ellipse(at, rx, ry, rot, 0.0, TAU);
         pts.pop();
         pts
@@ -91,7 +91,7 @@ impl Ctx<'_> {
             ([x + r * 0.2, y], pupil, [7.0, 21.0, 33.0]),
             ([x + r * 0.35, y - r * 0.3], r * 0.22, WHITE),
         ] {
-            let disc = self.oval(pen, at, rad, rad, 0.0);
+            let disc = Self::oval(pen, at, rad, rad, 0.0);
             self.fill(pen, &disc, c, 1.0);
         }
     }
@@ -228,7 +228,7 @@ fn manta(pen: &mut Pen, cx: &Ctx<'_>) {
         c.fin,
         0.8,
     );
-    let spot = cx.oval(pen, [l * 0.1, -l * 0.07], l * 0.07, l * 0.035, -0.5);
+    let spot = Ctx::oval(pen, [l * 0.1, -l * 0.07], l * 0.07, l * 0.035, -0.5);
     cx.fill(pen, &spot, mix(c.belly, WHITE, 0.4), 0.75);
     // Cephalic fins.
     let horn = mix(c.body, BLACK, 0.2);
@@ -295,7 +295,7 @@ fn seahorse(pen: &mut Pen, cx: &Ctx<'_>) {
                 mix(c.body, c.belly, (v - 0.5) / 0.5)
             };
             let r = l * lerp(WD[i], WD[i + 1], u) * 0.5;
-            let disc = cx.oval(pen, at, r, r, 0.0);
+            let disc = Ctx::oval(pen, at, r, r, 0.0);
             cx.fill(pen, &disc, col, 1.0);
         }
     }
@@ -306,7 +306,7 @@ fn seahorse(pen: &mut Pen, cx: &Ctx<'_>) {
         cx.line(pen, &[[x - w, y], [x + w, y]], s, ridge, 0.5);
     }
     let [hx, hy] = p(0);
-    let head = cx.oval(
+    let head = Ctx::oval(
         pen,
         [hx + l * 0.03, hy - l * 0.02],
         l * 0.075,
@@ -355,20 +355,20 @@ fn cuttlefish(pen: &mut Pen, cx: &Ctx<'_>) {
         let tip = [bl * 1.38, y0 * 1.1 + wag * 0.3];
         cx.line(pen, &path(a, quad(a, ctl, tip, 5)), l * 0.022, arm, 1.0);
     }
-    let mantle = cx.oval(pen, [0.0, 0.0], bl, bh, 0.0);
+    let mantle = Ctx::oval(pen, [0.0, 0.0], bl, bh, 0.0);
     cx.shade(pen, &mantle, [-bh, bh], &|p| p);
     // Bands of colour passing down the mantle.
     let band = mix(c.body, [10.0, 0.0, 30.0], 0.55);
     for k in 0..5 {
         let x = ((k as f32 / 5.0) + t * 0.3 + cx.f.seed).rem_euclid(1.0) * 2.4 * bl - 1.2 * bl;
-        let stripe = cx.oval(pen, [x, 0.0], bl * 0.07, bh * 1.2, 0.25);
+        let stripe = Ctx::oval(pen, [x, 0.0], bl * 0.07, bh * 1.2, 0.25);
         cx.fill(pen, &clip_convex(&stripe, &mantle), band, 0.4);
     }
-    let head = cx.oval(pen, [bl * 0.92, 0.0], bh * 0.75, bh * 0.7, 0.0);
+    let head = Ctx::oval(pen, [bl * 0.92, 0.0], bh * 0.75, bh * 0.7, 0.0);
     cx.fill(pen, &head, c.body, 1.0);
     // Its W-shaped pupil.
     let (ex, ey, er) = (bl * 0.9, -bh * 0.3, l * 0.04);
-    let white = cx.oval(pen, [ex, ey], er, er, 0.0);
+    let white = Ctx::oval(pen, [ex, ey], er, er, 0.0);
     cx.fill(pen, &white, [246.0, 251.0, 255.0], 1.0);
     let w = [
         (-0.6, -0.2),
@@ -406,11 +406,11 @@ fn octopus(pen: &mut Pen, cx: &Ctx<'_>) {
         l * 0.22 * (1.0 - pulse * 0.08),
         l * 0.16 * (1.0 + pulse * 0.1),
     );
-    let mantle = cx.oval(pen, [0.0, 0.0], rx, ry, 0.0);
+    let mantle = Ctx::oval(pen, [0.0, 0.0], rx, ry, 0.0);
     cx.shade(pen, &mantle, [-l * 0.16, l * 0.16], &|p| frame.p(p));
     let spot = mix(c.belly, WHITE, 0.3);
     for [sx, sy] in [[0.05, -0.08], [-0.06, -0.04], [0.1, 0.02], [-0.02, 0.06]] {
-        let disc = cx.oval(pen, [l * sx, l * sy], 2.0 * s, 2.0 * s, 0.0);
+        let disc = Ctx::oval(pen, [l * sx, l * sy], 2.0 * s, 2.0 * s, 0.0);
         cx.fill(pen, &frame.all(&disc), spot, 0.5);
     }
     cx.eye(pen, [l * 0.02, -l * 0.07], l * 0.04);

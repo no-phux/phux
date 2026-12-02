@@ -165,7 +165,6 @@ fn network(link: &str) -> Network {
         Ok(IpAddr::V4(ip)) if ip.is_private() || ip.is_link_local() => Network::Lan,
         Ok(IpAddr::V6(ip)) if (ip.segments()[0] & 0xfe00) == 0xfc00 => Network::Lan,
         Ok(IpAddr::V6(ip)) if (ip.segments()[0] & 0xffc0) == 0xfe80 => Network::Lan,
-        Ok(_) => Network::Other(host),
         Err(_) if bare.ends_with(".ts.net") => Network::Tailnet,
         Err(_)
             if std::path::Path::new(bare)
@@ -174,7 +173,7 @@ fn network(link: &str) -> Network {
         {
             Network::Lan
         }
-        Err(_) => Network::Other(host),
+        Ok(_) | Err(_) => Network::Other(host),
     }
 }
 

@@ -107,8 +107,8 @@ impl Selection {
 impl Theme {
     /// The house terminal palette for the system appearance: the grid
     /// matches the chrome with no theme picked.
-    pub fn system_terminal(dark: bool) -> Option<TerminalTheme> {
-        Some(builtin::required(if dark { "phux" } else { "phux-light" }).terminal())
+    pub fn system_terminal(dark: bool) -> TerminalTheme {
+        builtin::required(if dark { "phux" } else { "phux-light" }).terminal()
     }
 
     /// The engine's defaults for every replica.

@@ -35,6 +35,10 @@ pub(crate) struct Activity {
     /// A reconnect left that command in doubt: it may have ended in the gap.
     pub unproven: bool,
     /// A long command finished off screen with this exit code; cleared once seen.
+    #[expect(
+        clippy::option_option,
+        reason = "None: nothing finished; Some(None): finished without a code"
+    )]
     pub finished: Option<Option<i32>>,
     /// Rang its bell off screen; cleared once seen.
     pub bell: bool,

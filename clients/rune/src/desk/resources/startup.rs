@@ -84,7 +84,7 @@ fn argv(
 }
 
 impl Desk {
-    pub(in crate::desk) fn resource_items(&self) -> Vec<Item> {
+    pub(in crate::desk) fn resource_items() -> Vec<Item> {
         let mut items = vec![Self::screens_item()];
         items.extend(
             [Source::Page, Source::Tree, Source::Surface].map(|source| Item {
@@ -97,7 +97,7 @@ impl Desk {
         items
     }
 
-    pub(in crate::desk) fn mirror_items(&self, source: Source, query: &str) -> Vec<Hit> {
+    pub(in crate::desk) fn mirror_items(source: Source, query: &str) -> Vec<Hit> {
         let target = query.trim();
         if target.is_empty() {
             return Vec::new();

@@ -220,14 +220,13 @@ impl Bridge {
             return Ok(true);
         }
         match target {
-            Target::Field(field, _) => self.field(rt, field, action),
-            Target::Terminal(_) => self.terminal(rt, action),
+            Target::Field(field, _) => Self::field(rt, field, action),
+            Target::Terminal(_) => Ok(Self::terminal(rt, action)),
             Target::Control(_) => Ok(false),
         }
     }
 
     fn field(
-        &self,
         rt: &mut Runtime<Desk>,
         field: &target::Field,
         action: Action,
@@ -251,7 +250,7 @@ impl Bridge {
         Ok(true)
     }
 
-    fn terminal(&self, rt: &mut Runtime<Desk>, action: Action) -> Result<bool, String> {
+    fn terminal(rt: &mut Runtime<Desk>, action: Action) -> bool {
         match action {
             Action::Copy => rt.update(super::Desk::copy),
             Action::SelectAll => rt.update(super::Desk::select_all),
@@ -271,9 +270,9 @@ impl Bridge {
                     d.paste(&id, &text);
                 }
             }),
-            _ => return Ok(false),
+            _ => return false,
         }
-        Ok(true)
+        true
     }
 }
 

@@ -172,13 +172,12 @@ impl Field {
                 tx.blur();
                 true
             }
-            Self::Machine => false,
             Self::PhoneSessions => d.phone_navigation_key(event),
             Self::Composer(_) if event.key == Key::Escape => {
                 d.close_composer(tx);
                 true
             }
-            Self::Composer(_) | Self::Question { .. } => false,
+            Self::Machine | Self::Composer(_) | Self::Question { .. } => false,
         }
     }
 

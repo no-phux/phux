@@ -248,6 +248,10 @@ impl Desk {
         })
     }
 
+    #[expect(
+        clippy::print_stderr,
+        reason = "stderr is the app's log for a failure the window also reports"
+    )]
     pub(super) fn write_arrangement(
         &mut self,
         client: &Client,
@@ -516,6 +520,10 @@ impl Desk {
         true
     }
 
+    #[expect(
+        clippy::print_stderr,
+        reason = "stderr is the app's log for a failure the window also reports"
+    )]
     pub fn submit_rename(&mut self, tx: &mut Tx) {
         let name = self.connection.tabs.rename_field.text.trim().to_owned();
         let target = self.connection.tabs.renaming.clone();

@@ -44,6 +44,10 @@ impl Chord {
 }
 
 /// The file's `quick-terminal`: `Some(None)` turns it off (`"none"`, `""`).
+#[expect(
+    clippy::option_option,
+    reason = "None: the file is silent; Some(None): the file turns it off"
+)]
 fn in_file(file: &RuneCfg) -> Option<Option<&str>> {
     let chord = file.quick_terminal.as_deref()?.trim();
     Some(Some(chord).filter(|chord| !chord.is_empty() && *chord != "none"))

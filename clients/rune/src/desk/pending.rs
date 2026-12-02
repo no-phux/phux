@@ -83,7 +83,8 @@ impl Desk {
                 | Pending::ClipboardWrite(..)
                 | Pending::OpenUrl(_)
                 | Pending::SshSign(_),
-            ) => {}
+            )
+            | None => {}
             Some(Pending::Close(terminal)) => self.close_now(&terminal),
             Some(Pending::CloseTab(terminals)) => {
                 let terminals = terminals
@@ -99,7 +100,6 @@ impl Desk {
                     self.say(NoticeKind::Error, format!("Session not closed: {error}"));
                 }
             }
-            None => {}
         }
     }
 

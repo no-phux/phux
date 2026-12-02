@@ -370,6 +370,10 @@ fn return_is_pinned_beside_the_keyboard_and_sends_enter() {
 }
 
 #[test]
+#[expect(
+    clippy::print_stderr,
+    reason = "the printed timings are this acceptance test's evidence"
+)]
 fn closing_sessions_fades_the_frost_and_the_list_without_flattening_the_glass() {
     let (_client, mut rt) = scene();
     let (_, y) = middle(&rt);

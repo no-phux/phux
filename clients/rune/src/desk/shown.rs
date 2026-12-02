@@ -180,8 +180,8 @@ impl Desk {
         self.connection
             .others
             .retain(|_, view| view.is_none_or(|view| !dead(view)));
-        let mut changed = self.connection.others.len() != before;
-        if self
+        let pruned = self.connection.others.len() != before;
+        let dropped = if self
             .connection
             .shown
             .as_ref()
@@ -192,9 +192,11 @@ impl Desk {
             if self.connection.wanted.is_none() {
                 self.want_automatic(terminal);
             }
-            changed = true;
-        }
-        changed
+            true
+        } else {
+            false
+        };
+        pruned || dropped
     }
 
     /// Which terminal should be on screen, if it is not yet: the one the user

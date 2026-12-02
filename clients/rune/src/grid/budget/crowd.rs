@@ -34,6 +34,10 @@ fn cpu_us() -> f64 {
     START.elapsed().as_secs_f64() * 1e6
 }
 
+#[expect(
+    clippy::print_stdout,
+    reason = "the budget report is this benchmark's output"
+)]
 fn stream(name: &str, terminals: u32, sessions: u32) {
     const FRAMES: u64 = 128;
     let (cols, rows) = (120, 40);
