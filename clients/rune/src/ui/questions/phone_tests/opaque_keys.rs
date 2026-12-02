@@ -34,21 +34,7 @@ fn fixture(second: &str, custom: bool) -> (Runtime<Desk>, Owner) {
     let terminal = ResourceId::local(10);
     d.inbox.questions.views.insert(
         terminal.clone(),
-        (
-            ResourceId::local(11),
-            NativeView {
-                activation: "first".into(),
-                backend: "acp".into(),
-                capabilities: NativeCapabilities {
-                    questions: true.into(),
-                    ..Default::default()
-                },
-                connected: true,
-                turn_id: None,
-                provider_session_id: None,
-                questions: vec![asked],
-            },
-        ),
+        (ResourceId::local(11), asking("first", asked)),
     );
     d.inbox.questions.reconcile();
     let owner = d.inbox.questions.owner(&terminal, ID).unwrap().clone();

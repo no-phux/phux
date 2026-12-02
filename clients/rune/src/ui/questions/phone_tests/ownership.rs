@@ -143,21 +143,7 @@ fn coexisting_same_id_widgets_have_distinct_keys_and_choose_only_their_owner() {
     for (terminal, session) in [(10, 11), (20, 21)] {
         d.inbox.questions.views.insert(
             ResourceId::local(terminal),
-            (
-                ResourceId::local(session),
-                NativeView {
-                    activation: "first".into(),
-                    backend: "acp".into(),
-                    capabilities: NativeCapabilities {
-                        questions: true.into(),
-                        ..Default::default()
-                    },
-                    connected: true,
-                    turn_id: None,
-                    provider_session_id: None,
-                    questions: vec![question("ask")],
-                },
-            ),
+            (ResourceId::local(session), asking("first", question("ask"))),
         );
     }
     d.inbox.questions.reconcile();

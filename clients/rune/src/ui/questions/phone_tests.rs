@@ -52,6 +52,22 @@ fn question(kind: &str) -> NativeQuestion {
     }
 }
 
+/// A connected ACP view asking `question` under `activation`.
+fn asking(activation: &str, question: NativeQuestion) -> NativeView {
+    NativeView {
+        activation: activation.into(),
+        backend: "acp".into(),
+        capabilities: NativeCapabilities {
+            questions: true.into(),
+            ..NativeCapabilities::default()
+        },
+        connected: true,
+        turn_id: None,
+        provider_session_id: None,
+        questions: vec![question],
+    }
+}
+
 fn fixture(size: (f32, f32), kind: &str) -> (Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = crate::test_support::input_fixture();
     rt.set_viewport(size, 1.0);
@@ -71,24 +87,9 @@ fn fixture(size: (f32, f32), kind: &str) -> (Arc<Client>, Runtime<Desk>) {
         );
         let question = question(kind);
         let questions = &mut d.inbox.questions;
-        questions.views.insert(
-            terminal,
-            (
-                ResourceId::local(7),
-                NativeView {
-                    activation: "phone".into(),
-                    backend: "acp".into(),
-                    capabilities: NativeCapabilities {
-                        questions: true.into(),
-                        ..NativeCapabilities::default()
-                    },
-                    connected: true,
-                    turn_id: None,
-                    provider_session_id: None,
-                    questions: vec![question],
-                },
-            ),
-        );
+        questions
+            .views
+            .insert(terminal, (ResourceId::local(7), asking("phone", question)));
         questions.reconcile();
         d.toggle_inbox();
         d.inbox.reply.focused = false;

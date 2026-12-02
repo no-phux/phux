@@ -121,16 +121,8 @@ fn scene(case: Case, light: bool) -> (Arc<Client>, Runtime<Desk>) {
             (
                 ResourceId::local(session),
                 NativeView {
-                    activation: format!("activation-{session}"),
-                    backend: "acp".into(),
-                    capabilities: NativeCapabilities {
-                        questions: true.into(),
-                        ..Default::default()
-                    },
-                    connected: true,
-                    turn_id: None,
                     provider_session_id: Some(format!("provider-session-{session}")),
-                    questions: vec![cursor_ask()],
+                    ..asking(&format!("activation-{session}"), cursor_ask())
                 },
             ),
         );
