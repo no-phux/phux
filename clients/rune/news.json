@@ -2,7 +2,7 @@
   {
     "date": "2026-12-02",
     "title": "Clearer empty Find navigation",
-    "body": "In Rune 0.1.76: phone and desktop Find arrows are disabled when there are no matches, while the search field keeps focus."
+    "body": "In Rune 0.1.76: phone and desktop Find arrows are disabled when the search query is empty, while the search field keeps focus."
   },
   {
     "date": "2026-12-02",
