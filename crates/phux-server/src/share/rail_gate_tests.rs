@@ -1,10 +1,12 @@
 //! Edit, move, grep, and remove use the same rails as a write.
 
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use phux_protocol::share::{ShareAnswer, ShareChangeOp, ShareCode, ShareRequest};
 use phux_protocol::wire::frame::CommandResult;
 use sha2::Digest;
+use tokio_util::sync::CancellationToken;
 
 use super::{handle, take_pooled};
 
@@ -301,6 +303,128 @@ fn a_second_chunk_survives_while_another_command_holds_the_store() {
     );
     assert_eq!(std::fs::read(fix.root.join("note")).unwrap(), b"aabb");
     drop(held);
+}
+
+#[tokio::test]
+async fn a_live_changes_request_applies_an_exclude_added_after_open() {
+    let fix = Fix::new();
+    let secret = plant(&fix, "secret/note");
+    let cancel = CancellationToken::new();
+    let first = super::follow(
+        &fix.cfg,
+        &fix.state,
+        "notes",
+        changes(0, 0, 10),
+        &cancel,
+        (true, "feed", &[]),
+    )
+    .await;
+    let first = feed_of(first);
+    assert!(
+        first.iter().any(|change| change.sha256 == secret),
+        "the row is visible before the exclude is added: {first:?}"
+    );
+    let mut cfg = fix.cfg.clone();
+    cfg.excludes.push("Secret".to_owned());
+    let second = super::follow(
+        &cfg,
+        &fix.state,
+        "notes",
+        changes(0, 0, 10),
+        &cancel,
+        (true, "feed", &[]),
+    )
+    .await;
+    let second = feed_of(second);
+    assert!(
+        second.iter().any(|change| change.path == "keep"),
+        "{second:?}"
+    );
+    assert!(
+        second
+            .iter()
+            .all(|change| change.path != "secret/note" && change.sha256 != secret),
+        "{second:?}"
+    );
+}
+
+#[tokio::test]
+async fn an_excluded_row_does_not_hold_the_next_change() {
+    let fix = Fix::new();
+    let secret = plant(&fix, "secret/note");
+    let mut cfg = fix.cfg.clone();
+    cfg.excludes.push("Secret".to_owned());
+    let started = tokio::time::Instant::now();
+    let answer = super::follow(
+        &cfg,
+        &fix.state,
+        "notes",
+        changes(0, 3, 1),
+        &CancellationToken::new(),
+        (true, "feed", &[]),
+    )
+    .await;
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "the next change waited {:?}",
+        started.elapsed()
+    );
+    let changes = feed_of(answer);
+    assert_eq!(changes.len(), 1, "{changes:?}");
+    assert_eq!(changes[0].path, "keep");
+    assert_ne!(changes[0].sha256, secret);
+}
+
+fn plant(fix: &Fix, excluded: &str) -> String {
+    let database = fix.state.join("share").join("notes.db");
+    std::fs::create_dir_all(database.parent().unwrap()).unwrap();
+    let mut store = super::store::ShareStore::open(&fix.root, &database).unwrap();
+    store.set_actor("feed");
+    let secret = hex::encode(sha2::Sha256::digest(b"secret"));
+    super::journal::append_change(
+        &store.db,
+        excluded,
+        ShareChangeOp::Write,
+        1,
+        &secret,
+        6,
+        "feed",
+    )
+    .unwrap();
+    let wrote = store.perform(ShareRequest::Write {
+        path: "keep".to_owned(),
+        if_absent: false,
+        idempotency_key: None,
+        upload_id: None,
+        offset: 0,
+        data: b"visible".to_vec(),
+        end: true,
+        base_rev: None,
+    });
+    assert!(matches!(wrote, ShareAnswer::Write { .. }), "{wrote:?}");
+    secret
+}
+
+fn changes(after: u64, wait_secs: u64, limit: u32) -> ShareRequest {
+    ShareRequest::Changes {
+        after,
+        wait_secs,
+        limit,
+    }
+}
+
+fn feed_of(
+    result: phux_protocol::wire::frame::CommandResult,
+) -> Vec<phux_protocol::share::ShareChange> {
+    match result {
+        phux_protocol::wire::frame::CommandResult::OkWith(
+            phux_protocol::wire::frame::CommandValue::Json(text),
+        ) => match serde_json::from_str(&text).unwrap() {
+            ShareAnswer::Changes { changes, .. } => changes,
+            other => panic!("{other:?}"),
+        },
+        other => panic!("{other:?}"),
+    }
 }
 
 fn edit(path: &str, old: &[u8], new: &[u8]) -> ShareRequest {

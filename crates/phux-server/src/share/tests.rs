@@ -8,6 +8,14 @@ use super::*;
 use phux_protocol::share::{ShareChangeOp, ShareRequest};
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
 
+fn cfg_of(enabled: bool, entries: &[phux_config::ShareEntry]) -> phux_config::ShareCfg {
+    phux_config::ShareCfg {
+        enabled,
+        entries: entries.to_vec(),
+        ..phux_config::ShareCfg::default()
+    }
+}
+
 fn entry(name: &str, path: &std::path::Path) -> phux_config::ShareEntry {
     phux_config::ShareEntry {
         name: name.to_owned(),
@@ -35,12 +43,7 @@ fn handle(
     request: ShareRequest,
     actor: &str,
 ) -> CommandResult {
-    let cfg = phux_config::ShareCfg {
-        enabled,
-        entries: entries.to_vec(),
-        ..phux_config::ShareCfg::default()
-    };
-    super::handle(&cfg, state_dir, name, request, actor)
+    super::handle(&cfg_of(enabled, entries), state_dir, name, request, actor)
 }
 
 #[test]
@@ -282,8 +285,7 @@ async fn the_long_poll_wakes_on_a_write_within_100ms() {
         let cancel = cancel.clone();
         tokio::spawn(async move {
             watch(
-                true,
-                &entries,
+                &cfg_of(true, &entries),
                 &state,
                 "notes",
                 changes_req(0, 30, 10),
@@ -321,8 +323,7 @@ async fn the_deadline_returns_an_empty_feed() {
     let (dir, state, entries) = fixture("deadline");
     let started = tokio::time::Instant::now();
     let result = watch(
-        true,
-        &entries,
+        &cfg_of(true, &entries),
         &state,
         "notes",
         changes_req(0, 1, 10),
@@ -352,8 +353,7 @@ async fn cancelling_the_caller_abandons_the_wait() {
         let cancel = cancel.clone();
         tokio::spawn(async move {
             watch(
-                true,
-                &entries,
+                &cfg_of(true, &entries),
                 &state,
                 "notes",
                 changes_req(0, 60, 10),
@@ -577,9 +577,9 @@ async fn each_waiter_opens_its_own_store() {
         }
         peak
     });
+    let cfg = cfg_of(true, &entries);
     let one = watch(
-        true,
-        &entries,
+        &cfg,
         &state,
         "notes",
         changes_req(0, 2, 10),
@@ -587,8 +587,7 @@ async fn each_waiter_opens_its_own_store() {
         journal::FeedLens::owner(),
     );
     let two = watch(
-        true,
-        &entries,
+        &cfg,
         &state,
         "notes",
         changes_req(0, 2, 10),
@@ -619,8 +618,7 @@ fn a_feed_open_leaves_the_runtime_free() {
             flag2.store(true, std::sync::atomic::Ordering::Relaxed);
         });
         let _ = watch(
-            true,
-            &entries,
+            &cfg_of(true, &entries),
             &state,
             "notes",
             changes_req(0, 0, 10),
@@ -662,8 +660,7 @@ fn a_feed_read_leaves_the_runtime_free() {
             flag2.store(true, std::sync::atomic::Ordering::Relaxed);
         });
         let _ = watch(
-            true,
-            &entries,
+            &cfg_of(true, &entries),
             &state,
             "notes",
             changes_req(0, 0, 10),
