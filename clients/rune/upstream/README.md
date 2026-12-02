@@ -86,17 +86,8 @@ or a passing exporter are not a visual judgment. Do not retry captures into
 looking good or add a new AI dependency/scoring framework. Existing input
 ownership, literal pane arrangement and the good command palette stay intact.
 
-Bumps move all ten upstream manifest entries together: four direct Rune
-dependencies and six crates.io patches, including `sctk-adwaita` for Wayland
-frame corners, not the removed `rune-mac` entry. Recheck upstream's patch set.
-All ten pins, including `winit`, now use the same immutable upstream revision.
-Upstream [#1454](https://github.com/anomalyco/rune/pull/1454) supplies `ImeSync`
-to suppress unchanged cursor-area calls; the temporary fork and its six-helper
-gate are retired. Validate this adoption with the two actual upstream
-`ImeSync` tests listed in [DEVELOP.md](../DEVELOP.md), run from
-the pinned upstream workspace, not a dependency-test wrapper. Client Rust/IME,
-real Wayland compositor, packaged/native qualification and release gates
-remain mandatory.
+A bump moves every Rune entry in `Cargo.toml` together;
+`scripts/test_rune_pins.py` fails otherwise and names the current hold.
 The release policy follows the current patch-release train in
 [Releasing](../../../docs/releasing.md#phux-rune), not the historic alpha sequence.
 Visual review supplements all existing check, packaged/native qualification

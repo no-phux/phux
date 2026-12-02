@@ -124,19 +124,12 @@ from evidence, state the assumption in the PR, and keep going.
    `examples/` changed for the same commits.
 5. **Bump and adapt.** `git worktree add -b rune-upstream/HEAD7
    ../worktrees/rune-upstream-HEAD7 origin/main`, and work there. Set the
-   new rev on **all ten** upstream entries in `clients/rune/Cargo.toml`:
-   `rune`, `rune-notify`, `rune-perf`, `rune-kit`, and all six
-   `[patch.crates-io]` entries (`winit`, `sctk-adwaita`, `parley_engine`, `wgpu-hal`,
-   `accesskit_windows`, `accesskit_macos`). Reinspect the manifest if upstream
-   changes this set; never reintroduce the removed `rune-mac` pin.
-   All ten pins now use the same immutable upstream revision, including `winit`.
-   Upstream #1454 supplies `ImeSync` unchanged-frame suppression; the temporary
-   fork and its six-helper gate are retired. Validate this adoption with the
-   actual upstream `ImeSync` tests listed in `clients/rune/DEVELOP.md`, from
-   the pinned upstream workspace. Client IME, real-compositor Wayland,
-   packaged/native qualification and release gates remain mandatory.
-   Then `cargo update --manifest-path clients/rune/Cargo.toml -p rune` and
-   verify manifest/lock agreement. Fix every break the way upstream fixed its examples:
+   new rev on every Rune entry in `clients/rune/Cargo.toml`, then
+   `cargo update --manifest-path clients/rune/Cargo.toml -p rune`;
+   `scripts/test_rune_pins.py` checks agreement and holds the pin until its
+   stated adaptation lands (update its crate sets if upstream's patch set
+   changes). Run the upstream `ImeSync` tests listed in
+   `clients/rune/DEVELOP.md`. Fix every break the way upstream fixed its examples:
    real code, no shims, no new `#[allow]`, no skipped tests. **Adopt** what
    upstream now offers that phux works around or lacks: search `clients/rune`
    for workarounds and comments about what Rune doesn't do, and read the
