@@ -312,10 +312,13 @@ impl Desk {
         };
         let terminal = terminal.clone();
         // Only this computer's server echoes inside a frame; anything else
-        // is a round trip away.
+        // is a round trip away. The phone waits for the echo unless asked.
         let local =
             self.machines.current.is_none() && self.native.is_none() && terminal.host().is_none();
-        let guess = guess.filter(|_| self.predictive_echo.unwrap_or(!local));
+        let guess = guess.filter(|_| {
+            self.predictive_echo
+                .unwrap_or(!local && self.native.is_none())
+        });
         let others = self.sync_others(&terminal);
         let frame = client.acquire_view(view);
         let behind = frame.as_ref().is_some_and(|f| !f.scrollbar.at_tail());

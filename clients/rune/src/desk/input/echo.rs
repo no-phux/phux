@@ -123,6 +123,11 @@ mod tests {
         rt.state.predictive_echo = Some(false);
         type_text(&mut rt, "x");
         assert_eq!(row(), "$ l", "predictive-echo = false waits for the server");
+
+        rt.state.predictive_echo = None;
+        rt.state.native = Some(crate::mobile::Platform::test());
+        type_text(&mut rt, "y");
+        assert_eq!(row(), "$ l", "unset, the phone waits for the server");
     }
 
     #[test]

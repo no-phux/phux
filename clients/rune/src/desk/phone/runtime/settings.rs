@@ -296,8 +296,8 @@ fn a_native_phone_reaches_labs_without_developer_mode() {
     step(&mut rt, "settings-labs");
     let echo = phux_config_core::labs::PREDICTIVE_ECHO;
     step(&mut rt, &format!("set-lab-{echo}"));
-    // Unset, the phone already draws ahead: the first tap turns it off.
-    assert_eq!(rt.state.labs.get(echo), Some(false));
+    // Unset, the phone waits for the echo: the first tap turns it on.
+    assert_eq!(rt.state.labs.get(echo), Some(true));
 }
 
 /// Each Settings level keeps its own place: a category opens at its top
