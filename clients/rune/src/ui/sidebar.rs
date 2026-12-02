@@ -72,15 +72,18 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
     let name = label.clone();
     let fold_state = session.fold.clone();
     let sidebar = t.roles.layer.sidebar.paint();
+    // A session is a section label over its rows, quieter than the rows
+    // and the project above it. Where you are reads from the row's fill,
+    // so the label only brightens; a folded session takes the fill itself.
     let ink = if session.current && !inline {
         t.roles.text.text
     } else {
         t.roles.text.dim
     };
-    let font = if inline {
-        t.ty.caption
+    let font = if session.current && !inline {
+        t.ty.caption.medium()
     } else {
-        t.ty.caption.semibold()
+        t.ty.caption
     };
     let leading = [
         session
@@ -98,17 +101,9 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
         .gap(if inline { t.space.s1 } else { t.space.s2 })
         .radius(t.radius.sm)
         .items_center();
-    let heading = if inline {
-        heading.children(leading.into_iter().flatten())
-    } else {
-        heading.child(
-            row()
-                .w(t.space.s6)
-                .gap(t.space.s0_5)
-                .center()
-                .children(leading.into_iter().flatten()),
-        )
-    };
+    // Marks lead the name inline, so the label starts where the rows'
+    // program icons do instead of behind an empty column.
+    let heading = heading.children(leading.into_iter().flatten());
     let name_line = text(session.name.to_owned()).font(font).color(ink.paint());
     let heading = heading.child(if session.branch {
         name_line.truncate_middle()
@@ -160,11 +155,14 @@ fn return_from_sidebar(desk: &mut Desk, tx: &mut rune::Tx) {
 
 fn session_header(session: &Header, t: &Tokens) -> El {
     let key = session.key;
+    // An open session's rows show their own state; the summary is for a
+    // session whose rows are hidden.
+    let folded = session.fold.as_ref().is_none_or(|(_, folded)| *folded);
     let header = row()
         .key(format!("session-{}", session.id))
         .w_full()
         .min_h(t.space.pointer_min)
-        .mt(t.space.s1)
+        .mt(t.space.s2)
         .pl(t.space.s1)
         .pr(t.space.s2)
         .gap(t.space.icon_gap)
@@ -174,15 +172,21 @@ fn session_header(session: &Header, t: &Tokens) -> El {
         .child(session_heading(session, false, t).grow(1.0))
         .children(session.fold.as_ref().map(|(path, folded)| fold_button(path, *folded, t)))
         .children((session.count == 0).then(|| {
-            text(session.count.to_string())
-                .font(t.ty.caption.figures())
+            text("empty")
+                .font(t.ty.caption)
                 .color(t.roles.text.faint.paint())
                 .a11y_hidden()
         }))
-        .child(histogram(session.counts, t))
+        .children(folded.then(|| histogram(session.counts, t)))
         // Close waits under the pointer: one on every header is a lot of
         // ink beside the names.
         .child(reveal(actions::session_controls(key, session.name, t), true));
+    // Folded over what you are looking at, the session is where you are.
+    let header = if session.current && folded {
+        super::lifted(header, t)
+    } else {
+        header
+    };
     drag::reorderable(header, key, session.target, t)
 }
 

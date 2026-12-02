@@ -226,6 +226,9 @@ fn crowded_split_targets_wrap_before_squeezing_and_keep_trailing_context() {
                     Some(format!("/workspace/{PLACE}"));
             });
             server::settle(&mut rt);
+            // A small window with large text puts the row below the fold.
+            rt.update(|_, tx| tx.scroll_into_view("pane-@1"));
+            server::settle(&mut rt);
             let row = crate::ui::element(&rt, "pane-@1");
             let targets =
                 [1, 2, 3].map(|id| crate::ui::element(&rt, &format!("sidebar-member-@{id}")));
@@ -271,7 +274,10 @@ fn crowded_split_targets_wrap_before_squeezing_and_keep_trailing_context() {
             assert!(place.rect[1] >= targets[2].rect[1] + targets[2].rect[3]);
             assert!(attention.rect[0] + attention.rect[2] < place.rect[0]);
             assert!(place.rect[0] + place.rect[2] < count.rect[0]);
-            assert!(unclipped(attention) && unclipped(count));
+            assert!(
+                unclipped(attention) && unclipped(count),
+                "{size:?}/{mode}: {attention:?} {count:?}"
+            );
             assert!((title.rect[0] + title.rect[2] - count.rect[0] - count.rect[2]).abs() < 0.01);
             press(&mut rt, "sidebar-member-@3");
             assert!(wanted_or_shown(&rt, 3));

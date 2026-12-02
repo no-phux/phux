@@ -49,13 +49,19 @@ elsewhere, and a bell.
 Declared program/config glyphs take precedence over bundled Claude, Codex and
 OpenCode marks. Other tools and resource kinds have neutral glyphs, never a
 guessed provider or live URL. State keeps its shape, colour and spoken word.
-Headings keep the count of what needs you under them, folded or not.
+Machine and project headings keep the count of what needs you under them,
+folded or not.
 ⌘J jumps to what needs you; ⌘B folds the sidebar.
 
 ## Sessions and moving work
 
-A session with one row draws as that row, its session name beside it
-(`merge-single`); the name is still its select, rename and reorder handle.
+Every session is the same shape: a quiet label over its rows, however many
+it has. A project heading, led by a folder, sits above its sessions; rows
+lead with the program they run. What you are looking at has the one filled
+row; when its session is folded, the session label takes the fill instead.
+An open session's rows show their own state, so only a folded session
+summarizes it. `merge-single = true` draws a one-row session as that row,
+its name beside it; the name is still its select, rename and reorder handle.
 Every local session keeps a **×** close action on hover. Closing asks before
 ending the named session and its running work. Click a header to open it,
 double-click its name to rename it, or drag it to reorder.

@@ -106,11 +106,21 @@ fn the_default_view_nests_host_project_session_and_folds_other_machines() {
     let nodes = run(&w, &ViewSpec::default(), &none);
     assert_eq!(
         shape(&nodes),
-        "host:here{project:phux{session:api{#0 #1} session:web=2{}} session:notes{}} \
+        "host:here{project:phux{session:api{#0 #1} session:web{#2}} session:notes{}} \
          host:miniF{}"
     );
     assert!(!group(&nodes[0]).lone, "two machines tell apart");
     assert_eq!(group(&nodes[0]).needs_you, 1);
+    let merging = ViewSpec {
+        merge_single: true,
+        ..ViewSpec::default()
+    };
+    assert_eq!(
+        shape(&run(&w, &merging, &none)),
+        "host:here{project:phux{session:api{#0 #1} session:web=2{}} session:notes{}} \
+         host:miniF{}",
+        "merge-single draws a one-row session as that row"
+    );
 }
 
 #[test]

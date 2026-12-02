@@ -8,6 +8,7 @@ use super::sidebar::{face, state_of};
 use super::{Paint, Tokens, icons};
 use crate::activity::Mark;
 use crate::addressable::Identity;
+use crate::ui::tokens::Voice;
 
 #[path = "identity_marks.rs"]
 mod marks;
@@ -54,14 +55,30 @@ fn glyph(identity: &Identity, t: &Tokens) -> El {
     glyph_at(identity, t.icon.size.md, t)
 }
 
+/// A declared tool without a bundled logo reads as its own initial, as an
+/// app without an icon does, rather than a generic cube shared by every
+/// other unknown program. Only the declared slug supplies it.
+fn monogram(identity: &Identity) -> Option<String> {
+    let tool = identity.tool.as_deref()?;
+    if matches!(tool, "claude" | "codex" | "opencode") {
+        return None;
+    }
+    let first = tool.chars().find(|c| c.is_alphanumeric())?;
+    Some(first.to_uppercase().collect())
+}
+
 fn glyph_at(identity: &Identity, size: f32, t: &Tokens) -> El {
     let ink = t.roles.text.dim.paint();
-    match &identity.glyph {
-        Some(glyph) => text(glyph.clone())
+    match (&identity.glyph, monogram(identity)) {
+        (Some(glyph), _) => text(glyph.clone())
             .key("identity-declared-glyph")
             .font(t.ty.label)
             .color(ink),
-        None => rune::icon(icon(identity), size)
+        (None, Some(initial)) => text(initial)
+            .key("identity-monogram")
+            .font(t.ty.label.semibold())
+            .color(ink),
+        (None, None) => rune::icon(icon(identity), size)
             .key(icon(identity).name)
             .color(ink),
     }
@@ -214,6 +231,13 @@ mod tests {
             identity.tool = Some(tool.to_owned());
             assert_eq!(icon(&identity).name, name);
         }
+        let mut future = Identity::kind(ResourceKind::Terminal);
+        future.tool = Some("-future-tool".to_owned());
+        assert_eq!(monogram(&future).as_deref(), Some("F"));
+        future.tool = Some("claude".to_owned());
+        assert_eq!(monogram(&future), None);
+        future.tool = Some("--".to_owned());
+        assert_eq!(monogram(&future), None);
         let mut unnamed_kind = Identity::kind(ResourceKind::Terminal);
         unnamed_kind.agent = true;
         assert_eq!(icon(&unnamed_kind).name, "phux-resource");

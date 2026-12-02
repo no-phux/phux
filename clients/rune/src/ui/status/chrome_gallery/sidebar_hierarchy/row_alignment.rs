@@ -7,6 +7,7 @@ const SESSION: &str = "Release engineering and nightly qualification";
 fn long_single(size: (u16, u16), dark: bool, mode: &str) -> Runtime<Desk> {
     let mut rt = window(size, dark, mode);
     rt.update(|d, _| {
+        d.views.spec.merge_single = true;
         let session = session(1, SESSION, 1);
         let pane = pane(1, &session, TITLE, None);
         let mut topology = crate::desk::topology(vec![session], vec![pane]);

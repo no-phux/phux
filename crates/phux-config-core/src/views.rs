@@ -243,7 +243,8 @@ pub struct ViewSpec {
     /// start folded.
     pub fold: Vec<Level>,
     /// A session with one row draws as that row, its name beside it,
-    /// instead of a header over one row. Default `true`.
+    /// instead of a header over one row. Default `false`: every session is
+    /// the same label over its rows.
     pub merge_single: bool,
     /// `"comfortable"` (default) or `"compact"`.
     pub density: Density,
@@ -262,7 +263,7 @@ impl Default for ViewSpec {
             kinds: Vec::new(),
             order: Order::Arranged,
             fold: vec![Level::Host],
-            merge_single: true,
+            merge_single: false,
             density: Density::Comfortable,
             detail: true,
         }
@@ -307,7 +308,6 @@ pub const BUILTIN: &[(&str, Make)] = &[
         group: vec![Level::State],
         order: Order::Attention,
         fold: Vec::new(),
-        merge_single: false,
         ..ViewSpec::default()
     }),
     ("flat", || ViewSpec {

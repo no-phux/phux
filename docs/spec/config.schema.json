@@ -2294,8 +2294,8 @@
           "type": "array"
         },
         "merge-single": {
-          "default": true,
-          "description": "A session with one row draws as that row, its name beside it,\ninstead of a header over one row. Default `true`.",
+          "default": false,
+          "description": "A session with one row draws as that row, its name beside it,\ninstead of a header over one row. Default `false`: every session is\nthe same label over its rows.",
           "type": "boolean"
         },
         "order": {

@@ -107,15 +107,29 @@ impl Painter<'_, '_> {
         let t = self.t;
         let s = &t.space;
         let (path, folded) = (group.path.clone(), group.folded);
+        // A project is the loudest heading, led by what it is (a folder),
+        // and sits above the quieter session labels it holds. Its fold
+        // waits under the pointer unless it is folded.
+        let project = group.level == Level::Project;
+        let lead = if project && group.children.is_empty() && !folded {
+            super::super::projects::branch_mark(t)
+        } else if project {
+            rune::icon(&crate::ui::icons::FOLDER, t.icon.size.sm)
+                .color(t.roles.text.dim.paint())
+                .a11y_hidden()
+        } else {
+            chevron(folded, t)
+        };
         let mut line = crate::ui::pressable(format!("group-{}", group.path), t)
             .w_full()
             .min_h(s.pointer_min)
-            .pt(s.s2)
+            .mt(s.s3)
             .pl(s.s1)
             .pr(s.s2)
-            .gap(s.icon_gap)
+            .gap(s.s2)
             .items_center()
             .radius(t.radius.sm)
+            .hover_group()
             .role("button")
             // The list's arrows press what they reach: a heading they
             // passed would fold, so headings take the pointer only.
@@ -124,15 +138,19 @@ impl Painter<'_, '_> {
             .label(group.label.clone())
             .help(if folded { "Show" } else { "Hide" })
             .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
-            .child(chevron(folded, t))
-            .children(
-                (group.level == Level::Project && group.children.is_empty() && !folded)
-                    .then(|| super::super::projects::branch_mark(t)),
-            )
+            .child(lead)
             .child(
                 text(group.label.clone())
-                    .font(t.ty.caption.semibold())
-                    .color(t.roles.text.dim.paint())
+                    .font(if project {
+                        t.ty.label.semibold()
+                    } else {
+                        t.ty.caption.semibold()
+                    })
+                    .color(if project {
+                        t.roles.text.text.paint()
+                    } else {
+                        t.roles.text.dim.paint()
+                    })
                     .truncate()
                     .grow(1.0),
             );
@@ -144,13 +162,18 @@ impl Painter<'_, '_> {
                     .a11y_hidden(),
             );
         }
-        line.child(histogram(
+        let line = line.child(histogram(
             Counts {
                 needs_you: group.needs_you,
                 ..Counts::default()
             },
             t,
-        ))
+        ));
+        if project {
+            line.child(crate::ui::reveal(chevron(folded, t), !folded))
+        } else {
+            line
+        }
     }
 
     /// A session: its header and rows, its one row when merged, or another

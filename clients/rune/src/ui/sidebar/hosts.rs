@@ -25,6 +25,9 @@ pub(super) fn host_header(
     pressable(format!("host-{label}"), t)
         .w_full()
         .h(s.row_h)
+        // Another machine is a section of its own, not a row of the
+        // session above it.
+        .mt(s.s3)
         .pl(s.s1)
         .pr(s.s2)
         .gap(s.s2)

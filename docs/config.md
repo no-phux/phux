@@ -196,7 +196,7 @@ show = "all"                   # or "active", or "attention"
 kinds = []                     # terminal, document, tree, surface; [] keeps all
 order = "arranged"             # or "recent", "name", "attention"
 fold = ["project"]             # levels that start folded
-merge-single = true            # a one-row session draws as that row
+merge-single = false           # true: a one-row session draws as that row
 density = "comfortable"        # or "compact"
 detail = true                  # each row's path or command line
 ```

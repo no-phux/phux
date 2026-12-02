@@ -140,6 +140,8 @@ fn state(rt: &mut Runtime<Desk>, state: &str) {
     match state {
         "single" => {
             rt.update(|d, _| {
+                // The opt-in layout: a one-row session drawn as that row.
+                d.views.spec.merge_single = true;
                 let top = d.connection.topology.as_mut().unwrap();
                 top.sessions.retain(|s| s.id == 1);
                 top.panes.retain(|p| p.terminal_id == ResourceId::local(1));
@@ -177,6 +179,17 @@ fn state(rt: &mut Runtime<Desk>, state: &str) {
             d.connection.topology = Some(crate::desk::topology(Vec::new(), Vec::new()));
             d.connection.shown = None;
         }),
+        "folded" => {
+            // The session you are in, folded: its label is where you are.
+            let fold = rt
+                .elements()
+                .iter()
+                .find_map(|e| e.path.split_once("/session-1/#!")?.1.split('/').next())
+                .and_then(|key| key.strip_prefix("fold-"))
+                .expect("the current session's fold")
+                .replace("%2F", "/");
+            rt.update(move |d, _| d.toggle_fold(&fold, false));
+        }
         "expanded" => {}
         other => panic!("unknown hierarchy scene {other}"),
     }
@@ -189,7 +202,9 @@ fn sidebar_hierarchy_visual_review_frames() {
     for size in [(1100, 720), (640, 360)] {
         for (dark, theme) in [(true, "dark"), (false, "light")] {
             for mode in ["normal", "large", "forced"] {
-                for scene in ["expanded", "single", "split", "hosts", "focused", "empty"] {
+                for scene in [
+                    "expanded", "single", "split", "hosts", "focused", "empty", "folded",
+                ] {
                     let mut rt = window(size, dark, mode);
                     state(&mut rt, scene);
                     let format = rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix();
