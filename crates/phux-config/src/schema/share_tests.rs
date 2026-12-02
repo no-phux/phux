@@ -6,7 +6,8 @@ use tracing::{Event, Metadata, Subscriber};
 
 use super::{
     DEFAULT_SHARE_BULK_DELETE_LIMIT, DEFAULT_SHARE_BYTES, DEFAULT_SHARE_FILE_BYTES,
-    DEFAULT_SHARE_TRASH_TTL_SECS, DEFAULT_SHARE_WRITE_RATE_BYTES, JoinedAccess, valid_share_name,
+    DEFAULT_SHARE_TRASH_TTL_SECS, DEFAULT_SHARE_WRITE_RATE_BYTES, JoinedAccess, resolve_share_root,
+    valid_share_name,
 };
 
 /// Counts warning events. Used to prove a reload does not repeat one.
@@ -205,4 +206,10 @@ fn share_is_on_unless_the_config_turns_it_off() {
     )
     .expect("explicit off");
     assert!(!off.share.enabled);
+}
+
+#[test]
+fn a_missing_root_refuses_dotdot() {
+    let error = resolve_share_root("/no/such/phux-share/../etc").unwrap_err();
+    assert!(error.contains(".."), "{error}");
 }

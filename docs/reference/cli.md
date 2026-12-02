@@ -7685,15 +7685,16 @@ Global flags:
 ```text
 Read and write a share, or mint and revoke a grant
 
-`create`, `ls`, `read`, `write`, `edit`, `mv`, `rm`, `grep`, and `changes` use
-the server. Shares are on unless `[share] enabled` is false. `grant`, `grants`,
-and `revoke` write the workload registry on this machine and never a terminal
-scope.
+`create`, `ls`, `read`, `write`, `edit`, `mv`, `rm`, `restore`, `grep`, and
+`changes` use the server. Shares are on unless `[share] enabled` is false.
+`grant`, `grants`, and `revoke` write the workload registry on this machine and
+never a terminal scope.
 
 Usage: phux share [--json] <SUBCOMMAND>
 
 Commands:
   changes  Follow changes after a sequence number
+  confirm  Release one held share removal
   create   Make a share directory and print the config lines for it
   edit     Replace the one occurrence of `--old` with `--new`
   grant    Mint a folder-scoped share grant
@@ -7704,6 +7705,7 @@ Commands:
   pull     Copy files from a share onto this machine
   push     Copy files from this machine onto a share
   read     Print one file
+  restore  Put back the newest unexpired trash copy of one file
   revoke   Revoke a share grant
   rm       Remove one file
   write    Replace one file from a path or from stdin
@@ -7735,6 +7737,24 @@ Flags:
                        (default: 0)
       --limit <LIMIT>  Most rows to return. At most 1000.
                        (default: 100)
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share confirm`
+
+```text
+Release one held share removal
+
+Usage: phux share confirm <ID>
+
+Arguments:
+  <ID>  Approval id from the hold.
+
+Flags:
   -h, --help           Print help
 
 Global flags:
@@ -7963,6 +7983,25 @@ Global flags:
 Print one file
 
 Usage: phux share read <NAME> <PATH>
+
+Arguments:
+  <NAME>  Share name.
+  <PATH>  Path inside the share.
+
+Flags:
+  -h, --help           Print help
+
+Global flags:
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
+      --json           Emit the result as JSON on stdout.
+```
+
+## `phux share restore`
+
+```text
+Put back the newest unexpired trash copy of one file
+
+Usage: phux share restore <NAME> <PATH>
 
 Arguments:
   <NAME>  Share name.

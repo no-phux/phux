@@ -378,7 +378,7 @@ mod downgrade {
     use super::WorkloadRegistry;
 
     #[test]
-    fn an_unknown_field_drops_every_credential() {
+    fn an_unknown_share_field_rejects_the_whole_registry() {
         // `RegistryRecord` is `deny_unknown_fields`. One field this build
         // does not know makes the whole file malformed, so no credential
         // from it is loaded. A share grant is a `share` array of grammar

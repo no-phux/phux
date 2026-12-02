@@ -151,11 +151,12 @@ existing endpoint. A hub with no `[[share.entries]]` lists nothing and
 does not create a store. See [shares](./share.md).
 
 The body is JSON, at most 1 MiB. Operations are `read`, `write`, `edit`,
-`ls`, `rm`, `mv`, and `grep`. A write carries at most 64 KiB of `data`.
-The answer is JSON in `CommandValue::Json`: `read`, `write`, `edited`,
-`ls`, `removed`, `moved`, `grep`, or `error` with `stale_revision`,
-`not_found`, `invalid_path`, `too_large`, `forbidden`, `conflict`, or
-`invalid_pattern`. `stale_revision` includes `current_rev` and
+`ls`, `rm`, `restore`, `mv`, and `grep`. A write carries at most 64 KiB
+of `data`. The answer is JSON in `CommandValue::Json`: `read`, `write`,
+`edited`, `ls`, `removed`, `restored`, `moved`, `grep`, or `error` with
+`stale_revision`, `not_found`, `invalid_path`, `too_large`, `forbidden`,
+`conflict`, `invalid_pattern`, or `cursor_expired`. `too_large` carries
+`detail` naming the limit. `stale_revision` includes `current_rev` and
 `current_sha`. Unknown fields on a request are refused.
 
 For multipart writes, send a fresh random UUID encoded as 32 lowercase

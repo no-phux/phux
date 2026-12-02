@@ -1,11 +1,14 @@
 //! Publish a file by renaming it into place inside its parent directory.
 
+#[cfg(test)]
+use std::cell::Cell;
 use std::ffi::CString;
 use std::fs::File;
 use std::io::{self, Write};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::sweep::{self, with_share_io};
 use super::{DIR_FLAGS, c_name, fstat, lstat_at, openat};
 use phux_protocol::share::path::RelPath;
 
@@ -26,12 +29,36 @@ pub struct Written {
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
+#[cfg(test)]
+thread_local! {
+    static FAIL_DIR_FSYNC: Cell<bool> = const { Cell::new(false) };
+    static FAIL_FILE_FSYNC: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Make the next directory fsync fail. The file fsync before `renameat`
+/// is unchanged. A failure after a successful rename does not fail
+/// [`write_file`]; [`stage_without_publish`] still returns it.
+#[cfg(test)]
+pub(super) fn fail_dir_fsync(on: bool) {
+    FAIL_DIR_FSYNC.set(on);
+}
+
+/// Make the next file fsync fail. That failure still fails the write,
+/// and the destination is left as it was.
+#[cfg(test)]
+pub(super) fn fail_file_fsync(on: bool) {
+    FAIL_FILE_FSYNC.set(on);
+}
+
 /// Write `bytes` to `rel` beneath `root`.
 ///
 /// The temporary file is created in the destination's parent directory
 /// (`O_EXCL`), so the publish is a `renameat` on that one descriptor and
-/// cannot cross devices. The file and the directory are both fsynced before
-/// the function returns. `if_absent` uses `renameat2(RENAME_NOREPLACE)` on
+/// cannot cross devices. The file is fsynced before the rename. The
+/// directory is fsynced after it; a failure of that fsync does not fail
+/// the write, because the name is already published. Replacing an existing
+/// file keeps that file's permission bits (`st_mode & 0o7777`). A new file
+/// is created `0o600`. `if_absent` uses `renameat2(RENAME_NOREPLACE)` on
 /// Linux and `renameatx_np(RENAME_EXCL)` on macOS. On any other Unix the
 /// rename is plain `renameat`, and only the caller's lock keeps two writers
 /// apart.
@@ -50,15 +77,35 @@ pub fn write_file(
     bytes: &[u8],
     if_absent: bool,
 ) -> Result<Written, Error> {
+    with_share_io(|| write_locked(root, rel, bytes, if_absent))
+}
+
+fn write_locked(
+    root: BorrowedFd<'_>,
+    rel: &RelPath,
+    bytes: &[u8],
+    if_absent: bool,
+) -> Result<Written, Error> {
     let (parent, name) = parent_of(root, rel, true)?;
-    if let Some(stat) = existing(&parent, &name, rel.as_str())? {
+    sweep::sweep_parent(&parent);
+    let replace_mode = if let Some(stat) = existing(&parent, &name, rel.as_str())? {
         if if_absent {
             return Err(Error::exists(rel.as_str()));
         }
         refuse_destination(&stat, rel.as_str())?;
-    }
+        Some(mode_bits(&stat))
+    } else {
+        None
+    };
     let temp = temp_name();
     let file = create_exclusive(&parent, &temp, rel.as_str())?;
+    let _flight = sweep::hold(&parent, &temp);
+    if let Some(mode) = replace_mode
+        && let Err(error) = copy_mode(&file, mode, rel.as_str())
+    {
+        let _ = unlink_at(&parent, &temp);
+        return Err(error);
+    }
     if let Err(error) = write_synced(&file, bytes, rel.as_str()) {
         let _ = unlink_at(&parent, &temp);
         return Err(error);
@@ -71,7 +118,10 @@ pub fn write_file(
         let _ = unlink_at(&parent, &temp);
         return Err(error);
     }
-    fsync_dir(&parent, rel.as_str())?;
+    // The name is published. A directory fsync can still fail (a full
+    // disk, a network filesystem); that must not report the write as
+    // failed, because a reader can already see the new bytes.
+    let _ = fsync_dir(&parent, rel.as_str());
     let stat = fstat(file.as_fd()).map_err(|error| Error::io(rel.as_str(), error))?;
     Ok(written_from(&stat))
 }
@@ -84,15 +134,18 @@ pub(crate) fn stage_without_publish(
     rel: &RelPath,
     bytes: &[u8],
 ) -> Result<String, Error> {
-    let (parent, _) = parent_of(root, rel, true)?;
-    let temp = temp_name();
-    let file = create_exclusive(&parent, &temp, rel.as_str())?;
-    write_synced(&file, bytes, rel.as_str())?;
-    fsync_dir(&parent, rel.as_str())?;
-    Ok(temp)
+    with_share_io(|| {
+        let (parent, _) = parent_of(root, rel, true)?;
+        let temp = temp_name();
+        let file = create_exclusive(&parent, &temp, rel.as_str())?;
+        write_synced(&file, bytes, rel.as_str())?;
+        // Still a hard error: the temporary is not the published file.
+        fsync_dir(&parent, rel.as_str())?;
+        Ok(temp)
+    })
 }
 
-fn parent_of(
+pub(super) fn parent_of(
     root: BorrowedFd<'_>,
     rel: &RelPath,
     create: bool,
@@ -140,115 +193,6 @@ pub fn open_parent(root: BorrowedFd<'_>, rel: &RelPath) -> Result<(OwnedFd, Stri
 /// The same as [`open_parent`], or [`Error::Io`] when a directory cannot be created.
 pub fn ensure_parent(root: BorrowedFd<'_>, rel: &RelPath) -> Result<(OwnedFd, String), Error> {
     parent_of(root, rel, true)
-}
-
-/// A temporary file in the destination's parent directory, not yet renamed.
-///
-/// Dropping it unlinks the temporary name. [`StagedWrite::publish`] renames
-/// it onto the destination and then does not unlink.
-#[derive(Debug)]
-pub struct StagedWrite {
-    parent: OwnedFd,
-    file: OwnedFd,
-    temp: String,
-    path: String,
-    keep: bool,
-}
-
-impl StagedWrite {
-    /// Write `bytes` at `offset`, which must be the current end.
-    ///
-    /// The call does not read or copy the bytes already in the file, so a
-    /// later chunk costs only its own length. A short write is truncated
-    /// back to `offset` before the error is returned. [`Self::publish`]
-    /// fsyncs the file and renames it.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Io`] when `offset` is not the end or the write fails.
-    pub fn append_at(&self, offset: u64, bytes: &[u8]) -> Result<(), Error> {
-        let end = file_len(self.file.as_fd(), &self.path)?;
-        if offset != end {
-            return Err(Error::io(
-                &self.path,
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "a staged chunk must extend the temporary file",
-                ),
-            ));
-        }
-        if let Err(error) = pwrite_all(self.file.as_fd(), offset, bytes, &self.path) {
-            let _ = truncate_to(&self.file, offset);
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    /// Fsync the temporary file and rename it onto `dest` in the same directory.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::Exists`] when `if_absent` and `dest` is taken,
-    /// [`Error::HardLink`] or [`Error::Symlink`] when the destination is not
-    /// a regular file with one name, and [`Error::Io`] otherwise.
-    pub fn publish(mut self, dest: &str, if_absent: bool) -> Result<Written, Error> {
-        let written = self.finish(dest, if_absent);
-        if written.is_ok() {
-            self.keep = true;
-        }
-        written
-    }
-
-    fn finish(&self, dest: &str, if_absent: bool) -> Result<Written, Error> {
-        if let Some(stat) = existing(&self.parent, dest, &self.path)? {
-            if if_absent {
-                return Err(Error::exists(&self.path));
-            }
-            refuse_destination(&stat, &self.path)?;
-        }
-        let file = File::from(
-            self.file
-                .try_clone()
-                .map_err(|error| Error::io(&self.path, error))?,
-        );
-        file.sync_all()
-            .map_err(|error| Error::io(&self.path, error))?;
-        if nlink(&fstat(self.file.as_fd()).map_err(|error| Error::io(&self.path, error))?) > 1 {
-            return Err(Error::hard_link(&self.path));
-        }
-        publish(&self.parent, &self.temp, dest, if_absent, &self.path)?;
-        fsync_dir(&self.parent, &self.path)?;
-        let stat = fstat(self.file.as_fd()).map_err(|error| Error::io(&self.path, error))?;
-        Ok(written_from(&stat))
-    }
-}
-
-impl Drop for StagedWrite {
-    fn drop(&mut self) {
-        if !self.keep {
-            let _ = unlink_at(&self.parent, &self.temp);
-        }
-    }
-}
-
-/// Create an exclusive temporary file in `rel`'s parent directory.
-///
-/// The destination is not modified. Missing parent directories are created.
-///
-/// # Errors
-///
-/// The same as [`write_file`] for a path that cannot be opened.
-pub fn stage_in_parent(root: BorrowedFd<'_>, rel: &RelPath) -> Result<StagedWrite, Error> {
-    let (parent, _) = parent_of(root, rel, true)?;
-    let temp = temp_name();
-    let file = create_exclusive(&parent, &temp, rel.as_str())?;
-    Ok(StagedWrite {
-        parent,
-        file,
-        temp,
-        path: rel.as_str().to_owned(),
-        keep: false,
-    })
 }
 
 /// `renameat` from one directory descriptor to another. Neither final
@@ -333,7 +277,11 @@ fn classify_missing(parent: &OwnedFd, name: &CString, path: &str, error: io::Err
     }
 }
 
-fn existing(parent: &OwnedFd, name: &str, path: &str) -> Result<Option<libc::stat>, Error> {
+pub(super) fn existing(
+    parent: &OwnedFd,
+    name: &str,
+    path: &str,
+) -> Result<Option<libc::stat>, Error> {
     let c_name = c_name(name, path)?;
     match lstat_at(parent, &c_name) {
         Ok(stat) => Ok(Some(stat)),
@@ -342,7 +290,7 @@ fn existing(parent: &OwnedFd, name: &str, path: &str) -> Result<Option<libc::sta
     }
 }
 
-fn refuse_destination(stat: &libc::stat, path: &str) -> Result<(), Error> {
+pub(super) fn refuse_destination(stat: &libc::stat, path: &str) -> Result<(), Error> {
     let kind = stat.st_mode & libc::S_IFMT;
     if kind == libc::S_IFLNK {
         return Err(Error::symlink(path));
@@ -356,7 +304,7 @@ fn refuse_destination(stat: &libc::stat, path: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn create_exclusive(parent: &OwnedFd, name: &str, path: &str) -> Result<OwnedFd, Error> {
+pub(super) fn create_exclusive(parent: &OwnedFd, name: &str, path: &str) -> Result<OwnedFd, Error> {
     let c_name = c_name(name, path)?;
     let flags = libc::O_RDWR | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC;
     // SAFETY: `c_name` is NUL-terminated, `parent` is an open directory, and
@@ -369,15 +317,34 @@ fn create_exclusive(parent: &OwnedFd, name: &str, path: &str) -> Result<OwnedFd,
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
+fn copy_mode(fd: &OwnedFd, mode: libc::mode_t, path: &str) -> Result<(), Error> {
+    // SAFETY: `fd` is an open file this process owns.
+    let rc = unsafe { libc::fchmod(fd.as_raw_fd(), mode) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(Error::io(path, io::Error::last_os_error()))
+    }
+}
+
+const fn mode_bits(stat: &libc::stat) -> libc::mode_t {
+    // Drop setuid, setgid, and sticky. The remaining bits are the mode.
+    stat.st_mode & 0o777
+}
+
 fn write_synced(fd: &OwnedFd, bytes: &[u8], path: &str) -> Result<(), Error> {
     let mut file = File::from(fd.try_clone().map_err(|error| Error::io(path, error))?);
     file.write_all(bytes)
         .map_err(|error| Error::io(path, error))?;
     file.sync_all().map_err(|error| Error::io(path, error))?;
+    #[cfg(test)]
+    if FAIL_FILE_FSYNC.get() {
+        return Err(Error::io(path, io::Error::other("file fsync failed")));
+    }
     Ok(())
 }
 
-fn publish(
+pub(super) fn publish(
     parent: &OwnedFd,
     temp: &str,
     dest: &str,
@@ -454,7 +421,11 @@ fn rename_exclusive(parent: &OwnedFd, from: &CString, to: &CString) -> libc::c_i
     }
 }
 
-fn fsync_dir(dir: &OwnedFd, path: &str) -> Result<(), Error> {
+pub(super) fn fsync_dir(dir: &OwnedFd, path: &str) -> Result<(), Error> {
+    #[cfg(test)]
+    if FAIL_DIR_FSYNC.get() {
+        return Err(Error::io(path, io::Error::other("directory fsync failed")));
+    }
     // SAFETY: `dir` is an open directory descriptor.
     let rc = unsafe { libc::fsync(dir.as_raw_fd()) };
     if rc == 0 {
@@ -464,65 +435,7 @@ fn fsync_dir(dir: &OwnedFd, path: &str) -> Result<(), Error> {
     }
 }
 
-fn file_len(fd: BorrowedFd<'_>, path: &str) -> Result<u64, Error> {
-    let stat = fstat(fd).map_err(|error| Error::io(path, error))?;
-    u64::try_from(stat.st_size).map_err(|_| {
-        Error::io(
-            path,
-            io::Error::new(io::ErrorKind::InvalidData, "staged file length"),
-        )
-    })
-}
-
-fn pwrite_all(
-    fd: BorrowedFd<'_>,
-    mut offset: u64,
-    mut bytes: &[u8],
-    path: &str,
-) -> Result<(), Error> {
-    while !bytes.is_empty() {
-        let at = i64::try_from(offset).map_err(|_| {
-            Error::io(
-                path,
-                io::Error::new(io::ErrorKind::InvalidInput, "offset does not fit in off_t"),
-            )
-        })?;
-        // SAFETY: `fd` is open, `bytes` is readable for this call, and
-        // `pwrite` does not keep the pointer. The offset is not moved.
-        let n = unsafe { libc::pwrite(fd.as_raw_fd(), bytes.as_ptr().cast(), bytes.len(), at) };
-        if n < 0 {
-            return Err(Error::io(path, io::Error::last_os_error()));
-        }
-        let n = usize::try_from(n).unwrap_or(0);
-        if n == 0 {
-            return Err(Error::io(
-                path,
-                io::Error::new(io::ErrorKind::WriteZero, "staged write made no progress"),
-            ));
-        }
-        offset = offset.saturating_add(u64::try_from(n).unwrap_or(0));
-        bytes = &bytes[n..];
-    }
-    Ok(())
-}
-
-fn truncate_to(fd: &OwnedFd, len: u64) -> io::Result<()> {
-    let Ok(len) = libc::off_t::try_from(len) else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "offset does not fit in off_t",
-        ));
-    };
-    // SAFETY: `fd` is the staged temporary file this process owns.
-    let rc = unsafe { libc::ftruncate(fd.as_raw_fd(), len) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
-}
-
-fn unlink_at(dir: &OwnedFd, name: &str) -> io::Result<()> {
+pub(super) fn unlink_at(dir: &OwnedFd, name: &str) -> io::Result<()> {
     let Ok(c_name) = CString::new(name) else {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "NUL in name"));
     };
@@ -535,12 +448,12 @@ fn unlink_at(dir: &OwnedFd, name: &str) -> io::Result<()> {
     }
 }
 
-fn temp_name() -> String {
+pub(super) fn temp_name() -> String {
     let n = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
     format!(".phux-tmp-{}-{n}", std::process::id())
 }
 
-fn nlink(stat: &libc::stat) -> u64 {
+pub(super) fn nlink(stat: &libc::stat) -> u64 {
     // `nlink_t` is `u64` here and `u32` on macOS and some aarch64 ABIs.
     #[allow(
         clippy::useless_conversion,
@@ -551,7 +464,7 @@ fn nlink(stat: &libc::stat) -> u64 {
     }
 }
 
-fn written_from(stat: &libc::stat) -> Written {
+pub(super) fn written_from(stat: &libc::stat) -> Written {
     Written {
         size: u64::try_from(stat.st_size).unwrap_or(0),
         mtime: stat.st_mtime,

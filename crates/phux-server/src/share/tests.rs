@@ -27,6 +27,22 @@ fn share_test_dir() -> std::path::PathBuf {
     }
 }
 
+fn handle(
+    enabled: bool,
+    entries: &[phux_config::ShareEntry],
+    state_dir: &std::path::Path,
+    name: &str,
+    request: ShareRequest,
+    actor: &str,
+) -> CommandResult {
+    let cfg = phux_config::ShareCfg {
+        enabled,
+        entries: entries.to_vec(),
+        ..phux_config::ShareCfg::default()
+    };
+    super::handle(&cfg, state_dir, name, request, actor)
+}
+
 #[test]
 fn disabled_share_is_unavailable() {
     let result = handle(
@@ -224,6 +240,7 @@ fn changes_for_a_share_the_caller_cannot_name_are_empty() {
         missing,
         ShareAnswer::Error {
             code: ShareCode::NotFound,
+            detail: None,
             current_rev: None,
             current_sha: None,
         }
@@ -662,3 +679,6 @@ fn a_feed_read_leaves_the_runtime_free() {
         "reading the share feed ran on the runtime thread"
     );
 }
+
+#[path = "rail_tests.rs"]
+mod rail_tests;

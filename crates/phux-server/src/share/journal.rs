@@ -19,6 +19,8 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 
 use super::db;
 
+pub(super) use super::journal_trash::{RestoreNote, restored, trashed};
+
 #[cfg(test)]
 pub(super) use super::journal_wake::pokes_for;
 pub(super) use super::journal_wake::{note_head, poke, wake};
@@ -189,6 +191,11 @@ pub(super) fn set_baselined(conn: &Connection) -> Result<(), String> {
 
 /// Record a publish. The revision is one past the row already stored, or
 /// one when the path is new.
+///
+/// The read of the current revision and the upsert share this immediate
+/// transaction, so two publishes of one path cannot both store the same
+/// next revision. Staging of an in-progress upload is serialized by the
+/// share lock in `ShareStore::write`.
 pub(super) fn published(
     conn: &mut Connection,
     key: &str,
@@ -228,32 +235,12 @@ pub(super) fn published(
     }
     let seq = append(&tx, note.path, op, rev, note.sha256, note.size, note.actor)?;
     retain_count(&tx)?;
+    if db::publish_should_fail() {
+        return Err("publish commit failed".to_owned());
+    }
     tx.commit().map_err(|error| error.to_string())?;
     poke(key, seq);
     Ok((rev, seq))
-}
-
-/// Record a removal. The row keeps the revision, digest, and size the
-/// file table had, so a reader can see what went away.
-pub(super) fn removed(
-    conn: &mut Connection,
-    key: &str,
-    path: &str,
-    actor: &str,
-) -> Result<u64, String> {
-    if SharePath::parse(path).is_err() {
-        return Err("path".to_owned());
-    }
-    let tx = immediate(conn)?;
-    let previous = tracked_one(&tx, path)?;
-    db::delete_file(&tx, path)?;
-    let (rev, sha256, size) =
-        previous.map_or((0, String::new(), 0), |row| (row.rev, row.sha256, row.size));
-    let seq = append(&tx, path, ShareChangeOp::Rm, rev, &sha256, size, actor)?;
-    retain_count(&tx)?;
-    tx.commit().map_err(|error| error.to_string())?;
-    poke(key, seq);
-    Ok(seq)
 }
 
 /// Put a file in the table without a journal row. The first scan uses
@@ -383,7 +370,7 @@ pub(super) fn tracked_one(conn: &Connection, path: &str) -> Result<Option<Tracke
     .map_err(|error| error.to_string())
 }
 
-fn append(
+pub(super) fn append(
     conn: &Connection,
     path: &str,
     op: ShareChangeOp,
@@ -522,7 +509,7 @@ fn min_seq(conn: &Connection) -> Result<Option<u64>, String> {
     Ok(value.map(as_u64))
 }
 
-fn retain_count(conn: &Connection) -> Result<(), String> {
+pub(super) fn retain_count(conn: &Connection) -> Result<(), String> {
     let cutoff = now_ms().saturating_sub(retain_ms());
     conn.execute("DELETE FROM changes WHERE ts < ?1", [cutoff])
         .map_err(|error| error.to_string())?;
@@ -536,7 +523,7 @@ fn retain_count(conn: &Connection) -> Result<(), String> {
     Ok(())
 }
 
-fn immediate(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>, String> {
+pub(super) fn immediate(conn: &mut Connection) -> Result<rusqlite::Transaction<'_>, String> {
     conn.transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| error.to_string())
 }

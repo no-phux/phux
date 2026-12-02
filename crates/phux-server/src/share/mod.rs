@@ -5,12 +5,18 @@
 //! folder is a directory the server holds open, and `<state>/share/<name>.db`
 //! records each file's revision and a change journal.
 
+mod bulk;
 mod db;
 mod grep;
 mod journal;
+mod journal_trash;
 mod journal_wake;
+mod rate;
 mod scan;
 mod store;
+#[cfg(test)]
+mod store_live;
+mod trash;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -21,39 +27,80 @@ use tokio_util::sync::CancellationToken;
 
 use store::ShareStore;
 
+/// Whether this share removal is past the bulk-delete rail and must be held.
+pub(crate) fn hold_share_rm(
+    command: &phux_protocol::wire::frame::Command,
+    credential: &str,
+    limit: u32,
+    window_secs: u64,
+) -> bool {
+    bulk::hold_share_rm(command, credential, limit, window_secs)
+}
+
+/// The rail key for one connection. A credential id is stable across that
+/// credential's connections. The owner has none, so every owner connection
+/// shares `owner` instead of a per-connection client id.
+pub(crate) fn credential_key(credential_id: Option<&str>, client: u64) -> String {
+    let _ = client;
+    match credential_id {
+        Some(id) if !id.is_empty() => id.to_owned(),
+        _ => "owner".to_owned(),
+    }
+}
+
+/// The key the removal guard counts. The store records the same key.
+pub(crate) fn guard_rail_key(credential_id: Option<&str>, client: u64) -> String {
+    credential_key(credential_id, client)
+}
+
+/// The key a share command records. `actor` is the credential id, or empty
+/// for the owner.
+pub(crate) fn store_rail_key(actor: &str) -> String {
+    let id = if actor.is_empty() { None } else { Some(actor) };
+    credential_key(id, 0)
+}
+
+/// Count one removal that finished, under the same key [`credential_key`] uses.
+pub(crate) fn record_share_rm(credential: &str, window_secs: u64) {
+    bulk::record_remove(credential, window_secs);
+}
+
 /// Run one `SHARE` command.
 ///
 /// `enabled` false answers [`ErrorCode::Unavailable`] and does not open a
 /// folder. Anything else is a JSON [`ShareAnswer`].
 #[must_use]
 pub fn handle(
-    enabled: bool,
-    entries: &[phux_config::ShareEntry],
+    cfg: &phux_config::ShareCfg,
     state_dir: &Path,
     name: &str,
     request: ShareRequest,
     actor: &str,
 ) -> CommandResult {
-    if !enabled {
+    if !cfg.enabled {
         return CommandResult::error(
             ErrorCode::Unavailable,
             "share is off: set [share] enabled = true",
         );
     }
-    if let Some(answer) = empty_hub(entries, &request) {
+    if let Some(answer) = empty_hub(&cfg.entries, &request) {
         return json(&answer);
     }
-    let mut store = match prepare(entries, state_dir, name) {
+    let mut store = match prepare(&cfg.entries, state_dir, name) {
         Ok(store) => store,
         Err(code) => {
             return json(&ShareAnswer::Error {
                 code,
+                detail: None,
                 current_rev: None,
                 current_sha: None,
             });
         }
     };
     store.set_actor(actor);
+    store.set_limits(cfg);
+    let rail = store_rail_key(actor);
+    store.set_rail(&rail, cfg.bulk_delete_window_secs);
     store.set_lens(journal::FeedLens::owner());
     let answer = store.perform(request);
     park(store);
@@ -333,6 +380,7 @@ impl Drop for FeedPermit {
 fn feed_error(code: ShareCode) -> CommandResult {
     json(&ShareAnswer::Error {
         code,
+        detail: None,
         current_rev: None,
         current_sha: None,
     })
@@ -361,6 +409,35 @@ fn prepare(
     let mut store = ShareStore::open(&root, &database).map_err(|_| ShareCode::Forbidden)?;
     store.set_share(name);
     Ok(store)
+}
+
+#[cfg(test)]
+pub(super) fn backdate_parked_stages(state_dir: &Path, name: &str) {
+    let key = state_dir
+        .join("share")
+        .join(format!("{name}.db"))
+        .to_string_lossy()
+        .into_owned();
+    let mut pool = pool()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(store) = pool.get_mut(&key) {
+        store.backdate_stages();
+    }
+}
+
+/// Take the parked store, as a feed wait does, so a test can overlap a chunk.
+#[cfg(test)]
+pub(in crate::share) fn take_pooled(state_dir: &Path, name: &str) -> Option<ShareStore> {
+    let key = state_dir
+        .join("share")
+        .join(format!("{name}.db"))
+        .to_string_lossy()
+        .into_owned();
+    pool()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&key)
 }
 
 fn park(store: ShareStore) {
@@ -424,10 +501,12 @@ fn empty_hub(entries: &[phux_config::ShareEntry], request: &ShareRequest) -> Opt
         | ShareRequest::Write { .. }
         | ShareRequest::Edit { .. }
         | ShareRequest::Rm { .. }
+        | ShareRequest::Restore { .. }
         | ShareRequest::Mv { .. }
         | ShareRequest::Grep { .. }
         | ShareRequest::Changes { .. } => ShareAnswer::Error {
             code: ShareCode::NotFound,
+            detail: None,
             current_rev: None,
             current_sha: None,
         },
@@ -449,6 +528,14 @@ fn json(answer: &ShareAnswer) -> CommandResult {
         |text| CommandResult::OkWith(CommandValue::Json(text)),
     )
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod rails_tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod rail_gate_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
