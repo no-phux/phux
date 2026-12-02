@@ -53,6 +53,11 @@ pub(crate) struct Overlay {
     pub(crate) chief_field_h: f32,
     /// The most of the window a held link takes before it scrolls.
     pub(crate) link_h: f32,
+    /// What a kit menu row adds around its label and chord: the list's
+    /// inset on both sides and the row's leading and trailing padding.
+    /// Mirrors `rune_kit::overlays::menu` (`.padding(2)` on a context list, `.pl(12)
+    /// .pr(6)` on a row); a kit change moves it.
+    pub(crate) menu_row_chrome: f32,
 }
 
 pub(crate) const OVERLAY: Overlay = Overlay {
@@ -75,6 +80,7 @@ pub(crate) const OVERLAY: Overlay = Overlay {
     popup_share: 0.8,
     chief_field_h: 96.0,
     link_h: 160.0,
+    menu_row_chrome: 2.0 * SPACE.s0_5 + SPACE.s3 + 6.0,
 };
 
 /// How wide a modal sheet is: one scale, so two sheets of the same kind
@@ -185,6 +191,16 @@ pub(crate) struct Recorder {
 }
 
 pub(crate) const RECORDER: Recorder = Recorder { recorder_w: 150.0 };
+
+/// The title bar's lane.
+pub(crate) struct Titlebar {
+    /// How much of the lane what is on screen (the session and terminal
+    /// title) takes against the hover link's one share: nearly all of it,
+    /// so a link preview never cuts the session's name first.
+    pub(crate) place_share: f32,
+}
+
+pub(crate) const TITLEBAR: Titlebar = Titlebar { place_share: 8.0 };
 
 /// The update's corner card.
 pub(crate) struct Updates {

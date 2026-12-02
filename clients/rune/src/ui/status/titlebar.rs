@@ -3,6 +3,7 @@
 //! terminal's size while it changes, and the toolbar that shows on hover.
 
 use crate::ui::tokens::Voice;
+use crate::ui::tokens::layout::TITLEBAR;
 use phux_client_runtime::control::Status;
 use phux_config_core::rune::{TabBar, TitleBar};
 use phux_design::State;
@@ -71,7 +72,7 @@ fn place(desk: &Desk, t: &Tokens) -> El {
         .gap(t.space.icon_gap)
         .min_w(0.0)
         .shrink()
-        .grow(8.0)
+        .grow(TITLEBAR.place_share)
         .items_center()
         .child(
             text(session)

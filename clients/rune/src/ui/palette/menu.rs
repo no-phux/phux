@@ -6,6 +6,7 @@ use rune_kit::{MenuItem, context_menu as kit_menu};
 
 use super::super::kit_overlay;
 use super::super::tokens::Tokens;
+use super::super::tokens::layout::OVERLAY;
 use crate::desk::{CONTEXT_MENU, Desk, TAB_MENU};
 use crate::keys::{self, Shortcut};
 
@@ -89,9 +90,7 @@ fn context_row_width(title: &str, hint: &str, t: &Tokens) -> f32 {
     } else {
         rune::text::measure(hint, &[], ty.small_medium, None).0 + t.space.s6
     };
-    // List inset (2 a side), row padding (12 leading, 6 trailing).
-    let chrome = 2.0 * 2.0 + 12.0 + 6.0;
-    (label + chord + chrome).ceil()
+    (label + chord + OVERLAY.menu_row_chrome).ceil()
 }
 
 fn context_item(action: Shortcut, title: &'static str, hint: String, locked: bool) -> MenuItem {
