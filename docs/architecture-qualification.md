@@ -115,7 +115,7 @@ Wire: `PHUX_UPDATE_WIRE_SCHEMA=1 cargo nextest run -p phux-protocol wire_schema_
 
 ### 11. Native performance and platform qualification
 
-**Existing:** `ST/perf/main.rs`: PTY settle, not photons; `crates/phux-terminal/tests/perf_bursty_output.rs`: synthesis allocations/damage; `crates/phux-terminal/benches/capture.rs`: fanout. `just/perf.just`: echo/headless/photon. Not blanket native proof.
+**Existing:** `ST/perf/main.rs`: PTY settle, not photons; `crates/phux-terminal/tests/perf_bursty_output.rs`: synthesis allocations/damage; `crates/phux-terminal/tests/benchmark_budget.rs`: fanout. `just/perf.just`: echo/headless/photon. Not blanket native proof.
 
 **Required:** compare optimized before/after artifacts on representative hardware. Record corpus/grid/views/clients, repetitions/warmup, p50/p95/p99, allocations/copies/hops and queue/memory/backpressure. Predeclare budgets for flooding, stalled readers, many views, resize/bootstrap/history and sustained input. Preserve libghostty owner-thread ordering/borrowed batching without added hot-path allocation/copy/hops. Compilation/idle frames/coarse settle cannot replace latency/allocation proof.
 
