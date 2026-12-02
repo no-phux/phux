@@ -20,7 +20,8 @@ from visual_acp import (
     EXPORTER as ACP_FORM_EXPORTER, ASK_OWNER_EXPORTER, ask_owner_inventory, form_inventory,
 )
 from visual_motion import MOTION_FRAMES, MOTION_STEMS, motion_frames, pane_motion_inventory
-from visual_machines import machine_colour_inventory, machine_retry_inventory
+from visual_machines import (machine_colour_inventory, machine_retry_inventory,
+                             machine_setup_inventory, machine_exporter_for)
 from visual_navigation import navigation_exporter, navigation_inventory
 from visual_palette import EXPORTER as PALETTE_EXPORTER, palette_inventory
 from visual_themes import theme_inventory
@@ -223,6 +224,7 @@ def settings_inventory():
     cases.update(theme_inventory(THEMES))
     cases.update(machine_colour_inventory(THEMES))
     cases.update(machine_retry_inventory(THEMES))
+    cases.update(machine_setup_inventory(THEMES))
     return cases
 
 
@@ -257,10 +259,8 @@ def inbox_exporter_for(stem):
 
 def exporter_for(family, stem):
     if family == "settings":
-        if stem.startswith("machine-colour-"):
-            return "machine_colour_visual_review_frames"
-        if stem.startswith("machine-retry-"):
-            return "machine_retry_visual_review_frames"
+        if machine := machine_exporter_for(stem):
+            return machine
         if stem.startswith("size-"):
             return "settings_size_visual_review_frames"
         if stem.startswith("theme-"):

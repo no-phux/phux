@@ -21,7 +21,9 @@ fn sheet(dark: bool) -> Runtime<Desk> {
 
 #[test]
 fn swatches_are_a_radio_group_of_focusable_radios() {
-    let rt = sheet(false);
+    let mut rt = sheet(false);
+    rt.update(|d, _| d.machines.field.replace_text("builder@mini"));
+    settle_animations(&mut rt);
     let swatch = format!(
         "machine-swatch-{LOCAL}-{}",
         phux_config_core::host_color::PALETTE[0].0
@@ -62,6 +64,7 @@ fn machines_sheet_visual_review_frames() {
 
 mod behavior;
 mod retry;
+mod setup;
 
 fn fixture(size: (u32, u32), phone: bool, dark: bool, scale: f32) -> Runtime<Desk> {
     let mut desk = crate::test_support::window().with_phone(phone);
