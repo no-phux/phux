@@ -9,6 +9,7 @@ if [[ $# != 1 || "$1" != /* ]]; then
     exit 2
 fi
 out="$1"
+python3 -B "$scripts/visual_review.py" "$out" --repo "$repo" --check-output || exit 2
 if [[ -e "$out" || -L "$out" ]]; then
     echo "refusing existing output (use separate fresh before/after directories): $out" >&2
     exit 2

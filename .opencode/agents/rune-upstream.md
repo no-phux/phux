@@ -145,25 +145,30 @@ from evidence, state the assumption in the PR, and keep going.
    migration alone is not adoption evidence. Do not force a new menu API or
    other abstraction into a flow that does not benefit from it.
 6. **Prove it.** `just rune-check` and `just rune-deny`, plus the relevant
-   behavior tests and native gates. Run from the change worktree:
-   `bash clients/rune/scripts/visual-review.sh ABS_OUT`, with an absolute
-   fresh directory under the home's `scratch/`. Use the same deterministic
-   scenarios before/after and record both source revisions. The runner uses
-   real Rune Runtime/GPU test exporters for Settings, navigation, resources
-   and `phone_inbox_visual_review_frames`, and writes PNGs, trees and
-   `manifest.json`. Follow `clients/rune/VISUAL_REVIEW.md` for the populated
-   core gallery, constrained desktop/small phone, light/dark, keyboard and
-   selected-flow 2× coverage. Extend the nearest exporter when the selected
-   flow is missing; do not fake application screenshots.
-   **Look at the images**, judge the before/after against the chosen category,
-   and obtain an independent fresh-context visual review with an explicit
-   improvement/regression verdict. Resolve findings before merge. A green
-   exporter or pixel match is not visual approval. For layout, motion, input
-   or rendering changes, also retain the old/new live-server desktop/phone
-   captures (`--size 1100x720`, `--phone --size 393x852`) on an isolated
-   same-source dev server/temp socket. This evidence supplements, never
-   replaces, packaged qualification, exact native `ci-green` receipts,
-   paired QUIC/WSS simulator proof or independent installed-version queries.
+   behavior tests and native gates. Capture before and after with
+   `clients/rune/VISUAL_REVIEW.md`'s command into fresh directories under the
+   home's `scratch/`; for a bump the baseline includes the old pin. Run new
+   fixtures against the baseline too, so fixture-only changes are told apart
+   from app changes. For layout, motion, input or rendering changes, also keep
+   old/new live-server captures (`--size 1100x720`, `--phone --size 393x852`)
+   on an isolated same-source dev server. None of this replaces packaged
+   qualification, native `ci-green` receipts, paired QUIC/WSS simulator proof
+   or installed-version queries.
+   **Look at the images.** Inspect whole frames and the changed region's
+   surroundings at every applicable size, light/dark, keyboard and 2×, and
+   explain upstream rendering changes too. Reproduce a regression, fix its
+   cause and recapture; never delete hard cases, weaken assertions or
+   regenerate until it looks good.
+   **Judgment record.** Fill the after bundle's `judgments.md`, keep it with
+   the scratch evidence, put a sanitized summary in the PR and the
+   category/next category in the journal. Acceptance is one defensible visible
+   improvement, passing behavior checks and no unresolved regression; there
+   is no pass percentage, and an external blocker is reported as blocked.
+   **Independent review.** Before merge, a fresh-context reviewer looks at the
+   images and metadata (task, visible improvement, small/keyboard/light/dark/2×
+   cases) and gives an explicit regression verdict; "none observed" needs
+   evidence and code-only review does not count. Resolve every finding and
+   have changed evidence reviewed again.
 7. **Ship.** Use scoped `fix(rune):`, `feat(rune):` or `perf(rune):` commits
    describing the user-visible improvement; do not hide it as a pure bump.
    The body gives the upstream range, what broke and how you fixed it, what

@@ -411,6 +411,14 @@ Complete {artifact_link("judgments.md", "judgments.md")} with one concrete UX im
 """
 
 
+def refuse_inside_worktree(root, repo):
+    """Evidence lives outside Git: a bundle in the worktree gets committed."""
+    top = Path(git(repo, "rev-parse", "--show-toplevel").decode().strip()).resolve()
+    resolved = root.resolve()
+    require(not resolved.is_relative_to(top),
+            f"output must be outside the Git worktree {top}: {root}")
+
+
 def produce(root, repo):
     require(root.is_absolute(), "output path must be absolute")
     require(root.is_dir(), "output directory does not exist")
@@ -433,8 +441,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
     parser.add_argument("--repo", type=Path, default=Path(__file__).resolve().parents[3])
+    parser.add_argument("--check-output", action="store_true",
+                        help="only check that OUTPUT may be used, then exit")
     args = parser.parse_args()
     try:
+        refuse_inside_worktree(args.output, args.repo)
+        if args.check_output:
+            return
         manifest = produce(args.output, args.repo)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"visual review: {error}\n")
