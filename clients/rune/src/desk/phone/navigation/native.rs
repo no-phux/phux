@@ -97,7 +97,10 @@ pub(crate) fn export(rt: &mut Runtime<Desk>) -> Value {
     let Some(menu) = rt.state.phone.as_ref().and_then(|p| p.menu.as_ref()) else {
         return Value::Null;
     };
-    if menu.asked || menu.source.is_none() || menu.source != source(&rt.state, &menu.held) {
+    let Some(held_source) = menu.source.clone() else {
+        return Value::Null;
+    };
+    if menu.asked || menu.source != source(&rt.state, &menu.held) {
         return Value::Null;
     }
     let Some((title, subtitle, verbs)) = crate::ui::phone_menu(&rt.state) else {
@@ -115,7 +118,7 @@ pub(crate) fn export(rt: &mut Runtime<Desk>) -> Value {
     let request = Request {
         id,
         held: menu.held.clone(),
-        source: menu.source.clone().expect("checked source"),
+        source: held_source,
         verbs: verbs.iter().map(|(verb, _, _)| *verb).collect(),
     };
     let items: Vec<Value> = verbs
@@ -125,15 +128,13 @@ pub(crate) fn export(rt: &mut Runtime<Desk>) -> Value {
                 "destructive": verb.destructive()})
         })
         .collect();
-    rt.state.native.as_mut().expect("native source").held_menu = Some(request);
-    rt.state
-        .phone
-        .as_mut()
-        .unwrap()
-        .menu
-        .as_mut()
-        .unwrap()
-        .asked = true;
+    // `source` above found the native host; the menu was checked at the top.
+    if let Some(native) = rt.state.native.as_mut() {
+        native.held_menu = Some(request);
+    }
+    if let Some(menu) = rt.state.phone.as_mut().and_then(|p| p.menu.as_mut()) {
+        menu.asked = true;
+    }
     json!({"request": id, "rect": rect, "title": title, "subtitle": subtitle, "items": items})
 }
 
@@ -150,7 +151,9 @@ pub fn menu_pick(rt: &mut Runtime<Desk>, request: u64, id: &str) -> bool {
         return false;
     }
     rt.update(|d, tx| {
-        let asked = d.native.as_mut().unwrap().held_menu.take().unwrap();
+        let Some(asked) = d.native.as_mut().and_then(|n| n.held_menu.take()) else {
+            return;
+        };
         d.close_phone_menu();
         d.phone_held_pick(asked.held, verb);
         tx.instant();
@@ -166,7 +169,9 @@ pub fn menu_dismiss(rt: &mut Runtime<Desk>, request: u64) {
         return;
     }
     rt.update(|d, tx| {
-        d.phone.as_mut().unwrap().menu = None;
+        if let Some(phone) = d.phone.as_mut() {
+            phone.menu = None;
+        }
         tx.instant();
     });
 }

@@ -142,7 +142,7 @@ pub(crate) fn phone_group(path: &str) -> String {
 pub(crate) fn phone_remote(machine: Option<&str>, session: &str) -> String {
     format!(
         "phone-remote-{}",
-        serde_json::to_string(&(machine, session)).expect("string tuple")
+        serde_json::to_string(&(machine, session)).unwrap_or_default()
     )
 }
 

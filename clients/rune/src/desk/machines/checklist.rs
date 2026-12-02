@@ -4,7 +4,7 @@
 //! words; this shows them as they come, so an item a newer server adds
 //! shows too. A fix is copied, or run in a new pane on that machine.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use phux_client_runtime::control::{ChecklistError, ControlOptions};
@@ -196,7 +196,7 @@ fn start(target: Target, base: &str, command: Vec<String>) -> Result<String, Str
             } = event
                 && id == operation
             {
-                *result.lock().unwrap() = Some(match outcome {
+                *result.lock().unwrap_or_else(PoisonError::into_inner) = Some(match outcome {
                     phux_client_core::org_ops::OrgOutcome::Committed(receipt)
                         if receipt.session.is_some() =>
                     {
@@ -206,13 +206,16 @@ fn start(target: Target, base: &str, command: Vec<String>) -> Result<String, Str
                 });
             }
         }
-        result.lock().unwrap().is_some()
+        result
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
     });
     client.close();
     settled?;
     result
         .into_inner()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .unwrap_or_else(|| Err("Session creation outcome is unknown.".into()))?;
     Ok(name)
 }

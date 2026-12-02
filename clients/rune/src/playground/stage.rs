@@ -278,6 +278,7 @@ impl<T> Default for LayoutCache<T> {
 
 impl<T> LayoutCache<T> {
     /// The paint for `stage`'s layout, made by `paint` when it has none yet.
+    #[expect(clippy::expect_used, reason = "the cell is filled just above")]
     pub fn get(&self, stage: &Stage, paint: impl FnOnce() -> T) -> Ref<'_, T> {
         let fresh =
             |made: &Option<(u64, T)>| made.as_ref().is_some_and(|(g, _)| *g == stage.generation);

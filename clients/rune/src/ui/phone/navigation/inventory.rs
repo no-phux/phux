@@ -51,7 +51,9 @@ fn resource_matches(desk: &Desk, resource: &Addressable, query: &str) -> bool {
 
 /// The Sessions page's list: what needs you, then the outline.
 pub(super) fn session_list(desk: &Desk, p: &Look) -> El {
-    let phone = desk.phone.as_ref().expect("phone");
+    let Some(phone) = desk.phone.as_ref() else {
+        return rune::el();
+    };
     let query = phone.query.text.as_str();
     let searching = !query.trim().is_empty();
     let all = desk.addressable();

@@ -64,11 +64,9 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
 }
 
 fn card(desk: &Desk, p: &Look, current: bool) -> El {
-    let page = desk
-        .phone
-        .as_ref()
-        .and_then(|p| p.switcher.as_ref())
-        .expect("switcher");
+    let Some(page) = desk.phone.as_ref().and_then(|p| p.switcher.as_ref()) else {
+        return el();
+    };
     let s = &p.space;
     let r = &p.roles;
     let (content, preview) = match page.preview.as_deref() {

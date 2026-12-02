@@ -176,21 +176,11 @@ impl Desk {
         operation: OperationId,
         outcome: &OrgOutcome,
     ) -> bool {
-        if self
-            .connection
-            .reorder
-            .placing
-            .as_ref()
-            .is_some_and(|write| write.operation == operation)
-        {
+        let placed = (self.connection.reorder.placing.as_ref())
+            .filter(|write| write.operation == operation)
+            .map(|write| write.arrangement);
+        if let Some(arrangement) = placed {
             if matches!(outcome, OrgOutcome::Committed(_)) {
-                let arrangement = self
-                    .connection
-                    .reorder
-                    .placing
-                    .as_ref()
-                    .expect("matched placement")
-                    .arrangement;
                 let _ = client.fetch_arrangement(arrangement);
             } else {
                 self.connection.reorder.placing = None;

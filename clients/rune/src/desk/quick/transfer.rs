@@ -152,7 +152,9 @@ impl Desk {
         if !self.owns_quick_move(operation) {
             return false;
         }
-        let mut pending = self.connection.quick_move.take().expect("matched move");
+        let Some(mut pending) = self.connection.quick_move.take() else {
+            return false;
+        };
         let result = if matches!(outcome, OrgOutcome::Committed(_)) {
             self.place_quick_tab(client, &mut pending)
         } else {

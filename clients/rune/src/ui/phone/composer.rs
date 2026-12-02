@@ -48,6 +48,10 @@ pub(super) fn toggle(desk: &Desk, active: bool, p: &Look) -> El {
     )
 }
 
+#[expect(
+    clippy::unwrap_used,
+    reason = "the phone and its draft exist while this editor is on screen"
+)]
 fn editor(desk: &Desk, owner: Owner, draft: &Draft, hint: String, p: &Look) -> El {
     let r = &p.roles;
     let s = &p.space;

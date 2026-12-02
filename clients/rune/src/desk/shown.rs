@@ -285,22 +285,15 @@ impl Desk {
         if !self.connection.owns_client(client) {
             return None;
         }
-        if !self.connection.view_intents.contains_key(terminal) {
-            let intent = super::view_intent::ViewIntent::new(
-                client,
-                terminal,
-                self.connection.view_server.clone(),
-                self.connection.view_epoch,
-            );
-            self.connection
-                .view_intents
-                .insert(terminal.clone(), intent);
-        }
-        let intent = self
-            .connection
-            .view_intents
-            .get_mut(terminal)
-            .expect("captured above");
+        let (server, epoch) = (
+            self.connection.view_server.clone(),
+            self.connection.view_epoch,
+        );
+        let intent = (self.connection.view_intents)
+            .entry(terminal.clone())
+            .or_insert_with(|| {
+                super::view_intent::ViewIntent::new(client, terminal, server, epoch)
+            });
         if let Some(view) = intent.open(client, terminal) {
             return Some(view);
         }
@@ -387,14 +380,10 @@ impl Desk {
         });
         if let Some(phone) = self.phone.as_mut() {
             phone.reset_navigation();
-            self.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
-                self.connection
-                    .shown
-                    .as_ref()
-                    .expect("just opened")
-                    .resource
-                    .clone(),
-            ));
+            if let Some(shown) = self.connection.shown.as_ref() {
+                let leaf = phux_client_core::layout::LayoutNode::Leaf(shown.resource.clone());
+                self.connection.layout = Some(leaf);
+            }
         }
         self.connection.wanted = None;
         self.clear_passing_notice();

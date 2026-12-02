@@ -125,8 +125,8 @@ impl Desk {
         if !self.onboarding.open {
             return false;
         }
-        let mut changed = false;
-        if self.onboarding.fox.art.is_none() {
+        let changed = self.onboarding.fox.art.is_none();
+        if changed {
             let Some(cache) = self.connection.resources.images.as_ref() else {
                 return false;
             };
@@ -136,9 +136,10 @@ impl Desk {
                 still: cache.load(STILL),
                 badge: cache.load(BADGE),
             });
-            changed = true;
         }
-        let art = self.onboarding.fox.art.as_ref().expect("art loaded above");
+        let Some(art) = self.onboarding.fox.art.as_ref() else {
+            return changed;
+        };
         let shows = matches!(self.onboarding.step, Step::Welcome | Step::Done);
         if !shows || art.idle.len() != FRAMES || art.celebrate.len() != FRAMES {
             return changed;

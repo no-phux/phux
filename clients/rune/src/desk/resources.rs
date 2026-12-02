@@ -385,7 +385,9 @@ impl Desk {
             .retain(|_, doc| live.iter().any(|r| same_execution(r, &doc.record)));
         let mut changed = self.connection.resources.entries.len() != before;
         for record in live {
-            let id = record.live.clone().expect("live records");
+            let Some(id) = record.live.clone() else {
+                continue;
+            };
             match self.connection.resources.entries.entry(id) {
                 std::collections::hash_map::Entry::Vacant(entry) => {
                     entry.insert(Document::new(record));

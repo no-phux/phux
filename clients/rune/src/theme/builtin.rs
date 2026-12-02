@@ -42,6 +42,10 @@ pub(super) fn named(id: &str) -> Option<&'static Theme> {
 /// # Panics
 ///
 /// When the catalog lost `id`, which the tests catch first.
+#[expect(
+    clippy::panic,
+    reason = "a catalog without a built-in theme is a build defect"
+)]
 pub(super) fn required(id: &str) -> &'static Theme {
     named(id).unwrap_or_else(|| panic!("the catalog ships {id} to Rune"))
 }

@@ -314,6 +314,7 @@ impl Questions {
                 if exists {
                     continue;
                 }
+                #[expect(clippy::expect_used, reason = "a u64 counted up by one never runs out")]
                 let generation = GENERATION
                     .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
                     .expect("question generation exhausted");
