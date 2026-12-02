@@ -1,8 +1,6 @@
 //! The chrome's layout table: component widths and heights the token
 //! schema has no role for (`layout` names only the phone column and
-//! the reader measure). One table, owned here, so a size is decided once
-//! and views never write geometry as a literal or as a multiple of a
-//! spacing step.
+//! the reader measure). One table, owned here, so a size is decided once.
 
 use phux_design::tokens::{LAYOUT, SPACE};
 

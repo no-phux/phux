@@ -4,27 +4,19 @@
 Views style with tokens (src/ui/tokens.rs). This counts the raw literals
 that bypass them -- radii, blur, opacity, springs, spacing and sizes, type,
 borders, colours, and local style constants -- per file, outside the owner
-paths (where tokens are defined) and the illustration art.
-
-The committed baseline (scripts/style_literals.baseline.json) maps each file
-to its count. The check fails when a file's count rises or a file with
-literals appears that the baseline does not list. Counts may fall freely;
-lanes never edit the baseline, and the final cleanup rewrites it.
+paths (where tokens are defined) and the illustration art. Any count fails.
 
 Usage:
-    python3 scripts/style_literals.py                 # check against the baseline
+    python3 scripts/style_literals.py                 # check the tree
     python3 scripts/style_literals.py --files a.rs    # print counts for files
-    python3 scripts/style_literals.py --write-baseline
 """
 
 import argparse
-import json
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BASELINE = ROOT / "scripts" / "style_literals.baseline.json"
 HEADER = "style-literals: illustration"
 
 PATTERNS = {
@@ -128,22 +120,14 @@ def scan(root=ROOT):
     return counts
 
 
-def check(counts, baseline):
-    """Every file that rose or is new, with its counts."""
-    problems = []
-    for rel, n in sorted(counts.items()):
-        was = baseline.get(rel)
-        if was is None:
-            problems.append(f"{rel}: {n} raw style literal(s) in a file the baseline does not list")
-        elif n > was:
-            problems.append(f"{rel}: {n} raw style literals, up from {was}")
-    return problems
+def check(counts):
+    """Every file with a raw style literal, with its count."""
+    return [f"{rel}: {n} raw style literal(s)" for rel, n in sorted(counts.items()) if n]
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--files", nargs="+", help="print the count for each file (0 for a converted one)")
-    parser.add_argument("--write-baseline", action="store_true", help="record today's counts")
     args = parser.parse_args(argv)
     if args.files:
         total = 0
@@ -156,19 +140,13 @@ def main(argv=None):
             print(f"{n}\t{rel}")
         print(f"{total}\ttotal")
         return 0
-    counts = scan()
-    if args.write_baseline:
-        BASELINE.write_text(json.dumps(counts, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        print(f"style literals: baseline written, {sum(counts.values())} in {len(counts)} files")
-        return 0
-    baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
-    problems = check(counts, baseline)
+    problems = check(scan())
     for p in problems:
         print(f"style literals: {p}", file=sys.stderr)
     if problems:
         print("style literals: use tokens (src/ui/tokens.rs); see docs/design-language.md", file=sys.stderr)
         return 1
-    print(f"style literals: ok, {sum(counts.values())} left in {len(counts)} files (baseline {sum(baseline.values())})")
+    print("style literals: ok")
     return 0
 
 

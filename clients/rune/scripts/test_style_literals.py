@@ -1,6 +1,5 @@
 """The raw-style-literal ratchet, and the clippy config it pairs with."""
 
-import json
 import sys
 import unittest
 from pathlib import Path
@@ -93,22 +92,14 @@ class Patterns(unittest.TestCase):
         self.assertTrue(style_literals.exempt("src/ui/gallery_tests/fixture.rs", ""))
         self.assertFalse(style_literals.exempt("src/ui/sidebar.rs", ""))
 
-    def test_the_check_refuses_growth_and_new_files(self):
-        base = {"src/a.rs": 3}
-        self.assertEqual(style_literals.check({"src/a.rs": 2}, base), [])
-        self.assertEqual(len(style_literals.check({"src/a.rs": 4}, base)), 1)
-        self.assertEqual(len(style_literals.check({"src/b.rs": 1}, base)), 1)
+    def test_the_check_refuses_any_literal(self):
+        self.assertEqual(style_literals.check({}), [])
+        self.assertEqual(len(style_literals.check({"src/a.rs": 1, "src/b.rs": 2})), 2)
 
 
 class Tree(unittest.TestCase):
-    def test_the_baseline_is_empty(self):
-        # The end state: no raw style literal outside owner and art paths.
-        baseline = json.loads(style_literals.BASELINE.read_text(encoding="utf-8"))
-        self.assertEqual(baseline, {})
-
-    def test_the_tree_is_within_its_baseline(self):
-        baseline = json.loads(style_literals.BASELINE.read_text(encoding="utf-8"))
-        self.assertEqual(style_literals.check(style_literals.scan(), baseline), [])
+    def test_no_raw_style_literal_outside_owner_and_art_paths(self):
+        self.assertEqual(style_literals.check(style_literals.scan()), [])
 
     def test_the_rune_clippy_config_copies_the_roots_keys(self):
         # Clippy reads the nearest clippy.toml and does not merge, so the

@@ -214,16 +214,8 @@ theme id: Omarchy swaps palettes under one id.
 - Kit overlays mount above the window through `ui::kit_overlay`, and their
   open state is a `Surface` (`Menu`, `Select`, `Toasts`).
 
-Two guards keep raw styling out. `clippy.toml` disallows the raw calls
-(`El::shadow`, `TextStyle::new`, `Color::alpha`, …); only owner and art
-modules carry an outer `#[allow(clippy::disallowed_methods)]` on their
-`mod` item (`ui::tokens`, `theme`, `grid`, the scenes, the onboarding
-windows). `scripts/style_literals.py` counts raw literals per file against
-`scripts/style_literals.baseline.json`, which is empty: a new literal fails.
-Owner paths (`src/ui/tokens*`, `src/theme*`, the terminal's own `src/grid*`),
-the scene art and test fixtures are exempt, and a literal `const` counts
-only in a view (`src/ui*`, `src/features/`). `just rune-gallery DIR` paints every snapshot
-suite, the design fixture included, blended in sRGB as the app is.
+`just rune-gallery DIR` paints every snapshot suite, the design fixture
+included, blended in sRGB as the app is.
 
 Idioms the audit's literal checks would otherwise flag, each with its
 reason:
@@ -235,7 +227,7 @@ reason:
   keyboard sit under `layer.scrim`. It is the modal scrim's role
   used at pane scope, the one second meaning the role has: a pane behind
   the focused one is set back the way a window behind a sheet is.
-- **BEL wash (audit row 28): n/a in Rune.** Rune draws no BEL wash; a bell
+- **BEL wash: n/a in Rune.** Rune draws no BEL wash; a bell
   off screen is the bell mark and word on the row (`activity::Mark::Bell`).
 - **Lost and ended.** Rune sees no pane exit (a closed terminal leaves the
   tree) and reports a lost link window-wide in the title bar, so rows reach
