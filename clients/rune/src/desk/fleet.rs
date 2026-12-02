@@ -20,7 +20,7 @@ use crate::creature::{self, Stats};
 mod handoff;
 mod projection;
 pub(super) use handoff::Handoff;
-pub(super) use projection::{Agent, Machine};
+pub(crate) use projection::{Agent, Machine};
 
 /// One other machine's server, as a watch sees it.
 #[derive(Debug)]

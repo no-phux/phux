@@ -7,7 +7,7 @@
 use std::f32::consts::TAU;
 
 use super::super::playground::pen::{Pen, Xf, clip_convex, quad};
-use crate::hive::{DARK, flourish};
+use crate::hive::{DARK, Flourish, flourish};
 use crate::playground::{Pt, Rgb, Species, mix};
 
 const HEAD: Rgb = [38.0, 26.0, 18.0];
@@ -32,14 +32,26 @@ pub(super) fn bee(pen: &mut Pen, at: Pt, ang: f32, l: f32, k: &Species, o: &Look
     let belly = mix(k.belly, grey, o.desat);
     let fl = flourish(o.tier);
     let xf = Xf::new(at, ang, 1.0);
-    let ell = |pen: &Pen, c: Pt, rx: f32, ry: f32, rot: f32| {
-        let mut pts = pen.ellipse(c, rx, ry, rot, 0.0, TAU);
-        pts.pop();
-        pts
-    };
     let shadow = ell(pen, [-l * 0.05, l * 0.18], l * 0.5, l * 0.2, 0.0);
     pen.fill(&xf.all(&shadow), [20.0, 10.0, 0.0], 0.25);
-    // Wings, turned about their roots.
+    wings(pen, &xf, l, fin, o);
+    abdomen(pen, &xf, l, fl.abdomen, [body, belly, fin]);
+    thorax(pen, &xf, l, fin, o.pollen);
+    head(pen, &xf, l, [fin, belly], o, &fl);
+    if fl.crown {
+        crown(pen, at, l);
+    }
+}
+
+/// A closed ellipse's outline, without the repeated first point.
+fn ell(pen: &Pen, c: Pt, rx: f32, ry: f32, rot: f32) -> Vec<Pt> {
+    let mut pts = pen.ellipse(c, rx, ry, rot, 0.0, TAU);
+    pts.pop();
+    pts
+}
+
+/// Wings, turned about their roots.
+fn wings(pen: &mut Pen, xf: &Xf, l: f32, fin: Rgb, o: &Look) {
     let beat = if o.still { 0.0 } else { o.flap.sin() };
     for sd in [-1.0f32, 1.0] {
         let a = -sd * if o.still { 0.25 } else { 0.75 + 0.5 * beat };
@@ -58,8 +70,12 @@ pub(super) fn bee(pen: &mut Pen, at: Pt, ang: f32, l: f32, k: &Species, o: &Look
         pen.fill(&wing, tint, if o.still { 0.45 } else { 0.36 });
         pen.stroke(&wing, true, 0.6, [60.0, 40.0, 30.0], 0.35);
     }
-    // Abdomen: edge colour, then two steps toward the lit side.
-    let (ax, arx, ary) = (-l * 0.28 * fl.abdomen, l * 0.34 * fl.abdomen, l * 0.22);
+}
+
+/// Abdomen: edge colour, then two steps toward the lit side, its stripes,
+/// the band at its root and the sting.
+fn abdomen(pen: &mut Pen, xf: &Xf, l: f32, long: f32, [body, belly, fin]: [Rgb; 3]) {
+    let (ax, arx, ary) = (-l * 0.28 * long, l * 0.34 * long, l * 0.22);
     let abdomen = ell(pen, [ax, 0.0], arx, ary, 0.0);
     let (lit, edge) = (mix(body, belly, 0.45), mix(body, DARK, 0.25));
     pen.fill(&xf.all(&abdomen), edge, 1.0);
@@ -83,7 +99,10 @@ pub(super) fn bee(pen: &mut Pen, at: Pt, ang: f32, l: f32, k: &Species, o: &Look
         [ax - arx * 0.95, l * 0.04],
     ];
     pen.fill(&xf.all(&sting), STRIPE, 0.9);
-    // Thorax with its fuzz, pollen baskets, head and eyes.
+}
+
+/// Thorax with its fuzz and pollen baskets.
+fn thorax(pen: &mut Pen, xf: &Xf, l: f32, fin: Rgb, pollen: bool) {
     let thorax = ell(pen, [l * 0.1, 0.0], l * 0.17, l * 0.17, 0.0);
     pen.fill(&xf.all(&thorax), mix(fin, DARK, 0.3), 1.0);
     let fuzz = mix(fin, WHITE, 0.3);
@@ -93,7 +112,7 @@ pub(super) fn bee(pen: &mut Pen, at: Pt, ang: f32, l: f32, k: &Species, o: &Look
         let b = xf.p([l * 0.1 + c * l * 0.2, s * l * 0.2]);
         pen.line(a, b, 0.8, fuzz, 0.6);
     }
-    if o.pollen {
+    if pollen {
         for sd in [-1.0, 1.0] {
             pen.disc(
                 xf.p([0.0, sd * l * 0.22]),
@@ -103,6 +122,10 @@ pub(super) fn bee(pen: &mut Pen, at: Pt, ang: f32, l: f32, k: &Species, o: &Look
             );
         }
     }
+}
+
+/// Head, eyes and antennae, tipped at higher tiers.
+fn head(pen: &mut Pen, xf: &Xf, l: f32, [fin, belly]: [Rgb; 2], o: &Look, fl: &Flourish) {
     pen.disc(xf.p([l * 0.32, 0.0]), l * 0.12, HEAD, 1.0);
     let eye = mix(belly, [20.0, 20.0, 30.0], 0.6);
     for sd in [-1.0, 1.0] {
@@ -129,19 +152,20 @@ pub(super) fn bee(pen: &mut Pen, at: Pt, ang: f32, l: f32, k: &Species, o: &Look
             pen.disc(xf.p(b), l * 0.045, fin, 1.0);
         }
     }
-    if fl.crown {
-        // The queen's crown, upright on screen.
-        let (cx, cy, w) = (at[0], at[1] - l * 0.48, l * 0.3);
-        let crown = [
-            [cx - w, cy + w * 0.5],
-            [cx - w, cy - w * 0.2],
-            [cx - w * 0.5, cy + w * 0.15],
-            [cx, cy - w * 0.5],
-            [cx + w * 0.5, cy + w * 0.15],
-            [cx + w, cy - w * 0.2],
-            [cx + w, cy + w * 0.5],
-        ];
-        pen.fill(&crown, [255.0, 211.0, 77.0], 1.0);
-        pen.stroke(&crown, true, 0.8, [120.0, 70.0, 0.0], 0.8);
-    }
+}
+
+/// The queen's crown, upright on screen.
+fn crown(pen: &mut Pen, at: Pt, l: f32) {
+    let (cx, cy, w) = (at[0], at[1] - l * 0.48, l * 0.3);
+    let crown = [
+        [cx - w, cy + w * 0.5],
+        [cx - w, cy - w * 0.2],
+        [cx - w * 0.5, cy + w * 0.15],
+        [cx, cy - w * 0.5],
+        [cx + w * 0.5, cy + w * 0.15],
+        [cx + w, cy - w * 0.2],
+        [cx + w, cy + w * 0.5],
+    ];
+    pen.fill(&crown, [255.0, 211.0, 77.0], 1.0);
+    pen.stroke(&crown, true, 0.8, [120.0, 70.0, 0.0], 0.8);
 }

@@ -11,7 +11,7 @@ use phux_protocol::ids::ResourceId;
 use rune::Tx;
 
 use super::Desk;
-use super::fleet::{Agent, Machine};
+pub(crate) use super::fleet::{Agent, Machine};
 use crate::creature::{self, Work};
 use crate::galaxy::{Camera, Plan};
 

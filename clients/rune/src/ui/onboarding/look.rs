@@ -122,6 +122,41 @@ pub(super) fn look(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let current = desk.settings.theme;
     let scheme = current.map(|t| t.dark);
+    col()
+        .w_full()
+        .items_center()
+        .gap(s.s5)
+        .child(heading(
+            &icons::PALETTE,
+            "Choose appearance",
+            "Changes appear in this window as you make them.",
+            t,
+        ))
+        .child(
+            panel(t)
+                .child(
+                    row()
+                        .w_full()
+                        .gap(s.s6)
+                        .flex_wrap()
+                        .child(group("Colour scheme", schemes(scheme, t), t))
+                        .child(group("Sidebar", sidebars(desk.sidebar_open, t), t)),
+                )
+                .children(
+                    cfg!(target_os = "macos")
+                        .then(|| group("Glass", glass_slider(desk.settings.glass, t), t).w_full()),
+                )
+                .child(
+                    el().w_full()
+                        .h(s.hairline)
+                        .fill(t.roles.border.base.paint()),
+                )
+                .child(group("Theme", theme_strip(current, scheme, t), t).w_full()),
+        )
+}
+
+/// Auto, Light and Dark, each a little window in its scheme.
+fn schemes(scheme: Option<bool>, t: &Tokens) -> El {
     let (light, dark) = (
         theme::color(art::LIGHT_GROUND),
         theme::color(art::DARK_GROUND),
@@ -138,8 +173,8 @@ pub(super) fn look(desk: &Desk, t: &Tokens) -> El {
         .pr(6.0)
         .child(el().w_full().h(4.0).fill(Color::WHITE.alpha(0.25)));
     let auto = window(light, Color::BLACK, false).child(night);
-    let schemes = row()
-        .gap(s.s3)
+    row()
+        .gap(t.space.s3)
         .flex_wrap()
         .child(choice(
             "look-auto",
@@ -164,11 +199,14 @@ pub(super) fn look(desk: &Desk, t: &Tokens) -> El {
             window(dark, Color::WHITE, false),
             t,
             |d: &mut Desk| d.choose_scheme(Some(true)),
-        ));
-    let shown = desk.sidebar_open;
+        ))
+}
+
+/// The sidebar shown or hidden, each a little window in the current look.
+fn sidebars(shown: bool, t: &Tokens) -> El {
     let (ground, ink) = (t.roles.layer.ground.paint(), t.roles.text.text.paint());
-    let sidebar = row()
-        .gap(s.s3)
+    row()
+        .gap(t.space.s3)
         .flex_wrap()
         .child(choice(
             "look-sidebar",
@@ -185,12 +223,16 @@ pub(super) fn look(desk: &Desk, t: &Tokens) -> El {
             window(ground, ink, false),
             t,
             |d: &mut Desk| d.set_sidebar_open(false),
-        ));
-    // The picker's own list, System first, narrowed to the chosen scheme.
+        ))
+}
+
+/// The picker's own list, System first, narrowed to the chosen scheme.
+fn theme_strip(current: Option<&'static Theme>, scheme: Option<bool>, t: &Tokens) -> El {
+    let s = &t.space;
     let themes = std::iter::once(None)
         .chain(theme::all().map(Some))
         .filter(|t| scheme.is_none_or(|dark| t.is_some_and(|t| t.dark == dark)));
-    let strip = row()
+    row()
         .key("look-themes")
         .w_full()
         .min_w(0.0)
@@ -201,37 +243,6 @@ pub(super) fn look(desk: &Desk, t: &Tokens) -> El {
                 .gap(s.s3)
                 .py(s.s0_5)
                 .children(themes.map(|theme| theme_card(theme, current, t))),
-        );
-    col()
-        .w_full()
-        .items_center()
-        .gap(s.s5)
-        .child(heading(
-            &icons::PALETTE,
-            "Choose appearance",
-            "Changes appear in this window as you make them.",
-            t,
-        ))
-        .child(
-            panel(t)
-                .child(
-                    row()
-                        .w_full()
-                        .gap(s.s6)
-                        .flex_wrap()
-                        .child(group("Colour scheme", schemes, t))
-                        .child(group("Sidebar", sidebar, t)),
-                )
-                .children(
-                    cfg!(target_os = "macos")
-                        .then(|| group("Glass", glass_slider(desk.settings.glass, t), t).w_full()),
-                )
-                .child(
-                    el().w_full()
-                        .h(s.hairline)
-                        .fill(t.roles.border.base.paint()),
-                )
-                .child(group("Theme", strip, t).w_full()),
         )
 }
 

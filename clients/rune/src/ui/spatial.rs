@@ -404,46 +404,13 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
     // phone: there the arrows open the list and Done ends it, as Sessions'
     // New session does.
     let pinned = p.type_scale < PHONE.stacked_title_scale;
-    let mut directions = row().w_full().gap(if pinned { s.s1 } else { 0.0 });
-    for (label, dir) in [
-        ("←", Direction::Left),
-        ("↑", Direction::Up),
-        ("↓", Direction::Down),
-        ("→", Direction::Right),
-    ] {
-        directions = directions.child(
-            picker_button(
-                &format!("phone-direction-{dir:?}"),
-                &format!("Focus pane {dir:?}"),
-                label,
-                p,
-                move |d| d.phone_toward(dir),
-            )
-            .grow(1.0)
-            .px(0.0),
-        );
-    }
+    let mut directions = directions(pinned, p);
     if !pinned {
         list = list.child(directions);
         directions = row();
     }
     for (id, _) in all {
-        let target = id.clone();
-        let name = pane_name(desk, id);
-        let current = id == focus;
-        let status = if current { " · current" } else { "" };
-        let label = format!("{name} · {id}{status}");
-        // Keep identity visible even when a long name needs an ellipsis.
-        let words = format!("{id} · {name}{status}");
-        let pick = picker_button(&format!("phone-pick-{id}"), &label, &words, p, move |d| {
-            d.phone_pick(&target);
-        })
-        .w_full();
-        list = list.child(if current {
-            super::lifted(pick, p)
-        } else {
-            pick
-        });
+        list = list.child(pane_choice(desk, id, id == focus, p));
     }
     list = list.child(
         picker_button(
@@ -494,6 +461,50 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
         .on_key(|d: &mut Desk, event, _| d.phone_picker_key(event))
         .on_paste(|_: &mut Desk, _, _| {})
         .child(panel)
+}
+
+/// The four arrows that move focus to the next pane that way.
+fn directions(pinned: bool, p: &Look) -> El {
+    let s = &p.space;
+    let mut directions = row().w_full().gap(if pinned { s.s1 } else { 0.0 });
+    for (label, dir) in [
+        ("←", Direction::Left),
+        ("↑", Direction::Up),
+        ("↓", Direction::Down),
+        ("→", Direction::Right),
+    ] {
+        directions = directions.child(
+            picker_button(
+                &format!("phone-direction-{dir:?}"),
+                &format!("Focus pane {dir:?}"),
+                label,
+                p,
+                move |d| d.phone_toward(dir),
+            )
+            .grow(1.0)
+            .px(0.0),
+        );
+    }
+    directions
+}
+
+/// One pane to pick, lifted when it is the `current` one.
+fn pane_choice(desk: &Desk, id: &ResourceId, current: bool, p: &Look) -> El {
+    let target = id.clone();
+    let name = pane_name(desk, id);
+    let status = if current { " · current" } else { "" };
+    let label = format!("{name} · {id}{status}");
+    // Keep identity visible even when a long name needs an ellipsis.
+    let words = format!("{id} · {name}{status}");
+    let pick = picker_button(&format!("phone-pick-{id}"), &label, &words, p, move |d| {
+        d.phone_pick(&target);
+    })
+    .w_full();
+    if current {
+        super::lifted(pick, p)
+    } else {
+        pick
+    }
 }
 
 fn pane_name(desk: &Desk, id: &ResourceId) -> String {

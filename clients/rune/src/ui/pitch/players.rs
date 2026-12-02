@@ -64,6 +64,33 @@ fn shadow(pen: &mut Pen, pitch: &Pitch, x: f32, y: f32, rx: f32, ry: f32) {
     }
 }
 
+/// A player's own frame: `o` its feet, `fs` its facing (negative mirrors).
+#[derive(Clone, Copy)]
+struct Fig {
+    o: Pt,
+    fs: f32,
+    u: f32,
+}
+
+impl Fig {
+    fn at(self, q: Pt) -> Pt {
+        [self.o[0] + q[0] * self.fs, self.o[1] + q[1]]
+    }
+
+    fn all(self, pts: Vec<Pt>) -> Vec<Pt> {
+        pts.into_iter().map(|q| self.at(q)).collect::<Vec<Pt>>()
+    }
+}
+
+/// The colours a player's limbs share.
+#[derive(Clone, Copy)]
+struct Dress {
+    sleeve: Rgb,
+    skin: Rgb,
+    boots: Rgb,
+    armband: bool,
+}
+
 /// The prototype's `drawPlayer`: a footballer in its harness's kit, facing
 /// its way, acting out its mood.
 pub(super) fn player(pen: &mut Pen, pitch: &Pitch, p: &Player, x: f32, y: f32) -> Spot {
@@ -83,6 +110,78 @@ pub(super) fn player(pen: &mut Pen, pitch: &Pitch, p: &Player, x: f32, y: f32) -
     let sit = p.sit;
     let kit = kit(p.who.tier);
     shadow(pen, pitch, x, y, 5.0 * u, 2.0 * u);
+    aura(pen, pitch, p, [x, y], u);
+    if idle {
+        pen.fade = 0.88;
+    }
+    let fs = if p.face < 0.0 { -1.0 } else { 1.0 } * (0.55 + 0.45 * p.face.abs());
+    let fig = Fig {
+        o: [x, y - jump],
+        fs,
+        u,
+    };
+    let hy = lerp(-7.5 * u, -3.8 * u, sit);
+    let top = hy - 10.5 * u;
+    let sy = top + 1.6 * u;
+    let hx = top - 3.3 * u;
+    let boots = match kit.boots {
+        Boots::Gold => GOLD,
+        Boots::Sleeve => sleeve,
+        Boots::Black => hex(0x0024_262c),
+    };
+    let dress = Dress {
+        sleeve,
+        skin,
+        boots,
+        armband: kit.armband,
+    };
+    let sw = p.phase.sin() * 0.9 * p.run.min(1.0);
+    let (back, front) = arm_angles(p, t, sw);
+    arm(pen, fig, dress, sy, -1.0, back, false);
+    legs(pen, fig, dress, p, hy, sw);
+    pen.fill(
+        &fig.all(rrect(-3.6 * u, hy - 2.6 * u, 7.2 * u, 3.4 * u, u)),
+        shorts,
+        1.0,
+    );
+    let body = fig.all(rrect(-4.0 * u, top, 8.0 * u, 8.6 * u, 2.2 * u));
+    pen.fill(&body, shirt, 1.0);
+    let band = [
+        [-4.0 * u, top + 6.6 * u],
+        [4.0 * u, top + 6.6 * u],
+        [4.0 * u, top + 7.7 * u],
+        [-4.0 * u, top + 7.7 * u],
+    ];
+    pen.fill(&band.map(|q| fig.at(q)), sleeve, 1.0);
+    if kit.trim {
+        pen.stroke(&body, true, 0.8 * u, GOLD, 1.0);
+    }
+    arm(pen, fig, dress, sy, 1.0, front, true);
+    head(pen, fig, hx, skin, hair);
+    pen.fade = 1.0;
+    let number = (
+        [x, y - jump + top + 4.0 * u],
+        (5.2 * u).max(5.0),
+        grey(sp.belly, q),
+    );
+    if kit.star {
+        star(
+            pen,
+            [x, y - jump + hx - 8.0 * u + (t * 3.0).sin() * 1.2 * u],
+            u,
+            t,
+        );
+    }
+    Spot {
+        at: [x, y - jump + f32::midpoint(top, hy)],
+        r: 11.0 * u,
+        number,
+    }
+}
+
+/// An amber ring calling from a waiting player; a mint pool under a done one.
+fn aura(pen: &mut Pen, pitch: &Pitch, p: &Player, [x, y]: Pt, u: f32) {
+    let (t, mood) = (pitch.stage.t, p.who.mood);
     if mood == Mood::Waiting {
         let pulse = 0.5 + 0.5 * (t * 5.0).sin();
         pen.glow(
@@ -103,87 +202,78 @@ pub(super) fn player(pen: &mut Pen, pitch: &Pitch, p: &Player, x: f32, y: f32) -
             pen.fill(&pts, MINT, 0.55 * 0.9 / n as f32);
         }
     }
-    if idle {
-        pen.fade = 0.88;
-    }
-    let fs = if p.face < 0.0 { -1.0 } else { 1.0 } * (0.55 + 0.45 * p.face.abs());
-    let o = [x, y - jump];
-    let at = |q: Pt| [o[0] + q[0] * fs, o[1] + q[1]];
-    let all = |pts: Vec<Pt>| pts.into_iter().map(at).collect::<Vec<Pt>>();
-    let hy = lerp(-7.5 * u, -3.8 * u, sit);
-    let top = hy - 10.5 * u;
-    let sy = top + 1.6 * u;
-    let hx = top - 3.3 * u;
-    let boots = match kit.boots {
-        Boots::Gold => GOLD,
-        Boots::Sleeve => sleeve,
-        Boots::Black => hex(0x0024_262c),
-    };
-    let arm = |pen: &mut Pen, side: f32, ang: f32, front: bool| {
-        let (s, c) = ang.sin_cos();
-        let sx = side * 3.3 * u;
-        let along = |d: f32| at([sx + s * d * u, sy + c * d * u]);
-        pen.line(at([sx, sy]), along(2.6), 2.2 * u, sleeve, 1.0);
-        pen.line(along(2.4), along(6.0), 1.8 * u, skin, 1.0);
-        if front && kit.armband {
-            pen.line(along(1.2), along(2.3), 2.6 * u, hex(0x00ff_d84a), 1.0);
-        }
-    };
-    let sw = p.phase.sin() * 0.9 * p.run.min(1.0);
-    let (mut back, mut front) = (-sw, sw);
+}
+
+/// The back and front arms' angles: swinging with the run, raised in
+/// celebration, waving while waiting, resting when seated.
+fn arm_angles(p: &Player, t: f32, sw: f32) -> (f32, f32) {
     if p.cel > 0.0 {
-        back = PI - 0.5 + (t * 14.0).sin() * 0.25;
-        front = PI + 0.5 - (t * 14.0).sin() * 0.25;
-    } else if mood == Mood::Waiting && p.arrived {
-        front = PI - 0.2 + (t * 7.0).sin() * 0.4;
-        back = 0.15;
-    } else if sit > 0.5 {
-        (back, front) = (0.5, 0.7);
+        (
+            PI - 0.5 + (t * 14.0).sin() * 0.25,
+            PI + 0.5 - (t * 14.0).sin() * 0.25,
+        )
+    } else if p.who.mood == Mood::Waiting && p.arrived {
+        (0.15, PI - 0.2 + (t * 7.0).sin() * 0.4)
+    } else if p.sit > 0.5 {
+        (0.5, 0.7)
+    } else {
+        (-sw, sw)
     }
-    arm(pen, -1.0, back, false);
+}
+
+/// One arm from the shoulder at height `sy` on `side`, at angle `ang`; the
+/// captain's armband on the front one.
+fn arm(pen: &mut Pen, fig: Fig, d: Dress, sy: f32, side: f32, ang: f32, front: bool) {
+    let u = fig.u;
+    let (s, c) = ang.sin_cos();
+    let sx = side * 3.3 * u;
+    let along = |l: f32| fig.at([sx + s * l * u, sy + c * l * u]);
+    pen.line(fig.at([sx, sy]), along(2.6), 2.2 * u, d.sleeve, 1.0);
+    pen.line(along(2.4), along(6.0), 1.8 * u, d.skin, 1.0);
+    if front && d.armband {
+        pen.line(along(1.2), along(2.3), 2.6 * u, hex(0x00ff_d84a), 1.0);
+    }
+}
+
+/// Both legs from the hips at height `hy`: bent when seated, striding else.
+fn legs(pen: &mut Pen, fig: Fig, d: Dress, p: &Player, hy: f32, sw: f32) {
+    let u = fig.u;
     for side in [-1.0, 1.0] {
         let hip = side * 1.6 * u;
-        if sit > 0.5 {
+        if p.sit > 0.5 {
             let knee = [
-                at([hip, hy]),
-                at([hip + 4.5 * u, hy + 0.5 * u]),
-                at([hip + 5.0 * u, 0.0]),
+                fig.at([hip, hy]),
+                fig.at([hip + 4.5 * u, hy + 0.5 * u]),
+                fig.at([hip + 5.0 * u, 0.0]),
             ];
-            pen.stroke(&knee, false, 2.2 * u, skin, 1.0);
+            pen.stroke(&knee, false, 2.2 * u, d.skin, 1.0);
             pen.line(
-                at([hip + 5.0 * u, -0.4 * u]),
-                at([hip + 6.4 * u, 0.0]),
+                fig.at([hip + 5.0 * u, -0.4 * u]),
+                fig.at([hip + 6.4 * u, 0.0]),
                 2.6 * u,
-                boots,
+                d.boots,
                 1.0,
             );
             continue;
         }
         let ang = side * sw * 0.8 + if p.cel > 0.0 { side * 0.35 } else { 0.0 };
         let (fx, fy) = (hip + ang.sin() * 7.0 * u, hy + ang.cos() * 7.4 * u);
-        pen.line(at([hip, hy]), at([fx, fy]), 2.2 * u, skin, 1.0);
-        pen.line(at([fx, fy]), at([fx + 1.4 * u, fy]), 2.8 * u, boots, 1.0);
+        pen.line(fig.at([hip, hy]), fig.at([fx, fy]), 2.2 * u, d.skin, 1.0);
+        pen.line(
+            fig.at([fx, fy]),
+            fig.at([fx + 1.4 * u, fy]),
+            2.8 * u,
+            d.boots,
+            1.0,
+        );
     }
-    pen.fill(
-        &all(rrect(-3.6 * u, hy - 2.6 * u, 7.2 * u, 3.4 * u, u)),
-        shorts,
-        1.0,
-    );
-    let body = all(rrect(-4.0 * u, top, 8.0 * u, 8.6 * u, 2.2 * u));
-    pen.fill(&body, shirt, 1.0);
-    let band = [
-        [-4.0 * u, top + 6.6 * u],
-        [4.0 * u, top + 6.6 * u],
-        [4.0 * u, top + 7.7 * u],
-        [-4.0 * u, top + 7.7 * u],
-    ];
-    pen.fill(&band.map(at), sleeve, 1.0);
-    if kit.trim {
-        pen.stroke(&body, true, 0.8 * u, GOLD, 1.0);
-    }
-    arm(pen, 1.0, front, true);
+}
+
+/// The head at height `hx`, and its hair.
+fn head(pen: &mut Pen, fig: Fig, hx: f32, skin: Rgb, hair: Rgb) {
+    let u = fig.u;
     let head = pen.ellipse([0.0, hx], 3.3 * u, 3.3 * u, 0.0, 0.0, TAU);
-    pen.fill(&all(head), skin, 1.0);
+    pen.fill(&fig.all(head), skin, 1.0);
     let cap = pen.ellipse(
         [-0.4 * u, hx - 0.4 * u],
         3.4 * u,
@@ -192,31 +282,21 @@ pub(super) fn player(pen: &mut Pen, pitch: &Pitch, p: &Player, x: f32, y: f32) -
         PI * 0.95,
         PI * 2.05,
     );
-    pen.fill(&all(cap), hair, 1.0);
-    pen.fade = 1.0;
-    let number = (
-        [x, y - jump + top + 4.0 * u],
-        (5.2 * u).max(5.0),
-        grey(sp.belly, q),
-    );
-    if kit.star {
-        let yy = y - jump + hx - 8.0 * u + (t * 3.0).sin() * 1.2 * u;
-        let r = 3.4 * u;
-        pen.glow([x, yy], r * 3.0, GOLD, 0.6);
-        let star: Vec<Pt> = (0..10)
-            .map(|i| {
-                let rr = if i % 2 == 1 { r * 0.45 } else { r };
-                let an = t * 1.5 + i as f32 * PI / 5.0;
-                [x + an.cos() * rr, yy + an.sin() * rr]
-            })
-            .collect();
-        pen.fill(&star, GOLD, 1.0);
-    }
-    Spot {
-        at: [x, y - jump + f32::midpoint(top, hy)],
-        r: 11.0 * u,
-        number,
-    }
+    pen.fill(&fig.all(cap), hair, 1.0);
+}
+
+/// The star player's spinning star overhead, at `[x, yy]`.
+fn star(pen: &mut Pen, [x, yy]: Pt, u: f32, t: f32) {
+    let r = 3.4 * u;
+    pen.glow([x, yy], r * 3.0, GOLD, 0.6);
+    let star: Vec<Pt> = (0..10)
+        .map(|i| {
+            let rr = if i % 2 == 1 { r * 0.45 } else { r };
+            let an = t * 1.5 + i as f32 * PI / 5.0;
+            [x + an.cos() * rr, yy + an.sin() * rr]
+        })
+        .collect();
+    pen.fill(&star, GOLD, 1.0);
 }
 
 pub(super) fn ball(pen: &mut Pen, pitch: &Pitch, b: &Ball) {

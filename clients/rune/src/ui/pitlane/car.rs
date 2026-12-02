@@ -50,6 +50,17 @@ fn oval(pen: &Pen, c: Pt, rx: f32, ry: f32, rot: f32) -> Vec<Pt> {
     pts
 }
 
+/// A car's size and heading this frame, and the night.
+#[derive(Clone, Copy)]
+struct Size {
+    u: f32,
+    /// Length and width.
+    lc: f32,
+    wc: f32,
+    dir: Pt,
+    n: f32,
+}
+
 pub(super) fn car(pen: &mut Pen, r: &PitLane, c: &Car) {
     let (t, n, k) = (r.stage.t, r.stage.nt, r.k);
     let u = c.u(k);
@@ -60,27 +71,10 @@ pub(super) fn car(pen: &mut Pen, r: &PitLane, c: &Car) {
     let (lc, wc) = (24.0 * u, 10.0 * u);
     let o = [c.x, c.y];
     let dir = [c.h.cos(), c.h.sin()];
+    let size = Size { u, lc, wc, dir, n };
     // Night light trails and the headlight's beam.
     if n > 0.05 && c.mode == Mode::Track && c.trail.len() > 2 {
-        let len = c.trail.len() as f32;
-        for (i, seg) in c.trail.windows(2).enumerate() {
-            let a = n * 0.5 * (i + 1) as f32 / len;
-            pen.line(seg[0], seg[1], 2.4 * u, [255.0, 40.0, 60.0], a);
-        }
-        let head = [c.x + dir[0] * lc * 0.5, c.y + dir[1] * lc * 0.5];
-        let beam = 46.0 * u;
-        for s in 0..4 {
-            let mut fan = vec![head];
-            fan.extend(pen.ellipse(
-                head,
-                beam * (1.0 - s as f32 / 4.0),
-                beam * (1.0 - s as f32 / 4.0),
-                0.0,
-                c.h - 0.45,
-                c.h + 0.45,
-            ));
-            pen.fill(&fan, [255.0, 250.0, 225.0], 0.38 * n * 0.9 / 4.0);
-        }
+        night_lights(pen, c, size);
     }
     match c.who.mood {
         Mood::Waiting => {
@@ -95,57 +89,102 @@ pub(super) fn car(pen: &mut Pen, r: &PitLane, c: &Car) {
         _ => {}
     }
     if c.mode == Mode::Track && c.speed > 170.0 * k && n < 0.6 {
-        for off in [-0.35f32, 0.0, 0.35] {
-            let b = [
-                c.x - dir[0] * lc * 0.6 - dir[1] * off * wc * 1.4,
-                c.y - dir[1] * lc * 0.6 + dir[0] * off * wc * 1.4,
-            ];
-            let len = c.speed / (250.0 * k) * 14.0 * u * (1.0 + off.abs());
-            pen.line(
-                b,
-                [b[0] - dir[0] * len, b[1] - dir[1] * len],
-                1.0,
-                WHITE,
-                0.45 * (1.0 - n),
-            );
-        }
+        speed_lines(pen, c, k, size);
     }
     let xf = Xf::new(o, c.h, 1.0);
     let shadow = rrect(&xf, -lc / 2.0 + 2.0, -wc / 2.0 + 2.0, lc, wc, 3.0 * u);
     pen.fill(&shadow, BLACK, 0.28 - 0.1 * n);
     if idle {
-        let cover =
-            mix([170.0, 176.0, 186.0], grey(kit.body, 0.5), 0.3).map(|v| v * (1.0 - 0.35 * n));
-        pen.fill(
-            &rrect(
-                &xf,
-                -lc / 2.0 - 1.0,
-                -wc / 2.0 - 1.0,
-                lc + 2.0,
-                wc + 2.0,
-                4.0 * u,
-            ),
-            cover,
-            1.0,
-        );
-        for x in [-0.25, 0.05, 0.3] {
-            let a = [x * lc, -wc / 2.0];
-            let fold: Vec<Pt> = std::iter::once(a)
-                .chain(quad(a, [x * lc + 2.0 * u, 0.0], [x * lc - u, wc / 2.0], 6))
-                .collect();
-            pen.stroke(&xf.all(&fold), false, 1.0, mix(cover, BLACK, 0.18), 1.0);
-        }
-        pen.fill(
-            &rrect(&xf, -4.0 * u, -2.0 * u, 8.0 * u, 4.0 * u, 1.5 * u),
-            body,
-            1.0,
-        );
+        covered(pen, &xf, size, grey(kit.body, 0.5), body);
         return;
     }
+    livery(pen, c, &xf, size, [body, fin, belly]);
+    if c.who.tier >= 4 {
+        trophy(pen, [c.x, c.y - 16.0 * u + (t * 3.0).sin() * 1.2], u);
+    }
+}
+
+/// The red light trail behind and the headlight's fanned beam ahead.
+fn night_lights(pen: &mut Pen, c: &Car, size: Size) {
+    let Size { u, lc, dir, n, .. } = size;
+    let len = c.trail.len() as f32;
+    for (i, seg) in c.trail.windows(2).enumerate() {
+        let a = n * 0.5 * (i + 1) as f32 / len;
+        pen.line(seg[0], seg[1], 2.4 * u, [255.0, 40.0, 60.0], a);
+    }
+    let head = [c.x + dir[0] * lc * 0.5, c.y + dir[1] * lc * 0.5];
+    let beam = 46.0 * u;
+    for s in 0..4 {
+        let mut fan = vec![head];
+        fan.extend(pen.ellipse(
+            head,
+            beam * (1.0 - s as f32 / 4.0),
+            beam * (1.0 - s as f32 / 4.0),
+            0.0,
+            c.h - 0.45,
+            c.h + 0.45,
+        ));
+        pen.fill(&fan, [255.0, 250.0, 225.0], 0.38 * n * 0.9 / 4.0);
+    }
+}
+
+/// White lines streaming off a fast car, by day.
+fn speed_lines(pen: &mut Pen, c: &Car, k: f32, size: Size) {
+    let Size { u, lc, wc, dir, n } = size;
+    for off in [-0.35f32, 0.0, 0.35] {
+        let b = [
+            c.x - dir[0] * lc * 0.6 - dir[1] * off * wc * 1.4,
+            c.y - dir[1] * lc * 0.6 + dir[0] * off * wc * 1.4,
+        ];
+        let len = c.speed / (250.0 * k) * 14.0 * u * (1.0 + off.abs());
+        pen.line(
+            b,
+            [b[0] - dir[0] * len, b[1] - dir[1] * len],
+            1.0,
+            WHITE,
+            0.45 * (1.0 - n),
+        );
+    }
+}
+
+/// An idle car under its cover, folds and all, its livery peeking out.
+fn covered(pen: &mut Pen, xf: &Xf, size: Size, faded: Rgb, body: Rgb) {
+    let Size { u, lc, wc, n, .. } = size;
+    let cover = mix([170.0, 176.0, 186.0], faded, 0.3).map(|v| v * (1.0 - 0.35 * n));
+    pen.fill(
+        &rrect(
+            xf,
+            -lc / 2.0 - 1.0,
+            -wc / 2.0 - 1.0,
+            lc + 2.0,
+            wc + 2.0,
+            4.0 * u,
+        ),
+        cover,
+        1.0,
+    );
+    for x in [-0.25, 0.05, 0.3] {
+        let a = [x * lc, -wc / 2.0];
+        let fold: Vec<Pt> = std::iter::once(a)
+            .chain(quad(a, [x * lc + 2.0 * u, 0.0], [x * lc - u, wc / 2.0], 6))
+            .collect();
+        pen.stroke(&xf.all(&fold), false, 1.0, mix(cover, BLACK, 0.18), 1.0);
+    }
+    pen.fill(
+        &rrect(xf, -4.0 * u, -2.0 * u, 8.0 * u, 4.0 * u, 1.5 * u),
+        body,
+        1.0,
+    );
+}
+
+/// Tyres, wings, the hull in its livery with the tier's stripes and trim,
+/// cockpit, roundel and the night's tail light.
+fn livery(pen: &mut Pen, c: &Car, xf: &Xf, size: Size, [body, fin, belly]: [Rgb; 3]) {
+    let Size { u, lc, wc, n, .. } = size;
     for [x, y] in [[0.3, 1.0], [0.3, -1.0], [-0.32, 1.0], [-0.32, -1.0]] {
         pen.fill(
             &box_at(
-                &xf,
+                xf,
                 x * lc - 2.6 * u,
                 y * wc / 2.0 - 1.8 * u,
                 5.2 * u,
@@ -161,16 +200,43 @@ pub(super) fn car(pen: &mut Pen, r: &PitLane, c: &Car) {
         ([42.0, 44.0, 51.0], 2.2)
     };
     pen.fill(
-        &box_at(
-            &xf,
-            -lc / 2.0 - u,
-            -wc / 2.0 - 0.4 * u,
-            ww * u,
-            wc + 0.8 * u,
-        ),
+        &box_at(xf, -lc / 2.0 - u, -wc / 2.0 - 0.4 * u, ww * u, wc + 0.8 * u),
         wing,
         1.0,
     );
+    hull(pen, c, xf, size, [body, fin]);
+    pen.fill(
+        &box_at(
+            xf,
+            lc / 2.0 - 2.4 * u,
+            -wc / 2.0 - 0.4 * u,
+            2.2 * u,
+            wc + 0.8 * u,
+        ),
+        fin,
+        1.0,
+    );
+    let cockpit = oval(pen, xf.p([-lc * 0.02, 0.0]), 3.4 * u, 2.0 * u, c.h);
+    pen.fill(&cockpit, [18.0, 19.0, 24.0], 1.0);
+    pen.disc(xf.p([-lc * 0.03, 0.0]), 1.5 * u, belly, 1.0);
+    // The number roundel; Rune can't turn text, so it goes without its number.
+    let roundel = xf.p([-lc * 0.28, 0.0]);
+    if c.who.tier >= 3 {
+        pen.glow(roundel, 6.0 * u, WHITE, 0.8);
+    }
+    pen.disc(roundel, 2.6 * u, WHITE, 1.0);
+    if n > 0.05 {
+        pen.fill(
+            &box_at(xf, -lc / 2.0 - 1.4 * u, -u, 1.4 * u, 2.0 * u),
+            [255.0, 60.0, 70.0],
+            n,
+        );
+    }
+}
+
+/// The hull in its body colour, gold-trimmed and striped by tier.
+fn hull(pen: &mut Pen, c: &Car, xf: &Xf, size: Size, [body, fin]: [Rgb; 2]) {
+    let Size { u, lc, wc, .. } = size;
     let hull = xf.all(&[
         [lc / 2.0, -1.2 * u],
         [lc * 0.15, -wc * 0.24],
@@ -197,36 +263,6 @@ pub(super) fn car(pen: &mut Pen, r: &PitLane, c: &Car) {
                 1.0,
             );
         }
-    }
-    pen.fill(
-        &box_at(
-            &xf,
-            lc / 2.0 - 2.4 * u,
-            -wc / 2.0 - 0.4 * u,
-            2.2 * u,
-            wc + 0.8 * u,
-        ),
-        fin,
-        1.0,
-    );
-    let cockpit = oval(pen, xf.p([-lc * 0.02, 0.0]), 3.4 * u, 2.0 * u, c.h);
-    pen.fill(&cockpit, [18.0, 19.0, 24.0], 1.0);
-    pen.disc(xf.p([-lc * 0.03, 0.0]), 1.5 * u, belly, 1.0);
-    // The number roundel; Rune can't turn text, so it goes without its number.
-    let roundel = xf.p([-lc * 0.28, 0.0]);
-    if c.who.tier >= 3 {
-        pen.glow(roundel, 6.0 * u, WHITE, 0.8);
-    }
-    pen.disc(roundel, 2.6 * u, WHITE, 1.0);
-    if n > 0.05 {
-        pen.fill(
-            &box_at(&xf, -lc / 2.0 - 1.4 * u, -u, 1.4 * u, 2.0 * u),
-            [255.0, 60.0, 70.0],
-            n,
-        );
-    }
-    if c.who.tier >= 4 {
-        trophy(pen, [c.x, c.y - 16.0 * u + (t * 3.0).sin() * 1.2], u);
     }
 }
 

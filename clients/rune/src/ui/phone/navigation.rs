@@ -8,6 +8,7 @@ use crate::ui::tokens::Voice;
 use rune::{El, Key, Tx, col, el, row, text, text_input};
 
 use super::{Desk, Look};
+use crate::desk::phone::Phone;
 use crate::desk::phone::navigation::Page;
 use crate::ui::tokens::Paint;
 use crate::ui::{icons, pressable};
@@ -52,7 +53,7 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
     };
     let header = header(desk, page, title, p);
     let body = match page {
-        Page::Sessions => sessions(desk, p),
+        Page::Sessions => sessions(desk, phone, p),
         Page::Actions => actions(desk, p),
         Page::Switcher => unreachable!(),
     };
@@ -247,75 +248,10 @@ fn note(words: impl Into<String>, p: &Look) -> El {
     )
 }
 
-fn sessions(desk: &Desk, p: &Look) -> El {
+fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
     let s = &p.space;
-    let phone = desk.phone.as_ref().expect("phone navigation");
-    let dim = p.roles.text.dim.paint();
     let ink = p.roles.text.text.paint();
-    // The lead role: an iOS field under 16 points zooms the page.
-    // The line sits on the field's centre line, with the magnifier: equal
-    // room above and below it at every text size.
-    let line = p.phone.lead.line_px();
-    let magnifier = grid::glyph(p);
-    let search = text_input(&phone.query, p.phone.lead)
-        .key("phone-session-query")
-        .single_line()
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(s.touch_min)
-        .py(((s.touch_min - line) / 2.0).max(s.s2))
-        .label("Search sessions, panes, agents, and folders")
-        .color(ink)
-        // Past the grid's text cap the full hint is cut mid-word on a
-        // phone; the page's title already says what is searched.
-        .placeholder(
-            if p.type_scale > crate::desk::accessibility::GRID_CAP {
-                "Search"
-            } else {
-                "Search sessions or panes"
-            },
-            dim,
-        )
-        .on_edit(|d: &mut Desk| &mut d.phone.as_mut().expect("phone").query)
-        .on_input_change(Desk::phone_search_edited)
-        .on_input_key(|d: &mut Desk, event, _| d.phone_navigation_key(event))
-        .on_submit(|d: &mut Desk, tx| d.blur_phone_search(tx));
-    let search = row()
-        .key("phone-session-search")
-        .w_full()
-        .pl(grid::inset(p))
-        .pr(grid::clear_inset(p))
-        .gap(s.s2)
-        .items_center()
-        .radius(p.radius.lg)
-        .continuous_corners()
-        .fill(p.roles.layer.raised.paint())
-        // The magnifier sits in the leading column the rows' marks use, at
-        // their size, and the text starts where their titles do.
-        .child(
-            grid::lead_slot(rune::icon(&icons::SEARCH, magnifier).color(dim), line, p)
-                .key("phone-session-search-mark")
-                .a11y_hidden(),
-        )
-        .child(search)
-        .children((!phone.query.text.is_empty()).then(|| {
-            control("phone-session-clear", "Clear search", p, Desk::clear_phone_search)
-                .px(0.0)
-                .center()
-                .preserve_focus_on_press(true)
-                .child(
-                    rune::icon(&icons::CLOSE, p.icon.grid * p.type_scale)
-                        .color(dim)
-                        .a11y_hidden(),
-                )
-        }));
-    // Increased contrast keeps the field's edge; otherwise the fill alone
-    // reads as a field, as a system search field does.
-    let search = if p.increased_contrast || p.forced {
-        search.border(s.hairline, p.roles.border.control.paint())
-    } else {
-        search
-    };
+    let search = search(phone, p);
     let connections = (!phone.query.focused).then(|| connections(desk, p));
     // Connections leads the list and scrolls with it; only the title and
     // search stay put, as a system list's do.
@@ -376,6 +312,87 @@ fn sessions(desk: &Desk, p: &Look) -> El {
                 .child(list.px(margin).py(s.s2)),
         )
         .child(el().w_full().px(margin).pt(s.s2).child(footer))
+}
+
+/// The session search: the magnifier in the rows' leading column, the
+/// field, and Clear once there is a query.
+fn search(phone: &Phone, p: &Look) -> El {
+    let s = &p.space;
+    let dim = p.roles.text.dim.paint();
+    let ink = p.roles.text.text.paint();
+    // The lead role: an iOS field under 16 points zooms the page.
+    // The line sits on the field's centre line, with the magnifier: equal
+    // room above and below it at every text size.
+    let line = p.phone.lead.line_px();
+    let magnifier = grid::glyph(p);
+    let search = text_input(&phone.query, p.phone.lead)
+        .key("phone-session-query")
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(s.touch_min)
+        .py(((s.touch_min - line) / 2.0).max(s.s2))
+        .label("Search sessions, panes, agents, and folders")
+        .color(ink)
+        // Past the grid's text cap the full hint is cut mid-word on a
+        // phone; the page's title already says what is searched.
+        .placeholder(
+            if p.type_scale > crate::desk::accessibility::GRID_CAP {
+                "Search"
+            } else {
+                "Search sessions or panes"
+            },
+            dim,
+        )
+        .on_edit(phone_query)
+        .on_input_change(Desk::phone_search_edited)
+        .on_input_key(|d: &mut Desk, event, _| d.phone_navigation_key(event))
+        .on_submit(|d: &mut Desk, tx| d.blur_phone_search(tx));
+    let search = row()
+        .key("phone-session-search")
+        .w_full()
+        .pl(grid::inset(p))
+        .pr(grid::clear_inset(p))
+        .gap(s.s2)
+        .items_center()
+        .radius(p.radius.lg)
+        .continuous_corners()
+        .fill(p.roles.layer.raised.paint())
+        // The magnifier sits in the leading column the rows' marks use, at
+        // their size, and the text starts where their titles do.
+        .child(
+            grid::lead_slot(rune::icon(&icons::SEARCH, magnifier).color(dim), line, p)
+                .key("phone-session-search-mark")
+                .a11y_hidden(),
+        )
+        .child(search)
+        .children((!phone.query.text.is_empty()).then(|| {
+            control("phone-session-clear", "Clear search", p, Desk::clear_phone_search)
+                .px(0.0)
+                .center()
+                .preserve_focus_on_press(true)
+                .child(
+                    rune::icon(&icons::CLOSE, p.icon.grid * p.type_scale)
+                        .color(dim)
+                        .a11y_hidden(),
+                )
+        }));
+    // Increased contrast keeps the field's edge; otherwise the fill alone
+    // reads as a field, as a system search field does.
+    if p.increased_contrast || p.forced {
+        search.border(s.hairline, p.roles.border.control.paint())
+    } else {
+        search
+    }
+}
+
+/// The session search's text, which exists while the phone page does.
+#[expect(
+    clippy::expect_used,
+    reason = "the search is drawn only on the phone page"
+)]
+const fn phone_query(d: &mut Desk) -> &mut rune::TextEdit {
+    &mut d.phone.as_mut().expect("phone").query
 }
 
 /// An inset hairline between touch rows, from the text column to the

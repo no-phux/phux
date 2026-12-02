@@ -11,7 +11,7 @@ use super::settings::{primary, secondary};
 use super::tokens::{Paint, Tokens};
 use super::{Level, ListRow, Rhythm, Size, empty_state, form_type, heading};
 use crate::desk::Desk;
-use crate::pair::{self, countdown, last_seen, needs_enable, no_address, trouble};
+use crate::pair::{self, Code, countdown, last_seen, needs_enable, no_address, trouble};
 
 pub(super) const DETAIL: &str =
     "Scan a code with the phux app to reach this computer's sessions from your phone.";
@@ -105,81 +105,83 @@ fn code(desk: &Desk, t: &Tokens) -> El {
                             .on_press(Desk::new_pair_code),
                     ),
             ),
-        Some(Err(error)) => {
-            let details = if pairing.copied {
-                "Copied"
-            } else {
-                "Copy details"
-            };
-            col()
-                .w_full()
-                .gap(s.s3)
-                .child(words(trouble(error), t).key("pair-error"))
-                .child(
-                    row()
-                        .w_full()
-                        .gap(s.s2)
-                        .flex_wrap()
-                        .child(
-                            button("pair-retry", "Try again", false, t)
-                                .on_press(Desk::new_pair_code),
-                        )
-                        .child(
-                            button("pair-details", details, false, t)
-                                .on_press_tx(|d: &mut Desk, tx| d.copy_pair_details(tx)),
-                        ),
-                )
-        }
-        Some(Ok(code)) => {
-            let now = pair::now();
-            let left = code.expires_at.map(|at| countdown(at - now));
-            let expired = matches!(left, Some(None));
-            let status = match left {
-                Some(Some(left)) if code.once => format!("Expires in {left}. Works once."),
-                Some(Some(left)) => format!("Expires in {left}."),
-                Some(None) => "This code expired.".to_owned(),
-                None => "Works until you make a new one or revoke it.".to_owned(),
-            };
-            let mut buttons = row().w_full().gap(s.s2).flex_wrap();
-            if !expired {
-                let copy = if pairing.copied {
-                    "Copied"
-                } else {
-                    "Copy link"
-                };
-                buttons = buttons.child(
-                    button("pair-copy", copy, false, t)
-                        .on_press_tx(|d: &mut Desk, tx| d.copy_pair_link(tx)),
-                );
-            }
-            buttons = buttons
-                .child(button("pair-new", "New code", expired, t).on_press(Desk::new_pair_code));
-            let side = col()
-                .grow(1.0)
-                .min_w(GEOMETRY.side_min)
-                .gap(s.s2)
-                .child(
-                    text(status)
-                        .key("pair-expiry")
-                        .font(title(t))
-                        .color(t.roles.text.text.paint())
-                        .wrap(),
-                )
-                .child(words(code.network.words(), t).key("pair-network"))
-                .child(words(
-                    "The link and code are secrets: share them only with your own phone.",
-                    t,
-                ))
-                .child(buttons);
+        Some(Err(error)) => failed(error, pairing.copied, t),
+        Some(Ok(code)) => shown(desk, code, t),
+    }
+}
+
+/// Why no code came, with a retry and the details to copy.
+fn failed(error: &str, copied: bool, t: &Tokens) -> El {
+    let s = &t.space;
+    let details = if copied { "Copied" } else { "Copy details" };
+    col()
+        .w_full()
+        .gap(s.s3)
+        .child(words(trouble(error), t).key("pair-error"))
+        .child(
             row()
                 .w_full()
-                .gap(s.s4)
+                .gap(s.s2)
                 .flex_wrap()
-                .items_start()
-                .children((!expired).then(|| qr(desk, t)))
-                .child(side)
-        }
+                .child(button("pair-retry", "Try again", false, t).on_press(Desk::new_pair_code))
+                .child(
+                    button("pair-details", details, false, t)
+                        .on_press_tx(|d: &mut Desk, tx| d.copy_pair_details(tx)),
+                ),
+        )
+}
+
+/// A live code: its QR while it lasts, how long it lasts, and its buttons.
+fn shown(desk: &Desk, code: &Code, t: &Tokens) -> El {
+    let s = &t.space;
+    let pairing = &desk.settings_ui.pairing;
+    let now = pair::now();
+    let left = code.expires_at.map(|at| countdown(at - now));
+    let expired = matches!(left, Some(None));
+    let status = match left {
+        Some(Some(left)) if code.once => format!("Expires in {left}. Works once."),
+        Some(Some(left)) => format!("Expires in {left}."),
+        Some(None) => "This code expired.".to_owned(),
+        None => "Works until you make a new one or revoke it.".to_owned(),
+    };
+    let mut buttons = row().w_full().gap(s.s2).flex_wrap();
+    if !expired {
+        let copy = if pairing.copied {
+            "Copied"
+        } else {
+            "Copy link"
+        };
+        buttons = buttons.child(
+            button("pair-copy", copy, false, t)
+                .on_press_tx(|d: &mut Desk, tx| d.copy_pair_link(tx)),
+        );
     }
+    buttons =
+        buttons.child(button("pair-new", "New code", expired, t).on_press(Desk::new_pair_code));
+    let side = col()
+        .grow(1.0)
+        .min_w(GEOMETRY.side_min)
+        .gap(s.s2)
+        .child(
+            text(status)
+                .key("pair-expiry")
+                .font(title(t))
+                .color(t.roles.text.text.paint())
+                .wrap(),
+        )
+        .child(words(code.network.words(), t).key("pair-network"))
+        .child(words(
+            "The link and code are secrets: share them only with your own phone.",
+            t,
+        ))
+        .child(buttons);
+    row()
+        .w_full()
+        .gap(s.s4)
+        .flex_wrap()
+        .items_start()
+        .children((!expired).then(|| qr(desk, t)))
+        .child(side)
 }
 
 fn devices(desk: &Desk, t: &Tokens) -> Option<El> {
