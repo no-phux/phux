@@ -4,15 +4,15 @@
 use phux_client_runtime::outline::{Group, Level, Node};
 use rune::{El, el, memo, text};
 
+use super::super::heading::{Level as Heading, disclosure};
 use super::super::row::{self, Owner, Row};
 use super::super::{Header, hosts, session_header};
-use super::chevron;
 use super::model::{Listing, Model, Source, Unit};
 use crate::desk::Desk;
-use crate::ui::element_keys;
 use crate::ui::item::Item;
 use crate::ui::state_marks::attention_count;
 use crate::ui::tokens::{Paint, Tokens, Voice};
+use crate::ui::{Pressable, element_keys};
 
 /// Draws the outline.
 pub(in crate::ui::sidebar) struct Painter<'a, 'm> {
@@ -104,69 +104,45 @@ impl Painter<'_, '_> {
     /// and a press that folds it.
     fn heading(&self, group: &Group) -> El {
         let t = self.t;
-        let s = &t.space;
         let (path, folded) = (group.path.clone(), group.folded);
-        // A project is the loudest heading, led by what it is (a folder),
-        // and sits above the quieter session labels it holds. Its fold
-        // waits under the pointer unless it is folded.
-        let project = group.level == Level::Project;
-        let lead = if project && group.children.is_empty() && !folded {
-            super::super::projects::branch_mark(t)
-        } else if project {
-            rune::icon(&crate::ui::icons::FOLDER, t.icon.size.sm)
-                .color(t.roles.text.dim.paint())
-                .a11y_hidden()
+        let level = if group.level == Level::Project {
+            Heading::Project
         } else {
-            chevron(folded, t)
+            Heading::Group
         };
-        let mut line = crate::ui::pressable(element_keys::group(&group.path), t)
-            .w_full()
-            .min_h(s.pointer_min)
-            .mt(s.s3)
-            .pl(s.s1)
-            .pr(s.s2)
-            .gap(s.s2)
-            .items_center()
-            .radius(t.radius.sm)
-            .hover_group()
+        // A project is led by what it is: a folder, or its branch when it
+        // holds only its own work.
+        let lead = (level == Heading::Project).then(|| {
+            if group.children.is_empty() && !folded {
+                super::super::projects::branch_mark(t)
+            } else {
+                rune::icon(&crate::ui::icons::FOLDER, t.icon.size.sm)
+                    .color(t.roles.text.dim.paint())
+                    .a11y_hidden()
+            }
+        });
+        let count = (folded && group.leaves > 0).then(|| {
+            text(group.leaves.to_string())
+                .font(t.ty.caption.figures())
+                .color(t.roles.text.faint.paint())
+                .a11y_hidden()
+        });
+        level
+            .shell(element_keys::group(&group.path), t)
+            .pressable(t)
             .role("button")
             // The list's arrows press what they reach: a heading they
             // passed would fold, so headings take the pointer only.
             .focusable(false)
             .expanded(!folded)
             .label(group.label.clone())
-            .help(if folded { "Show" } else { "Hide" })
+            .help(level.fold_help(folded))
             .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
-            .child(lead)
-            .child(
-                text(group.label.clone())
-                    .font(if project {
-                        t.ty.label.semibold()
-                    } else {
-                        t.ty.caption.semibold()
-                    })
-                    .color(if project {
-                        t.roles.text.text.paint()
-                    } else {
-                        t.roles.text.dim.paint()
-                    })
-                    .truncate()
-                    .grow(1.0),
-            );
-        if folded && group.leaves > 0 {
-            line = line.child(
-                text(group.leaves.to_string())
-                    .font(t.ty.caption.figures())
-                    .color(t.roles.text.faint.paint())
-                    .a11y_hidden(),
-            );
-        }
-        let line = line.child(attention_count(group.needs_you, &t.ty, t));
-        if project {
-            line.child(crate::ui::reveal(chevron(folded, t), !folded))
-        } else {
-            line
-        }
+            .children(lead)
+            .child(level.title(group.label.clone(), t))
+            .children(count)
+            .child(attention_count(group.needs_you, &t.ty, t))
+            .child(disclosure(folded, t))
     }
 
     /// A session: its header and rows, its one row when merged, or another

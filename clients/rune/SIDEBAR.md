@@ -35,8 +35,9 @@ window controls.
 ## Folding
 
 Any group folds: press a machine, project, state or kind heading; a session
-folds from its chevron, or Left and Right on its header. A folded group
-keeps its counts. The group holding what you are looking at and the machine
+folds from its chevron, or Left and Right on its header. Every heading's
+chevron sits after its counts: shown while folded, under the pointer while
+open. A folded group keeps its counts. The group holding what you are looking at and the machine
 you are on start open; a group you fold or open stays that way, per view.
 
 ## States and attention

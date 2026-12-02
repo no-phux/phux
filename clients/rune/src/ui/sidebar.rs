@@ -38,6 +38,8 @@ pub(in crate::ui) use row::doing;
 mod chrome;
 use chrome::{awake_button, foot, inbox_button, rule, search};
 mod drag;
+mod heading;
+use heading::Level as Heading;
 mod hosts;
 mod outline;
 mod projects;
@@ -158,15 +160,15 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
     let name = label.clone();
     let fold_state = session.fold.clone();
     let sidebar = t.roles.layer.sidebar.paint();
-    // A session is a section label over its rows, quieter than the rows
-    // and the project above it. Where you are reads from the row's fill,
-    // so the label only brightens; a folded session takes the fill itself.
-    let ink = if session.current && !inline {
+    // Where you are reads from the row's fill, so the label only
+    // brightens; a folded session takes the fill itself.
+    let here = session.current && !inline;
+    let ink = if here {
         t.roles.text.text
     } else {
-        t.roles.text.dim
+        Heading::Session.ink(t)
     };
-    let font = super::rows::label_font(t.ty.caption, session.current && !inline);
+    let font = super::rows::label_font(Heading::Session.font(t), here);
     let host = session.host.map(|(host, _)| host);
     let leading = session_marks(host, session.color, session.branch, sidebar, t);
     let heading = row()
@@ -252,19 +254,9 @@ fn session_header(session: &Header, t: &Tokens) -> El {
     // An open session's rows show their own state; the summary is for a
     // session whose rows are hidden.
     let folded = session.fold.as_ref().is_none_or(|(_, folded)| *folded);
-    let header = row()
-        .key(session.element_key())
-        .w_full()
-        .min_h(t.space.pointer_min)
-        .mt(t.space.s2)
-        .pl(t.space.s1)
-        .pr(t.space.s2)
-        .gap(t.space.icon_gap)
-        .radius(t.radius.sm)
-        .items_center()
-        .hover_group()
+    let header = Heading::Session
+        .shell(session.element_key(), t)
         .child(session_heading(session, false, t).grow(1.0))
-        .children(session.fold.as_ref().map(|(path, folded)| fold_button(path, *folded, t)))
         .children((session.count == 0).then(|| {
             text("empty")
                 .font(t.ty.caption)
@@ -272,6 +264,7 @@ fn session_header(session: &Header, t: &Tokens) -> El {
                 .a11y_hidden()
         }))
         .children(folded.then(|| histogram(session.counts, t)))
+        .children(session.fold.as_ref().map(|(path, folded)| fold_button(path, *folded, t)))
         // Close waits under the pointer: one on every header is a lot of
         // ink beside the names.
         .child(reveal(actions::session_controls(key, session.name, t), true));
@@ -284,19 +277,20 @@ fn session_header(session: &Header, t: &Tokens) -> El {
     drag::reorderable(header, key, session.target, t)
 }
 
-/// A session's fold: shown while folded, else under the pointer.
+/// A session's fold: its own press, since the heading's opens the session.
 fn fold_button(path: &str, folded: bool, t: &Tokens) -> El {
     let path = path.to_owned();
-    let label = if folded { "Show rows" } else { "Hide rows" };
+    let help = Heading::Session.fold_help(folded);
     let button = super::pressable(element_keys::fold(&path), t)
         .size(t.space.pointer_min, t.space.pointer_min)
         .radius(t.radius.sm)
         .center()
         .focusable(false)
-        .label(label)
-        .help(label)
+        .label(help.clone())
+        .help(help)
         .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
         .child(outline::chevron(folded, t));
+    // The button, not only its chevron, waits under the pointer.
     reveal(button, !folded)
 }
 
