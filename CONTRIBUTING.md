@@ -32,8 +32,9 @@ and why. A GitHub issue or PR is enough to coordinate.
   and is gated on a feature bit, not a version bump
   ([protocol](./docs/protocol.md#changing-the-wire)).
 - No new dependency without a paragraph in the PR saying why.
-- `unsafe` needs a `// SAFETY:` comment naming the invariant. Library crates
-  forbid it by default.
+- Library crates forbid `unsafe` by default. Where it is allowed, clippy
+  (`undocumented_unsafe_blocks`) demands a `// SAFETY:` comment; make it name
+  the invariant.
 - Public items in library crates have doc comments.
 
 ## Docs

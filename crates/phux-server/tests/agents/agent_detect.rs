@@ -41,8 +41,9 @@ const PANE_PAINT_DEADLINE: Duration = Duration::from_secs(60);
 /// Nextest runs each test in its own process and this runs before the server
 /// thread exists; the overrides are read once per process.
 fn shorten_detector_timers() {
-    // SAFETY-adjacent: `set_var` is unsafe on edition 2024 only because of
-    // concurrent env access, which cannot happen here.
+    // SAFETY: `set_var` is unsafe only because of concurrent environment
+    // access. Both callers run this first, in their own nextest process,
+    // before any server or helper thread exists.
     unsafe {
         std::env::set_var(
             "PHUX_AGENT_STARTUP_GRACE_MS",

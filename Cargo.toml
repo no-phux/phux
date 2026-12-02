@@ -42,6 +42,8 @@ module_name_repetitions = "allow"
 missing_errors_doc = "allow"
 # The suggested empty-array comparison requires PartialEq on element types.
 assert_is_empty = "allow"
+# Every unsafe block states the invariant it relies on.
+undocumented_unsafe_blocks = "deny"
 
 [workspace.dependencies]
 # Internal.

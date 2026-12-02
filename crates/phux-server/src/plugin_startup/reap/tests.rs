@@ -144,6 +144,7 @@ async fn reap_skips_while_the_owning_server_is_alive() {
     let path = pidfile(&dir);
     write_pidfile(&path, pid, group).unwrap();
     let record: PidRecord = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    // SAFETY: `getpid` only reads this process's pid.
     let self_pid = unsafe { libc::getpid() };
     assert_eq!(record.server_pid, self_pid);
     assert_eq!(
@@ -159,6 +160,8 @@ async fn reap_skips_while_the_owning_server_is_alive() {
     let mut owner = sleep_group();
     let owner_pid = owner.id().cast_signed();
     let owner_start = process_start_time(owner_pid).expect("owner start");
+    // SAFETY: `kill` has no memory-safety preconditions. `owner_pid` is
+    // this test's unreaped child, so the pid cannot have been reused.
     unsafe { libc::kill(owner_pid, libc::SIGKILL) };
     owner.wait().unwrap();
     assert!(!process_exists(owner_pid));
@@ -212,6 +215,8 @@ fn reap_kills_a_grandchild_after_the_leader_exits() {
         start_is_not_before(&grand_start, &start),
         "grandchild start {grand_start} should be after leader start {start}"
     );
+    // SAFETY: `kill` has no memory-safety preconditions. `leader_pid` is
+    // this test's unreaped child, so the pid cannot have been reused.
     unsafe { libc::kill(leader_pid, libc::SIGKILL) };
     leader.wait().unwrap();
     assert!(!process_exists(leader_pid));

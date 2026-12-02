@@ -73,9 +73,10 @@ impl MasterPty for AdoptedMaster {
     }
 
     fn get_size(&self) -> Result<PtySize, Error> {
-        // SAFETY: zeroed `winsize` is a valid initial value; the ioctl fills
-        // it through a descriptor we own.
+        // SAFETY: `winsize` is four `c_ushort`s; all-zero is a valid value.
         let mut ws: winsize = unsafe { std::mem::zeroed() };
+        // SAFETY: TIOCGWINSZ writes one `winsize` into `ws`, a live exclusive
+        // local, through a descriptor we own.
         let rc = unsafe { libc::ioctl(self.fd.as_raw_fd(), libc::TIOCGWINSZ as _, &raw mut ws) };
         if rc != 0 {
             anyhow::bail!("ioctl(TIOCGWINSZ) failed: {}", io::Error::last_os_error());

@@ -67,6 +67,8 @@ pub(crate) fn gateway() -> (String, mpsc::Receiver<Value>) {
 #[test]
 fn a_screen_detected_block_pushes_an_absent_phone() {
     // As agent_detect: shorter detector timers, read once per process.
+    // SAFETY: nextest runs this test in its own process, and this is its
+    // first statement, before the gateway or server threads exist.
     unsafe {
         std::env::set_var("PHUX_AGENT_STARTUP_GRACE_MS", "200");
         std::env::set_var("PHUX_AGENT_IDENTIFY_RECHECK_MS", "200");

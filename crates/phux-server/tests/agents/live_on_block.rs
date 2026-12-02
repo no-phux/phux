@@ -19,6 +19,8 @@ const LIVE_DEADLINE: Duration = Duration::from_secs(60);
 
 #[test]
 fn an_absent_phone_hears_the_counts_when_an_agent_blocks() {
+    // SAFETY: nextest runs this test in its own process, and this is its
+    // first statement, before the gateway or server threads exist.
     unsafe {
         std::env::set_var("PHUX_AGENT_STARTUP_GRACE_MS", "200");
         std::env::set_var("PHUX_AGENT_IDENTIFY_RECHECK_MS", "200");

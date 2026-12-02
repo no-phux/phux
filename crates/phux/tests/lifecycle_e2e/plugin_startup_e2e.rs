@@ -20,6 +20,8 @@ use common::{ServerGuard, XdgDirs};
 const POLL: Duration = Duration::from_millis(50);
 
 fn alive(pid: i32) -> bool {
+    // SAFETY: `kill` has no memory-safety preconditions, signal 0 only
+    // checks existence, and `pid > 0` keeps it off process groups.
     pid > 0 && unsafe { libc::kill(pid, 0) == 0 }
 }
 
@@ -195,6 +197,8 @@ struct Reap(i32);
 impl Drop for Reap {
     fn drop(&mut self) {
         if self.0 > 0 {
+            // SAFETY: `kill` has no memory-safety preconditions, and a
+            // positive pid names one process, never a group or `-1`.
             unsafe { libc::kill(self.0, libc::SIGKILL) };
         }
     }
