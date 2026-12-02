@@ -46,7 +46,7 @@ pub(super) fn keyboard(phone: &Phone, visible: bool, p: &Look) -> El {
         return el().key("phone-home").h(s.s5);
     }
     let ink = p.roles.text.text.paint();
-    let letter = p.roles.wash.selected.paint();
+    let letter = crate::ui::rows::key_face(p);
     let function = p.roles.wash.current.paint();
     let rows = if phone.symbols { SYMBOLS } else { LETTERS };
     let capital = phone.capital && !phone.symbols;

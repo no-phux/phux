@@ -5,12 +5,12 @@ use crate::ui::tokens::Voice;
 use phux_client_runtime::approvals::{Approval, Decision};
 use phux_design::Tone;
 use phux_protocol::ids::ResourceId;
-use rune::{Cursor, Edge, El, TextStyle, Transition, col, el, row, text};
+use rune::{Edge, El, TextStyle, Transition, col, el, row, text};
 use rune_kit::{ButtonVariant, Spinner};
 
 use super::overlay::{EXTENTS, Glass, glass, notice_words, shortcut_text};
 use super::tokens::{Paint, Tier, Tokens};
-use super::{Button, MOD, Rule, Size, badge, empty_state, footer_hints, icons, lifted};
+use super::{Button, MOD, Pressable, Rule, Size, badge, empty_state, footer_hints, icons, lifted};
 use crate::activity::{Ask, Mark};
 use crate::desk::phone::dismiss::Away;
 use crate::desk::{Desk, NoticeKind};
@@ -94,10 +94,9 @@ fn chip(
     if busy {
         return chip.disabled(true);
     }
-    t.kit
-        .interactive(chip.fill(r.wash.hover.paint()))
+    chip.fill(r.wash.hover.paint())
+        .pressable(t)
         .focusable(true)
-        .cursor(Cursor::Pointer)
         .on_press(move |d: &mut Desk| d.answer(&terminal, &question, &send))
 }
 
@@ -353,9 +352,7 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         .py(t.space.s3)
         .radius(t.radius.md);
     let row = if picked { lifted(row, t) } else { row };
-    t.kit
-        .interactive(row)
-        .cursor(Cursor::Pointer)
+    row.pressable(t)
         .on_press_tx(move |d: &mut Desk, tx| d.pick_item(index, tx))
         .child(body.role("group"))
 }

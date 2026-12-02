@@ -2,8 +2,9 @@
 //! query on the titles'; quiet scope and count at the trailing edge on a
 //! desktop, Cancel beside the search field on a phone.
 
+use crate::ui::Pressable;
 use crate::ui::tokens::Voice;
-use rune::{Cursor, El, el, row, text, text_input};
+use rune::{El, el, row, text, text_input};
 
 use super::super::icons;
 use super::super::overlay::EXTENTS;
@@ -186,19 +187,15 @@ pub(super) fn phone_header(desk: &Desk, t: &Tokens, g: &Grid) -> El {
     } else {
         search
     };
-    let cancel = t
-        .kit
-        .interactive(
-            row()
-                .key("palette-cancel")
-                .role("button")
-                .label("Cancel")
-                .min_h(s.touch_min)
-                .min_w(s.touch_min)
-                .px(s.s1)
-                .center(),
-        )
-        .cursor(Cursor::Pointer)
+    let cancel = row()
+        .key("palette-cancel")
+        .role("button")
+        .label("Cancel")
+        .min_h(s.touch_min)
+        .min_w(s.touch_min)
+        .px(s.s1)
+        .center()
+        .pressable(t)
         // A press leaves the field its keyboard until the page closes;
         // Escape is Cancel's key.
         .preserve_focus_on_press(true)

@@ -1,6 +1,6 @@
 //! The chrome's shared controls: one way to build each of a sheet, a
-//! heading, a button, a field, an empty place, a foot and a rule, and the
-//! presses, keycaps and tooltips around them. Each takes the window's
+//! heading, a button, a close button, a field, an empty place, a foot and
+//! a rule, and the presses, keycaps and tooltips around them. Each takes the window's
 //! [`Tokens`] and is built only from tokens and the kit.
 
 use rune::{El, Transition, el};
@@ -11,12 +11,14 @@ use crate::desk::Desk;
 
 mod button;
 mod chrome;
+mod close;
 mod field;
 mod sheet;
 mod words;
 
 pub(crate) use button::{Button, Size, button, grown};
 pub(crate) use chrome::{Rule, footer_hints};
+pub(crate) use close::{CloseAt, close_button};
 pub(crate) use field::{Field, centred_line};
 pub(crate) use sheet::Sheet;
 pub(crate) use words::{Level, empty_state, error_line, form_type, heading};
@@ -98,13 +100,23 @@ impl Cover for El {
 }
 
 /// Something to press: the hover wash under the pointer, the press wash in
-/// its place while held, and the pointer. Key errors name the
-/// caller, not this.
+/// its place while held, and the pointer. Every pressed surface is made
+/// pressable here, so they all wash and point alike.
+pub(crate) trait Pressable {
+    fn pressable(self, t: &Tokens) -> El;
+}
+
+impl Pressable for El {
+    fn pressable(self, t: &Tokens) -> El {
+        t.kit.interactive(self).cursor(rune::Cursor::Pointer)
+    }
+}
+
+/// A new pressable element keyed `key`. Key errors name the caller, not
+/// this.
 #[track_caller]
 pub(crate) fn pressable(key: impl Into<String>, p: &Tokens) -> El {
-    p.kit
-        .interactive(el().key(key))
-        .cursor(rune::Cursor::Pointer)
+    el().key(key).pressable(p)
 }
 
 /// Shown at rest and hidden while the pointer is on the nearest hover

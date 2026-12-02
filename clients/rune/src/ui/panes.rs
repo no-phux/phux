@@ -346,7 +346,7 @@ fn terminal_pane(desk: &Desk, id: &ResourceId, several: bool, ink: &Tokens) -> E
         } else {
             lit.radius(t)
         };
-        rim(radius).border(t.space.hairline, t.roles.border.focus.paint())
+        super::rows::drop_outline(rim(radius), true, t)
     }));
     keyed(desk, id, frame, t)
 }

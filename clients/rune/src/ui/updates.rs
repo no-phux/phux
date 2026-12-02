@@ -126,10 +126,10 @@ pub fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
                         .wrap()
                         .grow(1.0),
                 )
-                .child(super::icon_press(
-                    &super::icons::CLOSE,
-                    "Dismiss",
+                .child(super::close_button(
                     "update-dismiss",
+                    "Dismiss",
+                    super::CloseAt::Card,
                     t,
                     |d: &mut Desk| d.updater.dismiss(),
                 )),

@@ -17,9 +17,9 @@ mod badge;
 mod chief;
 mod controls;
 pub(crate) use controls::{
-    Button, Cover, Field, Level, Rule, Sheet, Size, button, centred_line, empty_state, error_line,
-    footer_hints, form_type, grown, heading, icon_press, keep_from_pane, keycap, keycaps, lifted,
-    pressable, reveal, scrim, tip,
+    Button, CloseAt, Cover, Field, Level, Pressable, Rule, Sheet, Size, button, centred_line,
+    close_button, empty_state, error_line, footer_hints, form_type, grown, heading, icon_press,
+    keep_from_pane, keycap, keycaps, lifted, pressable, reveal, scrim, tip,
 };
 mod documents;
 pub(crate) mod element_keys;
@@ -54,6 +54,7 @@ pub(crate) mod questions;
 #[allow(clippy::disallowed_methods)] // illustration art
 mod reef;
 pub(crate) mod rows;
+pub(crate) use rows::{ListRow, Rhythm};
 mod settings;
 mod sidebar;
 pub(crate) use sidebar::focus_target as sidebar_focus_target;

@@ -6,13 +6,13 @@
 //! check where you already are, in a slot every row of the list keeps.
 
 use phux_protocol::ids::{ResourceId, ResourceKind};
-use rune::{Cursor, El, Span, col, el, rich, row, text};
+use rune::{El, Span, el, rich, row, text};
 
 use super::super::overlay::shortcut_text;
 use super::super::state_marks::{face, tells};
 use super::super::tile::tile;
 use super::super::tokens::{Paint, Tokens};
-use super::super::{element_keys, icons};
+use super::super::{ListRow, Rhythm, element_keys, icons};
 use super::Grid;
 use super::marks::{glyph, swatch};
 use crate::activity::Mark;
@@ -48,65 +48,38 @@ pub(super) struct Rows<'a> {
 impl Rows<'_> {
     /// The row for `hit`, the `index`th of the list.
     pub(super) fn row(&self, hit: &Hit, index: usize) -> El {
-        let (s, r) = (&self.t.space, &self.t.roles);
         let g = &self.grid;
         let picked = self.picked == index && self.show_pick;
-        let focus = s.focus_ring.width;
-        let base = row()
-            .key(element_keys::palette_row(index))
-            .role("option")
-            .label(hit.item.title.clone())
-            .description(self.spoken_detail(&hit.item))
-            .w_full()
-            .min_h(g.row_h)
-            // A phone's two-line rows breathe as the Sessions page's do.
-            .py(if g.phone { s.s2 } else { s.s1 })
-            .px(g.pad)
-            .gap(g.gap)
-            .radius(g.row_radius(self.t))
-            .items_center()
-            .focusable(true)
-            .focus_ring(focus, -focus, r.border.focus.paint())
-            .focus_selected(picked);
+        let (title, matched) = self.shown_title(hit);
+        let spans = self.matched(&title, &matched);
+        let target = hit.item.target.clone();
+        let row = ListRow::new(
+            element_keys::palette_row(index),
+            title,
+            Rhythm::grouped(g.phone),
+        )
+        .title_key(element_keys::palette_title(index))
+        .matched(spans)
+        .role("option")
+        .label(hit.item.title.clone())
+        .description(self.spoken_detail(&hit.item))
+        .leading(g.mark_cell(format!("palette-mark-{index}"), self.mark(hit, picked)))
+        .selected(picked)
+        .on_press_tx(move |d: &mut Desk, tx| d.palette_run_target(target.clone(), tx));
         // A tab's terminals sit under its heading: their marks in its
         // title's column.
-        let base = if hit.item.kind == "pane" {
-            base.pl(g.pad + g.slot + g.gap)
+        let row = if hit.item.kind == "pane" {
+            row.indent(g.slot + g.gap)
         } else {
-            base
+            row
         };
-        let base = if picked {
-            super::super::lifted(base, self.t)
+        let row = if g.phone {
+            row.line(self.subtitle(&hit.item))
+                .trailing(self.check_slot(&hit.item, index))
         } else {
-            base
+            row.trailing(self.trailing(hit, index))
         };
-        let target = hit.item.target.clone();
-        let base = self
-            .t
-            .kit
-            .interactive(base)
-            .cursor(Cursor::Pointer)
-            .on_press_tx(move |d: &mut Desk, tx| d.palette_run_target(target.clone(), tx))
-            .child(g.mark_cell(format!("palette-mark-{index}"), self.mark(hit, picked)));
-        if g.phone {
-            return base
-                .child(self.lines(hit, index, picked))
-                .children(self.check_slot(&hit.item, index));
-        }
-        base.child(self.title(hit, index, picked))
-            .child(el().grow(1.0))
-            .child(self.trailing(hit, index))
-    }
-
-    /// The title, then on a phone what a desktop puts on the trailing
-    /// edge, as a second line in the Sessions page's grammar.
-    fn lines(&self, hit: &Hit, index: usize, picked: bool) -> El {
-        col()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(self.t.space.s0_5)
-            .child(self.title(hit, index, picked))
-            .children(self.subtitle(&hit.item))
+        row.build(self.t)
     }
 
     /// A phone row's second line: its detail, then its state in its tone,
@@ -136,16 +109,16 @@ impl Rows<'_> {
         )
     }
 
-    fn title(&self, hit: &Hit, index: usize, picked: bool) -> El {
+    /// The title's matched characters, lit in the accent and a step
+    /// heavier.
+    fn matched(&self, title: &str, matched: &[usize]) -> Vec<Span> {
         let r = &self.t.roles;
-        let (title, matched) = self.shown_title(hit);
-        let body = self.grid.ty.body;
-        let heavy = body.semibold().weight;
+        let heavy = self.grid.ty.body.semibold().weight;
         // A grey accent (the house look's, or one that fell back to body
         // text, `Roles::emphasis`) cannot mark a match by its colour: an
         // underline does, beside the heavier weight.
         let underline = grey(r.accent.accent_text).then(|| r.accent.accent_text.paint());
-        let spans = matched
+        matched
             .iter()
             .filter_map(|&at| title.char_indices().nth(at))
             .map(|(start, ch)| {
@@ -155,20 +128,7 @@ impl Rows<'_> {
                 span.underline = underline;
                 span
             })
-            .collect();
-        let title = rich(title, spans)
-            .key(element_keys::palette_title(index))
-            .font(if picked { body.medium() } else { body })
-            .color(r.text.text.paint())
-            .min_w(0.0)
-            .shrink()
-            .a11y_hidden();
-        // A phone's large text wraps a title whole rather than cut it.
-        if self.grid.phone {
-            title.wrap().w_full()
-        } else {
-            title.truncate()
-        }
+            .collect()
     }
 
     /// The title as drawn, and its matched characters: a theme under a

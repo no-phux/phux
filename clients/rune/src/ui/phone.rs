@@ -10,7 +10,7 @@
 use std::ops::Deref;
 use std::rc::Rc;
 
-use rune::{Color, Cursor, Cx, El, col, el};
+use rune::{Color, Cx, El, col, el};
 
 use super::tokens::phone::{self as form, Scale};
 use super::tokens::{Paint, Tokens};
@@ -310,7 +310,7 @@ pub(super) fn surface(e: El, p: &Tokens) -> El {
 /// A touch control's hover (an iPad pointer) and press washes, and the
 /// pointer.
 pub(super) fn touchable(e: El, p: &Tokens) -> El {
-    p.kit.interactive(e).cursor(Cursor::Pointer)
+    super::Pressable::pressable(e, p)
 }
 
 /// Whether the floating controls are the system's Liquid Glass: on the

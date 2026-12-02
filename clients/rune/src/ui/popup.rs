@@ -2,11 +2,12 @@
 //! terminal drawn as any pane is.
 
 use crate::ui::tokens::Voice;
+use crate::ui::{CloseAt, close_button};
 use rune::{El, col, el, row, text};
 
 use super::overlay::{EXTENTS, pop};
 use super::tokens::{Paint, Tier};
-use super::{Tokens, icon_press, icons, panes, status, terminal_padding};
+use super::{Tokens, panes, status, terminal_padding};
 use crate::desk::Desk;
 
 /// A command's popup: its terminal in a box over the window, with the
@@ -49,16 +50,13 @@ pub fn view(desk: &Desk, t: &Tokens) -> Option<El> {
                 .min_w(0.0)
                 .truncate(),
         )
-        .child(
-            icon_press(
-                &icons::CLOSE,
-                "Close",
-                "popup-close",
-                t,
-                Desk::dismiss_popup,
-            )
-            .help("Close"),
-        );
+        .child(close_button(
+            "popup-close",
+            "Close",
+            CloseAt::Card,
+            t,
+            Desk::dismiss_popup,
+        ));
     let share = EXTENTS.popup_share;
     let panel = col()
         .key("popup")

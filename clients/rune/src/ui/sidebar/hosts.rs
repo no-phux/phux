@@ -2,11 +2,10 @@
 //! machine's colour leads each.
 
 use rune::{El, el, text};
-use rune_kit::SidebarRow;
 
 use super::super::element_keys;
 use super::super::state_marks::{attention_count, dot_size};
-use super::super::{Paint, Tokens, pressable};
+use super::super::{ListRow, Paint, Rhythm, Tokens, pressable};
 use crate::desk::Desk;
 use crate::host_color;
 use crate::machines::Glance;
@@ -62,8 +61,9 @@ pub(super) fn host_header(
         .child(super::outline::chevron(!open, t))
 }
 
-/// A session on another machine (kit `SidebarRow`). Pressing it moves the
-/// window there, unless that machine's only route is ssh.
+/// A session on another machine, set in under its machine's heading.
+/// Pressing it moves the window there, unless that machine's only route
+/// is ssh: then there is nothing to press, so no Tab stop either.
 pub(super) fn glance_row(
     host: Option<String>,
     label: &str,
@@ -72,40 +72,37 @@ pub(super) fn glance_row(
     t: &Tokens,
 ) -> El {
     let terminals = phux_design::plural("count.terminals", glance.terminals).unwrap_or_default();
-    let mark = el().w(t.icon.grid).center().child(host_color::dot(
-        label,
-        dot_size(t),
-        t.roles.layer.sidebar.paint(),
-    ));
-    let row = SidebarRow::new(glance.name.clone())
-        .avatar(mark)
-        .title_style(t.ty.label)
-        .trailing(
-            text(terminals.clone())
-                .font(t.ty.caption)
-                .color(t.roles.text.dim.paint())
-                .a11y_hidden(),
-        )
-        .height(t.space.row_h);
-    let row = if dial {
-        let session = glance.name.clone();
-        row.on_select(move |d: &mut Desk, tx| {
-            d.open_on(host.clone(), session.clone());
-            super::return_from_sidebar(d, tx);
-        })
-    } else {
-        row
-    };
-    let row = row
-        .build(&t.kit)
-        .key(format!("glance-{label}-{}", glance.name))
-        .description(terminals)
-        .pl(t.space.s6)
-        .radius(t.radius.sm);
-    if dial {
-        row.cursor(rune::Cursor::Pointer)
-    } else {
-        // Reached only by ssh: nothing to press, so no Tab stop either.
-        row.focusable(false)
+    // The dot's cell stands as tall as a mark, so it sits on the title's line.
+    let mark = el()
+        .w(t.icon.grid)
+        .h(t.space.pointer_min)
+        .center()
+        .child(host_color::dot(
+            label,
+            dot_size(t),
+            t.roles.layer.sidebar.paint(),
+        ));
+    let row = ListRow::new(
+        format!("glance-{label}-{}", glance.name),
+        glance.name.clone(),
+        Rhythm::List,
+    )
+    .indent(t.space.s5)
+    .leading(mark)
+    .trailing(
+        text(terminals.clone())
+            .font(t.ty.caption)
+            .color(t.roles.text.dim.paint())
+            .a11y_hidden(),
+    )
+    .description(terminals);
+    if !dial {
+        return row.build(t);
     }
+    let session = glance.name.clone();
+    row.on_press_tx(move |d: &mut Desk, tx| {
+        d.open_on(host.clone(), session.clone());
+        super::return_from_sidebar(d, tx);
+    })
+    .build(t)
 }

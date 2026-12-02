@@ -1,14 +1,15 @@
 //! Phone notices stay inside the terminal stage, never behind the composer.
+use crate::ui::{CloseAt, close_button};
 use phux_design::State;
 use rune::{Edge, El, ScrollSpec, Transition, col, el, row, text};
+use rune_kit::ToastRegion;
 use rune_kit::toast_stack::ToastEntry;
-use rune_kit::{IconButton, IconButtonVariant, ToastRegion};
 
 use super::{EXTENTS, named_machine, notice_text, toast_hover};
 use crate::desk::{Desk, Notice, NoticeKind};
 use crate::host_color::dot;
 use crate::ui::tokens::{Paint, Tier, Tokens};
-use crate::ui::{badge, icons, pressable};
+use crate::ui::{badge, pressable};
 
 pub(super) fn view(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
     let s = &t.space;
@@ -49,14 +50,13 @@ fn card(desk: &Desk, entry: &ToastEntry<Notice>, t: &Tokens) -> El {
         NoticeKind::Error => t.roles.status.failed_edge,
         NoticeKind::Info | NoticeKind::Tip => t.roles.border.base,
     };
-    let close = IconButton::new(&icons::CLOSE)
-        .variant(IconButtonVariant::Neutral)
-        .label("Dismiss")
-        .on_press(move |d: &mut Desk| d.dismiss_toast(id))
-        .build(&t.kit)
-        .key("toast-close")
-        .size(s.touch_min, s.touch_min)
-        .help("Dismiss");
+    let close = close_button(
+        "toast-close",
+        "Dismiss",
+        CloseAt::Touch,
+        t,
+        move |d: &mut Desk| d.dismiss_toast(id),
+    );
     let body = row()
         .w_full()
         .items_start()

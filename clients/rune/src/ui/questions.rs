@@ -11,7 +11,7 @@ use rune_kit::{ButtonVariant, Checkbox, RadioGroup, RadioItem};
 use serde_json::{Value, json};
 
 use super::tokens::{Paint, Tokens};
-use super::{Button, Field, Size, error_line};
+use super::{Button, Field, Pressable, Size, error_line};
 use crate::activity::Ask;
 use crate::desk::Desk;
 use crate::desk::questions::{CLOSED, Draft, Owner, Questions, Widget, response};
@@ -353,19 +353,11 @@ fn touch_row(
                 .wrap()
                 .a11y_hidden(),
         );
-    let base = if on {
-        base.fill(r.wash.selected.paint())
-    } else {
-        base
-    };
+    let base = if on { crate::ui::lifted(base, t) } else { base };
     if at.held {
         return base.disabled(true);
     }
-    t.kit
-        .interactive(base)
-        .focusable(true)
-        .cursor(rune::Cursor::Pointer)
-        .on_press(press)
+    base.pressable(t).focusable(true).on_press(press)
 }
 
 /// The options offered for one item or field: radios for one choice,

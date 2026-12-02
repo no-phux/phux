@@ -10,7 +10,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Progress};
 use super::Tokens;
 
 use super::tokens::{MONO, Tier};
-use super::{Paint, badge, icons, keep_from_pane, settings::kit_button, tabs, tip};
+use super::{Paint, Size, badge, button, icons, keep_from_pane, tabs, tip};
 use crate::desk::link::{Banner, Standing};
 use crate::desk::{Desk, Pending};
 use crate::keys::Shortcut;
@@ -193,7 +193,7 @@ impl Act {
         } else {
             ButtonVariant::Outline
         };
-        kit_button(self.key, self.label, variant, t)
+        button(self.key, self.label, variant, Size::LARGE, t)
             .grow(0.0)
             .label(self.label)
             .on_press(self.press)

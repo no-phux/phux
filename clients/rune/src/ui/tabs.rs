@@ -5,7 +5,6 @@
 //! the menus and identity marks instead of kit `TabStrip`'s keys and busy dots.
 
 use crate::addressable::Addressable;
-use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::TABS;
 use phux_design::tokens::{SPACE, Space};
 use phux_protocol::ids::ResourceId;
@@ -15,8 +14,12 @@ use std::collections::HashMap;
 
 use super::controls::{return_to_terminal_on_click, terminal_icon_press};
 use super::item::Item;
+use super::rows::drop_outline;
 use super::state_marks::face;
-use super::{Cover, Paint, Tokens, element_keys, icons, lifted, reveal, tip};
+use super::{
+    CloseAt, Cover, Paint, Pressable, Tokens, close_button, element_keys, icons, lifted, reveal,
+    tip,
+};
 use crate::activity::Mark;
 use crate::desk::{Desk, Grab, Renaming, Tab};
 use crate::keys::{self, Shortcut};
@@ -103,18 +106,15 @@ fn trailing(index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
         let lock = rune::el().size(slot, slot).center().child(lock);
         return Some(lock.help("Locked: unlock it to close it"));
     }
-    let close = rune_kit::IconButton::new(&icons::CLOSE)
-        .variant(rune_kit::IconButtonVariant::Ghost)
-        .control_size(rune_kit::ControlSize::Small)
-        .label("Close tab")
-        .on_press(move |d: &mut Desk| d.close_tab(index))
-        .build(&t.kit)
-        .key(element_keys::tab_close(index))
-        .max_w(slot)
-        .max_h(slot)
-        // Pointer only: the strip's arrows select what they reach, and ⌘W
-        // closes the tab from the keyboard.
-        .focusable(false);
+    // Pointer only: the strip's arrows select what they reach, and ⌘W
+    // closes the tab from the keyboard.
+    let close = close_button(
+        element_keys::tab_close(index),
+        "Close tab",
+        CloseAt::Tab,
+        t,
+        move |d: &mut Desk| d.close_tab(index),
+    );
     let close = tip(close, "Close tab", Shortcut::CloseTab);
     if active {
         return Some(close);
@@ -182,7 +182,7 @@ pub(in crate::ui) fn navigation_label(
 /// itself under the pointer.
 fn face_for(base: El, active: bool, t: &Tokens) -> El {
     let base = if active { lifted(base, t) } else { base };
-    t.kit.interactive(base)
+    base.pressable(t)
 }
 
 /// What a live tab answers to: select, rename, its menu and a drag.
@@ -214,11 +214,7 @@ fn tab_name(label: &str, active: bool, t: &Tokens) -> El {
         t.roles.text.dim
     };
     let name = text(label.to_owned())
-        .font(if active {
-            t.ty.label.semibold()
-        } else {
-            t.ty.label
-        })
+        .font(super::rows::label_font(t.ty.label, active))
         .color(ink.paint())
         // A long name fades out, as a browser's does: no ellipsis taking
         // letters from a narrow tab.
@@ -277,13 +273,9 @@ fn tab(
         .description(word.unwrap_or_default())
         .focusable(true)
         .focus_selected(tab.active);
-    let base = handled(base, index, grab);
+    let base = super::rows::inset_ring(handled(base, index, grab), t);
     // Where a dragged tab would land.
-    let base = if target {
-        base.border(s.hairline, t.roles.border.focus.paint())
-    } else {
-        base
-    };
+    let base = drop_outline(base, target, t);
     let n = u8::try_from(index).ok().filter(|i| *i < 9);
     let base = match n {
         Some(n) => tip(base, label, Shortcut::Tab(n)),

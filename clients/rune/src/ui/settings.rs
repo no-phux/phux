@@ -13,9 +13,8 @@ use crate::desk::{Desk, SettingsCategory as Category};
 
 mod controls;
 mod entries;
-mod theme_row;
 
-pub(super) use controls::{Toggle, kit_button, toggle};
+pub(super) use controls::{Toggle, toggle};
 
 /// Primary copy: a row's title. A touch form reads a size up, `lead` for
 /// `body`.

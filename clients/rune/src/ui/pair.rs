@@ -9,7 +9,7 @@ use rune_kit::ButtonVariant;
 
 use super::settings::{primary, secondary};
 use super::tokens::{Paint, Tokens};
-use super::{Level, Size, empty_state, form_type, heading};
+use super::{Level, ListRow, Rhythm, Size, empty_state, form_type, heading};
 use crate::desk::Desk;
 use crate::pair::{self, countdown, last_seen, needs_enable, no_address, trouble};
 
@@ -213,31 +213,18 @@ fn devices(desk: &Desk, t: &Tokens) -> Option<El> {
     for (at, device) in devices.into_iter().enumerate() {
         let id = device.id.clone();
         let name = device.name();
+        let seen = last_seen(device.last_seen, now);
+        let revoke = button("pair-revoke", "Revoke", false, t)
+            .key(format!("pair-revoke-{at}"))
+            .label(format!("Revoke {name}"))
+            .on_press(move |d: &mut Desk| d.revoke_device(id.clone()));
         list = list.child(
-            row()
-                .key(format!("pair-device-{at}"))
-                .w_full()
-                .min_h(s.s12)
-                .gap(s.s3)
-                .items_center()
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(s.s0_5)
-                        .child(
-                            text(name.clone())
-                                .font(title(t))
-                                .color(t.roles.text.text.paint()),
-                        )
-                        .child(words(last_seen(device.last_seen, now), t)),
-                )
-                .child(
-                    button("pair-revoke", "Revoke", false, t)
-                        .key(format!("pair-revoke-{at}"))
-                        .label(format!("Revoke {name}"))
-                        .on_press(move |d: &mut Desk| d.revoke_device(id.clone())),
-                ),
+            ListRow::new(format!("pair-device-{at}"), name, Rhythm::form(phone))
+                .flush()
+                .detail(seen.clone(), t)
+                .description(seen)
+                .trailing(revoke)
+                .build(t),
         );
     }
     Some(list.child(words(

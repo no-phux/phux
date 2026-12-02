@@ -292,7 +292,7 @@ fn return_key(p: &Look) -> El {
             .min_h(p.round())
             .radius(p.radius.full)
             .center()
-            .fill(p.roles.wash.selected.paint()),
+            .fill(crate::ui::rows::key_face(p)),
         p,
     )
     .label("Return")
@@ -365,7 +365,7 @@ fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
             .radius(p.radius.full)
             .center()
             .fill(if shown {
-                p.roles.wash.selected.paint()
+                crate::ui::rows::toggled(p)
             } else {
                 Color::TRANSPARENT
             }),

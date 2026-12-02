@@ -13,7 +13,6 @@
 //! words and no variable pitch. They sit in one source list, as the kit's
 //! `Sidebar` keeps them: a single Tab stop whose arrows move the selection.
 
-use crate::ui::tokens::Voice;
 use std::collections::HashMap;
 
 use phux_client_runtime::control::SessionDescriptor;
@@ -23,7 +22,7 @@ use rune::{El, Key, col, el, row, text};
 
 use super::element_keys;
 use super::state_marks::{Counts, dot_size, histogram};
-use super::{Paint, Tokens, reveal};
+use super::{Paint, Pressable, Tokens, reveal};
 use crate::desk::{Desk, Grab};
 use crate::host_color;
 use crate::keys::Shortcut;
@@ -167,11 +166,7 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
     } else {
         t.roles.text.dim
     };
-    let font = if session.current && !inline {
-        t.ty.caption.medium()
-    } else {
-        t.ty.caption
-    };
+    let font = super::rows::label_font(t.ty.caption, session.current && !inline);
     let host = session.host.map(|(host, _)| host);
     let leading = session_marks(host, session.color, session.branch, sidebar, t);
     let heading = row()
@@ -192,8 +187,8 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
     });
     match key {
         Some(key) => {
-            t.kit
-                .interactive(heading)
+            heading
+                .pressable(t)
                 .focusable(true)
                 .focus_selected(session.current)
                 .cursor(rune::Cursor::Grab)

@@ -4,25 +4,14 @@
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::RECORDER as GEOMETRY;
 use rune::{El, col, el, row, text};
-use rune_kit::{ButtonVariant, ControlSize, Switch};
+use rune_kit::{ControlSize, Switch};
 
 use super::{primary, secondary};
 use crate::desk::Desk;
 use crate::desk::INTERFACE_SIZES;
 use crate::grid::{MAX_FONT_SIZE, MIN_FONT_SIZE};
 use crate::ui::tokens::{Paint, Tokens};
-use crate::ui::{Level, Rule, grown, heading, pressable};
-
-/// The large kit button under phux's key, as the status bar still asks
-/// for it by this name; new code calls [`crate::ui::button`].
-pub(in crate::ui) fn kit_button(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    variant: ButtonVariant,
-    t: &Tokens,
-) -> El {
-    crate::ui::button(key, label, variant, crate::ui::Size::LARGE, t)
-}
+use crate::ui::{Level, ListRow, Rhythm, Rule, grown, heading, pressable};
 
 /// Rows share the page surface, with inset rules between neighbors.
 pub(super) fn rows(rows: Vec<El>, t: &Tokens) -> El {
@@ -34,27 +23,6 @@ pub(super) fn rows(rows: Vec<El>, t: &Tokens) -> El {
         group = group.child(item);
     }
     group
-}
-
-/// A row's title over its detail, as a screen reader never hears them twice.
-fn copy(title: &'static str, detail: &'static str, t: &Tokens) -> El {
-    col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(t.space.s0_5)
-        .child(
-            text(title)
-                .font(primary(t))
-                .color(t.roles.text.text.paint())
-                .wrap(),
-        )
-        .child(
-            text(detail)
-                .font(secondary(t))
-                .color(t.roles.text.dim.paint())
-                .wrap(),
-        )
-        .a11y_hidden()
 }
 
 /// A switch row: what it sets, and the kit switch that shows it.
@@ -78,7 +46,6 @@ where
     K: Into<String>,
     P: Fn(&mut Desk) + 'static,
 {
-    let s = &t.space;
     let size = if t.touch() {
         ControlSize::Small
     } else {
@@ -92,34 +59,21 @@ where
         .build(t.controls(!toggle.enabled))
         .focusable(false)
         .a11y_hidden();
-    let row = row()
-        .key(toggle.key)
-        .w_full()
-        .min_h(s.touch_min)
-        .px(s.s4)
-        .py(s.s3)
-        .gap(s.s3)
-        .items_center()
-        .role("switch")
-        .label(toggle.title)
+    let phone = t.touch();
+    ListRow::new(toggle.key, toggle.title, Rhythm::form(phone))
+        .detail(toggle.detail, t)
         .description(toggle.detail)
-        .checked(toggle.on)
-        .child(copy(toggle.title, toggle.detail, t))
-        .child(track);
-    if !toggle.enabled {
-        return row.disabled(true);
-    }
-    t.kit
-        .interactive(row)
-        .focusable(true)
-        .cursor(rune::Cursor::Pointer)
+        .role("switch")
+        .trailing(track)
+        .disabled(!toggle.enabled)
         .on_press(toggle.press)
+        .build(t)
+        .checked(toggle.on)
 }
 
 /// A row with a shortcut recorder: the quick terminal's chord, live, and
 /// what holds it when it's refused. Off, or set in the file, it's disabled.
 pub(super) fn shortcut(desk: &Desk, title: &'static str, detail: &'static str, t: &Tokens) -> El {
-    let s = &t.space;
     let quick = &desk.quick_chord;
     let owner = quick.owner.clone();
     let words = move |error: &rune::ShortcutError, chord: Option<&rune::Shortcut>| {
@@ -135,16 +89,10 @@ pub(super) fn shortcut(desk: &Desk, title: &'static str, detail: &'static str, t
         .width(GEOMETRY.recorder_w)
         .disabled(!quick.on || desk.file.quick_terminal.is_some())
         .build(&t.kit);
-    row()
-        .key("quick-chord")
-        .w_full()
-        .min_h(s.touch_min)
-        .px(s.s4)
-        .py(s.s3)
-        .gap(s.s3)
-        .items_center()
-        .child(copy(title, detail, t))
-        .child(recorder)
+    ListRow::new("quick-chord", title, Rhythm::form(t.touch()))
+        .detail(detail, t)
+        .trailing(recorder)
+        .build(t)
 }
 
 pub(super) fn text_size(desk: &Desk, t: &Tokens) -> El {

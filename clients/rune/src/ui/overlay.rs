@@ -4,6 +4,7 @@
 //! icon buttons and key hints.
 
 pub(super) use super::tokens::layout::OVERLAY as EXTENTS;
+use crate::ui::{CloseAt, close_button};
 use phux_client_runtime::publication::GridFrame;
 use phux_design::{Rgba8, State};
 use phux_protocol::ids::ResourceId;
@@ -15,7 +16,7 @@ use rune_kit::{
 };
 
 use super::tokens::{Paint, Tier, Tokens, Voice};
-use super::{badge, icon_press, icons, keep_from_pane, terminal_padding};
+use super::{badge, icons, keep_from_pane, terminal_padding};
 use crate::desk::notice::ToastInput;
 use crate::desk::{Desk, Notice, NoticeKind};
 use crate::grid::Metrics;
@@ -222,16 +223,13 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         ),
         None => toast,
     };
-    toast.child(
-        rune_kit::IconButton::new(&icons::CLOSE)
-            .variant(rune_kit::IconButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
-            .label("Dismiss")
-            .on_press(move |d: &mut Desk| d.dismiss_toast(id))
-            .build(&t.kit)
-            .key(key("toast-close"))
-            .help("Dismiss"),
-    )
+    toast.child(close_button(
+        key("toast-close"),
+        "Dismiss",
+        CloseAt::Card,
+        t,
+        move |d: &mut Desk| d.dismiss_toast(id),
+    ))
 }
 
 /// Find is keyed under the stage so a live resize can move it without
@@ -347,16 +345,13 @@ fn find_tools(case: El, has_query: bool, t: &Tokens) -> El {
         .child(case)
         .child(step(&icons::ARROW_UP, "Older match", "find-older", -1))
         .child(step(&icons::ARROW_DOWN, "Newer match", "find-newer", 1))
-        .child(
-            icon_press(
-                &icons::CLOSE,
-                "Close find",
-                "find-close",
-                t,
-                Desk::close_find,
-            )
-            .help("Close find"),
-        )
+        .child(close_button(
+            "find-close",
+            "Close find",
+            CloseAt::Card,
+            t,
+            Desk::close_find,
+        ))
 }
 
 /// The same editor and search callbacks in the desktop toolbar and phone dock.

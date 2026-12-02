@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ui::tokens::SheetWidth;
-use crate::ui::{Rule, Sheet};
+use crate::ui::{ListRow, Rhythm, Rule, Sheet};
 
 /// One of the Agents step's cards: opaque raised, `radius.lg`.
 fn card(key: &'static str, glyph: &'static rune::Icon, title: &'static str, t: &Tokens) -> El {
@@ -208,37 +208,22 @@ pub(super) fn grant_sheet(desk: &Desk, t: &Tokens) -> El {
 
 /// One permission: what it is, why, and Grant or its granted word.
 fn permission(service: Service, granted: bool, t: &Tokens) -> El {
-    let s = &t.space;
-    let r = &t.roles;
-    row()
-        .w_full()
-        .py(s.s3)
-        .gap(s.s3)
-        .items_center()
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(s.s0_5)
-                .child(
-                    text(service.title())
-                        .font(t.ty.body)
-                        .color(r.text.text.paint())
-                        .wrap(),
-                )
-                .child(
-                    text(service.why())
-                        .font(t.ty.caption)
-                        .color(r.text.dim.paint())
-                        .wrap(),
-                ),
-        )
-        .child(if granted {
-            good("Granted", t)
-        } else {
-            quiet(format!("grant-{}", service.id()), "Grant…", t)
-                .on_press(move |d: &mut Desk| d.grant(service))
-        })
+    let decided = if granted {
+        good("Granted", t)
+    } else {
+        quiet(format!("grant-{}", service.id()), "Grant…", t)
+            .on_press(move |d: &mut Desk| d.grant(service))
+    };
+    ListRow::new(
+        format!("permission-{}", service.id()),
+        service.title(),
+        Rhythm::Form,
+    )
+    .flush()
+    .detail(service.why(), t)
+    .description(service.why())
+    .trailing(decided)
+    .build(t)
 }
 
 /// The app's badge to drag into System Settings' list, for when phux

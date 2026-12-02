@@ -4,11 +4,11 @@ use std::collections::HashMap;
 
 use phux_client_runtime::outline::Density;
 use phux_protocol::ids::{ResourceId, SessionKey};
-use rune::{Color, El, Key, col, el, memo, row, text};
+use rune::{Color, El, Key, el, memo, row, text};
 
 use super::super::item::Item;
 use super::super::state_marks::face;
-use super::super::{Paint, Tokens, element_keys, lifted, tile};
+use super::super::{ListRow, Paint, Rhythm, Tokens, element_keys, tile};
 use super::outline::Satellite;
 use super::{Header, drag, return_from_sidebar};
 use crate::activity::Mark;
@@ -286,57 +286,15 @@ fn member(member: &Member, session: &str, t: &Tokens) -> El {
     })
 }
 
-fn name(pane: &Row, session: Option<&Header>, t: &Tokens) -> El {
-    let (ink, quiet) = (t.roles.text.text.paint(), t.roles.text.dim.paint());
-    let title_font = t.ty.body.lh(t.ty.label.line_px());
-    let title = text(pane.name.clone())
-        .key("sidebar-resource-title")
-        .font(if pane.selected {
-            title_font.medium()
-        } else {
-            title_font
-        })
-        .color(ink)
-        .truncate()
-        .w_full()
-        .min_w(0.0)
-        .a11y_hidden();
-    let base = col().grow(1.0).min_w(0.0).child(title);
+/// What stands under a row's name: its session's line where the header
+/// shares it, else its split's members and count, else its context.
+fn lines(pane: &Row, session: Option<&Header>, t: &Tokens) -> Vec<El> {
+    let quiet = t.roles.text.dim.paint();
     if let Some(session) = session {
-        return base.child(
-            row()
-                .w_full()
-                .min_w(0.0)
-                .gap(t.space.s1)
-                .items_center()
-                .child(
-                    row()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(t.space.s1)
-                        .items_center()
-                        .child(
-                            super::session_heading(session, true, t)
-                                .shrink()
-                                .min_w(t.space.pointer_min)
-                                .h(t.space.pointer_min),
-                        )
-                        .children(pane.context(quiet, t).map(|words| {
-                            words.max_w(t.space.s16 + t.space.s2).truncate()
-                        })),
-                )
-                // Closing belongs to the session line, not a blank column
-                // beside the resource title. Its target and hover group stay.
-                .children(session.key.map(|key| {
-                    super::super::reveal(
-                        super::actions::session_controls(Some(key), session.name, t),
-                        true,
-                    )
-                })),
-        );
+        return vec![session_line(pane, session, quiet, t)];
     }
     if pane.members.is_empty() {
-        return base.children(pane.context(quiet, t));
+        return pane.context(quiet, t).into_iter().collect();
     }
     // Keep the declared order (also the Left/Right order). Wrap whole
     // targets before long captions can squeeze a neighbour out of the row.
@@ -351,7 +309,42 @@ fn name(pane: &Row, session: Option<&Header>, t: &Tokens) -> El {
                 .iter()
                 .map(|item| member(item, pane.session, t)),
         );
-    base.child(members).child(pane.split_context(quiet, t))
+    vec![members, pane.split_context(quiet, t)]
+}
+
+/// A merged row's session line: the session's heading, the row's context,
+/// and the session's close.
+fn session_line(pane: &Row, session: &Header, quiet: Color, t: &Tokens) -> El {
+    row()
+        .w_full()
+        .min_w(0.0)
+        .gap(t.space.s1)
+        .items_center()
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(t.space.s1)
+                .items_center()
+                .child(
+                    super::session_heading(session, true, t)
+                        .shrink()
+                        .min_w(t.space.pointer_min)
+                        .h(t.space.pointer_min),
+                )
+                .children(
+                    pane.context(quiet, t)
+                        .map(|words| words.max_w(t.space.s16 + t.space.s2).truncate()),
+                ),
+        )
+        // Closing belongs to the session line, not a blank column
+        // beside the resource title. Its target and hover group stay.
+        .children(session.key.map(|key| {
+            super::super::reveal(
+                super::actions::session_controls(Some(key), session.name, t),
+                true,
+            )
+        }))
 }
 
 /// A row as the sidebar draws it, memoized on everything it shows. With
@@ -378,7 +371,6 @@ fn single_row(pane: &Row, session: &Header, t: &Tokens) -> El {
 }
 
 fn render_row(pane: &Row, session: Option<&Header>, t: &Tokens) -> El {
-    let selected = pane.selected;
     let sidebar = t.roles.layer.sidebar.paint();
     let host = host_color::on(pane.host.0, sidebar);
     let said = pane.detail(t).map(|(words, _)| words).unwrap_or_default();
@@ -387,80 +379,76 @@ fn render_row(pane: &Row, session: Option<&Header>, t: &Tokens) -> El {
     } else {
         format!("{}: {said}", pane.name)
     };
-    let base = row().key(element_keys::sidebar_row(pane.id));
-    let base = if selected { lifted(base, t) } else { base };
-    let row = t
-        .kit
-        .interactive(base)
-        .w_full()
-        .min_h(t.list.row_h)
-        .py(t.list.row_py)
-        .pl(t.space.s1)
-        .pr(t.space.s2)
-        .gap(t.space.s2)
-        .radius(t.radius.sm)
-        .items_center()
-        .hover_group()
-        .focusable(true)
-        .focus_selected(selected)
-        .cursor(rune::Cursor::Pointer)
+    let row = lines(pane, session, t).into_iter().fold(
+        ListRow::new(
+            element_keys::sidebar_row(pane.id),
+            pane.name.clone(),
+            Rhythm::List,
+        ),
+        ListRow::line,
+    );
+    let row = row
+        .title_key("sidebar-resource-title")
+        .leading(pane.identity(sidebar, t))
+        .trailing(pane.selected.then(|| host_color::stripe(host, t)))
+        .selected(pane.selected)
         .label(format!("{} in session {}", pane.name, pane.session))
         .description(said)
-        .help(tip)
-        .child(pane.identity(sidebar, t).self_start().mt(t.space.s0_5))
-        .child(name(pane, session, t))
-        .children(selected.then(|| host_color::stripe(host, t)));
-    // An outward ring can be clipped by the scroll viewport or visually
-    // merge with a selection rail. In forced colours keep it inside.
-    let row = if t.forced {
-        let width = t.space.focus_ring.width;
-        row.focus_ring(width, -width, t.roles.border.focus.paint())
-    } else {
-        row
-    };
-    row_actions(row, pane)
+        .help(tip);
+    let row = pressed(row, pane).build(t);
+    dragged(member_keys(row, pane), pane)
 }
 
-/// Keep pointer selection, remembered split targets and drag ownership.
-fn row_actions(row: El, pane: &Row) -> El {
+/// Pointer selection shows the pane the tab last had the keyboard in.
+fn pressed(row: ListRow, pane: &Row) -> ListRow {
     let (target, session) = (pane.target.clone(), pane.session.to_owned());
-    let row = row.on_press_tx(move |d: &mut Desk, tx| {
+    row.on_press_tx(move |d: &mut Desk, tx| {
         d.show(target.clone(), &session);
         return_from_sidebar(d, tx);
-    });
-    let members: Vec<_> = pane
-        .members
-        .iter()
+    })
+}
+
+/// Left and Right step through a split's members; either is consumed
+/// rather than sent to a terminal behind the list.
+fn member_keys(row: El, pane: &Row) -> El {
+    let members: Vec<_> = (pane.members.iter())
         .map(|m| (m.id.clone(), m.selected))
         .collect();
     let session = pane.session.to_owned();
-    let row = row.on_key(move |d: &mut Desk, event, _| {
+    row.on_key(move |d: &mut Desk, event, _| {
         let next = match event.key {
             Key::Left => false,
             Key::Right => true,
             _ => return false,
         };
-        if members.is_empty() {
-            return true;
+        if let Some(id) = step(&members, next) {
+            d.show(id.clone(), &session);
         }
-        let at = members
-            .iter()
-            .position(|(_, selected)| *selected)
-            .unwrap_or(0);
-        let index = if next {
-            (at + 1) % members.len()
-        } else {
-            (at + members.len() - 1) % members.len()
-        };
-        d.show(members[index].0.clone(), &session);
         true
-    });
-    // A split moves as its tab, from the tab strip; a lone pane drags here.
+    })
+}
+
+/// A split moves as its tab, from the tab strip; a lone pane drags here.
+fn dragged(row: El, pane: &Row) -> El {
     match pane.key {
         Some(key) if pane.panes == 1 => drag::resource(row, pane.id, key),
         Some(key) => drag::resource_target(row, pane.id, key),
         None => row,
     }
+}
+
+/// The member after (`next`) or before the shown one, round the split.
+fn step(members: &[(ResourceId, bool)], next: bool) -> Option<&ResourceId> {
+    if members.is_empty() {
+        return None;
+    }
+    let at = members.iter().position(|(_, shown)| *shown).unwrap_or(0);
+    let index = if next {
+        (at + 1) % members.len()
+    } else {
+        (at + members.len() - 1) % members.len()
+    };
+    Some(&members[index].0)
 }
 
 /// What tells a row apart under its name, where the view shows detail:

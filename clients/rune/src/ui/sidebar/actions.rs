@@ -1,35 +1,26 @@
 //! Session actions in a stable slot, separate from the header's select/drag hit.
 
+use super::super::{CloseAt, Tokens, close_button};
+use crate::desk::Desk;
 use phux_protocol::ids::SessionKey;
 use rune::{El, el};
-use rune_kit::{IconButton, IconButtonVariant};
-
-use super::super::{Tokens, icons};
-use crate::desk::Desk;
 
 /// A fixed close slot for local sessions. Satellites have no supported
 /// session mutation on this connection, so expose no misleading button.
 pub(super) fn session_controls(key: Option<SessionKey>, name: &str, t: &Tokens) -> El {
     let Some(key) = key else { return el() };
-    let label = format!("Close session {name}");
     // Its own press handler owns the hit, including pointer moves: Rune
     // does not forward a child button's gesture to its draggable parent.
-    // Muted (kit `GhostMuted`): a close on every header is a lot of ink
-    // beside the names it sits with; the hover wash still marks it.
-    IconButton::new(&icons::CLOSE)
-        .variant(IconButtonVariant::GhostMuted)
-        .label("Close session")
-        .on_press(move |d: &mut Desk| d.close_session_key(key))
-        .build(&t.kit)
-        .key(super::element_keys::session_close(key))
-        .size(t.space.pointer_min, t.space.pointer_min)
-        .radius(t.radius.sm)
-        // Pointer only: the list's arrows press what they reach, so a Tab stop
-        // here would ask to end the session as focus passed. The palette and
-        // the session's menu close it from the keyboard.
-        .focusable(false)
-        .label(label.clone())
-        .help(label)
+    // Pointer only: the list's arrows press what they reach, so a Tab stop
+    // here would ask to end the session as focus passed. The palette and
+    // the session's menu close it from the keyboard.
+    close_button(
+        super::element_keys::session_close(key),
+        format!("Close session {name}"),
+        CloseAt::Row,
+        t,
+        move |d: &mut Desk| d.close_session_key(key),
+    )
 }
 
 #[cfg(test)]

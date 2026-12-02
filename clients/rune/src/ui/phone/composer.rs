@@ -35,7 +35,7 @@ pub(super) fn toggle(desk: &Desk, active: bool, p: &Look) -> El {
         .expanded(active)
         .preserve_focus_on_press(true)
         .fill(if active {
-            r.wash.selected.paint()
+            crate::ui::rows::toggled(p)
         } else {
             rune::Color::TRANSPARENT
         })
@@ -64,7 +64,7 @@ fn editor(desk: &Desk, owner: Owner, draft: &Draft, hint: String, p: &Look) -> E
         .py(inset)
         .color(r.text.text.paint())
         .placeholder(hint, r.text.dim.paint())
-        .caret(r.accent.accent.paint(), r.wash.selected.paint())
+        .caret(r.accent.accent.paint(), crate::ui::rows::text_selection(p))
         .wrap_anywhere()
         .on_edit(move |d: &mut Desk| {
             &mut d

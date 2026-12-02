@@ -54,28 +54,31 @@ pub(super) struct Grid {
 impl Grid {
     fn new(t: &Tokens, phone: bool) -> Self {
         let s = &t.space;
+        // The rows' own padding and gaps are the list rhythm's: the grid
+        // only adds the marks' column and the list's inset.
+        let m = super::Rhythm::grouped(phone).metrics(t);
         if phone {
             Self {
                 // A card's rows run to its edges, as an iOS grouped list's
                 // cells do: the row pads its mark in.
                 inset: super::tokens::phone::page_margin(),
-                pad: s.s3 + s.s1,
+                pad: m.pl,
                 // The Sessions page's leading column: its step up to the
                 // grid's text cap, then as wide as the grown mark and a step.
                 slot: ((s.s5 + s.s1) * t.type_scale.min(crate::desk::accessibility::GRID_CAP))
                     .max(t.icon.size.md + s.s1),
-                gap: s.s2,
-                row_h: s.row_h_touch,
+                gap: m.gap,
+                row_h: m.min_h,
                 ty: t.phone,
                 phone,
             }
         } else {
             Self {
                 inset: s.s2,
-                pad: s.s2,
+                pad: m.pl,
                 slot: s.s6,
-                gap: s.s3,
-                row_h: s.s8,
+                gap: m.gap,
+                row_h: m.min_h,
                 ty: t.phone,
                 phone,
             }
@@ -102,13 +105,17 @@ impl Grid {
         }
     }
 
-    /// The marks' column cell for `mark`: centred on a desktop; on a phone
-    /// at the column's leading edge, as the Sessions page sets its marks.
+    /// The marks' column cell for `mark`: a square centred on the title's
+    /// line on a desktop; on a phone at the column's leading edge, as the
+    /// Sessions page sets its marks.
     pub(super) fn mark_cell(&self, key: String, mark: El) -> El {
         if self.phone {
             row().key(key).w(self.slot).items_center().child(mark)
         } else {
-            el().key(key).w(self.slot).center().child(mark)
+            el().key(key)
+                .size(self.slot, self.slot)
+                .center()
+                .child(mark)
         }
     }
 

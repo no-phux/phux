@@ -3,9 +3,9 @@
 use crate::ui::tokens::layout::SETTINGS_LINK as GEOMETRY;
 use phux_config_core::labs::{LABS, Lab};
 use phux_config_core::rune::TitleBar;
-use rune::{El, col, el, row, text};
+use rune::{El, el, text};
 
-use super::super::{icons, pressable, updates};
+use super::super::{ListRow, Rhythm, updates};
 use super::controls;
 use crate::desk::{Desk, SettingsCategory as Category};
 use crate::ui::tokens::{Paint, Tokens};
@@ -96,21 +96,10 @@ const THEME: Spec = Spec {
     },
 };
 
-/// The theme's row: a link to the themes, or on a phone the row that
-/// shows the theme's own colours.
+/// The theme's row: a link to the themes.
 fn theme(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
     let value = theme_name(desk);
-    if desk.phone.is_some() {
-        return super::theme_row::view(&value, (spec.detail)(), t);
-    }
-    spec.link(
-        "settings-theme",
-        desk,
-        value,
-        Desk::settings_themes,
-        true,
-        t,
-    )
+    spec.link("settings-theme", value, Desk::settings_themes, true, t)
 }
 
 const HOVER_TOOLBAR: Spec = Spec {
@@ -457,7 +446,7 @@ impl Spec {
                 value,
                 press,
                 opens,
-            } => self.link(key, desk, value(desk), press, opens, t),
+            } => self.link(key, value(desk), press, opens, t),
             Row::Own { view, .. } => view(self, desk, t),
         }
     }
@@ -465,77 +454,33 @@ impl Spec {
     fn link(
         &self,
         key: &'static str,
-        desk: &Desk,
         value: String,
         press: fn(&mut Desk),
         opens: bool,
         t: &Tokens,
     ) -> El {
         let detail = (self.detail)();
-        let s = &t.space;
-        pressable(key, t)
-            .w_full()
-            .min_h(s.touch_min)
-            .px(s.s4)
-            .py(s.s3)
-            .gap(s.s3)
-            .items_center()
-            .focusable(true)
-            .label(self.title)
-            .description(detail)
-            .a11y_value(value.clone())
-            .on_press(press)
-            .child(self.link_copy(desk, &value, t))
-            .children(desk.phone.is_none().then(|| {
-                text(value)
-                    .font(t.ty.caption)
-                    .color(t.roles.text.dim.paint())
-                    .max_w(GEOMETRY.value_max)
-                    .truncate()
-                    .a11y_hidden()
-            }))
-            .children(opens.then(|| chevron(t)))
-    }
-
-    fn link_copy(&self, desk: &Desk, value: &str, t: &Tokens) -> El {
-        let title = text(self.title)
-            .font(super::primary(t))
-            .color(t.roles.text.text.paint())
-            .wrap();
-        let heading = if desk.phone.is_some() {
-            row()
-                .w_full()
-                .gap(t.space.s2)
-                .flex_wrap()
-                .items_center()
-                .child(
-                    title
-                        .w(GEOMETRY.phone_title_min)
-                        .min_w(GEOMETRY.phone_title_min)
-                        .grow(1.0),
-                )
-                .child(
-                    text(value)
-                        .font(super::secondary(t))
-                        .color(t.roles.text.dim.paint())
-                        .max_w(GEOMETRY.phone_value_max)
-                        .wrap_anywhere(),
-                )
-        } else {
-            title
-        };
-        col()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(t.space.s0_5)
-            .child(heading)
-            .child(
-                text((self.detail)())
-                    .font(super::secondary(t))
-                    .color(t.roles.text.dim.paint())
-                    .wrap(),
+        let phone = t.touch();
+        let shown = text(value.clone())
+            .font(super::secondary(t))
+            .color(t.roles.text.dim.paint());
+        // A phone sets the value beside the title, wrapping under it; a
+        // desktop sets it on the trailing edge, before the chevron.
+        let row = ListRow::new(key, self.title, Rhythm::form(phone)).detail(detail, t);
+        let row = if phone {
+            row.aside(
+                shown
+                    .max_w(GEOMETRY.phone_value_max * t.type_scale)
+                    .wrap_anywhere(),
             )
-            .a11y_hidden()
+        } else {
+            row.trailing(shown.max_w(GEOMETRY.value_max).truncate().a11y_hidden())
+        };
+        let row = if opens { row.disclosure() } else { row };
+        row.description(detail)
+            .on_press(press)
+            .build(t)
+            .a11y_value(value)
     }
 }
 
@@ -585,12 +530,6 @@ impl Entry {
             Self::Lab(lab) => lab_toggle(lab, desk, t),
         }
     }
-}
-
-fn chevron(t: &Tokens) -> El {
-    rune::icon(&icons::CHEVRON_RIGHT, t.icon.size.md)
-        .color(t.roles.text.dim.paint())
-        .a11y_hidden()
 }
 
 pub(super) fn category_value(category: Category, desk: &Desk) -> String {
