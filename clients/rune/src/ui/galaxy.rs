@@ -370,17 +370,11 @@ fn truncate(name: &str, max: usize) -> String {
     cut
 }
 
-/// What a person reads for the mark.
+/// What a person reads for the mark: the status vocabulary's word, an
+/// agent with no mark yet idle.
 fn word(mark: Mark) -> &'static str {
     match mark {
-        Mark::Blocked => "needs you",
-        Mark::Done => "finished",
-        Mark::Failed => "failed",
-        Mark::Bell => "rang",
-        Mark::Working => "working",
-        Mark::Running => "running",
-        Mark::Background => "background",
-        Mark::Succeeded => "succeeded",
-        Mark::Idle | Mark::None => "idle",
+        Mark::None => Mark::Idle.word(),
+        mark => mark.word(),
     }
 }
