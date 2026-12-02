@@ -333,7 +333,14 @@ impl Desk {
         if self.connection.wanted.is_none() {
             self.want_automatic(target.clone());
         }
-        if let Some(intent) = self.connection.view_intents.get(target) {
+        self.select_wanted_session(client, target);
+    }
+
+    /// Adopt only this window's qualified intent, never a session-name guess.
+    fn select_wanted_session(&self, client: &Client, target: &ResourceId) {
+        if self.connection.owns_client(client)
+            && let Some(intent) = self.connection.view_intents.get(target)
+        {
             intent.select_terminal_session(client, target);
         }
     }
@@ -350,10 +357,12 @@ impl Desk {
             .as_ref()
             .is_some_and(|s| s.resource == target)
         {
+            self.select_wanted_session(client, &target);
             self.connection.wanted = None;
             return false;
         }
         if self.connection.others.contains_key(&target) {
+            self.select_wanted_session(client, &target);
             let returning = self.connection.resources.returning;
             self.focus_pane(&target);
             self.connection.resources.returning = returning;
@@ -369,6 +378,7 @@ impl Desk {
             };
             Some(view)
         };
+        self.select_wanted_session(client, &target);
         // The old focus stays on screen if the layout still shows it.
         if let Some(old) = self.connection.shown.take() {
             self.leaving(&old.resource, &target);
@@ -456,3 +466,6 @@ mod tests {
 
 #[cfg(test)]
 mod source_admission;
+
+#[cfg(test)]
+mod session_context;

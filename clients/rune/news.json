@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-02",
+    "title": "Keep new-terminal actions in the session you chose",
+    "body": "In Rune 0.1.78: opening a terminal from a session header keeps the titlebar and subsequent terminal actions in that session."
+  },
+  {
+    "date": "2026-12-02",
     "title": "Compact sidebar rows with recognisable app tiles",
     "body": "In Rune 0.1.78: terminal and resource rows share one line, with app tiles and quiet session headings."
   },
