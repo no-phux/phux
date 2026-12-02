@@ -224,7 +224,8 @@ pub struct ViewSpec {
     pub title: Option<String>,
     /// Levels to nest by, outermost first: `host`, `project`, `session`,
     /// `state`, `kind`. `[]` lists every row flat. Default
-    /// `["host", "project", "session"]`.
+    /// `["host", "session"]`: sessions over their rows, with a machine
+    /// heading only where the view lists more than this one.
     pub group: Vec<Level>,
     /// `"all"` machines (default) or only `"here"`.
     pub hosts: HostScope,
@@ -257,7 +258,7 @@ impl Default for ViewSpec {
     fn default() -> Self {
         Self {
             title: None,
-            group: vec![Level::Host, Level::Project, Level::Session],
+            group: vec![Level::Host, Level::Session],
             hosts: HostScope::All,
             show: Show::All,
             kinds: Vec::new(),

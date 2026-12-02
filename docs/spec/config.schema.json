@@ -2267,10 +2267,9 @@
         "group": {
           "default": [
             "host",
-            "project",
             "session"
           ],
-          "description": "Levels to nest by, outermost first: `host`, `project`, `session`,\n`state`, `kind`. `[]` lists every row flat. Default\n`[\"host\", \"project\", \"session\"]`.",
+          "description": "Levels to nest by, outermost first: `host`, `project`, `session`,\n`state`, `kind`. `[]` lists every row flat. Default\n`[\"host\", \"session\"]`: sessions over their rows, with a machine\nheading only where the view lists more than this one.",
           "items": {
             "$ref": "#/definitions/Level"
           },
@@ -2279,10 +2278,9 @@
         "group-append": {
           "default": [
             "host",
-            "project",
             "session"
           ],
-          "description": "Levels to nest by, outermost first: `host`, `project`, `session`,\n`state`, `kind`. `[]` lists every row flat. Default\n`[\"host\", \"project\", \"session\"]`.",
+          "description": "Levels to nest by, outermost first: `host`, `project`, `session`,\n`state`, `kind`. `[]` lists every row flat. Default\n`[\"host\", \"session\"]`: sessions over their rows, with a machine\nheading only where the view lists more than this one.",
           "items": {
             "$ref": "#/definitions/Level"
           },

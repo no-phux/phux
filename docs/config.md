@@ -182,8 +182,9 @@ never executes document code or fetches assets.
 
 How the sidebar organizes your work is configuration. A view says what the
 list nests by, which machines and rows it shows, their order, what starts
-folded and how dense it draws. Rune ships `sessions` (the default),
-`projects`, `machines`, `attention` and `flat`; pick one from its palette
+folded and how dense it draws. Rune ships `sessions` (the default: each
+session a quiet label over one-line rows, another machine's sessions under
+its own heading), `projects`, `machines`, `attention` and `flat`; pick one from its palette
 ("Sidebar view: …") and it is remembered. Your own views go under `[sidebar.views]`:
 
 ```toml
@@ -199,8 +200,8 @@ kinds = []                     # terminal, document, tree, surface; [] keeps all
 order = "arranged"             # or "recent", "name", "attention"
 fold = ["project"]             # levels that start folded
 merge-single = false           # true: a one-row session draws as that row
-density = "comfortable"        # or "compact": shorter rows, no gap, no detail line
-detail = true                  # each row's path or command line
+density = "comfortable"        # or "compact": shorter rows, no gap, no detail
+detail = true                  # each row's path or command, after its name
 ```
 
 A view named after a built-in replaces it outright: its unset keys are the
