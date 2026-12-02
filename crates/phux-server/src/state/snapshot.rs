@@ -70,8 +70,8 @@ impl ServerState {
 #[cfg(test)]
 mod tests {
     use phux_core::ids::ResourceId;
-    use phux_core::{ArrangementOwner, Op};
     use phux_core::resource::AgentFacet;
+    use phux_core::{ArrangementOwner, Op};
     use phux_protocol::wire::frame::{RESOURCE_AGENT_SESSION_KEY, Scope};
 
     use super::ServerState;
