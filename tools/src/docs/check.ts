@@ -361,10 +361,10 @@ export function crateTable(text: string): string[] {
   return [...named].toSorted(byteOrder);
 }
 
-/** A table name that must be a crate: phux-* (but not the phux-dev executable), quictun, portable-pty-adopt. */
+/** A table name that must be a crate: phux-* (but not the phux-dev executable), portable-pty-adopt. */
 function isCrateName(name: string): boolean {
   if (name === "phux-dev") return false;
-  return name.startsWith("phux-") || name === "quictun" || name === "portable-pty-adopt";
+  return name.startsWith("phux-") || name === "portable-pty-adopt";
 }
 
 function listDirs(dir: string): string[] {

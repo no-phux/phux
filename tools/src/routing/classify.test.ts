@@ -312,7 +312,7 @@ test("UniFFI qualification skips only known unrelated crate inputs", () => {
     [["crates/phux-core/src/lib.rs"], true],
     [["crates/phux-server/src/lib.rs"], true],
     [["crates/phux-testkit/src/lib.rs"], true],
-    [["crates/quictun/src/lib.rs"], true],
+    [["crates/phux-dial/src/lib.rs"], true],
     [["crates/phux-mcp/src/lib.rs"], false],
     [["crates/phux-tui/src/lib.rs", "docs/development.md"], false],
     [["crates/phux-tui/src/lib.rs", "crates/phux-core/src/lib.rs"], true],
@@ -343,7 +343,7 @@ test("the mobile FFI artifacts rebuild on their crate closure only", () => {
     // Reached through phux-client-ffi's dependencies, not listed anywhere.
     [["crates/phux-core/src/lib.rs"], true],
     [["crates/phux-config-core/src/lib.rs"], true],
-    [["crates/quictun/src/lib.rs"], true],
+    [["crates/phux-dial/src/lib.rs"], true],
     [["packaging/build-mobile-ffi-android.sh"], true],
     [["packaging/build-mobile-ffi-common.sh"], true],
     [[".github/workflows/ffi-xcframework.yml"], true],

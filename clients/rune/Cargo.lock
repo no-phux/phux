@@ -3137,7 +3137,8 @@ dependencies = [
 
 [[package]]
 name = "quictun"
-version = "0.175.1"
+version = "0.1.0"
+source = "git+https://github.com/no-phux/quictun?tag=v0.1.0#ed3c4235d9b31e97dd7eb270908c2b04a325dccf"
 dependencies = [
  "quinn",
  "rustls",
