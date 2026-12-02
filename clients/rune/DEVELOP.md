@@ -15,7 +15,7 @@ workspace and lock so Rune's graph stays out of the rest of phux. The
 [Rune upstream follower](upstream/README.md) moves the pin
 twice a day.
 
-`scripts/test_rune_pins.py` holds every Rune pin to one revision and states
+`tests/policy/pins.rs` holds every Rune pin to one revision and states
 the current hold. On a bump, also run the upstream Rune tests
 `ime_sync_skips_unchanged_cursor_area_and_resends_on_change_reset_or_reentry`
 and `ime_sync_skips_unchanged_area_for_app_ime_cursor` in the pinned upstream

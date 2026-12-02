@@ -141,7 +141,7 @@ future_not_send = "allow"
 undocumented_unsafe_blocks = "deny"
 
 
-# Rune exceptions to the root policy above; scripts/test_rune_lints.py
+# Rune exceptions to the root policy above; tests/policy/lints.rs
 # requires every key above to match root and each exception to carry a reason.
 # `mul_add` fuses the rounding step, which moves rendered pixels; geometry stays f32.
 suboptimal_flops = "allow"

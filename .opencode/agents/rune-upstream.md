@@ -126,7 +126,7 @@ from evidence, state the assumption in the PR, and keep going.
    ../worktrees/rune-upstream-HEAD7 origin/main`, and work there. Set the
    new rev on every Rune entry in `clients/rune/Cargo.toml`, then
    `cargo update --manifest-path clients/rune/Cargo.toml -p rune`;
-   `scripts/test_rune_pins.py` checks agreement and holds the pin until its
+   `tests/policy/pins.rs` checks agreement and holds the pin until its
    stated adaptation lands (update its crate sets if upstream's patch set
    changes). Run the upstream `ImeSync` tests listed in
    `clients/rune/DEVELOP.md`. Fix every break the way upstream fixed its examples:
