@@ -9,6 +9,51 @@ use std::f32::consts::{PI, TAU};
 use super::{Flash, Flight, GOLD, MINT, Mood, Part, Pitch, Player, Rng, hash, lerp, post};
 use crate::playground::{Actor, Scene, Stage, Who, ease};
 
+/// Player `p` runs toward `[tl, ts]` at up to `max`, faces where it runs
+/// (or the ball, awaiting a pass), and sits once idle and there.
+fn run_to(
+    p: &mut Player,
+    [tl, ts, max]: [f32; 3],
+    ball: [f32; 2],
+    [k, dt]: [f32; 2],
+    idle: bool,
+    portrait: bool,
+) {
+    let (dl, ds) = (tl - p.l, ts - p.s);
+    let d = dl.hypot(ds);
+    let speed = max.min(d * 3.0);
+    let q = ease(dt, 6.0);
+    let (gl, gs) = if d > 0.5 {
+        (dl / d * speed, ds / d * speed)
+    } else {
+        (0.0, 0.0)
+    };
+    p.vl += (gl - p.vl) * q;
+    p.vs += (gs - p.vs) * q;
+    p.l += p.vl * dt;
+    p.s += p.vs * dt;
+    p.arrived = d < 4.0;
+    let vx = if portrait { p.vs } else { p.vl };
+    if vx.abs() > 4.0 {
+        p.ft = vx.signum();
+    }
+    if p.recv {
+        let bx = if portrait {
+            ball[1] - p.s
+        } else {
+            ball[0] - p.l
+        };
+        if bx.abs() > 2.0 {
+            p.ft = bx.signum();
+        }
+    }
+    p.face += (p.ft - p.face) * ease(dt, 10.0);
+    p.run = (p.vl.hypot(p.vs) / (70.0 * k)).clamp(0.0, 1.2);
+    p.phase += dt * 15.0 * p.run;
+    let sit = if idle && p.arrived { 1.0 } else { 0.0 };
+    p.sit += (sit - p.sit) * ease(dt, 5.0);
+}
+
 impl Actor for Player {
     fn who(&self) -> &Who {
         &self.who
@@ -156,23 +201,23 @@ impl Pitch {
         let r = &mut self.rng;
         let p = &mut self.players[i];
         p.mt += dt;
-        let (tl, ts, max) = match mood {
+        let target = match mood {
             Mood::Waiting | Mood::Idle => {
                 let [l, s] = posted.unwrap_or([p.l, p.s]);
-                (l, s, if mood == Mood::Waiting { 90.0 } else { 36.0 } * k)
+                [l, s, if mood == Mood::Waiting { 90.0 } else { 36.0 } * k]
             }
             Mood::Done if p.cel > 0.0 => {
                 p.cel -= dt;
-                (p.l, p.s, 0.0)
+                [p.l, p.s, 0.0]
             }
             Mood::Done => {
                 let ang = p.ang.unwrap_or_else(|| r.next() * TAU) + dt * 0.22;
                 p.ang = Some(ang);
-                (
+                [
                     z0 + zw / 2.0 + ang.cos() * zw * 0.34,
                     sp / 2.0 + ang.sin() * sp * 0.34,
                     38.0 * k,
-                )
+                ]
             }
             Mood::Working => {
                 let close = p.tl.is_some_and(|t| (t[0] - p.l).hypot(t[1] - p.s) < 5.0);
@@ -194,51 +239,15 @@ impl Pitch {
                 }
                 let [tl, ts] = p.tl.unwrap_or([p.l, p.s]);
                 if p.recv {
-                    (p.l, p.s, 0.0)
+                    [p.l, p.s, 0.0]
                 } else if p.chase {
-                    (ball[0], ball[1], 110.0 * k)
+                    [ball[0], ball[1], 110.0 * k]
                 } else {
-                    (tl, ts, if p.has { 42.0 } else { 78.0 } * k)
+                    [tl, ts, if p.has { 42.0 } else { 78.0 } * k]
                 }
             }
         };
-        let (dl, ds) = (tl - p.l, ts - p.s);
-        let d = dl.hypot(ds);
-        let speed = max.min(d * 3.0);
-        let q = ease(dt, 6.0);
-        let (gl, gs) = if d > 0.5 {
-            (dl / d * speed, ds / d * speed)
-        } else {
-            (0.0, 0.0)
-        };
-        p.vl += (gl - p.vl) * q;
-        p.vs += (gs - p.vs) * q;
-        p.l += p.vl * dt;
-        p.s += p.vs * dt;
-        p.arrived = d < 4.0;
-        let vx = if portrait { p.vs } else { p.vl };
-        if vx.abs() > 4.0 {
-            p.ft = vx.signum();
-        }
-        if p.recv {
-            let bx = if portrait {
-                ball[1] - p.s
-            } else {
-                ball[0] - p.l
-            };
-            if bx.abs() > 2.0 {
-                p.ft = bx.signum();
-            }
-        }
-        p.face += (p.ft - p.face) * ease(dt, 10.0);
-        p.run = (p.vl.hypot(p.vs) / (70.0 * k)).clamp(0.0, 1.2);
-        p.phase += dt * 15.0 * p.run;
-        let sit = if mood == Mood::Idle && p.arrived {
-            1.0
-        } else {
-            0.0
-        };
-        p.sit += (sit - p.sit) * ease(dt, 5.0);
+        run_to(p, target, ball, [k, dt], mood == Mood::Idle, portrait);
     }
 
     fn player(&self, id: &phux_protocol::ids::ResourceId) -> Option<usize> {

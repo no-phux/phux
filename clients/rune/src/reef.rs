@@ -341,6 +341,24 @@ impl Default for Reef {
     }
 }
 
+/// A far ridge of the sea floor `amp` tall over `base`, every 18 points
+/// from just off the left edge to just off the right.
+fn ridge(r: &mut Rng, [w, floor_y, s]: [f32; 3], amp: f32, base: f32) -> Vec<Pt> {
+    let p = [r.next() * 6.0, r.next() * 6.0, r.next() * 6.0];
+    // More than enough points; `take_while` stops at the edge.
+    let cap = num::sat_usize((w + 120.0) / 18.0) + 1;
+    (0..=cap)
+        .map(|k| -60.0 + 18.0 * k as f32)
+        .take_while(|x| *x <= w + 60.0)
+        .map(|x| {
+            let wob = (x * 0.013 + p[0]).sin() * 0.5
+                + (x * 0.031 + p[1]).sin() * 0.32
+                + (x * 0.071 + p[2]).sin() * 0.18;
+            [x, floor_y - s * (base + amp * wob)]
+        })
+        .collect()
+}
+
 impl Reef {
     /// The surface at `x`, waving.
     pub fn wave_y(&self, x: f32) -> f32 {
@@ -420,22 +438,9 @@ impl Reef {
                 });
             }
         }
-        let floor_y = self.floor_y;
-        let mut ridge = |amp: f32, base: f32| {
-            let p = [r.next() * 6.0, r.next() * 6.0, r.next() * 6.0];
-            (0..)
-                .map(|k| -60.0 + 18.0 * k as f32)
-                .take_while(|x| *x <= w + 60.0)
-                .map(|x| {
-                    let wob = (x * 0.013 + p[0]).sin() * 0.5
-                        + (x * 0.031 + p[1]).sin() * 0.32
-                        + (x * 0.071 + p[2]).sin() * 0.18;
-                    [x, floor_y - s * (base + amp * wob)]
-                })
-                .collect::<Vec<Pt>>()
-        };
-        self.far_b = ridge(70.0, 120.0);
-        self.far_a = ridge(50.0, 60.0);
+        let ground = [w, self.floor_y, s];
+        self.far_b = ridge(r, ground, 70.0, 120.0);
+        self.far_a = ridge(r, ground, 50.0, 60.0);
         self.pebbles = (0..num::sat_usize((w / 22.0).round()))
             .map(|_| Pebble {
                 x: r.next() * w,

@@ -130,149 +130,218 @@ impl Reef {
     /// Each fish swims: working ones school in the open water, the rest
     /// head for their spots; bubbles, ripples and trail motes as they go.
     fn swim(&mut self, dt: f32) {
+        for i in 0..self.fish.len() {
+            self.swim_one(i, dt);
+        }
+    }
+
+    fn swim_one(&mut self, i: usize, dt: f32) {
         let s = self.s;
-        let n = self.fish.len();
-        for i in 0..n {
-            let (mut ax, mut ay) = (0.0, 0.0);
-            let f = &self.fish[i];
-            let l = f.len(s);
-            let zone = self.zone_of(f);
-            let z = (zone.l, zone.r);
-            let [top, bot] = band(zone, self.surface_y, s);
-            for (j, g) in self.fish.iter().enumerate() {
-                if j == i {
-                    continue;
-                }
-                let (dx, dy) = (f.x - g.x, f.y - g.y);
-                let (d2, rr) = (dx * dx + dy * dy, l * 1.6);
-                if d2 < rr * rr && d2 > 0.01 {
-                    let d = d2.sqrt();
-                    let k = (rr - d) / rr;
-                    ax += dx / d * k * 260.0 * s;
-                    ay += dy / d * k * 260.0 * s;
-                }
+        let f = &self.fish[i];
+        let l = f.len(s);
+        let zone = self.zone_of(f);
+        let z = (zone.l, zone.r);
+        let [top, bot] = band(zone, self.surface_y, s);
+        let mut acc = self.apart(i, l);
+        let max_sp = if f.who.mood == Mood::Working {
+            let max_sp = (60.0 + f.cruise * 28.0) * s;
+            if let Some([ax, ay]) = self.cohere(i) {
+                acc[0] += ax;
+                acc[1] += ay;
             }
-            let max_sp;
-            if f.who.mood == Mood::Working {
-                max_sp = (60.0 + f.cruise * 28.0) * s;
-                let (mut m, mut cx, mut cy, mut vx, mut vy) = (0.0, 0.0, 0.0, 0.0, 0.0);
-                for (j, g) in self.fish.iter().enumerate() {
-                    if j == i || g.who.mood != Mood::Working || g.school != f.school {
-                        continue;
-                    }
-                    if (g.x - f.x).hypot(g.y - f.y) < 220.0 * s {
-                        m += 1.0;
-                        cx += g.x;
-                        cy += g.y;
-                        vx += g.vx;
-                        vy += g.vy;
-                    }
-                }
-                if m > 0.0 {
-                    ax += (cx / m - f.x) * 0.8 + (vx / m - f.vx) * 1.3;
-                    ay += (cy / m - f.y) * 0.8 + (vy / m - f.vy) * 1.3;
-                }
-                let wander = (self.rng.next() - 0.5) * 3.0 * dt;
-                let f = &mut self.fish[i];
-                f.wa += wander;
-                ax += f.wa.cos() * 42.0 * s;
-                ay += f.wa.sin() * 22.0 * s;
-                // Open water only; each school prefers its own depth, so
-                // schools stack rather than clump.
-                let m = 34.0 * s;
-                ay += (lerp(top, bot, 0.15 + 0.7 * f.lane) - f.y) * 0.5;
-                if f.x < z.0 + m {
-                    ax += (z.0 + m - f.x) * 4.0;
-                }
-                if f.x > z.1 - m {
-                    ax -= (f.x - (z.1 - m)) * 4.0;
-                }
-                if f.y < top {
-                    ay += (top - f.y) * 4.0;
-                }
-                if f.y > bot {
-                    ay -= (f.y - bot) * 4.0;
-                }
-                let sp = f.vx.hypot(f.vy);
-                let sp = if sp == 0.0 { 1.0 } else { sp };
-                if sp < max_sp * 0.6 {
-                    ax += f.vx / sp * 50.0 * s;
-                    ay += f.vy / sp * 50.0 * s;
-                }
-            } else {
-                let at = self.target_for(f);
-                max_sp = match f.who.mood {
-                    Mood::Waiting => 125.0,
-                    Mood::Done => 62.0,
-                    _ => 42.0,
-                } * s;
-                let (dx, dy) = (at[0] - f.x, at[1] - f.y);
-                let d = dx.hypot(dy);
-                let d = if d == 0.0 { 1.0 } else { d };
-                let want = max_sp * (d / (90.0 * s)).min(1.0);
-                ax += (dx / d * want - f.vx) * 2.6;
-                ay += (dy / d * want - f.vy) * 2.6;
+            let wander = (self.rng.next() - 0.5) * 3.0 * dt;
+            self.cruise(i, wander, [top, bot], z, max_sp, &mut acc);
+            max_sp
+        } else {
+            self.home_in(i, &mut acc)
+        };
+        self.glide(i, acc, max_sp, dt);
+        self.trail_spark(i, l, dt);
+        self.breathe(i, l, dt);
+    }
+
+    /// Fish `i` pushed away from any fish closer than its length and a half.
+    fn apart(&self, i: usize, l: f32) -> [f32; 2] {
+        let s = self.s;
+        let f = &self.fish[i];
+        let (mut ax, mut ay) = (0.0, 0.0);
+        for (j, g) in self.fish.iter().enumerate() {
+            if j == i {
+                continue;
             }
+            let (dx, dy) = (f.x - g.x, f.y - g.y);
+            let (d2, rr) = (dx * dx + dy * dy, l * 1.6);
+            if d2 < rr * rr && d2 > 0.01 {
+                let d = d2.sqrt();
+                let k = (rr - d) / rr;
+                ax += dx / d * k * 260.0 * s;
+                ay += dy / d * k * 260.0 * s;
+            }
+        }
+        [ax, ay]
+    }
+
+    /// Fish `i` pulled to its working schoolmates' middle and heading;
+    /// `None` with none in sight.
+    fn cohere(&self, i: usize) -> Option<[f32; 2]> {
+        let s = self.s;
+        let f = &self.fish[i];
+        let (mut m, mut cx, mut cy, mut vx, mut vy) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        for (j, g) in self.fish.iter().enumerate() {
+            if j == i || g.who.mood != Mood::Working || g.school != f.school {
+                continue;
+            }
+            if (g.x - f.x).hypot(g.y - f.y) < 220.0 * s {
+                m += 1.0;
+                cx += g.x;
+                cy += g.y;
+                vx += g.vx;
+                vy += g.vy;
+            }
+        }
+        (m > 0.0).then(|| {
+            [
+                (cx / m - f.x) * 0.8 + (vx / m - f.vx) * 1.3,
+                (cy / m - f.y) * 0.8 + (vy / m - f.vy) * 1.3,
+            ]
+        })
+    }
+
+    /// A working fish wanders the open water at its school's depth, kept
+    /// inside its zone and moving.
+    fn cruise(
+        &mut self,
+        i: usize,
+        wander: f32,
+        [top, bot]: [f32; 2],
+        z: (f32, f32),
+        max_sp: f32,
+        acc: &mut [f32; 2],
+    ) {
+        let s = self.s;
+        let f = &mut self.fish[i];
+        f.wa += wander;
+        acc[0] += f.wa.cos() * 42.0 * s;
+        acc[1] += f.wa.sin() * 22.0 * s;
+        // Open water only; each school prefers its own depth, so
+        // schools stack rather than clump.
+        let m = 34.0 * s;
+        acc[1] += (lerp(top, bot, 0.15 + 0.7 * f.lane) - f.y) * 0.5;
+        if f.x < z.0 + m {
+            acc[0] += (z.0 + m - f.x) * 4.0;
+        }
+        if f.x > z.1 - m {
+            acc[0] -= (f.x - (z.1 - m)) * 4.0;
+        }
+        if f.y < top {
+            acc[1] += (top - f.y) * 4.0;
+        }
+        if f.y > bot {
+            acc[1] -= (f.y - bot) * 4.0;
+        }
+        let sp = f.vx.hypot(f.vy);
+        let sp = if sp == 0.0 { 1.0 } else { sp };
+        if sp < max_sp * 0.6 {
+            acc[0] += f.vx / sp * 50.0 * s;
+            acc[1] += f.vy / sp * 50.0 * s;
+        }
+    }
+
+    /// Any other fish heads for its spot, quicker the more it needs you;
+    /// its top speed.
+    fn home_in(&self, i: usize, acc: &mut [f32; 2]) -> f32 {
+        let s = self.s;
+        let f = &self.fish[i];
+        let at = self.target_for(f);
+        let max_sp = match f.who.mood {
+            Mood::Waiting => 125.0,
+            Mood::Done => 62.0,
+            _ => 42.0,
+        } * s;
+        let (dx, dy) = (at[0] - f.x, at[1] - f.y);
+        let d = dx.hypot(dy);
+        let d = if d == 0.0 { 1.0 } else { d };
+        let want = max_sp * (d / (90.0 * s)).min(1.0);
+        acc[0] += (dx / d * want - f.vx) * 2.6;
+        acc[1] += (dy / d * want - f.vy) * 2.6;
+        max_sp
+    }
+
+    /// Fish `i` moves under `[ax, ay]` up to its tier's top speed, and
+    /// turns, tilts and pulses as it goes.
+    fn glide(&mut self, i: usize, [ax, ay]: [f32; 2], max_sp: f32, dt: f32) {
+        let s = self.s;
+        let f = &mut self.fish[i];
+        let max_sp = max_sp * TIERS[f.who.tier].speed;
+        f.vx += ax * dt;
+        f.vy += ay * dt;
+        let sp = f.vx.hypot(f.vy);
+        if sp > max_sp {
+            f.vx *= max_sp / sp;
+            f.vy *= max_sp / sp;
+        }
+        f.x += f.vx * dt;
+        f.y += f.vy * dt;
+        f.phase += dt * (3.0 + sp / s * 0.1);
+        if f.vx.abs() > 5.0 * s {
+            f.face = f.vx.signum();
+        }
+        f.face_s += (f.face - f.face_s) * ease(dt, 7.0);
+        let tilt = f.vy.atan2(f.vx.abs().max(10.0 * s)).clamp(-0.55, 0.55);
+        f.tilt += (tilt - f.tilt) * ease(dt, 5.0);
+        f.pulse = (f.pulse + dt * 0.75) % 1.0;
+        f.level_up = (f.level_up - dt * 0.45).max(0.0);
+    }
+
+    /// A legendary fish leaves trail motes behind it.
+    fn trail_spark(&mut self, i: usize, l: f32, dt: f32) {
+        let f = &mut self.fish[i];
+        if f.who.tier != 4 {
+            return;
+        }
+        f.mt -= dt;
+        if f.mt <= 0.0 && self.sparks.len() < MAX_SPARKS {
+            f.mt = 0.07;
+            let (x, y, c) = (f.x - f.face * l * 0.45, f.y, f.species.fin);
+            let y = y + (self.rng.next() - 0.5) * l * 0.2;
+            self.sparks.push(Spark { x, y, a: 1.0, c });
+        }
+    }
+
+    /// Fish `i` blows bubbles by its mood, and one that needs you near the
+    /// surface sends up ripples.
+    fn breathe(&mut self, i: usize, l: f32, dt: f32) {
+        let s = self.s;
+        let f = &mut self.fish[i];
+        f.bt -= dt;
+        let (mood, fx, fy, face) = (f.who.mood, f.x, f.y, f.face);
+        if f.bt <= 0.0 {
+            let (nx, ny) = (fx + face * l * 0.48, fy - l * 0.05);
+            let a = self.rng.next();
+            let b = self.rng.next();
+            let gap = match mood {
+                Mood::Working => {
+                    self.bubble(nx, ny, (1.0 + a * 1.6) * s, (34.0 + b * 20.0) * s);
+                    0.45 + self.rng.next() * 0.9
+                }
+                Mood::Idle => {
+                    self.bubble(nx, ny, (2.4 + a * 1.4) * s, 18.0 * s);
+                    2.5 + self.rng.next() * 3.0
+                }
+                _ => 1.0,
+            };
+            self.fish[i].bt = gap;
+        }
+        if mood == Mood::Waiting && fy < self.surface_y + 70.0 * s {
             let f = &mut self.fish[i];
-            let max_sp = max_sp * TIERS[f.who.tier].speed;
-            f.vx += ax * dt;
-            f.vy += ay * dt;
-            let sp = f.vx.hypot(f.vy);
-            if sp > max_sp {
-                f.vx *= max_sp / sp;
-                f.vy *= max_sp / sp;
-            }
-            f.x += f.vx * dt;
-            f.y += f.vy * dt;
-            f.phase += dt * (3.0 + sp / s * 0.1);
-            if f.vx.abs() > 5.0 * s {
-                f.face = f.vx.signum();
-            }
-            f.face_s += (f.face - f.face_s) * ease(dt, 7.0);
-            let tilt = f.vy.atan2(f.vx.abs().max(10.0 * s)).clamp(-0.55, 0.55);
-            f.tilt += (tilt - f.tilt) * ease(dt, 5.0);
-            f.pulse = (f.pulse + dt * 0.75) % 1.0;
-            f.level_up = (f.level_up - dt * 0.45).max(0.0);
-            if f.who.tier == 4 {
-                f.mt -= dt;
-                if f.mt <= 0.0 && self.sparks.len() < MAX_SPARKS {
-                    f.mt = 0.07;
-                    let (x, y, c) = (f.x - f.face * l * 0.45, f.y, f.species.fin);
-                    let y = y + (self.rng.next() - 0.5) * l * 0.2;
-                    self.sparks.push(Spark { x, y, a: 1.0, c });
-                }
-            }
-            let f = &mut self.fish[i];
-            f.bt -= dt;
-            let (mood, fx, fy, face) = (f.who.mood, f.x, f.y, f.face);
-            if f.bt <= 0.0 {
-                let (nx, ny) = (fx + face * l * 0.48, fy - l * 0.05);
-                let a = self.rng.next();
-                let b = self.rng.next();
-                let gap = match mood {
-                    Mood::Working => {
-                        self.bubble(nx, ny, (1.0 + a * 1.6) * s, (34.0 + b * 20.0) * s);
-                        0.45 + self.rng.next() * 0.9
-                    }
-                    Mood::Idle => {
-                        self.bubble(nx, ny, (2.4 + a * 1.4) * s, 18.0 * s);
-                        2.5 + self.rng.next() * 3.0
-                    }
-                    _ => 1.0,
-                };
-                self.fish[i].bt = gap;
-            }
-            if mood == Mood::Waiting && fy < self.surface_y + 70.0 * s {
-                let f = &mut self.fish[i];
-                f.rt -= dt;
-                if f.rt <= 0.0 {
-                    f.rt = 1.6;
-                    self.ripples.push(Ripple {
-                        x: fx,
-                        a: 0.0,
-                        amber: true,
-                    });
-                }
+            f.rt -= dt;
+            if f.rt <= 0.0 {
+                f.rt = 1.6;
+                self.ripples.push(Ripple {
+                    x: fx,
+                    a: 0.0,
+                    amber: true,
+                });
             }
         }
     }

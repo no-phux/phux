@@ -125,6 +125,10 @@ pub struct Shown {
     pub view: Option<ViewId>,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent window flags (palette, sidebar, settings, blink, focus), not one state"
+)]
 pub struct Desk {
     pub connection: connection::Connection,
     /// An action waiting for the user's confirmation.
@@ -155,6 +159,10 @@ pub struct Desk {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     plugin_actions: plugin_actions::Actions,
     /// The theme a live preview stands in for, restored unless one is chosen.
+    #[expect(
+        clippy::option_option,
+        reason = "`None` is no preview; `Some(None)` previews over no theme"
+    )]
     theme_before: Option<Option<&'static crate::theme::Theme>>,
     /// The theme last installed on the terminal: a viewed machine's theme
     /// differing from it means the window moved to a host with its own.
@@ -260,6 +268,31 @@ pub struct Desk {
     pub native: Option<crate::mobile::Platform>,
 }
 
+/// `defaults.attach-session` opens this computer's server unless a flag or
+/// link named a session.
+fn launch_with_defaults(resolved: &Resolved, remote: bool, attach: Option<String>) -> Resolved {
+    let mut launch = resolved.clone();
+    if !remote && launch.session.is_none() {
+        launch.session = attach.filter(|s| !s.trim().is_empty());
+    }
+    launch
+}
+
+/// Bind `[rune.keys]` and the session order; what was wrong with the keys.
+fn apply_file_keys(file: &phux_config_core::RuneCfg) -> Option<String> {
+    let key_problems = crate::keys::bind(&file.keys, file.key_defaults != Some(false));
+    phux_client_runtime::session_order::set_recent_first(file.recent_first.unwrap_or(false));
+    (!key_problems.is_empty()).then(|| format!("[rune.keys] {}", key_problems.join("; ")))
+}
+
+impl std::fmt::Debug for Desk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Desk")
+            .field("shown", &self.shown_resource())
+            .finish_non_exhaustive()
+    }
+}
+
 impl Desk {
     /// The resource the window shows, if any.
     pub fn shown_resource(&self) -> Option<&ResourceId> {
@@ -298,21 +331,11 @@ impl Desk {
         crate::perf::show_hud(developer_mode);
         let labs = config.labs.clone();
         let sidebar_views = config.sidebar.clone();
+        let launch =
+            launch_with_defaults(resolved, machine.is_some(), config.defaults.attach_session);
         let file = config.rune;
-        // `defaults.attach-session` opens this computer's server unless a
-        // flag or link named a session.
-        let mut launch = resolved.clone();
-        if machine.is_none() && launch.session.is_none() {
-            launch.session = config
-                .defaults
-                .attach_session
-                .filter(|s| !s.trim().is_empty());
-        }
-        let key_problems = crate::keys::bind(&file.keys, file.key_defaults != Some(false));
-        phux_client_runtime::session_order::set_recent_first(file.recent_first.unwrap_or(false));
-        let file_error = file_error.or_else(|| {
-            (!key_problems.is_empty()).then(|| format!("[rune.keys] {}", key_problems.join("; ")))
-        });
+        let key_error = apply_file_keys(&file);
+        let file_error = file_error.or(key_error);
         let sidebar_open = prefs.get("sidebar_open").unwrap_or(true);
         let views = views::Views::new(sidebar_views, &prefs);
         let settings = settings::Settings::load(&prefs).over(&file);

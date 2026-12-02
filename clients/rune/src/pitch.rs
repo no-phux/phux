@@ -172,6 +172,10 @@ pub(crate) fn post(
 
 /// An agent as a player: who it is, and how it moves.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "per-step facts (arrived, chasing, receiving, on the ball) the drawing reads apart"
+)]
 pub struct Player {
     pub who: Who,
     pub l: f32,
@@ -349,12 +353,9 @@ impl Pitch {
 
     /// Lay the ground out at the stage's size for its machines, the
     /// prototype's `layout`: a squad's third per machine, in order.
-    pub(crate) fn lay_out(&mut self) {
-        let (w, h) = (self.stage.w, self.stage.h);
-        let hosts = self.stage.hosts.clone();
-        self.portrait = h > w;
-        let (b0, b1) = (INSET[0] + 4.0, h - INSET[1] - 4.0);
-        let (old_l, old_s) = (self.lp, self.sp);
+    /// The pitch and its ground in a `w`-wide stage between `b0` and `b1`:
+    /// long side down in portrait, across otherwise.
+    fn fit_pitch(&mut self, w: f32, [b0, b1]: [f32; 2]) {
         if self.portrait {
             self.strip = 44.0;
             let x = self.strip + 8.0;
@@ -392,6 +393,15 @@ impl Pitch {
                 h: ph + self.strip + 20.0,
             };
         }
+    }
+
+    pub(crate) fn lay_out(&mut self) {
+        let (w, h) = (self.stage.w, self.stage.h);
+        let hosts = self.stage.hosts.clone();
+        self.portrait = h > w;
+        let band = [INSET[0] + 4.0, h - INSET[1] - 4.0];
+        let (old_l, old_s) = (self.lp, self.sp);
+        self.fit_pitch(w, band);
         self.k = (self.sp / 420.0).clamp(0.8, 1.3);
         let (kl, ks) = if old_l > 0.0 {
             (self.lp / old_l, self.sp / old_s)

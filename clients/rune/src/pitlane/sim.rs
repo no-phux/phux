@@ -21,6 +21,34 @@ fn toward(x: f32, to: f32, by: f32) -> f32 {
     x + (to - x).clamp(-by, by)
 }
 
+/// `a` wrapped into -π..=π by whole turns.
+fn wrap_pi(mut a: f32) -> f32 {
+    while a > PI {
+        a -= TAU;
+    }
+    while a < -PI {
+        a += TAU;
+    }
+    a
+}
+
+/// Point car `c` the way it moved by `[dx, dy]`: along the circuit with
+/// its lane change, along the pit lane, or nose first into its box.
+fn aim(c: &mut Car, [dx, dy]: [f32; 2], ang: f32, nrm: [f32; 2]) {
+    if c.mode == Mode::Track {
+        c.h_t = ang + (c.lane_t - c.lane) * 0.15;
+    } else if dx.hypot(dy) > 0.02 {
+        let out = dx * nrm[0] + dy * nrm[1];
+        if out.abs() < 0.01 {
+            // Along the lane it faces the way the lane runs, even creeping back.
+            c.h_t = ang;
+        } else if out > 0.0 {
+            // Into its box nose first; it backs out the same way round.
+            c.h_t = dy.atan2(dx);
+        }
+    }
+}
+
 impl Actor for Car {
     fn who(&self) -> &Who {
         &self.who
@@ -132,7 +160,6 @@ impl PitLane {
 
     /// One car's step, the prototype's `step`.
     fn drive(&mut self, i: usize, dt: f32) {
-        let (k, l) = (self.k, self.lap());
         let goal = self.goal(i);
         let (prev, _) = self.place(&self.cars[i]);
         if self.cars[i].acting != self.cars[i].who.mood {
@@ -140,102 +167,18 @@ impl PitLane {
             c.acting = c.who.mood;
             c.landed = false;
         }
-        let mut burst = None;
-        if self.cars[i].mode == Mode::Track {
-            let c = &self.cars[i];
-            let at_i = at(&self.trk, c.d, true).2;
-            let slow = self.slow[at_i];
-            // A car with somewhere to be pushes to the pit entry.
-            let hurry = goal.is_some();
-            let mut tv = 250.0 * k * c.f * if hurry { 1.5 * slow.max(0.7) } else { slow };
-            let (mut lane_t, mut lane_hold) = (c.lane_t, c.lane_hold - dt);
-            if lane_hold < 0.0 {
-                lane_t = 0.0;
-            }
-            for (j, o) in self.cars.iter().enumerate() {
-                if j == i || o.mode != Mode::Track {
-                    continue;
-                }
-                let gap = (o.d - c.d + l) % l;
-                if gap > 0.0 && gap < 40.0 * k && (o.lane - c.lane).abs() < 1.0 {
-                    if c.v > o.v * 1.02 && (slow > 0.75 || hurry) {
-                        lane_t = if o.lane > 0.0 { -1.0 } else { 1.0 };
-                        lane_hold = 2.5;
-                    } else {
-                        tv = tv.min(o.v * 0.98);
-                    }
-                }
-            }
-            let entry = self.entry;
-            let c = &mut self.cars[i];
-            c.lane_t = lane_t;
-            c.lane_hold = lane_hold;
-            c.v += (tv - c.v) * ease(dt, 2.5);
-            c.lane += (c.lane_t - c.lane) * ease(dt, 2.4);
-            let nd = c.d + c.v * dt;
-            let rel = |d: f32| (d - entry + l) % l;
-            if goal.is_some() && rel(c.d) > rel(nd) {
-                c.mode = Mode::Pit;
-                c.p = 0.0;
-                c.q = 0.0;
-                c.v = c.v.min(120.0 * k);
-            } else {
-                c.d = nd % l;
-            }
+        let burst = if self.cars[i].mode == Mode::Track {
+            self.race(i, goal, dt);
+            None
         } else {
-            let pl = self.pit_len();
-            let exit = self.exit;
-            let c = &mut self.cars[i];
-            // A spot well behind is next time round: the lane runs one way.
-            let ahead = goal.filter(|g| g[0] >= c.p - 30.0 * k);
-            let [gp, gq] = ahead.unwrap_or([pl, 0.0]);
-            let (lim, side) = (85.0 * k, 30.0 * k);
-            if (c.p - gp).abs() > 1.0 {
-                if c.q.abs() > 0.5 {
-                    c.q = toward(c.q, 0.0, side * dt);
-                } else {
-                    c.p = toward(c.p, gp, lim * dt);
-                }
-            } else {
-                c.q = toward(c.q, gq, side * dt);
-            }
-            if ahead.is_none() && c.p >= pl - 0.5 && c.q.abs() < 0.5 {
-                c.mode = Mode::Track;
-                c.d = exit;
-                c.v = 110.0 * k;
-                c.lane = 0.0;
-                c.lane_t = 0.0;
-            }
-            if ahead.is_some() && !c.landed && (c.p - gp).abs() < 1.0 && (c.q - gq).abs() < 0.6 {
-                c.landed = true;
-                if c.who.mood == Mood::Done {
-                    burst = Some(c.who.species.body);
-                }
-            }
-        }
+            self.pit(i, goal, dt)
+        };
         let (now, ang) = self.place(&self.cars[i]);
-        let nrm = self.nrm;
+        let (k, nrm) = (self.k, self.nrm);
         let c = &mut self.cars[i];
         let (dx, dy) = (now[0] - prev[0], now[1] - prev[1]);
-        if c.mode == Mode::Track {
-            c.h_t = ang + (c.lane_t - c.lane) * 0.15;
-        } else if dx.hypot(dy) > 0.02 {
-            let out = dx * nrm[0] + dy * nrm[1];
-            if out.abs() < 0.01 {
-                // Along the lane it faces the way the lane runs, even creeping back.
-                c.h_t = ang;
-            } else if out > 0.0 {
-                // Into its box nose first; it backs out the same way round.
-                c.h_t = dy.atan2(dx);
-            }
-        }
-        let mut dh = c.h_t - c.h;
-        while dh > PI {
-            dh -= TAU;
-        }
-        while dh < -PI {
-            dh += TAU;
-        }
+        aim(c, [dx, dy], ang, nrm);
+        let dh = wrap_pi(c.h_t - c.h);
         c.h += dh * ease(dt, 9.0);
         [c.x, c.y] = now;
         c.speed = dx.hypot(dy) / dt.max(1e-4);
@@ -249,6 +192,96 @@ impl PitLane {
         if let Some(kit) = burst {
             self.burst(now, kit);
         }
+    }
+
+    /// Car `i` laps the circuit; with a `goal` it turns into the pit lane at
+    /// the entry.
+    fn race(&mut self, i: usize, goal: Option<[f32; 2]>, dt: f32) {
+        let (k, l) = (self.k, self.lap());
+        let (tv, lane_t, lane_hold) = self.traffic(i, goal.is_some(), dt);
+        let entry = self.entry;
+        let c = &mut self.cars[i];
+        c.lane_t = lane_t;
+        c.lane_hold = lane_hold;
+        c.v += (tv - c.v) * ease(dt, 2.5);
+        c.lane += (c.lane_t - c.lane) * ease(dt, 2.4);
+        let nd = c.d + c.v * dt;
+        let rel = |d: f32| (d - entry + l) % l;
+        if goal.is_some() && rel(c.d) > rel(nd) {
+            c.mode = Mode::Pit;
+            c.p = 0.0;
+            c.q = 0.0;
+            c.v = c.v.min(120.0 * k);
+        } else {
+            c.d = nd % l;
+        }
+    }
+
+    /// Car `i`'s target speed, lane and lane hold: the bend ahead slows it,
+    /// and a slower car just ahead in its lane is passed or followed.
+    fn traffic(&self, i: usize, hurry: bool, dt: f32) -> (f32, f32, f32) {
+        let (k, l) = (self.k, self.lap());
+        let c = &self.cars[i];
+        let at_i = at(&self.trk, c.d, true).2;
+        let slow = self.slow[at_i];
+        // A car with somewhere to be pushes to the pit entry.
+        let mut tv = 250.0 * k * c.f * if hurry { 1.5 * slow.max(0.7) } else { slow };
+        let (mut lane_t, mut lane_hold) = (c.lane_t, c.lane_hold - dt);
+        if lane_hold < 0.0 {
+            lane_t = 0.0;
+        }
+        let close = |o: &Car| {
+            let gap = (o.d - c.d + l) % l;
+            gap > 0.0 && gap < 40.0 * k && (o.lane - c.lane).abs() < 1.0
+        };
+        for (j, o) in self.cars.iter().enumerate() {
+            if j == i || o.mode != Mode::Track || !close(o) {
+                continue;
+            }
+            if c.v > o.v * 1.02 && (slow > 0.75 || hurry) {
+                lane_t = if o.lane > 0.0 { -1.0 } else { 1.0 };
+                lane_hold = 2.5;
+            } else {
+                tv = tv.min(o.v * 0.98);
+            }
+        }
+        (tv, lane_t, lane_hold)
+    }
+
+    /// Car `i` in the pit lane: along to its spot, sideways into its box,
+    /// out to the circuit at the exit. A finished car's kit colour when it
+    /// parks, for the confetti.
+    fn pit(&mut self, i: usize, goal: Option<[f32; 2]>, dt: f32) -> Option<playground::Rgb> {
+        let k = self.k;
+        let pl = self.pit_len();
+        let exit = self.exit;
+        let c = &mut self.cars[i];
+        // A spot well behind is next time round: the lane runs one way.
+        let ahead = goal.filter(|g| g[0] >= c.p - 30.0 * k);
+        let [gp, gq] = ahead.unwrap_or([pl, 0.0]);
+        let (lim, side) = (85.0 * k, 30.0 * k);
+        if (c.p - gp).abs() > 1.0 {
+            if c.q.abs() > 0.5 {
+                c.q = toward(c.q, 0.0, side * dt);
+            } else {
+                c.p = toward(c.p, gp, lim * dt);
+            }
+        } else {
+            c.q = toward(c.q, gq, side * dt);
+        }
+        if ahead.is_none() && c.p >= pl - 0.5 && c.q.abs() < 0.5 {
+            c.mode = Mode::Track;
+            c.d = exit;
+            c.v = 110.0 * k;
+            c.lane = 0.0;
+            c.lane_t = 0.0;
+        }
+        let parked = (c.p - gp).abs() < 1.0 && (c.q - gq).abs() < 0.6;
+        if ahead.is_none() || c.landed || !parked {
+            return None;
+        }
+        c.landed = true;
+        (c.who.mood == Mood::Done).then_some(c.who.species.body)
     }
 
     /// Confetti as a finished car parks.

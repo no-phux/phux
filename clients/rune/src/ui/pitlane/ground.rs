@@ -131,52 +131,51 @@ fn dashes(pts: &[Pt], on: f32, gap: f32) -> Vec<Vec<Pt>> {
 
 pub(super) fn paint(r: &PitLane, night: bool) -> rune::Shape {
     let pal = pal(night);
-    let (k, w, h) = (r.k, r.stage.w, r.stage.h);
     let mut pen = Pen::new();
+    grounds(&mut pen, r, pal);
+    stand(&mut pen, r, pal, night);
+    circuit(&mut pen, r, pal, night);
+    chequers(&mut pen, r);
+    pit_lane(&mut pen, r, pal);
+    garages(&mut pen, r, pal, night);
+    parc(&mut pen, r, pal, night);
+    trackside(&mut pen, r, pal, night);
+    if night {
+        lights(&mut pen, r);
+    }
+    pen.into_shape()
+}
+
+/// The circuit's width in view points.
+fn track_width(r: &PitLane) -> f32 {
+    30.0 * r.k
+}
+
+/// Grass in stripes, and the lake.
+fn grounds(pen: &mut Pen, r: &PitLane, pal: &Pal) {
+    let (w, h) = (r.stage.w, r.stage.h);
     pen.rect(0.0, 0.0, w, h, pal.grass, 1.0);
     for i in 0..30 {
         let u = i as f32 / 30.0;
-        rect(
-            &mut pen,
-            r.rect_s(u, -0.5, u + 0.5 / 30.0, 1.5),
-            pal.grass2,
-            1.0,
-        );
+        rect(pen, r.rect_s(u, -0.5, u + 0.5 / 30.0, 1.5), pal.grass2, 1.0);
     }
-    // The lake.
     let lake = r.to_s(0.79, 0.7);
     let lr = 0.1 * r.lp.min(r.sp);
     let mut shore = pen.ellipse(lake, lr * 1.2, lr * 0.85, 0.4, 0.0, TAU);
     shore.pop();
     pen.fill(&shore, pal.water, 1.0);
     pen.stroke(&shore, true, 2.0, mix(pal.water, pal.line, 0.25), 1.0);
-    stand(&mut pen, r, pal, night);
-    // Run-off, kerbs where the circuit bends, asphalt.
-    let tw = 30.0 * k;
+}
+
+/// Run-off, kerbs where the circuit bends, asphalt, its edges, and rubber
+/// and skid marks through the corners.
+fn circuit(pen: &mut Pen, r: &PitLane, pal: &Pal, night: bool) {
+    let k = r.k;
+    let tw = track_width(r);
     pen.stroke(&r.trk, true, tw + 26.0 * k, pal.run, 1.0);
     for side in [-1.0, 1.0] {
-        for i in 0..r.trk.len() {
-            if r.slow[i] > 0.86 {
-                continue;
-            }
-            let (c, ang) = off(&r.trk, i, side * (tw / 2.0 + 1.5 * k));
-            let (d, n) = (
-                [ang.cos() * SPACING * 0.6, ang.sin() * SPACING * 0.6],
-                [-ang.sin() * 2.0 * k, ang.cos() * 2.0 * k],
-            );
-            let col = match ((i / 3) % 2 == 1, night) {
-                (true, true) => [255.0, 90.0, 106.0],
-                (true, false) => [226.0, 59.0, 59.0],
-                (false, true) => [255.0, 246.0, 240.0],
-                (false, false) => [255.0, 255.0, 255.0],
-            };
-            let quad = [
-                [c[0] - d[0] - n[0], c[1] - d[1] - n[1]],
-                [c[0] + d[0] - n[0], c[1] + d[1] - n[1]],
-                [c[0] + d[0] + n[0], c[1] + d[1] + n[1]],
-                [c[0] - d[0] + n[0], c[1] - d[1] + n[1]],
-            ];
-            pen.fill(&quad, col, 1.0);
+        for i in (0..r.trk.len()).filter(|&i| r.slow[i] <= 0.86) {
+            kerb(pen, r, i, side, night);
         }
     }
     pen.stroke(&r.trk, true, tw, pal.asph, 1.0);
@@ -187,11 +186,7 @@ pub(super) fn paint(r: &PitLane, night: bool) -> rune::Shape {
             .collect();
         pen.stroke(&edge, true, 1.0, mix(pal.asph, pal.line, 0.8), 1.0);
     }
-    // Rubber and skid marks through the corners.
-    for i in (0..r.trk.len()).step_by(2) {
-        if r.slow[i] > 0.7 {
-            continue;
-        }
+    for i in (0..r.trk.len()).step_by(2).filter(|&i| r.slow[i] <= 0.7) {
         for o in [-4.0, 4.0] {
             let (a, ang) = off(&r.trk, i, o * k);
             let b = [
@@ -201,7 +196,34 @@ pub(super) fn paint(r: &PitLane, night: bool) -> rune::Shape {
             pen.line(a, b, 1.4 * k, [10.0, 10.0, 14.0], 0.18);
         }
     }
-    // Start/finish chequers.
+}
+
+/// One red or white kerb block beside track point `i` on `side`.
+fn kerb(pen: &mut Pen, r: &PitLane, i: usize, side: f32, night: bool) {
+    let (k, tw) = (r.k, track_width(r));
+    let (c, ang) = off(&r.trk, i, side * (tw / 2.0 + 1.5 * k));
+    let (d, n) = (
+        [ang.cos() * SPACING * 0.6, ang.sin() * SPACING * 0.6],
+        [-ang.sin() * 2.0 * k, ang.cos() * 2.0 * k],
+    );
+    let col = match ((i / 3) % 2 == 1, night) {
+        (true, true) => [255.0, 90.0, 106.0],
+        (true, false) => [226.0, 59.0, 59.0],
+        (false, true) => [255.0, 246.0, 240.0],
+        (false, false) => [255.0, 255.0, 255.0],
+    };
+    let quad = [
+        [c[0] - d[0] - n[0], c[1] - d[1] - n[1]],
+        [c[0] + d[0] - n[0], c[1] + d[1] - n[1]],
+        [c[0] + d[0] + n[0], c[1] + d[1] + n[1]],
+        [c[0] - d[0] + n[0], c[1] - d[1] + n[1]],
+    ];
+    pen.fill(&quad, col, 1.0);
+}
+
+/// Start/finish chequers.
+fn chequers(pen: &mut Pen, r: &PitLane) {
+    let tw = track_width(r);
     let xf = Xf::new(
         r.to_s(0.5, 0.1),
         if r.portrait { PI / 2.0 } else { 0.0 },
@@ -220,18 +242,23 @@ pub(super) fn paint(r: &PitLane, night: bool) -> rune::Shape {
             pen.fill(&sq, c, 1.0);
         }
     }
-    // Pit lane, pit wall, apron.
-    rect(&mut pen, r.rect_s(0.12, 0.185, 0.88, 0.25), pal.conc, 1.0);
-    pen.stroke(&r.pit, false, 20.0 * k, pal.asph, 1.0);
+}
+
+/// Pit lane, pit wall, apron.
+fn pit_lane(pen: &mut Pen, r: &PitLane, pal: &Pal) {
+    rect(pen, r.rect_s(0.12, 0.185, 0.88, 0.25), pal.conc, 1.0);
+    pen.stroke(&r.pit, false, 20.0 * r.k, pal.asph, 1.0);
     for dash in dashes(&r.pit, 6.0, 6.0) {
         pen.stroke(&dash, false, 1.0, mix(pal.asph, pal.line, 0.7), 1.0);
     }
-    rect(&mut pen, r.rect_s(0.13, 0.145, 0.87, 0.152), pal.wall, 1.0);
-    garages(&mut pen, r, pal, night);
-    // Parc fermé.
+    rect(pen, r.rect_s(0.13, 0.145, 0.87, 0.152), pal.wall, 1.0);
+}
+
+/// Parc fermé: a checked floor in a dashed mint border.
+fn parc(pen: &mut Pen, r: &PitLane, pal: &Pal, night: bool) {
     let [u0, u1, v0, v1] = PARC;
     let pf = r.rect_s(u0, v0, u1, v1);
-    rect(&mut pen, pf, pal.floor, 1.0);
+    rect(pen, pf, pal.floor, 1.0);
     let cell = 6.0;
     let mut x = 0.0;
     while x < pf[2] {
@@ -257,16 +284,17 @@ pub(super) fn paint(r: &PitLane, night: bool) -> rune::Shape {
     for dash in dashes(&resample_open(&border), 4.0, 3.0) {
         pen.stroke(&dash, false, 2.0, mint, 1.0);
     }
-    // Tyre walls on the outside of slow corners.
+}
+
+/// Tyre walls on the outside of slow corners, trees, and lamp poles.
+fn trackside(pen: &mut Pen, r: &PitLane, pal: &Pal, night: bool) {
+    let (k, tw) = (r.k, track_width(r));
     let tyre = if night {
         [27.0, 29.0, 36.0]
     } else {
         [44.0, 47.0, 56.0]
     };
-    for i in (0..r.trk.len()).step_by(3) {
-        if r.slow[i] > 0.6 {
-            continue;
-        }
+    for i in (0..r.trk.len()).step_by(3).filter(|&i| r.slow[i] <= 0.6) {
         for side in [-1.0, 1.0] {
             let (at, _) = off(&r.trk, i, side * (tw / 2.0 + 16.0 * k));
             pen.disc(at, 2.2 * k, tyre, 1.0);
@@ -286,27 +314,22 @@ pub(super) fn paint(r: &PitLane, night: bool) -> rune::Shape {
     for p in &r.poles {
         pen.rect(p[0] - 2.5, p[1] - 2.5, 5.0, 5.0, lamp, 1.0);
     }
-    if night {
-        for p in &r.poles {
-            light(&mut pen, *p, 70.0 * k + 30.0);
-        }
-        // Garages lit from the back.
-        for g in &r.garages {
-            const BANDS: usize = 8;
-            let band = 0.17 / BANDS as f32;
-            for b in 0..BANDS {
-                let (va, vb) = (0.25 + band * b as f32, 0.25 + band * (b + 1) as f32);
-                let a = 0.05 + 0.17 * (b as f32 + 0.5) / BANDS as f32;
-                rect(
-                    &mut pen,
-                    r.rect_s(g.u0, va, g.u1, vb),
-                    [255.0, 240.0, 210.0],
-                    a,
-                );
-            }
+}
+
+/// At night: the floodlights' pools, and garages lit from the back.
+fn lights(pen: &mut Pen, r: &PitLane) {
+    const BANDS: usize = 8;
+    for p in &r.poles {
+        light(pen, *p, 70.0 * r.k + 30.0);
+    }
+    let band = 0.17 / BANDS as f32;
+    for g in &r.garages {
+        for b in 0..BANDS {
+            let (va, vb) = (0.25 + band * b as f32, 0.25 + band * (b + 1) as f32);
+            let a = 0.05 + 0.17 * (b as f32 + 0.5) / BANDS as f32;
+            rect(pen, r.rect_s(g.u0, va, g.u1, vb), [255.0, 240.0, 210.0], a);
         }
     }
-    pen.into_shape()
 }
 
 /// A floodlight's pool of light, fading out: bands that each cover only
@@ -373,20 +396,22 @@ fn stand(pen: &mut Pen, r: &PitLane, pal: &Pal, night: bool) {
     for i in 0..num::sat_usize((across / 6.0).floor()) {
         let mut j = 0;
         while (j as f32) < along / 6.0 {
-            if j % 24 != 12 {
-                let (fi, ji) = (i as f32, j as f32);
-                let (x, y) = if r.portrait {
-                    (gs[0] + gs[2] - 4.0 - fi * 6.0, gs[1] + ji * 6.0 + 3.0)
-                } else {
-                    (gs[0] + ji * 6.0 + 3.0, gs[1] + gs[3] - 4.0 - fi * 6.0)
-                };
-                let f = FANS[num::sat_usize(rng.next() * 8.0).min(7)];
-                if night && rng.next() < 0.03 {
-                    pen.rect(x - 1.5, y - 1.5, 3.0, 3.0, [220.0, 235.0, 255.0], 0.9);
-                } else {
-                    let c = mix(f, pal.stand, 0.4).map(|v| v * pal.fan);
-                    pen.rect(x - 1.5, y - 1.5, 3.0, 3.0, c, 1.0);
-                }
+            if j % 24 == 12 {
+                j += 1;
+                continue;
+            }
+            let (fi, ji) = (i as f32, j as f32);
+            let (x, y) = if r.portrait {
+                (gs[0] + gs[2] - 4.0 - fi * 6.0, gs[1] + ji * 6.0 + 3.0)
+            } else {
+                (gs[0] + ji * 6.0 + 3.0, gs[1] + gs[3] - 4.0 - fi * 6.0)
+            };
+            let f = FANS[num::sat_usize(rng.next() * 8.0).min(7)];
+            if night && rng.next() < 0.03 {
+                pen.rect(x - 1.5, y - 1.5, 3.0, 3.0, [220.0, 235.0, 255.0], 0.9);
+            } else {
+                let c = mix(f, pal.stand, 0.4).map(|v| v * pal.fan);
+                pen.rect(x - 1.5, y - 1.5, 3.0, 3.0, c, 1.0);
             }
             j += 1;
         }

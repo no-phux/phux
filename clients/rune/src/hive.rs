@@ -370,59 +370,8 @@ impl Hive {
                 }
             })
             .collect();
-        let r0 = &mut Rng::new(hash("hive-meadow"));
-        let n = num::sat_usize(
-            ((bot - top) / if portrait { 58.0 } else { 64.0 })
-                .floor()
-                .max(4.0),
-        );
-        const PETALS: [Rgb; 5] = [
-            [255.0, 120.0, 160.0],
-            [255.0, 248.0, 236.0],
-            [196.0, 150.0, 255.0],
-            [255.0, 206.0, 74.0],
-            [255.0, 150.0, 96.0],
-        ];
-        self.flowers = (0..n)
-            .map(|i| {
-                let y = lerp(top + 26.0, bot - 16.0, (i as f32 + 0.5) / n as f32)
-                    + (r0.next() - 0.5) * 18.0;
-                let bx = mw * (0.2 + r0.next() * 0.6);
-                let ph = r0.next() * TAU;
-                let pr = if portrait { 7.0 } else { 10.0 } * s.max(0.8) * (0.8 + r0.next() * 0.4);
-                let petals = 5 + num::sat_usize(r0.next() * 4.0);
-                let c = PETALS[num::sat_usize(r0.next() * 5.0).min(4)];
-                Flower {
-                    bx,
-                    by: y,
-                    ph,
-                    pr,
-                    n: petals,
-                    c,
-                    x: bx,
-                    y,
-                }
-            })
-            .collect();
-        self.flowers.sort_by(|a, b| a.by.total_cmp(&b.by));
-        let r = &mut Rng::new(11);
-        self.motes = (0..46)
-            .map(|_| Mote {
-                x: r.next() * w,
-                y: r.next() * h,
-                s: 0.6 + r.next() * 1.6,
-                ph: r.next() * TAU,
-                v: 4.0 + r.next() * 8.0,
-            })
-            .collect();
-        self.flies = (0..18)
-            .map(|_| Firefly {
-                x: r.next() * mw * 1.3,
-                y: top + r.next() * (bot - top),
-                ph: r.next() * TAU,
-                sp: 0.4 + r.next() * 0.6,
-            })
-            .collect();
+        self.flowers = meadow([top, bot], mw, s, portrait);
+        (self.motes, self.flies) = air([w, h], [top, bot], mw);
         for i in 0..self.bees.len() {
             self.home(i);
         }
@@ -473,6 +422,71 @@ impl Hive {
             bee.y = lerp(c[1], fl, b);
         }
     }
+}
+
+/// Flower colours, picked at random.
+const PETALS: [Rgb; 5] = [
+    [255.0, 120.0, 160.0],
+    [255.0, 248.0, 236.0],
+    [196.0, 150.0, 255.0],
+    [255.0, 206.0, 74.0],
+    [255.0, 150.0, 96.0],
+];
+
+/// The meadow's flowers down the left margin `mw` wide, top to bottom.
+fn meadow([top, bot]: [f32; 2], mw: f32, s: f32, portrait: bool) -> Vec<Flower> {
+    let r0 = &mut Rng::new(hash("hive-meadow"));
+    let n = num::sat_usize(
+        ((bot - top) / if portrait { 58.0 } else { 64.0 })
+            .floor()
+            .max(4.0),
+    );
+    let mut flowers: Vec<Flower> = (0..n)
+        .map(|i| {
+            let y = lerp(top + 26.0, bot - 16.0, (i as f32 + 0.5) / n as f32)
+                + (r0.next() - 0.5) * 18.0;
+            let bx = mw * (0.2 + r0.next() * 0.6);
+            let ph = r0.next() * TAU;
+            let pr = if portrait { 7.0 } else { 10.0 } * s.max(0.8) * (0.8 + r0.next() * 0.4);
+            let petals = 5 + num::sat_usize(r0.next() * 4.0);
+            let c = PETALS[num::sat_usize(r0.next() * 5.0).min(4)];
+            Flower {
+                bx,
+                by: y,
+                ph,
+                pr,
+                n: petals,
+                c,
+                x: bx,
+                y,
+            }
+        })
+        .collect();
+    flowers.sort_by(|a, b| a.by.total_cmp(&b.by));
+    flowers
+}
+
+/// Pollen over the whole `[w, h]` stage, and fireflies over the meadow.
+fn air([w, h]: [f32; 2], [top, bot]: [f32; 2], mw: f32) -> (Vec<Mote>, Vec<Firefly>) {
+    let r = &mut Rng::new(11);
+    let motes = (0..46)
+        .map(|_| Mote {
+            x: r.next() * w,
+            y: r.next() * h,
+            s: 0.6 + r.next() * 1.6,
+            ph: r.next() * TAU,
+            v: 4.0 + r.next() * 8.0,
+        })
+        .collect();
+    let flies = (0..18)
+        .map(|_| Firefly {
+            x: r.next() * mw * 1.3,
+            y: top + r.next() * (bot - top),
+            ph: r.next() * TAU,
+            sp: 0.4 + r.next() * 0.6,
+        })
+        .collect();
+    (motes, flies)
 }
 
 #[cfg(test)]

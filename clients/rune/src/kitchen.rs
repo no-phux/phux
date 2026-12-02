@@ -127,17 +127,25 @@ impl Line {
 }
 
 /// Lay out line `i` of `n` in the band `top`..`bot` of a `w`-wide view.
-pub(crate) fn line(
-    host: &str,
-    known: bool,
-    [i, n]: [usize; 2],
-    [top, bot, w]: [f32; 3],
-    portrait: bool,
-    cs: f32,
-) -> Line {
+/// Lamps along the counter's `lw`-wide front at `cy1`, and one over the
+/// island.
+fn lamps([x0, lw, cy1]: [f32; 3], island: Option<Rect>, cs: f32) -> Vec<Pt> {
+    let nl = num::sat_usize((lw / 170.0).round()).max(2);
+    let mut lamps: Vec<Pt> = (0..nl)
+        .map(|k| [x0 + (k as f32 + 0.5) * lw / nl as f32, cy1 + 22.0 * cs])
+        .collect();
+    if let Some(is) = island {
+        lamps.push([f32::midpoint(is.x0, is.x1), is.y1 + 8.0]);
+    }
+    lamps
+}
+
+/// Line `i` of `n`'s zone as x0, x1, y0, y1: stacked in portrait, side by
+/// side otherwise.
+fn zone([i, n]: [usize; 2], [top, bot, w]: [f32; 3], portrait: bool) -> (f32, f32, f32, f32) {
     let gap = if portrait { 14.0 } else { 22.0 };
     let (fi, fnn) = (i as f32, n as f32);
-    let (x0, x1, y0, y1) = if portrait {
+    if portrait {
         let zh = (bot - top - gap * (fnn - 1.0)) / fnn;
         let y0 = top + fi * (zh + gap);
         (12.0, w - 12.0, y0, y0 + zh)
@@ -146,7 +154,40 @@ pub(crate) fn line(
         let zw = (w - 2.0 * m - gap * (fnn - 1.0)) / fnn;
         let x0 = m + fi * (zw + gap);
         (x0, x0 + zw, top, bot)
-    };
+    }
+}
+
+/// Where chefs can't walk: steel plus a body's half width; the pass (from
+/// `pass_x0` to `x1`, `py0` to `y1`) from just under where chefs stand at
+/// it, the island leaving its stations' spots clear.
+fn blocks([pass_x0, x1, py0, y1]: [f32; 4], island: Option<Rect>, cs: f32) -> Vec<Rect> {
+    let m = 10.0 * cs;
+    let mut blocks = vec![Rect {
+        x0: pass_x0 - m,
+        y0: py0 + 2.0,
+        x1: x1 + m,
+        y1: y1 + m,
+    }];
+    if let Some(is) = island {
+        blocks.push(Rect {
+            x0: is.x0 - m,
+            y0: is.y0 - 6.0 * cs,
+            x1: is.x1 + m,
+            y1: is.y1 + 7.0 + m,
+        });
+    }
+    blocks
+}
+
+pub(crate) fn line(
+    host: &str,
+    known: bool,
+    [i, n]: [usize; 2],
+    [top, bot, w]: [f32; 3],
+    portrait: bool,
+    cs: f32,
+) -> Line {
+    let (x0, x1, y0, y1) = zone([i, n], [top, bot, w], portrait);
     let (lw, h) = (x1 - x0, y1 - y0);
     let r = &mut Rng::new(hash(host));
     let ch = (h * 0.14).clamp(26.0, 44.0);
@@ -210,15 +251,9 @@ pub(crate) fn line(
         })
         .collect();
     let tickets = pass.iter().map(|_| r.next() < 0.45).collect();
-    let nl = num::sat_usize((lw / 170.0).round()).max(2);
-    let mut lamps: Vec<Pt> = (0..nl)
-        .map(|k| [x0 + (k as f32 + 0.5) * lw / nl as f32, cy1 + 22.0 * cs])
-        .collect();
-    if let Some(is) = island {
-        lamps.push([f32::midpoint(is.x0, is.x1), is.y1 + 8.0]);
-    }
+    let lamps = lamps([x0, lw, cy1], island, cs);
     // The painter's rng: board grain in station order, then the drain.
-    let r = &mut Rng::new(hash(host) ^ 77);
+    let r = &mut Rng::new(hash(host) ^ 0x4d);
     for s in work.iter_mut().filter(|s| s.kind == 1) {
         s.grain = [r.next(), r.next(), r.next(), r.next(), r.next()];
     }
@@ -227,23 +262,7 @@ pub(crate) fn line(
         x0 + lw * (0.35 + r.next() * 0.3),
         f32::midpoint(cy1, py0) + below,
     ];
-    // Steel plus a body's half width; the pass from just under where chefs
-    // stand at it, the island leaving its stations' spots clear.
-    let m = 10.0 * cs;
-    let mut blocks = vec![Rect {
-        x0: x0 + brk - m,
-        y0: py0 + 2.0,
-        x1: x1 + m,
-        y1: y1 + m,
-    }];
-    if let Some(is) = island {
-        blocks.push(Rect {
-            x0: is.x0 - m,
-            y0: is.y0 - 6.0 * cs,
-            x1: is.x1 + m,
-            y1: is.y1 + 7.0 + m,
-        });
-    }
+    let blocks = blocks([x0 + brk, x1, py0, y1], island, cs);
     Line {
         host: host.to_owned(),
         known,
@@ -469,7 +488,7 @@ impl Kitchen {
                 let to = l.at(goal);
                 // A chef new to the kitchen starts at its spot, as the prototype's.
                 if snap || c.x.is_nan() {
-                    (c.x, c.y) = (to[0], to[1]);
+                    [c.x, c.y] = to;
                     c.path.clear();
                 } else if goal != c.goal {
                     c.path = route([c.x, c.y], to, &l.blocks);
