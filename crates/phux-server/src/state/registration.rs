@@ -41,7 +41,6 @@ impl ServerState {
         &self.resources
     }
 
-    /// Mutable [`Self::resources`].
     pub(crate) const fn resources_mut(&mut self) -> &mut super::ResourceTable {
         &mut self.resources
     }
@@ -64,7 +63,7 @@ impl ServerState {
     /// One client's mailbox, resolved like
     /// [`Self::terminal_fanout_targets`] (attached first).
     #[must_use]
-    pub fn client_mailbox(&self, client: ClientId) -> Option<mpsc::Sender<Outbound>> {
+    pub(crate) fn client_mailbox(&self, client: ClientId) -> Option<mpsc::Sender<Outbound>> {
         self.clients.terminal_fanout_mailbox(client).cloned()
     }
 
@@ -72,7 +71,10 @@ impl ServerState {
     /// (`RESOURCE_CLOSED`), one per client whether attached or
     /// `ATTACH_RESOURCE`-only. Closed mailboxes are skipped.
     #[must_use]
-    pub fn terminal_fanout_targets(&self, terminal: ResourceId) -> Vec<mpsc::Sender<Outbound>> {
+    pub(crate) fn terminal_fanout_targets(
+        &self,
+        terminal: ResourceId,
+    ) -> Vec<mpsc::Sender<Outbound>> {
         self.resources
             .subscribers_for(terminal)
             .iter()
@@ -83,11 +85,7 @@ impl ServerState {
     /// Record a spawned engine's handle and token and allocate its wire id
     /// (idempotent on the id; overwrites the handle). Does not spawn; see
     /// [`Self::spawn_resource_actor`].
-    ///
-    /// # Errors
-    ///
-    /// No resource record exists, or its kind differs from the handle's.
-    pub fn register_resource_handle(
+    pub(crate) fn register_resource_handle(
         &mut self,
         terminal: ResourceId,
         handle: ResourceHandle,
@@ -116,12 +114,7 @@ impl ServerState {
 
     /// Register `handle`/`token` and spawn `actor_future` on the pane
     /// `JoinSet` (inside a `LocalSet`, ADR-0014). Returns the wire id.
-    ///
-    /// # Errors
-    ///
-    /// Registration is refused before the actor future can run; see
-    /// [`Self::register_resource_handle`].
-    pub fn spawn_resource_actor<F>(
+    pub(crate) fn spawn_resource_actor<F>(
         &mut self,
         terminal: ResourceId,
         handle: ResourceHandle,
@@ -153,7 +146,7 @@ impl ServerState {
     /// The mailbox of the connection that spawned `resource`, a document's
     /// producer, while it is connected; `None` once it is gone.
     #[must_use]
-    pub fn resource_producer(&self, resource: ResourceId) -> Option<mpsc::Sender<Outbound>> {
+    pub(crate) fn resource_producer(&self, resource: ResourceId) -> Option<mpsc::Sender<Outbound>> {
         self.resources
             .spawner(resource)
             .and_then(|client| self.client_mailbox(client))
@@ -165,7 +158,7 @@ impl ServerState {
     /// companion (`docs/resource-kinds.md#authority`); `None` when it
     /// controls nothing.
     #[must_use]
-    pub fn resource_control(
+    pub(crate) fn resource_control(
         &self,
         resource: ResourceId,
     ) -> Option<phux_protocol::wire::frame::ControlClass> {

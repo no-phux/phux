@@ -47,7 +47,7 @@ fn rows(world: &mut World) -> Vec<Row> {
     let stream_id = StreamId::new(1).unwrap();
     let bootstrap_id = BootstrapId::new(1).unwrap();
     let mut rows = vec![
-        denied(samples(world, &child)[0].clone()),
+        denied(hello()),
         exempt(FrameKind::Ping { nonce: 1 }),
         exempt(FrameKind::Detach),
         row(

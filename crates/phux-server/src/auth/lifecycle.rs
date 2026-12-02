@@ -20,7 +20,7 @@ pub fn mint_token(path: &Path) -> Result<MintedCredential, AuthError> {
 
 /// Mint a structured credential. `principal = None` creates a stable principal
 /// from the generated credential id.
-pub fn mint_credential(
+pub(crate) fn mint_credential(
     path: &Path,
     principal: Option<&str>,
     scopes: &[String],
@@ -275,7 +275,7 @@ fn credential_id_for_secret(file: &CredentialFile, secret: &[u8; TOKEN_LEN]) -> 
 
 /// Record a successful authentication for `id`: best effort, at most once
 /// a minute per credential.
-pub fn record_credential_seen(path: &Path, id: &str) {
+pub(crate) fn record_credential_seen(path: &Path, id: &str) {
     let _ = with_lock(path, |held| {
         record_credential_seen_unlocked(path, id, Timestamp::now(), held)
     });

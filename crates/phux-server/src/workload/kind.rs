@@ -36,7 +36,7 @@ pub enum CredentialKind {
 
 /// A workload credential id (`sha256:` and 64 lowercase hexadecimal digits).
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CredentialId(String);
+pub(crate) struct CredentialId(String);
 
 impl CredentialId {
     pub(crate) const fn new(id: String) -> Self {
@@ -45,7 +45,7 @@ impl CredentialId {
 
     /// The id as text.
     #[must_use]
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
 }

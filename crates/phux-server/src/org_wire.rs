@@ -29,27 +29,23 @@ pub fn arrangement_key(key: phux_core::ArrangementKey) -> Option<wire::Arrangeme
     wire::ArrangementKey::new(key.to_bytes())
 }
 
-/// A wire session key in core.
 #[must_use]
-pub const fn core_session_key(key: &wire::SessionKey) -> phux_core::SessionKey {
+pub(crate) const fn core_session_key(key: &wire::SessionKey) -> phux_core::SessionKey {
     phux_core::SessionKey::from_bytes(*key.as_bytes())
 }
 
-/// A wire resource key in core.
 #[must_use]
-pub const fn core_resource_key(key: &wire::ResourceKey) -> phux_core::ResourceKey {
+pub(crate) const fn core_resource_key(key: &wire::ResourceKey) -> phux_core::ResourceKey {
     phux_core::ResourceKey::from_bytes(*key.as_bytes())
 }
 
-/// A wire arrangement key in core.
 #[must_use]
-pub const fn core_arrangement_key(key: &wire::ArrangementKey) -> phux_core::ArrangementKey {
+pub(crate) const fn core_arrangement_key(key: &wire::ArrangementKey) -> phux_core::ArrangementKey {
     phux_core::ArrangementKey::from_bytes(*key.as_bytes())
 }
 
-/// A wire operation id in core.
 #[must_use]
-pub const fn core_operation(op: &wire::OperationId) -> phux_core::OperationId {
+pub(crate) const fn core_operation(op: &wire::OperationId) -> phux_core::OperationId {
     phux_core::OperationId::from_bytes(*op.as_bytes())
 }
 
@@ -65,21 +61,18 @@ pub const fn revision(r: phux_core::Revision) -> wire::Revision {
     wire::Revision::new(r.get())
 }
 
-/// A wire revision in core.
 #[must_use]
-pub const fn core_revision(r: wire::Revision) -> phux_core::Revision {
+pub(crate) const fn core_revision(r: wire::Revision) -> phux_core::Revision {
     phux_core::Revision(r.get())
 }
 
-/// An activation id on the wire.
 #[must_use]
-pub const fn activation_id(a: phux_core::ActivationId) -> wire::ActivationId {
+pub(crate) const fn activation_id(a: phux_core::ActivationId) -> wire::ActivationId {
     wire::ActivationId::new(a.get())
 }
 
-/// A wire activation id in core.
 #[must_use]
-pub const fn core_activation_id(a: wire::ActivationId) -> phux_core::ActivationId {
+pub(crate) const fn core_activation_id(a: wire::ActivationId) -> phux_core::ActivationId {
     phux_core::ActivationId(a.get())
 }
 
@@ -105,7 +98,7 @@ pub const fn core_lifetime(l: frame::SessionLifetime) -> Option<phux_core::Sessi
 
 /// An exit policy on the wire.
 #[must_use]
-pub const fn exit_policy(p: phux_core::ExitPolicy) -> frame::ExitPolicy {
+pub(crate) const fn exit_policy(p: phux_core::ExitPolicy) -> frame::ExitPolicy {
     match p {
         phux_core::ExitPolicy::Remove => frame::ExitPolicy::Remove,
         phux_core::ExitPolicy::Retain => frame::ExitPolicy::Retain,
@@ -115,7 +108,7 @@ pub const fn exit_policy(p: phux_core::ExitPolicy) -> frame::ExitPolicy {
 /// A wire exit policy in core; `None` for one this build does not define,
 /// which the decoder already refuses.
 #[must_use]
-pub const fn core_exit_policy(p: frame::ExitPolicy) -> Option<phux_core::ExitPolicy> {
+pub(crate) const fn core_exit_policy(p: frame::ExitPolicy) -> Option<phux_core::ExitPolicy> {
     Some(match p {
         frame::ExitPolicy::Remove => phux_core::ExitPolicy::Remove,
         frame::ExitPolicy::Retain => phux_core::ExitPolicy::Retain,
@@ -125,7 +118,7 @@ pub const fn core_exit_policy(p: frame::ExitPolicy) -> Option<phux_core::ExitPol
 
 /// A wire launch mode in core.
 #[must_use]
-pub const fn core_launch_mode(m: frame::LaunchMode) -> phux_core::LaunchMode {
+pub(crate) const fn core_launch_mode(m: frame::LaunchMode) -> phux_core::LaunchMode {
     match m {
         frame::LaunchMode::Immediate => phux_core::LaunchMode::Immediate,
         frame::LaunchMode::Deferred => phux_core::LaunchMode::Deferred,
@@ -194,9 +187,8 @@ const fn launch_diagnostic(d: phux_core::LaunchDiagnostic) -> phux_protocol::api
     }
 }
 
-/// A terminate mode in core.
 #[must_use]
-pub const fn core_terminate_mode(m: frame::TerminateMode) -> phux_core::TerminateMode {
+pub(crate) const fn core_terminate_mode(m: frame::TerminateMode) -> phux_core::TerminateMode {
     match m {
         frame::TerminateMode::Graceful => phux_core::TerminateMode::Graceful,
         frame::TerminateMode::Force => phux_core::TerminateMode::Force,
@@ -263,7 +255,7 @@ pub fn launch(spec: &phux_core::LaunchSpec) -> frame::LaunchSpec {
 /// A wire launch spec for `kind` in core, `None` for a kind no launch spec
 /// describes.
 #[must_use]
-pub fn core_launch(
+pub(crate) fn core_launch(
     kind: phux_core::ResourceKind,
     spec: &frame::LaunchSpec,
 ) -> Option<phux_core::LaunchSpec> {
@@ -331,7 +323,7 @@ const LINK: &str = phux_core::project_identity::attr::LINK;
 /// typed repository identity, `project.link` is the separate explicit link,
 /// and unknown names are ignored.
 #[must_use]
-pub fn core_attrs(pairs: &[(String, String)]) -> phux_core::Attrs {
+pub(crate) fn core_attrs(pairs: &[(String, String)]) -> phux_core::Attrs {
     let mut a = phux_core::Attrs::default();
     for (name, value) in pairs {
         match name.as_str() {
@@ -461,7 +453,7 @@ pub fn document(groups: &[phux_core::Group]) -> frame::ArrangementDoc {
 
 /// A wire document as core groups; `None` when a target kind is unknown.
 #[must_use]
-pub fn core_groups(doc: &frame::ArrangementDoc) -> Option<Vec<phux_core::Group>> {
+pub(crate) fn core_groups(doc: &frame::ArrangementDoc) -> Option<Vec<phux_core::Group>> {
     doc.groups
         .iter()
         .map(|g| {
@@ -477,7 +469,10 @@ pub fn core_groups(doc: &frame::ArrangementDoc) -> Option<Vec<phux_core::Group>>
 
 /// A core actor as the event stamp's `ActorRef`, with its principal.
 #[must_use]
-pub fn actor_ref(actor: &phux_core::Actor, client: Option<wire::ClientId>) -> frame::ActorRef {
+pub(crate) fn actor_ref(
+    actor: &phux_core::Actor,
+    client: Option<wire::ClientId>,
+) -> frame::ActorRef {
     frame::ActorRef::new(client.unwrap_or(wire::ClientId::new(0)))
         .with_client_name(actor.client.clone())
         .with_principal(principal_id(&actor.principal))
@@ -487,7 +482,7 @@ pub fn actor_ref(actor: &phux_core::Actor, client: Option<wire::ClientId>) -> fr
 /// A principal's stable wire id: the first 16 bytes of the SHA-256 of its
 /// label (`owner`, `system`, or the credential name).
 #[must_use]
-pub fn principal_id(principal: &phux_core::PrincipalId) -> Option<wire::PrincipalId> {
+pub(crate) fn principal_id(principal: &phux_core::PrincipalId) -> Option<wire::PrincipalId> {
     match principal {
         phux_core::PrincipalId::Owner => digest_id(b"owner"),
         phux_core::PrincipalId::System => digest_id(b"system"),

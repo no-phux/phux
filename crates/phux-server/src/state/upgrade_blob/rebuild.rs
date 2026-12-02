@@ -35,11 +35,6 @@ impl ServerState {
     /// Transactional: built on a fresh state and committed only on full
     /// success; the store is written only once the tree is built. Runs
     /// inside the actors' `LocalSet`.
-    ///
-    /// # Errors
-    ///
-    /// [`RebuildError`] for bad topology, records, store, or actor
-    /// failures, or dangling wire ids.
     pub(crate) fn rebuild_from_blob(
         &mut self,
         blob: &StateBlob,
@@ -186,7 +181,7 @@ impl ServerState {
 
     /// Close every pane the old image retained after exit (ADR-0124 §6),
     /// through its exit watcher. Returns how many.
-    pub fn close_upgrade_retained(&mut self, blob: &StateBlob) -> u32 {
+    pub(crate) fn close_upgrade_retained(&mut self, blob: &StateBlob) -> u32 {
         let retained: Vec<ResourceId> = blob
             .panes
             .iter()

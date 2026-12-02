@@ -4,7 +4,7 @@
 //! [`OrgStore`] is the seam [`crate::ServerState::commit`] writes through:
 //! every transition commits here, in one transaction with its receipt and
 //! the journal position, before memory changes. [`SqliteOrgStore`] is the
-//! durable store; [`MemOrgStore`] keeps nothing and serves in-process
+//! durable store; `MemOrgStore` keeps nothing and serves in-process
 //! servers and tests.
 //!
 //! Writes are incremental: each [`phux_core::Delta`] upserts or deletes one row, so a
@@ -25,18 +25,18 @@ mod sqlite;
 pub use sqlite::{SCHEMA_VERSION, SqliteOrgStore};
 
 /// Receipts older than this are pruned.
-pub const RECEIPT_HORIZON_MS: u64 = 24 * 60 * 60 * 1000;
+pub(crate) const RECEIPT_HORIZON_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// At most this many receipts are kept; the oldest go first.
-pub const RECEIPT_CAP: usize = 10_000;
+pub(crate) const RECEIPT_CAP: usize = 10_000;
 
 /// Tombstones of removed resources are kept this long.
-pub const TOMBSTONE_HORIZON_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+pub(crate) const TOMBSTONE_HORIZON_MS: u64 = 30 * 24 * 60 * 60 * 1000;
 
 /// The migration receipt naming the first-start import of a live registry
 ///. The import runs only for a handoff that carries no
 /// records; the receipt records that it happened.
-pub const LIVE_IMPORT_MIGRATION: &str = "import-live-registry/v1";
+pub(crate) const LIVE_IMPORT_MIGRATION: &str = "import-live-registry/v1";
 
 /// Where a server keeps its organization store.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -218,7 +218,7 @@ pub trait OrgStore: Send + fmt::Debug {
 /// A store that keeps nothing. Commits succeed unless a test armed
 /// [`MemOrgStore::fail_commits`].
 #[derive(Debug, Clone, Default)]
-pub struct MemOrgStore {
+pub(crate) struct MemOrgStore {
     fail: Arc<AtomicBool>,
     migrations: Vec<String>,
 }
@@ -226,7 +226,8 @@ pub struct MemOrgStore {
 impl MemOrgStore {
     /// A handle that makes every later commit and import fail while set.
     #[must_use]
-    pub fn fail_commits(&self) -> Arc<AtomicBool> {
+    #[cfg(test)]
+    pub(crate) fn fail_commits(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.fail)
     }
 

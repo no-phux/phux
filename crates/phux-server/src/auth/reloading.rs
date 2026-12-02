@@ -141,7 +141,7 @@ impl ReloadingTokenStore {
     /// of keeping the remote surface down until restart. Returns the boot
     /// error for reporting.
     #[must_use]
-    pub fn load_deferred(path: PathBuf) -> (Self, Option<AuthError>) {
+    pub(crate) fn load_deferred(path: PathBuf) -> (Self, Option<AuthError>) {
         match Self::load_observed(path.clone(), |_| {}) {
             Ok(store) => (store, None),
             Err(error) => (
@@ -229,7 +229,7 @@ impl ReloadingTokenStore {
     /// credential. Anything else is no verdict (warned at most once a
     /// minute); new admissions still fail closed.
     #[must_use]
-    pub fn watch_snapshot(&self) -> Option<TokenStore> {
+    pub(crate) fn watch_snapshot(&self) -> Option<TokenStore> {
         let mut cached = self.lock();
         let condition = match self.refresh(&mut cached, |_| {}) {
             Ok(()) if !cached.store.is_empty() => return Some(cached.store.clone()),
@@ -243,7 +243,7 @@ impl ReloadingTokenStore {
 
     /// The standing of credential `id` at `generation` in the current
     /// generation, or `None` when the store gives no verdict (see
-    /// [`Self::watch_snapshot`]).
+    /// `Self::watch_snapshot`).
     #[must_use]
     pub fn standing(&self, id: &str, generation: u64) -> Option<Standing> {
         self.watch_snapshot()
@@ -259,7 +259,10 @@ impl ReloadingTokenStore {
     /// Authenticate and record `last_seen` (admission path);
     /// [`Self::authenticate`] stays read-only.
     #[must_use]
-    pub fn authenticate_and_touch(&self, presented: &[u8]) -> Option<AuthenticatedCredential> {
+    pub(crate) fn authenticate_and_touch(
+        &self,
+        presented: &[u8],
+    ) -> Option<AuthenticatedCredential> {
         let authenticated = self.authenticate(presented)?;
         record_credential_seen(&self.path, &authenticated.id);
         Some(authenticated)

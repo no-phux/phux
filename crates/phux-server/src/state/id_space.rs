@@ -84,23 +84,19 @@ impl IdSpace {
     // -- sessions -----------------------------------------------------
 
     /// Wire session id for `core`, allocating if needed.
-    ///
-    /// # Panics
-    ///
-    /// If the space is exhausted (see [`IdBridge::intern`]).
-    pub fn intern_session(&mut self, core: SessionId) -> WireSessionId {
+    pub(crate) fn intern_session(&mut self, core: SessionId) -> WireSessionId {
         self.sessions.intern(core)
     }
 
     /// Forward lookup without allocating.
     #[must_use]
-    pub fn session_wire(&self, core: SessionId) -> Option<WireSessionId> {
+    pub(crate) fn session_wire(&self, core: SessionId) -> Option<WireSessionId> {
         self.sessions.wire(core).copied()
     }
 
     /// Reverse lookup: which core session (if any) does `wire` name?
     #[must_use]
-    pub fn resolve_session(&self, wire: WireSessionId) -> Option<SessionId> {
+    pub(crate) fn resolve_session(&self, wire: WireSessionId) -> Option<SessionId> {
         self.sessions.resolve(&wire)
     }
 
@@ -111,19 +107,19 @@ impl IdSpace {
 
     /// Drop `core`'s session mapping and its synthetic window's (neither id
     /// is reused).
-    pub fn forget_session(&mut self, core: SessionId) {
+    pub(crate) fn forget_session(&mut self, core: SessionId) {
         let _ = self.sessions.forget(core);
         let _ = self.windows.forget(core);
     }
 
     /// The next session wire id this space would allocate.
     #[must_use]
-    pub const fn next_session_wire(&self) -> u32 {
+    pub(crate) const fn next_session_wire(&self) -> u32 {
         self.sessions.next_wire()
     }
 
     /// Restore the session allocator after a graceful upgrade.
-    pub const fn set_next_session_wire(&mut self, next: u32) {
+    pub(crate) const fn set_next_session_wire(&mut self, next: u32) {
         self.sessions.set_next(next);
     }
 
@@ -131,10 +127,6 @@ impl IdSpace {
 
     /// Wire terminal id, allocating if needed; idempotent (callers rely on
     /// re-interning).
-    ///
-    /// # Panics
-    ///
-    /// If the space is exhausted.
     pub(crate) fn intern_resource(&mut self, terminal: ResourceId) -> WireResourceId {
         if self.terminals.wire(terminal).is_none()
             && let Some(raw) = self.reserved.remove(&terminal)
@@ -203,10 +195,6 @@ impl IdSpace {
     // -- windows ------------------------------------------------------
 
     /// Wire id of `session`'s synthetic window, allocating if needed.
-    ///
-    /// # Panics
-    ///
-    /// If the space is exhausted.
     pub(crate) fn intern_window(&mut self, session: SessionId) -> WireWindowId {
         self.windows.intern(session)
     }

@@ -24,7 +24,7 @@ impl ServerState {
     // ponytail: on a satellite the typing connection is the hub's link, so
     // the record names the hub, not the person's device. Carrying the origin
     // through the hub needs a field on the hub link.
-    pub fn note_controller(&mut self, terminal: &WireResourceId, client: ClientId) {
+    pub(crate) fn note_controller(&mut self, terminal: &WireResourceId, client: ClientId) {
         if self.clients.controllers.get(terminal) == Some(&client) {
             return;
         }

@@ -12,7 +12,7 @@ use std::net::IpAddr;
 use super::AuthenticatedCredential;
 
 /// The principal an owner device's connection is attributed to.
-pub const TAILNET_OWNER_PRINCIPAL: &str = "tailnet-owner";
+pub(crate) const TAILNET_OWNER_PRINCIPAL: &str = "tailnet-owner";
 
 /// Prefix of an owner device's credential id; the owner's login follows.
 const ID_PREFIX: &str = "tailnet:";
@@ -51,7 +51,7 @@ fn credential(login: &str) -> AuthenticatedCredential {
 
 /// Whether `credential` is one the tailnet owner admission minted.
 #[must_use]
-pub fn is_tailnet_owner(credential: &AuthenticatedCredential) -> bool {
+pub(crate) fn is_tailnet_owner(credential: &AuthenticatedCredential) -> bool {
     credential.principal == TAILNET_OWNER_PRINCIPAL && credential.id.starts_with(ID_PREFIX)
 }
 

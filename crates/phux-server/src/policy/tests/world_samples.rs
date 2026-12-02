@@ -58,12 +58,6 @@ struct World {
     approval: phux_protocol::ids::ApprovalId,
 }
 
-fn credential_sample() -> FrameKind {
-    command(Command::Credentials {
-        op: phux_protocol::credentials::CredentialOp::Next { provider: "desktop".into() },
-    })
-}
-
 fn world() -> World {
     let mut state = ServerState::new();
     let (alpha_session, alpha_core) = state.seed_session("alpha");
@@ -213,65 +207,34 @@ fn command(command: Command) -> FrameKind {
     }
 }
 
-// -----------------------------------------------------------------------------
-// One sample per row the client can reach.
-// -----------------------------------------------------------------------------
+fn hello() -> FrameKind {
+    FrameKind::Hello {
+        client_name: "matrix".to_owned(),
+        protocol_major: 0,
+        protocol_minor: 9,
+        protocol_patch: 0,
+        client_caps: ClientCapabilities::new(),
+    }
+}
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "one sample per reachable row, kept as one flat table"
-)]
-fn samples(world: &World, agent: &WireResourceId) -> Vec<FrameKind> {
+/// A frame for every row the client can reach: the subject table's own
+/// frames, plus variants of a row that table reaches with another frame.
+fn samples(world: &mut World) -> Vec<FrameKind> {
     let t = world.alpha.clone();
-    let upload = FileUploadId::new([1; 16]).unwrap();
-    let stream_id = StreamId::new(1).unwrap();
-    let bootstrap_id = BootstrapId::new(1).unwrap();
-    let focus = InputEvent::Focus(FocusEvent::Gained);
-    let key = KeyEvent {
-        action: KeyAction::Press,
-        key: PhysicalKey::A,
-        mods: ModSet::empty(),
-        consumed_mods: ModSet::empty(),
-        composing: false,
-        text: None,
-        unshifted_codepoint: None,
-    };
-    let remote_parent = WireResourceId::satellite("h", 7);
-    vec![
-        FrameKind::Hello {
-            client_name: "matrix".to_owned(),
-            protocol_major: 0,
-            protocol_minor: 9,
-            protocol_patch: 0,
-            client_caps: ClientCapabilities::new(),
-        },
-        FrameKind::Ping { nonce: 1 },
-        FrameKind::Detach,
+    let variants = vec![
         attach(AttachTarget::Last),
-        attach(AttachTarget::ByName("alpha".to_owned())),
         attach(AttachTarget::ById(WireSessionId::new(world.alpha_group))),
-        attach(AttachTarget::CreateIfMissing {
-            name: "fresh".to_owned(),
-            command: None,
-            cwd: None,
-        }),
-        FrameKind::HistoryRequest {
-            terminal_id: t.clone(),
-            stream_id,
-            bootstrap_id,
-            cursor: Bytes::new(),
-            max_bytes: 1,
-            max_rows: 1,
-        },
-        FrameKind::FrameAck {
-            terminal_id: t.clone(),
-            stream_id,
-            bootstrap_id,
-            seq: 1,
-        },
         FrameKind::InputKey {
             terminal_id: t.clone(),
-            event: key,
+            event: KeyEvent {
+                action: KeyAction::Press,
+                key: PhysicalKey::A,
+                mods: ModSet::empty(),
+                consumed_mods: ModSet::empty(),
+                composing: false,
+                text: None,
+                unshifted_codepoint: None,
+            },
         },
         FrameKind::InputMouse {
             terminal_id: t.clone(),
@@ -283,195 +246,12 @@ fn samples(world: &World, agent: &WireResourceId) -> Vec<FrameKind> {
                 y: 1.0,
             },
         },
-        FrameKind::InputFocus {
-            terminal_id: t.clone(),
-            event: FocusEvent::Gained,
-        },
-        FrameKind::InputPaste {
-            terminal_id: t.clone(),
-            event: PasteEvent {
-                trust: PasteTrust::Trusted,
-                data: b"x".to_vec(),
-            },
-        },
-        FrameKind::InputTerminalReply {
-            terminal_id: t.clone(),
-            bytes: Bytes::from_static(b"\x1b[0n"),
-        },
-        FrameKind::ViewportResize {
-            viewport: ViewportInfo::new(80, 24),
-        },
-        viewport_colors(),
-        spawn(Some("h"), None, None),
-        spawn(None, None, None),
-        spawn(None, Some(t.clone()), None),
-        spawn(Some("h"), Some(t.clone()), None),
-        spawn(
-            None,
-            None,
-            Some(SpawnResource::agent_session(t.clone(), "claude")),
-        ),
-        spawn(
-            Some("h"),
-            None,
-            Some(SpawnResource::agent_session(remote_parent, "claude")),
-        ),
-        spawn(
-            None,
-            None,
-            Some(SpawnResource::agent_session(t.clone(), "claude")).map(|mut orphan| {
-                orphan.parent = None;
-                orphan
-            }),
-        ),
-        spawn(None, None, Some(controlled_surface(&t, ControlClass::Display))),
-        FrameKind::ResizeTerminal {
-            terminal_id: t.clone(),
-            cols: 80,
-            rows: 24,
-            cell_px: None,
-        },
-        FrameKind::MoveResource {
-            request_id: 1,
-            terminal: t.clone(),
-            owner_terminal: world.beta.clone(),
-        },
-        FrameKind::SubscribeEvents {
-            terminal: Some(t.clone()),
-            after_seq: None,
-        },
-        FrameKind::SubscribeEvents {
-            terminal: None,
-            after_seq: None,
-        },
-        FrameKind::GetMetadata {
-            request_id: 1,
-            scope: Scope::Global,
-            key: WHOAMI_KEY.to_owned(),
-        },
-        FrameKind::GetMetadata {
-            request_id: 1,
-            scope: Scope::Resource(t.clone()),
-            key: "phux.agent/v1".to_owned(),
-        },
-        set(Scope::Global, SESSION_CREATE_KEY, b"{}"),
-        set(
-            Scope::Global,
-            SESSION_KEEP_EMPTY_KEY,
-            &encode_session_keep_empty("alpha", true),
-        ),
-        set(
-            Scope::Global,
-            SESSION_KEEP_EMPTY_KEY,
-            &encode_session_keep_empty("alpha", false),
-        ),
-        set(Scope::Global, SESSION_KEEP_EMPTY_KEY, b"alpha"),
-        set(Scope::Global, CONFIG_RELOAD_KEY, b"1"),
-        set(Scope::Global, &world.approval.decide_key(), b"approve"),
-        set(Scope::Global, &world.approval.decide_key(), b"maybe"),
-        set(Scope::Global, "phux.session.created/v1", b"x"),
-        FrameKind::SubscribeMetadata {
-            scope: Scope::Global,
-            key: "phux.session.created/v1".to_owned(),
-        },
-        set(Scope::Global, WHOAMI_KEY, b"x"),
-        set(Scope::Resource(t.clone()), "phux.tags/v1", b"[]"),
-        FrameKind::ListMetadata {
-            request_id: 1,
-            scope: Scope::Global,
-        },
-        FrameKind::ListDirectory {
-            request_id: 1,
-            path: String::new(),
-            host: None,
-        },
-        FrameKind::PathQuery {
-            request_id: 1,
-            root: "~".to_owned(),
-            query: String::new(),
-            recursive: false,
-            host: None,
-        },
-        FrameKind::SubscribeMetadata {
-            scope: Scope::Resource(t.clone()),
-            key: "phux.agent/v1".to_owned(),
-        },
-        FrameKind::Pong { nonce: 1 },
-        command(Command::attach_terminal(t.clone(), None)),
-        command(Command::DetachResource {
-            terminal_id: t.clone(),
-        }),
-        command(Command::KillResource {
-            terminal_id: t.clone(),
-            operation_id: None,
-        }),
-        command(Command::KillResourceIf {
-            terminal_id: t.clone(),
-            precondition: KillPrecondition::default(),
-            operation_id: None,
-        }),
-        command(get_screen(t.clone())),
-        command(Command::RouteInput {
-            terminal_id: t.clone(),
-            event: focus.clone(),
-        }),
-        command(Command::ApplyInput {
-            operation_id: InputOperationId::new([2; 16]).unwrap(),
-            terminal_id: t.clone(),
-            events: vec![focus],
-        }),
         command(Command::KillResources {
             ids: vec![t.clone()],
             operation_id: None,
         }),
         command(Command::CloseTabResources {
             ids: vec![t.clone()],
-        }),
-        command(Command::DescribeApi),
-        command(Command::PrivacyStatus),
-        credential_sample(),
-        command(Command::HostChecklist),
-        command(Command::GetState {
-            scope: StateScope::Server,
-        }),
-        command(Command::GetTerminalState {
-            terminal_id: t.clone(),
-            include_scrollback: false,
-            max_scrollback_lines: 0,
-        }),
-        command(Command::SubscribeResourceEvents {
-            terminal_id: t.clone(),
-            event_types: Vec::new(),
-        }),
-        command(Command::Upgrade),
-        command(Command::AcquireInput {
-            terminal_id: t.clone(),
-            mode: InputMode::Cooperative,
-            ttl_ms: 0,
-        }),
-        command(Command::SignalTerminal {
-            terminal_id: t.clone(),
-            signal: TerminalSignal::Interrupt,
-            operation_id: None,
-        }),
-        command(Command::ReportAgentState {
-            terminal_id: t.clone(),
-            state: ReportedAgentState::Working,
-        }),
-        command(Command::PutFile {
-            upload_id: upload,
-            terminal_id: t.clone(),
-            extension: "wav".to_owned(),
-            offset: 0,
-            data: bytes::Bytes::from_static(&[1]),
-            final_chunk: false,
-            sha256: None,
-        }),
-        command(Command::GetFile {
-            host: None,
-            path: "/tmp/deck.pptx".to_owned(),
-            offset: 0,
-            max_bytes: 1,
         }),
         command(Command::Checkout {
             terminal_id: t.clone(),
@@ -482,31 +262,6 @@ fn samples(world: &World, agent: &WireResourceId) -> Vec<FrameKind> {
         command(Command::Forward {
             op: phux_protocol::forward::ForwardOp::Close { id: 1 },
         }),
-        command(Command::Forward {
-            op: phux_protocol::forward::ForwardOp::List,
-        }),
-        command(Command::OpenUrl {
-            terminal_id: t.clone(),
-            op: phux_protocol::open_url::OpenUrlOp::Request {
-                url: "https://phux.sh/".to_owned(),
-            },
-        }),
-        command(Command::Transcribe {
-            upload_id: upload,
-            terminal_id: t.clone(),
-        }),
-        command(Command::DetachClients {
-            session: Some("alpha".to_owned()),
-        }),
-        command(Command::DetachClients { session: None }),
-        command(Command::Shutdown),
-        command(Command::OpenListener {
-            transport: ListenerTransport::Quic,
-            port_range: None,
-            linger_secs: 0,
-        }),
-        command(Command::GetPerf { reset: false }),
-        command(Command::GetPerf { reset: true }),
         command(Command::PerfControl {
             op: PerfOp::TraceStart,
         }),
@@ -515,31 +270,14 @@ fn samples(world: &World, agent: &WireResourceId) -> Vec<FrameKind> {
             bytes: b"{}\n".to_vec(),
         }),
         command(Command::PublishResourceState {
-            terminal_id: t.clone(),
+            terminal_id: t,
             bytes: b"{}".to_vec(),
         }),
-        command(Command::SendDocumentInput {
-            terminal_id: t.clone(),
-            intent: phux_protocol::wire::frame::DocumentInput::Click { x: 1, y: 1 },
-            control: None,
-            on_behalf_of: None,
-        }),
-        command(Command::Mirror {
-            host: None,
-            op: phux_protocol::wire::frame::MirrorOp::Targets,
-        }),
-        command(Command::MirrorProvide {
-            targets: "[]".to_owned(),
-        }),
-    ]
-    .into_iter()
-    .chain(organization_samples(world, &t))
-    .chain(delegation_samples(world))
-    .chain(relaunch_samples(world))
-    .chain(native_samples(world, agent))
-    .chain(question_samples(world))
-    .collect()
+    ];
+    let rows = rows(world).into_iter().map(|row| row.frame);
+    rows.chain(variants).collect()
 }
+
 
 /// A `VIEWPORT_COLORS` frame (black on white).
 fn viewport_colors() -> FrameKind {

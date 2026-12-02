@@ -49,10 +49,6 @@ impl ServerState {
     /// Translate a TUI layout write into the session's arrangement,
     /// attributed to `actor`. A value that does not decode, or a refused
     /// replace, changes nothing and is reported.
-    ///
-    /// # Errors
-    ///
-    /// Why the write was not translated.
     pub(crate) fn translate_layout_write(
         &mut self,
         session: SessionId,

@@ -45,7 +45,7 @@ impl ServerState {
     }
 
     /// [`Self::reconcile`] against a given boot identity and OS probe.
-    pub fn reconcile_with(
+    pub(crate) fn reconcile_with(
         &mut self,
         boot: Option<[u8; 16]>,
         observe: impl Fn(i32) -> crate::reconcile::Observed,
@@ -105,7 +105,7 @@ impl ServerState {
     /// Cold start: each Terminal record gets back the `@N` its pane last had
     /// when it next launches, so ids held by scripts and agents keep naming
     /// the same pane across a restart and `phux restore`.
-    pub fn reserve_pane_ids(&mut self) {
+    pub(crate) fn reserve_pane_ids(&mut self) {
         let saved: Vec<(ResourceId, u32)> = self
             .org()
             .resources()
@@ -122,7 +122,7 @@ impl ServerState {
     /// Whether any activation is current: the server still executes work
     /// (R13).
     #[must_use]
-    pub fn has_live_activation(&self) -> bool {
+    pub(crate) fn has_live_activation(&self) -> bool {
         self.org()
             .resources()
             .any(|r| r.activation.as_ref().is_some_and(|a| a.state.is_current()))

@@ -67,7 +67,10 @@ impl ServerState {
     /// empty session carries `0` sentinels. `None` if `focus_session` is
     /// unknown.
     #[allow(clippy::too_many_lines)]
-    pub fn build_session_snapshot(&mut self, focus_session: SessionId) -> Option<SessionSnapshot> {
+    pub(crate) fn build_session_snapshot(
+        &mut self,
+        focus_session: SessionId,
+    ) -> Option<SessionSnapshot> {
         let mut attached_counts: HashMap<SessionId, u16> = HashMap::new();
         for c in self.clients.attached.values() {
             let count = attached_counts.entry(c.session).or_insert(0);

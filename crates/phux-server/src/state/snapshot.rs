@@ -5,7 +5,7 @@ use super::{AttachSnapshotPane, ServerState};
 impl ServerState {
     /// Members of every kind in `session` with live handles and wire ids.
     #[must_use]
-    pub fn attach_snapshot_panes(&mut self, session: SessionId) -> Vec<AttachSnapshotPane> {
+    pub(crate) fn attach_snapshot_panes(&mut self, session: SessionId) -> Vec<AttachSnapshotPane> {
         let mut panes = Vec::new();
         for pid in self.session_resources(session) {
             if let Some(handle) = self.resources().handle(pid).cloned() {
@@ -27,7 +27,7 @@ impl ServerState {
     /// compares it once a second; titles and sizes are left to its floor.
     /// Only equality within one process is meaningful.
     #[must_use]
-    pub fn workspace_revision(&self) -> u64 {
+    pub(crate) fn workspace_revision(&self) -> u64 {
         use std::hash::{Hash as _, Hasher as _};
 
         let registry = &self.sessions.registry;

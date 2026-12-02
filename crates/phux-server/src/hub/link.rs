@@ -1,6 +1,6 @@
 //! Hub outbound link supervisor (ADR-0007, ADR-0038).
 //!
-//! Under `phux server --hub` each enabled [`HubEntry`] gets one supervisor
+//! Under `phux server --hub` each enabled `HubEntry` gets one supervisor
 //! (`run_link`) that dials the satellite like a remote consumer: QUIC or WS,
 //! TLS 1.3 pinned by fingerprint plus the pairing bearer, re-read every
 //! attempt so rotation needs no restart. `ssh://` runs the remote
@@ -9,9 +9,9 @@
 //! tail. `inbound://` (ADR-0182) dials nothing: it waits for the satellite to
 //! dial in and be adopted (`hub::adopt`).
 //!
-//! **Fail closed.** [`plan_link`] refuses a routable endpoint without both a
+//! **Fail closed.** `plan_link` refuses a routable endpoint without both a
 //! token file and a pin, and plaintext `ws://` to routable hosts; a refusal
-//! ([`LinkStatus::Refused`]) is never retried. Lost links redial with capped
+//! (`LinkStatus::Refused`) is never retried. Lost links redial with capped
 //! backoff, reset only after `LINK_STABLE_AFTER` of uptime; while down, queued
 //! requests fail fast with `SatelliteUnreachable`. Liveness is bounded by
 //! `LINK_KEEPALIVE_INTERVAL`/`LINK_IDLE_TIMEOUT` on every transport and writes
@@ -57,9 +57,10 @@ use negotiate::negotiate_link;
 use negotiate::{hub_link_capabilities, validate_link_hello_ok};
 pub(crate) use net::{NetLinkConn, NetLinkReader, NetLinkTransport, NetLinkWriter};
 use plan::read_link_token;
-pub use plan::{DialSpec, plan_link, ssh_argv};
+pub(crate) use plan::{DialSpec, plan_link, ssh_argv};
 pub(crate) use session::run_link;
-pub use status::{Backoff, HubLinkStatuses, LinkRefusal, LinkStatus};
+pub use status::Backoff;
+pub(crate) use status::{HubLinkStatuses, LinkRefusal, LinkStatus};
 use writer::{LinkWrite, QueuedLinkWrite, drive_link_writer, queue_link_write, send_bounded};
 
 /// First redial delay after a failure or a lost connection; shared by every

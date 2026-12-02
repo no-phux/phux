@@ -89,11 +89,6 @@ impl<'a> ResumeCx<'a> {
 
     /// Register `handle` as `core`'s engine under the blob's wire id and
     /// spawn it, watching `exit_notify` once the tree is committed.
-    ///
-    /// # Errors
-    ///
-    /// [`RebuildError::Registration`] when the engine does not match the
-    /// record it would own.
     pub(crate) fn spawn(
         &mut self,
         core: ResourceId,
