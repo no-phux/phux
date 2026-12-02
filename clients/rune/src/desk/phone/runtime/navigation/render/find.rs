@@ -2,6 +2,7 @@
 use super::*;
 
 mod behavior;
+mod empty;
 mod recovery;
 
 const SIZES: [((u32, u32), bool, bool); 8] = [

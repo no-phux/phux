@@ -9,7 +9,10 @@ use phux_design::{Rgba8, State};
 use phux_protocol::ids::ResourceId;
 use rune::{Edge, El, TextStyle, Transition, col, el, row, text, text_input};
 use rune_kit::toast_stack::{ToastEntry, VISIBLE};
-use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, ToastRegion};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, SegmentedControl,
+    ToastRegion,
+};
 
 use super::tokens::{Paint, Tier, Tokens, Voice};
 use super::{badge, icon_press, icons, keep_from_pane, terminal_padding};
@@ -291,7 +294,7 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
                 .min_w(0.0)
                 .truncate()
         }));
-    let tools = find_tools(case, t);
+    let tools = find_tools(case, !query.is_empty(), t);
     let body = if width < EXTENTS.find_inline_w {
         col()
             .py(s.s1)
@@ -325,23 +328,25 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
     Some(t.elevate_framed(bar, Tier::Floating))
 }
 
-fn find_tools(case: El, t: &Tokens) -> El {
+fn find_tools(case: El, has_query: bool, t: &Tokens) -> El {
+    let step = |icon, name, key, by| {
+        IconButton::new(icon)
+            .variant(IconButtonVariant::Ghost)
+            .label(name)
+            .disabled(!has_query)
+            .on_press(move |d: &mut Desk| d.step_find(by))
+            .build(&t.kit)
+            .key(key)
+            .help(name)
+            .hit()
+            .preserve_focus_on_press(!has_query)
+    };
     row()
         .gap(t.space.s1)
         .items_center()
         .child(case)
-        .child(
-            icon_press(&icons::ARROW_UP, "Older match", "find-older", t, |d| {
-                d.step_find(-1)
-            })
-            .help("Older match"),
-        )
-        .child(
-            icon_press(&icons::ARROW_DOWN, "Newer match", "find-newer", t, |d| {
-                d.step_find(1)
-            })
-            .help("Newer match"),
-        )
+        .child(step(&icons::ARROW_UP, "Older match", "find-older", -1))
+        .child(step(&icons::ARROW_DOWN, "Newer match", "find-newer", 1))
         .child(
             icon_press(
                 &icons::CLOSE,

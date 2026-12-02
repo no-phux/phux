@@ -4,7 +4,11 @@ use phux_protocol::wire::frame::FrameKind;
 
 fn toolbar() -> Runtime<Desk> {
     let mut rt = window(true, None, false);
-    rt.update(|d, _| d.open_find());
+    rt.update(|d, _| {
+        d.open_find();
+        d.connection.find_query.replace_text("test");
+        d.run_search();
+    });
     settle(&mut rt);
     rt.pointer_move(0.0, 0.0);
     rt.frame(1.0 / 60.0);

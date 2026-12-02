@@ -41,13 +41,6 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
     } else {
         field_face
     };
-    let step = |key: &'static str, name: &'static str, icon, by: isize| {
-        round_target(key, name, p)
-            .focusable(true)
-            .child(glyph(icon, p.icon.size.lg, r.text.text.paint()))
-            .keeps_text_selection()
-            .on_press(move |d: &mut Desk| d.step_find(by))
-    };
     let steps = surface(
         row()
             .gap(s.s2)
@@ -57,12 +50,16 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
                 "Older match",
                 &icons::ARROW_UP,
                 -1,
+                !query.text.is_empty(),
+                p,
             ))
             .child(step(
                 "phone-find-newer",
                 "Newer match",
                 &icons::ARROW_DOWN,
                 1,
+                !query.text.is_empty(),
+                p,
             )),
         p,
     );
@@ -150,4 +147,33 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
                     .child(done),
             ),
     )
+}
+
+fn step(
+    key: &'static str,
+    name: &'static str,
+    icon: &'static rune::Icon,
+    by: isize,
+    enabled: bool,
+    p: &Look,
+) -> El {
+    let ink = if enabled {
+        p.roles.text.text
+    } else {
+        p.roles.text.faint
+    };
+    let button = round_target(key, name, p)
+        .role("button")
+        // An unavailable button still owns its painted area: a tap must not
+        // fall through to the terminal or dismiss the query's keyboard.
+        .hit()
+        .focusable(true)
+        .child(glyph(icon, p.icon.size.lg, ink.paint()))
+        .keeps_text_selection()
+        .disabled(!enabled);
+    if enabled {
+        button.on_press(move |d: &mut Desk| d.step_find(by))
+    } else {
+        button.cursor(rune::Cursor::Default)
+    }
 }

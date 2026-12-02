@@ -13,6 +13,11 @@ pill in the same slot: the query and terminal keep exactly the same geometry.
 Clearing cancels composition, frees search anchors and returns focus to the
 editor without closing Find or changing the terminal keyboard preference.
 Matching queries keep Older/Newer; Return can still refresh new terminal output.
+Before a query, Older/Newer stay in place but use disabled ink and accessibility
+state. Tab skips them; tapping their painted area must retain the editor's
+focus and never reach the terminal. Typing a query restores navigation without
+resizing the controls. Desktop nonempty searches still permit arrow-button
+refresh after new output, including a previous miss.
 The phone query occupies its own full-width row; controls retain 44-point targets
 below it. This deliberately spends one extra
 row while Find is open, not while using the terminal normally. Report the cost
@@ -21,7 +26,7 @@ policy; these captures do not claim uncapped AX5 typography beside the grid.
 
 Check focus in the tree as well as pixels. The baseline may reject attempted
 focus on the formerly pointer-only Done; do not label that image keyboard
-approval. Real Tab must reach older, newer and Done in order, with whole targets
+approval. With matches, real Tab must reach older, newer and Done in order, with whole targets
 and visible rings. Space activates the focused button; Return follows Rune's
 native button convention and must not type into the terminal. Escape closes
 Find from the editor or toolbar.
