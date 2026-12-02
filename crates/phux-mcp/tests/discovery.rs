@@ -90,12 +90,16 @@ fn schema_matches_the_catalog_golden() {
     assert!(schema.status.success());
     assert!(schema.stderr.is_empty());
     let served: Value = serde_json::from_slice(&schema.stdout).unwrap();
-    let golden: Value = serde_json::from_slice(include_bytes!("golden/catalog.json")).unwrap();
+    // One compact tool object per line, in catalog order.
+    let golden: Value = include_str!("golden/catalog.json")
+        .lines()
+        .map(|tool| serde_json::from_str::<Value>(tool).unwrap())
+        .collect();
     assert!(
         served == golden,
         "`phux-mcp --schema` drifted from tests/golden/catalog.json; regenerate it with \
-         `cargo run -p phux-mcp -- --schema > crates/phux-mcp/tests/golden/catalog.json` \
-         only for an intended catalog change"
+         `cargo run -p phux-mcp -- --schema | jq -c '.[]' > \
+         crates/phux-mcp/tests/golden/catalog.json` only for an intended catalog change"
     );
 }
 
