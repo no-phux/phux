@@ -22,6 +22,10 @@ fn toward(x: f32, to: f32, by: f32) -> f32 {
 }
 
 /// `a` wrapped into -π..=π by whole turns.
+#[expect(
+    clippy::while_float,
+    reason = "whole turns off an angle already near range; `rem_euclid` rounds differently at ±π"
+)]
 fn wrap_pi(mut a: f32) -> f32 {
     while a > PI {
         a -= TAU;

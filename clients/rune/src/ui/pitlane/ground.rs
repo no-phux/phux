@@ -260,10 +260,8 @@ fn parc(pen: &mut Pen, r: &PitLane, pal: &Pal, night: bool) {
     let pf = r.rect_s(u0, v0, u1, v1);
     rect(pen, pf, pal.floor, 1.0);
     let cell = 6.0;
-    let mut x = 0.0;
-    while x < pf[2] {
-        let mut y = 0.0;
-        while y < pf[3] {
+    for x in num::steps(0.0, cell).take_while(|&x| x < pf[2]) {
+        for y in num::steps(0.0, cell).take_while(|&y| y < pf[3]) {
             if num::sat_i64((x + y) / cell) % 2 == 0 {
                 pen.rect(
                     pf[0] + x,
@@ -274,9 +272,7 @@ fn parc(pen: &mut Pen, r: &PitLane, pal: &Pal, night: bool) {
                     0.08,
                 );
             }
-            y += cell;
         }
-        x += cell;
     }
     let [x, y, rw, rh] = pf;
     let border = [[x, y], [x + rw, y], [x + rw, y + rh], [x, y + rh], [x, y]];
@@ -394,10 +390,8 @@ fn stand(pen: &mut Pen, r: &PitLane, pal: &Pal, night: bool) {
         (gs[2], gs[3])
     };
     for i in 0..num::sat_usize((across / 6.0).floor()) {
-        let mut j = 0;
-        while (j as f32) < along / 6.0 {
+        for j in (0_usize..).take_while(|&j| (j as f32) < along / 6.0) {
             if j % 24 == 12 {
-                j += 1;
                 continue;
             }
             let (fi, ji) = (i as f32, j as f32);
@@ -413,17 +407,14 @@ fn stand(pen: &mut Pen, r: &PitLane, pal: &Pal, night: bool) {
                 let c = mix(f, pal.stand, 0.4).map(|v| v * pal.fan);
                 pen.rect(x - 1.5, y - 1.5, 3.0, 3.0, c, 1.0);
             }
-            j += 1;
         }
     }
     let rf = r.rect_s(0.04, -0.17, 0.96, -0.1);
     rect(pen, [rf[0] + 3.0, rf[1] + 4.0, rf[2], rf[3]], BLACK, 0.22);
     rect(pen, rf, pal.roof, 1.0);
     let rib = mix(pal.roof, pal.stand, 0.6);
-    let mut u = 0.04;
-    while u < 0.96 {
+    for u in num::steps(0.04, 0.03).take_while(|&u| u < 0.96) {
         pen.line(r.to_s(u, -0.17), r.to_s(u, -0.1), 1.0, rib, 1.0);
-        u += 0.03;
     }
 }
 
