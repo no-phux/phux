@@ -1,9 +1,17 @@
 # The Rune client (clients/rune). Its workspace and lock are its own, so these
-# are the only recipes that reach it; rune-build.yml runs the same lines.
+# are the only recipes that reach it; the rune-host action runs rune-check's lines.
 [group('rune')]
-[doc('Format check, clippy, tests and release-rule tests for the Rune client')]
+[doc('Format check, clippy, tests (code policy included) and release-rule tests for the Rune client')]
 rune-check: worktree-claim
-    bash clients/rune/scripts/check.sh
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd clients/rune
+    cargo fmt --check
+    cargo clippy --locked --all-targets --all-features -- -D warnings
+    cargo test --locked --all-features
+    # The packaging, release and iOS drivers still in Python.
+    python3 -B -m unittest discover -s scripts -p 'test_*.py'
+    bun test scripts/notice-texts.test.ts
 
 # Each `*_visual_review_frames` test paints through Rune's real renderer;
 # the harness (src/test_support/snap.rs) refuses a DIR inside the checkout.
