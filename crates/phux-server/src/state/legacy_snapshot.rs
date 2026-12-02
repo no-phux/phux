@@ -11,8 +11,6 @@
 //! restart, awaiting `restore`) is not, since a legacy client could do
 //! nothing with it. The designated Intake is listed only while it holds such
 //! a Terminal: older clients know nothing of it.
-//!
-//! Isolated here so it can be deleted with the translation layer.
 
 use std::collections::HashMap;
 

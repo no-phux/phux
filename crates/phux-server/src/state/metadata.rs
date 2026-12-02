@@ -30,12 +30,13 @@ pub struct MetadataStore {
     archived_revision: u64,
 }
 
-/// Whether `phux workspace save` reads `key`: a layout envelope
-/// (`<prefix>.layout/v1/<session>`) or a native agent-session record
-/// (ADR-0068). Hot keys such as agent state stay out of the autosave
-/// revision.
+/// Whether `phux workspace save` reads `key`: a native agent-session
+/// record (ADR-0068). Hot keys such as agent state stay out of the autosave
+/// revision, and so do `<prefix>.layout/v1/<session>` keys: the archive
+/// saves each session's arrangement, which `workspace_revision` hashes
+/// directly.
 fn is_archived_key(key: &str) -> bool {
-    key == phux_protocol::wire::frame::RESOURCE_AGENT_SESSION_KEY || key.contains(".layout/v1")
+    key == phux_protocol::wire::frame::RESOURCE_AGENT_SESSION_KEY
 }
 
 /// Outcome of a `SET_METADATA`; `Unchanged` suppresses the broadcast.
@@ -183,8 +184,8 @@ impl MetadataStore {
         existed
     }
 
-    /// How many times a key the workspace archive reads (a layout envelope
-    /// or an agent-session record) has changed.
+    /// How many times a key the workspace archive reads (an agent-session
+    /// record) has changed.
     #[must_use]
     pub(crate) const fn archived_revision(&self) -> u64 {
         self.archived_revision

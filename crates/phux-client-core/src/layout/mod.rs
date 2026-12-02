@@ -2,9 +2,8 @@
 //!
 //! The tree is [`LayoutNode`], a consumer convention rather than a wire type;
 //! the operations are free functions over it. Tiling lives in [`crate::multi_pane::pane_rects`],
-//! the same walk paint uses. The whole [`ArrangementDoc`] persists as the v3
-//! CBOR envelope under L3 key `phux.tui.layout/v1` (docs/organization.md);
-//! that codec lives in [`legacy`]. Focus fields are non-authoritative.
+//! the same walk paint uses. An [`ArrangementDoc`] persists as the session's
+//! arrangement record ([`wire`]). Focus fields are non-authoritative.
 
 use std::borrow::Cow;
 
@@ -195,15 +194,12 @@ impl Group {
 }
 
 mod identity;
-pub mod legacy;
-mod projection;
 pub mod wire;
 
 pub use identity::fresh_id;
 
-pub use legacy::{LayoutDecodeError, LayoutEncodeError};
-
-pub use projection::{LAYOUT_KEY, LAYOUT_METADATA_GROUP, layout_key, projection_key_session};
+/// The one Group that `Scope::Group` metadata lands in.
+pub const LAYOUT_METADATA_GROUP: phux_protocol::GroupId = phux_protocol::GroupId::new(1);
 
 mod arrangement;
 mod mutation;

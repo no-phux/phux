@@ -166,6 +166,7 @@ async fn published_single_pane_loop() -> (SessionLoop, Connection, Connection, R
 async fn a_held_switch_paints_once_when_its_view_is_ready() {
     let (mut state, _client, _server, _a) = published_single_pane_loop().await;
     state.layout_read_complete = false;
+    state.arrangement_read_owed = true;
     state.hold_paint_for_switch();
     let sidebar = state.sidebar();
     let mut out = Vec::new();

@@ -68,7 +68,6 @@ phux-terminal-api = { path = "crates/phux-terminal-api" }
 phux-client = { path = "crates/phux-client" }
 phux-tui = { path = "crates/phux-tui" }
 phux-client-core = { path = "crates/phux-client-core" }
-phux-layout-codec = { path = "crates/phux-layout-codec" }
 phux-client-runtime = { path = "crates/phux-client-runtime" }
 phux-config = { path = "crates/phux-config" }
 phux-config-core = { path = "crates/phux-config-core" }

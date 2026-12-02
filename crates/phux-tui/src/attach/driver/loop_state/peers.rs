@@ -1,10 +1,8 @@
 //! Peer sessions, persisted layouts, and cross-session focus.
 
 use super::{
-    AttachError, Connection, DEFAULT_GROUP_ID, FrameKind, FrameOutcome, HashMap,
-    RepaintAccumulator, ResourceId, Scope, SidebarReservation, emit_view_reflow,
-    encode_layout_or_log, layout_key, reanchor_predict_to_pane, send_unless_peer_gone,
-    session_terminals,
+    AttachError, Connection, FrameOutcome, HashMap, RepaintAccumulator, ResourceId,
+    SidebarReservation, emit_view_reflow, reanchor_predict_to_pane, session_terminals,
 };
 
 impl super::SessionLoop {
@@ -45,19 +43,11 @@ impl super::SessionLoop {
 
     /// Fold what the frame said about other sessions into the peer caches.
     /// Raises both chrome and fleet: peer state feeds the always-on strip.
-    pub(super) async fn fold_peer_outcome(
+    pub(super) fn fold_peer_outcome(
         &mut self,
-        conn: &mut Connection,
         outcome: &mut FrameOutcome,
         repaint: &mut RepaintAccumulator,
-    ) -> Result<(), AttachError> {
-        let layout_folded = if let Some((session, value)) = outcome.foreign_layout.take() {
-            self.peers.apply_layout_reply(session, value.as_deref());
-            self.reconcile_peer_agents(conn).await?;
-            true
-        } else {
-            false
-        };
+    ) {
         let agent_folded = if let Some((id, value)) = outcome.foreign_agent.take() {
             self.fold_foreign_agent(&id, value.as_deref())
         } else {
@@ -75,16 +65,10 @@ impl super::SessionLoop {
             .is_some_and(|id| self.peers.foreign_attention.remove(&id));
         // Lifecycle changes owe a real graph/layout sweep after this burst.
         self.peers.sweep_pending |= outcome.foreign_pane_set_dirty;
-        if layout_folded
-            || agent_folded
-            || asked_folded
-            || cleared_folded
-            || outcome.foreign_pane_set_dirty
-        {
+        if agent_folded || asked_folded || cleared_folded || outcome.foreign_pane_set_dirty {
             self.peer_presentation.chrome_dirty = true;
             repaint.raise_fleet();
         }
-        Ok(())
     }
 
     /// Re-sweep the watches and caches an ATTACHED snapshot or a pane
@@ -120,78 +104,26 @@ impl super::SessionLoop {
         Ok(())
     }
 
-    /// Broadcast the local workspace on the session's layout key so sibling
-    /// clients reconcile.
-    pub(super) async fn broadcast_layout(
-        &mut self,
-        conn: &mut Connection,
-    ) -> Result<(), AttachError> {
+    /// Write the local workspace as the session's arrangement record so
+    /// sibling clients reconcile.
+    pub(super) async fn broadcast_layout(&mut self) {
         if !self.layout_read_complete {
             tracing::info!(
                 reason = "layout read fence",
                 groups = self.mirror.workspace.groups.len(),
                 "arrangement save skipped"
             );
-            return Ok(());
+            return;
         }
-        let Some(session) = self.peers.focused_session else {
-            tracing::info!(
-                reason = "no focused session",
-                groups = self.mirror.workspace.groups.len(),
-                "arrangement save skipped"
-            );
-            return Ok(());
-        };
-        tracing::debug!(
-            %session,
-            groups = self.mirror.workspace.groups.len(),
-            "arrangement save attempt"
-        );
         let workspace = self.mirror.workspace.clone();
-        if self.write_arrangement(&workspace).await {
-            return Ok(());
-        }
-        let Some(bytes) = encode_layout_or_log(&self.mirror.workspace) else {
-            return Ok(());
-        };
-        let request_id = self.take_request_id();
-        send_unless_peer_gone(
-            conn,
-            &FrameKind::SetMetadata {
-                request_id,
-                scope: Scope::Group(DEFAULT_GROUP_ID),
-                key: layout_key(session),
-                value: bytes,
-            },
-        )
-        .await
+        self.write_arrangement(&workspace).await;
     }
 
     /// Drop the stored layout once a persistent session's last terminal
-    /// closed: an empty arrangement record, or a tombstone on the legacy key.
-    pub(super) async fn clear_stored_layout(
-        &mut self,
-        conn: &mut Connection,
-    ) -> Result<(), AttachError> {
-        let Some(session) = self.peers.focused_session else {
-            return Ok(());
-        };
-        if self
-            .write_arrangement(&crate::layout::ArrangementDoc::default())
-            .await
-        {
-            return Ok(());
-        }
-        let request_id = self.take_request_id();
-        send_unless_peer_gone(
-            conn,
-            &FrameKind::DeleteMetadata {
-                request_id,
-                scope: Scope::Group(DEFAULT_GROUP_ID),
-                key: layout_key(session),
-            },
-        )
-        .await
+    /// closed: an empty arrangement record.
+    pub(super) async fn clear_stored_layout(&mut self) {
+        self.write_arrangement(&crate::layout::ArrangementDoc::default())
+            .await;
     }
 
     /// A close/spawn changed survivors' dimensions: resize each changed leaf's
@@ -314,7 +246,7 @@ impl super::SessionLoop {
         true
     }
 
-    /// #1207: a missing or partial layout key must not hide live panes.
+    /// #1207: a missing arrangement record must not hide live panes.
     /// Each focused-session Terminal that no window names gets a window of
     /// its own; the active window and focus stay put. Whether any was placed.
     pub(super) fn place_unplaced_panes(&mut self) -> bool {
@@ -369,9 +301,8 @@ impl super::SessionLoop {
         }) else {
             return false;
         };
-        // `GET_STATE` carries no layout: adopt the pane alone. A
-        // legacy server's window names the tab; a resource that names its
-        // session (an `ORGANIZATION` server) takes the default tab name.
+        // `GET_STATE` carries no layout: adopt the pane alone. A window
+        // names the tab of a resource that does not name its session.
         let layout = crate::layout::LayoutNode::Leaf(id.clone());
         let name = info
             .session

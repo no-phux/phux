@@ -118,14 +118,6 @@ fn history_page(terminal_id: &ResourceId, cursor: &'static [u8]) -> FrameKind {
     }
 }
 
-fn layout_changed(session: u32, value: Option<Vec<u8>>) -> FrameKind {
-    meta_changed(
-        Scope::Group(super::DEFAULT_GROUP_ID),
-        &phux_client::layout_ops::layout_key(SessionId::new(session)),
-        value,
-    )
-}
-
 fn meta_changed(scope: Scope, key: &str, value: Option<Vec<u8>>) -> FrameKind {
     FrameKind::MetadataChanged {
         scope,
@@ -214,7 +206,6 @@ struct H {
     mirror: SessionMirror,
     out: Vec<u8>,
     viewport: (u16, u16),
-    layout_request: Option<u32>,
     defer_paint: bool,
 }
 
@@ -228,7 +219,6 @@ impl H {
             ),
             out: Vec::new(),
             viewport: (80, 24),
-            layout_request: None,
             defer_paint: false,
         }
     }
@@ -279,10 +269,7 @@ impl H {
 
     fn try_send(&mut self, frame: FrameKind) -> Result<FrameOutcome, AttachError> {
         let env = FrameEnv {
-            // These fixtures are session 1: a `layout/v1/1` broadcast is ours.
-            focused_session: Some(SessionId::new(1)),
             viewport_dims: self.viewport,
-            pending_layout_request: self.layout_request,
             defer_paint: self.defer_paint,
             ..FrameEnv::default()
         };
@@ -291,6 +278,16 @@ impl H {
 
     fn send(&mut self, frame: FrameKind) -> FrameOutcome {
         self.try_send(frame).expect("handle_server_frame")
+    }
+
+    /// A sibling's arrangement change, as the driver adopts it.
+    fn adopt(&mut self, layout: ArrangementDoc) -> FrameOutcome {
+        self.mirror.adopt_layout(Some(layout), false)
+    }
+
+    /// The attach's first arrangement read, as the driver adopts it.
+    fn adopt_read(&mut self, layout: ArrangementDoc) -> FrameOutcome {
+        self.mirror.adopt_layout(Some(layout), true)
     }
 
     fn next_seq(&self, id: &ResourceId) -> u64 {
@@ -684,10 +681,7 @@ fn raced_request_correlated_replies_are_inert_not_fatal() {
             !outcome.emit_set_metadata && !outcome.foreign_pane_set_dirty,
             "{frame:?}"
         );
-        assert!(
-            outcome.attach_panes.is_empty() && outcome.foreign_layout.is_none(),
-            "{frame:?}"
-        );
+        assert!(outcome.attach_panes.is_empty(), "{frame:?}");
         assert_eq!(
             h.mirror.workspace, before,
             "{frame:?} must not mutate the topology"
@@ -700,10 +694,10 @@ fn raced_request_correlated_replies_are_inert_not_fatal() {
     }
 }
 
-/// A sibling's layout broadcast contributes topology only; its
+/// A sibling's arrangement change contributes topology only; its
 /// active window and per-window focuses cannot yank this client.
 #[test]
-fn metadata_changed_preserves_valid_local_window_and_pane_focus() {
+fn an_adopted_layout_preserves_valid_local_window_and_pane_focus() {
     let local = ArrangementDoc {
         groups: vec![
             Group::new("local-one".to_owned(), split2(1, 2, 2)),
@@ -722,7 +716,7 @@ fn metadata_changed_preserves_valid_local_window_and_pane_focus() {
         *ratio = 0.7;
     }
     let mut h = H::on(local, &[&tid(1), &tid(2), &tid(3), &tid(4)]);
-    let outcome = h.send(layout_changed(1, Some(sibling.encode_cbor().unwrap())));
+    let outcome = h.adopt(sibling);
 
     assert!(outcome.layout_replaced);
     assert_eq!(
@@ -747,30 +741,6 @@ fn metadata_changed_preserves_valid_local_window_and_pane_focus() {
 }
 
 #[test]
-fn old_layout_schema_refuses_attach_and_broadcast_without_resetting_metadata() {
-    let bytes = b"\xa1\x67version\x02".to_vec();
-    let mut h = H::on(ArrangementDoc::single(tid(1)), &[&tid(1)]);
-    h.layout_request = Some(42);
-    let before = h.mirror.workspace.clone();
-    for frame in [
-        FrameKind::MetadataValue {
-            request_id: 42,
-            value: Some(bytes.clone()),
-        },
-        layout_changed(1, Some(bytes)),
-    ] {
-        let error = h
-            .try_send(frame)
-            .expect_err("unsupported metadata must not seed a write");
-        assert!(
-            matches!(error, AttachError::Protocol(message) if message.contains("stored metadata was preserved"))
-        );
-        assert_eq!(h.mirror.workspace, before);
-        assert_eq!(h.mirror.focused_resource, Some(tid(1)));
-    }
-}
-
-#[test]
 fn shared_window_identity_preserves_focus_on_reorder_and_empty_is_authoritative() {
     let mut local = ArrangementDoc::single(tid(1));
     local.add_group("two".into(), tid(2));
@@ -780,10 +750,7 @@ fn shared_window_identity_preserves_focus_on_reorder_and_empty_is_authoritative(
     incoming.active = 1;
     let mut h = H::on(local, &[&tid(1), &tid(2)]);
 
-    let outcome = h.send(layout_changed(
-        1,
-        Some(incoming.encode_topology_cbor().unwrap()),
-    ));
+    let outcome = h.adopt(incoming);
     assert!(outcome.layout_replaced);
     assert_eq!(h.mirror.workspace.active, 0);
     assert_eq!(
@@ -792,10 +759,7 @@ fn shared_window_identity_preserves_focus_on_reorder_and_empty_is_authoritative(
     );
     assert_eq!(h.mirror.focused_resource, Some(tid(2)));
 
-    let outcome = h.send(layout_changed(
-        1,
-        Some(ArrangementDoc::new().encode_topology_cbor().unwrap()),
-    ));
+    let outcome = h.adopt(ArrangementDoc::new());
     assert!(outcome.layout_replaced);
     assert!(h.mirror.workspace.groups.is_empty());
     assert_eq!(h.mirror.focused_resource, None);
@@ -804,55 +768,6 @@ fn shared_window_identity_preserves_focus_on_reorder_and_empty_is_authoritative(
         2,
         "presentation removal retains durable replicas"
     );
-}
-
-/// A peer's layout broadcast (or tombstone) must not touch the local tree;
-/// it is routed out for the roster instead.
-#[test]
-fn a_peer_layout_broadcast_leaves_the_local_workspace_untouched() {
-    let mut h = H::on(ws1(split2(1, 2, 1)), &[&tid(1), &tid(2)]);
-    let before = h.mirror.workspace.clone();
-    let bytes = ws1(split2(5, 6, 1)).encode_cbor().unwrap();
-
-    let outcome = h.send(layout_changed(2, Some(bytes.clone())));
-    assert!(!outcome.layout_replaced);
-    assert_eq!(h.mirror.workspace, before);
-    assert_eq!(h.mirror.focused_resource, Some(tid(1)));
-    assert!(
-        outcome.attach_panes.is_empty(),
-        "we must not attach a peer's panes"
-    );
-    assert_eq!(
-        outcome.foreign_layout,
-        Some((SessionId::new(2), Some(bytes)))
-    );
-
-    let outcome = h.send(layout_changed(2, None));
-    assert!(!outcome.layout_replaced);
-    assert_eq!(
-        h.mirror.workspace, before,
-        "a peer tombstone is not our reset"
-    );
-    assert_eq!(outcome.foreign_layout, Some((SessionId::new(2), None)));
-}
-
-/// Neither the unscoped legacy key nor a named `--projection` key
-/// has authority over the TUI's workspace, even for our own session.
-#[test]
-fn unscoped_and_projection_layout_keys_are_never_adopted() {
-    let bytes = ws1(split2(1, 2, 1)).encode_cbor().unwrap();
-    for key in [phux_client::layout_ops::LAYOUT_KEY, "myapp.layout/v1/1"] {
-        let mut h = H::on(ArrangementDoc::single(tid(1)), &[&tid(1), &tid(2)]);
-        let before = h.mirror.workspace.clone();
-        let outcome = h.send(meta_changed(
-            Scope::Group(super::DEFAULT_GROUP_ID),
-            key,
-            Some(bytes.clone()),
-        ));
-        assert!(!outcome.layout_replaced, "{key}");
-        assert!(outcome.foreign_layout.is_none(), "{key}");
-        assert_eq!(h.mirror.workspace, before, "{key}");
-    }
 }
 
 /// A `phux.agent/v1` push for a pane outside our workspace is a peer's, even
@@ -881,7 +796,7 @@ fn session_keyed_replacement_keeps_stable_window_with_all_new_leaves() {
     let mut replacement = ws1(split2(5, 6, 6));
     replacement.groups[0].id = stable_id;
     let mut h = H::on(local, &[&tid(1), &tid(2)]);
-    let outcome = h.send(layout_changed(1, Some(replacement.encode_cbor().unwrap())));
+    let outcome = h.adopt(replacement);
     assert_eq!(h.mirror.workspace.groups[0].id, stable_id);
     assert_eq!(window_leaves(&h.mirror.workspace, 0), vec![tid(5), tid(6)]);
     assert_eq!(h.mirror.focused_resource, Some(tid(5)));
@@ -891,7 +806,7 @@ fn session_keyed_replacement_keeps_stable_window_with_all_new_leaves() {
 }
 
 #[test]
-fn metadata_changed_discovers_peer_added_leaf_without_moving_focus() {
+fn an_adopted_layout_discovers_peer_added_leaf_without_moving_focus() {
     let local = ws1(split2(1, 2, 1));
     let mut sibling = local.clone();
     let tree = sibling.groups[0].state.tree.as_ref().unwrap();
@@ -899,7 +814,7 @@ fn metadata_changed_discovers_peer_added_leaf_without_moving_focus() {
         Some(crate::layout::split_at(tree, &tid(2), &tid(3), SplitDir::Vertical, 0.3).unwrap());
     sibling.groups[0].state.focus = Some(tid(3));
     let mut h = H::on(local, &[&tid(1), &tid(2)]);
-    let outcome = h.send(layout_changed(1, Some(sibling.encode_cbor().unwrap())));
+    let outcome = h.adopt(sibling);
     assert_eq!(outcome.attach_panes, vec![tid(3)]);
     assert_eq!(h.mirror.focused_resource, Some(tid(1)));
     assert_eq!(h.mirror.workspace.groups[0].state.focus, Some(tid(1)));
@@ -909,38 +824,15 @@ fn metadata_changed_discovers_peer_added_leaf_without_moving_focus() {
     );
 }
 
-/// The persisted-layout reply uses the topology-only merge too: the
-/// bootstrap focus wins when it remains a leaf.
+/// The first read uses the topology-only merge too: the bootstrap focus
+/// wins when it remains a leaf.
 #[test]
-fn metadata_value_preserves_valid_bootstrap_focus() {
+fn the_first_layout_read_preserves_valid_bootstrap_focus() {
     let mut h = H::on(ArrangementDoc::single(tid(2)), &[&tid(1), &tid(2)]);
-    h.layout_request = Some(41);
-    let outcome = h.send(FrameKind::MetadataValue {
-        request_id: 41,
-        value: Some(ws1(split2(1, 2, 1)).encode_cbor().unwrap()),
-    });
+    let outcome = h.adopt_read(ws1(split2(1, 2, 1)));
     assert!(outcome.layout_replaced);
     assert_eq!(window_leaves(&h.mirror.workspace, 0), vec![tid(1), tid(2)]);
     assert_eq!(h.mirror.workspace.groups[0].state.focus, Some(tid(2)));
-    assert_eq!(h.mirror.focused_resource, Some(tid(2)));
-}
-
-#[test]
-fn layout_tombstone_resets_to_local_focused_pane() {
-    let local = ArrangementDoc {
-        groups: vec![
-            Group::new("1".to_owned(), LayoutState::single(tid(1))),
-            Group::new("2".to_owned(), LayoutState::single(tid(2))),
-        ],
-        active: 1,
-        slots: Vec::new(),
-    };
-    let mut h = H::on(local, &[&tid(1), &tid(2)]);
-    assert!(h.send(layout_changed(1, None)).layout_replaced);
-    assert_eq!(
-        crate::attach::arrangement_shape(&h.mirror.workspace),
-        crate::attach::arrangement_shape(&ArrangementDoc::single(tid(2)))
-    );
     assert_eq!(h.mirror.focused_resource, Some(tid(2)));
 }
 
@@ -950,16 +842,11 @@ fn layout_tombstone_resets_to_local_focused_pane() {
 fn early_local_ask_survives_persisted_layout_adoption() {
     let (first, later) = (tid(1), tid(2));
     let mut h = H::on(ArrangementDoc::single(first.clone()), &[&first, &later]);
-    h.layout_request = Some(42);
     assert_eq!(
         h.send(event(&later, asked())).foreign_attention,
         Some(later.clone())
     );
-    let complete = ws1(split2(1, 2, 1));
-    let adopted = h.send(FrameKind::MetadataValue {
-        request_id: 42,
-        value: Some(complete.encode_cbor().unwrap()),
-    });
+    let adopted = h.adopt_read(ws1(split2(1, 2, 1)));
     assert!(adopted.layout_replaced);
     assert!(
         h.mirror.panes[&later].attention,
@@ -1610,25 +1497,13 @@ fn detached_carries_the_servers_reason_into_the_exit() {
 }
 
 /// The last pane of a persistent session closing keeps the attach, leaves
-/// the empty state, and tombstones the dead layout. A legacy server's
-/// `keep_empty/v1` broadcast sets the lifetime, for this session only.
+/// the empty state, and clears the dead layout.
 #[test]
 fn a_persistent_session_stays_attached_when_its_last_pane_closes() {
-    use phux_protocol::wire::frame::{SESSION_KEEP_EMPTY_KEY, SessionLifetime};
     let pane = tid(1);
     let mut h = H::on(ArrangementDoc::single(pane.clone()), &[&pane]);
     h.mirror.members.insert(pane.clone());
-    h.mirror.session_name = "work".to_owned();
-    let mark =
-        |value: &[u8]| meta_changed(Scope::Global, SESSION_KEEP_EMPTY_KEY, Some(value.to_vec()));
-    h.send(mark(b"other\0true"));
-    assert_eq!(
-        h.mirror.lifetime,
-        SessionLifetime::Ephemeral,
-        "another session's mark is not ours"
-    );
-    h.send(mark(b"work\0true"));
-    assert_eq!(h.mirror.lifetime, SessionLifetime::Persistent);
+    h.mirror.lifetime = phux_protocol::wire::frame::SessionLifetime::Persistent;
 
     let outcome = h.send(closed(&pane, Some(0)));
     assert!(!outcome.exit && outcome.exit_reason.is_none());
@@ -1872,38 +1747,6 @@ fn membership_events_for_this_session_refresh_the_members() {
     assert!(!h.send(moved(theirs, elsewhere)).members_dirty);
 }
 
-/// A session-rename broadcast updates our status name only when it names us,
-/// and always reports the pair for the peer graph.
-#[test]
-fn session_rename_broadcast_updates_this_clients_status_name() {
-    use phux_protocol::wire::frame::{SESSION_NAME_KEY, encode_session_rename};
-    let mut h = H::on(ArrangementDoc::single(tid(1)), &[&tid(1)]);
-    h.mirror.session_name = "work".to_owned();
-    let rename = |from, to| {
-        meta_changed(
-            Scope::Global,
-            SESSION_NAME_KEY,
-            Some(encode_session_rename(from, to)),
-        )
-    };
-    let pair = |o: &FrameOutcome| o.session_rename.clone();
-    let outcome = h.send(rename("work", "notes"));
-    assert_eq!(h.mirror.session_name, "notes");
-    assert_eq!(
-        pair(&outcome),
-        Some(("work".to_owned(), "notes".to_owned()))
-    );
-    let outcome = h.send(rename("other", "elsewhere"));
-    assert_eq!(
-        h.mirror.session_name, "notes",
-        "a peer rename does not overwrite our name"
-    );
-    assert_eq!(
-        pair(&outcome),
-        Some(("other".to_owned(), "elsewhere".to_owned()))
-    );
-}
-
 /// Attaching to an already-empty session starts in the empty state (no slot
 /// for the sentinel focus), and a persisted layout of only dead panes is
 /// discarded rather than attached.
@@ -1929,11 +1772,7 @@ fn attaching_to_an_empty_session_starts_and_stays_empty() {
     assert!(outcome.subscribe_layout);
     assert_eq!(outcome.own_client_id, Some(ClientId::new(3)));
 
-    h.layout_request = Some(7);
-    let outcome = h.send(FrameKind::MetadataValue {
-        request_id: 7,
-        value: Some(ArrangementDoc::single(tid(9)).encode_cbor().unwrap()),
-    });
+    let outcome = h.adopt_read(ArrangementDoc::single(tid(9)));
     assert!(outcome.layout_get_answered);
     assert!(outcome.attach_panes.is_empty(), "no dead pane is attached");
     assert!(h.mirror.workspace.groups.is_empty());

@@ -6,16 +6,15 @@ use std::time::{Duration, Instant};
 
 use phux_client::attach::connection::Connection;
 use phux_client::layout::{ArrangementDoc, LayoutNode, SplitDir};
-use phux_client::layout_ops::{LayoutOps, LayoutOpsError, layout_key};
-use phux_protocol::ids::{GroupId, ResourceId, SessionId};
-use phux_protocol::wire::frame::{FrameKind, Scope};
+use phux_client::layout_ops::{LayoutOps, LayoutOpsError};
+use phux_protocol::ids::{ResourceId, SessionId};
 
 const SESSION: &str = "work";
 const POLL: Duration = Duration::from_millis(50);
 /// Unattached no-TTY grid from `GET_SCREEN`. A tiled pane leaving this size
 /// (or any previously observed size) is how this file knows the attached
-/// client reconciled a layout broadcast — `RESIZE_TERMINAL` is the side
-/// effect of that reconcile, not of the CLI `SET_METADATA` itself.
+/// client reconciled an arrangement change — `RESIZE_TERMINAL` is the side
+/// effect of that reconcile, not of the CLI edit itself.
 const NO_TTY_DEFAULT: (u64, u64) = (80, 24);
 
 /// A [`common::ServerGuard`] with an isolated home, which every client verb
@@ -64,38 +63,14 @@ impl IsolatedServer {
     }
 
     fn seed_layout(&self, pane: &ResourceId) {
-        let runtime = crate::common::runtime();
-        runtime.block_on(async {
+        crate::common::runtime().block_on(async {
             let mut conn = Connection::connect(&self.socket)
                 .await
-                .expect("connect metadata client");
-            let workspace = ArrangementDoc::single(pane.clone());
-            conn.send(&FrameKind::SetMetadata {
-                request_id: 1,
-                scope: Scope::Group(GroupId::new(1)),
-                key: layout_key(SessionId::new(1)),
-                value: workspace.encode_cbor().expect("encode seed layout"),
-            })
-            .await
-            .expect("seed layout metadata");
-            // The ordered GET is a barrier proving the fire-and-forget SET was
-            // consumed before the real TUI attaches.
-            conn.send(&FrameKind::GetMetadata {
-                request_id: 2,
-                scope: Scope::Group(GroupId::new(1)),
-                key: layout_key(SessionId::new(1)),
-            })
-            .await
-            .expect("request seeded layout");
-            loop {
-                if let FrameKind::MetadataValue {
-                    request_id: 2,
-                    value: Some(_),
-                } = conn.recv().await.expect("seed layout reply")
-                {
-                    break;
-                }
-            }
+                .expect("connect layout client");
+            LayoutOps::new(&mut conn, SessionId::new(1), 1)
+                .write_and_confirm(&ArrangementDoc::single(pane.clone()))
+                .await
+                .expect("seed layout");
         });
     }
 
@@ -120,51 +95,6 @@ impl IsolatedServer {
             drop(conn);
             result
         })
-    }
-
-    fn write_layout_bytes(&self, session_name: &str, value: Vec<u8>) {
-        let runtime = crate::common::runtime();
-        runtime.block_on(async {
-            let mut conn = Connection::connect(&self.socket)
-                .await
-                .expect("connect metadata writer");
-            let snapshot = phux_client::state::get_state_on(&mut conn)
-                .await
-                .expect("read state")
-                .into_parts()
-                .0;
-            let session = snapshot
-                .sessions
-                .iter()
-                .find(|session| session.name == session_name)
-                .expect("session to corrupt");
-            conn.send(&FrameKind::SetMetadata {
-                request_id: 30,
-                scope: Scope::Group(GroupId::new(1)),
-                key: layout_key(session.id),
-                value,
-            })
-            .await
-            .expect("write layout bytes");
-            conn.send(&FrameKind::GetMetadata {
-                request_id: 31,
-                scope: Scope::Group(GroupId::new(1)),
-                key: layout_key(session.id),
-            })
-            .await
-            .expect("request layout write barrier");
-            loop {
-                if matches!(
-                    conn.recv().await.expect("layout write barrier reply"),
-                    FrameKind::MetadataValue {
-                        request_id: 31,
-                        value: Some(_)
-                    }
-                ) {
-                    break;
-                }
-            }
-        });
     }
 
     fn wait_for_layout(&self) -> ArrangementDoc {
@@ -346,7 +276,7 @@ fn spatial_cli_persists_topology_and_preserves_attached_focus() {
     let mut attached = AttachedClient::start(&server);
     let initial = server.wait_for_layout();
     assert_eq!(initial.groups[0].state.tree, Some(leaf(&seed)));
-    // Metadata was seeded before attach, so `wait_for_layout` can return
+    // The layout was seeded before attach, so `wait_for_layout` can return
     // before this client has subscribed. Chrome resize plus a painted
     // prompt is the attach barrier (client ready *and* the seed shell).
     server.wait_for_applied_grid(&seed, NO_TTY_DEFAULT);
@@ -562,36 +492,4 @@ fn last_tiny_view_detach_restores_headless_geometry_and_keeps_the_shell() {
     server.wait_for_pane_size(&pane, NO_TTY_DEFAULT);
     let result = run_in_pane(&server, &pane, "printf ALF7_STILL_ALIVE");
     assert_eq!(result["output"], "ALF7_STILL_ALIVE");
-}
-
-#[test]
-#[ignore = "spawns a real server and PTY-backed shells; run in the e2e lane"]
-fn malformed_legacy_destination_layout_cannot_break_a_cross_session_move() {
-    let server = IsolatedServer::start();
-    let source = json_created_pane(&server, "bad-layout-source");
-    let destination = json_created_pane(&server, "bad-layout-destination");
-    // The session arrangement is the record (R17): bytes that do not decode
-    // under the legacy layout key never replace it.
-    server.write_layout_bytes("bad-layout-destination", b"not-cbor".to_vec());
-
-    let moved = server.json(&[
-        "mv",
-        &format!("@{}", source.local_id().expect("source id")),
-        &format!("@{}", destination.local_id().expect("destination id")),
-        "--json",
-    ]);
-    assert_eq!(moved["cross_session"], true);
-    let destination_layout = server
-        .read_layout_for("bad-layout-destination")
-        .expect("destination arrangement");
-    assert_eq!(
-        phux_client::layout::leaves(
-            destination_layout.groups[0]
-                .state
-                .tree
-                .as_ref()
-                .expect("destination tree")
-        ),
-        vec![destination, source]
-    );
 }

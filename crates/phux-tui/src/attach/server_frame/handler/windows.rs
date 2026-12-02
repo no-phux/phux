@@ -2,11 +2,8 @@
 
 use std::collections::HashMap;
 
-use phux_client::layout_ops::{
-    DEFAULT_LAYOUT_GROUP_ID as DEFAULT_GROUP_ID, LayoutKeyOwner, layout_key_session,
-};
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Scope, SpawnResult};
+use phux_protocol::wire::frame::SpawnResult;
 
 use super::FrameOutcome;
 use super::replies::open_window;
@@ -70,16 +67,6 @@ pub(super) fn focused_session_name(
         .find(|s| s.id == snapshot.focused_session)
         .map(|s| s.name.clone())
         .unwrap_or_default()
-}
-
-/// Which session an ADR-0019 layout key (`phux.tui.layout/v1[/<session>]`,
-/// default Group) names; `None` ⇒ not a layout key we can attribute. The
-/// caller must know whose layout arrived before adopting it.
-pub(super) fn layout_key_scope_session(scope: &Scope, key: &str) -> Option<LayoutKeyOwner> {
-    if !matches!(scope, Scope::Group(id) if *id == DEFAULT_GROUP_ID) {
-        return None;
-    }
-    layout_key_session(key)
 }
 
 /// Adopt a layout after the caller establishes its session. An initial read

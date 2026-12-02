@@ -118,7 +118,6 @@ httlib-huffman = { version = "0.3.4", optional = true }
 rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
 # The upgrade blob travels in an anonymous temp file.
 tempfile.workspace = true
-phux-layout-codec.workspace = true
 # The organization store (ADR-0162): sessions, resources, arrangements, and
 # receipts commit in one SQLite transaction before memory changes.
 rusqlite.workspace = true

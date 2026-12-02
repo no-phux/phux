@@ -11,9 +11,7 @@ pub(super) use phux_client_core::engine::ghostty::GhosttyAdapter;
 pub(super) use phux_client_core::history::HistoryCacheConfig;
 pub(super) use phux_client_core::session::SessionKernel;
 pub(super) use phux_protocol::ids::{ClientId, ResourceId, SatelliteHost};
-pub(super) use phux_protocol::wire::frame::{
-    AttachTarget, Command, CommandResult, CommandValue, FrameKind, Scope,
-};
+pub(super) use phux_protocol::wire::frame::{AttachTarget, Command, CommandResult, FrameKind};
 pub(super) use tokio::signal::unix::{Signal, SignalKind, signal};
 
 pub(super) use crate::attach::actions::{ParkedAdopt, PendingSplit, PendingWindow};
@@ -21,7 +19,7 @@ pub(super) use crate::attach::connection::{Connection, NegotiatedBootstrap};
 pub(super) use crate::attach::input::StdinParser;
 pub(super) use crate::attach::input_dispatch::{
     DeferredArrangementEdit, DispatchCtx, DragGrab, PendingSessionRename, ReattachTarget,
-    dispatch_input_events, encode_layout_or_log, sync_overlays_to_focused_pane,
+    dispatch_input_events, sync_overlays_to_focused_pane,
 };
 
 /// The QUIC connection keeps one of its 128 bidi streams for control.
@@ -50,7 +48,6 @@ pub(super) use crate::render::chrome::sidebar::SidebarPainter;
 pub(super) use crate::render::chrome::status_bar::{Notice, StatusBarPainter, widgets::ExecFeed};
 pub(super) use crate::render::overlay::{OverlayState, ToastOverlay};
 pub(super) use crate::settings::TuiSettings;
-pub(super) use phux_client::layout_ops::{DEFAULT_LAYOUT_GROUP_ID as DEFAULT_GROUP_ID, layout_key};
 
 pub(super) use super::chrome::{mark_focused_seen, refresh_window_chrome};
 
@@ -92,18 +89,6 @@ pub(super) const SATELLITE_PROBE_INTERVAL: Duration = Duration::from_secs(5);
 
 /// Bar ticks (1 s each) to keep polling the background update check's cache.
 pub(super) const UPDATE_POLL_TICKS: u8 = 8;
-
-/// Rename the matching cached session in place. Identity (`SessionId`) is
-/// unchanged; only the display label moves.
-pub(super) fn apply_graph_rename(
-    sessions: &mut [phux_protocol::wire::info::SessionInfo],
-    current: &str,
-    new_name: &str,
-) {
-    if let Some(session) = sessions.iter_mut().find(|session| session.name == current) {
-        new_name.clone_into(&mut session.name);
-    }
-}
 
 /// Window before a pending bare ESC is taken as the Escape key: a key's
 /// sequence arrives in one burst, and modal-editor users pay this per Escape.
@@ -207,14 +192,11 @@ pub(super) struct ViewKey {
 pub(super) struct SessionLoop {
     /// Original attach dial, reused for dedicated control-plane requests.
     control_dial: Option<Box<crate::attach::Dial>>,
-    /// Whether the server advertised `ORGANIZATION`: the session's
-    /// arrangement is a record edited over [`Self::arrangement`].
-    organization_supported: bool,
     /// Whether the server advertised `SLOT_TABS`, so a written arrangement
     /// keeps its slot tabs.
     slot_tabs_supported: bool,
     /// The attached session's arrangement record over a dedicated control
-    /// connection; `None` keeps the legacy `phux.tui.layout/v1` key.
+    /// connection; `None` until a control dial opens one.
     arrangement: Option<crate::attach::arrangement_link::ArrangementLink>,
     /// Reads peer sessions' arrangement records off the loop; present with
     /// [`Self::arrangement`].
@@ -253,8 +235,7 @@ pub(super) struct SessionLoop {
     focus_reports: crate::attach::focus::FocusReports,
     /// This client's `ClientId` from ATTACHED, for the supervisory badge.
     own_client_id: Option<ClientId>,
-    layout_get_request_id: Option<u32>,
-    /// Shared writes remain fenced until the initial correlated GET succeeds.
+    /// Shared writes remain fenced until the initial arrangement read settles.
     layout_read_complete: bool,
     /// `close-view` / `reopen-views` pressed while that fence is down.
     /// Flushed onto the adopted workspace when the read completes (#1475).
@@ -451,9 +432,6 @@ impl SessionLoop {
         let resize_cell_px = current_viewport().ok().and_then(|v| resize_cell_px(&v));
         Ok(Self {
             control_dial: None,
-            organization_supported: negotiated
-                .server_features_ext
-                .contains(phux_protocol::ServerFeatureExt::Organization),
             slot_tabs_supported: negotiated
                 .server_features_ext
                 .contains(phux_protocol::ServerFeatureExt::SlotTabs),
@@ -481,7 +459,6 @@ impl SessionLoop {
             focus_history: crate::attach::focus::FocusHistory::default(),
             focus_reports: crate::attach::focus::FocusReports::default(),
             own_client_id: None,
-            layout_get_request_id: None,
             layout_read_complete: false,
             deferred_arrangement_edits: Vec::new(),
             bootstrap_outbound: None,

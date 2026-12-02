@@ -201,6 +201,16 @@ fn negotiated_output_mode(conn: &Connection) -> Result<OutputMode, AttachError> 
             "production connection returned before bootstrap negotiation".to_owned(),
         )
     })?;
+    // The layout is the session's arrangement record; a server without
+    // `ORGANIZATION` has none to read or write.
+    if !negotiated
+        .server_features_ext
+        .contains(phux_protocol::ServerFeatureExt::Organization)
+    {
+        return Err(AttachError::IncompatibleProtocol(
+            "this server predates session records (ORGANIZATION); upgrade it to attach".to_owned(),
+        ));
+    }
     Ok(
         if matches!(
             negotiated.profile,

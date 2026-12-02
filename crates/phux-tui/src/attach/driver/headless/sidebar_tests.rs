@@ -56,8 +56,7 @@ fn headless_blocked_agent_has_matching_session_summary() {
     assert!(rows.iter().any(|row| row.contains("Agents")), "{rows:?}");
 }
 
-/// Against an `ORGANIZATION` server the composite's layout is
-/// the session's arrangement record, never the translated layout key.
+/// The composite's layout is the session's arrangement record.
 #[tokio::test(flavor = "current_thread")]
 async fn headless_layout_is_the_arrangement_record() {
     use phux_client::testkit::{OrgFixture, ScriptSpec, serve_one};
@@ -104,14 +103,11 @@ async fn headless_layout_is_the_arrangement_record() {
     };
     let mut session = HeadlessSession::new(kernel, chrome, (80, 24));
     session
-        .ingest(
-            FrameKind::Attached {
-                attach_id: 1,
-                initial_client_id: phux_protocol::ids::ClientId::new(1),
-                snapshot,
-            },
-            None,
-        )
+        .ingest(FrameKind::Attached {
+            attach_id: 1,
+            initial_client_id: phux_protocol::ids::ClientId::new(1),
+            snapshot,
+        })
         .expect("attached");
     let document = read_arrangement(&socket, session_id)
         .await

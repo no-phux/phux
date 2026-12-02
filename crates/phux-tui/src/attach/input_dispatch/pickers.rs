@@ -279,8 +279,7 @@ pub(super) fn new_session_item() -> SelectItem {
 }
 
 /// Apply a window-switch `mutate`; only when the active window changed,
-/// repaint, drop predictions, and move focus. Per-client: no
-/// `SET_METADATA`.
+/// repaint, drop predictions, and move focus. Per-client: nothing is saved.
 pub(super) fn switch_window(
     ctx: &mut DispatchCtx<'_>,
     effects: &mut ActionEffects,

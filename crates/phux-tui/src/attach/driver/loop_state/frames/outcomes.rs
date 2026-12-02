@@ -76,7 +76,7 @@ impl super::super::SessionLoop {
             .await?;
         self.settle_orphans(conn, &mut outcome, &answered).await?;
         let fleet_dirty = fleet_projection_dirty(&outcome);
-        self.fold_peer_outcome(conn, &mut outcome, repaint).await?;
+        self.fold_peer_outcome(&mut outcome, repaint);
         self.fold_session_rename(&mut outcome, repaint);
         self.finish_paint(outcome.status_bar_painted);
         self.resync_watches(conn, &mut outcome).await?;
@@ -260,10 +260,10 @@ impl super::super::SessionLoop {
     ) -> Result<(), AttachError> {
         // A server-driven layout change broadcasts like a local action.
         if outcome.emit_set_metadata {
-            self.broadcast_layout(conn).await?;
+            self.broadcast_layout().await;
         }
         if outcome.clear_layout {
-            self.clear_stored_layout(conn).await?;
+            self.clear_stored_layout().await;
         }
         // The persisted layout lands after `ATTACHED`'s one-pane fallback:
         // reflow every restored window here, before the full paint, so the

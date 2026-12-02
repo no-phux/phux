@@ -29,7 +29,6 @@ use crate::settings::{build_resolver_from, config_error_line, keybind_error_line
 use phux_client::agent_meta::{
     AgentMetaState, AgentRecord, RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY,
 };
-use phux_client::layout_ops::{DEFAULT_LAYOUT_GROUP_ID as DEFAULT_GROUP_ID, layout_key};
 use phux_client::testkit::{ScriptSpec, ScriptedServer};
 use phux_config::KeybindingsCfg;
 
@@ -321,6 +320,30 @@ async fn attach_negotiation_waits_for_hello_ok_and_sends_one_hello() {
 }
 
 mod negotiation;
+
+/// A server without `ORGANIZATION` holds no arrangement record to lay the
+/// session out from: the attach is refused as an incompatible protocol
+/// before `ATTACH`, with the terminal untouched.
+#[tokio::test(flavor = "current_thread")]
+async fn attach_refuses_a_server_without_organization() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let spec = ScriptSpec::new().server_features_ext(phux_protocol::ServerFeatureExtSet::new());
+    let (socket, server) = phux_client::testkit::serve_one(dir.path(), spec);
+    let mut out = Vec::new();
+    let err = run_with_stdout(&socket, AttachTarget::Last, &mut out)
+        .await
+        .expect_err("an older server is refused");
+    assert!(
+        matches!(&err, AttachError::IncompatibleProtocol(message) if message.contains("ORGANIZATION")),
+        "{err:?}"
+    );
+    assert!(out.is_empty(), "{out:?}");
+    let seen = server.await.expect("scripted server task");
+    assert!(
+        matches!(seen.as_slice(), [FrameKind::Hello { .. }]),
+        "{seen:?}"
+    );
+}
 
 /// A non-HELLO_OK reply is explained as version skew with a remedy.
 #[tokio::test(flavor = "current_thread")]

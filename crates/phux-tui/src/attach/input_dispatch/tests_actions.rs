@@ -2141,6 +2141,17 @@ fn switching_to_an_unreachable_or_unknown_satellite_session_bells() {
 
 // ---- rename-session --------------------------------------------------------------
 
+/// A session the server gave no record key cannot be renamed: nothing is
+/// sent and the user is told.
+#[tokio::test(flavor = "current_thread")]
+async fn rename_session_without_a_session_record_is_refused_locally() {
+    let mut f = rename_fixture(&[(1, "work")]);
+    let effects = f.run(&act("rename-session", &[("name", "notes".into())]));
+    assert!(f.apply(effects).await.is_empty());
+    assert!(f.rename_pending.is_none());
+    assert!(f.rename_notice.is_some_and(|line| line.contains("notes")));
+}
+
 /// With a name, rename-session requests the effect; without one it opens a
 /// prompt prefilled with the current name, whose commit yields the effect.
 #[test]
@@ -2189,44 +2200,17 @@ fn rename_fixture(sessions: &[(u32, &str)]) -> CtxFixture {
     f
 }
 
-/// A rename writes `SESSION_NAME_KEY` behind a correlated `GET_STATE` barrier and
-/// does not touch the status name until the server confirms.
+/// A rename is one `SESSION_RENAME` naming the session's key, and the
+/// status name waits for its reply.
 #[tokio::test(flavor = "current_thread")]
-async fn rename_session_does_not_apply_locally_until_confirmed() {
-    let mut f = rename_fixture(&[(1, "work")]);
-    let effects = f.run(&act("rename-session", &[("name", "notes".into())]));
-    let frames = f.apply(effects).await;
-    assert_eq!(f.session_name, "work");
-    let pending = f.rename_pending.expect("GET_STATE barrier parked");
-    assert_eq!(
-        (pending.current.as_str(), pending.new_name.as_str()),
-        ("work", "notes")
-    );
-    assert_eq!(pending.session_id, Some(SessionId::new(1)));
-    assert!(
-        frames.iter().any(|f| matches!(f, FrameKind::SetMetadata { key, .. } if key == phux_protocol::wire::frame::SESSION_NAME_KEY)),
-        "{frames:?}"
-    );
-    assert!(
-        frames.iter().any(|f| matches!(f, FrameKind::Command { request_id, command: Command::GetState { .. } } if *request_id == pending.barrier)),
-        "{frames:?}"
-    );
-}
-
-/// Against an `ORGANIZATION` server the rename is one
-/// `SESSION_RENAME` naming the session's key, never a write of the
-/// translated name key, and the status name waits for its reply.
-#[tokio::test(flavor = "current_thread")]
-async fn rename_session_sends_session_rename_on_an_organization_server() {
+async fn rename_session_sends_session_rename_and_waits_for_its_reply() {
     let key = phux_protocol::ids::SessionKey::new([7; 16]).unwrap();
     let mut f = rename_fixture(&[(1, "work"), (2, "play")]);
     f.sessions[0].key = Some(key);
-    f.organization_supported = true;
     let effects = f.run(&act("rename-session", &[("name", "notes".into())]));
     let frames = f.apply(effects).await;
     assert_eq!(f.session_name, "work");
     let pending = f.rename_pending.expect("SESSION_RENAME parked");
-    assert!(pending.organization);
     assert_eq!(pending.session_id, Some(SessionId::new(1)));
     assert!(
         matches!(

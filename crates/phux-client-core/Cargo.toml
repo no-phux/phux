@@ -32,7 +32,6 @@ phux-perf.workspace = true
 unicode-width = { workspace = true }
 # Grapheme clusters for predictive echo.
 unicode-segmentation = { workspace = true }
-phux-layout-codec.workspace = true
 serde = { workspace = true }
 # AgentSession resources stream `AgentEventsJsonlV1` records (one JSON object
 # per line). The kernel decodes every line before a frontend sees it, so the

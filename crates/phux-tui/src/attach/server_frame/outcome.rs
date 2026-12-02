@@ -59,11 +59,8 @@ pub(in crate::attach) struct FrameOutcome {
     /// or `Detached` with the server's reason. `None` folds to a reason-less
     /// [`AttachEnd::Detached`].
     pub(in crate::attach) exit_reason: Option<AttachEnd>,
-    /// ATTACHED landed: fetch and subscribe the layout key.
+    /// ATTACHED landed: read the session's arrangement record.
     pub(in crate::attach) subscribe_layout: bool,
-    /// A layout broadcast for another session (`None` value = tombstone),
-    /// routed to the roster instead of replacing our pane tree.
-    pub(in crate::attach) foreign_layout: Option<(SessionId, Option<Vec<u8>>)>,
     /// A `phux.agent/v1` push for a Terminal outside our pane set, kept out
     /// of the local index (whose sweep would evict it).
     pub(in crate::attach) foreign_agent: Option<(ResourceId, Option<Vec<u8>>)>,
@@ -78,13 +75,10 @@ pub(in crate::attach) struct FrameOutcome {
     /// Repaint the whole composition (layout replaced, or READY damage). A
     /// repaint signal only; see [`Self::layout_get_answered`].
     pub(in crate::attach) layout_replaced: bool,
-    /// This frame answered the pending layout GET (adopted, or nothing
-    /// stored); releases the write fence. Kept apart from `layout_replaced`,
+    /// The initial arrangement read settled (adopted, or nothing stored);
+    /// releases the write fence. Kept apart from `layout_replaced`,
     /// which READY damage also raises: sharing it once dropped the real reply.
     pub(in crate::attach) layout_get_answered: bool,
-    /// The pending layout GET was answered with a correlated `ERROR`: the
-    /// request settles, but nothing was read, so the write fence stays.
-    pub(in crate::attach) layout_get_refused: bool,
     /// Discovered layout leaves or admitted agent children needing a stream.
     pub(in crate::attach) attach_panes: Vec<ResourceId>,
     /// Windows/splits for satellite panes just spawned through the hub; each
@@ -96,7 +90,7 @@ pub(in crate::attach) struct FrameOutcome {
     /// Bound spawned satellite panes stranded by an unreachable satellite,
     /// retried once via `KILL_RESOURCE_IF` when it answers again.
     pub(in crate::attach) unreachable_strays: Vec<phux_client::conditional_kill::BoundResource>,
-    /// A locally originated layout change: broadcast via `SET_METADATA`.
+    /// A locally originated layout change: write the arrangement record.
     pub(in crate::attach) emit_set_metadata: bool,
     /// A persistent session's last arranged terminal closed with no member
     /// left running; delete the stored layout.
@@ -155,8 +149,6 @@ pub(in crate::attach) struct FrameOutcome {
     pub(in crate::attach) pane_cwds: Vec<(ResourceId, String)>,
     /// The config-reload doorbell rang.
     pub(in crate::attach) config_reload: bool,
-    /// A `phux.session.name/v1` rename `(current, new)`.
-    pub(in crate::attach) session_rename: Option<(String, String)>,
     /// A `SESSION_RENAMED` event: the session's key and new name.
     pub(in crate::attach) session_renamed: Option<(SessionKey, String)>,
     /// A `SESSION_PROJECT_SET` event: the session's key and its new project

@@ -16,7 +16,7 @@ use crate::attach::session_mirror::session_lifetime;
 use crate::layout::{ArrangementDoc, Rect};
 
 /// `ATTACHED` carries the session graph; cells arrive via each bootstrap.
-/// The outcome asks the driver to fetch and subscribe the layout key.
+/// The outcome asks the driver to read the arrangement record.
 pub(super) fn handle_attached<W: crate::attach::RenderSink>(
     ctx: &mut FrameCtx<'_, W>,
     snapshot: &phux_protocol::wire::info::SessionSnapshot,

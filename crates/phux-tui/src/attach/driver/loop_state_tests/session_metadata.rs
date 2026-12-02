@@ -1,56 +1,3 @@
-#[tokio::test(flavor = "current_thread")]
-async fn bootstrap_subscribes_to_session_rename_key() {
-    let (_state, mut client, mut server, _) = bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    let sent = frames_sent(&mut client, &mut server).await;
-    assert!(
-        sent.iter().any(|frame| matches!(
-            frame,
-            FrameKind::SubscribeMetadata { scope: Scope::Global, key }
-            if key == SESSION_NAME_KEY
-        )),
-        "attach must subscribe to SESSION_NAME_KEY so a peer rename refreshes the roster: {sent:?}"
-    );
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn session_rename_broadcast_updates_peer_roster_without_reattach() {
-    use phux_protocol::wire::frame::encode_session_rename;
-
-    let (mut state, mut client, _server, mut out) =
-        bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    state
-        .peers
-        .sessions
-        .push(SessionInfo::new(SessionId::new(2), "peer"));
-    state
-        .apply_server_frame(
-            &mut client,
-            &mut out,
-            None,
-            FrameKind::MetadataChanged {
-                scope: Scope::Global,
-                key: SESSION_NAME_KEY.to_owned(),
-                value: Some(encode_session_rename("peer", "notes")),
-                actor: None,
-            },
-            true,
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
-    assert_eq!(
-        state.mirror.session_name, "test",
-        "a peer rename must not overwrite this client's status name"
-    );
-    let peer = state
-        .peers
-        .sessions
-        .iter()
-        .find(|session| session.id == SessionId::new(2))
-        .expect("peer row remains");
-    assert_eq!(peer.name, "notes");
-}
-
 /// A `phux.session.project/v1` broadcast fills the picker from the wire, not a test map.
 #[tokio::test(flavor = "current_thread")]
 async fn project_tag_broadcast_groups_the_session_picker() {
@@ -106,52 +53,15 @@ async fn project_tag_broadcast_groups_the_session_picker() {
     );
 }
 
-async fn answer_rename_barrier(
-    state: &mut SessionLoop,
-    client: &mut Connection,
-    sessions: Vec<SessionInfo>,
-) {
-    use phux_protocol::wire::frame::{CommandResult, CommandValue};
-
-    let barrier = state
-        .rename_pending
-        .as_ref()
-        .expect("rename parked")
-        .barrier;
-    let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
-        .with_sessions(sessions);
-    let passed = state
-        .intercept_peer_reply(
-            client,
-            FrameKind::CommandResult {
-                request_id: barrier,
-                result: CommandResult::OkWith(CommandValue::State(snapshot)),
-            },
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
-    assert!(passed.is_none(), "the rename GET_STATE barrier is consumed");
-}
-
-fn parked_rename(state: &mut SessionLoop, new_name: &str) {
+/// A `SESSION_RENAME` parked on its reply.
+fn parked_org_rename(state: &mut SessionLoop, new_name: &str) {
     state.rename_pending = Some(PendingSessionRename {
         barrier: 4242,
         session_id: Some(SessionId::new(1)),
         current: "test".to_owned(),
         new_name: new_name.to_owned(),
-        organization: false,
-        operation: None,
+        operation: Some(phux_protocol::ids::OperationId::new([3; 16]).unwrap()),
     });
-}
-
-/// A `SESSION_RENAME` parked against an `ORGANIZATION` server.
-fn parked_org_rename(state: &mut SessionLoop, new_name: &str) {
-    parked_rename(state, new_name);
-    if let Some(pending) = state.rename_pending.as_mut() {
-        pending.organization = true;
-        pending.operation = Some(phux_protocol::ids::OperationId::new([3; 16]).unwrap());
-    }
 }
 
 async fn answer_org_rename(
@@ -241,20 +151,13 @@ async fn foreign_or_bare_rename_ack_does_not_update_reusable_name() {
     }
 }
 
-/// An `ORGANIZATION` attach follows renames and lifetime changes
-/// as events, so it never subscribes to the translated session keys.
+/// An attach follows renames and lifetime changes as events, so it never
+/// subscribes to the translated session keys.
 #[tokio::test(flavor = "current_thread")]
-async fn organization_attach_skips_the_translated_session_keys() {
-    use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, SESSION_KEEP_EMPTY_KEY};
-    let (mut state, mut client, mut server, _) = Box::pin(loop_before_drain_ext(
-        ServerFeatureSet::new(),
-        phux_protocol::ServerFeatureExtSet::with(&[phux_protocol::ServerFeatureExt::Organization]),
-    ))
-    .await;
-    state
-        .emit_deferred_bootstrap_outbound(&mut client)
-        .await
-        .unwrap();
+async fn attach_skips_the_translated_session_keys() {
+    use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, SESSION_KEEP_EMPTY_KEY, SESSION_NAME_KEY};
+    let (_state, mut client, mut server, _) =
+        bootstrapped_loop_with(ServerFeatureSet::new()).await;
     let sent = frames_sent(&mut client, &mut server).await;
     let subscribed = |wanted: &str| {
         sent.iter().any(|frame| {

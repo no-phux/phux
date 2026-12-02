@@ -521,7 +521,7 @@ fn archive_export_captures_a_real_split_tree_and_restore_replays_it() {
     let seed_pane = created["terminal_id"]
         .as_u64()
         .expect("new --json names the seed pane");
-    // A placed pane writes a real two-leaf split into the layout envelope.
+    // A placed pane writes a real two-leaf split into the arrangement.
     ok(
         &[
             "spawn",

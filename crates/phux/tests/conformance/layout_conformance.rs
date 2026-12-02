@@ -1,6 +1,5 @@
 //! Conformance: the three split-tree encodings must describe the same tree.
 
-use phux_client::layout::{ArrangementDoc, LayoutDecodeError, LayoutNode as L3Node, leaves};
 use phux_core::arrangement::SplitDir as CoreDir;
 use phux_server::upgrade::blob::{LayoutBlob, StateBlob};
 
@@ -52,18 +51,9 @@ fn all_three_encodings_describe_the_same_tree() {
 }
 
 #[test]
-fn l3_and_blob_round_trips_land_back_on_the_corpus_shape() {
+fn blob_round_trips_land_back_on_the_corpus_shape() {
     for (name, shape) in corpus() {
-        // L3: through the CBOR envelope every consumer persists.
-        let decoded = round_trip_layout_through_the_envelope(&build_l3(&shape))
-            .unwrap_or_else(|e| panic!("{name}: layout envelope failed to round-trip: {e:?}"));
-        assert_eq!(
-            project_l3(&decoded),
-            shape,
-            "{name}: layout changed crossing the L3 envelope"
-        );
-
-        // Blob: through the JSON carrier the upgrade actually writes.
+        // Through the JSON carrier the upgrade actually writes.
         let blob = build_blob(&shape);
         let json = serde_json::to_vec(&blob).expect("blob serializes");
         let back: LayoutBlob = serde_json::from_slice(&json)
@@ -74,21 +64,6 @@ fn l3_and_blob_round_trips_land_back_on_the_corpus_shape() {
             "{name}: layout changed crossing the upgrade blob"
         );
     }
-}
-
-/// Encode `node` as the one window of a v3 layout envelope (docs/organization.md) and
-/// decode it back, returning the tree the decoder produced.
-fn round_trip_layout_through_the_envelope(node: &L3Node) -> Result<L3Node, LayoutDecodeError> {
-    let first = leaves(node).into_iter().next().expect("a tree has a leaf");
-    let mut workspace = ArrangementDoc::single(first);
-    workspace.groups[0].state.tree = Some(node.clone());
-    let bytes = workspace.encode_cbor().expect("envelope encodes");
-    let decoded = ArrangementDoc::decode_cbor(&bytes)?;
-    Ok(decoded.groups[0]
-        .state
-        .tree
-        .clone()
-        .expect("layout survived the round trip"))
 }
 
 /// A v1 upgrade blob holding one session and one window whose layout is
@@ -148,15 +123,8 @@ fn depth_bounds_diverge_by_design_and_here_is_the_map() {
     }
     assert_eq!(project_core(&core), too_deep);
 
-    // --- L3 envelope: no cap of its own; the CBOR reader's recursion
-    // limit is what keeps a hostile peer's value off the stack.
-    assert_eq!(
-        project_l3(
-            &round_trip_layout_through_the_envelope(&build_l3(&too_deep))
-                .expect("the envelope carries a spine this deep")
-        ),
-        too_deep
-    );
+    // --- client tree: no cap of its own.
+    assert_eq!(project_l3(&build_l3(&too_deep)), too_deep);
 
     // --- upgrade blob: no cap of its own. It never crosses a trust
     // boundary — the bytes come from this binary's own predecessor image.

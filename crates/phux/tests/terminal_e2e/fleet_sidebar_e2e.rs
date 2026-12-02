@@ -10,10 +10,8 @@ use std::time::{Duration, Instant};
 
 use common::ServerGuard;
 use phux_client::attach::connection::Connection;
-use phux_client::layout::ArrangementDoc;
-use phux_client::layout_ops::layout_key;
-use phux_protocol::ids::{GroupId, ResourceId, SessionId};
-use phux_protocol::wire::frame::{FrameKind, Scope};
+use phux_client::layout_ops::LayoutOps;
+use phux_protocol::ids::{ResourceId, SessionId};
 
 /// The session the client attaches to, listed in the Sessions panel like
 /// every other session.
@@ -48,20 +46,12 @@ fn wait_for_persisted_layout(server: &ServerGuard, pane: &ResourceId) {
         let found = runtime.block_on(async {
             let mut conn = Connection::connect(&server.socket)
                 .await
-                .expect("connect metadata client");
+                .expect("connect layout client");
             for candidate in 1..=SESSION_ID_SCAN {
-                let request_id = candidate;
-                conn.send(&FrameKind::GetMetadata {
-                    request_id,
-                    scope: Scope::Group(GroupId::new(1)),
-                    key: layout_key(SessionId::new(candidate)),
-                })
-                .await
-                .expect("request candidate layout");
-                if let FrameKind::MetadataValue {
-                    value: Some(bytes), ..
-                } = conn.recv().await.expect("candidate layout reply")
-                    && let Ok(workspace) = ArrangementDoc::decode_cbor(&bytes)
+                let read = LayoutOps::new(&mut conn, SessionId::new(candidate), candidate * 256)
+                    .read()
+                    .await;
+                if let Ok(workspace) = read
                     && workspace
                         .groups
                         .iter()

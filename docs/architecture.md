@@ -84,7 +84,6 @@ Only `phux-protocol` is published. Cargo manifests define the edges.
 | --- | --- |
 | `phux-protocol` | wire codec, message catalog, capabilities, kind catalog (also the authorization classifier); pure Rust |
 | `phux-vt` | libghostty glue: conversions, render pool, replay helpers |
-| `phux-layout-codec` | legacy TUI layout envelope |
 | `phux-core` | domain records and the pure `apply()` that organizes them; no I/O |
 | `phux-config-core` | config location, `extends` layering, profile and socket paths |
 | `phux-config` | `config.toml` schema, loader, defaults, validators |

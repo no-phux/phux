@@ -165,13 +165,6 @@ async fn fresh_inventory_discovers_peer_sessions_without_an_endless_sweep() {
         "new graph requires leaf discovery"
     );
     state.peers.sweep_pending = false;
-    state.sweep_peer_layouts(&mut client).await.unwrap();
-    let sent = frames_sent(&mut client, &mut server).await;
-    assert!(
-        sent.iter()
-            .any(|f| matches!(f, FrameKind::GetMetadata { key, .. }
-        if key == &phux_client::layout_ops::layout_key(SessionId::new(2))))
-    );
     state.fold_host_inventory(&result, Vec::new(), &mut RepaintAccumulator::default());
     assert!(
         !state.peers.sweep_pending,

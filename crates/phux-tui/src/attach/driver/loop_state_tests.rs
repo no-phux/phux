@@ -8,7 +8,7 @@ use phux_protocol::ids::SessionId;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::focus::FocusEvent;
 use phux_protocol::input::key::{ModSet, PhysicalKey};
-use phux_protocol::wire::frame::SESSION_NAME_KEY;
+use phux_protocol::wire::frame::Scope;
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
 
 #[path = "loop_state_tests/agent_streams.rs"]
@@ -90,6 +90,32 @@ fn show_alone(state: &mut SessionLoop, pane: &ResourceId, size: (u16, u16), byte
     state.mirror.workspace = ArrangementDoc::single(pane.clone());
     state.mirror.focused_resource = Some(pane.clone());
     state.layout_read_complete = true;
+}
+
+/// Read the arrangement off an in-memory record holding `stored` and adopt
+/// it: the attach's first read until one has settled, a change after.
+async fn settle_layout(
+    state: &mut SessionLoop,
+    client: &mut Connection,
+    out: &mut Vec<u8>,
+    stored: Option<ArrangementDoc>,
+) {
+    let session = state.peers.focused_session.expect("a focused session");
+    state.arrangement = Some(crate::attach::arrangement_link::ArrangementLink::memory(
+        session, stored,
+    ));
+    state.arrangement_read_owed = true;
+    let mut repaint = RepaintAccumulator::default();
+    state
+        .settle_arrangement_read(client, out, None, &mut repaint)
+        .await
+        .unwrap();
+    state.drain_repaint(out, None, &mut repaint);
+}
+
+/// The in-memory record [`settle_layout`] installed.
+fn stored_layout(state: &SessionLoop) -> &crate::attach::arrangement_link::Memory {
+    state.arrangement.as_ref().expect("a link").stored()
 }
 
 /// A key press for `spec`, as the attach parser decodes it.

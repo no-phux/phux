@@ -39,7 +39,7 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     /// Client-side multi-window mirror; pane actions operate on the active
     /// window.
     pub workspace: &'a mut ArrangementDoc,
-    /// A correlated initial layout GET confirmed valid metadata or absence.
+    /// The initial arrangement read settled.
     pub layout_read_complete: bool,
     /// An unloaded arrangement link: a held hidden-view action sets this to
     /// request one retry.
@@ -47,9 +47,9 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     /// `close-view` / `reopen-views` pressed before that read, applied once
     /// it completes. `None` drops the keystroke instead.
     pub deferred_arrangement_edits: Option<&'a mut Vec<super::deferred::DeferredArrangementEdit>>,
-    /// Set when the arrangement is a record the driver writes after the
-    /// batch; a layout broadcast raises it instead of `SET_METADATA`.
-    pub arrangement_write_owed: Option<&'a mut bool>,
+    /// Raised by a layout edit: the driver writes the arrangement record
+    /// after the batch.
+    pub arrangement_write_owed: &'a mut bool,
     /// Outer-viewport `(cols, rows)`.
     pub viewport: (u16, u16),
     /// Host cell size in pixels, derived like the server's; `INPUT_MOUSE` is
@@ -61,8 +61,6 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     /// through `APPLY_INPUT`. `None` on UDS.
     pub input_replay:
         Option<&'a std::cell::RefCell<crate::attach::input_replay::InputReplayJournal>>,
-    /// Whether the server advertises `ORGANIZATION`.
-    pub organization_supported: bool,
     /// Whether a slot tab edit is kept: the arrangement is a record, on a
     /// server that advertises `SLOT_TABS`.
     pub slot_tabs: bool,

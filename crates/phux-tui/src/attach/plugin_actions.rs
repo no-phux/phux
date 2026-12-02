@@ -87,7 +87,7 @@ pub(in crate::attach) fn capture_context(
         ..ActionTarget::default()
     };
     if let Some(placement) = ctx.plugin_action_placement {
-        let changed = ctx.arrangement_write_owed.as_deref().copied() == Some(true);
+        let changed = *ctx.arrangement_write_owed;
         let group = (!changed)
             .then(|| {
                 ctx.workspace

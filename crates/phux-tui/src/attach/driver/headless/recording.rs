@@ -64,7 +64,7 @@ pub async fn record_composited(
     let viewport_dims = (capture.cols.max(1), capture.rows.max(1));
     let mut session =
         HeadlessSession::new(engine_kernel, headless_chrome(viewport_dims), viewport_dims);
-    let outcome = session.ingest(attached, None)?;
+    let outcome = session.ingest(attached)?;
     session.vcs.apply_snapshot(outcome.pane_cwds);
     let focused_session = outcome.sessions.map(|(_, focused)| focused);
     let title = session.mirror.session_name.clone();
@@ -200,7 +200,7 @@ impl RecordingLink<'_> {
     /// asks, still votes no size.
     async fn absorb(&mut self, frame: FrameKind) -> Result<(), AttachError> {
         self.completion.observe_frame(&frame, *self.attach_id);
-        let outcome = self.session.ingest(frame, self.focused_session)?;
+        let outcome = self.session.ingest(frame)?;
         if outcome.resync_required {
             *self.attach_id =
                 restart_attach(self.conn, self.focused_session, self.completion).await?;

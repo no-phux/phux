@@ -6,9 +6,8 @@ use std::time::{Duration, Instant};
 
 use phux_client::attach::connection::Connection;
 use phux_client::layout::{ArrangementDoc, LayoutNode, SplitDir};
-use phux_client::layout_ops::{LayoutOps, LayoutOpsError, layout_key};
-use phux_protocol::ids::{GroupId, ResourceId, SessionId};
-use phux_protocol::wire::frame::{FrameKind, Scope};
+use phux_client::layout_ops::{LayoutOps, LayoutOpsError};
+use phux_protocol::ids::{ResourceId, SessionId};
 
 const SESSION: &str = "work";
 const POLL: Duration = Duration::from_millis(50);
@@ -95,39 +94,17 @@ impl QuicServer {
         }
     }
 
-    /// Persist `workspace` as the session's layout, the way an attached TUI
-    /// would have before the pane died. The ordered GET is a barrier proving
-    /// the fire-and-forget SET landed before the attach starts.
+    /// Save `workspace` as the session's arrangement, the way an attached
+    /// TUI would have before the pane died.
     fn write_layout(&self, workspace: &ArrangementDoc) {
-        let runtime = common::runtime();
-        runtime.block_on(async {
+        common::runtime().block_on(async {
             let mut conn = Connection::connect(&self.inner.socket)
                 .await
-                .expect("connect metadata writer");
-            conn.send(&FrameKind::SetMetadata {
-                request_id: 1,
-                scope: Scope::Group(GroupId::new(1)),
-                key: layout_key(SessionId::new(1)),
-                value: workspace.encode_cbor().expect("encode layout"),
-            })
-            .await
-            .expect("write layout");
-            conn.send(&FrameKind::GetMetadata {
-                request_id: 2,
-                scope: Scope::Group(GroupId::new(1)),
-                key: layout_key(SessionId::new(1)),
-            })
-            .await
-            .expect("request layout barrier");
-            loop {
-                if let FrameKind::MetadataValue {
-                    request_id: 2,
-                    value: Some(_),
-                } = conn.recv().await.expect("layout barrier reply")
-                {
-                    break;
-                }
-            }
+                .expect("connect layout writer");
+            LayoutOps::new(&mut conn, SessionId::new(1), 1)
+                .write_and_confirm(workspace)
+                .await
+                .expect("write layout");
         });
     }
 
@@ -187,10 +164,9 @@ fn quic_attach_survives_a_layout_naming_a_dead_pane() {
     let server = QuicServer::start();
     let live = server.seed_pane();
     let dead = server.spawn_pane();
-    server.kill_pane(&dead);
 
-    // The layout is written after the kill, so nothing has folded the dead
-    // leaf out: this is the tree a TUI left behind before the pane died.
+    // The tree a TUI left behind before the pane died: the kill follows the
+    // write, with no client attached to fold the dead leaf out.
     let mut layout = ArrangementDoc::single(live.clone());
     layout.groups[0].state.tree = Some(LayoutNode::Split {
         dir: SplitDir::Horizontal,
@@ -199,6 +175,7 @@ fn quic_attach_survives_a_layout_naming_a_dead_pane() {
         right: Box::new(LayoutNode::Leaf(dead.clone())),
     });
     server.write_layout(&layout);
+    server.kill_pane(&dead);
 
     let mut client = server.attach_over_quic();
 

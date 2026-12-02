@@ -1,32 +1,11 @@
 use super::*;
 use crate::attach::connection::Connection;
-use crate::layout::{
-    Group, LayoutDecodeError, LayoutNode, LayoutState, SplitDir, adopt_unarranged_groups, leaves,
-};
+use crate::layout::{Group, LayoutNode, LayoutState, SplitDir, adopt_unarranged_groups, leaves};
 use crate::testkit::ScriptSpec;
 use phux_protocol::wire::frame::FrameKind;
 
 fn tid(id: u32) -> ResourceId {
     ResourceId::local(id)
-}
-
-/// Whose layout a key names: an unattributable key is `None`, never
-/// `Legacy`, and a private `--projection` prefix is never the TUI's own.
-#[test]
-fn layout_key_session_names_the_owner_and_ignores_private_projections() {
-    let own = |id| Some(LayoutKeyOwner::Session(SessionId::new(id)));
-    assert_eq!(layout_key_session(LAYOUT_KEY), Some(LayoutKeyOwner::Legacy));
-    assert_eq!(layout_key_session("phux.tui.layout/v1/7"), own(7));
-    assert_eq!(layout_key_session(&layout_key(SessionId::new(42))), own(42));
-    for foreign in [
-        "phux.tui.layout/v1/zzz",
-        "phux.tui.layout/v12",
-        "phux.tui.other/v1",
-        "myapp.layout/v1/7",
-        "a.b.c.layout/v1/7",
-    ] {
-        assert_eq!(layout_key_session(foreign), None, "{foreign:?}");
-    }
 }
 
 fn split(left: u32, right: u32, dir: SplitDir, ratio: f32) -> LayoutNode {
@@ -86,31 +65,9 @@ fn adopt_unarranged_groups_skips_arranged_panes() {
     assert_eq!(document.active, 0, "an existing active group is kept");
 }
 
-// Fixed bytes from the pre-window v1 encoder, kept literal so an encoder
-// change cannot weaken the old-schema refusal.
-const LEGACY_V1_FIXTURE: &[u8] = &[
-    163, 103, 118, 101, 114, 115, 105, 111, 110, 1, 100, 114, 111, 111, 116, 165, 100, 107, 105,
-    110, 100, 101, 115, 112, 108, 105, 116, 99, 100, 105, 114, 104, 118, 101, 114, 116, 105, 99,
-    97, 108, 101, 114, 97, 116, 105, 111, 249, 52, 0, 100, 108, 101, 102, 116, 162, 100, 107, 105,
-    110, 100, 100, 108, 101, 97, 102, 100, 112, 97, 110, 101, 162, 100, 107, 105, 110, 100, 101,
-    108, 111, 99, 97, 108, 98, 105, 100, 1, 101, 114, 105, 103, 104, 116, 162, 100, 107, 105, 110,
-    100, 100, 108, 101, 97, 102, 100, 112, 97, 110, 101, 162, 100, 107, 105, 110, 100, 101, 108,
-    111, 99, 97, 108, 98, 105, 100, 2, 101, 102, 111, 99, 117, 115, 162, 100, 107, 105, 110, 100,
-    101, 108, 111, 99, 97, 108, 98, 105, 100, 2,
-];
-
 #[test]
-fn fixed_v1_fixture_is_refused_without_implicit_rewrite() {
-    assert!(matches!(
-        ArrangementDoc::decode_cbor(LEGACY_V1_FIXTURE),
-        Err(LayoutDecodeError::UnsupportedVersion(1))
-    ));
-}
-
-#[test]
-fn current_fixture_supports_split_and_swap() {
-    let fixture = two_window_workspace().encode_cbor().unwrap();
-    let mut workspace = ArrangementDoc::decode_cbor(&fixture).unwrap();
+fn a_two_group_document_supports_split_and_swap() {
+    let mut workspace = two_window_workspace();
 
     apply_mutation(
         &mut workspace,
@@ -221,11 +178,7 @@ fn move_collapses_source_and_can_remove_an_empty_window() {
 }
 
 #[test]
-fn malformed_and_foreign_targets_are_rejected_without_mutation() {
-    assert!(matches!(
-        ArrangementDoc::decode_cbor(b"not cbor"),
-        Err(LayoutDecodeError::Cbor(_))
-    ));
+fn foreign_targets_are_rejected_without_mutation() {
     let mut workspace = two_window_workspace();
     let original = workspace.clone();
     let err =

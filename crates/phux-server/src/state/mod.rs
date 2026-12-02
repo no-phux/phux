@@ -32,7 +32,6 @@ mod federation;
 mod hook_dispatch;
 mod id_space;
 mod journal;
-mod layout_translation;
 mod lease_table;
 mod leases;
 mod legacy_snapshot;
@@ -93,6 +92,7 @@ use lease_table::LeaseTable;
 use lifecycle_state::Lifecycle;
 pub(crate) use metadata::{KeepEmptyOutcome, ServerInterceptedKey};
 pub use metadata::{MetadataSetOutcome, MetadataStore, RenameOutcome};
+#[cfg(test)]
 pub(crate) use org::OsKeys;
 pub(crate) use org::ensure_arrangements;
 pub use org::{ActivationToken, OrgCommit, Reconciled, TerminalTarget, fresh_org, now_stamp};
@@ -102,8 +102,8 @@ use resource_table::ResourceTable;
 use session_table::SessionTable;
 pub use upgrade_blob::RebuildError;
 
-/// The single static Group every `Scope::Group` metadata op lands in; the
-/// TUI's layout key needs one (ADR-0019).
+/// The single static Group every `Scope::Group` metadata op lands in
+/// (ADR-0019).
 pub const DEFAULT_GROUP_ID: GroupId = GroupId::new(1);
 
 /// Terminal size when no attached view contributes a viewport (seeds, and

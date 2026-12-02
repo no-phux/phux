@@ -11,7 +11,7 @@
 //! There is deliberately no headless focus mutation (ADR-0049). Use a
 //! dedicated, unsubscribed connection.
 
-use phux_protocol::ids::{ArrangementKey, AuthorityId, GroupId, ResourceId, Revision, SessionId};
+use phux_protocol::ids::{ArrangementKey, AuthorityId, GroupId, ResourceId, Revision};
 use phux_protocol::wire::frame::{ArrangementValue, ResourceRecord};
 use thiserror::Error;
 
@@ -20,7 +20,7 @@ use crate::layout::wire::{EntryBinding, HandleMap, WireError};
 use crate::layout::{ArrangementDoc, LayoutError, MutationError};
 use crate::org::OrgError;
 
-pub use crate::layout::{LAYOUT_KEY, LayoutMutation, layout_key};
+pub use crate::layout::LayoutMutation;
 
 mod ops;
 
@@ -52,34 +52,8 @@ impl From<MutationError> for LayoutOpsError {
     }
 }
 
-/// The static Group used by v0.x servers for layout metadata.
+/// The one Group that `Scope::Group` metadata lands in.
 pub const DEFAULT_LAYOUT_GROUP_ID: GroupId = crate::layout::LAYOUT_METADATA_GROUP;
-
-/// Whose layout a [`LAYOUT_KEY`] names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LayoutKeyOwner {
-    /// The bare legacy key: it names no session, so it is the reader's own.
-    Legacy,
-    /// The per-session key for this session.
-    Session(SessionId),
-}
-
-/// Whose layout `key` names, or `None` when it is not attributable.
-///
-/// Only the TUI's own `phux.tui.layout/v1` family (docs/organization.md) is
-/// recognized: a named projection under another prefix is private to
-/// its writer and must never be adopted by the TUI.
-#[must_use]
-pub fn layout_key_session(key: &str) -> Option<LayoutKeyOwner> {
-    if key == LAYOUT_KEY {
-        return Some(LayoutKeyOwner::Legacy);
-    }
-    let suffix = key.strip_prefix(phux_protocol::wire::info::TUI_LAYOUT_KEY_PREFIX)?;
-    // An unparsable suffix is `None`, never `Legacy` (which reads as ours).
-    Some(LayoutKeyOwner::Session(SessionId::new(
-        suffix.parse::<u32>().ok()?,
-    )))
-}
 
 /// Errors from pure mutations and arrangement requests.
 #[derive(Debug, Error)]

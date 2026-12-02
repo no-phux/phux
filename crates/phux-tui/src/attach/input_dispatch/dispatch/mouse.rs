@@ -25,7 +25,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         let InputEvent::Mouse(mouse) = ev else {
             return Ok(StageOutcome::PASS);
         };
-        if let Some(outcome) = self.step_chrome_drag(mouse).await? {
+        if let Some(outcome) = self.step_chrome_drag(mouse) {
             return Ok(outcome);
         }
         if let Some(outcome) = self.route_floating_mouse(mouse).await? {

@@ -1,7 +1,7 @@
 //! The one `phux.session.project/v1` tag, the stored session order, and the
 //! global metadata reads that travel with the sidebar sweep.
 
-use super::{AttachError, Connection, FrameOutcome, RepaintAccumulator, apply_graph_rename};
+use super::{AttachError, Connection, FrameOutcome, RepaintAccumulator};
 
 impl super::SessionLoop {
     /// Serving host, the stored project tag, then the host inventory.
@@ -119,12 +119,6 @@ impl super::SessionLoop {
         outcome: &mut FrameOutcome,
         repaint: &mut RepaintAccumulator,
     ) {
-        if let Some((current, new_name)) = outcome.session_rename.take() {
-            apply_graph_rename(&mut self.peers.sessions, &current, &new_name);
-            self.peer_presentation.chrome_dirty = true;
-            self.session_picker_dirty = true;
-            self.note_chrome_change(repaint);
-        }
         if let Some((key, new_name)) = outcome.session_renamed.take() {
             if let Some(session) = self
                 .peers

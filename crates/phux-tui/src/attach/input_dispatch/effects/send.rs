@@ -176,9 +176,7 @@ pub(super) fn is_current_session(
     id.map_or_else(|| name == session_name, |id| Some(id) == focused_session)
 }
 
-/// rename-session via [`phux_client::rename`], correlated by the driver.
-/// On an `ORGANIZATION` server one `SESSION_RENAME`; otherwise a
-/// `SET_METADATA` of the name key and a `GET_STATE` barrier.
+/// rename-session as one `SESSION_RENAME`, correlated by the driver.
 pub(super) async fn send_session_rename(
     rename_session: Option<String>,
     conn: &mut Connection,
@@ -215,42 +213,27 @@ pub(super) async fn send_session_rename(
         .iter()
         .find(|session| session.id == session_id)
         .and_then(|session| session.key);
-    if ctx.organization_supported
-        && let Some(key) = session_key
-    {
-        let request_id = ctx.take_request_id();
-        let operation = phux_client::org::mint_operation();
-        let command = phux_client::rename::org_rename_command(operation, key, &new_name);
-        conn.send(&FrameKind::Command {
-            request_id,
-            command,
-        })
-        .await?;
-        tracing::info!(new_name = %new_name, "rename-session sent as SESSION_RENAME");
-        *ctx.rename_pending = Some(PendingSessionRename {
-            barrier: request_id,
-            session_id: Some(session_id),
-            current: session_name,
-            new_name,
-            organization: true,
-            operation: Some(operation),
-        });
+    let Some(key) = session_key else {
+        *ctx.rename_notice = Some(format!(
+            "could not rename session to {new_name}: the server named no session record"
+        ));
         return Ok(());
-    }
+    };
     let request_id = ctx.take_request_id();
-    let barrier = ctx.take_request_id();
-    let (write, barrier_frame) =
-        phux_client::rename::rename_frames(request_id, barrier, &session_name, &new_name);
-    conn.send(&write).await?;
-    conn.send(&barrier_frame).await?;
-    tracing::info!(new_name = %new_name, "rename-session sent; waiting for GET_STATE confirmation");
+    let operation = phux_client::org::mint_operation();
+    let command = phux_client::rename::org_rename_command(operation, key, &new_name);
+    conn.send(&FrameKind::Command {
+        request_id,
+        command,
+    })
+    .await?;
+    tracing::info!(new_name = %new_name, "rename-session sent as SESSION_RENAME");
     *ctx.rename_pending = Some(PendingSessionRename {
-        barrier,
+        barrier: request_id,
         session_id: Some(session_id),
         current: session_name,
         new_name,
-        organization: false,
-        operation: None,
+        operation: Some(operation),
     });
     Ok(())
 }

@@ -36,8 +36,8 @@ pub(super) use deferred::{DeferredArrangementEdit, apply_deferred_arrangement_ed
 pub(super) use dispatch::{
     dispatch_input_events, predict_now_ms, sidebar_rows, sync_overlays_to_focused_pane,
 };
+pub(super) use effects::PendingSessionRename;
 pub use effects::ReattachTarget;
-pub(super) use effects::{PendingSessionRename, encode_layout_or_log};
 /// The session picker's rows and its live-refresh key, so the
 /// driver can rebuild an open picker when a fresh host inventory lands.
 pub(super) use pickers::{SESSION_PICKER_LIVE_KEY, WindowNames, session_picker_rows};

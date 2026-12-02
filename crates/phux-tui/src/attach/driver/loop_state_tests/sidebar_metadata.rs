@@ -181,32 +181,24 @@ async fn peer_metadata_and_hostname_reach_visible_sidebar_at_the_burst_drain() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn peer_layout_broadcast_discovers_and_subscribes_new_agent_leaves() {
+async fn a_peer_arrangement_read_discovers_and_subscribes_new_agent_leaves() {
+    use crate::attach::peer_arrangements::{PeerReadDone, PeerReads};
     let (mut state, mut client, mut server, mut out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
     frames_sent(&mut client, &mut server).await;
-    // The layout key is session-scoped; production already has this session
-    // in the ATTACHED graph from the peer sweep that opened the watch.
+    // Production already has this session in the ATTACHED graph from the
+    // peer sweep that asked for the read.
     state
         .peers
         .sessions
         .push(SessionInfo::new(SessionId::new(2), "peer"));
     let id = ResourceId::local(10);
-    let frame = FrameKind::MetadataChanged {
-        scope: Scope::Group(phux_client::layout_ops::DEFAULT_LAYOUT_GROUP_ID),
-        key: phux_client::layout_ops::layout_key(SessionId::new(2)),
-        value: Some(ArrangementDoc::single(id.clone()).encode_cbor().unwrap()),
-        actor: None,
+    let done = PeerReadDone {
+        asked: PeerReads::All,
+        reads: HashMap::from([(SessionId::new(2), Some(ArrangementDoc::single(id.clone())))]),
     };
     state
-        .apply_server_frame(
-            &mut client,
-            &mut out,
-            None,
-            frame,
-            true,
-            &mut RepaintAccumulator::default(),
-        )
+        .on_peer_reads_done(&mut client, &mut out, None, done)
         .await
         .unwrap();
     let sent = frames_sent(&mut client, &mut server).await;

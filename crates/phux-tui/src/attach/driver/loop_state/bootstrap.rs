@@ -1,11 +1,11 @@
 //! First paint, subscriptions, and the acknowledged-input journal.
 
 use super::{
-    AttachClaim, AttachEnd, AttachError, AttachMoment, AttachTarget, Connection, DEFAULT_GROUP_ID,
-    FrameKind, FrameStep, LoopExit, Notice, RepaintAccumulator, RepaintLevel, Scope,
-    SidebarReservation, ToastOverlay, apply_initial_notice, attach_participants,
-    detached_loop_exit, emit_bootstrap_workspace_reflow, finish_onboarding_claim, layout_key,
-    send_attach, send_unless_peer_gone, undelivered_notices,
+    AttachClaim, AttachEnd, AttachError, AttachMoment, AttachTarget, Connection, FrameKind,
+    FrameStep, LoopExit, Notice, RepaintAccumulator, RepaintLevel, SidebarReservation,
+    ToastOverlay, apply_initial_notice, attach_participants, detached_loop_exit,
+    emit_bootstrap_workspace_reflow, finish_onboarding_claim, send_attach, send_unless_peer_gone,
+    undelivered_notices,
 };
 
 impl super::SessionLoop {
@@ -120,7 +120,7 @@ impl super::SessionLoop {
     }
 
     /// Open every subscription this attach lives on: agent events, the
-    /// config-reload doorbell, the persisted layout key, and each bootstrap
+    /// config-reload doorbell, the arrangement link, and each bootstrap
     /// pane's `phux.agent/v1` record.
     pub(super) async fn subscribe_bootstrap(
         &mut self,
@@ -134,26 +134,10 @@ impl super::SessionLoop {
             after_seq: None,
         })
         .await?;
-        self.peers
-            .subscribe_global_session_keys(conn, self.organization_supported)
-            .await?;
+        self.peers.subscribe_global_session_keys(conn).await?;
         if subscribe_layout && let Some(session) = self.peers.focused_session {
             self.layout_read_complete = false;
-            self.layout_get_request_id = None;
-            if !self.open_arrangement_link(session) {
-                let key = layout_key(session);
-                let request_id = self.take_request_id();
-                self.layout_get_request_id = Some(request_id);
-                let scope = Scope::Group(DEFAULT_GROUP_ID);
-                conn.send(&FrameKind::GetMetadata {
-                    request_id,
-                    scope: scope.clone(),
-                    key: key.clone(),
-                })
-                .await?;
-                conn.send(&FrameKind::SubscribeMetadata { scope, key })
-                    .await?;
-            }
+            self.open_arrangement_link(session);
         }
         // Read + watch every bootstrap pane's agent record.
         self.sync_agent_meta(conn).await?;

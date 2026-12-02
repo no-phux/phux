@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use phux_protocol::ResourceId;
-use phux_protocol::wire::frame::{FrameKind, Scope};
+use phux_protocol::wire::frame::FrameKind;
 
 use crate::attach::actions;
 use crate::attach::connection::Connection;
@@ -13,7 +13,6 @@ use crate::attach::outcome::AttachError;
 use crate::attach::pane_state::{PaneSlot, reanchor_predict_to_pane};
 use crate::layout::ArrangementDoc;
 use crate::predict::PredictionState;
-use phux_client::layout_ops::{DEFAULT_LAYOUT_GROUP_ID as DEFAULT_GROUP_ID, layout_key};
 
 use super::ctx::DispatchCtx;
 
@@ -24,9 +23,9 @@ use send::{
     record_reattach_request, send_command_frames, send_detach, send_directory_request,
     send_kill_frames, send_parked_spawns, send_session_rename, start_job,
 };
+pub(in crate::attach) use types::PendingSessionRename;
 pub use types::ReattachTarget;
 pub(super) use types::{ActionEffects, PaneMoveIntent};
-pub(in crate::attach) use types::{PendingSessionRename, encode_layout_or_log};
 
 /// Result of feeding a key event through the resolver.
 pub(in crate::attach) enum ChordOutcome {
@@ -98,7 +97,9 @@ pub(super) async fn apply_action_effects<W: crate::attach::RenderSink>(
         predict,
         panes,
     );
-    broadcast_changed_layout(effects.set_metadata, conn, ctx).await?;
+    if effects.set_metadata {
+        broadcast_layout(ctx);
+    }
     write_local_output(out, effects.bell, effects.clipboard);
     send_detach(effects.detach, conn, ctx.detach_pending).await?;
     send_spawn_requests(
@@ -169,17 +170,6 @@ fn write_local_output<W: crate::attach::RenderSink>(
         let _ = out.write_all(&crate::attach::copy::osc52_set_clipboard(&text));
         let _ = out.flush();
     }
-}
-
-async fn broadcast_changed_layout(
-    changed: bool,
-    conn: &mut Connection,
-    ctx: &mut DispatchCtx<'_>,
-) -> Result<(), AttachError> {
-    if changed {
-        broadcast_layout(conn, ctx).await?;
-    }
-    Ok(())
 }
 
 async fn send_spawn_requests(
@@ -406,48 +396,16 @@ fn apply_focus_effect(
     }
 }
 
-/// Broadcast the workspace on this session's layout key (`SET_METADATA`),
-/// once the initial shared read has landed; with an arrangement record,
-/// leave the write to the driver after the batch.
-pub(super) async fn broadcast_layout(
-    conn: &mut Connection,
-    ctx: &mut DispatchCtx<'_>,
-) -> Result<(), AttachError> {
-    if !ctx.layout_read_complete {
+/// Owe the driver a write of the workspace as the session's arrangement
+/// record after the batch, once the initial shared read has landed.
+pub(super) fn broadcast_layout(ctx: &mut DispatchCtx<'_>) {
+    if ctx.layout_read_complete {
+        *ctx.arrangement_write_owed = true;
+    } else {
         tracing::info!(
             reason = "layout read fence",
             groups = ctx.workspace.groups.len(),
             "arrangement save skipped"
         );
-        return Ok(());
     }
-    if let Some(owed) = ctx.arrangement_write_owed.as_deref_mut() {
-        *owed = true;
-        return Ok(());
-    }
-    let Some(session) = ctx.peers.focused_session else {
-        tracing::info!(
-            reason = "no focused session",
-            groups = ctx.workspace.groups.len(),
-            "arrangement save skipped"
-        );
-        return Ok(());
-    };
-    tracing::debug!(
-        %session,
-        groups = ctx.workspace.groups.len(),
-        path = "metadata",
-        "arrangement save attempt"
-    );
-    let Some(bytes) = encode_layout_or_log(ctx.workspace) else {
-        return Ok(());
-    };
-    let request_id = ctx.take_request_id();
-    conn.send(&FrameKind::SetMetadata {
-        request_id,
-        scope: Scope::Group(DEFAULT_GROUP_ID),
-        key: layout_key(session),
-        value: bytes,
-    })
-    .await
 }

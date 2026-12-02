@@ -6,7 +6,7 @@ use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{FrameKind, MAX_AGENT_RECORD_BYTES, RESOURCE_AGENT_KEY, Scope};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, info, trace, warn};
+use tracing::{debug, trace, warn};
 
 /// Re-arm the agent detector's edge filter after someone else wrote its
 /// `phux.agent/v1` record (ADR-0046 §E); otherwise the filter keeps modelling
@@ -289,9 +289,6 @@ pub(super) fn handle_set_metadata(
         }
         return;
     }
-    if translate_layout_metadata(state, client_id, request_id, scope, key, &value) {
-        return;
-    }
     if !register_push_grant(state, client_id, request_id, scope, key, &value) {
         return;
     }
@@ -309,55 +306,6 @@ pub(super) fn handle_set_metadata(
         crate::plugin_startup::request_reload(state);
         state.request_standing_reload();
     }
-}
-
-/// Commit a write of a live session's TUI layout key as its arrangement;
-/// `true` when `key` is one, so the writer's bytes are never stored. The
-/// commit republishes the arrangement under the key; a refused write
-/// changes nothing and broadcasts nothing.
-fn translate_layout_metadata(
-    state: &SharedState,
-    client_id: ClientId,
-    request_id: u32,
-    scope: &Scope,
-    key: &str,
-    value: &[u8],
-) -> bool {
-    // R17: the TUI layout key is translated into the session's arrangement,
-    // attributed to the writer.
-    let Some(session) = state.with(|s| s.tui_layout_session(scope, key)) else {
-        return false;
-    };
-    let translated = state.with_mut(|s| {
-        let actor = s.actor_for(client_id);
-        s.translate_layout_write(session, value, &actor)
-    });
-    debug!(
-        ?client_id,
-        request_id,
-        %key,
-        path = "metadata",
-        "arrangement save attempt"
-    );
-    if let Err(reason) = translated {
-        info!(
-            ?client_id,
-            request_id,
-            %key,
-            reason = %reason,
-            path = "metadata",
-            "arrangement save refused"
-        );
-    } else {
-        debug!(
-            ?client_id,
-            request_id,
-            %key,
-            path = "metadata",
-            "arrangement save committed"
-        );
-    }
-    true
 }
 
 /// Register the writer of a valid push grant before publishing that grant.
