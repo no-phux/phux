@@ -8,7 +8,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use phux_client_runtime::Target;
-use rune::{Key, KeyEvent, TextEdit, Tx, Waker};
+use rune::{TextEdit, Tx, Waker};
 
 use super::Desk;
 use crate::machines::{self, Add, Glance, Host, Peer};
@@ -343,15 +343,6 @@ impl Desk {
         }
         self.machines.open = false;
         self.machines.field.focused = false;
-    }
-
-    pub fn machines_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
-        if event.key != Key::Escape {
-            return false;
-        }
-        self.close_machines();
-        tx.blur();
-        true
     }
 
     /// `me@host` from the field, set up over the ssh trust you already have.

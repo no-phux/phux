@@ -38,6 +38,20 @@ pub fn paste_needs_confirmation(bracketed: bool, text: &str) -> bool {
     text.contains("\x1b[201~") || (!bracketed && text.contains(['\n', '\r']))
 }
 
+/// Where an arrow key moves the pick in a list of `count` from `at`: Down
+/// and Tab to the next row, Up to the one before, round from either end.
+/// Any other key, or an empty list, moves nothing.
+pub(super) fn list_nav(count: usize, at: usize, key: &rune::Key) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    match key {
+        rune::Key::Down | rune::Key::Tab => Some((at + 1) % count),
+        rune::Key::Up => Some((at + count - 1) % count),
+        _ => None,
+    }
+}
+
 impl Desk {
     /// Recheck queued clipboard work against today's foreground owner.
     /// A paste must never replace a held question or address a hidden pane.
@@ -152,12 +166,16 @@ impl Desk {
         }
     }
 
-    fn dismiss_surface(&mut self, modal: Modal) -> bool {
+    /// What Escape does to a surface that closes on it: the one table for
+    /// every route a key takes (no focus, a native field, the key bar).
+    pub(in crate::desk) fn dismiss_surface(&mut self, modal: Modal) -> bool {
         match modal {
             Modal::ContextMenu => self.close_menu(),
             Modal::Rename => self.cancel_rename(),
             Modal::News => self.close_news(),
             Modal::Chief => self.close_chief(),
+            Modal::Machines => self.close_machines(),
+            Modal::RawRelaunch => self.cancel_raw_relaunch(),
             _ => return false,
         }
         true
@@ -193,16 +211,8 @@ impl Desk {
         tx: &mut Tx,
     ) -> bool {
         match modal {
-            Modal::Machines => {
-                self.machines_key(event, tx);
-            }
             Modal::Settings if action.is_none() => self.settings_key(event, tx),
             Modal::Confirm => self.confirm_bar_key(event, tx),
-            Modal::RawRelaunch => {
-                if event.key == rune::Key::Escape {
-                    self.cancel_raw_relaunch();
-                }
-            }
             Modal::PhonePicker => {
                 self.phone_picker_key(event);
             }

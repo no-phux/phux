@@ -168,7 +168,11 @@ impl Field {
             Self::Settings => d.settings_field_key(event, tx),
             Self::Rename => d.rename_key(event, tx),
             Self::Inbox => d.inbox_key(event, tx),
-            Self::Machine => d.machines_key(event, tx),
+            Self::Machine if event.key == Key::Escape && d.dismiss_surface(Modal::Machines) => {
+                tx.blur();
+                true
+            }
+            Self::Machine => false,
             Self::PhoneSessions => d.phone_navigation_key(event),
             Self::Composer(_) if event.key == Key::Escape => {
                 d.close_composer(tx);

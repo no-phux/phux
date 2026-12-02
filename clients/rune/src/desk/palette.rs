@@ -344,17 +344,13 @@ impl Desk {
     pub fn palette_key(&mut self, event: &KeyEvent, tx: &mut Tx) -> bool {
         // Only the rendered rows can be highlighted.
         let count = self.palette_hits().len().min(palette::ROWS);
-        match event.key {
+        let moved = super::input::list_nav(count, self.palette_picked, &event.key);
+        match (&event.key, moved) {
             // The first press on a phone's touch list shows the row Return
             // runs before it moves anything.
-            Key::Down | Key::Tab | Key::Up if count > 0 && !self.palette_pick_shown() => {
-                self.palette_keyed = true;
-            }
-            Key::Down | Key::Tab if count > 0 => {
-                self.palette_picked = (self.palette_picked + 1) % count
-            }
-            Key::Up if count > 0 => self.palette_picked = (self.palette_picked + count - 1) % count,
-            Key::Escape => {
+            (_, Some(_)) if !self.palette_pick_shown() => self.palette_keyed = true,
+            (_, Some(next)) => self.palette_picked = next,
+            (Key::Escape, None) => {
                 self.close_palette();
                 tx.blur();
             }

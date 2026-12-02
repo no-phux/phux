@@ -172,13 +172,15 @@ impl Desk {
             &event.mods,
             cfg!(any(target_os = "macos", target_os = "ios")),
         ) && !tx.key_repeat();
+        if let Some(next) = super::input::list_nav(count, at, &event.key) {
+            self.pick_item(next, tx);
+            return true;
+        }
         match event.key {
             Key::Escape => {
                 self.close_inbox();
                 tx.blur();
             }
-            Key::Down | Key::Tab if count > 0 => self.pick_item((at + 1) % count, tx),
-            Key::Up if count > 0 => self.pick_item((at + count - 1) % count, tx),
             Key::Enter if chord => self.decide_picked(Decision::Approve),
             Key::Backspace if chord => self.decide_picked(Decision::Deny),
             Key::Enter if event.mods.cmd || event.mods.shift => {}

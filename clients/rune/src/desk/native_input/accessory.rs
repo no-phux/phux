@@ -83,6 +83,9 @@ pub(in crate::desk) fn soft(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
 }
 
 fn modal_soft(d: &mut Desk, modal: Modal, soft: &Soft, tx: &mut Tx) {
+    if matches!(soft, Soft::Key(Key::Escape)) && d.dismiss_surface(modal) {
+        return;
+    }
     let handle: fn(&mut Desk, &KeyEvent, &mut Tx) = match modal {
         Modal::PhoneNavigation => Desk::phone_navigation_soft,
         Modal::Settings => Desk::settings_soft,
@@ -92,7 +95,6 @@ fn modal_soft(d: &mut Desk, modal: Modal, soft: &Soft, tx: &mut Tx) {
         Modal::Confirm => |d, event, _| {
             d.confirm_key(event);
         },
-        Modal::News if matches!(soft, Soft::Key(Key::Escape)) => return d.close_news(),
         _ => return,
     };
     if let Some(event) = field_event(d, soft) {
