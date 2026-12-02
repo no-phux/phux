@@ -74,7 +74,7 @@ impl Desk {
             let [gx, gy, ..] = dock.sheet_at;
             let [wx, wy, ..] = dock.sheet_in_window;
             let px = |v: f32| (v * scale).round() as i32;
-            dock.home.get_or_insert((px(gx - wx), px(gy - wy)));
+            dock.home.get_or_insert_with(|| (px(gx - wx), px(gy - wy)));
             window.set_position((px(x - wx), px(gy - wy)));
         }
         true

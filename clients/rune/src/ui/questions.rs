@@ -137,7 +137,7 @@ pub(crate) fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -
 }
 
 /// Why nothing can be sent, and the question's latest status or error.
-fn status(mut panel: El, questions: &Questions, view: &NativeView, at: &At, t: &Tokens) -> El {
+fn status(mut panel: El, questions: &Questions, view: &NativeView, at: &At<'_>, t: &Tokens) -> El {
     if !view.connected {
         panel = panel.child(note("ACP controller disconnected. Nothing can be sent.", t));
     } else if !view.capabilities.questions.is_supported() {
@@ -173,7 +173,7 @@ fn details(question: &NativeQuestion) -> Option<String> {
         .then(|| serde_json::to_string_pretty(&question.fields).unwrap_or_default())
 }
 
-fn controls(mut panel: El, draft: &Draft, at: &At, t: &Tokens) -> El {
+fn controls(mut panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
     let question = &draft.question;
     match question.kind.as_str() {
         "confirm" => panel.child(
@@ -229,7 +229,7 @@ fn controls(mut panel: El, draft: &Draft, at: &At, t: &Tokens) -> El {
     }
 }
 
-fn form(mut panel: El, draft: &Draft, at: &At, t: &Tokens) -> El {
+fn form(mut panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
     let question = &draft.question;
     let Some(properties) = question.fields.get("properties").and_then(Value::as_object) else {
         return panel.child(note(
@@ -257,7 +257,14 @@ fn form(mut panel: El, draft: &Draft, at: &At, t: &Tokens) -> El {
 }
 
 /// One field's heading, help and control, grouped only by the phone caller.
-fn form_field(mut group: El, draft: &Draft, id: &str, schema: &Value, at: &At, t: &Tokens) -> El {
+fn form_field(
+    mut group: El,
+    draft: &Draft,
+    id: &str,
+    schema: &Value,
+    at: &At<'_>,
+    t: &Tokens,
+) -> El {
     let title = schema.get("title").and_then(Value::as_str).unwrap_or(id);
     let star = if response::required(&draft.question, id) {
         " *"
@@ -292,7 +299,7 @@ fn labelled(option: &NativeOption) -> String {
 /// A button that answers (`response`) or submits the draft (`None`). While
 /// the question is held, disabled (the kit's look), never hidden.
 fn action(
-    at: &At,
+    at: &At<'_>,
     widget: Widget<'_>,
     label: &str,
     answer: Option<Value>,
@@ -320,7 +327,7 @@ fn action(
 /// its words wrapping, washed when `on` (the primary action, a chosen
 /// option). Disabled while the question is held, never hidden.
 fn touch_row(
-    at: &At,
+    at: &At<'_>,
     key: String,
     label: &str,
     on: bool,
@@ -364,7 +371,7 @@ fn touch_row(
 /// checkboxes for several. None starts chosen, not even the provider's
 /// recommendation.
 fn choices(
-    at: &At,
+    at: &At<'_>,
     draft: &Draft,
     item: &str,
     offered: &[NativeOption],
@@ -428,7 +435,14 @@ fn choices(
 
 /// A text field, when the draft has one by `id`. Return submits, except in
 /// an editor, where it breaks the line.
-fn field(at: &At, draft: &Draft, id: &str, label: &str, multiline: bool, t: &Tokens) -> Option<El> {
+fn field(
+    at: &At<'_>,
+    draft: &Draft,
+    id: &str,
+    label: &str,
+    multiline: bool,
+    t: &Tokens,
+) -> Option<El> {
     let r = &t.roles;
     let edit: &TextEdit = draft.texts.get(id)?;
     let ink = if at.held { r.text.faint } else { r.text.text };

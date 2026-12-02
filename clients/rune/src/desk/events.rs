@@ -237,7 +237,7 @@ impl Desk {
             } => true,
             Event::Detached { reason, message } => {
                 let said = reason.map(|reason| reason.describe().to_owned());
-                self.link.ended = said.or((!message.is_empty()).then_some(message));
+                self.link.ended = said.or_else(|| (!message.is_empty()).then_some(message));
                 true
             }
             Event::ConnectionOpened { .. } => {

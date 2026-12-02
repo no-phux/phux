@@ -28,7 +28,7 @@ pub(super) struct Heading<'a> {
 }
 
 /// A session's header over `body`, the cards of its panes.
-pub(super) fn session_section(desk: &Desk, heading: &Heading, body: Vec<El>, p: &Look) -> El {
+pub(super) fn session_section(desk: &Desk, heading: &Heading<'_>, body: Vec<El>, p: &Look) -> El {
     col()
         .key(element_keys::phone_session_section(heading.id))
         .w_full()
@@ -49,7 +49,7 @@ pub(super) fn rows(desk: &Desk, resources: &[&Addressable], place: Place, p: &Lo
 
 /// One summary line: where you are, how big it is, what is moving.
 /// Attention has its own mark and count, so it is not repeated here.
-fn summary(heading: &Heading, current: bool, panes: &str) -> String {
+fn summary(heading: &Heading<'_>, current: bool, panes: &str) -> String {
     let mut summary = Vec::new();
     if current {
         summary.push("Current".to_owned());
@@ -61,7 +61,7 @@ fn summary(heading: &Heading, current: bool, panes: &str) -> String {
     summary.join(" · ")
 }
 
-fn session_header(desk: &Desk, heading: &Heading, p: &Look) -> El {
+fn session_header(desk: &Desk, heading: &Heading<'_>, p: &Look) -> El {
     let s = &p.space;
     let id = heading.id;
     let panes = phux_design::plural("count.panes", heading.panes as u64).unwrap_or_default();

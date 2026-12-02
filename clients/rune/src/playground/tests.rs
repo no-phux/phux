@@ -3,12 +3,12 @@ use super::*;
 #[test]
 fn support_sequences_match_the_prototypes() {
     let mut rng = Rng::new(1);
-    for expected in [0.62707394, 0.0027357212, 0.52744704, 0.98105097] {
+    for expected in [0.627_073_94, 0.002_735_721_2, 0.527_447_04, 0.981_050_97] {
         assert_eq!(rng.next(), expected);
     }
     assert_eq!(hash(""), 2_166_136_261);
-    assert_eq!(hash("a"), 0xe40c292c);
-    assert_eq!(hash("mini/🐠"), 0xfe56dc82, "UTF-16, not UTF-8 bytes");
+    assert_eq!(hash("a"), 0xe40c_292c);
+    assert_eq!(hash("mini/🐠"), 0xfe56_dc82, "UTF-16, not UTF-8 bytes");
 }
 
 #[test]

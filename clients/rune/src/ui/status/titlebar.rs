@@ -55,7 +55,7 @@ fn place(desk: &Desk, t: &Tokens) -> El {
     // The window title ends in its session; here that sits in front.
     let title = title
         .strip_suffix(&format!(" — {session}"))
-        .map_or(title.clone(), str::to_owned);
+        .map_or_else(|| title.clone(), str::to_owned);
     // The terminal's title grows from nothing into what is left, so a narrow
     // window cuts it before it cuts the session's name.
     // With no terminal on screen the window title is the app's own name.

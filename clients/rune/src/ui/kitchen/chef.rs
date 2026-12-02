@@ -88,7 +88,7 @@ pub(super) fn chef(pen: &mut Pen, kt: &Kitchen, c: &Chef) {
         f = f.up(-8.0);
     }
     // Legs.
-    let (trouser, shoe) = (hex(0x2b2d35), hex(0x121316));
+    let (trouser, shoe) = (hex(0x002b_2d35), hex(0x0012_1316));
     let rect = |pen: &mut Pen, f: F, x: f32, y: f32, w: f32, h: f32, c: Rgb| {
         pen.fill(
             &f.all(&[[x, y], [x + w, y], [x + w, y + h], [x, y + h]]),
@@ -170,7 +170,7 @@ pub(super) fn chef(pen: &mut Pen, kt: &Kitchen, c: &Chef) {
                     let (x, y) = if sip { (1.0, -27.0) } else { (3.0, -14.0) };
                     pen.fill(
                         &f.all(&[[x, y], [x + 5.0, y], [x + 5.0, y + 5.0], [x, y + 5.0]]),
-                        hex(0xece6da),
+                        hex(0x00ec_e6da),
                         1.0,
                     );
                 }
@@ -210,7 +210,7 @@ pub(super) fn chef(pen: &mut Pen, kt: &Kitchen, c: &Chef) {
     // Head.
     pen.disc(f.p(0.0, -30.0), 6.5 * f.k, skin, 1.0);
     if front_face {
-        let ink = hex(0x1d1a18);
+        let ink = hex(0x001d_1a18);
         pen.disc(f.p(-2.3, -30.0), 0.9 * f.k, ink, 1.0);
         pen.disc(f.p(2.3, -30.0), 0.9 * f.k, ink, 1.0);
         let mouth = if pose == Pose::Ring {
@@ -218,7 +218,7 @@ pub(super) fn chef(pen: &mut Pen, kt: &Kitchen, c: &Chef) {
         } else {
             pen.ellipse(f.p(0.0, -28.0), 2.0 * f.k, 2.0 * f.k, 0.0, 0.2, PI - 0.2)
         };
-        pen.stroke(&mouth, pose == Pose::Ring, 0.9 * f.k, hex(0x6b3a2c), 1.0);
+        pen.stroke(&mouth, pose == Pose::Ring, 0.9 * f.k, hex(0x006b_3a2c), 1.0);
     } else {
         let hair = pen.ellipse(f.p(0.0, -30.0), 6.5 * f.k, 6.5 * f.k, 0.0, 0.1, PI - 0.1);
         pen.fill(&hair, [60.0, 40.0, 30.0], 0.55);
@@ -311,12 +311,16 @@ pub(super) fn prop(pen: &mut Pen, kt: &Kitchen, l: &Line, c: &Chef, s: usize) {
                     a,
                 );
             }
-            pen.disc([x, y], r * 0.95, hex(0x4a5057), 1.0);
-            pen.disc([x, y], r * 0.82, hex(0xc2c8cd), 1.0);
+            pen.disc([x, y], r * 0.95, hex(0x004a_5057), 1.0);
+            pen.disc([x, y], r * 0.82, hex(0x00c2_c8cd), 1.0);
             pen.disc(
                 [x, y],
                 r * 0.66,
-                if odd { hex(0xc7672f) } else { hex(0xd9a441) },
+                if odd {
+                    hex(0x00c7_672f)
+                } else {
+                    hex(0x00d9_a441)
+                },
                 1.0,
             );
             let an = t * 4.0 + ph;
@@ -324,14 +328,20 @@ pub(super) fn prop(pen: &mut Pen, kt: &Kitchen, l: &Line, c: &Chef, s: usize) {
                 [x + an.cos() * r * 0.4, y + an.sin() * r * 0.4],
                 [x + r * 0.6 + 6.0, y + r * 0.9 + 6.0],
                 1.6,
-                hex(0xe8ecef),
+                hex(0x00e8_ecef),
                 1.0,
             );
         }
         1 | 3 => {
             let chop = (t * 11.0 + ph).sin().abs();
             if st.kind == 1 {
-                const VEG: [u32; 5] = [0x5fae4a, 0xe2533f, 0xf2c14e, 0x7cc35a, 0xe8e2c8];
+                const VEG: [u32; 5] = [
+                    0x005f_ae4a,
+                    0x00e2_533f,
+                    0x00f2_c14e,
+                    0x007c_c35a,
+                    0x00e8_e2c8,
+                ];
                 for k in 0..5 {
                     let c = hex(VEG[(k + c.seed as usize) % 5]);
                     pen.rect(
@@ -345,14 +355,14 @@ pub(super) fn prop(pen: &mut Pen, kt: &Kitchen, l: &Line, c: &Chef, s: usize) {
                 }
             } else {
                 pen.disc([x, y], r * 0.75, WHITE, 1.0);
-                pen.disc([x - 2.0, y - 1.0], 3.0, hex(0x7cc35a), 1.0);
-                pen.disc([x + 2.0, y + 1.0], 2.5, hex(0xe2533f), 1.0);
+                pen.disc([x - 2.0, y - 1.0], 3.0, hex(0x007c_c35a), 1.0);
+                pen.disc([x + 2.0, y + 1.0], 2.5, hex(0x00e2_533f), 1.0);
             }
             pen.line(
                 [x + r * 0.2, y - chop * 4.0],
                 [x + r * 1.1, y - 2.0 - chop * 6.0],
                 2.0,
-                hex(0xeef2f5),
+                hex(0x00ee_f2f5),
                 1.0,
             );
         }
@@ -376,12 +386,12 @@ pub(super) fn prop(pen: &mut Pen, kt: &Kitchen, l: &Line, c: &Chef, s: usize) {
                 [x, y],
                 [x + r * 0.9 + 6.0, y + r + 6.0],
                 3.0,
-                hex(0x26292d),
+                hex(0x0026_292d),
                 1.0,
             );
-            pen.disc([x, y], r * 0.9, hex(0x26292d), 1.0);
-            pen.disc([x, y], r * 0.7, hex(0x3a3e43), 1.0);
-            const FOOD: [u32; 4] = [0xe9b44c, 0xd4582e, 0x8fc35a, 0xf1d79a];
+            pen.disc([x, y], r * 0.9, hex(0x0026_292d), 1.0);
+            pen.disc([x, y], r * 0.7, hex(0x003a_3e43), 1.0);
+            const FOOD: [u32; 4] = [0x00e9_b44c, 0x00d4_582e, 0x008f_c35a, 0x00f1_d79a];
             for (k, food) in FOOD.iter().enumerate() {
                 let lift = up * 14.0 + (k % 2) as f32 * up * 4.0;
                 pen.disc(
@@ -420,7 +430,7 @@ pub(super) fn pass(pen: &mut Pen, kt: &Kitchen, l: &Line, li: usize) {
         if !l.tickets[k] || ringing.contains(&k) {
             continue;
         }
-        pen.rect(p[0] - 5.0, ty, 10.0, 9.0, hex(0xfbfaf4), 1.0);
+        pen.rect(p[0] - 5.0, ty, 10.0, 9.0, hex(0x00fb_faf4), 1.0);
         for n in 0..3 {
             pen.rect(
                 p[0] - 3.5,
@@ -439,7 +449,12 @@ pub(super) fn pass(pen: &mut Pen, kt: &Kitchen, l: &Line, li: usize) {
         pen.ring([px, py], 7.5 * cs, 1.2, MINT, 0.9);
         let sp = c.who.species;
         pen.disc([px - 1.5 * cs, py], 3.0 * cs, sp.body, 1.0);
-        pen.disc([px + 2.5 * cs, py - 1.5 * cs], 1.8 * cs, hex(0x7cc35a), 1.0);
+        pen.disc(
+            [px + 2.5 * cs, py - 1.5 * cs],
+            1.8 * cs,
+            hex(0x007c_c35a),
+            1.0,
+        );
         pen.disc([px + 2.0 * cs, py + 2.0 * cs], 1.4 * cs, sp.fin, 1.0);
         let wisp: Vec<Pt> = (0..14)
             .map(|n| {
@@ -465,10 +480,10 @@ pub(super) fn pass(pen: &mut Pen, kt: &Kitchen, l: &Line, li: usize) {
         );
         pen.ring([bx, by], 4.0 + ph * 14.0 * cs, 1.4, AMBER, (1.0 - ph) * 0.5);
         let base = pen.ellipse([bx, by + 2.0], 6.0 * cs, 2.5 * cs, 0.0, 0.0, TAU);
-        pen.fill(&base, hex(0xc8a24a), 1.0);
+        pen.fill(&base, hex(0x00c8_a24a), 1.0);
         let dome = pen.ellipse([bx, by + 1.0], 5.0 * cs, 5.0 * cs, 0.0, PI, TAU);
-        pen.fill(&dome, hex(0xf3cf6a), 1.0);
-        pen.disc([bx, by - 4.0 * cs], 1.4 * cs, hex(0xfff3c4), 1.0);
+        pen.fill(&dome, hex(0x00f3_cf6a), 1.0);
+        pen.disc([bx, by - 4.0 * cs], 1.4 * cs, hex(0x00ff_f3c4), 1.0);
         // The amber ticket flapping on the rail, glowing.
         let flap = (t * 9.0 + p[0]).sin() * 0.5 + 0.5;
         let pulse = 0.75 + 0.25 * (t * 5.0).sin();
@@ -494,7 +509,7 @@ pub(super) fn pass(pen: &mut Pen, kt: &Kitchen, l: &Line, li: usize) {
             );
         }
     }
-    pen.rect(x0, ty - 1.0, w, 2.0, hex(0x9aa3ab), 1.0);
+    pen.rect(x0, ty - 1.0, w, 2.0, hex(0x009a_a3ab), 1.0);
 }
 
 /// Steam, bits, sparks, flames and a finish's mint burst.

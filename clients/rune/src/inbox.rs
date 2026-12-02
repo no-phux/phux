@@ -30,7 +30,7 @@ pub struct Waiting {
     pub background: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Item {
     Approval(Approval),
     Terminal(Waiting),

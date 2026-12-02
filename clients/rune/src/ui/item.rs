@@ -64,7 +64,7 @@ impl<'a> Item<'a> {
     pub(in crate::ui) fn lead(&self, activities: &Activities) -> &'a Addressable {
         let agent = |m: &&&Addressable| activities.agent_name(&m.id).is_some();
         (self.members.iter().find(agent))
-            .or(self.members.first())
+            .or_else(|| self.members.first())
             .copied()
             .expect("an item holds a member")
     }

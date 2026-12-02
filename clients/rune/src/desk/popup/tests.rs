@@ -181,19 +181,20 @@ fn replacing_the_runtime_releases_its_popup_view_without_terminating_execution()
     let _ = client.take_outbound();
     desk.replace_connection(crate::desk::link::Replacement::Retry);
     assert!(client.view_generation(view).is_none());
-    let closed: Vec<_> = client
-        .take_outbound()
-        .iter()
-        .filter_map(|bytes| match FrameKind::decode(bytes).unwrap().0 {
-            FrameKind::Command {
-                command: Command::CloseTabResources { ids },
-                ..
-            } => Some(ids),
-            _ => None,
-        })
-        .collect();
+
     assert!(
-        closed.is_empty(),
+        client
+            .take_outbound()
+            .iter()
+            .filter_map(|bytes| match FrameKind::decode(bytes).unwrap().0 {
+                FrameKind::Command {
+                    command: Command::CloseTabResources { ids },
+                    ..
+                } => Some(ids),
+                _ => None,
+            })
+            .next()
+            .is_none(),
         "runtime replacement is view retirement, not termination"
     );
 }

@@ -83,7 +83,7 @@ pub(super) fn drawer(sheet: El, page: Page, pull: Option<f32>, width: f32, p: &L
 pub(in crate::ui) fn frost(desk: &Desk) -> Option<El> {
     let phone = desk.phone.as_ref()?;
     let pull = phone.swipe.pull.filter(|_| desk.phone_page().is_none());
-    let page = desk.phone_page().or(pull.map(|_| Page::Sessions))?;
+    let page = desk.phone_page().or_else(|| pull.map(|_| Page::Sessions))?;
     if page != Page::Sessions {
         return None;
     }

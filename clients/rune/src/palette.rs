@@ -93,7 +93,7 @@ pub struct Item {
 }
 
 /// A ranked item and the title's matched character positions.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
     pub item: Item,
     pub score: i32,

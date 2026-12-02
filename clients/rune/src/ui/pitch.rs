@@ -62,7 +62,7 @@ fn art<'a>(root: El, desk: &Desk, r: &'a Pitch, t: &Tokens) -> (El, Vec<Body<'a>
         Player(&'p crate::pitch::Player, Pt),
         Ball(&'p crate::pitch::Ball),
     }
-    let mut items: Vec<(f32, Item)> = r
+    let mut items: Vec<(f32, Item<'_>)> = r
         .players
         .iter()
         .map(|q| {

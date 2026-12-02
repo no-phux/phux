@@ -117,7 +117,7 @@ pub(super) fn player(pen: &mut Pen, pitch: &Pitch, p: &Player, x: f32, y: f32) -
     let boots = match kit.boots {
         Boots::Gold => GOLD,
         Boots::Sleeve => sleeve,
-        Boots::Black => hex(0x24262c),
+        Boots::Black => hex(0x0024_262c),
     };
     let arm = |pen: &mut Pen, side: f32, ang: f32, front: bool| {
         let (s, c) = ang.sin_cos();
@@ -126,7 +126,7 @@ pub(super) fn player(pen: &mut Pen, pitch: &Pitch, p: &Player, x: f32, y: f32) -
         pen.line(at([sx, sy]), along(2.6), 2.2 * u, sleeve, 1.0);
         pen.line(along(2.4), along(6.0), 1.8 * u, skin, 1.0);
         if front && kit.armband {
-            pen.line(along(1.2), along(2.3), 2.6 * u, hex(0xffd84a), 1.0);
+            pen.line(along(1.2), along(2.3), 2.6 * u, hex(0x00ff_d84a), 1.0);
         }
     };
     let sw = p.phase.sin() * 0.9 * p.run.min(1.0);
@@ -224,8 +224,13 @@ pub(super) fn ball(pen: &mut Pen, pitch: &Pitch, b: &Ball) {
     let r = 2.5 * pitch.k;
     shadow(pen, pitch, p[0], p[1], r * (1.0 - b.h / 200.0), r * 0.5);
     let y = p[1] - r - b.h;
-    pen.disc([p[0], y], r, hex(0xfbfbf6), 1.0);
-    pen.disc([p[0] + r * 0.2, y - r * 0.1], r * 0.38, hex(0x2a2c33), 1.0);
+    pen.disc([p[0], y], r, hex(0x00fb_fbf6), 1.0);
+    pen.disc(
+        [p[0] + r * 0.2, y - r * 0.1],
+        r * 0.38,
+        hex(0x002a_2c33),
+        1.0,
+    );
 }
 
 /// The day's three drifting cloud shadows: centre and radius.
@@ -290,7 +295,7 @@ pub(super) fn pigeons(pen: &mut Pen, pitch: &Pitch) {
                 [x, y - 6.0 * k],
                 [x + 4.0 * k, y - 6.0 * k - w],
             ];
-            pen.stroke(&wing, false, 1.4, hex(0x6c7280), 1.0);
+            pen.stroke(&wing, false, 1.4, hex(0x006c_7280), 1.0);
         } else {
             let bob = if (b.peck * 5.0).sin() > 0.6 {
                 1.2 * k
@@ -300,11 +305,11 @@ pub(super) fn pigeons(pen: &mut Pen, pitch: &Pitch) {
             let under = oval(pen, [x + 1.0, y + 1.0], r * 1.3, r * 0.6, 0.0);
             pen.fill(&under, [0.0; 3], 0.18);
             let body = oval(pen, [x, y - r * 0.6], r * 1.4, r * 0.9, 0.0);
-            pen.fill(&body, hex(0x8a909c), 1.0);
+            pen.fill(&body, hex(0x008a_909c), 1.0);
             pen.disc(
                 [x + r * 1.2, y - r * 1.1 + bob],
                 r * 0.6,
-                hex(0x5d6370),
+                hex(0x005d_6370),
                 1.0,
             );
         }

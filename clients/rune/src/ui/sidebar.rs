@@ -152,7 +152,7 @@ impl<'a> Header<'a> {
     }
 }
 
-fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
+fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     let key = session.key;
     let label = session.name.to_owned();
     let name = label.clone();
@@ -247,7 +247,7 @@ fn return_from_sidebar(desk: &mut Desk, tx: &mut rune::Tx) {
     }
 }
 
-fn session_header(session: &Header, t: &Tokens) -> El {
+fn session_header(session: &Header<'_>, t: &Tokens) -> El {
     let key = session.key;
     // An open session's rows show their own state; the summary is for a
     // session whose rows are hidden.

@@ -324,12 +324,14 @@ fn glass_slider(percent: u8, t: &Tokens) -> El {
 /// for dots.
 fn theme_card(theme: Option<&'static Theme>, current: Option<&'static Theme>, t: &Tokens) -> El {
     let r = &t.roles;
-    let (ground, ink, accent) = theme.map_or(
-        (
-            r.layer.ground.paint(),
-            r.text.text.paint(),
-            r.accent.accent_text.paint(),
-        ),
+    let (ground, ink, accent) = theme.map_or_else(
+        || {
+            (
+                r.layer.ground.paint(),
+                r.text.text.paint(),
+                r.accent.accent_text.paint(),
+            )
+        },
         |theme| {
             (
                 crate::theme::color(theme.background),

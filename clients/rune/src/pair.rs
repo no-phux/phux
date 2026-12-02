@@ -167,7 +167,13 @@ fn network(link: &str) -> Network {
         Ok(IpAddr::V6(ip)) if (ip.segments()[0] & 0xffc0) == 0xfe80 => Network::Lan,
         Ok(_) => Network::Other(host),
         Err(_) if bare.ends_with(".ts.net") => Network::Tailnet,
-        Err(_) if bare.ends_with(".local") => Network::Lan,
+        Err(_)
+            if std::path::Path::new(bare)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("local")) =>
+        {
+            Network::Lan
+        }
         Err(_) => Network::Other(host),
     }
 }

@@ -33,11 +33,13 @@ fn progress(percent: u8, t: &Tokens) -> El {
 }
 
 fn headline(updater: &Updater) -> String {
-    let incoming = updater.staged.as_ref().or(updater
-        .release
-        .as_ref()
-        .filter(|_| updater.app_due())
-        .map(|release| &release.version));
+    let incoming = updater.staged.as_ref().or_else(|| {
+        updater
+            .release
+            .as_ref()
+            .filter(|_| updater.app_due())
+            .map(|release| &release.version)
+    });
     match (updater.work, updater.action(), incoming) {
         (Work::Downloading(percent), ..) => format!("Downloading… {percent}%"),
         (Work::Verifying, ..) => "Verifying…".to_owned(),

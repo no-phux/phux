@@ -34,10 +34,12 @@ pub(crate) fn pick(
     let all: Vec<usize> = (0..len).collect();
     if back {
         let before = all.partition_point(|&i| at(i).1.is_none_or(|end| end < cursor));
-        before.checked_sub(1).or(len.checked_sub(1))
+        before.checked_sub(1).or_else(|| len.checked_sub(1))
     } else {
         let after = all.partition_point(|&i| at(i).0.is_none_or(|start| start <= cursor));
-        (after < len).then_some(after).or((len > 0).then_some(0))
+        (after < len)
+            .then_some(after)
+            .or_else(|| (len > 0).then_some(0))
     }
 }
 

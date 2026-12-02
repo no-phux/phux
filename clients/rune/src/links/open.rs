@@ -117,7 +117,10 @@ fn normal(path: &Path) -> PathBuf {
 fn is_bundle(path: &Path) -> bool {
     path.components().any(|part| {
         let name = part.as_os_str().to_string_lossy().to_ascii_lowercase();
-        name.len() > ".app".len() && name.ends_with(".app")
+        name.len() > ".app".len()
+            && std::path::Path::new(&name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
     })
 }
 

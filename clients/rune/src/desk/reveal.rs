@@ -317,7 +317,11 @@ impl Desk {
                     ));
                 };
                 tabs.get(index - 1)
-                    .and_then(|tab| self.tab_focus(tab).or(tab.resources.first()).cloned())
+                    .and_then(|tab| {
+                        self.tab_focus(tab)
+                            .or_else(|| tab.resources.first())
+                            .cloned()
+                    })
                     .map(|pane| Step::Pane(pane, name.clone()))
                     .ok_or_else(|| {
                         format!("Session {name:?} has no tab {index}, so nothing was revealed.")

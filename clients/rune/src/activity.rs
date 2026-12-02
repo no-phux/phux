@@ -147,7 +147,7 @@ const fn agent_fact(state: AgentState) -> phux_design::Agent {
         AgentState::Blocked => phux_design::Agent::Blocked,
         AgentState::Idle => phux_design::Agent::Idle,
         AgentState::Done => phux_design::Agent::Done,
-        _ => phux_design::Agent::Unknown,
+        AgentState::Unknown => phux_design::Agent::Unknown,
     }
 }
 

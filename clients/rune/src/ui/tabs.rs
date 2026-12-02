@@ -142,7 +142,7 @@ fn trailing(index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
 /// The tab's tile: the agent working in it, the first one of a split, or
 /// the prompt; badged with its loudest state. The sidebar's rows lead with
 /// the same tile, from the same [`Item`].
-fn lead(desk: &Desk, item: Option<&Item>, t: &Tokens) -> El {
+fn lead(desk: &Desk, item: Option<&Item<'_>>, t: &Tokens) -> El {
     let (identity, mark, members) = match item {
         Some(item) => (
             item.lead(&desk.activities).presentation(desk).identity,
@@ -173,7 +173,7 @@ pub(in crate::ui) fn navigation_label(
         return name.to_owned();
     }
     desk.tab_focus(tab)
-        .or(tab.resources.first())
+        .or_else(|| tab.resources.first())
         .and_then(|id| all.get(id))
         .map_or_else(|| desk.tab_label(tab), |r| r.presentation(desk).name)
 }

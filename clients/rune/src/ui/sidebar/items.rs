@@ -11,7 +11,7 @@ use crate::desk::{Desk, Tab};
 /// server lists them. Without an arrangement, every resource is a row.
 pub(super) fn items<'a>(tabs: &'a [Tab], rows: &[&'a Addressable]) -> Vec<Item<'a>> {
     let mut placed = std::collections::HashSet::new();
-    let mut out: Vec<Item> = tabs
+    let mut out: Vec<Item<'_>> = tabs
         .iter()
         .filter_map(|tab| {
             let members: Vec<&Addressable> = (tab.resources.iter())

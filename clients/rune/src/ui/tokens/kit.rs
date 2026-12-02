@@ -211,13 +211,15 @@ pub(super) fn build(roles: &Roles, tiers: &Tiers, motion: &MotionPairs, scale: f
     elevation.raised = tiers.of(Tier::Raised).to_vec();
     elevation.floating = tiers.of(Tier::Floating).to_vec();
     elevation.overlay = tiers.of(Tier::Overlay).to_vec();
-    elevation.md = elevation.floating.clone();
-    elevation.button_neutral = elevation.raised.clone();
-    elevation.button_contrast = kit.elevation.button_contrast.clone();
-    elevation.elements = kit.elevation.elements.clone();
-    elevation.switch_off = kit.elevation.switch_off.clone();
-    elevation.switch_on = kit.elevation.switch_on.clone();
-    elevation.knob = kit.elevation.knob.clone();
+    elevation.md.clone_from(&elevation.floating);
+    elevation.button_neutral.clone_from(&elevation.raised);
+    elevation
+        .button_contrast
+        .clone_from(&kit.elevation.button_contrast);
+    elevation.elements.clone_from(&kit.elevation.elements);
+    elevation.switch_off.clone_from(&kit.elevation.switch_off);
+    elevation.switch_on.clone_from(&kit.elevation.switch_on);
+    elevation.knob.clone_from(&kit.elevation.knob);
     kit.elevation = elevation.with_input(tiers.of(Tier::Raised).to_vec());
     kit.motion = Motion {
         control: motion.control.enter,

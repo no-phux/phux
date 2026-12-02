@@ -324,7 +324,7 @@ impl Default for Pitch {
             parts: Vec::new(),
             flashes: Vec::new(),
             pigeons: Vec::new(),
-            rng: Rng::new(0x9177C4),
+            rng: Rng::new(0x0091_77C4),
         }
     }
 }

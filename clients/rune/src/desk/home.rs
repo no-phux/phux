@@ -388,7 +388,7 @@ mod tests {
             Option<&'a str>,
             Home,
         );
-        let cases: &[Case] = &[
+        let cases: &[Case<'_>] = &[
             (
                 "an explicit name wins",
                 &pair,

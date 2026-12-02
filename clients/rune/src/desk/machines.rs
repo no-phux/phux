@@ -161,10 +161,13 @@ impl Machines {
     /// List the machines a view shows that were not yet: `wanted` replaces
     /// what the view wanted before.
     pub(super) fn want(&mut self, wanted: HashSet<Option<String>>, clock: f64) {
-        for host in wanted.difference(&self.wanted).cloned().collect::<Vec<_>>() {
-            if !self.glances.contains_key(&host) {
-                self.peek(host, clock);
-            }
+        let unseen: Vec<_> = wanted
+            .difference(&self.wanted)
+            .filter(|host| !self.glances.contains_key(*host))
+            .cloned()
+            .collect();
+        for host in unseen {
+            self.peek(host, clock);
         }
         self.wanted = wanted;
     }

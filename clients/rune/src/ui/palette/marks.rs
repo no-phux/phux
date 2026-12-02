@@ -12,8 +12,8 @@ use crate::palette::{Item, Target};
 /// ground like the panel's still has an edge, at a line icon's weight.
 pub(super) fn swatch(id: Option<&'static str>, size: f32, t: &Tokens) -> El {
     let theme = id.and_then(crate::theme::find);
-    let (fill, accent) = theme.map_or(
-        (t.roles.layer.ground.paint(), t.roles.text.dim.paint()),
+    let (fill, accent) = theme.map_or_else(
+        || (t.roles.layer.ground.paint(), t.roles.text.dim.paint()),
         |t| {
             (
                 crate::theme::color(t.background),

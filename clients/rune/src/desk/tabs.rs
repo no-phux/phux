@@ -167,7 +167,7 @@ impl Desk {
             .focus
             .get(&tab.id)
             .filter(|id| tab.resources.contains(id))
-            .or(tab.resources.first());
+            .or_else(|| tab.resources.first());
         terminal
             .and_then(|id| self.connection.topology.as_ref()?.pane(id))
             .map_or_else(
@@ -188,7 +188,7 @@ impl Desk {
         let remembered = self.connection.tabs.focus.get(&tab.id);
         let target = remembered
             .filter(|id| tab.resources.contains(id))
-            .or(tab.resources.first())
+            .or_else(|| tab.resources.first())
             .cloned();
         let session = self.selected_session_name();
         if let (Some(target), Some(session)) = (target, session) {

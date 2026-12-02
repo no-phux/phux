@@ -391,7 +391,10 @@ impl Updater {
         if let Some(cli) = self.cli.as_mut().filter(|_| installed) {
             cli.current = cli.target.clone();
             cli.available = false;
-            cli.protocol_current = cli.protocol_target.clone().or(cli.protocol_current.take());
+            cli.protocol_current = cli
+                .protocol_target
+                .clone()
+                .or_else(|| cli.protocol_current.take());
         }
         self.message = (!handoff.done).then(|| {
             format!(

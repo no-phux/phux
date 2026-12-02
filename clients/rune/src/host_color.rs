@@ -88,7 +88,7 @@ pub(crate) fn pick(name: &str, id: &str) {
     let chosen = index_of(id).map(|i| (PALETTE[i].1, true));
     known.hosts.insert(
         key.clone(),
-        chosen.unwrap_or((PALETTE[auto_index(&key)].1, false)),
+        chosen.unwrap_or_else(|| (PALETTE[auto_index(&key)].1, false)),
     );
 }
 
@@ -104,7 +104,7 @@ pub(crate) fn entry(name: &str) -> (u32, bool) {
         .hosts
         .get(&key)
         .copied()
-        .unwrap_or((PALETTE[auto_index(&key)].1, false))
+        .unwrap_or_else(|| (PALETTE[auto_index(&key)].1, false))
 }
 
 /// The theme `name`'s entry names, when Rune has it; [`LOCAL`] is this

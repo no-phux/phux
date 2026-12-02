@@ -251,15 +251,15 @@ fn stepper(t: &Tokens, spec: Stepper) -> El {
 pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
-    let (bg, fg) =
-        desk.settings
-            .theme
-            .map_or((r.layer.ground.paint(), r.text.text.paint()), |theme| {
-                (
-                    crate::theme::color(theme.background),
-                    crate::theme::color(theme.foreground),
-                )
-            });
+    let (bg, fg) = desk.settings.theme.map_or_else(
+        || (r.layer.ground.paint(), r.text.text.paint()),
+        |theme| {
+            (
+                crate::theme::color(theme.background),
+                crate::theme::color(theme.foreground),
+            )
+        },
+    );
     col()
         .key("settings-preview")
         .w_full()

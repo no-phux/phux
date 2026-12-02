@@ -78,26 +78,26 @@ fn rect_path(x: f32, y: f32, w: f32, h: f32) -> Option<Path> {
 }
 
 impl Cv {
-    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, p: &Paint) {
+    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, p: &Paint<'_>) {
         if let Some(r) = Rect::from_xywh(x, y, w, h) {
             self.pm.fill_rect(r, p, self.ts, None);
         }
     }
 
-    fn fill(&mut self, path: Option<Path>, p: &Paint) {
+    fn fill(&mut self, path: Option<Path>, p: &Paint<'_>) {
         if let Some(path) = path {
             self.pm
                 .fill_path(&path, p, FillRule::Winding, self.ts, None);
         }
     }
 
-    fn stroke(&mut self, path: Option<Path>, p: &Paint, s: &Stroke) {
+    fn stroke(&mut self, path: Option<Path>, p: &Paint<'_>, s: &Stroke) {
         if let Some(path) = path {
             self.pm.stroke_path(&path, p, s, self.ts, None);
         }
     }
 
-    fn stroke_rect(&mut self, x: f32, y: f32, w: f32, h: f32, p: &Paint, width: f32) {
+    fn stroke_rect(&mut self, x: f32, y: f32, w: f32, h: f32, p: &Paint<'_>, width: f32) {
         self.stroke(rect_path(x, y, w, h), p, &stroke(width));
     }
 
@@ -438,9 +438,9 @@ fn floodlights(c: &mut Cv, pitch: &Pitch, night: bool) {
             .pre_translate(t[0], t[1])
             .pre_rotate((ang + PI / 2.0).to_degrees());
         let (frame, lamp) = if night {
-            (hex(0x1a1f2a), hex(0xfbfff4))
+            (hex(0x001a_1f2a), hex(0x00fb_fff4))
         } else {
-            (hex(0x5c6472), hex(0xd6dde6))
+            (hex(0x005c_6472), hex(0x00d6_dde6))
         };
         c.rect(-11.0, -6.0, 22.0, 11.0, &paint(frame, 1.0));
         for i in 0..4 {

@@ -116,7 +116,7 @@ fn round(key: &str, t: &Tokens) -> El {
 
 /// The stage's symbol. A failure wears the failed tone's wash, edge and
 /// mark, named by its word (§1.3: never colour alone).
-fn tile(said: &Said, t: &Tokens) -> El {
+fn tile(said: &Said<'_>, t: &Tokens) -> El {
     if !said.failed {
         // On the stage's ground, the disc rises a tier.
         let fill = t.roles.layer.raised.paint();
@@ -172,7 +172,7 @@ fn capsule(act: Act, t: &Tokens) -> El {
 /// The phone's stage with no terminal on it: a symbol, a heading and its
 /// detail on one centred measure, then the remedy and a way elsewhere as
 /// full-width touch targets. Still: nothing here animates while idle.
-pub(super) fn stage(said: &Said, acts: &[Act], extra: Option<El>, t: &Tokens) -> El {
+pub(super) fn stage(said: &Said<'_>, acts: &[Act], extra: Option<El>, t: &Tokens) -> El {
     let s = &t.space;
     let buttons =
         (!acts.is_empty()).then(|| action_stack(acts, t).key("placeholder-actions").pt(s.s5));

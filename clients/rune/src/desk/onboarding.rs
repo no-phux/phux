@@ -448,7 +448,9 @@ impl Desk {
                     let probe = Probe::from(result);
                     if let Some(perms) = probe.ready() {
                         if let Some(path) = perms.responsible_path.clone() {
-                            self.onboarding.bundle.get_or_insert(PathBuf::from(path));
+                            self.onboarding
+                                .bundle
+                                .get_or_insert_with(|| PathBuf::from(path));
                         }
                         self.came_through(perms, tx);
                     }

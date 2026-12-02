@@ -259,7 +259,7 @@ impl Dismiss {
 
     fn retire(&mut self) -> bool {
         let finger = self.finger.take();
-        let id = self.primary.take().or(finger.map(|f| f.id));
+        let id = self.primary.take().or_else(|| finger.map(|f| f.id));
         if let Some(id) = id {
             self.cancelled = Some(id);
         }

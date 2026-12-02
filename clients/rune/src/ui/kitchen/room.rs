@@ -50,11 +50,11 @@ fn steel(pen: &mut Pen, x: f32, y: f32, w: f32, h: f32, face: f32) {
         pen,
         [x, y + h - 2.0, w, face + 2.0],
         3.0,
-        hex(0x7d8790),
+        hex(0x007d_8790),
         1.0,
     );
-    rrect(pen, [x, y, w, h], 4.0, hex(0xa3acb5), 1.0);
-    let (c0, c1, c2) = (hex(0xdfe4e8), hex(0xb9c1c8), hex(0xa3acb5));
+    rrect(pen, [x, y, w, h], 4.0, hex(0x00a3_acb5), 1.0);
+    let (c0, c1, c2) = (hex(0x00df_e4e8), hex(0x00b9_c1c8), hex(0x00a3_acb5));
     pen.vgrad(x + 1.0, y + 1.0, w - 2.0, y + h - 1.0, 6, |k| {
         (
             if k < 0.5 {
@@ -107,7 +107,7 @@ pub(super) fn room(k: &Kitchen) -> rune::Shape {
     }
     // The back wall: subway tile under the neon.
     let wh = k.wall;
-    pen.rect(0.0, 0.0, w, wh, hex(0x26363a), 1.0);
+    pen.rect(0.0, 0.0, w, wh, hex(0x0026_363a), 1.0);
     let joint = [160.0, 200.0, 200.0];
     let mut row = 0;
     while (row as f32) * 10.0 < wh {
@@ -121,7 +121,7 @@ pub(super) fn room(k: &Kitchen) -> rune::Shape {
         row += 1;
     }
     pen.vgrad(0.0, wh - 18.0, w, wh + 6.0, 6, |k| (BLACK, 0.25 * k));
-    pen.rect(0.0, wh - 3.0, w, 3.0, hex(0x6d757d), 1.0);
+    pen.rect(0.0, wh - 3.0, w, 3.0, hex(0x006d_757d), 1.0);
     for l in &k.lines {
         line(&mut pen, l, cs);
     }
@@ -169,12 +169,12 @@ fn line(pen: &mut Pen, l: &Line, cs: f32) {
         pen,
         [dx - 8.0, dy - 8.0, 16.0, 16.0],
         3.0,
-        hex(0x8e969d),
+        hex(0x008e_969d),
         1.0,
     );
     for k in 0..4 {
         let x = dx - 5.0 + k as f32 * 3.3;
-        pen.line([x, dy - 6.0], [x, dy + 6.0], 1.5, hex(0x5c646b), 1.0);
+        pen.line([x, dy - 6.0], [x, dy + 6.0], 1.5, hex(0x005c_646b), 1.0);
     }
     // The pass: a steel shelf with its heat lamps' housing.
     let px0 = l.x0 + l.brk;
@@ -184,7 +184,7 @@ fn line(pen: &mut Pen, l: &Line, cs: f32) {
         pen,
         [px0 + 4.0, l.py0 + 2.0, pw - 8.0, 4.0],
         2.0,
-        hex(0x3b4249),
+        hex(0x003b_4249),
         1.0,
     );
     // The break corner: the back door, crates and sacks.
@@ -194,7 +194,7 @@ fn line(pen: &mut Pen, l: &Line, cs: f32) {
         by - 62.0 * cs,
         8.0,
         62.0 * cs,
-        hex(0x5b3d2a),
+        hex(0x005b_3d2a),
         1.0,
     );
     pen.rect(
@@ -202,7 +202,7 @@ fn line(pen: &mut Pen, l: &Line, cs: f32) {
         by - 60.0 * cs,
         6.0,
         58.0 * cs,
-        hex(0x7e5a3e),
+        hex(0x007e_5a3e),
         1.0,
     );
     pen.rect(
@@ -210,7 +210,7 @@ fn line(pen: &mut Pen, l: &Line, cs: f32) {
         by - 38.0 * cs,
         3.0,
         12.0 * cs,
-        hex(0xc9c4b8),
+        hex(0x00c9_c4b8),
         1.0,
     );
     for p in &l.idle[..3] {
@@ -220,20 +220,20 @@ fn line(pen: &mut Pen, l: &Line, cs: f32) {
     pen.disc(
         [sx - 14.0 * cs, l.py0 - 34.0 * cs],
         9.0 * cs,
-        hex(0xd8c8a2),
+        hex(0x00d8_c8a2),
         1.0,
     );
     pen.disc(
         [sx - 24.0 * cs, l.py0 - 30.0 * cs],
         8.0 * cs,
-        hex(0xc4b28a),
+        hex(0x00c4_b28a),
         1.0,
     );
     pen.line(
         [sx - 18.0 * cs, l.py0 - 40.0 * cs],
         [sx - 10.0 * cs, l.py0 - 38.0 * cs],
         1.0,
-        hex(0x9b875f),
+        hex(0x009b_875f),
         1.0,
     );
 }
@@ -241,11 +241,11 @@ fn line(pen: &mut Pen, l: &Line, cs: f32) {
 fn crate_(pen: &mut Pen, x: f32, y: f32, cs: f32) {
     let s = 13.0 * cs;
     pen.rect(x - s + 2.0, y - s * 1.2 + 4.0, s * 2.0, s * 1.4, BLACK, 0.2);
-    pen.rect(x - s, y - s * 1.2, s * 2.0, s * 1.2, hex(0x9b7148), 1.0);
-    pen.rect(x - s, y - s * 1.6, s * 2.0, s * 0.45, hex(0xb8895a), 1.0);
+    pen.rect(x - s, y - s * 1.2, s * 2.0, s * 1.2, hex(0x009b_7148), 1.0);
+    pen.rect(x - s, y - s * 1.6, s * 2.0, s * 0.45, hex(0x00b8_895a), 1.0);
     for k in 1..3 {
         let yy = y - s * 1.2 + k as f32 * s * 0.4;
-        pen.line([x - s, yy], [x + s, yy], 1.0, hex(0x6e4d2f), 1.0);
+        pen.line([x - s, yy], [x + s, yy], 1.0, hex(0x006e_4d2f), 1.0);
     }
 }
 
@@ -257,16 +257,16 @@ fn station(pen: &mut Pen, s: &Station, cs: f32) {
             pen,
             [x - r * 1.35, y - r * 1.25, r * 2.7, r * 2.5],
             3.0,
-            hex(0x2d3136),
+            hex(0x002d_3136),
             1.0,
         );
-        let grate = hex(0x555c63);
+        let grate = hex(0x0055_5c63);
         pen.ring([x, y], r * 0.95, 1.6, grate, 1.0);
         pen.ring([x, y], r * 0.45, 1.6, grate, 1.0);
         pen.line([x - r, y], [x + r, y], 1.6, grate, 1.0);
         pen.line([x, y - r], [x, y + r], 1.6, grate, 1.0);
         for k in [-1.0, 1.0] {
-            pen.disc([x + k * r * 0.8, y + r * 1.05], 1.6, hex(0x1a1d20), 1.0);
+            pen.disc([x + k * r * 0.8, y + r * 1.05], 1.6, hex(0x001a_1d20), 1.0);
         }
     } else {
         let board = [x - r * 1.3, y - r * 0.85, r * 2.6, r * 1.7];
@@ -282,9 +282,9 @@ fn station(pen: &mut Pen, s: &Station, cs: f32) {
             board,
             3.0,
             if s.kind == 3 {
-                hex(0xf2f1ec)
+                hex(0x00f2_f1ec)
             } else {
-                hex(0xc99a62)
+                hex(0x00c9_9a62)
             },
             1.0,
         );

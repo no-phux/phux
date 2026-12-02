@@ -213,7 +213,7 @@ impl Painter<'_, '_> {
     }
 
     /// One row. `merged` is its session's header, drawn on the row's line.
-    fn leaf(&self, index: usize, merged: Option<&Header>) -> El {
+    fn leaf(&self, index: usize, merged: Option<&Header<'_>>) -> El {
         let (desk, t) = (self.desk, self.t);
         let session = self.model.leaves[index].session;
         let row = match &self.model.units[index] {
@@ -230,7 +230,7 @@ impl Painter<'_, '_> {
     }
 
     /// Whether another row of `leaf`'s session shares `item`'s name.
-    fn twin(&self, leaf: usize, item: &Item) -> bool {
+    fn twin(&self, leaf: usize, item: &Item<'_>) -> bool {
         let name = item.name(self.desk);
         let named = |other: usize| match &self.model.units[other] {
             Unit::Local(other) => other.name(self.desk) == name,

@@ -200,7 +200,7 @@ impl Configuration {
         let loopback = is_loopback(&url)?;
         let mut target = endpoint_target(&url)?;
         target.cert_fingerprint = self.certificate_pin.as_deref().map(compact_pin);
-        target.token = self.token.clone();
+        target.token.clone_from(&self.token);
         target.authority.ca = self.authority_ca.as_deref().map(|pin| {
             format!(
                 "sha256:{}",
@@ -212,7 +212,7 @@ impl Configuration {
         Self::require_native_trust(&mut target, loopback)?;
         self.require_phone_pairing(loopback)?;
         if let Some(name) = self.display_name() {
-            target.name = name.to_owned();
+            name.clone_into(&mut target.name);
         }
         Ok(target)
     }

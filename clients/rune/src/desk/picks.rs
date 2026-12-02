@@ -117,8 +117,8 @@ impl Desk {
         let Some(topology) = &self.connection.topology else {
             return;
         };
-        let recent = self.connection.tabs.recent.iter().rev();
-        let Some(pane) = recent.filter_map(|id| topology.pane(id)).next() else {
+        let mut recent = self.connection.tabs.recent.iter().rev();
+        let Some(pane) = recent.find_map(|id| topology.pane(id)) else {
             return;
         };
         let (pane, session) = (pane.terminal_id.clone(), pane.session_name.clone());

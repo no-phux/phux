@@ -288,7 +288,7 @@ fn member(member: &Member, session: &str, t: &Tokens) -> El {
 
 /// What stands under a row's name: its session's line where the header
 /// shares it, else its split's members and count, else its context.
-fn lines(pane: &Row, session: Option<&Header>, t: &Tokens) -> Vec<El> {
+fn lines(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> Vec<El> {
     let quiet = t.roles.text.dim.paint();
     if let Some(session) = session {
         return vec![session_line(pane, session, quiet, t)];
@@ -314,7 +314,7 @@ fn lines(pane: &Row, session: Option<&Header>, t: &Tokens) -> Vec<El> {
 
 /// A merged row's session line: the session's heading, the row's context,
 /// and the session's close.
-fn session_line(pane: &Row, session: &Header, quiet: Color, t: &Tokens) -> El {
+fn session_line(pane: &Row<'_>, session: &Header<'_>, quiet: Color, t: &Tokens) -> El {
     row()
         .w_full()
         .min_w(0.0)
@@ -349,7 +349,7 @@ fn session_line(pane: &Row, session: &Header, quiet: Color, t: &Tokens) -> El {
 
 /// A row as the sidebar draws it, memoized on everything it shows. With
 /// `merged`, its session's header shares its line.
-pub(super) fn draw(pane: &Row, merged: Option<&Header>, t: &Tokens) -> El {
+pub(super) fn draw(pane: &Row<'_>, merged: Option<&Header<'_>>, t: &Tokens) -> El {
     memo(
         element_keys::sidebar_row(pane.id),
         (pane, merged, t.version),
@@ -362,7 +362,7 @@ pub(super) fn draw(pane: &Row, merged: Option<&Header>, t: &Tokens) -> El {
 
 /// One flat resource row, with a separately owned session handle in its quiet
 /// context line. The whole row still accepts drops on the session.
-fn single_row(pane: &Row, session: &Header, t: &Tokens) -> El {
+fn single_row(pane: &Row<'_>, session: &Header<'_>, t: &Tokens) -> El {
     let body = el()
         .key(session.element_key())
         .w_full()
@@ -370,7 +370,7 @@ fn single_row(pane: &Row, session: &Header, t: &Tokens) -> El {
     drag::reorderable(body, session.key, session.target, t)
 }
 
-fn render_row(pane: &Row, session: Option<&Header>, t: &Tokens) -> El {
+fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
     let sidebar = t.roles.layer.sidebar.paint();
     let host = host_color::on(pane.host.0, sidebar);
     let said = pane.detail(t).map(|(words, _)| words).unwrap_or_default();
@@ -400,7 +400,7 @@ fn render_row(pane: &Row, session: Option<&Header>, t: &Tokens) -> El {
 }
 
 /// Pointer selection shows the pane the tab last had the keyboard in.
-fn pressed(row: ListRow, pane: &Row) -> ListRow {
+fn pressed(row: ListRow, pane: &Row<'_>) -> ListRow {
     let (target, session) = (pane.target.clone(), pane.session.to_owned());
     row.on_press_tx(move |d: &mut Desk, tx| {
         d.show(target.clone(), &session);
@@ -410,7 +410,7 @@ fn pressed(row: ListRow, pane: &Row) -> ListRow {
 
 /// Left and Right step through a split's members; either is consumed
 /// rather than sent to a terminal behind the list.
-fn member_keys(row: El, pane: &Row) -> El {
+fn member_keys(row: El, pane: &Row<'_>) -> El {
     let members: Vec<_> = (pane.members.iter())
         .map(|m| (m.id.clone(), m.selected))
         .collect();
@@ -429,7 +429,7 @@ fn member_keys(row: El, pane: &Row) -> El {
 }
 
 /// A split moves as its tab, from the tab strip; a lone pane drags here.
-fn dragged(row: El, pane: &Row) -> El {
+fn dragged(row: El, pane: &Row<'_>) -> El {
     match pane.key {
         Some(key) if pane.panes == 1 => drag::resource(row, pane.id, key),
         Some(key) => drag::resource_target(row, pane.id, key),
@@ -470,7 +470,7 @@ fn press_target<'a>(desk: &'a Desk, item: &Item<'a>, id: &'a ResourceId) -> &'a 
 impl Member {
     /// A split tab's panes as its row's inline members, in its order. Two
     /// with one caption add their ids. A single pane has none.
-    fn inline(desk: &Desk, item: &Item) -> Vec<Self> {
+    fn inline(desk: &Desk, item: &Item<'_>) -> Vec<Self> {
         if item.members().len() < 2 {
             return Vec::new();
         }

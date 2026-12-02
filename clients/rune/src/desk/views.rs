@@ -113,7 +113,7 @@ impl Desk {
         let Some(spec) = self.views.config.get(name) else {
             return;
         };
-        self.views.name = name.to_owned();
+        name.clone_into(&mut self.views.name);
         self.views.spec = spec;
         let _ = self.prefs.set(PICKED, name);
         self.want_glances();

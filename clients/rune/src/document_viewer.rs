@@ -25,7 +25,10 @@ impl Viewer {
             // permission to execute a document directory's ./tmd.
             None if !executable.is_absolute() => Self::Source,
             None => {
-                let sibling = executable.parent().unwrap_or(Path::new(".")).join("tmd");
+                let sibling = executable
+                    .parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join("tmd");
                 // Installed apps never select a different binary from PATH.
                 // Development runs can use tmd on PATH.
                 let binary = if sibling.is_file() || !cfg!(debug_assertions) {

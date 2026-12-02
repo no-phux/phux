@@ -304,7 +304,7 @@ impl Desk {
             .iter()
             .position(|f| *f == self.settings.font_family);
         let next = at.map_or(0, |i| (i + 1) % grid::FONT_CHOICES.len());
-        self.settings.font_family = grid::FONT_CHOICES[next].to_owned();
+        grid::FONT_CHOICES[next].clone_into(&mut self.settings.font_family);
         let _ = self.prefs.set("font_family", &self.settings.font_family);
         self.font_due = true;
     }
@@ -352,7 +352,7 @@ impl Desk {
     pub fn theme(&self) -> Option<&'static Theme> {
         let shown = self.connection.shown.as_ref();
         let satellite = shown.and_then(|s| s.resource.host());
-        let host = satellite.map_or(self.machines.label(), |h| h.as_str());
+        let host = satellite.map_or_else(|| self.machines.label(), |h| h.as_str());
         crate::host_color::theme(host).or(self.settings.theme)
     }
 

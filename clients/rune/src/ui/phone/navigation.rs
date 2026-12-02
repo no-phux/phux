@@ -40,7 +40,7 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
     // A finger pulling the drawer in from the left edge shows Sessions
     // before it is open: inert, following the finger, not yet a modal.
     let pull = phone.swipe.pull.filter(|_| desk.phone_page().is_none());
-    let page = desk.phone_page().or(pull.map(|_| Page::Sessions))?;
+    let page = desk.phone_page().or_else(|| pull.map(|_| Page::Sessions))?;
     let p = &super::page_look(desk);
     if page == Page::Switcher {
         return Some(layer(desk, switcher::view(desk, top, p), page, top, p));

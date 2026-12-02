@@ -523,7 +523,9 @@ fn decision_notice(outcome: &DecisionOutcome) -> Option<String> {
         DecisionOutcome::Decided => None,
         DecisionOutcome::Stale => Some("That action was already settled.".to_owned()),
         DecisionOutcome::Refused { message, .. } => Some(format!("Refused: {message}")),
-        _ => Some("The server never confirmed that decision; check before retrying.".to_owned()),
+        DecisionOutcome::Unconfirmed => {
+            Some("The server never confirmed that decision; check before retrying.".to_owned())
+        }
     }
 }
 

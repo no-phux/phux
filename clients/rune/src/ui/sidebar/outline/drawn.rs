@@ -56,7 +56,7 @@ fn session_group(nodes: &[Node], session: usize) -> Option<&Group> {
     })
 }
 
-fn walk(model: &Model, desk: &Desk, nodes: &[Node], out: &mut Drawn) {
+fn walk(model: &Model<'_>, desk: &Desk, nodes: &[Node], out: &mut Drawn) {
     for node in nodes {
         match node {
             Node::Leaf(leaf) => row(model, desk, *leaf, out),
@@ -80,7 +80,7 @@ fn walk(model: &Model, desk: &Desk, nodes: &[Node], out: &mut Drawn) {
     }
 }
 
-fn header(model: &Model, session: usize, out: &mut Drawn) {
+fn header(model: &Model<'_>, session: usize, out: &mut Drawn) {
     if let Source::Local(descriptor) = &model.sources[session]
         && let Some(key) = descriptor.key
     {
@@ -88,11 +88,11 @@ fn header(model: &Model, session: usize, out: &mut Drawn) {
     }
 }
 
-fn split(model: &Model, leaf: usize) -> bool {
+fn split(model: &Model<'_>, leaf: usize) -> bool {
     matches!(&model.units[leaf], Unit::Local(item) if item.members().len() > 1)
 }
 
-fn row(model: &Model, desk: &Desk, leaf: usize, out: &mut Drawn) {
+fn row(model: &Model<'_>, desk: &Desk, leaf: usize, out: &mut Drawn) {
     if let Unit::Local(item) = &model.units[leaf] {
         out.rows.insert(item.lead(&desk.activities).id.clone());
     }

@@ -341,7 +341,7 @@ mod tests {
     fn colours_and_world_transforms_keep_their_original_units() {
         let c = rgba([-10.0, 127.5, 300.0], 2.0);
         assert_eq!((c.r, c.b, c.a), (0.0, 1.0, 1.0));
-        assert!((c.g - 0.21404114).abs() < 1e-6);
+        assert!((c.g - 0.214_041_14).abs() < 1e-6);
         assert_eq!(rgba([255.0; 3], -1.0).a, 0.0);
         let mut pen = Pen::new();
         pen.view(2.0, [10.0, -3.0]);
