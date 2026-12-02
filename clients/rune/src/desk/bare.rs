@@ -59,7 +59,9 @@ fn unused_name(topology: Option<&Topology>, stem: &str) -> String {
     if !taken(stem) {
         return stem.to_owned();
     }
-    (2..)
+    // One more candidate than there are sessions: one of them is free.
+    let sessions = topology.map_or(0, |t| t.sessions.len());
+    (2..=sessions + 2)
         .map(|n| format!("{stem}-{n}"))
         .find(|name| !taken(name))
         .unwrap_or_else(|| stem.to_owned())

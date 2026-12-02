@@ -67,8 +67,7 @@ fn steel(pen: &mut Pen, x: f32, y: f32, w: f32, h: f32, face: f32) {
         )
     });
     pen.line([x + 4.0, y + 1.5], [x + w - 4.0, y + 1.5], 1.0, WHITE, 0.6);
-    let mut k = 0.0;
-    while k < w {
+    for k in num::steps(0.0, 3.0).take_while(|&k| k < w) {
         pen.line(
             [x + k, y + 3.0],
             [x + k + 2.0, y + h - 3.0],
@@ -76,7 +75,6 @@ fn steel(pen: &mut Pen, x: f32, y: f32, w: f32, h: f32, face: f32) {
             WHITE,
             0.08,
         );
-        k += 3.0;
     }
 }
 
@@ -113,16 +111,12 @@ pub(super) fn room(k: &Kitchen) -> rune::Shape {
     let wh = k.wall;
     pen.rect(0.0, 0.0, w, wh, hex(0x0026_363a), 1.0);
     let joint = [160.0, 200.0, 200.0];
-    let mut row = 0;
-    while (row as f32) * 10.0 < wh {
-        let y = row as f32 * 10.0;
+    for row in (0_u16..).take_while(|&row| f32::from(row) * 10.0 < wh) {
+        let y = f32::from(row) * 10.0;
         pen.line([0.0, y], [w, y], 1.0, joint, 0.12);
-        let mut x = (row % 2) as f32 * 11.0;
-        while x < w {
+        for x in num::steps(f32::from(row % 2) * 11.0, 22.0).take_while(|&x| x < w) {
             pen.line([x, y], [x, (y + 10.0).min(wh)], 1.0, joint, 0.12);
-            x += 22.0;
         }
-        row += 1;
     }
     pen.vgrad(0.0, wh - 18.0, w, wh + 6.0, 6, |k| (BLACK, 0.25 * k));
     pen.rect(0.0, wh - 3.0, w, 3.0, hex(0x006d_757d), 1.0);
@@ -142,14 +136,10 @@ pub(super) fn room(k: &Kitchen) -> rune::Shape {
 
 fn mat(pen: &mut Pen, x0: f32, y0: f32, w: f32, cs: f32) {
     rrect(pen, [x0, y0, w, 30.0 * cs], 5.0, [28.0, 36.0, 34.0], 0.82);
-    let mut x = x0 + 6.0;
-    while x < x0 + w - 4.0 {
-        let mut y = y0 + 5.0;
-        while y < y0 - 2.0 + 30.0 * cs {
+    for x in num::steps(x0 + 6.0, 8.0).take_while(|&x| x < x0 + w - 4.0) {
+        for y in num::steps(y0 + 5.0, 8.0).take_while(|&y| y < y0 - 2.0 + 30.0 * cs) {
             pen.rect(x - 1.3, y - 1.3, 2.6, 2.6, WHITE, 0.05);
-            y += 8.0;
         }
-        x += 8.0;
     }
 }
 

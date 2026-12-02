@@ -4,6 +4,7 @@
 //! or by night. Painted once per layout in world points and stretched
 //! through the camera, so a frame costs nothing for it.
 
+use crate::num;
 use std::f32::consts::TAU;
 
 use super::super::playground::pen::{Pen, clip_convex, cubic, quad};
@@ -94,11 +95,9 @@ fn hive_box(pen: &mut Pen, h: &Hive, n: bool) {
         [[110.0, 66.0, 32.0], [78.0, 46.0, 22.0]],
     );
     hgrad(pen, mw, 0.0, w - mw, hh, 16, |k| (mix(c0, c1, k), 1.0));
-    let mut x = mw + 6.0;
-    while x < w {
+    for x in num::steps(mw + 6.0, 46.0).take_while(|&x| x < w) {
         pen.rect(x, 0.0, 2.0, hh, [0.0; 3], if n { 0.25 } else { 0.12 });
         pen.rect(x + 2.0, 0.0, 1.0, hh, [255.0, 220.0, 170.0], 0.05);
-        x += 46.0;
     }
     // The meadow's edge throws a shadow into the box.
     hgrad(pen, mw - 4.0, 0.0, 30.0, hh, 6, |k| {

@@ -230,12 +230,13 @@ pub(crate) fn resample(pts: &[Pt], closed: bool) -> Vec<Pt> {
     for w in src.windows(2) {
         let (a, b) = (w[0], w[1]);
         let d = (b[0] - a[0]).hypot(b[1] - a[1]);
-        let mut t = SPACING - acc;
-        while t <= d {
+        // The step past the segment's end, as `t += SPACING` reached it.
+        let mut next = SPACING - acc;
+        for t in num::steps(next, SPACING).take_while(|&t| t <= d) {
             out.push([a[0] + (b[0] - a[0]) * t / d, a[1] + (b[1] - a[1]) * t / d]);
-            t += SPACING;
+            next = t + SPACING;
         }
-        acc = d - (t - SPACING);
+        acc = d - (next - SPACING);
     }
     out
 }

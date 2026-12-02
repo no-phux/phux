@@ -126,6 +126,10 @@ impl Stage {
         let dt = dt.clamp(0.0, MAX_FRAME) * if self.reduce { REDUCED } else { 1.0 };
         self.carry += dt;
         let mut n = 0;
+        #[expect(
+            clippy::while_float,
+            reason = "a fixed-step accumulator: taking STEP off one at a time is the rounding the sims were tuned on"
+        )]
         while self.carry >= STEP {
             self.carry -= STEP;
             n += 1;

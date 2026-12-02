@@ -458,7 +458,8 @@ pub(crate) fn session_name(folder: &Path, taken: &[String]) -> String {
         .collect();
     let base = base.trim_matches(['-', '.']);
     let base = if base.is_empty() { "home" } else { base };
-    (1..)
+    // One more candidate than there are names: one of them is free.
+    (1..=taken.len() + 1)
         .map(|n| match n {
             1 => base.to_owned(),
             n => format!("{base}-{n}"),

@@ -208,8 +208,7 @@ fn columns(poly: &[Pt], ov: f32) -> Vec<Vec<Pt>> {
         (lo.min(p[0]), hi.max(p[0]))
     });
     let mut out = Vec::new();
-    let mut x = lo;
-    while x < hi {
+    for x in num::steps(lo, WIDE).take_while(|&x| x < hi) {
         let right = x + WIDE;
         let left = clip_plane(poly, |p| p[0] - x);
         out.push(if right >= hi {
@@ -217,7 +216,6 @@ fn columns(poly: &[Pt], ov: f32) -> Vec<Vec<Pt>> {
         } else {
             clip_plane(&left, |p| right + ov - p[0])
         });
-        x = right;
     }
     out
 }

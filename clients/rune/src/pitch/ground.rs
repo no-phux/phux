@@ -202,8 +202,10 @@ fn stands(c: &mut Cv, pitch: &Pitch, pal: &Pal, night: bool) {
     let (w, h, g) = (pitch.stage.w, pitch.stage.h, pitch.g);
     let r = &mut Rng::new(77 + u32::from(night));
     c.rect(0.0, 0.0, w, h, &paint(pal.stand, 1.0));
-    let (mut d, mut row) = (12.0, 0);
-    while d < w.max(h) {
+    for (row, d) in num::steps(12.0, 7.0)
+        .take_while(|&d| d < w.max(h))
+        .enumerate()
+    {
         let (x0, y0, x1, y1) = (g.x - d, g.y - d, g.x + g.w + d, g.y + g.h + d);
         if x0 < -10.0 && y0 < -10.0 && x1 > w + 10.0 && y1 > h + 10.0 {
             break;
@@ -278,8 +280,6 @@ fn stands(c: &mut Cv, pitch: &Pitch, pal: &Pal, night: bool) {
                 }
             }
         }
-        d += 7.0;
-        row += 1;
     }
 }
 
@@ -360,17 +360,13 @@ fn markings(c: &mut Cv, pitch: &Pitch, pal: &Pal, night: bool) {
         };
         c.rect(gx, cy - gw / 2.0, gd, gw, &net);
         let mut pb = PathBuilder::new();
-        let mut q = 0.0;
-        while q <= gw {
+        for q in num::steps(0.0, 3.0).take_while(|&q| q <= gw) {
             pb.move_to(gx, cy - gw / 2.0 + q);
             pb.line_to(gx + gd, cy - gw / 2.0 + q);
-            q += 3.0;
         }
-        q = 0.0;
-        while q <= gd {
+        for q in num::steps(0.0, 3.0).take_while(|&q| q <= gd) {
             pb.move_to(gx + q, cy - gw / 2.0);
             pb.line_to(gx + q, cy + gw / 2.0);
-            q += 3.0;
         }
         c.stroke(pb.finish(), &paint([255.0; 3], 0.45), &stroke(0.6));
         c.stroke(rect_path(gx, cy - gw / 2.0, gd, gw), &white, &stroke(2.6));
@@ -388,13 +384,11 @@ fn squads(c: &mut Cv, pitch: &Pitch, pal: &Pal, night: bool) {
     let (k, t, sp) = (pitch.k, pitch.strip, pitch.sp);
     for z in &pitch.zones {
         if z.i > 0 {
-            let mut s = 10.0;
-            while s < sp {
+            for s in num::steps(10.0, 22.0).take_while(|&s| s < sp) {
                 c.fill(
                     circle([z.z0, s], 2.6 * k),
                     &paint([240.0, 248.0, 255.0], 0.85),
                 );
-                s += 22.0;
             }
         }
         for q in &z.cones {
@@ -421,10 +415,8 @@ fn squads(c: &mut Cv, pitch: &Pitch, pal: &Pal, night: bool) {
         );
         c.rect(x0, -t * 0.94, len, t * 0.12, &paint(pal.board, 0.6));
         let seat = paint(pal.seat, 1.0);
-        let mut q = x0 + 8.0;
-        while q < cx + len / 2.0 - 4.0 {
+        for q in num::steps(x0 + 8.0, 9.0 * k).take_while(|&q| q < cx + len / 2.0 - 4.0) {
             c.rect(q - 3.0 * k, -t * 0.66, 6.0 * k, 5.0 * k, &seat);
-            q += 9.0 * k;
         }
     }
 }

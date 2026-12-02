@@ -9,6 +9,7 @@
 //! in one canvas, the caustics as a scrolling tile, the rest in another,
 //! then labels, the fish's press targets and the readout.
 
+use crate::num;
 use rune::{Cx, El, canvas, el};
 
 use super::Tokens;
@@ -160,18 +161,14 @@ fn caustics(desk: &Desk, r: &Reef) -> Vec<El> {
             ]);
             let (x0, y0) = (o[0].rem_euclid(tw) - tw, (o[1] - top).rem_euclid(th) - th);
             let mut tiles = Vec::new();
-            let mut y = y0;
-            while y < h {
-                let mut x = x0;
-                while x < r.stage.w {
+            for y in num::steps(y0, th).take_while(|&y| y < h) {
+                for x in num::steps(x0, tw).take_while(|&x| x < r.stage.w) {
                     tiles.push(
                         el().absolute(x, y)
                             .size(tw, th)
                             .pixels(&desk.reef.backdrop.caustic),
                     );
-                    x += tw;
                 }
-                y += th;
             }
             el().absolute(0.0, top)
                 .w(r.stage.w)

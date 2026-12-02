@@ -41,6 +41,14 @@ pub(crate) const fn narrow(v: f64) -> f32 {
     v as f32
 }
 
+/// `from`, `from + by`, `from + 2by`, ... summed one step at a time, as a
+/// `while x < end { ...; x += by }` loop does, so iterating it walks the
+/// same `f32` values (and paints the same pixels) as that loop. Bound it
+/// with `take_while`.
+pub(crate) fn steps(from: f32, by: f32) -> impl Iterator<Item = f32> {
+    std::iter::successors(Some(from), move |x| Some(x + by))
+}
+
 /// `step` along from `at` in a list of `len`, wrapping; 0 in an empty list.
 pub(crate) const fn stepped(at: usize, step: isize, len: usize) -> usize {
     if len == 0 {
@@ -88,6 +96,25 @@ mod tests {
         assert_eq!(sat_usize(-1.0_f64), 0);
         assert_eq!(sat_u8(300.0_f64), 255);
         assert_eq!(narrow(0.1).to_bits(), 0.1_f32.to_bits());
+    }
+
+    #[test]
+    #[expect(
+        clippy::while_float,
+        reason = "the loop `steps` replaces is the reference"
+    )]
+    fn steps_accumulate_like_a_while_loop() {
+        let mut expected = Vec::new();
+        let mut x = 0.3_f32;
+        while x < 10.0 {
+            expected.push(x.to_bits());
+            x += 0.7;
+        }
+        let walked: Vec<u32> = steps(0.3, 0.7)
+            .take_while(|&x| x < 10.0)
+            .map(f32::to_bits)
+            .collect();
+        assert_eq!(walked, expected);
     }
 
     #[test]

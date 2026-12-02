@@ -5,6 +5,7 @@
 //! gradient is nested bands, a dashed ray is its dashes, a tapering arm is
 //! three strokes.
 
+use crate::num;
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 use super::fish::{body, inside_convex};
@@ -155,10 +156,8 @@ fn lionfish(pen: &mut Pen, cx: &Ctx<'_>) {
                 o[1] + (tip[1] - o[1]) * k / d,
             ]
         };
-        let mut k = 0.0;
-        while k < d {
+        for k in num::steps(0.0, dash + gap).take_while(|&k| k < d) {
             cx.line(pen, &[at(k), at((k + dash).min(d))], 1.1 * s, c.fin, 0.85);
-            k += dash + gap;
         }
     }
     // A rounded tail fan.
