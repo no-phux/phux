@@ -269,7 +269,12 @@ pub(crate) fn clip_convex(poly: &[Pt], by: &[Pt]) -> Vec<Pt> {
             break;
         }
         let (a, b) = (by[i], by[(i + 1) % by.len()]);
-        if a == b {
+        #[expect(
+            clippy::float_cmp,
+            reason = "a repeated vertex is a copy, not a near miss"
+        )]
+        let degenerate = a == b;
+        if degenerate {
             continue;
         }
         out = clip_plane(&out, |p| {

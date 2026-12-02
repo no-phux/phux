@@ -157,7 +157,9 @@ impl Desk {
     /// True when it changed.
     pub fn set_text_scale(&mut self, scale: f32) -> bool {
         let scale = snap(scale);
-        if scale == self.accessibility.text_scale {
+        #[expect(clippy::float_cmp, reason = "both sides are snapped to the same steps")]
+        let unchanged = scale == self.accessibility.text_scale;
+        if unchanged {
             return false;
         }
         self.accessibility.text_scale = scale;

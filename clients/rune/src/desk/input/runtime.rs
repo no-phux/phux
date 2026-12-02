@@ -89,6 +89,10 @@ fn find_clipboard_commands_cannot_escape_to_the_terminal() {
 // Rune paints a field's selection as its foreground at 0.2; the test
 // derives the same colour to find it, it styles nothing.
 #[allow(clippy::disallowed_methods)]
+#[expect(
+    clippy::float_cmp,
+    reason = "the renderer copies the selection colour exactly"
+)]
 fn native_field_ink_follows_live_themes_in_both_forms() {
     for phone in [false, true] {
         let (_, mut rt) = crate::test_support::input_fixture();

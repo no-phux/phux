@@ -102,6 +102,10 @@ impl Stage {
         roster: u64,
     ) -> Option<[f32; 2]> {
         let degenerate = w <= 0.0 || h <= 0.0 || hosts.is_empty();
+        #[expect(
+            clippy::float_cmp,
+            reason = "the size laid out last, compared to tell a relayout from a repeat"
+        )]
         let same = w == self.w && h == self.h && hosts == self.hosts && roster == self.roster;
         if degenerate || same {
             return None;

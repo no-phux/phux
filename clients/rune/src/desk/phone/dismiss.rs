@@ -240,7 +240,12 @@ impl Dismiss {
     /// How far `away`'s list is scrolled: at its top until it reports.
     pub fn list_offset(&self, away: Away) -> f32 {
         let [offset, tag] = self.list_top.get();
-        if tag == away.tag() { offset } else { 0.0 }
+        #[expect(
+            clippy::float_cmp,
+            reason = "tags are small whole numbers, exact in f32"
+        )]
+        let reported = tag == away.tag();
+        if reported { offset } else { 0.0 }
     }
 
     /// Whether a finger is swiping the page away now.

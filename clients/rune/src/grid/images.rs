@@ -112,7 +112,12 @@ fn image_el(placement: &ImagePlacement, pixels: &Pixels, m: &Metrics) -> Option<
             num::narrow(placement.row) * m.cell_h,
         )
         .size(dw, dh);
-    if sx == 0.0 && sy == 0.0 && sw == width && sh == height {
+    #[expect(
+        clippy::float_cmp,
+        reason = "an uncropped source is exactly the image's own rect"
+    )]
+    let uncropped = sx == 0.0 && sy == 0.0 && sw == width && sh == height;
+    if uncropped {
         return Some(at.pixels(pixels));
     }
     let (kx, ky) = (dw / sw, dh / sh);

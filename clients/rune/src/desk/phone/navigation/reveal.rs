@@ -75,7 +75,12 @@ impl Desk {
                 let left = *left;
                 phone.reveal = None;
                 tx.live_only();
-                if left > 0.0 && phone.sessions_scroll.get() == left {
+                #[expect(
+                    clippy::float_cmp,
+                    reason = "the offset the list was left at, read back untouched"
+                )]
+                let unmoved = phone.sessions_scroll.get() == left;
+                if left > 0.0 && unmoved {
                     tx.scroll_to_instant(LIST, 0.0, 0.0);
                 }
             }
@@ -125,7 +130,12 @@ impl Desk {
         };
         phone.reveal = None;
         let scrolled = phone.sessions_scroll.get();
-        if scrolled != left {
+        #[expect(
+            clippy::float_cmp,
+            reason = "the offset the list was left at, read back untouched"
+        )]
+        let moved = scrolled != left;
+        if moved {
             return;
         }
         if !out_of_sight(list, row, scrolled) {

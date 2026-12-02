@@ -71,6 +71,7 @@ fn moods_send_chefs_to_their_spots() {
 }
 
 #[test]
+#[expect(clippy::float_cmp, reason = "a route ends on the exact goal point")]
 fn chefs_walk_round_the_island_and_the_pass() {
     let l = &kitchen(1280.0, 800.0, Vec::new()).lines[0];
     let is = l.island.unwrap();
@@ -107,6 +108,7 @@ fn chefs_walk_round_the_island_and_the_pass() {
 }
 
 #[test]
+#[expect(clippy::float_cmp, reason = "a chef at rest has moved off its exact start")]
 fn a_chef_walks_to_its_new_spot_and_stays_in_its_line() {
     let mut k = kitchen(
         1280.0,

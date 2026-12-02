@@ -81,6 +81,10 @@ impl Desk {
         let was = self.sidebar_narrow();
         let previous_sidebar = self.sidebar_width();
         let was_compact = self.sidebar_compact();
+        #[expect(
+            clippy::float_cmp,
+            reason = "any change in the reported size is a resize"
+        )]
         let resized = self.window_w > 0.0 && [width, height] != [self.window_w, self.window_h];
         self.window_w = width;
         self.window_h = height;

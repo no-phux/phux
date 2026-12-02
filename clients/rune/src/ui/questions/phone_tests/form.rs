@@ -207,6 +207,10 @@ fn edit(rt: &mut Runtime<Desk>, view: View) {
 /// Bring the note heading to the reading edge independently of editor focus.
 /// LONG/AX5 may exceed the entire reduced viewport: record that limit, never
 /// assert that showing the editor also showed the complete heading.
+#[expect(
+    clippy::float_cmp,
+    reason = "fully visible means the clip rect is the element rect"
+)]
 fn heading(rt: &mut Runtime<Desk>) {
     rt.update(|_, tx| tx.scroll_to_instant("inbox-scroll", 0.0, 0.0));
     settle_animations(rt);

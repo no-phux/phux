@@ -11,6 +11,7 @@ fn hive(foragers: Vec<Who>) -> Hive {
 }
 
 #[test]
+#[expect(clippy::float_cmp, reason = "frames sit on exact layout edges")]
 fn frames_stand_side_by_side_wide_and_stack_tall() {
     let wide = frame_rects(3, [310.0, 1256.0], [48.0, 740.0], false, 500.0);
     assert_eq!(wide.len(), 3);

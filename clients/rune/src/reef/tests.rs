@@ -195,6 +195,7 @@ fn selecting_a_fish_zooms_to_it_inside_the_scene() {
 }
 
 #[test]
+#[expect(clippy::float_cmp, reason = "one row shares the exact same y")]
 fn waiting_fish_spread_across_the_reef_and_stagger_when_crowded() {
     let mut reef = Reef::default();
     reef.layout(1200.0, 780.0, &hosts(&["mini", "macbook"]));

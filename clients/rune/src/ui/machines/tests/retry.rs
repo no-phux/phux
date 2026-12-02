@@ -283,6 +283,10 @@ fn press_retry(rt: &mut Runtime<Desk>, phase: rune::TouchPhase) {
     rt.touch(9, phase, x, y, 20.05);
 }
 
+#[expect(
+    clippy::float_cmp,
+    reason = "fully visible means the clip rect is the element rect"
+)]
 fn touch_reveal(rt: &mut Runtime<Desk>) {
     for swipe in 0..=10 {
         let action = crate::ui::element(rt, "machine-retry");

@@ -152,11 +152,17 @@ impl Phone {
             || self.touch.is_some()
             || self.fling.is_some()
             || self.refit.is_some()
-            || self.travel != [0.0; 2]
+            || self.travelling()
             || self.swipe != swipe::Swipe::default();
         self.reset_navigation();
         self.swipe = swipe::Swipe::default();
         moving
+    }
+
+    /// Whether a spatial travel offset is still applied; rest resets it to exactly zero.
+    #[expect(clippy::float_cmp, reason = "rest stores an exact zero")]
+    fn travelling(&self) -> bool {
+        self.travel != [0.0; 2]
     }
 
     pub(super) fn reset_navigation(&mut self) {

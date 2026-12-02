@@ -438,6 +438,7 @@ fn a_reconnect_keeps_all_retained_views_and_forgets_the_old_gesture() {
 }
 
 #[test]
+#[expect(clippy::float_cmp, reason = "the dragged ratio is stored as given")]
 fn desktop_keeps_splits_zoom_divider_preview_and_all_pane_sizing() {
     use phux_client_core::layout::leaves;
     let (client, mut rt) = fixture(false);
