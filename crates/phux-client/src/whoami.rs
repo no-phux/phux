@@ -70,10 +70,6 @@ pub struct Fetched {
 /// Check the feature bit, then read the key. An older server has no such
 /// key and would answer "absent", which reads as a server with no idea who
 /// its client is; the bit is what makes the refusal honest.
-///
-/// # Errors
-///
-/// Any [`WhoamiError`].
 pub async fn fetch_on(conn: &mut Connection) -> Result<Fetched, WhoamiError> {
     let features = crate::state::probe_hello_features(conn).await?;
     if !features.is_some_and(|features| features.contains(ServerFeature::Whoami)) {
@@ -107,29 +103,12 @@ fn parse(bytes: &[u8]) -> Result<Fetched, WhoamiError> {
 mod tests {
 
     use phux_protocol::caps::{ServerFeature, ServerFeatureSet};
-    use phux_protocol::wire::frame::{Scope, ServingUser, WHOAMI_KEY, WhoamiRecord};
+    use phux_protocol::wire::frame::{Scope, WHOAMI_KEY};
 
     use super::{Fetched, WhoamiError, fetch_on, parse};
     use crate::attach::connection::Connection;
     use crate::contract::codes;
-    use crate::testkit::{ScriptSpec, ScriptedServer};
-
-    fn bearer_record() -> WhoamiRecord {
-        WhoamiRecord {
-            schema_version: 1,
-            principal: Some("phone".to_owned()),
-            credential_id: Some("0123abcd".to_owned()),
-            auth_route: "bearer-quic".to_owned(),
-            peer_uid: None,
-            serving_user: ServingUser {
-                uid: 501,
-                name: Some("me".to_owned()),
-            },
-            host: "mini".to_owned(),
-            server_version: "0.30.0".to_owned(),
-            ssh_client: None,
-        }
-    }
+    use crate::testkit::{ScriptSpec, ScriptedServer, bearer_whoami};
 
     /// Serve `spec` on one end of a socket pair and run the verb's exchange
     /// on the other.
@@ -146,11 +125,11 @@ mod tests {
     /// `--json` prints the server's object as sent, additive fields and all.
     #[test]
     fn json_passes_the_record_through_verbatim() {
-        let mut raw = serde_json::to_value(bearer_record()).unwrap();
+        let mut raw = serde_json::to_value(bearer_whoami()).unwrap();
         raw["later"] = serde_json::json!(true);
         let fetched = parse(raw.to_string().as_bytes()).expect("a record parses");
         assert_eq!(fetched.raw, raw);
-        assert_eq!(fetched.record, bearer_record());
+        assert_eq!(fetched.record, bearer_whoami());
     }
 
     #[test]
@@ -174,12 +153,12 @@ mod tests {
     /// A current server's record comes back typed and raw.
     #[tokio::test]
     async fn a_current_server_answers_with_the_record() {
-        let bytes = serde_json::to_vec(&bearer_record()).unwrap();
+        let bytes = serde_json::to_vec(&bearer_whoami()).unwrap();
         let spec = ScriptSpec::new()
             .server_features(ServerFeatureSet::with(&[ServerFeature::Whoami]))
             .stored_metadata(Scope::Global, WHOAMI_KEY, bytes);
         let fetched = exchange(spec).await.expect("the record is read");
-        assert_eq!(fetched.record, bearer_record());
+        assert_eq!(fetched.record, bearer_whoami());
     }
 
     /// An advertised feature with no value is a broken answer, not "nobody".

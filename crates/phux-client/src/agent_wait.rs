@@ -306,10 +306,6 @@ async fn read_record(
 
 /// Read a pane's `phux.agent/v1` record on a fresh, side-effect-free
 /// connection (the poll floor's read).
-///
-/// # Errors
-///
-/// Propagates [`AttachError`] from connect, transport, or a server refusal.
 pub async fn fetch_agent_record(
     socket: &Path,
     terminal: &ResourceId,

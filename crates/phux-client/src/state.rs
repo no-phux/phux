@@ -347,10 +347,6 @@ pub async fn fetch_agent_index(conn: &mut Connection, snapshot: &SessionSnapshot
 /// Resolve `%name` on an open connection: build the index on `conn`, then
 /// apply [`selector::resolve_agent`] (or, when `for_input`, the ADR-0075
 /// point 5 write guard [`selector::resolve_agent_for_input`]).
-///
-/// # Errors
-///
-/// [`AgentResolveError`] — see its variants.
 pub async fn resolve_agent_on(
     conn: &mut Connection,
     name: &str,
@@ -363,10 +359,6 @@ pub async fn resolve_agent_on(
 
 /// Resolve `%name` over a fresh connection, as [`resolve_agent_on`]. A failed
 /// connect is a partial index, not a miss.
-///
-/// # Errors
-///
-/// [`AgentResolveError`] — see its variants.
 pub async fn resolve_agent_target(
     socket: &Path,
     name: &str,

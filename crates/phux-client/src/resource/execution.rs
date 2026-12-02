@@ -85,10 +85,6 @@ pub async fn result(
 ///
 /// The route may use a remote transport; it must resolve to the authority in
 /// the execution reference on every reconnect. There is no host fallback.
-///
-/// # Errors
-///
-/// As [`result`].
 pub async fn result_on(
     dial: &Dial,
     request: &ExecutionResultRequest,

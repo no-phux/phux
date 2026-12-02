@@ -23,9 +23,6 @@ pub async fn mirror(
 /// Report this host's capture targets (a JSON array) as Rune's macOS
 /// runner, over the owner socket at `socket`; the answer names the mirrors
 /// to run.
-///
-/// # Errors
-/// As [`mirror`], plus connection failure.
 pub async fn provide(
     socket: &std::path::Path,
     targets: String,

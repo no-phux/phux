@@ -164,10 +164,6 @@ pub fn validate_batch(events: &[InputEvent]) -> Result<(), Refusal> {
 /// Interleaved frames are returned, not dropped: a subscribed connection's
 /// `METADATA_CHANGED` is never re-sent. Elapsing [`SUBMIT_DEADLINE`] is
 /// [`ApplyVerdict::Unknown`].
-///
-/// # Errors
-///
-/// Propagates [`AttachError`] from the transport.
 pub async fn apply_input_once(
     conn: &mut Connection,
     terminal: &ResourceId,
@@ -492,10 +488,6 @@ async fn drive_wait(
 
 /// `phux agent prompt`'s client half: validate the text, build the one batch,
 /// and deliver it with a receipt.
-///
-/// # Errors
-///
-/// See [`PromptError`].
 pub async fn prompt_agent(
     socket: &Path,
     terminal: &ResourceId,

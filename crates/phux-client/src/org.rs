@@ -234,10 +234,6 @@ pub async fn commit(
 
 /// Send a command the server answers `ACCEPTED` (its effects follow as
 /// events).
-///
-/// # Errors
-///
-/// As [`commit`].
 pub async fn accept(
     conn: &mut Connection,
     request_id: u32,

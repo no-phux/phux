@@ -89,10 +89,6 @@ async fn read_pane_parents(
 /// [`listing_view`] without the window counts, which the glance never
 /// prints and which cost a read per session: one `GET_STATE` and the
 /// organization records, whatever the fleet's size.
-///
-/// # Errors
-///
-/// As [`listing_view`].
 pub async fn glance_view(conn: &mut Connection) -> Result<StateView, AttachError> {
     let mut view = crate::state::get_state_on(conn).await?;
     match crate::org::fetch(conn, OrgFilter::All, LAYOUT_READ_FIRST_REQUEST_ID - 0x100).await {

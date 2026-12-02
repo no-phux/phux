@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use phux_config::{UplinkConfigEntry, UplinkLink};
 use phux_dial::{CertTrust, QuicDial, TlsClientIdentity};
 use phux_protocol::policy::SHARE_ALPN;
-use phux_protocol::share::{ShareGrammarError, SharePath};
 
 /// A hub uplink this machine can use for shares.
 #[derive(Debug, Clone)]
@@ -202,69 +201,9 @@ pub fn exchange_configured(line: &str) -> Result<String, String> {
     chosen.exchange(line)
 }
 
-/// Names a hub returned for `pull`. One escape or absolute name refuses the listing.
-///
-/// # Errors
-///
-/// [`ShareGrammarError`] when any name is not a canonical relative path.
-pub fn accept_pull_listing<S: AsRef<str>>(
-    names: &[S],
-) -> Result<Vec<SharePath>, ShareGrammarError> {
-    names
-        .iter()
-        .map(|name| checked_pull_name(name.as_ref()))
-        .collect()
-}
-
-/// A name the hub returned for `pull`, checked before it is joined onto DEST.
-///
-/// `../x` and an absolute name are refused. Comparison later uses
-/// [`ShareScope::covers`](phux_protocol::share::ShareScope::covers) on this path.
-///
-/// # Errors
-///
-/// [`ShareGrammarError`] when the name is not a canonical relative path.
-pub fn checked_pull_name(name: &str) -> Result<SharePath, ShareGrammarError> {
-    SharePath::parse(name)
-}
-
-/// The sibling written when a push sees a stale revision.
-#[must_use]
-pub fn conflict_copy_name(name: &str, timestamp: &str, host: &str) -> String {
-    match name.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() && !ext.contains('/') => {
-            format!("{stem} (conflict {timestamp} {host}).{ext}")
-        }
-        _ => format!("{name} (conflict {timestamp} {host})"),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn pull_refuses_escape_and_absolute_names() {
-        assert!(checked_pull_name("../x").is_err());
-        assert!(checked_pull_name("/tmp/x").is_err());
-        assert!(checked_pull_name("docs/a").is_ok());
-    }
-
-    #[test]
-    fn a_malicious_hub_listing_is_refused() {
-        assert!(accept_pull_listing(&["docs/a", "../x"]).is_err());
-        assert!(accept_pull_listing(&["/tmp/x"]).is_err());
-        let kept = accept_pull_listing(&["docs/a"]).expect("a relative name");
-        assert_eq!(kept[0].as_str(), "docs/a");
-    }
-
-    #[test]
-    fn a_stale_push_names_a_sibling_conflict_copy() {
-        assert_eq!(
-            conflict_copy_name("notes.txt", "2026-11-30T10:00:00Z", "box"),
-            "notes (conflict 2026-11-30T10:00:00Z box).txt"
-        );
-    }
 
     #[test]
     fn mail_only_is_not_a_share_link() {
