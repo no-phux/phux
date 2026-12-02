@@ -102,10 +102,6 @@ impl InputCredits {
 
 /// A credit for one event outside a connection's read loop (a held
 /// `ROUTE_INPUT`), with the same bounded wait.
-///
-/// # Errors
-///
-/// [`InputStalled`] when the pane did not drain in time.
 pub(crate) async fn acquire_credit(
     state: &SharedState,
     terminal_id: &WireResourceId,

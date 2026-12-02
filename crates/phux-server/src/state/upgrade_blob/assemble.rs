@@ -1,9 +1,5 @@
 //! Assembling the blob's tree: sessions, windows, panes, wire ids.
 
-#[allow(
-    unused_imports,
-    reason = "the parent's namespace is shared across this split"
-)]
 use super::*;
 
 impl ServerState {
@@ -11,7 +7,6 @@ impl ServerState {
     /// tree's identity alone. Each app adds what its engines carry at the
     /// cut (`runtime::upgrade::kinds::UpgradeCut::carry`), so a busy engine never
     /// makes the tree look changed.
-    #[allow(clippy::too_many_lines, reason = "one pass per tree level")]
     pub(crate) fn assemble_upgrade_blob(&self, listener_fd: RawFd) -> StateBlob {
         let mut sessions = Vec::new();
         let mut windows = Vec::new();

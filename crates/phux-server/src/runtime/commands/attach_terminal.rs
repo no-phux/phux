@@ -13,10 +13,6 @@ use crate::state::{ClientId, Outbound, RoleEffects, SharedState};
 /// Terminal's content stream, snapshot first, without a session `ATTACH`.
 /// Idempotent: a re-attach re-sends a snapshot without a second pump. It
 /// never resizes; interactive callers follow with `RESIZE_TERMINAL`.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "negotiated connection context threaded from dispatch"
-)]
 pub(super) async fn handle_attach_terminal(
     ctx: &CommandContext,
     terminal_id: &phux_protocol::ids::ResourceId,

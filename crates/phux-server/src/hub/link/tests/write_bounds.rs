@@ -105,10 +105,6 @@ impl LinkTransport for ScriptTransport {
     }
 }
 
-#[allow(
-    clippy::unused_async_trait_impl,
-    reason = "the scripted test connection implements the production async transport trait without I/O"
-)]
 impl LinkConn for ScriptConn {
     type Reader = ScriptReader;
     type Writer = ScriptWriter;

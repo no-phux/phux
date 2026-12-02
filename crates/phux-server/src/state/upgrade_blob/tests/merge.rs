@@ -1,9 +1,5 @@
 //! Failed rebuilds and the store-versus-blob merge.
 
-#[allow(
-    unused_imports,
-    reason = "the parent's namespace is shared across this split"
-)]
 use super::*;
 
 use super::validation::*;

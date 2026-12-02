@@ -1,6 +1,5 @@
 //! Activation reports: an execution started, ended, or was lost.
 
-#[allow(unused_imports, reason = "shares the parent's namespace")]
 use super::*;
 
 impl ServerState {

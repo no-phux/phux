@@ -10,13 +10,15 @@
 use std::sync::{Arc, Mutex};
 
 use phux_config::{JoinedAccess, ShareEntry, UplinkLink};
-use phux_dial::DialError;
 use phux_protocol::policy::{QUIC_ALPN, SHARE_ALPN};
 use phux_server::uplink::join;
 use phux_server::workload::{CredentialKind, WorkloadRegistry, tickets};
 use serde_json::json;
 
-use super::satellite_share::{auth_failed, call, dial, full_marker, notes, share_code, sharing};
+use super::satellite_share::{
+    assert_auth_closed, auth_failed, call, dial, full_marker, notes, share_code, share_ticket,
+    sharing,
+};
 use super::{PairedHub, code, hub_paths, mint, private_dir};
 
 #[test]
@@ -25,14 +27,7 @@ fn a_revoked_share_grant_is_refused_under_the_lock() {
         let dir = private_dir();
         let d = dir.path();
         let hub = PairedHub::boot_sharing(d, 0, None, Vec::new(), sharing(vec![notes()])).await;
-        let ticket = tickets::mint_share_ticket(
-            &tickets::tickets_path(&hub_paths(d).registry),
-            vec!["rw@share:notes".to_owned()],
-            3600,
-            600,
-        )
-        .expect("share ticket");
-        let join_code = share_code(&hub, d, &ticket);
+        let join_code = share_code(&hub, d, &share_ticket(d));
         let joined = join(&join_code, &d.join("sat-state"))
             .await
             .expect("share-only join");
@@ -74,13 +69,7 @@ fn a_live_full_join_closes_when_revoked_or_unmarked() {
         let ping = call(&conn, json!({"op": "ping"})).await;
         assert_eq!(ping["ok"], true, "{ping}");
         WorkloadRegistry::revoke(&hub_paths(d).registry, &joined.credential).unwrap();
-        let closed = tokio::time::timeout(super::super::STEP_DEADLINE, conn.closed())
-            .await
-            .expect("revocation closes the live share channel");
-        assert!(matches!(
-            phux_dial::quic::close_error(&closed),
-            DialError::AuthRefused(_)
-        ));
+        assert_auth_closed(&conn, "revocation closes the live share channel").await;
         hub.stop().await;
     });
 }
@@ -110,13 +99,7 @@ fn removing_the_full_marker_closes_the_live_share_channel() {
             .expect("the full satellite opens the share channel");
         assert_eq!(call(&conn, json!({"op": "ping"})).await["ok"], true);
         satellites.lock().expect("satellites")[0].link = None;
-        let closed = tokio::time::timeout(super::super::STEP_DEADLINE, conn.closed())
-            .await
-            .expect("losing link = full closes the live share channel");
-        assert!(matches!(
-            phux_dial::quic::close_error(&closed),
-            DialError::AuthRefused(_)
-        ));
+        assert_auth_closed(&conn, "losing link = full closes the live share channel").await;
         hub.stop().await;
     });
 }
@@ -135,14 +118,7 @@ fn an_expired_share_grant_is_auth_failed() {
         // panics before any later wait (the main failure, 0.120s in). The
         // sibling cells' hour cannot expire during enrollment. The expired
         // state is the registry record, written to the past before the dial.
-        let ticket = tickets::mint_share_ticket(
-            &tickets::tickets_path(&hub_paths(d).registry),
-            vec!["rw@share:notes".to_owned()],
-            3600,
-            600,
-        )
-        .expect("share ticket");
-        let join_code = share_code(&hub, d, &ticket);
+        let join_code = share_code(&hub, d, &share_ticket(d));
         let joined = join(&join_code, &d.join("sat-state"))
             .await
             .expect("the grant is live at redemption");
@@ -237,6 +213,15 @@ fn folder(joined: JoinedAccess, exclude: &[&str]) -> ShareEntry {
     }
 }
 
+/// An `ls` reply `listed` does not name the `notes` share.
+fn assert_notes_hidden(listed: &serde_json::Value, why: &str) {
+    let names = listed["shares"].as_array().cloned().unwrap_or_default();
+    assert!(
+        names.iter().all(|share| share["name"] != "notes"),
+        "{why}: {listed}"
+    );
+}
+
 /// A hub sharing `shares` with one fully joined `sat`, on its share channel.
 struct FullJoin {
     hub: PairedHub,
@@ -295,11 +280,7 @@ fn a_none_folder_is_hidden_from_ls() {
             ..
         } = full_join(d, vec![folder(JoinedAccess::None, &[])]).await;
         let listed = call(&conn, json!({"op": "ls"})).await;
-        let names = listed["shares"].as_array().cloned().unwrap_or_default();
-        assert!(
-            names.iter().all(|share| share["name"] != "notes"),
-            "joined none is hidden from ls: {listed}"
-        );
+        assert_notes_hidden(&listed, "joined none is hidden from ls");
         hub.stop().await;
     });
 }
@@ -316,11 +297,7 @@ fn an_excluded_machine_gets_no_implicit_share() {
             ..
         } = full_join(d, vec![folder(JoinedAccess::Rw, &["sat"])]).await;
         let listed = call(&conn, json!({"op": "ls"})).await;
-        let names = listed["shares"].as_array().cloned().unwrap_or_default();
-        assert!(
-            names.iter().all(|share| share["name"] != "notes"),
-            "exclude hides the folder: {listed}"
-        );
+        assert_notes_hidden(&listed, "exclude hides the folder");
         let wrote = call(&conn, json!({"op": "write", "share": "notes", "path": "a"})).await;
         assert_eq!(wrote["error"], "not found", "{wrote}");
         hub.stop().await;
@@ -384,11 +361,7 @@ fn a_config_file_reload_hides_the_share() {
         });
         std::fs::write(&path, serde_json::to_vec(&hidden).unwrap()).unwrap();
         let again = call(&conn, json!({"op": "ls"})).await;
-        let names = again["shares"].as_array().cloned().unwrap_or_default();
-        assert!(
-            names.iter().all(|share| share["name"] != "notes"),
-            "reloading the file must hide the folder: {again}"
-        );
+        assert_notes_hidden(&again, "reloading the file must hide the folder");
         hub.stop().await;
     });
 }

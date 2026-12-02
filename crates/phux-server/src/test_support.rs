@@ -41,3 +41,12 @@ pub(crate) fn token_store() -> (
     let store = crate::auth::ReloadingTokenStore::load(file.path().to_path_buf()).unwrap();
     (file, std::sync::Arc::new(store))
 }
+
+/// `case` on a fresh current-thread runtime's `LocalSet`, as the server runs.
+pub(crate) fn block_on_local<T>(case: impl std::future::Future<Output = T>) -> T {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    tokio::task::LocalSet::new().block_on(&runtime, case)
+}

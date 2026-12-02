@@ -421,11 +421,4 @@ impl SharedState {
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::match_same_arms,
-    clippy::single_match_else,
-    clippy::assertions_on_constants,
-    clippy::bool_assert_comparison,
-    clippy::eq_op
-)]
 mod tests;

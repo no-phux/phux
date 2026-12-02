@@ -1,6 +1,5 @@
 //! Restoring and validating a native binding's carried operations.
 
-#[allow(unused_imports, reason = "shares the parent's namespace")]
 use super::*;
 
 pub(super) fn restore_operations(binding: &mut NativeBinding) {

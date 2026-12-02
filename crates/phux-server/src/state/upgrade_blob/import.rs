@@ -1,9 +1,5 @@
 //! Merging the carried records into a fresh organization.
 
-#[allow(
-    unused_imports,
-    reason = "the parent's namespace is shared across this split"
-)]
 use super::*;
 
 /// Merge a blob's carried records with `current`: records the store already

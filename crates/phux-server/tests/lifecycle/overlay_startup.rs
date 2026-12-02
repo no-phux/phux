@@ -6,8 +6,6 @@
 //! loop. Only the default profile auto-binds, and every test binary is a dev
 //! build, so the test pins `PHUX_PROFILE=default` or it would assert nothing.
 
-#![allow(unused_unsafe, reason = "env::set_var is unsafe only on edition 2024")]
-
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex};

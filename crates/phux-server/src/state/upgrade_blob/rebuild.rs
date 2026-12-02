@@ -1,9 +1,5 @@
 //! Rebuilding server state from a blob.
 
-#[allow(
-    unused_imports,
-    reason = "the parent's namespace is shared across this split"
-)]
 use super::*;
 
 /// A committed rebuild: every rebuilt resource's exit receiver (see

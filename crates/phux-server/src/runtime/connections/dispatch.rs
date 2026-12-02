@@ -20,7 +20,6 @@ use tracing::{debug, warn};
 /// Outbound frames go through one per-client mailbox drained by a sibling
 /// writer task, so every send shares one ordering domain.
 #[allow(
-    clippy::too_many_lines,
     clippy::too_many_arguments,
     clippy::significant_drop_tightening,
     reason = "one read loop: select, validate, guard, then FrameDispatch; the connection context comes verbatim from the accept loop"

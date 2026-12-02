@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -32,32 +31,32 @@ async fn until_real(limit: std::time::Duration, mut pred: impl FnMut() -> bool) 
     }
 }
 
+/// An idle supervisor with no catalog whose files live under `dir`.
+fn supervisor(root: &CancellationToken, dir: &std::path::Path) -> Supervisor {
+    Supervisor {
+        root: root.clone(),
+        socket: dir.join("phux.sock"),
+        state_dir: dir.join("state"),
+        run_log: dir.join("plugin-runs.jsonl"),
+        reload: None,
+        catalog: Vec::new(),
+        slots: Vec::new(),
+        paused: false,
+        logged_skips: BTreeSet::new(),
+        origin: Instant::now(),
+        rotate_at: Instant::now() + CHECK_INTERVAL,
+        blocked: false,
+        notify: Arc::new(Notify::new()),
+    }
+}
+
 #[test]
 fn empty_catalog_arms_no_timer() {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let local = tokio::task::LocalSet::new();
-    local.block_on(&rt, async {
+    crate::test_support::block_on_local(async {
         tokio::time::pause();
         let root = CancellationToken::new();
         let (_tx, mut rx) = mpsc::unbounded_channel();
-        let supervisor = Supervisor {
-            root: root.clone(),
-            socket: PathBuf::from("/tmp/phux-empty.sock"),
-            state_dir: PathBuf::from("/tmp"),
-            run_log: PathBuf::from("/tmp/plugin-runs.jsonl"),
-            reload: None,
-            catalog: Vec::new(),
-            slots: Vec::new(),
-            paused: false,
-            logged_skips: BTreeSet::new(),
-            origin: Instant::now(),
-            rotate_at: Instant::now() + CHECK_INTERVAL,
-            blocked: false,
-            notify: Arc::new(Notify::new()),
-        };
+        let supervisor = supervisor(&root, std::path::Path::new("/tmp"));
         assert_eq!(supervisor.next_deadline(), None);
         let task = tokio::task::spawn_local(async move {
             let mut supervisor = supervisor;
@@ -81,12 +80,7 @@ fn empty_catalog_arms_no_timer() {
 /// in the future.
 #[test]
 fn fired_watch_is_polled_again_when_the_first_wait_misses() {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let local = tokio::task::LocalSet::new();
-    local.block_on(&rt, async {
+    crate::test_support::block_on_local(async {
         tokio::time::pause();
         let tmp = tempfile::tempdir().unwrap();
         let root_dir = tmp.path().join("plugin");
@@ -94,21 +88,7 @@ fn fired_watch_is_polled_again_when_the_first_wait_misses() {
         let run_log = tmp.path().join("plugin-runs.jsonl");
         let root = CancellationToken::new();
         let (_tx, mut rx) = mpsc::unbounded_channel();
-        let mut supervisor = Supervisor {
-            root: root.clone(),
-            socket: tmp.path().join("phux.sock"),
-            state_dir: tmp.path().join("state"),
-            run_log: run_log.clone(),
-            reload: None,
-            catalog: Vec::new(),
-            slots: Vec::new(),
-            paused: false,
-            logged_skips: BTreeSet::new(),
-            origin: Instant::now(),
-            rotate_at: Instant::now() + CHECK_INTERVAL,
-            blocked: false,
-            notify: Arc::new(Notify::new()),
-        };
+        let mut supervisor = supervisor(&root, tmp.path());
         supervisor.start_fresh(crate::plugin_startup::StartupSpec {
             plugin_id: "plug".to_owned(),
             plugin_name: "Plug".to_owned(),

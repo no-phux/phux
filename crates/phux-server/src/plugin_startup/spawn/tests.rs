@@ -23,11 +23,7 @@ fn spawn_on_local(
     dir: &tempfile::TempDir,
     then: impl AsyncFnOnce(std::io::Result<super::GroupChild>),
 ) {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    tokio::task::LocalSet::new().block_on(&rt, async {
+    crate::test_support::block_on_local(async {
         let notify = Arc::new(Notify::new());
         let socket = std::path::Path::new("/tmp/phux-test.sock");
         then(spawn_child(spec, socket, dir.path(), &notify)).await;

@@ -1,9 +1,5 @@
 //! Validating a blob before anything is rebuilt.
 
-#[allow(
-    unused_imports,
-    reason = "the parent's namespace is shared across this split"
-)]
 use super::*;
 
 /// Check the blob's topology is complete and internally consistent before

@@ -34,10 +34,6 @@ pub(super) fn read_blob_from_fd(fd: RawFd) -> Result<StateBlob, ServerError> {
 
 /// Adopt the inherited `UnixListener` (its `FD_CLOEXEC` cleared before the
 /// exec) so the socket stays bound with no rebind race.
-///
-/// # Errors
-/// [`ServerError::Io`] if the descriptor can't be put in non-blocking mode or
-/// registered with the tokio reactor.
 pub(super) fn adopt_uds_listener(fd: RawFd) -> Result<UdsListener, ServerError> {
     // SAFETY: `fd` is the inherited listening socket, owned solely by us now.
     let std_listener = unsafe { std::os::unix::net::UnixListener::from_raw_fd(fd) };

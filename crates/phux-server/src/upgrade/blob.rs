@@ -209,10 +209,6 @@ struct VersionProbe {
 /// Monotonic id allocators that must survive the restart so post-upgrade
 /// allocations never collide with restored wire ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[allow(
-    clippy::struct_field_names,
-    reason = "the `next_` prefix names each allocator's role; renaming loses meaning"
-)]
 pub struct Counters {
     /// Next session wire id (`IdBridge`'s allocator).
     pub next_session_wire_id: u32,

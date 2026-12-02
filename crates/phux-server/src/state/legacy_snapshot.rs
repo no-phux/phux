@@ -64,7 +64,6 @@ impl ServerState {
     /// ids as needed. Focus falls back to the session's default pane; an
     /// empty session carries `0` sentinels. `None` if `focus_session` is
     /// unknown.
-    #[allow(clippy::too_many_lines)]
     pub(crate) fn build_session_snapshot(
         &mut self,
         focus_session: SessionId,

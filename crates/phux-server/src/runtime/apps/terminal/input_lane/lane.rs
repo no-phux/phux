@@ -49,10 +49,6 @@ impl Drop for InputLane {
 }
 
 /// Spawn the input-lane thread. It exits once every sender is dropped.
-///
-/// # Errors
-///
-/// The OS error if the thread cannot be spawned.
 pub(crate) fn spawn_input_lane(state: SharedState) -> std::io::Result<InputLane> {
     spawn_input_lane_with_completion_timeout(state, ACKNOWLEDGED_COMPLETION_TIMEOUT)
 }

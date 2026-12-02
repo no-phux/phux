@@ -46,7 +46,6 @@ pub(crate) use socket::{
 pub(crate) use socket_heal::{BoundSocket, SocketGuard};
 
 #[cfg(test)]
-#[allow(clippy::too_many_lines, reason = "tests")]
 mod fatal_preflight_close_tests;
 #[cfg(test)]
 mod metadata_tests;

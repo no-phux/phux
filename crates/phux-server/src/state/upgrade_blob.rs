@@ -244,11 +244,8 @@ mod validate;
 
 #[allow(unused_imports, reason = "re-export for siblings")]
 use assemble::*;
-#[allow(unused_imports, reason = "re-export for siblings")]
 use import::*;
-#[allow(unused_imports, reason = "re-export for siblings")]
 use rebuild::*;
-#[allow(unused_imports, reason = "re-export for siblings")]
 pub(crate) use rebuild::{RebuiltTree, dry_run_records};
 pub(crate) use resume::{KindRebuild, Missing, ResumeCx};
 pub(crate) use validate::validate_upgrade_blob;

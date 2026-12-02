@@ -176,10 +176,6 @@ impl<K: DocumentKind> ResourceOps for DocumentHandle<K> {
 /// Reach a document facet of a handle.
 pub(crate) trait DocumentResource {
     /// The facet of document kind `K`.
-    ///
-    /// # Errors
-    ///
-    /// [`WrongResourceKind`] when this resource is not of `K::KIND`.
     fn document<K: DocumentKind>(&self) -> Result<&DocumentHandle<K>, WrongResourceKind>;
 }
 

@@ -1,10 +1,6 @@
 //! What an app's rebuild works on: the fresh state a resume builds, the
 //! blob, and the resources apps before it rebuilt.
 
-#[allow(
-    unused_imports,
-    reason = "the parent's namespace is shared across this split"
-)]
 use super::*;
 
 /// One kind's half of a resume. Its app wrote its part of the blob at the

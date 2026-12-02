@@ -303,10 +303,6 @@ pub(super) struct CompletionWaiter {
 
 impl CompletionWaiter {
     /// Spawn the waiter thread.
-    ///
-    /// # Errors
-    ///
-    /// Returns the OS error if the thread cannot be spawned.
     pub(super) fn spawn(cache: SharedOperationCache) -> std::io::Result<Self> {
         let (tx, rx) = std::sync::mpsc::channel();
         let join = std::thread::Builder::new()

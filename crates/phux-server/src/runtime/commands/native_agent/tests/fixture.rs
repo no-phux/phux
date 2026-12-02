@@ -21,12 +21,8 @@ impl Fixture {
         let root = CancellationToken::new();
         let dir = tempfile::tempdir().unwrap();
         let peer = PeerIdentity {
-            uid: rustix::process::geteuid().as_raw(),
             pid: Some(std::process::id()),
-            exe_path: None,
-            mcp_host_key: None,
-            transport: TransportType::UnixSocket,
-            source_addr: None,
+            ..crate::test_support::peer(TransportType::UnixSocket)
         };
         let recipe = SpawnNativeAgent {
             session: "alpha".into(),
