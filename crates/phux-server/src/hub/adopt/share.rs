@@ -221,8 +221,14 @@ impl ShareDoor {
         }));
     }
 
+    /// Whether a live reader is installed. A snapshot-only door is the
+    /// embedder path and does not read the config file.
+    pub(crate) fn has_live_reader(&self) -> bool {
+        self.cfg().is_some()
+    }
+
     /// The live `[share]` table. No reader, or a failed read, is an error.
-    /// Callers must not substitute the startup snapshot.
+    /// Callers must not substitute the startup snapshot for a failed read.
     pub(crate) fn share_cfg(&self) -> Result<ShareCfg, String> {
         let read = self.cfg().as_ref().cloned();
         read.map_or_else(

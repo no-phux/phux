@@ -227,13 +227,27 @@ pub(super) async fn guard_command(
 /// `phux share confirm` releases it through the same approval the other
 /// held verbs use. The approved command runs later without this check.
 fn share_bulk_hold(state: &SharedState, client_id: ClientId, command: &Command) -> bool {
+    // A share removal is the only command that consults share limits.
+    // Every other command, including on a server with no share reader,
+    // must run. Reading config here held get-state and session kill.
+    let Command::Share {
+        request: phux_protocol::share::ShareRequest::Rm { .. },
+        ..
+    } = command
+    else {
+        return false;
+    };
     let door = state.with(|server| server.federation().adopter().share().clone());
-    let cfg = match door.share_cfg() {
-        Ok(cfg) => cfg,
-        Err(error) => {
-            tracing::warn!("{error}");
-            return true;
+    let cfg = if door.has_live_reader() {
+        match door.share_cfg() {
+            Ok(cfg) => cfg,
+            Err(error) => {
+                tracing::warn!("{error}");
+                return true;
+            }
         }
+    } else {
+        state.with(|server| server.config().server_env.share.clone())
     };
     let key = state.with(|server| {
         let principal = server
@@ -406,6 +420,28 @@ mod live_limit {
         assert!(
             super::share_bulk_hold(&state, crate::state::ClientId(7), &command),
             "a live limit of 0 must hold the removal"
+        );
+    }
+
+    #[test]
+    fn a_non_share_command_is_not_held_without_a_reader() {
+        let state = crate::state::SharedState::new();
+        let command = Command::GetState {
+            scope: phux_protocol::wire::frame::StateScope::Server,
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let started = std::time::Instant::now();
+        let held = runtime.block_on(async {
+            super::share_bulk_hold(&state, crate::state::ClientId(3), &command)
+        });
+        assert!(!held, "a non-share command was held");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "the check waited {:?}",
+            started.elapsed()
         );
     }
 }
