@@ -269,13 +269,13 @@ fn peek(desk: &Desk, phone: &Phone, p: &Look) -> Option<El> {
         .opacity((travel / (w * commit).max(1.0)).min(1.0))
         .children(over.map(|over| {
             text(over)
-                .font(p.ty.caption.medium())
+                .font(p.phone.caption.medium())
                 .color(p.roles.text.dim.paint())
                 .truncate()
         }))
         .child(
             text(words)
-                .font(p.ty.label.semibold())
+                .font(p.phone.label.semibold())
                 .color(ink)
                 .truncate(),
         );
@@ -306,7 +306,7 @@ fn control(key: &str, label: &str, words: &str, p: &Look) -> El {
     .label(label.to_owned())
     .child(
         text(words.to_owned())
-            .font(p.ty.label.medium())
+            .font(p.phone.label.medium())
             .color(p.roles.text.text.paint()),
     )
 }
@@ -545,7 +545,7 @@ fn picker_button(
             .key(format!("{key}-text"))
             .w_full()
             .min_w(0.0)
-            .font(p.ty.label.medium())
+            .font(p.phone.label.medium())
             .color(p.roles.text.text.paint())
             .align(rune::Align::Center)
             .wrap_anywhere()

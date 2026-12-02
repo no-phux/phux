@@ -132,11 +132,10 @@ pub(super) fn desktop_header(desk: &Desk, t: &Tokens, g: &Grid, count: usize) ->
         .child(search)
 }
 
-/// The search bar's type: the phone's, stopped at the grid's text cap as
-/// iOS stops a bar's, so the field keeps room for its hint beside Cancel
-/// at the largest text.
+/// The search bar's type: the phone's bar roles ([`Tokens::bar`]), so the
+/// field keeps room for its hint beside Cancel at the largest text.
 fn bar_type(t: &Tokens) -> Type {
-    crate::ui::tokens::phone::ty(bar_scale(t))
+    t.bar
 }
 
 fn bar_scale(t: &Tokens) -> f32 {

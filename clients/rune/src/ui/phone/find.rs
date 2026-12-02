@@ -17,7 +17,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
     let r = &p.roles;
     let query = &desk.connection.find_query;
     let miss = find.index.is_none() && !query.text.is_empty();
-    let font = p.ty.lead;
+    let font = p.phone.lead;
     let line = font.line_px();
     let field = find_editor(desk, miss, font, p)
         // The field centres its line by its padding, as the palette's does.
@@ -83,7 +83,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
             .on_press_tx(Desk::clear_find_search)
             .child(
                 text("Clear")
-                    .font(p.ty.body.semibold())
+                    .font(p.phone.body.semibold())
                     .color(r.accent.accent_text.paint())
                     .a11y_hidden(),
             ),
@@ -112,7 +112,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
     })
     .child(
         text("Done")
-            .font(p.ty.body.semibold())
+            .font(p.phone.body.semibold())
             .color(r.accent.accent_text.paint())
             .a11y_hidden(),
     );
@@ -138,7 +138,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
                         text(find.status(&query.text))
                             .key("phone-find-count")
                             .role("status")
-                            .font(p.ty.caption.figures())
+                            .font(p.phone.caption.figures())
                             .color(count.paint())
                             .grow(1.0)
                             .min_w(0.0),

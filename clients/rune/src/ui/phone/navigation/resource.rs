@@ -68,7 +68,7 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
         resource.session,
         if current { " · current pane" } else { "" }
     );
-    let line = p.ty.body.line_px();
+    let line = p.phone.body.line_px();
     // The check gets its own quiet face while the pane rests on the
     // group's surface. The shape still reads when washes are removed.
     let check = current.then(|| {
@@ -93,9 +93,9 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
     )
     .key(format!("{}-glyph-{}", place.key(), resource.id));
     let title = if current {
-        p.ty.body.semibold()
+        p.phone.body.semibold()
     } else {
-        p.ty.body
+        p.phone.body
     };
     let row = control(&row_key, &label, p, move |d, _| {
         d.close_phone_sessions_picked();
@@ -130,7 +130,7 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
             // the largest text sizes (audit row 25).
             .children((!detail.is_empty()).then(|| {
                 text(detail)
-                    .font(p.ty.caption)
+                    .font(p.phone.caption)
                     .color(p.roles.text.dim.paint())
                     .wrap()
                     .a11y_hidden()

@@ -29,7 +29,7 @@ fn keep_alive(desk: &Desk, t: &Tokens) -> El {
         press: Desk::toggle_keep_alive,
         enabled: true,
     };
-    card(t).child(crate::ui::settings::toggle(desk, toggle, t))
+    card(t).child(crate::ui::settings::toggle(toggle, t))
 }
 
 /// Start an agent found here, so the first run ends with one at work; with

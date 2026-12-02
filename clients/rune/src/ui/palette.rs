@@ -66,7 +66,7 @@ impl Grid {
                     .max(t.icon.size.md + s.s1),
                 gap: s.s2,
                 row_h: s.row_h_touch,
-                ty: super::tokens::phone::ty(t.type_scale),
+                ty: t.phone,
                 phone,
             }
         } else {
@@ -76,7 +76,7 @@ impl Grid {
                 slot: s.s6,
                 gap: s.s3,
                 row_h: s.s8,
-                ty: t.ty,
+                ty: t.phone,
                 phone,
             }
         }

@@ -102,6 +102,7 @@ fn a_theme_changing_under_one_id_changes_the_version() {
 /// is turned here too.
 fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
     let Inputs {
+        form,
         theme,
         dark,
         forced,
@@ -118,6 +119,16 @@ fn each_turned(base: Inputs) -> Vec<(&'static str, Inputs)> {
         Density::Compact => Density::Comfortable,
     };
     vec![
+        (
+            "form",
+            Inputs {
+                form: match form {
+                    Form::Desktop => Form::Phone,
+                    Form::Phone => Form::Desktop,
+                },
+                ..base
+            },
+        ),
         (
             "theme",
             Inputs {

@@ -97,7 +97,7 @@ fn header(desk: &Desk, page: Page, title: &'static str, p: &Look) -> El {
     let s = &p.space;
     let heading = text(title)
         .key("phone-navigation-heading")
-        .font(p.ty.title.semibold())
+        .font(p.phone.title.semibold())
         .color(p.roles.text.text.paint())
         .role("heading")
         .wrap()
@@ -145,7 +145,7 @@ fn done(desk: &Desk, p: &Look) -> El {
     if !super::native_glass(desk, p) {
         return done.child(
             text("Done")
-                .font(p.ty.label.medium())
+                .font(p.phone.label.medium())
                 .color(ink)
                 .a11y_hidden(),
         );
@@ -232,7 +232,7 @@ fn button(
 ) -> El {
     control(key, label, p, action).child(
         text(label.to_owned())
-            .font(p.ty.label.medium())
+            .font(p.phone.label.medium())
             .color(p.roles.text.text.paint())
             .truncate()
             .a11y_hidden(),
@@ -242,7 +242,7 @@ fn button(
 fn note(words: impl Into<String>, p: &Look) -> El {
     el().w_full().px(p.space.s3).py(p.space.s3).child(
         text(words.into())
-            .font(p.ty.body)
+            .font(p.phone.body)
             .color(p.roles.text.dim.paint()),
     )
 }
@@ -255,9 +255,9 @@ fn sessions(desk: &Desk, p: &Look) -> El {
     // The lead role: an iOS field under 16 points zooms the page.
     // The line sits on the field's centre line, with the magnifier: equal
     // room above and below it at every text size.
-    let line = p.ty.lead.line_px();
+    let line = p.phone.lead.line_px();
     let magnifier = grid::glyph(p);
-    let search = text_input(&phone.query, p.ty.lead)
+    let search = text_input(&phone.query, p.phone.lead)
         .key("phone-session-query")
         .single_line()
         .grow(1.0)

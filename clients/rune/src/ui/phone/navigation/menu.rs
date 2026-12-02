@@ -58,13 +58,13 @@ pub(super) fn view(desk: &Desk, p: &Look) -> Option<El> {
                 .gap(s.s0_5)
                 .child(
                     text(title)
-                        .font(p.ty.label.semibold())
+                        .font(p.phone.label.semibold())
                         .color(p.roles.text.text.paint())
                         .truncate(),
                 )
                 .children((!detail.is_empty()).then(|| {
                     text(detail)
-                        .font(p.ty.caption)
+                        .font(p.phone.caption)
                         .color(p.roles.text.dim.paint())
                         .truncate()
                 })),
@@ -189,7 +189,7 @@ fn verb_row(verb: Verb, name: String, glyph: &'static rune::Icon, p: &Look) -> E
     .radius(nested(p))
     .child(
         text(name.clone())
-            .font(p.ty.label.medium())
+            .font(p.phone.label.medium())
             .color(ink)
             .grow(1.0)
             .min_w(0.0)

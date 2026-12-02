@@ -55,7 +55,7 @@ pub(super) fn keyboard(phone: &Phone, visible: bool, p: &Look) -> El {
         cap(
             format!("phone-cap-{}", u32::from(c)),
             shown.to_string(),
-            text(shown.to_string()).font(p.ty.title).color(ink),
+            text(shown.to_string()).font(p.phone.title).color(ink),
             letter,
             p,
         )
@@ -89,7 +89,7 @@ pub(super) fn keyboard(phone: &Phone, visible: bool, p: &Look) -> El {
         cap(
             key.to_owned(),
             label.to_owned(),
-            text(label).font(p.ty.label.medium()).color(ink),
+            text(label).font(p.phone.label.medium()).color(ink),
             function,
             p,
         )

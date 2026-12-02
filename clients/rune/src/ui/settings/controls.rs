@@ -37,20 +37,20 @@ pub(super) fn rows(rows: Vec<El>, t: &Tokens) -> El {
 }
 
 /// A row's title over its detail, as a screen reader never hears them twice.
-fn copy(desk: &Desk, title: &'static str, detail: &'static str, t: &Tokens) -> El {
+fn copy(title: &'static str, detail: &'static str, t: &Tokens) -> El {
     col()
         .grow(1.0)
         .min_w(0.0)
         .gap(t.space.s0_5)
         .child(
             text(title)
-                .font(primary(desk, t))
+                .font(primary(t))
                 .color(t.roles.text.text.paint())
                 .wrap(),
         )
         .child(
             text(detail)
-                .font(secondary(desk, t))
+                .font(secondary(t))
                 .color(t.roles.text.dim.paint())
                 .wrap(),
         )
@@ -73,13 +73,13 @@ pub(in crate::ui) struct Toggle<K = &'static str, P = fn(&mut Desk)> {
 /// The whole row is the switch (role, name, description, checked), so a
 /// press anywhere on it flips it; the kit `Switch` draws the track and
 /// stays out of the tree and the Tab order.
-pub(in crate::ui) fn toggle<K, P>(desk: &Desk, toggle: Toggle<K, P>, t: &Tokens) -> El
+pub(in crate::ui) fn toggle<K, P>(toggle: Toggle<K, P>, t: &Tokens) -> El
 where
     K: Into<String>,
     P: Fn(&mut Desk) + 'static,
 {
     let s = &t.space;
-    let size = if desk.phone.is_some() {
+    let size = if t.touch() {
         ControlSize::Small
     } else {
         ControlSize::Mini
@@ -104,7 +104,7 @@ where
         .label(toggle.title)
         .description(toggle.detail)
         .checked(toggle.on)
-        .child(copy(desk, toggle.title, toggle.detail, t))
+        .child(copy(toggle.title, toggle.detail, t))
         .child(track);
     if !toggle.enabled {
         return row.disabled(true);
@@ -143,13 +143,12 @@ pub(super) fn shortcut(desk: &Desk, title: &'static str, detail: &'static str, t
         .py(s.s3)
         .gap(s.s3)
         .items_center()
-        .child(copy(desk, title, detail, t))
+        .child(copy(title, detail, t))
         .child(recorder)
 }
 
 pub(super) fn text_size(desk: &Desk, t: &Tokens) -> El {
     stepper(
-        desk,
         t,
         Stepper {
             key: "text",
@@ -166,7 +165,6 @@ pub(super) fn text_size(desk: &Desk, t: &Tokens) -> El {
 pub(super) fn interface_size(desk: &Desk, t: &Tokens) -> El {
     let sizes = INTERFACE_SIZES;
     stepper(
-        desk,
         t,
         Stepper {
             key: "interface",
@@ -200,9 +198,9 @@ struct Stepper {
 
 /// A stepper: − value + joined in one capsule on the control outline, its
 /// value in `tnum`. Pointer-sized at a desk, touch-sized on a phone.
-fn stepper(desk: &Desk, t: &Tokens, spec: Stepper) -> El {
+fn stepper(t: &Tokens, spec: Stepper) -> El {
     let s = &t.space;
-    let phone = desk.phone.is_some();
+    let phone = t.touch();
     let (button_w, button_h, glyph_font) = if phone {
         (
             s.touch_min,
@@ -231,7 +229,7 @@ fn stepper(desk: &Desk, t: &Tokens, spec: Stepper) -> El {
     let lower = spec.title.to_lowercase();
     let (step, limit) = (spec.step, spec.limit);
     let title = text(spec.title)
-        .font(primary(desk, t))
+        .font(primary(t))
         .color(t.roles.text.text.paint())
         .a11y_hidden();
     // Keep the requested text size. A wide label moves the whole stepper
@@ -250,7 +248,7 @@ fn stepper(desk: &Desk, t: &Tokens, spec: Stepper) -> El {
     let value = el().min_w(t.icon.button.lg).center().child(
         text(spec.shown.clone())
             .font(if phone {
-                secondary(desk, t).figures()
+                secondary(t).figures()
             } else {
                 t.ty.caption.figures()
             })
@@ -318,7 +316,7 @@ pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
         .key("settings-preview")
         .w_full()
         .gap(s.s2)
-        .child(heading(Level::Group, "Preview", desk.phone.is_some(), t).px(s.s4))
+        .child(heading(Level::Group, "Preview", t.touch(), t).px(s.s4))
         .child(
             col()
                 .w_full()
@@ -329,26 +327,26 @@ pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
                 .label("Terminal preview")
                 .child(
                     text("~/workspace  ·  main")
-                        .font(secondary(desk, t).machine())
+                        .font(secondary(t).machine())
                         .color(fg)
                         .wrap(),
                 )
                 .child(
                     text("❯ phux attach")
-                        .font(primary(desk, t).machine())
+                        .font(primary(t).machine())
                         .color(r.accent.accent_text.paint())
                         .wrap(),
                 )
                 .child(
                     text("Attached to workspace")
-                        .font(secondary(desk, t).machine())
+                        .font(secondary(t).machine())
                         .color(fg)
                         .wrap(),
                 ),
         )
         .child(
             text("Your theme applies to the interface and terminal. Programs can use their own colours.")
-                .font(secondary(desk, t))
+                .font(secondary(t))
                 .color(r.text.dim.paint())
                 .wrap()
                 .px(s.s4),

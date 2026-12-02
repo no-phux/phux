@@ -28,14 +28,9 @@ pub use titlebar::{hover_toolbar, tab_row, top};
 #[cfg(test)]
 mod chrome_gallery;
 
-/// A button as this window is used: on a phone, big enough to touch.
-fn touchable(desk: &Desk, button: El) -> El {
-    if desk.phone.is_some() {
-        let min = phux_design::tokens::SPACE.touch_min;
-        button.min_h(min).min_w(min)
-    } else {
-        button
-    }
+/// A button as this window's form is used: on a phone, big enough to touch.
+fn touchable(button: El, t: &Tokens) -> El {
+    button.min_h(t.touch_min()).min_w(t.touch_min())
 }
 
 /// The refusal says the server is the one behind.

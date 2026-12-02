@@ -11,7 +11,7 @@ use std::rc::Rc;
 use phux_design::tokens as tok;
 use rune::{Color, Cx};
 
-use super::{Inputs, Tokens, Type, forced, style};
+use super::{Form, Inputs, Tokens, Type, forced, style};
 use crate::desk::Desk;
 use crate::desk::accessibility::ContentSize;
 use crate::theme::Theme;
@@ -82,6 +82,7 @@ impl Tokens {
     ) -> Rc<Self> {
         let system = SYSTEM.get();
         Self::resolve(&Inputs {
+            form: Form::Phone,
             theme: theme.filter(|t| t.dark == dark).copied(),
             increased_contrast: system.increased_contrast,
             forced: system.forced,

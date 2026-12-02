@@ -101,7 +101,7 @@ const THEME: Spec = Spec {
 fn theme(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
     let value = theme_name(desk);
     if desk.phone.is_some() {
-        return super::theme_row::view(desk, &value, (spec.detail)(), t);
+        return super::theme_row::view(&value, (spec.detail)(), t);
     }
     spec.link(
         "settings-theme",
@@ -450,7 +450,7 @@ impl Spec {
                     press,
                     enabled: true,
                 };
-                controls::toggle(desk, toggle, t)
+                controls::toggle(toggle, t)
             }
             Row::Link {
                 key,
@@ -499,7 +499,7 @@ impl Spec {
 
     fn link_copy(&self, desk: &Desk, value: &str, t: &Tokens) -> El {
         let title = text(self.title)
-            .font(super::primary(desk, t))
+            .font(super::primary(t))
             .color(t.roles.text.text.paint())
             .wrap();
         let heading = if desk.phone.is_some() {
@@ -516,7 +516,7 @@ impl Spec {
                 )
                 .child(
                     text(value)
-                        .font(super::secondary(desk, t))
+                        .font(super::secondary(t))
                         .color(t.roles.text.dim.paint())
                         .max_w(GEOMETRY.phone_value_max)
                         .wrap_anywhere(),
@@ -531,7 +531,7 @@ impl Spec {
             .child(heading)
             .child(
                 text((self.detail)())
-                    .font(super::secondary(desk, t))
+                    .font(super::secondary(t))
                     .color(t.roles.text.dim.paint())
                     .wrap(),
             )

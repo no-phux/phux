@@ -125,7 +125,7 @@ fn labelled(capsule: El, dock: &Dock, ink: Color, p: &Look) -> El {
         .child(
             text(dock.title)
                 .key(format!("{}-label", dock.key))
-                .font(p.ty.label.medium())
+                .font(p.phone.label.medium())
                 .color(ink)
                 .wrap()
                 .min_w(0.0)

@@ -461,11 +461,7 @@ pub fn history(
     } else {
         t.elevate(pill, Tier::Floating)
     };
-    let pill = if desk.phone.is_some() {
-        pill.min_h(s.touch_min).min_w(s.touch_min)
-    } else {
-        pill
-    };
+    let pill = pill.min_h(t.touch_min()).min_w(t.touch_min());
     vec![rail, pill]
 }
 

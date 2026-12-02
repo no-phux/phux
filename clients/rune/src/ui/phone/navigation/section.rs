@@ -185,7 +185,7 @@ fn heading_frame(heading: El, p: &Look) -> El {
 /// wrapped, at the accessibility sizes, where one line holds a word.
 pub(super) fn heading_title(title: String, p: &Look) -> El {
     let title = text(title)
-        .font(p.ty.lead.semibold())
+        .font(p.phone.lead.semibold())
         .color(p.roles.text.text.paint())
         .min_w(0.0)
         .a11y_hidden();
@@ -224,7 +224,7 @@ pub(super) fn heading_body(title: El, summary: Option<String>, p: &Look) -> El {
         .child(title)
         .children(summary.filter(|s| !s.is_empty()).map(|summary| {
             text(summary)
-                .font(p.ty.caption)
+                .font(p.phone.caption)
                 .color(p.roles.text.dim.paint())
                 .wrap()
                 .a11y_hidden()
@@ -241,7 +241,7 @@ pub(super) fn chevron(points_right: bool, p: &Look) -> El {
 /// it. The chrome's one count (`state_marks::attention_count`) at the
 /// phone's type, a touch row's glyph tall so headings line up.
 pub(super) fn attention_count(count: usize, p: &Look) -> El {
-    crate::ui::state_marks::attention_count(count, &p.ty, p)
+    crate::ui::state_marks::attention_count(count, &p.phone, p)
         .min_h(p.icon.size.lg + p.space.s1)
         .a11y_hidden()
 }

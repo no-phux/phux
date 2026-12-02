@@ -13,7 +13,7 @@ use std::rc::Rc;
 use rune::{Color, Cursor, Cx, El, col, el};
 
 use super::tokens::phone::{self as form, Scale};
-use super::tokens::{Paint, Tokens, Type};
+use super::tokens::{Paint, Tokens};
 use super::{icons, news, overlay, panes, settings, spatial, status};
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
@@ -32,21 +32,16 @@ use accessory::accessory;
 use bars::{tab_pills, top_bar};
 use keyboard::keyboard;
 
-/// What the phone styles with: tokens for a ground and the
-/// phone's own type roles at the reported text size. Reads as its
-/// [`Tokens`].
+/// What the phone styles with: the phone form's tokens for a ground, its
+/// own type roles in [`Tokens::phone`] at the reported text size. Reads
+/// as its [`Tokens`].
 pub(super) struct Look {
     t: Rc<Tokens>,
-    /// The phone's type roles, not the desktop's `Tokens::ty`.
-    pub(super) ty: Type,
 }
 
 impl Look {
     fn new(t: Rc<Tokens>) -> Self {
-        Self {
-            ty: form::ty(t.type_scale),
-            t,
-        }
+        Self { t }
     }
 
     /// A round touch target's diameter.

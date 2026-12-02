@@ -42,7 +42,7 @@ pub(super) fn view(desk: &Desk, top: f32, p: &Look) -> El {
             .child(pager(desk, &session.name, index, count, p)),
         None => col().grow(1.0).center().child(
             text("Sessions changed. Open All sessions to browse again.")
-                .font(p.ty.body)
+                .font(p.phone.body)
                 .wrap()
                 .color(r.text.dim.paint()),
         ),
@@ -107,7 +107,7 @@ fn card(desk: &Desk, p: &Look, current: bool) -> El {
                 text(content.to_owned())
                     .min_w(0.0)
                     .w_full()
-                    .font(if preview { p.ty.mono } else { p.ty.body })
+                    .font(if preview { p.phone.mono } else { p.phone.body })
                     .color(ink.paint()),
             ),
         )
@@ -124,7 +124,7 @@ fn card(desk: &Desk, p: &Look, current: bool) -> El {
                 ))
                 .child(
                     text(page.caption.clone())
-                        .font(p.ty.caption)
+                        .font(p.phone.caption)
                         .truncate()
                         .color(p.roles.text.dim.paint())
                         .grow(1.0)
@@ -155,7 +155,7 @@ fn pager(desk: &Desk, name: &str, index: usize, count: usize, p: &Look) -> El {
         }))
     } else {
         text(format!("{} / {count}", index + 1))
-            .font(p.ty.caption.figures())
+            .font(p.phone.caption.figures())
             .color(r.text.dim.paint())
     };
     let label = format!("Open {name}, session {} of {count}", index + 1);
@@ -171,7 +171,7 @@ fn pager(desk: &Desk, name: &str, index: usize, count: usize, p: &Look) -> El {
         .on_press(Desk::confirm_phone_switcher)
         .child(
             text(name.to_owned())
-                .font(p.ty.lead.semibold())
+                .font(p.phone.lead.semibold())
                 .truncate()
                 .min_w(0.0)
                 .color(r.text.text.paint()),

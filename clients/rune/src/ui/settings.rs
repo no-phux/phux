@@ -17,31 +17,23 @@ mod theme_row;
 
 pub(super) use controls::{Toggle, kit_button, toggle};
 
-/// Primary copy: a row's title. The phone reads a size up, `lead` for
-/// `body` (the phone type bumps onto roles).
-pub(super) fn primary(desk: &Desk, t: &Tokens) -> TextStyle {
-    if desk.phone.is_some() {
-        t.ty.lead
-    } else {
-        t.ty.body
-    }
+/// Primary copy: a row's title. A touch form reads a size up, `lead` for
+/// `body`.
+pub(super) fn primary(t: &Tokens) -> TextStyle {
+    if t.touch() { t.ty.lead } else { t.ty.body }
 }
 
-/// Secondary copy: a row's detail or value; `body` on the phone for
+/// Secondary copy: a row's detail or value; `body` under touch for
 /// `caption`.
-pub(super) fn secondary(desk: &Desk, t: &Tokens) -> TextStyle {
-    if desk.phone.is_some() {
-        t.ty.body
-    } else {
-        t.ty.caption
-    }
+pub(super) fn secondary(t: &Tokens) -> TextStyle {
+    if t.touch() { t.ty.body } else { t.ty.caption }
 }
 
 /// The search field: the one field frame around Rune's native editor,
 /// which keeps the app-owned history, at the 44 pt target on every form.
 fn search(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
-    let style = primary(desk, t);
+    let style = primary(t);
     let field = text_input(&desk.settings_ui.query, style)
         .key("settings-query")
         .label("Search settings")
@@ -126,14 +118,14 @@ fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El 
 
 fn category_copy(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El {
     let title = text(category.name())
-        .font(primary(desk, t))
+        .font(primary(t))
         .color(t.roles.text.text.paint())
         .wrap();
     if !phone {
         return title.grow(1.0).min_w(0.0).a11y_hidden();
     }
     let value = text(entries::category_value(category, desk))
-        .font(secondary(desk, t))
+        .font(secondary(t))
         .color(t.roles.text.dim.paint())
         .wrap_anywhere();
     if t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale {
@@ -186,8 +178,8 @@ fn categories(desk: &Desk, t: &Tokens) -> El {
         }))
 }
 
-fn large_phone_text(desk: &Desk, t: &Tokens) -> bool {
-    desk.phone.is_some() && t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale
+fn large_phone_text(t: &Tokens) -> bool {
+    t.touch() && t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale
 }
 
 fn detail(desk: &Desk, t: &Tokens) -> El {
@@ -199,17 +191,17 @@ fn detail(desk: &Desk, t: &Tokens) -> El {
     let groups = entries::matching(desk);
     let mut body = col().w_full().gap(s.section);
     if groups.is_empty() {
-        return no_results(desk, t);
+        return no_results(t);
     }
     // At accessibility sizes the keyboard and editor can leave only one
     // line for results. Put the first setting there when it's the only group.
-    let show_group = !searching || !large_phone_text(desk, t) || groups.len() > 1;
+    let show_group = !searching || !large_phone_text(t) || groups.len() > 1;
     for (category, entries) in groups {
         let rows = entries
             .into_iter()
             .map(|entry| entry.view(desk, t))
             .collect();
-        let title = heading(Level::Section, category.name(), desk.phone.is_some(), t);
+        let title = heading(Level::Section, category.name(), t.touch(), t);
         body = body.child(
             col()
                 .w_full()
@@ -225,12 +217,12 @@ fn detail(desk: &Desk, t: &Tokens) -> El {
 }
 
 /// A search that found nothing, and what to try instead.
-fn no_results(desk: &Desk, t: &Tokens) -> El {
+fn no_results(t: &Tokens) -> El {
     empty_state(
         Some(&icons::SEARCH),
         "No matching settings",
         Some("Try a setting name or value, such as “theme” or “100%”.".to_owned()),
-        &form_type(desk.phone.is_some(), t),
+        &form_type(t.touch(), t),
         t,
     )
     .key("settings-no-results")
@@ -325,7 +317,7 @@ fn content(desk: &Desk, t: &Tokens) -> El {
 /// it replaces fades where it stood.
 fn phone(desk: &Desk, t: &Tokens) -> El {
     let ground = t.roles.layer.raised.paint();
-    let search_inset = if large_phone_text(desk, t) {
+    let search_inset = if large_phone_text(t) {
         t.space.s2
     } else {
         t.space.s3

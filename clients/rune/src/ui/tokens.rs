@@ -18,6 +18,7 @@ use rune::{Color, Cx, El, Family, Spring, SpringPair};
 use crate::desk::Desk;
 use crate::theme::Theme;
 
+mod form;
 pub(crate) mod glass;
 mod kit;
 pub(crate) mod layout;
@@ -29,6 +30,7 @@ mod tests;
 mod tiers;
 mod ty;
 
+pub(crate) use form::Form;
 pub(crate) use glass::GlassSurface;
 pub(crate) use list::List;
 pub(crate) use status::StatusInk;
@@ -152,6 +154,7 @@ fn icon_at(scale: f32) -> tok::Icon {
 /// [`Tokens::version`], so a knob added here reaches every memo keyed on it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Inputs {
+    pub(crate) form: Form,
     /// The chosen theme, by value: Omarchy swaps palettes under one id.
     pub(crate) theme: Option<Theme>,
     /// The system appearance, which picks the house mode with no theme.
@@ -172,6 +175,7 @@ impl Hash for Inputs {
         // No `..`: a field added to `Inputs` does not build until it is
         // hashed here, so the version can never miss a knob.
         let Self {
+            form,
             theme,
             dark,
             forced,
@@ -181,7 +185,7 @@ impl Hash for Inputs {
             reduce_transparency,
             density,
         } = *self;
-        (theme, dark, forced, density).hash(h);
+        (form, theme, dark, forced, density).hash(h);
         (increased_contrast, reduce_transparency).hash(h);
         [glass, type_scale].map(f32::to_bits).hash(h);
     }
@@ -191,6 +195,7 @@ impl Inputs {
     /// The inputs a window has with no theme or glass.
     pub(crate) const fn system(dark: bool) -> Self {
         Self {
+            form: Form::Desktop,
             theme: None,
             dark,
             forced: None,
@@ -221,12 +226,23 @@ pub(crate) struct Tokens {
     controls: [rune_kit::Kit; 2],
     /// Every colour role, the variant for increased contrast included.
     pub(crate) roles: Roles,
+    /// The form these tokens style: a phone's roles and least press.
+    pub(crate) form: Form,
     pub(crate) space: tok::Space,
     pub(crate) radius: tok::Radius,
     /// A list's rows and gaps at the window's density.
     pub(crate) list: List,
     pub(crate) icon: tok::Icon,
+    /// The chrome's type roles at the window's text size: the desktop's,
+    /// which a touch form's shared views read a role up.
     pub(crate) ty: Type,
+    /// The phone's own type roles (the tokens' iOS values) at the window's
+    /// text size, for the views only a phone draws.
+    pub(crate) phone: Type,
+    /// The roles a phone's bar sets its words in: the phone's, stopped at
+    /// the grid's text cap as iOS stops a bar's, so a bar keeps its
+    /// controls beside its words at the largest text.
+    pub(crate) bar: Type,
     pub(crate) motion: MotionPairs,
     pub(crate) tiers: Tiers,
     pub(crate) status: StatusInk,
@@ -300,7 +316,12 @@ impl Tokens {
     fn build(inputs: &Inputs) -> Self {
         let roles = roles_for(inputs);
         let scale = inputs.type_scale;
+        let bar_scale = scale.min(crate::desk::accessibility::GRID_CAP);
         let ty = Type::new(scale);
+        let (phone, bar) = match inputs.form {
+            Form::Desktop => (ty, ty),
+            Form::Phone => (phone::ty(scale), phone::ty(bar_scale)),
+        };
         let motion = MotionPairs::house();
         let forced = inputs.forced.is_some();
         // Forced colours drop every shadow.
@@ -316,11 +337,14 @@ impl Tokens {
             controls,
             status: StatusInk::new(&roles),
             roles,
+            form: inputs.form,
             space: tok::SPACE,
             radius: tok::RADIUS,
             list: List::at(inputs.density),
             icon: icon_at(scale),
             ty,
+            phone,
+            bar,
             motion,
             tiers,
             type_scale: scale,

@@ -104,7 +104,7 @@ fn news_row(desk: &Desk, p: &Look) -> El {
         text("What's new")
             .grow(1.0)
             .min_w(0.0)
-            .font(p.ty.label.medium())
+            .font(p.phone.label.medium())
             .color(p.roles.text.text.paint())
             .wrap()
             .shrink()
@@ -164,7 +164,7 @@ fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
             .grow(1.0)
             .min_w(0.0)
             .shrink()
-            .font(p.ty.label.medium())
+            .font(p.phone.label.medium())
             .color(ink)
             .wrap()
             .a11y_hidden(),

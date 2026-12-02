@@ -5,9 +5,9 @@ use super::{Desk, Paint, Tokens, primary, secondary};
 use crate::ui::tokens::layout::SETTINGS_LINK as GEOMETRY;
 use crate::ui::{icons, pressable};
 
-pub(super) fn view(desk: &Desk, value: &str, detail: &str, t: &Tokens) -> El {
+pub(super) fn view(value: &str, detail: &str, t: &Tokens) -> El {
     let s = &t.space;
-    let title = primary(desk, t);
+    let title = primary(t);
     let heading = row()
         .grow(1.0)
         .min_w(0.0)
@@ -28,7 +28,7 @@ pub(super) fn view(desk: &Desk, value: &str, detail: &str, t: &Tokens) -> El {
         )
         .child(
             text(value)
-                .font(secondary(desk, t))
+                .font(secondary(t))
                 .color(t.roles.text.dim.paint())
                 .max_w(GEOMETRY.phone_value_max * t.type_scale)
                 .min_w(0.0)
@@ -60,7 +60,7 @@ pub(super) fn view(desk: &Desk, value: &str, detail: &str, t: &Tokens) -> El {
                 )
                 .child(
                     text(detail)
-                        .font(secondary(desk, t))
+                        .font(secondary(t))
                         .color(t.roles.text.dim.paint())
                         .wrap(),
                 )

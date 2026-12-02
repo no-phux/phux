@@ -16,11 +16,12 @@ mod size_controls;
 mod themes;
 
 fn surface(desk: &Desk, cx: &mut Cx<Desk>) -> El {
-    let ink = super::super::tokens_for(cx.system_dark(), desk.settings.theme);
-    let page = view(desk, &ink);
     if desk.phone.is_none() {
-        return page;
+        let ink = super::super::tokens_for(cx.system_dark(), desk.settings.theme);
+        return view(desk, &ink);
     }
+    // A phone's page takes the phone form's tokens, as its stage gives it.
+    let page = view(desk, &super::super::phone::page_look(desk));
     // A phone's page sits in the stage under the top bar's slot, and
     // reaches up over it.
     rune::col()
@@ -124,10 +125,10 @@ fn phone_typography_and_wrapping_fit_long_labels_and_values_without_shrinking() 
     });
     rt.frame(1.0);
     // The phone reads a role up: lead for body, body for caption.
-    let t = tokens(&rt.state);
-    assert_eq!(super::primary(&rt.state, &t), t.ty.lead);
-    assert_eq!(super::secondary(&rt.state, &t), t.ty.body);
-    assert!(super::primary(&rt.state, &t).size > t.ty.body.size);
+    let t = super::super::phone::page_look(&rt.state);
+    assert_eq!(super::primary(&t), t.ty.lead);
+    assert_eq!(super::secondary(&t), t.ty.body);
+    assert!(super::primary(&t).size > t.ty.body.size);
     for category in Category::ALL {
         let [x, _, width, height] = rect(&rt, category.key());
         assert!(height >= 56.0, "{}", category.name());
@@ -296,13 +297,6 @@ fn phone_update_preference_text_shares_the_card_content_gutter() {
         x("At launch and every six hours. Nothing installs without a click."),
         x("Downloading… 42%")
     );
-}
-
-fn tokens(desk: &Desk) -> std::rc::Rc<crate::ui::Tokens> {
-    crate::ui::Tokens::resolve(&crate::ui::tokens::Inputs {
-        theme: desk.settings.theme.copied(),
-        ..crate::ui::tokens::Inputs::system(false)
-    })
 }
 
 /// Every word Settings draws reaches 4.5:1 on both its grounds (the sheet

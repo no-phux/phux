@@ -250,7 +250,7 @@ pub(in crate::ui) fn question_bar(desk: &Desk, p: &Tokens) -> Option<El> {
         .border(s.hairline, t.roles.border.base.paint())
         .transition(rune::Transition::opacity())
         .child(message)
-        .child(touchable(desk, cancel))
-        .child(touchable(desk, ok));
+        .child(touchable(cancel, t))
+        .child(touchable(ok, t));
     Some(t.elevate(surface, Tier::Floating))
 }

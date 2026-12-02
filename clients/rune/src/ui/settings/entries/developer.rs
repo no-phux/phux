@@ -13,7 +13,6 @@ use crate::ui::tokens::{Paint, Tokens};
 /// writes `[labs]`, which every part of phux reads.
 pub(super) fn lab_toggle(lab: &'static Lab, desk: &Desk, t: &Tokens) -> El {
     controls::toggle(
-        desk,
         controls::Toggle {
             key: format!("set-lab-{}", lab.id),
             title: lab.title,
@@ -53,13 +52,13 @@ pub(super) fn diagnostics(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
                             } else {
                                 "Copy diagnostics"
                             })
-                            .font(super::super::primary(desk, t))
+                            .font(super::super::primary(t))
                             .color(t.roles.text.text.paint())
                             .wrap(),
                         )
                         .child(
                             text((spec.detail)())
-                                .font(super::super::secondary(desk, t))
+                                .font(super::super::secondary(t))
                                 .color(t.roles.text.dim.paint())
                                 .wrap(),
                         ),

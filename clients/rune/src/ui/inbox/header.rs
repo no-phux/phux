@@ -14,7 +14,7 @@ pub(super) fn title(desk: &Desk, count: usize, t: &Tokens) -> El {
     let r = &t.roles;
     // A phone's title is every sheet's, in the phone's own type.
     let heading = crate::ui::questions::retirement_target(
-        heading(Level::Title, "Inbox", desk.phone.is_some(), t),
+        heading(Level::Title, "Inbox", t.touch(), t),
         crate::ui::questions::INBOX_FOCUS,
     );
     let count = (count > 0).then(|| {

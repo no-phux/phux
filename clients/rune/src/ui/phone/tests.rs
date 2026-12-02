@@ -303,10 +303,10 @@ fn reduce_transparency_from_the_host_drops_the_dock_glass() {
 #[test]
 fn the_reported_text_size_scales_the_phone_type() {
     let mut desk = phone_desk(2);
-    let base = ground_look(&desk).ty.label.size;
+    let base = ground_look(&desk).phone.label.size;
     assert!(desk.set_accessibility(false, "UICTContentSizeCategoryAccessibilityXXXL"));
-    let chrome = ground_look(&desk).ty.label.size;
-    let page = page_look(&desk).ty.label.size;
+    let chrome = ground_look(&desk).phone.label.size;
+    let page = page_look(&desk).phone.label.size;
     let cap = crate::desk::accessibility::GRID_CAP;
     assert!((chrome - base * cap).abs() < 0.01, "{chrome}");
     assert!(page > chrome);

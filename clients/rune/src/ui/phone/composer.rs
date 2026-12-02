@@ -51,12 +51,12 @@ pub(super) fn toggle(desk: &Desk, active: bool, p: &Look) -> El {
 fn editor(desk: &Desk, owner: Owner, draft: &Draft, hint: String, p: &Look) -> El {
     let r = &p.roles;
     let s = &p.space;
-    let line = p.ty.body.line_px();
+    let line = p.phone.body.line_px();
     // Center one line on the Send target. As the draft wraps, this same
     // inset keeps the last line aligned with the action at the bottom.
     let inset = ((p.round() - line) / 2.0).max(s.s1);
     let enter_owner = owner.clone();
-    let field = text_input(&draft.edit, p.ty.body)
+    let field = text_input(&draft.edit, p.phone.body)
         .key(FIELD)
         .label("Terminal message")
         .w_full()

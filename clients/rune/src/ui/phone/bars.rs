@@ -128,7 +128,7 @@ fn place(desk: &Desk, title: String, detail: String, p: &Look) -> El {
                     text(title)
                         .min_w(0.0)
                         .shrink()
-                        .font(p.ty.lead.semibold())
+                        .font(p.phone.lead.semibold())
                         .color(p.roles.text.text.paint())
                         .truncate(),
                 )
@@ -144,7 +144,7 @@ fn place(desk: &Desk, title: String, detail: String, p: &Look) -> El {
                     text(detail)
                         .min_w(0.0)
                         .shrink()
-                        .font(p.ty.caption)
+                        .font(p.phone.caption)
                         .color(tone)
                         .truncate(),
                 )
@@ -207,7 +207,7 @@ pub(super) fn computer(desk: &Desk, p: &Look) -> El {
             text(machine.to_owned())
                 .min_w(0.0)
                 .shrink()
-                .font(p.ty.label.medium())
+                .font(p.phone.label.medium())
                 .color(p.roles.text.text.paint())
                 .truncate(),
         )
@@ -353,9 +353,9 @@ fn tab_pill(
     let face = loud.map(|mark| face(mark, p));
     let label = crate::ui::tabs::navigation_label(desk, tab, all);
     let (ink, title) = if tab.active {
-        (p.roles.text.text, p.ty.label.semibold())
+        (p.roles.text.text, p.phone.label.semibold())
     } else {
-        (p.roles.text.dim, p.ty.label.medium())
+        (p.roles.text.dim, p.phone.label.medium())
     };
     // The chip is the size iOS draws a segment; the touch target around it
     // stays 44 points, so the strip reads light without shrinking a tap.

@@ -18,13 +18,13 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
     );
     let title = text("Connections")
         .key("phone-connections-title")
-        .font(p.ty.body)
+        .font(p.phone.body)
         .color(p.roles.text.text.paint())
         .wrap_anywhere()
         .a11y_hidden();
     let detail = text(format!("{} · {}", desk.machines.label(), desk.link_word()))
         .key("phone-connections-detail")
-        .font(p.ty.caption)
+        .font(p.phone.caption)
         .color(dim)
         .wrap_anywhere()
         .a11y_hidden();
@@ -51,7 +51,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
                     .gap(p.space.s1)
                     .child(
                         text(desk.machines.label())
-                            .font(p.ty.caption)
+                            .font(p.phone.caption)
                             .color(dim)
                             .wrap_anywhere(),
                     )
@@ -68,7 +68,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
                         ))
                         .child(
                             text(desk.link_word())
-                                .font(p.ty.caption)
+                                .font(p.phone.caption)
                                 .color(dim)
                                 .wrap_anywhere()
                                 .grow(1.0)
@@ -96,7 +96,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
             p,
         ))
         .a11y_hidden();
-    let line = p.ty.body.line_px();
+    let line = p.phone.body.line_px();
     card(
         [destination
             .items_start()

@@ -8,7 +8,6 @@ use rune::{El, ScrollSpec, col, el, text};
 
 use super::super::phone::top_bar_height;
 use super::super::tokens::layout::STATUS;
-use super::super::tokens::phone::ty;
 use super::super::{Paint, icons, pressable};
 use super::{Act, Tokens, Voice, server_behind};
 use crate::desk::Desk;
@@ -134,7 +133,7 @@ fn tile(said: &Said, t: &Tokens) -> El {
 /// a way elsewhere on the raised tier.
 fn capsule(act: Act, t: &Tokens) -> El {
     let r = &t.roles;
-    let words = ty(t.type_scale).body.semibold();
+    let words = t.phone.body.semibold();
     let (fill, ink, edge) = if act.primary {
         (r.accent.accent.paint(), r.accent.on_accent.paint(), None)
     } else {
@@ -198,7 +197,7 @@ fn action_stack(acts: &[Act], t: &Tokens) -> El {
 pub(super) fn banner(desk: &Desk, title: String, detail: String, acts: &[Act], t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
-    let words = ty(t.type_scale);
+    let words = t.phone;
     let content = col()
         .key("reconnect-content")
         .w_full()
@@ -274,7 +273,7 @@ pub(in crate::ui) fn empty(
 fn message(key: &str, symbol: El, title: &str, detail: &str, t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
-    let ty = ty(t.type_scale);
+    let ty = t.phone;
     let heading = text(title.to_owned())
         .key(format!("{key}-title"))
         .font(ty.title.semibold())

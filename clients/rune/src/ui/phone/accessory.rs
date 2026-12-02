@@ -36,7 +36,7 @@ fn chip(key: String, name: &'static str, label: &'static str, lit: bool, p: &Loo
         .fill(fill)
         .motion(p.motion.control.enter)
         .label(name)
-        .child(text(label).font(p.ty.lead.medium()).color(ink));
+        .child(text(label).font(p.phone.lead.medium()).color(ink));
     touchable(chip, p)
 }
 
@@ -246,7 +246,7 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
     })
     .child(
         text(if desk.settings_open { "✓" } else { "⌘" })
-            .font(p.ty.lead.medium())
+            .font(p.phone.lead.medium())
             .color(ink),
     )
     .on_press_tx(Desk::phone_commands);
@@ -355,7 +355,7 @@ fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
         )
         .label("Done editing")
         .on_press_tx(crate::desk::native_input::done)
-        .child(text("Done").font(p.ty.label.medium()).color(ink));
+        .child(text("Done").font(p.phone.label.medium()).color(ink));
     }
     let shown = desk.phone_keyboard_visible();
     touchable(
