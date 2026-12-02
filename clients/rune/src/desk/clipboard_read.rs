@@ -176,7 +176,6 @@ mod tests {
     use rune::{Env, Key, Runtime};
 
     use super::*;
-    use crate::launch::Resolved;
 
     const C: ClipboardSelection = ClipboardSelection::Clipboard;
 
@@ -186,11 +185,7 @@ mod tests {
 
     /// A window showing terminal 1, applying `policy`.
     fn window(policy: ClipboardRead) -> Runtime<Desk> {
-        let mut desk = Desk::with_preferences(
-            &Resolved::offline("clipboard reads"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let mut desk = crate::test_support::window();
         desk.connection.resources.clipboard_reads = ClipboardReads::with_policy(policy);
         desk.connection.shown = Some(crate::desk::Shown {
             resource: id(1),

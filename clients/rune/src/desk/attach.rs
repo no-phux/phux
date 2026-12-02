@@ -222,15 +222,8 @@ mod tests {
 
     use super::*;
     use crate::desk::Pending;
-    use crate::launch::Resolved;
 
-    fn desk() -> Desk {
-        Desk::with_preferences(
-            &Resolved::offline("not launched"),
-            None,
-            rune::prefs::Prefs::memory(),
-        )
-    }
+    use crate::test_support::window as desk;
 
     fn on_screen(desk: &mut Desk, terminal: u32) {
         desk.connection.client = Some(Arc::new(phux_client_runtime::Runtime::embedded(

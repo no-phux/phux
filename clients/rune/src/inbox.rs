@@ -314,26 +314,7 @@ mod tests {
     }
 
     fn pane(n: u32) -> PaneDescriptor {
-        PaneDescriptor {
-            terminal_id: ResourceId::local(n),
-            session_id: 1,
-            session_name: "s".to_owned(),
-            cols: 80,
-            rows: 24,
-            title: None,
-            cwd: None,
-            is_focused: false,
-            key: None,
-            revision: None,
-            name: None,
-            activation: None,
-            exec: None,
-            foreground: None,
-            icon: None,
-            parent: None,
-            unseen: None,
-            ports: None,
-        }
+        crate::test_support::server::bare_pane(n, 1, "s")
     }
 
     #[test]

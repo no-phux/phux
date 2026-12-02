@@ -20,6 +20,13 @@ fn fixture() -> (std::sync::Arc<Client>, Runtime<Desk>) {
     (client, rt)
 }
 
+/// Run `frames` frames at the display's rate.
+fn run_frames(rt: &mut Runtime<Desk>, frames: u32) {
+    for _ in 0..frames {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
 /// Flush the next frame too: no deferred input may outlive its field.
 fn settle(rt: &mut Runtime<Desk>) {
     rt.frame(1.0 / 60.0);

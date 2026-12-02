@@ -1,8 +1,9 @@
 //! Cold launches through the browsing runtime (no initial attach), with real
 //! organization/state replies and preferences shared only by these windows.
 use super::*;
-use crate::wire_fixture::{answer, bootstrap, hello, organization_request, outbound, request};
-use phux_client_runtime::control::{ControlOptions, ControlPlane, SessionRecovery};
+use crate::wire_fixture::{answer, bootstrap, caps, greeted, organization, request};
+use phux_client_runtime::control::{ControlOptions, SessionRecovery};
+use phux_protocol::caps::ServerFeatureExt::{Organization, SlotTabs};
 use phux_protocol::ids::{ResourceId, Revision, SessionId, WindowId};
 use phux_protocol::wire::frame::{
     Command, CommandValue, OrganizationPage, ResourceRecord, SessionRecord,
@@ -11,14 +12,11 @@ use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
 use std::{path::Path, sync::Arc};
 
 fn open(path: &Path, authority: u8, key: u8, handle: u32, native: bool) -> (Arc<Client>, Desk) {
-    let client = Arc::new(phux_client_runtime::Runtime::embedded(ControlOptions {
+    let options = ControlOptions {
         session_recovery: SessionRecovery::CallerValidated,
         ..ControlOptions::default()
-    }));
-    client.with_control(ControlPlane::connection_opened);
-    outbound(&client);
-    client.feed(hello(1, true)).unwrap();
-    let commands = outbound(&client);
+    };
+    let (client, commands) = greeted(options, caps(&[Organization, SlotTabs]));
     let sid = SessionId::new(1);
     let other = SessionId::new(2);
     let session = SessionKey::new([key; 16]).unwrap();
@@ -60,11 +58,7 @@ fn open(path: &Path, authority: u8, key: u8, handle: u32, native: bool) -> (Arc<
         request(&commands, |c| matches!(c, Command::GetState { .. })).unwrap(),
         CommandValue::State(snapshot),
     );
-    answer(
-        &client,
-        organization_request(&commands).unwrap(),
-        CommandValue::OrganizationPage(Box::new(org)),
-    );
+    organization(&client, &commands, org);
     for (n, id) in [(1, one), (2, pane)] {
         bootstrap(&client, &id, [n, n], [80, 24], b"ready");
     }

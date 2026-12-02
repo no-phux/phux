@@ -321,15 +321,8 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::launch::Resolved;
 
-    fn desk() -> Desk {
-        Desk::with_preferences(
-            &Resolved::offline("links"),
-            None,
-            rune::prefs::Prefs::memory(),
-        )
-    }
+    use crate::test_support::window as desk;
 
     #[test]
     fn only_a_local_pane_in_a_local_window_opens_files_here() {

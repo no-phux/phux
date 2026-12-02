@@ -21,12 +21,10 @@ use phux_protocol::{
         info::{ResourceInfo, SessionInfo, SessionSnapshot},
     },
 };
-use rune::prefs::Prefs;
 use rune::{Env, Runtime};
 use std::sync::Arc;
 
 use super::*;
-use crate::launch::Resolved;
 use crate::wire_fixture::{answer, attach_id, bootstrap, hello, organization_request};
 
 fn session() -> SessionKey {
@@ -174,9 +172,7 @@ pub fn fixture(phone: bool) -> (Arc<Client>, Runtime<Desk>) {
         ..ControlOptions::default()
     }));
     boot(&client);
-    let mut desk =
-        Desk::with_preferences(&Resolved::offline("spatial fixture"), None, Prefs::memory())
-            .with_phone(phone);
+    let mut desk = crate::test_support::window().with_phone(phone);
     assert_eq!(
         desk.settings.font_size,
         crate::grid::DEFAULT_FONT_SIZE,

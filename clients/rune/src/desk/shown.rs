@@ -409,15 +409,8 @@ mod unstreamed;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::launch::Resolved;
 
-    fn desk() -> Desk {
-        Desk::with_preferences(
-            &Resolved::offline("not launched"),
-            None,
-            rune::prefs::Prefs::memory(),
-        )
-    }
+    use crate::test_support::window as desk;
 
     #[test]
     fn a_view_the_engine_forgot_is_asked_for_again() {

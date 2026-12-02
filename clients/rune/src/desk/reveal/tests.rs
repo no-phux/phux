@@ -1,57 +1,21 @@
 use super::super::tabs::Tab;
 use super::*;
-use crate::launch::Resolved;
 use phux_client_runtime::control::{PaneDescriptor, SessionDescriptor};
 
 fn pane(n: u32, session: &str) -> PaneDescriptor {
-    PaneDescriptor {
-        terminal_id: ResourceId::local(n),
-        session_id: 1,
-        session_name: session.to_owned(),
-        cols: 80,
-        rows: 24,
-        title: None,
-        cwd: None,
-        is_focused: false,
-        key: None,
-        revision: None,
-        name: None,
-        activation: None,
-        exec: None,
-        foreground: None,
-        icon: None,
-        parent: None,
-        unseen: None,
-        ports: None,
-    }
+    crate::test_support::server::bare_pane(n, 1, session)
 }
 
 fn session(id: u32, name: &str, arranged: bool) -> SessionDescriptor {
     SessionDescriptor {
-        id,
-        name: name.to_owned(),
-        attached_client_count: 0,
-        keep_empty: false,
-        created_at_unix_secs: 0,
-        key: None,
-        touched: None,
-        lifetime: None,
-        revision: None,
-        members: 0,
         arrangement: arranged.then(|| phux_protocol::ids::ArrangementKey::new([7; 16]).unwrap()),
-        awaiting_organization: false,
-        project: None,
-        project_link: None,
+        ..crate::test_support::server::bare_session(id, name)
     }
 }
 
 /// A window with a client, so a link has a view scope to be opened in.
 fn desk() -> Desk {
-    let mut desk = Desk::with_preferences(
-        &Resolved::offline("reveal"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.connection.client = Some(std::sync::Arc::new(phux_client_runtime::Runtime::embedded(
         phux_client_runtime::control::ControlOptions::default(),
     )));

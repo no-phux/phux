@@ -6,7 +6,7 @@ use super::super::Settings;
 use super::*;
 
 fn settings_desk() -> Desk {
-    let mut desk = Desk::with_preferences(&Resolved::offline("settings"), None, Prefs::memory());
+    let mut desk = crate::test_support::window();
     desk.settings_open = true;
     desk
 }

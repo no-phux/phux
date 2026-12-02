@@ -27,13 +27,7 @@ fn a_listing_moves_the_window_only_after_an_add() {
     assert_eq!(list.take_added(2), None);
 }
 
-fn desk() -> Desk {
-    Desk::with_preferences(
-        &crate::launch::Resolved::offline("not launched"),
-        None,
-        rune::prefs::Prefs::memory(),
-    )
-}
+use crate::test_support::window as desk;
 
 #[test]
 fn hidden_machine_listings_stop_their_timer_and_refresh_on_show() {

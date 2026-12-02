@@ -103,11 +103,7 @@ mod tests {
             .iter()
             .find(|lab| lab.id == PREDICTIVE_ECHO)
             .unwrap();
-        let mut desk = Desk::with_preferences(
-            &crate::launch::Resolved::offline("labs"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let mut desk = crate::test_support::window();
         assert!(
             !desk.lab_on(lab),
             "this computer's terminals wait for the echo"

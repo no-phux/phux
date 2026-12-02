@@ -1,5 +1,4 @@
 use super::*;
-use crate::launch::Resolved;
 use phux_client_core::layout::wire::{EntryBinding, HandleMap, to_protocol};
 use phux_client_core::layout::{ArrangementDoc, Group, LayoutNode, LayoutState, SplitDir, leaves};
 use phux_client_runtime::{
@@ -139,11 +138,7 @@ fn fixture(records: &[ResourceRecord], doc: &ArrangementDoc) -> (Arc<Client>, Ru
         );
     }
     client.feed(FrameKind::AttachReady { attach_id }).unwrap();
-    let mut desk = Desk::with_preferences(
-        &Resolved::offline("fixture only"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.link.heard = true; // no first-run preferences write
     desk.connection.client = Some(Arc::clone(&client));
     desk.connection.resources.images = Some(rune::ImageCache::new(Arc::new(|| {})));

@@ -52,7 +52,6 @@ mod tests {
     use phux_client_runtime::control::{ControlOptions, ControlPlane};
 
     use super::*;
-    use crate::launch::Resolved;
 
     fn reports(desk: &mut Desk, client: &Client) -> Vec<(ResourceId, bool)> {
         desk.report_in_view(client);
@@ -75,11 +74,7 @@ mod tests {
         client.with_control(ControlPlane::connection_opened);
         client.feed(crate::wire_fixture::hello(1, false)).unwrap();
         let _ = client.take_outbound();
-        let mut desk = Desk::with_preferences(
-            &Resolved::offline("seen"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let mut desk = crate::test_support::window();
         let work = crate::test_support::server::session(1, "work", 1);
         let pane = |n| crate::test_support::server::pane(n, &work, "shell", None);
         desk.connection.topology = Some(crate::desk::topology(Vec::new(), vec![pane(1), pane(2)]));

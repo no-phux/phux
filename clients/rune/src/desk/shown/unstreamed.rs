@@ -10,7 +10,6 @@ use phux_protocol::wire::frame::{Command, CommandValue, FrameKind};
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
 
 use crate::desk::Desk;
-use crate::launch::Resolved;
 use crate::wire_fixture::{answer, outbound as sent};
 
 #[test]
@@ -19,11 +18,7 @@ fn showing_a_terminal_nothing_streams_asks_for_it() {
         session_recovery: SessionRecovery::CallerValidated,
         ..ControlOptions::default()
     }));
-    let mut desk = Desk::with_preferences(
-        &Resolved::offline("unstreamed"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.connection.client = Some(Arc::clone(&client));
     let mut rt = crate::test_support::runtime(
         desk,

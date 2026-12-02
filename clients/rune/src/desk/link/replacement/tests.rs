@@ -28,12 +28,7 @@ fn automatic_retry_keeps_the_page_but_discards_server_scoped_rows() {
 
 #[test]
 fn reconnect_keeps_settings_navigation_search_return_context_and_phone_form() {
-    let mut desk = Desk::with_preferences(
-        &Resolved::offline("settings reconnect"),
-        None,
-        rune::prefs::Prefs::memory(),
-    )
-    .with_phone(true);
+    let mut desk = crate::test_support::window().with_phone(true);
     desk.settings_open = true;
     desk.settings_category(crate::desk::SettingsCategory::Developer);
     desk.settings_ui.query = rune::TextEdit::new("logs");

@@ -82,7 +82,6 @@ mod tests {
 
     use super::*;
     use crate::desk::clipboard_read::PROMPT_ARMING;
-    use crate::launch::Resolved;
 
     fn id(n: u32) -> ResourceId {
         ResourceId::local(n)
@@ -90,11 +89,7 @@ mod tests {
 
     /// A window showing terminal 1, applying `policy`.
     fn window(policy: ClipboardWrite) -> Runtime<Desk> {
-        let mut desk = Desk::with_preferences(
-            &Resolved::offline("clipboard writes"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let mut desk = crate::test_support::window();
         desk.connection.resources.clipboard_writes = ClipboardWrites::with_policy(policy);
         desk.connection.shown = Some(crate::desk::Shown {
             resource: id(1),

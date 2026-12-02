@@ -100,20 +100,9 @@ fn sessions_group_by_project_with_linked_worktrees_marked() {
         host: Some("mini".to_owned()),
     };
     let session = |id, name: &str, project| SessionDescriptor {
-        id,
-        name: name.to_owned(),
-        attached_client_count: 0,
-        keep_empty: false,
-        created_at_unix_secs: 0,
-        key: None,
-        touched: None,
-        lifetime: None,
-        revision: None,
         members: 1,
-        arrangement: None,
-        awaiting_organization: false,
         project,
-        project_link: None,
+        ..crate::test_support::server::bare_session(id, name)
     };
     let mut topology = crate::desk::topology(
         vec![

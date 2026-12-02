@@ -85,11 +85,7 @@ fn phone_palette_and_navigation_use_the_same_foreground_order_as_painting() {
 
 #[test]
 fn toasts_paint_under_a_menu_and_hide_behind_the_inbox() {
-    let mut desk = Desk::with_preferences(
-        &crate::launch::Resolved::offline("toasts"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.say(super::super::NoticeKind::Info, "Copied");
     desk.pointer.menu = Some(rune::PointerPress { x: 10.0, y: 20.0 });
     let up: Vec<_> = desk.surfaces().collect();

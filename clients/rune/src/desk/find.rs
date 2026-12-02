@@ -252,11 +252,7 @@ mod tests {
         use crate::desk::Pending;
         use crate::desk::input::Modal;
 
-        let mut desk = Desk::with_preferences(
-            &crate::launch::Resolved::offline("not launched"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let mut desk = crate::test_support::window();
         desk.connection.find_query.focused = true;
         assert_eq!(desk.modal(), Some(Modal::FindField));
         desk.pending = Some(Pending::Close(phux_protocol::ids::ResourceId::local(1)));

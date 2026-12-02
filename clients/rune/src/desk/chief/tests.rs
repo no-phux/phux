@@ -6,26 +6,7 @@ use super::*;
 use crate::desk::input::Modal;
 
 fn pane(n: u32, session: &str) -> PaneDescriptor {
-    PaneDescriptor {
-        terminal_id: ResourceId::local(n),
-        session_id: n,
-        session_name: session.to_owned(),
-        cols: 80,
-        rows: 24,
-        title: None,
-        cwd: None,
-        is_focused: false,
-        key: None,
-        revision: None,
-        name: None,
-        activation: None,
-        exec: None,
-        foreground: None,
-        icon: None,
-        parent: None,
-        unseen: None,
-        ports: None,
-    }
+    crate::test_support::server::bare_pane(n, n, session)
 }
 
 fn agent(id: u32, parent: u32) -> AgentSessionDescriptor {
