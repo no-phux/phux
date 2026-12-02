@@ -68,6 +68,20 @@ fn default_excludes() -> Vec<String> {
         .collect()
 }
 
+/// Drop trailing slashes. `secret/` is the name `secret`; a slash in the
+/// middle stays, so this is not a path prefix.
+fn deserialize_excludes<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Vec::<String>::deserialize(deserializer)?;
+    Ok(raw
+        .into_iter()
+        .map(|name| name.trim_end_matches('/').to_owned())
+        .filter(|name| !name.is_empty())
+        .collect())
+}
+
 const fn default_enabled() -> bool {
     true
 }
@@ -129,7 +143,11 @@ pub struct ShareCfg {
     pub bulk_delete_window_secs: u64,
     /// Directory and file names that are listed and refused for read,
     /// write, and removal. Compared with the same fold as `.git`.
-    #[serde(default = "default_excludes")]
+    /// A trailing slash is not part of the name.
+    #[serde(
+        default = "default_excludes",
+        deserialize_with = "deserialize_excludes"
+    )]
     pub excludes: Vec<String>,
 }
 
