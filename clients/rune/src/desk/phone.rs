@@ -234,7 +234,7 @@ impl Desk {
     /// A key from the drawn keyboard or the accessory bar, for whatever has
     /// the keyboard: a field or modal first, else the terminal. Delivery is
     /// synchronous, so closing a field cannot redirect a queued key behind it.
-    pub fn soft(&mut self, soft: Soft, tx: &mut Tx) {
+    pub fn soft(&mut self, soft: &Soft, tx: &mut Tx) {
         self.stop_coast();
         if super::native_input::accessory(self, &soft, tx) {
             return;
@@ -267,7 +267,7 @@ impl Desk {
             phone.release();
             phone.ctrl = true;
         }
-        self.soft(Soft::Char(key), tx);
+        self.soft(&Soft::Char(key), tx);
     }
 
     pub const fn toggle_latch(&mut self, latch: Latch) {
@@ -360,7 +360,7 @@ impl Desk {
         for (count, forward, back) in arrows {
             let key = if count > 0 { forward } else { back };
             for _ in 0..count.unsigned_abs() {
-                self.soft(Soft::Key(key.clone()), tx);
+                self.soft(&Soft::Key(key.clone()), tx);
             }
         }
     }

@@ -114,19 +114,19 @@ fn requests(client: &Client) -> Vec<(u32, CheckoutRequest)> {
         .collect()
 }
 
-fn request(client: &Client, expected: CheckoutRequest) -> u32 {
+fn request(client: &Client, expected: &CheckoutRequest) -> u32 {
     let requests = requests(client);
     let [(request_id, actual)] = requests.as_slice() else {
         panic!("expected one request, got {requests:?}");
     };
-    assert_eq!(actual, &expected);
+    assert_eq!(actual, expected);
     *request_id
 }
 
 fn diff_request(client: &Client, path: &str, area: CheckoutArea) -> u32 {
     request(
         client,
-        CheckoutRequest::Diff {
+        &CheckoutRequest::Diff {
             path: path.to_owned(),
             area,
         },
@@ -176,7 +176,7 @@ fn the_panel_lists_files_follows_arrows_and_closes_on_escape() {
     let (client, mut rt) = fixture(true);
     open(&mut rt);
     assert!(rt.state.connection.changes.listing.is_none(), "loading");
-    let id = request(&client, CheckoutRequest::Status);
+    let id = request(&client, &CheckoutRequest::Status);
     reply(
         &client,
         id,
@@ -248,7 +248,7 @@ fn refresh_keeps_the_picked_path_and_area_then_handles_a_clean_checkout() {
     use CheckoutArea::{Staged, Unstaged};
     let (client, mut rt) = fixture(true);
     open(&mut rt);
-    let id = request(&client, CheckoutRequest::Status);
+    let id = request(&client, &CheckoutRequest::Status);
     reply(
         &client,
         id,
@@ -263,7 +263,7 @@ fn refresh_keeps_the_picked_path_and_area_then_handles_a_clean_checkout() {
     press(&mut rt, Key::Up);
     let old_diff = diff_request(&client, "a", Unstaged);
     press(&mut rt, Key::Text("r".into()));
-    let current = request(&client, CheckoutRequest::Status);
+    let current = request(&client, &CheckoutRequest::Status);
     reply(&client, old_diff, diff("a", Unstaged));
     poll(&mut rt);
     assert!(
@@ -286,9 +286,9 @@ fn refresh_keeps_the_picked_path_and_area_then_handles_a_clean_checkout() {
     );
     let old = diff_request(&client, "a", Unstaged);
     press(&mut rt, Key::Text("r".into()));
-    let superseded = request(&client, CheckoutRequest::Status);
+    let superseded = request(&client, &CheckoutRequest::Status);
     press(&mut rt, Key::Text("r".into()));
-    let id = request(&client, CheckoutRequest::Status);
+    let id = request(&client, &CheckoutRequest::Status);
     reply(&client, old, diff("a", Unstaged));
     reply(&client, superseded, status(vec![]));
     poll(&mut rt);
@@ -315,7 +315,7 @@ fn refresh_keeps_the_picked_path_and_area_then_handles_a_clean_checkout() {
 fn closed_and_reopened_panels_ignore_the_previous_requests() {
     let (client, mut rt) = fixture(true);
     open(&mut rt);
-    let closed = request(&client, CheckoutRequest::Status);
+    let closed = request(&client, &CheckoutRequest::Status);
     press(&mut rt, Key::Escape);
     reply(
         &client,
@@ -326,10 +326,10 @@ fn closed_and_reopened_panels_ignore_the_previous_requests() {
     assert!(rt.state.connection.changes.listing.is_none());
     assert!(requests(&client).is_empty());
     open(&mut rt);
-    let old = request(&client, CheckoutRequest::Status);
+    let old = request(&client, &CheckoutRequest::Status);
     press(&mut rt, Key::Escape);
     open(&mut rt);
-    let current = request(&client, CheckoutRequest::Status);
+    let current = request(&client, &CheckoutRequest::Status);
     reply(
         &client,
         old,
@@ -364,7 +364,7 @@ fn unsupported_and_disconnected_clients_explain_why_nothing_was_sent() {
 fn runtime_failures_and_unknown_areas_are_shown_without_an_invalid_diff_request() {
     let (client, mut rt) = fixture(true);
     open(&mut rt);
-    let id = request(&client, CheckoutRequest::Status);
+    let id = request(&client, &CheckoutRequest::Status);
     client
         .feed(phux_wire_fixtures::command_err(
             id,
@@ -376,7 +376,7 @@ fn runtime_failures_and_unknown_areas_are_shown_without_an_invalid_diff_request(
     assert!(refusal(rt.state.connection.changes.listing.as_ref()).contains("Permission denied"));
     assert!(requests(&client).is_empty());
     press(&mut rt, Key::Text("r".into()));
-    let id = request(&client, CheckoutRequest::Status);
+    let id = request(&client, &CheckoutRequest::Status);
     reply(
         &client,
         id,

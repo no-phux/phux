@@ -60,7 +60,7 @@ fn stream(name: &str, terminals: u32, sessions: u32) {
         (polled - started, cpu_us() - polled)
     };
     tick(&mut runtime);
-    replica.feed(scroll_line(rows, 9999));
+    replica.feed(&scroll_line(rows, 9999));
     tick(&mut runtime);
     assert_eq!(
         runtime.state.addressable().len(),
@@ -69,7 +69,7 @@ fn stream(name: &str, terminals: u32, sessions: u32) {
     );
     let (mut poll, mut frame) = (0.0, 0.0);
     let work = phase(name, FRAMES, |index| {
-        replica.feed(scroll_line(rows, index));
+        replica.feed(&scroll_line(rows, index));
         let (p, f) = tick(&mut runtime);
         poll += p;
         frame += f;

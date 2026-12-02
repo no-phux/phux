@@ -180,7 +180,7 @@ impl Desk {
     }
 
     /// A pane asked: answer off the main thread.
-    pub(super) fn agent_request(&mut self, request: AgentRequest) -> bool {
+    pub(super) fn agent_request(&self, request: AgentRequest) -> bool {
         let Some(serving) = &self.connection.agent.serving else {
             return false;
         };
@@ -249,11 +249,7 @@ impl Desk {
 
     /// The confirm bar's keys while a signature is asked: the approval chord
     /// signs, Escape refuses, and typing does neither. `None` when none is.
-    pub(super) fn agent_sign_key(
-        &mut self,
-        event: &rune::KeyEvent,
-        tx: &mut rune::Tx,
-    ) -> Option<bool> {
+    pub(super) fn agent_sign_key(&mut self, event: &rune::KeyEvent, tx: &rune::Tx) -> Option<bool> {
         if !matches!(self.pending, Some(Pending::SshSign(_))) {
             return None;
         }

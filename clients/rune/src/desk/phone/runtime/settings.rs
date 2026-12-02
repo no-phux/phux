@@ -52,7 +52,7 @@ fn clear_keeps_search_keyboard_and_done_blurs_without_opening_palette() {
     assert!(!rt.state.palette_open);
     assert!(rt.state.phone.as_ref().unwrap().keyboard);
     rt.update(|d, tx| {
-        d.soft(Soft::Char('x'), tx);
+        d.soft(&Soft::Char('x'), tx);
         d.phone_commands(tx);
     });
     settle_ticks(&mut rt);
@@ -117,7 +117,7 @@ fn settings_soft_edit_cannot_outlive_page_or_reach_a_terminal() {
     let (client, mut rt) = open(true);
     tap(&mut rt, "settings-query", 0.1);
     rt.update(|d, tx| {
-        d.soft(Soft::Char('x'), tx);
+        d.soft(&Soft::Char('x'), tx);
         d.settings_open = false;
     });
     settle_ticks(&mut rt);

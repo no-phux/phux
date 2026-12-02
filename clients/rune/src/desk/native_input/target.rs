@@ -234,7 +234,7 @@ pub(super) fn resolve(rt: &Runtime<Desk>) -> Option<Target> {
         .into_iter()
         .find(|e| e.focused && !e.inert && !e.exiting)
     {
-        return focused_field(d, element, &connection);
+        return focused_field(d, &element, &connection);
     }
     match d.modal() {
         Some(_) => None,
@@ -253,7 +253,7 @@ fn terminal(d: &Desk, connection: &str) -> Option<Target> {
     )))
 }
 
-fn focused_field(d: &Desk, element: rune::ElementInfo, connection: &str) -> Option<Target> {
+fn focused_field(d: &Desk, element: &rune::ElementInfo, connection: &str) -> Option<Target> {
     if element.role != "textbox" {
         return None;
     }

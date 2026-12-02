@@ -400,7 +400,7 @@ fn closing_a_mirror_view_preserves_unrelated_tabs_and_never_ends_its_producer() 
             .iter()
             .all(|f| matches!(f, FrameKind::Command { .. }))
     );
-    rt.update(|d, _| d.show(id(1), "work"));
+    rt.update(|d, _| d.show(&id(1), "work"));
     assert_eq!(
         rt.state.connection.shown.as_ref().unwrap().resource,
         id(1),

@@ -87,7 +87,7 @@ fn relaunch_follows_authority_session_and_pane_on_phone_and_desktop() {
         let (client, mut first) = open(&path, 1, 1, 2, native);
         first.launch.session = Some("work".into());
         assert!(first.settle_home(&client));
-        first.show(ResourceId::local(2), "work");
+        first.show(&ResourceId::local(2), "work");
         assert_eq!(
             first.connection.shown.as_ref().unwrap().resource,
             ResourceId::local(2)
@@ -159,10 +159,10 @@ fn returning_to_a_window_records_its_unchanged_pane_for_the_next_launch() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("prefs.json");
     let (_, mut a) = open(&path, 1, 1, 2, false);
-    a.show(ResourceId::local(2), "work");
+    a.show(&ResourceId::local(2), "work");
     a.focus_changed(false);
     let (b_client, mut b) = open(&path, 1, 1, 2, false);
-    b.show(ResourceId::local(1), "work");
+    b.show(&ResourceId::local(1), "work");
     b.remember_place(&b_client);
 
     let next_focus = || {
@@ -184,7 +184,7 @@ fn a_failed_save_is_retried_without_writing_on_every_frame() {
     std::fs::write(&parent, b"not a directory").unwrap();
     let path = parent.join("prefs.json");
     let (client, mut first) = open(&path, 1, 1, 2, false);
-    first.show(ResourceId::local(2), "work");
+    first.show(&ResourceId::local(2), "work");
     first.remember_place(&client);
     assert!(first.link.saved_place.is_none());
     assert!(first.link.place_retry_at.is_some());

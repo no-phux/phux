@@ -66,7 +66,7 @@ fn phone_session_canvas_visual_review_frames() {
             });
             set_inventory(
                 &mut rt,
-                SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
+                &SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
                     .with_sessions(vec![])
                     .with_resources(vec![]),
             );

@@ -273,7 +273,7 @@ impl Alerts {
     }
 
     /// Where the clicks since the last call lead.
-    pub fn take_clicks(&mut self) -> Vec<Target> {
+    pub fn take_clicks(&self) -> Vec<Target> {
         let clicks = std::mem::take(
             &mut *self
                 .clicks

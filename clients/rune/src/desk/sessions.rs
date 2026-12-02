@@ -24,7 +24,7 @@ impl Desk {
         self.connection.wanted = None;
     }
 
-    pub fn show(&mut self, terminal: ResourceId, session_name: &str) {
+    pub fn show(&mut self, terminal: &ResourceId, session_name: &str) {
         // Choosing a pane is where the user is going: a page a child was
         // opened from does not come back over it.
         if let Some(phone) = &mut self.phone {
@@ -234,7 +234,7 @@ impl Desk {
             .unwrap_or(0);
         let next = num::stepped(current, step, all.len());
         let next = all[next].clone();
-        self.show(next.id, &next.session);
+        self.show(&next.id, &next.session);
     }
 
     /// Step through the shown session's terminals, tab by tab in pane order.
@@ -257,7 +257,7 @@ impl Desk {
             .unwrap_or(0);
         let next = all[num::stepped(current, step, all.len())].clone();
         self.connection.zoomed = None;
-        self.show(next, &session);
+        self.show(&next, &session);
     }
 
     /// Step through the sessions in the sidebar's order.

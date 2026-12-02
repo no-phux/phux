@@ -45,7 +45,7 @@ impl Ctx<'_> {
         pen.stroke(&self.xf.all(pts), false, w, c, a);
     }
 
-    fn oval(&self, pen: &mut Pen, at: Pt, rx: f32, ry: f32, rot: f32) -> Vec<Pt> {
+    fn oval(&self, pen: &Pen, at: Pt, rx: f32, ry: f32, rot: f32) -> Vec<Pt> {
         let mut pts = pen.ellipse(at, rx, ry, rot, 0.0, TAU);
         pts.pop();
         pts

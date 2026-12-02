@@ -59,7 +59,7 @@ fn strip(
 ) -> El {
     let send = |label: &'static str, name: &'static str, key: Key| {
         chip(format!("phone-key-{name}"), name, label, false, p)
-            .on_press_tx(move |d: &mut Desk, tx| d.soft(Soft::Key(key.clone()), tx))
+            .on_press_tx(move |d: &mut Desk, tx| d.soft(&Soft::Key(key.clone()), tx))
     };
     let latch = |latch: Latch, label: &'static str, name: &'static str| {
         chip(
@@ -112,7 +112,7 @@ fn strip(
         .child(send("→", "Right", Key::Right))
         .children(TYPED.map(|(label, name, typed)| {
             chip(format!("phone-key-{name}"), name, label, false, p)
-                .on_press_tx(move |d: &mut Desk, tx| d.soft(Soft::Char(typed), tx))
+                .on_press_tx(move |d: &mut Desk, tx| d.soft(&Soft::Char(typed), tx))
         }))
         .child(paste)
         .children(pinned.into_iter().flatten());
@@ -296,7 +296,7 @@ fn return_key(p: &Look) -> El {
         p,
     )
     .label("Return")
-    .on_press_tx(|d: &mut Desk, tx| d.soft(Soft::Key(Key::Enter), tx))
+    .on_press_tx(|d: &mut Desk, tx| d.soft(&Soft::Key(Key::Enter), tx))
     .child(glyph(&icons::RETURN, p.icon.size.lg, ink))
 }
 

@@ -21,7 +21,7 @@ use divider::divider;
 #[cfg(test)]
 use divider::step_of;
 
-pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &mut Cx<Desk>) -> El {
+pub(super) fn view(desk: &Desk, ink: &Tokens, cx: &Cx<Desk>) -> El {
     let t = ink;
     desk.scale.set(cx.env().scale);
     desk.connection.painted.replace(None);

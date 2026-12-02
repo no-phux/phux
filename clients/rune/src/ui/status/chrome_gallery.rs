@@ -79,7 +79,7 @@ fn rename(rt: &mut Runtime<Desk>, long: bool) {
 /// [`finish`] ends them, once they have run long enough to report.
 fn window(dark: bool) -> Runtime<Desk> {
     let mut replica = crate::test_support::terminal::Replica::new(120, 40, 1);
-    replica.feed("\x1b[2J\x1b[H$ cargo test --locked\r\n   Compiling phux-rune\r\n".to_owned());
+    replica.feed("\x1b[2J\x1b[H$ cargo test --locked\r\n   Compiling phux-rune\r\n");
     let mut desk = crate::test_support::window();
     // The gallery reviews the strip beside the sidebar.
     desk.settings.tab_bar = phux_config_core::rune::TabBar::Top;

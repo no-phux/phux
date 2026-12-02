@@ -98,7 +98,7 @@ pub(super) fn shortcut(desk: &Desk, title: &'static str, detail: &'static str, t
 pub(super) fn text_size(desk: &Desk, t: &Tokens) -> El {
     stepper(
         t,
-        Stepper {
+        &Stepper {
             key: "text",
             title: "Text size",
             shown: format!("{:.0} pt", desk.settings.font_size),
@@ -114,7 +114,7 @@ pub(super) fn interface_size(desk: &Desk, t: &Tokens) -> El {
     let sizes = INTERFACE_SIZES;
     stepper(
         t,
-        Stepper {
+        &Stepper {
             key: "interface",
             title: "Interface size",
             shown: format!("{}%", desk.settings.interface_size),
@@ -146,7 +146,7 @@ struct Stepper {
 
 /// A stepper: − value + joined in one capsule on the control outline, its
 /// value in `tnum`. Pointer-sized at a desk, touch-sized on a phone.
-fn stepper(t: &Tokens, spec: Stepper) -> El {
+fn stepper(t: &Tokens, spec: &Stepper) -> El {
     let s = &t.space;
     let phone = t.touch();
     let (button_w, button_h, glyph_font) = if phone {

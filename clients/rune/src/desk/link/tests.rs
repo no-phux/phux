@@ -366,7 +366,7 @@ fn another_server_drops_what_was_held_for_this_one() {
 fn a_lost_machine_leaves_nothing_for_the_stand_in() {
     let mut desk = holding(None);
     desk.machines.current = Some("mini".to_owned());
-    desk.lost_remembered("mini", "not a registered host".to_owned());
+    desk.lost_remembered("mini", "not a registered host");
     assert_nothing_held(&desk);
     assert_eq!(desk.machines.current, None);
     assert!(desk.link.moved.is_some());

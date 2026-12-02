@@ -99,7 +99,7 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
     };
     let row = control(&row_key, &label, p, move |d, _| {
         d.close_phone_sessions_picked();
-        d.show(id.clone(), &session);
+        d.show(&id.clone(), &session);
     })
     .w_full()
     .gap(s.s2)

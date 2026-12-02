@@ -51,7 +51,7 @@ fn search_chrome_stays_fixed_and_the_last_row_clears_the_footer() {
     let session = SessionId::new(1);
     set_inventory(
         &mut rt,
-        SessionSnapshot::new(session, WindowId::new(1), ResourceId::local(1)).with_sessions(
+        &SessionSnapshot::new(session, WindowId::new(1), ResourceId::local(1)).with_sessions(
             (1..=20)
                 .map(|n| SessionInfo::new(SessionId::new(n), format!("session {n}")))
                 .collect(),
@@ -105,7 +105,7 @@ fn a_matching_pane_fits_whole_above_the_footer_with_the_search_keyboard_open() {
     settle_ticks(&mut rt);
     tap(&mut rt, "phone-session-query", 0.1);
     for c in "review".chars() {
-        rt.update(|d, tx| d.soft(Soft::Char(c), tx));
+        rt.update(|d, tx| d.soft(&Soft::Char(c), tx));
         settle_ticks(&mut rt);
     }
     rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
@@ -135,7 +135,7 @@ fn editing_a_filter_resets_the_old_scroll_offset_to_the_first_result() {
     tap(&mut rt, "phone-session-query", 0.1);
     rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 150.0));
     settle_ticks(&mut rt);
-    rt.update(|d, tx| d.soft(Soft::Char('p'), tx));
+    rt.update(|d, tx| d.soft(&Soft::Char('p'), tx));
     rt.settle_all();
     settle_ticks(&mut rt);
     let list = element(&rt, "phone-session-list").rect;
@@ -153,7 +153,7 @@ fn ungrouped_satellite_panes_keep_their_owning_host_visible() {
     let (_, mut rt) = fixture();
     set_inventory(
         &mut rt,
-        SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
+        &SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
             .with_resources(vec![
                 ResourceInfo::new(
                     ResourceId::satellite("build-box", 7),

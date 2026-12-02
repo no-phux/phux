@@ -234,7 +234,7 @@ impl Machines {
         });
     }
 
-    fn pause(&mut self, name: String, paused: bool) {
+    fn pause(&self, name: String, paused: bool) {
         let Some(phux) = self.phux.clone() else {
             return;
         };
@@ -246,7 +246,7 @@ impl Machines {
 
     /// Recolour `name` now, and have the CLI write it: `id` is a palette id
     /// or `auto`.
-    fn recolor(&mut self, name: String, id: &'static str) {
+    fn recolor(&self, name: String, id: &'static str) {
         let Some(phux) = self.phux.clone() else {
             return;
         };

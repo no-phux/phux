@@ -266,7 +266,7 @@ impl Desk {
                 self.show_revealed(pane, &session, intent);
             }
             Step::Session(name) => self.show_session(&name),
-            Step::Folder(path) => self.terminal_at_folder(path),
+            Step::Folder(path) => self.terminal_at_folder(&path),
             Step::Wait(_) => {}
         }
         false
@@ -281,7 +281,7 @@ impl Desk {
         intent: Option<super::view_intent::ViewIntent>,
     ) {
         let Some(intent) = intent else {
-            return self.show(pane, session);
+            return self.show(&pane, session);
         };
         let Some(client) = self.connection.client.clone() else {
             return;

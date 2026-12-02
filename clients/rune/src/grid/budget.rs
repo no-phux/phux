@@ -186,24 +186,24 @@ fn terminal_phases() {
     let cached = phase("cached", FRAMES, |_| draw(&mut runtime));
     assert_eq!(cached, work(FRAMES, 0, 0, 0), "cached");
     // The cursor moves to the sparse row first: it is one row after that.
-    replica.feed("\x1b[13;1HY".to_owned());
+    replica.feed("\x1b[13;1HY");
     draw(&mut runtime);
     let sparse = phase("sparse", FRAMES, |index| {
         let letter = if index % 2 == 0 { 'X' } else { 'Y' };
-        replica.feed(format!("\x1b[13;1H{letter}"));
+        replica.feed(&format!("\x1b[13;1H{letter}"));
         draw(&mut runtime);
     });
     assert_eq!((sparse.patched, sparse.rows), (FRAMES, FRAMES), "sparse");
     let ascii = phase("ascii_redraw", FRAMES, |index| {
-        replica.feed(redraw(24, 80, index));
+        replica.feed(&redraw(24, 80, index));
         draw(&mut runtime);
     });
     assert_eq!((ascii.patched, ascii.rows), (FRAMES, 24 * FRAMES), "ascii");
     // One line settles the cursor on the bottom row, as in every scroll below.
-    replica.feed(scroll_line(24, 9999));
+    replica.feed(&scroll_line(24, 9999));
     draw(&mut runtime);
     let scroll = phase("scroll", FRAMES, |index| {
-        replica.feed(scroll_line(24, index));
+        replica.feed(&scroll_line(24, index));
         draw(&mut runtime);
     });
     assert_eq!((scroll.patched, scroll.rows), (FRAMES, FRAMES), "scroll");
@@ -216,15 +216,15 @@ fn wide_phases() {
     let cached = phase("wide_cached", FRAMES, |_| draw(&mut runtime));
     assert_eq!(cached, work(FRAMES, 0, 0, 0), "wide_cached");
     let redrawn = phase("wide_redraw", FRAMES, |index| {
-        replica.feed(redraw(60, 200, index));
+        replica.feed(&redraw(60, 200, index));
         draw(&mut runtime);
     });
     // The pattern repeats a frame back 27 rows away, and those rows are kept.
     assert_eq!(redrawn.rows, 1824, "wide_redraw");
-    replica.feed(scroll_line(60, 9999));
+    replica.feed(&scroll_line(60, 9999));
     draw(&mut runtime);
     let scroll = phase("wide_scroll", FRAMES, |index| {
-        replica.feed(scroll_line(60, index));
+        replica.feed(&scroll_line(60, index));
         draw(&mut runtime);
     });
     assert_eq!(scroll.rows, FRAMES, "wide_scroll");
@@ -234,10 +234,10 @@ fn wide_phases() {
 fn split_phase() {
     const FRAMES: u64 = 128;
     let (mut replica, mut runtime) = fixture(80, 40, 2);
-    replica.feed(scroll_line(40, 9999));
+    replica.feed(&scroll_line(40, 9999));
     draw(&mut runtime);
     let split = phase("split_stream", FRAMES, |index| {
-        replica.feed(scroll_line(40, index));
+        replica.feed(&scroll_line(40, index));
         draw(&mut runtime);
     });
     assert_eq!(split, work(FRAMES, FRAMES, FRAMES, FRAMES), "split_stream");
@@ -252,11 +252,11 @@ fn window_phase() {
     replica.show(&mut desk);
     let mut runtime = crate::test_support::app(desk, SIZE, SCALE);
     runtime.frame(0.0);
-    replica.feed(scroll_line(rows, 9999));
+    replica.feed(&scroll_line(rows, 9999));
     runtime.update(|desk, _| desk.generation += 1);
     runtime.frame(1.0 / 60.0);
     let stream = phase("window_stream", FRAMES, |index| {
-        replica.feed(scroll_line(rows, index));
+        replica.feed(&scroll_line(rows, index));
         runtime.update(|desk, _| desk.generation += 1);
         runtime.frame(1.0 / 60.0);
     });
@@ -301,20 +301,20 @@ fn base64(bytes: &[u8]) -> String {
 fn image_phases() {
     const FRAMES: u64 = 120;
     let (mut replica, mut runtime) = fixture(80, 24, 1);
-    replica.feed(kitty_frame(0));
+    replica.feed(&kitty_frame(0));
     draw(&mut runtime);
     let uploads = || perf::IMAGE_UPLOADS.get();
     let before = uploads();
     let still = phase("image_still", FRAMES, |index| {
         let letter = if index % 2 == 0 { 'X' } else { 'Y' };
-        replica.feed(format!("\x1b[24;1H{letter}"));
+        replica.feed(&format!("\x1b[24;1H{letter}"));
         draw(&mut runtime);
     });
     assert_eq!(still.patched, FRAMES, "image_still redraws the pane");
     assert_eq!(uploads() - before, 0, "image_still uploads nothing again");
     let before = uploads();
     phase("image_animation", FRAMES, |index| {
-        replica.feed(kitty_frame(index + 1));
+        replica.feed(&kitty_frame(index + 1));
         draw(&mut runtime);
     });
     assert_eq!(uploads() - before, FRAMES, "one upload per animation frame");

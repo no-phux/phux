@@ -151,7 +151,7 @@ impl Desk {
                         .failed
                         .push((host, why.to_string()));
                 }
-                Answer::Started(host, result) => self.screen_started(host, result),
+                Answer::Started(host, result) => self.screen_started(host.as_deref(), result),
             }
         }
         changed
@@ -159,7 +159,7 @@ impl Desk {
 
     fn screen_started(
         &mut self,
-        host: Option<String>,
+        host: Option<&str>,
         result: Result<serde_json::Value, MirrorError>,
     ) {
         let doc = match result {
@@ -176,11 +176,11 @@ impl Desk {
                 format!("The mirror runs in {session}; its first frame has not come yet. Open it from the palette once it shows."),
             );
         };
-        let surface = host.as_ref().map_or_else(
+        let surface = host.map_or_else(
             || ResourceId::local(id),
-            |host| ResourceId::satellite(host.clone(), id),
+            |host| ResourceId::satellite(host.to_owned(), id),
         );
-        self.show(surface, &session);
+        self.show(&surface, &session);
     }
 
     /// The picker's rows for `query`, best first; a host that failed says

@@ -42,7 +42,7 @@ pub(super) fn footer(desk: &Desk, name: &str, ink: Color, large_text: bool, p: &
         enabled: desk.connection.client.is_some(),
         primary: true,
     };
-    capsule(desk, dock, ink, large_text, p, |d, _| {
+    capsule(desk, &dock, ink, large_text, p, |d, _| {
         d.phone_create_session();
     })
 }
@@ -62,7 +62,7 @@ pub(super) fn close(desk: &Desk, p: &Look) -> El {
     };
     let large_text = p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale;
     let ink = p.roles.text.text.paint();
-    capsule(desk, dock, ink, large_text, p, |d, tx| {
+    capsule(desk, &dock, ink, large_text, p, |d, tx| {
         d.close_phone_navigation();
         tx.blur();
     })
@@ -70,7 +70,7 @@ pub(super) fn close(desk: &Desk, p: &Look) -> El {
 
 fn capsule(
     desk: &Desk,
-    dock: Dock,
+    dock: &Dock,
     ink: Color,
     large_text: bool,
     p: &Look,

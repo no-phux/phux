@@ -149,7 +149,7 @@ mod tests {
             rune::Env::new(false, 1.0),
         );
         rt.frame(0.0);
-        rt.update(|d, tx| d.soft(Soft::Key(rune::Key::Escape), tx));
+        rt.update(|d, tx| d.soft(&Soft::Key(rune::Key::Escape), tx));
         assert!(!rt.state.news.open);
     }
 }

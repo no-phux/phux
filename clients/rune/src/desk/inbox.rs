@@ -215,7 +215,7 @@ impl Desk {
             _ => {
                 self.close_inbox();
                 tx.blur();
-                self.show(waiting.terminal, &waiting.session);
+                self.show(&waiting.terminal, &waiting.session);
             }
         }
     }
@@ -303,7 +303,7 @@ impl Desk {
         let next = inbox::next_jump(&topology.panes, &self.activities, shown)
             .map(|p| (p.terminal_id.clone(), p.session_name.clone()));
         if let Some((terminal, session)) = next {
-            self.show(terminal, &session);
+            self.show(&terminal, &session);
         }
     }
 
@@ -506,7 +506,7 @@ impl Desk {
             match target {
                 Target::Inbox if !self.inbox.open => self.toggle_inbox(),
                 Target::Inbox => {}
-                Target::Terminal { id, session } => self.show(id, &session),
+                Target::Terminal { id, session } => self.show(&id, &session),
             }
         }
         clicked

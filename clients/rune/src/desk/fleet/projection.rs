@@ -113,7 +113,7 @@ impl Desk {
             return;
         };
         if agent.here {
-            self.show(agent.terminal, &agent.session);
+            self.show(&agent.terminal, &agent.session);
         } else {
             self.handoff_agent(agent.machine, agent.terminal);
         }

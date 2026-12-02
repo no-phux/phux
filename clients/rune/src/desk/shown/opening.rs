@@ -71,17 +71,17 @@ impl Desk {
         opening.retain(|id, _| missing.contains(id));
         let mut changed = before != opening.len();
         for id in missing {
-            changed |= self.await_first_frame(id, tx);
+            changed |= self.await_first_frame(id.as_ref(), tx);
         }
         changed
     }
 
-    fn await_first_frame(&mut self, id: Option<ResourceId>, tx: &mut Tx) -> bool {
+    fn await_first_frame(&mut self, id: Option<&ResourceId>, tx: &mut Tx) -> bool {
         let refused = id.as_ref().is_some_and(|id| self.view_refused(id));
         let phase = self
             .connection
             .opening
-            .entry(id.clone())
+            .entry(id.clone().cloned())
             .or_insert_with(|| {
                 tx.wake_after(Duration::from_secs_f64(PATIENCE));
                 FirstFrame::WaitingUntil(self.clock + PATIENCE)
@@ -98,7 +98,7 @@ impl Desk {
                 self.connection
                     .wanted
                     .as_ref()
-                    .is_some_and(|(wanted, _)| wanted == id)
+                    .is_some_and(|(wanted, _)| wanted == *id)
             })
         {
             self.say(

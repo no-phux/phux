@@ -44,7 +44,7 @@ pub(crate) fn frame<'a, S: FleetScene + 'static>(
 ) -> El {
     let scene = &host.scene;
     let moods = scene.actors().iter().map(|a| a.who().mood);
-    let hud = FleetHud::new(S::KEY, S::NAME, scene.stage().hosts.len(), moods);
+    let hud = FleetHud::new(S::KEY, S::NAME, scene.stage().hosts.len(), &moods);
     let root = hud.root(host, t, cx);
     if !scene.stage().laid_out() {
         return root.child(foot(scene, &hud, t));

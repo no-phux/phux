@@ -119,7 +119,7 @@ impl Desk {
     /// while the shell reads a command line (OSC 133) and the click is on
     /// the cursor's line, wrapped rows and all; false leaves the click to
     /// selection.
-    fn click_to_cursor(&mut self, terminal: &ResourceId, x: f32, y: f32) -> bool {
+    fn click_to_cursor(&self, terminal: &ResourceId, x: f32, y: f32) -> bool {
         let Some(client) = self.connection.client.clone() else {
             return false;
         };

@@ -219,7 +219,7 @@ fn phone_find_recovery_focused_control_traps_input_and_can_reopen_a_blurred_quer
     assert_eq!(Bridge::default().snapshot(&rt).kind, "none");
     rt.key(crate::keys::plain(Key::Text("must not type".into())));
     rt.paste("must not paste");
-    rt.update(|d, tx| d.soft(Soft::Char('x'), tx));
+    rt.update(|d, tx| d.soft(&Soft::Char('x'), tx));
     settle_for_snapshot(&mut rt);
     assert_eq!(rt.state.connection.find_query.text, value);
     no_terminal_input(&client);

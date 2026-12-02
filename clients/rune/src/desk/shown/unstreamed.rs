@@ -85,7 +85,7 @@ fn showing_a_terminal_nothing_streams_asks_for_it() {
         attaches(&client).iter().all(|(id, _)| id != &two),
         "listed, never streamed"
     );
-    rt.update(|desk, _| desk.show(two.clone(), "work"));
+    rt.update(|desk, _| desk.show(&two.clone(), "work"));
     step(&mut rt);
     let requests = attaches(&client);
     let [(id, request)] = requests.as_slice() else {
@@ -116,7 +116,7 @@ fn showing_a_terminal_nothing_streams_asks_for_it() {
         attaches(&client).iter().all(|(id, _)| id != &two),
         "draining after a refusal must not resubmit the same request"
     );
-    rt.update(|desk, _| desk.show(two.clone(), "work"));
+    rt.update(|desk, _| desk.show(&two.clone(), "work"));
     assert!(
         attaches(&client).iter().any(|(id, _)| id == &two),
         "a fresh choice can retry"

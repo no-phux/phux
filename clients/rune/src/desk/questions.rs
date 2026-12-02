@@ -119,7 +119,7 @@ impl Owner {
             Widget::Choice(item, option) => json!(["choice", item, option]),
             Widget::Field(field) => json!(["field", field]),
         };
-        format!("{}{}", self.widget_prefix(), key_segment(parts))
+        format!("{}{}", self.widget_prefix(), key_segment(&parts))
     }
 
     pub fn field_key(&self, field: &str) -> String {
@@ -127,7 +127,11 @@ impl Owner {
     }
 
     pub fn form_key(&self, field: &str) -> String {
-        format!("acp-form-{}-{}", self.generation, key_segment(json!(field)))
+        format!(
+            "acp-form-{}-{}",
+            self.generation,
+            key_segment(&json!(field))
+        )
     }
 }
 
@@ -140,7 +144,7 @@ pub(in crate::desk) fn is_field_key(key: &str) -> bool {
 
 /// Keep application identity components stably encoded, including JSON's `/`.
 /// Typed widget roles stay distinct without depending on Rune's path encoding.
-fn key_segment(value: Value) -> String {
+fn key_segment(value: &Value) -> String {
     url::form_urlencoded::byte_serialize(value.to_string().as_bytes()).collect()
 }
 

@@ -329,7 +329,7 @@ impl Desk {
     }
 
     /// Put a picked path at its pane's prompt as one shell word.
-    fn insert_path(&mut self, path: &str, search: PathSearch) {
+    fn insert_path(&mut self, path: &str, search: &PathSearch) {
         let still_there = self
             .connection
             .topology
@@ -421,7 +421,7 @@ impl Desk {
             Target::StartMirror(source, target) => self.ask_mirror(source, target),
             Target::Screens => self.open_screens(),
             Target::Screen(host, target) => self.start_screen(host, target),
-            Target::Terminal { id, session } => self.show(id, &session),
+            Target::Terminal { id, session } => self.show(&id, &session),
             Target::Session(name) => self.show_session(&name),
             Target::Action(action) => self.shortcut(action, tx),
             #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -439,7 +439,7 @@ impl Desk {
             Target::ForwardPort(terminal, port) => self.forward_port(&terminal, port),
             Target::Path(path) => {
                 if let Some(search) = search {
-                    self.insert_path(&path, search);
+                    self.insert_path(&path, &search);
                 }
             }
         }
@@ -486,6 +486,6 @@ impl Desk {
             }
             return;
         };
-        self.show(id, name);
+        self.show(&id, name);
     }
 }

@@ -5,7 +5,7 @@ use super::*;
 fn opened_sheet() -> (Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = fixture(true);
     open(&mut rt);
-    let _ = request(&client, CheckoutRequest::Status);
+    let _ = request(&client, &CheckoutRequest::Status);
     rt.settle_all();
     rt.frame(0.0);
     assert!(rt.state.connection.changes.open);

@@ -66,7 +66,7 @@ fn window_with(
     use phux_client_core::layout::{LayoutNode, SplitDir};
     let mut replica =
         crate::test_support::terminal::Replica::new(120, 40, if split { 2 } else { 1 });
-    replica.feed(SCREEN.to_owned());
+    replica.feed(SCREEN);
     let mut desk = crate::test_support::window().with_phone(phone);
     desk.settings.theme = theme;
     replica.show(&mut desk);

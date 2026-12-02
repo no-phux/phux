@@ -62,7 +62,7 @@ mod mac {
                     let Some((app, _)) = provider.get() else { return };
                     for folder in folders {
                         app.open();
-                        app.update(move |desk, _| desk.terminal_at_folder(folder));
+                        app.update(move |desk, _| desk.terminal_at_folder(&folder));
                     }
                 });
             }

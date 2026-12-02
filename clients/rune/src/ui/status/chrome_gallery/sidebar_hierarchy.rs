@@ -70,7 +70,7 @@ fn window_with_replica(
     mode: &str,
     mut replica: crate::test_support::terminal::Replica,
 ) -> Runtime<Desk> {
-    replica.feed("\x1b[2J\x1b[H$ cargo test --locked\r\n   Compiling phux-rune\r\n".to_owned());
+    replica.feed("\x1b[2J\x1b[H$ cargo test --locked\r\n   Compiling phux-rune\r\n");
     let mut desk = replica.window();
     desk.connection.shown = Some(replica.shown());
     desk.connection.layout = Some(LayoutNode::Leaf(replica.terminal));

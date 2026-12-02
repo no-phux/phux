@@ -40,10 +40,10 @@ fn inventory(rt: &mut Runtime<Desk>) {
                 .with_session(Some(session))
                 .with_title(Some("editor".into())),
         ]);
-    set_inventory(rt, snapshot);
+    set_inventory(rt, &snapshot);
 }
 
-fn set_inventory(rt: &mut Runtime<Desk>, snapshot: SessionSnapshot) {
+fn set_inventory(rt: &mut Runtime<Desk>, snapshot: &SessionSnapshot) {
     let client = rt.state.connection.client.clone().unwrap();
     let request_id = client.refresh_topology().unwrap();
     client
@@ -89,7 +89,7 @@ fn detailed_inventory(rt: &mut Runtime<Desk>) {
     };
     set_inventory(
         rt,
-        SessionSnapshot::new(session, window, ResourceId::local(1))
+        &SessionSnapshot::new(session, window, ResourceId::local(1))
             .with_sessions(vec![
                 SessionInfo::new(session, "phux"),
                 SessionInfo::new(SessionId::new(2), "api — authentication and permissions"),
@@ -150,14 +150,14 @@ fn session_search_filters_and_drawn_keys_stay_in_the_field() {
     settle_ticks(&mut rt);
     tap(&mut rt, "phone-session-query", 0.1);
     for (index, c) in "empty".chars().enumerate() {
-        rt.update(|d, tx| d.soft(Soft::Char(c), tx));
+        rt.update(|d, tx| d.soft(&Soft::Char(c), tx));
         rt.frame(index as f64 / 60.0);
     }
     settle_ticks(&mut rt);
     assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "empty");
     assert!(rt.find("phone-session-1").is_none());
     assert!(rt.find("phone-session-2").is_some());
-    rt.update(|d, tx| d.soft(Soft::Key(Key::Enter), tx));
+    rt.update(|d, tx| d.soft(&Soft::Key(Key::Enter), tx));
     assert!(!rt.state.phone_keyboard_visible());
     assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "empty");
     no_terminal_input(&client);
@@ -213,7 +213,7 @@ fn a_higher_modal_owns_soft_keys_even_with_session_search_retained_underneath() 
     settle_ticks(&mut rt);
     tap(&mut rt, "phone-session-query", 0.1);
     rt.update(|d, _| d.inbox.open = true);
-    rt.update(|d, tx| d.soft(Soft::Char('x'), tx));
+    rt.update(|d, tx| d.soft(&Soft::Char('x'), tx));
     assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "");
     assert_eq!(rt.state.modal(), Some(Modal::Inbox));
     no_terminal_input(&client);

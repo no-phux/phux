@@ -115,7 +115,7 @@ fn native_menu_preserves_a_satellite_panes_open_only_offer() {
     let (_, mut rt) = fixture();
     set_inventory(
         &mut rt,
-        SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
+        &SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
             .with_resources(vec![
                 ResourceInfo::new(
                     ResourceId::satellite("build-box", 7),

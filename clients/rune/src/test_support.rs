@@ -143,7 +143,7 @@ pub(crate) fn input_fixture() -> (Arc<Client>, Runtime<Desk>) {
 pub(crate) fn input_fixture_showing(output: &str) -> (Arc<Client>, Runtime<Desk>) {
     let mut replica = terminal::Replica::new(120, 40, 1);
     if !output.is_empty() {
-        replica.feed(output.to_owned());
+        replica.feed(output);
     }
     let mut desk = window();
     replica.show(&mut desk);

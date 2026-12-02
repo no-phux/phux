@@ -35,7 +35,7 @@ impl FleetHud {
         key: &'static str,
         name: &'static str,
         hosts: usize,
-        moods: impl ExactSizeIterator<Item = Mood> + Clone,
+        moods: &(impl ExactSizeIterator<Item = Mood> + Clone),
     ) -> Self {
         let count = |mood| moods.clone().filter(|&current| current == mood).count();
         Self {

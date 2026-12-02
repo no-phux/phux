@@ -8,7 +8,7 @@ fn short_sheet() -> (Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = fixture(true);
     rt.set_viewport((640.0, 360.0), 2.0);
     open(&mut rt);
-    let id = request(&client, CheckoutRequest::Status);
+    let id = request(&client, &CheckoutRequest::Status);
     reply(
         &client,
         id,

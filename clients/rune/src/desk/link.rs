@@ -257,7 +257,7 @@ impl Desk {
         };
         match Target::resolve(&machine, None) {
             Ok(target) => self.connect(target),
-            Err(why) => self.lost_remembered(&machine, why),
+            Err(why) => self.lost_remembered(&machine, &why),
         }
     }
 
@@ -270,7 +270,7 @@ impl Desk {
 
     /// The machine this window remembered can't be dialed: this computer
     /// stands in, and a host that's gone is forgotten for the next launch.
-    fn lost_remembered(&mut self, machine: &str, why: String) {
+    fn lost_remembered(&mut self, machine: &str, why: &str) {
         let stored = self.prefs.get::<String>("machine");
         if forgets(self.launch.aimed, stored.as_deref(), machine, &why) {
             let _ = self.prefs.set("machine", &String::new());

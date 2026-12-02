@@ -562,7 +562,7 @@ fn lifted(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64, cancelled: b
 
 /// Let go short: the page springs back where it was, or lands there at
 /// once under Reduce Motion.
-fn spring_home(rt: &mut Runtime<Desk>) {
+fn spring_home(rt: &Runtime<Desk>) {
     let still = rt.system_reduced_motion();
     let Some(phone) = rt.state.phone.as_ref() else {
         return;

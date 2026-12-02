@@ -193,7 +193,7 @@ impl Desk {
         let session = self.selected_session_name();
         if let (Some(target), Some(session)) = (target, session) {
             self.connection.zoomed = None;
-            self.show(target, &session);
+            self.show(&target, &session);
         }
     }
 
@@ -231,7 +231,7 @@ impl Desk {
 
     /// A tab in a local folder: Finder's service (`services.rs`) or a
     /// `phux://folder/` link (`reveal.rs`).
-    pub fn terminal_at_folder(&mut self, folder: std::path::PathBuf) {
+    pub fn terminal_at_folder(&mut self, folder: &std::path::PathBuf) {
         if self.machines.current.is_some() {
             return self.say(
                 NoticeKind::Error,

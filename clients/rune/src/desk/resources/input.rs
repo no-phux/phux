@@ -97,7 +97,7 @@ impl Desk {
     /// Cmd+V over a surface that takes input: this machine's clipboard
     /// goes to the host's and the host presses its paste chord. False when
     /// no such surface is on screen.
-    pub(in crate::desk) fn paste_into_document(&mut self, tx: &mut Tx) -> bool {
+    pub(in crate::desk) fn paste_into_document(&self, tx: &mut Tx) -> bool {
         let Some(id) = self.shown_input_document() else {
             return false;
         };

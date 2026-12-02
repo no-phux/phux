@@ -121,7 +121,7 @@ impl Desk {
         });
     }
 
-    pub fn revoke_device(&mut self, id: String) {
+    pub fn revoke_device(&self, id: String) {
         let target = id.clone();
         self.pair_ask(
             &["pair", "revoke", &target, "--json"],

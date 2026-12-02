@@ -405,7 +405,7 @@ impl Desk {
         match verb {
             Verb::Open => {
                 self.close_phone_sessions_picked();
-                self.show(id, session);
+                self.show(&id, session);
             }
             Verb::NewPane => {
                 let topology = self.connection.topology.as_ref();
@@ -424,7 +424,7 @@ impl Desk {
                 // on screen, so go to it.
                 if matches!(&self.pending, Some(Pending::Close(asked)) if *asked == id) {
                     self.close_phone_navigation();
-                    self.show(id, session);
+                    self.show(&id, session);
                 }
             }
             Verb::Rename | Verb::Fold => {}

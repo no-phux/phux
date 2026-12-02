@@ -147,6 +147,10 @@ fn supervise(child: &mut Child, streams: &mut Streams, timeout: Duration) -> Res
     }
 }
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "`map_err` hands over the error by value"
+)]
 fn io_error(error: std::io::Error) -> String {
     format!("Viewer I/O failed: {error}")
 }

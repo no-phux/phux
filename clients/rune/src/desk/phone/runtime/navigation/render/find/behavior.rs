@@ -158,7 +158,7 @@ fn phone_find_focused_controls_keep_soft_keys_and_native_text_out_of_the_termina
                 phone.alt = true;
                 phone.shift = true;
                 phone.capital = true;
-                d.soft(Soft::Char('x'), tx);
+                d.soft(&Soft::Char('x'), tx);
             });
             settle_for_snapshot(&mut rt);
             let phone = rt.state.phone.as_ref().unwrap();

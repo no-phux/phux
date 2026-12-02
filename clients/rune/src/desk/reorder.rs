@@ -288,7 +288,7 @@ impl Desk {
     }
 
     /// Move a session to where `to` is, writing the whole order back.
-    fn move_session(&mut self, from: SessionKey, to: SessionKey) {
+    fn move_session(&self, from: SessionKey, to: SessionKey) {
         let Some(client) = self.connection.client.clone() else {
             return;
         };

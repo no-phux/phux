@@ -267,7 +267,7 @@ impl Desk {
     }
 
     /// A key that is terminal input, or `false` when it isn't.
-    fn type_key(&mut self, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    fn type_key(&mut self, event: &rune::KeyEvent, tx: &Tx) -> bool {
         self.restart_blink();
         let Some(typed) = keys::typed(
             &event.key,

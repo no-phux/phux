@@ -78,7 +78,7 @@ pub(in crate::desk) fn soft(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
         },
         None => return false,
     };
-    send(d, field, soft, tx);
+    send(d, &field, soft, tx);
     true
 }
 
@@ -110,7 +110,7 @@ fn field_event(d: &mut Desk, soft: &Soft) -> Option<KeyEvent> {
 
 fn inbox(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
     if d.inbox.reply.focused && Field::resolve(d, "inbox-reply").is_some() {
-        send(d, Field::Inbox, soft, tx);
+        send(d, &Field::Inbox, soft, tx);
         return true;
     }
     // Only the native bridge retires unmounted ACP focus. A retained draft
@@ -126,7 +126,7 @@ fn inbox(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
     true
 }
 
-fn send(d: &mut Desk, field: Field, soft: &Soft, tx: &mut Tx) {
+fn send(d: &mut Desk, field: &Field, soft: &Soft, tx: &mut Tx) {
     if let Some(event) = field_event(d, soft) {
         field.key(d, &event, tx);
     }
@@ -160,7 +160,7 @@ fn question(d: &mut Desk, soft: &Soft, tx: &mut Tx) -> bool {
         {
             return true;
         }
-        send(d, field, soft, tx);
+        send(d, &field, soft, tx);
     }
     true
 }
@@ -224,7 +224,7 @@ pub(super) fn text(d: &mut Desk, text: String, tx: &mut Tx) {
     d.connection.preedit = None;
     if held(d) && text.chars().count() == 1 {
         if let Some(c) = text.chars().next() {
-            d.soft(Soft::Char(c), tx);
+            d.soft(&Soft::Char(c), tx);
         }
     } else {
         // An IME/dictation phrase is committed Unicode, not a sequence of
@@ -237,7 +237,7 @@ pub(super) fn text(d: &mut Desk, text: String, tx: &mut Tx) {
     }
 }
 
-pub(super) fn key(d: &mut Desk, event: KeyEvent, tx: &mut Tx) {
+pub(super) fn key(d: &mut Desk, event: &KeyEvent, tx: &mut Tx) {
     if !held(d) || event.mods.cmd {
         d.key(&event, tx);
         return;
@@ -247,5 +247,5 @@ pub(super) fn key(d: &mut Desk, event: KeyEvent, tx: &mut Tx) {
         phone.alt |= event.mods.alt;
         phone.shift |= event.mods.shift;
     }
-    d.soft(Soft::Key(event.key.clone()), tx);
+    d.soft(&Soft::Key(event.key.clone()), tx);
 }

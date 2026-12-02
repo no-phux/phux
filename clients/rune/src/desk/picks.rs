@@ -122,7 +122,7 @@ impl Desk {
             return;
         };
         let (pane, session) = (pane.terminal_id.clone(), pane.session_name.clone());
-        self.show(pane, &session);
+        self.show(&pane, &session);
     }
 
     /// `last-tab`: back to the tab the keyboard left last, at its pane.

@@ -346,7 +346,7 @@ mod tests {
 
     /// A frame of `cols`-wide rows, the cells of `link_cols` in row 0
     /// carrying an OSC 8 URI.
-    fn frame(rows: &[&str], cols: u16, link: Option<(&str, std::ops::Range<u16>)>) -> GridFrame {
+    fn frame(rows: &[&str], cols: u16, link: Option<&(&str, std::ops::Range<u16>)>) -> GridFrame {
         use phux_client_core::grid::{Cell, GridBuffer, GridDamage};
         use phux_client_runtime::publication::{Cursor, FrameColors, Scrollbar};
         let mut buffer = GridBuffer::default();
@@ -407,13 +407,13 @@ mod tests {
         let f = frame(
             &["click here please"],
             20,
-            Some(("https://phux.sh/x", 6..10)),
+            Some(&("https://phux.sh/x", 6..10)),
         );
         let link = at(&f, 7, 0).expect("an OSC 8 link");
         assert_eq!(link.url, "https://phux.sh/x");
         assert_eq!(link.spans, vec![(0, 6, 10)]);
         assert_eq!(at(&f, 2, 0), None);
-        let unsafe_link = frame(&["run"], 5, Some(("javascript:x", 0..3)));
+        let unsafe_link = frame(&["run"], 5, Some(&("javascript:x", 0..3)));
         assert_eq!(at(&unsafe_link, 1, 0), None);
     }
 

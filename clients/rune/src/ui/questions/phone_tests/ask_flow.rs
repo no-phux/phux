@@ -264,7 +264,7 @@ impl<'a> Capture<'a> {
         rt: &mut Runtime<Desk>,
         client: &Client,
         stage: &str,
-        expected: [Vec<String>; 2],
+        expected: &[Vec<String>; 2],
     ) -> Option<String> {
         assert_no_input(client);
         assert!(rt.state.inbox.questions.pending.is_empty());
@@ -295,7 +295,7 @@ impl<'a> Capture<'a> {
             })).unwrap()).unwrap();
         }
         assert_no_input(client);
-        (actual != expected).then(|| format!("{name}: expected {expected:?}; observed {actual:?}"))
+        (actual != *expected).then(|| format!("{name}: expected {expected:?}; observed {actual:?}"))
     }
 }
 
@@ -304,34 +304,34 @@ fn replay(gpu: &rune::render::Gpu, case: Case, light: bool) -> Vec<String> {
     let mut capture = Capture::new(gpu, case, light);
     let mut errors = Vec::new();
     show(&mut rt, 1, 0);
-    errors.extend(capture.frame(&mut rt, &client, "a-open", [vec![], vec![]]));
+    errors.extend(capture.frame(&mut rt, &client, "a-open", &[vec![], vec![]]));
     select(&mut rt, case, 1, 0);
     errors.extend(capture.frame(
         &mut rt,
         &client,
         "a-selected",
-        [vec![OPTIONS[0].0.into()], vec![]],
+        &[vec![OPTIONS[0].0.into()], vec![]],
     ));
     show(&mut rt, 2, 0);
     errors.extend(capture.frame(
         &mut rt,
         &client,
         "b-open",
-        [vec![OPTIONS[0].0.into()], vec![]],
+        &[vec![OPTIONS[0].0.into()], vec![]],
     ));
     select(&mut rt, case, 2, 1);
     errors.extend(capture.frame(
         &mut rt,
         &client,
         "b-selected",
-        [vec![OPTIONS[0].0.into()], vec![OPTIONS[1].0.into()]],
+        &[vec![OPTIONS[0].0.into()], vec![OPTIONS[1].0.into()]],
     ));
     show(&mut rt, 1, 0);
     errors.extend(capture.frame(
         &mut rt,
         &client,
         "a-return",
-        [vec![OPTIONS[0].0.into()], vec![OPTIONS[1].0.into()]],
+        &[vec![OPTIONS[0].0.into()], vec![OPTIONS[1].0.into()]],
     ));
     errors
 }

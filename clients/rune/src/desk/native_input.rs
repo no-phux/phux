@@ -90,7 +90,7 @@ pub struct Bridge {
 impl Bridge {
     /// Retire only transient composition when the responder's owner changes.
     /// Direct app-model preedit is not tracked by Rune's queued IME hook.
-    pub fn reconcile(&mut self, rt: &mut Runtime<Desk>) -> bool {
+    pub fn reconcile(&self, rt: &mut Runtime<Desk>) -> bool {
         let closed_composer = rt.state.composer_needs_close();
         if closed_composer {
             rt.update(|d, _| d.retire_composer());
@@ -212,7 +212,7 @@ impl Bridge {
                     field.key(d, &event, tx);
                     tx.instant();
                 }
-                Target::Terminal(_) => accessory::key(d, event, tx),
+                Target::Terminal(_) => accessory::key(d, &event, tx),
                 Target::Control(_) => {
                     d.key(&event, tx);
                 }

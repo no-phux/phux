@@ -178,7 +178,7 @@ impl Replica {
         }
     }
 
-    pub(crate) fn feed(&mut self, bytes: String) {
+    pub(crate) fn feed(&mut self, bytes: &str) {
         self.seq += 1;
         self.client
             .feed(output(&self.terminal, self.seq, bytes.as_bytes()))

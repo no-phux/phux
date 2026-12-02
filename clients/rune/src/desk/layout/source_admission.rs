@@ -26,7 +26,7 @@ fn a_delayed_other_pane_does_not_retarget_identical_ids_after_server_replacement
         };
         let client = &replica.client;
         let mut desk = replica.window();
-        desk.show(id(1), "budget");
+        desk.show(&id(1), "budget");
         desk.connection.layout = Some(tree());
         if pending {
             assert!(!desk.sync_views(client)); // Records the original pre-first-source scope.
@@ -47,7 +47,7 @@ fn an_other_pane_does_not_upgrade_a_captured_bootstrap_generation() {
     let replica = Replica::new(80, 24, 2);
     let client = &replica.client;
     let mut desk = replica.window();
-    desk.show(id(1), "budget");
+    desk.show(&id(1), "budget");
     desk.connection.layout = Some(tree());
     crate::wire_fixture::bootstrap(client, &id(2), [9; 2], [80, 24], b"replacement generation");
     assert!(!desk.sync_views(client));
@@ -64,7 +64,7 @@ fn releasing_all_window_views_keeps_sibling_views_and_execution_replicas() {
     let replica = Replica::new(80, 24, 2);
     let client = &replica.client;
     let mut desk = replica.window();
-    desk.show(id(1), "budget");
+    desk.show(&id(1), "budget");
     desk.connection.layout = Some(tree());
     assert!(desk.sync_views(client));
     let own = [

@@ -65,7 +65,7 @@ fn session_search_clear_fits_and_keeps_editing_without_changing_the_terminal() {
                 assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
                 assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
                 assert_eq!(client.selected_session(), session);
-                rt.update(|d, tx| d.soft(Soft::Char('x'), tx));
+                rt.update(|d, tx| d.soft(&Soft::Char('x'), tx));
                 settle_ticks(&mut rt);
                 assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "x");
                 no_terminal_input(&client);

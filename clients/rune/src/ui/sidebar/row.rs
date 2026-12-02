@@ -281,7 +281,7 @@ fn member(member: &Member, session: &str, t: &Tokens) -> El {
         base
     };
     base.on_press_tx(move |d: &mut Desk, tx| {
-        d.show(id.clone(), &session);
+        d.show(&id.clone(), &session);
         return_from_sidebar(d, tx);
     })
 }
@@ -403,7 +403,7 @@ fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
 fn pressed(row: ListRow, pane: &Row<'_>) -> ListRow {
     let (target, session) = (pane.target.clone(), pane.session.to_owned());
     row.on_press_tx(move |d: &mut Desk, tx| {
-        d.show(target.clone(), &session);
+        d.show(&target.clone(), &session);
         return_from_sidebar(d, tx);
     })
 }
@@ -422,7 +422,7 @@ fn member_keys(row: El, pane: &Row<'_>) -> El {
             _ => return false,
         };
         if let Some(id) = step(&members, next) {
-            d.show(id.clone(), &session);
+            d.show(&id.clone(), &session);
         }
         true
     })

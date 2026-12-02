@@ -165,7 +165,7 @@ fn disabled_phone_find_taps_keep_drawn_and_native_replacement_typing_in_the_fiel
         let layout = format!("{:?}", rt.state.connection.layout);
         super::behavior::whole(&rt, "phone-find-older");
         tap(&mut rt, "phone-find-older", 0.1);
-        rt.update(|d, tx| d.soft(Soft::Char('z'), tx));
+        rt.update(|d, tx| d.soft(&Soft::Char('z'), tx));
         settle_for_snapshot(&mut rt);
         assert_eq!(rt.state.connection.find_query.text, "z");
         tap(&mut rt, "phone-find-clear", 0.3);

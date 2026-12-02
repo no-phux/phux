@@ -26,7 +26,7 @@ test result: \x1b[32mok\x1b[0m. 1412 passed; 0 failed; 3 ignored\r\n";
 /// with output, agents waiting (`waiting`) or none.
 fn window(dark: bool, theme: Option<&'static Theme>, waiting: bool) -> Runtime<Desk> {
     let mut replica = crate::test_support::terminal::Replica::new(120, 40, 1);
-    replica.feed(SCREEN.to_owned());
+    replica.feed(SCREEN);
     let mut desk = crate::test_support::window();
     desk.settings.theme = theme;
     replica.show(&mut desk);

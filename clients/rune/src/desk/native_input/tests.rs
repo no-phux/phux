@@ -294,7 +294,7 @@ fn identical_acp_questions_in_new_activations_retire_the_owner() {
     assert_eq!(field.edit(&rt.state).unwrap().text, "\n");
     field.edit_mut(&mut rt.state).unwrap().focused = true;
     let _ = client.take_outbound();
-    rt.update(|d, tx| d.soft(super::super::phone::Soft::Key(Key::Enter), tx));
+    rt.update(|d, tx| d.soft(&super::super::phone::Soft::Key(Key::Enter), tx));
     assert_eq!(field.edit(&rt.state).unwrap().text, "\n\n");
     let duplicate = rt
         .state
@@ -326,7 +326,7 @@ fn identical_acp_questions_in_new_activations_retire_the_owner() {
         .focused = true;
     // The old unscoped key remains ambiguous and never identifies a widget.
     assert!(target::Field::question(&rt.state, "acp-q-field-text").is_none());
-    rt.update(|d, tx| d.soft(super::super::phone::Soft::Key(Key::Backspace), tx));
+    rt.update(|d, tx| d.soft(&super::super::phone::Soft::Key(Key::Backspace), tx));
     assert_eq!(field.edit(&rt.state).unwrap().text, "\n\n");
     assert!(client.take_outbound().is_empty());
 }

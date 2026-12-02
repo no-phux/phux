@@ -24,7 +24,7 @@ fn replica() -> Replica {
 }
 fn window(replica: &Replica) -> rune::Runtime<Desk> {
     let mut desk = replica.window();
-    desk.show(id(1), "budget");
+    desk.show(&id(1), "budget");
     test_support::app(desk, test_support::SIZE, 1.0)
 }
 fn open(rt: &mut rune::Runtime<Desk>, line: &str) -> u32 {
@@ -266,7 +266,7 @@ fn an_old_runtime_receipt_with_reused_request_and_resource_ids_cannot_touch_the_
         desk.connection.topology = replacement.client.topology();
         desk.connection
             .seed_view_sources(vec![1; 16], &replacement.sources);
-        desk.show(id(1), "budget");
+        desk.show(&id(1), "budget");
     });
     let latest = open(&mut rt, "latest command");
     assert_eq!(

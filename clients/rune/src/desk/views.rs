@@ -170,7 +170,7 @@ impl Desk {
     }
 
     /// Read config.toml's views again when the file changed since.
-    pub(super) fn tick_views(&mut self, tx: &mut Tx) -> bool {
+    pub(super) fn tick_views(&mut self, tx: &Tx) -> bool {
         // A hidden window has no list to redraw; it looks once it shows.
         if cfg!(test) || !tx.window_visible() {
             return false;

@@ -119,7 +119,7 @@ fn inbox_reply_types_and_stale_or_missing_editors_fail_closed() {
         tap(&mut rt, "phone-cap-120", 0.1);
         assert_eq!(rt.state.inbox.reply.text, "x");
         ask(&mut rt, "second"); // A held edit cannot slide onto a different question.
-        rt.update(|d, tx| d.soft(Soft::Char('y'), tx));
+        rt.update(|d, tx| d.soft(&Soft::Char('y'), tx));
         assert_eq!(rt.state.inbox.reply.text, "x");
         assert!(rt.state.inbox.answers.is_empty());
         rt.state.activities = Activities::default();

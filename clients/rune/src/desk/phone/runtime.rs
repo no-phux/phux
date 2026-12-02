@@ -92,7 +92,7 @@ fn the_drawn_keyboard_keeps_palette_focus_and_field_editing() {
     assert_eq!(rt.state.palette_query.text, "Th");
     assert_eq!(rt.state.palette_picked, 0, "query change callback ran");
     assert!(!rt.state.phone.as_ref().unwrap().capital);
-    rt.update(|desk, tx| desk.soft(Soft::Key(Key::Left), tx));
+    rt.update(|desk, tx| desk.soft(&Soft::Key(Key::Left), tx));
     settle_ticks(&mut rt);
     tap(&mut rt, "phone-cap-backspace", 0.7);
     assert_eq!(rt.state.palette_query.text, "h");
@@ -144,7 +144,7 @@ fn unsupported_sheets_never_send_soft_keys_to_the_terminal() {
     let (client, mut rt) = fixture();
     rt.state.inbox.open = true;
     rt.frame(0.0);
-    rt.update(|desk, tx| desk.soft(Soft::Char('x'), tx));
+    rt.update(|desk, tx| desk.soft(&Soft::Char('x'), tx));
     settle_ticks(&mut rt);
     assert!(rt.state.inbox.open);
     no_terminal_input(&client);
@@ -161,7 +161,7 @@ fn closing_a_field_cannot_deliver_its_soft_key_to_the_terminal() {
         }
         rt.frame(0.0);
         rt.update(|desk, tx| {
-            desk.soft(Soft::Char('x'), tx);
+            desk.soft(&Soft::Char('x'), tx);
             if palette {
                 desk.close_palette();
             } else {
@@ -179,7 +179,7 @@ fn field_typing_finishes_before_a_confirmation_replaces_it() {
     rt.state.open_find();
     rt.frame(0.0);
     rt.update(|desk, tx| {
-        desk.soft(Soft::Char('x'), tx);
+        desk.soft(&Soft::Char('x'), tx);
         desk.pending = Some(crate::desk::Pending::Close(
             phux_protocol::ids::ResourceId::local(1),
         ));
