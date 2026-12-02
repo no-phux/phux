@@ -210,7 +210,7 @@ impl ServerState {
             return Ok(());
         }
         let org = self.sessions.registry.org().clone();
-        self.org.store.import(&org, None, now_stamp())?;
+        self.org.store.import(&org)?;
         self.org.loaded = true;
         Ok(())
     }

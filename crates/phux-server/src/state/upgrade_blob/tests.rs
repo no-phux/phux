@@ -10,8 +10,7 @@ use crate::runtime::upgrade::kinds::terminal::{
 };
 use crate::state::ServerState;
 use crate::upgrade::blob::{
-    AgentSessionBlob, BLOB_VERSION, Counters, LayoutBlob, PaneBlob, SessionBlob, SplitDirBlob,
-    StateBlob, WindowBlob,
+    AgentSessionBlob, BLOB_VERSION, Counters, OrgBlob, PaneBlob, SessionBlob, StateBlob, WindowBlob,
 };
 use std::os::fd::RawFd;
 use std::path::PathBuf;
@@ -45,9 +44,8 @@ async fn build_upgrade_blob_captures_tree_and_snapshot() {
         assert_eq!(blob.sessions.len(), 2, "the session and the Inbox");
         assert_eq!(blob.windows.len(), 1, "only the session has a pane");
         assert_eq!(blob.panes.len(), 1);
-        let org = blob.org.as_ref().expect("records ride the blob");
-        assert_eq!(org.sessions.len(), 2);
-        assert_eq!(org.resources.len(), 1);
+        assert_eq!(blob.org.sessions.len(), 2);
+        assert_eq!(blob.org.resources.len(), 1);
 
         let s = blob
             .sessions
@@ -372,7 +370,7 @@ async fn an_open_question_crosses_while_its_source_does() {
 
 mod merge;
 mod unseen;
-mod validation;
+pub(crate) mod validation;
 
 impl ServerState {
     /// Assemble a [`StateBlob`] from the live tree for a graceful upgrade,

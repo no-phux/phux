@@ -103,7 +103,7 @@ impl ServerState {
             // What engines carry, each app adds at the cut.
             agent_sessions: Vec::new(),
             metadata: Vec::new(),
-            org: Some(OrgBlob {
+            org: OrgBlob {
                 authority: *org.authority(),
                 // `recent` is advisory and moves with every keystroke; it does
                 // not cross, so typing cannot make the tree look changed.
@@ -116,7 +116,7 @@ impl ServerState {
                     .collect(),
                 resources: org.resources().cloned().collect(),
                 arrangements: org.arrangements().cloned().collect(),
-            }),
+            },
             // Carried by the upgrade itself, with descriptors it owns
             // (`runtime::delegation::carry_delegations`); not part of the
             // tree's identity.

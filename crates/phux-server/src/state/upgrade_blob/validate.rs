@@ -28,9 +28,6 @@ pub(crate) fn validate_upgrade_blob(blob: &StateBlob) -> Result<(), RebuildError
         if let Some(id) = w.active_resource {
             require_ref("pane", id, &panes)?;
         }
-        if let Some(layout) = &w.layout {
-            validate_layout(layout, &panes)?;
-        }
     }
     for p in &blob.panes {
         require_ref("window", p.window_wire_id, &windows)?;
@@ -73,17 +70,4 @@ pub(in crate::state) fn require_refs(
     known: &HashSet<u32>,
 ) -> Result<(), RebuildError> {
     ids.iter().try_for_each(|id| require_ref(kind, *id, known))
-}
-
-pub(in crate::state) fn validate_layout(
-    node: &LayoutBlob,
-    panes: &HashSet<u32>,
-) -> Result<(), RebuildError> {
-    match node {
-        LayoutBlob::Leaf(id) => require_ref("pane", *id, panes),
-        LayoutBlob::Split { left, right, .. } => {
-            validate_layout(left, panes)?;
-            validate_layout(right, panes)
-        }
-    }
 }

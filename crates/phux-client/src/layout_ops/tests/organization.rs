@@ -69,7 +69,6 @@ async fn mutate_is_a_compare_and_swap_retried_on_conflict() {
     let (pane_a, pane_b) = (fixture.live(&a).unwrap(), fixture.live(&b).unwrap());
     let (mut conn, server, _dir) = connect(fixture.inject_conflicts(1)).await;
     let mut ops = LayoutOps::new(&mut conn, session, 10);
-    assert!(ops.uses_arrangement());
     let read = ops.read().await.unwrap();
     assert_eq!(read.groups[0].id, [7; 16]);
     assert_eq!(read.groups[0].name, "main");
@@ -90,7 +89,6 @@ async fn mutate_is_a_compare_and_swap_retried_on_conflict() {
         leaves(written.groups[0].state.tree.as_ref().unwrap()),
         vec![pane_a, pane_b]
     );
-    drop(ops);
     drop(conn);
     let seen = server.await.unwrap();
     let replaces = replaces(&seen);

@@ -1,4 +1,4 @@
-//! Layout validation and the store-versus-blob merge.
+//! Failed rebuilds and the store-versus-blob merge.
 
 #[allow(
     unused_imports,
@@ -8,29 +8,6 @@ use super::*;
 
 use super::validation::*;
 use crate::runtime::apps::document::engine::{DocumentActor, TreeDocument};
-
-#[test]
-fn layout_leaf_must_name_a_pane_in_the_blob() {
-    let mut win = window(2, 1, vec![3]);
-    win.layout = Some(LayoutBlob::Split {
-        dir: SplitDirBlob::Horizontal,
-        ratio: 0.5,
-        left: Box::new(LayoutBlob::Leaf(3)),
-        right: Box::new(LayoutBlob::Leaf(99)),
-    });
-    let handoff = blob(
-        vec![session(1, vec![2])],
-        vec![win],
-        vec![no_pty_pane(3, 2)],
-    );
-    match validate_upgrade_blob(&handoff) {
-        Err(RebuildError::DanglingRef { kind, id }) => {
-            assert_eq!(kind, "pane");
-            assert_eq!(id, 99);
-        }
-        other => panic!("expected dangling layout pane, got {other:?}"),
-    }
-}
 
 /// A pane actor failure installs none of the rebuilt sessions.
 #[tokio::test(flavor = "current_thread")]
@@ -84,11 +61,16 @@ async fn wrong_kind_rebuild_rolls_back_prior_panes_without_running_the_rejected_
                 .load()
                 .unwrap()
                 .unwrap();
-            let handoff = blob(
+            let mut handoff = blob(
                 vec![session(1, vec![2])],
                 vec![window(2, 1, vec![3, 4])],
                 vec![no_pty_pane(3, 2), no_pty_pane(4, 2)],
             );
+            // The store already holds this server's Intake.
+            handoff
+                .org
+                .sessions
+                .retain(|carried| carried.name != phux_core::INTAKE_NAME);
             let rejected_ran = std::rc::Rc::new(std::cell::Cell::new(false));
             let ran = rejected_ran.clone();
             let result = crate::runtime::apps::terminal::test_support::rebuild_with(
@@ -184,67 +166,6 @@ async fn upgrade_carries_group_and_global_metadata() {
     .await;
 }
 
-/// A pre-record blob (no carried organization) imported through a
-/// [`SqliteOrgStore`](crate::org_store::SqliteOrgStore) is the file's
-/// contents, and the file records the `import-live-registry/v1` receipt.
-#[tokio::test(flavor = "current_thread")]
-async fn a_pre_record_import_is_written_to_sqlite_with_the_migration_receipt() {
-    use crate::org_store::{LIVE_IMPORT_MIGRATION, OrgStore as _, SqliteOrgStore};
-
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("v1.sqlite3");
-    let local = tokio::task::LocalSet::new();
-    local
-        .run_until(async {
-            let mut state = ServerState::new();
-            let _ = state.seed_empty_session("already-here");
-            state.set_org_store(Box::new(SqliteOrgStore::open(&path).unwrap()));
-            let handoff = blob(
-                vec![session(1, vec![2])],
-                vec![window(2, 1, vec![3])],
-                vec![no_pty_pane(3, 2)],
-            );
-            crate::runtime::apps::terminal::test_support::rebuild_unwired(&mut state, &handoff)
-                .expect("import");
-            assert_eq!(
-                session_names(&state),
-                vec![
-                    "already-here".to_owned(),
-                    phux_core::INTAKE_NAME.to_owned(),
-                    "main".to_owned()
-                ]
-            );
-            drop(state);
-
-            let mut store = SqliteOrgStore::open(&path).unwrap();
-            assert_eq!(LIVE_IMPORT_MIGRATION, "import-live-registry/v1");
-            assert!(store.has_migration(LIVE_IMPORT_MIGRATION).unwrap());
-            let stored = store.load().unwrap().expect("the import wrote the file");
-            let mut names: Vec<_> = stored
-                .sessions
-                .iter()
-                .map(|session| session.name.as_str())
-                .collect();
-            names.sort_unstable();
-            assert_eq!(names, ["already-here", phux_core::INTAKE_NAME, "main"]);
-            let main = stored
-                .sessions
-                .iter()
-                .find(|session| session.name == "main")
-                .expect("imported session");
-            assert!(main.awaiting_organization);
-            assert_eq!(main.members.len(), 1);
-            assert_eq!(stored.resources.len(), 1);
-            assert!(
-                stored
-                    .arrangements
-                    .iter()
-                    .any(|arrangement| Some(arrangement.key) == main.arrangement)
-            );
-        })
-        .await;
-}
-
 /// Snapshot `source`'s records into `path`, then rename the seeded
 /// session in memory and carry one extra session the file does not have.
 /// Returns the hot-upgrade blob, the store's key, and the store's revision.
@@ -257,9 +178,7 @@ async fn blob_that_disagrees_with_the_store(
     source.seed_empty_session("kept").expect("seed");
     let kept = source.sessions().by_name("kept").expect("kept").clone();
     let mut store = SqliteOrgStore::open(path).unwrap();
-    store
-        .import(source.org(), None, crate::state::now_stamp())
-        .unwrap();
+    store.import(source.org()).unwrap();
     drop(store);
     assert_eq!(
         source.rename_session("kept", "carried"),
@@ -268,8 +187,6 @@ async fn blob_that_disagrees_with_the_store(
     let mut blob = source.build_upgrade_blob(7).await;
     let template = blob
         .org
-        .as_ref()
-        .expect("a hot upgrade carries records")
         .sessions
         .iter()
         .find(|session| session.key == kept.key)
@@ -280,8 +197,6 @@ async fn blob_that_disagrees_with_the_store(
     let arrived_key = phux_core::SessionKey::from_bytes([0xA1; 16]);
     assert!(
         blob.org
-            .as_ref()
-            .unwrap()
             .sessions
             .iter()
             .all(|session| session.key != arrived_key)
@@ -293,7 +208,7 @@ async fn blob_that_disagrees_with_the_store(
     arrived.arrangement = None;
     arrived.recent = None;
     arrived.lifetime = phux_core::SessionLifetime::Persistent;
-    blob.org.as_mut().unwrap().sessions.push(arrived);
+    blob.org.sessions.push(arrived);
     (blob, kept.key, kept.revision)
 }
 

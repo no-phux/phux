@@ -17,7 +17,6 @@ use std::process::ExitCode;
 
 use phux_client::attach::connection::Connection;
 use phux_client::layout::{ArrangementDoc, LayoutNode, SplitDir};
-use phux_client::layout_ops::LayoutOps;
 use phux_config::socket::default_socket_path;
 use phux_protocol::ids::{ResourceId, ResourceKey, ResourceKind, SessionKey};
 use phux_protocol::wire::frame::{
@@ -40,9 +39,7 @@ use snapshot::archive_from_snapshot;
 /// `phux archive <action>`.
 pub(crate) fn run_archive(action: &ArchiveAction, socket: Option<PathBuf>) -> ExitCode {
     match action {
-        ArchiveAction::Export { output, projection } => {
-            run_export(socket, output.as_ref(), projection.as_deref())
-        }
+        ArchiveAction::Export { output } => run_export(socket, output.as_ref()),
         ArchiveAction::Import {
             archive,
             plan: true,

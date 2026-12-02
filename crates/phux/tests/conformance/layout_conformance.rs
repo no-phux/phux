@@ -120,6 +120,15 @@ fn one_window_blob_bytes(layout: &LayoutBlob, panes: u32) -> Vec<u8> {
             "layout": layout,
         }],
         "panes": [],
+        "org": {
+            "authority": {
+                "id": "myj43ek6r7symbe3u7dnlsojee",
+                "inbox_session": "jch3kqthu2fgl7727nekazm57u",
+            },
+            "sessions": [],
+            "resources": [],
+            "arrangements": [],
+        },
     });
     serde_json::to_vec(&blob).expect("a deep blob still serializes")
 }

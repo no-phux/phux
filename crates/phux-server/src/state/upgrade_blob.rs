@@ -9,11 +9,8 @@
 //! The blob carries the organization records ([`OrgBlob`]) and, for each
 //! carried session and resource, its wire id and record key, so the resumed
 //! image rebinds the same records to new handles under the same wire ids.
-//! Windows are synthesized (one per session with live panes) for older
-//! readers. A blob without records, from an image that predates them, is
-//! imported: its sessions become records marked awaiting organization, each
-//! window becomes a group of the session's arrangement, and each live pane
-//! becomes a resource bound to its running process as activation 1.
+//! Windows are synthesized (one per session with live panes): the window
+//! wire ids `GET_STATE` reports must survive the upgrade.
 
 use std::collections::{HashMap, HashSet};
 use std::os::fd::RawFd;
@@ -21,10 +18,7 @@ use std::os::fd::RawFd;
 use phux_core::ids::{ResourceId, SessionId};
 use phux_core::terminal::TerminalFacet;
 use phux_core::{
-    Activation, ActivationId, AgentLaunch, Arrangement, ArrangementKey, ArrangementOwner, EntryRef,
-    ExecState, ExitPolicy, FreshKeys, Group, LaunchSpec, LayoutNode, OperationId, Org, Provenance,
-    Resource, ResourceKey, ResourceKind, Revision, Session, SessionKey, SessionLifetime, SplitDir,
-    Stamp, TerminalLaunch,
+    Arrangement, ArrangementKey, Org, Resource, ResourceKey, Session, SessionKey, SessionLifetime,
 };
 use phux_protocol::ids::{
     ResourceId as WireResourceId, SessionId as WireSessionId, WindowId as WireWindowId,
@@ -34,8 +28,8 @@ use tokio::sync::oneshot;
 use super::ServerState;
 use crate::resource::ResourceHandle;
 use crate::upgrade::blob::{
-    BLOB_VERSION, Counters, LayoutBlob, MetadataBlob, OrgBlob, PaneBlob, RetainedExitBlob,
-    SessionBlob, SplitDirBlob, StateBlob, WindowBlob,
+    BLOB_VERSION, Counters, MetadataBlob, OrgBlob, PaneBlob, RetainedExitBlob, SessionBlob,
+    StateBlob, WindowBlob,
 };
 
 /// Errors rebuilding a [`ServerState`] from a [`StateBlob`].
@@ -47,7 +41,7 @@ pub enum RebuildError {
     /// The carried records break an organization invariant.
     #[error("organization rebuild: {0}")]
     Organization(#[from] phux_core::InvariantViolation),
-    /// The store refused the carried or imported records.
+    /// The store refused the carried records.
     #[error("organization store: {0}")]
     Store(#[from] crate::org_store::StoreError),
     /// An engine could not be rebuilt around what its app carried.
@@ -240,7 +234,7 @@ pub(crate) type ExitWatchers = Vec<(
 )>;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 mod assemble;
 mod import;

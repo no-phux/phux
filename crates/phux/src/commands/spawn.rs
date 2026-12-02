@@ -81,7 +81,6 @@ pub(crate) fn run_spawn(
     target: Option<String>,
     split: SpawnSplit,
     ratio: f32,
-    projection: Option<&str>,
     cwd: Option<String>,
     json: bool,
     socket: Option<PathBuf>,
@@ -126,7 +125,6 @@ pub(crate) fn run_spawn(
             &target,
             split,
             ratio,
-            projection,
             None,
             json,
         ),
@@ -233,7 +231,6 @@ pub(crate) fn dispatch_spawn_placed(
     target_text: &str,
     split: SpawnSplit,
     ratio: f32,
-    projection: Option<&str>,
     agent_session: Option<&AgentSessionRecord>,
     json: bool,
 ) -> Result<SpawnResult, ExitCode> {
@@ -245,9 +242,8 @@ pub(crate) fn dispatch_spawn_placed(
             json_err::emit(json, &refusal, exit)
         }
     };
-    let spawn =
-        PlacedSpawn::from_spawn_frame(frame, split_dir(split), ratio, projection, agent_session)
-            .map_err(report)?;
+    let spawn = PlacedSpawn::from_spawn_frame(frame, split_dir(split), ratio, agent_session)
+        .map_err(report)?;
     let selector = parse_target(Some(target_text)).map_err(|refusal| refusal.emit(json))?;
     let (result, degradation) = cli_runtime()?
         .block_on(spawn.run(socket_path, &selector, request_id))
@@ -361,7 +357,6 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         target,
         split,
         ratio,
-        projection,
         cwd,
         retain,
         idempotency_key,
@@ -427,7 +422,6 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
             target,
             split,
             ratio,
-            projection.as_deref(),
             cwd,
             json.json,
             socket,

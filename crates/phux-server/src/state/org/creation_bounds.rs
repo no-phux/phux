@@ -70,7 +70,7 @@ fn sqlite_reopens_every_accepted_near_limit_arrangement_and_receipt() {
     let path = dir.path().join("near-limit.sqlite3");
     let mut state = ServerState::new();
     let mut store = SqliteOrgStore::open(&path).unwrap();
-    store.import(state.org(), None, Stamp(0)).unwrap();
+    store.import(state.org()).unwrap();
     state.set_org_store(Box::new(store));
     let session = destination(&mut state);
     let first = create(&mut state, session, CreatePlacement::NewGroup).unwrap();

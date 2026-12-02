@@ -49,36 +49,13 @@ pub(super) fn adopt_uds_listener(fd: RawFd) -> Result<UdsListener, ServerError> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::upgrade::blob::{BLOB_VERSION, Counters};
     use std::io::Write;
     use std::os::fd::IntoRawFd;
 
-    fn empty_blob(listener_fd: RawFd) -> StateBlob {
-        StateBlob {
-            version: BLOB_VERSION,
-            listener_fd,
-            counters: Counters {
-                next_session_wire_id: 1,
-                next_terminal_wire_id: 1,
-                next_window_wire_id: 1,
-                next_touch_timestamp: 1,
-                server_instance: None,
-            },
-            sessions: Vec::new(),
-            windows: Vec::new(),
-            panes: Vec::new(),
-            agent_sessions: Vec::new(),
-            metadata: Vec::new(),
-            org: None,
-            delegations: Vec::new(),
-            native_agents: Vec::new(),
-            documents: Vec::new(),
-        }
-    }
-
     #[test]
     fn reads_blob_from_a_seekable_fd_at_eof() {
-        let blob = empty_blob(5);
+        let blob =
+            crate::state::upgrade_blob::tests::validation::blob(Vec::new(), Vec::new(), Vec::new());
         let mut file = tempfile::tempfile().expect("tempfile");
         file.write_all(&blob.to_bytes().expect("serialize"))
             .expect("write");

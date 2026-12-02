@@ -184,7 +184,6 @@ fn run_launcher(args: &Request<'_>) -> ExitCode {
         args.split,
         args.ratio,
         None,
-        None,
         args.json,
     ) {
         Ok(result) => result,

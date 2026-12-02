@@ -245,12 +245,6 @@ pub(crate) enum ArchiveAction {
         /// Write the archive to a path instead of stdout.
         #[usage(long, short = 'o', value_name = "PATH")]
         output: Option<std::path::PathBuf>,
-
-        /// Read each session's split tree from this projection key PREFIX
-        /// (`<PREFIX>.layout/v1`) instead of the shared default. Takes a
-        /// bare prefix: a full `<prefix>.layout/v1/<id>` key is refused.
-        #[usage(long, value_name = "PREFIX")]
-        projection: Option<String>,
     },
 
     /// Recreate an archive's missing sessions without starting them

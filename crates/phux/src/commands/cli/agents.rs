@@ -57,10 +57,6 @@ pub(crate) struct LaunchArgs {
     )]
     pub(crate) ratio: f32,
 
-    /// Legacy option; placed launch refuses named projections.
-    #[usage(long, value_name = "KEY", requires("--target"))]
-    pub(crate) projection: Option<String>,
-
     /// Working directory for a `working_directory = "workspace"`
     /// template. Defaults to the current directory.
     #[usage(short = 'c', long = "cwd", value_name = "DIR")]

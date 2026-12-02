@@ -1,89 +1,43 @@
 use phux_protocol::ids::SessionId;
-use phux_protocol::wire::frame::{Command, FrameKind, OrgFilter, Refusal, Scope};
+use phux_protocol::wire::frame::{Command, OrgFilter, Refusal};
 use tracing::{debug, info};
 
 use crate::attach::connection::Connection;
 use crate::layout::ArrangementDoc;
-use crate::layout::layout_key;
 use crate::layout::wire::HandleMap;
 use crate::org::{self, OrgError, OrgOutcome};
 
 use super::apply_mutation;
-use super::{
-    DEFAULT_LAYOUT_GROUP_ID, LayoutMutation, LayoutOpsError, ReadArrangement,
-    validate_projection_key,
-};
+use super::{LayoutMutation, LayoutOpsError, ReadArrangement};
 use crate::layout::adopt_unarranged_groups;
 
 /// Layout client over a dedicated [`Connection`], allocating request ids from
-/// `first_request_id`. See the module docs for the two paths.
+/// `first_request_id`.
 #[derive(Debug)]
 pub struct LayoutOps<'a> {
     conn: &'a mut Connection,
     session: SessionId,
-    key: String,
-    /// A named projection never maps to the session arrangement (R17).
-    projection: bool,
     next_request_id: u32,
 }
 
 impl<'a> LayoutOps<'a> {
-    /// Use the default layout Group and begin allocating at `first_request_id`.
+    /// Edit `session`'s arrangement, allocating request ids at `first_request_id`.
     #[must_use]
-    pub fn new(conn: &'a mut Connection, session: SessionId, first_request_id: u32) -> Self {
+    pub const fn new(conn: &'a mut Connection, session: SessionId, first_request_id: u32) -> Self {
         Self {
             conn,
             session,
-            key: layout_key(session),
-            projection: false,
             next_request_id: first_request_id,
         }
     }
 
-    /// Use an explicit named projection key (`--projection`, ADR-0129)
-    /// instead of the default `phux.tui.layout/v1/<session>`.
+    /// Read this session's arrangement in handle space.
     ///
     /// # Errors
     ///
-    /// Returns [`LayoutOpsError::InvalidProjectionKey`] when `key` is not
-    /// `<prefix>.layout/v1/<session-id>` for `session`.
-    pub fn with_key(
-        conn: &'a mut Connection,
-        session: SessionId,
-        key: String,
-        first_request_id: u32,
-    ) -> Result<Self, LayoutOpsError> {
-        validate_projection_key(&key, session)?;
-        Ok(Self {
-            conn,
-            session,
-            key,
-            projection: true,
-            next_request_id: first_request_id,
-        })
-    }
-
-    /// Whether this client edits the session's arrangement record rather
-    /// than a named projection's layout metadata.
-    #[must_use]
-    pub const fn uses_arrangement(&self) -> bool {
-        !self.projection
-    }
-
-    /// Read this session's current layout: its arrangement record, or a
-    /// named projection's v3 envelope (earlier schemas refuse).
-    ///
-    /// # Errors
-    ///
-    /// Returns [`LayoutOpsError::MissingLayout`] when the session has none,
-    /// plus transport, refusal, or decode errors.
+    /// As [`Self::read_arrangement`].
     pub async fn read(&mut self) -> Result<ArrangementDoc, LayoutOpsError> {
-        if self.uses_arrangement() {
-            return self.read_arrangement().await.map(|read| read.document);
-        }
-        let value = self.get_value().await?;
-        let bytes = value.ok_or(LayoutOpsError::MissingLayout)?;
-        ArrangementDoc::decode_cbor(&bytes).map_err(Into::into)
+        self.read_arrangement().await.map(|read| read.document)
     }
 
     /// Read this session's arrangement record with its key, revision, and
@@ -212,30 +166,22 @@ impl<'a> LayoutOps<'a> {
         Err(LayoutOpsError::Conflict)
     }
 
-    /// Read, mutate, write, and confirm; losing a race to a concurrent
-    /// writer is [`LayoutOpsError::NotConfirmed`], never their value.
+    /// Read, mutate, and compare-and-swap.
     ///
     /// # Errors
     ///
-    /// Returns transport/envelope errors or a mutation-specific rejection.
+    /// Returns transport errors, a mutation-specific rejection, or
+    /// [`LayoutOpsError::Conflict`].
     pub async fn mutate(
         &mut self,
         mutation: LayoutMutation,
     ) -> Result<ArrangementDoc, LayoutOpsError> {
-        if self.uses_arrangement() {
-            return self
-                .edit_arrangement(|document| apply_mutation(document, &mutation))
-                .await;
-        }
-        let mut workspace = self.read().await?;
-        apply_mutation(&mut workspace, &mutation)?;
-        self.write_and_confirm(&workspace).await
+        self.edit_arrangement(|document| apply_mutation(document, &mutation))
+            .await
     }
 
-    /// Mutate the stored workspace, or seed it from `fallback` when this
-    /// session has no layout metadata yet.
-    ///
-    /// Against an arrangement record, each `fallback` group none of whose
+    /// Mutate the arrangement after seeding it from `fallback`: each
+    /// `fallback` group none of whose
     /// panes is arranged yet is appended before the mutation applies: an
     /// empty arrangement takes `fallback` whole, and a member that is not
     /// arranged (a seed never placed, or a closed view) gets a new group
@@ -243,99 +189,33 @@ impl<'a> LayoutOps<'a> {
     ///
     /// # Errors
     ///
-    /// Returns transport/envelope errors or a mutation-specific rejection.
+    /// As [`Self::mutate`].
     pub async fn mutate_or_seed(
         &mut self,
         fallback: ArrangementDoc,
         mutation: LayoutMutation,
     ) -> Result<ArrangementDoc, LayoutOpsError> {
-        if self.uses_arrangement() {
-            return self
-                .edit_arrangement(|document| {
-                    adopt_unarranged_groups(document, &fallback);
-                    apply_mutation(document, &mutation)
-                })
-                .await;
-        }
-        let mut workspace = match self.read().await {
-            Ok(workspace) => workspace,
-            Err(LayoutOpsError::MissingLayout) => fallback,
-            Err(err) => return Err(err),
-        };
-        apply_mutation(&mut workspace, &mutation)?;
-        self.write_and_confirm(&workspace).await
+        self.edit_arrangement(|document| {
+            adopt_unarranged_groups(document, &fallback);
+            apply_mutation(document, &mutation)
+        })
+        .await
     }
 
-    async fn get_value(&mut self) -> Result<Option<Vec<u8>>, LayoutOpsError> {
-        let request_id = self.allocate_request_id();
-        let reply = self
-            .conn
-            .request_metadata(
-                request_id,
-                Scope::Group(DEFAULT_LAYOUT_GROUP_ID),
-                self.key.clone(),
-            )
-            .await?;
-        // A dedicated, unsubscribed connection: nothing can interleave.
-        reply
-            .into_result_ignoring_interleaved()
-            .map_err(|refusal| LayoutOpsError::Refused(refusal.message))
-    }
-
-    /// Overwrite the stored envelope with exactly `workspace` and confirm it
-    /// with a trailing read.
+    /// Replace the arrangement with exactly `workspace`.
     ///
     /// # Errors
     ///
-    /// Transport/envelope errors, or [`LayoutOpsError::MissingLayout`] /
-    /// [`LayoutOpsError::NotConfirmed`] when the read-back is not exactly the
-    /// write (a concurrent writer, or an oversized value silently dropped).
+    /// As [`Self::mutate`].
     pub async fn write_and_confirm(
         &mut self,
         workspace: &ArrangementDoc,
     ) -> Result<ArrangementDoc, LayoutOpsError> {
-        if self.uses_arrangement() {
-            return self
-                .edit_arrangement(|document| {
-                    document.clone_from(workspace);
-                    Ok(())
-                })
-                .await;
-        }
-        debug!(
-            groups = workspace.groups.len(),
-            path = "metadata",
-            "arrangement save attempt"
-        );
-        let bytes = workspace.encode_cbor()?;
-        let set_request_id = self.allocate_request_id();
-        self.conn
-            .send(&FrameKind::SetMetadata {
-                request_id: set_request_id,
-                scope: Scope::Group(DEFAULT_LAYOUT_GROUP_ID),
-                key: self.key.clone(),
-                value: bytes.clone(),
-            })
-            .await?;
-        // SET_METADATA has no reply; only an exact byte match proves this
-        // write won (a decodable foreign value must not pass).
-        let value = self.get_value().await?;
-        let read_back = value.ok_or(LayoutOpsError::MissingLayout)?;
-        if read_back != bytes {
-            info!(
-                groups = workspace.groups.len(),
-                reason = "read-back mismatch",
-                path = "metadata",
-                "arrangement save refused"
-            );
-            return Err(LayoutOpsError::NotConfirmed);
-        }
-        debug!(
-            groups = workspace.groups.len(),
-            path = "metadata",
-            "arrangement save committed"
-        );
-        ArrangementDoc::decode_cbor(&read_back).map_err(Into::into)
+        self.edit_arrangement(|document| {
+            document.clone_from(workspace);
+            Ok(())
+        })
+        .await
     }
 
     const fn allocate_request_id(&mut self) -> u32 {

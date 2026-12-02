@@ -117,16 +117,12 @@ mod tests {
         }
 
         /// Export's layout read against `fixture`, with every frame sent.
-        async fn export_layouts(
-            fixture: OrgFixture,
-            projection: Option<&str>,
-        ) -> (SessionLayouts, Vec<String>, Vec<FrameKind>) {
+        async fn export_layouts(fixture: OrgFixture) -> (SessionLayouts, Vec<FrameKind>) {
             let snapshot = fixture.snapshot();
             let records = records_of(fixture.clone()).await;
             let (socket, server, _dir) = serve(fixture);
-            let (layouts, warnings) =
-                fetch_session_layouts(&socket, &snapshot, projection, &records).await;
-            (layouts, warnings, server.await.expect("server"))
+            let layouts = fetch_session_layouts(&socket, &snapshot, &records).await;
+            (layouts, server.await.expect("server"))
         }
 
         fn serve(
@@ -168,9 +164,8 @@ mod tests {
             let session = fixture.live_session(&work).expect("live session");
             let pane_a = fixture.live(&a).expect("live pane");
 
-            let (layouts, warnings, seen) = export_layouts(fixture, None).await;
+            let (layouts, seen) = export_layouts(fixture).await;
 
-            assert!(warnings.is_empty(), "{warnings:?}");
             let layout = layouts.get(&session).expect("the session's arrangement");
             assert_eq!(layout.groups.len(), 1);
             assert_eq!(layout.groups[0].name, "main");
@@ -187,24 +182,6 @@ mod tests {
             assert!(!touches_layout_metadata(&seen), "{seen:?}");
         }
 
-        /// A named projection is its own metadata key even on an
-        /// `ORGANIZATION` server; it never reads the arrangement.
-        #[tokio::test]
-        async fn export_under_a_projection_reads_its_key() {
-            let (fixture, ..) = arranged();
-
-            let (layouts, warnings, seen) = export_layouts(fixture, Some("myapp.layout/v1")).await;
-
-            assert!(layouts.is_empty());
-            assert_eq!(warnings.len(), 1, "{warnings:?}");
-            assert!(
-                seen.iter()
-                    .any(|frame| matches!(frame, FrameKind::GetMetadata { key, .. } if key.starts_with("myapp.layout/v1/"))),
-                "{seen:?}"
-            );
-            assert!(commands(&seen).is_empty(), "{seen:?}");
-        }
-
         /// An unnamed group stays unnamed in the archive rather than taking
         /// its position as a name an import would then keep.
         #[tokio::test]
@@ -212,7 +189,7 @@ mod tests {
             let (fixture, work, ..) = arranged_as(None, true);
             let session = fixture.live_session(&work).expect("live session");
 
-            let (layouts, ..) = export_layouts(fixture, None).await;
+            let (layouts, _seen) = export_layouts(fixture).await;
 
             let layout = layouts.get(&session).expect("the session's arrangement");
             assert_eq!(layout.groups[0].name, "");
@@ -226,7 +203,7 @@ mod tests {
             let (fixture, ..) = arranged_as(None, false);
             let snapshot = fixture.snapshot().with_windows(Vec::new());
 
-            let (layouts, layout_warnings, _seen) = export_layouts(fixture, None).await;
+            let (layouts, _seen) = export_layouts(fixture).await;
             let (archive, warnings) = archive_from_snapshot(
                 &snapshot,
                 snapshot::AgentRecords {
@@ -240,7 +217,6 @@ mod tests {
             );
 
             assert!(layouts.is_empty());
-            assert!(layout_warnings.is_empty(), "{layout_warnings:?}");
             assert!(warnings.is_empty(), "{warnings:?}");
             let windows = &archive.sessions[0].windows;
             assert_eq!(windows.len(), 1);

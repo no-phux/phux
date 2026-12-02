@@ -1854,18 +1854,14 @@ Global flags:
 ```text
 Write the running server's sessions as a JSON archive
 
-Usage: phux archive export [-o --output <PATH>] [--projection <PREFIX>]
+Usage: phux archive export [-o --output <PATH>]
 
 Flags:
-  -o, --output <PATH>        Write the archive to a path instead of stdout.
-      --projection <PREFIX>  Read each session's split tree from this projection
-                             key PREFIX (`<PREFIX>.layout/v1`) instead of the
-                             shared default. Takes a bare prefix: a full
-                             `<prefix>.layout/v1/<id>` key is refused.
-  -h, --help                 Print help
+  -o, --output <PATH>  Write the archive to a path instead of stdout.
+  -h, --help           Print help
 
 Global flags:
-      --socket <PATH>        Server socket to dial (default: `$PHUX_SOCKET`)
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
 ```
 
 ## `phux archive import`
@@ -4137,21 +4133,18 @@ Arguments:
   <NEW_PANE>  Already-created pane to insert; no implicit spawn occurs.
 
 Flags:
-      --split <SPLIT>     Split axis: `horizontal` stacks the panes, `vertical`
-                          places them side-by-side.
-                          [possible values: horizontal, h, vertical, v]
-                          (default: horizontal)
-      --ratio <RATIO>     Fraction assigned to TARGET; must be strictly between
-                          0 and 1.
-                          (default: 0.5)
-      --projection <KEY>  Named projection to edit instead of the shared
-                          default. Must be `<prefix>.layout/v1/<session-id>` for
-                          the selectors' session; at most one may be given.
-      --json              Emit a schema-versioned JSON result or error.
-  -h, --help              Print help
+      --split <SPLIT>  Split axis: `horizontal` stacks the panes, `vertical`
+                       places them side-by-side.
+                       [possible values: horizontal, h, vertical, v]
+                       (default: horizontal)
+      --ratio <RATIO>  Fraction assigned to TARGET; must be strictly between 0
+                       and 1.
+                       (default: 0.5)
+      --json           Emit a schema-versioned JSON result or error.
+  -h, --help           Print help
 
 Global flags:
-      --socket <PATH>     Server socket to dial (default: `$PHUX_SOCKET`)
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
 ```
 
 ## `phux kill`
@@ -4238,8 +4231,6 @@ Flags:
       --ratio <RATIO>      Fraction of the split retained by TARGET (requires
                            `--target`).
                            (default: 0.5)
-      --projection <KEY>   Legacy option; placed launch refuses named
-                           projections.
   -c, --cwd <DIR>          Working directory for a `working_directory =
                            "workspace"` template. Defaults to the current
                            directory.
@@ -4858,22 +4849,18 @@ Arguments:
   <DEST>    Destination session, or the pane to place SOURCE beside.
 
 Flags:
-      --split <SPLIT>     Split axis beside a destination pane: `horizontal`
-                          stacks the panes, `vertical` places them side-by-side.
-                          [possible values: horizontal, h, vertical, v]
-                          (default: horizontal)
-      --ratio <RATIO>     Fraction assigned to a destination pane; must be
-                          strictly between 0 and 1.
-                          (default: 0.5)
-      --projection <KEY>  Named projection(s) to edit instead of the shared
-                          default, for a move beside a pane. A same-session move
-                          takes at most one KEY; a cross-session move takes two
-                          (source and destination) or none.
-      --json              Emit a schema-versioned JSON result or error.
-  -h, --help              Print help
+      --split <SPLIT>  Split axis beside a destination pane: `horizontal` stacks
+                       the panes, `vertical` places them side-by-side.
+                       [possible values: horizontal, h, vertical, v]
+                       (default: horizontal)
+      --ratio <RATIO>  Fraction assigned to a destination pane; must be strictly
+                       between 0 and 1.
+                       (default: 0.5)
+      --json           Emit a schema-versioned JSON result or error.
+  -h, --help           Print help
 
 Global flags:
-      --socket <PATH>     Server socket to dial (default: `$PHUX_SOCKET`)
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
 ```
 
 ## `phux native`
@@ -7535,8 +7522,6 @@ Flags:
       --ratio <RATIO>            Fraction of the split retained by TARGET
                                  (requires `--target`).
                                  (default: 0.5)
-      --projection <KEY>         Legacy option; placed spawn refuses named
-                                 projections.
   -c, --cwd <CWD>                Working directory for the new pane.
       --retain [SECS]            Keep the pane inspectable after its process
                                  exits, for SECS seconds (bare `--retain`: the
@@ -7597,20 +7582,18 @@ Swap two panes in a layout
 Both selectors must each resolve to exactly one local pane. Split geometry is
 preserved and attached clients retain their local focus.
 
-Usage: phux swap-pane [--projection <KEY>] [--json] <FIRST> <SECOND>
+Usage: phux swap-pane [--json] <FIRST> <SECOND>
 
 Arguments:
   <FIRST>   First pane selector.
   <SECOND>  Second pane selector.
 
 Flags:
-      --projection <KEY>  Named projection to edit instead of the shared
-                          default; at most one may be given.
-      --json              Emit a schema-versioned JSON result or error.
-  -h, --help              Print help
+      --json           Emit a schema-versioned JSON result or error.
+  -h, --help           Print help
 
 Global flags:
-      --socket <PATH>     Server socket to dial (default: `$PHUX_SOCKET`)
+      --socket <PATH>  Server socket to dial (default: `$PHUX_SOCKET`)
 ```
 
 ## `phux tag`

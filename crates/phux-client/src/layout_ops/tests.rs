@@ -1,8 +1,10 @@
 use super::*;
 use crate::attach::connection::Connection;
-use crate::layout::{Group, LayoutNode, LayoutState, SplitDir, adopt_unarranged_groups, leaves};
-use crate::testkit::{ScriptSpec, ScriptedServer};
-use phux_protocol::wire::frame::{ErrorCode, FrameKind, Scope};
+use crate::layout::{
+    Group, LayoutDecodeError, LayoutNode, LayoutState, SplitDir, adopt_unarranged_groups, leaves,
+};
+use crate::testkit::ScriptSpec;
+use phux_protocol::wire::frame::FrameKind;
 
 fn tid(id: u32) -> ResourceId {
     ResourceId::local(id)
@@ -24,27 +26,6 @@ fn layout_key_session_names_the_owner_and_ignores_private_projections() {
         "a.b.c.layout/v1/7",
     ] {
         assert_eq!(layout_key_session(foreign), None, "{foreign:?}");
-    }
-}
-
-#[test]
-fn projection_key_must_be_a_layout_v1_key_for_the_addressed_session() {
-    let session = SessionId::new(7);
-    assert!(validate_projection_key("phux.tui.layout/v1/7", session).is_ok());
-    assert!(validate_projection_key("myapp.layout/v1/7", session).is_ok());
-    for bad in [
-        "myapp.layout/v1/8",
-        "not-a-layout-key",
-        ".layout/v1/7",
-        "myapp.layout/v1/07",
-    ] {
-        assert!(
-            matches!(
-                validate_projection_key(bad, session),
-                Err(LayoutOpsError::InvalidProjectionKey(_))
-            ),
-            "{bad:?}"
-        );
     }
 }
 
@@ -285,97 +266,6 @@ fn malformed_and_foreign_targets_are_rejected_without_mutation() {
         Err(LayoutOpsError::Layout(LayoutError::InvalidRatio(ratio))) if ratio.is_nan()
     ));
     assert_eq!(workspace, original, "a rejected move is transactional");
-}
-
-/// A raw client connection paired with a scripted server running `spec`.
-fn scripted(spec: ScriptSpec) -> (Connection, tokio::task::JoinHandle<Vec<FrameKind>>) {
-    let (client_stream, server_stream) = tokio::net::UnixStream::pair().unwrap();
-    let server = tokio::spawn(ScriptedServer::on_stream(server_stream, spec).run());
-    (Connection::from_stream(client_stream), server)
-}
-
-/// ADR-0129: `--projection` writes and reads the named key it was given,
-/// never the shared `phux.tui.layout/v1/<session>` default.
-#[tokio::test]
-async fn insert_pane_with_projection_writes_the_named_key_and_leaves_the_default_untouched() {
-    let initial = two_window_workspace();
-    let named_key = "myapp.layout/v1/7".to_owned();
-    // A foreign METADATA_VALUE ahead of the reply must not be taken.
-    let spec = ScriptSpec::new()
-        .foreign_metadata_value(999)
-        .stored_metadata(
-            Scope::Group(DEFAULT_LAYOUT_GROUP_ID),
-            &named_key,
-            initial.encode_cbor().unwrap(),
-        );
-    let (mut client, server_task) = scripted(spec);
-
-    let mut ops =
-        LayoutOps::with_key(&mut client, SessionId::new(7), named_key.clone(), 10).unwrap();
-    let confirmed = ops
-        .mutate(LayoutMutation::Swap {
-            first: tid(1),
-            second: tid(2),
-        })
-        .await
-        .unwrap();
-    assert_eq!(
-        leaves(confirmed.groups[0].state.tree.as_ref().unwrap()),
-        vec![tid(2), tid(1)]
-    );
-    drop(ops);
-    drop(client);
-
-    let seen = server_task.await.unwrap();
-    assert!(
-        seen.iter()
-            .any(|frame| matches!(frame, FrameKind::GetMetadata { key, .. } if key == &named_key)),
-        "the read must target the named projection key, not the default"
-    );
-    assert!(
-        !seen.iter().any(|frame| matches!(
-            frame,
-            FrameKind::GetMetadata { key, .. } | FrameKind::SetMetadata { key, .. }
-                if key == &layout_key(SessionId::new(7))
-        )),
-        "the shared default key must never be touched by a --projection request"
-    );
-}
-
-/// A silently dropped SET leaves a decodable stale read-back, which must
-/// not be accepted as this write's result.
-#[tokio::test]
-async fn write_and_confirm_refuses_a_read_back_that_does_not_match_what_was_written() {
-    let stale = ArrangementDoc::single(tid(9)).encode_cbor().unwrap();
-    let key = "myapp.layout/v1/7".to_owned();
-    let spec = ScriptSpec::new()
-        .stored_metadata(Scope::Group(DEFAULT_LAYOUT_GROUP_ID), &key, stale)
-        .drop_metadata_writes(Scope::Group(DEFAULT_LAYOUT_GROUP_ID), &key);
-    let (mut client, server_task) = scripted(spec);
-
-    let result = LayoutOps::with_key(&mut client, SessionId::new(7), key, 10)
-        .unwrap()
-        .write_and_confirm(&ArrangementDoc::single(tid(1)))
-        .await;
-    assert!(
-        matches!(result, Err(LayoutOpsError::NotConfirmed)),
-        "a dropped write's stale read-back must not decode as success, got {result:?}"
-    );
-    drop(client);
-    server_task.await.unwrap();
-}
-
-#[tokio::test]
-async fn correlated_error_is_reported() {
-    let spec = ScriptSpec::new().refuse_metadata(ErrorCode::InvalidCommand, "denied");
-    let (mut client, server_task) = scripted(spec);
-    let result = LayoutOps::with_key(&mut client, SessionId::new(1), "app.layout/v1/1".into(), 5)
-        .unwrap()
-        .read()
-        .await;
-    assert!(matches!(result, Err(LayoutOpsError::Refused(message)) if message == "denied"));
-    drop(client);
-    server_task.await.unwrap();
 }
 
 mod organization;

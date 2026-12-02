@@ -453,7 +453,6 @@ fn launch(
             OPEN_TO_THE_RIGHT,
             0.5,
             None,
-            None,
             json,
         )?;
         let SpawnResult::Ok(id) = result else {

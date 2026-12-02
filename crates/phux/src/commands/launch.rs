@@ -30,7 +30,6 @@ pub(crate) fn run(
         target,
         split,
         ratio,
-        projection,
         cwd,
         extra,
     }: crate::commands::LaunchArgs,
@@ -43,7 +42,6 @@ pub(crate) fn run(
     };
     let session = session.as_deref();
     let json = json.json;
-    let projection = projection.as_deref();
     let extra = extra.as_slice();
     let config_path = config_loader::config_path();
     if list {
@@ -110,7 +108,6 @@ pub(crate) fn run(
         target,
         split,
         ratio,
-        projection,
     )
 }
 
@@ -123,7 +120,6 @@ fn spawn_resolved(
     target: Option<String>,
     split: SpawnSplit,
     ratio: f32,
-    projection: Option<&str>,
 ) -> ExitCode {
     let argv = prepared.map_or(&resolved.argv, |session| &session.argv);
     let env = prepared.map(|session| {
@@ -165,7 +161,6 @@ fn spawn_resolved(
             &target,
             split,
             ratio,
-            projection,
             prepared.map(|session| &session.record),
             json,
         ),

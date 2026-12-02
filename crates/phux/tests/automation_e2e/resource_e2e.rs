@@ -176,11 +176,9 @@ fn placed_spawn_commits_once_and_refuses_legacy_options() {
     assert_eq!(receipt["terminal_id"], first["terminal_id"]);
     assert!(receipt["placement"]["entry"].is_string());
 
-    for option in ["--retain=30", "--projection=app.layout/v1/1"] {
-        let out = server.phux(&["spawn", "--json", "--target", target, option]);
-        assert_eq!(out.status.code(), Some(2), "{out:?}");
-        assert_eq!(last_stderr_json(&out)["error"]["code"], "usage_error");
-    }
+    let out = server.phux(&["spawn", "--json", "--target", target, "--retain=30"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert_eq!(last_stderr_json(&out)["error"]["code"], "usage_error");
     assert_eq!(server.terminal_count(), 2);
 }
 

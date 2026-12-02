@@ -37,10 +37,6 @@ pub(crate) struct SpawnArgs {
     )]
     pub(crate) ratio: f32,
 
-    /// Legacy option; placed spawn refuses named projections.
-    #[usage(long, value_name = "KEY", requires("--target"))]
-    pub(crate) projection: Option<String>,
-
     /// Working directory for the new pane.
     #[usage(short = 'c', long = "cwd")]
     pub(crate) cwd: Option<String>,
@@ -116,11 +112,6 @@ pub(crate) struct InsertPaneArgs {
         validate_error = "ratio must be finite and strictly between 0 and 1"
     )]
     pub(crate) ratio: f32,
-    /// Named projection to edit instead of the shared default. Must be
-    /// `<prefix>.layout/v1/<session-id>` for the selectors' session; at
-    /// most one may be given.
-    #[usage(long, value_name = "KEY")]
-    pub(crate) projection: Vec<String>,
     /// Emit a schema-versioned JSON result or error.
     #[usage(long)]
     pub(crate) json: bool,
@@ -152,11 +143,6 @@ pub(crate) struct MvArgs {
         validate_error = "ratio must be finite and strictly between 0 and 1"
     )]
     pub(crate) ratio: f32,
-    /// Named projection(s) to edit instead of the shared default, for a
-    /// move beside a pane. A same-session move takes at most one KEY; a
-    /// cross-session move takes two (source and destination) or none.
-    #[usage(long, value_name = "KEY")]
-    pub(crate) projection: Vec<String>,
     /// Emit a schema-versioned JSON result or error.
     #[usage(long)]
     pub(crate) json: bool,
@@ -172,10 +158,6 @@ pub(crate) struct SwapPaneArgs {
     pub(crate) first: String,
     /// Second pane selector.
     pub(crate) second: String,
-    /// Named projection to edit instead of the shared default;
-    /// at most one may be given.
-    #[usage(long, value_name = "KEY")]
-    pub(crate) projection: Vec<String>,
     /// Emit a schema-versioned JSON result or error.
     #[usage(long)]
     pub(crate) json: bool,

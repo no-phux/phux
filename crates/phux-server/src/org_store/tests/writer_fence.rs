@@ -10,7 +10,7 @@ fn a_stale_writer_cannot_resurrect_a_killed_session() {
     let mut keys = SequentialKeys::new(*b"storetst");
     let mut registry = Registry::new(org(&mut keys));
     let mut store = SqliteOrgStore::open(&path).unwrap();
-    store.import(registry.org(), None, Stamp(0)).unwrap();
+    store.import(registry.org()).unwrap();
     let create = Command {
         operation: op_id(1),
         op: Op::SessionCreate {
@@ -64,7 +64,7 @@ fn a_stale_writer_cannot_resurrect_a_killed_session() {
         Err(StoreError::StaleWriter(_))
     ));
     assert!(matches!(
-        stale.import(&old, None, Stamp(3)),
+        stale.import(&old),
         Err(StoreError::StaleWriter(_))
     ));
     assert!(
@@ -83,7 +83,7 @@ fn an_external_write_refuses_even_an_empty_commit_but_a_reopen_can_write() {
     let mut keys = SequentialKeys::new(*b"storetst");
     let saved = org(&mut keys);
     let mut first = SqliteOrgStore::open(&path).unwrap();
-    first.import(&saved, None, Stamp(0)).unwrap();
+    first.import(&saved).unwrap();
     let mut second = SqliteOrgStore::open(&path).unwrap();
     second.commit(&Transition::default(), 1, Stamp(1)).unwrap();
     assert!(matches!(
@@ -110,7 +110,7 @@ fn a_raw_connection_fences_read_commit_and_import() {
     let mut keys = SequentialKeys::new(*b"storetst");
     let saved = org(&mut keys);
     let mut store = SqliteOrgStore::open(&path).unwrap();
-    store.import(&saved, None, Stamp(0)).unwrap();
+    store.import(&saved).unwrap();
     let other = Connection::open(&path).unwrap();
     other
         .execute("UPDATE sessions SET revision = revision + 1", [])
@@ -121,7 +121,7 @@ fn a_raw_connection_fences_read_commit_and_import() {
         Err(StoreError::StaleWriter(_))
     ));
     assert!(matches!(
-        store.import(&saved, None, Stamp(1)),
+        store.import(&saved),
         Err(StoreError::StaleWriter(_))
     ));
 }

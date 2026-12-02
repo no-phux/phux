@@ -41,7 +41,6 @@ pub(crate) fn insert_pane(
             new_pane: args.new_pane,
             direction: args.split.into(),
             ratio: args.ratio,
-            projection: args.projection,
         },
         args.json,
         socket,
@@ -63,7 +62,6 @@ pub(crate) fn mv(args: crate::commands::MvArgs, socket: Option<PathBuf>) -> Exit
                 target: dest,
                 direction: args.split.into(),
                 ratio: args.ratio,
-                projection: args.projection,
             },
             json,
             socket,
@@ -77,7 +75,6 @@ pub(crate) fn swap_pane(args: crate::commands::SwapPaneArgs, socket: Option<Path
         SpatialOp::Swap {
             first: args.first,
             second: args.second,
-            projection: args.projection,
         },
         args.json,
         socket,
