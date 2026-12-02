@@ -12,16 +12,9 @@ authors.workspace = true
 [lints]
 workspace = true
 
-# Everything shells out to the user's `git` (and `gh` for pull requests), so
-# hooks, config, credentials and ignore rules behave as they do in the
-# terminal.
 [dependencies]
-# `kill(2)` on a timed-out child's process group, so hooks and credential
-# helpers it spawned die with it. Already in every consumer's graph.
+# `kill(2)` on a timed-out child's process group.
 libc = "0.2.191"
-# `gh pr view --json` output. Workspace dependencies every consumer already
-# compiles.
-# Line counts for untracked files; already compiled into every consumer.
 memchr.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -1,4 +1,4 @@
-//! Playback scheduling for `phux play` (ADR-0064): when is each event due?
+//! Playback scheduling for `phux play`: when is each event due?
 //!
 //! [`due_at`] returns an offset from playback **start**, never from the
 //! previous event: a driver that sleeps until `start + due_at(t)` absorbs late

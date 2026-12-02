@@ -1,4 +1,4 @@
-//! SNI routing against the production relay (ADR-0052 Decision 1): routes
+//! SNI routing against the production relay: routes
 //! never cross-talk, and unknown or absent SNI is refused at TLS.
 
 use std::time::Duration;

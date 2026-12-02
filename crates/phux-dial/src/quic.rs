@@ -1,9 +1,9 @@
-//! QUIC dialer ([ADR-0007]): the outbound counterpart to the server's
+//! QUIC dialer: the outbound counterpart to the server's
 //! `QuicListener`.
 //!
 //! Opens one bidirectional stream carrying the same length-prefixed phux
 //! frames as UDS, after building the rustls config (TLS 1.3, caller-selected
-//! ALPN, pin or loopback skip) and writing the optional ADR-0031 bearer
+//! ALPN, pin or loopback skip) and writing the optional bearer
 //! preamble (`len: u32 BE` + raw token) as the first stream bytes.
 //!
 //! **Tunnel tag.** A dial offering [`QUIC_RELAY_ALPN`] uses an initial
@@ -11,8 +11,6 @@
 //! relay reads it off the first packet to pick the tunnel's bounded
 //! flow-control config, which quinn fixes at accept time, before the ALPN is
 //! known. The tag selects a config, never a role: admission is still by ALPN.
-//!
-//! [ADR-0007]: https://github.com/no-phux/phux/blob/d21db2e345aeaff43a681b3a04dfd43f2cc082ca/docs/adr/0007-mosh-class-transport-and-satellites.md
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::Arc;
@@ -79,7 +77,7 @@ pub struct QuicDial {
     /// How to trust the server's certificate.
     pub trust: CertTrust,
     /// An end-to-end TLS session to run inside the stream: a relayed dial
-    /// whose relay terminates the outer TLS (ADR-0154 item 5). Set, only
+    /// whose relay terminates the outer TLS. Set, only
     /// [`dial_stream`] dials it.
     pub inner: Option<InnerTls>,
     /// The TLS client identity to present. `None` reads it from
@@ -175,7 +173,7 @@ pub async fn dial(d: &QuicDial) -> Result<QuicConnection, DialError> {
 }
 
 /// [`dial`] offering an explicit ALPN, for legs that negotiate a distinct
-/// protocol (the ADR-0051 connector passes [`QUIC_RELAY_ALPN`]).
+/// protocol (the relay connector passes [`QUIC_RELAY_ALPN`]).
 pub async fn dial_with_alpn(d: &QuicDial, alpn: &[u8]) -> Result<QuicConnection, DialError> {
     dial_inner(d, alpn, d.identity.as_ref()).await
 }
@@ -186,7 +184,7 @@ pub async fn dial_with_alpn(d: &QuicDial, alpn: &[u8]) -> Result<QuicConnection,
 /// The outer QUIC handshake trusts the relay and presents nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InnerTls {
-    /// The server's certificate trust (its CA, ADR-0153).
+    /// The server's certificate trust (its CA).
     pub trust: CertTrust,
     /// The identity presented to the server.
     pub identity: TlsClientIdentity,
@@ -310,8 +308,8 @@ pub(crate) async fn dial_relayed(
 
 /// Handshake only, offering `alpn`, and open no stream.
 ///
-/// For a leg whose peer opens the streams (a satellite's link to its hub,
-/// ADR-0182). Presents [`QuicDial::identity`]; [`QuicDial::token`] is not
+/// For a leg whose peer opens the streams (a satellite's link to its hub).
+/// Presents [`QuicDial::identity`]; [`QuicDial::token`] is not
 /// sent, since there is no stream to carry it.
 ///
 /// # Errors

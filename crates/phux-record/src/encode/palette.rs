@@ -1,7 +1,7 @@
 //! The GIF global colour table.
 //!
-//! The 1-bit font means every pixel is some cell's resolved fg or bg
-//! (ADR-0060), so a recording almost always has at most 256 colours and the
+//! The 1-bit font means every pixel is some cell's resolved fg or bg,
+//! so a recording almost always has at most 256 colours and the
 //! table is exact. Beyond that, colours map nearest-fit into the terminal's
 //! own 256-entry palette. Never dither: error diffusion on flat terminal
 //! content looks wrong and destroys LZW and inter-frame compression.

@@ -248,7 +248,7 @@ pub fn runtime_dir() -> PathBuf {
 
 /// This machine's short host name: the node name up to its first dot, or
 /// `local` when it has none. Project identities without a network remote
-/// name it (ADR-0168).
+/// name it.
 #[must_use]
 pub fn local_host_name() -> String {
     let node = host_name();

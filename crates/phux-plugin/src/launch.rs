@@ -1,4 +1,4 @@
-//! Launch executor resolution (ADR-0042): resolve an agent integration
+//! Launch executor resolution: resolve an agent integration
 //! template shipped by an enabled plugin under `integrations/` into a
 //! spawnable argv, which the CLI spawns through `SPAWN_RESOURCE`.
 

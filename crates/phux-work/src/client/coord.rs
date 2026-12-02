@@ -1,4 +1,4 @@
-//! Mail and claims (ADR-0187) over the same [`Client`].
+//! Mail and claims over the same [`Client`].
 
 use super::{Client, Patience, REPLY_TIMEOUT, unexpected};
 use crate::coord::{

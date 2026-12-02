@@ -1,4 +1,4 @@
-//! Best-effort overlay-network address detection for `phux pair` (ADR-0037).
+//! Best-effort overlay-network address detection for `phux pair`.
 //!
 //! `$PHUX_OVERLAY_ADDRS` explicitly selects addresses for any private network
 //! (including Defguard/WireGuard); when set it is authoritative, even empty or

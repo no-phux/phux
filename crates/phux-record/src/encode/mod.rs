@@ -1,5 +1,5 @@
 //! Animated-image containers, produced in-process with the `png` and `gif`
-//! crates. No external binaries (ADR-0060): `agg`/`gifski` are GPL/AGPL, and
+//! crates. No external binaries: `agg`/`gifski` are GPL/AGPL, and
 //! shelling out to a tool the user may lack is a support burden.
 //!
 //! APNG is the reference backend: truecolor, no palette, millisecond delays.

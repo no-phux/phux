@@ -1,5 +1,5 @@
 //! Durable work store and its keeper: the interim, single-host form of the
-//! ADR-0092 coordinator.
+//! coordinator.
 //!
 //! One SQLite file per phux state directory, `work/work-v1.sqlite`, mode
 //! `0600`, `PRAGMA user_version = 3`. A newer `user_version` is refused.
@@ -27,7 +27,7 @@
 //! `queued`.
 //!
 //! The same keeper holds agent coordination: mail between agents and claims
-//! on paths (ADR-0187). Those tables are additive and do not change
+//! on paths. Those tables are additive and do not change
 //! `user_version`. A harness waits for its agent's mail with
 //! [`Client::wait_mail`]: the keeper parks the request until a message
 //! arrives or the deadline passes, then hands each message over once. A

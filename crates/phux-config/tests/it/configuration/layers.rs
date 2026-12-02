@@ -1,4 +1,4 @@
-//! Layered config resolution (ADR-0039): merge order, `-append`, layer
+//! Layered config resolution: merge order, `-append`, layer
 //! errors, and manifest rewriting.
 
 use std::path::Path;

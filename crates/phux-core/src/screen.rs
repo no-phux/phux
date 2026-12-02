@@ -1,11 +1,11 @@
 //! Structured screen projection: the `phux snapshot --json` read shape.
 //!
-//! ADR-0022 §2; shared by the server that produces it (`GET_SCREEN`) and
+//! Shared by the server that produces it (`GET_SCREEN`) and
 //! the CLI that consumes it. Pure data; every optional key is additive.
 
 use serde::{Deserialize, Serialize};
 
-/// Stable JSON contract version (ADR-0022 §2). Moves only when a key is
+/// Stable JSON contract version. Moves only when a key is
 /// removed, renamed, or retyped (`docs/scripting.md#reading-a-screen`); new
 /// optional keys leave it alone.
 pub const SCHEMA_VERSION: u32 = 3;
@@ -117,7 +117,7 @@ pub struct CellInfo {
     pub style: CellStyle,
 }
 
-/// Which rows continue onto the row below (ADR-0077 §2).
+/// Which rows continue onto the row below.
 ///
 /// From libghostty's per-row soft-wrap bit. Only the server can see the bit, so it travels and
 /// joining stays consumer-side ([`ScreenState::unwrapped_rows`]). Indices are
@@ -202,11 +202,11 @@ pub struct ScreenState {
     /// Sparse per-cell marks and styles (`--cells`); `None` unless requested.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cells: Option<Vec<CellInfo>>,
-    /// Soft-wrap bits (ADR-0077 §2). `Some` (even empty) means the producer
+    /// Soft-wrap bits. `Some` (even empty) means the producer
     /// reported wraps; `None` means it cannot (an older server).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soft_wrap: Option<SoftWrap>,
-    /// True when the requested row window dropped older rows (ADR-0077 §3).
+    /// True when the requested row window dropped older rows.
     /// Says nothing about rows the emulator itself evicted.
     #[serde(default, skip_serializing_if = "is_not_truncated")]
     pub truncated: bool,

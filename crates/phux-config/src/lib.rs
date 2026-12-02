@@ -114,8 +114,7 @@ pub fn parse_str(input: &str, path: &Path) -> Result<Config, ConfigError> {
         .map_err(|e| ConfigError::parse(path, input, e.span(), e.message()))
 }
 
-/// Parse `user_input` over [`DEFAULT_CONFIG_TOML`] and any `extends` layers
-/// (ADR-0039).
+/// Parse `user_input` over [`DEFAULT_CONFIG_TOML`] and any `extends` layers.
 ///
 /// Every leaf a later layer sets wins and tables merge recursively. Arrays
 /// replace, unless the key is spelled `x-append`, which appends to the
@@ -128,32 +127,7 @@ pub fn parse_str(input: &str, path: &Path) -> Result<Config, ConfigError> {
 /// [`ConfigError::LayerRead`], [`ConfigError::LayerCycle`], or
 /// [`ConfigError::Layer`] for layer-resolution failures.
 pub fn parse_with_defaults(user_input: &str, path: &Path) -> Result<Config, ConfigError> {
-    let settled = settled(layer::merged_with_budget(
-        DEFAULT_CONFIG_TOML,
-        user_input,
-        path,
-        None,
-    )?);
-    settled.into_config(user_input, path)
-}
-
-/// [`parse_with_defaults`] with an aggregate byte budget over `user_input`
-/// and every inherited file (the embedded defaults excluded).
-///
-/// # Errors
-/// As [`parse_with_defaults`]; exhausting the budget is a
-/// [`ConfigError::LayerRead`] with [`std::io::ErrorKind::FileTooLarge`].
-pub fn parse_with_defaults_bounded(
-    user_input: &str,
-    path: &Path,
-    max_read_bytes: usize,
-) -> Result<Config, ConfigError> {
-    let settled = settled(layer::merged_with_budget(
-        DEFAULT_CONFIG_TOML,
-        user_input,
-        path,
-        Some(max_read_bytes),
-    )?);
+    let settled = settled(layer::merged_layers(DEFAULT_CONFIG_TOML, user_input, path)?);
     settled.into_config(user_input, path)
 }
 
@@ -193,12 +167,7 @@ pub fn merged_config_with_provenance(
     user_input: &str,
     path: &Path,
 ) -> Result<(toml::Table, ConfigProvenance), ConfigError> {
-    let settled = settled(layer::merged_with_budget(
-        DEFAULT_CONFIG_TOML,
-        user_input,
-        path,
-        None,
-    )?);
+    let settled = settled(layer::merged_layers(DEFAULT_CONFIG_TOML, user_input, path)?);
     Ok((settled.merged, settled.provenance))
 }
 

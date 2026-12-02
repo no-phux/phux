@@ -1,4 +1,4 @@
-//! Project identity: the repository a session was created in (ADR-0168).
+//! Project identity: the repository a session was created in.
 //!
 //! A descriptive session attribute, never a container: sessions whose
 //! [`SessionProject::id`] is equal belong to one repository, on any machine.

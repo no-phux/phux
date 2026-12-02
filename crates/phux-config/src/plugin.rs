@@ -68,7 +68,7 @@ pub struct PluginManifest {
     pub widgets: Vec<PluginManifestWidget>,
     /// Sidebar sections contributed by the plugin (`[[sidebar]]`).
     pub sidebar: Vec<PluginManifestSidebar>,
-    /// Themes contributed by the plugin (`[[themes]]`, ADR-0157).
+    /// Themes contributed by the plugin (`[[themes]]`).
     pub themes: Vec<PluginManifestTheme>,
     /// Long-running sidecars the server supervises (`[[startup]]`).
     #[serde(default)]
@@ -379,7 +379,7 @@ pub const SIDEBAR_SECTION_MAX_ROWS: u8 = 8;
 #[serde(rename_all = "kebab-case")]
 pub enum PluginPanePlacement {
     /// Floating box over the pane area, in no window; closes when its
-    /// process exits or the user dismisses it (ADR-0147).
+    /// process exits or the user dismisses it.
     #[default]
     Overlay,
     /// Split next to the focused pane.

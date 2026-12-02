@@ -1,4 +1,4 @@
-//! Offline session-recording codec and exporter for phux (ADR-0060).
+//! Offline session-recording codec and exporter for phux.
 //!
 //! Pure and synchronous: no tokio, no `phux-client`. Every entry point takes
 //! an `impl Write` or `impl BufRead`, so the same code serves the live `--rec`
@@ -14,7 +14,7 @@
 //! # Features
 //!
 //! * `render` (default): the export pipeline. Pulls `libghostty-vt`, `png`,
-//!   `gif`, and `phux-protocol` with only `render-pool` (ADR-0086).
+//!   `gif`, and `phux-protocol` with only `render-pool`.
 //! * without it: only [`cast`], [`timeline`], [`playback`], and [`error`].
 //!   `phux-client` takes this shape so the TUI compiles no image encoders or
 //!   second terminal emulator.
@@ -50,7 +50,7 @@ pub use markers::{MarkInbox, post_mark, post_mark_in, recording_live};
 pub use playback::{Speed, due_at, pass_duration};
 pub use timeline::{clamp_idle, compress_marked};
 
-/// Pixel width of the vendored recording face (Spleen 8x16, ADR-0060).
+/// Pixel width of the vendored recording face (Spleen 8x16).
 ///
 /// A composited capture's `--size` is in these pixels: the cast grid is
 /// `width / FACE_CELL_WIDTH_PX` by `height / FACE_CELL_HEIGHT_PX` cells.

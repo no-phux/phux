@@ -1,6 +1,6 @@
-//! `defaults.clipboard-read` and `defaults.clipboard-write`, which every
-//! client applies to its own clipboard
-//! (`docs/program-sequences.md#clipboard-osc-52`).
+//! Small tables every client reads: `defaults.clipboard-*`
+//! (`docs/program-sequences.md#clipboard-osc-52`), `[experimental]` and
+//! `[organize]`.
 
 use serde::{Deserialize, Serialize};
 
@@ -21,7 +21,7 @@ pub enum ClipboardRead {
 }
 
 /// What a client does with an OSC 52 clipboard write from a pane
-/// (`defaults.clipboard-write`, ADR-0158). Ghostty's `clipboard-write`.
+/// (`defaults.clipboard-write`). Ghostty's `clipboard-write`.
 #[derive(
     Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema,
 )]
@@ -47,4 +47,26 @@ pub struct ClientDefaults {
     pub clipboard_write: ClipboardWrite,
     /// `defaults.attach-session`: the session a new window opens.
     pub attach_session: Option<String>,
+}
+
+/// `[experimental]`: superseded by `[labs]` ([`crate::labs`]). Its one key
+/// is still honored when `[labs]` leaves the same lab unset.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct ExperimentalCfg {
+    /// Deprecated: use `[labs] predictive-echo`, which wins when both are set.
+    #[serde(rename = "predictive-echo")]
+    pub predictive_echo: Option<bool>,
+}
+
+/// `[organize]` table: who judges where panes belong for `phux organize`.
+/// Read by the client that runs it, never by the server.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
+pub struct OrganizeCfg {
+    /// Argv whose trimmed stdout is the `TypeSafe` API key, run when
+    /// `TYPESAFE_API_KEY` is unset. Unset means the environment only.
+    pub jev_key_command: Option<Vec<String>>,
+    /// Decide by repository matching only and send nothing off the machine.
+    pub offline: bool,
 }

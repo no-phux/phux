@@ -11,10 +11,10 @@
 //! the server did not authenticate the client on.
 //!
 //! A server whose certificate the workload CA issued presents the CA after
-//! its leaf (ADR-0153). A client that pins that CA ([`CertTrust::Authority`])
+//! its leaf. A client that pins that CA ([`CertTrust::Authority`])
 //! accepts any leaf the CA issued, and refuses any other chain with
 //! [`AuthorityChange`], never silently trusting it. Nothing is learned from a
-//! connection: a pin is made at pairing or not at all (ADR-0179).
+//! connection: a pin is made at pairing or not at all.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,7 +43,7 @@ pub enum CertTrust {
     /// colon-or-bare hex shape `phux pair` prints: a relay, a federation
     /// satellite, or a server whose certificate no workload CA issued.
     Pinned(String),
-    /// Pin the server's certificate authority (ADR-0153): accept a leaf the
+    /// Pin the server's certificate authority: accept a leaf the
     /// authority issued. A server presenting any other authority, or none,
     /// is refused with an [`AuthorityChange`].
     Authority {
@@ -57,7 +57,7 @@ impl CertTrust {
     /// The trust a client's stored pins select: the authority when one is
     /// pinned, else the leaf, else `None`, which the caller resolves
     /// (loopback skip, or refusal). A leaf pinned beside an authority is not
-    /// consulted: the authority decides (ADR-0179).
+    /// consulted: the authority decides.
     #[must_use]
     pub fn from_pins(leaf: Option<String>, ca: Option<String>) -> Option<Self> {
         if let Some(ca) = ca.filter(|pin| !pin.trim().is_empty()) {
@@ -155,7 +155,7 @@ pub enum TlsClientIdentity {
     },
     /// A certificate chain whose private key the client cannot read: a
     /// platform keystore signs each handshake through [`HeldIdentity`]'s
-    /// signer (ADR-0154). Never read from the environment.
+    /// signer. Never read from the environment.
     Held(HeldIdentity),
     /// [`Self::Held`], and refuse a server that does not request the client
     /// certificate, on the terms of [`Self::RequirePaired`].

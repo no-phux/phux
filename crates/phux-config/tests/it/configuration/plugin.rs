@@ -618,7 +618,7 @@ fn min_phux_version_gate_accepts_current_and_rejects_future_or_malformed()
     Ok(())
 }
 
-/// `[[themes]]` (ADR-0157): a usable name and a relative directory holding
+/// `[[themes]]`: a usable name and a relative directory holding
 /// `colors.toml` load with the directory resolved under the plugin root;
 /// a bad name, a climbing path, or a missing palette file is refused.
 #[test]

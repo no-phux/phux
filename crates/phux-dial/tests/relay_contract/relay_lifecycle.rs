@@ -271,7 +271,7 @@ async fn over_cap_connection_refused_existing_unaffected() {
     assert_eq!(connector.bridged(), 2);
 }
 
-/// Stream 0 is reserved after the preamble (ADR-0051 invariant 4): one more
+/// Stream 0 is reserved after the preamble: one more
 /// byte closes the tunnel with `PROTOCOL_VIOLATION`.
 #[tokio::test]
 async fn byte_on_stream0_after_preamble_closes_with_protocol_violation() {

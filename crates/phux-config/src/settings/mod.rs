@@ -1,5 +1,5 @@
-//! The settings editor's model (ADR-0023: edits round-trip through the
-//! user's `config.toml`):
+//! The settings editor's model; edits round-trip through the user's
+//! `config.toml`:
 //!
 //! 1. [`CATALOG`]: one [`SettingSpec`] per scalar schema key (composite keys
 //!    are composition, not knobs). A test pins it to the schema both ways.

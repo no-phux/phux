@@ -1,4 +1,4 @@
-//! Tunnel admission against the production relay (ADR-0052 Decision 2): a
+//! Tunnel admission against the production relay: a
 //! wrong token is refused with `AUTH_FAILED` without wedging the endpoint, a
 //! stalled preamble is bounded, and relay admission is never consumer
 //! authorization.
@@ -106,7 +106,7 @@ async fn stalled_preamble_does_not_wedge_relay() {
     assert_app_closed(&err, AUTH_FAILED_CODE, "stalled preamble");
 }
 
-/// Relay admission is not consumer authorization (ADR-0051 Decision 4):
+/// Relay admission is not consumer authorization:
 /// a consumer with a wrong bearer is bridged opaquely by the relay, then
 /// refused per-stream by the connector (the server side of the tunnel).
 /// The tunnel survives: a good consumer on the SAME tunnel succeeds.
@@ -148,8 +148,7 @@ async fn bad_consumer_bearer_rejected_per_stream_tunnel_survives() {
 }
 
 /// The token-route bijection decides which route a tunnel claims; the
-/// connector's dial SNI is not load-bearing (ADR-0052 Decision 2 as the
-/// outline resolves it). A connector dialing with SNI `beta` but
+/// connector's dial SNI is not load-bearing. A connector dialing with SNI `beta` but
 /// presenting alpha's token registers on ALPHA — and beta stays offline.
 #[tokio::test]
 async fn tunnel_binds_to_its_tokens_route_not_its_dial_sni() {
