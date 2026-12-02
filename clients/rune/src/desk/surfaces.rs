@@ -10,7 +10,7 @@ pub(crate) use crate::playground::Playground;
 
 /// A playground view's row: what has the keyboard while it is open, and
 /// the Desk's ways in, out and through it.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Scene {
     pub playground: Playground,
     /// The prefix of the view's element keys: `reef-close`, `reef-ring`.

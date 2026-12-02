@@ -6,10 +6,10 @@ use std::process::{Child, Command, ExitStatus};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Debug)]
 pub(crate) struct Picker(Arc<Mutex<Process>>);
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 struct Process {
     child: Option<Child>,
     cancelled: bool,

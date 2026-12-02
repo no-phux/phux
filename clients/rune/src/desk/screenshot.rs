@@ -11,6 +11,7 @@ use super::{Desk, NoticeKind};
 use crate::screenshot::{self, Shot};
 
 /// A capture under way: who it is for, and where its worker leaves it.
+#[derive(Debug)]
 pub(super) struct Capture {
     terminal: ResourceId,
     /// The connection it was asked on; a move to another machine voids it.

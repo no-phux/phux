@@ -30,6 +30,7 @@ enum Done {
     Revoked(String, Result<(), String>),
 }
 
+#[derive(Debug)]
 pub struct Pairing {
     /// The code on screen, or why there is none; `None` before one is asked for.
     pub code: Option<Result<Code, String>>,

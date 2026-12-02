@@ -100,7 +100,7 @@ impl Category {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct SettingsUi {
     pub category: Option<Category>,
     pub query: rune::TextEdit,

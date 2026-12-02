@@ -168,6 +168,7 @@ impl Tracker {
 }
 
 /// The system side: posting, clicks, and the Dock.
+#[derive(Debug)]
 pub struct Alerts {
     tracker: Tracker,
     /// Where each alert posted outside the list leads, by id.

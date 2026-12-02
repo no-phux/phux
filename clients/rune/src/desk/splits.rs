@@ -16,6 +16,7 @@ use crate::ui::PAD;
 
 /// A terminal waiting for one session's arrangement, never whichever session
 /// happens to be selected when its replica or retry becomes ready.
+#[derive(Debug)]
 pub(super) struct Unplaced {
     pub(super) terminal: ResourceId,
     session: SessionKey,
@@ -26,6 +27,7 @@ pub(super) struct Unplaced {
 }
 
 /// An arrangement write for a spawned terminal.
+#[derive(Debug)]
 pub(super) struct SplitWrite {
     /// The operation, until the server answers.
     sent: Option<OperationId>,

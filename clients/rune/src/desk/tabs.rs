@@ -46,7 +46,7 @@ pub enum Renaming {
     Tab([u8; 16]),
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Tabs {
     pub list: Vec<Tab>,
     /// Every session's tabs, by session id, for the sidebar's one list of

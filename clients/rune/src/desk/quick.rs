@@ -49,6 +49,12 @@ pub struct Panel {
     moving: Option<u64>,
 }
 
+impl std::fmt::Debug for Panel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Panel").finish_non_exhaustive()
+    }
+}
+
 impl Panel {
     /// Forget a move whose receipt can no longer arrive on this connection.
     pub(in crate::desk) const fn forget_move(&mut self) {

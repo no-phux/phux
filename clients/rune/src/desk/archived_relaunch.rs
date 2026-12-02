@@ -4,7 +4,7 @@ use phux_client_runtime::{Target, archived_relaunch::RelaunchReview};
 use phux_protocol::wire::frame::{CommandResult, CommandValue};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Review {
     pub document: Option<String>,
     ready: Option<RelaunchReview>,

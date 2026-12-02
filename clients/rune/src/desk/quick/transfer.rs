@@ -18,6 +18,12 @@ pub(in crate::desk) struct Transfer {
     choice: u64,
 }
 
+impl std::fmt::Debug for Transfer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Transfer").finish_non_exhaustive()
+    }
+}
+
 impl Desk {
     /// Keep the panel usable while main asks the server to move its terminal.
     pub fn move_to_tab(&mut self) {

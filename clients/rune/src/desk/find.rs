@@ -13,6 +13,7 @@ use super::Desk;
 use super::copy_mode::search::{Spot, spot};
 use super::input::selection::Selected;
 
+#[derive(Debug)]
 pub struct Find {
     pub terminal: ResourceId,
     view: ViewId,

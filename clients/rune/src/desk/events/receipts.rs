@@ -9,7 +9,7 @@ use rune::Tx;
 
 use super::super::{Desk, NoticeKind};
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub(in crate::desk) struct Receipts {
     server: Option<Vec<u8>>,
     waiting: bool,

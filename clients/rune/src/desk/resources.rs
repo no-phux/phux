@@ -59,11 +59,19 @@ pub struct Resources {
     pub(super) link_declined: Option<std::time::Instant>,
 }
 
+impl std::fmt::Debug for Resources {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Resources").finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug)]
 struct PendingDocument {
     publication: Arc<DocumentPublication>,
     since: Instant,
 }
 
+#[derive(Debug)]
 pub struct Document {
     pub record: ResourceRecord,
     pub seq: Option<u64>,
@@ -74,6 +82,7 @@ pub struct Document {
     surface: surface::Surface,
     subscription: Subscription,
 }
+#[derive(Debug)]
 
 pub enum Body {
     Pending,

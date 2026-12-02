@@ -34,6 +34,7 @@ enum Due {
 }
 
 /// One client's forwarded agent.
+#[derive(Debug)]
 pub(super) struct AgentForward {
     serving: Option<Arc<AgentServing>>,
     /// The connection last offered on.
@@ -63,7 +64,7 @@ impl Default for AgentForward {
 }
 
 /// Whose agent to serve, from where, and which of its keys.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Offer {
     host: String,
     agent: Result<PathBuf, String>,

@@ -13,13 +13,14 @@ use crate::desk::{Desk, NoticeKind};
 use crate::palette::{Hit, Item, Mode, Target};
 
 /// What arrived from a worker waiting on a `MIRROR`.
+#[derive(Debug)]
 enum Answer {
     Targets(Option<String>, Result<serde_json::Value, MirrorError>),
     Started(Option<String>, Result<serde_json::Value, MirrorError>),
 }
 
 /// The picker's rows and the answers still to come.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Screens {
     /// `(host, target, label, kind)`, hosts in the order asked.
     rows: Vec<(Option<String>, String, String, String)>,

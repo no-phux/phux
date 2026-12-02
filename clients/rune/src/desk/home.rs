@@ -46,7 +46,7 @@ pub(super) fn choose(requested: Option<&str>, topology: &Topology, inbox: Option
 }
 
 /// Keys survive renames and server restarts, but belong to one authority.
-#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, Debug)]
 pub(super) struct Place {
     session: SessionKey,
     resource: Option<ResourceKey>,

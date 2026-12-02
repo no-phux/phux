@@ -119,6 +119,7 @@ enum Done {
     Service(Result<Vec<u8>, String>),
 }
 
+#[derive(Debug)]
 pub struct Onboarding {
     pub open: bool,
     pub step: Step,

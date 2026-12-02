@@ -33,7 +33,7 @@ pub struct AlertInputs {
     enabled: bool,
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Inbox {
     pub open: bool,
     pub reply: TextEdit,
@@ -59,6 +59,7 @@ pub struct Inbox {
 }
 
 /// A receipt can retire only the untouched draft submitted for this question.
+#[derive(Debug)]
 pub struct Answer {
     terminal: ResourceId,
     reply_epoch: u64,

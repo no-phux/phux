@@ -24,6 +24,7 @@ const FOLDS: &str = "sidebar_folds";
 /// pointer, focus, output), so an idle window stays asleep.
 const RECHECK: f64 = 1.5;
 
+#[derive(Debug)]
 pub struct Views {
     /// `[sidebar]`'s views, as the file last loaded.
     pub config: SidebarViews,

@@ -25,6 +25,7 @@ pub(crate) const CLOSED: &str = "The provider request closed or changed. Nothing
 const UNSCHEDULED: &str = "Response not scheduled; your draft is preserved.";
 
 /// One open question's controls, as the person has set them.
+#[derive(Debug)]
 pub struct Draft {
     /// The exact question it answers; a changed question starts afresh.
     pub question: NativeQuestion,
@@ -143,7 +144,7 @@ fn key_segment(value: Value) -> String {
     url::form_urlencoded::byte_serialize(value.to_string().as_bytes()).collect()
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Questions {
     /// Each ACP pane's agent session and the view it publishes, by terminal.
     pub views: HashMap<ResourceId, (ResourceId, NativeView)>,

@@ -46,6 +46,7 @@ pub struct Row {
 
 /// Where a computer posts this phone's agent counts while its app is closed,
 /// written to each connection as `phux.live/v1/<device>`.
+#[derive(Debug)]
 pub(crate) struct Live {
     pub device: String,
     pub gateway: String,

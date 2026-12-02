@@ -10,18 +10,21 @@ use phux_protocol::ids::{ArrangementKey, OperationId, ResourceId, Revision, Sess
 
 use crate::desk::{Desk, NoticeKind};
 
+#[derive(Debug)]
 pub(super) struct Move {
     follow: Option<(ResourceId, SessionKey)>,
     placement: Placement,
     choice: u64,
 }
 
+#[derive(Debug)]
 pub(super) struct Placement {
     to: SessionKey,
     fallback: Arc<ArrangementDoc>,
     since: Instant,
 }
 
+#[derive(Debug)]
 pub(super) struct Placing {
     operation: OperationId,
     session: SessionKey,

@@ -30,7 +30,7 @@ pub enum Grab {
     Pane(u32),
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Reorder {
     /// The item held and the one under the pointer, while dragging.
     pub held: Option<(Grab, Grab)>,

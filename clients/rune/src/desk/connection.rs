@@ -20,6 +20,7 @@ use super::{
     local_forward, mouse, palette, popup, quick, reorder, resources, screenshot, splits, tabs,
 };
 
+#[derive(Debug)]
 pub struct Connection {
     /// Monotonic within this window, even if an embedded client is reused.
     serial: u64,
@@ -212,6 +213,7 @@ pub(super) struct CallbackFence {
     server: Option<Vec<u8>>,
 }
 
+#[derive(Debug)]
 pub(super) struct SpawnOrigin {
     pub(super) server: Option<Vec<u8>>,
     pub(super) epoch: u64,

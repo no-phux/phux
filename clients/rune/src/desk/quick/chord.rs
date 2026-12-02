@@ -30,6 +30,12 @@ pub struct Chord {
     pub owner: Option<String>,
 }
 
+impl std::fmt::Debug for Chord {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Chord").finish_non_exhaustive()
+    }
+}
+
 impl Chord {
     /// Whether this window has a quick terminal to set up.
     pub const fn available(&self) -> bool {

@@ -15,7 +15,7 @@ pub(super) use target::Field;
 mod tests;
 mod unicode;
 
-#[derive(Clone, Serialize, PartialEq)]
+#[derive(Clone, Serialize, PartialEq, Debug)]
 pub struct Snapshot {
     pub token: u64,
     pub revision: u64,
@@ -30,7 +30,7 @@ pub struct Snapshot {
     pub caret: Option<[f32; 4]>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Debug)]
 pub struct Operation {
     pub token: u64,
     pub revision: u64,
@@ -38,7 +38,7 @@ pub struct Operation {
     pub action: Action,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Debug)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Action {
     Replace {
@@ -79,7 +79,7 @@ pub enum Action {
     },
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Bridge {
     target: Option<Target>,
     previous: Option<Snapshot>,

@@ -14,7 +14,7 @@ use super::local_forward::Open;
 use super::{Desk, NoticeKind};
 use crate::links::{self, Link};
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Pointer {
     /// The link ⌘ is over, and its pane.
     pub hover: Option<(ResourceId, Link)>,

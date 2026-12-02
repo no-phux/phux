@@ -3,7 +3,7 @@
 use crate::desk::{Desk, Grab};
 use rune::Tx;
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub(super) struct Strip {
     revealed: Option<Revealed>,
     viewport: [f32; 4],
@@ -11,7 +11,7 @@ pub(super) struct Strip {
     rects: Vec<[f32; 4]>,
 }
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Debug)]
 struct Revealed {
     id: [u8; 16],
     label: String,

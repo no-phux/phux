@@ -45,6 +45,7 @@ const INCOMPATIBLE: &str = "VersionIncompatible";
 /// before it failed.
 type Found = (u64, Result<Resolved, String>);
 
+#[derive(Debug)]
 pub struct Link {
     /// The network path a remote attach rides, watched for a move.
     path: path::Path,

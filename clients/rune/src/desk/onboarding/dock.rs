@@ -27,6 +27,12 @@ pub struct Dock {
     home: Option<(i32, i32)>,
 }
 
+impl std::fmt::Debug for Dock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Dock").finish_non_exhaustive()
+    }
+}
+
 impl Default for Dock {
     fn default() -> Self {
         Self {

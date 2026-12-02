@@ -19,6 +19,7 @@ pub use phux_client_runtime::enroll::{DeviceSigner, enroll_target_blocking, held
 pub use rune;
 
 /// Native-only state, absent from the desktop-hosted `--phone` form.
+#[derive(Debug)]
 pub struct Platform {
     pub(crate) target: Target,
     /// The distributed app and its version ("phux 0.4.98"), when it says.
@@ -159,7 +160,7 @@ impl Platform {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Configuration {
     pub endpoint: String,

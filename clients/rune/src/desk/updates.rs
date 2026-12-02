@@ -98,6 +98,12 @@ pub struct Updater {
     waker: Option<Waker>,
 }
 
+impl std::fmt::Debug for Updater {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Updater").finish_non_exhaustive()
+    }
+}
+
 impl Updater {
     pub fn new(prefs: &Prefs, resolved: &Resolved) -> Self {
         let install = std::env::current_exe()

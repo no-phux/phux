@@ -9,7 +9,7 @@ use phux_protocol::ids::ResourceId;
 use super::presentation::{self, Diff, Listing, Row};
 
 /// The panel, while open, and what the server has answered so far.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Changes {
     pub open: bool,
     /// The terminal whose checkout this shows.

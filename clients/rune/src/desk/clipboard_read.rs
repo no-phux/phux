@@ -26,7 +26,7 @@ pub(super) const PROMPT_COOLDOWN: Duration = Duration::from_secs(3);
 pub(super) const PROMPT_ARMING: Duration = Duration::from_millis(500);
 
 /// This window's grants and recent questions.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub(super) struct ClipboardReads {
     /// `defaults.clipboard-read`, read from `config.toml` at the first read.
     policy: Option<ClipboardRead>,

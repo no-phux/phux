@@ -25,6 +25,7 @@ use super::{Desk, NoticeKind};
 use crate::palette::{Item, Target};
 
 /// This connection's forwards; replaced with it, which stops them all.
+#[derive(Debug)]
 pub(crate) struct Forwards {
     running: Option<LocalForwards>,
     /// What running forwards could not carry, in words, from their thread.

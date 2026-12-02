@@ -43,6 +43,7 @@ pub struct Item {
 type Answer = Option<Result<Vec<Item>, String>>;
 
 /// The checklist out under one machine's row.
+#[derive(Debug)]
 pub struct Checklist {
     /// `None` is this computer.
     pub machine: Option<String>,

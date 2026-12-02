@@ -24,7 +24,7 @@ const CELEBRATE_S: f64 = 0.72;
 /// Half the quickest frame, so no frame is skipped.
 const WAKE: Duration = Duration::from_millis(45);
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Fox {
     art: Option<Art>,
     /// When the step showing the fox opened, on the app clock.
@@ -34,6 +34,7 @@ pub struct Fox {
     shown: Option<Pose>,
 }
 
+#[derive(Debug)]
 struct Art {
     idle: Vec<rune::Image>,
     celebrate: Vec<rune::Image>,

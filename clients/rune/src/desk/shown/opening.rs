@@ -14,6 +14,7 @@ const PATIENCE: f64 = 8.0;
 
 pub(in crate::desk) type Opening = HashMap<Option<ResourceId>, FirstFrame>;
 
+#[derive(Debug)]
 pub(in crate::desk) enum FirstFrame {
     WaitingUntil(f64),
     Stalled,

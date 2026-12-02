@@ -23,6 +23,7 @@ pub(super) use handoff::Handoff;
 pub(super) use projection::{Agent, Machine};
 
 /// One other machine's server, as a watch sees it.
+#[derive(Debug)]
 pub(crate) struct Watch {
     client: Arc<Client>,
     topology: Option<Topology>,

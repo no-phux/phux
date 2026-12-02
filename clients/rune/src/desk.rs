@@ -106,6 +106,7 @@ const PREFS_ID: &str = "sh.phux.rune";
 
 /// The exact frame a view build painted, and the unknown-delivery fence it
 /// may clear once Rune reports it drawn.
+#[derive(Debug)]
 pub struct Painted {
     pub evidence: PresentationEvidence,
 }
@@ -118,6 +119,7 @@ type Fitted = ((u16, u16), (u16, u16));
 type Placement = Option<(ResourceId, SplitDir)>;
 
 /// Focused resource identity, with a view only for a terminal replica.
+#[derive(Debug)]
 pub struct Shown {
     pub resource: ResourceId,
     pub view: Option<ViewId>,

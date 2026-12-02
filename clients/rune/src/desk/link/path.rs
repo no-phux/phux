@@ -18,6 +18,7 @@ const SLACK: Duration = Duration::from_millis(250);
 const SLEPT: Duration = Duration::from_secs(10);
 
 /// The last address and clocks seen.
+#[derive(Debug)]
 pub(super) struct Path {
     addr: Option<IpAddr>,
     seen: Option<(Instant, SystemTime)>,

@@ -7,6 +7,7 @@ use phux_client_runtime::{Client, control::Status};
 use phux_protocol::ids::{ResourceId, SessionId};
 use phux_protocol::wire::frame::AttachTarget;
 
+#[derive(Debug)]
 pub(in crate::desk) struct Handoff {
     watch: Watch,
     origin: WatchScope,

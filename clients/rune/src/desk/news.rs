@@ -31,6 +31,7 @@ fn latest() -> String {
 }
 
 /// The panel, while open, and whether the bell is lit.
+#[derive(Debug)]
 pub struct News {
     pub open: bool,
     pub unread: bool,

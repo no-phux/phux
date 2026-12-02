@@ -43,6 +43,7 @@ pub(crate) enum Link {
 /// A link held until it can be shown, with the view scope it was opened
 /// in: a delayed link never lands on a replacement server or over a newer
 /// focus gesture.
+#[derive(Debug)]
 pub(super) struct Reveal {
     link: Link,
     /// A pane link's presentation source, captured when it was opened.

@@ -17,7 +17,7 @@ use super::questions::response;
 pub(crate) const DEFAULT_SESSION: &str = "chief";
 
 /// The composer and the right Command tap that opens it.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Chief {
     pub open: bool,
     pub draft: TextEdit,

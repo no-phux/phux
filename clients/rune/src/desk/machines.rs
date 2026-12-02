@@ -82,6 +82,12 @@ pub struct Machines {
     pub ssh: ssh::Ssh,
 }
 
+impl std::fmt::Debug for Machines {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Machines").finish_non_exhaustive()
+    }
+}
+
 impl Machines {
     pub fn new(current: Option<String>, phux: Option<PathBuf>) -> Self {
         Self {

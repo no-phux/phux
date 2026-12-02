@@ -61,7 +61,7 @@ pub(crate) fn is_markdown(content_type: Option<&str>) -> bool {
 }
 
 /// At most two worker/process jobs, even if their documents were retired.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Pool {
     workers: Vec<std::thread::JoinHandle<()>>,
 }
@@ -106,11 +106,12 @@ impl Pool {
     }
 }
 
+#[derive(Debug)]
 struct Flight(mpsc::Receiver<Result<String, String>>);
 
 /// One publication's presentation. Replacing it drops the receiver, so an
 /// obsolete result can never replace a newer publication or another resource.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Presentation {
     pub source: bool,
     width: u16,

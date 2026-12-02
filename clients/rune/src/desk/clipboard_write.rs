@@ -17,7 +17,7 @@ use rune::Tx;
 use super::{Desk, Pending};
 
 /// This window's policy and its held write's question.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub(super) struct ClipboardWrites {
     /// `defaults.clipboard-write`, read from `config.toml` at the first write.
     policy: Option<ClipboardWrite>,
