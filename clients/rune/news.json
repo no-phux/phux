@@ -1,5 +1,15 @@
 [
   {
+    "date": "2026-12-02",
+    "title": "Clearer empty Find navigation",
+    "body": "In Rune 0.1.76: phone and desktop Find arrows are disabled when there are no matches, while the search field keeps focus."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "iOS keyboard controls that match their state",
+    "body": "In Rune 0.1.76: the keyboard toggle points the right way, spacebar cursor movement is restored, and Labs shows predictive echo's effective phone state. Its default is unchanged."
+  },
+  {
     "date": "2026-12-01",
     "title": "Make empty phone Find results actionable",
     "body": "In Rune 0.1.75."
