@@ -40,8 +40,6 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "d16ece223d6b86c4a
 image = { version = "0.25", default-features = false, features = ["gif", "webp"] }
 # Cuts the onboarding fox's 16-bit sprite strips into frames; already locked.
 png = "0.17"
-# Already in Rune's graph (resvg): paints the pitch's still background once per size.
-tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 serde_json = "1"
 # Settings writes developer mode and labs back to config.toml; already locked (phux-config).
 toml = "1"

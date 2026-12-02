@@ -2881,7 +2881,6 @@ dependencies = [
  "sha2",
  "skrifa",
  "tempfile",
- "tiny-skia",
  "toml",
  "url",
  "zbus",

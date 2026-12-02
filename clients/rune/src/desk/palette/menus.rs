@@ -71,7 +71,7 @@ pub(crate) fn with_menus(app: App<Desk>) -> App<Desk> {
         item!(VIEW, RestoreSessions),
         item!(VIEW, ReviewRawRelaunch),
         item!(VIEW, Inbox),
-        item!(VIEW, Playground),
+        item!(VIEW, Galaxy),
         item!(VIEW, Palette),
         item!(VIEW, KeyboardShortcuts),
         item!(VIEW, EssentialShortcuts),

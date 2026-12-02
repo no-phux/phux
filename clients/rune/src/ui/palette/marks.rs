@@ -98,7 +98,7 @@ pub(in crate::ui) fn action_mark(action: Shortcut) -> &'static Icon {
         S::ReviewRawRelaunch | S::Changes | S::QuickLook => &icons::DOCUMENT,
         S::Popup => &icons::BOLT,
         S::GetStarted | S::WhatWorksHere => &icons::HAND,
-        S::Scene(_) | S::Playground => &icons::PUZZLE,
+        S::Galaxy => &icons::PUZZLE,
         _ => arrow_mark(action),
     }
 }

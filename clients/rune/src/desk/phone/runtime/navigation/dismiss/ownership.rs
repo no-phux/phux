@@ -1,6 +1,5 @@
 //! Host touch ownership survives editing, multiple fingers and interruptions.
 use super::*;
-use crate::desk::surfaces::Playground;
 use phux_protocol::native_agent::{NativeCapabilities, NativeQuestion, NativeView};
 
 fn host(rt: &mut Runtime<Desk>, id: u64, phase: rune::TouchPhase, at: [f32; 2], time: f64) {
@@ -298,36 +297,33 @@ fn a_new_settings_level_cannot_inherit_the_previous_levels_back_swipe() {
 
 #[test]
 fn a_settings_scene_excursion_retires_the_old_visits_back_swipe() {
-    for scene in [Playground::Galaxy, Playground::Hive] {
-        let open = scene.scene().toggle;
-        let (client, mut rt) = fixture();
-        rt.set_system_reduced_motion(true);
-        rt.update(|d, tx| {
-            d.toggle_settings();
-            d.settings_category(crate::desk::settings::Category::Appearance);
-            tx.instant();
-        });
-        settle_ticks(&mut rt);
-        host(&mut rt, 7, Started, [10.0, 400.0], 1.0);
-        host(&mut rt, 7, Moved, [50.0, 400.0], 1.1);
-        assert_eq!(shift(&rt), [40.0, 0.0]);
-        rt.update(|d, tx| {
-            open(d);
-            d.toggle_settings();
-            tx.instant();
-        });
-        settle_ticks(&mut rt);
-        host(&mut rt, 7, Moved, [210.0, 400.0], 1.2);
-        host(&mut rt, 7, Ended, [210.0, 400.0], 1.6);
-        settle_ticks(&mut rt);
-        assert!(rt.state.settings_open);
-        assert_eq!(
-            rt.state.settings_ui.category,
-            Some(crate::desk::settings::Category::Appearance)
-        );
-        assert_eq!(shift(&rt), [0.0; 2]);
-        no_terminal_input(&client);
-    }
+    let (client, mut rt) = fixture();
+    rt.set_system_reduced_motion(true);
+    rt.update(|d, tx| {
+        d.toggle_settings();
+        d.settings_category(crate::desk::settings::Category::Appearance);
+        tx.instant();
+    });
+    settle_ticks(&mut rt);
+    host(&mut rt, 7, Started, [10.0, 400.0], 1.0);
+    host(&mut rt, 7, Moved, [50.0, 400.0], 1.1);
+    assert_eq!(shift(&rt), [40.0, 0.0]);
+    rt.update(|d, tx| {
+        d.toggle_galaxy();
+        d.toggle_settings();
+        tx.instant();
+    });
+    settle_ticks(&mut rt);
+    host(&mut rt, 7, Moved, [210.0, 400.0], 1.2);
+    host(&mut rt, 7, Ended, [210.0, 400.0], 1.6);
+    settle_ticks(&mut rt);
+    assert!(rt.state.settings_open);
+    assert_eq!(
+        rt.state.settings_ui.category,
+        Some(crate::desk::settings::Category::Appearance)
+    );
+    assert_eq!(shift(&rt), [0.0; 2]);
+    no_terminal_input(&client);
 }
 
 #[test]

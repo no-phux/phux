@@ -34,12 +34,10 @@ mod find;
 mod fleet;
 mod frame;
 pub(crate) mod galaxy;
-pub(crate) mod hive;
 mod home;
 mod inbox;
 mod input;
 pub(crate) mod keep_awake;
-pub(crate) mod kitchen;
 mod layout;
 pub(crate) mod link;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -61,18 +59,14 @@ mod plugin_actions;
 pub(crate) use pending::Pending;
 mod archived_relaunch;
 pub(crate) mod phone;
-pub(crate) mod pitch;
-pub(crate) mod pitlane;
 pub(crate) mod popup;
 pub(crate) mod presence;
 pub(crate) mod questions;
 pub(crate) mod quick;
 mod quick_look;
-pub(crate) mod reef;
 mod reorder;
 pub(crate) mod resources;
 pub(crate) mod reveal;
-pub(crate) mod scene_host;
 mod screenshot;
 mod seen;
 mod sessions;
@@ -187,19 +181,7 @@ pub struct Desk {
     pub chief: chief::Chief,
     /// The fleet as a galaxy, while open.
     pub galaxy: galaxy::Galaxy,
-    /// The fleet as a reef, while open.
-    pub reef: reef::Reef,
-    /// The fleet as football training, while open.
-    pub pitch: pitch::Pitch,
-    /// The fleet as a kitchen, while open.
-    pub kitchen: kitchen::Kitchen,
-    /// The fleet as a pit lane, while open.
-    pub pitlane: pitlane::PitLane,
-    /// The fleet as beehives, while open.
-    pub hive: hive::Hive,
-    /// Mutually exclusive fleet scene; scene state itself may be retained.
-    pub playground: Option<surfaces::Playground>,
-    /// The other machines, watched while the galaxy or the reef is open.
+    /// The other machines, watched while the galaxy is open.
     pub(crate) fleet: fleet::Fleet,
     pub settings: settings::Settings,
     /// `config.toml`'s `[rune]` keys, which win over saved choices.
@@ -368,12 +350,6 @@ impl Desk {
             inbox: inbox::Inbox::default(),
             chief: chief::Chief::default(),
             galaxy: galaxy::Galaxy::default(),
-            reef: reef::Reef::default(),
-            pitch: pitch::Pitch::default(),
-            kitchen: kitchen::Kitchen::default(),
-            pitlane: pitlane::PitLane::default(),
-            hive: hive::Hive::default(),
-            playground: None,
             fleet: fleet::Fleet::default(),
             settings,
             settings_open: false,
@@ -503,7 +479,7 @@ impl Desk {
         changed |= self.sync_alerts();
         changed |= self.tick_inbox(tx);
         changed |= self.tick_open_url(tx);
-        changed |= self.tick_playground(tx);
+        changed |= self.tick_galaxy(tx);
         self.settle_pointer();
         changed |= self.autoscroll(tx);
         changed |= self.phone_touch_tick(tx);

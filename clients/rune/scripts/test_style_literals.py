@@ -84,7 +84,7 @@ class Patterns(unittest.TestCase):
         self.assertTrue(style_literals.exempt("src/ui/tokens.rs", ""))
         self.assertTrue(style_literals.exempt("src/ui/tokens/kit.rs", ""))
         self.assertTrue(style_literals.exempt("src/theme/builtin.rs", ""))
-        self.assertTrue(style_literals.exempt("src/pitch/ground.rs", ""))
+        self.assertTrue(style_literals.exempt("src/galaxy.rs", ""))
         self.assertTrue(style_literals.exempt("src/ui/galaxy/sky.rs", ""))
         self.assertTrue(style_literals.exempt("src/ui/x.rs", "//! style-literals: illustration\n"))
         self.assertTrue(style_literals.exempt("src/grid.rs", ""))

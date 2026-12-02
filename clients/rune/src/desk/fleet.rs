@@ -1,8 +1,8 @@
-//! The other machines, watched while a playground is open: one
+//! The other machines, watched while the galaxy is open: one
 //! read-only connection each (no attach, no views), folding its topology and
 //! agent events the way this window folds its own, so their agents show as
-//! scene agents, and each one's agent stats ([`crate::creature`]), as
-//! this window's own. Nothing is watched while all playgrounds are closed.
+//! its stars, and each one's agent stats ([`crate::creature`]), as
+//! this window's own. Nothing is watched while it is closed.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -128,7 +128,7 @@ fn take_stats(client: &Client, asked: &mut bool, stats: &mut Stats, now: f64) ->
 impl Desk {
     /// Open, drain and close watches. True when any machine's agents changed.
     pub(super) fn tick_fleet(&mut self) -> bool {
-        if self.playground.is_none() {
+        if !self.galaxy.open {
             self.fleet.watches.clear();
             self.fleet.refused.clear();
             return false;

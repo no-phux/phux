@@ -1,4 +1,4 @@
-//! Read-only fleet projection and navigation, independent of any playground.
+//! Read-only fleet projection and navigation, independent of the galaxy.
 
 use phux_client_runtime::Client;
 use phux_client_runtime::control::Topology;
@@ -102,7 +102,7 @@ impl Desk {
         agents
     }
 
-    /// Show an agent wherever it lives. Scene callers own closing their view.
+    /// Show an agent wherever it lives. The galaxy closes itself first.
     pub(in crate::desk) fn go_to_agent(&mut self, id: &ResourceId) {
         let Some(agent) = self
             .fleet_machines()

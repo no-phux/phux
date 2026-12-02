@@ -132,11 +132,10 @@ do about a bad release.
 | `updates` | the feed, staging and swapping a verified build, the phux CLI |
 | `diag` | local logs, the panic hook, and the report Copy diagnostics makes |
 | `desk` | the window's preferences, platform services and composition; `desk/connection` owns a runtime client's workspace, view leases and request namespace |
-| `desk/surfaces`, `ui` | one back-to-front surface order for painting, keyboard, paste and native editing; playground scenes share one active slot |
+| `desk/surfaces`, `ui` | one back-to-front surface order for painting, keyboard, paste and native editing |
 | `features/changes` | checkout presentation, feature-owned state transitions, view and tests; `desk/changes` supplies focus and window effects |
-| `desk/fleet` | cross-machine agent projection, ordering, identity and navigation, independent of any scene |
-| `playground`, `ui/playground/*` | deterministic scene support and shared drawing; each scene keeps its own geometry and simulation |
-| `desk/scene_host` | the fleet scenes' (hive, kitchen, pitch, pit lane, reef) Desk state and ways in and out, written once; each sim states what differs through `FleetScene`. The galaxy stays apart |
+| `desk/fleet` | cross-machine agent projection, ordering, identity and navigation, independent of the galaxy that shows it |
+| `galaxy`, `desk/galaxy`, `ui/galaxy` | the fleet as a galaxy: geometry, Desk state and view; `playground` holds the harness colours and `ui/playground` the chrome over it |
 | `test_support` | isolated window preferences and configurable embedded clients, shared by feature tests and renderer budgets |
 | `links` | OSC 8 hyperlinks and written URLs under a cell |
 | `activity` | per-terminal agent state, questions, commands and bells, and what needs you |
@@ -167,7 +166,7 @@ another window or reloads its preferences. Image-cache admission accounting
 survives resource retirement together with its cache.
 
 Painting and input use the same ordered surfaces on desktop and phone.
-Settings and its theme palette may nest; playground scenes are exclusive.
+Settings and its theme palette may nest.
 Queued clipboard and native editing callbacks are fenced to their originating
 runtime namespace and incarnation, not just a numeric pane handle.
 

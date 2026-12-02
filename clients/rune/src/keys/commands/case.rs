@@ -2,8 +2,7 @@
 
 /// Proper nouns and product names a sentence-cased label keeps capitalised.
 pub(super) const PROPER: &[&str] = &[
-    "Galaxy", "Reef", "Pitch", "Kitchen", "Pit", "Lane", "Hive", "Quick", "Look", "Mac", "Linux",
-    "Ghostty", "Omarchy", "Rune", "phux",
+    "Galaxy", "Quick", "Look", "Mac", "Linux", "Ghostty", "Omarchy", "Rune", "phux",
 ];
 
 /// `title` in sentence case, the chrome's one casing for commands and

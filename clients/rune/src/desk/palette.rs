@@ -3,7 +3,6 @@
 use rune::{Key, KeyEvent, Tx};
 
 use super::{Desk, NoticeKind};
-use crate::desk::surfaces::Playground;
 use crate::keys::Shortcut;
 use crate::palette::{self, Hit, Mode, Target};
 
@@ -245,10 +244,6 @@ impl Desk {
             Mode::Screens => self.screen_hits(query),
             Mode::Shortcuts => palette::rank(palette::shortcut_items(), query),
             Mode::Essentials => palette::rank(palette::essential_items(), query),
-            Mode::Playground => {
-                let views = Playground::ALL.map(|row| Shortcut::Scene(row.playground));
-                palette::rank(palette::action_items(&views), query)
-            }
             Mode::Themes => palette::rank(palette::theme_items(), query),
             Mode::Sessions => {
                 let mut hits = palette::rank(

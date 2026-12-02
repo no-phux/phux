@@ -122,12 +122,6 @@ fn themed(known: &Known, name: &str) -> Option<&'static crate::theme::Theme> {
     known.themes.get(&key).and_then(|id| crate::theme::find(id))
 }
 
-/// `name`'s colour as 0–255 channels, for the scenes' own painters.
-pub(crate) fn channels(name: &str) -> [f32; 3] {
-    let rgb = entry(name).0;
-    [16, 8, 0].map(|shift| ((rgb >> shift) & 0xff) as f32)
-}
-
 /// `name`'s colour moved toward white or black just far enough to read at
 /// 3:1 on `ground`, at most 50% (olive on Windows 98 silver needs ~45%);
 /// the hue stays (identity: `host_bar`, `host_ease_max`).

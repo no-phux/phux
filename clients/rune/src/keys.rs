@@ -7,8 +7,6 @@ use phux_client_runtime::control::keys::physical_key_for_char;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use rune::{Key, Mods, PhysicalKeyCode};
 
-use crate::playground::Playground;
-
 mod commands;
 #[cfg(all(test, not(target_os = "macos")))]
 mod linux_tests;
@@ -87,10 +85,8 @@ pub enum Shortcut {
     Changes,
     /// One command in a floating terminal, closed when it exits.
     Popup,
-    /// Opens or closes a playground view of the fleet.
-    Scene(Playground),
-    /// The palette over the playground's views, as View's Playground.
-    Playground,
+    /// Opens or closes the galaxy view of the fleet.
+    Galaxy,
     Settings,
     /// The themes, previewed live as the highlight moves.
     ChangeTheme,
@@ -158,7 +154,7 @@ impl Shortcut {
         matches!(
             self,
             Self::Inbox
-                | Self::Scene(_)
+                | Self::Galaxy
                 | Self::Settings
                 | Self::PairPhone
                 | Self::ChangeTheme

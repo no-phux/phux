@@ -66,8 +66,6 @@ pub enum Mode {
     Shortcuts,
     /// The keys worth learning first, then a row to the full list.
     Essentials,
-    /// The playground's scenes.
-    Playground,
     /// Sessions, and one to create by name.
     Sessions,
     /// Themes, previewed as the highlight moves.

@@ -15,7 +15,7 @@ use crate::ui::Paint;
 use rune::{Color, Cx, El, LineCap, Shape, TextStyle, canvas, col, el, row, text};
 
 use self::sky::{Grown, Sky, State};
-use super::playground::hud;
+use super::playground as hud;
 use super::state_marks::mark_color;
 use super::{Tokens, pressable};
 
@@ -35,7 +35,7 @@ const EYEBROW: TextStyle = TextStyle::new(10.0, 650.0).mono().tracking(2.0);
 const STATS: TextStyle = TextStyle::new(11.0, 500.0).mono().tracking(1.0);
 const BUTTON: TextStyle = TextStyle::new(11.0, 650.0).mono().tracking(1.5);
 
-pub(super) fn view(desk: &Desk, p: &Tokens, cx: &mut Cx<Desk>) -> El {
+pub(super) fn view(desk: &Desk, p: &Tokens, cx: &Cx<Desk>) -> El {
     desk.galaxy.still.set(cx.is_reduced_motion());
     let planets = desk.fleet_machines();
     let plan = Desk::galaxy_plan(&planets);
@@ -220,7 +220,7 @@ impl Scene<'_> {
             let species = crate::playground::species(star.kind.as_deref(), &star.name);
             let grown = Grown {
                 tier: creature::tier(star.work.as_ref()),
-                harness: super::playground::pen::rgba(species.body, 1.0),
+                harness: rgba(species.body),
                 level_up: self.desk.level_up(&star.id),
             };
             if grown.tier == 4 {
@@ -484,5 +484,16 @@ fn word(mark: Mark) -> &'static str {
     match mark {
         Mark::None => Mark::Idle.word(),
         mark => mark.word(),
+    }
+}
+
+/// A species' sRGB 0–255 colour, opaque.
+fn rgba(c: crate::playground::Rgb) -> Color {
+    let ch = |v: f32| rune::color::srgb_decode((v / 255.0).clamp(0.0, 1.0));
+    Color {
+        r: ch(c[0]),
+        g: ch(c[1]),
+        b: ch(c[2]),
+        a: 1.0,
     }
 }

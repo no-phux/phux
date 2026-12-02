@@ -1,8 +1,8 @@
 //! Creatures grow with work done: each host's `phux.agent-stats/v1` Global
 //! key (the agent-stats plugin, `plugins/agent-stats/README.md#contract`)
 //! says how many tasks each pane's agent has finished and how long it has
-//! worked, and that picks its tier, from fry to legendary, in the reef and
-//! the galaxy alike. The key is opt-in: absent, unreadable, another version,
+//! worked, and that picks its tier, from fry to legendary, in the galaxy.
+//! The key is opt-in: absent, unreadable, another version,
 //! or an agent it doesn't list is tier 1, the plain reef fish.
 
 use crate::num;
@@ -25,10 +25,8 @@ pub struct Work {
 
 pub(crate) struct Tier {
     pub name: &'static str,
-    /// Times the base length (the reef) or radius (the galaxy).
+    /// Times the base radius.
     pub size: f32,
-    /// Times the top speed.
-    pub speed: f32,
     /// The least score that reaches it.
     pub min: f64,
 }
@@ -37,31 +35,26 @@ pub(crate) const TIERS: [Tier; 5] = [
     Tier {
         name: "Fry",
         size: 0.62,
-        speed: 1.15,
         min: 0.0,
     },
     Tier {
         name: "Reef fish",
         size: 1.0,
-        speed: 1.0,
         min: 1.0,
     },
     Tier {
         name: "Elder",
         size: 1.28,
-        speed: 0.92,
         min: 5.0,
     },
     Tier {
         name: "Exotic",
         size: 1.5,
-        speed: 0.85,
         min: 12.0,
     },
     Tier {
         name: "Legendary",
         size: 1.8,
-        speed: 0.75,
         min: 30.0,
     },
 ];
@@ -87,7 +80,7 @@ pub(crate) fn levels_up(before: Option<&Work>, after: Option<&Work>) -> bool {
 
 /// The exotic creature a harness becomes at tier 3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Form {
+pub(crate) enum Form {
     Lionfish,
     Manta,
     Seahorse,
@@ -96,7 +89,7 @@ pub enum Form {
 }
 
 impl Form {
-    pub const fn of(harness: crate::playground::Harness) -> Self {
+    pub(crate) const fn of(harness: crate::playground::Harness) -> Self {
         use crate::playground::Harness;
         match harness {
             Harness::Claude => Self::Lionfish,
@@ -107,7 +100,7 @@ impl Form {
         }
     }
 
-    pub const fn name(self) -> &'static str {
+    pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Lionfish => "lionfish",
             Self::Manta => "manta ray",

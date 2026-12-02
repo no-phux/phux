@@ -61,13 +61,7 @@ VIEWS = ("src/ui.rs", "src/ui/", "src/features/")
 # content, not chrome).
 OWNERS = ("src/ui/tokens.rs", "src/ui/tokens/", "src/theme.rs", "src/theme/", "src/grid.rs", "src/grid/")
 # Illustration art: scenes, their painters and the onboarding windows.
-SCENES = ("pitch", "reef", "hive", "kitchen", "galaxy", "pitlane")
-ART = tuple(
-    [f"src/{s}.rs" for s in SCENES]
-    + [f"src/{s}/" for s in SCENES]
-    + [f"src/ui/{s}/" for s in SCENES]
-    + ["src/ui/playground/pen.rs", "src/ui/onboarding/look.rs"]
-)
+ART = ("src/galaxy.rs", "src/galaxy/", "src/ui/galaxy/", "src/ui/onboarding/look.rs")
 
 
 def is_test(rel):

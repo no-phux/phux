@@ -32,7 +32,7 @@ fn word_starts_and_runs_outrank_scattered_matches() {
 #[test]
 fn a_title_the_query_starts_outranks_a_later_word() {
     let (start, _) = score("re", "Rename session").expect("matches");
-    for later in ["Open Reef", "Theme: Retro 82"] {
+    for later in ["Session: release", "Theme: Retro 82"] {
         let (word, _) = score("re", later).expect("matches");
         assert!(start > word, "{start} vs {word} for {later}");
     }

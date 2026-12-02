@@ -237,7 +237,7 @@ pub(crate) fn edge_color(desk: &Desk) -> Color {
 /// Sheets, then the kit's overlays (menus, selects, toasts) this run built,
 /// all inside the content box, so the phone's keyboards stay after them
 ///. The window root's kit layer is then empty on the phone.
-fn overlays(root: El, desk: &Desk, ink: &Tokens, top: f32, cx: &mut Cx<Desk>) -> El {
+fn overlays(root: El, desk: &Desk, ink: &Tokens, top: f32, cx: &Cx<Desk>) -> El {
     let root = root.children(status::banner(desk, ink));
     let root = super::floating_surfaces(root, desk, ink, top, cx);
     root.children(super::KIT_LAYER.with_borrow_mut(std::mem::take))

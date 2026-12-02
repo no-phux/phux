@@ -20,6 +20,7 @@ const FRAME: Duration = Duration::from_millis(33);
 
 #[derive(Debug, Default)]
 pub struct Galaxy {
+    pub open: bool,
     pub camera: Camera,
     /// Whether the camera has been fitted to the view since opening.
     placed: bool,
@@ -39,21 +40,21 @@ pub struct Galaxy {
 
 impl Desk {
     pub fn toggle_galaxy(&mut self) {
-        if self.playground == Some(super::surfaces::Playground::Galaxy) {
+        if self.galaxy.open {
             self.close_galaxy();
             return;
         }
         self.close_inbox();
         self.close_settings();
-        self.playground = Some(super::surfaces::Playground::Galaxy);
+        self.galaxy.open = true;
         self.galaxy.placed = false;
         self.galaxy.picked = None;
         self.galaxy.opened_at = self.clock;
         self.galaxy.grades.clear();
     }
 
-    pub fn close_galaxy(&mut self) {
-        self.close_playground(super::surfaces::Playground::Galaxy);
+    pub const fn close_galaxy(&mut self) {
+        self.galaxy.open = false;
         self.galaxy.grab = None;
     }
 
@@ -69,8 +70,7 @@ impl Desk {
     /// Keep drawing while the galaxy is open and moving, and note which
     /// agents just grew a tier.
     pub(super) fn tick_galaxy(&mut self, tx: &mut Tx) -> bool {
-        let moving = self.playground == Some(super::surfaces::Playground::Galaxy)
-            && !self.galaxy.still.get();
+        let moving = self.galaxy.open && !self.galaxy.still.get();
         if moving {
             tx.wake_after(FRAME);
             let stars: Vec<Agent> = self
@@ -180,28 +180,5 @@ impl Desk {
             return;
         };
         self.open_star(&id);
-    }
-}
-#[cfg(test)]
-mod tests {
-
-    use crate::desk::surfaces::Playground;
-    use phux_protocol::ids::ResourceId;
-
-    #[test]
-    fn opening_the_galaxy_preserves_the_reef_state() {
-        let mut desk = crate::test_support::window();
-        let selected = ResourceId::local(7);
-        desk.playground = Some(Playground::Reef);
-        desk.reef.scene.stage.selected = Some(selected.clone());
-        desk.reef.viewport = [800.0, 600.0];
-        desk.reef.night.set(true);
-
-        desk.toggle_galaxy();
-
-        assert_eq!(desk.playground, Some(Playground::Galaxy));
-        assert_eq!(desk.reef.scene.stage.selected, Some(selected));
-        assert_eq!(desk.reef.viewport, [800.0, 600.0]);
-        assert!(desk.reef.night.get());
     }
 }

@@ -6,7 +6,6 @@ use crate::desk::galaxy::Galaxy;
 use crate::desk::inbox::Inbox;
 use crate::desk::onboarding::Onboarding;
 use crate::desk::phone::navigation::Offset;
-use crate::desk::scene_host::SceneHost;
 use crate::desk::settings::SettingsUi;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -97,14 +96,8 @@ impl Desk {
         ) {
             self.palette_mode = crate::palette::Mode::All;
         }
-        // Selected scenes can contain handles from the retired namespace.
-        self.playground = None;
+        // A picked star can be a handle from the retired namespace.
         self.galaxy = Galaxy::default();
-        self.reef = SceneHost::default();
-        self.pitch = SceneHost::default();
-        self.kitchen = SceneHost::default();
-        self.pitlane = SceneHost::default();
-        self.hive = SceneHost::default();
         self.fleet = Fleet::default();
         // Migration panes and outstanding CLI results cannot be inherited by
         // a new runtime namespace. Saved onboarding progress is unaffected.

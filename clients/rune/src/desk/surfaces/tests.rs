@@ -15,7 +15,7 @@ fn settings_above_a_scene_owns_input_and_leaves_the_scene_on_dismissal() {
     for phone in [false, true] {
         let mut rt = runtime(phone);
         rt.update(|desk, tx| {
-            desk.shortcut(Shortcut::Scene(Playground::Reef), tx);
+            desk.shortcut(Shortcut::Galaxy, tx);
             desk.shortcut(Shortcut::Settings, tx);
         });
         rt.frame(0.0);
@@ -25,39 +25,19 @@ fn settings_above_a_scene_owns_input_and_leaves_the_scene_on_dismissal() {
         rt.key(crate::keys::plain(Key::Escape));
         rt.frame(0.1);
         assert!(!rt.state.settings_open);
-        assert_eq!(rt.state.playground, Some(Playground::Reef));
-        assert_eq!(rt.state.modal(), Some(Modal::Playground(Playground::Reef)));
+        assert!(rt.state.galaxy.open);
+        assert_eq!(rt.state.modal(), Some(Modal::Galaxy));
     }
 }
 
 #[test]
-fn every_playground_row_is_in_the_enum_s_order() {
-    for (at, scene) in Playground::ALL.into_iter().enumerate() {
-        assert_eq!(scene.playground as usize, at);
-    }
-}
-
-#[test]
-fn every_playground_transition_has_one_owner() {
-    let open = Playground::ALL.map(|scene| (scene.playground, scene.toggle));
-    for (first, open_first) in open {
-        for (second, open_second) in open {
-            let mut rt = runtime(false);
-            rt.update(|desk, _| {
-                open_first(desk);
-                open_second(desk);
-            });
-            let expected = (first != second).then_some(second);
-            assert_eq!(rt.state.playground, expected);
-            assert_eq!(
-                rt.state
-                    .surfaces()
-                    .filter(|s| matches!(s, Surface::Playground(_)))
-                    .count(),
-                usize::from(expected.is_some())
-            );
-        }
-    }
+fn toggling_the_galaxy_opens_and_closes_its_one_surface() {
+    let mut rt = runtime(false);
+    let surfaces = |desk: &Desk| desk.surfaces().filter(|s| *s == Surface::Galaxy).count();
+    rt.update(|desk, _| desk.toggle_galaxy());
+    assert_eq!(surfaces(&rt.state), 1);
+    rt.update(|desk, _| desk.toggle_galaxy());
+    assert_eq!(surfaces(&rt.state), 0);
 }
 
 #[test]

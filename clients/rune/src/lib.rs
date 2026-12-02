@@ -20,11 +20,9 @@ mod galaxy;
 // terminal content: SGR faint and underlines are the VT's, not chrome
 mod grid;
 mod handoff;
-mod hive;
 mod host_color;
 mod inbox;
 mod keys;
-mod kitchen;
 mod launch;
 mod links;
 mod machines;
@@ -35,11 +33,8 @@ mod pair;
 mod palette;
 mod paths;
 mod perf;
-mod pitch;
-mod pitlane;
 mod playground;
 mod quick_look;
-mod reef;
 #[cfg(any(target_os = "linux", test))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod scheme;

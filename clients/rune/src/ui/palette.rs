@@ -498,7 +498,6 @@ const fn try_hint(mode: Mode) -> &'static str {
         Mode::Sessions => "Try another session name, or Return to make it.",
         Mode::Themes => "Try a theme name.",
         Mode::Shortcuts | Mode::Essentials => "Try a command name or a key.",
-        Mode::Playground => "Try a scene name.",
         Mode::Paths => "Try another file or folder name.",
         Mode::Screens => "Try a display or window name.",
         Mode::Mirror(_) => "Try a terminal name.",

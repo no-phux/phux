@@ -3,7 +3,6 @@
 //! it, so a chord and what it says beside a command can't disagree.
 
 use super::Shortcut;
-use crate::playground::Playground;
 
 mod case;
 mod chord;
@@ -125,18 +124,7 @@ pub(crate) const COMMANDS: &[Command] = &[
         [],
         []
     ),
-    row!(Shortcut::Scene(Playground::Galaxy), "Open Galaxy", [], []),
-    row!(Shortcut::Scene(Playground::Reef), "Open Reef", [], []),
-    row!(Shortcut::Scene(Playground::Pitch), "Open Pitch", [], []),
-    row!(Shortcut::Scene(Playground::Kitchen), "Open Kitchen", [], []),
-    row!(
-        Shortcut::Scene(Playground::PitLane),
-        "Open Pit Lane",
-        [],
-        []
-    ),
-    row!(Shortcut::Scene(Playground::Hive), "Open Hive", [], []),
-    row!(Shortcut::Playground, "Playground…", [], []),
+    row!(Shortcut::Galaxy, "Open Galaxy", [], []),
     row!(Shortcut::Settings, "Settings", [m(',')], [l(',')]),
     row!(Shortcut::ChangeTheme, "Change Theme", [], []),
     row!(
@@ -440,8 +428,6 @@ pub(crate) fn command(action: Shortcut) -> Option<&'static Command> {
 fn id(action: Shortcut) -> String {
     let name = match action {
         Shortcut::Tab(index) => return format!("tab-{}", index + 1),
-        // A view's id is its own name: `galaxy`, `pit-lane`.
-        Shortcut::Scene(view) => format!("{view:?}"),
         action => format!("{action:?}"),
     };
     let mut id = String::new();

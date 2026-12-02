@@ -25,13 +25,9 @@ mod documents;
 pub(crate) mod element_keys;
 #[allow(clippy::disallowed_methods)] // illustration art
 mod galaxy;
-#[allow(clippy::disallowed_methods)] // illustration art
-mod hive;
 mod icons;
 mod inbox;
 mod item;
-#[allow(clippy::disallowed_methods)] // illustration art
-mod kitchen;
 mod machines;
 mod news;
 mod onboarding;
@@ -44,15 +40,9 @@ mod panes;
 mod phone;
 pub(crate) use phone::edge_color as phone_edge_color;
 pub(crate) use phone::navigation::native_menu as phone_menu;
-#[allow(clippy::disallowed_methods)] // illustration art
-mod pitch;
-#[allow(clippy::disallowed_methods)] // illustration art
-mod pitlane;
 mod playground;
 mod popup;
 pub(crate) mod questions;
-#[allow(clippy::disallowed_methods)] // illustration art
-mod reef;
 pub(crate) mod rows;
 pub(crate) use rows::{ListRow, Rhythm};
 mod settings;
@@ -325,7 +315,7 @@ fn tooltip(t: &Tokens) -> rune::HelpLook {
 }
 
 /// What floats over the window: banners, cards, sheets and menus.
-fn floating(root: El, desk: &Desk, p: &Tokens, band: f32, cx: &mut Cx<Desk>) -> El {
+fn floating(root: El, desk: &Desk, p: &Tokens, band: f32, cx: &Cx<Desk>) -> El {
     let root = root
         .on_key(|d: &mut Desk, event, _| d.heard_key(event))
         .children(status::banner(desk, p))
@@ -335,7 +325,7 @@ fn floating(root: El, desk: &Desk, p: &Tokens, band: f32, cx: &mut Cx<Desk>) -> 
 
 /// Paint exactly the ordering that determines keyboard, IME and paste
 /// ownership. The phone places its keyboard after these layers.
-fn floating_surfaces(mut root: El, desk: &Desk, p: &Tokens, top: f32, cx: &mut Cx<Desk>) -> El {
+fn floating_surfaces(mut root: El, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Desk>) -> El {
     for surface in desk.surfaces() {
         if matches!(surface, Surface::PhoneNavigation | Surface::PhonePull) {
             root = root.children(phone::navigation::frost(desk));
@@ -345,18 +335,20 @@ fn floating_surfaces(mut root: El, desk: &Desk, p: &Tokens, top: f32, cx: &mut C
     root
 }
 
-fn surface_view(
-    surface: Surface,
-    desk: &Desk,
-    p: &Tokens,
-    top: f32,
-    cx: &mut Cx<Desk>,
-) -> Option<El> {
+fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Desk>) -> Option<El> {
     match surface {
         Surface::RawRelaunch => archived_relaunch::view(desk, p),
         Surface::PhoneNavigation | Surface::PhonePull => phone::navigation::view(desk, top),
         Surface::Inbox => Some(inbox::view(desk, p)),
-        Surface::Playground(_) => playground::open(desk, p, cx),
+        Surface::Galaxy => {
+            // A child of the view: the view is modal, so anything beside it is inert.
+            let right = cx.chrome_insets().trailing;
+            Some(galaxy::view(desk, p, cx).child(playground::esc_chip(
+                p,
+                Desk::close_galaxy,
+                right,
+            )))
+        }
         // A phone's Settings is already painted in its stage, not a scrim.
         Surface::Settings => desk.phone.is_none().then(|| settings::view(desk, p)),
         Surface::Machines => machines::sheet(desk, p),

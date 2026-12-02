@@ -1,7 +1,6 @@
 use rune::{Key, Mods};
 
 use super::*;
-use crate::desk::surfaces::Playground;
 use crate::keys::shortcut;
 
 /// The press a chord describes, as Rune reports it here.
@@ -51,7 +50,7 @@ macro_rules! every_shortcut {
 
         const fn _is_listed(action: Shortcut) {
             match action {
-                $(Shortcut::$variant)|* | Shortcut::Tab(_) | Shortcut::Scene(_) => {}
+                $(Shortcut::$variant)|* | Shortcut::Tab(_) => {}
             }
         }
     };
@@ -108,7 +107,7 @@ every_shortcut!(
     Inbox,
     Changes,
     Popup,
-    Playground,
+    Galaxy,
     Settings,
     ChangeTheme,
     SwitchSession,
@@ -160,8 +159,7 @@ fn every_essential_has_a_chord_on_both_platforms() {
 #[test]
 fn every_shortcut_has_a_row() {
     let tabs = (0..9).map(Shortcut::Tab);
-    let views = Playground::ALL.map(|row| Shortcut::Scene(row.playground));
-    for action in EVERY_SHORTCUT.iter().copied().chain(tabs).chain(views) {
+    for action in EVERY_SHORTCUT.iter().copied().chain(tabs) {
         assert!(command(action).is_some(), "{action:?}");
     }
 }
@@ -280,7 +278,7 @@ fn in_app_labels_are_sentence_case() {
         sentence_case("Copy Settings as TOML"),
         "Copy settings as TOML"
     );
-    assert_eq!(sentence_case("Open Pit Lane"), "Open Pit Lane");
+    assert_eq!(sentence_case("Open Galaxy"), "Open Galaxy");
     assert_eq!(
         sentence_case("Jump to What Needs You"),
         "Jump to what needs you"

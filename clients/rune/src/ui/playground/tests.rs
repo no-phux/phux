@@ -1,12 +1,11 @@
-//! Every playground view over a populated fleet, painted through Rune's
-//! real renderer in both house modes and increased contrast, with an agent
-//! that needs you picked so the whole HUD shows. Each frame is in
-//! the `playground` family (`test_support::snap`).
+//! The galaxy over a populated fleet, painted through Rune's real renderer
+//! in both house modes and increased contrast, with an agent that needs you
+//! picked so the whole HUD shows. Each frame is in the `playground` family
+//! (`test_support::snap`).
 
 use rune::{Env, Runtime};
 
 use crate::desk::Desk;
-use crate::desk::surfaces::Playground;
 use crate::test_support::drive::settle;
 use crate::test_support::server::{self, agent, pane, session};
 
@@ -56,37 +55,27 @@ fn has(rt: &Runtime<Desk>, key: &str) -> bool {
     rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
 }
 
-/// Every playground paints its hud.
+/// The galaxy paints its hud.
 #[test]
 fn playground_visual_review_frames() {
     let gpu = crate::test_support::gpu();
-    for scene in Playground::ALL {
-        let key = scene.key;
-        for (dark, more, tag) in [
-            (true, false, "dark"),
-            (false, false, "light"),
-            (true, true, "contrast-more-dark"),
-            (false, true, "contrast-more-light"),
-        ] {
-            let mut rt = window(dark, scene.toggle);
-            if more {
-                rt.set_system_increased_contrast(true);
-            }
-            settle(&mut rt);
-            assert!(has(&rt, "playground-esc"), "{key}: the way out");
-            assert!(has(&rt, &format!("{key}-close")), "{key}: close");
-            let (x, y) = rt
-                .find(&format!("{key}-next-waiting"))
-                .unwrap_or_else(|| panic!("{key}: one agent needs you"));
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            paint(gpu, &mut rt, &format!("{key}-{tag}"));
-            if scene.playground == Playground::Galaxy {
-                assert!(rt.state.galaxy.picked.is_some(), "{key}: picked an agent");
-            } else {
-                assert!(has(&rt, &format!("{key}-open")), "{key}: picked an agent");
-                assert!(has(&rt, &format!("{key}-ring")), "{key}: the shell's ring");
-            }
+    for (dark, more, tag) in [
+        (true, false, "dark"),
+        (false, false, "light"),
+        (true, true, "contrast-more-dark"),
+        (false, true, "contrast-more-light"),
+    ] {
+        let mut rt = window(dark, Desk::toggle_galaxy);
+        if more {
+            rt.set_system_increased_contrast(true);
         }
+        settle(&mut rt);
+        assert!(has(&rt, "playground-esc"), "the way out");
+        assert!(has(&rt, "galaxy-close"), "close");
+        let (x, y) = rt.find("galaxy-next-waiting").expect("one agent needs you");
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        paint(gpu, &mut rt, &format!("galaxy-{tag}"));
+        assert!(rt.state.galaxy.picked.is_some(), "picked an agent");
     }
 }
