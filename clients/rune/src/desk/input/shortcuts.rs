@@ -4,7 +4,6 @@ use phux_client_core::layout::{Direction, SplitDir};
 use phux_client_runtime::engine::Scroll;
 use rune::Tx;
 
-use crate::desk::surfaces::Playground;
 use crate::desk::{Desk, NoticeKind};
 use crate::keys::Shortcut;
 
@@ -56,12 +55,7 @@ impl Desk {
             Shortcut::Inbox => self.toggle_inbox(),
             Shortcut::Changes => self.open_changes(),
             Shortcut::Popup => self.ask_popup(),
-            Shortcut::Galaxy => (Playground::Galaxy.scene().toggle)(self),
-            Shortcut::Reef => (Playground::Reef.scene().toggle)(self),
-            Shortcut::Pitch => (Playground::Pitch.scene().toggle)(self),
-            Shortcut::Kitchen => (Playground::Kitchen.scene().toggle)(self),
-            Shortcut::PitLane => (Playground::PitLane.scene().toggle)(self),
-            Shortcut::Hive => (Playground::Hive.scene().toggle)(self),
+            Shortcut::Scene(view) => (view.scene().toggle)(self),
             Shortcut::Playground => self.open_palette(crate::palette::Mode::Playground),
             Shortcut::Settings => self.toggle_settings(),
             Shortcut::ChangeTheme => self.open_themes(),

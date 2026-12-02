@@ -16,7 +16,7 @@ fn settings_above_a_scene_owns_input_and_leaves_the_scene_on_dismissal() {
     for phone in [false, true] {
         let mut rt = runtime(phone);
         rt.update(|desk, tx| {
-            desk.shortcut(Shortcut::Reef, tx);
+            desk.shortcut(Shortcut::Scene(Playground::Reef), tx);
             desk.shortcut(Shortcut::Settings, tx);
         });
         rt.frame(0.0);
@@ -30,7 +30,7 @@ fn settings_above_a_scene_owns_input_and_leaves_the_scene_on_dismissal() {
         rt.frame(0.1);
         assert!(!rt.state.settings_open);
         assert_eq!(rt.state.playground, Some(Playground::Reef));
-        assert_eq!(rt.state.modal(), Some(Modal::Reef));
+        assert_eq!(rt.state.modal(), Some(Modal::Playground(Playground::Reef)));
     }
 }
 
@@ -38,7 +38,6 @@ fn settings_above_a_scene_owns_input_and_leaves_the_scene_on_dismissal() {
 fn every_playground_row_is_in_the_enum_s_order() {
     for (at, scene) in Playground::ALL.into_iter().enumerate() {
         assert_eq!(scene.playground as usize, at);
-        assert_eq!(scene.playground.scene().modal, scene.modal);
     }
 }
 

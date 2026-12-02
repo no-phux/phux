@@ -6,23 +6,15 @@
 use super::Desk;
 use super::input::Modal;
 use super::scene_host::FleetScene;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Playground {
-    Galaxy,
-    Reef,
-    Pitch,
-    Kitchen,
-    PitLane,
-    Hive,
-}
+pub use crate::playground::Playground;
 
 /// A playground view's row: what has the keyboard while it is open, and
 /// the Desk's ways in, out and through it.
 #[derive(Clone, Copy)]
 pub struct Scene {
     pub playground: Playground,
-    pub modal: Modal,
+    /// The prefix of the view's element keys: `reef-close`, `reef-ring`.
+    pub key: &'static str,
     pub toggle: fn(&mut Desk),
     pub close: fn(&mut Desk),
     /// Escape: lets go of a pick first, then closes.
@@ -33,10 +25,10 @@ pub struct Scene {
 }
 
 impl Scene {
-    const fn fleet<S: FleetScene>(modal: Modal) -> Self {
+    const fn fleet<S: FleetScene>() -> Self {
         Self {
             playground: S::PLAYGROUND,
-            modal,
+            key: S::KEY,
             toggle: Desk::toggle_scene::<S>,
             close: Desk::close_scene::<S>,
             escape: Desk::scene_escape::<S>,
@@ -51,18 +43,18 @@ impl Playground {
     pub const ALL: [Scene; 6] = [
         Scene {
             playground: Self::Galaxy,
-            modal: Modal::Galaxy,
+            key: "galaxy",
             toggle: Desk::toggle_galaxy,
             close: Desk::close_galaxy,
             escape: Desk::close_galaxy,
             enter: Desk::open_picked,
             tick: Desk::tick_galaxy,
         },
-        Scene::fleet::<crate::reef::Reef>(Modal::Reef),
-        Scene::fleet::<crate::pitch::Pitch>(Modal::Pitch),
-        Scene::fleet::<crate::kitchen::Kitchen>(Modal::Kitchen),
-        Scene::fleet::<crate::pitlane::PitLane>(Modal::PitLane),
-        Scene::fleet::<crate::hive::Hive>(Modal::Hive),
+        Scene::fleet::<crate::reef::Reef>(),
+        Scene::fleet::<crate::pitch::Pitch>(),
+        Scene::fleet::<crate::kitchen::Kitchen>(),
+        Scene::fleet::<crate::pitlane::PitLane>(),
+        Scene::fleet::<crate::hive::Hive>(),
     ];
 
     /// This view's row.
@@ -104,7 +96,7 @@ impl Surface {
         Some(match self {
             Self::PhoneNavigation => Modal::PhoneNavigation,
             Self::Inbox => Modal::Inbox,
-            Self::Playground(scene) => scene.scene().modal,
+            Self::Playground(scene) => Modal::Playground(scene),
             Self::Settings => Modal::Settings,
             Self::Machines => Modal::Machines,
             Self::News => Modal::News,

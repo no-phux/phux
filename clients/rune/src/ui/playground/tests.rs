@@ -14,16 +14,6 @@ use crate::test_support::server::{self, agent, pane, session, settle};
 const SCALE: f32 = 2.0;
 const SIZE: (f32, f32) = (1280.0, 800.0);
 
-/// Every view and the expected prefix of its elements' keys.
-const SCENES: [(Playground, &str); 6] = [
-    (Playground::Galaxy, "galaxy"),
-    (Playground::Reef, "reef"),
-    (Playground::Pitch, "pitch"),
-    (Playground::Kitchen, "kitchen"),
-    (Playground::PitLane, "pitlane"),
-    (Playground::Hive, "hive"),
-];
-
 /// A window on a server with agents in every state, `open` showing.
 fn window(dark: bool, open: fn(&mut Desk)) -> Runtime<Desk> {
     let replica = crate::test_support::terminal::Replica::new(120, 40, 1);
@@ -71,14 +61,15 @@ fn has(rt: &Runtime<Desk>, key: &str) -> bool {
 #[test]
 fn every_playground_paints_its_hud() {
     let gpu = rune::render::Gpu::headless();
-    for (scene, key) in SCENES {
+    for scene in Playground::ALL {
+        let key = scene.key;
         for (dark, more, tag) in [
             (true, false, "dark"),
             (false, false, "light"),
             (true, true, "contrast-more-dark"),
             (false, true, "contrast-more-light"),
         ] {
-            let mut rt = window(dark, scene.scene().toggle);
+            let mut rt = window(dark, scene.toggle);
             if more {
                 rt.set_system_increased_contrast(true);
             }
@@ -91,10 +82,11 @@ fn every_playground_paints_its_hud() {
             rt.pointer_down(x, y);
             rt.pointer_up(x, y);
             paint(&gpu, &mut rt, &format!("{key}-{tag}"));
-            if scene == Playground::Galaxy {
+            if scene.playground == Playground::Galaxy {
                 assert!(rt.state.galaxy.picked.is_some(), "{key}: picked an agent");
             } else {
                 assert!(has(&rt, &format!("{key}-open")), "{key}: picked an agent");
+                assert!(has(&rt, &format!("{key}-ring")), "{key}: the shell's ring");
             }
         }
     }

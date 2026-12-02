@@ -6,6 +6,18 @@
 use crate::activity::Mark;
 
 pub mod stage;
+
+/// The playground's views of the fleet, one open at a time. The Desk's
+/// rows for them are `desk::surfaces::Playground::ALL`, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Playground {
+    Galaxy,
+    Reef,
+    Pitch,
+    Kitchen,
+    PitLane,
+    Hive,
+}
 pub use stage::{Actor, FollowCam, LayoutCache, STEP, Scene, Stage, Who};
 
 pub type Rgb = [f32; 3];

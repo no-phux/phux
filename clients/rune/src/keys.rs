@@ -7,10 +7,12 @@ use phux_client_runtime::control::keys::physical_key_for_char;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use rune::{Key, Mods, PhysicalKeyCode};
 
+use crate::playground::Playground;
+
 mod commands;
 #[cfg(all(test, not(target_os = "macos")))]
 mod linux_tests;
-pub use commands::{COMMANDS, Command, ESSENTIALS, PLAYGROUND, bind, command};
+pub use commands::{COMMANDS, Command, ESSENTIALS, bind, command};
 use commands::{Cap, Chord};
 
 /// What a key press should do in the terminal.
@@ -85,19 +87,9 @@ pub enum Shortcut {
     Changes,
     /// One command in a floating terminal, closed when it exits.
     Popup,
-    /// The fleet as a galaxy: machines, their agents, and how they relate.
-    Galaxy,
-    /// The fleet as a reef: machines as reefs, agents as fish.
-    Reef,
-    /// The fleet as football training: machines as squads, agents as players.
-    Pitch,
-    /// The fleet as a kitchen: machines as lines, agents as chefs.
-    Kitchen,
-    /// The fleet as a pit lane: machines as garages, agents as race cars.
-    PitLane,
-    /// The fleet as beehives: machines as comb frames, agents as bees.
-    Hive,
-    /// The palette over the six scenes above, as View's Playground.
+    /// Opens or closes a playground view of the fleet.
+    Scene(Playground),
+    /// The palette over the playground's views, as View's Playground.
     Playground,
     Settings,
     /// The themes, previewed live as the highlight moves.
@@ -157,12 +149,7 @@ impl Shortcut {
         matches!(
             self,
             Self::Inbox
-                | Self::Galaxy
-                | Self::Reef
-                | Self::Pitch
-                | Self::Kitchen
-                | Self::PitLane
-                | Self::Hive
+                | Self::Scene(_)
                 | Self::Settings
                 | Self::PairPhone
                 | Self::ChangeTheme

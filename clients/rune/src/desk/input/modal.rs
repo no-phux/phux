@@ -10,12 +10,8 @@ use crate::keys::Shortcut;
 pub enum Modal {
     ContextMenu,
     Inbox,
-    Galaxy,
-    Reef,
-    Pitch,
-    Kitchen,
-    PitLane,
-    Hive,
+    /// The open playground view.
+    Playground(Playground),
     Machines,
     News,
     Changes,
@@ -54,13 +50,7 @@ impl Modal {
             ),
             Self::Onboarding => matches!(action, Shortcut::Palette) || action.works_over_sheets(),
             Self::Settings => matches!(action, Shortcut::Find) || action.works_over_sheets(),
-            Self::Inbox
-            | Self::Galaxy
-            | Self::Reef
-            | Self::Pitch
-            | Self::Kitchen
-            | Self::PitLane
-            | Self::Hive => action.works_over_sheets(),
+            Self::Inbox | Self::Playground(_) => action.works_over_sheets(),
             Self::ContextMenu
             | Self::Machines
             | Self::News
@@ -89,10 +79,10 @@ impl Desk {
         modal: Modal,
         event: &rune::KeyEvent,
     ) -> bool {
-        let mut scenes = Playground::ALL.into_iter();
-        let Some(scene) = scenes.find(|s| s.modal == modal) else {
+        let Modal::Playground(view) = modal else {
             return false;
         };
+        let scene = view.scene();
         match event.key {
             rune::Key::Escape => (scene.escape)(self),
             rune::Key::Enter => (scene.enter)(self),

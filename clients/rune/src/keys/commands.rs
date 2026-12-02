@@ -3,6 +3,7 @@
 //! it, so a chord and what it says beside a command can't disagree.
 
 use super::Shortcut;
+use crate::playground::Playground;
 
 mod case;
 mod chord;
@@ -124,12 +125,17 @@ pub const COMMANDS: &[Command] = &[
         [],
         []
     ),
-    row!(Shortcut::Galaxy, "Open Galaxy", [], []),
-    row!(Shortcut::Reef, "Open Reef", [], []),
-    row!(Shortcut::Pitch, "Open Pitch", [], []),
-    row!(Shortcut::Kitchen, "Open Kitchen", [], []),
-    row!(Shortcut::PitLane, "Open Pit Lane", [], []),
-    row!(Shortcut::Hive, "Open Hive", [], []),
+    row!(Shortcut::Scene(Playground::Galaxy), "Open Galaxy", [], []),
+    row!(Shortcut::Scene(Playground::Reef), "Open Reef", [], []),
+    row!(Shortcut::Scene(Playground::Pitch), "Open Pitch", [], []),
+    row!(Shortcut::Scene(Playground::Kitchen), "Open Kitchen", [], []),
+    row!(
+        Shortcut::Scene(Playground::PitLane),
+        "Open Pit Lane",
+        [],
+        []
+    ),
+    row!(Shortcut::Scene(Playground::Hive), "Open Hive", [], []),
     row!(Shortcut::Playground, "Playground…", [], []),
     row!(Shortcut::Settings, "Settings", [m(',')], [l(',')]),
     row!(Shortcut::ChangeTheme, "Change Theme", [], []),
@@ -408,16 +414,6 @@ pub const COMMANDS: &[Command] = &[
 /// The keys worth learning first, in teaching order: the ones that make a
 /// terminal, move between terminals, and find what needs you. Every one has
 /// a chord on each platform (tested), so the list never shows a bare title.
-/// The playground's scenes, listed under View → Playground rather than in View.
-pub const PLAYGROUND: &[Shortcut] = &[
-    Shortcut::Galaxy,
-    Shortcut::Reef,
-    Shortcut::Pitch,
-    Shortcut::Kitchen,
-    Shortcut::PitLane,
-    Shortcut::Hive,
-];
-
 pub const ESSENTIALS: &[Shortcut] = &[
     Shortcut::NewTerminal,
     Shortcut::NewSession,
@@ -442,11 +438,14 @@ pub fn command(action: Shortcut) -> Option<&'static Command> {
 /// A command's name in `[rune.keys]`: `SplitRight` is `split-right`, and
 /// the tabs are `tab-1` to `tab-9`.
 fn id(action: Shortcut) -> String {
-    if let Shortcut::Tab(index) = action {
-        return format!("tab-{}", index + 1);
-    }
+    let name = match action {
+        Shortcut::Tab(index) => return format!("tab-{}", index + 1),
+        // A view's id is its own name: `galaxy`, `pit-lane`.
+        Shortcut::Scene(view) => format!("{view:?}"),
+        action => format!("{action:?}"),
+    };
     let mut id = String::new();
-    for c in format!("{action:?}").chars() {
+    for c in name.chars() {
         if c.is_ascii_uppercase() && !id.is_empty() {
             id.push('-');
         }

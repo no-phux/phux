@@ -98,9 +98,7 @@ pub(super) fn action_mark(action: Shortcut) -> &'static Icon {
         S::ReviewRawRelaunch | S::Changes | S::QuickLook => &icons::DOCUMENT,
         S::Popup => &icons::BOLT,
         S::GetStarted | S::WhatWorksHere => &icons::HAND,
-        S::Galaxy | S::Reef | S::Pitch | S::Kitchen | S::PitLane | S::Hive | S::Playground => {
-            &icons::PUZZLE
-        }
+        S::Scene(_) | S::Playground => &icons::PUZZLE,
         _ => arrow_mark(action),
     }
 }

@@ -55,7 +55,9 @@ mod tests {
             &["Ctrl", "Shift", ","]
         };
         assert_eq!(caps, expected);
-        let none = command(Shortcut::Galaxy).expect("galaxy").keycaps();
+        let none = command(Shortcut::Scene(crate::playground::Playground::Galaxy))
+            .expect("galaxy")
+            .keycaps();
         assert!(none.is_empty(), "no chord, no caps");
     }
 }
