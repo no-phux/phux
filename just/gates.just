@@ -74,13 +74,7 @@ integration-check PACKAGE: worktree-claim
     export npm_config_audit=false npm_config_fund=false
     case "{{PACKAGE}}" in
         omp) cd integrations/omp; bun install --frozen-lockfile; bun run gates ;;
-        opencode-v2)
-            cd integrations/opencode-v2
-            bun install --frozen-lockfile
-            bun run gates
-            # index.js and tui.js ship as committed bundles; the build must not change them.
-            git diff --exit-code -- .
-            ;;
+        opencode-v2) cd integrations/opencode-v2; bun install --frozen-lockfile; bun run gates ;;
         grok) node --test integrations/grok/test/package.test.mjs ;;
         muse) npm --prefix integrations/muse run gates ;;
         pi)

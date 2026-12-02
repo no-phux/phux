@@ -29,41 +29,8 @@ permission or question OpenCode asks, so `phux agent list` shows the pane
 `blocked` with the question until you answer it. It also registers `phux mcp`
 as an MCP server for the phux tools, unless your `opencode.json` already
 names one `phux`; `opencode mcp list` shows it as connected. The terminal
-companion and the desktop UI need 2.2 or newer; on 1.x the server part does
-the companion's reporting.
-
-## OpenCode Desktop
-
-The same package adds phux to OpenCode Desktop. Configure it in the global
-`opencode.json(c)`, which is where the desktop app reads plugins, and every
-window gets:
-
-- **Panes**, a side-panel tab listing every pane on the phux server: this
-  session's terminals first, then agents that need you, then each phux
-  session. Each row shows the agent, its folder, and its live state.
-- **A live view of any pane** in its own side-panel tab. It renders the phux
-  server's own styled screen, follows output as it happens, and costs nothing
-  while the pane is quiet. Click the screen to type into the pane; the field
-  below sends a line, or a prompt with a delivery receipt to an agent. Quote
-  the selection or the screen into your next prompt with one click.
-- **Terminals for the session.** *New phux terminal* opens a shell in the
-  session's folder that the session owns, exactly like the agent's
-  `phux_spawn`. Terminals the agent spawns open beside the conversation as it
-  starts them, and the composer shows a pill listing them.
-- **Attention.** A titlebar item appears while any agent needs you, and the
-  app's notifications fire when an agent needs you or finishes.
-- **Commands** in the palette and Settings > Shortcuts: show panes, new
-  terminal, open a pane, prompt an agent, quote a pane, and go to the agent
-  that needs you. `/phux` in the composer shows the panes.
-- **Settings > phux** for notifications, opening agent terminals, and fitting
-  wide panes to the panel.
-
-The desktop UI talks only to this plugin's server part through its RPC, so
-the phux CLI, its socket, and each session's terminal ownership stay on the
-OpenCode server. It needs OpenCode 2.2 or newer. The GUI never types into the
-pane that hosts the OpenCode server, and it closes only terminals the session
-owns. **Settings > Extensions > Plugins** turns the desktop UI off without
-removing the tools.
+companion needs 2.2 or newer; on 1.x the server part does the companion's
+reporting.
 
 ## Build and load from a checkout
 
@@ -75,20 +42,18 @@ bun install --frozen-lockfile
 bun run compile
 ```
 
-OpenCode loads bundled `index.js` for server tools, `tui.js` for the terminal
-companion, and `dist/gui-experimental.cjs` for the desktop UI, not TypeScript
-sources. The bundles include phux's shared runtime; the TUI entrypoint is
-universal-compiled against OpenTUI 0.8.1 and Solid 1.9.17, and the desktop
-bundle is built with the SDK's Vite preset (`vite build --watch` reloads it in
-open windows while you work).
+OpenCode loads bundled `index.js` for server tools and `tui.js` for the
+terminal companion, not TypeScript sources. The bundles include phux's shared
+runtime; the TUI entrypoint is universal-compiled against OpenTUI 0.8.1 and
+Solid 1.9.17.
 Install the declared peers before loading a checkout; merely having `tui.js`
 on disk does not mean its runtime dependencies are available. OpenCode supplies
 the TUI's shared OpenTUI and Solid runtime. Keep the declared peers compatible
 with the host: a private older OpenTUI can fail during import with a duplicate
 `OPENTUI_FORCE_UNICODE` registration. The package test loads the host runtime
 before the installed TUI to cover this failure mode.
-Artifacts are checked in and Git installs require no build lifecycle hooks;
-the compiled OpenCode installer cannot run npm Git preparation.
+The bundles are build output, not checked in: the npm package ships them, and
+a checkout has none until `bun run compile` runs.
 Configure OpenCode V2 with an absolute package directory:
 
 ```jsonc
@@ -231,11 +196,9 @@ bun run gates
 
 The package gate typechecks, builds, then tests. Its packed-artifact regression
 loads the tarball outside the checkout and checks registration against the
-public SDK, including the desktop entrypoint. Source tests cover cross-session
-selection/deletion, terminal ownership and release, lifecycle identity, parent
-write protection, and cancellation; the desktop tests cover the RPC service,
-the screen renderer's sanitizing parser and key mapping, the bundle's module
-contract, and that every message the UI reads has English copy.
+public SDK. Source tests cover cross-session selection/deletion, terminal
+ownership and release, lifecycle identity, parent write protection, and
+cancellation.
 
 The checkout's paired Seroval overrides keep its dependency audit clean. npm
 does not apply a dependency's overrides in a consuming project: a fresh tarball
