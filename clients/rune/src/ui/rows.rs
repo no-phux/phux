@@ -267,3 +267,18 @@ pub(in crate::ui) fn contrast_cue(e: El, t: &Tokens) -> El {
             .a11y_hidden(),
     )
 }
+
+/// A disclosure: pointing on while what it heads is folded or lies
+/// elsewhere, down while open. One glyph and one ink, the tertiary ink a
+/// system list gives its chevrons, on every surface; each form sizes it
+/// to its own grid.
+pub(in crate::ui) fn disclosure(folded: bool, size: f32, t: &Tokens) -> El {
+    let icon = if folded {
+        &super::icons::CHEVRON_RIGHT
+    } else {
+        &super::icons::CHEVRON
+    };
+    rune::icon(icon, size)
+        .color(t.roles.text.faint.paint())
+        .a11y_hidden()
+}

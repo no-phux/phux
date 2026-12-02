@@ -226,8 +226,20 @@ fn every_phone_control_is_a_touch_target() {
 /// says so to a screen reader, not only with a mark.
 #[test]
 fn a_waiting_tab_names_its_state() {
+    use phux_protocol::ids::{ResourceId, SessionId, WindowId};
+    use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
     let mut desk = phone_desk(2);
-    let id = phux_protocol::ids::ResourceId::local(7);
+    let id = ResourceId::local(7);
+    let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), id.clone())
+        .with_sessions(vec![SessionInfo::new(SessionId::new(1), "work")])
+        .with_resources(vec![
+            ResourceInfo::new(id.clone(), WindowId::new(1), 80, 24)
+                .with_session(Some(SessionId::new(1)))
+                .with_title(Some("review".into())),
+        ]);
+    desk.connection.topology = Some(phux_client_runtime::control::Topology::from_snapshot(
+        &snapshot,
+    ));
     desk.connection.tabs.list[1].resources = vec![id.clone()];
     desk.activities.apply(
         &phux_client_runtime::control::Event::AgentMetadata {
@@ -239,13 +251,20 @@ fn a_waiting_tab_names_its_state() {
     let rt = runtime(desk, (393.0, 852.0));
     let mut all = Vec::new();
     nodes(&rt.accessibility_json(), &mut all);
-    let name = |key: &str| {
+    let field = |key: &str, field: &str| {
         all.iter()
             .find(|n| n["key"] == key)
-            .and_then(|n| n["name"].as_str().map(str::to_owned))
+            .and_then(|n| n[field].as_str().map(str::to_owned))
     };
-    assert_eq!(name("phone-tab-0").as_deref(), Some("Tab 1"));
-    assert_eq!(name("phone-tab-1").as_deref(), Some("Tab 2, needs you"));
+    // Named as the desktop's strip names it, its loudest state's word
+    // spoken after the name.
+    assert_eq!(field("phone-tab-0", "name").as_deref(), Some("tab 0"));
+    assert_eq!(field("phone-tab-0", "description"), None);
+    assert_eq!(field("phone-tab-1", "name").as_deref(), Some("tab 1"));
+    assert_eq!(
+        field("phone-tab-1", "description").as_deref(),
+        Some("needs you")
+    );
 }
 
 /// The phone paints no glass of its own outside the session dock,

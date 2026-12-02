@@ -47,7 +47,7 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
         .shown
         .as_ref()
         .is_some_and(|s| s.resource == resource.id);
-    let detail = resource_detail(desk, resource, mark);
+    let detail = resource_detail(desk, resource, mark, p);
     // Satellite and band rows have no session heading above them. Keep their
     // owning session visible even when two have identically named panes.
     let detail = if place != Place::Session || resource.id.host().is_some() {
@@ -151,17 +151,12 @@ pub(super) fn where_you_are(row: El) -> El {
 }
 
 /// Session membership is already the group heading. Spend the second line on
-/// the agent and its state, or the shell's folder, not repeated breadcrumbs.
-fn resource_detail(desk: &Desk, resource: &Addressable, mark: Mark) -> String {
-    let agent = desk.activities.agent_name(&resource.id).unwrap_or_default();
-    let state = if mark == Mark::Idle { "" } else { mark.word() };
-    let activity = [agent, state]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
-    if !activity.is_empty() {
-        return activity;
+/// what the pane is doing, as every list says it, or the shell's folder,
+/// not repeated breadcrumbs.
+fn resource_detail(desk: &Desk, resource: &Addressable, mark: Mark, p: &Look) -> String {
+    let agent = desk.activities.agent_name(&resource.id);
+    match crate::ui::sidebar::doing(agent, mark, p) {
+        Some((words, _)) => words,
+        None => resource.presentation(desk).detail,
     }
-    resource.presentation(desk).detail
 }

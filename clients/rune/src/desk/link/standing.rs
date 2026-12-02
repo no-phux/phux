@@ -239,13 +239,25 @@ impl Desk {
             .is_some_and(is_fatal_refusal_detail)
     }
 
+    /// The link to the current machine as the status ladder draws it: up
+    /// is done, coming up is working, down is failed. Every mark of the
+    /// link reads this, so its tone never disagrees with its word.
+    pub fn link_state(&self) -> phux_design::State {
+        use phux_design::State;
+        match self.connection.status {
+            _ if self.link_is_up() => State::Done,
+            Status::Failed | Status::Closed => State::Failed,
+            _ if self.connection.client.is_none() && !self.link.finding => State::Failed,
+            _ => State::Working,
+        }
+    }
+
     /// A word for the current machine's row.
     pub fn link_word(&self) -> &'static str {
-        match self.connection.status {
-            _ if self.link_is_up() => "connected",
-            Status::Failed | Status::Closed => "not connected",
-            _ if self.connection.client.is_none() && !self.link.finding => "not connected",
-            _ => "connecting",
+        match self.link_state() {
+            phux_design::State::Done => "connected",
+            phux_design::State::Working => "connecting",
+            _ => "not connected",
         }
     }
 }

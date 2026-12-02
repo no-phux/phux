@@ -1,7 +1,6 @@
 //! One named destination, with the current computer and its status as
 //! context: a mark and a word, never colour alone. A one-row grouped card
 //! on the rows' grid, so it leads the list as one of its sections.
-use phux_design::State;
 use rune::{El, col, el, row, text};
 
 use super::{Desk, Look, card, control, grid};
@@ -11,11 +10,7 @@ use crate::ui::tokens::Paint;
 
 pub(super) fn view(desk: &Desk, p: &Look) -> El {
     let dim = p.roles.text.dim.paint();
-    let state = match desk.link_word() {
-        "connected" => State::Done,
-        "connecting" => State::Working,
-        _ => State::Failed,
-    };
+    let state = desk.link_state();
     let label = format!(
         "Connections · {} · {}",
         desk.machines.label(),

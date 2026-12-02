@@ -176,7 +176,7 @@ fn pane_menu(desk: &Desk, id: &ResourceId, session: &str) -> Option<(String, Str
 }
 
 fn verb_row(verb: Verb, name: String, glyph: &'static rune::Icon, p: &Look) -> El {
-    let ink = if verb == Verb::Close {
+    let ink = if verb.destructive() {
         p.status.state(State::Failed).tone.ink
     } else {
         p.roles.text.text.paint()

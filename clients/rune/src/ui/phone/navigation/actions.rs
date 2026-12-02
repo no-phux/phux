@@ -13,26 +13,12 @@ use crate::ui::tokens::Paint;
 pub(super) fn actions(desk: &Desk, p: &Look) -> El {
     /// The Inbox, Computers and Settings group, which What's new ends.
     const NEWS_GROUP: usize = 3;
-    const GROUPS: [&[(Shortcut, &rune::Icon)]; 5] = [
-        &[
-            (Shortcut::NewTerminal, &icons::PLUS),
-            (Shortcut::NewSession, &icons::WINDOW),
-        ],
-        &[
-            (Shortcut::Find, &icons::SEARCH),
-            (Shortcut::SplitRight, &icons::SPLIT_RIGHT),
-            (Shortcut::SplitDown, &icons::SPLIT_DOWN),
-        ],
-        &[
-            (Shortcut::RenameTab, &icons::PENCIL),
-            (Shortcut::RenameSession, &icons::PENCIL),
-        ],
-        &[
-            (Shortcut::Inbox, &icons::INBOX),
-            (Shortcut::Machines, &icons::MACHINES),
-            (Shortcut::Settings, &icons::SETTINGS),
-        ],
-        &[(Shortcut::CloseTerminal, &icons::CLOSE)],
+    const GROUPS: [&[Shortcut]; 5] = [
+        &[Shortcut::NewTerminal, Shortcut::NewSession],
+        &[Shortcut::Find, Shortcut::SplitRight, Shortcut::SplitDown],
+        &[Shortcut::RenameTab, Shortcut::RenameSession],
+        &[Shortcut::Inbox, Shortcut::Machines, Shortcut::Settings],
+        &[Shortcut::CloseTerminal],
     ];
     let s = &p.space;
     let mut list = col()
@@ -44,7 +30,7 @@ pub(super) fn actions(desk: &Desk, p: &Look) -> El {
     for (index, group) in GROUPS.iter().enumerate() {
         let mut rows: Vec<El> = group
             .iter()
-            .map(|&(action, icon)| action_row(desk, action, icon, p))
+            .map(|&action| action_row(desk, action, p))
             .collect();
         // What's new joins the places the app keeps: the top bar has no
         // bell of its own, and ⋯ carries its unread dot.
@@ -136,11 +122,13 @@ fn news_row(desk: &Desk, p: &Look) -> El {
     ))
 }
 
-fn action_row(desk: &Desk, action: Shortcut, icon: &'static rune::Icon, p: &Look) -> El {
+/// An action's row, led by the glyph the palette gives the same command.
+fn action_row(desk: &Desk, action: Shortcut, p: &Look) -> El {
+    let icon = crate::ui::palette::action_mark(action);
     let Some(command) = keys::command(action) else {
         return el();
     };
-    let destructive = action == Shortcut::CloseTerminal;
+    let destructive = action.destructive();
     let needs_pane = matches!(
         action,
         Shortcut::Find

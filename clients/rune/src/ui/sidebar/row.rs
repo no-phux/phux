@@ -155,15 +155,7 @@ impl<'a> Row<'a> {
     /// its status word, where it is, and how many panes it holds, so two
     /// rows with one name always read differently. Whether the word leads.
     pub(super) fn detail(&self, t: &Tokens) -> Option<(String, bool)> {
-        let word = (self.mark != Mark::None)
-            .then(|| face(self.mark, t).word)
-            .flatten();
-        let doing = match (self.agent, word) {
-            (Some(agent), Some(word)) => Some((format!("{agent} · {word}"), true)),
-            (None, Some(word)) => Some((word.to_owned(), true)),
-            (Some(agent), None) => Some((agent.to_owned(), false)),
-            (None, None) => None,
-        };
+        let doing = doing(self.agent, self.mark, t);
         let split = (self.panes > 1).then(|| {
             format!(
                 "{} panes: {}",
@@ -517,5 +509,18 @@ impl Member {
             }
         }
         members
+    }
+}
+
+/// What a pane is doing, as every list of panes says it: its agent and its
+/// mark's word, and whether a state word is in it (it takes the state's
+/// tint). `None` when there is neither.
+pub(in crate::ui) fn doing(agent: Option<&str>, mark: Mark, t: &Tokens) -> Option<(String, bool)> {
+    let word = (mark != Mark::None).then(|| face(mark, t).word).flatten();
+    match (agent, word) {
+        (Some(agent), Some(word)) => Some((format!("{agent} · {word}"), true)),
+        (None, Some(word)) => Some((word.to_owned(), true)),
+        (Some(agent), None) => Some((agent.to_owned(), false)),
+        (None, None) => None,
     }
 }

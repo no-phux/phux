@@ -20,6 +20,7 @@ use crate::ui::Cover;
 
 mod header;
 mod marks;
+pub(in crate::ui) use marks::action_mark;
 mod menu;
 mod page;
 mod rows;

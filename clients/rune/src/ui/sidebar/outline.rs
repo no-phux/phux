@@ -8,7 +8,7 @@
 
 use rune::{El, col, row};
 
-use crate::ui::tokens::{Paint, Tokens};
+use crate::ui::tokens::Tokens;
 
 mod drawn;
 mod model;
@@ -19,16 +19,10 @@ pub(super) use paint::Painter;
 
 /// A fold's disclosure: right while folded, down while open.
 pub(super) fn chevron(folded: bool, t: &Tokens) -> El {
-    let icon = if folded {
-        &super::super::icons::CHEVRON_RIGHT
-    } else {
-        &super::super::icons::CHEVRON
-    };
-    row().w(t.space.s6).center().child(
-        rune::icon(icon, t.icon.size.xs)
-            .color(t.roles.text.faint.paint())
-            .a11y_hidden(),
-    )
+    row()
+        .w(t.space.s6)
+        .center()
+        .child(crate::ui::rows::disclosure(folded, t.icon.size.xs, t))
 }
 
 /// The list's container, at the window's density (`t.list`).

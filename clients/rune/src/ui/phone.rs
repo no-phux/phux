@@ -10,13 +10,11 @@
 use std::ops::Deref;
 use std::rc::Rc;
 
-use phux_design::State;
 use rune::{Color, Cursor, Cx, El, col, el};
 
 use super::tokens::phone::{self as form, Scale};
 use super::tokens::{Paint, Tokens, Type};
-use super::{badge, icons, news, overlay, panes, settings, spatial, status};
-use crate::activity::Mark;
+use super::{icons, news, overlay, panes, settings, spatial, status};
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
 use crate::desk::phone::navigation::Page;
@@ -446,21 +444,6 @@ fn round_target(key: &str, name: &str, p: &Tokens) -> El {
 
 pub(super) fn glyph(icon: &'static rune::Icon, size: f32, color: Color) -> El {
     rune::icon(icon, size).color(color)
-}
-
-/// What the phone shows of a terminal's mark: the status ladder's state,
-/// none for a plain shell. The bell is its own tone and mark.
-pub(super) fn state_of(mark: Mark) -> Option<State> {
-    (mark != Mark::None).then(|| super::state_marks::state_of(mark))
-}
-
-/// `mark`'s ink, or quiet ink for a plain shell.
-fn mark_ink(mark: Mark, p: &Look) -> Color {
-    match (mark, state_of(mark)) {
-        (Mark::Bell, _) => p.status.tone(phux_design::Tone::Bell).ink,
-        (_, Some(state)) => p.status.state(state).tone.ink,
-        (_, None) => p.roles.text.dim.paint(),
-    }
 }
 
 #[cfg(test)]

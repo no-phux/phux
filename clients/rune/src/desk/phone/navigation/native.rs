@@ -122,7 +122,7 @@ pub(crate) fn export(rt: &mut Runtime<Desk>) -> Value {
         .into_iter()
         .map(|(verb, title, symbol)| {
             json!({"id": verb.id(), "title": title, "symbol": symbol,
-                "destructive": verb == Verb::Close})
+                "destructive": verb.destructive()})
         })
         .collect();
     rt.state.native.as_mut().expect("native source").held_menu = Some(request);

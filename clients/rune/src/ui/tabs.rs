@@ -160,9 +160,15 @@ fn lead(desk: &Desk, item: Option<&Item>, t: &Tokens) -> El {
     super::tile::tile(&identity, mark, members, t.roles.layer.ground.paint(), t)
 }
 
-/// The glyph is already in the identity surface. Keep the tab's authoritative
-/// given/remembered name, without changing the palette/window-title contract.
-fn navigation_label(desk: &Desk, tab: &Tab, all: &HashMap<&ResourceId, &Addressable>) -> String {
+/// What a tab is called on every form's strip: its given name, else its
+/// focused pane's. The glyph is already in the identity surface. Keep the
+/// tab's authoritative given/remembered name, without changing the
+/// palette/window-title contract.
+pub(in crate::ui) fn navigation_label(
+    desk: &Desk,
+    tab: &Tab,
+    all: &HashMap<&ResourceId, &Addressable>,
+) -> String {
     if let Some(name) = tab.given_name() {
         return name.to_owned();
     }

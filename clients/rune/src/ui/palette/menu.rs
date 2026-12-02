@@ -95,7 +95,7 @@ fn context_row_width(title: &str, hint: &str, t: &Tokens) -> f32 {
 
 fn context_item(action: Shortcut, title: &'static str, hint: String, locked: bool) -> MenuItem {
     let item = MenuItem::new(title)
-        .danger(matches!(action, Shortcut::CloseTerminal | Shortcut::CloseTab))
+        .danger(action.destructive())
         // A locked tab refuses to close: say so before the press.
         .disabled(action == Shortcut::CloseTab && locked)
         .on_select_tx(move |d: &mut Desk, tx| d.context_pick(action, tx));

@@ -63,7 +63,7 @@ pub(super) fn glyph(target: &Target, item: &Item) -> &'static Icon {
 /// A command's own glyph. The terminal's prompt is never one: a command
 /// must not read as a terminal. A command with no glyph of its own takes
 /// the command key's.
-pub(super) fn action_mark(action: Shortcut) -> &'static Icon {
+pub(in crate::ui) fn action_mark(action: Shortcut) -> &'static Icon {
     use Shortcut as S;
     match action {
         S::NewTerminal | S::NewSession => &icons::PLUS,

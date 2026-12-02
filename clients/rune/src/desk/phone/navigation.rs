@@ -93,6 +93,12 @@ pub enum Verb {
 }
 
 impl Verb {
+    /// Ends something running: drawn last in the failure tone, and marked
+    /// destructive in a native host's menu.
+    pub const fn destructive(self) -> bool {
+        matches!(self, Verb::Close)
+    }
+
     /// The name a native host's menu item answers with.
     pub fn id(self) -> &'static str {
         match self {

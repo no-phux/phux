@@ -143,6 +143,15 @@ pub enum Shortcut {
 }
 
 impl Shortcut {
+    /// Ends something running: every menu draws it in the failure tone,
+    /// last, and a native host marks it destructive.
+    pub const fn destructive(self) -> bool {
+        matches!(
+            self,
+            Self::CloseTerminal | Self::CloseTab | Self::CloseSession
+        )
+    }
+
     /// Over the inbox or settings the terminal behind is out of reach: no
     /// pasting into it or closing it unseen.
     pub const fn works_over_sheets(self) -> bool {

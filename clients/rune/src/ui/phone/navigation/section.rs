@@ -233,12 +233,7 @@ pub(super) fn heading_body(title: El, summary: Option<String>, p: &Look) -> El {
 
 /// A trailing disclosure on the same grid as the pane selection check.
 pub(super) fn chevron(points_right: bool, p: &Look) -> El {
-    let icon = if points_right {
-        &icons::CHEVRON_RIGHT
-    } else {
-        &icons::CHEVRON
-    };
-    let mark = rune::icon(icon, grid::trail_mark(p)).color(p.roles.text.dim.paint());
+    let mark = crate::ui::rows::disclosure(points_right, grid::trail_mark(p), p);
     grid::trail_slot(Some(mark), grid::trail_w(p), p)
 }
 
@@ -277,11 +272,7 @@ pub(super) fn inbox_heading(key: &str, title: &str, count: usize, label: String,
         .px(0.0)
         .w(grid::trail_w(p))
         .center()
-        .child(
-            rune::icon(&icons::CHEVRON_RIGHT, grid::trail_mark(p))
-                .color(p.roles.text.dim.paint())
-                .a11y_hidden(),
-        );
+        .child(crate::ui::rows::disclosure(true, grid::trail_mark(p), p));
     if !count_under(p) {
         return frame.child(name).children(count).child(disclosure);
     }

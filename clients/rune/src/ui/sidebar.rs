@@ -35,6 +35,7 @@ pub(crate) use outline::{Drawn, drawn, session_fold};
 pub(in crate::ui) use outline::{Listing, Model, Source, Unit};
 mod row;
 use row::Owner;
+pub(in crate::ui) use row::doing;
 mod chrome;
 use chrome::{awake_button, foot, inbox_button, rule, search};
 mod drag;
