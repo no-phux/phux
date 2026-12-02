@@ -54,7 +54,7 @@ test.each<[string[], Surface[]]>([
   [["examples/agents/tests/examples-smoke.sh"], ["phux"]],
   [["clients/phux-web/src/lib.rs"], ["web"]],
   [["tools/src/web/browser.ts"], ["web"]],
-  [["clients/phux-vt-web/vendor/ghostty-vt.wasm"], ["web", "web_engine"]],
+  [["clients/phux-web/vendor/ghostty-vt.wasm"], ["web", "web_engine"]],
   [["integrations/pi/src/index.ts"], ["integrations"]],
   [["tools/src/policy/npm-audit-gate.ts"], ["integrations"]],
   [["tools/src/policy/npm-audit-allow.json"], ["integrations"]],

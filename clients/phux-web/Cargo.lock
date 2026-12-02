@@ -349,16 +349,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "phux-vt-web"
-version = "0.0.0"
-dependencies = [
- "js-sys",
- "phux-protocol",
- "wasm-bindgen",
- "wasm-bindgen-futures",
-]
-
-[[package]]
 name = "phux-web"
 version = "0.0.0"
 dependencies = [
@@ -370,7 +360,6 @@ dependencies = [
  "phux-client-core",
  "phux-design",
  "phux-protocol",
- "phux-vt-web",
  "phux-wire-fixtures",
  "serde_json",
  "wasm-bindgen",

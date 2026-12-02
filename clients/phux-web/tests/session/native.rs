@@ -2,7 +2,7 @@
 
 use super::*;
 
-#[path = "../../../phux-vt-web/tests/support/server_snapshot.rs"]
+#[path = "../support/server_snapshot.rs"]
 mod server_snapshot;
 
 /// History units in order, each PAGE with its rows, then FINISH with none.

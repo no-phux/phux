@@ -3,7 +3,7 @@
 
 use phux_protocol::snapshot_framing::HistoryUnit;
 
-use crate::NativeCodecError;
+use super::NativeCodecError;
 
 const MANIFEST_BYTES: usize = 16;
 

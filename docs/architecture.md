@@ -121,8 +121,7 @@ within an incarnation. Where both are in scope, alias the wire type with a
 `Wire` prefix (`ResourceId as WireResourceId`).
 
 Outside the root workspace: `clients/rune` (Phux Rune, own workspace and
-lock), `clients/phux-web` (browser client), `clients/phux-vt-web`
-(libghostty compiled to wasm). `integrations/` holds agent-host packages; they
+lock), `clients/phux-web` (browser client, with libghostty compiled to wasm). `integrations/` holds agent-host packages; they
 run the `phux` CLI and never speak the wire.
 
 ## Enforced boundaries

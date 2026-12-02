@@ -285,7 +285,7 @@
             # box in the dev shell and versions stay reproducible.
             pkgs.cargo-llvm-lines
             pkgs.cargo-bloat
-            # Web client (clients/phux-web, clients/phux-vt-web) toolchain.
+            # Web client (clients/phux-web) toolchain.
             # wasm-bindgen-cli MUST match the `wasm-bindgen` crate version
             # pinned in the client manifests (=0.2.130); the test harness
             # rejects a schema mismatch.

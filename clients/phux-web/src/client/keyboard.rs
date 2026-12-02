@@ -2,6 +2,16 @@
 
 use super::*;
 
+const BOOTSTRAP_EXPIRY_POLL_MS: i32 = 1_000;
+
+pub(super) enum PaneAction<'a> {
+    Split(&'a str),
+    Next,
+    Focus(&'a phux_protocol::ids::ResourceId),
+    CloseView,
+    Kill,
+}
+
 pub(super) fn pane_action(app: &Rc<RefCell<App>>, action: PaneAction<'_>) -> Result<(), JsValue> {
     let mut app = app.borrow_mut();
     let old_focus = app.session.focused_pane();

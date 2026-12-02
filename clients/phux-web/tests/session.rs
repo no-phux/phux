@@ -18,7 +18,7 @@ use phux_protocol::wire::frame::{
     Refusal, ResourceRecord, SessionRecord, SpawnResult,
 };
 use phux_protocol::wire::info::{AgentFacet, ResourceInfo, SessionInfo, SessionSnapshot};
-use phux_vt_web::Vt;
+use phux_web::vt::Vt;
 use phux_web::{AttachPreference, Connection};
 use phux_wire_fixtures::{HelloOk, attached as attached_frame, command_err, decode_one};
 use wasm_bindgen_test::wasm_bindgen_test;
@@ -235,7 +235,7 @@ fn native_profile() -> BootstrapProfile {
 }
 
 /// The characters of a terminal's grid, row-major.
-fn grid_text(terminal: &phux_vt_web::Terminal) -> String {
+fn grid_text(terminal: &phux_web::vt::Terminal) -> String {
     terminal.grid().cells.iter().map(|cell| cell.ch).collect()
 }
 

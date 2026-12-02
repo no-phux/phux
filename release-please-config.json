@@ -87,11 +87,6 @@
         },
         {
           "type": "toml",
-          "path": "clients/phux-vt-web/Cargo.lock",
-          "jsonpath": "$.package[?(!@.source && (@.name.value=='phux-protocol'))].version"
-        },
-        {
-          "type": "toml",
           "path": "clients/phux-web/Cargo.lock",
           "jsonpath": "$.package[?(!@.source && (@.name.value=='phux-client-core' || @.name.value=='phux-core' || @.name.value=='phux-design' || @.name.value=='phux-perf' || @.name.value=='phux-protocol' || @.name.value=='phux-wire-fixtures'))].version"
         },

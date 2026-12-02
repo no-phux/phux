@@ -174,7 +174,7 @@ jobs:
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           cache-key: phux-web-vt
-          workspaces: clients/phux-vt-web
+          workspaces: clients/phux-web
           record-main-cache: "true"
       - run: nix develop -c just web-vt-check
 

@@ -78,7 +78,7 @@ test("coverage is the pull-request lane set on either event", () => {
 });
 
 test("outputs name every lane and the web engine only inside the web lane", () => {
-  const c = classifier.classify(["clients/phux-vt-web/vendor/ghostty-vt.wasm"]);
+  const c = classifier.classify(["clients/phux-web/vendor/ghostty-vt.wasm"]);
   const outputs = planOutputs(plan(c, "pull_request"), c);
   for (const lane of LANES) expect(typeof outputs[lane]).toBe("boolean");
   expect(outputs).toMatchObject({ web: true, web_engine: true });
@@ -154,11 +154,11 @@ describe("native setup and rust icount", () => {
       "dev/native-smoke.sh",
       "dev/test-env-runner.sh",
       "dev/doctor.sh",
-      "clients/phux-vt-web/scripts/build-vt-wasm.sh",
+      "clients/phux-web/scripts/build-vt-wasm.sh",
       "dev/zig-mirrors/build.zig",
       "dev/zig-mirrors/build.zig.zon",
-      "clients/phux-vt-web/scripts/prepare-vt-wasm.mjs",
-      "clients/phux-vt-web/scripts/smoke-vt-wasm.mjs",
+      "clients/phux-web/scripts/prepare-vt-wasm.mjs",
+      "clients/phux-web/scripts/smoke-vt-wasm.mjs",
       "dev/lib/dev-toolchain.sh",
       "dev/lib/output.sh",
       "dev/lib/apple-toolchain-env.sh",

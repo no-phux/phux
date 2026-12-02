@@ -1,4 +1,4 @@
-//! Protocol-0.7 web connection over the shared synchronous client kernel.
+//! The web connection over the shared synchronous client kernel.
 //!
 //! A [`Connection`] is one attach: one wire connection showing one server
 //! session's terminals. The session is the server's record; this type is the
@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::panes::{Axis, Layout, PaneRect};
+use crate::vt::{Grid, NativeCodecError, NativeDecoder, Terminal, Vt};
 use bytes::{Bytes, BytesMut};
 use phux_client_core::engine::{
     BootstrapProgress, CanonicalGeometry, EngineAdapter, EngineDamage, EngineEffect,
@@ -37,7 +38,6 @@ use phux_protocol::wire::frame::{
     ViewportInfo,
 };
 use phux_protocol::{PROTOCOL_VERSION, ResourceKind, Version};
-use phux_vt_web::{Grid, NativeCodecError, NativeDecoder, Terminal, Vt};
 
 pub mod approvals;
 mod attach;
@@ -48,7 +48,6 @@ pub(crate) mod input_delivery;
 mod pane_replies;
 mod panes;
 mod path_query;
-mod recovery;
 mod resources;
 mod view;
 
@@ -127,7 +126,6 @@ pub fn is_version_refusal(message: &str) -> bool {
 /// which folds the attach snapshot's facet and every stream record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentBadge {
-    /// The resource id the server assigned to the agent session.
     pub id: ResourceId,
     /// The terminal the session is bound to, when the server reported one.
     pub parent: Option<ResourceId>,
@@ -153,9 +151,9 @@ pub struct PaneExit {
 pub struct Outcome {
     /// Encoded frames for the browser transport to send.
     pub send: Vec<Vec<u8>>,
-    /// Whether a published replica changed and should be repainted.
+    /// A published replica changed and should be repainted.
     pub render: bool,
-    /// Whether the set of agent badges changed and should be repainted.
+    /// The set of agent badges changed.
     pub badges: bool,
     /// Whether the focused terminal's program rang the bell (BEL).
     pub bell: bool,
@@ -253,7 +251,6 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// Open a connection with a blank fallback grid of `cols`×`rows`.
     #[must_use]
     pub fn new(vt: &Rc<Vt>, cols: u16, rows: u16) -> Self {
         Self::with_caps(vt, cols, rows, client_caps(vt))
@@ -321,7 +318,6 @@ impl Connection {
         }
     }
 
-    /// Negotiated decode limits after `HELLO_OK`.
     #[must_use]
     pub const fn bootstrap_limits(&self) -> Option<BootstrapLimits> {
         self.bootstrap_limits
@@ -339,7 +335,6 @@ impl Connection {
         self.offered_caps
     }
 
-    /// Whether this connection has entered its terminal protocol-failure state.
     #[must_use]
     pub const fn is_failed(&self) -> bool {
         self.failed

@@ -1,4 +1,4 @@
-# Browser clients: clients/phux-web and clients/phux-vt-web. CI runs the two
+# Browser client: clients/phux-web and its VT engine driver. CI runs the two
 # halves in parallel. Only the client enters `nix develop .#browser`, which
 # adds a Chrome matched to chromedriver. `web-check` runs both, in this order.
 
@@ -15,9 +15,9 @@ web-check: web-vt-check web-client-check
 web-vt-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    if [[ "${PHUX_WEB_ENGINE:-0}" == 1 ]]; then bash clients/phux-vt-web/scripts/build-vt-wasm.sh --check; fi
-    node --test clients/phux-vt-web/scripts/test-vt-wasm.mjs
-    (cd clients/phux-vt-web && wasm-pack test --node --locked)
+    if [[ "${PHUX_WEB_ENGINE:-0}" == 1 ]]; then bash clients/phux-web/scripts/build-vt-wasm.sh --check; fi
+    node --test clients/phux-web/scripts/test-vt-wasm.mjs
+    (cd clients/phux-web && wasm-pack test --node --locked --test vt_smoke --test vt_snapshot)
 
 [group('web')]
 [doc('Client half of the browser lane: wasm-pack tests, shipping package, headless Chrome.')]

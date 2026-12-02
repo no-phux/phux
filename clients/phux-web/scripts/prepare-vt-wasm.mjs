@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 
 const path = process.argv[2];
-assert.ok(path, 'usage: node clients/phux-vt-web/scripts/prepare-vt-wasm.mjs ARTIFACT');
+assert.ok(path, 'usage: node clients/phux-web/scripts/prepare-vt-wasm.mjs ARTIFACT');
 const bytes = readFileSync(path);
 await WebAssembly.compile(bytes); // Validate section bounds/LEB encodings first.
 let offset = 8;
@@ -30,7 +30,7 @@ while (offset < bytes.length) {
 }
 const stripped = Buffer.concat(sections);
 const module = await WebAssembly.compile(stripped);
-// phux-vt-web instantiates the engine with an empty import object.
+// the vt driver instantiates the engine with an empty import object.
 assert.deepEqual(WebAssembly.Module.imports(module), [], 'engine imports nothing');
 const { exports: e } = await WebAssembly.instantiate(module, {});
 assert.ok(e.memory instanceof WebAssembly.Memory, 'exported memory');
@@ -60,9 +60,9 @@ const { abi, types } = JSON.parse(new TextDecoder().decode(jsonBytes.subarray(js
 assert.equal(abi?.pointer_size, 4, 'wasm32 pointers');
 assert.equal(abi.usize_size, 4, 'wasm32 size_t');
 assert.equal(abi.endian, 'little', 'little-endian');
-// phux-vt-web reads and writes these structs at fixed sizes and offsets, and
+// the vt driver reads and writes these structs at fixed sizes and offsets, and
 // passes these enum tags as literals. Comparing against constants that match
-// clients/phux-vt-web/src/lib.rs, rather than trusting the candidate's own
+// clients/phux-web/src/vt/abi.rs, rather than trusting the candidate's own
 // manifest, catches a self-consistent upstream ABI change.
 for (const [name, size, fields] of [
   ['GhosttyString', 8, { ptr: 0, len: 4 }],

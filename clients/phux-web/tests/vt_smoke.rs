@@ -1,7 +1,7 @@
 //! Drives the real ghostty-vt.wasm engine through the Rust driver under node:
 //! create a terminal, feed VT bytes, read the grid back as text.
 
-use phux_vt_web::{Rgb, Vt};
+use phux_web::vt::{Rgb, Vt};
 use wasm_bindgen_test::wasm_bindgen_test;
 
 #[wasm_bindgen_test]

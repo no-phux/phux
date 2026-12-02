@@ -1,7 +1,7 @@
 //! The official GHOSTSNP decoder against a server-produced transcript and
 //! upstream's Kitty animation fixture.
 
-use phux_vt_web::{HistoryProgressKind, NativeCodecError, NativeDecoder, Terminal, Vt};
+use phux_web::vt::{HistoryProgressKind, NativeCodecError, NativeDecoder, Terminal, Vt};
 use wasm_bindgen_test::wasm_bindgen_test;
 
 #[path = "support/server_snapshot.rs"]

@@ -2,6 +2,35 @@
 
 use super::*;
 
+/// Inline style of the input surface: invisible and inert to the pointer,
+/// but a real focusable text control so the browser runs IME composition,
+/// dead keys, mobile keyboards, and clipboard paste against it.
+/// Its 16px font keeps iOS from zooming the page when it takes focus.
+pub(super) const INPUT_SURFACE_STYLE: &str = "position:fixed;width:1px;height:1px;padding:0;border:0;\
+margin:0;opacity:0;resize:none;overflow:hidden;white-space:pre;pointer-events:none;\
+caret-color:transparent;font-size:16px;";
+
+/// The canvas's own touch handling: the browser neither pans nor zooms over
+/// it (a finger scrolls the terminal instead), nor raises a text-selection
+/// callout on a long press (which selects terminal cells).
+const CANVAS_TOUCH_STYLE: [(&str, &str); 3] = [
+    ("touch-action", "none"),
+    ("user-select", "none"),
+    ("-webkit-touch-callout", "none"),
+];
+
+type InputHandler = fn(&Rc<RefCell<App>>, &web_sys::Event, &HtmlTextAreaElement);
+
+/// Where one pointer event goes.
+enum PointerRoute {
+    /// Local selection handles it.
+    Local,
+    /// The program owns the pointer but asked for no report of this event.
+    Swallow,
+    /// Report it to the program.
+    Report(MouseAction, MouseButton),
+}
+
 /// Keyboard, IME, and paste: a hidden `<textarea>` beside the canvas owns
 /// terminal input. Focusing or clicking the canvas focuses it, so only keys
 /// typed at the terminal become `INPUT_KEY`; the embedding page's other
@@ -217,7 +246,7 @@ pub(super) fn program_takes_mouse(app: &App, shift: bool) -> bool {
         && app
             .session
             .terminal()
-            .is_some_and(phux_vt_web::Terminal::mouse_tracking)
+            .is_some_and(crate::vt::Terminal::mouse_tracking)
 }
 
 /// Forward a press, release, or reported motion to a mouse-tracking

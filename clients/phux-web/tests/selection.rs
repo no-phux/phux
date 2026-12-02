@@ -1,5 +1,5 @@
 //! Mouse selection geometry (`phux_web::selection`), under node. The copied
-//! text is the engine's: see `phux-vt-web`'s selection test.
+//! text is the engine's: see the `vt_smoke` selection test.
 
 use phux_web::selection::{Selection, cell_at};
 use wasm_bindgen_test::wasm_bindgen_test;
