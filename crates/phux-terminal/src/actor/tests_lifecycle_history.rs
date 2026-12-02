@@ -1,6 +1,6 @@
 use super::*;
 
-/// `defaults.history-bytes` reaches libghostty and binds (ADR-0094).
+/// `defaults.history-bytes` reaches libghostty and binds.
 #[test]
 fn configured_history_bytes_decides_retained_scrollback() {
     fn retained_rows(bytes: u32) -> usize {

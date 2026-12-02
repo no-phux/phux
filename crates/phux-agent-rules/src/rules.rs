@@ -1,4 +1,4 @@
-//! Declarative, region-scoped detection rules (ADR-0046 §C).
+//! Declarative, region-scoped detection rules.
 //!
 //! Rules are data: one TOML manifest per agent kind, built in and
 //! overridable from a config directory, so an operator can repair a detection
@@ -117,7 +117,7 @@ pub(crate) struct RuleSpec {
     #[serde(rename = "match")]
     pub(crate) predicate: PredicateSpec,
     /// The screen positively shows the agent is idle, bypassing the working
-    /// -> idle hold (ADR-0046 point 6). Distinct from `state`, because idle is
+    /// -> idle hold. Distinct from `state`, because idle is
     /// otherwise the fail-safe reached by nothing matching.
     #[serde(default)]
     pub(crate) visible_idle: bool,

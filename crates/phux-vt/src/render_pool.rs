@@ -1,5 +1,4 @@
-//! Pooled libghostty render scaffolding, shared by both ends of the wire
-//! (ADR-0013, ADR-0086).
+//! Pooled libghostty render scaffolding, shared by both ends of the wire.
 //!
 //! Every grid walker pools a [`RenderState`] + [`RowIterator`] +
 //! [`CellIterator`] for the life of its pane. The hazard this type closes: a

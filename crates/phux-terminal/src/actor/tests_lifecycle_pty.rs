@@ -110,7 +110,7 @@ async fn adopted_actor_replays_seed_and_serves_live_pty() {
     .await;
 }
 
-/// ADR-0033: Freeze/Resume flip the lifecycle and broadcast
+/// Freeze/Resume flip the lifecycle and broadcast
 /// `TerminalControl`; Kill terminates the child (EOF fires exit notify).
 #[tokio::test(flavor = "current_thread")]
 #[allow(

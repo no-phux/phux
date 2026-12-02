@@ -1,4 +1,4 @@
-//! Level-triggered agent-state detector (ADR-0046).
+//! Level-triggered agent-state detector.
 //!
 //! Re-deriving state from the screen every tick is self-healing, unlike
 //! edge-triggered hooks, where one missed transition lies forever.
@@ -196,7 +196,7 @@ pub(crate) struct AgentDetector {
     /// stream paths consult it; the screen is ranked by the live-session
     /// probe instead. `Screen` is the floor.
     published_source: phux_agent_session::state::EvidenceSource,
-    /// "Does this pane own a live `AgentSession` child?" (ADR-0103 §5).
+    /// "Does this pane own a live `AgentSession` child?".
     /// `None` means no.
     live_session: Option<phux_terminal_api::agent_detect::LiveSessionProbe>,
     /// The probe's previous answer, so the child ending is an edge.

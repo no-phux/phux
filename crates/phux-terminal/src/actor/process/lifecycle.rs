@@ -37,7 +37,7 @@ impl super::TerminalProcess {
         outcome
     }
 
-    /// Release a retained pane's PTY after its process exited (ADR-0124);
+    /// Release a retained pane's PTY after its process exited;
     /// the grid stays. A child EOF could not reap goes to a reaper thread,
     /// decided by the recorded exit, not a second `try_wait` on a maybe
     /// recycled pid.

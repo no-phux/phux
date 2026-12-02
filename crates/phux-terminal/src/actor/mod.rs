@@ -3,7 +3,7 @@
 //! Owns a `libghostty_vt::Terminal`, a `portable_pty` master, and per-pane
 //! input encoders, and runs a `select!` loop forwarding PTY output to
 //! clients and client input to the PTY. `Terminal` is `!Send`, so the actor
-//! runs via `spawn_local` on the server's `LocalSet` (ADR-0014) and is
+//! runs via `spawn_local` on the server's `LocalSet` and is
 //! reached only through `Send` channel handles ([`TerminalHandle`]). The
 //! writer's half is one thread per pane. Quiet readers share one poller;
 //! a pane that is producing output gets its own reader until it goes quiet.
@@ -74,23 +74,25 @@ mod tests_lifecycle;
 mod tests_resize;
 #[cfg(test)]
 mod tests_state_sync;
-pub mod tick;
 
 use ask_marker::*;
 use canonical::*;
 use hangup::HangupPolicy;
 
+pub use phux_resource::RESIZE_RESYNC_DEBOUNCE;
+pub use phux_resource::replication::{
+    DEFAULT_TICK_INTERVAL, MAX_TICK_INTERVAL, MIN_TICK_INTERVAL, TICK_RESET_DEADBAND,
+};
 pub use phux_terminal_api::input::{DirectWrite, LaneAhead};
 pub use requests::*;
 pub use spawn::*;
 use sync::ConsumerSyncState;
-pub use tick::*;
 
 /// Line half of [`DEFAULT_SCROLLBACK`]: a tmux-style mid-range value.
 const DEFAULT_MAX_SCROLLBACK: u32 = 10_000;
 
 /// Scrollback bounds for the no-config constructors; the runtime passes the
-/// configured `defaults.history-limit`/`history-bytes` (ADR-0094).
+/// configured `defaults.history-limit`/`history-bytes`.
 const DEFAULT_SCROLLBACK: phux_config_core::limits::ScrollbackLimits =
     phux_config_core::limits::ScrollbackLimits::new(
         DEFAULT_MAX_SCROLLBACK,
@@ -140,7 +142,7 @@ const PANE_KILL_POLL: std::time::Duration = std::time::Duration::from_millis(20)
 /// Ceiling on reaping the child after `SIGHUP`/`SIGKILL` and on joining
 /// each bridge thread. Reached only when something already went wrong; the
 /// alternative (a blocking `waitpid` or `join`) would freeze every pane on
-/// the runtime (ADR-0003).
+/// the runtime.
 ///
 /// Expiry leaks boundedly: the child goes to a detached reaper thread (phux
 /// has no `SIGCHLD` handler), and a late bridge thread is detached until its
@@ -174,7 +176,7 @@ pub struct TerminalActor {
     set_default_colors_rx: mpsc::Receiver<SetDefaultColorsRequest>,
     screen_rx: mpsc::Receiver<ScreenRequest>,
     upgrade_rx: mpsc::Receiver<UpgradeHandleRequest>,
-    /// Supervisory control (ADR-0033).
+    /// Supervisory control.
     control_rx: mpsc::Receiver<ControlRequest>,
     /// Requests addressed to the agent running here.
     agent_parent_rx: mpsc::Receiver<phux_agent_session::parent::AgentParentRequest>,
@@ -190,11 +192,10 @@ pub struct TerminalActor {
     pty_burst: Vec<Bytes>,
     /// Sink for agent events sourced from the PTY stream, set by
     /// the runtime's spawn path and drained into the event journal.
-    /// Non-blocking: a full sink drops and counts, for a `source_gap`
-    /// (ADR-0123).
+    /// Non-blocking: a full sink drops and counts, for a `source_gap`.
     event_sink: Option<phux_resource::event_sink::EventSink>,
     /// Last OSC 0/2 title, for `title_changed`. Refreshed on every chunk even
-    /// if unwatched: the detector reads it (ADR-0046).
+    /// if unwatched: the detector reads it.
     last_title: String,
     /// Latest OSC 9;4 report as `4;<state>;<percent>`, for detection.
     last_progress: String,
@@ -214,16 +215,16 @@ pub struct TerminalActor {
     program_note_sink: Option<watch::Sender<Option<phux_terminal_api::agent_detect::ProgramNote>>>,
     /// `[restore] scrollback`; `None` when off.
     keep: Option<keep::Keep>,
-    /// Agent-state detector (ADR-0046), built in [`Self::run`] for PTY-backed
+    /// Agent-state detector, built in [`Self::run`] for PTY-backed
     /// actors with a sink and rules.
     agent_detect: Option<crate::agent_detect::AgentDetector>,
     /// Detector output sink, drained by `runtime::connections::spawn_agent_state_drain`.
     agent_state_sink: Option<mpsc::Sender<AgentDetectEvent>>,
-    /// "Does this pane own a live `AgentSession` child?" (ADR-0103 §5),
+    /// "Does this pane own a live `AgentSession` child?",
     /// handed to the detector when [`Self::run`] builds it.
     live_session_probe: Option<phux_terminal_api::agent_detect::LiveSessionProbe>,
     /// The bound `AgentSession` child's producer channel. With one bound, a
-    /// hook report is appended to its stream (ADR-0103 §6); a closed channel
+    /// hook report is appended to its stream; a closed channel
     /// behaves like no child.
     agent_session_append: Option<mpsc::Sender<phux_agent_session::session::AppendRequest>>,
     /// Grid-mutation flag for the detector's slower tick; distinct from

@@ -1,4 +1,4 @@
-//! Kernel process introspection (ADR-0046),
+//! Kernel process introspection,
 //! best-effort like [`crate::cwd_query`]: any failure yields `None`.
 //!
 //! [`foreground_pgid`] (`tcgetpgrp` via `nix`) finds the process group

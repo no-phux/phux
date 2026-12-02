@@ -1,5 +1,5 @@
 //! Focus reports, gated on the pane's DEC 1004 mode. `FocusEvent` is
-//! libghostty's own type (ADR-0008).
+//! libghostty's own type.
 
 use libghostty_vt::{Error, Terminal as GhosttyTerminal, mode::Mode};
 use phux_protocol::input::focus::FocusEvent;
@@ -39,7 +39,7 @@ impl PerTerminalFocusEncoder {
         if !focus_reporting {
             return Ok(None);
         }
-        // Wire atom -> libghostty's focus::Event for the encoder (ADR-0024).
+        // Wire atom -> libghostty's focus::Event for the encoder.
         let event = event.to_ghostty();
         // 8 bytes is plenty for CSI I / CSI O (3 bytes each).
         self.buf.resize(8, 0);

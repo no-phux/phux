@@ -4,7 +4,7 @@ use bytes::Bytes;
 /// Default depth of the per-pane input mailbox.
 pub const DEFAULT_INPUT_MAILBOX: usize = 64;
 
-/// Input credits per pane (ADR-0144): credited requests in flight between
+/// Input credits per pane: credited requests in flight between
 /// their sender and the end of their `write(2)`.
 ///
 /// Equal to the encoded-input mailbox depth, so a credited `try_send` never
@@ -18,7 +18,7 @@ const TERMINAL_REPLY_HEADROOM: usize = 16;
 /// credited request forwarded by the actor always finds a slot.
 pub const PTY_WRITER_QUEUE: usize = INPUT_CREDITS + TERMINAL_REPLY_HEADROOM;
 
-/// One pane's input credits (ADR-0144). Cloning shares the pool.
+/// One pane's input credits. Cloning shares the pool.
 #[derive(Debug, Clone)]
 pub struct InputCreditPool(std::sync::Arc<tokio::sync::Semaphore>);
 
@@ -157,7 +157,7 @@ pub struct EncodedInputRequest {
     pub echo_probe: bool,
     /// See [`WriteCompletionSink`]; dropping it reports indeterminate.
     pub completion: Option<WriteCompletionSink>,
-    /// The pane input credit this request holds (ADR-0144), released when
+    /// The pane input credit this request holds, released when
     /// the request drops: after the writer thread's `write(2)`, or at
     /// whichever step discards it.
     pub credit: Option<InputCredit>,

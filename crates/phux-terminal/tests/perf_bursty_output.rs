@@ -1,15 +1,12 @@
 //! Allocation and damage-proportionality gates for the per-consumer
 //! state-sync diff (`SnapshotSynthesizer::synthesize_against_reference`).
 //!
-//! Full colored churn: it once allocated a `Vec` per row and a `Vec<char>`
-//! per cell (~2000 allocations per tick at 80x40); it now reuses scratch
-//! buffers, so a tick allocates only its diff. Only the synthesis call is
-//! counted and timed, not the workload writes.
+//! Full colored churn: the tick reuses scratch buffers, so it allocates only
+//! its diff. Only the synthesis call is counted and timed, not the workload
+//! writes.
 //!
-//! One-row churn (phux-69pq.13): the tick re-renders only the rows the
-//! engine reports dirty, so a one-row tick must cost a small fraction of an
-//! all-rows tick. Before the incremental tick it cost ~70-80% (every row was
-//! re-rendered regardless); the ratio gate trips if that comes back.
+//! One-row churn: the tick re-renders only the rows the engine reports dirty,
+//! so a one-row tick must cost a small fraction of an all-rows tick.
 
 #![allow(clippy::print_stderr, reason = "prints the measured figure for triage")]
 #![allow(clippy::expect_used, reason = "tests")]

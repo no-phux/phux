@@ -12,7 +12,7 @@ pub mod downsample;
 mod engine;
 pub mod grid;
 pub mod input;
-pub mod mailbox;
+pub use phux_terminal_api::mailbox;
 pub mod native_state;
 mod ordered_input;
 pub mod perf;

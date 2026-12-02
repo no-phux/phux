@@ -1,4 +1,4 @@
-//! Structural sub-slices of the live viewport (ADR-0046 §C).
+//! Structural sub-slices of the live viewport.
 //!
 //! A rule matches a region, never the whole screen: `"do you want to
 //! proceed?"` in a printed diff means nothing, while the same text in the

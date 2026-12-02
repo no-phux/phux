@@ -235,7 +235,7 @@ fn screen_state_reports_soft_wrap_in_scrollback() {
 }
 
 /// The OSC 0/2 title rides back when set, and is absent — not an empty
-/// string — when the pane never set one (ADR-0077 §3).
+/// string — when the pane never set one.
 #[test]
 fn screen_state_reports_the_osc_title_when_set() {
     let mut t = fresh(20, 2);

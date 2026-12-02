@@ -155,7 +155,7 @@ impl TerminalActor {
                 Some(req) = self.consumer_ack_rx.recv(), if !bootstrap_pending =>
                     self.service_frame_ack(&req, &mut state.tick, &mut state.tick_interval),
 
-                // Supervisory control (ADR-0033): lease broadcasts and signals.
+                // Supervisory control: lease broadcasts and signals.
                 Some(req) = self.control_rx.recv() => self.handle_control_request(req),
 
                 // The agent running here: bindings, evidence, invalidation.
@@ -168,7 +168,7 @@ impl TerminalActor {
                 _ = state.tick.tick(), if !bootstrap_pending && self.state_tick_armed() =>
                     self.service_state_tick(),
 
-                // Agent-state detector (ADR-0046): driven only by this
+                // Agent-state detector: driven only by this
                 // adaptive interval, never by PTY bytes.
                 scheduled = state.detect_tick.tick(), if detector_armed =>
                     self.service_detector_deadline(scheduled, state),

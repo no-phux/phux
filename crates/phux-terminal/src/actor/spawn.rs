@@ -153,7 +153,7 @@ fn spawn_failure_reason(err: &dyn std::fmt::Display) -> String {
 }
 
 /// Adopt an inherited PTY master fd and child pid after a graceful-upgrade
-/// exec (ADR-0032) and start fresh bridge threads around them.
+/// exec and start fresh bridge threads around them.
 pub(crate) fn adopt_pty(
     master_fd: std::os::fd::RawFd,
     child_pid: i32,
@@ -310,7 +310,7 @@ mod writer_tests;
 #[cfg(test)]
 mod tests;
 
-/// Canonical-mode write guard (phux-mjmc): the pure predicate, then real-PTY
+/// Canonical-mode write guard: the pure predicate, then real-PTY
 /// tests through the production writer thread.
 #[cfg(test)]
 mod canonical_guard_tests;

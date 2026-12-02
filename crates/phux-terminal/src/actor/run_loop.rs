@@ -380,7 +380,7 @@ impl TerminalActor {
         }
     }
 
-    /// One state-sync tick (ADR-0018): diff each tick-managed consumer
+    /// One state-sync tick: diff each tick-managed consumer
     /// against its own reference and ship non-empty deltas.
     pub(super) fn service_state_tick(&mut self) {
         // Close an idle output burst (independent of the emitter gate).
@@ -428,7 +428,7 @@ impl TerminalActor {
         }
     }
 
-    /// Install the agent detector (ADR-0046) at run start, so the grace
+    /// Install the agent detector at run start, so the grace
     /// anchors when the child begins painting. Every PTY-backed actor with a
     /// sink gets one: it also samples the foreground process and the ports
     /// the pane listens on, so an empty rule set (`PHUX_AGENT_DETECT=0`)
@@ -437,7 +437,7 @@ impl TerminalActor {
         let rules = crate::agent_detect::rules::global();
         if self.process.pty.is_some() && self.agent_state_sink.is_some() {
             let mut detector = AgentDetector::new(rules, std::time::Instant::now());
-            // ADR-0103 §5: only the spawn path can ask about a live
+            // Only the spawn path can ask about a live
             // `AgentSession` child; without a probe the answer is "no".
             if let Some(probe) = self.live_session_probe.clone() {
                 detector.set_live_session_probe(probe);

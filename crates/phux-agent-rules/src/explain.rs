@@ -1,5 +1,5 @@
 //! Offline evaluation of the compiled agent-detection manifests against a
-//! captured screen (ADR-0046), with no server or PTY.
+//! captured screen, with no server or PTY.
 //!
 //! Manifest authors need to see which region their rule read and which leaf
 //! fired: rules once written against an imagined TUI matched nothing, and the

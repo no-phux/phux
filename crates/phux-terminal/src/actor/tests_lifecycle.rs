@@ -430,17 +430,14 @@ fn activate_native_for_pump(
         })
 }
 
-#[path = "tests_lifecycle_construction_1.rs"]
-mod construction_1;
+#[path = "tests_lifecycle_construction.rs"]
+mod construction;
 
-#[path = "tests_lifecycle_pty_1.rs"]
-mod pty_1;
+#[path = "tests_lifecycle_pty.rs"]
+mod pty;
 
-#[path = "tests_lifecycle_termination_1.rs"]
-mod termination_1;
-
-#[path = "tests_lifecycle_termination_2.rs"]
-mod termination_2;
+#[path = "tests_lifecycle_termination.rs"]
+mod termination;
 
 #[path = "tests_lifecycle_native_1.rs"]
 mod native_1;
@@ -454,11 +451,11 @@ mod native_3;
 #[path = "tests_lifecycle_publication.rs"]
 mod publication;
 
-#[path = "tests_lifecycle_history_1.rs"]
-mod history_1;
+#[path = "tests_lifecycle_history.rs"]
+mod history;
 
-#[path = "tests_lifecycle_process_1.rs"]
-mod process_1;
+#[path = "tests_lifecycle_process.rs"]
+mod process;
 
 #[path = "tests_snapshot_images.rs"]
 mod snapshot_images;

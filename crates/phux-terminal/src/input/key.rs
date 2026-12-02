@@ -1,5 +1,5 @@
 //! Wire `KeyEvent` -> libghostty `key::Event` plus a per-pane encoder. The
-//! wire atoms are libghostty's own types (ADR-0008), so only composition
+//! wire atoms are libghostty's own types, so only composition
 //! happens here.
 
 use libghostty_vt::{
@@ -28,7 +28,7 @@ fn key_event_to_libghostty(ev: &KeyEvent) -> Result<LgKeyEvent<'static>, Error> 
 }
 
 /// Per-pane key encoder: one libghostty encoder plus a reused buffer, so
-/// encoder state reflects only that pane's terminal (ADR-0006).
+/// encoder state reflects only that pane's terminal.
 #[derive(Debug)]
 pub struct PerTerminalKeyEncoder {
     encoder: LgKeyEncoder<'static>,
@@ -134,7 +134,7 @@ mod tests {
     use phux_protocol::input::key::{KeyAction, ModSet, PhysicalKey};
     use phux_vt::input::FromGhostty as _;
 
-    /// ADR-0024: the phux-owned wire atoms stay in lockstep with libghostty's.
+    /// The phux-owned wire atoms stay in lockstep with libghostty's.
     #[test]
     fn atoms_round_trip_libghostty() {
         for (pa, la) in [

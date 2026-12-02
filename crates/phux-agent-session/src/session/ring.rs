@@ -1,6 +1,6 @@
 //! The bounded record ring an [`AgentSession`](super) retains and replays.
 //!
-//! A byte ceiling (like ADR-0094 scrollback), oldest-first pruning, and a
+//! A byte ceiling (like scrollback), oldest-first pruning, and a
 //! count of what was pruned so a replay can say it starts mid-session.
 
 use bytes::Bytes;

@@ -2,7 +2,7 @@
 //!
 //! Every resource has the same backing-agnostic surface: an ordered output
 //! stream with a checked `u64` sequence, a semantic event sink
-//! ([`event_sink`], ADR-0123), and a lifecycle.
+//! ([`event_sink`]), and a lifecycle.
 //! [`ResourceCore`] owns it engine-side; [`ResourceHandle`] is the
 //! `Send + Clone` channel set the host holds.
 //!
@@ -13,7 +13,7 @@
 //! the host asks of every kind is [`ResourceOps`], and a surface only some
 //! kinds offer is a [companion](ResourceHandle::companion), such as those in
 //! [`companions`].
-//! Engines follow ADR-0014: `!Send` state stays in one `spawn_local` task.
+//! In every engine, `!Send` state stays in one `spawn_local` task.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -164,7 +164,7 @@ pub enum ResourceOutput {
 
 // ---- input lease ------------------------------------------------------------
 
-/// A change to a resource's input lease (ADR-0033). The lease lives with the
+/// A change to a resource's input lease. The lease lives with the
 /// host; the engine broadcasts it because it owns the lifecycle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LeaseChange {
@@ -204,12 +204,12 @@ pub trait ResourceFacet: ResourceOps + std::any::Any {
 /// answers each one: there is no default to inherit by omission. What only
 /// some kinds answer is a [companion](ResourceHandle::companion).
 pub trait ResourceOps: Send + Sync + std::fmt::Debug {
-    /// The backing exited and the resource is retained (ADR-0124): report
+    /// The backing exited and the resource is retained: report
     /// it, stop any background work, refuse input.
     fn retire(&self) -> Delivery;
 }
 
-/// `Send + Clone` handle to one resource's engine (ADR-0014). Every field
+/// `Send + Clone` handle to one resource's engine. Every field
 /// but `facet` exists for every kind.
 #[derive(Debug, Clone)]
 pub struct ResourceHandle {

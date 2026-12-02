@@ -200,7 +200,6 @@ async fn service_rotation_cannot_be_monopolized_by_snapshot_requests() {
     actor
         .register_consumer(ClientId(1), outbound, 11, true)
         .expect("consumer");
-    actor.enable_loss_tolerance_for_test(ClientId(1));
     actor.vt_write_for_test(b"pending");
     actor.tick_emit();
     let stream = actor.consumer_state(ClientId(1)).expect("state");
@@ -242,7 +241,7 @@ async fn service_rotation_cannot_be_monopolized_by_snapshot_requests() {
     );
     assert!(
         !actor.state_tick_armed(),
-        "ACK clears the last retransmit obligation"
+        "an acked, served consumer owes no walk"
     );
 }
 
