@@ -13,6 +13,7 @@ use crate::theme::Theme;
 
 mod fixture;
 mod palette;
+mod sheets;
 mod states;
 
 use fixture::{Locale, Look};
