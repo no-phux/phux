@@ -1,3 +1,3 @@
-**Phux Rune 0.1.79**: 1 change since 0.1.78.
+**Phux Rune 0.1.80**: 1 change since 0.1.79.
 
-- Wait for the server's text on the phone by default, avoiding misleading predictive echoes. An explicit Labs choice still wins, including existing opt-ins.
+- Find's case-sensitive option now has a visible checkmark and keyboard focus ring. Clicking it preserves your selected query, so continued typing stays in Find rather than reaching the terminal.

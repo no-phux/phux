@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-03",
+    "title": "Keep Find's case matching visible and focused",
+    "body": "In Rune 0.1.80: the case-sensitive option has a visible checkmark and keyboard focus ring. Clicking it keeps your selected query, so continued typing stays in Find rather than reaching the terminal."
+  },
+  {
+    "date": "2026-12-03",
     "title": "Wait for the server's text on the phone",
     "body": "In Rune 0.1.79: predictive echo is off by default on native iOS, so local guesses do not look like confirmed terminal output. Existing explicit choices still win; Labs explains the phone default and shows legacy opt-ins correctly."
   },
