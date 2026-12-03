@@ -18,7 +18,8 @@ pub(super) async fn exchange(
             code,
             current_rev,
             current_sha,
-        }) => Err(from_code(code, current_rev, current_sha)),
+            detail,
+        }) => Err(from_code(code, current_rev, current_sha, detail)),
         Ok(answer) => Ok(answer),
         Err(error) => Err(map_transport(&error, socket)),
     }
@@ -38,7 +39,8 @@ pub(super) async fn ensure_enabled(socket: &Path, name: &str) -> Result<(), Tool
             code,
             current_rev,
             current_sha,
-        }) => Err(from_code(code, current_rev, current_sha)),
+            detail,
+        }) => Err(from_code(code, current_rev, current_sha, detail)),
         Ok(_) => Ok(()),
         Err(error) => Err(map_transport(&error, socket)),
     }
@@ -91,6 +93,7 @@ pub(super) fn from_code(
     code: ShareCode,
     current_rev: Option<u64>,
     current_sha: Option<String>,
+    detail: Option<String>,
 ) -> ToolError {
     let (name, message) = match code {
         ShareCode::StaleRevision => ("stale_revision", "the revision is stale"),
@@ -109,11 +112,14 @@ pub(super) fn from_code(
         if let Some(sha) = current_sha {
             document["error"]["current_sha"] = json!(sha);
         }
+        if let Some(detail) = detail {
+            document["error"]["detail"] = json!(detail);
+        }
     })
 }
 
 pub(super) fn too_large() -> ToolError {
-    from_code(ShareCode::TooLarge, None, None)
+    from_code(ShareCode::TooLarge, None, None, None)
 }
 
 fn enrich(error: &ToolError, edit: impl FnOnce(&mut Value)) -> ToolError {
@@ -201,13 +207,54 @@ mod tests {
 
     #[test]
     fn conflict_maps_to_the_conflict_tool_error() {
-        let error = from_code(ShareCode::Conflict, None, None);
+        let error = from_code(ShareCode::Conflict, None, None, None);
         assert_eq!(error.document()["error"]["code"], "conflict");
+        assert!(error.document()["error"].get("detail").is_none());
     }
 
     #[test]
     fn invalid_pattern_maps_to_the_invalid_pattern_tool_error() {
-        let error = from_code(ShareCode::InvalidPattern, None, None);
+        let error = from_code(ShareCode::InvalidPattern, None, None, None);
         assert_eq!(error.document()["error"]["code"], "invalid_pattern");
+    }
+
+    #[tokio::test]
+    async fn refusal_detail_survives_exchange_and_enabled_probe() {
+        use phux_client::testkit::{ScriptSpec, ScriptedServer};
+
+        for probe in [false, true] {
+            let temp = tempfile::tempdir().unwrap();
+            let socket = temp.path().join("s");
+            let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+            let sha = "ab".repeat(32);
+            let answer = ShareAnswer::Error {
+                code: ShareCode::TooLarge,
+                detail: Some("file limit is 4 bytes".to_owned()),
+                current_rev: Some(7),
+                current_sha: Some(sha.clone()),
+            };
+            let serialized = serde_json::to_string(&answer).unwrap();
+            let spec = ScriptSpec::new().share_responder(move |_, _| serialized.clone());
+            let server = tokio::spawn(async move { ScriptedServer::accept(&listener, spec).await });
+            let error = if probe {
+                ensure_enabled(&socket, "notes").await.unwrap_err()
+            } else {
+                exchange(
+                    &socket,
+                    "notes",
+                    ShareRequest::Ls {
+                        prefix: String::new(),
+                    },
+                )
+                .await
+                .unwrap_err()
+            };
+            server.await.unwrap();
+            let document = error.document();
+            assert_eq!(document["error"]["code"], "too_large");
+            assert_eq!(document["error"]["detail"], "file limit is 4 bytes");
+            assert_eq!(document["error"]["current_rev"], 7);
+            assert_eq!(document["error"]["current_sha"], sha);
+        }
     }
 }

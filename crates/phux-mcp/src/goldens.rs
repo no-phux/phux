@@ -312,6 +312,7 @@ fn share_ls_spec() -> ScriptSpec {
             },
             _ => ShareAnswer::Error {
                 code: phux_protocol::share::ShareCode::NotFound,
+                detail: None,
                 current_rev: None,
                 current_sha: None,
             },

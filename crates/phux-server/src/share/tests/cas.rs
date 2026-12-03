@@ -24,6 +24,7 @@ fn scratch() -> (PathBuf, PathBuf) {
     let _ = fs::remove_dir_all(&dir);
     let root = dir.join("notes");
     fs::create_dir_all(&root).unwrap();
+    let root = root.canonicalize().unwrap();
     (dir, root)
 }
 
@@ -109,7 +110,10 @@ fn disabled_share_is_unavailable() {
 
 #[test]
 fn a_write_then_a_staged_chunk_keeps_the_old_bytes() {
-    let (dir, root) = scratch();
+    let scratch = crate::test_support::share_test_scratch();
+    let dir = scratch.path();
+    let root = dir.join("notes");
+    fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();
     let state = dir.join("state");
     let entries = [entry("notes", &root)];
@@ -136,7 +140,6 @@ fn a_write_then_a_staged_chunk_keeps_the_old_bytes() {
     assert_eq!(fs::read(root.join("note")).unwrap(), b"old");
     assert!(matches!(write(b"new", false), CommandResult::OkWith(_)));
     assert_eq!(fs::read(root.join("note")).unwrap(), b"old");
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]

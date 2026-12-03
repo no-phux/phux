@@ -1,25 +1,19 @@
 //! A trailing slash on an exclude is the name, for every mutating op.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use phux_protocol::share::{ShareAnswer, ShareCode, ShareRequest};
 use phux_protocol::wire::frame::{CommandResult, CommandValue};
 
-static N: AtomicU64 = AtomicU64::new(0);
-
 struct Fix {
-    dir: std::path::PathBuf,
     root: std::path::PathBuf,
     state: std::path::PathBuf,
     cfg: phux_config::ShareCfg,
+    _scratch: tempfile::TempDir,
 }
 
 impl Fix {
     fn parsed() -> Self {
-        let n = N.fetch_add(1, Ordering::Relaxed);
-        let dir =
-            std::env::temp_dir().join(format!("phux-share-slash-op-{n}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let scratch = crate::test_support::share_test_scratch();
+        let dir = scratch.path();
         let root = dir.join("notes");
         std::fs::create_dir_all(root.join("secret/a")).unwrap();
         std::fs::write(root.join("secret/a/b"), b"hidden").unwrap();
@@ -34,8 +28,8 @@ impl Fix {
         Self {
             state: dir.join("state"),
             root,
-            dir,
             cfg,
+            _scratch: scratch,
         }
     }
 
@@ -44,12 +38,6 @@ impl Fix {
             CommandResult::OkWith(CommandValue::Json(text)) => serde_json::from_str(&text).unwrap(),
             other => panic!("{other:?}"),
         }
-    }
-}
-
-impl Drop for Fix {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 

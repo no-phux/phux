@@ -6,6 +6,7 @@ mod perf;
 mod uploads;
 
 use super::*;
+use crate::test_support::share_test_dir;
 use phux_protocol::share::{ShareChangeOp, ShareRequest};
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
 
@@ -23,16 +24,6 @@ fn entry(name: &str, path: &std::path::Path) -> phux_config::ShareEntry {
         path: path.display().to_string(),
         joined: phux_config::JoinedAccess::default(),
         exclude: Vec::new(),
-    }
-}
-
-// Darwin puts its default temp directory under /private, which is not a
-// permitted configured share root. The test roots must sit outside that tree.
-fn share_test_dir() -> std::path::PathBuf {
-    if cfg!(target_os = "macos") {
-        std::env::home_dir().expect("home for share test fixture")
-    } else {
-        std::env::temp_dir()
     }
 }
 

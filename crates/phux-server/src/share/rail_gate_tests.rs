@@ -13,18 +13,18 @@ use super::{handle, take_pooled};
 static N: AtomicU64 = AtomicU64::new(0);
 
 struct Fix {
-    dir: std::path::PathBuf,
     root: std::path::PathBuf,
     state: std::path::PathBuf,
     cfg: phux_config::ShareCfg,
     cred: String,
+    _scratch: tempfile::TempDir,
 }
 
 impl Fix {
     fn new() -> Self {
         let n = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("phux-share-gate-{n}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let scratch = crate::test_support::share_test_scratch();
+        let dir = scratch.path();
         let root = dir.join("notes");
         std::fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();
@@ -41,9 +41,9 @@ impl Fix {
         Self {
             state: dir.join("state"),
             cred: format!("gate-{n}"),
-            dir,
             root,
             cfg,
+            _scratch: scratch,
         }
     }
 
@@ -54,12 +54,6 @@ impl Fix {
             }
             other => panic!("{other:?}"),
         }
-    }
-}
-
-impl Drop for Fix {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 

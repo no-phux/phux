@@ -320,6 +320,7 @@ fn spawn_read(
 
 /// A feed open failed. An exclude fault keeps its text; other failures stay
 /// share codes.
+#[derive(Debug)]
 enum OpenFail {
     Share(ShareCode),
     Unavailable(String),

@@ -1,7 +1,6 @@
 //! Concurrent staged writes share one quota reservation.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use phux_protocol::share::{ShareAnswer, ShareCode, ShareRequest};
 use phux_protocol::wire::frame::CommandResult;
@@ -12,19 +11,17 @@ use super::{
 
 static GATE: Mutex<()> = Mutex::new(());
 
-static N: AtomicU64 = AtomicU64::new(0);
-
 struct Fix {
     root: std::path::PathBuf,
     state: std::path::PathBuf,
     cfg: phux_config::ShareCfg,
+    _scratch: tempfile::TempDir,
 }
 
 impl Fix {
     fn new() -> Self {
-        let n = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("phux-share-quota-{n}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let scratch = crate::test_support::share_test_scratch();
+        let dir = scratch.path();
         let root = dir.join("notes");
         std::fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();
@@ -43,6 +40,7 @@ impl Fix {
             state: dir.join("state"),
             root,
             cfg,
+            _scratch: scratch,
         }
     }
 }

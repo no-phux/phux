@@ -218,6 +218,7 @@ fn file_share(
                 ShareRequest::Rm { .. } => "rm",
                 ShareRequest::Mv { .. } => "mv",
                 ShareRequest::Grep { .. } => "grep",
+                ShareRequest::Restore { .. } => "restore",
                 ShareRequest::Changes { .. } => "changes",
             });
             let answer = match request {
@@ -266,13 +267,15 @@ fn file_share(
                     changes: Vec::new(),
                     cursor: *after,
                 },
-                ShareRequest::Edit { .. } | ShareRequest::Mv { .. } | ShareRequest::Grep { .. } => {
-                    ShareAnswer::Error {
-                        code: phux_protocol::share::ShareCode::NotFound,
-                        current_rev: None,
-                        current_sha: None,
-                    }
-                }
+                ShareRequest::Edit { .. }
+                | ShareRequest::Mv { .. }
+                | ShareRequest::Grep { .. }
+                | ShareRequest::Restore { .. } => ShareAnswer::Error {
+                    code: phux_protocol::share::ShareCode::NotFound,
+                    detail: None,
+                    current_rev: None,
+                    current_sha: None,
+                },
             };
             serde_json::to_string(&answer).expect("share answer")
         })
@@ -378,6 +381,7 @@ async fn a_share_error_keeps_current_rev_and_current_sha() {
             phux_client::testkit::ScriptSpec::new().share_responder(|_name, _request| {
                 serde_json::to_string(&ShareAnswer::Error {
                     code: ShareCode::StaleRevision,
+                    detail: Some("file changed after read".to_owned()),
                     current_rev: Some(4),
                     current_sha: Some("abc".to_owned()),
                 })
@@ -389,6 +393,7 @@ async fn a_share_error_keeps_current_rev_and_current_sha() {
     .expect_err("the server refused the read");
     let document = error.document();
     assert_eq!(document["error"]["code"], "stale_revision");
+    assert_eq!(document["error"]["detail"], "file changed after read");
     assert_eq!(document["error"]["current_rev"], 4);
     assert_eq!(document["error"]["current_sha"], "abc");
 }

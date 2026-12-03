@@ -1,25 +1,20 @@
 //! A bad `[share] excludes` entry refuses the share channel and leaves the
 //! rest of the process alone. Parse stays lenient.
 
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use phux_protocol::share::ShareRequest;
 use phux_protocol::wire::frame::{CommandResult, ErrorCode};
 
-static N: AtomicU64 = AtomicU64::new(0);
-
 struct Fix {
-    dir: std::path::PathBuf,
     root: std::path::PathBuf,
     state: std::path::PathBuf,
     cfg: phux_config::ShareCfg,
+    _scratch: tempfile::TempDir,
 }
 
 impl Fix {
     fn new(excludes: Vec<String>) -> Self {
-        let n = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("phux-share-fault-{n}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let scratch = crate::test_support::share_test_scratch();
+        let dir = scratch.path();
         let root = dir.join("notes");
         std::fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();
@@ -37,8 +32,8 @@ impl Fix {
         Self {
             state: dir.join("state"),
             root,
-            dir,
             cfg,
+            _scratch: scratch,
         }
     }
 
@@ -58,12 +53,6 @@ impl Fix {
             },
             "fault",
         )
-    }
-}
-
-impl Drop for Fix {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
@@ -196,7 +185,7 @@ fn a_bad_exclude_leaves_the_store_untouched() {
     let mut store = super::store::ShareStore::open(&fix.root, &database).unwrap();
     let limit = store.file_limit;
     let excludes = store.excludes.clone();
-    let mut cfg = fix.cfg.clone();
+    let mut cfg = fix.cfg;
     cfg.max_file_bytes = 1;
     cfg.excludes = vec!["a/b".to_owned()];
     let message = store.set_limits(&cfg).expect_err("bad exclude applied");

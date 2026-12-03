@@ -377,7 +377,7 @@ pub(super) const fn mtime_nsec(stat: &libc::stat) -> i64 {
     {
         #[cfg(any(target_os = "macos", target_os = "ios"))]
         {
-            stat.st_mtimespec.tv_nsec
+            stat.st_mtime_nsec
         }
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         {

@@ -80,7 +80,10 @@ fn removing_the_full_marker_closes_the_live_share_channel() {
         let dir = private_dir();
         let d = dir.path();
         let satellites = Arc::new(Mutex::new(vec![full_marker()]));
-        let shares = Arc::new(Mutex::new(sharing(vec![notes()])));
+        let shares = Arc::new(Mutex::new(sharing(vec![ShareEntry {
+            path: d.join("notes").display().to_string(),
+            ..notes()
+        }])));
         let read_satellites = Arc::clone(&satellites);
         let read_shares = Arc::clone(&shares);
         let hub = PairedHub::boot_sharing_live(d, 0, vec![full_marker()], move || {
@@ -329,8 +332,9 @@ fn a_config_file_reload_hides_the_share() {
         let dir = private_dir();
         let d = dir.path();
         let path = d.join("share-view.json");
+        let root = d.join("notes").display().to_string();
         let snap = serde_json::json!({
-            "shares": [notes()],
+            "shares": [ShareEntry { path: root.clone(), ..notes() }],
             "satellites": [full_marker()],
         });
         std::fs::write(&path, serde_json::to_vec(&snap).unwrap()).unwrap();
@@ -356,7 +360,7 @@ fn a_config_file_reload_hides_the_share() {
         let listed = call(&conn, json!({"op": "ls"})).await;
         assert_eq!(listed["shares"][0]["name"], "notes", "{listed}");
         let hidden = serde_json::json!({
-            "shares": [folder(JoinedAccess::None, &[])],
+            "shares": [ShareEntry { path: root, ..folder(JoinedAccess::None, &[]) }],
             "satellites": [full_marker()],
         });
         std::fs::write(&path, serde_json::to_vec(&hidden).unwrap()).unwrap();

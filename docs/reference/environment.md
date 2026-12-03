@@ -79,6 +79,12 @@ Settings of the packages under `integrations/`, which run the `phux` CLI.
 
 `PHUX_AGENT_TIMEOUT`, `PHUX_CONTEXT_AWARENESS`, `PHUX_TARGET`
 
+### Read by the MCP server
+
+The launcher sets this for a share-only MCP process. A nonblank UTF-8 value limits its tools to share tools and operation status; an empty, blank or non-UTF-8 value refuses startup. It does not authenticate the caller or scope share access: calls still use the owner Unix socket.
+
+`PHUX_SHARE_KEY`
+
 ### Passed between phux processes
 
 One phux process sets these for another: an upgrade handoff, a service manager's unit, an ssh bridge. Setting one by hand is not supported.

@@ -566,7 +566,10 @@ pub(super) fn stamp(root: BorrowedFd<'_>, rel: &phux_protocol::share::path::RelP
 
 fn fstat_file(dir: &OwnedFd, name: &str) -> Option<Times> {
     let c_name = std::ffi::CString::new(name).ok()?;
+    // SAFETY: libc::stat contains integer fields and padding; all-zero is valid.
     let mut stat = unsafe { std::mem::zeroed::<libc::stat>() };
+    // SAFETY: dir is open, c_name is NUL-terminated and stat is writable.
+    // fstatat does not retain either pointer; rc is checked before using the result.
     let rc = unsafe {
         libc::fstatat(
             dir.as_raw_fd(),

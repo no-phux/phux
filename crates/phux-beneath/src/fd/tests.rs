@@ -4,6 +4,8 @@
 
 use std::fs;
 use std::os::fd::{AsFd, AsRawFd};
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
+use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -54,6 +56,21 @@ impl Drop for Scratch {
             let _ = fs::remove_dir_all(parent);
         }
     }
+}
+
+#[test]
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "ios"))]
+fn descriptor_stat_preserves_modification_nanoseconds() {
+    let scratch = Scratch::new();
+    let file = fs::File::create(scratch.root.join("timestamp")).unwrap();
+    let modified = std::time::UNIX_EPOCH + std::time::Duration::new(1_700_000_000, 123_456_789);
+    file.set_times(fs::FileTimes::new().set_modified(modified))
+        .unwrap();
+    let metadata = file.metadata().unwrap();
+    let stat = super::stat_fd(file.as_fd()).unwrap();
+    assert_eq!(metadata.mtime_nsec(), 123_456_789);
+    assert_eq!(stat.mtime, metadata.mtime());
+    assert_eq!(stat.mtime_nsec, metadata.mtime_nsec());
 }
 
 #[test]
@@ -205,6 +222,7 @@ fn replacing_a_file_keeps_its_mode() {
     assert_eq!(mode, 0o644);
     assert_eq!(fs::read(scratch.root.join("note")).unwrap(), b"new");
     let c_path = std::ffi::CString::new(scratch.root.join("note").to_str().unwrap()).unwrap();
+    // SAFETY: `c_path` is a live NUL-terminated path; chmod does not retain it.
     assert_eq!(unsafe { libc::chmod(c_path.as_ptr(), 0o4755) }, 0);
     write_file(root.as_fd(), &file, b"setuid", false).unwrap();
     let mode = fs::metadata(scratch.root.join("note"))
@@ -318,7 +336,11 @@ fn fd_count() -> usize {
     let max = unsafe { libc::getdtablesize() };
     let max = max.clamp(0, 4096);
     (0..max)
-        .filter(|fd| unsafe { libc::fcntl(*fd, libc::F_GETFD) } >= 0)
+        .filter(|fd| {
+            // SAFETY: F_GETFD only queries the descriptor; no pointer is passed.
+            let flags = unsafe { libc::fcntl(*fd, libc::F_GETFD) };
+            flags >= 0
+        })
         .count()
 }
 

@@ -447,7 +447,8 @@ fn an_excluded_file_is_not_in_the_scan() {
 
 #[test]
 fn a_scan_tick_reads_the_live_excludes() {
-    let dir = temp("live");
+    let scratch = crate::test_support::share_test_scratch();
+    let dir = scratch.path().to_path_buf();
     let state = crate::state::SharedState::new();
     let door = state.with(|server| server.federation().adopter().share().clone());
     let cfg = phux_config::ShareCfg {
@@ -469,13 +470,13 @@ fn a_scan_tick_reads_the_live_excludes() {
             .any(|job| job.excludes.iter().any(|name| name == "secret")),
         "scan missed the live exclude"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
 fn a_scan_tick_does_not_journal_a_file_excluded_after_start() {
     let _guard = scan_lock();
-    let dir = temp("live-disk");
+    let scratch = crate::test_support::share_test_scratch();
+    let dir = scratch.path().to_path_buf();
     let root = dir.join("notes");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join("secret"), b"one").unwrap();
@@ -538,7 +539,6 @@ fn a_scan_tick_does_not_journal_a_file_excluded_after_start() {
             .all(|sha| sha != &hex::encode(sha2::Sha256::digest(b"three"))),
         "scan journaled the excluded file: {after:?}"
     );
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn secret_shas(root: &Path, database: &Path) -> Vec<String> {

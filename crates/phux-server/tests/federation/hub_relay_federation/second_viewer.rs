@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use super::*;
 use phux_protocol::ids::{BootstrapId, StreamId};
 use phux_protocol::input::paste::{PasteEvent, PasteTrust};
+use phux_protocol::wire::frame::TombstoneReason;
 
 type Generation = (StreamId, BootstrapId);
 
@@ -19,6 +20,7 @@ struct Viewer {
     staging: Option<Generation>,
     published: Option<Generation>,
     retired: HashSet<Generation>,
+    outbound_gaps: u32,
     unreachable: u32,
 }
 
@@ -31,6 +33,7 @@ impl Viewer {
             staging: None,
             published: None,
             retired: HashSet::new(),
+            outbound_gaps: 0,
             unreachable: 0,
         }
     }
@@ -43,13 +46,7 @@ impl Viewer {
                 bootstrap_id,
                 ..
             } if *terminal_id == self.pane => {
-                let generation = (*stream_id, *bootstrap_id);
-                let known = self.retired.contains(&generation)
-                    || self.published == Some(generation)
-                    || self.staging == Some(generation);
-                if !known && let Some(replaced) = self.staging.replace(generation) {
-                    self.retired.insert(replaced);
-                }
+                self.begin((*stream_id, *bootstrap_id));
             }
             FrameKind::BootstrapReady {
                 terminal_id,
@@ -57,21 +54,19 @@ impl Viewer {
                 bootstrap_id,
                 ..
             } if *terminal_id == self.pane => {
-                let generation = (*stream_id, *bootstrap_id);
-                if self.staging == Some(generation)
-                    && let Some(replaced) = self.published.replace(generation)
-                {
-                    self.retired.insert(replaced);
-                }
-                self.staging.take_if(|staging| *staging == generation);
+                self.ready((*stream_id, *bootstrap_id));
             }
             FrameKind::BootstrapTombstone {
                 terminal_id,
                 stream_id,
                 bootstrap_id,
+                reason,
                 ..
             } if *terminal_id == self.pane => {
                 self.retired.insert((*stream_id, *bootstrap_id));
+                if *reason == TombstoneReason::OutboundGap {
+                    self.outbound_gaps += 1;
+                }
             }
             FrameKind::Error {
                 code: ErrorCode::SatelliteUnreachable,
@@ -79,6 +74,27 @@ impl Viewer {
             } => self.unreachable += 1,
             _ => {}
         }
+    }
+
+    fn begin(&mut self, generation: Generation) {
+        let known = self.retired.contains(&generation)
+            || self.published == Some(generation)
+            || self.staging == Some(generation);
+        if known {
+            return;
+        }
+        if let Some(replaced) = self.staging.replace(generation) {
+            self.retired.insert(replaced);
+        }
+    }
+
+    fn ready(&mut self, generation: Generation) {
+        if self.staging == Some(generation)
+            && let Some(replaced) = self.published.replace(generation)
+        {
+            self.retired.insert(replaced);
+        }
+        self.staging.take_if(|staging| *staging == generation);
     }
 
     fn drawn(&self) -> Option<Generation> {
@@ -136,7 +152,11 @@ impl Viewer {
         send_frame(&mut self.stream, &input).await;
     }
 
-    async fn read_until(&mut self, what: &str, done: impl Fn(&Self, Option<&FrameKind>) -> bool) {
+    async fn read_until(
+        &mut self,
+        what: &str,
+        mut done: impl FnMut(&Self, Option<&FrameKind>) -> bool,
+    ) {
         let deadline = tokio::time::Instant::now() + STEP_DEADLINE;
         if done(self, None) {
             return;
@@ -159,7 +179,8 @@ impl Viewer {
     }
 
     /// `text`, as live output of the drawn generation or in one it stages.
-    async fn see_output(&mut self, text: &'static str) {
+    async fn see_output(&mut self, text: &'static str) -> Generation {
+        let mut observed = None;
         self.read_until(text, |viewer, frame| {
             let (expected, named, bytes) = match frame {
                 Some(FrameKind::ResourceOutput {
@@ -176,12 +197,17 @@ impl Viewer {
                 }) => (viewer.staging, (*stream_id, *bootstrap_id), payload),
                 _ => return false,
             };
-            expected == Some(named)
+            let matched = expected == Some(named)
                 && bytes
                     .windows(text.len())
-                    .any(|window| window == text.as_bytes())
+                    .any(|window| window == text.as_bytes());
+            if matched {
+                observed = Some(named);
+            }
+            matched
         })
         .await;
+        observed.expect("the matching output names its generation")
     }
 }
 
@@ -320,8 +346,15 @@ fn a_redial_draws_every_viewer_again() {
 
 /// Prints until told otherwise, in more frames than a stalled consumer's
 /// mailbox, socket and the hub's retention hold, then marks the end.
-const FLOOD: &str = "read go; i=0; while [ $i -lt 200 ]; do printf '%0999d\\n' $i; \
-     sleep 0.01; i=$((i+1)); done; echo FLOOD-OVER; exec cat";
+/// Anchor the 10ms cadence: relative sleeps accumulate host timer overshoot.
+const FLOOD: &str = r#"read go; python3 -I -B -u -c 'import time
+start = time.monotonic()
+for i in range(200):
+ print(f"{i:0999d}")
+ remaining = start + (i + 1) * 0.01 - time.monotonic()
+ if remaining > 0:
+  time.sleep(remaining)
+print("FLOOD-OVER")'; exec cat"#;
 
 /// A consumer that stops reading while its pane prints (a phone on a bad
 /// link) overflows, and still ends on the pane as it is once it reads. The
@@ -338,9 +371,22 @@ fn a_consumer_that_stalled_is_drawn_once_it_reads() {
             viewer.attach().await;
             viewer.see_drawn().await;
         }
+        let before = stalled.drawn();
+        let gaps_before = stalled.outbound_gaps;
         reader.paste("go").await;
         reader.see_output("FLOOD-OVER").await;
-        stalled.see_output("FLOOD-OVER").await;
+        let marker_generation = stalled.see_output("FLOOD-OVER").await;
+        stalled
+            .read_until("marker generation READY", |viewer, _| {
+                viewer.drawn() == Some(marker_generation)
+            })
+            .await;
+        assert!(
+            stalled.outbound_gaps > gaps_before,
+            "no observed output gap"
+        );
+        assert_ne!(stalled.drawn(), before, "the stalled viewer must recover");
+        assert!(before.is_some_and(|generation| stalled.retired.contains(&generation)));
 
         drop((stalled, reader));
         fed.shutdown().await;

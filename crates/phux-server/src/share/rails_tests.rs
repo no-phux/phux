@@ -10,18 +10,18 @@ use super::handle;
 static N: AtomicU64 = AtomicU64::new(0);
 
 struct Fix {
-    dir: std::path::PathBuf,
     root: std::path::PathBuf,
     state: std::path::PathBuf,
     cfg: phux_config::ShareCfg,
     cred: String,
+    _scratch: tempfile::TempDir,
 }
 
 impl Fix {
     fn new() -> Self {
         let n = N.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!("phux-share-s09-{n}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let scratch = crate::test_support::share_test_scratch();
+        let dir = scratch.path();
         let root = dir.join("notes");
         std::fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();
@@ -38,9 +38,9 @@ impl Fix {
         Self {
             state: dir.join("state"),
             cred: format!("cred-{n}"),
-            dir,
             root,
             cfg,
+            _scratch: scratch,
         }
     }
 
@@ -51,12 +51,6 @@ impl Fix {
             }
             other => panic!("{other:?}"),
         }
-    }
-}
-
-impl Drop for Fix {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
@@ -468,9 +462,8 @@ fn continuing_a_stage_does_not_count_those_bytes_twice() {
 
 #[test]
 fn a_missing_root_under_a_symlink_opens() {
-    let n = N.fetch_add(1, Ordering::Relaxed);
-    let scratch = std::env::temp_dir().join(format!("phux-share-link-{n}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&scratch);
+    let owned = crate::test_support::share_test_scratch();
+    let scratch = owned.path();
     let real = scratch.join("real");
     std::fs::create_dir_all(&real).unwrap();
     let link = scratch.join("link");
@@ -502,5 +495,4 @@ fn a_missing_root_under_a_symlink_opens() {
         std::fs::read(resolved.join("note")).unwrap(),
         b"through-link"
     );
-    let _ = std::fs::remove_dir_all(&scratch);
 }

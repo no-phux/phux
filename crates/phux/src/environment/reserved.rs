@@ -115,6 +115,14 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
         ],
     },
     EnvGroup {
+        title: "Read by the MCP server",
+        about: "The launcher sets this for a share-only MCP process. A nonblank UTF-8 \
+                value limits its tools to share tools and operation status; an empty, \
+                blank or non-UTF-8 value refuses startup. It does not authenticate \
+                the caller or scope share access: calls still use the owner Unix socket.",
+        names: &["PHUX_SHARE_KEY"],
+    },
+    EnvGroup {
         title: "Passed between phux processes",
         about: "One phux process sets these for another: an upgrade handoff, a service \
                 manager's unit, an ssh bridge. Setting one by hand is not supported.",
@@ -314,6 +322,7 @@ mod tests {
         let names = [
             "PHUX_SOCKT",
             "PHUX_SOCKET",
+            "PHUX_SHARE_KEY",
             "PHUX_TERMINAL_ID",
             "PHUX_CLAUDE_SESSION_ID",
             "PHUX_TEST_ANYTHING",

@@ -22,7 +22,8 @@ thread_local! {
 }
 static IN_FLIGHT: LazyLock<Mutex<HashSet<(u64, String)>>> =
     LazyLock::new(|| Mutex::new(HashSet::new()));
-type SweepStamp = (u64, u64, i64, i64);
+// Device IDs are opaque native values; Apple's dev_t is signed.
+type SweepStamp = (libc::dev_t, u64, i64, i64);
 
 static SWEPT: LazyLock<Mutex<HashSet<SweepStamp>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 static WALKS: LazyLock<Mutex<HashMap<u64, u64>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -114,7 +115,7 @@ pub fn sweep_share_root(root: BorrowedFd<'_>) -> io::Result<()> {
     // A deleted directory can reuse an inode. The change time distinguishes
     // that new directory from the one already swept.
     let stamp = (
-        stat.st_dev as u64,
+        stat.st_dev,
         stat.st_ino as u64,
         stat.st_ctime,
         stat.st_ctime_nsec,

@@ -1,4 +1,39 @@
 //! Explicit native composition used only by host unit fixtures.
+
+/// A base for owned configured-share fixtures, outside Darwin's refused /private tree.
+#[cfg(test)]
+pub(crate) fn share_test_dir() -> std::path::PathBuf {
+    if cfg!(target_os = "macos") {
+        std::env::home_dir().expect("home for share test fixture")
+    } else {
+        std::env::temp_dir()
+    }
+}
+
+/// Own a private child at a base accepted by configured-share root policy.
+#[cfg(test)]
+pub(crate) fn share_test_scratch() -> tempfile::TempDir {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(share_test_dir())
+        .unwrap()
+}
+
+#[test]
+fn share_scratch_is_private_permitted_and_owned() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let scratch = share_test_scratch();
+    let path = scratch.path().to_path_buf();
+    let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0);
+    assert!(phux_config::resolve_share_root(&path.display().to_string()).is_ok());
+    scratch.close().unwrap();
+    assert!(!path.exists());
+}
+
 /// A peer on `transport` running as the serving user.
 pub(crate) fn peer(
     transport: phux_protocol::policy::TransportType,
@@ -29,6 +64,8 @@ pub(crate) fn hold_state_home(home: &std::path::Path) -> StateHome {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let prev = std::env::var_os("XDG_STATE_HOME");
+    // SAFETY: nextest isolates these synchronous fixtures. Callers install this
+    // guard before starting workers and drop it after those workers stop.
     unsafe { std::env::set_var("XDG_STATE_HOME", home) };
     StateHome { prev, _lock: lock }
 }
@@ -36,6 +73,8 @@ pub(crate) fn hold_state_home(home: &std::path::Path) -> StateHome {
 #[cfg(test)]
 impl Drop for StateHome {
     fn drop(&mut self) {
+        // SAFETY: callers have stopped their workers before restoring the
+        // isolated fixture's environment; this guard still holds the mutex.
         unsafe {
             match self.prev.take() {
                 Some(value) => std::env::set_var("XDG_STATE_HOME", value),

@@ -253,8 +253,7 @@ impl LayerResolver {
         if !self.seen.insert(canonical.clone()) {
             return Ok(());
         }
-        let contents =
-            std::fs::read_to_string(&path).map_err(|err| layer_read_error(&path, parent, err))?;
+        let contents = self.budget.read(&path, parent)?;
         let table = parse_table(&contents, &path)?;
         self.visiting.push(canonical);
         self.push(&path, &contents, table, depth)?;

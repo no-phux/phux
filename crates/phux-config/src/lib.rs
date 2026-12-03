@@ -48,8 +48,9 @@ use phux_config_core::layer;
 pub use phux_config_core::{
     ConfigError, ConfigProvenance, IconConfigEntry, KeyOrigin, LayerSource, LoadedConfigSource,
     MAX_EXTENDS_DEPTH, OrganizeCfg, RemoteConfigEntry, RuneCfg, SessionConfigEntry,
-    byte_offset_to_line_col, host_color, instance, is_executable, known_authorities, labs, loaded_config_files,
-    loaded_config_sources, pane_icon, remote, server_bundle, session_color, socket,
+    byte_offset_to_line_col, host_color, instance, is_executable, known_authorities, labs,
+    loaded_config_files, loaded_config_sources, pane_icon, remote, server_bundle, session_color,
+    socket,
 };
 pub use producer::ProducerConfigEntry;
 pub use project::ProjectConfigEntry;

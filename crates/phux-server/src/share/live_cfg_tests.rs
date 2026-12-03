@@ -50,8 +50,8 @@ fn read_of(
 
 #[test]
 fn an_edited_exclude_is_withheld_on_the_next_read_ls_and_changes() {
-    let dir = std::env::temp_dir().join(format!("phux-live-cfg-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let scratch = crate::test_support::share_test_scratch();
+    let dir = scratch.path();
     let root = dir.join("notes");
     std::fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();
@@ -82,7 +82,11 @@ fn an_edited_exclude_is_withheld_on_the_next_read_ls_and_changes() {
         },
         "live",
     );
-    assert!(matches!(wrote, CommandResult::OkWith(_)), "{wrote:?}");
+    let wrote = decoded(wrote);
+    assert!(
+        matches!(wrote, ShareAnswer::Write { staged: false, .. }),
+        "{wrote:?}"
+    );
     *body.lock().unwrap() = closed;
     let answer = decoded(read_of(&door, &state, "secret"));
     assert!(
@@ -113,7 +117,6 @@ fn an_edited_exclude_is_withheld_on_the_next_read_ls_and_changes() {
         .map(|entry| entry.rev);
     assert_eq!(rev, Some(0), "{entries:?}");
     assert_changes_omit(&body, &state);
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn assert_changes_omit(body: &Arc<Mutex<String>>, state: &std::path::Path) {
@@ -158,8 +161,8 @@ fn assert_changes_omit(body: &Arc<Mutex<String>>, state: &std::path::Path) {
 
 #[test]
 fn a_moved_root_is_not_served_from_the_old_store() {
-    let dir = std::env::temp_dir().join(format!("phux-live-root-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let scratch = crate::test_support::share_test_scratch();
+    let dir = scratch.path();
     let first = dir.join("a");
     let second = dir.join("b");
     std::fs::create_dir_all(&first).unwrap();
@@ -200,5 +203,4 @@ fn a_moved_root_is_not_served_from_the_old_store() {
     .unwrap()
     .0;
     assert_eq!(again.root_path(), &second.canonicalize().unwrap());
-    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -11,21 +11,17 @@ use crate::state::{ClientId, SharedState};
 use crate::test_support::StateHome;
 
 struct Disk {
-    dir: PathBuf,
     root: PathBuf,
     config: PathBuf,
     state: SharedState,
     _home: StateHome,
+    _scratch: tempfile::TempDir,
 }
 
 impl Disk {
     fn open() -> Self {
-        let n = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_nanos());
-        let dir =
-            std::env::temp_dir().join(format!("phux-live-dispatch-{n}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
+        let scratch = crate::test_support::share_test_scratch();
+        let dir = scratch.path();
         let root = dir.join("notes");
         std::fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();
@@ -52,11 +48,11 @@ impl Disk {
         let path = config.clone();
         door.set_config_reader(move || read_share(&path));
         Self {
-            dir,
             root,
             config,
             state,
             _home: home_guard,
+            _scratch: scratch,
         }
     }
 
@@ -76,12 +72,6 @@ impl Disk {
             .build()
             .unwrap()
             .block_on(dispatch_local(&ctx, command, None))
-    }
-}
-
-impl Drop for Disk {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
 
@@ -125,7 +115,11 @@ fn write_secret(disk: &Disk) {
         end: true,
         base_rev: None,
     });
-    assert!(matches!(wrote, CommandResult::OkWith(_)), "{wrote:?}");
+    let wrote = answer(wrote);
+    assert!(
+        matches!(wrote, ShareAnswer::Write { staged: false, .. }),
+        "{wrote:?}"
+    );
 }
 
 #[test]
