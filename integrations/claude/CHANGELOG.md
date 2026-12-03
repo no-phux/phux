@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.2](https://github.com/no-phux/phux/compare/claude-plugin-v0.8.1...claude-plugin-v0.8.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **share:** keep excluded files out of mv targets, the feed and the scan ([#3187](https://github.com/no-phux/phux/issues/3187)) ([447f3cb](https://github.com/no-phux/phux/commit/447f3cbfba9bb53625e0b10b84b6772812f3f8ea))
+
 ## [0.8.1](https://github.com/no-phux/phux/compare/claude-plugin-v0.8.0...claude-plugin-v0.8.1) (2026-11-26)
 
 
