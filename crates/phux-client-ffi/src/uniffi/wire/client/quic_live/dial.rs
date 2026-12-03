@@ -5,7 +5,7 @@ use super::servers::QuicServer;
 use super::*;
 
 /// ADR-0153 for the phone: a leaf-pinned client attaches by its leaf and
-/// learns nothing (ADR-0179); pinned, a different CA is refused by name and
+/// learns nothing; pinned, a different CA is refused by name and
 /// never attaches, and the right one attaches.
 #[test]
 fn a_pinned_phone_attaches_and_a_swapped_authority_is_refused() {

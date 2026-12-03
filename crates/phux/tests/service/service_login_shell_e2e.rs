@@ -2,18 +2,9 @@
 //! Homebrew and Nix resolve); ordinary panes do not. The switch is the
 //! `PHUX_SERVICE_MANAGED` marker `phux service install` stamps into the unit,
 //! never a heuristic on environment shape.
-//!
-//! Runs the real binary with a real PTY and `/bin/sh` sourcing a fixture
-//! `~/.profile`; only launchd/systemd is simulated, by `env_clear()` plus a
-//! minimal `PATH` and the marker set directly.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use crate::common;
 
-use std::io::Write as _;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -32,7 +23,6 @@ const LAUNCHD_DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 /// Hang detector for the seed pane to write its result file.
 const RESULT_DEADLINE: Duration = Duration::from_secs(20);
 
-/// Poll cadence for every wait loop in this file.
 const POLL: Duration = Duration::from_millis(50);
 
 /// Start `phux server` from a cleared environment: only `HOME` (the fixture)
@@ -61,15 +51,7 @@ fn write_profile_fixture() -> TempDir {
     std::fs::create_dir_all(&bin).expect("mkdir bin");
 
     let marker = bin.join("phux-profile-marker");
-    let mut f = std::fs::File::create(&marker).expect("create marker");
-    writeln!(f, "#!/bin/sh\necho PHUX_PROFILE_MARKER_FOUND").expect("write marker");
-    drop(f);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&marker, std::fs::Permissions::from_mode(0o755))
-            .expect("chmod marker");
-    }
+    common::write_executable(&marker, "#!/bin/sh\necho PHUX_PROFILE_MARKER_FOUND\n");
 
     let profile = home.path().join(".profile");
     std::fs::write(&profile, "PATH=\"$HOME/bin:$PATH\"\nexport PATH\n").expect("write .profile");
@@ -113,11 +95,6 @@ fn read_result_file(path: &Path, deadline: Duration) -> String {
     );
 }
 
-/// A service-managed server's pane gets the `PATH` a login `/bin/sh` produces
-/// on this host, not a plain one's. Compared against the host's own login
-/// shell because a CI image's `/etc/profile` can redirect `$HOME` before the
-/// fixture is read; where the fixture is reachable, the marker must resolve
-/// too (see [`fixture_profile_is_reachable`]).
 #[test]
 fn service_managed_pane_resolves_a_profile_provided_command() {
     let home = write_profile_fixture();
@@ -170,12 +147,10 @@ fn without_own_cli(pane_path: &str) -> String {
         .join(":")
 }
 
-/// Whether this host's login shell reached the fixture's `~/.profile`.
 fn fixture_profile_is_reachable(home: &Path, login_probe: &str) -> bool {
     login_probe.contains(&home.join("bin").display().to_string())
 }
 
-/// The host facts that decide who owns a failure here, rendered once.
 fn diagnostics(home: &Path, login: &str, plain: &str) -> String {
     format!(
         "\nHost diagnostics:\n\
@@ -222,7 +197,6 @@ fn probe_shell(home: &Path, login: bool, expr: &str) -> String {
     )
 }
 
-/// The `PATH` a `[-l]` `/bin/sh` produces against the fixture home.
 fn probe_shell_path(home: &Path, login: bool) -> String {
     probe_shell(home, login, "$PATH")
 }
@@ -246,8 +220,6 @@ fn probe_system_profile() -> String {
     }
 }
 
-/// A server without the marker keeps plain shells: the profile command must
-/// not resolve.
 #[test]
 fn ordinary_pane_does_not_source_the_profile_twice() {
     let home = write_profile_fixture();

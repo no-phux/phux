@@ -1,20 +1,8 @@
-//! The one implementation of applying an organize plan, and of undoing one
-//! (ADR-0174, ADR-0171): submissions now, outcomes later.
+//! Applying an organize plan, and undoing one: submissions now, outcomes later.
 //!
-//! [`Sequencer`] is sans-IO. A client hands it a [`Submitter`] and the
-//! [`Records`] it checks steps against, and feeds it every submission's
-//! [`OrgOutcome`]; it answers with what finished. The desktop drives it
-//! over the runtime's asynchronous organization lane (the runtime
-//! [`Client`](crate::runtime::Client) is a [`Submitter`], its
-//! [`OrganizationReplica`] the [`Records`]); `phux_client::organize` drives
-//! it over request/reply, sending each submission as a request and feeding
-//! the reply back.
-//!
-//! Apply creates sessions, then moves (each re-checked against the records:
-//! a terminal no longer where the plan saw it is skipped) and renames. Undo
-//! renames back and moves back what is still where the run put it, then
-//! deletes the sessions the run created; a delete refused because the
-//! session holds work, or because it is gone, is skipped, not failed.
+//! [`Sequencer`] is sans-IO: a client hands it a [`Submitter`] and the
+//! [`Records`] it re-checks each step against, and feeds it every submission's
+//! [`OrgOutcome`]. A step whose record moved, or a refused delete, is skipped.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -31,38 +19,22 @@ pub const SKIPPED: &str = "skipped";
 /// The organization submissions a [`Sequencer`] makes.
 pub trait Submitter {
     /// Submit a typed command (here, `SESSION_CREATE`).
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
     fn submit(&self, command: Command) -> Result<OperationId, SubmitError>;
     /// Move `resources` into `to`; one operation per server batch.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
     fn move_resources(
         &self,
         resources: &[ResourceKey],
         to: SessionKey,
     ) -> Result<Vec<OperationId>, SubmitError>;
     /// Rename `session`.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
     fn rename_session(&self, session: SessionKey, name: &str) -> Result<OperationId, SubmitError>;
     /// Delete `session`, refused while it has members.
-    ///
-    /// # Errors
-    ///
-    /// [`SubmitError`].
     fn delete_session(&self, session: SessionKey) -> Result<OperationId, SubmitError>;
 }
 
 impl Submitter for crate::runtime::Client {
     fn submit(&self, command: Command) -> Result<OperationId, SubmitError> {
-        self.submit_organization(command)
+        self.with_control(|control| control.submit_organization(command))
     }
 
     fn move_resources(
@@ -70,15 +42,15 @@ impl Submitter for crate::runtime::Client {
         resources: &[ResourceKey],
         to: SessionKey,
     ) -> Result<Vec<OperationId>, SubmitError> {
-        Self::move_resources(self, resources, to)
+        self.with_control(|control| control.move_resources(resources, to))
     }
 
     fn rename_session(&self, session: SessionKey, name: &str) -> Result<OperationId, SubmitError> {
-        Self::rename_session(self, session, name)
+        self.with_control(|control| control.rename_session(session, name))
     }
 
     fn delete_session(&self, session: SessionKey) -> Result<OperationId, SubmitError> {
-        Self::delete_session(self, session)
+        self.with_control(|control| control.delete_session(session))
     }
 }
 
@@ -625,7 +597,6 @@ fn outcome_text(outcome: &OrgOutcome) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use std::cell::RefCell;
 

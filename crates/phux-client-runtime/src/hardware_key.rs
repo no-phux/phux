@@ -1,15 +1,10 @@
-//! A client key the machine's hardware holds, stored where a PEM key would
-//! be (`docs/ssh.md#keys-in-hardware`).
+//! A client key the machine's hardware holds, stored where a PEM key would be
+//! (`docs/ssh.md#keys-in-hardware`).
 //!
-//! On a Mac the Secure Enclave generates the P-256 key and signs with it.
-//! The key file holds [`HEADER`] and then the enclave's wrapped form of the
-//! key in hex: opaque bytes only that Mac's enclave can use, so a copy of the
-//! file signs nothing anywhere else. The key carries no user-presence
-//! requirement, so an unattended reconnect signs without a prompt.
-//!
-//! [`identity`] is the one place a stored certificate and key become what a
-//! dial presents: the two paths for a PEM key, a held identity for a hardware
-//! one.
+//! On a Mac the Secure Enclave generates and signs with the key, and the file
+//! holds [`HEADER`] and the enclave's wrapped form, which only that Mac can
+//! use. [`identity`] is the one place a stored certificate and key become what
+//! a dial presents.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};

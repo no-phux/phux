@@ -20,7 +20,7 @@ pub struct SatelliteConfigEntry {
     #[serde(default = "default_true")]
     pub enabled: bool,
 
-    /// Path to the pairing token file `phux pair` minted (ADR-0038); the
+    /// Path to the pairing token file `phux pair` minted; the
     /// token itself never appears in `config.toml`.
     #[serde(
         default,
@@ -38,7 +38,7 @@ pub struct SatelliteConfigEntry {
     pub cert_fingerprint: Option<String>,
 
     /// Enrolled client certificate PEM the hub presents when the satellite
-    /// runs in `paired` mode (ADR-0116). Set together with
+    /// runs in `paired` mode. Set together with
     /// [`Self::client_key`]; the same pair `[[remote]]` records.
     #[serde(
         default,

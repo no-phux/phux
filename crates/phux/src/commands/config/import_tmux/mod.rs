@@ -8,7 +8,7 @@ pub(crate) mod translate;
 use std::path::Path;
 use std::process::ExitCode;
 
-use super::super::json_err::{self, CliError, codes};
+use super::super::json_err::{self, codes};
 
 pub(super) fn run(
     socket: Option<&Path>,
@@ -47,15 +47,15 @@ pub(super) fn run(
             }
             ExitCode::SUCCESS
         }
-        Err(message) => json_err::emit(
-            json,
-            &CliError::new(
-                codes::INVALID_CONFIG,
-                message,
-                "start tmux with your configuration first; use --tmux-socket for another server; if saving failed, inspect the reported path and remove only a previous import you intend to replace",
-            ),
+        Err(message) => json_err::Refusal::new(
+            codes::INVALID_CONFIG,
+            message,
+            "start tmux with your configuration first; use --tmux-socket for another server; \
+             if saving failed, inspect the reported path and remove only a previous import \
+             you intend to replace",
             2,
-        ),
+        )
+        .emit(json),
     }
 }
 

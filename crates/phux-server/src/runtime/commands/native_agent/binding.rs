@@ -339,5 +339,4 @@ impl NativeBinding {
 }
 mod server_state;
 mod validate;
-#[allow(clippy::wildcard_imports, reason = "this module's own helpers")]
 use validate::*;

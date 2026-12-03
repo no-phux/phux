@@ -4,7 +4,7 @@
 //! the row-major run between them (a stream selection, as terminals make by
 //! dragging). It is local: the server and the program never see it. The
 //! engine formats the text it copies
-//! ([`phux_vt_web::Terminal::selection_text`]), so a wide character copies
+//! ([`crate::vt::Terminal::selection_text`]), so a wide character copies
 //! without its spacer cell and a soft-wrapped line copies as one line.
 
 use std::ops::Range;

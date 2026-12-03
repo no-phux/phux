@@ -13,13 +13,14 @@ use crate::desk::{Desk, NoticeKind};
 use crate::palette::{Hit, Item, Mode, Target};
 
 /// What arrived from a worker waiting on a `MIRROR`.
+#[derive(Debug)]
 enum Answer {
     Targets(Option<String>, Result<serde_json::Value, MirrorError>),
     Started(Option<String>, Result<serde_json::Value, MirrorError>),
 }
 
 /// The picker's rows and the answers still to come.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Screens {
     /// `(host, target, label, kind)`, hosts in the order asked.
     rows: Vec<(Option<String>, String, String, String)>,
@@ -31,7 +32,7 @@ pub struct Screens {
 
 impl Screens {
     /// What the palette says while it has no rows.
-    pub fn empty_text(&self) -> &'static str {
+    pub const fn empty_text(&self) -> &'static str {
         if self.waiting > 0 {
             "Asking each host for its screens…"
         } else {
@@ -81,12 +82,12 @@ impl Desk {
     }
 
     /// Start `target` on `host`; its surface opens once it answers.
-    pub(in crate::desk) fn start_screen(&mut self, host: Option<String>, target: String) {
+    pub(in crate::desk) fn start_screen(&mut self, host: Option<String>, target: &str) {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
         let op = MirrorOp::Start {
-            target: target.clone(),
+            target: target.to_owned(),
             jpeg: false,
         };
         let call = client.with_control(|c| c.mirror(host.clone(), op));
@@ -150,7 +151,7 @@ impl Desk {
                         .failed
                         .push((host, why.to_string()));
                 }
-                Answer::Started(host, result) => self.screen_started(host, result),
+                Answer::Started(host, result) => self.screen_started(host.as_deref(), result),
             }
         }
         changed
@@ -158,7 +159,7 @@ impl Desk {
 
     fn screen_started(
         &mut self,
-        host: Option<String>,
+        host: Option<&str>,
         result: Result<serde_json::Value, MirrorError>,
     ) {
         let doc = match result {
@@ -175,11 +176,11 @@ impl Desk {
                 format!("The mirror runs in {session}; its first frame has not come yet. Open it from the palette once it shows."),
             );
         };
-        let surface = match &host {
-            Some(host) => ResourceId::satellite(host.clone(), id),
-            None => ResourceId::local(id),
-        };
-        self.show(surface, &session);
+        let surface = host.map_or_else(
+            || ResourceId::local(id),
+            |host| ResourceId::satellite(host.to_owned(), id),
+        );
+        self.show(&surface, &session);
     }
 
     /// The picker's rows for `query`, best first; a host that failed says
@@ -216,11 +217,7 @@ mod tests {
 
     #[test]
     fn answers_become_rows_and_failures_say_why() {
-        let mut desk = Desk::with_preferences(
-            &crate::launch::Resolved::offline("test"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let mut desk = crate::test_support::window();
         let inbox = desk.connection.resources.screens.inbox.clone();
         desk.connection.resources.screens.waiting = 2;
         inbox.lock().unwrap().extend([

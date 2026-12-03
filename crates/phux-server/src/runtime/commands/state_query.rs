@@ -3,9 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use phux_protocol::ids::{ResourceId, SatelliteHost, SessionId, WindowId};
-use phux_protocol::wire::frame::{
-    Command, CommandResult, CommandValue, ErrorCode, FrameKind, StateScope,
-};
+use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode, StateScope};
 use phux_protocol::wire::info::{
     HostInventory, HostSessionInfo, SessionInfo, SessionSnapshot, WindowInfo,
 };
@@ -207,13 +205,7 @@ async fn fold_satellite_state(
             let row = phux_protocol::wire::info::HostInventory::unreachable(host, message.clone());
             // Observable degradation, not silence: the same un-correlated
             // typed ERROR shape the relay uses for teardown notification.
-            let _ = out_tx
-                .send(Outbound::Frame(FrameKind::Error {
-                    request_id: None,
-                    code,
-                    message,
-                }))
-                .await;
+            crate::runtime::send_error(out_tx, code, &message).await;
             row
         }
         other => {

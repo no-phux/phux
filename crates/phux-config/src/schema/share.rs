@@ -1,8 +1,3 @@
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private module; pub(crate) keeps unreachable_pub quiet"
-)]
-
 //! `[share]`: named folders the server serves to its owner.
 //!
 //! On by default. `enabled = false` refuses the share channel. Each
@@ -37,6 +32,11 @@ pub const DEFAULT_SHARE_TRASH_TTL_SECS: u64 = 3600;
 pub const DEFAULT_SHARE_BULK_DELETE_LIMIT: u32 = 20;
 /// The bulk-delete window, in seconds.
 pub const DEFAULT_SHARE_BULK_DELETE_WINDOW_SECS: u64 = 10;
+/// Most bytes of one config file the server reads to notice a `[share]` edit.
+///
+/// One mebibyte. A larger file, or one that is not a regular file (a FIFO or
+/// a device), is unreadable and the share view fails closed.
+pub const SHARE_CONFIG_STAMP_MAX_BYTES: u64 = 1024 * 1024;
 
 const fn default_max_file_bytes() -> u64 {
     DEFAULT_SHARE_FILE_BYTES

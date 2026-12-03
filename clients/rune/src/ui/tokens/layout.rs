@@ -1,20 +1,30 @@
 //! The chrome's layout table: component widths and heights the token
 //! schema has no role for (`layout` names only the phone column and
-//! the reader measure). One table, owned here, so a size is decided once
-//! and views never write geometry as a literal or as a multiple of a
-//! spacing step.
+//! the reader measure). One table, owned here, so a size is decided once.
 
 use phux_design::tokens::{LAYOUT, SPACE};
 
-/// Keep the rail compact in a short window, and give readable names more
-/// room in a wide one. Round to the same four-point grid as its insets.
-pub(crate) fn sidebar_width(window: f32) -> f32 {
+/// The sidebar's width when it follows the window: this share of it,
+/// never narrower or wider than the two bounds.
+const SIDEBAR_SHARE: f32 = 0.24;
+const SIDEBAR_FOLLOWS: (f32, f32) = (208.0, 264.0);
+/// The widths `[rune] sidebar-width` is held to.
+pub(crate) const SIDEBAR_SET: (f32, f32) = (160.0, 480.0);
+
+/// The sidebar's width: `set` (`[rune] sidebar-width`) when there is one.
+/// Otherwise keep the rail compact in a narrow window and give readable
+/// names more room in a wide one, rounded to the four-point grid of its
+/// insets.
+pub(crate) fn sidebar_width(window: f32, set: Option<f32>) -> f32 {
+    if let Some(width) = set {
+        return width.clamp(SIDEBAR_SET.0, SIDEBAR_SET.1);
+    }
     if window <= 0.0 {
         return SPACE.sidebar_w;
     }
     let grid = SPACE.s1;
-    let width = (window * 0.24 / grid).round() * grid;
-    width.clamp(208.0, 264.0)
+    let width = (window * SIDEBAR_SHARE / grid).round() * grid;
+    width.clamp(SIDEBAR_FOLLOWS.0, SIDEBAR_FOLLOWS.1)
 }
 
 /// How large the overlays are.
@@ -51,11 +61,15 @@ pub(crate) struct Overlay {
     pub(crate) toast_w: f32,
     /// The share of the window the popup takes, each way.
     pub(crate) popup_share: f32,
-    pub(crate) news_w: f32,
     /// The chief's composer field: room for a dictated paragraph.
     pub(crate) chief_field_h: f32,
     /// The most of the window a held link takes before it scrolls.
     pub(crate) link_h: f32,
+    /// What a kit menu row adds around its label and chord: the list's
+    /// inset on both sides and the row's leading and trailing padding.
+    /// Mirrors `rune_kit::overlays::menu` (`.padding(2)` on a context list, `.pl(12)
+    /// .pr(6)` on a row); a kit change moves it.
+    pub(crate) menu_row_chrome: f32,
 }
 
 pub(crate) const OVERLAY: Overlay = Overlay {
@@ -76,24 +90,59 @@ pub(crate) const OVERLAY: Overlay = Overlay {
     find_inline_w: 240.0,
     toast_w: 420.0,
     popup_share: 0.8,
-    news_w: 440.0,
     chief_field_h: 96.0,
     link_h: 160.0,
+    menu_row_chrome: 2.0 * SPACE.s0_5 + SPACE.s3 + 6.0,
 };
 
-/// The tallest a sheet grows before its body scrolls.
-pub(crate) const SHEET_MAX_H: f32 = 620.0;
+/// How wide a modal sheet is: one scale, so two sheets of the same kind
+/// never differ by a few points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SheetWidth {
+    /// A list or a short form: Machines, What's new, permissions.
+    Compact,
+    /// The phone column's measure: the chief's composer.
+    Column,
+    /// Long reading, or a rail beside its detail: Settings, a raw recipe.
+    Wide,
+    /// Two panes of reading side by side: Changes' files beside the diff.
+    Split,
+}
+
+impl SheetWidth {
+    /// The most the sheet takes; a narrower window gives it less.
+    pub(crate) const fn max(self) -> f32 {
+        match self {
+            Self::Compact => 440.0,
+            Self::Column => LAYOUT.content_max.phone_column,
+            Self::Wide => 840.0,
+            Self::Split => 940.0,
+        }
+    }
+}
+
+/// Where every desktop sheet sits and how tall it grows.
+pub(crate) struct Sheet {
+    /// The room above a sheet when the window has it: the palette's drop,
+    /// so every modal starts on one line.
+    pub(crate) top: f32,
+    /// The tallest a sheet grows before its body scrolls.
+    pub(crate) max_h: f32,
+}
+
+pub(crate) const SHEET: Sheet = Sheet {
+    top: OVERLAY.palette_top,
+    max_h: 620.0,
+};
 
 /// The changes sheet.
 pub(crate) struct Changes {
-    pub(crate) width: f32,
     pub(crate) list_w: f32,
     /// The files and the diff each scroll inside this.
     pub(crate) body_h: f32,
 }
 
 pub(crate) const CHANGES: Changes = Changes {
-    width: 940.0,
     list_w: 290.0,
     body_h: 440.0,
 };
@@ -113,22 +162,14 @@ pub(crate) const PAIR: Pair = Pair {
 
 /// The machines sheet.
 pub(crate) struct Machines {
-    pub(crate) sheet_w: f32,
-    /// Where the sheet sits when the window has room.
-    pub(crate) sheet_top: f32,
     /// What a row's swatches and checklist indent by: past its colour dot.
     pub(crate) nested: f32,
 }
 
-pub(crate) const MACHINES: Machines = Machines {
-    sheet_w: 420.0,
-    sheet_top: OVERLAY.palette_top,
-    nested: 40.0,
-};
+pub(crate) const MACHINES: Machines = Machines { nested: 40.0 };
 
 /// Settings (840×600 with a rail).
 pub(crate) struct Settings {
-    pub(crate) sheet_w: f32,
     pub(crate) sheet_h: f32,
     pub(crate) rail_w: f32,
     /// Where a phone row's title wraps above its value.
@@ -137,7 +178,6 @@ pub(crate) struct Settings {
 }
 
 pub(crate) const SETTINGS: Settings = Settings {
-    sheet_w: 840.0,
     sheet_h: 600.0,
     rail_w: 190.0,
     phone_title_min: 100.0,
@@ -163,6 +203,16 @@ pub(crate) struct Recorder {
 }
 
 pub(crate) const RECORDER: Recorder = Recorder { recorder_w: 150.0 };
+
+/// The title bar's lane.
+pub(crate) struct Titlebar {
+    /// How much of the lane what is on screen (the session and terminal
+    /// title) takes against the hover link's one share: nearly all of it,
+    /// so a link preview never cuts the session's name first.
+    pub(crate) place_share: f32,
+}
+
+pub(crate) const TITLEBAR: Titlebar = Titlebar { place_share: 8.0 };
 
 /// The update's corner card.
 pub(crate) struct Updates {

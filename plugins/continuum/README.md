@@ -13,9 +13,9 @@ phux --socket "$SOCKET" archive import "$ARCHIVE"
 
 The `autosave` hook writes `phux archive export` output to a profile archive.
 The default profile is
-`default`; override it with `PHUX_WORKSPACE_PROFILE`. By default archives live
-under the plugin's `state/` directory; override with `PHUX_CONTINUUM_DIR` or
-`PHUX_CONTINUUM_ARCHIVE`.
+`default`; override it with `CONTINUUM_WORKSPACE_PROFILE`. By default archives live
+under the plugin's `state/` directory; override with `CONTINUUM_DIR` or
+`CONTINUUM_ARCHIVE`.
 
 Existing checkout users: [preserve old plugin state](../README.md#moving-from-examplesplugins)
 before using the relocated package.

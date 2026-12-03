@@ -12,11 +12,6 @@
 //! encodes and enqueues, so without the count the next printable would
 //! write ahead of Enter or Ctrl-U.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) module: unreachable_pub wants pub(crate) items, and redundant_pub_crate wants pub"
-)]
-
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};

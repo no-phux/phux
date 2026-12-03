@@ -48,9 +48,7 @@ pub(in crate::runtime) fn actor_reply(
 pub(crate) struct AttachResourceFailure {
     /// Exact admitted source; stale failures cannot undo a successor.
     pub(crate) generation: Option<std::sync::Arc<std::sync::atomic::AtomicU64>>,
-    /// Wire error code the caller receives.
     pub(crate) code: ErrorCode,
-    /// Human-readable explanation attached to that code.
     pub(crate) message: String,
 }
 

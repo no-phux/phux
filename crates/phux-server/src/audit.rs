@@ -10,7 +10,7 @@
 //!
 //! Writing never blocks or fails a command: an error logs a warning and
 //! counts in `audit.write_failures` (`GET_PERF`, `phux doctor`). The reader
-//! half ([`read_records`], [`verify_dir`]) needs no server.
+//! half (`read_records`, [`verify_dir`]) needs no server.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -22,14 +22,15 @@ mod reader;
 mod sink;
 mod writer;
 
-pub use reader::{
-    Unreadable, VerifyFailure, VerifyReport, log_files, read_records, tail, verify_dir,
-};
+pub use reader::{Unreadable, VerifyFailure, VerifyReport, tail, verify_dir};
+#[cfg(test)]
+pub(crate) use reader::{log_files, read_records};
 pub(crate) use sink::registry_loaded;
 pub use sink::{Recording, default_dir, emit, enabled, init, record, refused, shutdown};
 #[cfg(test)]
 pub(crate) use sink::{capture_for_test, release_test_capture};
-pub use writer::{AuditLog, Entry};
+pub(crate) use writer::AuditLog;
+pub use writer::Entry;
 
 /// The `v` every record carries.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -38,13 +39,13 @@ pub const LOG_FILE: &str = "audit.jsonl";
 /// The private signing key (PKCS#8 DER, owner-only).
 pub const KEY_FILE: &str = "audit-key";
 /// The public key, lowercase hex of the 32 raw bytes.
-pub const PUBLIC_KEY_FILE: &str = "audit-key.pub";
+pub(crate) const PUBLIC_KEY_FILE: &str = "audit-key.pub";
 /// The live file rotates once it would pass this size.
-pub const ROTATE_BYTES: u64 = 64 * 1024 * 1024;
+pub(crate) const ROTATE_BYTES: u64 = 64 * 1024 * 1024;
 /// Rotated files kept: `audit.jsonl.1` (newest) .. `.4` (oldest).
-pub const KEEP_ROTATED: u32 = 4;
+pub(crate) const KEEP_ROTATED: u32 = 4;
 /// `prev` of the first record ever written.
-pub const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+pub(crate) const GENESIS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// What a record is about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -198,7 +199,7 @@ impl AuditActor {
 /// The actor a connection's identity names. The one place the audit actor
 /// is built, so a new identity field lands here once.
 #[must_use]
-pub fn audit_actor(identity: &ConnectionIdentity) -> AuditActor {
+pub(crate) fn audit_actor(identity: &ConnectionIdentity) -> AuditActor {
     let transport = if identity.ssh_origin.is_some() {
         Transport::Ssh
     } else {
@@ -239,7 +240,7 @@ pub struct AuditRecord {
     pub outcome: Outcome,
     /// Kind-specific facts; never terminal bytes, file contents, or tokens.
     pub detail: Value,
-    /// The previous record's `hash`, or [`GENESIS`].
+    /// The previous record's `hash`, or `GENESIS`.
     pub prev: String,
     /// Hex SHA-256 of the canonical form.
     #[serde(default, skip_serializing_if = "String::is_empty")]

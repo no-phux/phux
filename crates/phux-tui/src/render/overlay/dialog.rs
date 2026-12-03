@@ -1,9 +1,5 @@
 //! Shared lifecycle and layout for dialog overlays. The caller owns the
 //! contents and input policy.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "crate-internal helpers; `pub` trips `unreachable_pub`"
-)]
 
 use std::cell::Cell;
 

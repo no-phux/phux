@@ -36,7 +36,9 @@ fn stored(client: &Client) -> ArrangementDoc {
 
 fn replace_records(client: &Client, records: Vec<ResourceRecord>) {
     let revision = client.organization().snapshot_revision().get() + 1;
-    let request_id = client.refresh_organization().unwrap();
+    let request_id = client
+        .with_control(phux_client_runtime::control::ControlPlane::refresh_organization)
+        .unwrap();
     let page = OrganizationPage::new(
         AuthorityId::new([1; 16]).unwrap(),
         Revision::new(revision),

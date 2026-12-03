@@ -21,11 +21,9 @@ impl super::super::SessionLoop {
         // A held switch defers every pane paint to the hold's release.
         let defer_paint = defer_paint || self.paint_held();
         let env = FrameEnv {
-            focused_session: self.peers.focused_session,
             status_bar: self.settings.status_bar.as_mut(),
             sidebar,
             viewport_dims: self.viewport_dims,
-            pending_layout_request: self.layout_get_request_id,
             overlay_active: self.overlays.is_active(),
             defer_paint,
         };
@@ -97,11 +95,7 @@ impl super::super::SessionLoop {
     ) {
         if outcome.layout_get_answered {
             self.layout_read_complete = true;
-            self.layout_get_request_id = None;
             self.heal_initial_layout(outcome);
-        } else if outcome.layout_get_refused {
-            // Settled, but unread: the fence stays and nothing is healed.
-            self.layout_get_request_id = None;
         }
         if (outcome.layout_get_answered || outcome.layout_replaced)
             && self.flush_deferred_arrangement_edits()
@@ -111,17 +105,15 @@ impl super::super::SessionLoop {
         }
     }
 
-    /// Legacy or absent layouts can seed missing members; an unread record
-    /// is not absent, and an existing organization record keeps views hidden.
+    /// An absent record seeds missing members; an unread record is not
+    /// absent, and an existing record keeps its views hidden.
     fn heal_initial_layout(&mut self, outcome: &mut FrameOutcome) {
-        // #1207: heal a missing or partial layout (and save it) instead of
-        // hiding panes. A member an organization record leaves out was
-        // closed on purpose and stays unarranged (R15); an unread record is
-        // not absent, so it is never healed over.
-        let unloaded = self.arrangement.as_ref().is_some_and(|link| !link.loaded());
-        let key_absent = !outcome.layout_replaced && !unloaded;
-        let heal = key_absent || !(self.organization_supported || unloaded);
-        if heal && self.place_unplaced_panes() {
+        // #1207: heal a missing layout (and save it) instead of hiding
+        // panes. A member the record leaves out was closed on purpose and
+        // stays unarranged (R15); an unread record is not absent, so it is
+        // never healed over.
+        let key_absent = !outcome.layout_replaced && !self.arrangement_unloaded();
+        if key_absent && self.place_unplaced_panes() {
             outcome.layout_replaced = true;
             outcome.emit_set_metadata = true;
         } else if key_absent && !self.mirror.workspace.groups.is_empty() {

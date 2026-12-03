@@ -1,10 +1,3 @@
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "tests"
-)]
-
 use bytes::BytesMut;
 use futures_util::{SinkExt, StreamExt};
 use phux_client::attach::connection::{Connection, Dial};

@@ -11,17 +11,26 @@ use crate::grid;
 use crate::theme::{self, Theme};
 
 /// The interface sizes ⌘⌥+ and ⌘⌥− step through, in percent.
-pub const INTERFACE_SIZES: [u16; 8] = [80, 90, 100, 110, 125, 150, 175, 200];
+pub(crate) const INTERFACE_SIZES: [u16; 8] = [80, 90, 100, 110, 125, 150, 175, 200];
 
 /// A saved or configured interface size, held to 80–200%; 100% unset.
-pub fn interface_size(size: Option<u16>) -> u16 {
+pub(super) fn interface_size(size: Option<u16>) -> u16 {
     size.map_or(100, |s| s.clamp(INTERFACE_SIZES[0], INTERFACE_SIZES[7]))
+}
+
+/// A saved, configured or zoomed text size, held to the grid's range;
+/// the default unset.
+pub(super) fn font_size(size: Option<f32>) -> f32 {
+    size.map_or(grid::DEFAULT_FONT_SIZE, |s| {
+        s.clamp(grid::MIN_FONT_SIZE, grid::MAX_FONT_SIZE)
+    })
 }
 
 mod bars;
 mod labs;
 mod levels;
-pub mod pair;
+pub(super) mod pair;
+mod sidebar;
 
 /// Settings destinations, separate from preferences and connection state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,7 +100,7 @@ impl Category {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct SettingsUi {
     pub category: Option<Category>,
     pub query: rune::TextEdit,
@@ -108,10 +117,26 @@ pub struct SettingsUi {
     closed_at: Option<f64>,
 }
 
-/// What the person chose, as stored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the person chose, as stored: each saved choice with
+/// `config.toml`'s `[rune]` keys laid over it ([`Settings::over`]), the one
+/// place a file beats a saved preference.
+#[derive(Debug, Clone, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is a separate stored toggle"
+)]
 pub struct Settings {
     pub theme: Option<&'static Theme>,
+    /// Terminal text size in points; zooming changes it.
+    pub font_size: f32,
+    /// The chrome's size in percent (`INTERFACE_SIZES`): the view's zoom,
+    /// which the terminal's text is held against.
+    pub interface_size: u16,
+    /// The terminal font family; empty is the default.
+    pub font_family: String,
+    /// The sidebar's width in points; `None` follows the window
+    /// (`layout::sidebar_width`).
+    pub sidebar_width: Option<f32>,
     pub notifications: bool,
     pub option_as_meta: bool,
     pub copy_on_select: bool,
@@ -132,10 +157,14 @@ impl Settings {
         Self {
             // Never chosen: Omarchy's theme where there is one. An empty id
             // is System, picked on purpose.
-            theme: match prefs.get::<String>("theme") {
-                None => theme::omarchy(),
-                Some(id) => theme::find(&id),
-            },
+            theme: prefs
+                .get::<String>("theme")
+                .map_or_else(theme::omarchy, |id| theme::find(&id)),
+            font_size: font_size(prefs.get("font_size")),
+            interface_size: interface_size(prefs.get("interface_size")),
+            font_family: prefs.get("font_family").unwrap_or_default(),
+            // Only `[rune] sidebar-width` sets it so far.
+            sidebar_width: None,
             notifications: prefs.get("notifications").unwrap_or(true),
             option_as_meta: prefs.get("option_as_meta").unwrap_or(false),
             copy_on_select: prefs.get("copy_on_select").unwrap_or(false),
@@ -147,19 +176,27 @@ impl Settings {
         }
     }
 
-    /// These settings with `config.toml`'s `[rune]` keys laid over them.
+    /// These settings with `config.toml`'s `[rune]` keys laid over them,
+    /// held to the same ranges a saved choice is.
     pub fn over(self, file: &RuneCfg) -> Self {
         Self {
             theme: file
                 .theme
                 .as_deref()
                 .map_or(self.theme, |id| theme::find(id)),
+            font_size: file
+                .font_size
+                .map_or(self.font_size, |s| font_size(Some(s))),
+            interface_size: (file.interface_size)
+                .map_or(self.interface_size, |s| interface_size(Some(s))),
+            font_family: file.font_family.clone().unwrap_or(self.font_family),
+            sidebar_width: file.sidebar_width.or(self.sidebar_width),
             notifications: file.notifications.unwrap_or(self.notifications),
             option_as_meta: file.option_as_meta.unwrap_or(self.option_as_meta),
             copy_on_select: file.copy_on_select.unwrap_or(self.copy_on_select),
             wheel_arrows: file.wheel_arrows.unwrap_or(self.wheel_arrows),
             confirm_close: file.confirm_close.unwrap_or(self.confirm_close),
-            glass: self.glass,
+            glass: file.glass.map_or(self.glass, |g| g.min(100)),
             title_bar: file.title_bar.unwrap_or(self.title_bar),
             tab_bar: file.tab_bar.unwrap_or(self.tab_bar),
         }
@@ -206,13 +243,15 @@ impl Desk {
 
     /// What is chosen now, as a `[rune]` block for `config.toml`.
     pub fn copy_config(&mut self, tx: &mut Tx) {
-        let settings = self.settings;
+        let settings = &self.settings;
         tx.copy(
             RuneCfg {
                 theme: Some(settings.theme.map_or(String::new(), |t| t.id.to_owned())),
-                font_size: Some(self.font_size),
-                interface_size: Some(self.interface_size),
-                font_family: Some(self.font_family.clone()),
+                font_size: Some(settings.font_size),
+                interface_size: Some(settings.interface_size),
+                font_family: Some(settings.font_family.clone()),
+                glass: Some(settings.glass),
+                sidebar_width: settings.sidebar_width,
                 notifications: Some(settings.notifications),
                 option_as_meta: Some(settings.option_as_meta),
                 copy_on_select: Some(settings.copy_on_select),
@@ -230,13 +269,15 @@ impl Desk {
     /// Set the interface size; `None` is 100%. Like `zoom`, a file's
     /// `interface-size` is only where a window starts.
     pub fn set_interface_size(&mut self, size: Option<u16>) {
-        self.interface_size = interface_size(size);
-        let _ = self.prefs.set("interface_size", &self.interface_size);
+        self.settings.interface_size = interface_size(size);
+        let _ = self
+            .prefs
+            .set("interface_size", &self.settings.interface_size);
     }
 
     /// Move `steps` along `INTERFACE_SIZES` from the current size.
     pub fn step_interface_size(&mut self, steps: i32) {
-        let mut size = self.interface_size;
+        let mut size = self.settings.interface_size;
         for _ in 0..steps.unsigned_abs() {
             let next = if steps > 0 {
                 INTERFACE_SIZES.iter().find(|&&s| s > size)
@@ -250,10 +291,8 @@ impl Desk {
 
     // A file's `font-size` is where each window starts; zooming still works.
     pub fn zoom(&mut self, size: Option<f32>) {
-        self.font_size = size.map_or(grid::DEFAULT_FONT_SIZE, |s| {
-            s.clamp(grid::MIN_FONT_SIZE, grid::MAX_FONT_SIZE)
-        });
-        let _ = self.prefs.set("font_size", &self.font_size);
+        self.settings.font_size = font_size(size);
+        let _ = self.prefs.set("font_size", &self.settings.font_size);
         self.connection.fitted.clear();
         self.fit();
     }
@@ -266,10 +305,10 @@ impl Desk {
         }
         let at = grid::FONT_CHOICES
             .iter()
-            .position(|f| *f == self.font_family);
+            .position(|f| *f == self.settings.font_family);
         let next = at.map_or(0, |i| (i + 1) % grid::FONT_CHOICES.len());
-        self.font_family = grid::FONT_CHOICES[next].to_owned();
-        let _ = self.prefs.set("font_family", &self.font_family);
+        grid::FONT_CHOICES[next].clone_into(&mut self.settings.font_family);
+        let _ = self.prefs.set("font_family", &self.settings.font_family);
         self.font_due = true;
     }
 
@@ -277,105 +316,15 @@ impl Desk {
     /// Rune measures in it (the frame after).
     pub(super) fn follow_font(&mut self, tx: &mut Tx) {
         if std::mem::take(&mut self.font_due) {
-            tx.set_font_families(grid::FAMILIES.0, grid::mono_family(&self.font_family));
+            tx.set_font_families(
+                grid::FAMILIES.0,
+                grid::mono_family(&self.settings.font_family),
+            );
             tx.wake_after(std::time::Duration::ZERO);
         }
         let epoch = rune::text::font_epoch();
         if std::mem::replace(&mut self.font_epoch, epoch) != epoch {
             self.fit();
-        }
-    }
-
-    pub fn toggle_sidebar(&mut self) {
-        // A narrow window folds the sidebar on its own; the toggle peeks
-        // without overwriting the preference a wider window restores.
-        if self.sidebar_narrow() {
-            self.sidebar_peek = !self.sidebar_peek;
-            return;
-        }
-        self.set_sidebar_open(!self.sidebar_open);
-    }
-
-    /// The saved preference, which a wide enough window shows.
-    pub fn set_sidebar_open(&mut self, open: bool) {
-        self.sidebar_open = open;
-        let _ = self.prefs.set("sidebar_open", &self.sidebar_open);
-    }
-
-    /// Whether the window is too narrow for the sidebar beside a usable
-    /// terminal. Unknown (before the first layout) counts as wide.
-    pub fn sidebar_narrow(&self) -> bool {
-        const MIN_STAGE: f32 = 420.0;
-        self.window_w > 0.0 && self.window_w < self.sidebar_width() + MIN_STAGE
-    }
-
-    /// Where the tabs go now: `auto` resolves to the title bar while the
-    /// sidebar is not docked beside the panes, and to nowhere else while it
-    /// is, since its rows are the tabs then. A peeking sidebar covers the
-    /// panes for a moment and moves nothing.
-    pub fn tab_bar(&self) -> TabBar {
-        match self.settings.tab_bar {
-            TabBar::Auto if self.sidebar_docked() => TabBar::Hidden,
-            TabBar::Auto => TabBar::Top,
-            at => at,
-        }
-    }
-
-    /// The wide rail consumes layout space; a narrow peek floats over it.
-    pub(crate) fn sidebar_docked(&self) -> bool {
-        self.sidebar_open && !self.sidebar_narrow()
-    }
-
-    pub fn sidebar_shown(&self) -> bool {
-        if self.sidebar_narrow() {
-            self.sidebar_peek
-        } else {
-            self.sidebar_open
-        }
-    }
-
-    pub(crate) fn sidebar_width(&self) -> f32 {
-        crate::ui::tokens::layout::sidebar_width(self.window_w)
-    }
-
-    pub(crate) fn sidebar_compact(&self) -> bool {
-        self.window_h > 0.0 && self.window_h <= phux_design::tokens::LAYOUT.breakpoint.desktop_min_h
-    }
-
-    /// The window is one surface: a desk with its sidebar away and one pane
-    /// on screen. The pane loses its card and runs edge to edge, the
-    /// window's controls sitting on its ground, as a terminal window's do.
-    pub fn flush(&self) -> bool {
-        self.phone.is_none()
-            && !self.sidebar_docked()
-            && matches!(
-                self.connection.layout,
-                Some(phux_client_core::layout::LayoutNode::Leaf(_))
-            )
-    }
-
-    /// The root's layout: learn the window's size, and post a frame when it
-    /// crosses the narrow line or starts the size glance, since on_layout
-    /// runs after poll.
-    pub fn window_laid_out(&mut self, [width, height]: [f32; 2]) {
-        let was = self.sidebar_narrow();
-        let previous_sidebar = self.sidebar_width();
-        let was_compact = self.sidebar_compact();
-        let resized = self.window_w > 0.0 && [width, height] != [self.window_w, self.window_h];
-        self.window_w = width;
-        self.window_h = height;
-        let crossed = was != self.sidebar_narrow();
-        if crossed {
-            self.sidebar_peek = false;
-        }
-        if resized {
-            self.glance_resize();
-        }
-        let sidebar_changed = (self.sidebar_width() - previous_sidebar).abs() > f32::EPSILON;
-        if (crossed || resized || sidebar_changed || self.sidebar_compact() != was_compact)
-            && let Some(waker) = &self.waker
-        {
-            waker();
         }
     }
 
@@ -395,9 +344,8 @@ impl Desk {
         self.worn.set(theme);
         if let Some(client) = &self.connection.client {
             let dark = self.system_dark.get().unwrap_or(true);
-            client.set_terminal_theme(
-                theme.map_or_else(|| Theme::system_terminal(dark), |t| Some(t.terminal())),
-            );
+            let theme = theme.map_or_else(|| Theme::system_terminal(dark), Theme::terminal);
+            client.with_control(|control| control.set_terminal_theme(Some(theme)));
         }
     }
 
@@ -406,7 +354,7 @@ impl Desk {
     pub fn theme(&self) -> Option<&'static Theme> {
         let shown = self.connection.shown.as_ref();
         let satellite = shown.and_then(|s| s.resource.host());
-        let host = satellite.map_or(self.machines.label(), |h| h.as_str());
+        let host = satellite.map_or_else(|| self.machines.label(), |h| h.as_str());
         crate::host_color::theme(host).or(self.settings.theme)
     }
 
@@ -448,6 +396,9 @@ impl Desk {
 
     /// Glass behind the chrome, 0 (solid) to 100 percent, applied live.
     pub fn set_glass(&mut self, percent: u8) {
+        if self.file_managed(self.file.glass.is_some()) {
+            return;
+        }
         self.settings.glass = percent.min(100);
         let _ = self.prefs.set("glass", &self.settings.glass);
     }

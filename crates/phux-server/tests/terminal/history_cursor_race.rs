@@ -19,13 +19,9 @@ use phux_protocol::wire::frame::{
     TombstoneReason, ViewportInfo,
 };
 use phux_server::LaunchCommand as CommandBuilder;
-use tempfile::TempDir;
 use tokio::net::UnixStream;
 
-use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, Spawn, join_after_shutdown, recv_typed, run_local, send_frame,
-    spawn_server_with_seed_cmd, wait_for_raw_socket,
-};
+use phux_server_testkit::{Spawn, SpawnedServer, recv_typed, run_local, send_frame};
 
 const SESSION: &str = "history-race";
 
@@ -36,14 +32,12 @@ const RESIZE: (u16, u16) = (132, 43);
 /// HELLO negotiating the native checkpoint profile; the testkit's default
 /// HELLO gets `SynthesizedVtRaw`, where history never reaches the actor.
 async fn connect_native(path: &std::path::Path) -> UnixStream {
-    let mut stream = wait_for_raw_socket(path, SOCKET_CONNECT_DEADLINE).await;
     let caps = ClientCapabilities::new().with_bootstrap(BootstrapCapabilities::new().with_native(
         EngineCodec::LibghosttySnapshotV1,
         EngineFeatureSet::required_native(),
     ));
-    let hello = phux_server_testkit::hello("phux-history-cursor-race", caps);
-    send_frame(&mut stream, &hello).await;
-    let (_, reply) = recv_typed(&mut stream).await;
+    let (stream, reply) =
+        phux_server_testkit::connect_as(path, "phux-history-cursor-race", caps).await;
     assert!(
         matches!(
             reply,
@@ -209,14 +203,8 @@ async fn assert_usable(stream: &mut UnixStream, request_id: u32, retired: Option
 #[test]
 fn stale_history_cursors_degrade_one_replica_not_the_attach() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket_path = tmp.path().join("phux.sock");
-        let (shutdown, server) = spawn_server_with_seed_cmd(
-            socket_path.clone(),
-            SESSION,
-            CommandBuilder::new("/bin/cat"),
-        );
-        let mut stream = connect_native(&socket_path).await;
+        let server = SpawnedServer::seeded(SESSION, CommandBuilder::new("/bin/cat"));
+        let mut stream = connect_native(&server.socket).await;
         let attach = FrameKind::Attach {
             attach_id: 1,
             target: AttachTarget::ByName(SESSION.to_owned()),
@@ -287,6 +275,6 @@ fn stale_history_cursors_degrade_one_replica_not_the_attach() {
         assert_usable(&mut stream, 8, Some(&generation)).await;
 
         drop(stream);
-        join_after_shutdown(shutdown, server).await;
+        server.stop().await;
     });
 }

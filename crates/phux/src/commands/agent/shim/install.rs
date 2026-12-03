@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::io::Write as _;
-use std::os::unix::fs::PermissionsExt as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use crate::commands::sh_quote;
@@ -250,6 +250,8 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8], mode: u32) -> Result<(), S
         let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
+            // Born at `mode`, so a 0600 file is never readable while it fills.
+            .mode(mode)
             .open(&tmp)
             .map_err(|err| format!("could not create {}: {err}", tmp.display()))?;
         file.set_permissions(std::fs::Permissions::from_mode(mode))

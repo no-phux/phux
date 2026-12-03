@@ -12,7 +12,7 @@ async fn invalid_saved_membership_refuses_upgrade_before_touching_live_resources
     let before = state.with(|s| s.org().clone());
     {
         let mut store = SqliteOrgStore::open(&path).unwrap();
-        store.import(&before, None, phux_core::Stamp(0)).unwrap();
+        store.import(&before).unwrap();
     }
     let db = rusqlite::Connection::open(&path).unwrap();
     db.execute("DELETE FROM resources", []).unwrap();
@@ -71,7 +71,7 @@ async fn an_external_commit_after_preparation_refuses_exec_and_lifts_the_cut() {
         let (_, _, append) = state.with_mut(old_image_with_agent_sessions);
         state.with_mut(|s| {
             let mut store = SqliteOrgStore::open(&path).unwrap();
-            store.import(s.org(), None, phux_core::Stamp(0)).unwrap();
+            store.import(s.org()).unwrap();
             s.set_org_store(Box::new(store));
         });
         let (_, seal) = capture_blob(&state).await;

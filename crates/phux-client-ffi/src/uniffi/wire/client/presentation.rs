@@ -96,14 +96,14 @@ impl RemoteClient {
     }
 
     pub fn scroll_projection(&self, terminal_id: String, delta: i64) {
-        let _ = self.with_terminal(&terminal_id, |client, id| {
-            client.scroll(id, phux_client_runtime::engine::Scroll::Delta(delta))
+        let _ = self.with_terminal_control(&terminal_id, |control, id| {
+            control.scroll(id, phux_client_runtime::engine::Scroll::Delta(delta))
         });
     }
 
     pub fn scroll_projection_to_bottom(&self, terminal_id: String) {
-        let _ = self.with_terminal(&terminal_id, |client, id| {
-            client.scroll(id, phux_client_runtime::engine::Scroll::Bottom)
+        let _ = self.with_terminal_control(&terminal_id, |control, id| {
+            control.scroll(id, phux_client_runtime::engine::Scroll::Bottom)
         });
     }
 

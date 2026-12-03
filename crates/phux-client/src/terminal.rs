@@ -239,9 +239,6 @@ pub async fn operation(
 }
 
 /// Lookup one creation over a fresh connection, never resending a mutation.
-///
-/// # Errors
-/// As [`operation`], plus connection failures.
 pub async fn operation_on(
     socket: &Path,
     request: &api::TerminalOperation,
@@ -281,9 +278,6 @@ pub async fn describe(conn: &mut Connection) -> Result<serde_json::Value, OrgErr
 }
 
 /// Read the server's description over a fresh connection.
-///
-/// # Errors
-/// As [`describe`], plus connection failure.
 pub async fn describe_on(socket: &Path) -> Result<serde_json::Value, OrgError> {
     let mut conn = Connection::connect(socket)
         .await

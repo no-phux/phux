@@ -10,30 +10,31 @@ use super::{BANNER_AFTER, Desk, incompatible};
 pub(super) const UNPAIRED: &str = "This computer no longer accepts this phone. Pair again.";
 
 /// A failure in words, without the transport's.
-pub fn plainly(error: &str) -> String {
+pub(super) fn plainly(error: &str) -> String {
     let lower = error.to_ascii_lowercase();
-    if let Some(words) = incompatible(error) {
-        words
-    } else if is_fatal_refusal_detail(error) {
-        "This machine no longer accepts this computer. Set it up again from Machines.".to_owned()
-    } else if lower.contains("refused") || lower.contains("no such file") {
-        "The server isn't answering.".to_owned()
-    } else if lower.contains("no answer") || lower.contains("timed out") {
-        "No answer from the machine.".to_owned()
-    } else {
-        error.to_owned()
-    }
+    incompatible(error).unwrap_or_else(|| {
+        if is_fatal_refusal_detail(error) {
+            "This machine no longer accepts this computer. Set it up again from Machines."
+                .to_owned()
+        } else if lower.contains("refused") || lower.contains("no such file") {
+            "The server isn't answering.".to_owned()
+        } else if lower.contains("no answer") || lower.contains("timed out") {
+            "No answer from the machine.".to_owned()
+        } else {
+            error.to_owned()
+        }
+    })
 }
 
 /// The first things to check when the phone's computer, `name`, is silent.
-pub fn reach_hint(name: &str) -> String {
+pub(super) fn reach_hint(name: &str) -> String {
     format!("Check that Tailscale is on and {name} is awake.")
 }
 
 /// The same failure for the phone app, which has no CLI to send anyone to
 /// and knows its computer as `name`. Transport text never reaches the
 /// screen: what isn't recognised is only a connection problem.
-pub fn plainly_on_phone(error: &str, name: &str) -> String {
+pub(super) fn plainly_on_phone(error: &str, name: &str) -> String {
     let lower = error.to_ascii_lowercase();
     let says = |phrases: &[&str]| phrases.iter().any(|phrase| lower.contains(phrase));
     if error.is_empty() {
@@ -239,13 +240,25 @@ impl Desk {
             .is_some_and(is_fatal_refusal_detail)
     }
 
+    /// The link to the current machine as the status ladder draws it: up
+    /// is done, coming up is working, down is failed. Every mark of the
+    /// link reads this, so its tone never disagrees with its word.
+    pub fn link_state(&self) -> phux_design::State {
+        use phux_design::State;
+        match self.connection.status {
+            _ if self.link_is_up() => State::Done,
+            Status::Failed | Status::Closed => State::Failed,
+            _ if self.connection.client.is_none() && !self.link.finding => State::Failed,
+            _ => State::Working,
+        }
+    }
+
     /// A word for the current machine's row.
     pub fn link_word(&self) -> &'static str {
-        match self.connection.status {
-            _ if self.link_is_up() => "connected",
-            Status::Failed | Status::Closed => "not connected",
-            _ if self.connection.client.is_none() && !self.link.finding => "not connected",
-            _ => "connecting",
+        match self.link_state() {
+            phux_design::State::Done => "connected",
+            phux_design::State::Working => "connecting",
+            _ => "not connected",
         }
     }
 }

@@ -9,11 +9,6 @@
 //! connection still works. Only truly malformed bytes still close it.
 //! The sibling `newer_client_*` suites reuse this file's frame helpers.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::time::Duration;
 
 use bytes::BytesMut;
@@ -94,6 +89,26 @@ pub(crate) async fn next_error(stream: &mut UnixStream) -> (ErrorCode, String) {
     .await
 }
 
+/// A local `ResourceId` (tag `0`, then the id).
+pub(crate) const LOCAL_1: [u8; 5] = [0, 0, 0, 0, 1];
+
+/// The next `ERROR` correlated to `request_id`.
+pub(crate) async fn correlated_error(
+    stream: &mut UnixStream,
+    request_id: u32,
+) -> (ErrorCode, String) {
+    recv_until(stream, |_, frame| match frame {
+        FrameKind::Error {
+            request_id: Some(got),
+            code,
+            message,
+        } if got == request_id => Some((code, message)),
+        FrameKind::Detached { .. } => panic!("connection ended: {frame:?}"),
+        _ => None,
+    })
+    .await
+}
+
 pub(crate) fn assert_unsupported(result: &CommandResult) {
     assert_command_error(result, ErrorCode::Unsupported);
 }
@@ -128,13 +143,16 @@ fn an_unknown_command_tag_is_refused_with_its_request_id() {
     run_local(async {
         let (_server, mut stream) = spawn_server_connected(None).await;
         // The request id may follow the command field: field order is free.
-        let frame = raw_frame(
-            TYPE_COMMAND,
-            &[(2, &[0x7F, 1, 2]), (1, &77u32.to_be_bytes())],
-        );
-        send_raw(&mut stream, &frame).await;
-        assert_unsupported(&await_command_result(&mut stream, 77).await);
-        assert_usable(&mut stream, 1).await;
+        // `0x3d`..`0x3f` are the retired `SERVICE_HTTP_*` tags.
+        for (request_id, tag) in (70u32..).zip([0x7F, 0x3d, 0x3e, 0x3f]) {
+            let frame = raw_frame(
+                TYPE_COMMAND,
+                &[(2, &[tag, 1, 2]), (1, &request_id.to_be_bytes())],
+            );
+            send_raw(&mut stream, &frame).await;
+            assert_unsupported(&await_command_result(&mut stream, request_id).await);
+            assert_usable(&mut stream, 1).await;
+        }
 
         // A known command still works on the same connection.
         let get_state = command_body(phux_server_testkit::get_state());

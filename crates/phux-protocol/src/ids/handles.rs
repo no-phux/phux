@@ -169,8 +169,8 @@ impl core::fmt::Debug for FileUploadId {
     }
 }
 
-/// Server-minted, non-zero id of one held action awaiting approval
-/// (ADR-0128); text form is 32 lowercase hex digits. It names a request, not
+/// Server-minted, non-zero id of one held action awaiting approval;
+/// text form is 32 lowercase hex digits. It names a request, not
 /// an authority: a decision is authorized by the decider's grant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ApprovalId([u8; 16]);

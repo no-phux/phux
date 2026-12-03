@@ -424,11 +424,9 @@ mod tests {
 
 /// A stalled peer ends the run at the deadline, not never.
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod deadline_tests;
 
 /// The available-shell precondition and the scrollback-aware capture, end
 /// to end against the scripted server.
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::panic, reason = "tests")]
 mod precondition_tests;

@@ -69,8 +69,8 @@ pub(crate) enum QuicUpgrade {
 
 /// The QUIC route an entry could move to: a kept `direct` QUIC route, else,
 /// for a `wss://` entry, the same host on the default QUIC port. A server
-/// binds QUIC beside WSS with the same certificate and token store
-/// (ADR-0081), so the entry's credentials carry over unchanged.
+/// binds QUIC beside WSS with the same certificate and token store,
+/// so the entry's credentials carry over unchanged.
 pub(crate) fn quic_candidate(entry: &RemoteEntry) -> Option<String> {
     let kept = entry
         .direct

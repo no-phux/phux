@@ -1,7 +1,7 @@
 {
   "name": "@phux/opencode",
   "version": "0.12.2",
-  "description": "phux integration for OpenCode: terminal tools, agent status, and live panes in OpenCode Desktop.",
+  "description": "phux integration for OpenCode: terminal tools and agent status.",
   "homepage": "https://docs.phux.sh/",
   "type": "module",
   "license": "Apache-2.0",
@@ -20,7 +20,6 @@
     "index.d.ts",
     "index.js",
     "tui.js",
-    "dist/gui-experimental.cjs",
     "README.md"
   ],
   "sideEffects": false,
@@ -33,12 +32,11 @@
       "types": "./index.d.ts",
       "import": "./index.js"
     },
-    "./tui": "./tui.js",
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./tui": "./tui.js"
   },
   "scripts": {
     "compile": "bun scripts/build.mjs",
-    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.gui.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "bun test",
     "gates": "bun run typecheck && bun run compile && bun test"
   },
@@ -49,11 +47,8 @@
     "@opentui/core": "0.8.1",
     "@opentui/solid": "0.8.1",
     "@types/bun": "1.4.4",
-    "effect": "4.1.0",
     "solid-js": "1.9.17",
-    "typescript": "7.0.2",
-    "vite": "8.3.5",
-    "vite-plugin-solid": "2.11.15"
+    "typescript": "7.0.2"
   },
   "peerDependencies": {
     "solid-js": "1.9.17",

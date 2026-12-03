@@ -1,18 +1,13 @@
 //! Native input for the Linux surface mirror: the wlroots virtual-pointer
 //! (`zwlr_virtual_pointer_v1`) and virtual-keyboard
 //! (`zwp_virtual_keyboard_v1`) protocols, spoken straight over the
-//! compositor's Wayland socket. A dozen requests need no bindings: a message
-//! is little-endian words, and the one file descriptor (the keymap) rides
-//! `SCM_RIGHTS`. Hyprland and Sway offer both; without them the mirror falls
-//! back to the command-line tools (`surface_grim_input`).
+//! compositor's Wayland socket. Without them the mirror falls back to the
+//! command-line tools (`surface_grim_input`).
 //!
 //! [`ops`] turns an intent into [`Op`]s, pure and tested everywhere;
-//! `Session` (Linux only) sends them on a fresh connection per intent.
-//!
-//! The pointer moves with `motion_absolute` on a device bound to no output,
-//! which the compositor reads as a fraction of the whole layout, the union
-//! of every output in logical pixels. Text types through a keymap made for
-//! it, one keycode per distinct character, as `wtype` does.
+//! `Session` (Linux only) sends them on a fresh connection per intent. The
+//! pointer moves with `motion_absolute` as a fraction of the whole layout;
+//! text types through a keymap made for it, as `wtype` does.
 
 #![cfg_attr(
     not(target_os = "linux"),

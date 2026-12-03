@@ -24,7 +24,7 @@ pub(super) struct ReconnectPolicy {
     /// How long to keep trying before giving up and exiting.
     pub(super) deadline: Duration,
     /// The cadence between attempts (the first is immediate): the runtime's
-    /// ladder for this lane (ADR-0133), so the arithmetic exists once.
+    /// ladder for this lane, so the arithmetic exists once.
     pub(super) ladder: Ladder,
 }
 
@@ -53,7 +53,7 @@ pub(super) const fn reconnect_policy(dial: &Dial) -> ReconnectPolicy {
     }
 }
 
-/// The status-bar notice text a post-reconnect attach shows (phux-i0e8.2.3).
+/// The status-bar notice text a post-reconnect attach shows.
 pub(super) const RECONNECT_NOTICE_TEXT: &str = "re-attached after server restart";
 
 /// How the bounded reconnect probe ended. A gone socket is a clean shutdown,
@@ -71,7 +71,7 @@ pub(super) enum ReconnectOutcome {
     SocketGone,
     /// The deadline elapsed with every probe still failing.
     TimedOut,
-    /// The host refused the credentials (ADR-0133), so no retry can succeed.
+    /// The host refused the credentials, so no retry can succeed.
     /// Remote lanes only.
     Refused(AttachError),
     /// ssh refused the host's key; carries the fix. ssh lanes only.
@@ -240,7 +240,7 @@ pub(crate) async fn attach_with_reconnect(
     // recording, and a bad path is reported on the cooked terminal.
     let recorder: Option<RecorderHandle> = match rec {
         // v2 and not v3: v3 is not backward compatible, and every consumer
-        // that reads v3 also reads v2 (ADR-0060). The interactive surface has
+        // that reads v3 also reads v2. The interactive surface has
         // no version knob, so the interoperable one is the only defensible
         // choice; `phux rec --cast-version 3` is where a user opts in.
         Some(spec) => Some(Rc::new(RefCell::new(SessionRecorder::create(
@@ -286,7 +286,7 @@ pub(crate) async fn attach_with_reconnect(
                 // The RawModeGuard dropped on the unwind out of the attach,
                 // so this whole window runs on the cooked primary screen —
                 // an honest, visible countdown instead of ~10 s of blank
-                // terminal (phux-i0e8.2.3).
+                // terminal.
                 let policy = reconnect_policy(dial);
                 warn!(
                     "lost the server connection; waiting up to {}s for it to come back",

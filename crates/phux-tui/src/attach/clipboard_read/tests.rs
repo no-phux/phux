@@ -192,8 +192,6 @@ fn painted_rows(prompt: &ClipboardReadOverlay, area: Rect) -> Vec<String> {
         .collect()
 }
 
-/// The dialog paints its title, the message, and all three buttons, all
-/// inside its bounds.
 #[test]
 fn the_dialog_paints_its_message_and_buttons_within_bounds() {
     let prompt = prompt_for(&reads(), true);

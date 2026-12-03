@@ -286,11 +286,7 @@ mod tests {
             owner,
             PeerIdentity {
                 uid: 0,
-                pid: None,
-                exe_path: None,
-                mcp_host_key: None,
-                transport: TransportType::UnixSocket,
-                source_addr: None,
+                ..crate::test_support::peer(TransportType::UnixSocket)
             },
         );
         state.set_client_name(owner, "Rune".to_owned());

@@ -1,6 +1,6 @@
 //! The sidebar's cross-session projections (Agents, Sessions): pure
-//! functions over the driver's peer caches, with no new wire surface
-//! (ADR-0030). A CLI-created session has no persisted TUI layout until a TUI
+//! functions over the driver's peer caches, with no new wire surface.
+//! A CLI-created session has no persisted TUI layout until a TUI
 //! visits it, so the server window/resource graph is its inventory until then.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -26,10 +26,10 @@ const UNNAMED_AGENT: &str = "unnamed agent";
 pub(super) struct PeerInputs<'a> {
     /// The serving server's own hostname, never the TUI process's hostname.
     pub serving_host: Option<&'a str>,
-    /// ADR-0140: which machine this process attached to, when the CLI
+    /// Which machine this process attached to, when the CLI
     /// recorded one. `None` (tests, embedders) draws no machine segments.
     pub origin: Option<&'a crate::attach::hosts::AttachOrigin>,
-    /// ADR-0140: the hosts provider's rows, the attached machine included.
+    /// The hosts provider's rows, the attached machine included.
     pub remote_hosts: &'a [phux_core::host_list::HostJson],
     /// Host-qualified satellite inventories, separate from local session ids.
     pub hosts: &'a [HostInventory],
@@ -53,7 +53,7 @@ pub(super) struct PeerInputs<'a> {
     pub project_tags: &'a HashMap<SessionId, String>,
     /// The stored session order (`phux.session-order/v1`), first on top.
     pub session_order: &'a [SessionKey],
-    /// ADR-0168: project group keys collapsed in this client's sidebar.
+    /// Project group keys collapsed in this client's sidebar.
     pub collapsed_projects: &'a BTreeSet<String>,
     /// Connection-lifetime review index. Peer rows read `seen`
     /// from here instead of hardcoding unseen.
@@ -100,7 +100,7 @@ impl<'a> PeerInputs<'a> {
         counts
     }
 
-    /// Whether the cached graph reports each resource's session (ADR-0161),
+    /// Whether the cached graph reports each resource's session,
     /// as [`phux_client::resource::reports_sessions`].
     pub(in crate::attach) fn reports_sessions(&self) -> bool {
         self.resources
@@ -108,7 +108,7 @@ impl<'a> PeerInputs<'a> {
             .any(|info| info.id.is_local() && info.session.is_some())
     }
 
-    /// ADR-0140: every hosts-provider machine except the attached one, in
+    /// Every hosts-provider machine except the attached one, in
     /// provider order. Empty when the CLI recorded no origin.
     pub(super) fn other_machines(&self) -> Vec<&'a phux_core::host_list::HostJson> {
         self.origin.map_or_else(Vec::new, |origin| {
@@ -223,7 +223,7 @@ pub(super) fn foreign_terminal_ids(peers: &PeerInputs<'_>) -> HashSet<ResourceId
     ids
 }
 
-/// Satellite terminals from the federated graph (ADR-0136), not leaves of a
+/// Satellite terminals from the federated graph, not leaves of a
 /// local layout, so their agent records get subscribed.
 pub(super) fn satellite_terminal_ids<'a>(
     peers: &'a PeerInputs<'_>,
@@ -386,7 +386,7 @@ pub(super) fn session_roster(
     group_roster(&out, &projects, peers.collapsed_projects)
 }
 
-/// What groups one roster row (ADR-0168).
+/// What groups one roster row.
 #[derive(Default)]
 struct RowProject<'a> {
     project: Option<SessionProject>,
@@ -461,7 +461,7 @@ pub(super) fn peer_needs_you(peers: &PeerInputs<'_>) -> HashMap<SessionId, usize
         .collect()
 }
 
-/// ADR-0140: one segment per other machine, in provider order; a session
+/// One segment per other machine, in provider order; a session
 /// row commits `switch-host`. An unreachable machine keeps its segment with
 /// a placeholder. Agent counts are unknown across machines, so all are zero.
 fn machine_roster<'a>(
@@ -1019,7 +1019,7 @@ mod tests {
         assert_eq!(session_roster(&inputs, &[])[0].host, "this server");
     }
 
-    /// ADR-0136: satellite terminals list by agent name, then host, and an
+    /// Satellite terminals list by agent name, then host, and an
     /// already-open leaf is left to the workspace rows.
     #[test]
     fn satellite_agents_group_by_name_then_host() {
@@ -1076,7 +1076,7 @@ mod tests {
         *session = session.clone().with_attrs(project.to_attrs());
     }
 
-    /// ADR-0168: one repository groups across machines. The group leads
+    /// One repository groups across machines. The group leads
     /// the roster; a linked worktree packs under the primary checkout on
     /// its own machine; ungrouped rows keep their place.
     #[test]

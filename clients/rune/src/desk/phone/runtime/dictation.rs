@@ -29,7 +29,9 @@ fn phone(shown_in: &str, other: &str) -> (std::sync::Arc<Client>, Runtime<Desk>)
             ResourceInfo::new(ResourceId::local(90), window, 80, 24)
                 .with_session(Some(SessionId::new(2))),
         ]);
-    let request_id = client.refresh_topology().unwrap();
+    let request_id = client
+        .with_control(phux_client_runtime::control::ControlPlane::refresh_topology)
+        .unwrap();
     client
         .feed(FrameKind::CommandResult {
             request_id,
@@ -37,7 +39,7 @@ fn phone(shown_in: &str, other: &str) -> (std::sync::Arc<Client>, Runtime<Desk>)
         })
         .unwrap();
     rt.update(|d, _| d.connection.topology = Some(Topology::from_snapshot(&snapshot)));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let _ = client.take_outbound();
     (client, rt)
 }
@@ -69,7 +71,7 @@ fn submissions(client: &Client) -> Vec<(ResourceId, Vec<InputEvent>)> {
 fn dictation_to_the_shown_session_is_sent_as_one_line() {
     let (client, mut rt) = phone("commander", "notes");
     crate::mobile::dictate(&mut rt, " commander ", " run the tests \n");
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let sent = submissions(&client);
     let [(terminal, events)] = sent.as_slice() else {
         panic!("expected one submission, got {sent:?}")
@@ -91,7 +93,7 @@ fn dictation_never_types_into_another_sessions_terminal() {
     let (client, mut rt) = phone("notes", "commander");
     let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
     crate::mobile::dictate(&mut rt, "commander", "deploy it");
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(
         submissions(&client).iter().all(|(t, _)| t != &shown),
         "the words reached the wrong session's terminal"
@@ -104,7 +106,7 @@ fn dictation_never_types_into_another_sessions_terminal() {
 fn dictation_to_a_missing_session_is_refused_aloud() {
     let (client, mut rt) = phone("notes", "work");
     crate::mobile::dictate(&mut rt, "commander", "hello");
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(submissions(&client).is_empty());
     assert!(crate::test_support::notice(&rt.state).contains("no session \"commander\""));
     assert!(rt.state.phone.as_ref().unwrap().dictation.is_none());
@@ -117,13 +119,13 @@ fn dictation_reaches_its_session_from_under_the_sessions_page() {
         d.open_phone_sessions();
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(
         rt.state.composer_owner().is_none(),
         "the page covers the terminal"
     );
     crate::mobile::dictate(&mut rt, "commander", "status");
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let sent = submissions(&client);
     assert_eq!(sent.len(), 1, "expected one submission, got {sent:?}");
     assert!(rt.state.phone.as_ref().unwrap().page.is_none());
@@ -133,7 +135,7 @@ fn dictation_reaches_its_session_from_under_the_sessions_page() {
 fn dictation_of_several_lines_asks_before_it_runs_them() {
     let (client, mut rt) = phone("commander", "notes");
     crate::mobile::dictate(&mut rt, "commander", "rm -rf build\nmake");
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(submissions(&client).is_empty());
     assert!(matches!(
         rt.state.pending,
@@ -150,7 +152,7 @@ fn dictation_joins_a_draft_already_there_and_sends_nothing() {
         draft.edit = rune::TextEdit::new("git status");
     });
     crate::mobile::dictate(&mut rt, "commander", "and then push");
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(submissions(&client).is_empty());
     let draft = rt.state.composer_draft(&owner).unwrap();
     assert_eq!(draft.edit.text, "git status and then push");

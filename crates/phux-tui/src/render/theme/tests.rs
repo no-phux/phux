@@ -6,7 +6,7 @@ use phux_design::Params;
 mod contrast;
 mod lint;
 
-/// ADR-0101: the settings page's theme rows (also the vocabulary `phux
+/// The settings page's theme rows (also the vocabulary `phux
 /// config check` validates `[theme]` against) are exactly the slots the
 /// renderer reads, no more and no fewer.
 #[test]

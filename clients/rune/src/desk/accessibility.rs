@@ -2,7 +2,7 @@
 //! transparency and the text size.
 //!
 //! - macOS: `NSWorkspace.accessibilityDisplayShouldReduceTransparency`,
-//!   read at launch and again whenever AppKit posts
+//!   read at launch and again whenever `AppKit` posts
 //!   `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`, which
 //!   wakes the window.
 //! - iOS: the host bridge reports `UIAccessibility.isReduceTransparencyEnabled`
@@ -19,14 +19,14 @@ use super::Desk;
 
 /// The chrome text sizes the desktop steps through: 100% to 140%, the
 /// largest the gallery checks.
-pub const TEXT_SCALES: [f32; 5] = [1.0, 1.1, 1.2, 1.3, 1.4];
+pub(crate) const TEXT_SCALES: [f32; 5] = [1.0, 1.1, 1.2, 1.3, 1.4];
 
 /// Where the chrome text size is remembered.
 const TEXT_SCALE_PREF: &str = "chrome_text_scale";
 
 /// Chrome next to the terminal grid grows at most this much on a phone
 /// (`ChromeScale.gridCapped`, mobile's rule).
-pub const GRID_CAP: f32 = 1.35;
+pub(crate) const GRID_CAP: f32 = 1.35;
 
 /// iOS's text-size setting, `UIContentSizeCategory`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -48,7 +48,7 @@ pub enum ContentSize {
 }
 
 impl ContentSize {
-    /// The category UIKit names `raw` (`UIContentSizeCategory.rawValue`,
+    /// The category `UIKit` names `raw` (`UIContentSizeCategory.rawValue`,
     /// `UICTContentSizeCategoryL` and so on); anything else is the default.
     pub fn from_category(raw: &str) -> Self {
         let size = raw.strip_prefix("UICTContentSizeCategory").unwrap_or(raw);
@@ -96,7 +96,7 @@ impl ContentSize {
 
 /// What the system says about transparency and text size.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Accessibility {
+pub(crate) struct Accessibility {
     reduce_transparency: bool,
     content_size: ContentSize,
     /// The desktop chrome's text size, one of `TEXT_SCALES`.
@@ -157,7 +157,9 @@ impl Desk {
     /// True when it changed.
     pub fn set_text_scale(&mut self, scale: f32) -> bool {
         let scale = snap(scale);
-        if scale == self.accessibility.text_scale {
+        #[expect(clippy::float_cmp, reason = "both sides are snapped to the same steps")]
+        let unchanged = scale == self.accessibility.text_scale;
+        if unchanged {
             return false;
         }
         self.accessibility.text_scale = scale;
@@ -172,7 +174,7 @@ impl Desk {
     pub fn set_accessibility(&mut self, reduce_transparency: bool, content_size: &str) -> bool {
         let size = ContentSize::from_category(content_size);
         let changed = self.set_reduce_transparency(reduce_transparency)
-            | (size != self.accessibility.content_size);
+            || (size != self.accessibility.content_size);
         if changed {
             self.accessibility.content_size = size;
             self.generation += 1;
@@ -181,7 +183,7 @@ impl Desk {
     }
 
     /// The system's reduce-transparency setting; true when it changed.
-    pub(crate) fn set_reduce_transparency(&mut self, on: bool) -> bool {
+    pub(crate) const fn set_reduce_transparency(&mut self, on: bool) -> bool {
         if on == self.accessibility.reduce_transparency {
             return false;
         }
@@ -217,7 +219,7 @@ mod platform {
     use objc2_foundation::NSString;
     use rune::Waker;
 
-    /// AppKit's name for the notification, `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`.
+    /// `AppKit`'s name for the notification, `NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification`.
     const CHANGED: &str = "NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification";
 
     thread_local! {
@@ -250,6 +252,8 @@ mod platform {
             if cell.get().is_some() {
                 return;
             }
+            // Safety: `Observer` declares no ivars, so `NSObject`'s `init` is
+            // its initializer; `alloc` on the main thread is checked by `mtm`.
             let observer: Retained<Observer> = unsafe { msg_send![Observer::alloc(mtm), init] };
             let name = NSString::from_str(CHANGED);
             // Safety: the shared workspace and its notification center live
@@ -307,12 +311,10 @@ mod platform {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::launch::Resolved;
+
     use crate::ui::tokens::{Inputs, Tokens};
 
-    fn desk() -> Desk {
-        Desk::with_preferences(&Resolved::offline("a11y"), None, Prefs::memory())
-    }
+    use crate::test_support::window as desk;
 
     /// The tokens a window draws with for what `desk` read.
     fn version(desk: &Desk) -> u64 {

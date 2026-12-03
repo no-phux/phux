@@ -223,7 +223,6 @@ fn kill_group(proc: Option<ProcIdentity>, signal: nix::sys::signal::Signal) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test assertions")]
 mod tests {
     use super::*;
     use crate::state::TerminalTarget;

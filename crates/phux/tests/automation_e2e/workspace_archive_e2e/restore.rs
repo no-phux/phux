@@ -1,7 +1,5 @@
 //! Restore admits only a current trusted host template or an exact
 //! local-owner review of the raw recipe ([organization]).
-//!
-//! [organization]: ../../../../../docs/organization.md#restore-and-executable-authority
 
 use super::*;
 
@@ -19,10 +17,7 @@ fn restore_refuses_untrusted(socket: &str, name: &str, xdg: Option<&Path>) -> St
             && stdout.contains("no current trusted host template admits this recipe"),
         "restore must report the host's refusal: {stdout}"
     );
-    assert!(
-        live_terminals(socket, name).is_empty(),
-        "a refused restore must start nothing"
-    );
+    assert!(live_terminals(socket, name).is_empty());
     let review = stdout
         .lines()
         .find_map(|line| {
@@ -105,14 +100,8 @@ fn import_then_restore_starts_archived_command_process() {
         &["snapshot", "--json", "--socket", &socket, "restored-proc"],
         None,
     );
-    assert!(
-        snapshot.contains(&marker),
-        "snapshot should show restored command output"
-    );
-    assert!(
-        snapshot.contains(&cwd),
-        "snapshot should show restored command cwd"
-    );
+    assert!(snapshot.contains(&marker));
+    assert!(snapshot.contains(&cwd));
     assert!(ran.exists(), "the approved recipe ran in its archived cwd");
 }
 
@@ -135,7 +124,7 @@ working_directory = "plugin-root"
 "#;
 
 /// Claims the `fakeprov` provider that a shell-started agent's
-/// `AgentSession` names, so save can bridge it (ADR-0151).
+/// `AgentSession` names, so save can bridge it.
 const SHELL_RESUME_AGENT: &str = r#"schema_version = 1
 id = "shell-resume-agent"
 display_name = "Shell-started resume agent"
@@ -207,8 +196,6 @@ fn write_fake_agent_plugin(root: &Path) -> PathBuf {
     xdg
 }
 
-/// An imported agent pane resumes only through the destination host's current
-/// integration template: refused while the host lacks it, resumed once enabled.
 #[test]
 #[ignore = "spawns real phux servers; run explicitly when validating workspace archives."]
 fn native_agent_session_is_replayed_after_pane_restart_and_rejects_stale_ownership() {
@@ -299,11 +286,6 @@ fn native_agent_session_is_replayed_after_pane_restart_and_rejects_stale_ownersh
     restore_refuses_untrusted(&stale_socket, "agent-restart", xdg);
 }
 
-/// ADR-0151: an agent started inside an existing shell has no launch record,
-/// only a live `AgentSession` with a native id. Save bridges it into the
-/// archived resume record through the integration claiming its provider, and
-/// restore resumes it through that integration's current argv, once the
-/// destination host itself enables the integration.
 #[test]
 #[ignore = "spawns real phux servers; run explicitly when validating workspace archives."]
 fn shell_started_agent_session_is_archived_and_resumed() {
@@ -336,8 +318,7 @@ fn shell_started_agent_session_is_archived_and_resumed() {
             "plugin_id": "com.phux.test.restore",
             "integration_id": "shell-resume-agent",
             "native_id": "conv-7",
-        }),
-        "the live session is archived as the inert resume record"
+        })
     );
     assert!(
         !saved.to_string().contains("fake-agent.sh"),

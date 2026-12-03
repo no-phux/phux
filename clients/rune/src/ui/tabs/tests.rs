@@ -70,11 +70,11 @@ fn the_last_active_tab_is_revealed_and_the_first_is_still_reachable() {
     assert!(rt.presented("tab-0").expect("the first tab").0[0] < x);
 
     // Remember this selection before scrolling away from it by hand.
-    rt.update(|d, tx| d.reveal_active_tab(tx));
+    rt.update(crate::desk::Desk::reveal_active_tab);
     rt.frame(4.0);
     rt.wheel_xy(x + w / 2.0, y + h / 2.0, 10_000.0, 0.0);
     rt.frame(5.0);
-    rt.update(|d, tx| d.reveal_active_tab(tx));
+    rt.update(crate::desk::Desk::reveal_active_tab);
     rt.frame(6.0);
     assert_tab_visible(&rt, "tab-0");
     assert_eq!(rt.presented("tab-new").expect("the new-tab button").0, add);

@@ -5,10 +5,6 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 
 /// Read with no deadline of our own, so the caller's is the only one.
 /// Panics on I/O error or a truncated frame.
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "private reader shared only with the parent receive APIs"
-)]
 pub(super) async fn read_framed_unbounded(
     stream: &mut (impl AsyncRead + Unpin),
 ) -> Option<Vec<u8>> {

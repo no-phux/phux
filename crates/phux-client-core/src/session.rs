@@ -139,7 +139,6 @@ impl<E> HistoryPageRejection<E> {
 
 /// One inbound progressive-history page, as it arrives on the wire.
 struct HistoryPageInput<'a> {
-    /// Target terminal.
     terminal_id: &'a ResourceId,
     /// Published replica generation the page belongs to.
     generation: GenerationId,
@@ -169,9 +168,7 @@ struct AttachParticipant {
 /// after the commit, including an empty resume.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AgentStreamInfo {
-    /// The committed logical stream.
     pub stream_id: StreamId,
-    /// The committed bootstrap generation.
     pub bootstrap_id: BootstrapId,
     /// Last fully validated and committed record sequence.
     pub last_seq: u64,

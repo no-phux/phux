@@ -36,7 +36,7 @@ fn assert_cluster_geometry(node: &Node, value: &str) {
 }
 
 /// Large values live on the field; geometry uses separate containers, not
-/// ordinary TextRuns. macOS/Windows also publish field-addressed selection.
+/// ordinary `TextRuns`. macOS/Windows also publish field-addressed selection.
 fn long_geometry(tree: &TreeUpdate, field: &Node, value: &str) -> NodeId {
     assert_eq!(field.children().len(), 1);
     let geometry_id = field.children()[0];
@@ -110,12 +110,12 @@ fn assert_short_search(rt: &Runtime<Desk>, expected: &str) {
 fn empty_search_first_unicode_character_clear_and_retype_keep_valid_accessibility() {
     for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
         let mut rt = runtime(size, phone);
-        let before = rt.state.settings;
+        let before = rt.state.settings.clone();
         assert!(rt.accessibility_action("settings-query", Action::Focus, None));
         rt.frame(0.0);
         assert_short_search(&rt, "");
         for input in ["🦀", "", "e\u{301}日本語"] {
-            rt.update(|d, tx| d.clear_settings_search(tx));
+            rt.update(crate::desk::Desk::clear_settings_search);
             if !input.is_empty() {
                 rt.key(crate::keys::plain(Key::Text(input.into())));
             }
@@ -130,7 +130,7 @@ fn empty_search_first_unicode_character_clear_and_retype_keep_valid_accessibilit
 fn long_unicode_search_paste_replacement_undo_and_redo_keep_the_editor() {
     for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
         let mut rt = runtime(size, phone);
-        let before = rt.state.settings;
+        let before = rt.state.settings.clone();
         assert!(rt.accessibility_action("settings-query", Action::Focus, None));
         rt.frame(0.0);
         let pasted = "font 日本語 🦀 e\u{301}\r\n".repeat(256);
@@ -158,90 +158,106 @@ fn long_unicode_search_paste_replacement_undo_and_redo_keep_the_editor() {
     }
 }
 
+fn query_field(tree: &TreeUpdate) -> (NodeId, &Node) {
+    let (id, field) = tree
+        .nodes
+        .iter()
+        .find(|(_, node)| node.author_id() == Some("settings-query"))
+        .unwrap();
+    (*id, field)
+}
+
+/// Paste past 64 KiB into the focused search; the pasted text and the
+/// field's id and geometry container.
+fn paste_long_search(rt: &mut Runtime<Desk>) -> (String, NodeId, NodeId) {
+    assert!(rt.accessibility_action("settings-query", Action::Focus, None));
+    rt.frame(0.0);
+    let pasted = "font 🦀 日本語 e\u{301} ".repeat(3072);
+    assert!(pasted.len() > 64 * 1024);
+    rt.paste(&pasted);
+    rt.frame(0.0);
+    let tree = rt.accessibility_tree();
+    let (id, field) = query_field(&tree);
+    assert_eq!(field.value(), Some(pasted.as_str()));
+    let geometry_id = long_geometry(&tree, field, &pasted);
+    assert_ne!(geometry_id, id);
+    assert_eq!(tree.focus, id);
+    if cfg!(any(target_os = "macos", target_os = "windows")) {
+        let selection = field.text_selection().unwrap();
+        assert_eq!(selection.anchor.node, id);
+        assert_eq!(selection.focus.node, id);
+        assert_eq!(selection.focus.character_index, pasted.len());
+    } else {
+        // AT-SPI only accepts TextRun endpoints. Long fields have
+        // geometry-only children, so they intentionally publish none.
+        assert!(field.text_selection().is_none());
+    }
+    (pasted, id, geometry_id)
+}
+
+/// The adapters address the field itself in UTF-8 bytes. A stale end
+/// and a split scalar must clamp, not panic or edit another control.
+fn select_and_replace(rt: &mut Runtime<Desk>, pasted: &str, id: NodeId) {
+    let start = pasted.find('🦀').unwrap();
+    let position = |character_index| TextPosition {
+        node: id,
+        character_index,
+    };
+    let selection = TextSelection {
+        anchor: position(usize::MAX),
+        focus: position(start + 1),
+    };
+    assert!(rt.accessibility_action(
+        "settings-query",
+        Action::SetTextSelection,
+        Some(ActionData::SetTextSelection(selection)),
+    ));
+    rt.frame(0.0);
+    let edit = &rt.state.settings_ui.query;
+    assert_eq!((edit.anchor, edit.focus), (pasted.len(), start));
+    assert!(rt.accessibility_action(
+        "settings-query",
+        Action::ReplaceSelectedText,
+        Some(ActionData::Value("size".into())),
+    ));
+    rt.frame(0.0);
+    assert_eq!(rt.state.settings_ui.query.text, "font size");
+}
+
+/// The short result is published as text runs again, the long geometry gone.
+fn assert_short_runs(rt: &Runtime<Desk>, geometry_id: NodeId) {
+    let tree = rt.accessibility_tree();
+    let (id, field) = query_field(&tree);
+    assert!(
+        !field.children().is_empty(),
+        "short fields regain text runs"
+    );
+    assert_eq!(field.value(), Some("font size"));
+    let mut shown = String::new();
+    for &run_id in field.children() {
+        let run = node(&tree, run_id);
+        assert_eq!(run.role(), Role::TextRun);
+        let value = run.value().unwrap();
+        assert_cluster_geometry(run, value);
+        shown.push_str(value);
+    }
+    assert_eq!(shown, "font size");
+    let selection = field.text_selection().unwrap();
+    assert!(field.children().contains(&selection.anchor.node));
+    assert!(field.children().contains(&selection.focus.node));
+    assert_eq!(selection.anchor, selection.focus);
+    assert_eq!(tree.focus, id);
+    assert!(!tree.nodes.iter().any(|(id, _)| *id == geometry_id));
+}
+
 #[test]
 fn a_search_past_64_kib_keeps_accessible_selection_and_replacement() {
     for (phone, size) in [(false, (1100.0, 720.0)), (true, (393.0, 852.0))] {
         let mut rt = runtime(size, phone);
-        let before = rt.state.settings;
-        assert!(rt.accessibility_action("settings-query", Action::Focus, None));
-        rt.frame(0.0);
-        let pasted = "font 🦀 日本語 e\u{301} ".repeat(3072);
-        assert!(pasted.len() > 64 * 1024);
-        rt.paste(&pasted);
-        rt.frame(0.0);
-        let tree = rt.accessibility_tree();
-        let (id, field) = tree
-            .nodes
-            .iter()
-            .find(|(_, node)| node.author_id() == Some("settings-query"))
-            .unwrap();
-        assert_eq!(field.value(), Some(pasted.as_str()));
-        let geometry_id = long_geometry(&tree, field, &pasted);
-        assert_ne!(geometry_id, *id);
-        assert_eq!(tree.focus, *id);
-        if cfg!(any(target_os = "macos", target_os = "windows")) {
-            let selection = field.text_selection().unwrap();
-            assert_eq!(selection.anchor.node, *id);
-            assert_eq!(selection.focus.node, *id);
-            assert_eq!(selection.focus.character_index, pasted.len());
-        } else {
-            // AT-SPI only accepts TextRun endpoints. Long fields have
-            // geometry-only children, so they intentionally publish none.
-            assert!(field.text_selection().is_none());
-        }
-
-        // The adapters address the field itself in UTF-8 bytes. A stale end
-        // and a split scalar must clamp, not panic or edit another control.
-        let start = pasted.find('🦀').unwrap();
-        let position = |character_index| TextPosition {
-            node: *id,
-            character_index,
-        };
-        let selection = TextSelection {
-            anchor: position(usize::MAX),
-            focus: position(start + 1),
-        };
-        assert!(rt.accessibility_action(
-            "settings-query",
-            Action::SetTextSelection,
-            Some(ActionData::SetTextSelection(selection)),
-        ));
-        rt.frame(0.0);
-        let edit = &rt.state.settings_ui.query;
-        assert_eq!((edit.anchor, edit.focus), (pasted.len(), start));
-        assert!(rt.accessibility_action(
-            "settings-query",
-            Action::ReplaceSelectedText,
-            Some(ActionData::Value("size".into())),
-        ));
-        rt.frame(0.0);
-        assert_eq!(rt.state.settings_ui.query.text, "font size");
-        let tree = rt.accessibility_tree();
-        let (id, field) = tree
-            .nodes
-            .iter()
-            .find(|(_, node)| node.author_id() == Some("settings-query"))
-            .unwrap();
-        assert!(
-            !field.children().is_empty(),
-            "short fields regain text runs"
-        );
-        assert_eq!(field.value(), Some("font size"));
-        let mut shown = String::new();
-        for &run_id in field.children() {
-            let run = node(&tree, run_id);
-            assert_eq!(run.role(), Role::TextRun);
-            let value = run.value().unwrap();
-            assert_cluster_geometry(run, value);
-            shown.push_str(value);
-        }
-        assert_eq!(shown, "font size");
-        let selection = field.text_selection().unwrap();
-        assert!(field.children().contains(&selection.anchor.node));
-        assert!(field.children().contains(&selection.focus.node));
-        assert_eq!(selection.anchor, selection.focus);
-        assert_eq!(tree.focus, *id);
-        assert!(!tree.nodes.iter().any(|(id, _)| *id == geometry_id));
+        let before = rt.state.settings.clone();
+        let (pasted, id, geometry_id) = paste_long_search(&mut rt);
+        select_and_replace(&mut rt, &pasted, id);
+        assert_short_runs(&rt, geometry_id);
         assert!(rt.state.settings_search_focused());
         assert_eq!(rt.state.settings, before);
     }

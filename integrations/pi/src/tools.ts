@@ -11,7 +11,7 @@ import {
   callText,
   execution,
   operationExecution,
-  renderSummary,
+  registerPhuxTool,
   sanitizeRenderText,
   toolResult,
   type PhuxToolDetails,
@@ -223,9 +223,8 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
     }
     if (target === parent) throw new Error(`Refusing to write to Pi's hosting pane ${parent}; choose a worker pane.`);
   };
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_paste",
-    label: "phux paste",
     description: "Paste literal text, including indentation and newlines, as one paste event into a worker pane. Does not press Enter or execute a command. Use phux_send_keys for a deliberate Enter; use phux_agent_prompt for safe agent-turn delivery. Never automatically retry uncertain delivery.",
     promptSnippet: "Paste multiline text without key-by-key corruption",
     parameters: PhuxPasteParams,
@@ -236,12 +235,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       return toolResult(`Pasted text to ${target}; no Enter was sent.`, { operation: "paste", summary: `pasted to ${target}`, target });
     },
     renderCall: (args, theme) => callText(theme, `paste to ${args.target ?? "selected target"}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_agent_prompt",
-    label: "phux agent prompt",
     description: "Submit one single-line agent prompt with acknowledged delivery and optional identity checks. Waits by default for a post-delivery transition to idle, blocked, or done, bounded to 30s. wait:false only submits and forbids until/timeout_seconds. A timeout after acknowledgment was still delivered; on delivery_unknown DO NOT RESEND: inspect the pane.",
     promptSnippet: "Send a prompt to a worker agent and observe its turn",
     parameters: PhuxAgentPromptParams,
@@ -256,12 +253,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       return recordResult("agent_prompt", result, target);
     },
     renderCall: (args, theme) => callText(theme, `prompt agent ${args.target ?? "selected target"}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_agent_wait",
-    label: "phux agent wait",
     description: "Observe a future agent lifecycle transition, bounded to 30s by default. An already-idle agent does not satisfy this; a departed agent is not completion. Prefer phux_agent_prompt with wait to avoid a submit/observe race. Inspect blocked states for required human attention.",
     promptSnippet: "Wait for a worker agent lifecycle state",
     parameters: PhuxAgentWaitParams,
@@ -274,12 +269,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       return recordResult("agent_wait", result, target);
     },
     renderCall: (args, theme) => callText(theme, `wait for agent ${args.target ?? "selected target"}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_resource_wait",
-    label: "phux resource wait",
     description: "Wait for a canonical resource lifecycle result, optionally after a prior cursor, with a 30s default timeout. Requires an explicit resource identity; never falls back to the selected or focused pane.",
     promptSnippet: "Wait for an explicit phux resource",
     parameters: PhuxResourceWaitParams,
@@ -292,12 +285,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       return recordResult("resource_wait", result, params.target);
     },
     renderCall: (args, theme) => callText(theme, `wait for resource ${args.target}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_status",
-    label: "phux status",
     description: "Read bounded canonical phux status JSON. This reports the server, not the branch-local target shown by /phux-status.",
     promptSnippet: "Inspect phux server status",
     parameters: PhuxStatusParams,
@@ -305,12 +296,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       return recordResult("status", await cli.status(execution(params, signal)));
     },
     renderCall: (_args, theme) => callText(theme, "server status"),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_runtime_info",
-    label: "phux runtime info",
     description: "Read bounded canonical runtime-info JSON to discover the active runtime and capabilities instead of guessing installed CLI support.",
     promptSnippet: "Inspect phux runtime capabilities",
     parameters: PhuxRuntimeInfoParams,
@@ -318,14 +307,12 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       return recordResult("runtime_info", await cli.runtimeInfo(execution(params, signal)));
     },
     renderCall: (_args, theme) => callText(theme, "runtime info"),
-    renderResult: renderSummary,
   });
 
   registerPhuxListTool(pi, cli);
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_create",
-    label: "phux create",
     description: "Create a named phux session without attaching, then select and persist its seed @id for subsequent tools.",
     promptSnippet: "Create and select a shared phux terminal session",
     parameters: PhuxCreateParams,
@@ -347,12 +334,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       });
     },
     renderCall: (args, theme) => callText(theme, `create ${args.name}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_snapshot",
-    label: "phux snapshot",
     description: "Read a phux pane without attaching or resizing. Uses an explicit target or requires the available selected /phux target. Terminal text is bounded to 200 lines and 12 KiB.",
     promptSnippet: "Read bounded output from a shared phux terminal",
     parameters: PhuxSnapshotParams,
@@ -362,12 +347,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       return screenResult("snapshot", target, screen, undefined, undefined, params.cells);
     },
     renderCall: (args, theme) => callText(theme, `snapshot ${args.target ?? "selected target"}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_send_keys",
-    label: "phux send keys",
     description: "Send named keys (Enter, C-c, arrows) to an interactive program in a worker pane. Use phux_paste for literal multiline text, phux_run only at a shell prompt, and phux_agent_prompt for an agent turn. Never writes to Pi's hosting pane.",
     promptSnippet: "Send keystrokes to a shared phux terminal",
     parameters: PhuxSendKeysParams,
@@ -383,12 +366,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       });
     },
     renderCall: (args, theme) => callText(theme, `send ${String(args.keys.length)} key item(s) to ${args.target ?? "selected target"}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_run",
-    label: "phux run",
     description: "Run one command line only in a pane known to be at a shell prompt, using phux's run sentinel. Do not send shell syntax to an agent/editor/REPL; use phux_agent_prompt or paste/keys instead. Defaults to a finite 30s wait; nonzero command exits remain command results. Never automatically retry an uncertain delivery.",
     promptSnippet: "Run a command in a shared phux terminal",
     parameters: PhuxRunParams,
@@ -410,12 +391,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       });
     },
     renderCall: (args, theme) => callText(theme, `run ${args.command} on ${args.target ?? "selected target"}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_wait",
-    label: "phux wait",
     description: "Wait up to 30s by default for visible literal text, regex, or terminal idleness (choose at most one). output_only filters command echo only with OSC-133 shell integration; a warning reports when filtering is unavailable. tail bounds inspected logical lines. Screen idleness is not proof an agent turn completed: use phux_agent_wait.",
     promptSnippet: "Wait for a condition in a shared phux terminal",
     parameters: PhuxWaitParams,
@@ -429,12 +408,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       return screenResult("wait", target, result.screen, result.outcome, result.warning);
     },
     renderCall: (args, theme) => callText(theme, `wait on ${args.target ?? "selected target"}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_panes",
-    label: "phux panes",
     description: "Inventory every pane with canonical selector, ownership, agent state, attention, title, cwd, and evidence. Output is bounded.",
     promptSnippet: "Inventory shared terminal panes and attention state",
     parameters: PhuxPanesParams,
@@ -454,12 +431,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       });
     },
     renderCall: (_args, theme) => callText(theme, "inventory panes"),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_spawn",
-    label: "phux spawn",
     description: "Spawn a pane through phux without attaching. Optional target/split/ratio performs local placement; split or ratio requires target and satellite placement is rejected. Optionally bind the validated result to a branch-local alias.",
     promptSnippet: "Spawn, place, and optionally name a shared terminal pane",
     parameters: PhuxSpawnParams,
@@ -482,12 +457,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       });
     },
     renderCall: (args, theme) => callText(theme, `spawn${"target" in args ? ` beside ${args.target}` : " pane"}${args.alias === undefined ? "" : ` alias:${args.alias}`}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_launch",
-    label: "phux launch",
     description: "Launch a configured integration through phux's versioned JSON result, optionally placed beside one exact local pane. Split or ratio requires target. Validates but never displays resolved argv, which may contain sensitive arguments.",
     promptSnippet: "Launch and optionally place a configured agent integration",
     parameters: PhuxLaunchParams,
@@ -508,12 +481,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       });
     },
     renderCall: (args, theme) => callText(theme, `launch ${args.integration}${"target" in args ? ` beside ${args.target}` : ""}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_insert_pane",
-    label: "phux insert pane",
     description: "Insert one already-created exact local pane beside another. Both targets are ownership-refreshed aliases or canonical CLI selectors; no spawn and no focus change.",
     promptSnippet: "Insert an existing pane into shared layout topology",
     parameters: PhuxInsertPaneParams,
@@ -527,12 +498,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       return spatialResult("insert_pane", `inserted @${String(result.new_terminal_id)} beside @${String(result.target_terminal_id)}`, result.session_id, target);
     },
     renderCall: (args, theme) => callText(theme, `insert ${args.new_pane} beside ${args.target}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_move_pane",
-    label: "phux move pane",
     description: "Move one exact local pane beside another in the same session. Named aliases are freshly ownership-validated; no focus change.",
     promptSnippet: "Move an existing pane within shared layout topology",
     parameters: PhuxMovePaneParams,
@@ -546,12 +515,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       return spatialResult("move_pane", `moved @${String(result.source_terminal_id)} beside @${String(result.target_terminal_id)}`, result.session_id, source);
     },
     renderCall: (args, theme) => callText(theme, `move ${args.source} beside ${args.target}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_swap_pane",
-    label: "phux swap pane",
     description: "Swap two exact local pane leaves without changing split geometry or client-local focus. Named aliases are freshly ownership-validated.",
     promptSnippet: "Swap two existing panes in shared layout topology",
     parameters: PhuxSwapPaneParams,
@@ -561,12 +528,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       return spatialResult("swap_pane", `swapped @${String(result.first_terminal_id)} and @${String(result.second_terminal_id)}`, result.session_id, first);
     },
     renderCall: (args, theme) => callText(theme, `swap ${args.first} and ${args.second}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_kill",
-    label: "phux kill",
     description: "Destroy an explicit canonical pane, validated alias, or every pane in a validated group. confirm:true is required. The entire group is checked against Pi's hosting pane before any destruction; broad raw selectors are rejected.",
     promptSnippet: "Explicitly confirm destruction of shared terminal panes",
     parameters: PhuxKillParams,
@@ -578,12 +543,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       return controlResult("kill", targets);
     },
     renderCall: (args, theme) => callText(theme, `kill ${args.target}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_signal",
-    label: "phux signal",
     description: "Signal a canonical worker pane or validated alias, never Pi's hosting pane. terminate and kill require an explicit target and confirm:true. Use phux_kill to destroy the pane; interrupt/freeze/resume control its process group.",
     promptSnippet: "Signal a process group in a shared terminal",
     parameters: PhuxSignalParams,
@@ -599,12 +562,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       });
     },
     renderCall: (args, theme) => callText(theme, `signal ${args.target ?? "selected target"} ${args.signal}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_tag",
-    label: "phux tag",
     description: "List, add, or remove canonical phux tags. group:name expands to bounded, ownership-validated per-pane CLI calls.",
     promptSnippet: "Organize shared terminal panes with tags",
     parameters: PhuxTagParams,
@@ -622,12 +583,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       });
     },
     renderCall: (args, theme) => callText(theme, `tag ${args.action} ${args.target}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_ask",
-    label: "phux ask",
     description: "Report a bounded human-attention ask event for one pane through phux. Pane attention is visible in phux_panes and phux_watch_events.",
     promptSnippet: "Report that an agent needs human attention",
     parameters: PhuxAskParams,
@@ -645,12 +604,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       });
     },
     renderCall: (args, theme) => callText(theme, `ask ${args.target ?? "selected target"}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_watch_events",
-    label: "phux watch events",
     description: "Collect events for a required bounded duration, then terminate phux watch. Returns at most max_events and never leaves an indefinite subprocess.",
     promptSnippet: "Wait briefly for bounded shared-terminal events",
     parameters: PhuxWatchParams,
@@ -667,12 +624,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       });
     },
     renderCall: (args, theme) => callText(theme, `watch ${args.target ?? "selected target"} for ${String(args.duration_ms)} ms`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_rendered_snapshot",
-    label: "phux rendered snapshot",
     description: "Capture the client's composited multi-pane frame at bounded dimensions. This canonical CLI mode attaches headlessly and may resize its client view.",
     promptSnippet: "Inspect the composited shared-terminal client view",
     parameters: PhuxRenderedSnapshotParams,
@@ -692,12 +647,10 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       });
     },
     renderCall: (args, theme) => callText(theme, `rendered snapshot ${args.session ?? "last session"}`),
-    renderResult: renderSummary,
   });
 
-  pi.registerTool({
+  registerPhuxTool(pi, {
     name: "phux_targets",
-    label: "phux targets",
     description: "List or mutate branch-local named aliases and groups. Definitions persist in Pi session history with canonical pane ownership; alias:name and group:name never silently retarget reused ids.",
     promptSnippet: "Manage branch-local named terminal targets",
     parameters: PhuxTargetsParams,
@@ -735,7 +688,6 @@ export function registerPhuxTools(pi: ExtensionAPI, cli: PhuxCli, store: PhuxTar
       });
     },
     renderCall: (args, theme) => callText(theme, `targets ${args.action}`),
-    renderResult: renderSummary,
   });
   registerPhuxDocumentTools(pi, cli);
 }

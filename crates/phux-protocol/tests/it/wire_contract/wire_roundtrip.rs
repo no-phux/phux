@@ -12,8 +12,6 @@
 //! The TLV byte-building helpers (`docs/protocol.md#framing`) live in
 //! `tests/common/mod.rs`, shared with the other wire test files.
 
-#![allow(clippy::unwrap_used)]
-
 use crate::common::Spawn;
 use bytes::BytesMut;
 use phux_protocol::caps::{
@@ -59,7 +57,6 @@ mod hello_growth;
 mod host_inventory;
 mod layout_and_l3;
 mod resource_kinds;
-mod service_http;
 mod share;
 mod snapshots;
 mod strategies;
@@ -74,39 +71,6 @@ use layout_and_l3::{
     arb_metadata_value, arb_move_result, arb_scope, arb_spawn_result,
 };
 use strategies::{arb_frame_kind, arb_resource_info, arb_resource_kind};
-
-// -----------------------------------------------------------------------------
-// Strategies
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// ATTACH / ATTACHED generation correlation.
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// The retired `WindowInfo` layout slot (docs/protocol.md, ADR-0030): a present
-// tree is skipped, whatever its ratio, and the fields after it still decode.
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// L3 metadata frames (phux-4li.2).
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// L1 Terminal lifecycle frames (phux-4li.10).
-//
-// Wire substrate for split-pane / kill-pane (phux-4li.5) and post-SIGWINCH
-// per-pane `ioctl(TIOCSWINSZ)` (phux-4li.9). Server-side handler + client-
-// side emission land in follow-up tickets; the codec lands here.
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// Agent-event frames (phux-y2t).
-// -----------------------------------------------------------------------------
-
-// -----------------------------------------------------------------------------
-// Resource kinds: the additive spawn / close / snapshot / command shapes.
-// -----------------------------------------------------------------------------
 
 /// A document's producer liveness rides `RESOURCE_STATE`; unreported stays
 /// `None`.

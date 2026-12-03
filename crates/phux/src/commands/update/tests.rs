@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;

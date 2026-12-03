@@ -42,17 +42,8 @@ async fn a_document_placed_live_is_never_attached_or_resized() {
         )],
         active: 0, slots: Vec::new(), 
     };
-    let placed = FrameKind::MetadataChanged {
-        scope: Scope::Group(DEFAULT_GROUP_ID),
-        key: layout_key(SessionId::new(1)),
-        value: Some(layout.encode_cbor().expect("encode")),
-        actor: None,
-    };
     out.clear();
-    state
-        .handle_frame_burst(&mut client, &mut out, None, placed)
-        .await
-        .expect("placement");
+    settle_layout(&mut state, &mut client, &mut out, Some(layout)).await;
     let sent = frames_sent(&mut client, &mut server).await;
     let names_doc = |frame: &FrameKind| match frame {
         FrameKind::ResizeTerminal { terminal_id, .. } => terminal_id == &doc,

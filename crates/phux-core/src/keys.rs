@@ -342,7 +342,6 @@ impl FreshKeys for SequentialKeys {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

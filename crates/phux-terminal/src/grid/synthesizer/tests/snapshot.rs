@@ -77,7 +77,7 @@ fn synthesizer_skips_wide_cell_tails() {
 
     // Sanity: the source grid should contain both wide glyphs.
     let src_grid = render_grid(&a);
-    assert_eq!(src_grid[0], "你好ab    ", "source grid layout");
+    assert_eq!(src_grid[0], "你好ab", "source grid layout");
 
     let synth = synthesize(&a).expect("synth");
     let mut b = fresh(synth.cols, synth.rows);

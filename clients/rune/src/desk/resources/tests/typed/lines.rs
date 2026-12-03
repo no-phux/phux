@@ -1,5 +1,6 @@
 //! Plain publications keep one selectable source across successive updates.
 use super::*;
+use std::fmt::Write as _;
 
 fn publish_source(client: &Client, source: &str) {
     let payload = phux_protocol::wire::frame::typed_document::encode_bootstrap(
@@ -49,43 +50,42 @@ fn document_paragraphs_preserve_wrapping_crlf_and_copy_bytes() {
     }
 }
 
+/// Large source publications preserve scroll extent and latest copy.
 #[test]
-fn large_source_publications_preserve_scroll_extent_and_latest_copy() {
+#[expect(
+    clippy::print_stderr,
+    reason = "the printed timings are this acceptance test's evidence"
+)]
+fn large_source_visual_review_frames() {
     let (client, mut rt) = fixture(
         &[record(1, ResourceKind::Document)],
         &doc(LayoutNode::Leaf(id(1))),
     );
     rt.set_viewport((640.0, 360.0), 1.875);
     rt.set_srgb_blend(true);
-    let mut camera = std::env::var_os("RUNE_DOCUMENT_SNAP").map(|directory| {
-        let gpu = rune::render::Gpu::headless();
+    let mut camera = crate::test_support::snap::dir("document").map(|_| {
+        let gpu = crate::test_support::gpu();
         let mut renderer = rune::render::Renderer::new(
             &gpu.device,
             rune::render::OFFSCREEN_FORMAT.remove_srgb_suffix(),
         );
         renderer.set_srgb_blend(true);
-        (std::path::PathBuf::from(directory), gpu, renderer)
+        (gpu, renderer)
     });
     let mut snapshot = |rt: &mut Runtime<Desk>, state: &str| {
-        if let Some((directory, gpu, renderer)) = &mut camera {
-            std::fs::create_dir_all(&directory).unwrap();
+        if let Some((gpu, renderer)) = &mut camera {
             let pixels = crate::ui::offscreen_as_app_with_renderer(gpu, renderer, rt, (1200, 675));
-            crate::test_support::visual::write(
-                &directory.join(format!("source-{state}.png")),
-                rt,
-                (1200, 675),
-                &pixels,
-                state,
-            );
+            let name = format!("source-{state}");
+            crate::test_support::snap::frame("document", &name, rt, (1200, 675), &pixels, state);
         }
     };
-    let prefix: String = (0..1600)
-        .map(|line| {
-            format!(
-                "Record {line:04}: stable source text, read-only native document publication.\n"
-            )
-        })
-        .collect();
+    let prefix = (0..1600).fold(String::new(), |mut out, line| {
+        let _ = writeln!(
+            out,
+            "Record {line:04}: stable source text, read-only native document publication."
+        );
+        out
+    });
     assert!(prefix.len() < phux_client_core::document_view::MAX_TEXT);
     publish_source(&client, &prefix);
     step(&mut rt);

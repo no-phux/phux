@@ -158,15 +158,13 @@ fn verify(dir: &Path, json: bool) -> ExitCode {
         Err(err) => {
             let message = format!("cannot verify the audit log in {}: {err}", dir.display());
             if json {
-                return crate::commands::json_err::emit(
-                    true,
-                    &crate::commands::json_err::CliError::new(
-                        crate::commands::json_err::codes::IO,
-                        message,
-                        "the server writes the log and its key on start; `phux doctor` names it",
-                    ),
+                return crate::commands::json_err::Refusal::new(
+                    crate::commands::json_err::codes::IO,
+                    message,
+                    "the server writes the log and its key on start; `phux doctor` names it",
                     1,
-                );
+                )
+                .emit(true);
             }
             error!("audit: {message}");
             return ExitCode::FAILURE;

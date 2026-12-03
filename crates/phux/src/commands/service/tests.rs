@@ -48,8 +48,8 @@ fn silent_systemd_policy_reconciliation_still_reloads_the_unit() {
 }
 
 /// The status report is phux's verdict plus the probe's stdout, never its
-/// stderr. An armed unit's not-found answer is the expected state
-/// (ADR-0088), not a fault; armed plus running means the hand-over
+/// stderr. An armed unit's not-found answer is the expected state,
+/// not a fault; armed plus running means the hand-over
 /// completed (login bootstrap does not clear the marker), which is the
 /// caller's cue to sweep the stale record; neither armed nor running is
 /// the one combination that exits non-zero.
@@ -113,9 +113,6 @@ fn status_reports_speak_phux_vocabulary_and_drop_the_tools_stderr() {
     }
 }
 
-/// A unit with a remote listener writes `paired` where no mode is set,
-/// keeps an existing `paired`, and refuses `local`; a unit without one
-/// leaves the config alone (ADR-0179).
 #[test]
 fn a_remote_listener_unit_settles_the_policy_mode() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -149,7 +146,7 @@ fn a_remote_listener_unit_settles_the_policy_mode() {
 
 /// A relay-only host (`[[connector]]`) or one whose server inherits a
 /// listener address opens a remote entry point too, so its unit settles
-/// the mode the same way rather than crash-looping (ADR-0179).
+/// the mode the same way rather than crash-looping.
 #[test]
 fn a_connector_or_inherited_listener_settles_the_policy_mode() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -218,7 +215,6 @@ fn a_dev_build_is_refused_the_production_unit() {
     }
 }
 
-/// The plist label follows the plan's profile.
 #[test]
 fn the_plist_label_follows_the_plans_profile() {
     let default_plist = render_launchd_plist(&plan());
@@ -241,7 +237,7 @@ fn the_plist_label_follows_the_plans_profile() {
 }
 
 /// A dry run renders on every platform; with no generator it is the systemd
-/// unit (ADR-0055).
+/// unit.
 #[test]
 fn a_dry_run_renders_even_with_no_unit_generator_for_the_platform() {
     let text = dry_run_text(None, &plan());
@@ -331,8 +327,6 @@ fn rewrite_unit_binary_is_a_fixed_point_when_the_path_already_matches() {
     );
 }
 
-/// Patching `--hub` into a generated unit equals generating with `--hub`, and
-/// patching again is a no-op.
 #[test]
 fn ensuring_hub_matches_generating_with_hub() {
     for manager in [Manager::Launchd, Manager::Systemd] {
@@ -438,8 +432,8 @@ fn install_never_captures_the_process_path() {
     }
 }
 
-/// Only the unit that owns this socket completes a pending adoption
-/// (ADR-0088), checked against really rendered units.
+/// Only the unit that owns this socket completes a pending adoption,
+/// checked against really rendered units.
 #[test]
 fn only_the_unit_that_owns_this_socket_completes_an_adoption() {
     let overridden = PathBuf::from("/tmp/custom/phux.sock");

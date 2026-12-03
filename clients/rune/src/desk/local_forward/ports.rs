@@ -36,7 +36,7 @@ impl Desk {
             .offers
             .forwarded(terminal, port);
         if let Some(client) = &self.connection.client {
-            client.follow_ports(terminal);
+            client.with_control(|control| control.follow_ports(terminal));
         }
         self.offer_ports(terminal);
     }
@@ -122,7 +122,7 @@ impl Desk {
         let gone = self.connection.forwards.ports.offers.retire(&running);
         if let Some(client) = &self.connection.client {
             for terminal in &gone {
-                client.unfollow_ports(terminal);
+                client.with_control(|control| control.unfollow_ports(terminal));
             }
         }
     }
@@ -169,7 +169,10 @@ impl Desk {
     }
 
     fn running_forwards(&self) -> Vec<Forward> {
-        (self.connection.forwards.running.as_ref()).map_or_else(Vec::new, |running| running.list())
+        (self.connection.forwards.running.as_ref()).map_or_else(
+            Vec::new,
+            phux_client_runtime::local_forward::LocalForwards::list,
+        )
     }
 
     fn pane_name(&self, terminal: &ResourceId) -> String {

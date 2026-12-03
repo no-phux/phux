@@ -14,7 +14,7 @@ machines and rows it shows, their order, what starts folded and how dense it
 draws. The shared outline engine (`phux_client_runtime::outline`) turns the
 window's facts into that tree; `src/ui/sidebar/outline.rs` draws it.
 
-Built in: **Sessions** (machine, project, session; other machines folded),
+Built in: **Sessions** (machine, session; other machines folded),
 **Projects**, **Machines**, **Needs attention** (by state, loudest first)
 and **Flat**. "Sidebar view" in the palette lists them with every
 `[sidebar.views]` table. The pick is remembered.
@@ -35,8 +35,9 @@ window controls.
 ## Folding
 
 Any group folds: press a machine, project, state or kind heading; a session
-folds from its chevron, or Left and Right on its header. A folded group
-keeps its counts. The group holding what you are looking at and the machine
+folds from its chevron, or Left and Right on its header. Every heading's
+chevron sits after its counts: shown while folded, under the pointer while
+open. A folded group keeps its counts. The group holding what you are looking at and the machine
 you are on start open; a group you fold or open stays that way, per view.
 
 ## States and attention
@@ -49,13 +50,25 @@ elsewhere, and a bell.
 Declared program/config glyphs take precedence over bundled Claude, Codex and
 OpenCode marks. Other tools and resource kinds have neutral glyphs, never a
 guessed provider or live URL. State keeps its shape, colour and spoken word.
-Headings keep the count of what needs you under them, folded or not.
+Machine and project headings keep the count of what needs you under them,
+folded or not.
 ⌘J jumps to what needs you; ⌘B folds the sidebar.
 
 ## Sessions and moving work
 
-A session with one row draws as that row, its session name beside it
-(`merge-single`); the name is still its select, rename and reorder handle.
+Every session is the same shape: a quiet label over its rows, however many
+it has, its left edge on the rows' tiles. At rest the label is all it
+shows ("empty" when it has no rows); hovering it offers a new terminal and
+the fold. A row is one line: an app tile in the program's colour (a
+shell's terminal, an agent's brand, another tool's initial), its name, and
+where it is in dim ink, which gives way first. State rides on the tile's
+badge, and what needs you also takes the detail's place in its tone. A
+view that nests by project (**Projects**, or your own) draws a project
+heading, led by a folder, above its sessions. What you are looking at has
+the one filled row; when its session is folded, the session label takes
+the fill instead. An open session's rows show their own state, so only a
+folded session keeps a dot for what waits inside. `merge-single = true` draws a one-row session as that row,
+its name beside it; the name is still its select, rename and reorder handle.
 Every local session keeps a **×** close action on hover. Closing asks before
 ending the named session and its running work. Click a header to open it,
 double-click its name to rename it, or drag it to reorder.

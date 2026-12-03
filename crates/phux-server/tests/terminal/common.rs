@@ -1,18 +1,15 @@
 //! Helpers shared by the terminal suites.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::time::Duration;
 
 use phux_protocol::ids::ResourceId;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
-use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, StateScope};
+use phux_protocol::wire::frame::{
+    AttachTarget, Command, CommandResult, CommandValue, FrameKind, StateScope, ViewportInfo,
+};
 use tokio::net::UnixStream;
 
-use phux_server_testkit::command;
+use phux_server_testkit::{SpawnedServer, command, recv_until, send_frame};
 
 pub(crate) use phux_server_testkit::sh;
 
@@ -27,6 +24,30 @@ pub(crate) const fn named_key(key: PhysicalKey) -> KeyEvent {
         text: None,
         unshifted_codepoint: None,
     }
+}
+
+/// A server with session `work` attached on the returned stream.
+pub(crate) async fn server_and_client() -> (UnixStream, SpawnedServer) {
+    let server = SpawnedServer::start(None, |_| {});
+    let mut stream = server.connect().await;
+    let attach = FrameKind::Attach {
+        attach_id: 1,
+        target: AttachTarget::CreateIfMissing {
+            name: "work".to_owned(),
+            command: None,
+            cwd: None,
+        },
+        viewport: ViewportInfo::new(80, 24),
+        request_scrollback: false,
+        scrollback_limit_lines: 0,
+        role_policy: None,
+    };
+    send_frame(&mut stream, &attach).await;
+    recv_until(&mut stream, |_, f| {
+        matches!(f, FrameKind::BootstrapBegin { .. }).then_some(())
+    })
+    .await;
+    (stream, server)
 }
 
 /// Count non-overlapping occurrences of `needle` in `hay`.

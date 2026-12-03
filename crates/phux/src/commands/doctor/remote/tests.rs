@@ -200,7 +200,7 @@ fn server_reported_disabled_listeners_fail_with_a_restart_hint_when_the_store_is
 }
 
 /// A listener a resumed server left unbound for its policy names the
-/// mode as the remedy, not a bind error (ADR-0179).
+/// mode as the remedy, not a bind error.
 #[test]
 fn a_policy_refused_listener_names_the_mode() {
     use phux_protocol::wire::{

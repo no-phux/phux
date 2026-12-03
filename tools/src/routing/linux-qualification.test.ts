@@ -67,7 +67,7 @@ test("Linux qualification uses the existing host action and defaults on for tags
     expect(withInput(job(workflow(file ?? ""), id ?? ""), "qualify")).toBeUndefined();
   }
   const host = steps(action("rune-host"));
-  expect(host.map(run).join("\n")).toContain("clients/rune/scripts/check.sh");
+  expect(host.map(run).join("\n")).toContain("cargo test --locked --all-features");
   const packaged = host.filter((step) =>
     ["Package", "Launch the packaged app against a same-source server"].includes(
       str(step["name"]) ?? "",

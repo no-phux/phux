@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use phux_protocol::ids::{ResourceId, SessionId, SessionKey};
+use phux_protocol::ids::{ResourceId, SessionKey};
 use phux_protocol::wire::frame::{FrameKind, SessionLifetime};
 
 use crate::attach::actions::{self, PendingSplit, PendingWindow};
@@ -56,8 +56,6 @@ pub(super) use windows::{handle_window_spawned, reconcile_loaded_workspace};
 /// `Default` is a chrome-less, painting frame with no session known yet.
 #[derive(Default)]
 pub(in crate::attach) struct FrameEnv<'a> {
-    /// This client's session, so the layout arm can tell ours from a peer's.
-    pub(in crate::attach) focused_session: Option<SessionId>,
     /// `None` when the attach has no configured bar.
     pub(in crate::attach) status_bar: Option<&'a mut StatusBarPainter>,
     /// This frame's sidebar reservation, so every layout site tiles into the
@@ -65,8 +63,6 @@ pub(in crate::attach) struct FrameEnv<'a> {
     pub(in crate::attach) sidebar: Option<SidebarReservation>,
     /// `(cols, rows)` of the outer terminal.
     pub(in crate::attach) viewport_dims: (u16, u16),
-    /// The request id of the initial layout GET, while it is outstanding.
-    pub(in crate::attach) pending_layout_request: Option<u32>,
     /// An overlay is on top: mirrors keep ingesting, stdout paints are
     /// suppressed; the driver repaints on dismiss.
     pub(in crate::attach) overlay_active: bool,
@@ -89,14 +85,11 @@ struct FrameCtx<'a, W: crate::attach::RenderSink> {
     // focus reconcile uses the real `active_window`. A split un-zooms.
     zoomed: &'a mut Option<ResourceId>,
     session_name: &'a mut String,
-    /// The attached session's lifetime.
     lifetime: &'a mut SessionLifetime,
     /// The attached session's record key, when reported.
     session_key: &'a mut Option<SessionKey>,
     /// Terminal-kind members of the attached session.
     members: &'a mut HashSet<ResourceId>,
-    // This client's session, so the layout arm can tell ours from a peer's.
-    focused_session: Option<SessionId>,
     /// `Option` so an attach with no configured widgets pays nothing for the
     /// chrome path.
     status_bar: Option<&'a mut StatusBarPainter>,
@@ -107,10 +100,9 @@ struct FrameCtx<'a, W: crate::attach::RenderSink> {
     /// bottom row.
     viewport_dims: (u16, u16),
     predict: &'a mut PredictionState,
-    pending_layout_request: Option<u32>,
     pending_splits: &'a mut HashMap<u32, PendingSplit>,
     pending_windows: &'a mut HashMap<u32, PendingWindow>,
-    // ADR-0147: floating overlay spawns awaiting their reply, with titles.
+    // Floating overlay spawns awaiting their reply, with titles.
     pending_floating: &'a mut HashMap<u32, String>,
     // Closes this client requested; their pane-exit notice is suppressed.
     expected_closes: &'a mut HashSet<ResourceId>,
@@ -134,17 +126,6 @@ struct FrameCtx<'a, W: crate::attach::RenderSink> {
 }
 
 impl<W: crate::attach::RenderSink> FrameCtx<'_, W> {
-    fn adopt_layout(&mut self, layout: Option<ArrangementDoc>, initial: bool) -> FrameOutcome {
-        adopt_layout(
-            self.workspace,
-            self.focused_resource,
-            self.panes,
-            SurfaceLeaves::new(self.engine_kernel, self.leaves),
-            layout,
-            initial,
-        )
-    }
-
     /// Known non-Terminal resources never acquire a VT slot or a TTY output
     /// path; as layout leaves they tile a placeholder. Unknown ids still take
     /// the strict Terminal validation path.
@@ -207,11 +188,9 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
         kitty_heal: _,
     } = mirror;
     let FrameEnv {
-        focused_session,
         status_bar,
         sidebar,
         viewport_dims,
-        pending_layout_request,
         overlay_active,
         defer_paint,
     } = env;
@@ -247,12 +226,10 @@ pub(in crate::attach) fn handle_server_frame<W: crate::attach::RenderSink>(
         lifetime,
         session_key,
         members,
-        focused_session,
         status_bar,
         sidebar,
         viewport_dims,
         predict,
-        pending_layout_request,
         pending_splits,
         pending_windows,
         pending_floating,
@@ -377,11 +354,11 @@ fn dispatch_frame<W: crate::attach::RenderSink>(
             Ok(FrameOutcome::default())
         }
         FrameKind::MetadataValue { request_id, value } => {
-            handle_metadata_value(ctx, request_id, value.as_deref())
+            Ok(handle_metadata_value(ctx, request_id, value.as_deref()))
         }
         FrameKind::MetadataChanged {
             scope, key, value, ..
-        } => handle_metadata_changed(ctx, &scope, &key, value),
+        } => Ok(handle_metadata_changed(ctx, &scope, &key, value)),
         FrameKind::DirectoryListing { request_id, result } => {
             Ok(directory_listing_outcome(request_id, result))
         }

@@ -1,5 +1,4 @@
 //! Unit tests for the settings writer.
-#![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 
 use super::*;
 

@@ -70,7 +70,10 @@ pub struct StartupCatalog {
 /// filtering happens here; validation has already accepted every platform
 /// name so one OS can load a multi-platform manifest.
 #[must_use]
-pub fn catalog_from_plugins(config_path: &Path, plugins: &[PluginConfigEntry]) -> StartupCatalog {
+pub(crate) fn catalog_from_plugins(
+    config_path: &Path,
+    plugins: &[PluginConfigEntry],
+) -> StartupCatalog {
     let mut catalog = StartupCatalog::default();
     for entry in plugins {
         if !entry.enabled {
@@ -148,7 +151,6 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

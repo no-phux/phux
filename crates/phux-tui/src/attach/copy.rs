@@ -1,4 +1,4 @@
-//! Client-local copy-mode extraction (ADR-0030): the overlay's
+//! Client-local copy-mode extraction: the overlay's
 //! [`CopyRequest`] becomes a one-shot [`Selection`] on the focused pane's
 //! terminal, written to the host clipboard via OSC 52.
 
@@ -257,7 +257,7 @@ pub fn osc52_set_clipboard(text: &str) -> Vec<u8> {
     out
 }
 
-/// The copy-mode extraction bridge (ADR-0045): resolve `req` against the
+/// The copy-mode extraction bridge: resolve `req` against the
 /// focused pane's engine and, when non-empty, write OSC 52 to `out`.
 pub fn copy_to_host_clipboard<W: Write>(
     out: &mut W,
@@ -307,5 +307,4 @@ pub(in crate::attach) fn base64_encode(input: &[u8]) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

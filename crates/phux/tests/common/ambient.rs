@@ -1,5 +1,5 @@
-//! Shared `PHUX_*` scrub for binaries that spawn `CARGO_BIN_EXE_phux`
-//! (phux-lru0). `common/mod.rs` re-exports it, so the full server-process
+//! Shared `PHUX_*` scrub for binaries that spawn `CARGO_BIN_EXE_phux`.
+//! `common/mod.rs` re-exports it, so the full server-process
 //! harness scrubs too.
 
 #![allow(
@@ -17,7 +17,7 @@ use std::sync::Mutex;
 /// Keys a live pane of the production server exports, kept as the named
 /// floor of [`ambient_phux_keys`]: a child spawned from `CARGO_BIN_EXE_phux`
 /// inherits them unless they are removed, and they override per-test XDG
-/// tempdirs, including minting into the operator token store (phux-lru0).
+/// tempdirs, including minting into the operator token store.
 pub const AMBIENT_PHUX_KEYS: &[&str] = &[
     "PHUX_SOCKET",
     "PHUX_WS_ADDR",
@@ -40,7 +40,6 @@ pub const AMBIENT_PHUX_KEYS: &[&str] = &[
 /// next key.
 pub const NO_UPDATE_CHECK_ENV: &str = "PHUX_NO_UPDATE_CHECK";
 
-/// The value [`disable_update_check`] writes. Any non-empty value opts out.
 pub const NO_UPDATE_CHECK_VALUE: &str = "1";
 
 /// `PHUX_*` keys the test harness itself sets for every child (`just e2e`'s
@@ -106,9 +105,7 @@ pub fn disable_update_check(cmd: &mut Command) {
 /// organization store or config.
 #[derive(Debug, Clone)]
 pub struct XdgDirs {
-    /// `XDG_STATE_HOME`.
     pub state: PathBuf,
-    /// `XDG_CONFIG_HOME`.
     pub config: PathBuf,
 }
 
@@ -136,7 +133,6 @@ impl XdgDirs {
         dirs
     }
 
-    /// Point `cmd` at this pair.
     pub fn apply(&self, cmd: &mut Command) {
         cmd.env("XDG_STATE_HOME", &self.state)
             .env("XDG_CONFIG_HOME", &self.config);
@@ -168,7 +164,14 @@ fn xdg_root() -> PathBuf {
         .join("phux-test-xdg")
 }
 
-/// Write `body` to `path` as an executable (0755) script.
+/// A current-thread tokio runtime, for a test that blocks on a future.
+pub fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("tokio runtime")
+}
+
 pub fn write_executable(path: impl AsRef<Path>, body: impl AsRef<[u8]>) {
     use std::os::unix::fs::PermissionsExt as _;
     let path = path.as_ref();
@@ -180,8 +183,8 @@ pub fn write_executable(path: impl AsRef<Path>, body: impl AsRef<[u8]>) {
 /// Run the crate's `phux` binary with `args` under `XDG_CONFIG_HOME` and
 /// return `(exit_code, stdout, stderr)`.
 ///
-/// Four CLI suites used to copy this helper across three test binaries
-/// (phux-n0du). Suites that set extra env build on [`phux_in`] instead.
+/// Four CLI suites used to copy this helper across three test binaries.
+/// Suites that set extra env build on [`phux_in`] instead.
 pub fn run_with_xdg(args: &[&str], xdg_config_home: &Path) -> (i32, String, String) {
     phux_in([("XDG_CONFIG_HOME", xdg_config_home)], args).into_parts()
 }
@@ -216,7 +219,6 @@ impl Out {
         self.code == 0
     }
 
-    /// `(code, stdout, stderr)`, for a test that destructures the run.
     pub fn into_parts(self) -> (i32, String, String) {
         (self.code, self.stdout, self.stderr)
     }
@@ -272,12 +274,10 @@ impl Out {
     }
 }
 
-/// `phux ARGS` for a verb that needs no server, under the [`phux_cmd`] scrub.
 pub fn phux(args: &[&str]) -> Out {
     Out::of(phux_cmd(crate::runner::phux_bin()).args(args))
 }
 
-/// [`phux`] with `env` set over the scrubbed defaults.
 pub fn phux_in<K, V>(env: impl IntoIterator<Item = (K, V)>, args: &[&str]) -> Out
 where
     K: AsRef<OsStr>,
@@ -305,7 +305,28 @@ pub fn eventually(deadline: std::time::Duration, mut probe: impl FnMut() -> bool
     until(deadline, || probe().then_some(())).is_some()
 }
 
-/// The first direct child PID of `parent`, via `pgrep -P`.
+/// Poll `read` until `want` accepts its value. Panics naming `what` and the
+/// last reading once `deadline` has passed.
+pub fn await_value<T: std::fmt::Debug>(
+    what: &str,
+    deadline: std::time::Duration,
+    mut read: impl FnMut() -> T,
+    want: impl Fn(&T) -> bool,
+) -> T {
+    let start = std::time::Instant::now();
+    loop {
+        let value = read();
+        if want(&value) {
+            return value;
+        }
+        assert!(
+            start.elapsed() < deadline,
+            "no {what} within {deadline:?}; last: {value:?}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 pub fn child_of(parent: u32) -> Option<u32> {
     let out = Command::new("pgrep")
         .args(["-P", &parent.to_string()])

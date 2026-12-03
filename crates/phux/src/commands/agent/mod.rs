@@ -12,7 +12,7 @@ mod questions;
 mod record;
 mod report_state;
 mod seen;
-// AgentSession resource verbs (ADR-0103); unrelated to `session.rs`, the
+// AgentSession resource verbs; unrelated to `session.rs`, the
 // provider-native resume record in L3 metadata.
 mod native_control;
 mod resource_session;
@@ -55,82 +55,24 @@ pub(crate) fn run_agent(action: &AgentAction, socket: Option<PathBuf>) -> ExitCo
             question_json,
             operation_id,
         } => questions::receipt(question_json, operation_id, socket),
-        AgentAction::NativeCommand {
-            target,
-            flags:
-                action_flags::NativeCommandFlags {
-                    activation,
-                    operation_id,
-                    intent,
-                    json,
-                },
-        } => native_control::run(target, activation, *operation_id, intent, *json, socket),
+        AgentAction::NativeCommand { target, flags } => native_control::run(target, flags, socket),
         AgentAction::List { flags } => list::run(flags, socket),
         // `--file` is the offline manifest debugger: no server needed.
         AgentAction::Explain {
             flags:
-                action_flags::ExplainFlags {
-                    json,
-                    file: Some(path),
-                    kind,
-                    title,
-                    format,
-                    ..
+                flags @ action_flags::ExplainFlags {
+                    file: Some(path), ..
                 },
-        } => offline::run(
-            path,
-            kind.as_deref(),
-            title.as_deref(),
-            format.as_deref(),
-            *json,
-        ),
+        } => offline::run(path, flags),
         AgentAction::Show { target, json } => {
             run_agent_one(target.as_deref(), *json, AgentView::Show, socket)
         }
         AgentAction::Explain {
             flags: action_flags::ExplainFlags { target, json, .. },
         } => run_agent_one(target.as_deref(), *json, AgentView::Explain, socket),
-        AgentAction::Set {
-            target,
-            flags:
-                action_flags::SetFlags {
-                    name,
-                    kind,
-                    state,
-                    attention,
-                    session,
-                    json,
-                },
-        } => run_agent_set(
-            target.as_deref(),
-            name,
-            kind.as_deref(),
-            state.as_deref(),
-            attention.as_deref(),
-            session.as_deref(),
-            *json,
-            socket,
-        ),
+        AgentAction::Set { target, flags } => run_agent_set(target.as_deref(), flags, socket),
         AgentAction::ReportState { target, state } => report_state::run(target, state, socket),
-        AgentAction::Answer {
-            target,
-            flags:
-                action_flags::AnswerFlags {
-                    id,
-                    choice,
-                    text,
-                    allow_unlisted,
-                    json,
-                },
-        } => answer::run_agent_answer(
-            target,
-            id,
-            *choice,
-            text.as_deref(),
-            *allow_unlisted,
-            *json,
-            socket,
-        ),
+        AgentAction::Answer { target, flags } => answer::run_agent_answer(target, flags, socket),
         AgentAction::Start {
             name,
             args,
@@ -176,87 +118,31 @@ pub(crate) fn run_agent(action: &AgentAction, socket: Option<PathBuf>) -> ExitCo
                 resource_session::run_session_close(target, socket)
             }
         },
-        AgentAction::Emit {
-            target,
-            flags:
-                action_flags::EmitFlags {
-                    event_type,
-                    data,
-                    json,
-                },
-        } => resource_session::run_emit(target, event_type, data.as_deref(), *json, socket),
-        AgentAction::Log {
-            target,
-            flags: action_flags::LogFlags { follow, tail, json },
-        } => resource_session::run_log(target, *follow, *tail, *json, socket),
+        AgentAction::Emit { target, flags } => resource_session::run_emit(target, flags, socket),
+        AgentAction::Log { target, flags } => resource_session::run_log(target, flags, socket),
         AgentAction::Tree { action } => tree::run_tree(action, socket),
         AgentAction::Surface { action } => tree::run_surface(action, socket),
         AgentAction::Doc { action } => tree::run_doc(action, socket),
         AgentAction::Page { action } => tree::run_page(action, socket),
         AgentAction::App { action } => tree::run_app(action, socket),
-        AgentAction::Wait {
-            target,
-            flags:
-                action_flags::WaitFlags {
-                    any,
-                    until,
-                    timeout,
-                    json,
-                },
-        } => wait::run_agent_wait(target.as_deref(), *any, until, *timeout, *json, socket),
+        AgentAction::Wait { target, flags } => {
+            wait::run_agent_wait(target.as_deref(), flags, socket)
+        }
         AgentAction::Prompt {
             target,
             text,
-            flags:
-                action_flags::PromptFlags {
-                    expect_agent,
-                    expect_kind,
-                    wait,
-                    until,
-                    timeout,
-                    json,
-                },
-        } => prompt::run_agent_prompt(
-            target,
-            text,
-            expect_agent.as_deref(),
-            expect_kind.as_deref(),
-            *wait,
-            until,
-            *timeout,
-            *json,
-            socket,
-        ),
+            flags,
+        } => prompt::run_agent_prompt(target, text, flags, socket),
         AgentAction::SendKeys {
             target,
             keys,
-            flags:
-                action_flags::SendKeysFlags {
-                    expect_agent,
-                    expect_kind,
-                    json,
-                },
-        } => send_keys::run_agent_send_keys(
-            target,
-            keys,
-            expect_agent.as_deref(),
-            expect_kind.as_deref(),
-            *json,
-            socket,
-        ),
+            flags,
+        } => send_keys::run_agent_send_keys(target, keys, flags, socket),
         AgentAction::InstallClaude {
             flags: action_flags::InstallClaudeFlags { shell, real },
         } => shim::run_install_claude(shell.as_deref(), real.as_deref()),
         AgentAction::UninstallClaude => shim::run_uninstall_claude(),
-        AgentAction::InstallShim {
-            flags:
-                action_flags::InstallShimFlags {
-                    agent,
-                    all,
-                    shell,
-                    json,
-                },
-        } => shim::run_install_shim(agent, *all, shell.as_deref(), *json),
+        AgentAction::InstallShim { flags } => shim::run_install_shim(flags),
         AgentAction::UninstallShim {
             flags: action_flags::UninstallShimFlags { agent, json },
         } => shim::run_uninstall_shim(agent, *json),
@@ -291,11 +177,7 @@ fn run_agent_one(
         Err(code) => return code,
     };
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
+    block_on(async move {
         let mut notices = Vec::new();
         let result = reads::show(&socket_path, &selector, &mut notices).await;
         warn_partial_records(&notices);
@@ -341,6 +223,11 @@ async fn fetch_snapshot(
         .await
         .map(phux_client::state::StateView::into_parts)
         .inspect_err(|err| tracing::debug!(error = %err, verb, "session state read failed"))
+}
+
+/// Drive `future` on the CLI runtime, or report why it could not be built.
+fn block_on(future: impl Future<Output = ExitCode>) -> ExitCode {
+    cli_runtime().map_or_else(|code| code, |rt| rt.block_on(future))
 }
 
 /// Run an agent resource command to an exit status. A setup failure or a

@@ -1,11 +1,6 @@
 //! Fake agents on disk: scripts named for an agent kind that paint the
 //! screens the detector's rules match into a real PTY.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::path::{Path, PathBuf};
 
 fn write_executable(path: &Path, script: &str) {

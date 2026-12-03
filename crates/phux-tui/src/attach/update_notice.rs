@@ -6,7 +6,9 @@
 //! check and the notice.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
+
+use super::client_state::unix_now;
 
 /// How long a check answer is reused before the next attach re-checks.
 const CACHE_TTL: Duration = Duration::from_hours(6);
@@ -129,35 +131,18 @@ fn opted_out() -> bool {
     value_opts_out(std::env::var_os(OPT_OUT_ENV).as_deref())
 }
 
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs())
-}
-
 /// The cache file beside the client's other state.
 fn cache_path() -> PathBuf {
     phux_config::instance::state_dir().join(CACHE_FILE)
 }
 
 fn read_json(path: &Path) -> Option<serde_json::Value> {
-    let raw = std::fs::read_to_string(path).ok()?;
-    serde_json::from_str(&raw).ok()
+    super::client_state::read_json(path)
 }
 
 /// Replace `path` atomically so a reader never sees a half-written cache.
 fn write_json(path: &Path, value: &serde_json::Value) {
-    let Some(parent) = path.parent() else {
-        return;
-    };
-    if std::fs::create_dir_all(parent).is_err() {
-        return;
-    }
-    let tmp = path.with_extension("json.tmp");
-    if std::fs::write(&tmp, value.to_string()).is_err() {
-        return;
-    }
-    let _ = std::fs::rename(&tmp, path);
+    let _ = super::client_state::write_atomic(path, value.to_string());
 }
 
 /// Kick the background check, once, from the production attach entry (never
@@ -264,7 +249,6 @@ fn pending_notice(path: &Path, suppress: bool) -> Option<UpdateNotice> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

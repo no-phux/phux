@@ -7,7 +7,7 @@ use super::{
 };
 
 impl<'alloc> SnapshotSynthesizer<'alloc> {
-    /// Project the viewport into a structured [`ScreenState`] (ADR-0022 §2)
+    /// Project the viewport into a structured [`ScreenState`]
     /// for agents: text rows and cursor, no VT bytes, no side effects.
     pub fn screen_state(
         &mut self,
@@ -73,9 +73,8 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// Walks the tick's pool, which is a correct live copy: it rebuilds on a
     /// geometry change or after a foreign walk ([`Self::pool_walk_generation`]).
     /// It clears no dirty flag, row or global, so what the walk pulled from
-    /// the terminal is still pending for the next [`Self::prepare_tick`]
-    /// (phux-69pq.14: the agent detector's periodic scan no longer turns
-    /// the next tick into a full render).
+    /// the terminal is still pending for the next [`Self::prepare_tick`]: the
+    /// agent detector's scan never turns the next tick into a full render.
     fn project_viewport(
         &mut self,
         terminal: &GhosttyTerminal<'alloc, '_>,
@@ -100,7 +99,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         let mut cell_infos: Option<Vec<CellInfo>> = cells.then(Vec::new);
 
         let mut lines: Vec<String> = Vec::with_capacity(usize::from(rows_n));
-        // Soft-wrap bits (ADR-0077 §2), always reported so a consumer can
+        // Soft-wrap bits, always reported so a consumer can
         // tell "nothing wraps" from "older server".
         let mut wrapped_lines: Vec<u32> = Vec::new();
         walk_viewport_rows(rows_pool, &snapshot, rows_n, |row_index, row| {

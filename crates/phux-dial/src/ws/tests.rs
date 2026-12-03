@@ -1,7 +1,5 @@
 //! WebSocket transport, address parsing and liveness regressions.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use super::*;
 
 mod phases;
@@ -238,6 +236,20 @@ async fn connect_halves(url: &str, opened: Instant) -> (WsReader, WsWriter) {
     let (tx, rx) = ws.split();
     let keepalive = WsKeepalive::with_timings(opened, TEST_PING, TEST_DEAD);
     (WsReader { rx, keepalive }, WsWriter { tx })
+}
+
+/// The next data frame, skipping control frames.
+async fn recv_message_alive(
+    reader: &mut WsReader,
+    writer: &mut WsWriter,
+) -> Result<Option<Vec<u8>>, DialError> {
+    loop {
+        match recv_activity_alive(reader, writer).await? {
+            WsActivity::Message(data) => return Ok(Some(data)),
+            WsActivity::Control => {}
+            WsActivity::Closed => return Ok(None),
+        }
+    }
 }
 
 /// A stalled peer is reported as `Stalled` within the liveness window

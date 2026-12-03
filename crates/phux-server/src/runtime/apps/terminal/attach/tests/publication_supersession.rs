@@ -11,26 +11,9 @@ pub(super) fn context(
     client_id: ClientId,
 ) -> (OutputPumpContext, tokio::sync::mpsc::Receiver<Outbound>) {
     let (out_tx, out_rx) = tokio::sync::mpsc::channel(32);
-    let ctx = OutputPumpContext {
-        out_tx,
-        resize: terminal.resize.clone(),
-        wire_terminal_id: phux_protocol::ids::ResourceId::local(1),
-        stream_id: two_pump_stream(),
-        initial_bootstrap_id: two_pump_initial_generation(),
-        client_id,
-        client_caps: ClientCapabilities::default(),
-        profile: BootstrapStreamProfile::NativeState {
-            codec: phux_protocol::caps::EngineCodec::LibghosttySnapshotV1,
-        },
-        limits: BootstrapLimits::default(),
-        lag_label: "real actor supersession fixture",
-        stale_skip: false,
-        cancel: None,
-        drain: None,
-        snapshot: None,
-        last_seq: None,
-        terminal,
-    };
+    let resize = terminal.resize.clone();
+    let mut ctx = super::native_pump::native_pump_context(out_tx, terminal, resize);
+    ctx.client_id = client_id;
     (ctx, out_rx)
 }
 
@@ -71,6 +54,33 @@ pub(super) async fn resize_to_and_acknowledge(terminal: &TerminalHandle, cols: u
     assert_eq!((screen.cols, screen.rows), (cols, rows));
 }
 
+/// Republish the opening generation after a resize, retiring `lease` on a
+/// terminal fault as the pump does.
+async fn republish_after_resize(
+    ctx: OutputPumpContext,
+    mut live: tokio::sync::broadcast::Receiver<ResourceOutput>,
+    lease: crate::runtime::apps::StreamLease,
+) -> ControlFlow<Option<PumpFault>> {
+    let mut generation = PumpGeneration::opened_at(0, two_pump_initial_generation());
+    let result = ctx
+        .republish_generation(
+            &mut generation,
+            &mut live,
+            &PaneResync {
+                cols: 20,
+                rows: 5,
+                bytes: bytes::Bytes::new(),
+                base_seq: 0,
+                reason: crate::resource::ResyncReason::Resize,
+            },
+        )
+        .await;
+    if let ControlFlow::Break(Some(fault)) = result {
+        lease.retire_terminal_fault(fault);
+    }
+    result
+}
+
 fn queued_ready(out_rx: &mut tokio::sync::mpsc::Receiver<Outbound>) -> bool {
     let mut ready = false;
     while let Ok(outbound) = out_rx.try_recv() {
@@ -96,32 +106,16 @@ async fn a_real_actor_resize_after_ready_does_not_close_either_replacement_conne
         let mut mailboxes = Vec::new();
         for (i, connection) in connections.iter().enumerate() {
             let (ctx, out_rx) = context(held_terminal.clone(), ClientId(7 + i as u64));
-            let mut live = output.subscribe();
+            let live = output.subscribe();
             let reservation = crate::runtime::apps::StreamHost::new(&state, ctx.client_id)
                 .reserve(ResourceId::default(), ctx.initial_bootstrap_id, connection)
                 .unwrap();
-            let lease = reservation.lease.clone();
+            tasks.push(tokio::task::spawn_local(republish_after_resize(
+                ctx,
+                live,
+                reservation.lease.clone(),
+            )));
             assert!(reservation.published(|| true));
-            tasks.push(tokio::task::spawn_local(async move {
-                let mut generation = PumpGeneration::opened_at(0, two_pump_initial_generation());
-                let result = ctx
-                    .republish_generation(
-                        &mut generation,
-                        &mut live,
-                        &PaneResync {
-                            cols: 20,
-                            rows: 5,
-                            bytes: bytes::Bytes::new(),
-                            base_seq: 0,
-                            reason: crate::resource::ResyncReason::Resize,
-                        },
-                    )
-                    .await;
-                if let ControlFlow::Break(Some(fault)) = result {
-                    lease.retire_terminal_fault(fault);
-                }
-                result
-            }));
             mailboxes.push(out_rx);
         }
 
@@ -177,32 +171,13 @@ async fn a_real_actor_teardown_after_ready_is_quiet_pane_gone_not_supersession()
         let state = SharedState::new();
         let connection = CancellationToken::new();
         let (ctx, mut mailbox) = context(terminal, ClientId(7));
-        let mut live = output.subscribe();
+        let live = output.subscribe();
         let reservation = crate::runtime::apps::StreamHost::new(&state, ctx.client_id)
             .reserve(ResourceId::default(), ctx.initial_bootstrap_id, &connection)
             .unwrap();
-        let lease = reservation.lease.clone();
+        let pump =
+            tokio::task::spawn_local(republish_after_resize(ctx, live, reservation.lease.clone()));
         assert!(reservation.published(|| true));
-        let pump = tokio::task::spawn_local(async move {
-            let mut generation = PumpGeneration::opened_at(0, two_pump_initial_generation());
-            let result = ctx
-                .republish_generation(
-                    &mut generation,
-                    &mut live,
-                    &PaneResync {
-                        cols: 20,
-                        rows: 5,
-                        bytes: bytes::Bytes::new(),
-                        base_seq: 0,
-                        reason: crate::resource::ResyncReason::Resize,
-                    },
-                )
-                .await;
-            if let ControlFlow::Break(Some(fault)) = result {
-                lease.retire_terminal_fault(fault);
-            }
-            result
-        });
         let request = activations.recv().await.expect("READY activation barrier");
         assert!(queued_ready(&mut mailbox));
         token.cancel();

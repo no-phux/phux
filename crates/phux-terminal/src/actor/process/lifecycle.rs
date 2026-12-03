@@ -12,7 +12,6 @@ impl super::TerminalProcess {
     /// Reap the child on PTY EOF if it has exited, returning its
     /// [`ExitOutcome`](phux_core::process::ExitOutcome) (code, signal, or
     /// unknown). A child still running is left to the shutdown path.
-    #[allow(clippy::future_not_send, reason = "terminal actor runs on a LocalSet")]
     async fn reap_child_if_any(&mut self) -> phux_core::process::ExitOutcome {
         use phux_core::process::ExitOutcome;
         let Some(pty) = self.pty.as_mut() else {
@@ -25,10 +24,6 @@ impl super::TerminalProcess {
     }
 
     /// Close input admission and observe EOF exactly once.
-    #[allow(
-        clippy::future_not_send,
-        reason = "process observation runs on the terminal LocalSet"
-    )]
     pub(in crate::actor) async fn observe_eof(&mut self) -> phux_core::process::ExitOutcome {
         if let Some(exit) = &self.exit {
             return phux_core::process::ExitOutcome {
@@ -42,7 +37,7 @@ impl super::TerminalProcess {
         outcome
     }
 
-    /// Release a retained pane's PTY after its process exited (ADR-0124);
+    /// Release a retained pane's PTY after its process exited;
     /// the grid stays. A child EOF could not reap goes to a reaper thread,
     /// decided by the recorded exit, not a second `try_wait` on a maybe
     /// recycled pid.
@@ -68,10 +63,6 @@ impl super::TerminalProcess {
 
     /// Tear down the PTY: gracefully stop a live child, drop the master, and
     /// join the bridge threads (bounded). Errors are logged.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     pub(in crate::actor) async fn shutdown_pty(&mut self) {
         // Drop the output receiver before waiting: a backpressured reader
         // must switch to discarding so it cannot wedge a child mid-flush.
@@ -119,10 +110,6 @@ impl super::TerminalProcess {
     /// at once) and the shell's group, wait up to
     /// the policy's grace for them to exit, then `SIGKILL` survivors.
     /// The master stays open so the foreground job can flush.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     pub(in crate::actor) async fn terminate_child_group(pty: &mut PtyOwned, policy: &HangupPolicy) {
         let groups = pane_signal_groups(pty);
         if groups.is_empty() {
@@ -187,10 +174,6 @@ fn hangup_pane_groups(groups: &[nix::unistd::Pid]) -> bool {
 }
 
 /// Wait out `policy`, `true` once every group exited.
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-)]
 async fn await_pane_group_exit(
     pty: &mut PtyOwned,
     groups: &[nix::unistd::Pid],
@@ -209,10 +192,6 @@ async fn await_pane_group_exit(
 
 /// Poll until every group exited (`true`) or `stop` says enough (`false`).
 /// Reaps the shell as it goes so its zombie does not keep its group alive.
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-)]
 async fn poll_pane_groups(
     pty: &mut PtyOwned,
     groups: &[nix::unistd::Pid],

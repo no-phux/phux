@@ -120,7 +120,7 @@ pub struct GhosttyAdapter {
     _not_send_or_sync: PhantomData<Rc<()>>,
 }
 
-/// Client-side terminal colours (ADR-0157 decision 4): the default ANSI-16
+/// Client-side terminal colours: the default ANSI-16
 /// palette plus default foreground, background, and cursor.
 ///
 /// They are installed as libghostty *defaults*, so an application's OSC 4 /
@@ -132,11 +132,8 @@ pub struct GhosttyAdapter {
 pub struct TerminalTheme {
     /// Palette entries 0..=15.
     pub ansi16: [RgbColor; 16],
-    /// Default foreground.
     pub foreground: RgbColor,
-    /// Default background.
     pub background: RgbColor,
-    /// Default cursor colour.
     pub cursor: RgbColor,
 }
 
@@ -265,31 +262,12 @@ pub enum GhosttyEngineError {
         /// Exact bytes consumed from the submitted fragment.
         consumed: usize,
     },
-    /// An envelope for a different exact native codec was received.
-    #[error("wrong checkpoint codec version: expected {expected}, got {actual}")]
-    WrongCodecVersion {
-        /// Negotiated immutable codec version.
-        expected: u16,
-        /// Version authenticated by the decoder.
-        actual: u16,
-    },
     /// One borrowed protocol payload exceeded its negotiated frame bound.
     #[error("engine payload is {actual} bytes; negotiated limit is {limit}")]
-    PayloadLimitExceeded {
-        /// Borrowed payload length.
-        actual: usize,
-        /// Negotiated maximum payload length.
-        limit: usize,
-    },
+    PayloadLimitExceeded { actual: usize, limit: usize },
     /// Compatibility profiles do not accept native history pages.
     #[error("history pages are unsupported for bootstrap stream profile: {0:?}")]
     HistoryUnsupported(BootstrapStreamProfile),
-    /// A native bootstrap chunk continued past its authenticated READY record.
-    #[error("{trailing} trailing bootstrap bytes after READY")]
-    TrailingAfterReady {
-        /// Unconsumed bytes after authenticated READY.
-        trailing: usize,
-    },
     /// A bootstrap chunk arrived after authenticated READY.
     #[error("bootstrap input arrived after READY")]
     InputAfterReady,
@@ -302,20 +280,6 @@ pub enum GhosttyEngineError {
     /// Bootstrap bytes or a second protocol finish arrived after FINISH.
     #[error("bootstrap input arrived after FINISH")]
     InputAfterFinish,
-    /// FINISH was followed by bytes in the same borrowed fragment.
-    #[error("{trailing} trailing bootstrap bytes after FINISH")]
-    TrailingAfterFinish {
-        /// Unconsumed bytes after the authenticated FINISH record.
-        trailing: usize,
-    },
-    /// The wrapper reported transition accounting that cannot make progress.
-    #[error("invalid checkpoint transition accounting: consumed {consumed} of {available}")]
-    InvalidProgress {
-        /// Wrapper-reported byte consumption.
-        consumed: usize,
-        /// Bytes offered in this transition.
-        available: usize,
-    },
     /// The native decoder has already failed and cannot be driven again.
     #[error("native checkpoint decoder is no longer usable")]
     DecoderFailed,

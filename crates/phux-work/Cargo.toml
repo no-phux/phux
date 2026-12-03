@@ -15,12 +15,8 @@ workspace = true
 [dependencies]
 jiff.workspace = true
 phux-protocol.workspace = true
-# Opaque 16-byte ids. `getrandom` 0.2 is already in Cargo.lock; this names
-# that line rather than pulling a new crate version.
 getrandom = "0.4"
-# Exclusive writer lock, the same `flock` the workload store uses, and
-# `poll` for the keeper's idle exit. The binary already depends on rustix
-# 1.1, so this adds no crate version.
+# `flock` for the exclusive writer lock and `poll` for the keeper's idle exit.
 rustix = { version = "1.1", default-features = false, features = ["std", "fs", "event"] }
 rusqlite.workspace = true
 serde.workspace = true

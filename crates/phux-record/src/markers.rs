@@ -169,7 +169,6 @@ fn process_alive(pid: u32) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 

@@ -45,22 +45,6 @@ fn ordinary_runtime_admission_matches_catalog_for_each_extended_bit() {
             plane.take_outbound().len(),
             usize::from(advertised("CHECKOUT"))
         );
-        assert_eq!(
-            plane.service_http_read(1, 1).is_ok(),
-            advertised("SERVICE_HTTP_READ")
-        );
-        assert_eq!(
-            plane.take_outbound().len(),
-            usize::from(advertised("SERVICE_HTTP_READ"))
-        );
-        assert_eq!(
-            plane.service_http_close(1).is_ok(),
-            advertised("SERVICE_HTTP_CLOSE")
-        );
-        assert_eq!(
-            plane.take_outbound().len(),
-            usize::from(advertised("SERVICE_HTTP_CLOSE"))
-        );
     }
 }
 

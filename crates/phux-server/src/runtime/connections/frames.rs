@@ -9,7 +9,7 @@ use super::plumbing::{
 };
 use super::resource_frames::ResourceFrame;
 use crate::runtime::session_attach::handle_attach;
-use crate::runtime::spawn::SpawnRequest;
+use crate::runtime::spawn::{SpawnConnection, SpawnLaunch, SpawnRequest};
 use crate::transport::FrameReader;
 use phux_protocol::ids::ResourceId as WireResourceId;
 use phux_protocol::wire::frame::{Command, DetachReason, ErrorCode, FrameKind};
@@ -196,7 +196,6 @@ impl<R: FrameReader> FrameDispatch<'_, R> {
             input_receipts: self.input_receipts,
             input_receipt_slots: self.input_receipt_slots,
             held_commands: self.held_commands,
-            service_http: self.service_http,
             forwards: self.forwards,
         })
         .run(request_id, command)
@@ -344,26 +343,30 @@ impl<R: FrameReader> FrameDispatch<'_, R> {
             client_id,
             request_id,
             SpawnRequest {
-                group,
-                command,
-                cwd,
-                env,
-                term,
+                launch: SpawnLaunch {
+                    group,
+                    command,
+                    cwd,
+                    env,
+                    term,
+                    owner_terminal,
+                    agent_session,
+                    initial_size,
+                },
                 satellite,
-                owner_terminal,
-                agent_session,
-                initial_size,
                 resource,
                 decodes: selection.client_caps.resource_kinds,
             },
-            &self.plumbing.out_tx,
-            selection.profile,
-            selection.limits,
-            self.root_token,
-            self.token,
-            &mut self.plumbing.output_pumps,
-            // QUIC multi-stream: content starts at STREAM_BIND.
-            selection.quic_streams(),
+            SpawnConnection {
+                out_tx: &self.plumbing.out_tx,
+                profile: selection.profile,
+                limits: selection.limits,
+                root_token: self.root_token,
+                connection_token: self.token,
+                output_pumps: &mut self.plumbing.output_pumps,
+                // QUIC multi-stream: content starts at STREAM_BIND.
+                defer_subscription: selection.quic_streams(),
+            },
         )
         .await;
         FrameFlow::Continue(())

@@ -1,6 +1,6 @@
 //! Key input: libghostty-free wire atoms (so the codec builds for wasm)
-//! whose discriminants match libghostty-vt's `key::{Action, Mods, Key}`
-//! (ADR-0024); `server` adds the conversions.
+//! whose discriminants match libghostty-vt's `key::{Action, Mods, Key}`;
+//! `server` adds the conversions.
 
 /// Press, release, or repeat. Wire `u32`; values match libghostty's
 /// `key::Action`.
@@ -229,7 +229,7 @@ pub enum PhysicalKey {
 
 /// One key event on a pane (docs/protocol.md#input): the physical key plus
 /// the layout-resolved text. `Debug` never prints `text` or
-/// `unshifted_codepoint`, which reconstruct keystrokes (ADR-0028).
+/// `unshifted_codepoint`, which reconstruct keystrokes.
 #[derive(Clone, PartialEq, Eq)]
 pub struct KeyEvent {
     /// Press, release, or repeat.

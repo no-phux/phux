@@ -312,7 +312,6 @@ fn fail(message: &str) -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, reason = "test setup and assertions")]
 
     use super::*;
     use std::ffi::OsStr;

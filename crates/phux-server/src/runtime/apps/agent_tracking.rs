@@ -51,10 +51,6 @@ impl ServerState {
 
     /// Report a question from an `AgentSession` child's stream (ADR-0103 §5),
     /// named so callers cannot pass the wrong source.
-    #[allow(
-        dead_code,
-        reason = "called by the AgentSession engine's record-to-ask mapping, which lands with that engine"
-    )]
     pub(crate) fn report_stream_ask(
         &mut self,
         terminal: ResourceId,

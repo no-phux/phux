@@ -3,7 +3,7 @@
 use crate::desk::{Desk, Grab};
 use rune::Tx;
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub(super) struct Strip {
     revealed: Option<Revealed>,
     viewport: [f32; 4],
@@ -11,7 +11,7 @@ pub(super) struct Strip {
     rects: Vec<[f32; 4]>,
 }
 
-#[derive(PartialEq)]
+#[derive(PartialEq, Debug)]
 struct Revealed {
     id: [u8; 16],
     label: String,
@@ -38,7 +38,7 @@ impl Desk {
         }
         if let Some((index, _)) = active {
             if phone {
-                tx.scroll_into_view_in("phone-tabs", format!("phone-tab-{index}"));
+                tx.scroll_into_view_in("phone-tabs", crate::ui::element_keys::phone_tab(index));
             } else {
                 reveal_desktop_tab(index, tx);
             }

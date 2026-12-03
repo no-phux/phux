@@ -34,7 +34,7 @@ fn ipv6_websocket_attaches_exchanges_output_and_joins_on_close() {
             Runtime::connect(Target::ws(format!("ws://{address}/phux")), options()).unwrap();
         wait_for_status(&client, Status::Attached).await;
         let terminal = spawn_cat(&client).await;
-        assert!(client.send_text(&terminal, "ipv6-runtime"));
+        assert!(send_text(&client, &terminal, "ipv6-runtime"));
         wait_for_text(&client, &terminal, "ipv6-runtime").await;
         client.close();
         wait_for_status(&client, Status::Closed).await;

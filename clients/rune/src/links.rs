@@ -29,7 +29,7 @@ pub struct Link {
 }
 
 /// Whether `url` names a scheme this client will hand to the system.
-pub fn openable(url: &str) -> bool {
+pub(crate) fn openable(url: &str) -> bool {
     SCHEMES.iter().any(|scheme| {
         url.len() > scheme.len()
             && url
@@ -39,7 +39,7 @@ pub fn openable(url: &str) -> bool {
 }
 
 /// The link at a cell of the frame, if any.
-pub fn at(frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
+pub(crate) fn at(frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
     hyperlink(frame, col, row).or_else(|| written(frame, col, row))
 }
 
@@ -94,7 +94,7 @@ fn written(frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
 
 /// The word under the cell, across soft wraps, without the quotes, brackets
 /// and sentence punctuation around it: a candidate file path, as the `url`.
-pub fn word_at(frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
+pub(crate) fn word_at(frame: &GridFrame, col: u16, row: u16) -> Option<Link> {
     let cells = logical_line(frame, row);
     let at = cells
         .iter()
@@ -155,7 +155,7 @@ fn logical_line(frame: &GridFrame, row: u16) -> Vec<(char, u16, u16)> {
     cells
 }
 
-fn url_char(c: char) -> bool {
+const fn url_char(c: char) -> bool {
     !c.is_whitespace()
         && !c.is_control()
         && !matches!(
@@ -189,7 +189,7 @@ fn trim_end(chars: &[char]) -> usize {
 }
 
 /// The URL in `cells` (character, row, column) covering `(row, col)`.
-pub fn find(cells: &[(char, u16, u16)], row: u16, col: u16) -> Option<Link> {
+pub(crate) fn find(cells: &[(char, u16, u16)], row: u16, col: u16) -> Option<Link> {
     let chars: Vec<char> = cells.iter().map(|c| c.0).collect();
     let mut i = 0;
     while i < chars.len() {
@@ -235,7 +235,7 @@ fn spans(cells: &[(char, u16, u16)]) -> Vec<(u16, u16, u16)> {
 }
 
 /// Why a link can't be opened from this window, for `file://` links.
-pub fn refusal(url: &str, remote: bool) -> Option<String> {
+pub(crate) fn refusal(url: &str, remote: bool) -> Option<String> {
     let scheme = url.get(.."file://".len())?;
     if !scheme.eq_ignore_ascii_case("file://") {
         return None;
@@ -249,7 +249,10 @@ pub fn refusal(url: &str, remote: bool) -> Option<String> {
 /// Hand `url` to the system. Rune's `Tx::open_url` takes only web and mail
 /// links, so the rest go to the platform's opener directly. `failed` hears
 /// why if the opener starts but gives up.
-pub fn open_other(url: &str, failed: impl FnOnce(String) + Send + 'static) -> std::io::Result<()> {
+pub(crate) fn open_other(
+    url: &str,
+    failed: impl FnOnce(String) + Send + 'static,
+) -> std::io::Result<()> {
     if url.chars().any(|c| c.is_whitespace() || c.is_control()) {
         let reason = "a link can't hold spaces";
         return Err(std::io::Error::new(
@@ -277,7 +280,7 @@ fn open_with(
 
 /// Start `command` for `url`, detached from the window: `failed` hears why
 /// if it starts but gives up.
-pub fn spawn_opener(
+pub(crate) fn spawn_opener(
     mut command: std::process::Command,
     url: &str,
     failed: impl FnOnce(String) + Send + 'static,
@@ -309,7 +312,7 @@ mod tests {
             .flat_map(|(r, text)| {
                 text.chars()
                     .enumerate()
-                    .map(move |(c, ch)| (ch, r as u16, c as u16))
+                    .map(move |(c, ch)| (ch, u16::try_from(r).unwrap(), u16::try_from(c).unwrap()))
             })
             .collect()
     }
@@ -343,12 +346,13 @@ mod tests {
 
     /// A frame of `cols`-wide rows, the cells of `link_cols` in row 0
     /// carrying an OSC 8 URI.
-    fn frame(rows: &[&str], cols: u16, link: Option<(&str, std::ops::Range<u16>)>) -> GridFrame {
-        use phux_client_core::grid::{Cell, GridBuffer};
+    fn frame(rows: &[&str], cols: u16, link: Option<&(&str, std::ops::Range<u16>)>) -> GridFrame {
+        use phux_client_core::grid::{Cell, GridBuffer, GridDamage};
+        use phux_client_runtime::publication::{Cursor, FrameColors, Scrollbar};
         let mut buffer = GridBuffer::default();
         let uri = link.as_ref().map(|(uri, _)| {
             buffer.utf8.extend_from_slice(uri.as_bytes());
-            (0u32, uri.len() as u32)
+            (0u32, u32::try_from(uri.len()).unwrap())
         });
         for (r, text) in rows.iter().enumerate() {
             let last = text.chars().count() >= usize::from(cols);
@@ -357,8 +361,8 @@ mod tests {
             for c in 0..cols {
                 let mut cell = Cell::default();
                 if let Some(ch) = chars.get(usize::from(c)).filter(|ch| **ch != ' ') {
-                    cell.utf8_offset = buffer.utf8.len() as u32;
-                    cell.utf8_len = ch.len_utf8() as u16;
+                    cell.utf8_offset = u32::try_from(buffer.utf8.len()).unwrap();
+                    cell.utf8_len = u16::try_from(ch.len_utf8()).unwrap();
                     buffer.utf8.extend_from_slice(ch.to_string().as_bytes());
                 }
                 if let (Some((offset, len)), Some((_, range))) = (uri, &link)
@@ -379,12 +383,12 @@ mod tests {
             bootstrap_id: 0,
             last_seq: 0,
             cols,
-            rows: rows.len() as u16,
-            cursor: Default::default(),
-            scrollbar: Default::default(),
-            colors: Default::default(),
+            rows: u16::try_from(rows.len()).unwrap(),
+            cursor: Cursor::default(),
+            scrollbar: Scrollbar::default(),
+            colors: FrameColors::default(),
             images: Vec::new(),
-            damage: Default::default(),
+            damage: GridDamage::default(),
             buffer,
         }
     }
@@ -403,13 +407,13 @@ mod tests {
         let f = frame(
             &["click here please"],
             20,
-            Some(("https://phux.sh/x", 6..10)),
+            Some(&("https://phux.sh/x", 6..10)),
         );
         let link = at(&f, 7, 0).expect("an OSC 8 link");
         assert_eq!(link.url, "https://phux.sh/x");
         assert_eq!(link.spans, vec![(0, 6, 10)]);
         assert_eq!(at(&f, 2, 0), None);
-        let unsafe_link = frame(&["run"], 5, Some(("javascript:x", 0..3)));
+        let unsafe_link = frame(&["run"], 5, Some(&("javascript:x", 0..3)));
         assert_eq!(at(&unsafe_link, 1, 0), None);
     }
 

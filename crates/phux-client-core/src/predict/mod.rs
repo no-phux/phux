@@ -14,7 +14,7 @@
 //!   queue (a contradiction drops the whole suffix).
 //! - [`render_overlay`] writes the displayable guesses as VT.
 //!
-//! On the alternate screen display is confirmation-gated (ADR-0090):
+//! On the alternate screen display is confirmation-gated:
 //! nothing shows until a non-blank insert is confirmed, so apps that never
 //! echo (htop, less, vim normal mode) never show a ghost. Mode-changing
 //! input kills that evidence; Enter suspends the burst. Repeated
@@ -29,3 +29,34 @@ mod state;
 pub use overlay::render_overlay;
 pub use reconcile::{ReconcileStats, reconcile_terminal_output_per_cell_at};
 pub use state::{Prediction, PredictionKind, PredictionOutcome, PredictionState, PredictiveConfig};
+
+#[cfg(test)]
+use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
+
+/// A plain press of the key that types `s`.
+#[cfg(test)]
+fn key_text(s: &str) -> KeyEvent {
+    KeyEvent {
+        action: KeyAction::Press,
+        key: PhysicalKey::A,
+        mods: ModSet::empty(),
+        consumed_mods: ModSet::empty(),
+        composing: false,
+        text: Some(s.to_owned()),
+        unshifted_codepoint: s.chars().next().map(u32::from),
+    }
+}
+
+/// A press of the named key `k` under `mods`, carrying no text.
+#[cfg(test)]
+const fn key_named(k: PhysicalKey, mods: ModSet) -> KeyEvent {
+    KeyEvent {
+        action: KeyAction::Press,
+        key: k,
+        mods,
+        consumed_mods: ModSet::empty(),
+        composing: false,
+        text: None,
+        unshifted_codepoint: None,
+    }
+}

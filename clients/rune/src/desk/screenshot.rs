@@ -11,7 +11,8 @@ use super::{Desk, NoticeKind};
 use crate::screenshot::{self, Shot};
 
 /// A capture under way: who it is for, and where its worker leaves it.
-pub struct Capture {
+#[derive(Debug)]
+pub(super) struct Capture {
     terminal: ResourceId,
     /// The connection it was asked on; a move to another machine voids it.
     server: u64,
@@ -60,7 +61,11 @@ impl Desk {
             return self.say(NoticeKind::Error,
                 "Screenshot not taken: this terminal's live execution cannot be verified. Reconnect to its host directly; older servers and satellite panes aren't supported.");
         };
-        if let Some(why) = screenshot::refusal() {
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        let refusal = screenshot::refusal();
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        let refusal = Some(screenshot::UNSUPPORTED);
+        if let Some(why) = refusal {
             return self.say(NoticeKind::Error, why);
         }
         let terminal = terminal.clone();
@@ -69,9 +74,9 @@ impl Desk {
         let picker = screenshot::Picker::default();
         let worker_picker = picker.clone();
         let worker = std::thread::spawn(move || {
-            let shot = screenshot::take(&worker_picker);
+            let capture = screenshot::take(&worker_picker);
             if let Ok(mut slot) = slot.lock() {
-                *slot = Some(shot);
+                *slot = Some(capture);
             }
             if let Some(waker) = waker {
                 waker();
@@ -101,7 +106,7 @@ impl Desk {
         match shot {
             Shot::Cancelled => return false,
             Shot::Failed(why) => {
-                self.say(NoticeKind::Error, format!("Screenshot not taken: {why}"))
+                self.say(NoticeKind::Error, format!("Screenshot not taken: {why}"));
             }
             Shot::Taken(png) => self.send_screenshot(&capture, png),
         }
@@ -121,21 +126,20 @@ impl Desk {
         } else {
             None
         };
-        match refusal {
-            Some(why) => self.say(NoticeKind::Error, why),
-            None => {
-                let Some(client) = &self.connection.client else {
-                    return;
-                };
-                let transfer = client
-                    .with_control(|control| control.put_private_image(&capture.destination, png));
-                self.connection.uploads.push((
-                    transfer,
-                    capture.terminal.clone(),
-                    Some(capture.destination.clone()),
-                ));
-                self.say(NoticeKind::Info, "Uploading image…");
-            }
+        if let Some(why) = refusal {
+            self.say(NoticeKind::Error, why);
+        } else {
+            let Some(client) = &self.connection.client else {
+                return;
+            };
+            let transfer =
+                client.with_control(|control| control.put_private_image(&capture.destination, png));
+            self.connection.uploads.push((
+                transfer,
+                capture.terminal.clone(),
+                Some(capture.destination.clone()),
+            ));
+            self.say(NoticeKind::Info, "Uploading image…");
         }
     }
 

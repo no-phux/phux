@@ -11,7 +11,24 @@ use phux_protocol::ResourceId;
 use super::mutation::{MutationError, swap_leaves};
 use super::{ArrangementDoc, SplitDir, split_at};
 
-pub use phux_layout_codec::Slot;
+/// One slot's tabs, in strip order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Slot {
+    /// Every tab, in strip order.
+    pub strip: Vec<ResourceId>,
+    /// The stored default: what a fresh attach shows.
+    pub default: usize,
+    /// What this client shows: the leaf its group's tree holds.
+    pub shown: usize,
+}
+
+impl Slot {
+    /// The tab this client shows.
+    #[must_use]
+    pub fn showing(&self) -> &ResourceId {
+        &self.strip[self.shown]
+    }
+}
 
 impl ArrangementDoc {
     /// The slot holding `pane` among its tabs.
@@ -188,7 +205,6 @@ fn wrap(at: usize, delta: isize, len: usize) -> usize {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use phux_protocol::ResourceId;
     use phux_protocol::ids::ResourceKey;

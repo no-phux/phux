@@ -74,7 +74,7 @@ impl Card {
     /// where nothing lies beyond, ticking once as it crosses its point. A
     /// finger that went upright first is not the card's.
     fn follow(self, slide: &mut Slide, drag: &Drag, feedback: &mut Option<Feedback>) {
-        let finger = slide.finger.get_or_insert(Finger {
+        let finger = slide.finger.get_or_insert_with(|| Finger {
             across: Across::new(self.clock),
             sideways: drag.dx.abs() > drag.dy.abs(),
             past: false,

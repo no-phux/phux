@@ -3,11 +3,6 @@
 //! its `cat` echo) so the wire order is deterministic; the PTY is the merge
 //! point.
 
-#![allow(
-    clippy::similar_names,
-    reason = "client_a / client_b are the test's vocabulary"
-)]
-
 use phux_protocol::ResourceId;
 use phux_protocol::input::key::PhysicalKey;
 use phux_protocol::wire::frame::{

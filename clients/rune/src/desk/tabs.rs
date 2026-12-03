@@ -17,7 +17,7 @@ use crate::palette::pane_label;
 
 mod strip;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tab {
     pub id: [u8; 16],
     pub name: String,
@@ -25,6 +25,15 @@ pub struct Tab {
     pub active: bool,
     /// Locked against close (`ARRANGEMENT_LOCK`) until unlocked.
     pub locked: bool,
+}
+
+impl Tab {
+    /// The name a person gave the tab, trimmed; `None` for the server's
+    /// default names, which are just numbers.
+    pub fn given_name(&self) -> Option<&str> {
+        let name = self.name.trim();
+        (!name.is_empty() && name.parse::<u32>().is_err()).then_some(name)
+    }
 }
 
 /// Why a close of a locked tab did nothing.
@@ -37,7 +46,7 @@ pub enum Renaming {
     Tab([u8; 16]),
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Tabs {
     pub list: Vec<Tab>,
     /// Every session's tabs, by session id, for the sidebar's one list of
@@ -76,7 +85,7 @@ pub(super) fn focus_group(doc: &mut ArrangementDoc, shown: Option<&ResourceId>) 
 }
 
 /// The groups with a live terminal, in display order.
-pub fn list(doc: &ArrangementDoc, listed: &[ResourceId]) -> Vec<Tab> {
+pub(super) fn list(doc: &ArrangementDoc, listed: &[ResourceId]) -> Vec<Tab> {
     doc.groups
         .iter()
         .enumerate()
@@ -106,7 +115,7 @@ impl Desk {
             .map_or_else(Vec::new, |(_, doc)| list(&doc, listed));
         self.refresh_tab_drop_rects();
         self.sync_session_tabs(client, listed);
-        let shown = self.connection.shown.as_ref().map(|s| s.resource.clone());
+        let shown = self.shown_resource().cloned();
         if let (Some(tab), Some(shown)) =
             (self.connection.tabs.list.iter().find(|t| t.active), shown)
         {
@@ -133,7 +142,7 @@ impl Desk {
             } else if let Some(arrangement) = held
                 && !self.connection.fetched.contains(&arrangement)
                 // Asked again next time when the link was not ready.
-                && client.fetch_arrangement(arrangement).is_some()
+                && client.with_control(|c| c.fetch_arrangement(arrangement)).is_some()
             {
                 self.connection.fetched.insert(arrangement);
             }
@@ -149,8 +158,8 @@ impl Desk {
     /// A tab's label: its given name, else what its terminal is called
     /// (server default names are just numbers).
     pub fn tab_label(&self, tab: &Tab) -> String {
-        if tab.name.parse::<u32>().is_err() && !tab.name.is_empty() {
-            return tab.name.clone();
+        if let Some(name) = tab.given_name() {
+            return name.to_owned();
         }
         let terminal = self
             .connection
@@ -158,7 +167,7 @@ impl Desk {
             .focus
             .get(&tab.id)
             .filter(|id| tab.resources.contains(id))
-            .or(tab.resources.first());
+            .or_else(|| tab.resources.first());
         terminal
             .and_then(|id| self.connection.topology.as_ref()?.pane(id))
             .map_or_else(
@@ -179,12 +188,12 @@ impl Desk {
         let remembered = self.connection.tabs.focus.get(&tab.id);
         let target = remembered
             .filter(|id| tab.resources.contains(id))
-            .or(tab.resources.first())
+            .or_else(|| tab.resources.first())
             .cloned();
         let session = self.selected_session_name();
         if let (Some(target), Some(session)) = (target, session) {
             self.connection.zoomed = None;
-            self.show(target, &session);
+            self.show(&target, &session);
         }
     }
 
@@ -222,7 +231,7 @@ impl Desk {
 
     /// A tab in a local folder: Finder's service (`services.rs`) or a
     /// `phux://folder/` link (`reveal.rs`).
-    pub fn terminal_at_folder(&mut self, folder: std::path::PathBuf) {
+    pub fn terminal_at_folder(&mut self, folder: &std::path::Path) {
         if self.machines.current.is_some() {
             return self.say(
                 NoticeKind::Error,
@@ -239,6 +248,10 @@ impl Desk {
         })
     }
 
+    #[expect(
+        clippy::print_stderr,
+        reason = "stderr is the app's log for a failure the window also reports"
+    )]
     pub(super) fn write_arrangement(
         &mut self,
         client: &Client,
@@ -260,7 +273,7 @@ impl Desk {
         doc: &ArrangementDoc,
     ) -> Result<OperationId, String> {
         let operation = client
-            .replace_arrangement(session, doc)
+            .with_control(|c| c.replace_arrangement(session, doc))
             .map_err(|error| error.to_string())?;
         self.connection.layout_ops.insert(operation);
         Ok(operation)
@@ -325,7 +338,7 @@ impl Desk {
         if self.connection.popup.command().is_some() {
             return self.dismiss_popup();
         }
-        let Some(terminal) = self.connection.shown.as_ref().map(|s| s.resource.clone()) else {
+        let Some(terminal) = self.shown_resource().cloned() else {
             return;
         };
         self.close_resource(terminal);
@@ -360,13 +373,17 @@ impl Desk {
         let Some(client) = &self.connection.client else {
             return false;
         };
-        match client.with_control(|control| control.command_state(terminal)) {
-            Some(running) => !running,
-            None => client.engine().is_some_and(|engine| {
-                engine.replica_prompt(terminal)
-                    == phux_client_runtime::engine::ReplicaPrompt::AtPrompt
-            }),
-        }
+        client
+            .with_control(|control| control.command_state(terminal))
+            .map_or_else(
+                || {
+                    client.engine().is_some_and(|engine| {
+                        engine.replica_prompt(terminal)
+                            == phux_client_runtime::engine::ReplicaPrompt::AtPrompt
+                    })
+                },
+                |running| !running,
+            )
     }
 
     pub(super) fn close_now(&mut self, terminal: &ResourceId) {
@@ -421,7 +438,7 @@ impl Desk {
         let (Some(client), Some(session)) = (&self.connection.client, session) else {
             return;
         };
-        if let Err(error) = client.lock_group(session, group, locked) {
+        if let Err(error) = client.with_control(|c| c.lock_group(session, group, locked)) {
             self.say(NoticeKind::Error, format!("Tab unchanged: {error}"));
         }
     }
@@ -503,6 +520,10 @@ impl Desk {
         true
     }
 
+    #[expect(
+        clippy::print_stderr,
+        reason = "stderr is the app's log for a failure the window also reports"
+    )]
     pub fn submit_rename(&mut self, tx: &mut Tx) {
         let name = self.connection.tabs.rename_field.text.trim().to_owned();
         let target = self.connection.tabs.renaming.clone();
@@ -516,7 +537,7 @@ impl Desk {
         }
         match target {
             Renaming::Session(key) => {
-                if let Err(error) = client.rename_session(key, &name) {
+                if let Err(error) = client.with_control(|c| c.rename_session(key, &name)) {
                     eprintln!("Rename failed: {error}");
                     self.say(NoticeKind::Error, "Rename failed. Try again.");
                 }

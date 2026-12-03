@@ -8,14 +8,13 @@
 //! by which point a 4-slot ring has certainly been lapped. The bootstrap
 //! arrives interleaved ahead of the `ATTACH_RESOURCE` reply, so it is kept.
 
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use phux_protocol::ids::{BootstrapId, ResourceId, StreamId};
+use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{
     Command, CommandResult, FrameKind, ResourceLifecycle, SpawnResource, SpawnResult,
 };
-use phux_server_testkit::screen::Screen;
+use phux_server_testkit::screen::SeqOracle;
 use phux_server_testkit::{
     Spawn, SpawnedServer, attach_by_name, recv_typed, run_local, send_frame, spawn_resource,
     wait_for_server_screen_text,
@@ -31,67 +30,13 @@ const TEST_OUTPUT_BROADCAST: usize = 4;
 /// A hang guard only; every wait ends on a specific frame or screen state.
 const HANG_GUARD: Duration = Duration::from_secs(60);
 
-type Generation = (ResourceId, StreamId, BootstrapId);
-
-/// The client kernel's `expect_next_seq`: every generation is opened by its
-/// bootstrap and every live frame on it is the exact next sequence.
-#[derive(Default)]
-struct Oracle {
-    next: HashMap<Generation, u64>,
-    generations: usize,
-}
-
-impl Oracle {
-    /// Fold one frame into the oracle and `screen`; panics on a gap or on
-    /// the server ending the subscription instead of resyncing.
-    fn apply(&mut self, frame: &FrameKind, screen: &mut Screen) {
-        match frame {
-            FrameKind::BootstrapBegin {
-                terminal_id,
-                stream_id,
-                bootstrap_id,
-                base_seq,
-                ..
-            } => {
-                self.next.insert(
-                    (terminal_id.clone(), *stream_id, *bootstrap_id),
-                    base_seq + 1,
-                );
-                self.generations += 1;
-            }
-            FrameKind::BootstrapChunk { payload, .. } => screen.write(payload),
-            FrameKind::ResourceOutput {
-                terminal_id,
-                stream_id,
-                bootstrap_id,
-                seq,
-                bytes,
-            } => {
-                let key = (terminal_id.clone(), *stream_id, *bootstrap_id);
-                let expected = self
-                    .next
-                    .get_mut(&key)
-                    .unwrap_or_else(|| panic!("seq={seq} for a generation no bootstrap opened"));
-                assert_eq!(*seq, *expected, "live sequence gap");
-                *expected = seq + 1;
-                screen.write(bytes);
-            }
-            FrameKind::Detached { .. } | FrameKind::Error { .. } => {
-                panic!("server ended the subscription instead of resyncing: {frame:?}")
-            }
-            _ => {}
-        }
-    }
-}
-
 struct Lagged {
     _server: SpawnedServer,
     owner: UnixStream,
     watcher: UnixStream,
     probe: UnixStream,
     pane: ResourceId,
-    oracle: Oracle,
-    screen: Screen,
+    oracle: SeqOracle,
 }
 
 /// Spawn a burst pane (`exit_after` or stay alive), subscribe a watcher with
@@ -122,8 +67,7 @@ async fn lagged(exit_after: bool, retained: bool) -> Lagged {
         command: Command::attach_terminal(pane.clone(), None),
     };
     send_frame(&mut watcher, &attach).await;
-    let mut oracle = Oracle::default();
-    let mut screen = Screen::new(80, 24).unwrap();
+    let mut oracle = SeqOracle::new(80, 24);
     loop {
         let (_, frame) = recv_typed(&mut watcher).await;
         if let FrameKind::CommandResult {
@@ -134,7 +78,7 @@ async fn lagged(exit_after: bool, retained: bool) -> Lagged {
             assert_eq!(*result, CommandResult::Ok);
             break;
         }
-        oracle.apply(&frame, &mut screen);
+        oracle.apply(&frame);
     }
     assert!(
         oracle.generations >= 1,
@@ -154,7 +98,6 @@ async fn lagged(exit_after: bool, retained: bool) -> Lagged {
         probe,
         pane,
         oracle,
-        screen,
     }
 }
 
@@ -187,7 +130,7 @@ impl Lagged {
     /// Drain the watcher until the tail marker renders.
     async fn converge(&mut self, forbid_close: bool) {
         let started = Instant::now();
-        while !self.screen.contains(TAIL_MARKER) {
+        while !self.oracle.screen.contains(TAIL_MARKER) {
             assert!(
                 started.elapsed() < HANG_GUARD,
                 "lagged consumer never converged"
@@ -197,7 +140,7 @@ impl Lagged {
                 !(forbid_close && matches!(frame, FrameKind::ResourceClosed { .. })),
                 "a retained pane is not closed at exit"
             );
-            self.oracle.apply(&frame, &mut self.screen);
+            self.oracle.apply(&frame);
         }
         self.assert_lagged();
     }
@@ -252,12 +195,12 @@ fn lagged_consumer_of_an_exiting_pane_receives_the_final_screen_before_close() {
             if matches!(&frame, FrameKind::ResourceClosed { terminal_id, .. } if *terminal_id == lag.pane)
             {
                 assert!(
-                    lag.screen.contains(TAIL_MARKER),
+                    lag.oracle.screen.contains(TAIL_MARKER),
                     "closed without the final screen"
                 );
                 break;
             }
-            lag.oracle.apply(&frame, &mut lag.screen);
+            lag.oracle.apply(&frame);
         }
         lag.assert_lagged();
     });

@@ -4,7 +4,6 @@
 //! frames outside organization keep their goldens in `frame_wire_snapshots.rs`.
 
 #![allow(
-    clippy::unwrap_used,
     clippy::missing_const_for_fn,
     reason = "fixtures: unwrap a known-good key; helpers stay plain fns"
 )]
@@ -103,10 +102,6 @@ mod events;
 mod results;
 
 /// Every organization fixture: commands, then results, then events.
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "`pub` alone trips `unreachable_pub`; `wire_snapshots.rs` checks these"
-)]
 pub(crate) fn fixtures() -> Vec<(&'static str, FrameKind)> {
     let mut fixtures = command_fixtures();
     fixtures.extend(result_fixtures());

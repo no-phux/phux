@@ -14,6 +14,7 @@ const PATIENCE: f64 = 8.0;
 
 pub(in crate::desk) type Opening = HashMap<Option<ResourceId>, FirstFrame>;
 
+#[derive(Debug)]
 pub(in crate::desk) enum FirstFrame {
     WaitingUntil(f64),
     Stalled,
@@ -70,17 +71,17 @@ impl Desk {
         opening.retain(|id, _| missing.contains(id));
         let mut changed = before != opening.len();
         for id in missing {
-            changed |= self.await_first_frame(id, tx);
+            changed |= self.await_first_frame(id.as_ref(), tx);
         }
         changed
     }
 
-    fn await_first_frame(&mut self, id: Option<ResourceId>, tx: &mut Tx) -> bool {
+    fn await_first_frame(&mut self, id: Option<&ResourceId>, tx: &mut Tx) -> bool {
         let refused = id.as_ref().is_some_and(|id| self.view_refused(id));
         let phase = self
             .connection
             .opening
-            .entry(id.clone())
+            .entry(id.cloned())
             .or_insert_with(|| {
                 tx.wake_after(Duration::from_secs_f64(PATIENCE));
                 FirstFrame::WaitingUntil(self.clock + PATIENCE)
@@ -97,7 +98,7 @@ impl Desk {
                 self.connection
                     .wanted
                     .as_ref()
-                    .is_some_and(|(wanted, _)| wanted == id)
+                    .is_some_and(|(wanted, _)| wanted == *id)
             })
         {
             self.say(
@@ -112,7 +113,7 @@ impl Desk {
         self.connection
             .view_intents
             .get(pane)
-            .is_some_and(|intent| intent.refused())
+            .is_some_and(super::super::view_intent::ViewIntent::refused)
     }
 
     pub(crate) fn opening_stalled(&self, pane: Option<&ResourceId>) -> bool {
@@ -158,12 +159,7 @@ mod tests {
     #[test]
     fn each_missing_split_gets_its_own_deadline_and_retires_on_removal() {
         let replica = Replica::new(80, 24, 1);
-        let mut rt = test_support::runtime(
-            replica.window(),
-            crate::ui::view,
-            test_support::SIZE,
-            rune::Env::new(true, 1.0),
-        );
+        let mut rt = test_support::app(replica.window(), test_support::SIZE, 1.0);
         let left = ResourceId::local(2);
         let right = ResourceId::local(3);
         rt.update(|desk, tx| {

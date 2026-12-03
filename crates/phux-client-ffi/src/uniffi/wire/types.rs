@@ -1,8 +1,3 @@
-#![allow(
-    clippy::wildcard_imports,
-    reason = "wire records intentionally share the parent UniFFI enum namespace"
-)]
-
 //! The Swift/Kotlin-facing records and their lowering from runtime values.
 //! The foreign names are a published surface; the mirrors are `From` impls.
 
@@ -50,7 +45,7 @@ impl From<Option<phux_client_runtime::control::Status>> for WireStatus {
     }
 }
 
-/// Client-side terminal colours (ADR-0157): exactly sixteen `ansi16`
+/// Client-side terminal colours: exactly sixteen `ansi16`
 /// entries (palette 0..=15) plus the default foreground, background, and
 /// cursor.
 #[derive(uniffi::Record, Clone, Debug, PartialEq, Eq)]

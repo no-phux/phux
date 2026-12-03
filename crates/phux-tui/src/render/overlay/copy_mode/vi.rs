@@ -15,15 +15,15 @@ const FAR: isize = i32::MAX as isize;
 
 /// A [`RowMotion`] the overlay asks the dispatcher to resolve.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CopyMotionRequest {
+pub(crate) struct CopyMotionRequest {
     /// The move to make.
-    pub motion: RowMotion,
+    pub(crate) motion: RowMotion,
     /// Pane-local row the cursor is on.
-    pub row: u16,
+    pub(crate) row: u16,
     /// Pane-local column the cursor is on.
-    pub col: u16,
+    pub(crate) col: u16,
     /// The pane's width in cells.
-    pub pane_cols: u16,
+    pub(crate) pane_cols: u16,
 }
 
 /// `h j k l` as the arrow keys they stand for; every other key unchanged.
@@ -310,7 +310,7 @@ mod tests {
         overlay.set_copy_viewport_top(60);
         plain(&mut overlay, PhysicalKey::K);
 
-        let shown = overlay.copy_selection().expect("copy-mode has a selection");
+        let shown = overlay.copy_selection();
         assert_eq!((shown.start_row, shown.start_col), (2, 7));
         assert_eq!((shown.end_row, shown.end_col), (23, 79));
         let OverlayCommand::Copy(req) = plain(&mut overlay, PhysicalKey::Y) else {

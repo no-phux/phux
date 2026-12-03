@@ -1,7 +1,7 @@
 //! Resolve organization targets and project their typed refusals.
 use super::{
-    Connection, ExitCode, KeyMatch, KeyNames, OrgError, OrgFilter, OrgInventory, Refusal, Selector,
-    ServerTarget, Target, codes, org, selector,
+    Connection, KeyMatch, KeyNames, OrgError, OrgFilter, OrgInventory, Refusal, Selector, Target,
+    codes, org, selector,
 };
 
 impl Refusal {
@@ -28,18 +28,6 @@ impl Refusal {
 /// shares ([`KeyNames`]).
 pub(super) fn key_text(inventory: &OrgInventory, key: [u8; 16]) -> String {
     KeyNames::of_inventory(inventory).display(key)
-}
-
-/// Connect to `server`, reporting an unreachable server under `verb`.
-pub(super) async fn connect(
-    server: &ServerTarget,
-    json: bool,
-    verb: &str,
-) -> Result<Connection, ExitCode> {
-    server
-        .connect()
-        .await
-        .map_err(|err| server.report_unreachable(json, &err, verb))
 }
 
 /// Read every record.

@@ -7,6 +7,7 @@
 pub(super) fn mark_cloexec_above_stderr() {
     #[cfg(target_os = "linux")]
     {
+        let flags = libc::CLOSE_RANGE_CLOEXEC;
         // SAFETY: `close_range` is one syscall and async-signal-safe.
         // `CLOSE_RANGE_CLOEXEC` sets the flag; it does not close. This runs
         // in the child, so it does not flip the server's own descriptor
@@ -16,7 +17,6 @@ pub(super) fn mark_cloexec_above_stderr() {
         // covers that.
         // Called by number: musl has no `close_range` wrapper, and glibc
         // only gained one in 2.34.
-        let flags = libc::CLOSE_RANGE_CLOEXEC;
         if unsafe { libc::syscall(libc::SYS_close_range, 3_u32, u32::MAX, flags) } == 0 {
             return;
         }
@@ -35,10 +35,15 @@ fn mark_cloexec_loop() {
         return;
     }
     for fd in 3..limit {
+        // SAFETY: `F_GETFD` only reads the descriptor's flags; a number that
+        // is not open fails with `EBADF` and touches nothing.
         let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
         if flags < 0 {
             continue;
         }
+        // SAFETY: `F_SETFD` adds `FD_CLOEXEC` to the flags `F_GETFD` just read
+        // and changes nothing else. This runs in the forked child, so the
+        // server's own descriptors keep their flags.
         unsafe {
             libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
         }

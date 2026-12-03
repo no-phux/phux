@@ -4,87 +4,25 @@
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::RECORDER as GEOMETRY;
 use rune::{El, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Switch};
+use rune_kit::{ControlSize, Switch};
 
 use super::{primary, secondary};
 use crate::desk::Desk;
 use crate::desk::INTERFACE_SIZES;
 use crate::grid::{MAX_FONT_SIZE, MIN_FONT_SIZE};
-use crate::ui::pressable;
 use crate::ui::tokens::{Paint, Tokens};
-
-/// A kit `Button` (ADOPT) under phux's key, in the Tab order.
-/// `Submit` is the one primary action per view; `Outline` the others.
-pub(in crate::ui) fn kit_button(
-    key: impl Into<String>,
-    label: impl Into<String>,
-    variant: ButtonVariant,
-    t: &Tokens,
-) -> El {
-    Button::new(label)
-        .variant(variant)
-        .control_size(ControlSize::Large)
-        .build(&t.kit)
-        .key(key)
-        .focusable(true)
-        .min_h(grown(t.ty.body, t.space.s2))
-}
-
-/// The height a kit control needs for its label at this window's text
-/// scale: kit control heights are fixed (AppKit metrics), so at a larger
-/// text size the control grows to its label's `style` line plus `pad`
-/// instead of clipping it. At the default scale this is the kit's height.
-pub(in crate::ui) fn grown(style: rune::TextStyle, pad: f32) -> f32 {
-    style.line_px() + pad
-}
-
-pub(in crate::ui) fn section(title: &'static str, t: &Tokens) -> El {
-    text(title)
-        .font(t.ty.label.semibold())
-        .color(t.roles.text.dim.paint())
-        .role("heading")
-        .level(2)
-}
+use crate::ui::{Level, ListRow, Rhythm, Rule, grown, heading, pressable};
 
 /// Rows share the page surface, with inset rules between neighbors.
 pub(super) fn rows(rows: Vec<El>, t: &Tokens) -> El {
-    let s = &t.space;
-    let rule = t.roles.border.base.paint();
     let mut group = col().w_full();
     for (index, item) in rows.into_iter().enumerate() {
         if index > 0 {
-            group = group.child(
-                el().h(s.hairline)
-                    .w_full()
-                    .px(s.s4)
-                    .child(el().w_full().h(s.hairline).fill(rule))
-                    .a11y_hidden(),
-            );
+            group = group.child(Rule::Strong.inset(t.space.s4, t));
         }
         group = group.child(item);
     }
     group
-}
-
-/// A row's title over its detail, as a screen reader never hears them twice.
-fn copy(desk: &Desk, title: &'static str, detail: &'static str, t: &Tokens) -> El {
-    col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(t.space.s0_5)
-        .child(
-            text(title)
-                .font(primary(desk, t))
-                .color(t.roles.text.text.paint())
-                .wrap(),
-        )
-        .child(
-            text(detail)
-                .font(secondary(desk, t))
-                .color(t.roles.text.dim.paint())
-                .wrap(),
-        )
-        .a11y_hidden()
 }
 
 /// A switch row: what it sets, and the kit switch that shows it.
@@ -103,13 +41,12 @@ pub(in crate::ui) struct Toggle<K = &'static str, P = fn(&mut Desk)> {
 /// The whole row is the switch (role, name, description, checked), so a
 /// press anywhere on it flips it; the kit `Switch` draws the track and
 /// stays out of the tree and the Tab order.
-pub(in crate::ui) fn toggle<K, P>(desk: &Desk, toggle: Toggle<K, P>, t: &Tokens) -> El
+pub(in crate::ui) fn toggle<K, P>(toggle: Toggle<K, P>, t: &Tokens) -> El
 where
     K: Into<String>,
     P: Fn(&mut Desk) + 'static,
 {
-    let s = &t.space;
-    let size = if desk.phone.is_some() {
+    let size = if t.touch() {
         ControlSize::Small
     } else {
         ControlSize::Mini
@@ -122,34 +59,21 @@ where
         .build(t.controls(!toggle.enabled))
         .focusable(false)
         .a11y_hidden();
-    let row = row()
-        .key(toggle.key)
-        .w_full()
-        .min_h(s.touch_min)
-        .px(s.s4)
-        .py(s.s3)
-        .gap(s.s3)
-        .items_center()
-        .role("switch")
-        .label(toggle.title)
+    let phone = t.touch();
+    ListRow::new(toggle.key, toggle.title, Rhythm::form(phone))
+        .detail(toggle.detail, t)
         .description(toggle.detail)
-        .checked(toggle.on)
-        .child(copy(desk, toggle.title, toggle.detail, t))
-        .child(track);
-    if !toggle.enabled {
-        return row.disabled(true);
-    }
-    t.kit
-        .interactive(row)
-        .focusable(true)
-        .cursor(rune::Cursor::Pointer)
+        .role("switch")
+        .trailing(track)
+        .disabled(!toggle.enabled)
         .on_press(toggle.press)
+        .build(t)
+        .checked(toggle.on)
 }
 
 /// A row with a shortcut recorder: the quick terminal's chord, live, and
 /// what holds it when it's refused. Off, or set in the file, it's disabled.
 pub(super) fn shortcut(desk: &Desk, title: &'static str, detail: &'static str, t: &Tokens) -> El {
-    let s = &t.space;
     let quick = &desk.quick_chord;
     let owner = quick.owner.clone();
     let words = move |error: &rune::ShortcutError, chord: Option<&rune::Shortcut>| {
@@ -165,29 +89,22 @@ pub(super) fn shortcut(desk: &Desk, title: &'static str, detail: &'static str, t
         .width(GEOMETRY.recorder_w)
         .disabled(!quick.on || desk.file.quick_terminal.is_some())
         .build(&t.kit);
-    row()
-        .key("quick-chord")
-        .w_full()
-        .min_h(s.touch_min)
-        .px(s.s4)
-        .py(s.s3)
-        .gap(s.s3)
-        .items_center()
-        .child(copy(desk, title, detail, t))
-        .child(recorder)
+    ListRow::new("quick-chord", title, Rhythm::form(t.touch()))
+        .detail(detail, t)
+        .trailing(recorder)
+        .build(t)
 }
 
 pub(super) fn text_size(desk: &Desk, t: &Tokens) -> El {
     stepper(
-        desk,
         t,
-        Stepper {
+        &Stepper {
             key: "text",
             title: "Text size",
-            shown: format!("{:.0} pt", desk.font_size),
-            value: f64::from(desk.font_size),
+            shown: format!("{:.0} pt", desk.settings.font_size),
+            value: f64::from(desk.settings.font_size),
             range: (f64::from(MIN_FONT_SIZE), f64::from(MAX_FONT_SIZE)),
-            step: |d, steps| d.zoom(Some(d.font_size + steps as f32)),
+            step: |d, steps| d.zoom(Some(d.settings.font_size + steps as f32)),
             limit: |d, max| d.zoom(Some(if max { MAX_FONT_SIZE } else { MIN_FONT_SIZE })),
         },
     )
@@ -196,13 +113,12 @@ pub(super) fn text_size(desk: &Desk, t: &Tokens) -> El {
 pub(super) fn interface_size(desk: &Desk, t: &Tokens) -> El {
     let sizes = INTERFACE_SIZES;
     stepper(
-        desk,
         t,
-        Stepper {
+        &Stepper {
             key: "interface",
             title: "Interface size",
-            shown: format!("{}%", desk.interface_size),
-            value: f64::from(desk.interface_size),
+            shown: format!("{}%", desk.settings.interface_size),
+            value: f64::from(desk.settings.interface_size),
             range: (f64::from(sizes[0]), f64::from(sizes[sizes.len() - 1])),
             step: Desk::step_interface_size,
             limit: |d, max| {
@@ -210,13 +126,13 @@ pub(super) fn interface_size(desk: &Desk, t: &Tokens) -> El {
                     INTERFACE_SIZES[7]
                 } else {
                     INTERFACE_SIZES[0]
-                }))
+                }));
             },
         },
     )
 }
 
-/// A value with − and + beside it, which VoiceOver steps as one control.
+/// A value with − and + beside it, which `VoiceOver` steps as one control.
 struct Stepper {
     /// `{key}-size`, `{key}-smaller` and `{key}-bigger`.
     key: &'static str,
@@ -230,9 +146,9 @@ struct Stepper {
 
 /// A stepper: − value + joined in one capsule on the control outline, its
 /// value in `tnum`. Pointer-sized at a desk, touch-sized on a phone.
-fn stepper(desk: &Desk, t: &Tokens, spec: Stepper) -> El {
+fn stepper(t: &Tokens, spec: &Stepper) -> El {
     let s = &t.space;
-    let phone = desk.phone.is_some();
+    let phone = t.touch();
     let (button_w, button_h, glyph_font) = if phone {
         (
             s.touch_min,
@@ -261,7 +177,7 @@ fn stepper(desk: &Desk, t: &Tokens, spec: Stepper) -> El {
     let lower = spec.title.to_lowercase();
     let (step, limit) = (spec.step, spec.limit);
     let title = text(spec.title)
-        .font(primary(desk, t))
+        .font(primary(t))
         .color(t.roles.text.text.paint())
         .a11y_hidden();
     // Keep the requested text size. A wide label moves the whole stepper
@@ -280,7 +196,7 @@ fn stepper(desk: &Desk, t: &Tokens, spec: Stepper) -> El {
     let value = el().min_w(t.icon.button.lg).center().child(
         text(spec.shown.clone())
             .font(if phone {
-                secondary(desk, t).figures()
+                secondary(t).figures()
             } else {
                 t.ty.caption.figures()
             })
@@ -335,24 +251,20 @@ fn stepper(desk: &Desk, t: &Tokens, spec: Stepper) -> El {
 pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
-    let (bg, fg) =
-        desk.settings
-            .theme
-            .map_or((r.layer.ground.paint(), r.text.text.paint()), |theme| {
-                (
-                    crate::theme::color(theme.background),
-                    crate::theme::color(theme.foreground),
-                )
-            });
+    let (bg, fg) = desk.settings.theme.map_or_else(
+        || (r.layer.ground.paint(), r.text.text.paint()),
+        |theme| {
+            (
+                crate::theme::color(theme.background),
+                crate::theme::color(theme.foreground),
+            )
+        },
+    );
     col()
         .key("settings-preview")
         .w_full()
         .gap(s.s2)
-        .child(
-            section("Preview", t)
-                .font(super::heading_type(desk, t))
-                .px(s.s4),
-        )
+        .child(heading(Level::Group, "Preview", t.touch(), t).px(s.s4))
         .child(
             col()
                 .w_full()
@@ -363,26 +275,26 @@ pub(super) fn preview(desk: &Desk, t: &Tokens) -> El {
                 .label("Terminal preview")
                 .child(
                     text("~/workspace  ·  main")
-                        .font(secondary(desk, t).machine())
+                        .font(secondary(t).machine())
                         .color(fg)
                         .wrap(),
                 )
                 .child(
                     text("❯ phux attach")
-                        .font(primary(desk, t).machine())
+                        .font(primary(t).machine())
                         .color(r.accent.accent_text.paint())
                         .wrap(),
                 )
                 .child(
                     text("Attached to workspace")
-                        .font(secondary(desk, t).machine())
+                        .font(secondary(t).machine())
                         .color(fg)
                         .wrap(),
                 ),
         )
         .child(
             text("Your theme applies to the interface and terminal. Programs can use their own colours.")
-                .font(secondary(desk, t))
+                .font(secondary(t))
                 .color(r.text.dim.paint())
                 .wrap()
                 .px(s.s4),

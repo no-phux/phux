@@ -76,7 +76,7 @@ fn resolve_quic_target(
 
 /// A one-off dial's relay route and the CA of the server behind it
 /// (`--tls-server-name`, `--ca-fingerprint`): the dial runs an end-to-end
-/// session to that server inside the relayed stream (ADR-0180).
+/// session to that server inside the relayed stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RelayHop {
     /// The route, offered as the outer TLS server name.

@@ -36,11 +36,26 @@ impl RelayHandle {
         &self,
         terminal: u32,
     ) -> Result<phux_protocol::ids::ResourceKind, CommandResult> {
+        let known = self.inventoried(|handle| handle.known_resource_kind(terminal));
+        known.await?.ok_or_else(|| {
+            CommandResult::error(
+                ErrorCode::TerminalNotFound,
+                format!("unknown satellite resource: {terminal}"),
+            )
+        })
+    }
+
+    /// What `known` reads from this link's inventory, fetching that
+    /// inventory once when `known` has nothing yet.
+    async fn inventoried<T>(
+        &self,
+        known: impl Fn(&Self) -> Option<T>,
+    ) -> Result<Option<T>, CommandResult> {
         if !self.link_is_current() {
             return Err(self.expired_link());
         }
-        if let Some(kind) = self.known_resource_kind(terminal) {
-            return Ok(kind);
+        if let Some(found) = known(self) {
+            return Ok(Some(found));
         }
         match self
             .command(Command::GetState {
@@ -52,12 +67,7 @@ impl RelayHandle {
                 if !self.link_is_current() {
                     return Err(self.expired_link());
                 }
-                self.known_resource_kind(terminal).ok_or_else(|| {
-                    CommandResult::error(
-                        ErrorCode::TerminalNotFound,
-                        format!("unknown satellite resource: {terminal}"),
-                    )
-                })
+                Ok(known(self))
             }
             refusal => Err(refusal),
         }
@@ -71,9 +81,6 @@ impl RelayHandle {
         &self,
         terminal: u32,
     ) -> Result<Option<phux_protocol::wire::frame::ControlClass>, CommandResult> {
-        if !self.link_is_current() {
-            return Err(self.expired_link());
-        }
         let known = |handle: &Self| {
             handle
                 .resource_kinds
@@ -83,22 +90,6 @@ impl RelayHandle {
                 .get(&terminal)
                 .copied()
         };
-        if let Some(class) = known(self) {
-            return Ok(class);
-        }
-        match self
-            .command(Command::GetState {
-                scope: phux_protocol::wire::frame::StateScope::Server,
-            })
-            .await
-        {
-            CommandResult::OkWith(phux_protocol::wire::frame::CommandValue::State(_)) => {
-                if !self.link_is_current() {
-                    return Err(self.expired_link());
-                }
-                Ok(known(self).flatten())
-            }
-            refusal => Err(refusal),
-        }
+        Ok(self.inventoried(known).await?.flatten())
     }
 }

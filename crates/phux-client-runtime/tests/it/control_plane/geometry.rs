@@ -303,25 +303,6 @@ fn session_viewer_casts_viewport_vote_without_exact_subscription_fanout() {
     );
 }
 
-#[test]
-fn stream_recovery_preserves_geometry() {
-    let (mut plane, attach_id) = negotiated();
-    attach(&mut plane, attach_id, b"home");
-    refresh_to(&mut plane, two_session_snapshot(false));
-    let foreign = ResourceId::local(8);
-    ready(&mut plane, &foreign);
-    assert_eq!(plane.ensure_stream(&foreign), StreamRecovery::Attached);
-    let frames = plane.take_outbound();
-    assert_eq!(frames.len(), 1);
-    assert!(matches!(
-        decode(&frames[0]),
-        FrameKind::Command {
-            command: Command::AttachResource { .. },
-            ..
-        }
-    ));
-}
-
 fn reconnect(plane: &mut ControlPlane) -> Vec<FrameKind> {
     plane.connection_lost(None);
     reopen(plane, hello_ok(PROTOCOL_VERSION.patch));

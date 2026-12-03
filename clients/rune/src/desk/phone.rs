@@ -2,22 +2,23 @@
 //! with an accessory bar and a drawn keyboard standing in for the system's
 //! until Rune has one on a phone (clients/rune/MOBILE.md).
 
+use crate::num;
 use rune::{Key, Mods, Phase, Tx};
 
 use super::Desk;
 use super::input::Modal;
 use crate::keys::{self, Typed};
 
-pub mod attach;
-pub mod composer;
-pub mod dictation;
-pub mod dismiss;
-pub mod navigation;
+pub(crate) mod attach;
+pub(crate) mod composer;
+pub(crate) mod dictation;
+pub(crate) mod dismiss;
+pub(crate) mod navigation;
 mod refit;
-pub mod spatial;
-pub mod swipe;
+pub(crate) mod spatial;
+pub(crate) mod swipe;
 mod switcher;
-pub mod touch;
+pub(crate) mod touch;
 
 /// Points the arrow pad travels per arrow key it sends.
 const PAD_STEP: f32 = 16.0;
@@ -38,6 +39,10 @@ pub enum Soft {
 }
 
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the phone form, not states of one machine"
+)]
 pub struct Phone {
     /// The pruned active group, not the phone's single visible leaf.
     pub tree: Option<phux_client_core::layout::LayoutNode>,
@@ -51,10 +56,6 @@ pub struct Phone {
     pub composer: composer::Composer,
     /// Words heard for a session, waiting for it to show.
     pub dictation: Option<dictation::Dictation>,
-    /// Sessions folded to their header on the Sessions page, by id.
-    pub folded: std::collections::HashSet<u32>,
-    /// The quiet sessions are unfolded under their band.
-    pub quiet_shown: bool,
     /// The long-press menu over a Sessions row.
     pub menu: Option<navigation::Menu>,
     /// The navigation page's laid-out size, so a menu opens on screen.
@@ -104,8 +105,6 @@ impl Default for Phone {
             query: rune::TextEdit::new(""),
             composer: composer::Composer::default(),
             dictation: None,
-            folded: std::collections::HashSet::new(),
-            quiet_shown: false,
             menu: None,
             page_size: [0.0; 2],
             navigation: None,
@@ -130,7 +129,7 @@ impl Default for Phone {
 }
 
 impl Phone {
-    pub fn navigating(&self) -> bool {
+    pub const fn navigating(&self) -> bool {
         self.navigation.is_some()
     }
 
@@ -157,11 +156,17 @@ impl Phone {
             || self.touch.is_some()
             || self.fling.is_some()
             || self.refit.is_some()
-            || self.travel != [0.0; 2]
+            || self.travelling()
             || self.swipe != swipe::Swipe::default();
         self.reset_navigation();
         self.swipe = swipe::Swipe::default();
         moving
+    }
+
+    /// Whether a spatial travel offset is still applied; rest resets it to exactly zero.
+    #[expect(clippy::float_cmp, reason = "rest stores an exact zero")]
+    fn travelling(&self) -> bool {
+        self.travel != [0.0; 2]
     }
 
     pub(super) fn reset_navigation(&mut self) {
@@ -180,7 +185,7 @@ impl Phone {
     }
 
     /// Let go of every latch: each holds for one key, as a phone's shift does.
-    pub(super) fn release(&mut self) {
+    pub(super) const fn release(&mut self) {
         self.ctrl = false;
         self.alt = false;
         self.shift = false;
@@ -227,10 +232,11 @@ impl Phone {
 
 /// How many whole steps `travel` has crossed, toward its sign.
 fn steps(travel: f32) -> i32 {
-    (travel / PAD_STEP).trunc() as i32
+    num::sat_i32((travel / PAD_STEP).trunc())
 }
 
 impl Desk {
+    #[must_use]
     pub fn with_phone(mut self, phone: bool) -> Self {
         self.phone = phone.then(Phone::default);
         self
@@ -239,9 +245,9 @@ impl Desk {
     /// A key from the drawn keyboard or the accessory bar, for whatever has
     /// the keyboard: a field or modal first, else the terminal. Delivery is
     /// synchronous, so closing a field cannot redirect a queued key behind it.
-    pub fn soft(&mut self, soft: Soft, tx: &mut Tx) {
+    pub fn soft(&mut self, soft: &Soft, tx: &mut Tx) {
         self.stop_coast();
-        if super::native_input::accessory(self, &soft, tx) {
+        if super::native_input::accessory(self, soft, tx) {
             return;
         }
         // Chrome owns drawn keys too, as it owns physical/native keys.
@@ -252,7 +258,7 @@ impl Desk {
             }
             return;
         }
-        self.soft_to_terminal(&soft);
+        self.soft_to_terminal(soft);
     }
 
     fn soft_to_terminal(&mut self, soft: &Soft) {
@@ -272,10 +278,10 @@ impl Desk {
             phone.release();
             phone.ctrl = true;
         }
-        self.soft(Soft::Char(key), tx);
+        self.soft(&Soft::Char(key), tx);
     }
 
-    pub fn toggle_latch(&mut self, latch: Latch) {
+    pub const fn toggle_latch(&mut self, latch: Latch) {
         let Some(phone) = self.phone.as_mut() else {
             return;
         };
@@ -287,13 +293,13 @@ impl Desk {
         *held = !*held;
     }
 
-    pub fn toggle_capital(&mut self) {
+    pub const fn toggle_capital(&mut self) {
         if let Some(phone) = self.phone.as_mut() {
             phone.capital = !phone.capital;
         }
     }
 
-    pub fn toggle_symbols(&mut self) {
+    pub const fn toggle_symbols(&mut self) {
         if let Some(phone) = self.phone.as_mut() {
             phone.symbols = !phone.symbols;
         }
@@ -365,7 +371,7 @@ impl Desk {
         for (count, forward, back) in arrows {
             let key = if count > 0 { forward } else { back };
             for _ in 0..count.unsigned_abs() {
-                self.soft(Soft::Key(key.clone()), tx);
+                self.soft(&Soft::Key(key.clone()), tx);
             }
         }
     }

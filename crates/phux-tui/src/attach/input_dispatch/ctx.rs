@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use phux_config::plugin::actions::PluginActionEntry;
 use phux_protocol::ResourceId;
 
-use crate::attach::actions::{PendingSplit, PendingWindow};
+use crate::attach::actions::{Adopt, PendingSplit, PendingWindow};
 use crate::attach::focus::FocusHistory;
 use crate::attach::jobs::Jobs;
 use crate::attach::paint::SidebarReservation;
@@ -39,7 +39,7 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     /// Client-side multi-window mirror; pane actions operate on the active
     /// window.
     pub workspace: &'a mut ArrangementDoc,
-    /// A correlated initial layout GET confirmed valid metadata or absence.
+    /// The initial arrangement read settled.
     pub layout_read_complete: bool,
     /// An unloaded arrangement link: a held hidden-view action sets this to
     /// request one retry.
@@ -47,9 +47,9 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     /// `close-view` / `reopen-views` pressed before that read, applied once
     /// it completes. `None` drops the keystroke instead.
     pub deferred_arrangement_edits: Option<&'a mut Vec<super::deferred::DeferredArrangementEdit>>,
-    /// Set when the arrangement is a record the driver writes after the
-    /// batch; a layout broadcast raises it instead of `SET_METADATA`.
-    pub arrangement_write_owed: Option<&'a mut bool>,
+    /// Raised by a layout edit: the driver writes the arrangement record
+    /// after the batch.
+    pub arrangement_write_owed: &'a mut bool,
     /// Outer-viewport `(cols, rows)`.
     pub viewport: (u16, u16),
     /// Host cell size in pixels, derived like the server's; `INPUT_MOUSE` is
@@ -61,8 +61,6 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     /// through `APPLY_INPUT`. `None` on UDS.
     pub input_replay:
         Option<&'a std::cell::RefCell<crate::attach::input_replay::InputReplayJournal>>,
-    /// Whether the server advertises `ORGANIZATION` (ADR-0161).
-    pub organization_supported: bool,
     /// Whether a slot tab edit is kept: the arrangement is a record, on a
     /// server that advertises `SLOT_TABS`.
     pub slot_tabs: bool,
@@ -70,7 +68,7 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     pub pending_splits: &'a mut HashMap<u32, PendingSplit>,
     /// Parked `new-window`s awaiting `RESOURCE_SPAWNED`, same id space.
     pub pending_windows: &'a mut HashMap<u32, PendingWindow>,
-    /// ADR-0147: floating overlay spawns awaiting `RESOURCE_SPAWNED`, with
+    /// Floating overlay spawns awaiting `RESOURCE_SPAWNED`, with
     /// the box title.
     pub pending_floating: &'a mut HashMap<u32, String>,
     /// The `LIST_DIRECTORY` the directory picker awaits; newest wins.
@@ -139,25 +137,25 @@ pub(in crate::attach) struct DispatchCtx<'a> {
     pub plugin_action_placement: Option<&'a crate::attach::arrangement_link::ActionPlacement>,
     /// Enabled plugins' hostable `[[panes]]`.
     pub plugin_panes: &'a [PluginPaneEntry],
-    /// The background-job facility (ADR-0172).
+    /// The background-job facility.
     pub jobs: &'a Jobs,
     /// Out-channel for a requested config reload.
     pub reload_request: &'a mut bool,
-    /// ADR-0140: out-channel for a dispatched `switch-host`, as
+    /// Out-channel for a dispatched `switch-host`, as
     /// `(host, session)`; the driver owns the terminal it hands over.
     pub host_switch_request: &'a mut Option<(String, String)>,
-    /// ADR-0168: out-channel for a dispatched `toggle-project-group`.
+    /// Out-channel for a dispatched `toggle-project-group`.
     pub project_toggle_request: &'a mut Option<String>,
     /// Out-channel for a dispatched `agents-filter`.
     pub agents_filter_request: &'a mut Option<crate::render::chrome::sidebar::FilterRequest>,
-    /// ADR-0040: the driver's decoded `phux.agent/v1` records.
+    /// The driver's decoded `phux.agent/v1` records.
     pub agent_meta: &'a HashMap<ResourceId, phux_client::agent_meta::AgentRecord>,
     /// Pane cwd index and branch memo, for the fleet rows.
     pub vcs: &'a mut crate::attach::pane_state::VcsIndex,
 }
 
 /// An in-flight pointer drag over client chrome. While one is live no
-/// pointer event reaches a pane (ADR-0048).
+/// pointer event reaches a pane.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::attach) enum DragGrab {
     /// A pane divider: motion re-tunes the controlling split's ratio.
@@ -187,6 +185,29 @@ impl DispatchCtx<'_> {
         *self.next_request_id = request_id.wrapping_add(1);
         request_id
     }
+
+    // A pane the user chose opens once its attach answers. Until then typing is
+    // meant for it and reaches no other pane; a chord or a click ends that.
+
+    /// Whether what is typed is meant for a pane still opening.
+    pub(super) fn typing_held(&self) -> bool {
+        let windows = self.pending_windows.values().map(|w| &w.adopt);
+        let splits = self.pending_splits.values().map(|s| &s.adopt);
+        windows
+            .chain(splits)
+            .any(|adopt| matches!(adopt, Some(Adopt::Existing { hold: true, .. })))
+    }
+
+    /// Hold typing for the panes still opening, or let it go.
+    pub(super) fn hold_typing(&mut self, held: bool) {
+        let windows = self.pending_windows.values_mut().map(|w| &mut w.adopt);
+        let splits = self.pending_splits.values_mut().map(|s| &mut s.adopt);
+        for adopt in windows.chain(splits) {
+            if let Some(Adopt::Existing { hold, .. }) = adopt {
+                *hold = held;
+            }
+        }
+    }
 }
 
 impl DragGrab {
@@ -211,7 +232,7 @@ impl DragGrab {
     }
 }
 
-/// An active divider drag (ADR-0048), keyed by split identity so a fast drag
+/// An active divider drag, keyed by split identity so a fast drag
 /// still re-tunes the right split.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::attach) struct DividerGrab {
@@ -238,6 +259,5 @@ pub(in crate::attach) struct WindowGrab {
 pub(in crate::attach) enum WindowStrip {
     /// The status bar's window tabs.
     Tabs,
-    /// The sidebar's window rows.
     Sidebar,
 }

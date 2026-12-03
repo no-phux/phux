@@ -74,10 +74,6 @@ pub async fn delegate_agent(
 
 /// Withdraw delegated credential `credential_id`: its socket closes and its
 /// live connections are revoked. Succeeds when it is already gone.
-///
-/// # Errors
-///
-/// A [`DelegationError`].
 pub async fn revoke_delegation(
     conn: &mut Connection,
     request_id: u32,

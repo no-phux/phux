@@ -15,21 +15,17 @@ pub(crate) const RECEIPT_SCHEMA_VERSION: u8 = 1;
 
 /// `phux send-keys TARGET KEYS...` — send input to a pane via the
 /// side-effect-free `ROUTE_INPUT` route.
-pub(crate) fn run_send_keys(
-    target: &str,
-    keys: &[String],
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
+pub(crate) fn run(args: crate::commands::SendKeysArgs, socket: Option<PathBuf>) -> ExitCode {
+    let (target, keys, json) = (args.target, args.keys, args.json.json);
     ctx::run_local(socket, json, |ctx| {
-        let selector = parse_target(Some(target))?;
+        let selector = parse_target(Some(&target))?;
         ctx.rt.block_on(async {
             // Keys reach a Terminal only; a document's input is typed intents.
             let pane = resolve_target_for_input(ctx.socket(), &selector, Verb::SendKeys).await?;
-            let events = phux_client::send_keys::send_counted(ctx.socket(), &pane, keys)
+            let events = phux_client::send_keys::send_counted(ctx.socket(), &pane, &keys)
                 .await
                 .map_err(|failure| {
-                    input_failure(ctx, target, "send-keys", failure.delivered, &failure.error)
+                    input_failure(ctx, &target, "send-keys", failure.delivered, &failure.error)
                 })?;
             Ok(report_receipt(json, &pane, events))
         })
@@ -84,15 +80,6 @@ const fn input_recovery(delivered: usize, err: &AttachError) -> Recovery {
         (EffectCertainty::Unknown, NextAction::Reconcile)
     };
     Recovery::new(ScopeKind::InputServerIncarnation, None, certainty, next)
-}
-
-/// Run `phux send-keys` as parsed.
-pub(crate) fn run(
-    args: crate::commands::SendKeysArgs,
-    socket: Option<std::path::PathBuf>,
-) -> ExitCode {
-    let crate::commands::SendKeysArgs { target, keys, json } = args;
-    run_send_keys(&target, &keys, json.json, socket)
 }
 
 #[cfg(test)]

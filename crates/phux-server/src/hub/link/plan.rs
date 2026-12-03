@@ -8,7 +8,7 @@ use super::{
 /// What the planner decided to dial. The token stays a path, re-read on
 /// every attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DialSpec {
+pub(crate) enum DialSpec {
     /// Dial a QUIC listener (`quic://host:port`).
     Quic {
         /// Hostname, IPv4, or bracketed IPv6 literal to resolve.
@@ -51,7 +51,7 @@ pub enum DialSpec {
 impl DialSpec {
     /// The token file this spec dials with (`None` for SSH and inbound).
     #[must_use]
-    pub fn token_file(&self) -> Option<&Path> {
+    pub(crate) fn token_file(&self) -> Option<&Path> {
         match self {
             Self::Quic { token_file, .. } | Self::Ws { token_file, .. } => token_file.as_deref(),
             Self::Ssh { .. } | Self::Inbound => None,
@@ -80,7 +80,7 @@ impl core::fmt::Display for DialSpec {
 /// `ServerAliveInterval`/`ServerAliveCountMax` implement the link's
 /// keepalive/idle contract at the SSH layer.
 #[must_use]
-pub fn ssh_argv(user: Option<&str>, host: &str, port: Option<u16>) -> Vec<String> {
+pub(crate) fn ssh_argv(user: Option<&str>, host: &str, port: Option<u16>) -> Vec<String> {
     // Derived so the SSH liveness window matches the WS/QUIC one.
     let alive_interval = LINK_KEEPALIVE_INTERVAL.as_secs().max(1);
     let alive_count = (LINK_IDLE_TIMEOUT.as_secs() / alive_interval).max(1);
@@ -115,10 +115,7 @@ pub fn ssh_argv(user: Option<&str>, host: &str, port: Option<u16>) -> Vec<String
 /// The fail-closed gate (ADR-0038): routable endpoints need a token file and
 /// a pin; plaintext `ws://` is loopback-only; loopback keeps the dev
 /// carve-out. `ssh://` needs neither, and ignores any configured.
-/// # Errors
-///
-/// A [`LinkRefusal`] naming the configuration gap.
-pub fn plan_link(entry: &HubEntry) -> Result<DialSpec, LinkRefusal> {
+pub(crate) fn plan_link(entry: &HubEntry) -> Result<DialSpec, LinkRefusal> {
     match &entry.target {
         SatelliteTarget::Inbound => Ok(DialSpec::Inbound),
         SatelliteTarget::Ssh { user, host, port } => Ok(DialSpec::Ssh {

@@ -1,12 +1,5 @@
 //! End-to-end coverage for `phux plugin install` / `phux plugin update`
-//! (phux-r82.8) and the `min_phux_version` gate they enforce (phux-r82.2).
-//!
-//! Every test spawns the real binary with isolated `XDG_CONFIG_HOME` /
-//! `XDG_DATA_HOME` roots, so installs land in a per-test managed plugins
-//! dir and link into a per-test `config.toml`.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
+//! and the `min_phux_version` gate they enforce.
 
 use std::process::Command;
 
@@ -22,8 +15,6 @@ const BUILD_FAIL: &str = r#"
 command = ["sh", "-c", "echo boom >&2; exit 3"]
 "#;
 
-/// The documented source-layout migration repairs provenance without deleting
-/// an installed package or its only copy of operator state.
 #[test]
 fn relocated_local_source_can_be_repaired_with_state_kept_outside_the_install() {
     let home = TestHome::new();
@@ -78,10 +69,6 @@ fn relocated_local_source_can_be_repaired_with_state_kept_outside_the_install() 
     assert!(installed.join("phux-plugin.toml").is_file());
 }
 
-/// Install from a local fixture directory: the tree is copied into the
-/// managed plugins dir, the [[build]] step runs inside the managed copy,
-/// the entry is linked into config.toml, and plugins.lock records the
-/// source dir.
 #[test]
 fn install_from_local_dir_builds_links_and_locks() {
     let home = TestHome::new();
@@ -105,10 +92,7 @@ fn install_from_local_dir_builds_links_and_locks() {
     let installed = home.plugins_dir().join("example.install-dir");
     assert!(installed.join("phux-plugin.toml").is_file());
     assert!(installed.join("payload.txt").is_file());
-    assert!(
-        installed.join("build-out.txt").is_file(),
-        "build step must run inside the managed copy"
-    );
+    assert!(installed.join("build-out.txt").is_file());
 
     let config = std::fs::read_to_string(home.config_toml()).expect("read config");
     assert!(
@@ -127,8 +111,6 @@ fn install_from_local_dir_builds_links_and_locks() {
     assert_eq!(value["plugins"][0]["version"], "0.1.0");
 }
 
-/// Installing from a tarball extracts with the system tar and behaves
-/// like the dir path from there on.
 #[test]
 fn install_from_tarball_extracts_and_links() {
     let home = TestHome::new();
@@ -164,7 +146,7 @@ fn install_from_tarball_extracts_and_links() {
     );
 }
 
-/// The `min_phux_version` gate (phux-r82.2) refuses an install whose floor
+/// The `min_phux_version` gate refuses an install whose floor
 /// is newer than this phux, naming both versions, and leaves no trace:
 /// no managed dir, no lockfile entry, no config link.
 #[test]
@@ -193,8 +175,6 @@ fn install_rejects_future_min_phux_version() {
     assert!(!config.contains("example.install-future"), "{config}");
 }
 
-/// A failing [[build]] step surfaces its exit code and captured stderr,
-/// and nothing is linked or locked.
 #[test]
 fn install_build_failure_surfaces_and_does_not_link() {
     let home = TestHome::new();
@@ -234,8 +214,6 @@ fn install_build_failure_surfaces_and_does_not_link() {
     }
 }
 
-/// `phux plugin update NAME` re-fetches from the recorded source, reruns
-/// the build, and swaps the managed copy — picking up a new version.
 #[test]
 fn update_refetches_from_recorded_source() {
     let home = TestHome::new();
@@ -257,14 +235,9 @@ fn update_refetches_from_recorded_source() {
     let (code, stdout, stderr) = home.run(&["plugin", "list", "--json"]);
     assert_eq!(code, 0, "list should exit 0; stderr={stderr}");
     let value: serde_json::Value = serde_json::from_str(&stdout).expect("list stdout is JSON");
-    assert_eq!(
-        value["plugins"][0]["version"], "0.2.0",
-        "linked manifest should now be the updated copy"
-    );
+    assert_eq!(value["plugins"][0]["version"], "0.2.0");
 }
 
-/// Reinstalling an already-installed plugin points at update instead of
-/// silently clobbering the managed copy.
 #[test]
 fn reinstall_is_refused_in_favor_of_update() {
     let home = TestHome::new();

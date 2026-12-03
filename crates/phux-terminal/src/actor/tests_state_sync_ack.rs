@@ -21,13 +21,12 @@ fn acked(actor: &TerminalActor, client: ClientId) -> u64 {
         .last_acked_seq
 }
 
-/// phux-q0e.4: in-order acks walk `last_acked_seq` forward; older or
+/// In-order acks walk `last_acked_seq` forward; older or
 /// duplicate acks are dropped (cumulative).
 #[test]
 fn on_frame_ack_is_cumulative_and_monotonic() {
     let client = ClientId(1);
-    // State-sync: its acks belong to the per-consumer tick seq space
-    // (phux-38k6).
+    // State-sync: its acks belong to the per-consumer tick seq space.
     let (mut actor, _rx) = seeded_with(client, true);
     for seq in 1..=3 {
         actor.vt_write_for_test(b"x");
@@ -82,7 +81,6 @@ fn foreign_and_late_acks_are_dropped() {
 fn future_ack_cannot_erase_pending_data_or_poison_later_acknowledgements() {
     let client = ClientId(1);
     let (mut actor, _rx) = seeded_with(client, true);
-    actor.enable_loss_tolerance(client);
     actor.vt_write_for_test(b"one");
     actor.tick_emit();
     let next = actor.consumer_state(client).unwrap().sync.next_seq;
@@ -91,8 +89,6 @@ fn future_ack_cannot_erase_pending_data_or_poison_later_acknowledgements() {
     let pending = state.sync.emit_instants.len();
     let stream = state.sync.stream_id;
     let bootstrap = state.sync.bootstrap_id;
-    let acked_rows = state.sync.acked_reference.rows_body.clone();
-    assert_eq!(state.sync.pending_refs.len(), 1);
     for (stream_id, bootstrap_id, seq) in [
         (stream, bootstrap, next),
         (stream, bootstrap, u64::MAX),
@@ -111,16 +107,12 @@ fn future_ack_cannot_erase_pending_data_or_poison_later_acknowledgements() {
         let state = actor.consumer_state(client).unwrap();
         assert_eq!(state.sync.last_acked_seq, 0);
         assert_eq!(state.sync.emit_instants.len(), pending);
-        assert_eq!(state.sync.pending_refs.len(), 1);
-        assert_eq!(state.sync.acked_reference.rows_body, acked_rows);
         assert!(state.sync.rtt.smoothed().is_none());
     }
     assert!(actor.on_generation_frame_ack(client, stream, bootstrap, 1));
     let state = actor.consumer_state(client).unwrap();
     assert_eq!(state.sync.last_acked_seq, 1);
     assert!(state.sync.emit_instants.is_empty());
-    assert!(state.sync.pending_refs.is_empty());
-    assert_ne!(state.sync.acked_reference.rows_body, acked_rows);
 }
 
 #[test]

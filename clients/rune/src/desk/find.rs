@@ -4,6 +4,7 @@
 //! Search starts from the newest output, so ↩ walks back in time and ⇧↩
 //! forward, as in iTerm and Ghostty.
 
+use crate::num;
 use phux_client_runtime::ViewId;
 use phux_protocol::ids::ResourceId;
 use rune::{Key, KeyEvent, TextEdit, Tx};
@@ -12,6 +13,7 @@ use super::Desk;
 use super::copy_mode::search::{Spot, spot};
 use super::input::selection::Selected;
 
+#[derive(Debug)]
 pub struct Find {
     pub terminal: ResourceId,
     view: ViewId,
@@ -129,8 +131,7 @@ impl Desk {
         let Some(index) = find.index else {
             return self.run_search();
         };
-        let len = find.matches.len() as isize;
-        find.index = Some((index as isize + delta).rem_euclid(len) as usize);
+        find.index = Some(num::stepped(index, delta, find.matches.len()));
         self.show_match();
     }
 
@@ -214,8 +215,7 @@ impl Desk {
             // Over copy mode the field reads its search (`/`, `?`).
             Key::Enter if self.copy_search_commit() => tx.blur(),
             Key::Enter if event.mods.shift => self.step_find(1),
-            Key::Enter => self.step_find(-1),
-            Key::Up => self.step_find(-1),
+            Key::Enter | Key::Up => self.step_find(-1),
             Key::Down => self.step_find(1),
             Key::Escape => {
                 self.close_find();
@@ -252,11 +252,7 @@ mod tests {
         use crate::desk::Pending;
         use crate::desk::input::Modal;
 
-        let mut desk = Desk::with_preferences(
-            &crate::launch::Resolved::offline("not launched"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let mut desk = crate::test_support::window();
         desk.connection.find_query.focused = true;
         assert_eq!(desk.modal(), Some(Modal::FindField));
         desk.pending = Some(Pending::Close(phux_protocol::ids::ResourceId::local(1)));

@@ -20,7 +20,7 @@ use crate::desk::phone::{
 };
 use crate::ui::Cover;
 
-pub fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
+pub(super) fn view(desk: &Desk, phone: &Phone, ink: &Tokens, area: El) -> El {
     let Some(shown) = desk.connection.shown.as_ref() else {
         return area;
     };
@@ -269,13 +269,13 @@ fn peek(desk: &Desk, phone: &Phone, p: &Look) -> Option<El> {
         .opacity((travel / (w * commit).max(1.0)).min(1.0))
         .children(over.map(|over| {
             text(over)
-                .font(p.ty.caption.medium())
+                .font(p.phone.caption.medium())
                 .color(p.roles.text.dim.paint())
                 .truncate()
         }))
         .child(
             text(words)
-                .font(p.ty.label.semibold())
+                .font(p.phone.label.semibold())
                 .color(ink)
                 .truncate(),
         );
@@ -306,7 +306,7 @@ fn control(key: &str, label: &str, words: &str, p: &Look) -> El {
     .label(label.to_owned())
     .child(
         text(words.to_owned())
-            .font(p.ty.label.medium())
+            .font(p.phone.label.medium())
             .color(p.roles.text.text.paint()),
     )
 }
@@ -404,46 +404,13 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
     // phone: there the arrows open the list and Done ends it, as Sessions'
     // New session does.
     let pinned = p.type_scale < PHONE.stacked_title_scale;
-    let mut directions = row().w_full().gap(if pinned { s.s1 } else { 0.0 });
-    for (label, dir) in [
-        ("←", Direction::Left),
-        ("↑", Direction::Up),
-        ("↓", Direction::Down),
-        ("→", Direction::Right),
-    ] {
-        directions = directions.child(
-            picker_button(
-                &format!("phone-direction-{dir:?}"),
-                &format!("Focus pane {dir:?}"),
-                label,
-                p,
-                move |d| d.phone_toward(dir),
-            )
-            .grow(1.0)
-            .px(0.0),
-        );
-    }
+    let mut directions = directions(pinned, p);
     if !pinned {
         list = list.child(directions);
         directions = row();
     }
     for (id, _) in all {
-        let target = id.clone();
-        let name = pane_name(desk, id);
-        let current = id == focus;
-        let status = if current { " · current" } else { "" };
-        let label = format!("{name} · {id}{status}");
-        // Keep identity visible even when a long name needs an ellipsis.
-        let words = format!("{id} · {name}{status}");
-        let pick = picker_button(&format!("phone-pick-{id}"), &label, &words, p, move |d| {
-            d.phone_pick(&target)
-        })
-        .w_full();
-        list = list.child(if current {
-            super::lifted(pick, p)
-        } else {
-            pick
-        });
+        list = list.child(pane_choice(desk, id, id == focus, p));
     }
     list = list.child(
         picker_button(
@@ -496,6 +463,50 @@ fn picker(desk: &Desk, all: &[(ResourceId, Rect)], focus: &ResourceId, p: &Look)
         .child(panel)
 }
 
+/// The four arrows that move focus to the next pane that way.
+fn directions(pinned: bool, p: &Look) -> El {
+    let s = &p.space;
+    let mut directions = row().w_full().gap(if pinned { s.s1 } else { 0.0 });
+    for (label, dir) in [
+        ("←", Direction::Left),
+        ("↑", Direction::Up),
+        ("↓", Direction::Down),
+        ("→", Direction::Right),
+    ] {
+        directions = directions.child(
+            picker_button(
+                &format!("phone-direction-{dir:?}"),
+                &format!("Focus pane {dir:?}"),
+                label,
+                p,
+                move |d| d.phone_toward(dir),
+            )
+            .grow(1.0)
+            .px(0.0),
+        );
+    }
+    directions
+}
+
+/// One pane to pick, lifted when it is the `current` one.
+fn pane_choice(desk: &Desk, id: &ResourceId, current: bool, p: &Look) -> El {
+    let target = id.clone();
+    let name = pane_name(desk, id);
+    let status = if current { " · current" } else { "" };
+    let label = format!("{name} · {id}{status}");
+    // Keep identity visible even when a long name needs an ellipsis.
+    let words = format!("{id} · {name}{status}");
+    let pick = picker_button(&format!("phone-pick-{id}"), &label, &words, p, move |d| {
+        d.phone_pick(&target);
+    })
+    .w_full();
+    if current {
+        super::lifted(pick, p)
+    } else {
+        pick
+    }
+}
+
 fn pane_name(desk: &Desk, id: &ResourceId) -> String {
     desk.connection
         .topology
@@ -545,7 +556,7 @@ fn picker_button(
             .key(format!("{key}-text"))
             .w_full()
             .min_w(0.0)
-            .font(p.ty.label.medium())
+            .font(p.phone.label.medium())
             .color(p.roles.text.text.paint())
             .align(rune::Align::Center)
             .wrap_anywhere()

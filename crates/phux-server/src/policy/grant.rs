@@ -31,7 +31,7 @@ impl Authority {
     /// The grants to report for this authority: all six verbs at Global for
     /// the owner, the minted set otherwise.
     #[must_use]
-    pub fn reported_grants(&self) -> Vec<ScopeGrant> {
+    pub(crate) fn reported_grants(&self) -> Vec<ScopeGrant> {
         match self {
             Self::Owner => TerminalScopeSet::all_global().grants().to_vec(),
             Self::Scoped { granted, .. } => granted.grants().to_vec(),
@@ -88,7 +88,7 @@ impl ConnectionGrant {
 
     /// A scoped grant of `granted` with no requested attenuation: one
     /// clause per grant (`docs/remote.md#who-can-do-what`), bound to `credential_id`.
-    /// Its principal is that credential ([`WORKLOAD_PRINCIPAL`] when none is
+    /// Its principal is that credential (`WORKLOAD_PRINCIPAL` when none is
     /// named), an automation until [`Self::with_kind`] says otherwise.
     ///
     /// # Errors
@@ -178,7 +178,7 @@ impl ConnectionGrant {
     /// The human this connection ultimately answers to: the delegator for a
     /// delegated principal, else the principal itself.
     #[must_use]
-    pub const fn answering_principal(&self) -> &PrincipalId {
+    pub(crate) const fn answering_principal(&self) -> &PrincipalId {
         match &self.on_behalf_of {
             Some(human) => human,
             None => &self.principal,
@@ -190,7 +190,7 @@ impl ConnectionGrant {
     /// un-held clause carrying `verb` on a selector that contains the whole
     /// session (Global, the local host, or that Group by id or key).
     #[must_use]
-    pub fn admits_session(&self, verb: Verb, group: GroupPoint) -> bool {
+    pub(crate) fn admits_session(&self, verb: Verb, group: GroupPoint) -> bool {
         if self.revoked.is_some() {
             return false;
         }
@@ -208,19 +208,19 @@ impl ConnectionGrant {
 
     /// Whether this is the owner's grant.
     #[must_use]
-    pub const fn is_owner(&self) -> bool {
+    pub(crate) const fn is_owner(&self) -> bool {
         matches!(self.authority, Authority::Owner)
     }
 
     /// Whether the credential behind this grant has expired at `now`.
     #[must_use]
-    pub fn is_expired_at(&self, now: Timestamp) -> bool {
+    pub(crate) fn is_expired_at(&self, now: Timestamp) -> bool {
         self.expires_at.is_some_and(|expiry| expiry <= now)
     }
 
     /// Whether an uncorrelated denial error may be sent now; records the
     /// send when it may. At most one per [`DENIAL_ERROR_INTERVAL`].
-    pub fn admit_denial_error(&mut self, now: Instant) -> bool {
+    pub(crate) fn admit_denial_error(&mut self, now: Instant) -> bool {
         let recent = self
             .last_denial_error
             .is_some_and(|last| now.saturating_duration_since(last) < DENIAL_ERROR_INTERVAL);
@@ -263,12 +263,12 @@ impl ConnectionGrant {
 }
 
 /// The principal name of a scoped grant minted with no credential id.
-pub const WORKLOAD_PRINCIPAL: &str = "workload";
+pub(crate) const WORKLOAD_PRINCIPAL: &str = "workload";
 
 /// `principal` as records and logs spell it: `owner`, `system`, or the
 /// credential id (`sha256:...`, `delegated:...`).
 #[must_use]
-pub fn principal_name(principal: &PrincipalId) -> &str {
+pub(crate) fn principal_name(principal: &PrincipalId) -> &str {
     match principal {
         PrincipalId::Owner => "owner",
         PrincipalId::System => "system",
@@ -299,7 +299,7 @@ fn session_key(
 /// record key at creation, so a
 /// `session:` grant reaches it before anything has named it on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GroupPoint {
+pub(crate) struct GroupPoint {
     /// The wire session id; `None` until something interns one for it.
     pub id: Option<u32>,
     /// The session record's key; `None` only for a session with no record.
@@ -310,7 +310,10 @@ impl GroupPoint {
     /// The session `session` as it stands in `s`; `None` only when it has
     /// neither a wire id nor a record.
     #[must_use]
-    pub fn of(s: &crate::state::ServerState, session: phux_core::ids::SessionId) -> Option<Self> {
+    pub(crate) fn of(
+        s: &crate::state::ServerState,
+        session: phux_core::ids::SessionId,
+    ) -> Option<Self> {
         let point = Self {
             id: s
                 .idspace
@@ -323,7 +326,7 @@ impl GroupPoint {
 
     /// The session `session` under the wire id `id` already interned for it.
     #[must_use]
-    pub fn with_id(
+    pub(crate) fn with_id(
         s: &crate::state::ServerState,
         session: phux_core::ids::SessionId,
         id: u32,
@@ -337,7 +340,10 @@ impl GroupPoint {
     /// The session a snapshot names by wire id; its key is absent when no
     /// live session holds that id.
     #[must_use]
-    pub fn of_wire(s: &crate::state::ServerState, id: phux_protocol::ids::SessionId) -> Self {
+    pub(crate) fn of_wire(
+        s: &crate::state::ServerState,
+        id: phux_protocol::ids::SessionId,
+    ) -> Self {
         Self {
             id: Some(id.get()),
             key: s
@@ -350,7 +356,7 @@ impl GroupPoint {
     /// Whether the `group:` or `session:` selector `selector` names this
     /// session; `false` for every other selector.
     #[must_use]
-    pub fn is_in(self, selector: &Selector) -> bool {
+    pub(crate) fn is_in(self, selector: &Selector) -> bool {
         match selector {
             Selector::Group(id) => self.id == Some(*id),
             Selector::Session(key) => self.key == Some(*key),

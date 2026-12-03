@@ -1,17 +1,19 @@
 //! The overlays and modal surfaces on tokens (Lane C): painted
 //! through Rune's real renderer over a populated window, walked from the
-//! keyboard, and recorded by the motion gate. `RUNE_GALLERY_SNAP=DIR`
-//! writes each frame as `DIR/overlay-NAME.png`.
+//! keyboard, and recorded by the motion gate. Each frame is
+//! `gallery/overlay-NAME` (`test_support::snap`).
 
+use crate::num;
 use rune::{Env, Key, KeyEvent, Mods, PointerPress, Runtime};
 
 use crate::desk::{Desk, NoticeKind};
-use crate::test_support::server::{self, agent, pane, session, settle};
+use crate::test_support::drive::settle;
+use crate::test_support::server::{self, agent, pane, session};
 use crate::theme::Theme;
 
 use crate::test_support::SCALE;
 mod help;
-const DESKTOP: (f32, f32) = (1280.0, 800.0);
+use crate::test_support::GALLERY;
 
 const SCREEN: &str = "\x1b[2J\x1b[H\x1b[1;38;5;208m✻\x1b[0m Welcome to \x1b[1mClaude Code\x1b[0m\r\n\r\n\
 \x1b[2m> \x1b[0mrestyle the overlays on tokens\r\n\r\n\
@@ -24,19 +26,10 @@ test result: \x1b[32mok\x1b[0m. 1412 passed; 0 failed; 3 ignored\r\n";
 /// with output, agents waiting (`waiting`) or none.
 fn window(dark: bool, theme: Option<&'static Theme>, waiting: bool) -> Runtime<Desk> {
     let mut replica = crate::test_support::terminal::Replica::new(120, 40, 1);
-    replica.feed(SCREEN.to_owned());
+    replica.feed(SCREEN);
     let mut desk = crate::test_support::window();
     desk.settings.theme = theme;
-    desk.connection.client = Some(std::sync::Arc::clone(&replica.client));
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
-    desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
-        replica.terminal.clone(),
-    ));
-    desk.connection.shown = Some(crate::desk::Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
+    replica.show(&mut desk);
     let (phux, site) = (session(1, "phux", 1), session(2, "website", 2));
     let panes = vec![
         pane(1, &phux, "restyle overlays", None),
@@ -46,7 +39,7 @@ fn window(dark: bool, theme: Option<&'static Theme>, waiting: bool) -> Runtime<D
     ];
     let topology = crate::desk::topology(vec![phux, site], panes);
     let mut rt =
-        crate::test_support::runtime(desk, crate::ui::view, DESKTOP, Env::new(dark, SCALE));
+        crate::test_support::runtime(desk, crate::ui::view, GALLERY, Env::new(dark, SCALE));
     rt.on_key = Some(Desk::key);
     rt.frame(0.0);
     rt.update(move |d, _| {
@@ -64,17 +57,17 @@ fn window(dark: bool, theme: Option<&'static Theme>, waiting: bool) -> Runtime<D
     rt
 }
 
-/// The frame as the app shows it, blended in sRGB; written out under
-/// `RUNE_GALLERY_SNAP`. The pixels come back for the checks.
+/// The frame as the app shows it, blended in sRGB; written out as a
+/// `gallery` frame. The pixels come back for the checks.
 fn paint(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, name: &str) -> Vec<u8> {
     let file = format!("overlay-{name}");
-    server::paint(gpu, rt, DESKTOP, SCALE, "RUNE_GALLERY_SNAP", &file)
+    server::paint(gpu, rt, GALLERY, SCALE, "gallery", &file)
 }
 
 /// The pixel at window point `(x, y)`.
 fn at(pixels: &[u8], x: f32, y: f32) -> [u8; 4] {
-    let w = (DESKTOP.0 * SCALE) as usize;
-    let (px, py) = ((x * SCALE) as usize, (y * SCALE) as usize);
+    let w = num::sat_usize(GALLERY.0 * SCALE);
+    let (px, py) = (num::sat_usize(x * SCALE), num::sat_usize(y * SCALE));
     let i = (py * w + px) * 4;
     [pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]]
 }
@@ -176,34 +169,35 @@ const SURFACES: [(&str, Open); 9] = [
     ("news", |d| d.toggle_news()),
 ];
 
+/// The overlay gallery paints.
 #[test]
-fn the_overlay_gallery_paints() {
-    let gpu = rune::render::Gpu::headless();
+fn overlay_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for (tag, dark, theme, more) in LOOKS {
         for (name, open) in SURFACES {
             let mut rt = window(dark, theme.and_then(crate::theme::find), true);
             rt.set_system_increased_contrast(more);
             settle(&mut rt);
             rt.update(move |d, _| open(d));
-            paint(&gpu, &mut rt, &format!("{name}-{tag}"));
+            paint(gpu, &mut rt, &format!("{name}-{tag}"));
         }
     }
     for (tag, dark) in [("dark", true), ("light", false)] {
         let mut rt = window(dark, None, false);
         settle(&mut rt);
         rt.update(|d, _| d.toggle_inbox());
-        paint(&gpu, &mut rt, &format!("inbox-empty-{tag}"));
+        paint(gpu, &mut rt, &format!("inbox-empty-{tag}"));
     }
 }
 
 /// The palette's edge reads in light mode: `border.base` where the panel
 /// meets the scrim, not the old white hairline that vanished there.
 #[test]
-fn the_light_palette_has_a_visible_border() {
-    let gpu = rune::render::Gpu::headless();
+fn light_palette_border_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     let mut rt = window(false, None, true);
     rt.update(|d, _| d.toggle_palette());
-    let pixels = paint(&gpu, &mut rt, "palette-border-light");
+    let pixels = paint(gpu, &mut rt, "palette-border-light");
     let panel = crate::ui::element(&rt, "palette");
     let [x, y, w, h] = panel.rect;
     let mid = y + h / 2.0;
@@ -217,15 +211,16 @@ fn the_light_palette_has_a_visible_border() {
     );
 }
 
+/// Settings rim remains visible over its detail background.
 #[test]
-fn settings_rim_remains_visible_over_its_detail_background() {
-    let gpu = rune::render::Gpu::headless();
+fn settings_rim_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for dark in [true, false] {
         let mut rt = window(dark, None, true);
         rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
         rt.update(|d, _| d.settings_open = true);
         let theme = if dark { "dark" } else { "light" };
-        let pixels = paint(&gpu, &mut rt, &format!("settings-forced-rim-{theme}"));
+        let pixels = paint(gpu, &mut rt, &format!("settings-forced-rim-{theme}"));
         let [x, y, w, h] = crate::ui::element(&rt, "settings").rect;
         let mid = y + h / 2.0;
         let edge = at(&pixels, x + w - 0.5 / SCALE, mid);
@@ -263,9 +258,10 @@ fn find_keeps_a_usable_editor_and_close_button_in_a_narrow_split() {
     assert!(query[1] + query[3] <= close[1], "{query:?} {close:?}");
 }
 
+/// The forced colour palette marks the keyboard pick while the query keeps focus.
 #[test]
-fn the_forced_colour_palette_marks_the_keyboard_pick_while_the_query_keeps_focus() {
-    let gpu = rune::render::Gpu::headless();
+fn forced_palette_pick_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for dark in [true, false] {
         let mut rt = window(dark, None, true);
         rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
@@ -273,7 +269,7 @@ fn the_forced_colour_palette_marks_the_keyboard_pick_while_the_query_keeps_focus
         settle(&mut rt);
         press(&mut rt, Key::Down);
         let pixels = paint(
-            &gpu,
+            gpu,
             &mut rt,
             if dark {
                 "palette-forced-dark"

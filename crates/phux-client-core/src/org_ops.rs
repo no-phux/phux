@@ -57,23 +57,12 @@ pub enum OrgOutcome {
     /// The server refused the command; nothing changed.
     Refused(Refusal),
     /// The server answered with a legacy `ERROR`.
-    Error {
-        /// The wire error code.
-        code: ErrorCode,
-        /// The server's message.
-        message: String,
-    },
+    Error { code: ErrorCode, message: String },
     /// The command might have reached the server and no resend can say
     /// whether it committed. Reconcile from `GET_ORGANIZATION`.
-    Unknown {
-        /// Why the outcome is unknown.
-        reason: String,
-    },
+    Unknown { reason: String },
     /// The command never reached a socket and can no longer be sent.
-    NotSent {
-        /// Why it was not sent.
-        reason: String,
-    },
+    NotSent { reason: String },
 }
 
 impl OrgOutcome {
@@ -129,12 +118,9 @@ impl OrgOutcome {
     }
 }
 
-/// One resolved journal operation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OrgReport {
-    /// The operation.
     pub operation: OperationId,
-    /// How it ended.
     pub outcome: OrgOutcome,
 }
 
@@ -149,10 +135,8 @@ pub enum SubmitError {
     /// `DUPLICATE_OPERATION`.
     #[error("operation id already used with a different payload")]
     DuplicateOperation,
-    /// The journal is full.
     #[error("too many organization operations are pending")]
     Full,
-    /// The connected server does not accept this command.
     #[error("the server does not accept this command")]
     Unsupported,
 }

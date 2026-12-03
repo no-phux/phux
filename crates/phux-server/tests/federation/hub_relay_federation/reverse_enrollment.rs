@@ -74,13 +74,31 @@ impl PairedHub {
         satellites: Vec<SatelliteConfigEntry>,
         shares: phux_config::ShareCfg,
     ) -> Self {
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+        // A stopped hub's QUIC endpoint drains its closed connections before
+        // it releases the port.
+        let deadline = Instant::now() + STEP_DEADLINE;
+        while port != 0 && std::net::UdpSocket::bind(addr).is_err() {
+            assert!(Instant::now() < deadline, "port {port} never freed");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let hub = Self::runtime(dir, addr, work_store).hub(satellites);
+        Self::serve(dir, hub.shares(shares)).await
+    }
+
+    /// A paired hub listening for QUIC on `addr`, its certificate issued by
+    /// the workload CA in `dir`.
+    fn runtime(
+        dir: &std::path::Path,
+        addr: SocketAddr,
+        work_store: Option<Box<phux_work::Client>>,
+    ) -> phux_server::ServerRuntime {
         let paths = hub_paths(dir);
         let (cert, key) = (dir.join("hub-cert.pem"), dir.join("hub-key.pem"));
         phux_server::transport::tls::ensure_server_identity(&cert, &key, &[], &paths)
             .expect("hub identity");
-        let socket = dir.join("hub.sock");
         let cfg = ServerConfig {
-            socket_path: socket.clone(),
+            socket_path: dir.join("hub.sock"),
             policy_mode: Some(phux_config::PolicyMode::Paired),
             env: phux_server::ServerEnv {
                 ws_tokens: Some(dir.join("remote-tokens")),
@@ -94,20 +112,13 @@ impl PairedHub {
             work_store,
             ..ServerConfig::with_default_socket()
         };
-        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        // A stopped hub's QUIC endpoint drains its closed connections before
-        // it releases the port.
-        let deadline = Instant::now() + STEP_DEADLINE;
-        while port != 0 && std::net::UdpSocket::bind(addr).is_err() {
-            assert!(Instant::now() < deadline, "port {port} never freed");
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        let (shutdown, task) = run_runtime(
-            terminal_server(cfg)
-                .listen_quic(addr)
-                .hub(satellites)
-                .shares(shares),
-        );
+        terminal_server(cfg).listen_quic(addr)
+    }
+
+    /// Run `hub` and learn the QUIC address it bound.
+    async fn serve(dir: &std::path::Path, hub: phux_server::ServerRuntime) -> Self {
+        let (shutdown, task) = run_runtime(hub);
+        let socket = dir.join("hub.sock");
         let quic = bound_listener_addr(&socket, RemoteListenerTransport::Quic).await;
         Self {
             shutdown,
@@ -127,38 +138,9 @@ impl PairedHub {
         + Sync
         + 'static,
     ) -> Self {
-        let paths = hub_paths(dir);
-        let (cert, key) = (dir.join("hub-cert.pem"), dir.join("hub-key.pem"));
-        phux_server::transport::tls::ensure_server_identity(&cert, &key, &[], &paths)
-            .expect("hub identity");
-        let socket = dir.join("hub.sock");
-        let cfg = ServerConfig {
-            socket_path: socket.clone(),
-            policy_mode: Some(phux_config::PolicyMode::Paired),
-            env: phux_server::ServerEnv {
-                ws_tokens: Some(dir.join("remote-tokens")),
-                tls_cert: Some(cert),
-                tls_key: Some(key),
-                workload_ca: Some(paths.ca_cert),
-                workload_ca_key: Some(paths.ca_key),
-                workload_keys: Some(paths.registry),
-                ..phux_server::ServerEnv::default()
-            },
-            ..ServerConfig::with_default_socket()
-        };
         let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-        let (shutdown, task) = run_runtime(
-            terminal_server(cfg)
-                .listen_quic(addr)
-                .hub(satellites)
-                .share_config(read),
-        );
-        let quic = bound_listener_addr(&socket, RemoteListenerTransport::Quic).await;
-        Self {
-            shutdown,
-            task,
-            quic,
-        }
+        let hub = Self::runtime(dir, addr, None).hub(satellites);
+        Self::serve(dir, hub.share_config(read)).await
     }
 
     pub(super) async fn stop(self) {

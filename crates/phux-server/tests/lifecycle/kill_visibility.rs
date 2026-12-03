@@ -16,7 +16,7 @@ use phux_protocol::wire::frame::{
 };
 use phux_protocol::wire::info::SessionSnapshot;
 use phux_server_testkit::{
-    Spawn, WIRE_RECV_TIMEOUT, attach_by_name, command, hangup_proof_script, send_frame,
+    Spawn, WIRE_RECV_TIMEOUT, attach_by_name, command, eventually, hangup_proof_script, send_frame,
     spawn_resource,
 };
 use tokio::net::UnixStream;
@@ -74,19 +74,12 @@ async fn recorded_pane(
         SpawnResult::Ok(id) => id,
         other => panic!("spawn failed: {other:?}"),
     };
-    let deadline = tokio::time::Instant::now() + WIRE_RECV_TIMEOUT;
-    loop {
-        let recorded = std::fs::read_to_string(pid_file).unwrap_or_default();
-        if let Ok(pid) = recorded.trim().parse() {
-            return (pane, pid);
-        }
-        assert!(
-            tokio::time::Instant::now() < deadline,
-            "{} never written",
-            pid_file.display()
-        );
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    let what = format!("{} to be written", pid_file.display());
+    let pid = eventually(&what, WIRE_RECV_TIMEOUT, Duration::from_millis(10), || {
+        std::fs::read_to_string(pid_file).ok()?.trim().parse().ok()
+    })
+    .await;
+    (pane, pid)
 }
 
 /// Whether `pid` still exists (a zombie counts: nothing reaped it).

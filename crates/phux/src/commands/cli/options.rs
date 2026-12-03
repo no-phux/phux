@@ -5,7 +5,7 @@ use usage::{Args, ValueEnum};
 
 use crate::commands::server_target;
 
-/// CLI signal names for `phux signal TARGET SIGNAL` (ADR-0033), mapped to the
+/// CLI signal names for `phux signal TARGET SIGNAL`, mapped to the
 /// wire [`TerminalSignal`]. The POSIX spellings a `kill(1)` user types
 /// (`TERM`, `SIGTERM`, `INT`, ...) are accepted as hidden aliases, in any
 /// case.
@@ -82,15 +82,8 @@ impl std::str::FromStr for EnvAssignment {
     }
 }
 
-/// `phux snapshot --format`: which libghostty-vt Formatter rendering to
-/// request from the server (D9, fallback rung three — below typed
-/// commands and semantic streams, above synthetic input,
-/// `docs/scripting.md#reading-a-screen`). The server never reimplements extraction
-/// (CONTRIBUTING); this only names the two renderings it forwards to the
-/// engine's own Formatter. Mutually exclusive with `--cells`
-/// (`ScreenState::cells` is a different, sparse per-cell projection) and
-/// `--rendered` (the CLIENT's composited multi-pane view — this instead
-/// asks the SERVER to render one pane through its own engine).
+/// `phux snapshot --format`: which server-side Formatter rendering to
+/// request (`docs/scripting.md#reading-a-screen`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum SnapshotFormat {
     /// HTML with inline styles.
@@ -125,19 +118,12 @@ pub(crate) enum RecFormat {
     Apng,
 }
 
-/// The `--rec` / `--rec-format` pair, declared on exactly the two paths that
-/// raise a TUI: the root command (naked `phux`) and `phux attach`.
-///
-/// Shared through `#[usage(flatten)]` rather than a `global` arg on
-/// the root: a global would parse — and advertise itself in `--help` — on
-/// every verb, including the headless ones that can never tee a composited
-/// frame. Scoping it here makes `phux ls --help` honest by construction
-/// instead of by a runtime rejection. Headless capture is `phux rec`.
+/// The `--rec` / `--rec-format` pair, flattened into exactly the two paths
+/// that raise a TUI (naked `phux` and `phux attach`) so headless verbs do
+/// not advertise it. Headless capture is `phux rec`.
 #[derive(Debug, Args)]
 pub(crate) struct RecOpts {
     /// Record this session (.cast, .gif, or .apng)
-    // Headless capture of one pane is `phux rec`, which is where the
-    // format prose lives; the naked attach and `phux attach` keep one line.
     #[usage(long = "rec", value_name = "PATH")]
     pub(crate) rec: Option<std::path::PathBuf>,
 
@@ -146,17 +132,9 @@ pub(crate) struct RecOpts {
     pub(crate) rec_format: Option<RecFormat>,
 }
 
-/// The shared `--json` declaration for the core server-talking verbs
-/// (ADR-0065 §3, phux-i0e8.8.2).
-///
-/// `--json` stays verb-scoped rather than global so help stays honest by
-/// construction (a global would advertise itself on verbs with no JSON
-/// projection); this one flattened struct is the single declaration those
-/// verbs share, so the doc string and the error contract cannot drift
-/// per-verb. Deliberately **no `-j` short flag**: considered and rejected in
-/// ADR-0065 §7 (`--json` is typed by scripts and agents, where explicitness
-/// beats two saved characters), cross-referenced in
-/// `docs/scripting.md#json-output-and-errors`.
+/// The shared `--json` declaration for the core server-talking verbs.
+/// Verb-scoped rather than global so help stays honest, and with no `-j`
+/// short flag (`docs/scripting.md#json-output-and-errors`).
 #[derive(Debug, Args)]
 pub(crate) struct JsonOpt {
     /// Emit stable, versioned JSON on stdout instead of the human view.
@@ -166,19 +144,16 @@ pub(crate) struct JsonOpt {
     pub(crate) json: bool,
 }
 
-/// The `--remote` target the headless session verbs share (phux-c2td.2),
-/// flattened like [`JsonOpt`] so the help text and the resolution rule
-/// cannot drift per verb. Resolution lives in [`server_target`].
+/// The `--remote` target the headless session verbs share. Resolution
+/// lives in [`server_target`].
 #[derive(Debug, Args)]
 pub(crate) struct RemoteOpt {
     /// Run against the phux server on another machine instead of the local
-    /// socket, ssh-style: `--remote me@mini`. Same target and resolution as
-    /// `phux attach --remote`: a registered host is dialed directly over
-    /// QUIC or WSS, and an unregistered one is paired over your ssh trust
-    /// first and remembered (except `ls`, `version`, `whoami`, `doctor`,
-    /// `upload`, `download`, and calls with `--json`: these never pair and
-    /// refuse unregistered hosts, naming remedies). PORT
-    /// defaults to 8788. Cannot combine with `--socket`.
+    /// socket, ssh-style: `--remote me@mini`. A registered host is dialed
+    /// directly; an unregistered one is paired over ssh first, except by
+    /// `ls`, `version`, `whoami`, `doctor`, `upload`, `download`, and
+    /// `--json` calls, which refuse it. PORT defaults to 8788. Cannot
+    /// combine with `--socket`.
     #[usage(long, value_name = "[USER@]HOST[:PORT]")]
     pub(crate) remote: Option<String>,
 }

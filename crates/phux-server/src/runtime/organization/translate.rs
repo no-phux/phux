@@ -17,6 +17,18 @@ fn request_lifetime(
 
 /// The wire command as a core operation, or the refusal for an argument
 /// core cannot express. `None` for a read or a non-organization command.
+/// The Terminal a session create or ensure launches with the session.
+fn first_terminal(launch: &phux_protocol::wire::frame::LaunchSpec) -> phux_core::NewResource {
+    phux_core::NewResource {
+        kind: ResourceKind::Terminal,
+        name: None,
+        launch: ow::core_launch(ResourceKind::Terminal, launch),
+        on_exit: phux_core::ExitPolicy::Remove,
+        parent: None,
+        launch_mode: phux_core::LaunchMode::Immediate,
+    }
+}
+
 #[allow(clippy::too_many_lines, reason = "one arm per organization command")]
 pub(crate) fn translate(
     s: &ServerState,
@@ -36,14 +48,7 @@ pub(crate) fn translate(
                 name,
                 lifetime,
                 attrs: ow::core_attrs(&attrs),
-                resource: launch.map(|launch| phux_core::NewResource {
-                    kind: ResourceKind::Terminal,
-                    name: None,
-                    launch: ow::core_launch(ResourceKind::Terminal, &launch),
-                    on_exit: phux_core::ExitPolicy::Remove,
-                    parent: None,
-                    launch_mode: phux_core::LaunchMode::Immediate,
-                }),
+                resource: launch.map(|launch| first_terminal(&launch)),
             }),
         ),
         Command::SessionEnsure {
@@ -58,14 +63,7 @@ pub(crate) fn translate(
                 name,
                 lifetime,
                 attrs: ow::core_attrs(&attrs),
-                resource: launch.map(|launch| phux_core::NewResource {
-                    kind: ResourceKind::Terminal,
-                    name: None,
-                    launch: ow::core_launch(ResourceKind::Terminal, &launch),
-                    on_exit: phux_core::ExitPolicy::Remove,
-                    parent: None,
-                    launch_mode: phux_core::LaunchMode::Immediate,
-                }),
+                resource: launch.map(|launch| first_terminal(&launch)),
             }),
         ),
         Command::SessionRename {

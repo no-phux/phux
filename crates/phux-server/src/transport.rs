@@ -7,11 +7,6 @@
 //! frame per binary message (a size mismatch is malformed, not a batch),
 //! ignores text/ping/pong, and treats Close as EOF.
 
-#![allow(
-    clippy::future_not_send,
-    reason = "single-threaded tokio runtime per ADR-0003; the token-auth accept path captures !Send Rc state and never crosses threads"
-)]
-
 pub mod inner_tls;
 pub mod quic;
 pub mod tls;

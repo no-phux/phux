@@ -6,7 +6,7 @@
 
 use std::net::SocketAddr;
 
-use phux_dial::{CertTrust, DialError, QuicDial, TlsClientIdentity};
+use phux_dial::DialError;
 use phux_server::uplink::join;
 use phux_server::workload::WorkloadRegistry;
 use phux_work::{Client, Endpoint, OperationId, ReadMail, SendMail, run_keeper};
@@ -33,19 +33,7 @@ async fn dial_coord(
     ca: &str,
     entry: &phux_config::UplinkConfigEntry,
 ) -> Result<(quinn::Endpoint, quinn::Connection), DialError> {
-    let plan = QuicDial {
-        addr: quic,
-        alternates: Vec::new(),
-        server_name: "127.0.0.1".to_owned(),
-        token: None,
-        trust: CertTrust::Authority { ca: ca.to_owned() },
-        identity: Some(TlsClientIdentity::PemFiles {
-            certificate: entry.client_cert.clone(),
-            private_key: entry.client_key.clone(),
-        }),
-        inner: None,
-    };
-    phux_dial::quic::connect_with_alpn(&plan, phux_protocol::policy::COORD_ALPN).await
+    super::satellite_share::dial(quic, ca, entry, phux_protocol::policy::COORD_ALPN).await
 }
 
 /// One call: a request line out, the reply line back.

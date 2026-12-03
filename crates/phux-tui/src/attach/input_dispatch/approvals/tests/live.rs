@@ -37,10 +37,6 @@ fn real_credential_requests_can_be_reviewed_approved_denied_and_stale() {
     });
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "TUI overlays are current-thread bound"
-)]
 async fn credential_case(
     socket: &std::path::Path,
     owner: &mut Connection,

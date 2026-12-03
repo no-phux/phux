@@ -2,6 +2,7 @@
 use super::*;
 
 mod behavior;
+mod empty;
 mod recovery;
 
 const SIZES: [((u32, u32), bool, bool); 8] = [
@@ -15,6 +16,10 @@ const SIZES: [((u32, u32), bool, bool); 8] = [
     ((1100, 720), false, false),
 ];
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "one flag per axis of the review matrix"
+)]
 fn scene(
     size: (u32, u32),
     phone: bool,
@@ -22,8 +27,7 @@ fn scene(
     large: bool,
     light: bool,
 ) -> (std::sync::Arc<Client>, Runtime<Desk>) {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     let colors = if light {
         "\x1b]10;#202124\x07\x1b]11;#f5f6f8\x07"
     } else {
@@ -43,20 +47,13 @@ fn scene(
     rt.update(|d, tx| {
         if !phone {
             d.phone = None;
-            d.interface_size = if large { 140 } else { 100 };
+            d.settings.interface_size = if large { 140 } else { 100 };
         }
         if native {
             d.native = Some(crate::mobile::Platform::test());
         }
         d.settings.theme = crate::theme::find(if light { "phux-light" } else { "phux" });
-        d.set_accessibility(
-            false,
-            if large {
-                "UICTContentSizeCategoryAccessibilityXXXL"
-            } else {
-                "UICTContentSizeCategoryL"
-            },
-        );
+        d.set_accessibility(false, text_size(large));
         d.open_find();
         tx.instant();
     });
@@ -75,16 +72,20 @@ fn query(rt: &mut Runtime<Desk>, value: &str) {
 
 #[test]
 fn terminal_find_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, phone, native) in SIZES {
         for large in [false, true] {
             for (appearance, light) in [("dark", false), ("light", true)] {
-                frames(&gpu, size, phone, native, large, appearance, light);
+                frames(gpu, size, phone, native, large, appearance, light);
             }
         }
     }
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "one flag per axis of the review matrix"
+)]
 fn frames(
     gpu: &rune::render::Gpu,
     size: (u32, u32),
@@ -131,10 +132,7 @@ fn frames(
             );
             settle_for_snapshot(&mut rt);
         }
-        paint(
-            gpu,
-            &mut renderer,
-            &mut rt,
+        renderer.paint(&mut rt,
             (size.0 * 2, size.1 * 2),
             &format!(
                 "terminal-find-{state}-{appearance}-large-{large}-phone-{phone}-native-{native}-{}x{}-2x",

@@ -11,23 +11,14 @@ use super::super::{
 };
 use super::{is_left_press, is_right_press, quantize_cell};
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// Advance (or end) an in-flight chrome drag: a pane divider, the
     /// sidebar edge, or a window tab or row. `None` when nothing is grabbed
     /// and the event should route normally.
-    pub(super) async fn step_chrome_drag(
-        &mut self,
-        mouse: &MouseEvent,
-    ) -> Result<Option<StageOutcome>, AttachError> {
-        let Some(grab) = self.ctx.drag.clone() else {
-            return Ok(None);
-        };
-        match mouse.action {
-            // ADR-0048: a release always ends the grab, wherever it lands, and
+    pub(super) fn step_chrome_drag(&mut self, mouse: &MouseEvent) -> Option<StageOutcome> {
+        let grab = self.ctx.drag.clone()?;
+        Some(match mouse.action {
+            // A release always ends the grab, wherever it lands, and
             // publishes the resulting layout.
             MouseAction::Release => {
                 *self.ctx.drag = None;
@@ -36,16 +27,16 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                     self.focus_pane_from_click(target);
                 }
                 if commit.broadcast {
-                    broadcast_layout(self.conn, self.ctx).await?;
+                    broadcast_layout(self.ctx);
                 }
                 tracing::debug!(?grab, "chrome drag: released");
-                Ok(Some(StageOutcome::consumed(commit.layout_changed)))
+                StageOutcome::consumed(commit.layout_changed)
             }
             // While something is grabbed, motion advances it and nothing
             // reaches a pane.
-            MouseAction::Motion => Ok(Some(StageOutcome::consumed(chrome_drag::motion(
-                self.ctx, &grab, mouse,
-            )))),
+            MouseAction::Motion => {
+                StageOutcome::consumed(chrome_drag::motion(self.ctx, &grab, mouse))
+            }
             // Anything else mid-drag (chorded press, wheel) is consumed.
             MouseAction::Press => {
                 tracing::trace!(
@@ -53,27 +44,23 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                     button = ?mouse.button,
                     "dropping mouse event during chrome drag"
                 );
-                Ok(Some(StageOutcome::CONSUMED))
+                StageOutcome::CONSUMED
             }
-        }
+        })
     }
 
     /// End a drag whose release will never arrive (the outer terminal lost
     /// focus), so the next press is not eaten. A divider keeps and publishes
     /// its ratio; a window drag is cancelled. True when a marker must erase.
-    pub(in crate::attach::input_dispatch::dispatch) async fn abandon_chrome_drag(
-        &mut self,
-    ) -> Result<bool, AttachError> {
+    pub(in crate::attach::input_dispatch::dispatch) fn abandon_chrome_drag(&mut self) -> bool {
         let Some(grab) = self.ctx.drag.take() else {
-            return Ok(false);
+            return false;
         };
-        if matches!(grab, DragGrab::Divider(_)) {
-            broadcast_layout(self.conn, self.ctx).await?;
-            tracing::debug!(?grab, "chrome drag: abandoned on focus loss");
-            return Ok(false);
-        }
         tracing::debug!(?grab, "chrome drag: abandoned on focus loss");
-        Ok(matches!(grab, DragGrab::Window(_)))
+        if matches!(grab, DragGrab::Divider(_)) {
+            broadcast_layout(self.ctx);
+        }
+        matches!(grab, DragGrab::Window(_))
     }
 
     /// The sidebar strip claims every pointer event over its cells: a left
@@ -206,7 +193,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         Ok(layout_changed)
     }
 
-    /// ADR-0048: a left press on a divider grabs it and snaps the split to
+    /// A left press on a divider grabs it and snaps the split to
     /// the pointer; other presses on a divider are dropped.
     pub(super) fn grab_divider(
         &mut self,
@@ -286,7 +273,7 @@ pub(in crate::attach::input_dispatch) fn bar_click_action(
     }
 }
 
-/// Push `spec` as a context menu at `anchor` (ADR-0058), clamped inside the
+/// Push `spec` as a context menu at `anchor`, clamped inside the
 /// pane content rect so it never covers the sidebar or bar.
 pub(in crate::attach::input_dispatch) fn open_context_menu(
     ctx: &mut DispatchCtx<'_>,

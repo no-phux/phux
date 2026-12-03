@@ -3,17 +3,38 @@
 use crate::desk::Desk;
 
 /// The element keyed `key` in `rt`'s last frame.
-pub fn element(rt: &rune::Runtime<Desk>, key: &str) -> rune::ElementInfo {
+pub(crate) fn element(rt: &rune::Runtime<Desk>, key: &str) -> rune::ElementInfo {
     rt.elements()
         .into_iter()
         .find(|e| e.key.as_deref() == Some(key))
         .unwrap_or_else(|| panic!("no {key}"))
 }
 
+/// Whether any element of `rt`'s last frame says `words`.
+pub(crate) fn shows(rt: &rune::Runtime<Desk>, words: &str) -> bool {
+    rt.elements()
+        .iter()
+        .any(|e| e.text.as_deref().is_some_and(|t| t.contains(words)))
+}
+
+/// The node keyed `key` in an accessibility tree.
+pub(crate) fn keyed<'a>(tree: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    match tree {
+        serde_json::Value::Object(fields)
+            if fields.get("key").is_some_and(|value| value == key) =>
+        {
+            Some(tree)
+        }
+        serde_json::Value::Object(fields) => fields.values().find_map(|value| keyed(value, key)),
+        serde_json::Value::Array(values) => values.iter().find_map(|value| keyed(value, key)),
+        _ => None,
+    }
+}
+
 /// The glass panels `rt`'s last frame draws (`Tokens::glass_panel`),
 /// asserting none sits inside a one-layer ancestor: a faded group or a
 /// card still scaling in, which would flatten its backdrop.
-pub fn glass_panels(rt: &rune::Runtime<Desk>) -> usize {
+pub(crate) fn glass_panels(rt: &rune::Runtime<Desk>) -> usize {
     let all = rt.elements();
     let glass: Vec<usize> = (all.iter().enumerate())
         .filter(|(_, e)| e.trace_name == Some(crate::ui::tokens::glass::GLASS_TRACE) && !e.exiting)
@@ -42,7 +63,7 @@ pub fn glass_panels(rt: &rune::Runtime<Desk>) -> usize {
 
 /// `rt`'s last frame painted `size` pixels big through Rune's real
 /// renderer, as RGBA.
-pub fn offscreen<S>(
+pub(crate) fn offscreen<S>(
     gpu: &rune::render::Gpu,
     renderer: &mut rune::render::Renderer,
     rt: &mut rune::Runtime<S>,
@@ -57,6 +78,10 @@ pub fn offscreen<S>(
         &rt.instances,
         size,
     );
+    #[expect(
+        clippy::default_trait_access,
+        reason = "wgpu is not our dependency, so its descriptor is unnamed"
+    )]
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     renderer.draw(&mut encoder, &target.view, [0.0; 4]);
     target.copy(&mut encoder);
@@ -68,7 +93,7 @@ pub fn offscreen<S>(
 /// on by default) into a non-sRGB target, so translucent washes land as
 /// the brand composited them. The runtime must have built that frame with
 /// `Runtime::set_srgb_blend(true)`.
-pub fn offscreen_as_app(
+pub(crate) fn offscreen_as_app(
     gpu: &rune::render::Gpu,
     rt: &mut rune::Runtime<Desk>,
     size: (u32, u32),
@@ -81,7 +106,7 @@ pub fn offscreen_as_app(
 
 /// Paint the current frame without advancing time. Retain this app-format
 /// renderer across staged frames: its uploaded glyph atlas belongs to `rt`.
-pub fn offscreen_as_app_with_renderer(
+pub(crate) fn offscreen_as_app_with_renderer(
     gpu: &rune::render::Gpu,
     renderer: &mut rune::render::Renderer,
     rt: &mut rune::Runtime<Desk>,
@@ -97,6 +122,10 @@ pub fn offscreen_as_app_with_renderer(
         &rt.instances,
         size,
     );
+    #[expect(
+        clippy::default_trait_access,
+        reason = "wgpu is not our dependency, so its descriptor is unnamed"
+    )]
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
     renderer.draw(&mut encoder, &target.view, rt.clear_color());
     target.copy(&mut encoder);

@@ -56,7 +56,7 @@ fn linux_chords_stay_exact_with_other_modifiers() {
     );
 }
 
-fn physical_code(c: char) -> Option<PhysicalKeyCode> {
+const fn physical_code(c: char) -> Option<PhysicalKeyCode> {
     Some(match c {
         'c' => PhysicalKeyCode::KeyC,
         'w' => PhysicalKeyCode::KeyW,

@@ -1,15 +1,8 @@
 //! `phux snapshot`, `phux wait`, `phux send-keys` and the other
-//! Terminal-only verbs dispatch on their target's kind (phux-rbz0y.9,
-//! phux-rbz0y.20), each run as its own `phux` subprocess
-//! against a real server: a tree reads as `phux agent tree snapshot` reads
+//! Terminal-only verbs dispatch on their target's kind, each run as its own
+//! `phux` subprocess against a real server: a tree reads as `phux agent tree snapshot` reads
 //! it, a document as its text, a surface only to `--out`, and a verb or flag
 //! that does not apply to the kind exits 2.
-//!
-//! `#[ignore]`: they spawn a real server. Run via `just e2e`.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use crate::common;
 
@@ -18,7 +11,6 @@ use std::process::{Output, Stdio};
 
 use common::ServerGuard;
 
-/// A 1x1 PNG.
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0,
     1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0d, 0x49, 0x44, 0x41, 0x54,
@@ -30,7 +22,6 @@ fn run(server: &ServerGuard, args: &[&str]) -> Output {
     server.cmd(args).output().expect("run phux")
 }
 
-/// `phux agent KIND open work ...`, then publish `bytes` to it; its `@N`.
 fn opened(server: &ServerGuard, open: &[&str], kind: &str, bytes: &[u8]) -> String {
     let out = run(server, open);
     assert!(out.status.success(), "{open:?}: {out:?}");
@@ -54,7 +45,6 @@ fn error_code(out: &Output) -> String {
     doc["error"]["code"].as_str().unwrap_or_default().to_owned()
 }
 
-/// Exit 2 with `code` under `--json`.
 fn refused(server: &ServerGuard, args: &[&str], code: &str) {
     let out = run(server, args);
     assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
@@ -62,7 +52,6 @@ fn refused(server: &ServerGuard, args: &[&str], code: &str) {
     assert_eq!(error_code(&out), code, "{args:?}");
 }
 
-/// A server with one of each document kind, published once.
 struct Fixture {
     server: ServerGuard,
     tree: String,
@@ -152,10 +141,7 @@ fn snapshot_reads_each_document_kind_as_its_own_verb_does() {
     );
     let doc = f.run(&["snapshot", "--json", &f.notes]);
     let doc: serde_json::Value = serde_json::from_slice(&doc.stdout).unwrap();
-    assert_eq!(
-        doc["text"], "# Plan\n## Done \x1b]52;c;aGk=\x07",
-        "--json is exact"
-    );
+    assert_eq!(doc["text"], "# Plan\n## Done \x1b]52;c;aGk=\x07");
     // A surface goes to a file only.
     f.refused(&["snapshot", "--json", &f.surface], "usage_error");
     let dir = tempfile::tempdir().unwrap();
@@ -169,8 +155,7 @@ fn snapshot_reads_each_document_kind_as_its_own_verb_does() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(
         std::fs::read(&saved).unwrap(),
-        b"# Plan\n## Done \x1b]52;c;aGk=\x07",
-        "--out is exact"
+        b"# Plan\n## Done \x1b]52;c;aGk=\x07"
     );
     // Screen flags are a terminal's; `--out` is a document's.
     f.refused(
@@ -211,9 +196,6 @@ fn wait_follows_a_tree_or_a_text_document() {
     );
 }
 
-/// Every verb that reaches a Terminal only refuses a document or an agent
-/// session up front, as `send-keys` does, instead of failing downstream
-/// (`run`'s "no OSC-133 shell marks").
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
 fn terminal_only_verbs_refuse_every_document_kind() {

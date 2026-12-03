@@ -13,20 +13,12 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 fn read_file(path: &Path) -> String {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        if let Ok(text) = std::fs::read_to_string(path)
-            && !text.is_empty()
-        {
-            return text;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "no contents at {}",
-            path.display()
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    common::await_value(
+        &format!("contents at {}", path.display()),
+        Duration::from_secs(20),
+        || std::fs::read_to_string(path).unwrap_or_default(),
+        |text| !text.is_empty(),
+    )
 }
 
 fn rpc(socket: &Path, method: &str, params: Value, cwd: &Path) -> Value {
@@ -162,10 +154,7 @@ fn browser_discovers_splits_and_routes_input_without_an_outer_terminal() {
         .split_whitespace()
         .map(|b| u8::from_str_radix(b, 16).unwrap())
         .collect();
-    assert_eq!(
-        bytes, b"\x1b[200~Enter\x1b[201~\x16",
-        "literal paste, then real Ctrl+V"
-    );
+    assert_eq!(bytes, b"\x1b[200~Enter\x1b[201~\x16");
     assert_shutdown(&server, &endpoint);
 }
 
@@ -175,14 +164,9 @@ fn assert_shutdown(server: &common::ServerGuard, endpoint: &Path) {
         nix::sys::signal::Signal::SIGTERM,
     )
     .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while endpoint.exists() {
-        assert!(
-            Instant::now() < deadline,
-            "adapter socket survived graceful shutdown"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    assert!(common::eventually(Duration::from_secs(10), || {
+        !endpoint.exists()
+    }));
 }
 
 fn assert_cardinal_splits(endpoint: &Path, pane: &Value, tty: &str, cwd: &Path) {
@@ -318,7 +302,6 @@ fn kitty_and_geometry_queries_are_answered_by_the_canonical_terminal() {
     }
 }
 
-/// Executed only as a real program inside this test's private PTY.
 #[test]
 fn terminal_browser_query_helper() {
     let Some(path) = std::env::var_os("TB_QUERY_RESULT") else {

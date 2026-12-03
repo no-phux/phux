@@ -1,10 +1,5 @@
 //! Spawn/move result, scope, and event wire tags.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`frame` re-exports these crate-internal tags"
-)]
-
 use super::tag_registry;
 
 // `Result`-shaped unions use `Ok = 0`, `Err = 1`, mirroring `Option`'s
@@ -26,7 +21,7 @@ pub(crate) const SPAWN_ERROR_TAG_PARENT_KIND_MISMATCH: u8 = 6;
 pub(crate) const SPAWN_ERROR_TAG_IDEMPOTENCY_CONFLICT: u8 = 7;
 }
 
-// `MoveResult` / `MoveError` tags (ADR-0056).
+// `MoveResult` / `MoveError` tags.
 wire_tags! { MoveResult;
 pub(crate) const MOVE_RESULT_OK: u8 = 0;
 pub(crate) const MOVE_RESULT_ERR: u8 = 1;

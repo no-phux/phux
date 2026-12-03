@@ -32,7 +32,13 @@ fn every_theme_knows_its_mode() {
 
 #[test]
 fn any_accent_gets_a_readable_ink() {
-    for hex in [0xffffff, 0x000000, 0x808080, 0xffcc00, 0x0a84ff] {
+    for hex in [
+        0x00ff_ffff,
+        0x0000_0000,
+        0x0080_8080,
+        0x00ff_cc00,
+        0x000a_84ff,
+    ] {
         let fill = color(hex);
         assert!(contrast(on_fill(fill), fill) >= 4.5, "{hex:06x}");
     }

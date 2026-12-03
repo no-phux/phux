@@ -101,16 +101,42 @@ fn shape(nodes: &[Node]) -> String {
 }
 
 #[test]
-fn the_default_view_nests_host_project_session_and_folds_other_machines() {
+fn the_default_view_nests_host_session_and_folds_other_machines() {
     let w = world();
     let nodes = run(&w, &ViewSpec::default(), &none);
     assert_eq!(
         shape(&nodes),
-        "host:here{project:phux{session:api{#0 #1} session:web=2{}} session:notes{}} \
-         host:miniF{}"
+        "host:here{session:api{#0 #1} session:web{#2} session:notes{}} host:miniF{}"
     );
     assert!(!group(&nodes[0]).lone, "two machines tell apart");
     assert_eq!(group(&nodes[0]).needs_you, 1);
+    let merging = ViewSpec {
+        merge_single: true,
+        ..ViewSpec::default()
+    };
+    assert_eq!(
+        shape(&run(&w, &merging, &none)),
+        "host:here{session:api{#0 #1} session:web=2{} session:notes{}} host:miniF{}",
+        "merge-single draws a one-row session as that row"
+    );
+}
+
+/// The project level, where a view asks for it.
+fn by_project() -> ViewSpec {
+    ViewSpec {
+        group: vec![Level::Host, Level::Project, Level::Session],
+        ..ViewSpec::default()
+    }
+}
+
+#[test]
+fn a_project_level_nests_its_sessions_under_their_project() {
+    let w = world();
+    assert_eq!(
+        shape(&run(&w, &by_project(), &none)),
+        "host:here{project:phux{session:api{#0 #1} session:web{#2}} session:notes{}} \
+         host:miniF{}"
+    );
 }
 
 #[test]
@@ -121,7 +147,7 @@ fn a_fold_choice_beats_the_view_and_paths_are_stable() {
         "host:here/project:phux" => Some(true),
         _ => None,
     };
-    let nodes = run(&w, &ViewSpec::default(), &folded);
+    let nodes = run(&w, &by_project(), &folded);
     assert_eq!(
         shape(&nodes),
         "host:here{project:phuxF{} session:notes{}} host:mini{session:build{}}"

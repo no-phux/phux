@@ -62,11 +62,7 @@ impl WorkloadRegistry {
     /// had. A marker beside the file records that it ran, so ungranting
     /// them later is never undone. Returns the credentials it changed;
     /// `None` when it already ran or there is no registry yet.
-    ///
-    /// # Errors
-    ///
-    /// Any failure to read or commit the registry or write the marker.
-    pub fn migrate_paired_watch(path: &Path) -> Result<Option<Vec<String>>, WorkloadError> {
+    pub(crate) fn migrate_paired_watch(path: &Path) -> Result<Option<Vec<String>>, WorkloadError> {
         let marker = watch_marker(path);
         if marker.symlink_metadata().is_ok() || path.symlink_metadata().is_err() {
             return Ok(None);

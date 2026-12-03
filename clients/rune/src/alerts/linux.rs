@@ -15,20 +15,22 @@ static CLICK: OnceLock<OnClick> = OnceLock::new();
 static SHOWN: LazyLock<Mutex<HashMap<String, u32>>> = LazyLock::new(Mutex::default);
 
 fn shown() -> MutexGuard<'static, HashMap<String, u32>> {
-    SHOWN.lock().unwrap_or_else(|e| e.into_inner())
+    SHOWN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-pub fn available() -> bool {
+pub(super) fn available() -> bool {
     std::env::var_os("PATH").is_some_and(|path| {
         std::env::split_paths(&path).any(|dir| dir.join("notify-send").is_file())
     })
 }
 
-pub fn on_click(f: impl Fn(String) + Send + Sync + 'static) {
+pub(super) fn on_click(f: impl Fn(String) + Send + Sync + 'static) {
     let _ = CLICK.set(Box::new(f));
 }
 
-pub fn post(id: &str, title: &str, body: &str) {
+pub(super) fn post(id: &str, title: &str, body: &str) {
     let Ok(mut child) = Command::new("notify-send")
         .args([
             "--app-name=Phux Rune",
@@ -65,7 +67,7 @@ pub fn post(id: &str, title: &str, body: &str) {
     });
 }
 
-pub fn remove(ids: &[&str]) {
+pub(super) fn remove(ids: &[&str]) {
     let gone: Vec<u32> = {
         let mut shown = shown();
         ids.iter().filter_map(|id| shown.remove(*id)).collect()
@@ -97,7 +99,7 @@ pub fn remove(ids: &[&str]) {
 /// raises nothing (Omarchy's skips its own focus then), so ask Hyprland,
 /// in its Lua dialect, then its older one. Elsewhere a click only switches
 /// what the window shows.
-pub fn bring_to_front() {
+pub(super) fn bring_to_front() {
     if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none() {
         return;
     }

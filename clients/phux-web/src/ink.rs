@@ -14,9 +14,9 @@ use std::cell::{Cell, RefCell};
 use std::fmt::Write as _;
 use std::rc::Rc;
 
+use crate::vt::{Grid, Rgb};
 use phux_design::solve::{mode_of, over, with_alpha};
 use phux_design::{Layer, Mode, Params, Rgb8, Rgba8, Roles, Theme, contrast_more, derive, tokens};
-use phux_vt_web::{Grid, Rgb};
 
 /// The bell wash's alpha over the canvas (`status.bell` at
 /// α 0.18 for `curve.fade`).

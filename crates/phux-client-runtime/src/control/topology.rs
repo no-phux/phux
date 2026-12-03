@@ -47,7 +47,7 @@ pub struct SessionDescriptor {
     pub arrangement: Option<ArrangementKey>,
     /// Whether it is imported work awaiting organization (Intake).
     pub awaiting_organization: bool,
-    /// Its repository identity, from its attributes (ADR-0168).
+    /// Its repository identity, from its attributes.
     pub project: Option<SessionProject>,
     /// Its explicit project link (`phux project link`), from its attributes.
     pub project_link: Option<String>,
@@ -413,7 +413,7 @@ pub(super) fn session_of(snapshot: &SessionSnapshot, info: &ResourceInfo) -> Opt
 }
 
 /// The Terminal-kind entries of a snapshot's inventory. Skipping every other
-/// kind is a client obligation (ADR-0102): an agent session has no window,
+/// kind is a client obligation: an agent session has no window,
 /// grid, or PTY, so projecting one as a pane would paint a row no input can
 /// reach.
 pub(super) fn terminal_resources(

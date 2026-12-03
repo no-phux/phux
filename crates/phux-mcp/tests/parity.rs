@@ -22,10 +22,6 @@
     reason = "a gate that cannot read its inputs must fail loudly"
 )]
 
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "the table is written for the adapter crate, where pub(crate) is load-bearing"
-)]
 #[path = "../src/tool_table/mod.rs"]
 mod tool_table;
 
@@ -50,6 +46,7 @@ fn catalog() -> Vec<Value> {
     let output = Command::new(phux_mcp_bin())
         .arg("--schema")
         .env_remove("PHUX_SOCKET")
+        .env_remove("PHUX_SHARE_KEY")
         .output()
         .expect("run phux-mcp --schema");
     assert!(output.status.success(), "phux-mcp --schema failed");
@@ -119,6 +116,10 @@ const AGENT_FACING: &[&str] = &[
     "claim renew",
     "claim release",
     "claim list",
+    "share ls",
+    "share read",
+    "share write",
+    "share rm",
 ];
 
 /// Agent verbs indexed in the public guide, independent of the tool table.
@@ -282,6 +283,18 @@ fn tool_annotations_equal_the_kind_table() {
                             .verb_set()
                             .mutates(),
                         "{name} is read-only but a plain GET_PERF mutates"
+                    );
+                    continue;
+                }
+                if *method == tool_table::SHARE_READ {
+                    // `SHARE` is one command and its grant is `INPUT`, so the
+                    // method mutates. Read and list payloads do not change
+                    // share bytes. A read-only share tool names this constant,
+                    // never `SHARE`. Naming `SHARE` still fails the check below.
+                    assert!(
+                        phux_protocol::kinds::method_named("SHARE")
+                            .is_some_and(phux_protocol::kinds::MethodSpec::mutating),
+                        "{name}: SHARE_READ is only the read payload of a mutating command"
                     );
                     continue;
                 }

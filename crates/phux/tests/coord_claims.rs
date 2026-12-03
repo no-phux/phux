@@ -53,14 +53,8 @@ impl CliStore {
         );
         let deadline = Instant::now() + Duration::from_secs(5);
         while std::os::unix::net::UnixStream::connect(&endpoint.socket).is_err() {
-            assert!(
-                fixture.keeper.try_wait().unwrap().is_none(),
-                "owned keeper exited before binding"
-            );
-            assert!(
-                Instant::now() < deadline,
-                "owned keeper never bound its isolated socket"
-            );
+            assert!(fixture.keeper.try_wait().unwrap().is_none());
+            assert!(Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(5));
         }
         fixture
@@ -74,7 +68,6 @@ impl CliStore {
     }
 }
 
-/// Assert the exit `code`, then parse stdout, or stderr when stdout is empty.
 fn json_document(out: &Output, code: i32) -> Value {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(code), "{stderr}");
@@ -199,11 +192,7 @@ fn serve_legacy(listener: &std::os::unix::net::UnixListener, socket: &Path) -> V
             writeln!(stream, "{}", serde_json::json!({"result": "fault", "value": {"kind": "bad_request", "message": "legacy typed parser rejected operation"}})).unwrap();
             continue;
         }
-        assert_ne!(
-            envelope["build"],
-            env!("CARGO_PKG_VERSION"),
-            "same-version keeper must not retain legacy mutation semantics"
-        );
+        assert_ne!(envelope["build"], env!("CARGO_PKG_VERSION"));
         // Remove only the listener we own, before replying; never unlink a
         // replacement keeper's socket after it starts.
         std::fs::remove_file(socket).unwrap();
@@ -244,10 +233,7 @@ fn same_package_legacy_keeper_upgrades_before_the_first_lease_operation() {
         };
         let doc = cli.json(&args, i32::from(verb == "take"));
         match verb {
-            "take" => assert_eq!(
-                doc["claim"]["outcome"], "conflict",
-                "upgrade must preserve the existing lease"
-            ),
+            "take" => assert_eq!(doc["claim"]["outcome"], "conflict"),
             "renew" => assert_eq!(doc["claims"][0]["fence"], cli.fence),
             _ => assert_eq!(doc["released"], 1),
         }
@@ -259,14 +245,8 @@ fn same_package_legacy_keeper_upgrades_before_the_first_lease_operation() {
         } else {
             vec!["release_claim", "list"]
         };
-        assert_eq!(
-            seen, expected,
-            "legacy decoding rejection must negotiate before retrying a mutation"
-        );
-        assert!(
-            retire_private_keeper(&cli.endpoint),
-            "private replacement keeper did not exit"
-        );
+        assert_eq!(seen, expected);
+        assert!(retire_private_keeper(&cli.endpoint));
     }
 }
 
@@ -357,7 +337,6 @@ fn send_mail(cli: &CliStore, to: &str, body: &str) -> Value {
     cli.json("@749", &mail_send(to, "pr-1", body, &["--json"]), 0)
 }
 
-/// `mail send TO -t THREAD -m BODY EXTRA...`.
 fn mail_send<'a>(to: &'a str, thread: &'a str, body: &'a str, extra: &[&'a str]) -> Vec<&'a str> {
     [&["mail", "send", to, "-t", thread, "-m", body][..], extra].concat()
 }

@@ -1,10 +1,7 @@
-//! `phux workload` (ADR-0116, `docs/remote.md#who-can-connect`): the
+//! `phux workload` (`docs/remote.md#who-can-connect`): the
 //! authority prints only its fingerprint and no key bytes reach stdout or
 //! stderr; a revoked credential's next connection is refused with no restart;
-//! and the startup refusals (ADR-0179).
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
+//! and the startup refusals.
 
 use crate::{common, listeners};
 
@@ -21,7 +18,6 @@ use crate::hermetic::{
     prepare_dirs, server_command, start_server, text,
 };
 
-/// The registry name the loopback listener is registered under.
 const REMOTE: &str = "loop";
 
 /// A workload's private key and a CSR for it, generated the way a workload
@@ -68,7 +64,6 @@ fn assert_no_key_bytes(out: &Output, needles: &[String]) {
     }
 }
 
-/// The first file named `name` anywhere under `root`.
 fn find(root: &Path, name: &str) -> Option<PathBuf> {
     for entry in std::fs::read_dir(root).ok()?.flatten() {
         let path = entry.path();
@@ -94,7 +89,6 @@ fn init_authority(dir: &Path) -> String {
     text(&out.stdout).trim().to_owned()
 }
 
-/// Enroll `client`'s CSR through `add-key` on stdin; the credential id.
 fn enroll(dir: &Path, client: &ClientKey, cert_out: &Path, scopes: &[&str]) -> String {
     let mut args = vec![
         "workload",
@@ -114,7 +108,6 @@ fn enroll(dir: &Path, client: &ClientKey, cert_out: &Path, scopes: &[&str]) -> S
         .to_owned()
 }
 
-/// The port the QUIC listener of the server on `socket` bound.
 fn bound_quic_port(socket: &Path) -> u16 {
     listeners::bound_listener_addr(socket, listeners::RemoteListenerTransport::Quic).port()
 }
@@ -133,7 +126,7 @@ fn register_loopback_remote(dir: &Path) {
 
 /// `[policy] mode = "paired"` in the hermetic config, the one switch that
 /// serves enrolled workloads (`PHUX_WORKLOAD_MTLS` is
-/// retired, ADR-0179).
+/// retired).
 fn paired(dir: &Path) {
     std::fs::write(
         dir.join("config/phux/config.toml"),

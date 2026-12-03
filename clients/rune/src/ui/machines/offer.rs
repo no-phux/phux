@@ -2,11 +2,11 @@
 //! it registers, and Pair or Cancel.
 
 use rune::{El, col, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
-use super::grown;
 use crate::desk::Desk;
 use crate::ui::tokens::{Paint, Tokens, Voice};
+use crate::ui::{Size, button};
 
 /// A pairing link waiting to be accepted: where it dials and the name it
 /// registers, and whether that replaces a machine already set up.
@@ -33,24 +33,24 @@ pub(super) fn offer(desk: &Desk, t: &Tokens) -> Option<El> {
     let buttons = row()
         .gap(s.s2)
         .child(
-            Button::new("Pair")
-                .variant(ButtonVariant::Submit)
-                .control_size(ControlSize::Large)
-                .on_press(Desk::accept_pairing)
-                .build(&t.kit)
-                .key("machine-pair-yes")
-                .focusable(true)
-                .min_h(grown(t.ty.body, t.space.s2)),
+            button(
+                "machine-pair-yes",
+                "Pair",
+                ButtonVariant::Submit,
+                Size::LARGE,
+                t,
+            )
+            .on_press(Desk::accept_pairing),
         )
         .child(
-            Button::new("Cancel")
-                .variant(ButtonVariant::Outline)
-                .control_size(ControlSize::Large)
-                .on_press(Desk::decline_pairing)
-                .build(&t.kit)
-                .key("machine-pair-no")
-                .focusable(true)
-                .min_h(grown(t.ty.body, t.space.s2)),
+            button(
+                "machine-pair-no",
+                "Cancel",
+                ButtonVariant::Outline,
+                Size::LARGE,
+                t,
+            )
+            .on_press(Desk::decline_pairing),
         );
     Some(ask.child(buttons))
 }

@@ -4,14 +4,10 @@
 //! staging budget. One [`AgentStream`] owns the decoder, sequence fence, log,
 //! and the publication a successful commit returns.
 
-use std::collections::HashMap;
-
 use phux_protocol::wire::frame::TombstoneReason;
 use phux_protocol::{BootstrapId, BootstrapStreamProfile, ResourceId, StreamId};
 
-use super::super::staging_rules::{
-    StagingClock, chunk_admission, reject_retired, retire_for_codec_failure,
-};
+use super::super::staging_rules::{GenerationFence, StagingClock, chunk_admission};
 use super::super::{
     AgentSessionDeclaration, AgentStreamInfo, EffectBuffer, GenerationId, KernelError, ReplicaKey,
     TombstoneRecord, generation_of, mismatch_error,
@@ -20,8 +16,6 @@ use super::{
     AgentEventRecord, AgentLog, AgentPublication, AgentRecordMode, AgentSessionState,
     AgentSessionStatus, BootstrapRecordDecoder, parse_records,
 };
-
-mod staging;
 
 struct AgentGeneration {
     key: ReplicaKey,
@@ -51,7 +45,7 @@ pub(in crate::session) struct AgentStream {
     log: AgentLog,
     published: Option<AgentGeneration>,
     staging: Option<AgentStaging>,
-    retired: HashMap<GenerationId, TombstoneRecord>,
+    retired: GenerationFence,
 }
 
 impl AgentStream {
@@ -64,7 +58,7 @@ impl AgentStream {
             log: AgentLog::default(),
             published: None,
             staging: None,
-            retired: HashMap::new(),
+            retired: GenerationFence::default(),
         }
     }
 
@@ -135,7 +129,7 @@ impl AgentStream {
             stream_id,
             bootstrap_id,
         };
-        self.reject_retired(resource_id, generation)?;
+        self.retired.reject(resource_id, generation)?;
         if self.published_matches(generation) || self.staging_matches(generation) {
             return Err(KernelError::DuplicateGeneration {
                 terminal_id: resource_id.clone(),
@@ -177,7 +171,7 @@ impl AgentStream {
         now_ms: u64,
         effects: &mut EffectBuffer,
     ) -> Result<(), KernelError<E>> {
-        self.reject_retired(resource_id, generation)?;
+        self.retired.reject(resource_id, generation)?;
         let staging = self
             .staging
             .as_mut()
@@ -221,7 +215,7 @@ impl AgentStream {
         now_ms: u64,
         effects: &mut EffectBuffer,
     ) -> Result<AgentPublication, KernelError<E>> {
-        self.reject_retired(resource_id, generation)?;
+        self.retired.reject(resource_id, generation)?;
         let (base_seq, continuity) = {
             let staging = self
                 .staging
@@ -253,7 +247,7 @@ impl AgentStream {
         payload: &[u8],
         effects: &mut EffectBuffer,
     ) -> Result<AgentPublication, KernelError<E>> {
-        self.reject_retired(resource_id, generation)?;
+        self.retired.reject(resource_id, generation)?;
         let published = self
             .published
             .as_mut()
@@ -309,7 +303,7 @@ impl AgentStream {
         generation: GenerationId,
         record: TombstoneRecord,
     ) {
-        self.retired.entry(generation).or_insert(record);
+        self.retired.tombstone(generation, record);
         if self.staging_matches(generation) {
             self.staging = None;
         }
@@ -416,11 +410,7 @@ impl AgentStream {
         });
         if let Some(old) = replaced {
             self.retired
-                .entry(generation_of(&old.key))
-                .or_insert(TombstoneRecord {
-                    reason: TombstoneReason::ExplicitReattach,
-                    last_valid_seq: old.last_seq,
-                });
+                .fence_replaced(generation_of(&old.key), old.last_seq);
         }
         AgentPublication {
             resource_id: resource_id.clone(),
@@ -460,14 +450,6 @@ impl AgentStream {
         self.log.append(records);
     }
 
-    fn reject_retired<E>(
-        &self,
-        resource_id: &ResourceId,
-        generation: GenerationId,
-    ) -> Result<(), KernelError<E>> {
-        reject_retired(&self.retired, resource_id, generation)
-    }
-
     fn published_matches(&self, generation: GenerationId) -> bool {
         self.published
             .as_ref()
@@ -493,13 +475,67 @@ impl AgentStream {
         if self.published_matches(generation) {
             self.published = None;
         }
-        retire_for_codec_failure(
-            &mut self.retired,
-            resource_id,
-            generation,
-            last_valid_seq,
-            effects,
-        );
+        self.retired
+            .retire_for_codec_failure(resource_id, generation, last_valid_seq, effects);
+    }
+}
+
+/// The open staging generation: opening one, and what the kernel reads of
+/// it for its ceilings and deadlines.
+impl AgentStream {
+    /// Bytes and chunks accepted by the open staging generation.
+    pub(in crate::session) fn staged_accounting(&self) -> Option<(usize, usize)> {
+        self.staging
+            .as_ref()
+            .map(|staging| (staging.accepted_bytes, staging.accepted_chunks))
+    }
+
+    /// The open staging generation, its clock, and its staged bytes.
+    pub(in crate::session) fn staging_clock(&self) -> Option<(GenerationId, StagingClock, usize)> {
+        let staging = self.staging.as_ref()?;
+        let generation = generation_of(&staging.key);
+        Some((generation, staging.clock, staging.accepted_bytes))
+    }
+
+    /// Staged record count while a generation is open.
+    ///
+    /// `None` after commit, retirement, or before begin. Session tests use
+    /// this to observe that a split line is not decoded before its LF.
+    #[cfg(test)]
+    pub(in crate::session) fn staged_record_count(&self) -> Option<usize> {
+        self.staging.as_ref().map(|staging| staging.records.len())
+    }
+
+    /// Open a staging generation; one already open is replaced and fenced.
+    fn open_staging(
+        &mut self,
+        resource_id: &ResourceId,
+        stream_id: StreamId,
+        bootstrap_id: BootstrapId,
+        profile: BootstrapStreamProfile,
+        base_seq: u64,
+        started_at_ms: u64,
+    ) {
+        let replaced = self.staging.replace(AgentStaging {
+            key: ReplicaKey {
+                terminal_id: resource_id.clone(),
+                stream_id,
+                bootstrap_id,
+                profile,
+            },
+            base_seq,
+            next_chunk_seq: Some(0),
+            records: Vec::new(),
+            accepted_bytes: 0,
+            accepted_chunks: 0,
+            clock: StagingClock::start(started_at_ms),
+            decoder: BootstrapRecordDecoder::default(),
+        });
+        if let Some(old) = replaced {
+            let reason = TombstoneReason::ExplicitReattach;
+            self.retired
+                .retire(generation_of(&old.key), reason, old.base_seq);
+        }
     }
 }
 

@@ -86,7 +86,6 @@ fn click_error(err: &ClickError) -> ToolError {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 

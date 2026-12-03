@@ -10,10 +10,6 @@ fn parsed(line: &str) -> Command {
         .unwrap_or_else(|| panic!("{line} names a verb"))
 }
 
-/// Alias parity (ADR-0065, phux-i0e8.8.3): every list- and remove-shaped
-/// registry verb answers to both spellings, parsing to the canonical
-/// variant. `tag`'s canonical names are the short ones, and `plugin unlink`
-/// predates the policy but also answers to `rm` / `remove`.
 #[test]
 fn aliases_parse_to_the_canonical_variants() {
     for (alias, canonical) in [
@@ -79,16 +75,16 @@ fn no_unregistered_hidden_cli_surface() {
     /// Internal machine and maintainer commands. None has a replacement
     /// spelling to migrate to.
     const INTERNAL: &[&str] = &[
-        // The refdocs generator (ADR-0069): machine-only since it
+        // The refdocs generator: machine-only since it
         // shipped.
         "phux gen-reference-docs",
         // Maintainer-only capture for the phux ops inbox.
         "phux idea",
         // The SSH remoting shim (`ssh HOST phux stdio-bridge`): machine
-        // -invoked by `attach --host`, hidden from humans (phux-06nn),
+        // -invoked by `attach --host`, hidden from humans,
         // not deprecated.
         "phux stdio-bridge",
-        // Far end of `phux attach --ssh` (ADR-0120): machine-invoked
+        // Far end of `phux attach --ssh`: machine-invoked
         // over ssh, same reasoning as stdio-bridge.
         "phux bootstrap",
         // Auto-spawn / upgrade plumbing on `phux server`.
@@ -97,7 +93,7 @@ fn no_unregistered_hidden_cli_surface() {
         // The auto-spawning client's cwd for the seed pane.
         "phux server --seed-cwd",
         "phux server --resume",
-        // `phux new --empty` starts its server unseeded (ADR-0105).
+        // `phux new --empty` starts its server unseeded.
         "phux server --no-seed",
         // `phux play`'s in-pane writer half.
         "phux play --pty-writer",

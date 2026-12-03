@@ -1,6 +1,6 @@
 //! Synthesize `TERMINAL_SNAPSHOT` replay bytes from a `libghostty_vt::Terminal`.
 //!
-//! The replay (ADR-0013) is a self-contained VT sequence that
+//! The replay is a self-contained VT sequence that
 //! reproduces the grid on a fresh terminal of the same size. Order: reset, rows with SGR
 //! deltas (wide-cell tails skipped, soft wraps preserved), then cursor and
 //! mode bits. OSC 8 hyperlinks are not re-emitted.
@@ -59,7 +59,7 @@ pub const SCROLLBACK_ALL: u32 = 0;
 const RENDER_BUDGET_BYTES: usize = 8 * 1024 * 1024;
 
 /// One history read: rows, their soft-wrap bits, and whether older retained
-/// rows fell outside the window (ADR-0077 §§2-3).
+/// rows fell outside the window.
 #[derive(Debug, Default)]
 struct ScrollbackWindow {
     /// History rows in the window, oldest first, right-trimmed.
@@ -162,7 +162,7 @@ impl std::io::Write for BoundedSnapshotBytes {
 ///
 /// The free [`synthesize`] function is the one-shot wrapper. Per-tick diffs compare
 /// rendered rows against per-consumer references rather than libghostty's
-/// shared dirty bits (ADR-0086).
+/// shared dirty bits.
 ///
 /// `prepare_tick` re-renders only the rows the pooled render state
 /// rebuilt since the previous tick (its per-row dirty flags, which this type
@@ -172,9 +172,9 @@ impl std::io::Write for BoundedSnapshotBytes {
 /// the pool for a rebuild (`note_foreign_walk`).
 #[derive(Debug)]
 pub struct SnapshotSynthesizer<'alloc> {
-    /// Pooled render state + row/cell iterators, rebuilt on a geometry
-    /// change (`phux-5pyx`; the rebuild now lives in [`RenderPool::begin`])
-    /// or a [`Self::pool_generation`] bump.
+    /// Pooled render state + row/cell iterators, rebuilt by
+    /// [`RenderPool::begin`] on a geometry change or a
+    /// [`Self::pool_generation`] bump.
     pool: RenderPool<'alloc>,
     /// Generation handed to [`RenderPool::begin`]; bumped to force a rebuild
     /// after a foreign render state consumed the terminal's dirty bits.
@@ -221,7 +221,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// Emit a VT sequence that reproduces `terminal`'s viewport on a fresh
     /// terminal, plus the queried `(cols, rows)`.
     ///
-    /// A full snapshot builds a fresh render state each call (phux-uow0), so
+    /// A full snapshot builds a fresh render state each call, so
     /// it marks the tick's pool for a rebuild.
     pub fn synthesize(
         &self,
@@ -441,7 +441,6 @@ pub(crate) const MOUSE_MODES: [(Mode, &[u8]); 9] = [
 ];
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;
 
 #[cfg(test)]

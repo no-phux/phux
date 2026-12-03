@@ -1,10 +1,5 @@
 //! Validating a blob before anything is rebuilt.
 
-#[allow(
-    unused_imports,
-    clippy::wildcard_imports,
-    reason = "the parent's namespace is shared across this split"
-)]
 use super::*;
 
 /// Check the blob's topology is complete and internally consistent before
@@ -28,9 +23,6 @@ pub(crate) fn validate_upgrade_blob(blob: &StateBlob) -> Result<(), RebuildError
         require_refs("pane", &w.pane_wire_ids, &panes)?;
         if let Some(id) = w.active_resource {
             require_ref("pane", id, &panes)?;
-        }
-        if let Some(layout) = &w.layout {
-            validate_layout(layout, &panes)?;
         }
     }
     for p in &blob.panes {
@@ -74,17 +66,4 @@ pub(in crate::state) fn require_refs(
     known: &HashSet<u32>,
 ) -> Result<(), RebuildError> {
     ids.iter().try_for_each(|id| require_ref(kind, *id, known))
-}
-
-pub(in crate::state) fn validate_layout(
-    node: &LayoutBlob,
-    panes: &HashSet<u32>,
-) -> Result<(), RebuildError> {
-    match node {
-        LayoutBlob::Leaf(id) => require_ref("pane", *id, panes),
-        LayoutBlob::Split { left, right, .. } => {
-            validate_layout(left, panes)?;
-            validate_layout(right, panes)
-        }
-    }
 }

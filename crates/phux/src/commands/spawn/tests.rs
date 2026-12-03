@@ -288,8 +288,6 @@ async fn assert_no_writes(mut conn: MockConnection, listener: tokio::net::UnixLi
     }
 }
 
-/// `phux spawn --json` pins `schema_version` 1 plus the two documented
-/// fields for both a local and a satellite-routed spawn.
 #[test]
 fn spawned_document_pins_the_contract_shape() {
     let doc = phux_client::spawn::spawned_document(&ResourceId::local(7), false);
@@ -441,7 +439,6 @@ fn placed_spawn_uses_a_single_canonical_create() {
         SpawnSplit::Horizontal,
         0.3,
         None,
-        None,
         false,
     );
     assert!(matches!(result, Ok(SpawnResult::Ok(id)) if id == ResourceId::local(3)));
@@ -462,7 +459,7 @@ fn placed_spawn_refusals_and_unknown_outcomes_never_trigger_cleanup() {
         let err = cli_runtime()
             .unwrap()
             .block_on(
-                PlacedSpawn::from_spawn_frame(spawn_frame(), SplitDir::Vertical, 0.3, None, None)
+                PlacedSpawn::from_spawn_frame(spawn_frame(), SplitDir::Vertical, 0.3, None)
                     .unwrap()
                     .run(&path, &parse_target(Some("@1")).unwrap(), 1),
             )

@@ -46,7 +46,7 @@ pub(super) fn keyboard(phone: &Phone, visible: bool, p: &Look) -> El {
         return el().key("phone-home").h(s.s5);
     }
     let ink = p.roles.text.text.paint();
-    let letter = p.roles.wash.selected.paint();
+    let letter = crate::ui::rows::key_face(p);
     let function = p.roles.wash.current.paint();
     let rows = if phone.symbols { SYMBOLS } else { LETTERS };
     let capital = phone.capital && !phone.symbols;
@@ -55,13 +55,13 @@ pub(super) fn keyboard(phone: &Phone, visible: bool, p: &Look) -> El {
         cap(
             format!("phone-cap-{}", u32::from(c)),
             shown.to_string(),
-            text(shown.to_string()).font(p.ty.title).color(ink),
+            text(shown.to_string()).font(p.phone.title).color(ink),
             letter,
             p,
         )
         .grow(1.0)
         .min_w(0.0)
-        .on_press_tx(move |d: &mut Desk, tx| d.soft(Soft::Char(c), tx))
+        .on_press_tx(move |d: &mut Desk, tx| d.soft(&Soft::Char(c), tx))
     };
     let line = |chars: &str, inset: f32| {
         let mut line = row().w_full().gap(s.s1).px(inset);
@@ -78,7 +78,7 @@ pub(super) fn keyboard(phone: &Phone, visible: bool, p: &Look) -> El {
         p,
     )
     .w(s.touch_min)
-    .on_press_tx(|d: &mut Desk, tx| d.soft(Soft::Key(Key::Backspace), tx));
+    .on_press_tx(|d: &mut Desk, tx| d.soft(&Soft::Key(Key::Backspace), tx));
     let third = row()
         .w_full()
         .gap(s.s1)
@@ -89,7 +89,7 @@ pub(super) fn keyboard(phone: &Phone, visible: bool, p: &Look) -> El {
         cap(
             key.to_owned(),
             label.to_owned(),
-            text(label).font(p.ty.label.medium()).color(ink),
+            text(label).font(p.phone.label.medium()).color(ink),
             function,
             p,
         )
@@ -111,7 +111,7 @@ pub(super) fn keyboard(phone: &Phone, visible: bool, p: &Look) -> El {
                 p,
             )
             .grow(1.0)
-            .on_press_tx(|d: &mut Desk, tx| d.soft(Soft::Char(' '), tx)),
+            .on_press_tx(|d: &mut Desk, tx| d.soft(&Soft::Char(' '), tx)),
         )
         .child(
             cap(
@@ -122,7 +122,7 @@ pub(super) fn keyboard(phone: &Phone, visible: bool, p: &Look) -> El {
                 p,
             )
             .w(wide(p))
-            .on_press_tx(|d: &mut Desk, tx| d.soft(Soft::Key(Key::Enter), tx)),
+            .on_press_tx(|d: &mut Desk, tx| d.soft(&Soft::Key(Key::Enter), tx)),
         );
     let board = col()
         .key("phone-keyboard")

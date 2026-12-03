@@ -1,4 +1,4 @@
-//! Keep UIKit's keyboard/layout round-trips off the PTY. Drawing and input
+//! Keep `UIKit`'s keyboard/layout round-trips off the PTY. Drawing and input
 //! use the current layout immediately; only a changed grid proposal waits.
 
 use std::time::Duration;

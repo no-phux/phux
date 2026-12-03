@@ -1,12 +1,3 @@
-/// ADR-0116 enrollment end to end over a real paired QUIC listener: `phux
-/// host add` generates the key here, sends only the CSR over ssh, stores the
-/// validated chain owner-only, and records it in `[[remote]]`; the client
-/// then authenticates as that credential with no `PHUX_WORKLOAD_*` in its
-/// environment. Re-enrolling replaces the pair and revokes the old
-/// credential in one registry write. `phux pair revoke` of the enrolled id
-/// ends a live connection with `DETACHED { AUTHORIZATION_REVOKED }` and
-/// refuses the next one at the transport. No key byte
-/// reaches argv, stdout, stderr, or the far host.
 #[test]
 #[ignore = "spawns a real server with a paired QUIC listener; runs in the e2e lane"]
 fn host_add_enrolls_a_certificate_a_paired_listener_admits_until_revoked() {
@@ -104,19 +95,13 @@ fn assert_first_enrollment(
     );
     // Everything that crossed to the far host, and what it kept.
     let sent = std::fs::read_to_string(dir.join("ssh-stdin")).expect("ssh stdin");
-    assert!(
-        sent.contains("CERTIFICATE REQUEST"),
-        "the CSR went on stdin"
-    );
+    assert!(sent.contains("CERTIFICATE REQUEST"));
     assert!(!sent.contains("PRIVATE KEY"), "only the CSR went on stdin");
     let registry = std::fs::read_to_string(far.root.join("state/phux/workload-keys"))
         .expect("the far registry");
     let far_state = format!("{calls}{sent}{registry}");
     for needle in &needles {
-        assert!(
-            !far_state.contains(needle.as_str()),
-            "key bytes left this machine"
-        );
+        assert!(!far_state.contains(needle.as_str()));
     }
     assert!(!calls.contains("PRIVATE KEY"));
 
@@ -291,7 +276,6 @@ impl Enrolled {
             .unwrap_or_default()
     }
 
-    /// Make the saved route unusable so `host add` re-pairs.
     fn drop_token(&self) {
         std::fs::remove_file(entry_path(&self.entry(), "token-file")).expect("drop token");
     }
@@ -308,7 +292,6 @@ impl Enrolled {
         self.dir.path().join("client/config/phux/config.toml")
     }
 
-    /// Drop one key from the `[[remote]]` entry, leaving half an identity.
     fn forget(&self, key: &str) {
         let raw = std::fs::read_to_string(self.config_path()).expect("client config");
         let prefix = format!("{key} =");

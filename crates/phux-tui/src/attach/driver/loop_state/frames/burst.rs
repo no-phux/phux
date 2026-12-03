@@ -56,7 +56,7 @@ impl super::super::SessionLoop {
         // Per-pane last-wins: a frame defers its paint iff a later frame in
         // the burst repaints the same pane.
         let defer_flags = coalesce_defer_flags(&batch, frame_paint_target);
-        // ADR-0029: triggers raise a level and the accumulator drains once,
+        // Triggers raise a level and the accumulator drains once,
         // so a burst of metadata changes costs one chrome paint.
         let mut repaint = RepaintAccumulator::default();
         // One pacing decision per burst: refused, every output frame defers

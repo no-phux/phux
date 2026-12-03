@@ -175,17 +175,14 @@ pub(super) fn grim_args(region: &Region, frames: Frames, scale: Option<f64>) -> 
 /// `title`, from `hyprctl -j clients` and `hyprctl -j monitors`.
 pub(super) fn find_window(spec: &str, clients: &str, monitors: &str) -> Result<Window, String> {
     let (app, title) = spec.split_once(':').unwrap_or((spec, ""));
-    let parse = |text: &str, what: &str| {
-        serde_json::from_str::<Vec<serde_json::Value>>(text.trim())
-            .map_err(|err| format!("hyprctl's {what} were not readable: {err}"))
-    };
-    let shown: Vec<i64> = parse(monitors, "monitors")?
+    let parse = super::surface_targets::parse;
+    let shown: Vec<i64> = parse(monitors, "hyprctl's monitors")?
         .iter()
         .flat_map(|m| [&m["activeWorkspace"]["id"], &m["specialWorkspace"]["id"]])
         .filter_map(serde_json::Value::as_i64)
         .filter(|&id| id != 0)
         .collect();
-    let clients = parse(clients, "clients")?;
+    let clients = parse(clients, "hyprctl's clients")?;
     let matching = |c: &&serde_json::Value| {
         ["class", "initialClass"]
             .iter()

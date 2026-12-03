@@ -64,17 +64,11 @@ pub(crate) enum AgentAction {
     },
     /// Explain the evidence behind one pane's state
     ///
-    /// With `--file` this runs OFFLINE: it evaluates the compiled detection
-    /// manifests against a captured screen and contacts no server at all.
-    /// That is the mode for authoring and debugging a manifest, because it
-    /// prints the text every region resolved to on that screen — a rule
-    /// scoped to a region that comes back empty can never match, and nothing
-    /// else makes that visible (the detector fails safe to `idle`, silently).
-    ///
-    /// The capture is `phux snapshot --json` output or a plain text screen,
-    /// one viewport row per line; `-` reads stdin. A JSON capture carries the
-    /// pane's OSC title; a text one does not, so pass `--title` to exercise
-    /// title-scoped rules against it (or to override the captured title).
+    /// With `--file` this runs offline: it evaluates the compiled detection
+    /// manifests against a captured screen (`phux snapshot --json` output
+    /// or plain text, `-` for stdin) and prints the text every region
+    /// resolved to. That is the mode for authoring a manifest. A text
+    /// capture carries no title, so pass `--title` for title-scoped rules.
     Explain {
         #[usage(flatten)]
         flags: ExplainFlags,
@@ -82,9 +76,8 @@ pub(crate) enum AgentAction {
     /// Declare the agent identity and state associated with a pane
     ///
     /// Writes the whole agent record (last writer wins), keeping the pane's
-    /// kind when `--kind` is omitted, then reads it back. Exits 1 (`agent_record_unconfirmed`) when the read-back shows
-    /// the write did not land or the server refused the read; prints the
-    /// confirmed record on success.
+    /// kind when `--kind` is omitted, then reads it back. Exits 1
+    /// (`agent_record_unconfirmed`) when the read-back does not confirm it.
     Set {
         /// Target selector (resolves to one pane). Omit for the focused
         /// pane.
@@ -103,21 +96,11 @@ pub(crate) enum AgentAction {
     /// Block until a pane's agent TRANSITIONS into a lifecycle state
     ///
     /// Satisfied only by an observed transition, never by a level read of
-    /// the current state. That distinction is the point of the verb: `idle`
-    /// is normally the detector's fail-safe fallthrough. Claude's OSC 9;4
-    /// remove signal can assert it positively, but a level still cannot prove
-    /// that the transition happened after this wait's baseline. A gate that
-    /// fired on a level would return success on a corpse, instantly, and on
-    /// any pane with no manifest at all.
-    ///
-    /// The consequence is deliberate: a pane already resting in a target
-    /// state when the wait begins times out (124) rather than succeeding.
-    /// `phux agent show` is the level read; this verb reports transitions.
-    ///
-    /// Subscribes before reading the baseline, so no transition is lost in
-    /// between, and re-reads on the `phux wait` cadence to recover an edge a
-    /// dropped notification never delivered. A record that goes away
-    /// mid-wait ends it as a departure (exit 1), which is not a completion.
+    /// the current state, because `idle` is also what a pane with no agent
+    /// reads as. A pane already resting in a target state when the wait
+    /// begins therefore times out (124); `phux agent show` is the level
+    /// read. A record that goes away mid-wait ends it as a departure
+    /// (exit 1).
     Wait {
         /// Target selector (resolves to one pane). Omit for the focused
         /// pane.
@@ -128,55 +111,31 @@ pub(crate) enum AgentAction {
     },
     /// Hand an agent a turn's worth of work, with a delivery receipt
     ///
-    /// The prompt text and Enter ride ONE acknowledged, idempotent operation,
-    /// so a caller that does not get an answer can ask again under the same
-    /// operation id without risking a duplicate turn — the failure
-    /// fire-and-forget input cannot avoid, because its only recovery is a
-    /// resend. Enter is last, so a partial write can only drop the
-    /// submission and leave unsubmitted text, never submit a truncated
-    /// prompt.
+    /// The prompt text and Enter ride one acknowledged, idempotent
+    /// operation, so a caller that gets no answer can ask again without
+    /// risking a duplicate turn. An older server or a satellite target is
+    /// refused rather than downgraded. An OK means the bytes were queued,
+    /// not consumed. If delivery comes back UNKNOWN, do not resend: read
+    /// the pane.
     ///
-    /// The acknowledged path is required, not preferred: an older server or
-    /// a satellite target is refused rather than downgraded, because a
-    /// success code that means "the bytes are in the kernel queue" on one
-    /// host and "accepted, maybe dropped" on another is not branchable.
-    ///
-    /// An OK is a kernel-queue receipt, not a consumption receipt. If
-    /// delivery comes back UNKNOWN, do not resend: read the pane.
-    ///
-    /// With `--wait` the same process holds one connection across the
-    /// submit, so every state change it sees is strictly post-write, and the
-    /// gate is satisfied only by an observed TRANSITION — never by a level
-    /// read of the current state, which a crashed agent also reads as.
-    ///
-    /// Acknowledged input is admitted one operation per pane: prompting
-    /// different panes in parallel is fine, but two concurrent prompts to the
-    /// SAME pane collide, and the later one is refused as busy.
+    /// `--wait` then blocks until an observed transition, as `phux agent
+    /// wait` does. Two concurrent prompts to the same pane collide, and the
+    /// later one is refused as busy.
     Prompt {
         /// Target selector (resolves to one pane).
         target: String,
-        /// The prompt text. Single-line: a raw newline is refused, because a
-        /// pane that has not enabled bracketed paste turns each one into a
-        /// separate submission and no client can observe that mode.
+        /// The prompt text. Single-line: a raw newline is refused.
         text: String,
         #[usage(flatten)]
         flags: PromptFlags,
     },
     /// Send keys to a pane, but only if it still hosts the expected agent
     ///
-    /// The agent-addressed sibling of top-level `phux send-keys`, and it
-    /// differs from it in exactly one way: it re-checks the pane's declared
-    /// agent identity immediately before writing and refuses if the occupant
-    /// changed. `phux send-keys` addresses a pane and deliberately
-    /// checks no identity; use that one when a pane is what you mean.
-    ///
-    /// Every key is validated before any byte is written, so a typo in the
-    /// third key cannot leave the first two delivered — and since the whole
-    /// batch now rides ONE acknowledged operation, that all-or-nothing
-    /// promise covers delivery as well as validation. A caller that loses
-    /// the answer can ask again under the same operation id instead of
-    /// guessing whether the keys landed. For prose you want an agent to act
-    /// on, `phux agent prompt` is the verb.
+    /// Like top-level `phux send-keys`, but it re-checks the pane's declared
+    /// agent identity immediately before writing and refuses if the
+    /// occupant changed. Every key is validated before any byte is written,
+    /// and the batch rides one acknowledged operation. For prose you want
+    /// an agent to act on, use `phux agent prompt`.
     SendKeys {
         /// Target selector (resolves to one pane).
         target: String,
@@ -190,51 +149,26 @@ pub(crate) enum AgentAction {
     },
     /// Answer a pane's pending agent question by validated choice
     ///
-    /// The `asked` event carries the question AND the suggestions the asking
-    /// agent itself published, so an orchestrator can reply with a string the
-    /// agent named instead of a blind keystroke. That is the contract: the
-    /// bytes phux types are always one of the agent's own published answers,
-    /// unless you pass `--allow-unlisted`.
-    ///
-    /// `--id` is required, and the pane must still be asking that exact
-    /// question. Answering one the agent already moved past would type into
-    /// whatever is on screen now, which is the failure this verb exists to
-    /// prevent — so a stale id, an unidentified ask, and a pane that is not
-    /// asking at all are all refusals with nothing written.
-    ///
-    /// The answer rides one acknowledged, idempotent input batch: a trusted
-    /// paste followed by Enter, written and confirmed as a single operation.
+    /// Replies with one of the suggestions the asking agent published in
+    /// its `asked` event, unless you pass `--allow-unlisted`. `--id` is
+    /// required and the pane must still be asking that exact question: a
+    /// stale id or a pane that is not asking is refused with nothing
+    /// written. The answer rides one acknowledged, idempotent input batch.
     Answer {
         /// Target selector (resolves to one pane).
         target: String,
         #[usage(flatten)]
         flags: AnswerFlags,
     },
-    /// Start an agent INSIDE an existing shell pane, and return when it is
+    /// Start an agent inside an existing shell pane, and return when it is
     /// ready for input
     ///
     /// The layout-free sibling of `phux launch`: it creates, splits, and
-    /// moves nothing. `launch` returns a Terminal id ("a pane now exists");
-    /// this returns a readiness assertion about a pane that already existed,
-    /// which is a different success statement and therefore a different verb.
-    /// The launch resolver is shared — the same integration template, the
-    /// same argv, the same provider-native session identity — only the
-    /// delivery differs: the pane's child is a live shell, so the command is
-    /// typed as one quoted line and submitted as one acknowledged
-    /// `APPLY_INPUT` batch.
-    ///
-    /// Ready is the FIRST detector publication after submit, not
-    /// `state == idle`. No shipped detection manifest asserts `idle`
-    /// positively — it is the fail-safe fallthrough — so a gate built on it
-    /// would report ready for a pane where nothing launched. `--json`
-    /// therefore reports the provenance of the answer (which rule matched, or
-    /// that none did) rather than an opaque word.
-    ///
-    /// A `--kind` with no detection manifest is refused up front: without one
-    /// the readiness contract is unenforceable and the verb could only time
-    /// out, after having typed into the pane. `phux launch` and `phux spawn`
-    /// keep working for any agent whatsoever, because neither promises
-    /// readiness.
+    /// moves nothing, and types the same launch command into the pane's
+    /// shell as one acknowledged batch. Ready is the first detector
+    /// publication after submit, not `state == idle`; `--json` reports
+    /// which rule matched. A `--kind` with no detection manifest is refused
+    /// up front.
     Start {
         /// Human-facing agent name to bind to the pane. Must match
         /// `^[a-z][a-z0-9_-]{0,31}$`.
@@ -261,11 +195,9 @@ pub(crate) enum AgentAction {
     },
     /// Open or close a pane's agent session (an `AgentSession` resource)
     ///
-    /// An agent session is the server-side, producer-fed event log an agent
-    /// harness appends to with `phux agent emit` and anyone reads with
-    /// `phux agent log`. It is bound to the pane the agent runs in: closing
-    /// the pane closes it, closing it never touches the pane. Needs a server
-    /// that advertises `RESOURCE_KINDS` (`phux status --json`).
+    /// An agent session is the server-side event log an agent harness
+    /// appends to with `phux agent emit` and anyone reads with `phux agent
+    /// log`. Closing the pane closes it; closing it never touches the pane.
     Session {
         #[usage(subcommand)]
         action: resource_session::SessionAction,
@@ -322,12 +254,9 @@ pub(crate) enum AgentAction {
     /// set (`session_start`, `prompt`, `tool_start`, `tool_end`,
     /// `notification`, `ask`, `stop`, `session_end`, `state`, `provider_raw`)
     /// and `--data`, a JSON object. The server stamps `seq` and `ts_ms` and
-    /// derives the agent's lifecycle state from the stream (`prompt` /
-    /// `tool_start` -> working, `ask` -> blocked, `stop` -> done,
-    /// `session_end` -> retract). Any local connection (this machine's
-    /// socket or localhost) may append, not only the one that opened the
-    /// session; a remote peer is refused with `not_producer`. Nothing is
-    /// written on a refusal. Prints nothing on success.
+    /// derives the agent's lifecycle state from the stream. Only a local
+    /// connection may append; a remote peer is refused with `not_producer`.
+    /// Prints nothing on success.
     Emit {
         /// The session: its resource id, the pane hosting it, or `%name`.
         target: String,
@@ -336,13 +265,10 @@ pub(crate) enum AgentAction {
     },
     /// Read a pane's agent session stream
     ///
-    /// Attaches to the session as an observer, the way `phux rec` attaches
-    /// to a pane: the retained records arrive first and, with `--follow`,
-    /// live records after them until Ctrl-C or the session closes. There is
-    /// no `--timeout`; run a following log under a child-process deadline
-    /// exactly as you would `phux watch`. A follower that falls behind
-    /// records the session has already evicted exits 1 rather than skip
-    /// them.
+    /// The retained records arrive first and, with `--follow`, live records
+    /// after them until Ctrl-C or the session closes. There is no
+    /// `--timeout`. A follower that falls behind records the session has
+    /// already evicted exits 1 rather than skip them.
     Log {
         /// The session: its resource id, the pane hosting it, or `%name`.
         target: String,
@@ -361,10 +287,9 @@ pub(crate) enum AgentAction {
     ///
     /// Claude gets the same hook-fed shim as `install-claude`. Codex,
     /// `OpenCode` and pi get a launch-only shim that declares the pane's
-    /// agent identity; their state comes from phux's screen-detection
-    /// rules. One-shot runs (`codex exec`, `opencode run`, `pi -p`,
-    /// `--help`, piped I/O) go straight to the real binary. Every shim lives
-    /// in `~/.local/share/phux/shims`, activated by one shell rc block.
+    /// agent identity. One-shot runs go straight to the real binary. Every
+    /// shim lives in `~/.local/share/phux/shims`, activated by one shell rc
+    /// block.
     InstallShim {
         #[usage(flatten)]
         flags: super::action_flags::InstallShimFlags,
@@ -377,21 +302,14 @@ pub(crate) enum AgentAction {
     /// Show the AI plan limits this host can see
     ///
     /// Reads each signed-in subscription's limit windows from the vendor's
-    /// own credentials: Claude Code (its OAuth usage endpoint), Codex (the
-    /// rate limits its session ledgers record, or the live chatgpt.com usage
-    /// endpoint when they are old) and Grok Build (its credits allowance). Prints
+    /// own credentials (Claude Code, Codex, Grok Build) and prints
     /// utilization and reset times per plan. Credentials are only read,
     /// never refreshed, and go only to the vendor that issued them;
-    /// requests are spaced at least two minutes apart per vendor and back
-    /// off on rate limits, with the last reading reused in between.
+    /// requests are spaced at least two minutes apart per vendor.
     ///
     /// `--publish` also writes the result to the server's `phux.usage/v1`
-    /// Global metadata key, which every client allowed `observe@global` can
-    /// read and watch; the usage plugin runs this from its hooks. A publish
-    /// does nothing when another is running or the last ran under ten
-    /// seconds ago (unless `--refresh`), so bursts of hooks stay cheap. A
-    /// client may set `phux.usage.refresh/v1`; the next hook-driven publish
-    /// then skips the two-minute spacing. Does not start a server.
+    /// Global metadata key; the usage plugin runs this from its hooks. Does
+    /// not start a server.
     Usage {
         #[usage(flatten)]
         flags: UsageFlags,

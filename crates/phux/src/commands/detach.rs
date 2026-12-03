@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use phux_client::attach::AttachError;
@@ -5,22 +6,17 @@ use phux_client::detach::DetachOutcome;
 
 use crate::commands::ctx::{self, Ctx};
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::server_target::ServerSpec;
 use crate::commands::{confirm, warn_interleaved_degradation};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 /// `phux detach [SESSION]` — force-detach every client of `SESSION` (or of
 /// the server) from outside the attach UI; each receives `DETACHED` and exits.
 /// Exit 0 (even when nobody was attached), 1 no server or no such session,
-/// 2 refusal. Dangerous
-/// (ADR-0128): needs `yes` or a terminal "y", checked before any dial.
-pub(crate) fn run_detach(
-    session: Option<String>,
-    yes: bool,
-    json: bool,
-    server: ServerSpec,
-) -> ExitCode {
-    ctx::run(server, "detach", json, |ctx| {
+/// 2 refusal. Dangerous:
+/// needs `yes` or a terminal "y", checked before any dial.
+pub(crate) fn run(args: crate::commands::DetachArgs, socket: Option<PathBuf>) -> ExitCode {
+    let (session, yes, json) = (args.session, args.yes, args.json.json);
+    ctx::run(args.remote.with_socket(socket), "detach", json, |ctx| {
         let action = session.as_deref().map_or_else(
             || "detach every attached client".to_owned(),
             |name| format!("detach every client from session {name:?}"),
@@ -33,13 +29,9 @@ pub(crate) fn run_detach(
     })
 }
 
-/// Force-detach and report the count; see [`run_detach`].
+/// Force-detach and report the count; see [`run`].
 async fn detach(ctx: &Ctx, session: Option<String>) -> Result<ExitCode, Refusal> {
-    let mut conn = ctx
-        .target
-        .connect()
-        .await
-        .map_err(|err| ctx.unreachable(&err, "detach"))?;
+    let mut conn = ctx.connect("detach").await?;
     let (outcome, degradation) = phux_client::detach::detach_clients(&mut conn, 1, session.clone())
         .await
         .map_err(|err| match err {
@@ -107,18 +99,4 @@ fn fail(code: &'static str, message: String, exit: u8) -> Refusal {
         "run `phux ls` to see sessions and who is attached",
         exit,
     )
-}
-
-/// Run `phux detach` as parsed.
-pub(crate) fn run(
-    args: crate::commands::DetachArgs,
-    socket: Option<std::path::PathBuf>,
-) -> ExitCode {
-    let crate::commands::DetachArgs {
-        session,
-        yes,
-        json,
-        remote,
-    } = args;
-    run_detach(session, yes, json.json, remote.with_socket(socket))
 }

@@ -3,8 +3,6 @@
 //! the bearer-token preamble, framing). `phux-server`'s
 //! `transport::quic` tests are the mirror.
 
-#![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
-
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -89,10 +87,6 @@ async fn accept_hello(send: &mut quinn::SendStream, recv: &mut quinn::RecvStream
     accept_hello_with_caps(send, recv, ServerCapabilities::new()).await;
 }
 
-#[allow(
-    clippy::panic,
-    reason = "the fixture must reject a non-HELLO first frame"
-)]
 async fn accept_hello_with_caps(
     send: &mut quinn::SendStream,
     recv: &mut quinn::RecvStream,

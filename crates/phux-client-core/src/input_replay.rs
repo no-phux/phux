@@ -1,4 +1,4 @@
-//! Transport-free acknowledged-input replay policy (ADR-0053).
+//! Transport-free acknowledged-input replay policy.
 //!
 //! A reconnect cannot reveal whether input crossing the wire at the drop
 //! reached the PTY, so fire-and-forget `INPUT_*` is never replayed. Instead an
@@ -116,7 +116,6 @@ pub enum ReplayDisposition {
 /// [`ReplayDisposition::Delivered`] warrants no chrome).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplayReport {
-    /// How the operation ended.
     pub disposition: ReplayDisposition,
     /// Lowercase hex of the operation id — the only durable handle a user or
     /// a server log has on what happened.

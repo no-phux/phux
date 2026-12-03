@@ -19,7 +19,6 @@ pub(super) enum Query {
     HasProjection(ResourceId, Sender<bool>),
     IsClosed(ResourceId, Sender<bool>),
     AgentStreamInfo(ResourceId, Sender<Option<AgentStreamInfo>>),
-    HasNativeAgentView(ResourceId, Sender<bool>),
     NativeAgentView(
         ResourceId,
         Sender<Option<phux_protocol::native_agent::NativeView>>,

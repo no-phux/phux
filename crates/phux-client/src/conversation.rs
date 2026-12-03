@@ -153,15 +153,7 @@ fn directory_at(state: &Path, name: &str) -> Result<PathBuf, String> {
     Ok(state.join("chats").join(name))
 }
 
-/// Load one explicitly named conversation, with bounded reads and no fallback.
-///
-/// # Errors
-///
-/// Missing, malformed, unsafe, oversized, or unsupported records.
-pub fn load(name: &str) -> Result<Conversation, String> {
-    load_at(&phux_config::instance::state_dir(), name)
-}
-
+#[cfg(test)]
 fn load_at(state: &Path, name: &str) -> Result<Conversation, String> {
     let dir = directory_at(state, name)?;
     check_directories(state, &dir, false)?;
@@ -220,17 +212,7 @@ fn read_bounded(file: File, path: &Path) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Save a new conversation atomically, never replacing an existing record.
-///
-/// Reserves its name first. A failed write leaves that reservation in place.
-///
-/// # Errors
-///
-/// Invalid records, existing names, unsafe paths/permissions, and I/O failures.
-pub fn save_new(name: &str, record: &Conversation) -> Result<(), String> {
-    save_new_at(&phux_config::instance::state_dir(), name, record)
-}
-
+#[cfg(test)]
 fn save_new_at(state: &Path, name: &str, record: &Conversation) -> Result<(), String> {
     let dir = directory_at(state, name)?;
     validate_stored(record, &dir)?;

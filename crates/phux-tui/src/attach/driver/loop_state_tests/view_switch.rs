@@ -1,4 +1,4 @@
-/// Closing the floating overlay (ADR-0147) with `kill-pane` leaves every tile
+/// Closing the floating overlay with `kill-pane` leaves every tile
 /// where it was, yet its box covered them: the view must clear and recompose,
 /// or the box frame and the covered cells stay on screen.
 #[tokio::test(flavor = "current_thread")]
@@ -166,6 +166,7 @@ async fn published_single_pane_loop() -> (SessionLoop, Connection, Connection, R
 async fn a_held_switch_paints_once_when_its_view_is_ready() {
     let (mut state, _client, _server, _a) = published_single_pane_loop().await;
     state.layout_read_complete = false;
+    state.arrangement_read_owed = true;
     state.hold_paint_for_switch();
     let sidebar = state.sidebar();
     let mut out = Vec::new();

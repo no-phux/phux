@@ -78,10 +78,6 @@ fn stream_evidence_and_reported_state_project_onto_the_parents_agent_record() {
 }
 
 #[test]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one production connection exercises the resume/replace and reattach ordering contract"
-)]
 fn agent_resume_dispatches_suffix_empty_and_full_fallback_then_one_live_generation() {
     phux_server_testkit::run_local(async {
         let (server, mut owner) = start(|_| {}).await;

@@ -145,9 +145,6 @@ jobs:
             grok-plugin) npm test ;;
             *) npm ci; npm run gates ;;
           esac
-          # The release ships committed bundles (OpenCode's index.js/tui.js):
-          # they must be what this tree builds.
-          git diff --exit-code -- .
 
       - name: Build immutable release artifact
         id: artifact

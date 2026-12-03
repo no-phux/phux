@@ -13,7 +13,7 @@ use phux_design::{Mode, Rgb8};
 
 /// How many colours the outer terminal renders.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Depth {
+pub(crate) enum Depth {
     /// 24-bit (`COLORTERM=truecolor|24bit`): roles paint as `Color::Rgb`.
     TrueColor,
     /// The xterm 256 palette: roles snap to entries 16–255, never 0–15,
@@ -39,15 +39,15 @@ pub enum Glyphs {
 
 /// What a built [`super::Theme`] knows about the terminal it paints on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Term {
+pub(crate) struct Term {
     /// The colour depth the slots were fitted to.
-    pub depth: Depth,
+    pub(crate) depth: Depth,
     /// The status ladder column.
-    pub glyphs: Glyphs,
+    pub(crate) glyphs: Glyphs,
     /// The roles were solved against the terminal's real background, so
     /// chrome text may sit on `Reset`. When `false`, chrome drawn on the
     /// terminal's own ground (rules, pane titles) fills with `surface`.
-    pub ground_known: bool,
+    pub(crate) ground_known: bool,
 }
 
 impl Default for Term {
@@ -63,24 +63,24 @@ impl Default for Term {
 impl Term {
     /// Whether colour is off entirely.
     #[must_use]
-    pub const fn is_mono(self) -> bool {
+    pub(crate) const fn is_mono(self) -> bool {
         matches!(self.depth, Depth::Mono)
     }
 }
 
 /// Everything detected about the outer terminal before the roles are solved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct Outer {
+pub(crate) struct Outer {
     /// How many colours the terminal renders.
-    pub depth: Depth,
+    pub(crate) depth: Depth,
     /// The status ladder column the locale allows.
-    pub glyphs: Glyphs,
+    pub(crate) glyphs: Glyphs,
     /// The OSC 11 reply, when the terminal answered.
-    pub background: Option<Rgb8>,
+    pub(crate) background: Option<Rgb8>,
     /// The OSC 10 reply, when the terminal answered.
-    pub foreground: Option<Rgb8>,
+    pub(crate) foreground: Option<Rgb8>,
     /// Light or dark from `COLORFGBG`, for when OSC 11 did not answer.
-    pub hinted_mode: Option<Mode>,
+    pub(crate) hinted_mode: Option<Mode>,
 }
 
 impl Default for Outer {
@@ -104,7 +104,7 @@ static REPORTED: Mutex<Option<(Rgb8, Rgb8)>> = Mutex::new(None);
 ///
 /// The next theme build solves against the background the chrome really
 /// sits on, from the attach probe or a later answer after a theme switch.
-pub fn record_reported(colors: phux_protocol::caps::TerminalDefaultColors) -> bool {
+pub(crate) fn record_reported(colors: phux_protocol::caps::TerminalDefaultColors) -> bool {
     let rgb = |c: phux_protocol::caps::TerminalColor| Rgb8 {
         r: c.r,
         g: c.g,
@@ -125,7 +125,7 @@ impl Outer {
     /// Unit tests always get [`Outer::default`], so no developer's `TERM`
     /// or `NO_COLOR` leaks into an assertion.
     #[must_use]
-    pub fn detect() -> Self {
+    pub(crate) fn detect() -> Self {
         if cfg!(test) {
             return Self::default();
         }
@@ -134,7 +134,10 @@ impl Outer {
 
     /// Detection over an explicit environment and probe reply.
     #[must_use]
-    pub fn from_env(var: impl Fn(&str) -> Option<String>, reported: Option<(Rgb8, Rgb8)>) -> Self {
+    pub(crate) fn from_env(
+        var: impl Fn(&str) -> Option<String>,
+        reported: Option<(Rgb8, Rgb8)>,
+    ) -> Self {
         let set = |key: &str| var(key).filter(|v| !v.is_empty());
         Self {
             depth: depth_from(set("NO_COLOR").is_some(), set("TERM"), set("COLORTERM")),

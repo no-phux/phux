@@ -165,7 +165,7 @@ test("PR2406's root and OpenCode release metadata requests no compile lane", () 
     "crates/phux/src/main.rs",
     "crates/phux-protocol/src/wire.rs",
     "build.rs",
-    "integrations/opencode-v2/index.js",
+    "integrations/opencode-v2/src/index.ts",
     "release-please-config.json",
     ".github/workflows/ci.yml",
   ]) {

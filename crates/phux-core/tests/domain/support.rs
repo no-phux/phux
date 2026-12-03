@@ -1,14 +1,7 @@
 //! A registry harness that runs commands with deterministic keys and checks
 //! every organization invariant after each commit.
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    dead_code,
-    unreachable_pub,
-    reason = "shared test support"
-)]
+#![allow(dead_code, reason = "shared test support")]
 
 use phux_core::{
     Actor, Applied, AuthorityId, Command, ExitPolicy, InstanceId, LaunchSpec, NewResource, Op,

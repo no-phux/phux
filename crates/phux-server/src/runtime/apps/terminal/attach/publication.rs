@@ -1,5 +1,4 @@
 //! Activate Terminal publications after the host's aggregate barrier.
-#![allow(clippy::wildcard_imports, reason = "shared attach namespace")]
 
 use super::*;
 

@@ -95,10 +95,7 @@ fn start_creates_a_worktree_session_and_queues_past_the_cap() {
         worktree.join(".git").exists() || worktree.exists(),
         "{worktree:?}"
     );
-    assert!(
-        repo_has_branch(&repo, "mission/1-billing-page"),
-        "branch missing"
-    );
+    assert!(repo_has_branch(&repo, "mission/1-billing-page"));
     let brief = std::fs::read_to_string(mission_dir(&worktree).join("tasks/demo/1/brief.md"))
         .expect("brief");
     assert!(brief.contains("Billing page"), "{brief}");
@@ -227,7 +224,6 @@ fn repo_has_branch(repo: &Path, branch: &str) -> bool {
         .success()
 }
 
-/// `…/mission` from `…/mission/worktrees/<repo>/<slug>`.
 fn mission_dir(worktree: &Path) -> &Path {
     worktree
         .parent()
