@@ -2,6 +2,7 @@
 use super::*;
 
 mod behavior;
+mod case;
 mod empty;
 mod recovery;
 

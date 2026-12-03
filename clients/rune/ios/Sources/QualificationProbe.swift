@@ -227,6 +227,8 @@ final class QualificationProbe {
             "editor_is_composer": input.context?.label == "Terminal message",
             "editor_draft_empty": input.context?.text.isEmpty == true,
         ]
+        // Fixed delivery facts only; never the submitted text or raw errors.
+        value["composer_delivery"] = ComposerDeliveryEvidence.snapshot(report["composer_delivery"])
         let snapshot = value as NSDictionary
         guard !snapshot.isEqual(probeSnapshot) else { return }
         probeSnapshot = snapshot

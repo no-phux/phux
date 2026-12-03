@@ -12,6 +12,7 @@ use crate::test_support::server::{self, agent, pane, session};
 use crate::theme::Theme;
 
 use crate::test_support::SCALE;
+mod find;
 mod help;
 use crate::test_support::GALLERY;
 
@@ -232,32 +233,6 @@ fn settings_rim_visual_review_frames() {
     }
 }
 
-#[test]
-fn find_keeps_a_usable_editor_and_close_button_in_a_narrow_split() {
-    let mut desk = window(true, None, true).state;
-    desk.open_find();
-    desk.connection.find_query.replace_text("no such words");
-    let mut rt = crate::test_support::runtime(
-        desk,
-        |desk, cx| {
-            let t = crate::ui::Tokens::for_window(desk, cx);
-            let terminal = &desk.connection.shown.as_ref().unwrap().resource;
-            rune::el()
-                .w_full()
-                .h_full()
-                .child(super::find_panel(desk, terminal, super::EXTENTS.find_min_w, &t).unwrap())
-        },
-        (188.0, 300.0),
-        Env::new(true, SCALE),
-    );
-    settle(&mut rt);
-    let query = crate::ui::element(&rt, "find-query").visible;
-    let close = crate::ui::element(&rt, "find-close").visible;
-    assert!(query[2] >= phux_design::tokens::SPACE.s16);
-    assert!(close[2] >= phux_design::tokens::SPACE.pointer_min);
-    assert!(query[1] + query[3] <= close[1], "{query:?} {close:?}");
-}
-
 /// The forced colour palette marks the keyboard pick while the query keeps focus.
 #[test]
 fn forced_palette_pick_visual_review_frames() {
@@ -416,51 +391,6 @@ fn a_menu_pick_runs_its_action_and_a_locked_tab_cannot_close() {
     let lock = (rt.elements().into_iter())
         .find(|e| e.role == "menuitem" && e.label.as_deref() == Some("Unlock Tab"));
     assert!(lock.is_some(), "the lock row says which way it goes");
-}
-
-/// The find bar's controls are kit controls with names, and a query that
-/// matches nothing marks the field invalid.
-#[test]
-fn the_find_bar_names_its_controls_and_marks_a_miss_invalid() {
-    let mut rt = window(true, None, false);
-    rt.update(|d, _| d.open_find());
-    settle(&mut rt);
-    let case = crate::ui::element(&rt, "find-case");
-    assert_eq!(case.role, "radiogroup");
-    assert_eq!(case.label.as_deref(), Some("Match case"));
-    for (key, name) in [
-        ("find-older", "Older match"),
-        ("find-newer", "Newer match"),
-        ("find-close", "Close find"),
-    ] {
-        let button = crate::ui::element(&rt, key);
-        assert_eq!(button.role, "button", "{key}");
-        assert_eq!(button.label.as_deref(), Some(name), "{key}");
-    }
-    let tree = rt.accessibility_json();
-    assert!(!has(find_by(&tree, "key", "find-query"), "invalid"));
-    rt.update(|d, _| {
-        d.connection
-            .find_query
-            .replace_text("no such words anywhere");
-        d.run_search();
-    });
-    settle(&mut rt);
-    let tree = rt.accessibility_json();
-    assert!(
-        has(find_by(&tree, "key", "find-query"), "invalid"),
-        "a miss is invalid"
-    );
-    let case_on = rt.state.connection.find.as_ref().unwrap().case_sensitive;
-    let (x, y) = rt.find("segment0").expect("the Aa segment");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    settle(&mut rt);
-    assert_ne!(
-        rt.state.connection.find.as_ref().unwrap().case_sensitive,
-        case_on,
-        "Aa toggles case"
-    );
 }
 
 /// The toast is a notifications region with a named way to dismiss it,

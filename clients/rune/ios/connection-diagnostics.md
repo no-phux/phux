@@ -100,7 +100,22 @@ identities, endpoints or raw errors. UIKit dispatch is separate from Rune's
 queue acceptance; a dispatched-but-rejected control fails once, without retry.
 Queued is not executed or delivered. Composer presence is explicit: absent does
 not mean a draft cleared. Pending false with a retained draft cannot distinguish
-never submitted, refused and unknown delivery.
+never submitted, refused and unknown delivery on its own.
+
+The optional `composer_delivery` snapshot adds the active draft's pending delivery
+ID and last matched settlement: fixed `delivered`/`refused`/`unknown` outcome,
+text-equality and composing flags at settlement, and whether that settlement took
+the guarded clear branch. It contains no submitted text or raw refusal message.
+The Swift collector accepts only these exact keys, number/boolean types and
+outcomes; absent evidence is null, malformed evidence becomes a fixed invalid flag.
+
+The last result survives later edits, so a cleared result with a nonempty draft
+distinguishes subsequent repopulation from a guarded non-clear. Only an actual
+new submission resets it; failed Send attempts and unmatched/duplicate receipts
+do not. IDs are runtime-local, not globally unique. Only the active owner's draft
+is exported: null does not prove no receipt happened, and a new submission can
+erase an unseen result. This is a bounded latest observation for the one-send
+probe, not a lossless delivery journal or evidence of the cause of an edit.
 
 An action-result snapshot's `report_before_action: true` means its report fields
 were read **before** that action; editor flags describe the current UIKit editor.

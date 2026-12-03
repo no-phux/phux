@@ -27,6 +27,16 @@ impl Owner {
 pub(crate) struct Draft {
     pub edit: TextEdit,
     pub sending: Option<(u64, String)>,
+    /// One payload-free settlement, retained until the next actual submission.
+    pub delivery: Option<DeliveryObservation>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct DeliveryObservation {
+    pub id: u64,
+    pub outcome: DeliveryOutcome,
+    pub same_text: bool,
+    pub composing: bool,
 }
 
 impl Draft {
@@ -51,6 +61,7 @@ impl Composer {
         self.drafts.entry(owner.clone()).or_insert_with(|| Draft {
             edit: TextEdit::new(""),
             sending: None,
+            delivery: None,
         })
     }
 }
@@ -174,6 +185,7 @@ impl Desk {
             .and_then(|p| p.composer.draft_mut(owner))
         {
             draft.sending = Some((delivery, text));
+            draft.delivery = None;
         }
     }
 
@@ -219,9 +231,17 @@ impl Desk {
         let Some((_, sent)) = draft.sending.take() else {
             return false;
         };
+        let same_text = draft.edit.text == sent;
+        let composing = draft.edit.is_composing();
+        draft.delivery = Some(DeliveryObservation {
+            id: delivery,
+            outcome,
+            same_text,
+            composing,
+        });
         match outcome {
             DeliveryOutcome::Delivered => {
-                if draft.edit.text == sent && !draft.edit.is_composing() {
+                if same_text && !composing {
                     let focused = draft.edit.focused;
                     draft.edit = TextEdit::new("");
                     draft.edit.focused = focused;

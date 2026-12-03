@@ -1,4 +1,48 @@
 import Foundation
+import CoreFoundation
+
+/// Forensic delivery facts only. Unknown schemas never copy arbitrary data into
+/// the probe file; absent evidence is explicit and never a successful receipt.
+enum ComposerDeliveryEvidence {
+    static func snapshot(_ value: Any?) -> Any {
+        guard let value, !(value is NSNull) else { return NSNull() }
+        guard let object = value as? [String: Any],
+              Set(object.keys) == ["pending_id", "last_result"],
+              let pending = object["pending_id"], validID(pending, nullable: true),
+              let result = object["last_result"], validResult(result) else {
+            return ["invalid": true]
+        }
+        return object
+    }
+
+    private static func validID(_ value: Any, nullable: Bool = false) -> Bool {
+        if value is NSNull { return nullable }
+        guard let number = value as? NSNumber,
+              CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let id = UInt64(number.stringValue) else { return false }
+        return id > 0
+    }
+
+    private static func validBool(_ value: Any?) -> Bool {
+        guard let number = value as? NSNumber else { return false }
+        return CFGetTypeID(number) == CFBooleanGetTypeID()
+    }
+
+    private static func validResult(_ value: Any) -> Bool {
+        if value is NSNull { return true }
+        guard let result = value as? [String: Any],
+              Set(result.keys) == ["delivery_id", "outcome", "same_text", "composing", "cleared"],
+              let id = result["delivery_id"], validID(id),
+              let outcome = result["outcome"] as? String,
+              ["delivered", "refused", "unknown"].contains(outcome) else { return false }
+        guard ["same_text", "composing", "cleared"].allSatisfy({ validBool(result[$0]) }) else {
+            return false
+        }
+        let tookClearBranch = outcome == "delivered"
+            && result["same_text"] as? Bool == true && result["composing"] as? Bool == false
+        return result["cleared"] as? Bool == tookClearBranch
+    }
+}
 
 /// The scripted composer advances only after the real native control queues.
 enum QualificationComposerStep: String {

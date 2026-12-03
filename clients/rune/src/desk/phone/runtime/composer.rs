@@ -6,6 +6,7 @@ use phux_client_runtime::control::DeliveryOutcome;
 use phux_protocol::input::{InputEvent, paste::PasteTrust};
 use phux_protocol::wire::frame::Command;
 
+mod delivery_observation;
 mod toasts;
 mod visual;
 
