@@ -11,6 +11,13 @@
 * Honor `PHUX_AGENT_TRANSCRIPT=0` and opt-in `full` tool output using the shared
   Pi/OMP transcript mapper.
 
+## [0.7.2](https://github.com/no-phux/phux/compare/omp-extension-v0.7.1...omp-extension-v0.7.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **share:** keep excluded files out of mv targets, the feed and the scan ([#3187](https://github.com/no-phux/phux/issues/3187)) ([447f3cb](https://github.com/no-phux/phux/commit/447f3cbfba9bb53625e0b10b84b6772812f3f8ea))
+
 ## [0.7.1](https://github.com/no-phux/phux/compare/omp-extension-v0.7.0...omp-extension-v0.7.1) (2026-11-29)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/no-phux/phux/compare/grok-plugin-v0.4.0...grok-plugin-v0.4.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **share:** keep excluded files out of mv targets, the feed and the scan ([#3187](https://github.com/no-phux/phux/issues/3187)) ([447f3cb](https://github.com/no-phux/phux/commit/447f3cbfba9bb53625e0b10b84b6772812f3f8ea))
+
 ## [0.4.0](https://github.com/no-phux/phux/compare/grok-plugin-v0.3.0...grok-plugin-v0.4.0) (2026-11-24)
 
 
