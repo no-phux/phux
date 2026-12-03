@@ -1,6 +1,6 @@
 //! The Developer and Labs rows that are not plain toggles.
 
-use phux_config_core::labs::Lab;
+use phux_config_core::labs::{Lab, PREDICTIVE_ECHO};
 use rune::El;
 
 use super::super::super::{ListRow, Rhythm};
@@ -9,6 +9,17 @@ use super::Spec;
 use crate::desk::Desk;
 use crate::ui::tokens::Tokens;
 
+/// Display and search must explain the same platform-specific default.
+pub(super) fn lab_detail(lab: &'static Lab, desk: &Desk) -> &'static str {
+    if lab.id == PREDICTIVE_ECHO && desk.native.is_some() {
+        "Draws your typing before the server echoes it. Off by default on this phone. \
+         Turn on to try faster feedback on slow links; guesses can briefly show text \
+         even when a program hides its input."
+    } else {
+        lab.detail
+    }
+}
+
 /// A lab's switch: on as the file or the lab's default has it. Saving
 /// writes `[labs]`, which every part of phux reads.
 pub(super) fn lab_toggle(lab: &'static Lab, desk: &Desk, t: &Tokens) -> El {
@@ -16,7 +27,7 @@ pub(super) fn lab_toggle(lab: &'static Lab, desk: &Desk, t: &Tokens) -> El {
         controls::Toggle {
             key: format!("set-lab-{}", lab.id),
             title: lab.title,
-            detail: lab.detail,
+            detail: lab_detail(lab, desk),
             on: desk.lab_on(lab),
             press: move |d: &mut Desk| d.toggle_lab(lab),
             enabled: true,

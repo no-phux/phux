@@ -247,7 +247,7 @@ start. A lab that is removed from phux still loads from an old file;
 `[labs] predictive-echo` draws your typing before the server echoes
 it, in `phux attach` and in Rune. It replaces `[experimental]
 predictive-echo`, which is still read when `[labs]` leaves it unset. Unset, it is on for another machine's
-terminals and off for this computer's. It cannot see when a program turns
+terminals and off for this computer's; Rune on the phone leaves it off. It cannot see when a program turns
 echo off, so a typed password can flash on your screen for up to about five
 seconds; nothing extra is sent. Set it to `false` before typing secrets on a
 shared screen, then reattach or reopen Rune.
