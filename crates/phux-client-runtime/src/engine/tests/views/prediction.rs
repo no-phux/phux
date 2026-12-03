@@ -82,20 +82,20 @@ fn a_view_scrolled_into_history_draws_no_guess() {
 }
 
 #[test]
-fn a_guess_leaves_a_hidden_cursor_hidden() {
+fn a_program_that_hides_the_cursor_gets_no_guess() {
     let (owner, publication) = owner();
     let terminal = id(1);
-    attach(&owner, &terminal, b"\x1b[?25l> ");
+    // An agent's input box: it draws its own cursor and parks the real,
+    // hidden one on the row below.
+    attach(&owner, &terminal, b"\x1b[?25l> \x1b[7m \x1b[0m\r\n");
     let view = owner
         .create_view(&owner.view_source(&terminal).unwrap())
         .unwrap();
-    owner.predict_view_text(view, "x".to_owned()).unwrap();
-    let frame = publication.acquire_view(view).unwrap();
-    assert_eq!(frame.row_text(0), "> x");
-    assert!(
-        !frame.cursor.visible,
-        "a program that draws its own cursor gets no second one"
-    );
+    let before = publication.acquire_view(view).unwrap();
+    owner.predict_view_text(view, "abc".to_owned()).unwrap();
+    let after = publication.acquire_view(view).unwrap();
+    assert_eq!(held_text(&after), held_text(&before));
+    assert!(owner.presentation_deadline().is_none());
 }
 
 #[test]
