@@ -17,6 +17,18 @@
 - Preserve command exits, wait timeouts, delivery receipts/uncertainty, and
   output-only diagnostics without retrying mutations.
 
+## [0.11.4](https://github.com/no-phux/phux/compare/pi-extension-v0.11.3...pi-extension-v0.11.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* **share:** keep excluded files out of mv targets, the feed and the scan ([#3187](https://github.com/no-phux/phux/issues/3187)) ([447f3cb](https://github.com/no-phux/phux/commit/447f3cbfba9bb53625e0b10b84b6772812f3f8ea))
+
+
+### Refactors
+
+* **pi:** register every tool through one helper ([2304101](https://github.com/no-phux/phux/commit/2304101e6765cb4f0496fa368dad343e166d07a1))
+
 ## [0.11.3](https://github.com/no-phux/phux/compare/pi-extension-v0.11.2...pi-extension-v0.11.3) (2026-12-01)
 
 

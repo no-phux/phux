@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.13.0](https://github.com/no-phux/phux/compare/opencode-plugin-v0.12.2...opencode-plugin-v0.13.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* **integrations:** remove the opencode desktop gui and stop committing built bundles
+
+### Features
+
+* **integrations:** remove the opencode desktop gui and stop committing built bundles ([8c564b6](https://github.com/no-phux/phux/commit/8c564b6c602b213daaf58e7b6bfa17d426fd8972))
+
+
+### Bug Fixes
+
+* **share:** keep excluded files out of mv targets, the feed and the scan ([#3187](https://github.com/no-phux/phux/issues/3187)) ([447f3cb](https://github.com/no-phux/phux/commit/447f3cbfba9bb53625e0b10b84b6772812f3f8ea))
+
 ## [0.12.2](https://github.com/no-phux/phux/compare/opencode-plugin-v0.12.1...opencode-plugin-v0.12.2) (2026-12-01)
 
 
