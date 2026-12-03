@@ -8,6 +8,7 @@ use crate::palette::{self, Hit, Mode, Target};
 
 mod menus;
 mod paths;
+mod split_hosts;
 pub(crate) use menus::with_menus;
 pub(super) use paths::PathSearch;
 
@@ -16,7 +17,7 @@ pub(crate) const TAB_MENU: [Shortcut; 3] =
     [Shortcut::LockTab, Shortcut::RenameTab, Shortcut::CloseTab];
 
 /// What right-clicking a pane offers, in order.
-pub(crate) const CONTEXT_MENU: [Shortcut; 8] = [
+pub(crate) const CONTEXT_MENU: [Shortcut; 9] = [
     Shortcut::Copy,
     Shortcut::Paste,
     Shortcut::Screenshot,
@@ -24,6 +25,7 @@ pub(crate) const CONTEXT_MENU: [Shortcut; 8] = [
     Shortcut::Find,
     Shortcut::SplitRight,
     Shortcut::SplitDown,
+    Shortcut::SplitOnHost,
     Shortcut::CloseTerminal,
 ];
 
@@ -149,6 +151,7 @@ impl Desk {
         self.palette_query.clear();
         self.palette_query.focused = false;
         self.connection.paths = None;
+        self.connection.split_picker = None;
         if let Some(before) = self.theme_before.take() {
             self.settings.theme = before;
             self.apply_theme();
@@ -242,6 +245,7 @@ impl Desk {
             }
             Mode::Mirror(source) => Self::mirror_items(source, query),
             Mode::Screens => self.screen_hits(query),
+            Mode::SplitHosts => palette::rank(self.split_host_items(), query),
             Mode::Shortcuts => palette::rank(palette::shortcut_items(), query),
             Mode::Essentials => palette::rank(palette::essential_items(), query),
             Mode::Themes => palette::rank(palette::theme_items(), query),
@@ -416,6 +420,7 @@ impl Desk {
             Target::StartMirror(source, target) => self.ask_mirror(source, target),
             Target::Screens => self.open_screens(),
             Target::Screen(host, target) => self.start_screen(host, &target),
+            Target::SplitHost(host, dir) => self.split_on(dir, host),
             Target::Terminal { id, session } => self.show(&id, &session),
             Target::Session(name) => self.show_session(&name),
             Target::Action(action) => self.shortcut(action, tx),

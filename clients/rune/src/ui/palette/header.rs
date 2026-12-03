@@ -25,6 +25,7 @@ const fn prompt(mode: Mode, phone: bool) -> &'static str {
         Mode::Themes => "Preview a theme…",
         Mode::Paths => "Find a file or folder…",
         Mode::Screens => "Filter displays and windows…",
+        Mode::SplitHosts => "Find a host or split direction…",
         Mode::Popup => "Enter a shell command…",
     }
 }
@@ -40,6 +41,7 @@ const fn mode_name(mode: Mode) -> Option<&'static str> {
         Mode::Themes => "Themes",
         Mode::Paths => "Paths",
         Mode::Screens => "Screens",
+        Mode::SplitHosts => "Split Hosts",
         Mode::Popup => "Popup",
     })
 }
@@ -50,6 +52,7 @@ pub(super) fn verb_and_glyph(mode: Mode) -> (&'static str, &'static rune::Icon) 
         Mode::Paths => ("insert", &icons::FOLDER),
         Mode::Themes => ("keep", &icons::PALETTE),
         Mode::Sessions => ("switch", &icons::WINDOW),
+        Mode::SplitHosts => ("split", &icons::MACHINES),
         Mode::Popup => ("run", &icons::BOLT),
         _ => ("open", &icons::SEARCH),
     }

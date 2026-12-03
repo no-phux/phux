@@ -87,6 +87,7 @@ every_shortcut!(
     JumpToAttention,
     SplitRight,
     SplitDown,
+    SplitOnHost,
     ZoomPane,
     CloseTerminal,
     CloseTab,

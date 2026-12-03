@@ -101,6 +101,15 @@ changes, and popups. It ships as signed `rune-v*` releases. The same app has
 a [phone form](../clients/rune/MOBILE.md). On Windows, run the CLI and
 server in WSL 2.
 
+### Two hosts in one window
+
+Open a workspace on a [hub](./remote.md#linking-machines), with a session
+already running on the other host. Right-click a terminal pane or open the
+command palette and choose **Split on Another Host…**. Choose your host's
+**Split Right** row for side-by-side panes or **Split Down** to stack them.
+Each pane shows its host, the new shell uses that host's working-directory
+defaults, and the split is saved in your workspace.
+
 ## Browser
 
 An experimental browser client in the repository draws a session with

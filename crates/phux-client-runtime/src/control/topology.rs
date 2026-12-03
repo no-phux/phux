@@ -165,6 +165,8 @@ pub struct Topology {
     pub documents: Vec<DocumentDescriptor>,
     /// A hub's satellite sessions, from its inventory; none elsewhere.
     pub satellite_sessions: Vec<SatelliteSession>,
+    /// Reachable satellites, including hosts with no sessions yet.
+    pub reachable_satellites: Vec<phux_protocol::ids::SatelliteHost>,
     /// The focused session.
     pub focused_session: u32,
     /// The focused terminal.
@@ -271,6 +273,12 @@ impl Topology {
             agent_sessions,
             documents,
             satellite_sessions,
+            reachable_satellites: snapshot
+                .hosts()
+                .iter()
+                .filter(|host| host.is_reachable())
+                .map(|host| host.host.clone())
+                .collect(),
             focused_session: snapshot.focused_session.get(),
             focused_pane: snapshot.focused_resource.clone(),
             authority: None,

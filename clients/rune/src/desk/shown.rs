@@ -304,7 +304,9 @@ impl Desk {
         }
         let here = (self.connection.topology.as_ref())
             .and_then(|topology| topology.pane(terminal))
-            .is_some_and(|pane| client.selected_session() == Some(pane.session_id));
+            .is_some_and(|pane| {
+                terminal.host().is_some() || client.selected_session() == Some(pane.session_id)
+            });
         if here && client.status() == Status::Attached {
             intent.subscribe(client, terminal);
         }

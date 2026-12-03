@@ -7,7 +7,7 @@ use phux_protocol::wire::frame::SpawnResource;
 
 use phux_client_core::org_ops::OrgOutcome;
 use phux_protocol::caps::ServerFeatureExt;
-use phux_protocol::ids::{ResourceKind, SessionId};
+use phux_protocol::ids::{ResourceId, ResourceKind, SatelliteHost, SessionId};
 use phux_protocol::wire::frame::{Command, CreatePlacement, ExitPolicy, LaunchMode, LaunchSpec};
 
 use super::super::org_plane::{mint_operation, outcome_sentence};
@@ -69,6 +69,24 @@ impl ControlPlane {
     /// Submit once-only setup without allowing ambiguous reconnect replay.
     pub fn submit_spawn_once(&mut self, request: SpawnRequest) -> WorkflowSubmission {
         self.submit_spawn_with_replay(request, false)
+    }
+
+    /// Start a terminal on the named satellite. The hub session owns the
+    /// presentation, not the remote process. The client must attach to the
+    /// returned terminal separately; the relay does not start a stream.
+    pub fn submit_satellite_spawn(
+        &mut self,
+        host: SatelliteHost,
+        request: SpawnRequest,
+    ) -> WorkflowSubmission {
+        if !self.handshake_ready || self.status != Status::Attached {
+            return WorkflowSubmission::NotQueued {
+                reason: "the hub is not connected".into(),
+            };
+        }
+        let request_id = self.next_request_id();
+        self.queue_spawn(request_id, request, Some(host), None, false);
+        WorkflowSubmission::Queued { request_id }
     }
 
     fn submit_spawn_with_replay(
@@ -229,6 +247,18 @@ impl ControlPlane {
             None => None,
         };
         let keyed = allow_replay && self.status == Status::Attached;
+        self.queue_spawn(request_id, request, None, owner_terminal, keyed);
+        WorkflowSubmission::Queued { request_id }
+    }
+
+    fn queue_spawn(
+        &mut self,
+        request_id: u32,
+        request: SpawnRequest,
+        satellite: Option<SatelliteHost>,
+        owner_terminal: Option<ResourceId>,
+        keyed: bool,
+    ) {
         // UUID v4 sets the version bits, so its bytes cannot be all zero.
         let resource = keyed.then(|| {
             Box::new(
@@ -243,7 +273,7 @@ impl ControlPlane {
             cwd: request.cwd,
             env: request.env,
             term: None,
-            satellite: None,
+            satellite,
             owner_terminal,
             agent_session: None,
             resource,
@@ -260,7 +290,6 @@ impl ControlPlane {
             },
         );
         self.queue_frame(&frame);
-        WorkflowSubmission::Queued { request_id }
     }
 
     fn spawn_session_owner(&self, session: u32) -> Option<phux_protocol::ids::ResourceId> {

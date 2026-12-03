@@ -92,7 +92,9 @@ impl Desk {
         self.pointer.failed = failed;
         if matches!(
             self.palette_mode,
-            crate::palette::Mode::Paths | crate::palette::Mode::Screens
+            crate::palette::Mode::Paths
+                | crate::palette::Mode::Screens
+                | crate::palette::Mode::SplitHosts
         ) {
             self.palette_mode = crate::palette::Mode::All;
         }

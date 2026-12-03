@@ -64,6 +64,14 @@ impl ViewIntent {
         matches!(self.phase, SourcePhase::Captured(_))
     }
 
+    pub(super) fn source_ready(&mut self, client: &Client, terminal: &ResourceId) -> bool {
+        if matches!(self.phase, SourcePhase::Subscribing(_)) {
+            return false;
+        }
+        self.capture(client, terminal);
+        self.has_source()
+    }
+
     fn capture(&mut self, client: &Client, terminal: &ResourceId) {
         if !self.owns_client(client) {
             self.phase = SourcePhase::Refused;

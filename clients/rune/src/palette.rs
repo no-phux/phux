@@ -22,6 +22,11 @@ pub enum Target {
     Screens,
     /// Start mirroring a target on a host (`None`: this one) and open it.
     Screen(Option<String>, String),
+    /// Spawn a split on this hub (`None`) or on a linked satellite.
+    SplitHost(
+        Option<phux_protocol::ids::SatelliteHost>,
+        phux_client_core::layout::SplitDir,
+    ),
     Terminal {
         id: ResourceId,
         session: String,
@@ -74,6 +79,8 @@ pub enum Mode {
     Paths,
     /// Every host's displays and windows, to mirror one.
     Screens,
+    /// A split host picker pinned to the window's current pane selection.
+    SplitHosts,
     /// A command line, typed, to run in a popup.
     Popup,
 }

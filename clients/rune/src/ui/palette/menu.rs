@@ -18,7 +18,7 @@ const fn group(action: Shortcut) -> u8 {
         // rather than splitting them with rules of its own.
         Shortcut::Copy | Shortcut::Paste | Shortcut::Screenshot | Shortcut::SelectAll => 0,
         Shortcut::Find => 1,
-        Shortcut::SplitRight | Shortcut::SplitDown => 2,
+        Shortcut::SplitRight | Shortcut::SplitDown | Shortcut::SplitOnHost => 2,
         Shortcut::LockTab | Shortcut::RenameTab => 3,
         _ => 4,
     }

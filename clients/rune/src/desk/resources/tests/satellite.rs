@@ -156,3 +156,136 @@ fn a_satellite_surface_on_a_hub_is_listed_shown_and_streamed() {
     assert_in_sidebar(&mut rt);
     click_and_stream(&client, &mut rt, &surface);
 }
+
+fn split_inventory() -> SessionSnapshot {
+    use phux_protocol::wire::info::HostInventory;
+
+    SessionSnapshot::new(SessionId::new(1), WindowId::new(1), id(1))
+        .with_sessions(vec![
+            SessionInfo::new(SessionId::new(1), "work").with_key(Some(session())),
+        ])
+        .with_resources(vec![
+            ResourceInfo::new(id(1), WindowId::new(1), 80, 24)
+                .with_session(Some(SessionId::new(1)))
+                .with_cwd(Some("/hub/work".into())),
+        ])
+        .with_hosts(vec![
+            HostInventory::reachable("box".into(), Vec::new()),
+            HostInventory::unreachable("down".into(), "offline"),
+        ])
+}
+
+#[test]
+fn a_host_picker_split_routes_the_new_shell_and_keeps_both_panes() {
+    use crate::keys::Shortcut;
+    use crate::palette::Target;
+    use phux_protocol::wire::frame::SpawnResult;
+
+    let (client, mut rt) = fixture(
+        &[record(1, ResourceKind::Terminal)],
+        &doc(LayoutNode::Leaf(id(1))),
+    );
+    let remote = ResourceId::satellite("box", 1);
+    outbound(&client);
+    rt.update(|desk, tx| desk.shortcut(Shortcut::SplitOnHost, tx));
+    let state_request = client.with_control(ControlPlane::refresh_topology).unwrap();
+    answer(
+        &client,
+        state_request,
+        CommandValue::State(split_inventory()),
+    );
+    step(&mut rt);
+    let hits = rt.state.palette_hits();
+    assert_eq!(hits.len(), 2, "only the reachable host is a choice");
+    let target = Target::SplitHost(Some("box".into()), SplitDir::Horizontal);
+    assert!(hits.iter().any(|hit| hit.item.target == target));
+    outbound(&client);
+    rt.update(|desk, tx| desk.palette_run_target(target, tx));
+    let request_id = outbound(&client)
+        .into_iter()
+        .find_map(|frame| match frame {
+            FrameKind::SpawnResource {
+                request_id,
+                satellite: Some(host),
+                cwd: None,
+                owner_terminal: None,
+                ..
+            } if host.as_str() == "box" => Some(request_id),
+            _ => None,
+        })
+        .expect("spawn on the selected host without the hub's working directory");
+    client
+        .feed(FrameKind::ResourceSpawned {
+            request_id,
+            result: SpawnResult::Ok(remote.clone()),
+        })
+        .unwrap();
+    step(&mut rt);
+    let attach = outbound(&client)
+        .into_iter()
+        .find_map(|frame| match frame {
+            FrameKind::Command {
+                request_id,
+                command: Command::AttachResource { terminal_id, .. },
+            } if terminal_id == remote => Some(request_id),
+            _ => None,
+        })
+        .expect("subscribe to the remote shell through the hub");
+    client
+        .feed(FrameKind::CommandResult {
+            request_id: attach,
+            result: CommandResult::Ok,
+        })
+        .unwrap();
+    stream_split(&client, &remote);
+    // One poll writes the arrangement and requests focus; the next opens it.
+    step(&mut rt);
+    step(&mut rt);
+    assert_eq!(rt.state.shown_resource(), Some(&remote));
+    let tree = rt.state.connection.layout.as_ref().expect("mixed layout");
+    assert!(matches!(
+        tree,
+        LayoutNode::Split {
+            dir: SplitDir::Horizontal,
+            ..
+        }
+    ));
+    assert_eq!(leaves(tree), [id(1), remote.clone()]);
+    assert!(rt.state.view_of(&id(1)).is_some());
+    assert!(rt.state.view_of(&remote).is_some());
+    let sent = outbound(&client);
+    assert!(sent.iter().any(|frame| matches!(frame,
+        FrameKind::Command { command: Command::ArrangementReplace { arrangement: key, .. }, .. }
+        if *key == arrangement()
+    )));
+    assert!(
+        !sent
+            .iter()
+            .any(|frame| matches!(frame, FrameKind::Attach { .. }))
+    );
+    assert!(rt.find(&format!("pane-host-{remote}")).is_some());
+
+    rt.update(|desk, _| assert!(desk.request_terminal_close(vec![remote.clone()])));
+    assert!(outbound(&client).iter().any(|frame| matches!(frame,
+        FrameKind::Command { command: Command::KillResource { terminal_id, .. }, .. }
+        if terminal_id == &remote
+    )));
+}
+
+fn stream_split(client: &Client, remote: &ResourceId) {
+    for frame in bootstrap_frames(
+        remote,
+        [70, 1],
+        BootstrapStreamProfile::SynthesizedVtRaw,
+        [80, 24],
+        b"remote shell",
+    ) {
+        client.feed(frame).unwrap();
+    }
+    let state_request = client.with_control(ControlPlane::refresh_topology).unwrap();
+    let mut inventory = split_inventory();
+    inventory
+        .resources
+        .push(ResourceInfo::new(remote.clone(), WindowId::new(0), 80, 24));
+    answer(client, state_request, CommandValue::State(inventory));
+}

@@ -143,11 +143,23 @@ impl Desk {
 
     /// Platform-local pending-selection projection of canonical acceptance.
     pub(super) fn spawn_request(&mut self, client: &Client, request: SpawnRequest) -> Option<u32> {
+        self.spawn_on(client, request, None)
+    }
+
+    pub(super) fn spawn_on(
+        &mut self,
+        client: &Client,
+        request: SpawnRequest,
+        host: Option<phux_protocol::ids::SatelliteHost>,
+    ) -> Option<u32> {
         let server = self.connection.view_server.as_deref();
         let submission = client.with_control(|control| {
             (control.connection_epoch() == self.connection.view_epoch
                 && control.server().map(|info| info.id.as_slice()) == server)
-                .then(|| control.submit_spawn(request))
+                .then(|| match host {
+                    Some(host) => control.submit_satellite_spawn(host, request),
+                    None => control.submit_spawn(request),
+                })
         });
         let Some(submission) = submission else {
             self.connection.error =
@@ -202,7 +214,12 @@ impl Desk {
             let cwd = topology.pane(id)?.cwd.clone();
             cwd.filter(|cwd| !cwd.is_empty())
         };
-        cwd(&shown.resource).or_else(|| self.on_screen().iter().find_map(cwd))
+        cwd(&shown.resource).or_else(|| {
+            self.on_screen()
+                .iter()
+                .filter(|id| id.host() == shown.resource.host())
+                .find_map(cwd)
+        })
     }
 
     /// `UIKit` can stop delivering frames immediately after focus is lost.

@@ -7,7 +7,7 @@ use phux_client_core::layout::{ArrangementDoc, LayoutNode, SplitDir, leaves, spl
 use phux_client_core::org_ops::OrgOutcome;
 use phux_client_runtime::Client;
 use phux_client_runtime::control::SpawnRequest;
-use phux_protocol::ids::{OperationId, ResourceId, Revision, SessionKey};
+use phux_protocol::ids::{OperationId, ResourceId, Revision, SatelliteHost, SessionKey};
 
 use phux_design::tokens::SPACE;
 
@@ -51,39 +51,61 @@ impl Desk {
     /// Split the focused pane: spawn a terminal beside it, placed when the
     /// server answers.
     pub fn split(&mut self, dir: SplitDir) {
+        let host = self.shown_resource().and_then(ResourceId::host).cloned();
+        self.split_on(dir, host);
+    }
+
+    pub(super) fn split_on(&mut self, dir: SplitDir, host: Option<SatelliteHost>) {
         let Some(shown) = &self.connection.shown else {
             return;
         };
         let target = shown.resource.clone();
         let spawn = SpawnRequest {
-            command: None,
-            cwd: self.focused_cwd(),
-            env: None,
-            session_id: None,
-            initial_size: None,
+            // A path on one host says nothing about the other one's filesystem.
+            cwd: if target.host() == host.as_ref() {
+                self.focused_cwd()
+            } else {
+                None
+            },
+            ..SpawnRequest::default()
         };
-        self.split_with(target, dir, spawn);
+        self.queue_split(target, dir, spawn, host);
     }
 
     /// Split `target` along `dir` with `spawn`'s command, cwd and env.
     pub(super) fn split_with(&mut self, target: ResourceId, dir: SplitDir, spawn: SpawnRequest) {
+        self.queue_split(target, dir, spawn, None);
+    }
+
+    fn queue_split(
+        &mut self,
+        target: ResourceId,
+        dir: SplitDir,
+        spawn: SpawnRequest,
+        host: Option<SatelliteHost>,
+    ) {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
-        let Some(request) = self.spawn_request(
+        let session = self.placement_session(&client);
+        if host.is_some() && session.is_none() {
+            self.say(NoticeKind::Error, "Open a workspace on the hub first.");
+            return;
+        }
+        let Some(request) = self.spawn_on(
             &client,
             SpawnRequest {
                 session_id: client.selected_session(),
                 initial_size: self.split_spawn_size(&target, dir),
                 ..spawn
             },
+            host,
         ) else {
             return;
         };
-        self.connection.pending_splits.insert(
-            request,
-            (self.placement_session(&client), Some((target, dir))),
-        );
+        self.connection
+            .pending_splits
+            .insert(request, (session, Some((target, dir))));
         self.connection.zoomed = None;
     }
 
@@ -138,12 +160,16 @@ impl Desk {
             return;
         };
         let server = self.connection.view_server.clone();
-        self.connection
+        let intent = self
+            .connection
             .view_intents
             .entry(new.clone())
             .or_insert_with(|| {
                 super::view_intent::ViewIntent::new(client, new, server, self.connection.view_epoch)
             });
+        if new.host().is_some() {
+            intent.subscribe(client, new);
+        }
         self.connection.unplaced_splits.push(Unplaced {
             terminal: new.clone(),
             session,
@@ -302,6 +328,13 @@ impl Desk {
     }
 
     fn give_up_split(&mut self, item: Unplaced) {
+        if item.terminal.host().is_some() {
+            self.say(
+                NoticeKind::Error,
+                "The remote shell started, but its split could not be opened. Check the sidebar before retrying.",
+            );
+            return;
+        }
         self.say(
             NoticeKind::Error,
             "The layout could not be saved; it shows on its own.",
@@ -309,6 +342,12 @@ impl Desk {
         if item.follow && item.choice == self.connection.view_choice {
             self.want_automatic(item.terminal);
         }
+    }
+
+    pub(super) fn abandon_unplaced_split(&mut self, terminal: &ResourceId) {
+        self.connection
+            .unplaced_splits
+            .retain(|item| &item.terminal != terminal);
     }
 
     /// Resolve one layout correlation. An uncertain receipt must not become a
@@ -409,6 +448,9 @@ impl Desk {
         new: &ResourceId,
         dir: SplitDir,
     ) -> Option<(OperationId, Option<(SessionKey, ArrangementDoc)>)> {
+        if !self.split_sources_ready(client, target, new) {
+            return None;
+        }
         let placed = self.arrangement(client).map(|(session, mut doc)| {
             // Split where the target lives. One no group holds gets its own
             // tab, so no other tab's tree is overwritten.
@@ -446,5 +488,25 @@ impl Desk {
             }
         }
         written
+    }
+
+    /// Unlike local leaves, satellite leaves can be encoded without a
+    /// replica record. Wait for a live listing and the new pane's stream.
+    fn split_sources_ready(
+        &mut self,
+        client: &Client,
+        target: &ResourceId,
+        new: &ResourceId,
+    ) -> bool {
+        if !target.is_local() && !self.lists(target) {
+            return false;
+        }
+        new.is_local()
+            || (self.lists(new)
+                && self
+                    .connection
+                    .view_intents
+                    .get_mut(new)
+                    .is_some_and(|intent| intent.source_ready(client, new)))
     }
 }

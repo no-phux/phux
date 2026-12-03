@@ -80,6 +80,7 @@ impl Desk {
             Shortcut::JumpToAttention => self.jump_to_attention(),
             Shortcut::SplitRight => self.split(SplitDir::Horizontal),
             Shortcut::SplitDown => self.split(SplitDir::Vertical),
+            Shortcut::SplitOnHost => self.open_split_hosts(),
             Shortcut::ZoomPane => self.toggle_zoom(),
             Shortcut::CloseTerminal => self.close_terminal(),
             Shortcut::CloseTab => self.close_active_tab(),

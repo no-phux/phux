@@ -78,6 +78,7 @@ pub(crate) fn with_menus(app: App<Desk>) -> App<Desk> {
         item!(Some("Help"), GetStarted),
         item!(TERMINAL, SplitRight),
         item!(TERMINAL, SplitDown),
+        item!(TERMINAL, SplitOnHost),
         item!(TERMINAL, Find),
         item!(TERMINAL, FindNext),
         item!(TERMINAL, FindPrevious),

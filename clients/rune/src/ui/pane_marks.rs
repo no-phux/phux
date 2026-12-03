@@ -1,5 +1,5 @@
-//! Marks laid over a pane's card: its number while `display-panes` shows
-//! them, and `sync` while the tab shares what is typed.
+//! Marks laid over a pane's card: its host in a mixed-host split, its
+//! number while `display-panes` shows them, and `sync` while typing is shared.
 
 use phux_protocol::ids::ResourceId;
 use rune::{El, el, text};
@@ -38,5 +38,20 @@ pub(super) fn marks(desk: &Desk, id: &ResourceId, t: &Tokens) -> Vec<El> {
             .label("Typing goes to every pane in this tab")
             .inert()
     });
-    number.into_iter().chain(sync).collect()
+    let host = desk.mixed_pane_host(id).map(|name| {
+        el().key(format!("pane-host-{id}"))
+            .pin(None, None, Some(t.space.s2), Some(t.space.s1))
+            .max_w(t.space.s16 + t.space.s16)
+            .px(t.space.s2)
+            .radius(t.radius.sm)
+            .fill(t.roles.layer.raised.paint())
+            .child(
+                text(name.to_owned())
+                    .font(t.ty.caption)
+                    .color(t.roles.text.text.paint())
+                    .truncate(),
+            )
+            .inert()
+    });
+    number.into_iter().chain(sync).chain(host).collect()
 }

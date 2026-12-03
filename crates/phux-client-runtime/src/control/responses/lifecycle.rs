@@ -29,7 +29,9 @@ impl ControlPlane {
         if matches!(result, SpawnResult::Err(SpawnError::Unknown(_))) {
             self.refresh_after_uncertain_spawn();
         }
-        if let Some(id) = &spawned {
+        if let Some(id) = &spawned
+            && id.is_local()
+        {
             // The server pumps a spawned terminal's output to its spawner
             // and answers before it broadcasts the spawn event, so this set
             // is populated before the foreign-pane pickup examines it.

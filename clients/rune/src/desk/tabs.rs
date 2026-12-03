@@ -15,6 +15,7 @@ use rune::{Key, KeyEvent, TextEdit, Tx};
 use super::{Desk, NoticeKind, Pending};
 use crate::palette::pane_label;
 
+mod close;
 mod strip;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,7 +201,11 @@ impl Desk {
     /// A new terminal in a new tab of the selected session; with nothing on
     /// screen to arrange beside, a plain terminal.
     pub fn new_tab(&mut self) {
-        self.new_tab_at(self.focused_cwd());
+        let cwd = self
+            .shown_resource()
+            .filter(|id| id.is_local())
+            .and_then(|_| self.focused_cwd());
+        self.new_tab_at(cwd);
     }
 
     /// A new tab in `cwd`, as `new_tab`.
@@ -399,33 +404,6 @@ impl Desk {
             return self.hide_documents(std::slice::from_ref(terminal));
         }
         self.request_terminal_close(vec![terminal.clone()]);
-    }
-
-    pub(super) fn request_terminal_close(&mut self, ids: Vec<ResourceId>) -> bool {
-        if ids.is_empty() {
-            return true;
-        }
-        let request = self.connection.client.as_ref().and_then(|client| {
-            client.with_control(|control| {
-                if control.connection_epoch() == self.connection.view_epoch {
-                    control.close_terminals(ids)
-                } else {
-                    None
-                }
-            })
-        });
-        self.report_close_submission(request)
-    }
-
-    pub(super) fn report_close_submission(&mut self, request: Option<u32>) -> bool {
-        if request.is_some() {
-            return true;
-        }
-        self.say(
-            NoticeKind::Error,
-            "Close unavailable on this connection. Check the pane before trying again.",
-        );
-        false
     }
 
     /// Lock the active tab, or unlock it if it is locked.

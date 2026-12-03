@@ -21,6 +21,7 @@ impl Desk {
     ) -> bool {
         let mut changed = observation.status != self.connection.status;
         if observation.connection_epoch != self.connection.epoch {
+            self.connection.split_picker = None;
             changed |= self.retire_pending();
             self.connection.resources.clipboard_reads.retire_terminals();
             if let Some(panel) = self.quick.as_mut() {
@@ -230,6 +231,17 @@ impl Desk {
                 self.retire_documents(client);
                 true
             }
+            Event::TerminalKilled {
+                terminal_id,
+                error: Some(reason),
+                ..
+            } if terminal_id.host().is_some() => {
+                self.say(
+                    NoticeKind::Error,
+                    format!("Couldn't close {terminal_id}: {reason}"),
+                );
+                true
+            }
             // The server ended this attach and keeps the socket. Nothing is
             // lost: `settle_home` picks another session on this connection.
             // A new foreground renames the pane in the sidebar.
@@ -268,6 +280,15 @@ impl Desk {
                 if self.connection.size_locked {
                     self.claim_size_lock(true);
                 }
+                // ATTACHED lists hub-local panes only. Fetch the host
+                // inventory so saved satellite leaves can open again.
+                client.with_control(|control| {
+                    if control.server().is_some_and(|server| {
+                        server.has(phux_protocol::caps::ServerFeature::HostSessions)
+                    }) {
+                        control.refresh_topology();
+                    }
+                });
                 true
             }
             other => self.apply_document_subscription(client, other),
@@ -287,6 +308,7 @@ impl Desk {
                     .get_mut(&terminal_id)
                     .is_some_and(|intent| intent.subscription_answer(request_id, error.is_some()));
                 if answered && let Some(reason) = error {
+                    self.abandon_unplaced_split(&terminal_id);
                     self.say(
                         NoticeKind::Error,
                         format!("Couldn't open terminal: {reason}"),

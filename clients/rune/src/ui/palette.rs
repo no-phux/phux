@@ -271,6 +271,9 @@ fn notes(desk: &Desk, results: El, hits: &[Hit], g: &Grid, t: &Tokens) -> El {
             _ if desk.palette_mode == Mode::Screens => {
                 desk.connection.resources.screens.empty_text()
             }
+            _ if desk.palette_mode == Mode::SplitHosts => {
+                "No other linked host is reachable from this workspace."
+            }
             _ if desk.palette_mode == Mode::Popup => "Type the shell command to run in a popup.",
             _ => "Nothing matches",
         };
@@ -500,6 +503,7 @@ const fn try_hint(mode: Mode) -> &'static str {
         Mode::Shortcuts | Mode::Essentials => "Try a command name or a key.",
         Mode::Paths => "Try another file or folder name.",
         Mode::Screens => "Try a display or window name.",
+        Mode::SplitHosts => "Try a host name, Right or Down.",
         Mode::Mirror(_) => "Try a terminal name.",
         Mode::Popup => "Try a command to run.",
     }

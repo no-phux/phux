@@ -62,6 +62,8 @@ pub struct Connection {
     pub(super) epoch: u64,
     /// A path search on the focused pane's host.
     pub paths: Option<palette::PathSearch>,
+    /// The pane and selection that opened the split host picker.
+    pub(super) split_picker: Option<(ResourceId, u64)>,
     /// Grid origins in window points, from the last layout.
     pub(crate) origins: HashMap<ResourceId, [f32; 2]>,
     /// The desktop pane stage's origin, in the same points as the grids.
@@ -158,6 +160,7 @@ impl Default for Connection {
             forwards: local_forward::Forwards::default(),
             epoch: 0,
             paths: None,
+            split_picker: None,
             origins: HashMap::new(),
             pane_stage_origin: [0.0; 2],
             find: None,

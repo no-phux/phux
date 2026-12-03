@@ -166,6 +166,7 @@ pub(crate) const COMMANDS: &[Command] = &[
     row!(Shortcut::LockTab, "Lock or Unlock Tab", [], []),
     row!(Shortcut::CloseSession, "Close Session", [], []),
     row!(Shortcut::SplitRight, "Split Right", [m('d')], [l('d')]),
+    row!(Shortcut::SplitOnHost, "Split on Another Host…", [], []),
     row!(
         Shortcut::SplitDown,
         "Split Down",

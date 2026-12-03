@@ -40,6 +40,8 @@ pub(super) fn swatch(id: Option<&'static str>, size: f32, t: &Tokens) -> El {
 pub(super) fn glyph(target: &Target, item: &Item) -> &'static Icon {
     match target {
         Target::Action(action) => action_mark(*action),
+        Target::SplitHost(_, phux_client_core::layout::SplitDir::Horizontal) => &icons::SPLIT_RIGHT,
+        Target::SplitHost(_, phux_client_core::layout::SplitDir::Vertical) => &icons::SPLIT_DOWN,
         Target::Session(_) => &icons::WINDOW,
         Target::NewSession(_) => &icons::PLUS,
         Target::NewWorktree(_) => &icons::BRANCH,
@@ -83,7 +85,7 @@ pub(in crate::ui) fn action_mark(action: Shortcut) -> &'static Icon {
         | S::InterfaceSmaller
         | S::InterfaceReset => &icons::TEXT_SIZE,
         S::Settings => &icons::SETTINGS,
-        S::Machines | S::PairPhone => &icons::MACHINES,
+        S::Machines | S::PairPhone | S::SplitOnHost => &icons::MACHINES,
         S::CloseTerminal | S::CloseTab | S::CloseSession | S::ClearSelection => &icons::CLOSE,
         S::Inbox => &icons::INBOX,
         S::JumpToAttention => &icons::BELL,
