@@ -1,6 +1,11 @@
 [
   {
     "date": "2026-12-03",
+    "title": "Split panes across linked machines",
+    "body": "In Rune 0.1.81: use “Split on Another Host…” to start a shell on a reachable linked machine beside your current pane. Mixed-host panes show their machine names; a path from one machine is not reused on another."
+  },
+  {
+    "date": "2026-12-03",
     "title": "Keep Find's case matching visible and focused",
     "body": "In Rune 0.1.80: the case-sensitive option has a visible checkmark and keyboard focus ring. Clicking it keeps your selected query, so continued typing stays in Find rather than reaching the terminal."
   },

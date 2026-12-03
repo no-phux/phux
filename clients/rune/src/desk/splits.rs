@@ -73,6 +73,7 @@ impl Desk {
     }
 
     /// Split `target` along `dir` with `spawn`'s command, cwd and env.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     pub(super) fn split_with(&mut self, target: ResourceId, dir: SplitDir, spawn: SpawnRequest) {
         self.queue_split(target, dir, spawn, None);
     }
