@@ -27,7 +27,7 @@ pub enum ListenerDisabledReason {
     NoOverlayAddress,
     /// The `[policy] mode` admits no remote listener (none is set, or it is
     /// `local`), so a server resumed across an upgrade left it unbound
-    /// rather than exit and end its panes (ADR-0179).
+    /// rather than exit and end its panes.
     PolicyModeRefused,
     /// A reason this build does not know, from a newer server; only that
     /// row reads it, the rest of the report stays readable.

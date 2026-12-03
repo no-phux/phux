@@ -268,12 +268,10 @@ fn a_hung_candidate_is_killed_and_reaped_at_the_deadline() {
         .parse()
         .unwrap();
     // A zombie still answers `kill(pid, 0)`; only a reaped child is gone.
-    // SAFETY: signal 0 delivers nothing; it only tests that the PID exists.
-    assert_eq!(
-        unsafe { libc::kill(pid, 0) },
-        -1,
-        "pid {pid} was not reaped"
-    );
+    // SAFETY: `kill` has no memory-safety preconditions; signal 0 delivers
+    // nothing and only tests that the PID exists.
+    let rc = unsafe { libc::kill(pid, 0) };
+    assert_eq!(rc, -1, "pid {pid} was not reaped");
     assert_eq!(
         std::io::Error::last_os_error().raw_os_error(),
         Some(libc::ESRCH)

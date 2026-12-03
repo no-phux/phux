@@ -3,8 +3,6 @@
 //! reported when nothing listens there, and stopped, also by a listener
 //! from inside the wake that reported a failure.
 
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-
 use std::io::{Read as _, Write as _};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};

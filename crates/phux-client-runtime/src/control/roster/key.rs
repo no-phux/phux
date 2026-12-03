@@ -53,7 +53,7 @@ impl RosterKey {
     }
 
     /// Whether a hub serves this key for a satellite pane. A hub mirrors
-    /// the agent declaration and the asked flag (ADR-0136); the occupant
+    /// the agent declaration and the asked flag; the occupant
     /// record stays on the satellite's own server, and the hub answers a
     /// subscription to it with an `UNSUPPORTED_SATELLITE_ROUTE` push that a
     /// consumer would surface as a refused request on every connect.

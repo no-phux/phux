@@ -1,4 +1,3 @@
-/// The same environment policy governs stderr diagnostics and stdout help.
 #[test]
 fn human_output_color_policy_matches_help_in_pipes() {
     for (vars, colored) in [
@@ -149,8 +148,6 @@ fn json_key_material_refusal_never_echoes_or_styles_the_secret() {
     assert_eq!(doc["exit_code"], 2);
 }
 
-/// Legacy prose failures under --json retain their shape and status, but
-/// forced terminal styling must not leak into their machine-mode stderr.
 #[test]
 fn json_legacy_errors_remain_unstyled_when_color_is_forced() {
     let dir = tempfile::tempdir().unwrap();

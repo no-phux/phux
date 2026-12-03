@@ -29,7 +29,7 @@ fn name(value: &Value) -> Option<String> {
 }
 
 /// What the sidebar calls the server on this computer.
-pub const LOCAL: &str = if cfg!(target_os = "macos") {
+pub(crate) const LOCAL: &str = if cfg!(target_os = "macos") {
     "This Mac"
 } else {
     "This computer"
@@ -131,7 +131,7 @@ fn parse_hosts(value: &Value) -> Vec<Host> {
 /// The peer an ssh destination names by its full `MagicDNS` name. A short
 /// name isn't enough: ssh may resolve it through its config or the LAN to a
 /// machine the tailnet doesn't vouch for.
-pub fn peer_for<'a>(peers: &'a [Peer], target: &str) -> Option<&'a Peer> {
+pub(crate) fn peer_for<'a>(peers: &'a [Peer], target: &str) -> Option<&'a Peer> {
     let target = target.trim();
     let host = target.rsplit_once('@').map_or(target, |(_, host)| host);
     let host = host.trim_end_matches('.').to_ascii_lowercase();
@@ -141,7 +141,7 @@ pub fn peer_for<'a>(peers: &'a [Peer], target: &str) -> Option<&'a Peer> {
 /// The registered host a finished add made or re-enrolled: the name it was
 /// asked for, a new row, else the row with its ssh destination. A connect
 /// link always registers its exact target name, never an inferred row.
-pub fn added<'a>(hosts: &'a [Host], before: &[Host], request: &Add) -> Option<&'a Host> {
+pub(crate) fn added<'a>(hosts: &'a [Host], before: &[Host], request: &Add) -> Option<&'a Host> {
     let named = |name: &str| hosts.iter().find(|host| host.name == name);
     if request.code.is_some() {
         return named(&request.target);
@@ -182,7 +182,7 @@ fn json(phux: &Path, args: &[&str]) -> Result<Value, String> {
     serde_json::from_slice(&output).map_err(|error| format!("phux printed no JSON: {error}"))
 }
 
-pub fn registered(phux: &Path) -> Result<Vec<Host>, String> {
+pub(crate) fn registered(phux: &Path) -> Result<Vec<Host>, String> {
     let doc = json(phux, &["host", "ls", "--json"])?;
     crate::host_color::learn(&doc);
     crate::handoff::learn(&doc);
@@ -190,13 +190,13 @@ pub fn registered(phux: &Path) -> Result<Vec<Host>, String> {
 }
 
 /// `phux host color`: `id` is a palette id or `auto`; [`LOCAL`] is this machine.
-pub fn recolor(phux: &Path, name: &str, id: &str) -> Result<(), String> {
+pub(crate) fn recolor(phux: &Path, name: &str, id: &str) -> Result<(), String> {
     let target = if name == LOCAL { "--local" } else { name };
     run_for(phux, &["host", "color", target, id], LIST_TIMEOUT).map(|_| ())
 }
 
 /// Empty without Tailscale: discovery is a convenience, typing still works.
-pub fn tailnet(phux: &Path) -> Vec<Peer> {
+pub(crate) fn tailnet(phux: &Path) -> Vec<Peer> {
     json(phux, &["host", "discover", "--json"]).map_or_else(|_| Vec::new(), |doc| parse_peers(&doc))
 }
 
@@ -216,7 +216,7 @@ fn parse_glances(value: &Value) -> Vec<Glance> {
 
 /// The sessions on `host`, or on this computer's server when `None`.
 // ponytail: the CLI's default socket; a window launched with --socket previews the default server.
-pub fn sessions(phux: &Path, host: Option<&str>) -> Result<Vec<Glance>, String> {
+pub(crate) fn sessions(phux: &Path, host: Option<&str>) -> Result<Vec<Glance>, String> {
     let mut args = vec!["ls", "--json"];
     args.extend(host.map(|host| ["--remote", host]).into_iter().flatten());
     Ok(parse_glances(&json(phux, &args)?))
@@ -224,12 +224,12 @@ pub fn sessions(phux: &Path, host: Option<&str>) -> Result<Vec<Glance>, String> 
 
 /// Take `name` out of the registry. Its sessions keep running over there.
 /// Pause `name`, or resume it: `phux host disable` and `enable`.
-pub fn pause(phux: &Path, name: &str, paused: bool) -> Result<(), String> {
+pub(crate) fn pause(phux: &Path, name: &str, paused: bool) -> Result<(), String> {
     let verb = if paused { "disable" } else { "enable" };
     run_for(phux, &["host", verb, name], LIST_TIMEOUT).map(|_| ())
 }
 
-pub fn remove(phux: &Path, name: &str) -> Result<(), String> {
+pub(crate) fn remove(phux: &Path, name: &str) -> Result<(), String> {
     run_for(
         phux,
         &["host", "rm", "--role", "remote", name],
@@ -262,7 +262,7 @@ fn failure(lines: &[String]) -> String {
 /// Enrollment can install phux and pair, so it takes a while; each step goes
 /// to `report` as the CLI prints it. stdin stays closed, so a machine that
 /// wants a password fails with ssh's words instead of hanging.
-pub fn add(phux: &Path, request: &Add, report: &dyn Fn(String)) -> Result<(), String> {
+pub(crate) fn add(phux: &Path, request: &Add, report: &dyn Fn(String)) -> Result<(), String> {
     let stdin = if request.code.is_some() {
         Stdio::piped()
     } else {

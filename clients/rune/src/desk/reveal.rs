@@ -27,7 +27,7 @@ const TAB_WAIT: Duration = Duration::from_secs(5);
 
 /// What a link asks the window to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Link {
+pub(crate) enum Link {
     Pane(ResourceId),
     Session(String),
     /// A session's tab by its place in the strip, from 1; `since` is when
@@ -43,6 +43,7 @@ pub enum Link {
 /// A link held until it can be shown, with the view scope it was opened
 /// in: a delayed link never lands on a replacement server or over a newer
 /// focus gesture.
+#[derive(Debug)]
 pub(super) struct Reveal {
     link: Link,
     /// A pane link's presentation source, captured when it was opened.
@@ -79,7 +80,7 @@ enum Step {
 
 /// What a link asks for, `None` when `url` isn't one of these (a pairing
 /// link, or another `phux://` kind).
-pub fn target(url: &str) -> Option<Result<Link, String>> {
+pub(crate) fn target(url: &str) -> Option<Result<Link, String>> {
     let url = url.trim();
     let head = url.get(..SCHEME.len())?;
     if !head.eq_ignore_ascii_case(SCHEME) {
@@ -265,7 +266,7 @@ impl Desk {
                 self.show_revealed(pane, &session, intent);
             }
             Step::Session(name) => self.show_session(&name),
-            Step::Folder(path) => self.terminal_at_folder(path),
+            Step::Folder(path) => self.terminal_at_folder(&path),
             Step::Wait(_) => {}
         }
         false
@@ -280,7 +281,7 @@ impl Desk {
         intent: Option<super::view_intent::ViewIntent>,
     ) {
         let Some(intent) = intent else {
-            return self.show(pane, session);
+            return self.show(&pane, session);
         };
         let Some(client) = self.connection.client.clone() else {
             return;
@@ -317,7 +318,11 @@ impl Desk {
                     ));
                 };
                 tabs.get(index - 1)
-                    .and_then(|tab| self.tab_focus(tab).or(tab.resources.first()).cloned())
+                    .and_then(|tab| {
+                        self.tab_focus(tab)
+                            .or_else(|| tab.resources.first())
+                            .cloned()
+                    })
                     .map(|pane| Step::Pane(pane, name.clone()))
                     .ok_or_else(|| {
                         format!("Session {name:?} has no tab {index}, so nothing was revealed.")

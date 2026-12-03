@@ -192,7 +192,8 @@ manager's command instead.
 ## Shell completion
 
 ```sh
-phux completion zsh > ~/.zfunc/_phux   # also bash, fish, elvish, nu, powershell
+phux completion zsh --install          # also bash, fish, elvish, nu, powershell
+phux completion zsh > ~/.zfunc/_phux   # or print it and place it yourself
 phux man | man -l -
 ```
 

@@ -1,8 +1,4 @@
 //! Exercise the shared producer without a socket, actor, or payload logging.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the attach test topics share the parent namespace"
-)]
 use super::*;
 use phux_terminal_api::actor::TerminalResource as _;
 use std::sync::{Arc, Mutex};
@@ -59,6 +55,16 @@ pub(super) fn assert_event(bytes: &Captured, phase: &str, outcome: &str) {
     }
 }
 
+fn native_capture() -> phux_terminal_api::actor::NativeCapture {
+    phux_terminal_api::actor::NativeCapture::new(
+        7,
+        phux_protocol::ids::ResourceId::local(1),
+        two_pump_stream(),
+        two_pump_initial_generation(),
+        [9; 32],
+    )
+}
+
 #[tokio::test(start_paused = true)]
 async fn activation_refusal_and_actor_loss_are_not_capture_deadlines() {
     let (bytes, _guard) = capture();
@@ -70,16 +76,7 @@ async fn activation_refusal_and_actor_loss_are_not_capture_deadlines() {
     .entered();
     let (handle, _, _, mut requests) = native_attach_handle();
     let terminal = handle.terminal().unwrap();
-    let activate = activate_native_publication(
-        terminal,
-        phux_terminal_api::actor::NativeCapture::new(
-            7,
-            phux_protocol::ids::ResourceId::local(1),
-            two_pump_stream(),
-            two_pump_initial_generation(),
-            [9; 32],
-        ),
-    );
+    let activate = activate_native_publication(terminal, native_capture());
     tokio::pin!(activate);
     let request = tokio::select! {
         result = &mut activate => panic!("unexpected completion: {result:?}"),
@@ -100,17 +97,7 @@ async fn activation_refusal_and_actor_loss_are_not_capture_deadlines() {
     ));
     assert_event(&bytes, "native_activation", "refused");
     drop(requests);
-    let result = activate_native_publication(
-        terminal,
-        phux_terminal_api::actor::NativeCapture::new(
-            7,
-            phux_protocol::ids::ResourceId::local(1),
-            two_pump_stream(),
-            two_pump_initial_generation(),
-            [9; 32],
-        ),
-    )
-    .await;
+    let result = activate_native_publication(terminal, native_capture()).await;
     assert!(matches!(result, Err(NativeRequestFailure::Unsent)));
     assert_event(&bytes, "native_activation", "actor_unsent");
     assert!(
@@ -125,16 +112,7 @@ async fn superseded_activation_is_neither_refused_nor_activated() {
     let (bytes, _guard) = capture();
     let (handle, _, _, mut requests) = native_attach_handle();
     let terminal = handle.terminal().unwrap();
-    let activate = activate_native_publication(
-        terminal,
-        phux_terminal_api::actor::NativeCapture::new(
-            7,
-            phux_protocol::ids::ResourceId::local(1),
-            two_pump_stream(),
-            two_pump_initial_generation(),
-            [9; 32],
-        ),
-    );
+    let activate = activate_native_publication(terminal, native_capture());
     tokio::pin!(activate);
     let request = tokio::select! {
         result = &mut activate => panic!("unexpected completion: {result:?}"),

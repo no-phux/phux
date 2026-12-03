@@ -182,7 +182,6 @@ async fn spawn_split(
         split.direction.axis(),
         ratio,
         None,
-        None,
     )
     .map_err(|e| e.to_string())?;
     let selector = phux_client::selector::parse(&split.from.id).map_err(|e| e.to_string())?;

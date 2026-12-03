@@ -182,7 +182,7 @@ async fn run_diagnostic(
 mod tests {
     use std::path::PathBuf;
 
-    use phux_protocol::wire::frame::{ServingUser, WhoamiRecord};
+    use phux_protocol::wire::frame::WhoamiRecord;
     use tempfile::TempDir;
 
     use super::*;
@@ -202,23 +202,6 @@ esac
         )
     }
 
-    fn bearer_record() -> WhoamiRecord {
-        WhoamiRecord {
-            schema_version: 1,
-            principal: Some("phone".to_owned()),
-            credential_id: Some("0123abcd".to_owned()),
-            auth_route: "bearer-quic".to_owned(),
-            peer_uid: None,
-            serving_user: ServingUser {
-                uid: 501,
-                name: Some("me".to_owned()),
-            },
-            host: "mini".to_owned(),
-            server_version: "0.30.0".to_owned(),
-            ssh_client: None,
-        }
-    }
-
     /// `phux_whoami` returns the server's record unchanged: the shared
     /// protocol record, plus any field a newer server adds.
     #[tokio::test]
@@ -227,7 +210,7 @@ esac
         use phux_protocol::caps::{ServerFeature, ServerFeatureSet};
         use phux_protocol::wire::frame::{Scope, WHOAMI_KEY};
 
-        let mut raw = serde_json::to_value(bearer_record()).unwrap();
+        let mut raw = serde_json::to_value(phux_client::testkit::bearer_whoami()).unwrap();
         raw["later"] = json!(true);
         let bytes = raw.to_string().into_bytes();
         let dir = tempfile::tempdir().unwrap();
@@ -241,7 +224,7 @@ esac
         let result = result.expect("the record is read");
         assert_eq!(result, raw, "the record must pass through unchanged");
         let record: WhoamiRecord = serde_json::from_value(result).unwrap();
-        assert_eq!(record, bearer_record());
+        assert_eq!(record, phux_client::testkit::bearer_whoami());
     }
 
     /// Each tool executes the exact canonical argv, and the interesting

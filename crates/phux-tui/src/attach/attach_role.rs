@@ -1,4 +1,4 @@
-//! The process's declared attach intent (ADR-0127): `--viewer` or `--take`,
+//! The process's declared attach intent: `--viewer` or `--take`,
 //! set once by the CLI and read by every `ATTACH`, so reconnects and switches
 //! keep it.
 

@@ -79,11 +79,11 @@ impl Capture<'_> {
         assert_eq!(pixels.len(), (size.0 * size.1 * 4) as usize);
         let rgba = pixels.as_chunks::<4>().0;
         assert!(rgba.iter().any(|pixel| *pixel != rgba[0]), "flat {stage}");
-        let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") else {
+        let Some(directory) = crate::test_support::snap::dir("navigation") else {
             return;
         };
-        let path = std::path::PathBuf::from(directory).join(format!("{}-{stage}.png", self.name));
-        crate::test_support::visual::write(&path, rt, size, &pixels, &self.name);
+        let path = directory.join(format!("{}-{stage}.png", self.name));
+        crate::test_support::snap::write(&path, rt, size, &pixels, &self.name);
         let elements: Vec<_> = [
             "phone-canvas",
             "phone-spatial-stage",
@@ -154,7 +154,7 @@ fn run(gpu: &rune::render::Gpu, case: Case, appearance: &str) {
     });
     // Only initial setup settles. Every subsequent capture is a current frame
     // on the explicit timeline below, including the release spring.
-    settle(&mut rt);
+    settle_springs(&mut rt);
     let view = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
     assert_eq!(
         crate::ui::tokens::Tokens::dark_ground(crate::grid::background(
@@ -211,10 +211,7 @@ fn run(gpu: &rune::render::Gpu, case: Case, appearance: &str) {
 
 #[test]
 fn phone_pane_motion_visual_review_frames() {
-    if let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") {
-        std::fs::create_dir_all(directory).unwrap();
-    }
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     let small = Case {
         size: (320, 568),
         scale: 1,
@@ -244,13 +241,13 @@ fn phone_pane_motion_visual_review_frames() {
     ];
     for appearance in ["dark", "light"] {
         for case in main {
-            run(&gpu, case, appearance);
+            run(gpu, case, appearance);
         }
         for gesture in ["vertical", "cancel", "boundary", "reversal"] {
-            run(&gpu, Case { gesture, ..small }, appearance);
+            run(gpu, Case { gesture, ..small }, appearance);
         }
         run(
-            &gpu,
+            gpu,
             Case {
                 keyboard: true,
                 ..small
@@ -258,7 +255,7 @@ fn phone_pane_motion_visual_review_frames() {
             appearance,
         );
         run(
-            &gpu,
+            gpu,
             Case {
                 reduced: true,
                 ..small

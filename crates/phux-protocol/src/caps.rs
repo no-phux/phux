@@ -1,8 +1,7 @@
 //! Capability advertisements.
 //!
 //! Capabilities live in HELLO and apply for the life of the connection. The
-//! server rewrites outbound SGR bytes to the advertised [`ColorSupport`]
-//! (ADR-0013).
+//! server rewrites outbound SGR bytes to the advertised [`ColorSupport`].
 
 include!("caps/transport.rs");
 include!("caps/bootstrap.rs");

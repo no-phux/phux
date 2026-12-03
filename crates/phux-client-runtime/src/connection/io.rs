@@ -6,11 +6,6 @@
 //! get the same framing, send budgets, WebSocket liveness, and typed
 //! [`LinkError`]s, which each words in its own vocabulary.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "crate-internal: the session module reads links; `unreachable_pub` forbids plain `pub`"
-)]
-
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};

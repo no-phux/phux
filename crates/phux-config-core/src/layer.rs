@@ -1,4 +1,4 @@
-//! Layered config resolution and merge (ADR-0039).
+//! Layered config resolution and merge.
 //!
 //! A file may declare `extends = ["path-or-name"]`. The effective config is
 //! the caller's embedded defaults <- extended layers (depth-first, listed
@@ -9,7 +9,6 @@
 //! leaf (and each array element) for `phux config show --layers`.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
 use crate::ConfigError;
@@ -89,25 +88,21 @@ pub fn parse_table(input: &str, path: &Path) -> Result<toml::Table, ConfigError>
 /// and record provenance.
 ///
 /// `path` anchors relative `extends` entries; with no `extends`, no I/O
-/// occurs. `max_read_bytes` bounds `user_input` plus every inherited file,
-/// the embedded defaults excluded.
+/// occurs.
 ///
 /// # Errors
 ///
 /// [`ConfigError::Parse`] for invalid TOML in any layer;
 /// [`ConfigError::LayerRead`] / [`ConfigError::LayerCycle`] /
-/// [`ConfigError::Layer`] for resolution and `-append` failures; an
-/// exhausted budget is a [`ConfigError::LayerRead`] with
-/// [`std::io::ErrorKind::FileTooLarge`].
-pub fn merged_with_budget(
+/// [`ConfigError::Layer`] for resolution and `-append` failures.
+pub fn merged_layers(
     defaults: &str,
     user_input: &str,
     path: &Path,
-    max_read_bytes: Option<usize>,
 ) -> Result<(toml::Table, ConfigProvenance), ConfigError> {
     let defaults_path = Path::new(DEFAULTS_DISPLAY_PATH);
     let default_table = parse_table(defaults, defaults_path)?;
-    let stack = resolve_user_stack(user_input, path, max_read_bytes)?;
+    let stack = resolve_user_stack(user_input, path)?;
 
     let mut layers = vec![LayerSource::Defaults];
     let mut recorded = BTreeMap::new();
@@ -154,7 +149,7 @@ pub fn merged_with_budget(
 ///
 /// # Errors
 ///
-/// The same layer errors as [`merged_with_budget`]: a bad `extends` value, a
+/// The same layer errors as [`merged_layers`]: a bad `extends` value, a
 /// cycle, or a layer that cannot be read.
 pub fn loaded_config_files(path: &Path) -> Result<Vec<PathBuf>, ConfigError> {
     let user_input = match std::fs::read_to_string(path) {
@@ -164,7 +159,7 @@ pub fn loaded_config_files(path: &Path) -> Result<Vec<PathBuf>, ConfigError> {
         }
         Err(err) => return Err(ConfigError::Io(err)),
     };
-    Ok(resolve_user_stack(&user_input, path, None)?
+    Ok(resolve_user_stack(&user_input, path)?
         .into_iter()
         .map(|(layer, _)| layer)
         .collect())
@@ -175,17 +170,13 @@ pub fn loaded_config_files(path: &Path) -> Result<Vec<PathBuf>, ConfigError> {
 fn resolve_user_stack(
     user_input: &str,
     path: &Path,
-    max_read_bytes: Option<usize>,
 ) -> Result<Vec<(PathBuf, toml::Table)>, ConfigError> {
-    let mut budget = ReadBudget(max_read_bytes);
-    budget.consume(user_input.len(), path, path)?;
     let root = parse_table(user_input, path)?;
     // The root is on the chain, so extending the user's own file is a cycle.
     let mut resolver = LayerResolver {
         visiting: vec![canonical(path)],
         seen: HashSet::new(),
         out: Vec::new(),
-        budget,
     };
     resolver.push(path, root, 0)?;
     Ok(resolver.out)
@@ -197,7 +188,6 @@ struct LayerResolver {
     visiting: Vec<PathBuf>,
     seen: HashSet<PathBuf>,
     out: Vec<(PathBuf, toml::Table)>,
-    budget: ReadBudget,
 }
 
 impl LayerResolver {
@@ -237,58 +227,17 @@ impl LayerResolver {
                 referenced_from: parent.to_path_buf(),
             });
         }
-        // Diamond: first position wins and consumes the file budget only once.
+        // Diamond: first position wins.
         if !self.seen.insert(canonical.clone()) {
             return Ok(());
         }
-        let contents = self.budget.read(&path, parent)?;
+        let contents =
+            std::fs::read_to_string(&path).map_err(|err| layer_read_error(&path, parent, err))?;
         let table = parse_table(&contents, &path)?;
         self.visiting.push(canonical);
         self.push(&path, table, depth)?;
         self.visiting.pop();
         Ok(())
-    }
-}
-
-/// Aggregate byte budget over the root input and each unique external layer.
-struct ReadBudget(Option<usize>);
-
-impl ReadBudget {
-    fn consume(&mut self, bytes: usize, path: &Path, parent: &Path) -> Result<(), ConfigError> {
-        let Some(remaining) = self.0 else {
-            return Ok(());
-        };
-        self.0 = Some(remaining.checked_sub(bytes).ok_or_else(|| {
-            layer_read_error(
-                path,
-                parent,
-                std::io::Error::new(
-                    std::io::ErrorKind::FileTooLarge,
-                    "aggregate configuration byte budget exceeded",
-                ),
-            )
-        })?);
-        Ok(())
-    }
-
-    fn read(&mut self, path: &Path, parent: &Path) -> Result<String, ConfigError> {
-        let Some(remaining) = self.0 else {
-            return std::fs::read_to_string(path)
-                .map_err(|err| layer_read_error(path, parent, err));
-        };
-        let mut contents = Vec::new();
-        let file = std::fs::File::open(path).map_err(|err| layer_read_error(path, parent, err))?;
-        file.take(remaining.saturating_add(1) as u64)
-            .read_to_end(&mut contents)
-            .map_err(|err| layer_read_error(path, parent, err))?;
-        self.consume(contents.len(), path, parent)?;
-        String::from_utf8(contents).map_err(|err| {
-            layer_read_error(
-                path,
-                parent,
-                std::io::Error::new(std::io::ErrorKind::InvalidData, err),
-            )
-        })
     }
 }
 
@@ -522,10 +471,4 @@ fn merge_layer(
 }
 
 #[cfg(test)]
-mod budget_tests;
-
-#[cfg(test)]
-mod retired_distro_tests;
-
-#[cfg(test)]
-mod whole_entry_tests;
+mod tests;

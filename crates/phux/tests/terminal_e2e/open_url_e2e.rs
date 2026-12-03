@@ -2,15 +2,12 @@
 //! browser, the attached TUI asks, and only a deliberate answer opens the
 //! link there.
 
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use crate::common::{PtyAttach, ServerGuard, write_executable};
 
 const WAIT: Duration = Duration::from_secs(20);
-/// Past the prompt's quiet second.
 const QUIET: Duration = Duration::from_millis(1300);
 const LINK: &str = "https://id.example/auth?client=a&state=b";
 

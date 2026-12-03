@@ -3,54 +3,15 @@
 //! client closes it here; a local close withdraws it; a reconnect announces
 //! the rest again.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
-use std::sync::Arc;
-use std::time::Duration;
-
+use phux_client_runtime::Client;
+use phux_client_runtime::control::Status;
 use phux_client_runtime::control::forward;
-use phux_client_runtime::control::{ControlOptions, Status};
-use phux_client_runtime::local_forward::{LocalForwards, Port, Report};
-use phux_client_runtime::reconnect::Ladder;
-use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime, Target};
+use phux_client_runtime::local_forward::{LocalForwards, Port};
 use phux_protocol::forward::{ForwardDirection, ForwardListener};
-use phux_server_testkit::{eventually, run_local, spawn_server};
+use phux_server_testkit::{run_local, spawn_server};
 use tempfile::TempDir;
 
-const WAIT: Duration = Duration::from_secs(20);
-
-fn browsing(name: &str) -> ClientOptions {
-    ClientOptions {
-        control: ControlOptions {
-            client_name: name.to_owned(),
-            attach: None,
-            viewport: (0, 0),
-            ..ControlOptions::default()
-        },
-        connect: ConnectOptions {
-            ladder: Ladder::AGENT_VERB,
-            ..ConnectOptions::default()
-        },
-    }
-}
-
-async fn connected(socket: &std::path::Path, name: &str) -> Client {
-    let client = Runtime::connect(Target::uds(socket), browsing(name)).unwrap();
-    wait_for(&client, Status::Attached).await;
-    client
-}
-
-async fn wait_for(client: &Client, status: Status) {
-    eventually(
-        &format!("status {status:?}"),
-        WAIT,
-        Duration::from_millis(10),
-        || (client.status() == status).then_some(()),
-    )
-    .await;
-}
+use super::forward_support::{WAIT, connected, free_port, no_report, wait_for};
 
 /// The listeners `other` sees once `ready` holds for them.
 async fn listed_until(
@@ -89,18 +50,6 @@ async fn remote_stop(
     })
     .await
     .expect("the stop never arrived")
-}
-
-fn no_report() -> Report {
-    Arc::new(|_| {})
-}
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 #[test]

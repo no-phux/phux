@@ -114,15 +114,16 @@ impl Desk {
 
     /// The terminals in front of the person.
     pub(super) fn on_screen(&self) -> Vec<ResourceId> {
-        match &self.connection.layout {
-            Some(tree) => phux_client_core::layout::leaves(tree),
-            None => self
-                .connection
-                .shown
-                .iter()
-                .map(|s| s.resource.clone())
-                .collect(),
-        }
+        self.connection.layout.as_ref().map_or_else(
+            || {
+                self.connection
+                    .shown
+                    .iter()
+                    .map(|s| s.resource.clone())
+                    .collect()
+            },
+            phux_client_core::layout::leaves,
+        )
     }
 
     fn apply_view(&mut self, client: &Client, event: Event, tx: &mut Tx) -> bool {
@@ -231,13 +232,18 @@ impl Desk {
             }
             // The server ended this attach and keeps the socket. Nothing is
             // lost: `settle_home` picks another session on this connection.
+            // A new foreground renames the pane in the sidebar.
             Event::Detached {
                 reason: Some(DetachReason::SessionKilled),
                 ..
-            } => true,
+            }
+            | Event::StatusChanged(_)
+            | Event::TopologyChanged
+            | Event::OrganizationChanged
+            | Event::BackgroundWork { .. } => true,
             Event::Detached { reason, message } => {
                 let said = reason.map(|reason| reason.describe().to_owned());
-                self.link.ended = said.or((!message.is_empty()).then_some(message));
+                self.link.ended = said.or_else(|| (!message.is_empty()).then_some(message));
                 true
             }
             Event::ConnectionOpened { .. } => {
@@ -257,11 +263,6 @@ impl Desk {
                 self.composer_delivered(delivery_id, outcome, &message)
                     || self.paste_delivered(delivery_id, outcome)
             }
-            // A new foreground renames the pane in the sidebar.
-            Event::StatusChanged(_)
-            | Event::TopologyChanged
-            | Event::OrganizationChanged
-            | Event::BackgroundWork { .. } => true,
             Event::Attached { .. } => {
                 self.connection.in_view.clear();
                 if self.connection.size_locked {

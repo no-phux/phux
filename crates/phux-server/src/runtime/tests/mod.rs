@@ -107,26 +107,9 @@ fn resume_handoff_blob(
     windows: Vec<crate::upgrade::blob::WindowBlob>,
     panes: Vec<crate::upgrade::blob::PaneBlob>,
 ) -> crate::upgrade::blob::StateBlob {
-    crate::upgrade::blob::StateBlob {
-        version: crate::upgrade::blob::BLOB_VERSION,
-        listener_fd,
-        counters: crate::upgrade::blob::Counters {
-            next_session_wire_id: 10,
-            next_terminal_wire_id: 10,
-            next_window_wire_id: 10,
-            next_touch_timestamp: 1,
-            server_instance: None,
-        },
-        sessions,
-        windows,
-        panes,
-        agent_sessions: Vec::new(),
-        metadata: Vec::new(),
-        org: None,
-        delegations: Vec::new(),
-        native_agents: Vec::new(),
-        documents: Vec::new(),
-    }
+    let mut blob = crate::state::upgrade_blob::tests::validation::blob(sessions, windows, panes);
+    blob.listener_fd = listener_fd;
+    blob
 }
 
 fn write_resume_fd(blob: &crate::upgrade::blob::StateBlob) -> std::os::fd::RawFd {

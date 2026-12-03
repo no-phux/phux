@@ -1,9 +1,9 @@
 //! Chrome layer: status bar, dividers, sidebar. The badge vocabulary is
-//! shared ([`agent_badge`]) so a pane reads the same on its title and its
+//! shared (`agent_badge`) so a pane reads the same on its title and its
 //! sidebar row.
 
-pub mod dividers;
-pub mod sidebar;
+pub(crate) mod dividers;
+pub(crate) mod sidebar;
 pub mod sidebar_sections;
 pub mod status_bar;
 
@@ -20,14 +20,14 @@ use phux_client::agent_meta::AgentMetaState;
 /// colour reinforces it, so a colour-blind reader (or `NO_COLOR`) can
 /// still tell them apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AgentBadge {
+pub(crate) struct AgentBadge {
     /// The single-cell glyph (the ladder's Unicode or ASCII column).
-    pub glyph: &'static str,
+    pub(crate) glyph: &'static str,
     /// Its theme colour.
-    pub color: Color,
+    pub(crate) color: Color,
     /// `true` when the badge should also be bold: the row needs a human
     /// right now, failed, or holds an unread result.
-    pub emphatic: bool,
+    pub(crate) emphatic: bool,
 }
 
 /// The ladder column this process's terminal allows, as every theme built
@@ -83,7 +83,7 @@ fn input(state: AgentMetaState, attention: bool, seen: bool) -> ToneInput {
 
 /// The ladder mark for `state` in the theme's glyph column.
 #[must_use]
-pub fn mark(theme: &Theme, state: State) -> &'static str {
+pub(crate) fn mark(theme: &Theme, state: State) -> &'static str {
     column(theme.term.glyphs, state)
 }
 
@@ -98,7 +98,7 @@ pub(crate) fn column(glyphs: Glyphs, state: State) -> &'static str {
 /// The slot a ladder state paints in: its tone's, so done-seen reads in the
 /// idle tone here as in every other client.
 #[must_use]
-pub const fn state_color(theme: &Theme, state: State) -> Color {
+pub(crate) const fn state_color(theme: &Theme, state: State) -> Color {
     match state.tone() {
         Tone::NeedsYou => theme.agent_blocked,
         Tone::Failed => theme.agent_failed,
@@ -113,7 +113,7 @@ pub const fn state_color(theme: &Theme, state: State) -> Color {
 
 /// The badge for one ladder state.
 #[must_use]
-pub fn state_badge(theme: &Theme, state: State) -> AgentBadge {
+pub(crate) fn state_badge(theme: &Theme, state: State) -> AgentBadge {
     AgentBadge {
         glyph: mark(theme, state),
         color: state_color(theme, state),
@@ -125,14 +125,14 @@ pub fn state_badge(theme: &Theme, state: State) -> AgentBadge {
 /// [`phux_design::tone_of`]: `●` needs you, `×` failed, `✓` done and
 /// unread, `◔` working, `○` idle or done and seen, `·` unknown, `–` ended.
 #[must_use]
-pub fn pane_badge(theme: &Theme, facts: &ToneInput) -> AgentBadge {
+pub(crate) fn pane_badge(theme: &Theme, facts: &ToneInput) -> AgentBadge {
     state_badge(theme, tone_of(facts))
 }
 
 /// [`pane_badge`] for an agent pane's declared state, attention and seen
 /// flag.
 #[must_use]
-pub fn agent_badge(
+pub(crate) fn agent_badge(
     theme: &Theme,
     state: AgentMetaState,
     attention: bool,
@@ -144,7 +144,7 @@ pub fn agent_badge(
 /// The mark and its count for the status bar, where there is no room for
 /// the word: ` ●N `. The word is the accessible name elsewhere.
 #[must_use]
-pub fn needs_you_chip(theme: &Theme, count: usize) -> Option<String> {
+pub(crate) fn needs_you_chip(theme: &Theme, count: usize) -> Option<String> {
     (count > 0).then(|| format!(" {}{count} ", mark(theme, State::NeedsYou)))
 }
 

@@ -31,15 +31,10 @@ fn attached_to(pane: &ResourceId, surface: Option<&ResourceId>) -> H {
     h
 }
 
-/// `pane` beside `other`, focused on `pane`.
 fn beside_layout(pane: &ResourceId, other: &ResourceId) -> ArrangementDoc {
     let mut layout = ArrangementDoc::single(pane.clone());
     beside(&mut layout, other);
     layout
-}
-
-fn encoded(layout: &ArrangementDoc) -> Vec<u8> {
-    layout.encode_cbor().expect("encode")
 }
 
 fn spawned(id: &ResourceId, kind: ResourceKind, parent: &ResourceId) -> FrameKind {
@@ -65,14 +60,13 @@ fn paint(h: &mut H) -> String {
         ..crate::attach::chrome_ctx::ChromeCtx::bare(h.viewport, "")
     };
     h.out.clear();
-    crate::attach::paint::paint_full_frame(
-        &mut h.out,
+    let scene = crate::attach::paint::PaintScene::new(
         &active,
         &mut h.mirror.panes,
         &h.mirror.engine_kernel,
         h.mirror.focused_resource.as_ref(),
-        &mut chrome,
     );
+    crate::attach::paint::paint_full_frame(&mut h.out, scene, &mut chrome);
     strip_csi(&h.out_str())
 }
 
@@ -82,20 +76,15 @@ fn paint(h: &mut H) -> String {
 fn a_layout_naming_a_surface_is_adopted_not_refused() {
     let (pane, surface) = (tid(1), tid(4));
     let mut h = attached_to(&pane, Some(&surface));
-    let layout = encoded(&beside_layout(&pane, &surface));
-    h.layout_request = Some(7);
-    let read = h.send(FrameKind::MetadataValue {
-        request_id: 7,
-        value: Some(layout.clone()),
-    });
+    let layout = beside_layout(&pane, &surface);
+    let read = h.adopt_read(layout.clone());
     assert!(read.layout_get_answered && read.layout_replaced);
     assert!(read.attach_panes.is_empty(), "{:?}", read.attach_panes);
     assert_eq!(h.leaves(), vec![pane.clone(), surface.clone()]);
     assert_eq!(h.mirror.focused_resource, Some(pane.clone()));
     assert!(!h.mirror.panes.contains_key(&surface));
 
-    h.layout_request = None;
-    let broadcast = h.send(layout_changed(1, Some(layout)));
+    let broadcast = h.adopt(layout);
     assert!(broadcast.layout_replaced && broadcast.attach_panes.is_empty());
     assert_eq!(h.leaves(), vec![pane, surface]);
 }
@@ -108,7 +97,7 @@ fn a_surface_leaf_paints_a_placeholder_beside_an_unchanged_terminal() {
     let (pane, surface) = (tid(1), tid(4));
     let mut h = attached_to(&pane, Some(&surface));
     let layout = beside_layout(&pane, &surface);
-    h.send(layout_changed(1, Some(encoded(&layout))));
+    h.adopt(layout.clone());
     let screen = paint(&mut h);
     for text in [
         "terminal is usable",
@@ -151,11 +140,7 @@ fn a_document_only_layout_is_kept() {
     let mut h = H::new();
     h.send(attached(snapshot, 1));
     h.send(FrameKind::AttachReady { attach_id: 1 });
-    h.layout_request = Some(7);
-    let read = h.send(FrameKind::MetadataValue {
-        request_id: 7,
-        value: Some(encoded(&ArrangementDoc::single(doc.clone()))),
-    });
+    let read = h.adopt_read(ArrangementDoc::single(doc.clone()));
     assert!(read.layout_replaced && read.attach_panes.is_empty());
     assert_eq!(h.leaves(), vec![doc.clone()]);
     assert_eq!(h.mirror.focused_resource, Some(doc));
@@ -169,10 +154,7 @@ fn a_document_only_layout_is_kept() {
 fn a_closed_surface_folds_its_leaf_out() {
     let (pane, surface) = (tid(1), tid(4));
     let mut h = attached_to(&pane, Some(&surface));
-    h.send(layout_changed(
-        1,
-        Some(encoded(&beside_layout(&pane, &surface))),
-    ));
+    h.adopt(beside_layout(&pane, &surface));
     let outcome = h.send(closed(&surface, None));
     assert!(!outcome.exit && outcome.layout_replaced && outcome.reflow_panes);
     assert!(outcome.emit_set_metadata && outcome.notices.is_empty());
@@ -190,10 +172,7 @@ fn a_document_placed_live_is_a_placeholder_from_its_spawn_event() {
     let mut h = attached_to(&pane, None);
     let spawn = h.send(spawned(&doc, ResourceKind::Document, &pane));
     assert!(spawn.members_dirty && !spawn.layout_replaced);
-    let placed = h.send(layout_changed(
-        1,
-        Some(encoded(&beside_layout(&pane, &doc))),
-    ));
+    let placed = h.adopt(beside_layout(&pane, &doc));
     assert!(placed.layout_replaced && placed.attach_panes.is_empty());
     assert!(paint(&mut h).contains("Document"));
 }
@@ -206,10 +185,7 @@ fn a_document_placed_live_is_a_placeholder_from_its_spawn_event() {
 fn a_spawn_event_after_the_placement_repaints_the_leaf_as_a_placeholder() {
     let (pane, doc) = (tid(1), tid(7));
     let mut h = attached_to(&pane, None);
-    let placed = h.send(layout_changed(
-        1,
-        Some(encoded(&beside_layout(&pane, &doc))),
-    ));
+    let placed = h.adopt(beside_layout(&pane, &doc));
     assert_eq!(placed.attach_panes, vec![doc.clone()]);
     assert!(!paint(&mut h).contains("Document"));
     let spawn = h.send(spawned(&doc, ResourceKind::Document, &pane));
@@ -223,10 +199,7 @@ fn a_spawn_event_after_the_placement_repaints_the_leaf_as_a_placeholder() {
 fn a_document_bootstrap_classifies_a_leaf_the_graph_did_not_name() {
     let (pane, doc) = (tid(1), tid(8));
     let mut h = attached_to(&pane, None);
-    h.send(layout_changed(
-        1,
-        Some(encoded(&beside_layout(&pane, &doc))),
-    ));
+    h.adopt(beside_layout(&pane, &doc));
     let begin = h.send(FrameKind::BootstrapBegin {
         terminal_id: doc.clone(),
         stream_id: stream(),

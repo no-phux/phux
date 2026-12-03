@@ -1,6 +1,5 @@
 //! Real PTY requested-exec classification, not launcher exit-code inference.
 //! Also the trampoline cache and non-strict fallback decision.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::*;
 use phux_terminal_api::launch::LaunchCommand;
 use std::os::unix::fs::PermissionsExt as _;

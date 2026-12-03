@@ -339,10 +339,6 @@ pub async fn open(
 }
 
 /// Close the `AgentSession` `resource`. The parent Terminal is untouched.
-///
-/// # Errors
-///
-/// A server refusal, or transport failure.
 pub async fn close(conn: &mut Connection, resource: &ResourceId) -> Result<(), AgentSessionError> {
     let (result, interleaved) = conn
         .request(

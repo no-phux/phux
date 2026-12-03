@@ -212,7 +212,6 @@ impl ResourceTable {
 
     // -- subscriptions ------------------------------------------------
 
-    /// Current subscribers of `terminal` (empty if none).
     #[must_use]
     pub(crate) fn subscribers_for(&self, terminal: ResourceId) -> &[ClientId] {
         self.subscribers.get(&terminal).map_or(&[], Vec::as_slice)

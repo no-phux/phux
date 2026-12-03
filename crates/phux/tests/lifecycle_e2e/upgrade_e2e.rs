@@ -1,10 +1,6 @@
-//! Graceful server upgrade (ADR-0032): after a real in-place `execve`, the
+//! Graceful server upgrade: after a real in-place `execve`, the
 //! server PID is unchanged, the pane's child is alive, its scrollback
 //! survived, and the pane still has its normal kill/reap lifecycle.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use crate::common;
 
@@ -64,19 +60,15 @@ fn child_and_scrollback_survive_graceful_upgrade() {
     // grid (observable via `wait --until`).
     let child_pid = {
         let mut found = None;
-        assert!(
-            common::eventually(Duration::from_secs(10), || {
-                found = common::child_of(server_pid);
-                found.is_some()
-            }),
-            "the seed pane's child should spawn"
-        );
+        assert!(common::eventually(Duration::from_secs(10), || {
+            found = common::child_of(server_pid);
+            found.is_some()
+        }));
         found.unwrap()
     };
     assert_eq!(
         server.status(&["wait", SESSION, "--until", &marker, "--timeout", "10"]),
-        0,
-        "the marker should appear on the pane before upgrade"
+        0
     );
 
     // Trigger the graceful upgrade.
@@ -96,10 +88,9 @@ fn child_and_scrollback_survive_graceful_upgrade() {
 
     // The resumed server rebuilt the tree + replayed the snapshot: reconnect
     // and confirm the session is back and the marker survived.
-    assert!(
-        common::eventually(Duration::from_secs(15), || server.status(&["ls"]) == 0),
-        "the resumed server should accept connections again"
-    );
+    assert!(common::eventually(Duration::from_secs(15), || server
+        .status(&["ls"])
+        == 0));
     let snap = server.stdout(&["snapshot", SESSION]);
     assert!(
         snap.contains(&marker),
@@ -111,33 +102,20 @@ fn child_and_scrollback_survive_graceful_upgrade() {
     // dies inside the pane-kill grace, so the child is awaited, not assumed
     // dead the moment `ls` stops listing it. This harness never attaches a
     // client, so the server intentionally stays alive after becoming empty.
-    assert_eq!(
-        server.status(&["kill", "--yes", SESSION]),
-        0,
-        "the resumed session should accept a kill"
-    );
-    assert!(
-        common::eventually(Duration::from_secs(10), || !server
-            .stdout(&["ls"])
-            .contains(SESSION)),
-        "the killed resumed session should be reaped from the authoritative list"
-    );
-    assert!(
-        common::eventually(Duration::from_secs(10), || !alive(child_pid)),
-        "killing the resumed session should terminate its pane child"
-    );
+    assert_eq!(server.status(&["kill", "--yes", SESSION]), 0);
+    assert!(common::eventually(Duration::from_secs(10), || !server
+        .stdout(&["ls"])
+        .contains(SESSION)));
+    assert!(common::eventually(Duration::from_secs(10), || !alive(
+        child_pid
+    )));
 }
 
-/// One `--json` verb's document from `server`.
 fn json_of(server: &ServerGuard, args: &[&str]) -> serde_json::Value {
     let out = server.stdout(args);
     serde_json::from_str(&out).unwrap_or_else(|err| panic!("{args:?} JSON ({err}): {out}"))
 }
 
-/// phux-xy9y: a pane's program title (OSC 2) never becomes its user-set
-/// title across an upgrade. `GET_STATE`'s `title` (via `resource show`)
-/// stays unset, and `GET_SCREEN`'s OSC `title` (via `snapshot --json`)
-/// still reports what the program set.
 #[test]
 #[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
 fn program_title_stays_out_of_the_user_title_across_upgrade() {
@@ -148,25 +126,14 @@ fn program_title_stays_out_of_the_user_title_across_upgrade() {
     ));
     assert_eq!(
         server.status(&["wait", SESSION, "--until", &marker, "--timeout", "10"]),
-        0,
-        "the seed pane should print its marker"
+        0
     );
-    assert!(
-        common::eventually(Duration::from_secs(10), || {
-            json_of(&server, &["snapshot", SESSION, "--json"])["title"] == title.as_str()
-        }),
-        "the program title should be live before the upgrade"
-    );
-    assert!(
-        json_of(&server, &["resource", "show", SESSION, "--json"])["title"].is_null(),
-        "no one named the pane before the upgrade"
-    );
+    assert!(common::eventually(Duration::from_secs(10), || {
+        json_of(&server, &["snapshot", SESSION, "--json"])["title"] == title.as_str()
+    }));
+    assert!(json_of(&server, &["resource", "show", SESSION, "--json"])["title"].is_null());
 
-    assert_eq!(server.status(&["upgrade"]), 0, "`phux upgrade` should ack");
-    assert!(
-        common::eventually(Duration::from_secs(15), || server.status(&["ls"]) == 0),
-        "the resumed server should accept connections again"
-    );
+    server.upgrade();
 
     let shown = json_of(&server, &["resource", "show", SESSION, "--json"]);
     assert!(
@@ -174,26 +141,17 @@ fn program_title_stays_out_of_the_user_title_across_upgrade() {
         "the upgrade must not promote the program title to a user title; got {shown}"
     );
     let screen = json_of(&server, &["snapshot", SESSION, "--json"]);
-    assert_eq!(
-        screen["title"],
-        title.as_str(),
-        "the resumed engine should still report the program title"
-    );
+    assert_eq!(screen["title"], title.as_str());
 }
 
-/// phux-1x9s.3: an `AgentSession` crosses the upgrade under the same `@N`
-/// with its record log, so an integration's handle keeps working: the log
-/// replays the pre-upgrade record, and the next emit continues its sequence.
 #[test]
 #[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
 fn agent_session_and_its_log_survive_graceful_upgrade() {
     let marker = format!("AGENT_LOG_SURVIVES_{}", std::process::id());
     let server = start_with_seed("exec sleep 600");
-    let server_pid = server.pid();
-    assert!(
-        common::eventually(Duration::from_secs(10), || server.status(&["ls"]) == 0),
-        "the server should accept connections"
-    );
+    assert!(common::eventually(Duration::from_secs(10), || server
+        .status(&["ls"])
+        == 0));
 
     let agent = server
         .stdout(&[
@@ -215,19 +173,10 @@ fn agent_session_and_its_log_survive_graceful_upgrade() {
     let data = format!("{{\"marker\":\"{marker}\"}}");
     assert_eq!(
         server.status(&["agent", "emit", &agent, "--type", "prompt", "--data", &data]),
-        0,
-        "the pre-upgrade record is accepted"
+        0
     );
 
-    assert_eq!(server.status(&["upgrade"]), 0, "`phux upgrade` should ack");
-    assert!(
-        common::eventually(Duration::from_secs(10), || alive(server_pid)),
-        "the server process must survive the in-place execve"
-    );
-    assert!(
-        common::eventually(Duration::from_secs(15), || server.status(&["ls"]) == 0),
-        "the resumed server should accept connections again"
-    );
+    server.upgrade();
 
     let log = server.stdout(&["agent", "log", &agent]);
     assert!(
@@ -289,7 +238,7 @@ fn agent_state(server: &ServerGuard, target: &str) -> Option<String> {
     json["agents"][0]["state"].as_str().map(str::to_owned)
 }
 
-/// phux-1x9s.6: a pane rebuilt by an upgrade is wired exactly as a fresh
+/// A pane rebuilt by an upgrade is wired exactly as a fresh
 /// spawn is. Its agent detector re-arms, so a screen that changes only after
 /// the upgrade still moves the agent's state, and its event sink still feeds
 /// the journal (`watch --until bell`).
@@ -312,11 +261,7 @@ fn agent_detector_and_pane_events_rearm_after_graceful_upgrade() {
         agent_state(&server, SESSION)
     );
 
-    assert_eq!(server.status(&["upgrade"]), 0, "`phux upgrade` should ack");
-    assert!(
-        common::eventually(Duration::from_secs(15), || server.status(&["ls"]) == 0),
-        "the resumed server should accept connections again"
-    );
+    server.upgrade();
 
     // A cursor taken after the resume, so only a post-upgrade event matches.
     let first = server
@@ -353,12 +298,10 @@ fn agent_detector_and_pane_events_rearm_after_graceful_upgrade() {
             "--timeout",
             "20",
         ]),
-        0,
-        "the resumed pane's bell should reach the event journal"
+        0
     );
 }
 
-/// OSC 7501 is terminal state, not a grid property or a transient badge.
 #[test]
 #[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
 fn program_status_and_inheritance_survive_graceful_upgrade() {
@@ -385,11 +328,7 @@ fn program_status_and_inheritance_survive_graceful_upgrade() {
     assert_eq!(before["program_status"]["active"]["progress"], 42);
     assert_eq!(before["program_status"]["active"]["msg"], "Ready?");
 
-    assert_eq!(server.status(&["upgrade"]), 0);
-    assert!(
-        common::eventually(Duration::from_secs(15), || server.status(&["ls"]) == 0),
-        "the resumed server should accept connections again"
-    );
+    server.upgrade();
     assert!(common::eventually(Duration::from_secs(10), || {
         let shown = json_of(&server, &["resource", "show", SESSION, "--json"]);
         shown["program_status"] == before["program_status"] && shown["agent"]["state"] == "blocked"
@@ -399,19 +338,13 @@ fn program_status_and_inheritance_survive_graceful_upgrade() {
     assert_eq!(after["agent"]["state"], "blocked");
 
     assert_eq!(server.status(&["send-keys", SESSION, "go", "Enter"]), 0);
-    assert!(
-        common::eventually(Duration::from_secs(10), || {
-            let shown = json_of(&server, &["resource", "show", SESSION, "--json"]);
-            shown["program_status"]["active"]["state"] == "blocked"
-                && shown["program_status"]["active"]["app"].is_null()
-        }),
-        "replacement of the root must remove inherited app after upgrade"
-    );
+    assert!(common::eventually(Duration::from_secs(10), || {
+        let shown = json_of(&server, &["resource", "show", SESSION, "--json"]);
+        shown["program_status"]["active"]["state"] == "blocked"
+            && shown["program_status"]["active"]["app"].is_null()
+    }));
 }
 
-/// phux-dsako.4: an agent blocked on a person prints nothing, so a question
-/// lost in the upgrade is never asked again. Both kinds cross, reported and
-/// title, and each can still be answered and then closes.
 #[test]
 #[ignore = "spawns a real phux server + performs a real in-place re-exec; run via `just e2e`."]
 fn open_questions_survive_graceful_upgrade() {
@@ -443,11 +376,7 @@ fn open_questions_survive_graceful_upgrade() {
     }
     let before = panes.map(|(pane, _)| questions(pane));
 
-    assert_eq!(server.status(&["upgrade"]), 0);
-    assert!(
-        common::eventually(Duration::from_secs(15), || server.status(&["ls"]) == 0),
-        "the resumed server should accept connections again"
-    );
+    server.upgrade();
     assert_eq!(panes.map(|(pane, _)| questions(pane)), before);
 
     for (pane, id) in panes {

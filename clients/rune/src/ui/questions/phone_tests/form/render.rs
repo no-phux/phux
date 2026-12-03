@@ -1,5 +1,6 @@
 //! 152 explicitly inventoried form frames; no production geometry expectations.
 use super::*;
+use crate::num;
 
 struct Capture<'a> {
     gpu: &'a rune::render::Gpu,
@@ -23,23 +24,15 @@ impl<'a> Capture<'a> {
     }
 
     fn frame(&mut self, rt: &mut Runtime<Desk>, scale: u32, stage: &str) -> usize {
-        settle(rt);
-        let size = (rt.viewport.0 as u32, rt.viewport.1 as u32);
+        settle_animations(rt);
+        let size = (num::sat_u32(rt.viewport.0), num::sat_u32(rt.viewport.1));
         let pixels = (size.0 * scale, size.1 * scale);
         let rgba =
             crate::ui::offscreen_as_app_with_renderer(self.gpu, &mut self.renderer, rt, pixels);
         assert_eq!(rt.env.scale, scale as f32, "true runtime scale");
         assert_eq!(rgba.len(), (pixels.0 * pixels.1 * 4) as usize);
         let name = format!("{}-{stage}-{}x{}-{scale}x", self.prefix, size.0, size.1);
-        if let Some(directory) = std::env::var_os("RUNE_INBOX_SNAP") {
-            crate::test_support::visual::write(
-                &std::path::PathBuf::from(directory).join(format!("{name}.png")),
-                rt,
-                pixels,
-                &rgba,
-                &name,
-            );
-        }
+        crate::test_support::snap::frame("inbox", &name, rt, pixels, &rgba, &name);
         1
     }
 }
@@ -72,7 +65,7 @@ fn phone_frames(
     }
     assert_eq!(draft(&rt.state).text("note"), NOTE);
     assert!(rt.state.inbox.questions.pending.is_empty());
-    no_input(&client);
+    assert_no_input(&client);
     count
 }
 
@@ -85,14 +78,14 @@ fn desktop_frames(gpu: &rune::render::Gpu, view: View, stress: bool, light: bool
     show(&mut rt, CANCEL_KEY, false);
     count += capture.frame(&mut rt, 1, "final-action");
     assert!(rt.state.inbox.questions.pending.is_empty());
-    no_input(&client);
+    assert_no_input(&client);
     count
 }
 
 /// Keep every actual baseline frame while preserving the strict failure: only
 /// the error assertion is deferred to the exporter's end. Never clear errors
 /// between Submit and Cancel; the latter observation includes inherited state,
-/// not an independent Cancel trial (held_actions tests use fresh fixtures).
+/// not an independent Cancel trial (`held_actions` tests use fresh fixtures).
 fn held_frame(gpu: &rune::render::Gpu, view: View, light: bool, errors: &mut Vec<String>) -> usize {
     let (client, mut rt) = scene(view, false, true, light);
     select(&mut rt, false);
@@ -113,12 +106,12 @@ fn held_frame(gpu: &rune::render::Gpu, view: View, light: bool, errors: &mut Vec
             .insert(owner, crate::desk::questions::SUBMITTING.into());
         tx.instant();
     });
-    settle(&mut rt);
+    settle_animations(&mut rt);
     for part in [SUBMIT_KEY, CANCEL_KEY] {
         let before = rt.state.inbox.questions.error.clone();
         show(&mut rt, part, true);
         let key = key(&rt, part);
-        touch(&mut rt, &key, TouchPhase::Ended);
+        press(&mut rt, &key, TouchPhase::Ended);
         if !rt.state.inbox.questions.error.is_empty() {
             let theme = if light { "light" } else { "dark" };
             errors.push(format!(
@@ -140,12 +133,12 @@ fn held_frame(gpu: &rune::render::Gpu, view: View, light: bool, errors: &mut Vec
     rt.ime(rune::Ime::Commit(
         "must not enter a held form or terminal".into(),
     ));
-    settle(&mut rt);
+    settle_animations(&mut rt);
     assert_eq!(draft(&rt.state).text("note"), NOTE);
     rt.update(|_, tx| tx.scroll_to_instant("inbox-scroll", 0.0, 100_000.0));
     let mut capture = Capture::new(gpu, view, false, true, light);
     let count = capture.frame(&mut rt, view.scale, "held");
-    no_input(&client);
+    assert_no_input(&client);
     count
 }
 
@@ -165,34 +158,34 @@ fn error_frame(gpu: &rune::render::Gpu, view: View, light: bool) -> usize {
     rt.update(|_, tx| tx.scroll_to_instant("inbox-scroll", 0.0, 100_000.0));
     let mut capture = Capture::new(gpu, view, false, true, light);
     let count = capture.frame(&mut rt, view.scale, "error");
-    no_input(&client);
+    assert_no_input(&client);
     count
 }
 
 #[test]
 fn acp_form_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     let mut count = 0;
     let mut errors = Vec::new();
     for light in [false, true] {
         for stress in [false, true] {
             for large in [false, true] {
                 for view in PHONES {
-                    count += phone_frames(&gpu, view, stress, large, light);
+                    count += phone_frames(gpu, view, stress, large, light);
                 }
             }
             for view in DESKTOPS {
-                count += desktop_frames(&gpu, view, stress, light);
+                count += desktop_frames(gpu, view, stress, light);
             }
         }
         for view in [PHONES[2], PHONES[3]] {
-            count += held_frame(&gpu, view, light, &mut errors);
-            count += error_frame(&gpu, view, light);
+            count += held_frame(gpu, view, light, &mut errors);
+            count += error_frame(gpu, view, light);
         }
     }
     assert_eq!(
         count, 152,
-        "keep scripts/visual_acp.py's required inventory matched"
+        "keep test_support/review/inventory.rs (`acp_form`) matched"
     );
     assert!(
         errors.is_empty(),

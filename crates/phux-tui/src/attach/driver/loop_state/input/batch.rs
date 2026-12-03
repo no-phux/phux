@@ -167,7 +167,7 @@ impl super::super::SessionLoop {
         // mode): a bar-only paint when nothing else repaints the row.
         let chip_changed = self.sync_key_chip();
         if layout_changed {
-            // ADR-0040: an input action may have split/closed panes;
+            // An input action may have split/closed panes;
             // keep the agent-metadata watches in step with the set.
             self.sync_agent_meta(conn).await?;
             self.refresh_chrome();
@@ -196,7 +196,7 @@ impl super::super::SessionLoop {
         Ok(())
     }
 
-    /// ADR-0140: leave for another machine. Detach first so the server
+    /// Leave for another machine. Detach first so the server
     /// records a detach rather than a dropped client, then restore the
     /// terminal exactly as a detach does and become `phux attach` there.
     async fn handoff_requested_host(&mut self, conn: &mut Connection) {

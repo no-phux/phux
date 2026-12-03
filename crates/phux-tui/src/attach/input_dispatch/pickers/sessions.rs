@@ -134,7 +134,7 @@ pub(in crate::attach) fn session_picker_rows(
     items
 }
 
-/// Attached-host sessions grouped by project (ADR-0168): link, else
+/// Attached-host sessions grouped by project: link, else
 /// identity, else the project tag. Primary checkouts lead their worktrees
 /// (marked `└`); headers count panes that need you; the rest sit under
 /// `Sessions`.
@@ -240,7 +240,7 @@ fn assemble_host_groups(
     items
 }
 
-/// ADR-0140: one hosts-provider machine's header plus its session rows, in
+/// One hosts-provider machine's header plus its session rows, in
 /// the provider's (name-sorted) order.
 fn machine_items(host: &HostJson) -> Vec<SelectItem> {
     if !host.reachable {

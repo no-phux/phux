@@ -23,7 +23,7 @@ SPEC.loader.exec_module(crew)
 
 class CrewTests(unittest.TestCase):
     def test_home_precedence(self):
-        with patch.dict(os.environ, {"PHUX_CREW_HOME": "/crew/custom", "XDG_STATE_HOME": "/crew/state"}):
+        with patch.dict(os.environ, {"CREW_HOME": "/crew/custom", "XDG_STATE_HOME": "/crew/state"}):
             self.assertEqual(crew.home_path(), Path("/crew/custom"))
             self.assertEqual(crew.home_path("/crew/explicit"), Path("/crew/explicit"))
         with patch.dict(os.environ, {"XDG_STATE_HOME": "/crew/state"}, clear=True):
@@ -76,8 +76,8 @@ class CrewTests(unittest.TestCase):
             binary = root / "opencode"
             binary.write_text(
                 f"#!{sys.executable}\nimport json,os,sys\n"
-                "print(json.dumps({'cwd':os.getcwd(),'home':os.environ['PHUX_CREW_HOME'],"
-                "'bundle':os.environ['PHUX_CREW_BUNDLE'],'args':sys.argv[1:]}))\n"
+                "print(json.dumps({'cwd':os.getcwd(),'home':os.environ['CREW_HOME'],"
+                "'bundle':os.environ['CREW_BUNDLE'],'args':sys.argv[1:]}))\n"
                 "sys.exit(7)\n"
             )
             binary.chmod(0o755)
@@ -145,7 +145,7 @@ class CrewTests(unittest.TestCase):
                         process.wait()
 
     def test_invalid_agent_environment_has_readable_error(self):
-        with patch.dict(os.environ, {"PHUX_CREW_AGENT": "invalid"}):
+        with patch.dict(os.environ, {"CREW_AGENT": "invalid"}):
             args = crew.parser().parse_args(["start", "--print"])
             with self.assertRaisesRegex(ValueError, "unknown agent"):
                 crew.start(args)

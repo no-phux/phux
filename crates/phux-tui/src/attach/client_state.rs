@@ -1,6 +1,6 @@
 //! Per-user client state under the profile's state dir, never on the
-//! server: the sidebar's Agents filter and its collapsed project groups
-//! (ADR-0168). Best effort: an unreadable or newer file reads as the
+//! server: the sidebar's Agents filter and its collapsed project groups.
+//! Best effort: an unreadable or newer file reads as the
 //! default and a failed write is logged.
 
 use std::collections::BTreeSet;
@@ -18,10 +18,8 @@ const STATE_VERSION: u8 = 1;
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct FilterState {
     version: u8,
-    /// An `agents-filter { scope }` value.
     #[serde(default)]
     scope: String,
-    /// An `agents-filter { host }` value.
     #[serde(default)]
     host: String,
 }
@@ -42,7 +40,6 @@ pub(super) fn filter() -> AgentFilter {
     agent_filter_from(&state_path(FILTER_FILE))
 }
 
-/// Save `filter` for the next attach.
 pub(super) fn save_agent_filter(filter: &AgentFilter) {
     let state = FilterState {
         version: STATE_VERSION,
@@ -59,7 +56,6 @@ pub(super) fn collapsed() -> BTreeSet<String> {
     collapsed_from(&state_path(COLLAPSED_FILE))
 }
 
-/// Save `collapsed` for the next attach.
 pub(super) fn save_collapsed_projects(collapsed: &BTreeSet<String>) {
     let state = CollapsedState {
         version: STATE_VERSION,
@@ -70,7 +66,7 @@ pub(super) fn save_collapsed_projects(collapsed: &BTreeSet<String>) {
     }
 }
 
-fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
+pub(super) fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     serde_json::from_slice(&std::fs::read(path).ok()?).ok()
 }
 
@@ -90,20 +86,34 @@ fn collapsed_from(path: &Path) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
-/// Write through a sibling temp file and rename, so a reader never sees a
-/// torn file.
 fn write_json(path: &Path, state: &impl Serialize) -> std::io::Result<()> {
-    let bytes = serde_json::to_vec(state).map_err(std::io::Error::other)?;
+    write_atomic(
+        path,
+        serde_json::to_vec(state).map_err(std::io::Error::other)?,
+    )
+}
+
+/// Replace `path` through a sibling temp file and rename, so a reader never
+/// sees a torn file and two clients never share a temp file.
+pub(super) fn write_atomic(path: &Path, bytes: impl AsRef<[u8]>) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension(format!("json.{}", std::process::id()));
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    std::fs::write(&tmp, bytes)
+        .and_then(|()| std::fs::rename(&tmp, path))
+        .inspect_err(|_| drop(std::fs::remove_file(&tmp)))
+}
+
+/// Seconds since the Unix epoch, or 0 if the clock is before it.
+pub(super) fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

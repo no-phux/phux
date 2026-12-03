@@ -1,8 +1,6 @@
 //! `[restore] scrollback` against a real server: `kill -9`, a restart, and
 //! the old lines above a divider, never on the new screen.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -30,7 +28,6 @@ fn phux(dir: &Path, args: &[&str]) -> serde_json::Value {
     serde_json::from_slice(&out.stdout).unwrap_or_default()
 }
 
-/// The kept files, wherever under the state directory.
 fn kept(dir: &Path) -> Vec<PathBuf> {
     fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {

@@ -609,33 +609,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ciborium"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "42e69ffd6f0917f5c029256a24d0161db17cea3997d185db0d35926308770f0e"
-dependencies = [
- "ciborium-io",
- "ciborium-ll",
- "serde",
-]
-
-[[package]]
-name = "ciborium-io"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "05afea1e0a06c9be33d539b876f1ce3692f4afea2cb41f740e7743225ed1c757"
-
-[[package]]
-name = "ciborium-ll"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57663b653d948a338bfb3eeba9bb2fd5fcfaecb9e199e87e1eda4d9e8b240fd9"
-dependencies = [
- "ciborium-io",
- "half",
-]
-
-[[package]]
 name = "clipboard-win"
 version = "5.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2691,12 +2664,11 @@ dependencies = [
 
 [[package]]
 name = "phux-client-core"
-version = "0.175.0"
+version = "0.175.1"
 dependencies = [
  "bytes",
  "libghostty-vt",
  "phux-core",
- "phux-layout-codec",
  "phux-perf",
  "phux-protocol",
  "phux-vt",
@@ -2710,7 +2682,7 @@ dependencies = [
 
 [[package]]
 name = "phux-client-runtime"
-version = "0.175.0"
+version = "0.175.1"
 dependencies = [
  "base64 0.23.1",
  "bytes",
@@ -2742,7 +2714,7 @@ dependencies = [
 
 [[package]]
 name = "phux-config"
-version = "0.175.0"
+version = "0.175.1"
 dependencies = [
  "jiff",
  "phux-config-core",
@@ -2760,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "phux-config-core"
-version = "0.175.0"
+version = "0.175.1"
 dependencies = [
  "nix",
  "schemars",
@@ -2772,7 +2744,7 @@ dependencies = [
 
 [[package]]
 name = "phux-core"
-version = "0.175.0"
+version = "0.175.1"
 dependencies = [
  "serde",
  "sha2",
@@ -2782,11 +2754,11 @@ dependencies = [
 
 [[package]]
 name = "phux-design"
-version = "0.175.0"
+version = "0.175.1"
 
 [[package]]
 name = "phux-dial"
-version = "0.175.0"
+version = "0.175.1"
 dependencies = [
  "futures-util",
  "hex",
@@ -2802,19 +2774,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "phux-layout-codec"
-version = "0.175.0"
-dependencies = [
- "ciborium",
- "phux-core",
- "phux-protocol",
- "serde",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "phux-perf"
-version = "0.175.0"
+version = "0.175.1"
 dependencies = [
  "libc",
  "nix",
@@ -2824,7 +2785,7 @@ dependencies = [
 
 [[package]]
 name = "phux-plugin"
-version = "0.175.0"
+version = "0.175.1"
 dependencies = [
  "phux-config",
  "serde",
@@ -2835,7 +2796,7 @@ dependencies = [
 
 [[package]]
 name = "phux-protocol"
-version = "0.175.0"
+version = "0.175.1"
 dependencies = [
  "bitflags 2.13.2",
  "bytes",
@@ -2850,7 +2811,7 @@ dependencies = [
 
 [[package]]
 name = "phux-rune"
-version = "0.1.75"
+version = "0.1.78"
 dependencies = [
  "async-io",
  "futures-lite",
@@ -2881,7 +2842,6 @@ dependencies = [
  "sha2",
  "skrifa",
  "tempfile",
- "tiny-skia",
  "toml",
  "url",
  "zbus",
@@ -2898,7 +2858,7 @@ dependencies = [
 
 [[package]]
 name = "phux-vt"
-version = "0.175.0"
+version = "0.175.1"
 dependencies = [
  "bytes",
  "flate2",
@@ -2910,7 +2870,7 @@ dependencies = [
 
 [[package]]
 name = "phux-wire-fixtures"
-version = "0.175.0"
+version = "0.175.1"
 dependencies = [
  "bytes",
  "phux-protocol",
@@ -2944,9 +2904,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "piper"
@@ -3137,7 +3097,8 @@ dependencies = [
 
 [[package]]
 name = "quictun"
-version = "0.175.0"
+version = "0.1.0"
+source = "git+https://github.com/no-phux/quictun?tag=v0.1.0#ed3c4235d9b31e97dd7eb270908c2b04a325dccf"
 dependencies = [
  "quinn",
  "rustls",

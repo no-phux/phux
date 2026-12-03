@@ -2,7 +2,6 @@
 
 use super::parse_connect_link;
 
-/// Old links keep their supplied WebSocket URL; routed links select QUIC.
 #[test]
 fn registry_endpoint_is_the_url_unless_the_link_is_routed() {
     let direct = parse_connect_link(
@@ -23,7 +22,6 @@ fn registry_endpoint_is_the_url_unless_the_link_is_routed() {
     assert_eq!(quic.tls_server_name, None);
 }
 
-/// `sni` needs QUIC, valid DNS routing and an unambiguous single field.
 #[test]
 fn relay_links_that_cannot_dial_are_refused() {
     let no_quic = parse_connect_link("https://phux.sh/connect?url=wss://m:1&sni=r&token=t")

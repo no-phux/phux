@@ -1,51 +1,17 @@
-//! `OutputMode::StateSync` (ADR-0018 / ADR-0042) on bare terminals: a
+//! `OutputMode::StateSync` on bare terminals: a
 //! consumer fed per-tick reference-grid deltas ends on the same grid (styles
 //! included) as a pass-through consumer fed the raw PTY bytes, and a runaway
 //! repaint between ticks coalesces into one delta sized by the visible change.
 
 use libghostty_vt::Terminal as GhosttyTerminal;
-use libghostty_vt::render::{CellIterator, RenderState, RowIterator};
-use libghostty_vt::screen::CellWide;
 use phux_terminal::grid::{ConsumerReference, SnapshotSynthesizer};
+
+use super::common::render_grid;
 
 fn fresh(cols: u16, rows: u16) -> GhosttyTerminal<'static, 'static> {
     let mut terminal = GhosttyTerminal::new(cols, rows).unwrap();
     terminal.set_scrollback_max_lines(Some(100)).unwrap();
     terminal
-}
-
-/// Right-trimmed viewport rows, wide-cell tails skipped.
-fn render_grid(t: &GhosttyTerminal<'_, '_>) -> Vec<String> {
-    let mut rs = RenderState::new().unwrap();
-    let snap = rs.update(t).unwrap();
-    let rows_n = usize::from(snap.rows().unwrap());
-    let mut rows = RowIterator::new().unwrap();
-    let mut cells = CellIterator::new().unwrap();
-    let mut row_iter = rows.update(&snap).unwrap();
-    let mut grid = Vec::with_capacity(rows_n);
-    while let Some(row) = row_iter.next() {
-        if grid.len() >= rows_n {
-            break;
-        }
-        let mut line = String::new();
-        let mut cell_iter = cells.update(row).unwrap();
-        while let Some(cell) = cell_iter.next() {
-            if matches!(
-                cell.raw_cell().unwrap().wide().unwrap(),
-                CellWide::SpacerTail
-            ) {
-                continue;
-            }
-            let g = cell.graphemes().unwrap();
-            if g.is_empty() {
-                line.push(' ');
-            } else {
-                line.extend(g);
-            }
-        }
-        grid.push(line.trim_end().to_owned());
-    }
-    grid
 }
 
 fn full_snapshot(t: &GhosttyTerminal<'_, '_>) -> Vec<u8> {

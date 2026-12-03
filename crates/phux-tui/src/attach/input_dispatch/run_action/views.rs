@@ -24,7 +24,7 @@ pub(in crate::attach) const fn reload_config(ActionCall { effects, .. }: ActionC
     effects.reload_config = true;
 }
 
-/// ADR-0101: open the settings page; a saved edit returns as `reload-config`.
+/// Open the settings page; a saved edit returns as `reload-config`.
 pub(in crate::attach) fn push_settings(ActionCall { ctx, .. }: ActionCall<'_, '_>) {
     ctx.overlays
         .push(Box::new(crate::render::overlay::SettingsOverlay::open(
@@ -200,7 +200,7 @@ pub(in crate::attach) fn scroll(
     });
 }
 
-/// ADR-0058: the keyboard route to the pane menu (the only one when the app
+/// The keyboard route to the pane menu (the only one when the app
 /// owns the mouse), anchored inside the focused pane's corner.
 pub(in crate::attach) fn push_context_menu(ActionCall { ctx, focused, .. }: ActionCall<'_, '_>) {
     let rect = focused_pane_rect(ctx, focused);
@@ -303,7 +303,7 @@ pub(in crate::attach) fn push_agent_fleet(
     ));
 }
 
-/// ADR-0049: focus the next asking pane (window then DFS order, wrapping),
+/// Focus the next asking pane (window then DFS order, wrapping),
 /// saving one return origin. No attention: bell, no origin.
 pub(in crate::attach) fn next_attention(
     ActionCall {
@@ -466,7 +466,7 @@ pub(in crate::attach) fn agents_filter(
     effects.agents_filter = Some(FilterRequest { scope, host });
 }
 
-/// ADR-0168: `toggle-project-group { project }` — collapse or expand one
+/// `toggle-project-group { project }` — collapse or expand one
 /// project group in the sidebar. The driver owns the collapsed set.
 pub(in crate::attach) fn toggle_project_group(
     ActionCall {

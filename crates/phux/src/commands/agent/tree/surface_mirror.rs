@@ -1,20 +1,15 @@
 //! `phux agent surface mirror WINDOW`: capture a window or a display and
 //! publish the image whenever it changes.
 //!
-//! On macOS the system's `screencapture` writes a PNG; JPEG frames and
-//! `--max-width` re-encode it with the system's `sips`. The capture needs the
-//! Screen Recording grant, which macOS ties to the application that launched
-//! this process (the terminal). Without it, macOS
-//! hands over an image with no window content rather than an error.
+//! On macOS `screencapture` writes a PNG (`sips` re-encodes for JPEG and
+//! `--max-width`); without the Screen Recording grant macOS hands over an
+//! image with no window content rather than an error. On Linux `grim`
+//! captures from a wlroots compositor (`surface_grim`).
 //!
-//! Viewers' input intents (`phux agent page click|type|key`, or any `SEND_DOCUMENT_INPUT`) are
-//! posted as input events on macOS (`surface_input`) and run through
-//! `hyprctl`, `wlrctl`, `wtype` or `ydotool` on Linux
-//! (`surface_grim_input`); `--dry-run-input` logs them instead. While input
-//! arrives the host shows who is in control (`surface_indicator`).
-//!
-//! On Linux, `grim` captures from a wlroots compositor (Hyprland, Sway); see
-//! `surface_grim`.
+//! Viewers' input intents are posted as input events (`surface_input` on
+//! macOS, `surface_grim_input` on Linux); `--dry-run-input` logs them
+//! instead. While input arrives the host shows who is in control
+//! (`surface_indicator`).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -56,15 +51,13 @@ pub(super) struct MirrorArgs<'a> {
 pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     use crate::commands::json_err;
     use crate::exit_codes::EXIT_USAGE;
-    json_err::emit(
-        args.json,
-        &json_err::CliError::new(
-            json_err::codes::USAGE_ERROR,
-            "`phux agent surface mirror` captures on macOS or a wlroots Wayland compositor; this build is neither",
-            "run the mirror on the machine that shows the window",
-        ),
+    json_err::Refusal::new(
+        json_err::codes::USAGE_ERROR,
+        "`phux agent surface mirror` captures on macOS or a wlroots Wayland compositor; this build is neither",
+        "run the mirror on the machine that shows the window",
         EXIT_USAGE,
     )
+    .emit(args.json)
 }
 
 /// What input to the mirror controls: `display` or `display:OUTPUT` is a
@@ -108,15 +101,13 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
     let target = match platform::target(window, window_id) {
         Ok(target) => target,
         Err(message) => {
-            return json_err::emit(
-                json,
-                &json_err::CliError::new(
-                    json_err::codes::NO_SUCH_TARGET,
-                    message,
-                    platform::TARGET_HINT,
-                ),
+            return json_err::Refusal::new(
+                json_err::codes::NO_SUCH_TARGET,
+                message,
+                platform::TARGET_HINT,
                 EXIT_USAGE,
-            );
+            )
+            .emit(json);
         }
     };
     run_command(async {
@@ -221,10 +212,6 @@ fn capturer(
 /// and backs off; a lost connection (a server upgrade) is redialed and the
 /// last frame published again, which re-adopts the same surface.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
-#[allow(
-    clippy::future_not_send,
-    reason = "the CLI runtime is single-threaded; the connection is not shared"
-)]
 async fn publish_until_gone(
     publisher: &mut Publisher,
     resource: &phux_protocol::ids::ResourceId,
@@ -306,11 +293,13 @@ async fn publish_until_gone(
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn refused(json: bool, message: &str) -> ExitCode {
     use crate::commands::json_err;
-    json_err::emit(
-        json,
-        &json_err::CliError::new(json_err::codes::WORKLOAD, message, platform::REFUSED_HINT),
+    json_err::Refusal::new(
+        json_err::codes::WORKLOAD,
+        message,
+        platform::REFUSED_HINT,
         crate::exit_codes::EXIT_FAILURE,
     )
+    .emit(json)
 }
 
 #[cfg(target_os = "macos")]

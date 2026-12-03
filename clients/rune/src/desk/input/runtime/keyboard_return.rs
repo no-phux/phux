@@ -8,28 +8,23 @@ use phux_protocol::wire::frame::FrameKind;
 
 use super::super::Desk;
 use super::*;
+use crate::test_support::drive::settle_frames;
 
 fn window() -> (Arc<Client>, rune::Runtime<Desk>) {
     let (client, mut rt) = crate::test_support::input_fixture();
     // The first thing `Desk::poll` does. The rest of it belongs to a live
     // connection, and takes the fixture's terminal away.
     rt.poll = Some(|d, _, tx| d.return_keyboard(tx));
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     (client, rt)
-}
-
-fn settle(rt: &mut rune::Runtime<Desk>) {
-    for _ in 0..4 {
-        rt.frame(1.0);
-    }
 }
 
 fn click(rt: &mut rune::Runtime<Desk>, key: &str) {
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key}"));
     rt.pointer_down(x, y);
-    settle(rt);
+    settle_frames(rt, 4, 1.0);
     rt.pointer_up(x, y);
-    settle(rt);
+    settle_frames(rt, 4, 1.0);
 }
 
 fn focus(rt: &mut rune::Runtime<Desk>, key: &str) {
@@ -37,7 +32,7 @@ fn focus(rt: &mut rune::Runtime<Desk>, key: &str) {
         rt.accessibility_action(key, rune::accesskit::Action::Focus, None),
         "{key}"
     );
-    settle(rt);
+    settle_frames(rt, 4, 1.0);
 }
 
 fn focused(rt: &mut rune::Runtime<Desk>) -> Option<String> {
@@ -51,7 +46,7 @@ fn types(client: &Client, rt: &mut rune::Runtime<Desk>, after: &str) {
     assert_eq!(focused(rt), None, "{after}");
     let _ = client.take_outbound();
     rt.key(crate::keys::plain(Key::Text(" ".into())));
-    settle(rt);
+    settle_frames(rt, 4, 1.0);
     let keys = client
         .take_outbound()
         .iter()
@@ -70,13 +65,13 @@ fn finishing_onboarding_by_pointer_or_key_hands_the_keyboard_back() {
     for by_key in [false, true] {
         let (client, mut rt) = window();
         rt.update(|d, _| d.onboarding.open = true);
-        settle(&mut rt);
+        settle_frames(&mut rt, 4, 1.0);
         assert!(rt.state.modal().is_some());
         let skip = "onboarding-skip";
         if by_key {
             focus(&mut rt, skip);
             rt.key(crate::keys::plain(Key::Text(" ".into())));
-            settle(&mut rt);
+            settle_frames(&mut rt, 4, 1.0);
         } else {
             click(&mut rt, skip);
         }
@@ -91,15 +86,15 @@ fn a_find_bar_that_closes_hands_the_keyboard_back() {
     let (client, mut rt) = window();
     // The arrows make Rune show focus, as they do at a shell prompt.
     rt.key(crate::keys::plain(Key::Up));
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     rt.update(|d, _| d.open_find());
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     assert_eq!(focused(&mut rt).as_deref(), Some("find-query"));
     rt.key(crate::keys::plain(Key::Right));
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     // What `keep_find` does when the shown pane changes: no blur of its own.
     rt.update(|d, _| d.close_find());
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     types(&client, &mut rt, "after the find bar");
 }
 
@@ -107,13 +102,13 @@ fn a_find_bar_that_closes_hands_the_keyboard_back() {
 fn tab_still_reaches_the_find_bars_buttons() {
     let (_client, mut rt) = window();
     rt.update(|d, _| d.open_find());
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     rt.set_full_keyboard_access(true);
     rt.key(crate::keys::plain(Key::Tab));
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     let reached = focused(&mut rt).expect("Tab moves on from the field");
     assert_ne!(reached, "find-query");
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     assert_eq!(focused(&mut rt), Some(reached), "and stays");
 }
 
@@ -134,7 +129,7 @@ fn asked() -> (Arc<Client>, rune::Runtime<Desk>, String) {
             &[],
         );
     });
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     (client, rt, format!("chip-{terminal_id}-yes"))
 }
 
@@ -146,7 +141,7 @@ fn pressing_an_answer_chip_hands_the_keyboard_back() {
             focus(&mut rt, &chip);
             assert_eq!(focused(&mut rt).as_deref(), Some(chip.as_str()));
             rt.key(crate::keys::plain(Key::Text(" ".into())));
-            settle(&mut rt);
+            settle_frames(&mut rt, 4, 1.0);
         } else {
             click(&mut rt, &chip);
         }
@@ -154,11 +149,11 @@ fn pressing_an_answer_chip_hands_the_keyboard_back() {
         let after = format!("after a chip, by_key={by_key}");
         // Its card stays while the answer sends; the terminal draws on.
         rt.update(|d, _| d.generation += 1);
-        settle(&mut rt);
+        settle_frames(&mut rt, 4, 1.0);
         types(&client, &mut rt, &after);
         // The answer landed: the card goes.
         rt.update(|d, _| d.activities = crate::activity::Activities::default());
-        settle(&mut rt);
+        settle_frames(&mut rt, 4, 1.0);
         types(&client, &mut rt, &after);
     }
 }
@@ -167,7 +162,7 @@ fn pressing_an_answer_chip_hands_the_keyboard_back() {
 fn a_control_removed_under_the_keyboard_hands_it_back() {
     let (client, mut rt) = window();
     rt.update(|d, _| d.say(crate::desk::NoticeKind::Error, "Gone soon"));
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     let close = rt
         .elements()
         .iter()
@@ -180,7 +175,7 @@ fn a_control_removed_under_the_keyboard_hands_it_back() {
     rt.update(|d, _| {
         d.dismiss_notices(|_| true);
     });
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     types(&client, &mut rt, "after the toast");
 }
 
@@ -189,15 +184,15 @@ fn a_sheet_opened_from_a_focused_button_returns_to_it() {
     let (_client, mut rt) = window();
     focus(&mut rt, "settings-button");
     rt.key(crate::keys::plain(Key::Text(" ".into())));
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     assert!(rt.state.settings_open, "Space presses the focused control");
     rt.key(crate::keys::plain(Key::Escape));
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     assert!(!rt.state.settings_open);
     assert_eq!(focused(&mut rt).as_deref(), Some("settings-button"));
     rt.set_full_keyboard_access(true);
     rt.key(crate::keys::plain(Key::Tab));
-    settle(&mut rt);
+    settle_frames(&mut rt, 4, 1.0);
     let next = focused(&mut rt).expect("Tab goes on through the chrome");
     assert_ne!(next, "settings-button");
 }

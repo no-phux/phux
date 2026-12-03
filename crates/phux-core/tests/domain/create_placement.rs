@@ -1,5 +1,4 @@
 //! Creation is one organization transition, not spawn + layout + compensating kill.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use crate::support::{Harness, INSTANCE, created, shell};
 use phux_core::{
     Actor, Command, CreatePlacement, Effect, ExecState, InstanceId, LaunchMode, LaunchSpec,

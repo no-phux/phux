@@ -12,10 +12,10 @@ use crate::desk::{Desk, NoticeKind};
 
 /// A cell as the history counts it: the row from the top of the scrollable
 /// area, then the column.
-pub type Spot = (u64, u16);
+pub(crate) type Spot = (u64, u16);
 
 /// Where `anchor` is now; `None` once pruned.
-pub fn spot(engine: &EngineHandle, view: ViewId, anchor: u64) -> Option<Spot> {
+pub(crate) fn spot(engine: &EngineHandle, view: ViewId, anchor: u64) -> Option<Spot> {
     let point = engine.view_anchor_point(view, anchor).ok()??;
     Some((u64::from(point.row), point.column))
 }
@@ -25,7 +25,7 @@ pub fn spot(engine: &EngineHandle, view: ViewId, anchor: u64) -> Option<Spot> {
 /// it; back, the last ending before it; wrapping around either end. A
 /// pruned end counts as before everything, where pruning happens. A binary
 /// search, so only a few matches are ever looked up.
-pub fn pick(
+pub(crate) fn pick(
     len: usize,
     at: impl Fn(usize) -> (Option<Spot>, Option<Spot>),
     cursor: Spot,
@@ -34,10 +34,12 @@ pub fn pick(
     let all: Vec<usize> = (0..len).collect();
     if back {
         let before = all.partition_point(|&i| at(i).1.is_none_or(|end| end < cursor));
-        before.checked_sub(1).or(len.checked_sub(1))
+        before.checked_sub(1).or_else(|| len.checked_sub(1))
     } else {
         let after = all.partition_point(|&i| at(i).0.is_none_or(|start| start <= cursor));
-        (after < len).then_some(after).or((len > 0).then_some(0))
+        (after < len)
+            .then_some(after)
+            .or_else(|| (len > 0).then_some(0))
     }
 }
 

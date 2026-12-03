@@ -32,6 +32,11 @@ pub(super) fn log_startup(socket_path: &Path) {
         "phux server started",
     );
     phux_server::health::record_start(pid, env!("CARGO_PKG_VERSION"));
+    // A unit file's typo is otherwise silent: nobody watches a daemon's stderr.
+    let unknown = crate::environment::reserved::unknown();
+    if let Some(message) = crate::environment::reserved::report(&unknown) {
+        tracing::warn!("{message}");
+    }
 }
 
 pub(super) fn select_connectors(
@@ -345,7 +350,7 @@ pub(crate) fn run_server(
         server = server.autosave(autosave);
     }
     server = with_config_reload(server, uplinks);
-    // Hub mode (ADR-0007): the runtime validates the satellite registry
+    // Hub mode: the runtime validates the satellite registry
     // before it accepts clients.
     if hub {
         server = server.hub(satellites);
@@ -358,7 +363,7 @@ pub(crate) fn run_server(
     // Live rotation of the server log for as long as this process runs.
     rt.spawn(phux_server::telemetry::run_log_rotation_task());
 
-    // Marks the whole server's keystroke path interactive (ADR-0096).
+    // Marks the whole server's keystroke path interactive.
     phux_server::perf::mark_started();
     report_shutdown(rt.block_on(async move { server.run_async(shutdown_signal()).await }))
 }
@@ -370,14 +375,14 @@ fn with_config_reload(
 ) -> phux_server::ServerRuntime {
     // The config-reload doorbell re-reads `[[satellites]]`. A server that
     // booted with `--hub` redials the diff. One that did not still grows
-    // the links when enrollment adds the first satellite (phux-lpn7.3),
+    // the links when enrollment adds the first satellite,
     // without restarting panes.
     let server = server.hub_reload(phux_server::SatelliteSource::new(|| {
         config_loader::load()
             .map(|config| config.satellites)
             .map_err(|err| err.to_string())
     }));
-    // Satellite uplinks (ADR-0182): `phux host join` writes `[[uplink]]` and
+    // Satellite uplinks: `phux host join` writes `[[uplink]]` and
     // rings the doorbell, which starts the new uplink without a restart.
     let server = server
         .uplinks(uplinks)
@@ -489,7 +494,7 @@ fn file_stamp(path: &Path) -> u128 {
 /// same graceful path idle-exit uses: panes are hung up and reaped and the
 /// socket is unlinked. Without SIGTERM a supervised stop died on the default
 /// disposition, leaving a stale socket and an exit status launchd reads as a
-/// crash (ADR-0080).
+/// crash.
 async fn shutdown_signal() {
     let interrupt = tokio::signal::ctrl_c();
 
@@ -510,8 +515,7 @@ async fn shutdown_signal() {
     }
 }
 
-/// Open the server log for appending: parent dir `0o700`, file `0o600`
-/// (ADR-0028).
+/// Open the server log for appending: parent dir `0o700`, file `0o600`.
 pub(super) fn open_server_log(path: &Path) -> std::io::Result<std::fs::File> {
     if let Some(parent) = path.parent() {
         let mut builder = std::fs::DirBuilder::new();

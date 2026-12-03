@@ -10,11 +10,6 @@
 //! `Send` handles and is used in a few sync contexts; critical sections are
 //! short and never `.await` with the lock held.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private server module shared by sibling runtime/state modules"
-)]
-
 use std::cell::Cell;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -37,7 +32,6 @@ mod federation;
 mod hook_dispatch;
 mod id_space;
 mod journal;
-mod layout_translation;
 mod lease_table;
 mod leases;
 mod legacy_snapshot;
@@ -71,46 +65,45 @@ pub(crate) mod upgrade_blob;
 mod viewport;
 
 pub(crate) use app_slots::AppSlot;
-pub use approvals::{Decision, HoldRefusal, OpenedApproval, PendingApproval};
+pub use approvals::{Decision, PendingApproval};
+pub(crate) use approvals::{HoldRefusal, OpenedApproval};
 pub(crate) use bindings::ClosePlan;
-pub use client::{AttachError, AttachSnapshotPane, AttachedClient, ClientId};
+pub(crate) use client::AttachSnapshotPane;
+pub use client::{AttachError, AttachedClient, ClientId};
 use client_table::ClientTable;
-pub use conditional_kill::KillIfRefusal;
+pub(crate) use conditional_kill::KillIfRefusal;
 pub(crate) use config::StateConfig;
-pub use delegations::UnrestoredDelegation;
-pub use events::{
-    EventFilter, EventPump, EventScope, EventSubscription, PumpStep, SatelliteScopeChange,
-    journal_gap_frame,
-};
+pub(crate) use delegations::UnrestoredDelegation;
+pub use events::EventFilter;
+pub(crate) use events::{PumpStep, SatelliteScopeChange};
 pub(crate) use federation::{Federation, SatelliteLease};
 pub use id_space::IdSpace;
-pub use journal::EventRecord;
+pub(crate) use journal::EventRecord;
 pub(crate) use journal::now_unix_ms;
 pub(crate) use org::launch::execute_terminal as execute_admitted_terminal;
 pub(crate) use org::operation as org_operation;
 pub(crate) use retained::Retention;
 pub use retained::{RetainPolicy, close_reason_name, process_exit};
-pub use roles::RoleEffects;
+pub(crate) use roles::RoleEffects;
 // The mailbox payloads live in `crate::mailbox` so `state` and the actor
 // share them without depending on each other.
 pub use crate::mailbox::{DEFAULT_CLIENT_MAILBOX, Outbound};
 use lease_table::LeaseTable;
 use lifecycle_state::Lifecycle;
-pub use metadata::{
-    KeepEmptyOutcome, MetadataSetOutcome, MetadataStore, RenameOutcome, ServerInterceptedKey,
-};
+pub(crate) use metadata::{KeepEmptyOutcome, ServerInterceptedKey};
+pub use metadata::{MetadataSetOutcome, MetadataStore, RenameOutcome};
+#[cfg(test)]
+pub(crate) use org::OsKeys;
 pub(crate) use org::ensure_arrangements;
-pub use org::{
-    ActivationToken, OrgCommit, OsKeys, Reconciled, TerminalTarget, fresh_org, now_stamp,
-};
+pub use org::{ActivationToken, OrgCommit, Reconciled, TerminalTarget, fresh_org, now_stamp};
 pub use registration::ResourceRegistrationError;
 pub(crate) use resolve::{RelayRoute, Resolved, ResolvedOwned};
 use resource_table::ResourceTable;
 use session_table::SessionTable;
 pub use upgrade_blob::RebuildError;
 
-/// The single static Group every `Scope::Group` metadata op lands in; the
-/// TUI's layout key needs one (ADR-0019).
+/// The single static Group every `Scope::Group` metadata op lands in
+/// (ADR-0019).
 pub const DEFAULT_GROUP_ID: GroupId = GroupId::new(1);
 
 /// Terminal size when no attached view contributes a viewport (seeds, and
@@ -120,7 +113,7 @@ pub(crate) const HEADLESS_TERMINAL_DIMS: (u16, u16) = (80, 24);
 /// Opaque process-incarnation id advertised in `HELLO_OK`; `Debug` is
 /// redacted so traces do not leak a stable correlation token.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ServerIncarnation([u8; 16]);
+pub(crate) struct ServerIncarnation([u8; 16]);
 
 impl ServerIncarnation {
     #[allow(
@@ -135,7 +128,7 @@ impl ServerIncarnation {
 
     /// Borrow the opaque bytes for `HELLO_OK.server_id`.
     #[must_use]
-    pub const fn as_bytes(&self) -> &[u8; 16] {
+    pub(crate) const fn as_bytes(&self) -> &[u8; 16] {
         &self.0
     }
 }
@@ -149,7 +142,7 @@ impl core::fmt::Debug for ServerIncarnation {
 /// The connection and keyed operation behind a kill, stamped on the
 /// `pane_closed` of every resource it closes (`docs/protocol.md`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct CloseAttribution {
+pub(crate) struct CloseAttribution {
     /// The connection that sent the kill.
     pub actor: Option<ClientId>,
     /// The kill's `operation_id`, when it carried one.
@@ -277,7 +270,6 @@ impl ServerState {
         &self.federation
     }
 
-    /// Mutable [`Self::federation`].
     pub(crate) const fn federation_mut(&mut self) -> &mut Federation {
         &mut self.federation
     }
@@ -298,7 +290,6 @@ impl ServerState {
         &self.forward_registry
     }
 
-    /// Mutable [`Self::forward_registry`].
     pub(crate) const fn forward_registry_mut(
         &mut self,
     ) -> &mut crate::runtime::forward::registry::Registry {
@@ -310,7 +301,6 @@ impl ServerState {
         &self.forward_agent
     }
 
-    /// Mutable [`Self::forward_agent`].
     pub(crate) const fn forward_agent_mut(
         &mut self,
     ) -> &mut crate::runtime::forward::agent::Broker {
@@ -384,7 +374,7 @@ impl SharedState {
         Self(state)
     }
 
-    /// Lock the state (prefer [`Self::with`] / [`Self::with_mut`]).
+    /// Lock the state (prefer [`Self::with`] / `Self::with_mut`).
     ///
     /// # Panics
     ///
@@ -425,17 +415,10 @@ impl SharedState {
     }
 
     /// Scoped mutable access.
-    pub fn with_mut<R>(&self, f: impl FnOnce(&mut ServerState) -> R) -> R {
+    pub(crate) fn with_mut<R>(&self, f: impl FnOnce(&mut ServerState) -> R) -> R {
         f(&mut self.lock())
     }
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::match_same_arms,
-    clippy::single_match_else,
-    clippy::assertions_on_constants,
-    clippy::bool_assert_comparison,
-    clippy::eq_op
-)]
 mod tests;

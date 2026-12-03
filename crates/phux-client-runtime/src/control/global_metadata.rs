@@ -1,12 +1,7 @@
-//! Watched `Global` metadata keys: a binding asks for a key once and then
-//! drains its value as it is read and as it changes. Generic: the key is the
-//! binding's business (`phux.usage/v1`, say), not the runtime's.
-//!
-//! Subscriptions end with the attachment that made them (docs/protocol.md), so a
-//! watched key is subscribed and read again on every attach and after a
-//! journal gap. The drain is level-shaped: a key changed twice before the
-//! binding drains it once yields only its newest value, so the queue is
-//! bounded by the number of watched keys.
+//! Watched `Global` metadata keys: a binding asks for a key once and drains its
+//! value as it is read and as it changes. Subscriptions end with the attachment
+//! that made them, so a key is subscribed and read again on every attach and
+//! after a journal gap. The drain is level-shaped: only the newest value.
 
 use phux_protocol::caps::Layer;
 use phux_protocol::wire::frame::Scope;

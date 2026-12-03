@@ -37,7 +37,7 @@ pub(crate) fn help_sections() -> Vec<(String, String)> {
             // Preserve every visible byte of help while keeping generated
             // Markdown free of trailing whitespace. Drop the live crate version
             // from the root banner so a release-please bump cannot fail the
-            // freshness test on every open PR (phux-k0sj). `phux --help` still
+            // freshness test on every open PR. `phux --help` still
             // prints it.
             let help = help
                 .lines()
@@ -84,9 +84,6 @@ fn without_crate_version_banner(line: &str) -> &str {
 mod tests {
     use super::page;
 
-    /// The reference covers the visible tree end to end — the root, a
-    /// nested leaf from each namespace depth — and carries fully-qualified
-    /// usage lines (the `build()` requirement documented on `page`).
     #[test]
     fn cli_page_covers_visible_paths_with_qualified_usage() {
         let page = page();
@@ -122,7 +119,7 @@ mod tests {
     /// The live crate version must not appear in the generated page. A
     /// release-please bump of `CARGO_PKG_VERSION` would otherwise fail
     /// `generated_reference_docs_match_the_tree` on every open PR whose
-    /// checked-in `cli.md` still has the prior banner (phux-k0sj).
+    /// checked-in `cli.md` still has the prior banner.
     #[test]
     fn cli_page_omits_the_live_crate_version() {
         let rendered = page().render();

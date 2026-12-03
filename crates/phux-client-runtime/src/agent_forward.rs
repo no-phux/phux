@@ -1,12 +1,10 @@
 //! Serving this machine's ssh-agent to a phux server's panes
-//! (`docs/ssh.md#ssh-agent`): the one policy behind `phux forward --agent`
-//! and every client that serves while attached.
+//! (`docs/ssh.md#ssh-agent`).
 //!
-//! The server sends each pane request as an event
-//! ([`forward::agent_request`](crate::control::forward::agent_request)); an
-//! [`AgentServing`] answers it from the local agent. It trusts the server for
-//! nothing: only a key listing and a signature are ever passed on, only for
-//! the allowed keys, and a signature only after the user said yes to it here.
+//! An [`AgentServing`] answers each pane request from the local agent and
+//! trusts the server for nothing: only a key listing and a signature pass, only
+//! for the allowed keys, and a signature only after the user said yes to it
+//! here.
 
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::UnixStream;

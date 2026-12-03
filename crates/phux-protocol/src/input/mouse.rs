@@ -1,5 +1,5 @@
 //! Mouse input: libghostty-free wire atoms whose discriminants match
-//! libghostty's `mouse::{Action, Button}` (ADR-0024).
+//! libghostty's `mouse::{Action, Button}`.
 
 use super::key::ModSet;
 

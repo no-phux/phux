@@ -59,7 +59,9 @@ fn unused_name(topology: Option<&Topology>, stem: &str) -> String {
     if !taken(stem) {
         return stem.to_owned();
     }
-    (2..)
+    // One more candidate than there are sessions: one of them is free.
+    let sessions = topology.map_or(0, |t| t.sessions.len());
+    (2..=sessions + 2)
         .map(|n| format!("{stem}-{n}"))
         .find(|name| !taken(name))
         .unwrap_or_else(|| stem.to_owned())
@@ -111,7 +113,7 @@ impl Desk {
             self.bare = None;
             return;
         };
-        if let Err(error) = client.kill_session(key) {
+        if let Err(error) = client.with_control(|control| control.kill_session(key)) {
             self.bare = None;
             self.say(NoticeKind::Error, format!("Session not closed: {error}"));
         }
@@ -170,20 +172,8 @@ mod tests {
         use phux_client_runtime::control::SessionDescriptor;
 
         let session = |id, name: &str| SessionDescriptor {
-            id,
-            name: name.to_owned(),
-            attached_client_count: 0,
-            keep_empty: false,
-            created_at_unix_secs: 0,
-            key: None,
-            touched: None,
-            lifetime: None,
-            revision: None,
             members: 1,
-            arrangement: None,
-            awaiting_organization: false,
-            project: None,
-            project_link: None,
+            ..crate::test_support::server::bare_session(id, name)
         };
         let topology =
             crate::desk::topology(vec![session(1, "tui"), session(2, "tui-2")], Vec::new());

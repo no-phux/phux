@@ -39,9 +39,9 @@ pub struct Config {
     pub plugins: Vec<PluginConfigEntry>,
     /// Hub-and-spoke federation satellites declared for this host.
     pub satellites: Vec<SatelliteConfigEntry>,
-    /// Outbound relay links this server supervises (ADR-0052).
+    /// Outbound relay links this server supervises.
     pub connector: Vec<ConnectorConfigEntry>,
-    /// Hubs this server dials out to as a satellite (ADR-0182), written by
+    /// Hubs this server dials out to as a satellite, written by
     /// `phux host join`.
     pub uplink: Vec<UplinkConfigEntry>,
     /// `[share]`: named folders this hub serves (`[[share.entries]]`).
@@ -57,12 +57,12 @@ pub struct Config {
     /// Commands the server keeps running as document producers
     /// (`[[producers]]`).
     pub producers: Vec<ProducerConfigEntry>,
-    /// Remote servers this machine attaches to (ADR-0055), written by
+    /// Remote servers this machine attaches to, written by
     /// `phux host add`.
     pub remote: Vec<RemoteConfigEntry>,
     /// `[host]`: this machine as clients draw it (its colour override).
     pub host: LocalHostCfg,
-    /// Named projects `phux project open NAME` resolves (ADR-0152).
+    /// Named projects `phux project open NAME` resolves.
     pub projects: Vec<ProjectConfigEntry>,
     /// `[[sessions]]`: the colour clients draw each named session in.
     pub sessions: Vec<SessionConfigEntry>,
@@ -160,7 +160,7 @@ pub struct SidebarCfg {
     /// Share of the sidebar body the Agents panel keeps, as a percent
     /// (default `50`, half). `0` drops the panel entirely.
     ///
-    /// ADR-0112: the Agents panel on top and the Sessions panel below share
+    /// The Agents panel on top and the Sessions panel below share
     /// the body at a **fixed** line, whatever the agent population, so
     /// gaining or resolving an agent never moves Sessions. An empty Agents
     /// panel keeps its header and a quiet placeholder. Plugin sections claim
@@ -168,7 +168,7 @@ pub struct SidebarCfg {
     /// `width + chrome.min-pane-cols` columns.
     #[serde(rename = "agents-share")]
     pub agents_share: u8,
-    /// Segment the Sessions area by machine (ADR-0140). Default `true`.
+    /// Segment the Sessions area by machine. Default `true`.
     ///
     /// The attached server's sessions are always shown live. The other
     /// machines (this one, when attached to a remote, and every `[[remote]]`
@@ -421,14 +421,14 @@ pub struct ThemeCfg {
 }
 
 /// `[policy]`: the server's authorization posture
-/// (`docs/remote.md#who-can-connect`, ADR-0116). Read once at start.
+/// (`docs/remote.md#who-can-connect`). Read once at start.
 #[derive(
     Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema,
 )]
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct PolicyCfg {
     /// Unset is `local`, and a configured remote entry point or workload
-    /// authority location then refuses to start (ADR-0179).
+    /// authority location then refuses to start.
     pub mode: Option<PolicyMode>,
     /// Under `paired`, admit this machine's owner's own tailnet devices over
     /// the tailnet QUIC listener with no token or certificate, on the local

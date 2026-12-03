@@ -1,9 +1,10 @@
 //! The native host's Liquid Glass controls: Rune lays them out and runs
-//! their presses; UIKit draws them only where glass may draw and nothing
+//! their presses; `UIKit` draws them only where glass may draw and nothing
 //! covers them. Desktop and opaque phones keep Rune's own controls.
 
 use super::*;
 use crate::desk::phone::navigation::Page;
+use crate::num;
 use serde_json::Value;
 
 const TOP: [&str; 2] = ["phone-back", "phone-more"];
@@ -14,7 +15,7 @@ fn native() -> (std::sync::Arc<Client>, Runtime<Desk>) {
         d.native = Some(crate::mobile::Platform::test());
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     (client, rt)
 }
 
@@ -60,7 +61,7 @@ fn the_top_bar_is_native_glass_at_rune_layout_with_no_rune_paint() {
             .as_array()
             .unwrap()
             .iter()
-            .map(|v| v.as_f64().unwrap() as f32)
+            .map(|v| num::narrow(v.as_f64().unwrap()))
             .collect();
         assert_eq!(exported, rect, "{id} sits exactly where Rune laid it out");
         assert!(
@@ -95,7 +96,7 @@ fn the_top_bar_is_native_glass_at_rune_layout_with_no_rune_paint() {
 fn desktop_phones_and_opaque_accessibility_settings_keep_rune_controls() {
     // The desktop-hosted phone has no native host.
     let (_client, mut rt) = fixture();
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(ids(&rt).is_empty());
     assert!(
         element(&rt, "phone-back").fill.a > 0.0,
@@ -107,13 +108,13 @@ fn desktop_phones_and_opaque_accessibility_settings_keep_rune_controls() {
         d.set_accessibility(true, "UICTContentSizeCategoryL");
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(ids(&rt).is_empty(), "Reduce Transparency draws opaque");
     assert!(element(&rt, "phone-back").fill.a > 0.0);
 
     let (_client, mut rt) = native();
     rt.set_system_increased_contrast(true);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(ids(&rt).is_empty(), "Increased Contrast draws opaque");
 }
 
@@ -125,12 +126,10 @@ fn a_native_tap_runs_the_controls_press_and_a_covering_page_hides_it() {
         "not shown this frame"
     );
     assert!(crate::mobile::press(&mut rt, "phone-back"));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
     // The drawer slides in over the top bar: let it land.
-    for _ in 0..90 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 90);
     // The page covers the top bar: its glass would float over the page.
     let now = ids(&rt);
     assert!(!now.iter().any(|id| TOP.contains(&id.as_str())), "{now:?}");
@@ -145,7 +144,7 @@ fn a_native_tap_runs_the_controls_press_and_a_covering_page_hides_it() {
     assert_eq!(done["label"], "Done");
     assert_eq!(done["symbol"], "checkmark");
     assert!(crate::mobile::press(&mut rt, "phone-navigation-close"));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
 }
 
@@ -156,14 +155,14 @@ fn more_carries_whats_new_unread_dot_natively() {
         d.news.unread = false;
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(control(&rt, "phone-more")["label"], "Terminal actions");
     assert_eq!(control(&rt, "phone-more")["badge"], Value::Null);
     rt.update(|d, tx| {
         d.news.unread = true;
         tx.instant();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let more = control(&rt, "phone-more");
     assert_eq!(more["label"], "Terminal actions, What's new has updates");
     assert_eq!(more["badge"].as_array().map(Vec::len), Some(3));
@@ -180,7 +179,7 @@ fn the_system_keyboard_owns_return_while_it_shows() {
             d.phone.as_mut().unwrap().keyboard = keyboard;
             tx.instant();
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert_eq!(rt.find("phone-key-Enter").is_some(), pinned, "{keyboard}");
     }
 }

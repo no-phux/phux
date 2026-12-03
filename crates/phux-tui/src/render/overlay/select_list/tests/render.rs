@@ -110,21 +110,6 @@ fn find(buf: &Buffer, needle: &str) -> (u16, u16) {
         .unwrap_or_else(|| panic!("{needle} is painted"))
 }
 
-fn click(sl: &mut SelectList, x: u16, y: u16) -> OverlayCommand {
-    let at = |action| MouseEvent {
-        action,
-        button: MouseButton::Left,
-        mods: ModSet::empty(),
-        x: f64::from(x),
-        y: f64::from(y),
-    };
-    assert_eq!(
-        sl.handle_mouse(&at(MouseAction::Press)),
-        OverlayCommand::Stay
-    );
-    sl.handle_mouse(&at(MouseAction::Release))
-}
-
 /// A click commits the row under the pointer; a click on a header, the
 /// query line, or outside the box commits nothing.
 #[test]
@@ -132,15 +117,27 @@ fn clicking_a_row_commits_it() {
     let mut sl = grouped();
     let buf = render_buf(&sl, 100, 30);
     let (x, y) = find(&buf, "new-window");
-    match click(&mut sl, x, y) {
+    match crate::test_util::click(&mut sl, (x, y)) {
         OverlayCommand::Commit(a) => assert_eq!(a.action, "new-window"),
         other => panic!("expected a commit, got {other:?}"),
     }
     let (x, y) = find(&buf, "Window");
-    assert_eq!(click(&mut sl, x, y), OverlayCommand::Stay, "header");
+    assert_eq!(
+        crate::test_util::click(&mut sl, (x, y)),
+        OverlayCommand::Stay,
+        "header"
+    );
     let (x, y) = find(&buf, "›");
-    assert_eq!(click(&mut sl, x + 2, y), OverlayCommand::Stay, "query");
-    assert_eq!(click(&mut sl, 0, 0), OverlayCommand::Stay, "outside");
+    assert_eq!(
+        crate::test_util::click(&mut sl, (x + 2, y)),
+        OverlayCommand::Stay,
+        "query"
+    );
+    assert_eq!(
+        crate::test_util::click(&mut sl, (0, 0)),
+        OverlayCommand::Stay,
+        "outside"
+    );
     assert_eq!(
         commit(&mut sl).as_deref(),
         Some("new-window"),

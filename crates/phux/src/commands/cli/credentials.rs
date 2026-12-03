@@ -49,7 +49,6 @@ pub(crate) enum CredentialsAction {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, reason = "parse assertions")]
 
     use super::*;
 

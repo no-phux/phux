@@ -198,7 +198,7 @@ fn posix_spawn_child(
         errno: error.raw_os_error(),
     })?;
     exec_status::confirm(pid, reader)?;
-    Ok(Box::new(portable_pty_adopt::AdoptedChild::new(pid)))
+    Ok(Box::new(super::pty_adopt::AdoptedChild::new(pid)))
 }
 
 /// Complete all fallible setup before ownership of this child leaves the

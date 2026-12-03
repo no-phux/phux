@@ -12,7 +12,7 @@ use super::*;
 struct Change {
     name: &'static str,
     before: fn(&mut Desk),
-    change: fn(&mut Desk),
+    apply: fn(&mut Desk),
     page: &'static str,
     way: [f32; 2],
     enters: bool,
@@ -46,7 +46,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "sessions-open",
         before: nothing,
-        change: Desk::open_phone_sessions,
+        apply: Desk::open_phone_sessions,
         page: "phone-navigation-layer",
         way: LEFT,
         enters: true,
@@ -54,7 +54,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "sessions-close",
         before: Desk::open_phone_sessions,
-        change: Desk::close_phone_navigation,
+        apply: Desk::close_phone_navigation,
         page: "phone-navigation-layer",
         way: LEFT,
         enters: false,
@@ -62,7 +62,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "actions-open",
         before: nothing,
-        change: Desk::open_phone_actions,
+        apply: Desk::open_phone_actions,
         page: "phone-actions-layer",
         way: DOWN,
         enters: true,
@@ -70,7 +70,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "actions-close",
         before: Desk::open_phone_actions,
-        change: Desk::close_phone_navigation,
+        apply: Desk::close_phone_navigation,
         page: "phone-actions-layer",
         way: DOWN,
         enters: false,
@@ -78,7 +78,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "switcher-open",
         before: nothing,
-        change: Desk::open_phone_switcher,
+        apply: Desk::open_phone_switcher,
         page: "phone-switcher-layer",
         way: DOWN,
         enters: true,
@@ -86,7 +86,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "switcher-to-sessions",
         before: Desk::open_phone_switcher,
-        change: |d| {
+        apply: |d| {
             d.close_phone_navigation();
             d.open_phone_sessions();
         },
@@ -97,7 +97,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "inbox-open",
         before: nothing,
-        change: Desk::toggle_inbox,
+        apply: Desk::toggle_inbox,
         page: "inbox",
         way: DOWN,
         enters: true,
@@ -105,7 +105,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "inbox-close",
         before: Desk::toggle_inbox,
-        change: Desk::close_inbox,
+        apply: Desk::close_inbox,
         page: "inbox",
         way: DOWN,
         enters: false,
@@ -113,7 +113,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "palette-open",
         before: nothing,
-        change: Desk::toggle_palette,
+        apply: Desk::toggle_palette,
         page: "palette",
         way: DOWN,
         enters: true,
@@ -121,7 +121,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "settings-open",
         before: nothing,
-        change: Desk::toggle_settings,
+        apply: Desk::toggle_settings,
         page: "settings",
         way: RIGHT,
         enters: true,
@@ -129,7 +129,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "settings-push",
         before: Desk::toggle_settings,
-        change: |d| d.settings_category(crate::desk::settings::Category::Appearance),
+        apply: |d| d.settings_category(crate::desk::settings::Category::Appearance),
         page: "settings-content-appearance",
         way: RIGHT,
         enters: true,
@@ -137,7 +137,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "settings-pop",
         before: appearance,
-        change: Desk::settings_back,
+        apply: Desk::settings_back,
         page: "settings-content",
         way: LEFT,
         enters: true,
@@ -145,7 +145,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "settings-close",
         before: Desk::toggle_settings,
-        change: Desk::close_settings,
+        apply: Desk::close_settings,
         page: "settings",
         way: RIGHT,
         enters: false,
@@ -153,7 +153,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "rename-open",
         before: nothing,
-        change: rename,
+        apply: rename,
         page: "rename",
         way: DOWN,
         enters: true,
@@ -161,7 +161,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "find-open",
         before: nothing,
-        change: Desk::open_find,
+        apply: Desk::open_find,
         page: "phone-find",
         way: DOWN,
         enters: true,
@@ -169,7 +169,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "machines-open",
         before: nothing,
-        change: machines,
+        apply: machines,
         page: "machines",
         way: DOWN,
         enters: true,
@@ -177,7 +177,7 @@ const CHANGES: [Change; 17] = [
     Change {
         name: "news-open",
         before: nothing,
-        change: Desk::toggle_news,
+        apply: Desk::toggle_news,
         page: "news",
         way: DOWN,
         enters: true,
@@ -217,7 +217,7 @@ const STAGES: [(&str, u32); 5] = [
 
 #[test]
 fn page_motion_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     let light = crate::theme::find("phux-light");
     let cases = [
         ((393, 852), "dark", None, false, false),
@@ -227,7 +227,7 @@ fn page_motion_visual_review_frames() {
     ];
     for change in &CHANGES {
         for (size, tag, theme, reduced, large) in cases {
-            frames(&gpu, change, size, (tag, theme), reduced, large);
+            frames(gpu, change, size, (tag, theme), reduced, large);
         }
     }
 }
@@ -240,9 +240,7 @@ fn frames(
     reduced: bool,
     large: bool,
 ) {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
-    rt.set_viewport((size.0 as f32, size.1 as f32), 2.0);
+    let (client, mut rt) = detailed_at(size, 2.0);
     rt.set_system_reduced_motion(reduced);
     rt.set_srgb_blend(true);
     rt.update(|d, tx| {
@@ -256,16 +254,12 @@ fn frames(
         tx.instant();
     });
     // The terminal is laid out first, as a page is always opened from it.
-    for _ in 0..10 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 10);
     rt.update(|d, tx| {
         (change.before)(d);
         tx.instant();
     });
-    for _ in 0..90 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 90);
     let _ = client.take_outbound();
     let mut renderer = app_renderer(gpu);
     let pixels = (size.0 * 2, size.1 * 2);
@@ -275,12 +269,12 @@ fn frames(
         change.name, size.0, size.1
     );
     let mut capture = |rt: &mut Runtime<Desk>, stage: &str, frame: u32| {
-        let image = as_app(gpu, &mut renderer, rt, pixels);
+        let image = renderer.as_app(rt, pixels);
         touch_targets(&rt.accessibility_json(), &name);
         let glass_ok = glass_whole(rt);
-        if let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") {
-            let path = std::path::PathBuf::from(directory).join(format!("{name}-{stage}.png"));
-            crate::test_support::visual::write(&path, rt, pixels, &image, &name);
+        if let Some(directory) = crate::test_support::snap::dir("navigation") {
+            let path = directory.join(format!("{name}-{stage}.png"));
+            crate::test_support::snap::write(&path, rt, pixels, &image, &name);
             let motion = serde_json::json!({
                 "schema": 1, "scenario": name, "stage": stage, "frame": frame,
                 "elapsed_ms": f64::from(frame) * 1000.0 / 60.0,
@@ -304,16 +298,14 @@ fn frames(
     let idle_terminal = rt.presented(TERMINAL).map(|(rect, _)| rect);
     // The press: a commit an input caused, so its motion plays.
     rt.update(|d, tx| {
-        (change.change)(d);
+        (change.apply)(d);
         tx.animated();
     });
     let mut drawn = Vec::new();
     let mut terminal = Vec::new();
     let mut previous = 0;
     for (stage, frame) in STAGES {
-        for _ in previous..frame {
-            rt.frame(1.0 / 60.0);
-        }
+        run_frames(&mut rt, frame - previous);
         capture(&mut rt, stage, frame);
         drawn.push(rt.presented(change.page));
         terminal.push(rt.presented(TERMINAL));
@@ -447,11 +439,11 @@ fn goes_its_way(
 /// session previewed and the haptic the frame played.
 #[test]
 fn switcher_swipe_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     let light = crate::theme::find("phux-light");
     for (size, tag, theme) in [((393, 852), "dark", None), ((320, 568), "light", light)] {
         for reduced in [false, true] {
-            switcher_frames(&gpu, size, (tag, theme), reduced);
+            switcher_frames(gpu, size, (tag, theme), reduced);
         }
     }
 }
@@ -463,8 +455,7 @@ fn switcher_frames(
     reduced: bool,
 ) {
     use rune::TouchPhase::{Ended, Moved, Started};
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     // The app's poll, where a paged card settles.
     rt.poll = Some(Desk::poll);
     rt.set_viewport((size.0 as f32, size.1 as f32), 2.0);
@@ -476,9 +467,7 @@ fn switcher_frames(
         d.open_phone_switcher();
         tx.instant();
     });
-    for _ in 0..90 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 90);
     let _ = client.take_outbound();
     let mut renderer = app_renderer(gpu);
     let pixels = (size.0 * 2, size.1 * 2);
@@ -488,13 +477,13 @@ fn switcher_frames(
     );
     let mut capture = |rt: &mut Runtime<Desk>, stage: &str, frame: u32| {
         let feedback = rt.state.phone.as_mut().unwrap().feedback.take();
-        let image = as_app(gpu, &mut renderer, rt, pixels);
+        let image = renderer.as_app(rt, pixels);
         touch_targets(&rt.accessibility_json(), &name);
-        let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") else {
+        let Some(directory) = crate::test_support::snap::dir("navigation") else {
             return;
         };
-        let path = std::path::PathBuf::from(directory).join(format!("{name}-{stage}.png"));
-        crate::test_support::visual::write(&path, rt, pixels, &image, &name);
+        let path = directory.join(format!("{name}-{stage}.png"));
+        crate::test_support::snap::write(&path, rt, pixels, &image, &name);
         let page = rt.state.phone.as_ref().unwrap().switcher.as_ref().unwrap();
         std::fs::write(
             path.with_extension("motion.json"),
@@ -530,13 +519,9 @@ fn switcher_frames(
     rt.touch(1, Ended, x - 160.0, y, 1.04);
     rt.frame(1.0 / 60.0);
     capture(&mut rt, "release", 3);
-    for _ in 0..6 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 6);
     capture(&mut rt, "release-plus-100ms", 9);
-    for _ in 0..54 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 54);
     capture(&mut rt, "settled", 63);
     assert_eq!(
         rt.state.switcher_selection().map(|s| s.1),

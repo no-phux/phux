@@ -1,7 +1,5 @@
 //! Share grants are their own canonical image, not a terminal scope.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 use phux_protocol::scope::{ScopeGrammarError, ScopeGrant, TerminalScopeSet};
 use phux_protocol::share::{ShareAccess, ShareScope};
 use proptest::prelude::*;

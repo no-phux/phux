@@ -1,5 +1,4 @@
 //! Unexpected receipt-read replies are unknown, never evidence of commitment.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
 use super::*;
 
 #[test]

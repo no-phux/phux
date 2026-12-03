@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "source": "Generated once from Rune clients/rune/src/theme/builtin.rs and phux-mobile TerminalTheme.bundled, then owned here. Where both shipped a theme, the mobile (Omarchy-resolved) palette won and Rune supplied the accent. The exported tokens/themes.json prepends phux and phux-light, the house terminal palette, from house.json terminal.",
+  "source": "Generated once from Rune clients/rune/src/theme/builtin.rs and phux-mobile TerminalTheme.bundled, then owned here. Where both shipped a theme, the mobile (Omarchy-resolved) palette won and Rune supplied the accent. The generator prepends phux and phux-light, the house terminal palette, from house.json terminal.",
   "aliases": {
     "catppuccin": "catppuccin-mocha",
     "everforest": "everforest-dark",

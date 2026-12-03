@@ -4,12 +4,7 @@
 use rune::{PhysicalInput, PhysicalKeyCode, ShortcutError};
 
 use super::*;
-
-fn shows(rt: &Runtime<Desk>, words: &str) -> bool {
-    rt.elements()
-        .iter()
-        .any(|e| e.text.as_deref().is_some_and(|t| t.contains(words)))
-}
+use crate::ui::shows;
 
 fn press(rt: &mut Runtime<Desk>, key: &str) {
     rt.update(|_, tx| tx.scroll_into_view("set-quick-chord"));
@@ -20,10 +15,11 @@ fn press(rt: &mut Runtime<Desk>, key: &str) {
     rt.frame(0.0);
 }
 
+/// The quick terminal has a switch and a live recorder.
 #[test]
-fn the_quick_terminal_has_a_switch_and_a_live_recorder() {
-    let gpu = rune::render::Gpu::headless();
-    let mut camera = Camera::new(&gpu, (1100, 720), "quick");
+fn settings_quick_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
+    let mut camera = Camera::new(gpu, (1100, 720), "quick");
     let mut rt = runtime((1100.0, 720.0), false);
     rt.update(|d, tx| {
         tx.instant();

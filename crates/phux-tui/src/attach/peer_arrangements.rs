@@ -1,5 +1,5 @@
 //! Peer sessions' arrangement records, read off the attach loop when the
-//! server advertises `ORGANIZATION` (ADR-0161).
+//! server advertises `ORGANIZATION`.
 //!
 //! The picker, fleet, and sidebar show other sessions' tabs. On an
 //! `ORGANIZATION` server those tabs are each session's arrangement record,
@@ -281,7 +281,6 @@ pub(in crate::attach) async fn read_peers(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 
     use super::*;
 

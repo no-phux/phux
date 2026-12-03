@@ -5,14 +5,9 @@ use rune::Env;
 
 fn sheet(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     let p = tokens_for(cx.system_dark(), desk.settings.theme);
-    Sheet {
-        key: "test-sheet",
-        title: "Sheet",
-        width: 420.0,
-        top: 40.0,
-        close: |_| {},
-    }
-    .build(None, el().h(80.0), Some(el().h(20.0)), &p)
+    Sheet::new("sheet", "Sheet", tokens::SheetWidth::Compact, |_| {})
+        .foot(el().h(20.0))
+        .build(desk, el().h(80.0), &p)
 }
 
 fn palette(desk: &Desk, cx: &mut Cx<Desk>) -> El {

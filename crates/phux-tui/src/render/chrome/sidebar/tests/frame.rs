@@ -75,7 +75,7 @@ fn a_leading_rule_mirrors_the_strip_toward_the_panes() {
     );
 }
 
-/// ADR-0148: a plugin section is a fixed band between Agents and
+/// A plugin section is a fixed band between Agents and
 /// Sessions; its population never moves the Sessions header, an empty
 /// section shows the quiet dash, and a strip too short for it keeps the
 /// two core panels instead.

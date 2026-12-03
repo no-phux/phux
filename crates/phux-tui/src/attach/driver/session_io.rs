@@ -101,7 +101,7 @@ pub(super) fn attach_client_name() -> String {
     crate::attach::connection::product_client_name(crate::attach::connection::TUI_CLIENT_PRODUCT)
 }
 
-/// Send the TUI's `ATTACH` with no window-size vote (ADR-0145): the server
+/// Send the TUI's `ATTACH` with no window-size vote: the server
 /// applies per-pane cell size, and the outer window is not any pane's size.
 /// A zero viewport resizes nothing on attach and re-resolves nothing on
 /// detach, so a read-only view leaves live panes alone.
@@ -109,7 +109,7 @@ pub(super) async fn send_attach(
     conn: &mut Connection,
     target: AttachTarget,
 ) -> Result<u32, AttachError> {
-    // ADR-0127: `--viewer` / `--take`, or nothing for the default.
+    // `--viewer` / `--take`, or nothing for the default.
     let role_policy = crate::attach::attach_role::attach_role_for(conn)?;
     let attach_id = conn.next_attach_id();
     conn.send(&FrameKind::Attach {

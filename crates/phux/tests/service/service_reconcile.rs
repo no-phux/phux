@@ -3,8 +3,6 @@
 //! must still accept connections afterwards. `HOME`/`XDG_CONFIG_HOME` point
 //! into the tempdir and `PHUX_PROFILE` is pinned, so no real unit is touched.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::path::{Path, PathBuf};
@@ -85,7 +83,6 @@ fn sandboxed(home: &Path) -> Command {
     cmd
 }
 
-/// Plant `legacy_unit` at the path this host's reconcile will look at.
 fn plant_legacy_unit(home: &Path, socket: &Path) -> PathBuf {
     let unit = unit_path_under(home);
     std::fs::create_dir_all(unit.parent().expect("unit path has a parent")).expect("mkdir");
@@ -93,8 +90,6 @@ fn plant_legacy_unit(home: &Path, socket: &Path) -> PathBuf {
     unit
 }
 
-/// The policy is corrected, the operator's flags (`--hub`, `--socket`)
-/// survive, and the running server is still running.
 #[test]
 fn reconcile_corrects_the_policy_without_stopping_the_server() {
     let server = LiveServer::start("incumbent");
@@ -150,13 +145,9 @@ fn reconcile_corrects_the_policy_without_stopping_the_server() {
     // The load-bearing assertion. A reconcile that reloaded the unit would
     // have SIGTERMed this server, and the session created above — plus every
     // process inside it — would be gone.
-    assert!(
-        std::os::unix::net::UnixStream::connect(socket).is_ok(),
-        "reconcile stopped the running server; that is the bug this verb exists to avoid"
-    );
+    assert!(std::os::unix::net::UnixStream::connect(socket).is_ok());
 }
 
-/// `--print` renders what would land and writes nothing.
 #[test]
 fn print_renders_the_reconciled_unit_without_writing_it() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -186,12 +177,10 @@ fn print_renders_the_reconciled_unit_without_writing_it() {
     );
     assert_eq!(
         std::fs::read_to_string(&unit).expect("re-read planted unit"),
-        before,
-        "a dry run must not touch the installed unit"
+        before
     );
 }
 
-/// With no unit installed, reconcile fails rather than claiming success.
 #[test]
 fn reconcile_reports_a_missing_unit_instead_of_claiming_success() {
     let home = tempfile::tempdir().expect("sandboxed home");

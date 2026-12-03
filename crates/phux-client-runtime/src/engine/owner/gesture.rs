@@ -7,7 +7,6 @@ use super::{
 };
 
 impl Owner {
-    #[cfg(feature = "engine")]
     pub(super) fn selection_gesture(
         &mut self,
         id: &ResourceId,
@@ -24,7 +23,6 @@ impl Owner {
         result
     }
 
-    #[cfg(feature = "engine")]
     fn gesture_state(
         &mut self,
         id: &ResourceId,
@@ -55,7 +53,6 @@ impl Owner {
             .ok_or_else(|| engine_error("missing selection gesture"))
     }
 
-    #[cfg(feature = "engine")]
     fn finish_gesture(
         &mut self,
         id: &ResourceId,
@@ -72,7 +69,6 @@ impl Owner {
         }
     }
 
-    #[cfg(feature = "engine")]
     fn gesture_snapshot(
         &mut self,
         id: &ResourceId,
@@ -104,7 +100,6 @@ impl Owner {
         Ok(result)
     }
 
-    #[cfg(feature = "engine")]
     fn commit_gesture_selection(
         &mut self,
         id: &ResourceId,
@@ -137,7 +132,6 @@ impl Owner {
 
     /// Ghostty's own select-all span, committed like a gesture selection so
     /// its anchors follow the content and are released with the next one.
-    #[cfg(feature = "engine")]
     pub(super) fn select_all(&mut self, id: &ResourceId) -> Result<bool, EngineError> {
         self.reset_gesture(id);
         let points = {

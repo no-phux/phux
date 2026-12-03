@@ -154,7 +154,6 @@ pub(super) fn set_color_at(path: &Path, target: Target<'_>, color: &str) -> Resu
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

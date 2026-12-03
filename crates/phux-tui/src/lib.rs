@@ -1,6 +1,6 @@
 //! phux reference TUI over the headless [`phux_client`] library: one local
-//! `libghostty_vt::Terminal` per pane (ADR-0013), chrome painted by `ratatui`
-//! from [`render`] over disjoint regions (ADR-0020). `ratatui` lives only in
+//! `libghostty_vt::Terminal` per pane, chrome painted by `ratatui`
+//! from [`render`] over disjoint regions. `ratatui` lives only in
 //! this crate; the pane substrate is re-exported as [`layout`],
 //! [`multi_pane`], and [`predict`].
 
@@ -28,5 +28,5 @@ pub(crate) mod bench_support;
 mod test_util;
 
 // Pane-interior substrate, re-exported so the `ratatui`-free boundary stays
-// compiler-enforced (ADR-0020).
+// compiler-enforced.
 pub use phux_client_core::{layout, multi_pane, predict};

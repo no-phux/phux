@@ -53,8 +53,6 @@ fn json_usage_message_names_the_listed_subject() {
     assert_eq!(rest, "\nUsage\n");
 }
 
-/// `phux help <verb...>` becomes `phux <verb...> --help`; a bare `help`
-/// and anything else pass through untouched.
 #[test]
 fn help_verb_is_rewritten_to_the_verbs_own_help_flag() {
     for (line, rewritten) in [
@@ -222,9 +220,6 @@ fn misplaced_flag_hint_follows_the_flag_position() {
     assert!(!relative.contains("`phux ls`"), "{relative}");
 }
 
-/// A required flag reads as it is typed in a usage line, `--route <NAME>`,
-/// not angled like a positional; values, positionals, and the `--`
-/// separator keep their brackets, and prose is untouched.
 #[test]
 fn usage_lines_write_required_flags_bare() {
     let bare = crate::help::bare_required_flags;

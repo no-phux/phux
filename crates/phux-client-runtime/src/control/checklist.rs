@@ -62,8 +62,8 @@ impl ControlPlane {
         }
         let request_id = self.next_request_id();
         let (answer_tx, answer) = oneshot::channel();
-        self.pending.insert(request_id, Pending::ServiceHttp);
-        self.extensions.service_http.insert(request_id, answer_tx);
+        self.pending.insert(request_id, Pending::Call);
+        self.extensions.calls.insert(request_id, answer_tx);
         self.queue_frame(&FrameKind::Command {
             request_id,
             command: Command::HostChecklist,

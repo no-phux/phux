@@ -1,12 +1,5 @@
 //! Local `PATH_QUERY` through the real socket, including request correlation.
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::ids::SatelliteHost;
 use phux_protocol::wire::frame::{

@@ -1,6 +1,5 @@
 //! Replica lifetime, projection state, and input-mode queries.
 
-#[cfg(feature = "engine")]
 use super::{
     CanonicalGeometry, ClosedReplica, EngineError, GhosttyReplica, GridProjector, InputEligibility,
     MouseMode, ProjectorSlot, ReplicaInfo, engine_error, images, monotonic_ms,
@@ -8,17 +7,10 @@ use super::{
 use super::{Owner, ResourceId};
 
 impl Owner {
-    #[cfg(feature = "engine")]
     pub(super) fn has_replica(&self, id: &ResourceId) -> bool {
         self.replica(id).is_some()
     }
 
-    #[cfg(not(feature = "engine"))]
-    pub(super) fn has_replica(&self, id: &ResourceId) -> bool {
-        self.visible.contains(id) && self.kernel.published_engine(id).is_some()
-    }
-
-    #[cfg(feature = "engine")]
     pub(super) fn require_projection(&self, id: &ResourceId) -> Result<(), EngineError> {
         if !self.has_replica(id) {
             return Err(EngineError::ProjectionUnavailable);
@@ -26,7 +18,6 @@ impl Owner {
         Ok(())
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn capture_closed(&mut self, id: ResourceId) {
         if let Some(replica) = self.kernel.take_closed_replica(&id) {
             self.closed.insert(id, replica);
@@ -37,7 +28,6 @@ impl Owner {
         }
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn release_closed(&mut self, id: &ResourceId) {
         if self.kernel.detach_terminal(id) {
             self.closed.remove(id);
@@ -45,14 +35,12 @@ impl Owner {
         }
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn release_pending(&mut self) {
         for id in self.pending_releases.clone() {
             self.release_closed(&id);
         }
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn replica(&self, id: &ResourceId) -> Option<&GhosttyReplica> {
         if self.pending_releases.contains(id) {
             return None;
@@ -67,7 +55,6 @@ impl Owner {
 
     /// The generation token, geometry, key, and last sequence of the replica
     /// a render of `id` reads.
-    #[cfg(feature = "engine")]
     pub(super) fn replica_identity(
         &self,
         id: &ResourceId,
@@ -105,7 +92,6 @@ impl Owner {
             .or_else(from_closed)
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn predict_text(&mut self, id: &ResourceId, text: &str) -> Result<(), EngineError> {
         let Some((token, geometry, ..)) = self.replica_identity(id) else {
             return Ok(());
@@ -142,7 +128,6 @@ impl Owner {
         Ok(())
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn ensure_projector(
         &mut self,
         id: &ResourceId,
@@ -181,7 +166,6 @@ impl Owner {
         Ok(())
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn replica_info(&self, id: &ResourceId) -> Result<ReplicaInfo, EngineError> {
         let replica = self
             .kernel
@@ -208,7 +192,6 @@ impl Owner {
         })
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn mouse_mode(&self, id: &ResourceId) -> Result<MouseMode, EngineError> {
         use libghostty_vt::mouse::{EncoderOptions, TrackingMode};
         let terminal = self.terminal(id)?;
@@ -225,7 +208,6 @@ impl Owner {
         }
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn mode(
         &self,
         id: &ResourceId,

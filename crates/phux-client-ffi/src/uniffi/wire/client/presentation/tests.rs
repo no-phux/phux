@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::panic, reason = "test assertions")]
-
 use super::super::test_support::{COLS, ROWS, remote_with};
 use super::*;
 use phux_client_runtime::control::ControlPlane;

@@ -6,11 +6,6 @@
 //! `ActivationChanged`. A live termination starts under the commit lock
 //! using the cascade checked before persistence.
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "private organization modules re-export crate-scoped handlers through this facade; pub would violate unreachable_pub"
-)]
-
 use std::time::Duration;
 
 #[cfg(doc)]

@@ -434,7 +434,6 @@ pub fn terminal_created_schema() -> serde_json::Value {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "decode assertions")]
 mod tests {
     use super::{ExecutionOutcome, ExecutionState};
 

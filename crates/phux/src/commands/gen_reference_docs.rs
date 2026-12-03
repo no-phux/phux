@@ -22,8 +22,8 @@ const DEFAULT_OUT: &str = "docs/reference";
 /// generated-reference tree), and the editor schemas into `spec/` beside it.
 /// Idempotent: an up-to-date file is left untouched and reported as
 /// unchanged.
-pub(crate) fn run_gen_reference_docs(out: Option<PathBuf>) -> ExitCode {
-    let out = out.unwrap_or_else(|| PathBuf::from(DEFAULT_OUT));
+pub(crate) fn run(args: crate::commands::GenReferenceDocsArgs) -> ExitCode {
+    let out = args.out.unwrap_or_else(|| PathBuf::from(DEFAULT_OUT));
     let spec = out.parent().unwrap_or(&out).join("spec");
     let schemas = [
         (
@@ -57,9 +57,4 @@ pub(crate) fn run_gen_reference_docs(out: Option<PathBuf>) -> ExitCode {
         outln!("wrote {}", path.display());
     }
     ExitCode::SUCCESS
-}
-
-/// Run the hidden `phux gen-reference-docs` as parsed.
-pub(crate) fn run(args: crate::commands::GenReferenceDocsArgs) -> ExitCode {
-    run_gen_reference_docs(args.out)
 }

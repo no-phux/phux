@@ -1,12 +1,7 @@
-//! `From` impls for the Wire mirrors that only copy fields and variants.
-//!
-//! Only the impl blocks are generated. Every `Wire*` type stays a plain
-//! `#[derive(uniffi::Enum/Record)]` definition, so the foreign surface
-//! (names, field order, docs, defaults) never depends on these macros.
-//!
-//! Enum matches list every source variant and have no wildcard arm, and
-//! record impls destructure the whole source, so a new protocol variant or
-//! field is a compile error here rather than a silent drop.
+//! `From` impls for the Wire mirrors that only copy fields and variants. Only
+//! the impl blocks are generated, so the foreign surface never depends on these
+//! macros. Matches have no wildcard arm and record impls destructure the whole
+//! source, so a new protocol variant or field is a compile error here.
 
 /// Converts one source field into its Wire form.
 ///

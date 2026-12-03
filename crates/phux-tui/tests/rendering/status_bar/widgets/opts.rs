@@ -3,7 +3,7 @@
 use super::*;
 
 // ---------------------------------------------------------------------------
-// Closed opts surface (phux-i0e8.4.2): every factory rejects unknown
+// Closed opts surface: every factory rejects unknown
 // options, naming the widget and suggesting the nearest valid opt.
 // ---------------------------------------------------------------------------
 
@@ -87,7 +87,7 @@ fn a_typoed_style_key_is_rejected_and_suggests_style() {
     }
 }
 
-// --- Universal widget-level `style` (phux-i0e8.4.2)
+// --- Universal widget-level `style`
 
 fn red_bold() -> toml::Value {
     style_table(&[

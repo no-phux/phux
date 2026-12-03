@@ -1,7 +1,6 @@
 //! One named destination, with the current computer and its status as
 //! context: a mark and a word, never colour alone. A one-row grouped card
 //! on the rows' grid, so it leads the list as one of its sections.
-use phux_design::State;
 use rune::{El, col, el, row, text};
 
 use super::{Desk, Look, card, control, grid};
@@ -11,11 +10,7 @@ use crate::ui::tokens::Paint;
 
 pub(super) fn view(desk: &Desk, p: &Look) -> El {
     let dim = p.roles.text.dim.paint();
-    let state = match desk.link_word() {
-        "connected" => State::Done,
-        "connecting" => State::Working,
-        _ => State::Failed,
-    };
+    let state = desk.link_state();
     let label = format!(
         "Connections · {} · {}",
         desk.machines.label(),
@@ -23,13 +18,13 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
     );
     let title = text("Connections")
         .key("phone-connections-title")
-        .font(p.ty.body)
+        .font(p.phone.body)
         .color(p.roles.text.text.paint())
         .wrap_anywhere()
         .a11y_hidden();
     let detail = text(format!("{} · {}", desk.machines.label(), desk.link_word()))
         .key("phone-connections-detail")
-        .font(p.ty.caption)
+        .font(p.phone.caption)
         .color(dim)
         .wrap_anywhere()
         .a11y_hidden();
@@ -39,7 +34,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
         .fill(p.status.state(state).tone.ink)
         .a11y_hidden();
     let destination = control("phone-session-connections", &label, p, |d, tx| {
-        d.phone_action(Shortcut::Machines, tx)
+        d.phone_action(Shortcut::Machines, tx);
     })
     .w_full()
     .gap(p.space.s2)
@@ -56,7 +51,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
                     .gap(p.space.s1)
                     .child(
                         text(desk.machines.label())
-                            .font(p.ty.caption)
+                            .font(p.phone.caption)
                             .color(dim)
                             .wrap_anywhere(),
                     )
@@ -73,7 +68,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
                         ))
                         .child(
                             text(desk.link_word())
-                                .font(p.ty.caption)
+                                .font(p.phone.caption)
                                 .color(dim)
                                 .wrap_anywhere()
                                 .grow(1.0)
@@ -101,7 +96,7 @@ pub(super) fn view(desk: &Desk, p: &Look) -> El {
             p,
         ))
         .a11y_hidden();
-    let line = p.ty.body.line_px();
+    let line = p.phone.body.line_px();
     card(
         [destination
             .items_start()

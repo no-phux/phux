@@ -12,32 +12,12 @@ use phux_protocol::wire::frame::{
     Command, CommandResult, ErrorCode, FrameKind, ListenerTransport, PerfOp, RolePolicy,
     SpawnResource, TYPE_ATTACH, TYPE_INPUT_KEY, TYPE_INPUT_MOUSE, TYPE_PATH_QUERY,
 };
-use tokio::net::UnixStream;
-
-use phux_server_testkit::{
-    await_command_result, encode_frame, recv_until, run_local, spawn_server_connected,
-};
+use phux_server_testkit::{await_command_result, encode_frame, run_local, spawn_server_connected};
 
 use crate::newer_client::{
-    assert_unsupported, assert_usable, command_body, next_error, raw_command, raw_frame, send_raw,
+    LOCAL_1, assert_unsupported, assert_usable, command_body, correlated_error, next_error,
+    raw_command, raw_frame, send_raw,
 };
-
-/// A local `ResourceId` (tag `0`, then the id).
-const LOCAL_1: [u8; 5] = [0, 0, 0, 0, 1];
-
-/// The next `ERROR` correlated to `request_id`.
-async fn correlated_error(stream: &mut UnixStream, request_id: u32) -> (ErrorCode, String) {
-    recv_until(stream, |_, frame| match frame {
-        FrameKind::Error {
-            request_id: Some(got),
-            code,
-            message,
-        } if got == request_id => Some((code, message)),
-        FrameKind::Detached { .. } => panic!("connection ended: {frame:?}"),
-        _ => None,
-    })
-    .await
-}
 
 /// A key event: press of key 0 with these modifier bits and composing byte.
 fn key_event(mods: u16, composing: u8) -> Vec<u8> {
@@ -118,19 +98,6 @@ fn patched(mut body: Vec<u8>, index: usize, value: u8) -> Vec<u8> {
     body
 }
 
-fn service_http_open() -> Command {
-    Command::ServiceHttpOpen {
-        request: Box::new(phux_protocol::service_http::ServiceHttpRequest {
-            host: None,
-            service: "opencode".to_owned(),
-            method: "GET".to_owned(),
-            target: "/".to_owned(),
-            headers: Vec::new(),
-            body: Vec::new(),
-        }),
-    }
-}
-
 /// `COMMAND` bodies carrying a newer value, with the field named.
 fn newer_commands() -> Vec<(&'static str, Vec<u8>)> {
     let last = |command: Command, value: u8| {
@@ -191,10 +158,6 @@ fn newer_commands() -> Vec<(&'static str, Vec<u8>)> {
                 1,
                 2,
             ),
-        ),
-        (
-            "ServiceHttpOpen.host",
-            patched(command_body(service_http_open()), 1, 2),
         ),
         (
             "PutFile.sha256",

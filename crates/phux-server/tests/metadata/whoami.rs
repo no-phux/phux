@@ -9,7 +9,7 @@ use phux_protocol::wire::frame::{FrameKind, Scope, SshClient, WHOAMI_KEY, Whoami
 use phux_protocol::wire::ssh_origin::SshOrigin;
 use tokio::net::UnixStream;
 
-use phux_server_testkit::{recv_until, run_local, send_frame, spawn_server};
+use phux_server_testkit::{SpawnedServer, recv_until, run_local, send_frame};
 
 use crate::common::{connect_as, full_caps};
 
@@ -39,12 +39,10 @@ async fn whoami(stream: &mut UnixStream, request_id: u32) -> WhoamiRecord {
 #[test]
 fn whoami_reports_each_connections_route_and_refuses_client_writes() {
     run_local(async {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let socket_path = tmp.path().join("phux.sock");
-        let (_shutdown, _server) = spawn_server(socket_path.clone(), Some("whoami"));
+        let server = SpawnedServer::start(Some("whoami"), |_| {});
         let me = nix::unistd::getuid().as_raw();
 
-        let (mut plain, _) = connect_as(&socket_path, "whoami", full_caps()).await;
+        let (mut plain, _) = connect_as(&server.socket, "whoami", full_caps()).await;
         let record = whoami(&mut plain, 1).await;
         assert_eq!(record.schema_version, 1);
         assert_eq!(record.auth_route, "uds");
@@ -88,8 +86,12 @@ fn whoami_reports_each_connections_route_and_refuses_client_writes() {
             client: "203.0.113.5:52144".parse().unwrap(),
             server: Some("198.51.100.7:22".parse().unwrap()),
         };
-        let (mut bridged, _) =
-            connect_as(&socket_path, "whoami", full_caps().with_ssh_origin(origin)).await;
+        let (mut bridged, _) = connect_as(
+            &server.socket,
+            "whoami",
+            full_caps().with_ssh_origin(origin),
+        )
+        .await;
         let record = whoami(&mut bridged, 1).await;
         assert_eq!(record.auth_route, "ssh-stdio");
         assert_eq!(

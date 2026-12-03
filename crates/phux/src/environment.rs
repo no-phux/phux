@@ -7,6 +7,8 @@
 //! one variable, and a renderer that wants a different layout reads the
 //! rows rather than re-flowing a paragraph.
 
+pub(crate) mod reserved;
+
 /// One documented environment variable: its name and its meaning, pre-broken
 /// into help-width lines the way `exit_codes::ExitCodeSpec` carries its own.
 pub(crate) struct EnvVarSpec {
@@ -362,7 +364,10 @@ pub(crate) fn environment_section() -> String {
     section.push_str(
         "\nRun `phux server --listen 127.0.0.1:8787` to expose a port, with\n\
          `[policy] mode = \"paired\"` in config.toml; see `phux server --help`\n\
-         for the remote and TLS details.\n",
+         for the remote and TLS details.\n\
+         \nphux owns the PHUX_ prefix. A PHUX_* variable it does not know is\n\
+         reported on a terminal and by `phux doctor`; the names it sets for\n\
+         panes, agents and plugins are in docs/reference/environment.md.\n",
     );
     section
 }
@@ -392,8 +397,6 @@ mod tests {
         }
     }
 
-    /// Every variable lands on its own line, in table order, and the
-    /// rendered block stays inside an 80-column terminal.
     #[test]
     fn section_lists_every_variable_within_eighty_columns() {
         let section = environment_section();

@@ -25,7 +25,7 @@ impl std::fmt::Debug for RawModeGuard {
 
 impl RawModeGuard {
     /// Install the guard; errors if stdin is not a TTY. The entry bytes go to
-    /// `out`. `mouse` (ADR-0048) also emits `?1002h?1006h` so divider drags
+    /// `out`. `mouse` also emits `?1002h?1006h` so divider drags
     /// work without an inner mouse mode.
     pub(in crate::attach::driver) fn install_with_stdout<W: Write>(
         out: &mut W,

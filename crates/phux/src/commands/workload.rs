@@ -30,7 +30,7 @@ pub(crate) use self::add_key::{
 /// Default credential lifetime: 90 days.
 const DEFAULT_EXPIRY_SECONDS: i64 = 90 * 24 * 60 * 60;
 
-/// Who an enrolled credential is for (ADR-0163 §6): `--principal`.
+/// Who an enrolled credential is for: `--principal`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub(crate) enum Principal {
     /// A device a person uses: its takeover of a terminal's input beats an

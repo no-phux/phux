@@ -2,6 +2,52 @@
 
 use super::*;
 
+pub(super) fn send_text(client: &Client, terminal: &ResourceId, text: &str) -> bool {
+    client.with_control(|control| control.send_text(terminal, text))
+}
+
+/// Spawn `/bin/cat` through `client` and wait until it takes input.
+pub(super) async fn spawn_cat(client: &Client) -> ResourceId {
+    let cat = SpawnRequest {
+        command: Some(vec!["/bin/cat".to_owned()]),
+        ..SpawnRequest::default()
+    };
+    let request_id = client.with_control(|c| c.spawn_terminal(cat));
+    let terminal = wait_for_event(client, "RESOURCE_SPAWNED", |event| match event {
+        Event::TerminalSpawned {
+            request_id: id,
+            terminal_id: Some(terminal_id),
+            ..
+        } if *id == request_id => Some(terminal_id.clone()),
+        Event::TerminalSpawned {
+            request_id: id,
+            error: Some(error),
+            ..
+        } if *id == request_id => panic!("spawn failed: {error}"),
+        _ => None,
+    })
+    .await;
+    // `input_ready` round-trips to the engine owner. On this task that blocks
+    // the server sharing `run_local`, so poll it on the blocking pool.
+    let start = Instant::now();
+    loop {
+        let client = client.clone();
+        let terminal_id = terminal.clone();
+        let ready = tokio::task::spawn_blocking(move || client.input_ready(&terminal_id))
+            .await
+            .expect("sample input readiness");
+        if ready {
+            break;
+        }
+        assert!(
+            start.elapsed() < DEADLINE,
+            "timed out waiting for the spawned terminal to accept input"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    terminal
+}
+
 /// Spawn `/bin/cat` in group 1 from a raw `controller` connection, as
 /// `request_id`; returns the new pane.
 pub(super) async fn controller_spawn_cat(

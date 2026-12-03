@@ -136,7 +136,6 @@ impl ServerState {
         &self.lifecycle
     }
 
-    /// Mutable [`Self::lifecycle`].
     pub(crate) const fn lifecycle_mut(&mut self) -> &mut Lifecycle {
         &mut self.lifecycle
     }

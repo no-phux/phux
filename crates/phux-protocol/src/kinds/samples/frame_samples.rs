@@ -149,7 +149,7 @@ fn spawn_samples() -> Vec<(FrameKind, &'static Rule)> {
             &F_UNCLASSIFIED,
         ),
     ];
-    // A client key (ADR-0126) or a retention request (ADR-0124) changes what
+    // A client key or a retention request changes what
     // the server does with the spawn, never which row admits it.
     for (satellite, owner, expected) in [
         (None, None, &F_SPAWN_LOCAL),

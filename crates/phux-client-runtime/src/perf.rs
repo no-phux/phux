@@ -1,21 +1,10 @@
-//! Owner-thread telemetry: how often the engine is asked to apply and how
-//! much projecting and publishing grids costs.
+//! Owner-thread telemetry.
 //!
-//! The kernel's table (`phux_client_core::perf`) counts frames and times
-//! libghostty applies; this one sits one layer out, where a binding's
-//! delivery shape shows up. `runtime.apply_batches` against `kernel.frames`
-//! is how many output frames each owner-thread round trip carried, and
-//! `runtime.publish` counts grid publications (one projection of every dirty
-//! row each). Publication is paced by reads (see `publication`): a batch
-//! publishes a presentation whose current frame a consumer has acquired and
-//! defers one whose frame is unread (`runtime.publish_deferred`); the next
-//! `runtime.acquire` of a deferred presentation pulls one projection
-//! (`runtime.catch_up`, also counted in `runtime.publish`). Under an output
-//! flood `runtime.publish` therefore tracks `runtime.acquire`, not
-//! `runtime.apply_batches`. `runtime.request_wall` includes queue wait,
-//! execution and response delivery;
-//! none of these elapsed durations claim CPU time. Everything is a `static`
-//! from [`phux_perf`], always on, with allocation-free relaxed atomic recording.
+//! How often the engine is asked to apply and what projecting and publishing
+//! grids costs, one layer out from the kernel's table
+//! (`phux_client_core::perf`). Publication is paced by reads, so under a flood
+//! `runtime.publish` tracks `runtime.acquire`, not `runtime.apply_batches`.
+//! Durations are wall time; every counter is an always-on [`phux_perf`] static.
 
 use phux_perf::{Counter, Histogram, Metric, MetricSnapshot, Unit};
 

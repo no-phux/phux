@@ -635,12 +635,6 @@ async fn await_change(
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
 mod tests {
     use phux_protocol::ids::{SessionId, WindowId};
     use phux_protocol::wire::frame::{Command, ControlAction, EventStamp};

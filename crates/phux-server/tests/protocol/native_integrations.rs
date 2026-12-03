@@ -1,5 +1,4 @@
 //! New native onboarding requests travel through the authenticated wire loop.
-use phux_protocol::PROTOCOL_VERSION;
 use phux_protocol::caps::{ClientCapabilities, LayerSet, ServerFeatureExt};
 use phux_protocol::ids::SessionKey;
 use phux_protocol::native_agent::{
@@ -7,8 +6,7 @@ use phux_protocol::native_agent::{
 };
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode, FrameKind};
 use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, assert_command_error, command, join_after_shutdown, recv_typed,
-    run_local, send_frame, spawn_server_with, wait_for_raw_socket,
+    assert_command_error, command, connect_as, join_after_shutdown, run_local, spawn_server_with,
 };
 
 fn native(request: NativeRequest) -> Command {
@@ -43,19 +41,8 @@ fn fixture(root: &std::path::Path) -> std::path::PathBuf {
 }
 
 async fn connect(socket: &std::path::Path) -> tokio::net::UnixStream {
-    let mut stream = wait_for_raw_socket(socket, SOCKET_CONNECT_DEADLINE).await;
-    send_frame(
-        &mut stream,
-        &FrameKind::Hello {
-            client_name: "native-launch-test".into(),
-            protocol_major: PROTOCOL_VERSION.major,
-            protocol_minor: PROTOCOL_VERSION.minor,
-            protocol_patch: PROTOCOL_VERSION.patch,
-            client_caps: ClientCapabilities::new().with_layers(LayerSet::all()),
-        },
-    )
-    .await;
-    let (_, hello) = recv_typed(&mut stream).await;
+    let caps = ClientCapabilities::new().with_layers(LayerSet::all());
+    let (stream, hello) = connect_as(socket, "native-launch-test", caps).await;
     let FrameKind::HelloOk { server_caps, .. } = hello else {
         panic!("hello: {hello:?}")
     };

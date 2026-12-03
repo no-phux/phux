@@ -214,20 +214,6 @@ fn a_late_layout_write_for_a_reaped_session_is_not_stored() {
     assert!(get(&state, &scope, &key).is_none());
 }
 
-/// L3 §3.2: a live session's TUI layout key never stores the writer's
-/// bytes; one that does not decode changes nothing.
-#[test]
-fn a_tui_layout_write_is_translated_never_stored() {
-    let state = SharedState::new();
-    let (session, _) = state.with_mut(|s| s.seed_session("legacy"));
-    let wire = state.with_mut(|s| s.idspace.intern_session(session));
-    let key = phux_protocol::wire::info::tui_layout_key(wire);
-    let scope = Scope::Group(crate::state::DEFAULT_GROUP_ID);
-    let before = get(&state, &scope, &key);
-    set(&state, &scope, &key, b"not-cbor");
-    assert_eq!(get(&state, &scope, &key), before);
-}
-
 /// Server-owned records and the owner-only create-result namespace refuse
 /// client writes and deletes.
 #[test]

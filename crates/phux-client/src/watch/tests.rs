@@ -1,12 +1,5 @@
 //! Fixtures shared by the watch behavior tests.
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 mod fleet;
 mod resume;
 mod scoped;

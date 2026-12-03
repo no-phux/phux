@@ -19,7 +19,7 @@ const ENTRY_OVERHEAD_BYTES: usize = 48;
 
 /// One event as an emitter hands it to [`super::ServerState::record_and_fanout`].
 #[derive(Debug, Clone)]
-pub struct EventRecord {
+pub(crate) struct EventRecord {
     /// The resource the event concerns, or `None` for a server-scoped one.
     pub terminal: Option<WireResourceId>,
     /// The resource whose watchers also receive this event (ADR-0104 §2):
@@ -43,7 +43,7 @@ pub struct EventRecord {
 impl EventRecord {
     /// A server-driven event about `terminal`.
     #[must_use]
-    pub const fn new(terminal: Option<WireResourceId>, event: AgentEvent) -> Self {
+    pub(crate) const fn new(terminal: Option<WireResourceId>, event: AgentEvent) -> Self {
         Self {
             terminal,
             parent: None,
@@ -58,21 +58,21 @@ impl EventRecord {
     /// Stamp the event with `actor_ref` instead of one derived from
     /// [`Self::actor`].
     #[must_use]
-    pub fn with_actor_ref(mut self, actor_ref: Option<ActorRef>) -> Self {
+    pub(crate) fn with_actor_ref(mut self, actor_ref: Option<ActorRef>) -> Self {
         self.actor_ref = actor_ref;
         self
     }
 
     /// Widen the audience to `parent`'s watchers (ADR-0104 §2).
     #[must_use]
-    pub fn with_parent(mut self, parent: Option<WireResourceId>) -> Self {
+    pub(crate) fn with_parent(mut self, parent: Option<WireResourceId>) -> Self {
         self.parent = parent;
         self
     }
 
     /// Attribute the event to the connection that caused it.
     #[must_use]
-    pub const fn with_actor(mut self, actor: Option<ClientId>) -> Self {
+    pub(crate) const fn with_actor(mut self, actor: Option<ClientId>) -> Self {
         self.actor = actor;
         self
     }
@@ -80,7 +80,7 @@ impl EventRecord {
     /// Name the idempotency key of the operation that caused the event
     /// (`SPAWN_RESOURCE` field 17, ADR-0126).
     #[must_use]
-    pub const fn with_operation_id(mut self, operation_id: Option<IdempotencyKey>) -> Self {
+    pub(crate) const fn with_operation_id(mut self, operation_id: Option<IdempotencyKey>) -> Self {
         self.operation_id = operation_id;
         self
     }
@@ -94,7 +94,6 @@ pub(crate) struct JournalEntry {
     pub(crate) terminal: Option<WireResourceId>,
     /// The widened audience, as [`EventRecord::parent`].
     pub(crate) parent: Option<WireResourceId>,
-    /// The event.
     pub(crate) event: AgentEvent,
     /// The stamp every subscriber sees.
     pub(crate) stamp: EventStamp,

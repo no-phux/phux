@@ -45,7 +45,7 @@ pub fn config_path() -> PathBuf {
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct ClientConfig {
-    /// `[[remote]]`: the client-side remote-server registry (ADR-0055).
+    /// `[[remote]]`: the client-side remote-server registry.
     pub remote: Vec<RemoteConfigEntry>,
     /// `[organize]`: the judge behind `phux organize`.
     pub organize: OrganizeCfg,
@@ -82,9 +82,9 @@ impl ClientConfig {
 ///
 /// [`ConfigError::Parse`] for invalid TOML in any layer or a schema failure
 /// in a table [`ClientConfig`] reads; the layer-resolution errors of
-/// [`layer::merged_with_budget`].
+/// [`layer::merged_layers`].
 pub fn parse_client(user_input: &str, path: &Path) -> Result<ClientConfig, ConfigError> {
-    let (merged, _) = layer::merged_with_budget("", user_input, path, None)?;
+    let (merged, _) = layer::merged_layers("", user_input, path)?;
     toml::Value::Table(merged)
         .try_into()
         .map_err(|e: toml::de::Error| ConfigError::parse(path, user_input, e.span(), e.message()))

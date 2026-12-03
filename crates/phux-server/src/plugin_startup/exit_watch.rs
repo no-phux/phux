@@ -93,6 +93,7 @@ fn set_nonblock(fd: i32) -> Option<()> {
     if flags < 0 {
         return None;
     }
+    // SAFETY: as above; this adds `O_NONBLOCK` to the flags just read.
     if unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
         return None;
     }
@@ -107,6 +108,7 @@ fn set_cloexec(fd: i32) -> Option<()> {
     if flags < 0 {
         return None;
     }
+    // SAFETY: as above; this adds `FD_CLOEXEC` to the flags just read.
     if unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) } < 0 {
         return None;
     }
@@ -123,6 +125,8 @@ fn arm_fd(pid: i32) -> Option<OwnedFd> {
         return None;
     }
     if set_nonblock(fd).is_none() {
+        // SAFETY: `fd` was opened above, nothing else owns it, and this
+        // early return closes it exactly once.
         unsafe { libc::close(fd) };
         return None;
     }
@@ -140,10 +144,13 @@ fn arm_fd(pid: i32) -> Option<OwnedFd> {
     // No O_NONBLOCK: XNU answers F_SETFL on a kqueue with ENOTTY, and the
     // watch only awaits readiness; it never reads the queue.
     if set_cloexec(kq).is_none() {
+        // SAFETY: `kq` was opened above, nothing else owns it, and this
+        // early return closes it exactly once.
         unsafe { libc::close(kq) };
         return None;
     }
     let Some(ident) = libc::uintptr_t::try_from(pid).ok() else {
+        // SAFETY: as above; `kq` is still unowned and closed once here.
         unsafe { libc::close(kq) };
         return None;
     };
@@ -170,6 +177,7 @@ fn arm_fd(pid: i32) -> Option<OwnedFd> {
         )
     };
     if rc < 0 {
+        // SAFETY: as above; `kq` is still unowned and closed once here.
         unsafe { libc::close(kq) };
         return None;
     }

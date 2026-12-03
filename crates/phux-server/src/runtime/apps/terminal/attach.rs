@@ -1,11 +1,6 @@
 //! `ATTACH`, `SPAWN_RESOURCE`, and `MOVE_RESOURCE` handling, plus the per-pane
 //! output pumps that publish bootstrap generations and live output.
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "private attach modules re-export crate-scoped handlers through this facade; pub would violate unreachable_pub"
-)]
-
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
 use phux_core::ResourceId;
@@ -38,7 +33,6 @@ mod output_pump;
 mod output_pump_gap;
 mod output_pump_resync;
 mod pane_capture;
-mod pane_capture_run;
 mod prepare;
 mod publication;
 mod pump_loop;

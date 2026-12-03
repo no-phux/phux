@@ -20,20 +20,24 @@ run_as() {
     local owner="$1"; shift
     env -u CLAUDE_CODE_SESSION_ID -u OPENCODE_SESSION_ID -u CODEX_THREAD_ID \
         -u PHUX_WORKTREE_OWNER -u PHUX_WORKTREE_TAKEOVER -u GITHUB_ACTIONS \
-        -u PHUX_WORKTREE_LEASE_SECONDS \
+        -u PHUX_WORKTREE_LEASE_SECONDS -u PHUX_PRIMARY_CHECKOUT \
         ${owner:+CLAUDE_CODE_SESSION_ID="$owner"} "$@"
 }
 
 # ------------------------------------------------------------- fixture
+# PRIMARY is the primary checkout on main; REPO and SIBLING are linked
+# worktrees on their own branches, where agent sessions work.
+PRIMARY="${WORK}/primary"
+mkdir -p "${PRIMARY}/dev/lib"
+cp "${ROOT}/dev/worktree-lease.sh" "${PRIMARY}/dev/worktree-lease.sh"
+cp "${ROOT}/dev/lib/worktree-owner.sh" "${PRIMARY}/dev/lib/worktree-owner.sh"
+cp "${ROOT}/dev/lib/mbx-target.sh" "${PRIMARY}/dev/lib/mbx-target.sh"
+git -C "$PRIMARY" init -q -b main
+git -C "$PRIMARY" -c user.name=t -c user.email=t@t add -A
+git -C "$PRIMARY" -c user.name=t -c user.email=t@t commit -q -m fixture
+git -C "$PRIMARY" worktree add -q -b work "${WORK}/repo"
 REPO="${WORK}/repo"
-mkdir -p "${REPO}/dev/lib"
-cp "${ROOT}/dev/worktree-lease.sh" "${REPO}/dev/worktree-lease.sh"
-cp "${ROOT}/dev/lib/worktree-owner.sh" "${REPO}/dev/lib/worktree-owner.sh"
-cp "${ROOT}/dev/lib/mbx-target.sh" "${REPO}/dev/lib/mbx-target.sh"
-git -C "$REPO" init -q -b main
-git -C "$REPO" -c user.name=t -c user.email=t@t add -A
-git -C "$REPO" -c user.name=t -c user.email=t@t commit -q -m fixture
-git -C "$REPO" worktree add -q -b sibling "${WORK}/sibling"
+git -C "$PRIMARY" worktree add -q -b sibling "${WORK}/sibling"
 SIBLING="${WORK}/sibling"
 LEASE="$(git -C "$REPO" rev-parse --absolute-git-dir)/phux-worktree-owner"
 SIBLING_LEASE="$(git -C "$SIBLING" rev-parse --absolute-git-dir)/phux-worktree-owner"
@@ -46,6 +50,35 @@ lease_op() {
 claim() { lease_op claim "$@"; }
 verify() { lease_op verify "$@"; }
 release() { lease_op release "$@"; }
+
+printf '== placement\n'
+
+PRIMARY_LEASE="$(git -C "$PRIMARY" rev-parse --absolute-git-dir)/phux-worktree-owner"
+status=0; claim session-p "$PRIMARY" || status=$?
+if [[ "$status" == 3 ]] && grep -q 'primary checkout' "${WORK}/out.log" && [[ ! -e "$PRIMARY_LEASE" ]]; then
+    ok "an agent session is refused in the primary checkout (exit 3)"
+else
+    bad "the primary checkout should refuse an agent session (status=$status)"; cat "${WORK}/out.log" >&2
+fi
+if claim "" "$PRIMARY" && claim session-p "$PRIMARY" GITHUB_ACTIONS=true; then
+    ok "humans and CI may build in the primary checkout"
+else
+    bad "humans and CI should pass in the primary checkout"
+fi
+if claim session-p "$PRIMARY" PHUX_PRIMARY_CHECKOUT=1; then
+    ok "PHUX_PRIMARY_CHECKOUT=1 allows a deliberate integration run"
+    rm -f -- "$PRIMARY_LEASE"
+else
+    bad "PHUX_PRIMARY_CHECKOUT=1 should allow the primary checkout"
+fi
+git -C "$PRIMARY" switch -q -c trunk
+git -C "$PRIMARY" worktree add -q "${WORK}/on-main" main
+status=0; claim session-p "${WORK}/on-main" || status=$?
+if [[ "$status" == 3 ]] && grep -q 'on main' "${WORK}/out.log"; then
+    ok "an agent session is refused on main in a linked worktree (exit 3)"
+else
+    bad "a linked worktree on main should refuse (status=$status)"; cat "${WORK}/out.log" >&2
+fi
 
 printf '== worktree lease\n'
 

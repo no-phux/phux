@@ -44,7 +44,6 @@ fn grab_req(grab: SelectionGrab, row: u16, col: u16) -> CopyRequest {
     }
 }
 
-/// RFC 4648 §10 test vectors.
 #[test]
 fn base64_rfc4648_vectors() {
     assert_eq!(base64_encode(b""), "");

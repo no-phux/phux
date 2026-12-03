@@ -8,22 +8,22 @@
 
 use super::{Hit, Item, Target};
 
-pub const NEEDS_YOU: &str = "Needs you";
-pub const TOP_HIT: &str = "Top hit";
-pub const SUGGESTED: &str = "Suggested";
-pub const TERMINALS: &str = "Terminals";
-pub const WINDOWS: &str = "Windows";
-pub const SESSIONS: &str = "Sessions";
-pub const CREATE: &str = "Create";
-pub const COMMANDS: &str = "Commands";
-pub const THEMES: &str = "Themes";
-pub const FILES: &str = "Files";
+pub(crate) const NEEDS_YOU: &str = "Needs you";
+pub(crate) const TOP_HIT: &str = "Top hit";
+pub(crate) const SUGGESTED: &str = "Suggested";
+pub(crate) const TERMINALS: &str = "Terminals";
+pub(crate) const WINDOWS: &str = "Windows";
+pub(crate) const SESSIONS: &str = "Sessions";
+pub(crate) const CREATE: &str = "Create";
+pub(crate) const COMMANDS: &str = "Commands";
+pub(crate) const THEMES: &str = "Themes";
+pub(crate) const FILES: &str = "Files";
 
 /// An item kind the palette puts first, ahead of its own section.
-pub const SUGGESTED_KIND: &str = "suggested";
+pub(crate) const SUGGESTED_KIND: &str = "suggested";
 
 /// The section an item belongs to, by what it is.
-pub fn section(item: &Item) -> &'static str {
+pub(crate) fn section(item: &Item) -> &'static str {
     match (&item.target, item.kind) {
         (_, SUGGESTED_KIND) => SUGGESTED,
         (Target::NewSession(_) | Target::NewWorktree(_), _) => CREATE,
@@ -57,7 +57,7 @@ fn label(hit: &Hit, typed: bool, urgent: &impl Fn(&Item) -> bool) -> &'static st
 /// in the order their first row came. With a query the best match stays
 /// first, alone, as the top hit. `urgent` says whether a terminal needs
 /// you.
-pub fn arrange(mut hits: Vec<Hit>, query: &str, urgent: impl Fn(&Item) -> bool) -> Vec<Hit> {
+pub(crate) fn arrange(mut hits: Vec<Hit>, query: &str, urgent: impl Fn(&Item) -> bool) -> Vec<Hit> {
     let typed = !query.trim().is_empty();
     // Choose the visible candidate set by rank, before grouping it. Keep
     // overflow for the result count, never in place of a stronger match.
@@ -90,7 +90,7 @@ pub fn arrange(mut hits: Vec<Hit>, query: &str, urgent: impl Fn(&Item) -> bool) 
 
 /// Where each section's heading goes in arranged `hits`: the row index it
 /// sits above and its title. A list of one section has none.
-pub fn headings(
+pub(crate) fn headings(
     hits: &[Hit],
     query: &str,
     urgent: impl Fn(&Item) -> bool,

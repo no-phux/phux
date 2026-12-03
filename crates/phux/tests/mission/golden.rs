@@ -1,7 +1,5 @@
 //! Schema checks and deterministic golden rendering for mission JSON.
 
-#![allow(unreachable_pub, reason = "shared by sibling suite modules")]
-
 use std::path::PathBuf;
 use std::process::Output;
 

@@ -6,11 +6,6 @@
 //! pane, if it can write there and offered `OPEN_URL` at `HELLO`. The table
 //! lives in `ServerState`, so each step is one lock.
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "the server's state reaches this table"
-)]
-
 use std::collections::HashMap;
 use std::time::Duration;
 

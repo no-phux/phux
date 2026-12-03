@@ -1,11 +1,6 @@
 //! Spawning an `AgentSession` under its agent-hosting parent, locally or
 //! relayed to a satellite.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private module of the agent session app"
-)]
-
 use phux_agent_session::session::AgentSessionResource as _;
 use phux_protocol::ids::ResourceKind;
 use phux_protocol::wire::frame::{SpawnError, SpawnResource};

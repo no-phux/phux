@@ -1,5 +1,4 @@
 #![allow(
-    clippy::wildcard_imports,
     clippy::unwrap_used,
     clippy::significant_drop_in_scrutinee,
     clippy::significant_drop_tightening,
@@ -7,7 +6,7 @@
 )]
 
 use super::*;
-use phux_client_runtime::control::{Observation, SpawnRequest};
+use phux_client_runtime::control::{ControlPlane, Observation, SpawnRequest};
 
 use crate::uniffi::engine;
 
@@ -30,7 +29,6 @@ mod quic_live;
 mod runtime_access;
 mod search;
 mod selection;
-mod service_http;
 #[cfg(test)]
 mod test_support;
 mod workflows;
@@ -38,7 +36,7 @@ mod workflows;
 const SCROLLBACK_LINES: u32 = 1000;
 
 /// A P-256 key the platform keystore holds (Secure Enclave, StrongBox):
-/// the phone's workload identity (ADR-0154). The private key never crosses
+/// the phone's workload identity. The private key never crosses
 /// this boundary.
 #[uniffi::export(with_foreign)]
 pub trait DeviceKey: Send + Sync {
@@ -113,7 +111,7 @@ impl RemoteClient {
     }
 
     /// The pin `connect` dials with: the stored authority. Nothing is
-    /// learned from a connection (ADR-0179).
+    /// learned from a connection.
     fn authority_pin(&self) -> phux_client_runtime::target::AuthorityPin {
         phux_client_runtime::target::AuthorityPin {
             ca: self.authority.lock().unwrap().clone(),
@@ -129,18 +127,18 @@ pub struct RemoteClient {
     viewport: Mutex<(u16, u16)>,
     fingerprint: Option<String>,
     token: Option<String>,
-    /// The certificate-authority pin beside the leaf pin (ADR-0153), set
+    /// The certificate-authority pin beside the leaf pin, set
     /// before `connect` by [`RemoteClient::set_authority_pin`].
     authority: Mutex<Option<String>>,
-    /// The relay route the server is reached through (ADR-0149), set by
+    /// The relay route the server is reached through, set by
     /// [`RemoteClient::set_relay_route`].
     route: Mutex<Option<String>>,
-    /// The workload identity every dial presents (ADR-0154), once enrolled.
+    /// The workload identity every dial presents, once enrolled.
     client_identity: Mutex<phux_client_runtime::TlsClientIdentity>,
-    /// Whether every `ATTACH` declares the watch-only role (ADR-0127), set
+    /// Whether every `ATTACH` declares the watch-only role, set
     /// by [`RemoteClient::set_attach_viewer`].
     attach_viewer: Mutex<bool>,
-    /// The client-side terminal theme (ADR-0157), set by
+    /// The client-side terminal theme, set by
     /// [`RemoteClient::set_terminal_theme`] and carried into every connect.
     terminal_theme: Mutex<Option<phux_client_runtime::engine::TerminalTheme>>,
     client: Mutex<Option<Client>>,
@@ -221,7 +219,7 @@ impl RemoteClient {
         self.runtime_client()
             .map(|client| {
                 client
-                    .take_file_upload_receipts()
+                    .with_control(ControlPlane::take_file_upload_receipts)
                     .into_iter()
                     .map(Into::into)
                     .collect()
@@ -230,15 +228,16 @@ impl RemoteClient {
     }
 
     pub fn list_directory(&self, path: String) -> u32 {
-        self.runtime_client()
-            .map_or(0, |client| client.list_directory(path))
+        self.runtime_client().map_or(0, |client| {
+            client.with_control(|control| control.list_directory(path))
+        })
     }
 
     pub fn take_directory_listings(&self) -> Vec<WireDirectoryListing> {
         self.runtime_client()
             .map(|client| {
                 client
-                    .take_directory_listings()
+                    .with_control(ControlPlane::take_directory_listings)
                     .into_iter()
                     .map(Into::into)
                     .collect()
@@ -258,13 +257,15 @@ impl RemoteClient {
         host: Option<String>,
     ) -> u32 {
         self.runtime_client().map_or(0, |client| {
-            client.path_query(
-                root,
-                query,
-                recursive,
-                host.filter(|name| !name.is_empty())
-                    .map(phux_protocol::ids::SatelliteHost::new),
-            )
+            client.with_control(|control| {
+                control.path_query(
+                    root,
+                    query,
+                    recursive,
+                    host.filter(|name| !name.is_empty())
+                        .map(phux_protocol::ids::SatelliteHost::new),
+                )
+            })
         })
     }
 
@@ -273,7 +274,7 @@ impl RemoteClient {
         self.runtime_client()
             .map(|client| {
                 client
-                    .take_path_answers()
+                    .with_control(ControlPlane::take_path_answers)
                     .into_iter()
                     .map(Into::into)
                     .collect()
@@ -289,7 +290,7 @@ impl RemoteClient {
     /// `take_checkout_answers`.
     pub fn checkout_query(&self, terminal_id: String, request: WireCheckoutRequest) -> u32 {
         self.with_terminal(&terminal_id, |client, id| {
-            client.checkout(id.clone(), request.into())
+            client.with_control(|control| control.checkout(id.clone(), request.into()))
         })
         .unwrap_or(0)
     }
@@ -299,7 +300,7 @@ impl RemoteClient {
         self.runtime_client()
             .map(|client| {
                 client
-                    .take_checkout_answers()
+                    .with_control(ControlPlane::take_checkout_answers)
                     .into_iter()
                     .map(Into::into)
                     .collect()
@@ -308,22 +309,15 @@ impl RemoteClient {
     }
 
     /// Write one client-owned `Global` metadata key: the push grant
-    /// `phux.push/v1/<device>` (ADR-0155), or any key the server stores as
+    /// `phux.push/v1/<device>`, or any key the server stores as
     /// an ordinary value. Returns the request id, or 0 when offline (nothing
     /// is sent then). `SET_METADATA` has no success reply on the wire; a
     /// writer that needs confirmation reads the key back.
     pub fn set_global_metadata(&self, key: String, value: Vec<u8>) -> u32 {
-        let Some(client) = self.runtime_client() else {
-            return 0;
-        };
-        let request_id = client.next_request_id();
-        client.queue_frame(&phux_protocol::wire::frame::FrameKind::SetMetadata {
-            request_id,
-            scope: phux_protocol::wire::frame::Scope::Global,
-            key,
-            value,
-        });
-        request_id
+        let scope = phux_protocol::wire::frame::Scope::Global;
+        self.runtime_client().map_or(0, |client| {
+            client.with_control(|control| control.set_metadata(scope, key, value))
+        })
     }
 
     /// Delete one client-owned `Global` metadata key. Returns the request
@@ -332,13 +326,15 @@ impl RemoteClient {
         let Some(client) = self.runtime_client() else {
             return 0;
         };
-        let request_id = client.next_request_id();
-        client.queue_frame(&phux_protocol::wire::frame::FrameKind::DeleteMetadata {
-            request_id,
-            scope: phux_protocol::wire::frame::Scope::Global,
-            key,
-        });
-        request_id
+        client.with_control(|control| {
+            let request_id = control.next_request_id();
+            control.queue_frame(&phux_protocol::wire::frame::FrameKind::DeleteMetadata {
+                request_id,
+                scope: phux_protocol::wire::frame::Scope::Global,
+                key,
+            });
+            request_id
+        })
     }
 
     /// Subscribe to one `Global` metadata key (`SUBSCRIBE_METADATA`) and
@@ -347,8 +343,9 @@ impl RemoteClient {
     /// through `take_global_metadata`. Returns the read's request id, or 0
     /// when nothing was sent (offline, an empty key, or more than 32 keys).
     pub fn watch_global_metadata(&self, key: String) -> u32 {
-        self.runtime_client()
-            .map_or(0, |client| client.watch_global_metadata(key))
+        self.runtime_client().map_or(0, |client| {
+            client.with_control(|control| control.watch_global_metadata(key))
+        })
     }
 
     /// Drain the watched `Global` keys' values observed since the last
@@ -358,7 +355,7 @@ impl RemoteClient {
         self.runtime_client()
             .map(|client| {
                 client
-                    .take_global_metadata()
+                    .with_control(ControlPlane::take_global_metadata)
                     .into_iter()
                     .map(Into::into)
                     .collect()
@@ -370,26 +367,26 @@ impl RemoteClient {
     /// (`resize_viewport`). The outcome is local: `Queued` means one
     /// `RESIZE_TERMINAL` left; the server's own geometry arrives in frames.
     pub fn resize_terminal(&self, terminal_id: String, cols: u16, rows: u16) -> WireResizeOutcome {
-        self.with_terminal(&terminal_id, |client, id| {
-            client
+        self.with_terminal_control(&terminal_id, |control, id| {
+            control
                 .resize_terminal(id, u32::from(cols), u32::from(rows))
                 .into()
         })
         .unwrap_or(WireResizeOutcome::Unavailable)
     }
 
-    /// Take the pane's input lease (ADR-0033): cooperative when `seize` is
+    /// Take the pane's input lease: cooperative when `seize` is
     /// false (refused while another client drives), preempting when true.
     /// Returns the request id, or 0 for an unparsable terminal id. The
     /// outcome arrives as `WireEvent::InputHolderChanged`.
     pub fn acquire_input(&self, terminal_id: String, seize: bool) -> u32 {
-        self.with_terminal(&terminal_id, |client, id| client.acquire_input(id, seize))
+        self.with_terminal_control(&terminal_id, |control, id| control.acquire_input(id, seize))
             .unwrap_or(0)
     }
 
     /// Give the wheel back; a no-op when this connection does not hold it.
     pub fn release_input(&self, terminal_id: String) -> u32 {
-        self.with_terminal(&terminal_id, Client::release_input)
+        self.with_terminal_control(&terminal_id, ControlPlane::release_input)
             .unwrap_or(0)
     }
 
@@ -399,7 +396,7 @@ impl RemoteClient {
     /// Opt-in because each followed pane holds one of the connection's
     /// bounded metadata subscriptions.
     pub fn follow_ports(&self, terminal_id: String) {
-        let _ = self.with_terminal(&terminal_id, Client::follow_ports);
+        let _ = self.with_terminal_control(&terminal_id, ControlPlane::follow_ports);
     }
 
     pub fn input_ready(&self, terminal_id: String) -> bool {
@@ -409,7 +406,7 @@ impl RemoteClient {
 
     pub fn refresh_topology(&self) {
         if let Some(client) = self.runtime_client() {
-            let _ = client.refresh_topology();
+            let _ = client.with_control(ControlPlane::refresh_topology);
         }
     }
 

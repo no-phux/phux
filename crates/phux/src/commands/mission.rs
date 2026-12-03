@@ -163,8 +163,9 @@ pub(crate) fn run(
     args: crate::commands::MissionArgs,
     socket: Option<std::path::PathBuf>,
 ) -> ExitCode {
-    args.action
-        .map_or_else(print_help, |action| run_action(action, socket))
+    args.action.map_or_else(print_help, |action| {
+        run_action(action, socket).unwrap_or_else(|code| code)
+    })
 }
 
 fn print_help() -> ExitCode {
@@ -184,19 +185,19 @@ fn print_help() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-fn run_action(action: MissionAction, socket: Option<std::path::PathBuf>) -> ExitCode {
+fn run_action(
+    action: MissionAction,
+    socket: Option<std::path::PathBuf>,
+) -> Result<ExitCode, ExitCode> {
     if let MissionAction::Keeper {
         idle_exit,
         server_socket,
     } = action
     {
-        return keeper(idle_exit, server_socket.or(socket));
+        return Ok(keeper(idle_exit, server_socket.or(socket)));
     }
     let json = wants_json(&action);
-    let store = match client_watching(json, socket.clone()) {
-        Ok(client) => client,
-        Err(code) => return code,
-    };
+    let store = client_watching(json, socket.clone())?;
     match action {
         MissionAction::Add {
             title,
@@ -224,15 +225,9 @@ fn run_action(action: MissionAction, socket: Option<std::path::PathBuf>) -> Exit
             op,
             ..
         } => {
-            let alias = match parse_alias(json, &alias) {
-                Ok(alias) => alias,
-                Err(code) => return code,
-            };
-            let expected = match require_expected(&store, json, &alias, rev.expected_revision) {
-                Ok(expected) => expected,
-                Err(code) => return code,
-            };
-            super::mission_start::start_existing(
+            let alias = parse_alias(json, &alias)?;
+            let expected = require_expected(&store, json, &alias, rev.expected_revision)?;
+            Ok(super::mission_start::start_existing(
                 &store,
                 json,
                 &alias,
@@ -240,9 +235,11 @@ fn run_action(action: MissionAction, socket: Option<std::path::PathBuf>) -> Exit
                 expected,
                 &op,
                 socket,
-            )
+            ))
         }
-        MissionAction::List { repo, archived, .. } => list(&store, json, repo.as_deref(), archived),
+        MissionAction::List { repo, archived, .. } => {
+            Ok(list(&store, json, repo.as_deref(), archived))
+        }
         MissionAction::Show { alias, .. } => show(&store, json, &alias),
         MissionAction::Edit {
             alias,
@@ -354,40 +351,36 @@ fn add(
     agent: Option<&str>,
     op: &OpOpt,
     socket: Option<std::path::PathBuf>,
-) -> ExitCode {
+) -> Result<ExitCode, ExitCode> {
     if agent.is_some() && !start {
-        return usage(
+        return Ok(usage(
             json,
             "--agent requires --start",
             "pass --start, or drop --agent",
-        );
+        ));
     }
-    let repo = match repo.map_or_else(|| default_repo(json), |repo| Ok(repo.to_owned())) {
-        Ok(repo) => repo,
-        Err(code) => return code,
-    };
-    let operation_id = match operation_id(json, op) {
-        Ok(id) => id,
-        Err(code) => return code,
-    };
-    match store.add(AddObjective {
-        repo,
-        title: title.to_owned(),
-        description: description.unwrap_or("").to_owned(),
-        operation_id,
-        actor: actor(),
-    }) {
-        Ok(applied) if start => super::mission_start::start_new(
-            store,
-            json,
-            &applied.objective,
-            agent,
-            super::mission_start::start_operation(applied.operation_id),
-            socket,
-        ),
-        Ok(applied) => emit_mutation(json, Verb::Add, &applied, "added", false),
-        Err(err) => fail(json, &err),
-    }
+    let repo = repo.map_or_else(|| default_repo(json), |repo| Ok(repo.to_owned()))?;
+    let operation_id = operation_id(json, op)?;
+    Ok(
+        match store.add(AddObjective {
+            repo,
+            title: title.to_owned(),
+            description: description.unwrap_or("").to_owned(),
+            operation_id,
+            actor: actor(),
+        }) {
+            Ok(applied) if start => super::mission_start::start_new(
+                store,
+                json,
+                &applied.objective,
+                agent,
+                super::mission_start::start_operation(applied.operation_id),
+                socket,
+            ),
+            Ok(applied) => emit_mutation(json, Verb::Add, &applied, "added", false),
+            Err(err) => fail(json, &err),
+        },
+    )
 }
 
 fn list(store: &Client, json: bool, repo: Option<&str>, archived: bool) -> ExitCode {
@@ -422,12 +415,9 @@ fn list(store: &Client, json: bool, repo: Option<&str>, archived: bool) -> ExitC
     }
 }
 
-fn show(store: &Client, json: bool, alias: &str) -> ExitCode {
-    let alias = match parse_alias(json, alias) {
-        Ok(alias) => alias,
-        Err(code) => return code,
-    };
-    match store.show(alias) {
+fn show(store: &Client, json: bool, alias: &str) -> Result<ExitCode, ExitCode> {
+    let alias = parse_alias(json, alias)?;
+    Ok(match store.show(alias) {
         Ok(task) if json => crate::output::json(&ShowDocument::new(&task)),
         Ok(task) => {
             out!(
@@ -444,7 +434,7 @@ fn show(store: &Client, json: bool, alias: &str) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(err) => fail(json, &err),
-    }
+    })
 }
 
 fn edit(
@@ -455,33 +445,26 @@ fn edit(
     description: Option<&str>,
     rev: &RevOpt,
     op: &OpOpt,
-) -> ExitCode {
+) -> Result<ExitCode, ExitCode> {
     if title.is_none() && description.is_none() {
-        return fail(json, &phux_work::Error::EmptyEdit);
+        return Ok(fail(json, &phux_work::Error::EmptyEdit));
     }
-    let alias = match parse_alias(json, alias) {
-        Ok(alias) => alias,
-        Err(code) => return code,
-    };
-    let expected_revision = match require_expected(store, json, &alias, rev.expected_revision) {
-        Ok(revision) => revision,
-        Err(code) => return code,
-    };
-    let operation_id = match operation_id(json, op) {
-        Ok(id) => id,
-        Err(code) => return code,
-    };
-    match store.edit(EditObjective {
-        alias,
-        title: title.map(str::to_owned),
-        description: description.map(str::to_owned),
-        expected_revision,
-        operation_id,
-        actor: actor(),
-    }) {
-        Ok(applied) => emit_mutation(json, Verb::Edit, &applied, "updated", true),
-        Err(err) => fail(json, &err),
-    }
+    let alias = parse_alias(json, alias)?;
+    let expected_revision = require_expected(store, json, &alias, rev.expected_revision)?;
+    let operation_id = operation_id(json, op)?;
+    Ok(
+        match store.edit(EditObjective {
+            alias,
+            title: title.map(str::to_owned),
+            description: description.map(str::to_owned),
+            expected_revision,
+            operation_id,
+            actor: actor(),
+        }) {
+            Ok(applied) => emit_mutation(json, Verb::Edit, &applied, "updated", true),
+            Err(err) => fail(json, &err),
+        },
+    )
 }
 
 fn set_archived(
@@ -491,19 +474,10 @@ fn set_archived(
     rev: &RevOpt,
     op: &OpOpt,
     archive: bool,
-) -> ExitCode {
-    let alias = match parse_alias(json, alias) {
-        Ok(alias) => alias,
-        Err(code) => return code,
-    };
-    let expected_revision = match require_expected(store, json, &alias, rev.expected_revision) {
-        Ok(revision) => revision,
-        Err(code) => return code,
-    };
-    let operation_id = match operation_id(json, op) {
-        Ok(id) => id,
-        Err(code) => return code,
-    };
+) -> Result<ExitCode, ExitCode> {
+    let alias = parse_alias(json, alias)?;
+    let expected_revision = require_expected(store, json, &alias, rev.expected_revision)?;
+    let operation_id = operation_id(json, op)?;
     let request = RevisionEdit {
         alias,
         expected_revision,
@@ -515,11 +489,11 @@ fn set_archived(
     } else {
         store.restore(request)
     };
-    match result {
+    Ok(match result {
         Ok(applied) if archive => emit_mutation(json, Verb::Archive, &applied, "archived", true),
         Ok(applied) => emit_mutation(json, Verb::Restore, &applied, "restored", true),
         Err(err) => fail(json, &err),
-    }
+    })
 }
 
 fn emit_mutation(

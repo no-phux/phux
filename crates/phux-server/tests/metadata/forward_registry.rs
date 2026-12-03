@@ -4,11 +4,6 @@
 //! stops one and its owner hears, and a dropped connection takes its
 //! listeners with it.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use phux_protocol::caps::ServerFeatureExt2;
 use phux_protocol::forward::{ForwardDirection, ForwardListener, ForwardOp, ForwardSpec};
 use phux_protocol::wire::frame::{

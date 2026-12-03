@@ -6,10 +6,6 @@ use super::{
 impl TerminalActor {
     /// Run the actor's event loop until shutdown. Native prefix capture
     /// advances by one record between ingress turns.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     pub async fn run(mut self) {
         debug!(
             cols = self.cols,
@@ -26,10 +22,6 @@ impl TerminalActor {
     }
 
     /// Arm the state-sync tick, the detector, and idle bookkeeping.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     pub(super) async fn arm_run_loop(&mut self) -> RunLoopState {
         // State-sync tick: starts at `DEFAULT_TICK_INTERVAL` and adapts to
         // the fastest consumer's RTT/2 (see `adaptive_tick_interval`).
@@ -63,10 +55,6 @@ impl TerminalActor {
 
     /// Drive the `select!` until cancel, sequence exhaustion, or every
     /// mailbox closes.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     #[expect(
         clippy::cognitive_complexity,
         reason = "one biased select! whose arms are each a single handler call; the macro expansion and the per-arm bootstrap guards carry the score, and splitting the select would break its priority order"
@@ -167,7 +155,7 @@ impl TerminalActor {
                 Some(req) = self.consumer_ack_rx.recv(), if !bootstrap_pending =>
                     self.service_frame_ack(&req, &mut state.tick, &mut state.tick_interval),
 
-                // Supervisory control (ADR-0033): lease broadcasts and signals.
+                // Supervisory control: lease broadcasts and signals.
                 Some(req) = self.control_rx.recv() => self.handle_control_request(req),
 
                 // The agent running here: bindings, evidence, invalidation.
@@ -180,7 +168,7 @@ impl TerminalActor {
                 _ = state.tick.tick(), if !bootstrap_pending && self.state_tick_armed() =>
                     self.service_state_tick(),
 
-                // Agent-state detector (ADR-0046): driven only by this
+                // Agent-state detector: driven only by this
                 // adaptive interval, never by PTY bytes.
                 scheduled = state.detect_tick.tick(), if detector_armed =>
                     self.service_detector_deadline(scheduled, state),

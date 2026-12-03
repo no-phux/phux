@@ -1,12 +1,8 @@
-//! `phux rec` (ADR-0060): the headless recorder, the offline `--from`
+//! `phux rec`: the headless recorder, the offline `--from`
 //! renderer, and the observer guarantee. The render test reads the committed
 //! `docs/assets/recording-demo.cast`, so a corrupt asset fails here.
 //! `rec_does_not_resize_the_recorded_pane` parks the pane at a non-default
 //! size first, or the assertion would pass vacuously.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use crate::common;
 
@@ -18,13 +14,10 @@ use std::time::{Duration, Instant};
 use common::ServerGuard;
 use phux_record::cast::{EventCode, read_cast};
 
-/// The pre-seeded session name every test drives against.
 const SESSION: &str = "work";
 
-/// Poll cadence for every wait loop in this file.
 const POLL: Duration = Duration::from_millis(50);
 
-/// The committed demo asset, which doubles as this file's render fixture.
 fn demo_cast() -> PathBuf {
     crate::runner::manifest_dir().join("../../docs/assets/recording-demo.cast")
 }
@@ -94,8 +87,7 @@ fn rec_records_a_live_pane_to_a_playable_cast() {
         read_cast(std::io::BufReader::new(file)).expect("the recorded cast must parse");
     assert_eq!(
         (u64::from(header.cols), u64::from(header.rows)),
-        (cols, rows),
-        "the cast header must carry the pane's real grid, not a guess"
+        (cols, rows)
     );
     assert!(
         events
@@ -105,14 +97,9 @@ fn rec_records_a_live_pane_to_a_playable_cast() {
         "text produced while the recorder was alive must appear in an output event; got {} events",
         events.len()
     );
-    assert!(
-        events.iter().all(|event| event.code != EventCode::Input),
-        "recordings must never carry input events (passwords do not go in casts)"
-    );
+    assert!(events.iter().all(|event| event.code != EventCode::Input));
 }
 
-/// The observer guarantee: `phux rec` subscribes with `ATTACH_RESOURCE`, so
-/// it never resizes the pane; and `--duration` bounds the capture.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn rec_does_not_resize_the_recorded_pane() {
@@ -120,12 +107,7 @@ fn rec_does_not_resize_the_recorded_pane() {
     // Off the 80x24 no-TTY default, or an errant ATTACH would be a no-op.
     server.success(&["resize", SESSION, "120x40"]);
     let before = server.pane_size();
-    assert_ne!(
-        before,
-        (80, 24),
-        "the pane must sit off the no-TTY default or this test cannot \
-         observe the regression it exists to catch"
-    );
+    assert_ne!(before, (80, 24));
 
     // Output files live here; only the socket needs the short path.
     let dir = tempfile::tempdir().expect("create temp dir for outputs");
@@ -144,10 +126,7 @@ fn rec_does_not_resize_the_recorded_pane() {
         (Duration::from_millis(900)..Duration::from_secs(4)).contains(&elapsed),
         "`--duration 1` took {elapsed:?}"
     );
-    assert!(
-        out.exists(),
-        "a bounded capture must still write its output"
-    );
+    assert!(out.exists());
 
     let after = server.pane_size();
     assert_eq!(
@@ -224,21 +203,11 @@ fn rec_from_cast_renders_a_gif_and_emits_one_json_object() {
     );
 
     let bytes = read_bytes(&out);
-    assert_eq!(
-        &bytes[..6],
-        b"GIF89a",
-        "GIF89a is the only header that carries the graphic-control \
-         extensions per-frame delays live in"
-    );
+    assert_eq!(&bytes[..6], b"GIF89a");
     assert!(
         bytes.len() > 1024,
         "a {}-byte GIF is a header and not a recording",
         bytes.len()
     );
-    assert_eq!(
-        bytes.last(),
-        Some(&0x3b),
-        "the GIF trailer byte must be present, or a strict decoder \
-         (Preview, Safari) treats the file as truncated"
-    );
+    assert_eq!(bytes.last(), Some(&0x3b));
 }

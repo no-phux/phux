@@ -133,13 +133,7 @@ impl Fixture {
 }
 
 fn start() -> OutputPumpStart {
-    OutputPumpStart {
-        superseded: false,
-        published_cut: 0,
-        replay: Vec::new(),
-        live: None,
-        interest: None,
-    }
+    OutputPumpStart::at_cut(0)
 }
 
 /// Concatenate every chunk belonging to the generation that reached READY:

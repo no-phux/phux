@@ -16,7 +16,6 @@ use std::time::{Duration, Instant};
 use super::*;
 use crate::actor::TerminalResource as _;
 use crate::actor::test_support::{dummy_outbound, on_local, stop};
-use crate::grid::ConsumerReference;
 
 const WARMUP: u64 = 20;
 const SAMPLES: u64 = 160;
@@ -61,7 +60,7 @@ fn direct_rounds(count: u32, rtt: Duration, jitter_micros: u64) -> Vec<Duration>
                 .expect("registered consumer")
                 .sync;
             ack.seq = sync.allocate_seq();
-            sync.record_emit(ack.seq, ConsumerReference::new);
+            sync.record_emit(ack.seq);
             let emit = sync.emit_instants.get_mut(&ack.seq).expect("staged emit");
             let jitter = (round * 137 + u64::from(ack.client_id.get()) * 601) % jitter_micros;
             *emit -= rtt + Duration::from_micros(jitter);
@@ -78,10 +77,6 @@ fn direct_rounds(count: u32, rtt: Duration, jitter_micros: u64) -> Vec<Duration>
     timings
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "the production terminal actor runs on the benchmark LocalSet"
-)]
 async fn actor_rounds(count: u32) -> Vec<Duration> {
     let bundle = TerminalActor::new(80, 24).expect("actor");
     let mut actor = bundle.actor;

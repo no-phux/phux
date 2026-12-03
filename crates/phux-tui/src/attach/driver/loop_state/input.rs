@@ -2,7 +2,6 @@
 
 mod batch;
 mod dispatch;
-mod resize;
 mod view;
 
 use super::{HashMap, ResourceId, SidebarReservation};
@@ -14,7 +13,7 @@ struct PriorView {
     sidebar: Option<SidebarReservation>,
     active_window: usize,
     rects: HashMap<ResourceId, crate::layout::Rect>,
-    /// Whether the floating overlay (ADR-0147) was open: it covers panes
+    /// Whether the floating overlay was open: it covers panes
     /// without changing their tiles, so opening or closing it is invisible
     /// to the rect diff yet leaves its box on screen unless the view clears.
     floating: bool,

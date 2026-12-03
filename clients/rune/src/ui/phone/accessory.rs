@@ -36,7 +36,7 @@ fn chip(key: String, name: &'static str, label: &'static str, lit: bool, p: &Loo
         .fill(fill)
         .motion(p.motion.control.enter)
         .label(name)
-        .child(text(label).font(p.ty.lead.medium()).color(ink));
+        .child(text(label).font(p.phone.lead.medium()).color(ink));
     touchable(chip, p)
 }
 
@@ -59,7 +59,7 @@ fn strip(
 ) -> El {
     let send = |label: &'static str, name: &'static str, key: Key| {
         chip(format!("phone-key-{name}"), name, label, false, p)
-            .on_press_tx(move |d: &mut Desk, tx| d.soft(Soft::Key(key.clone()), tx))
+            .on_press_tx(move |d: &mut Desk, tx| d.soft(&Soft::Key(key.clone()), tx))
     };
     let latch = |latch: Latch, label: &'static str, name: &'static str| {
         chip(
@@ -112,7 +112,7 @@ fn strip(
         .child(send("→", "Right", Key::Right))
         .children(TYPED.map(|(label, name, typed)| {
             chip(format!("phone-key-{name}"), name, label, false, p)
-                .on_press_tx(move |d: &mut Desk, tx| d.soft(Soft::Char(typed), tx))
+                .on_press_tx(move |d: &mut Desk, tx| d.soft(&Soft::Char(typed), tx))
         }))
         .child(paste)
         .children(pinned.into_iter().flatten());
@@ -246,7 +246,7 @@ pub(super) fn accessory(desk: &Desk, phone: &Phone, p: &Look) -> El {
     })
     .child(
         text(if desk.settings_open { "✓" } else { "⌘" })
-            .font(p.ty.lead.medium())
+            .font(p.phone.lead.medium())
             .color(ink),
     )
     .on_press_tx(Desk::phone_commands);
@@ -292,11 +292,11 @@ fn return_key(p: &Look) -> El {
             .min_h(p.round())
             .radius(p.radius.full)
             .center()
-            .fill(p.roles.wash.selected.paint()),
+            .fill(crate::ui::rows::key_face(p)),
         p,
     )
     .label("Return")
-    .on_press_tx(|d: &mut Desk, tx| d.soft(Soft::Key(Key::Enter), tx))
+    .on_press_tx(|d: &mut Desk, tx| d.soft(&Soft::Key(Key::Enter), tx))
     .child(glyph(&icons::RETURN, p.icon.size.lg, ink))
 }
 
@@ -355,7 +355,7 @@ fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
         )
         .label("Done editing")
         .on_press_tx(crate::desk::native_input::done)
-        .child(text("Done").font(p.ty.label.medium()).color(ink));
+        .child(text("Done").font(p.phone.label.medium()).color(ink));
     }
     let shown = desk.phone_keyboard_visible();
     touchable(
@@ -365,7 +365,7 @@ fn keyboard_control(desk: &Desk, native_field: bool, p: &Look) -> El {
             .radius(p.radius.full)
             .center()
             .fill(if shown {
-                p.roles.wash.selected.paint()
+                crate::ui::rows::toggled(p)
             } else {
                 Color::TRANSPARENT
             }),

@@ -7,11 +7,6 @@
 //! observations included. Stepping hands each run back to the caller, which
 //! releases the lock for the round trip and re-takes it to complete the run.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "crate-wide items in a private module: `pub` trips `unreachable_pub` instead"
-)]
-
 use phux_client_core::session::KernelInput;
 
 pub(crate) use super::super::kernel::EngineApply;

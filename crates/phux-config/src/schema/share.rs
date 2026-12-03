@@ -1,8 +1,3 @@
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private module; pub(crate) keeps unreachable_pub quiet"
-)]
-
 //! `[share]`: named folders the server serves to its owner.
 //!
 //! On by default. `enabled = false` refuses the share channel. Each

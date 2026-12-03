@@ -10,6 +10,7 @@ use std::rc::Rc;
 #[cfg(test)]
 use std::rc::Weak;
 
+use crate::vt::{Grid, Vt};
 use futures_channel::oneshot;
 use futures_util::future::{Either, select};
 use gloo_timers::future::TimeoutFuture;
@@ -19,7 +20,6 @@ use phux_protocol::input::focus::FocusEvent;
 use phux_protocol::input::key::{KeyEvent, ModSet};
 use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 use phux_protocol::wire::frame::FrameKind;
-use phux_vt_web::{Grid, Vt};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
@@ -62,35 +62,13 @@ use handlers::*;
 use keyboard::*;
 use pointer::*;
 use receive::*;
-#[cfg(test)]
-use transport::await_or_cancel;
-
-const CONNECT_DEADLINE_MS: u32 = 10_000;
-const MAX_OUTBOUND_BYTES: usize = 1024 * 1024;
-const PHUX_WS_PROTOCOL: &str = "phux.v1";
-const PHUX_WS_BEARER_PREFIX: &str = "phux.bearer.";
-const BOOTSTRAP_EXPIRY_POLL_MS: i32 = 1_000;
+use transport::*;
 
 #[cfg(test)]
 thread_local! {
     static RETAINED_APP_FOR_TEST: RefCell<Option<Weak<RefCell<App>>>> = const {
         RefCell::new(None)
     };
-}
-
-struct AttemptDeadline {
-    end_ms: f64,
-}
-
-/// A transport an establishment owns until the app takes it; dropped while
-/// still armed (a failed or cancelled attempt), it closes.
-struct Attempt<T> {
-    transport: Option<T>,
-    close: fn(&T),
-}
-
-struct AppEstablishment {
-    app: Option<Rc<RefCell<App>>>,
 }
 
 /// Canvas attribute naming the connection state: `connected` once attached,
@@ -136,45 +114,12 @@ pub struct Client {
     app: Rc<RefCell<App>>,
 }
 
-/// The send half of whichever transport carried the connection. Both carry
-/// identical encoded frames; only the byte-stream mechanics differ.
-enum WireTx {
-    /// One binary message per frame.
-    Ws(WsTx),
-    /// Length-prefixed frames over the session's single bidirectional stream.
-    Wt(Rc<WtTx>),
-}
+/// Class of the hidden `<textarea>` that owns terminal input.
+pub const INPUT_SURFACE_CLASS: &str = "phux-web-input";
 
-type FailureCallback = Rc<dyn Fn(String)>;
-
-#[derive(Clone, Default)]
-struct FailureHook(Rc<RefCell<Option<FailureCallback>>>);
-
-struct WsTx {
-    socket: WebSocket,
-    failure: FailureHook,
-}
-
-struct WtTx {
-    writer: WritableStreamDefaultWriter,
-    session: WebTransport,
-    queue: RefCell<OutboundQueue>,
-    writing: Cell<bool>,
-    failed: Cell<bool>,
-    cancel: RefCell<Option<oneshot::Sender<()>>>,
-    failure: FailureHook,
-}
-
-enum PromiseOutcome<T> {
-    Completed(Result<T, JsValue>, oneshot::Receiver<()>),
-    Cancelled,
-}
-
-#[derive(Default)]
-struct OutboundQueue {
-    frames: VecDeque<Vec<u8>>,
-    bytes: usize,
-}
+/// Class of the find bar mounted after the canvas (hidden until opened);
+/// its field is its `input`, its match count `.phux-find-count`.
+pub const FIND_BAR_CLASS: &str = "phux-find";
 
 #[derive(Default)]
 struct AppBindings {
@@ -187,58 +132,6 @@ struct AppBindings {
     frame: Option<FrameBinding>,
     bootstrap_expiry: Option<BlinkBinding>,
     wt_reader_cancel: Option<oneshot::Sender<()>>,
-}
-
-type EventCallback = Closure<dyn FnMut(web_sys::Event)>;
-
-/// A socket's four handlers, kept alive until the socket lets go of them.
-struct WebSocketBindings {
-    socket: WebSocket,
-    _handlers: WebSocketHandlers,
-}
-
-/// `onopen`, `onmessage`, `onerror`, and `onclose`.
-type WebSocketHandlers = (
-    Closure<dyn FnMut()>,
-    Closure<dyn FnMut(MessageEvent)>,
-    EventCallback,
-    EventCallback,
-);
-
-/// Class of the hidden `<textarea>` that owns terminal input.
-pub const INPUT_SURFACE_CLASS: &str = "phux-web-input";
-
-/// Class of the find bar mounted after the canvas (hidden until opened);
-/// its field is its `input`, its match count `.phux-find-count`.
-pub const FIND_BAR_CLASS: &str = "phux-find";
-
-/// The input surface and every listener it and the canvas carry.
-struct InputBinding {
-    surface: HtmlTextAreaElement,
-    listeners: Listeners,
-}
-
-/// DOM event listeners removed together.
-#[derive(Default)]
-struct Listeners(Vec<Listener>);
-
-struct Listener {
-    target: web_sys::EventTarget,
-    kind: &'static str,
-    callback: Closure<dyn FnMut(web_sys::Event)>,
-}
-
-/// The one animation-frame callback that paints, and its pending request.
-struct FrameBinding {
-    window: web_sys::Window,
-    callback: Closure<dyn FnMut()>,
-    pending: Cell<Option<i32>>,
-}
-
-struct BlinkBinding {
-    window: web_sys::Window,
-    interval: i32,
-    _callback: Closure<dyn FnMut()>,
 }
 
 struct App {
@@ -293,7 +186,7 @@ struct App {
     badges: RefCell<badges::BadgeMemory>,
     /// A fresh terminal's default background and foreground: a pane still
     /// on them set no palette, so it paints the house terminal palette.
-    engine_palette: (phux_vt_web::Rgb, phux_vt_web::Rgb),
+    engine_palette: (crate::vt::Rgb, crate::vt::Rgb),
     bindings: RefCell<AppBindings>,
     ready: RefCell<Option<oneshot::Sender<Result<(), String>>>>,
     failure_reason: RefCell<Option<String>>,
@@ -302,89 +195,6 @@ struct App {
 }
 
 type AppReady = (Rc<RefCell<App>>, oneshot::Receiver<Result<(), String>>);
-
-struct ReconnectConfig {
-    wt_url: Option<String>,
-    ws_url: String,
-    canvas: HtmlCanvasElement,
-    cols: u16,
-    rows: u16,
-    input_delivery: Rc<RefCell<crate::session::input_delivery::InputDelivery>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum FallbackToken<'a> {
-    Missing,
-    Valid(&'a str),
-    Invalid,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ReceiveFlow {
-    Continue,
-    Stop,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WebTransportExit<'a> {
-    CleanEof,
-    PartialEof,
-    ReadError(&'a str),
-    MissingValue,
-}
-
-#[derive(Clone, Copy)]
-struct BatchEffects {
-    flow: ReceiveFlow,
-    render: bool,
-    badges: bool,
-    bell: bool,
-}
-
-/// Inline style of the input surface: invisible and inert to the pointer,
-/// but a real focusable text control so the browser runs IME composition,
-/// dead keys, mobile keyboards, and clipboard paste against it.
-/// Its 16px font keeps iOS from zooming the page when it takes focus.
-const INPUT_SURFACE_STYLE: &str = "position:fixed;width:1px;height:1px;padding:0;border:0;\
-margin:0;opacity:0;resize:none;overflow:hidden;white-space:pre;pointer-events:none;\
-caret-color:transparent;font-size:16px;";
-
-/// The canvas's own touch handling: the browser neither pans nor zooms over
-/// it (a finger scrolls the terminal instead), nor raises a text-selection
-/// callout on a long press (which selects terminal cells).
-const CANVAS_TOUCH_STYLE: [(&str, &str); 3] = [
-    ("touch-action", "none"),
-    ("user-select", "none"),
-    ("-webkit-touch-callout", "none"),
-];
-
-type InputHandler = fn(&Rc<RefCell<App>>, &web_sys::Event, &HtmlTextAreaElement);
-
-/// Where one pointer event goes.
-enum PointerRoute {
-    /// Local selection handles it.
-    Local,
-    /// The program owns the pointer but asked for no report of this event.
-    Swallow,
-    /// Report it to the program.
-    Report(MouseAction, MouseButton),
-}
-
-/// Most wheel clicks one wheel event reports, so a flung trackpad cannot
-/// flood the program.
-const MAX_WHEEL_CLICKS: i32 = 10;
-
-/// Most arrow keys one wheel event sends: the rows of
-/// [`MAX_WHEEL_CLICKS`] clicks.
-const MAX_WHEEL_ARROWS: i32 = 30;
-
-enum PaneAction<'a> {
-    Split(&'a str),
-    Next,
-    Focus(&'a phux_protocol::ids::ResourceId),
-    CloseView,
-    Kill,
-}
 
 /// Set `key` on a JS object this client built.
 fn set_js(object: &JsValue, key: &str, value: impl Into<JsValue>) {

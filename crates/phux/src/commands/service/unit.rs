@@ -110,7 +110,7 @@ pub(super) fn launchd_policy_lines() -> Vec<String> {
         "  </dict>".to_owned(),
         "  <key>ThrottleInterval</key>".to_owned(),
         format!("  <integer>{RESTART_THROTTLE_SECS}</integer>"),
-        // Scheduling class (ADR-0096); owned here so `reconcile` migrates old
+        // Scheduling class; owned here so `reconcile` migrates old
         // `Background` units.
         "  <key>ProcessType</key>".to_owned(),
         "  <string>Interactive</string>".to_owned(),
@@ -150,7 +150,7 @@ pub(super) const SYSTEMD_POLICY_KEYS: [&str; 2] = ["Restart", "RestartSec"];
 pub(super) const SYSTEMD_UNIT_POLICY_KEYS: [&str; 2] = ["StartLimitIntervalSec", "StartLimitBurst"];
 
 /// Render the launchd `LaunchAgent` plist. `ProcessType` is `Interactive`
-/// because the server is on the keystroke path (ADR-0096).
+/// because the server is on the keystroke path.
 pub(crate) fn render_launchd_plist(plan: &ServicePlan) -> String {
     use std::fmt::Write as _;
 

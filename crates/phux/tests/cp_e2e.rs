@@ -11,7 +11,6 @@ mod common;
 mod runner;
 
 use std::fmt::Write as _;
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -129,14 +128,11 @@ fn cp_resumes_from_the_last_acknowledged_offset() {
         .unwrap_or_else(|| panic!("no resume in {trace}"));
     let offset: u64 = resume.parse().unwrap();
     assert!(offset > 0, "{trace}");
-    assert!(
-        std::fs::read_dir(&root).unwrap().all(|entry| {
-            let name = entry.unwrap().file_name();
-            let name = name.to_string_lossy();
-            !name.contains(".part")
-        }),
-        "a resumed copy left a partial"
-    );
+    assert!(std::fs::read_dir(&root).unwrap().all(|entry| {
+        let name = entry.unwrap().file_name();
+        let name = name.to_string_lossy();
+        !name.contains(".part")
+    }));
 }
 
 #[test]
@@ -406,10 +402,7 @@ fn cp_surfaces_unsupported_satellite_route_verbatim() {
     assert!(stdout.is_empty(), "{stdout}");
     assert!(stderr.contains("UNSUPPORTED_SATELLITE_ROUTE"), "{stderr}");
     assert!(stderr.contains("lacks FILE_DOWNLOAD"), "{stderr}");
-    assert!(
-        !hub_root.exists() || std::fs::read_dir(&hub_root).unwrap().next().is_none(),
-        "a refused copy published a file"
-    );
+    assert!(!hub_root.exists() || std::fs::read_dir(&hub_root).unwrap().next().is_none());
 }
 
 fn copy_json(server: &ServerGuard, args: &[&str]) -> Value {
@@ -472,10 +465,7 @@ fn linked(
 }
 
 fn wait_for_satellite(hub: &ServerGuard, name: &str) {
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let rt = crate::common::runtime();
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let view = rt
@@ -511,7 +501,6 @@ fn fake_ssh(dir: &Path, hosts: &[(&str, &Path)]) -> PathBuf {
     }
     body.push_str("  *) echo \"unexpected host $host\" >&2; exit 1 ;;\nesac\n");
     let path = dir.join("fake-ssh");
-    std::fs::write(&path, body).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    common::write_executable(&path, body);
     path
 }

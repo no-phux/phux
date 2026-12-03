@@ -32,7 +32,7 @@ pub use lifecycle::ActivationToken;
 
 /// [`FreshKeys`] from the OS CSPRNG.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct OsKeys;
+pub(crate) struct OsKeys;
 
 impl FreshKeys for OsKeys {
     #[allow(
@@ -194,7 +194,7 @@ impl ServerState {
     }
 
     /// Refuse the ids of `receipts`, loaded from the store just installed.
-    pub fn claim_unreadable_receipts(&mut self, receipts: &[UnreadableReceipt]) {
+    pub(crate) fn claim_unreadable_receipts(&mut self, receipts: &[UnreadableReceipt]) {
         self.org.unreadable_receipts = receipts.iter().map(|r| (r.operation, r.at)).collect();
     }
 
@@ -210,7 +210,7 @@ impl ServerState {
             return Ok(());
         }
         let org = self.sessions.registry.org().clone();
-        self.org.store.import(&org, None, now_stamp())?;
+        self.org.store.import(&org)?;
         self.org.loaded = true;
         Ok(())
     }
@@ -240,19 +240,19 @@ impl ServerState {
 
     /// Swap in another store, keeping the records, to inject write failures.
     #[cfg(test)]
-    pub fn set_org_store(&mut self, store: Box<dyn OrgStore>) {
+    pub(crate) fn set_org_store(&mut self, store: Box<dyn OrgStore>) {
         self.org.store = store;
     }
 
     /// Mark that shutdown has begun; later teardown keeps records as they
     /// are for the next start to reconcile.
-    pub const fn begin_shutdown(&mut self) {
+    pub(crate) const fn begin_shutdown(&mut self) {
         self.org.shutting_down = true;
     }
 
     /// Whether shutdown has begun.
     #[must_use]
-    pub const fn shutting_down(&self) -> bool {
+    pub(crate) const fn shutting_down(&self) -> bool {
         self.org.shutting_down
     }
 
@@ -265,7 +265,7 @@ impl ServerState {
     /// `HELLO` grant authenticated (ADR-0163), through the client name it
     /// gave. A connection with no grant is the owner's in-process caller.
     #[must_use]
-    pub fn actor_for(&self, client: ClientId) -> Actor {
+    pub(crate) fn actor_for(&self, client: ClientId) -> Actor {
         let (principal, on_behalf_of) = self
             .connection_grant(client)
             .map_or((PrincipalId::Owner, None), |grant| {
@@ -290,11 +290,7 @@ impl ServerState {
     }
 
     /// An executor report or reconciliation, committed as the server.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::commit`].
-    pub fn commit_system(&mut self, op: Op) -> Result<OrgCommit, Refusal> {
+    pub(crate) fn commit_system(&mut self, op: Op) -> Result<OrgCommit, Refusal> {
         self.commit(op, &Actor::system())
     }
 
@@ -310,11 +306,7 @@ impl ServerState {
 
     /// [`Self::commit_command`] for a command `client` sent: its journaled
     /// events name that connection beside the actor's principal.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::commit`].
-    pub fn commit_command_from(
+    pub(crate) fn commit_command_from(
         &mut self,
         cmd: &Command,
         actor: &Actor,
@@ -329,10 +321,6 @@ impl ServerState {
     /// write before this transition's own events (a `SESSION_KILL` journals
     /// each closed engine's `pane_closed` first); the stored position
     /// includes them.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::commit`]. A store failure leaves memory unchanged.
     fn persist_command_from(
         &mut self,
         cmd: &Command,
@@ -475,23 +463,6 @@ impl ServerState {
                 _ => None,
             })
             .collect();
-        // Every arrangement change reaches legacy readers of the TUI layout
-        // key, whatever its source; an emptied session's keys go instead.
-        let changed: Vec<SessionId> = transition
-            .deltas
-            .iter()
-            .filter_map(|delta| match delta {
-                phux_core::Delta::PutArrangement(phux_core::Arrangement {
-                    owner: phux_core::ArrangementOwner::Session(key),
-                    ..
-                }) => self.sessions.registry.session_id(key),
-                _ => None,
-            })
-            .filter(|session| !emptied.contains(session))
-            .collect();
-        for session in changed {
-            self.publish_arrangement_as_layout(session);
-        }
         for session in emptied {
             let wire = self.idspace.session_wire(session);
             self.forget_layout_keys_of_session(wire);
@@ -537,5 +508,4 @@ mod creation_bounds;
 mod lifecycle;
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests;

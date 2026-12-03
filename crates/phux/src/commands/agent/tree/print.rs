@@ -61,18 +61,16 @@ fn print_text(kind: Kind, document: &Document) -> ExitCode {
     if document.bytes.is_empty() || !std::io::stdout().is_terminal() {
         return write_bytes(false, None, document);
     }
-    json_err::emit(
-        false,
-        &json_err::CliError::new(
-            json_err::codes::USAGE_ERROR,
-            format!(
-                "the document is {} bytes of binary, which would drive this terminal",
-                document.bytes.len()
-            ),
-            "pass `--out FILE`, or redirect stdout to a file",
+    json_err::Refusal::new(
+        json_err::codes::USAGE_ERROR,
+        format!(
+            "the document is {} bytes of binary, which would drive this terminal",
+            document.bytes.len()
         ),
+        "pass `--out FILE`, or redirect stdout to a file",
         EXIT_USAGE,
     )
+    .emit(false)
 }
 
 /// The bytes to `out`, else stdout, and with `json` a line about them.
@@ -90,15 +88,13 @@ fn write_bytes(json: bool, out: Option<&std::path::Path>, document: &Document) -
             |path| std::fs::write(path, &document.bytes),
         );
         if let Err(err) = written {
-            return json_err::emit(
-                json,
-                &json_err::CliError::new(
-                    json_err::codes::USAGE_ERROR,
-                    format!("could not write the document: {err}"),
-                    "pass a writable `--out PATH`",
-                ),
+            return json_err::Refusal::new(
+                json_err::codes::USAGE_ERROR,
+                format!("could not write the document: {err}"),
+                "pass a writable `--out PATH`",
                 EXIT_FAILURE,
-            );
+            )
+            .emit(json);
         }
     }
     if json {

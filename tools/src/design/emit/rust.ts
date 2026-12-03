@@ -1,6 +1,16 @@
 /** tokens/rust/phux_tokens.rs for phux-design: plain const data, no dependencies, wasm-clean. */
-import type { Resolved, Sources } from "../tokens.ts";
-import { HEADER, modelFor, rgbaHex, type Model, type Ty } from "./model.ts";
+import type { CatalogTheme, Resolved, Sources } from "../tokens.ts";
+import {
+  HEADER,
+  build,
+  forPlatform,
+  iosRoots,
+  quote,
+  rgbaHex,
+  tokenRoots,
+  type Model,
+  type Ty,
+} from "./model.ts";
 import { literalPrinter, scalarLiterals, typePrinter } from "./render.ts";
 
 const KEYWORDS = new Set([
@@ -61,6 +71,42 @@ const field = (k: string) => (KEYWORDS.has(k) ? `r#${k}` : k);
 /** `0x141619FF` -> `0x1416_19FF` (clippy::unreadable_literal). */
 const grouped = (h: string) => `0x${h.slice(2).replace(/\B(?=(?:[0-9A-F]{4})+$)/g, "_")}`;
 
+/** Roots no Rust client reads: the reader look is the web's (CSS), haptics the mobile apps'. */
+const UNREAD = new Set(["reader", "haptic"]);
+
+/** The theme catalog and the ids older clients stored, as `phux_design::catalog` wraps them. */
+function catalog({ themes, aliases, legacy }: Resolved["catalog"]): string[] {
+  const rgb = (c: string) => `h(${grouped(`0x${c.slice(1)}`)})`;
+  const maybe = (c: string | null) => (c ? `Some(${rgb(c)})` : "None");
+  const theme = (t: CatalogTheme) =>
+    [
+      `    CatalogTheme { id: ${quote(t.id)}, name: ${quote(t.name)}, dark: ${t.dark}, icon: ${t.icon}, ships: &[${t.ships.map(quote).join(", ")}],`,
+      `        bg: ${rgb(t.bg)}, fg: ${rgb(t.fg)}, cursor: ${rgb(t.cursor)}, accent: ${maybe(t.accent)}, selection_bg: ${maybe(t.selection_bg)},`,
+      `        ansi: [${t.ansi.map(rgb).join(", ")}] },`,
+    ].join("\n");
+  const pairs = (name: string, doc: string, m: Record<string, string>) => [
+    `/// ${doc}`,
+    `pub const ${name}: &[(&str, &str)] = &[`,
+    ...Object.entries(m).map(([k, v]) => `    (${quote(k)}, ${quote(v)}),`),
+    "];",
+    "",
+  ];
+  return [
+    "use crate::catalog::CatalogTheme;",
+    "const fn h(rgb: u32) -> crate::Rgb8 {",
+    "    crate::Rgb8::hex(rgb)",
+    "}",
+    "",
+    "/// The theme catalog (`tokens/src/themes.json`), the house terminal first.",
+    "pub const CATALOG: &[CatalogTheme] = &[",
+    ...themes.map(theme),
+    "];",
+    "",
+    ...pairs("CATALOG_ALIASES", "Old id to catalog id, for stored preferences.", aliases),
+    ...pairs("CATALOG_LEGACY_MOBILE", "Mobile's own older ids.", legacy?.mobile ?? {}),
+  ];
+}
+
 /** Bars the solver compares in f64 (Swift's Double), so they are not widened from f32. */
 const F64_FIELDS = new Set(["Identity.host_bar", "Identity.host_ease_max"]);
 
@@ -85,7 +131,14 @@ const ty = typePrinter(
 );
 
 export function emitRust({ R, S, sha }: { R: Resolved; S: Sources; sha: string }): string {
-  const model = modelFor(R, S, sha, "desktop");
+  const roots = tokenRoots(R, S, sha).filter((r) => !UNREAD.has(r.key));
+  const model = build([
+    ...roots.map((r) => ({ ...r, value: forPlatform(r.value, "desktop") })),
+    ...iosRoots(R),
+  ]);
+  // `phux_design::Roles` composites the flat forms itself (`solve::flatten`), as for any theme.
+  const roles = model.structs.find((s) => s.name === "Roles")!;
+  roles.fields = roles.fields.filter((f) => f.key !== "flat");
   const value = literalPrinter(model, {
     scalar: {
       ...scalarLiterals,
@@ -100,7 +153,7 @@ export function emitRust({ R, S, sha }: { R: Resolved; S: Sources; sha: string }
     `// ${HEADER}`,
     `//! phux design tokens ${S.version} (house look: ${R.doc.house}).`,
     "//!",
-    "//! Plain `const` data. `phux-design` wraps it with the solver, `tone_of` and `plural`.",
+    "//! Plain `const` data. `phux-design` wraps it with the solver, `tone_of`, `plural` and `catalog`.",
     "",
     "/// An sRGB colour with straight (unmultiplied) alpha.",
     "#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]",
@@ -127,14 +180,10 @@ export function emitRust({ R, S, sha }: { R: Resolved; S: Sources; sha: string }
   ];
   for (const s of model.structs) {
     const eq = floaty({ kind: "struct", name: s.name }, model) ? "" : ", Eq";
-    out.push(
-      `/// Token group \`${s.name}\`.`,
-      `#[derive(Debug, Clone, Copy, PartialEq${eq})]`,
-      `pub struct ${s.name} {`,
-    );
+    out.push(`#[derive(Debug, Clone, Copy, PartialEq${eq})]`, `pub struct ${s.name} {`);
     for (const f of s.fields) {
       const type = F64_FIELDS.has(`${s.name}.${f.key}`) ? "f64" : ty(f.ty);
-      out.push(`    /// \`${f.key}\`.`, `    pub ${field(f.key)}: ${type},`);
+      out.push(`    pub ${field(f.key)}: ${type},`);
     }
     out.push("}", "");
   }
@@ -145,5 +194,6 @@ export function emitRust({ R, S, sha }: { R: Resolved; S: Sources; sha: string }
       "",
     );
   }
+  out.push(...catalog(R.catalog));
   return out.join("\n").replace(/\n+$/, "\n");
 }

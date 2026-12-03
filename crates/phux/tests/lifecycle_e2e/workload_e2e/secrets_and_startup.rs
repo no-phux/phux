@@ -83,28 +83,16 @@ fn no_key_nonce_or_signature_bytes_in_argv_env_stdout_stderr_or_trace() {
         .chain(identity.iter().map(|(_, path)| path.display().to_string()))
         .collect();
     for needle in &needles {
-        assert!(
-            !passed.iter().any(|value| value.contains(needle.as_str())),
-            "key bytes reached argv or the environment"
-        );
+        assert!(!passed.iter().any(|value| value.contains(needle.as_str())));
     }
     let mut traced = std::fs::read_to_string(dir.path().join("server.stderr")).unwrap_or_default();
     traced.push_str(&std::fs::read_to_string(&log).unwrap_or_default());
-    assert!(
-        traced.contains("TRACE") || traced.contains("DEBUG"),
-        "the server's trace log was captured"
-    );
+    assert!(traced.contains("TRACE") || traced.contains("DEBUG"));
     for needle in &needles {
-        assert!(
-            !traced.contains(needle.as_str()),
-            "key bytes reached the server's trace log"
-        );
+        assert!(!traced.contains(needle.as_str()));
     }
 }
 
-/// Workload mode starts beside a WebTransport listener (ADR-0154 item 6):
-/// the listener admits only an end-to-end session presenting an enrolled
-/// certificate, which a browser cannot open yet.
 #[test]
 #[ignore = "runs a real server start; runs in the e2e lane"]
 fn workload_mode_starts_with_webtransport_and_reports_it_bound() {
@@ -124,9 +112,6 @@ fn workload_mode_starts_with_webtransport_and_reports_it_bound() {
     assert_ne!(bound.port(), 0, "the WebTransport listener is bound");
 }
 
-/// A named workload CA or registry location with no `[policy] mode` is a
-/// startup error, not a silent owner grant: the operator
-/// pointed at workload authority without choosing to enforce it.
 #[test]
 #[ignore = "runs a real server start; runs in the e2e lane"]
 fn an_unset_mode_beside_a_named_workload_registry_refuses_to_start() {
@@ -142,8 +127,6 @@ fn an_unset_mode_beside_a_named_workload_registry_refuses_to_start() {
     );
 }
 
-/// The retired `PHUX_WORKLOAD_MTLS` refuses to start, naming its
-/// replacement, rather than quietly choosing a mode (ADR-0179).
 #[test]
 #[ignore = "runs a real server start; runs in the e2e lane"]
 fn the_retired_workload_mtls_variable_refuses_to_start() {

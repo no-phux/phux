@@ -163,8 +163,6 @@ fn the_embedded_defaults_agree_with_the_schema_defaults() {
     }
 }
 
-/// The page carries the section index, scalar rows, and the verbatim
-/// defaults.
 #[test]
 fn config_page_renders_index_scalars_and_annotated_defaults() {
     let page = page();

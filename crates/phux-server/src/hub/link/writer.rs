@@ -67,10 +67,6 @@ pub(super) fn queue_link_write(
     })
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "the hub writer runs on ADR-0014's current-thread LocalSet and its byte accounting is Rc-local"
-)]
 pub(super) async fn drive_link_writer<W: LinkWriter>(
     mut writer: W,
     mut rx: tokio::sync::mpsc::Receiver<QueuedLinkWrite>,
@@ -116,10 +112,6 @@ pub(super) async fn drive_link_writer<W: LinkWriter>(
 }
 
 /// Put one frame on the wire, bounded by [`LINK_SEND_TIMEOUT`].
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: runs on the server's LocalSet inside run_relay_session"
-)]
 pub(super) async fn send_bounded<C: LinkWriter>(conn: &mut C, frame: &[u8]) -> Result<(), String> {
     tokio::time::timeout(LINK_SEND_TIMEOUT, conn.send_frame(frame))
         .await

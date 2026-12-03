@@ -1,6 +1,7 @@
 //! Mouse selection and what leaves it: the drag, its autoscroll past the
 //! grid, Select All, and the copy guard.
 
+use crate::num;
 use std::time::Duration;
 
 use phux_client_runtime::engine::{BoundedSelectionText, Scroll, SelectionGestureEvent};
@@ -23,7 +24,7 @@ const AUTOSCROLL_MAX_ROWS: f32 = 8.0;
 
 /// A selection drag in progress, at its last point.
 #[derive(Debug, Clone)]
-pub struct Held {
+pub(crate) struct Held {
     terminal: ResourceId,
     x: f32,
     y: f32,
@@ -56,9 +57,11 @@ fn autoscroll_rows(y: f32, height: f32, cell_h: f32) -> i64 {
     } else {
         return 0;
     };
-    let rows = (past / cell_h.max(1.0))
-        .ceil()
-        .clamp(1.0, AUTOSCROLL_MAX_ROWS) as i64;
+    let rows = num::sat_i64(
+        (past / cell_h.max(1.0))
+            .ceil()
+            .clamp(1.0, AUTOSCROLL_MAX_ROWS),
+    );
     if y < 0.0 { -rows } else { rows }
 }
 

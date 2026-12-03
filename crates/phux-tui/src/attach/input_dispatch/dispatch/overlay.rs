@@ -6,10 +6,6 @@ use super::{
     snap_scrolled_viewport,
 };
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// A non-passthrough overlay captures all input; the resolver is reset,
     /// so a chord typed into a prompt lands verbatim.
@@ -168,7 +164,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                     .await
             }
             OverlayOutcome::Copy(req) => {
-                // ADR-0030: resolve against the focused pane and copy via
+                // Resolve against the focused pane and copy via
                 // OSC 52; client-local.
                 if let Some(fid) = self.focused_resource.as_ref()
                     && let Some(terminal) = published_terminal(self.ctx.engine_kernel, fid)
@@ -187,7 +183,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
                 self.sync_copy_viewport_top();
                 Ok(scrolled)
             }
-            // ADR-0101: the settings page wrote the file. The driver owns
+            // The settings page wrote the file. The driver owns
             // the settings this batch is still borrowing, so hand the
             // reload up exactly as the `reload-config` action does.
             OverlayOutcome::ReloadConfig => {

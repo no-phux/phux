@@ -188,15 +188,13 @@ pub(super) fn composite_cells(size: Option<&str>, json: bool) -> Result<(u16, u1
     let (width, height) = match size {
         None => (DEFAULT_COMPOSITE_WIDTH_PX, DEFAULT_COMPOSITE_HEIGHT_PX),
         Some(text) => phux_record::parse_pixel_size(text).ok_or_else(|| {
-            json_err::emit(
-                json,
-                &json_err::CliError::new(
-                    json_err::codes::IO,
-                    format!("--size {text:?} is not WIDTHxHEIGHT pixels"),
-                    "pass a size such as 1920x1080; both numbers must be greater than 0",
-                ),
+            json_err::Refusal::new(
+                json_err::codes::IO,
+                format!("--size {text:?} is not WIDTHxHEIGHT pixels"),
+                "pass a size such as 1920x1080; both numbers must be greater than 0",
                 2,
             )
+            .emit(json)
         })?,
     };
     Ok(phux_record::cells_for_pixels(width, height))

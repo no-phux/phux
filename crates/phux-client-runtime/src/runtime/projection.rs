@@ -1,14 +1,11 @@
 //! Published-grid and engine query methods.
 
-#[cfg(feature = "engine")]
-use super::{Arc, GridFrame, Publication, Scroll, TerminalPublication, lock};
-use super::{Client, ResourceId};
+use super::{Arc, Client, GridFrame, Publication, ResourceId, TerminalPublication, lock};
 
 /// Exact immutable publication and delivery fence captured for a presentation.
 ///
 /// Acquisition is not visibility: only a completed, visible and unclipped
 /// platform draw may submit this evidence for acknowledgement.
-#[cfg(feature = "engine")]
 #[derive(Debug, Clone)]
 pub struct PresentationEvidence {
     frame: Arc<GridFrame>,
@@ -16,7 +13,6 @@ pub struct PresentationEvidence {
     fence: crate::control::ProjectionFence,
 }
 
-#[cfg(feature = "engine")]
 impl PartialEq for PresentationEvidence {
     fn eq(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.frame, &other.frame)
@@ -25,13 +21,11 @@ impl PartialEq for PresentationEvidence {
     }
 }
 
-#[cfg(feature = "engine")]
 impl Eq for PresentationEvidence {}
 
 impl Client {
     /// Capture a fence for this exact current frame without acknowledging it.
     /// `view` is `None` for the default terminal presentation.
-    #[cfg(feature = "engine")]
     #[must_use]
     pub fn presentation_evidence(
         &self,
@@ -59,7 +53,6 @@ impl Client {
     /// Acknowledge a completed visible, unclipped draw, never mere acquisition.
     /// Validate the exact publication (including stream/bootstrap), connection
     /// epoch and latest terminal-wide fence under the runtime owner.
-    #[cfg(feature = "engine")]
     #[must_use]
     pub fn acknowledge_presentation(
         &self,
@@ -88,7 +81,6 @@ impl Client {
     /// connection epoch. `None` represents an embedded/offline owner with no HELLO, not
     /// permission to ignore a negotiated server. Capture before deferring work
     /// and retain the returned source; never recapture after stale admission.
-    #[cfg(feature = "engine")]
     #[allow(
         clippy::significant_drop_tightening,
         reason = "the control lock pins the checked epoch until the capture completes"
@@ -111,7 +103,6 @@ impl Client {
     /// Admit an independent presentation against its exact original source.
     /// The engine owner checks the source again when it processes admission.
     /// Retained offline sources need no live transport or new identity lookup.
-    #[cfg(feature = "engine")]
     pub fn create_view(
         &self,
         source: &crate::engine::ViewSource,
@@ -122,7 +113,6 @@ impl Client {
     }
 
     /// Release only a view's presentation resources, preserving its terminal.
-    #[cfg(feature = "engine")]
     pub fn destroy_view(&self, view: crate::ViewId) -> Result<(), crate::engine::EngineError> {
         self.engine()
             .ok_or(crate::engine::EngineError::Stopped)?
@@ -130,7 +120,6 @@ impl Client {
     }
 
     /// Acquire the immutable current frame for an independent view.
-    #[cfg(feature = "engine")]
     #[must_use]
     pub fn acquire_view(&self, view: crate::ViewId) -> Option<Arc<GridFrame>> {
         self.inner.publication.acquire_view(view)
@@ -138,31 +127,18 @@ impl Client {
 
     /// Poll the view's frame generation: zero while waiting for its first
     /// frame, or `None` when the view is gone.
-    #[cfg(feature = "engine")]
     #[must_use]
     pub fn view_generation(&self, view: crate::ViewId) -> Option<u64> {
         self.inner.publication.view_generation(view)
     }
 
     /// Retain a one-load polling handle for an independent view.
-    #[cfg(feature = "engine")]
     #[must_use]
     pub fn view_slot(&self, view: crate::ViewId) -> Option<TerminalPublication> {
         self.inner.publication.view_slot(view)
     }
 
-    /// Scroll only this view while preserving control-plane history routing.
-    #[cfg(feature = "engine")]
-    pub fn scroll_view(
-        &self,
-        view: crate::ViewId,
-        scroll: Scroll,
-    ) -> Result<(), crate::engine::EngineError> {
-        self.inner.with(|control| control.scroll_view(view, scroll))
-    }
-
     /// Pin this view to one of its own document anchors.
-    #[cfg(feature = "engine")]
     pub fn pin_viewport_view(
         &self,
         view: crate::ViewId,
@@ -175,14 +151,12 @@ impl Client {
     // ----- the grid ----------------------------------------------------
 
     /// The published frames, for a consumer that polls generations itself.
-    #[cfg(feature = "engine")]
     #[must_use]
     pub fn publication(&self) -> &Arc<Publication> {
         &self.inner.publication
     }
 
     /// The terminal's current frame, if one is published.
-    #[cfg(feature = "engine")]
     #[must_use]
     pub fn acquire(&self, terminal_id: &ResourceId) -> Option<Arc<GridFrame>> {
         self.inner.publication.acquire(terminal_id)
@@ -191,7 +165,6 @@ impl Client {
     /// The newest whole document a document resource published, whatever
     /// wake announced it. A wake consumer reads with
     /// [`Self::acquire_document_at`] instead.
-    #[cfg(feature = "engine")]
     #[must_use]
     pub fn acquire_document(
         &self,
@@ -203,7 +176,6 @@ impl Client {
     /// The document an [`crate::control::Event::DocumentPublished`] wake for
     /// `generation` announced; `None` once the slot is gone or moved on, in
     /// which case a newer wake follows.
-    #[cfg(feature = "engine")]
     #[must_use]
     pub fn acquire_document_at(
         &self,
@@ -216,21 +188,18 @@ impl Client {
     }
 
     /// The generation of the terminal's current frame.
-    #[cfg(feature = "engine")]
     #[must_use]
     pub fn generation(&self, terminal_id: &ResourceId) -> Option<u64> {
         self.inner.publication.generation(terminal_id)
     }
 
     /// A handle on the terminal's slot for one-load generation polls.
-    #[cfg(feature = "engine")]
     #[must_use]
     pub fn slot(&self, terminal_id: &ResourceId) -> Option<TerminalPublication> {
         self.inner.publication.slot(terminal_id)
     }
 
     /// Add predictive text and publish the resulting presentation.
-    #[cfg(feature = "engine")]
     pub fn predict_text(
         &self,
         terminal_id: &ResourceId,
@@ -247,7 +216,6 @@ impl Client {
     }
 
     /// Clear predictive text and republish authoritative state.
-    #[cfg(feature = "engine")]
     pub fn clear_predictions(
         &self,
         terminal_id: &ResourceId,
@@ -257,22 +225,9 @@ impl Client {
             .clear_predictions(terminal_id)
     }
 
-    /// Scroll the terminal's viewport; the new frame is published before
-    /// this returns.
-    #[cfg(feature = "engine")]
-    pub fn scroll(
-        &self,
-        terminal_id: &ResourceId,
-        scroll: Scroll,
-    ) -> Result<(), crate::engine::EngineError> {
-        self.inner
-            .with(|control| control.scroll(terminal_id, scroll))
-    }
-
     /// Search the terminal's loaded history, replacing its previous search
     /// handles. At most `max_matches` (capped at
     /// [`crate::engine::SEARCH_MATCH_LIMIT`]) come back, in document order.
-    #[cfg(feature = "engine")]
     pub fn search(
         &self,
         terminal_id: &ResourceId,
@@ -286,27 +241,13 @@ impl Client {
     }
 
     /// Release the terminal's search handles; the viewport stays put.
-    #[cfg(feature = "engine")]
     pub fn clear_search(&self, terminal_id: &ResourceId) -> Result<(), crate::engine::EngineError> {
         self.engine()
             .ok_or(crate::engine::EngineError::Stopped)?
             .clear_search(terminal_id)
     }
 
-    /// Pin the terminal's viewport at one of its document anchors (a search
-    /// match endpoint, say); the new frame is published before this returns.
-    #[cfg(feature = "engine")]
-    pub fn pin_viewport(
-        &self,
-        terminal_id: &ResourceId,
-        anchor: u64,
-    ) -> Result<(), crate::engine::EngineError> {
-        self.inner
-            .with(|control| control.pin_viewport(terminal_id, anchor))
-    }
-
     /// Keep the final replica after the terminal closes.
-    #[cfg(feature = "engine")]
     pub fn set_retain_on_close(&self, terminal_id: &ResourceId, retain: bool) {
         let engine = lock(&self.inner.control).engine().cloned();
         if let Some(engine) = engine {
@@ -315,7 +256,6 @@ impl Client {
     }
 
     /// Release a retained closed replica.
-    #[cfg(feature = "engine")]
     pub fn release(&self, terminal_id: &ResourceId) {
         let engine = lock(&self.inner.control).engine().cloned();
         if let Some(engine) = engine {
@@ -324,33 +264,9 @@ impl Client {
     }
 
     /// Whether the terminal's alternate screen is active.
-    #[cfg(feature = "engine")]
     #[must_use]
     pub fn is_alt_screen(&self, terminal_id: &ResourceId) -> bool {
         self.engine()
             .is_some_and(|engine| engine.is_alt_screen(terminal_id))
-    }
-
-    /// Whether the kernel holds a live (or retained) replica.
-    #[must_use]
-    pub fn has_projection(&self, terminal_id: &ResourceId) -> bool {
-        self.engine()
-            .is_some_and(|engine| engine.has_projection(terminal_id))
-    }
-
-    /// Whether the kernel has permanently closed the terminal.
-    #[must_use]
-    pub fn is_closed(&self, terminal_id: &ResourceId) -> bool {
-        self.engine()
-            .is_some_and(|engine| engine.is_closed(terminal_id))
-    }
-
-    /// Drain the bytes the headless replica retained since the last take.
-    #[cfg(not(feature = "engine"))]
-    #[must_use]
-    pub fn take_output(&self, terminal_id: &ResourceId) -> Vec<u8> {
-        self.engine()
-            .map(|engine| engine.take_output(terminal_id))
-            .unwrap_or_default()
     }
 }

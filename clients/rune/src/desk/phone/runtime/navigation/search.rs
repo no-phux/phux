@@ -8,8 +8,7 @@ fn search(
     category: &str,
     keyboard: bool,
 ) -> (std::sync::Arc<Client>, Runtime<Desk>) {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.set_viewport(size, 2.0);
     rt.set_system_reduced_motion(true);
     rt.update(|d, _| {
@@ -20,12 +19,12 @@ fn search(
         d.phone.as_mut().unwrap().keyboard = keyboard;
         d.open_phone_sessions();
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.find("phone-session-clear").is_none());
     tap(&mut rt, "phone-session-query", 0.1);
     rt.key(crate::keys::plain(Key::Text("nothing matches".into())));
     rt.settle_all();
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.find("phone-session-empty").is_some());
     (client, rt)
 }
@@ -66,8 +65,8 @@ fn session_search_clear_fits_and_keeps_editing_without_changing_the_terminal() {
                 assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
                 assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, shown);
                 assert_eq!(client.selected_session(), session);
-                rt.update(|d, tx| d.soft(Soft::Char('x'), tx));
-                settle(&mut rt);
+                rt.update(|d, tx| d.soft(&Soft::Char('x'), tx));
+                settle_ticks(&mut rt);
                 assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "x");
                 no_terminal_input(&client);
             }
@@ -81,7 +80,7 @@ fn session_search_clear_returns_keyboard_and_accessibility_activation_to_the_edi
         let (client, mut rt) = search((393.0, 480.0), true, "UICTContentSizeCategoryL", false);
         if let Some(key) = key {
             rt.key(crate::keys::plain(Key::Tab));
-            settle(&mut rt);
+            settle_ticks(&mut rt);
             assert!(element(&rt, "phone-session-clear").focused);
             rt.key(crate::keys::plain(key));
         } else {
@@ -91,10 +90,10 @@ fn session_search_clear_returns_keyboard_and_accessibility_activation_to_the_edi
                 None
             ));
         }
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(element(&rt, "phone-session-query").focused);
         rt.key(crate::keys::plain(Key::Text("review".into())));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert_eq!(rt.state.phone.as_ref().unwrap().query.text, "review");
         assert!(rt.find("phone-session-pane-@2").is_some());
         no_terminal_input(&client);
@@ -113,18 +112,18 @@ fn session_search_clear_reopens_a_blurred_filter_and_resets_the_old_scroll() {
     });
     rt.key(crate::keys::plain(Key::Text("phux".into())));
     rt.key(crate::keys::plain(Key::Enter));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(!rt.state.phone_keyboard_visible());
     rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 150.0));
     rt.settle_all();
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(
         element(&rt, "phone-session-1").rect[1] < element(&rt, "phone-session-list").rect[1] - 1.0,
         "prove a genuinely nonzero old offset before clearing"
     );
     tap(&mut rt, "phone-session-clear", 0.3);
     rt.settle_all();
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(element(&rt, "phone-session-query").focused);
     assert!(rt.state.phone_keyboard_visible());
     assert!(!rt.state.phone.as_ref().unwrap().keyboard);
@@ -193,7 +192,7 @@ fn session_search_clear_cancels_native_composition_and_refuses_an_old_edit() {
                     token: cleared.token,
                     revision: cleared.revision,
                     action: Action::Replace {
-                        expected: cleared.text.clone(),
+                        expected: cleared.text,
                         text: "review".into(),
                         anchor: 6,
                         focus: 6,
@@ -212,15 +211,15 @@ fn session_search_clear_cancellation_and_covering_modal_preserve_the_filter() {
     let (client, mut rt) = search((393.0, 852.0), false, "UICTContentSizeCategoryL", false);
     let (x, y) = rt.find("phone-session-clear").unwrap();
     rt.touch(1, TouchPhase::Started, x, y, 0.3);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.touch(1, TouchPhase::Cancelled, x, y, 0.4);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(
         rt.state.phone.as_ref().unwrap().query.text,
         "nothing matches"
     );
     rt.update(|d, _| d.inbox.open = true);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(!rt.accessibility_action("phone-session-clear", rune::accesskit::Action::Click, None));
     assert_eq!(
         rt.state.phone.as_ref().unwrap().query.text,

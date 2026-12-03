@@ -1,5 +1,85 @@
 [
   {
+    "date": "2026-12-02",
+    "title": "Keep new-terminal actions in the session you chose",
+    "body": "In Rune 0.1.78: opening a terminal from a session header keeps the titlebar and subsequent terminal actions in that session."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Compact sidebar rows with recognisable app tiles",
+    "body": "In Rune 0.1.78: terminal and resource rows share one line, with app tiles and quiet session headings."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Keep a folded section's chevron under the pointer, and offer rex's new terminal",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Normalize regional archives before qualification",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Wait for an address before offering machine setup",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Remove the legacy layout-key path and the layout codec",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Repair iOS platform lint paths",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Clear strict Linux lint failures",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Remove the reef, pitch, kitchen, pit lane and hive scenes",
+    "body": "In Rune 0.1.78."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Keep screenshot scratch folders apart when made at once",
+    "body": "In Rune 0.1.77."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Emit ios type and spacing, and count panes, sessions, terminals",
+    "body": "In Rune 0.1.77."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Take every appearance setting through Settings::over",
+    "body": "In Rune 0.1.77."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Take the galaxy's state words from the status vocabulary",
+    "body": "In Rune 0.1.77."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Sidebar reads as projects, sessions and rows at a glance",
+    "body": "In Rune 0.1.77."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "Clearer empty Find navigation",
+    "body": "In Rune 0.1.76: phone and desktop Find arrows are disabled when the search query is empty, while the search field keeps focus."
+  },
+  {
+    "date": "2026-12-02",
+    "title": "iOS keyboard controls that match their state",
+    "body": "In Rune 0.1.76: the keyboard toggle points the right way, spacebar cursor movement is restored, and Labs shows predictive echo's effective phone state. Its default is unchanged."
+  },
+  {
     "date": "2026-12-01",
     "title": "Make empty phone Find results actionable",
     "body": "In Rune 0.1.75."
@@ -291,11 +371,6 @@
   },
   {
     "date": "2026-11-09",
-    "title": "Kitchen, pit lane, pitch and hive",
-    "body": "Four new playground views from the palette. Every agent is a chef, a car, a player or a bee; one that needs you says so, and a press shows its terminal. Escape or the esc chip closes any of them."
-  },
-  {
-    "date": "2026-11-09",
     "title": "Screen mirrors on demand",
     "body": "List a machine's screens and start a mirror when you want one, and trade clipboards between a viewer and the mirrored host."
   },
@@ -316,8 +391,8 @@
   },
   {
     "date": "2026-11-07",
-    "title": "Reef, galaxy and creatures",
-    "body": "The fleet as a reef or a galaxy, with creatures that grow as your agents get work done."
+    "title": "Galaxy and creatures",
+    "body": "The fleet as a galaxy, with creatures that grow as your agents get work done."
   },
   {
     "date": "2026-11-07",

@@ -1,20 +1,8 @@
-//! Level-state recovery after lossy event delivery. No new wire contract:
-//! subscribe before reading, and fence unversioned snapshots by live delivery.
-//! Journal stamps do not version `GET_STATE` or `GET_METADATA` replies. Explicit
-//! gaps trigger recovery; a numeric jump in a filtered event stream does not.
-//!
-//! Three Terminal-scoped keys are recovered this way: the `phux.agent/v1`
-//! declaration ([`Event::AgentMetadata`]), the server-owned
-//! `phux.agent.asked/v1` flag ([`Event::AgentAskedState`], docs/protocol.md),
-//! and the server-owned `phux.pane-occupant/v1` record's background flag
-//! ([`Event::BackgroundWork`]) and foreground name, which names the pane
-//! (`PaneDescriptor::label`). `phux.parent/v1` sets `PaneDescriptor::parent`,
-//! and `phux.unseen/v1` `PaneDescriptor::unseen`. `phux.ports/v1` sets
-//! `PaneDescriptor::ports` and announces [`Event::PortsChanged`], only for
-//! the terminals a consumer follows ([`ControlPlane::follow_ports`]).
-//! `AgentAsked` only announces a question; the flag is the level that says
-//! whether one is still pending, so it is what retracts a question after a
-//! gap or a reconnect instead of leaving it to resurrect.
+//! Level-state recovery after lossy event delivery: subscribe before reading,
+//! and fence unversioned snapshots by live delivery. Explicit gaps trigger
+//! recovery; a numeric jump in a filtered event stream does not. The recovered
+//! Terminal-scoped keys are the agent declaration, the asked flag, the pane
+//! occupant, the parent, the unseen mark, and followed listening ports.
 
 use phux_protocol::caps::Layer;
 use phux_protocol::wire::frame::{PaneNotify, PaneUnseen, Scope, decode_pane_parent};

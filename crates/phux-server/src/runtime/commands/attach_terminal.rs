@@ -13,10 +13,6 @@ use crate::state::{ClientId, Outbound, RoleEffects, SharedState};
 /// Terminal's content stream, snapshot first, without a session `ATTACH`.
 /// Idempotent: a re-attach re-sends a snapshot without a second pump. It
 /// never resizes; interactive callers follow with `RESIZE_TERMINAL`.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "negotiated connection context threaded from dispatch"
-)]
 pub(super) async fn handle_attach_terminal(
     ctx: &CommandContext,
     terminal_id: &phux_protocol::ids::ResourceId,
@@ -215,9 +211,7 @@ pub(crate) fn subscribe_attach_terminal(
 /// What [`subscribe_attach_terminal`] registered, and what its declared role
 /// changed (ADR-0127).
 pub(crate) struct AttachSubscription {
-    /// The subscribed Terminal.
     pub(crate) core: phux_core::ids::ResourceId,
-    /// Its engine handle.
     pub(crate) handle: ResourceHandle,
     /// What the role changed; empty when no role was applied.
     pub(crate) effects: RoleEffects,

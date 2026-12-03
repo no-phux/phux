@@ -2,16 +2,11 @@
 use super::*;
 
 fn window(client: &Arc<Client>) -> Runtime<Desk> {
-    let mut desk = Desk::with_preferences(
-        &Resolved::offline("review fixture"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.link.heard = true;
     desk.connection.client = Some(Arc::clone(client));
     desk.connection.resources.images = Some(rune::ImageCache::new(Arc::new(|| {})));
-    let mut rt =
-        crate::test_support::runtime(desk, crate::ui::view, (800.0, 600.0), Env::new(true, 1.0));
+    let mut rt = crate::test_support::app(desk, (800.0, 600.0), 1.0);
     rt.on_key = Some(Desk::key);
     rt
 }
@@ -107,7 +102,9 @@ fn foreign_fixture() -> (Arc<Client>, Runtime<Desk>) {
     let foreign = SessionKey::new([2; 16]).unwrap();
     let mut second = record(2, ResourceKind::AccessibilityTree);
     second.session = foreign;
-    let request = client.refresh_organization().unwrap();
+    let request = client
+        .with_control(ControlPlane::refresh_organization)
+        .unwrap();
     outbound(&client);
     let page = OrganizationPage::new(AuthorityId::new([1; 16]).unwrap(), Revision::new(2), 0)
         .with_sessions(vec![

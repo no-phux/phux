@@ -2,7 +2,7 @@
 //!
 //! Every continuation from the live [`KeybindingsCfg`], grouped by target,
 //! with shared actions and key families collapsed and the palette's labels.
-//! It is transparent to input ([`RenderOverlay::is_input_passthrough`]): the
+//! It is transparent to input (`RenderOverlay::is_input_passthrough`): the
 //! next key dismisses it and runs as if it never appeared.
 
 use phux_config::KeybindingsCfg;
@@ -22,7 +22,7 @@ pub use legend::{LegendRow, legend};
 
 /// Which-key popup: prefix-table continuations as grouped `key  action` rows.
 #[derive(Debug)]
-pub struct WhichKeyOverlay {
+pub(crate) struct WhichKeyOverlay {
     /// Pretty-printed prefix chord as authored in config (e.g. `"C-a"`),
     /// shown in the title so the user sees which pending prefix this is.
     prefix: String,
@@ -35,7 +35,7 @@ pub struct WhichKeyOverlay {
 impl WhichKeyOverlay {
     /// Build the popup from the live config snapshot, styled with `theme`.
     #[must_use]
-    pub fn from_config(cfg: &KeybindingsCfg, theme: &Theme) -> Self {
+    pub(crate) fn from_config(cfg: &KeybindingsCfg, theme: &Theme) -> Self {
         Self {
             prefix: cfg.prefix.clone(),
             rows: rows_for(cfg),
@@ -375,12 +375,7 @@ impl RenderOverlay for WhichKeyOverlay {
     fn is_input_passthrough(&self) -> bool {
         true
     }
-
-    fn passthrough_escape_cancels_prefix(&self) -> bool {
-        true
-    }
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

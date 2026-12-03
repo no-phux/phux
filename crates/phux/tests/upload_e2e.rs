@@ -94,10 +94,7 @@ fn upload_retains_multichunk_and_empty_files_without_attaching() {
     assert!(output.is_empty());
     assert!(error.contains("64 MiB upload limit"));
     let after: Value = serde_json::from_str(&server.success(&["ls", "--json"])).unwrap();
-    assert_eq!(
-        before, after,
-        "upload changed session/attached-client state"
-    );
+    assert_eq!(before, after);
 }
 
 #[test]
@@ -214,7 +211,7 @@ fn cli_and_mcp_upload_to_satellite_retain_only_on_owner_without_terminal_mutatio
     let baseline = b"upload-calibration-no-newline";
     // The hub reaches the leaf over `ssh://`: a fake ssh runs the leaf's
     // `phux stdio-bridge`, the owner-socket route. A network satellite would
-    // need `paired` and a hub certificate (ADR-0179); the upload path is the
+    // need `paired` and a hub certificate; the upload path is the
     // same either way.
     let leaf = ServerGuard::builder("upload-leaf")
         .env_clear()
@@ -241,10 +238,7 @@ fn cli_and_mcp_upload_to_satellite_retain_only_on_owner_without_terminal_mutatio
         .start_with(|cmd| {
             cmd.arg("--hub");
         });
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let rt = crate::common::runtime();
     wait_for_recorder_bytes(&ready, b"ready");
     inject_fixture_input(&rt, &leaf, baseline);
     wait_for_recorder_bytes(&input_log, baseline);
@@ -284,19 +278,12 @@ fn cli_and_mcp_upload_to_satellite_retain_only_on_owner_without_terminal_mutatio
     let mcp = satellite_mcp_upload(&hub, &target, &source);
     assert_owner_upload(&mcp, &owner, &leaf_root, &data);
     assert_two_retained_artifacts(&leaf_root, &data);
-    assert!(
-        !hub_root.exists() || std::fs::read_dir(&hub_root).unwrap().next().is_none(),
-        "gateway must not retain a duplicate artifact"
-    );
+    assert!(!hub_root.exists() || std::fs::read_dir(&hub_root).unwrap().next().is_none());
     for (server, before) in [(&leaf, leaf_before), (&hub, hub_before)] {
         let after = rt
             .block_on(phux_client::state::get_state(&server.socket))
             .unwrap();
-        assert_eq!(
-            before.snapshot(),
-            after.snapshot(),
-            "upload changed attached clients, grid, input lease or resources"
-        );
+        assert_eq!(before.snapshot(), after.snapshot());
     }
     assert_eq!(std::fs::read(&input_log).unwrap(), baseline);
     // A known newline-free suffix must drain too: don't accept a stalled recorder
@@ -381,11 +368,7 @@ fn assert_two_retained_artifacts(root: &std::path::Path, data: &[u8]) {
                 .as_encoded_bytes()
                 .starts_with(b".")
             {
-                assert_eq!(
-                    path.extension().unwrap(),
-                    "meta",
-                    "no partial upload remains"
-                );
+                assert_eq!(path.extension().unwrap(), "meta");
                 false
             } else {
                 true
@@ -449,10 +432,7 @@ fn mcp_exchange(server: &ServerGuard, requests: &[Value]) -> Vec<Value> {
     let mut replies = Vec::new();
     for _ in requests {
         let mut line = String::new();
-        assert!(
-            reader.read_line(&mut line).unwrap() > 0,
-            "MCP ended before reply"
-        );
+        assert!(reader.read_line(&mut line).unwrap() > 0);
         replies.push(serde_json::from_str::<Value>(&line).unwrap());
     }
     drop(input);
@@ -469,18 +449,13 @@ fn mcp_exchange(server: &ServerGuard, requests: &[Value]) -> Vec<Value> {
 /// is asked for: the hub's `ssh://` link to a local leaf.
 fn fake_ssh_to(dir: &std::path::Path, socket: &std::path::Path) -> std::path::PathBuf {
     let fake_ssh = dir.join("fake-ssh");
-    std::fs::write(
+    common::write_executable(
         &fake_ssh,
         format!(
             "#!/bin/sh\nexec \"{}\" stdio-bridge --socket \"{}\"\n",
             runner::phux_bin(),
             socket.display()
         ),
-    )
-    .unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&fake_ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    );
     fake_ssh
 }

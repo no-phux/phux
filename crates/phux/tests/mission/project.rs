@@ -124,11 +124,7 @@ fn a_freed_slot_launches_the_oldest_queued_task_once() {
     wait_state(&harness.guard, &repo, "demo/2", "working");
     wait_for_launches(&harness.log_dir, 2);
     std::thread::sleep(Duration::from_millis(800));
-    assert_eq!(
-        launch_count(&harness.log_dir),
-        2,
-        "the queued task launched once"
-    );
+    assert_eq!(launch_count(&harness.log_dir), 2);
 }
 
 #[test]
@@ -194,18 +190,7 @@ fn a_journal_gap_rereads_level_state() {
     report(&harness.guard, pane, "blocked");
     wait_state(&harness.guard, &repo, "demo/1", "needs_you");
     let log = work_dir(&harness.guard.xdg.state).join("keeper.log");
-    let deadline = Instant::now() + Duration::from_secs(15);
-    loop {
-        let text = std::fs::read_to_string(&log).unwrap_or_default();
-        if text.contains("keeper reconciled level state after journal_gap") {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "keeper log never recorded a level reconcile after journal_gap\n{text}"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    wait_for_log(&log, "keeper reconciled level state after journal_gap");
     let events = event_rows(&harness.guard.xdg.state);
     assert_eq!(
         events
@@ -333,18 +318,12 @@ fn mission_json(guard: &ServerGuard, repo: &Path, args: &[&str], env: &[(&str, &
 }
 
 fn wait_for_log(path: &Path, needle: &str) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        let text = std::fs::read_to_string(path).unwrap_or_default();
-        if text.contains(needle) {
-            return;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "keeper log never contained {needle}\n{text}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    crate::common::await_value(
+        &format!("{needle:?} in the keeper log"),
+        Duration::from_secs(20),
+        || std::fs::read_to_string(path).unwrap_or_default(),
+        |text| text.contains(needle),
+    );
 }
 
 fn publish_done(guard: &ServerGuard, pane: &str) {
@@ -432,15 +411,10 @@ fn launch_count(log_dir: &Path) -> usize {
 }
 
 fn wait_for_launches(log_dir: &Path, want: usize) {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while launch_count(log_dir) < want {
-        assert!(
-            Instant::now() < deadline,
-            "wanted {want} launches, saw {}",
-            launch_count(log_dir)
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    let count = || launch_count(log_dir);
+    crate::common::await_value("launch count", Duration::from_secs(20), count, |seen| {
+        *seen >= want
+    });
 }
 
 fn work_dir(state_home: &Path) -> PathBuf {

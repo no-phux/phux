@@ -49,7 +49,7 @@ impl PendingSplit {
 }
 
 /// A pane this client spawned on a satellite, with the instance token the
-/// reply bound it to (ADR-0109); `None` means it can never be killed
+/// reply bound it to; `None` means it can never be killed
 /// conditionally.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::attach) struct SpawnedPane {
@@ -89,9 +89,7 @@ pub(in crate::attach) enum SplitHost {
 /// A window or split parked on a satellite pane's `ATTACH_RESOURCE`.
 #[derive(Debug, Clone)]
 pub(in crate::attach) enum ParkedAdopt {
-    /// A window adopting its pane ([`PendingWindow::adopt`]).
     Window(PendingWindow),
-    /// A split adopting its pane ([`PendingSplit::adopt`]).
     Split(PendingSplit),
 }
 

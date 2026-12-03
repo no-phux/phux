@@ -7,10 +7,10 @@
 use std::sync::Arc;
 
 use phux_protocol::caps::ServerCapabilities;
-use rune::{Env, Runtime};
+use rune::Runtime;
 
 use super::{SCALE, SIZE, phase, scroll_line};
-use crate::desk::{Desk, Shown};
+use crate::desk::Desk;
 use crate::test_support::terminal::Replica;
 
 /// This thread's CPU time, in microseconds.
@@ -34,6 +34,10 @@ fn cpu_us() -> f64 {
     START.elapsed().as_secs_f64() * 1e6
 }
 
+#[expect(
+    clippy::print_stdout,
+    reason = "the budget report is this benchmark's output"
+)]
 fn stream(name: &str, terminals: u32, sessions: u32) {
     const FRAMES: u64 = 128;
     let (cols, rows) = (120, 40);
@@ -45,12 +49,8 @@ fn stream(name: &str, terminals: u32, sessions: u32) {
     desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
         replica.terminal.clone(),
     ));
-    desk.connection.shown = Some(Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
-    let mut runtime =
-        crate::test_support::runtime(desk, crate::ui::view, SIZE, Env::new(true, SCALE));
+    desk.connection.shown = Some(replica.shown());
+    let mut runtime = crate::test_support::app(desk, SIZE, SCALE);
     let mut clock = 0.0;
     // The poll's and the frame's CPU microseconds.
     let mut tick = |runtime: &mut Runtime<Desk>| {
@@ -64,7 +64,7 @@ fn stream(name: &str, terminals: u32, sessions: u32) {
         (polled - started, cpu_us() - polled)
     };
     tick(&mut runtime);
-    replica.feed(scroll_line(rows, 9999));
+    replica.feed(&scroll_line(rows, 9999));
     tick(&mut runtime);
     assert_eq!(
         runtime.state.addressable().len(),
@@ -73,7 +73,7 @@ fn stream(name: &str, terminals: u32, sessions: u32) {
     );
     let (mut poll, mut frame) = (0.0, 0.0);
     let work = phase(name, FRAMES, |index| {
-        replica.feed(scroll_line(rows, index));
+        replica.feed(&scroll_line(rows, index));
         let (p, f) = tick(&mut runtime);
         poll += p;
         frame += f;

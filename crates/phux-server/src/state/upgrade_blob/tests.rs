@@ -10,8 +10,7 @@ use crate::runtime::upgrade::kinds::terminal::{
 };
 use crate::state::ServerState;
 use crate::upgrade::blob::{
-    AgentSessionBlob, BLOB_VERSION, Counters, LayoutBlob, PaneBlob, SessionBlob, SplitDirBlob,
-    StateBlob, WindowBlob,
+    AgentSessionBlob, BLOB_VERSION, Counters, OrgBlob, PaneBlob, SessionBlob, StateBlob, WindowBlob,
 };
 use std::os::fd::RawFd;
 use std::path::PathBuf;
@@ -45,9 +44,8 @@ async fn build_upgrade_blob_captures_tree_and_snapshot() {
         assert_eq!(blob.sessions.len(), 2, "the session and the Inbox");
         assert_eq!(blob.windows.len(), 1, "only the session has a pane");
         assert_eq!(blob.panes.len(), 1);
-        let org = blob.org.as_ref().expect("records ride the blob");
-        assert_eq!(org.sessions.len(), 2);
-        assert_eq!(org.resources.len(), 1);
+        assert_eq!(blob.org.sessions.len(), 2);
+        assert_eq!(blob.org.resources.len(), 1);
 
         let s = blob
             .sessions
@@ -211,10 +209,6 @@ const PROGRAM_TITLE: &str = "vim README.md";
 /// One pane whose actor saw `seed`, with `user_title` on its registry
 /// entry, carried through blob -> rebuild -> a second blob (a second
 /// upgrade). Returns the twice-upgraded state.
-#[allow(
-    clippy::future_not_send,
-    reason = "test helper driving pane actors on the current-thread LocalSet"
-)]
 async fn upgrade_twice(user_title: Option<&str>, seed: &[u8]) -> ServerState {
     let mut state = ServerState::new();
     let (sid, tid) = state.seed_session("main");
@@ -256,10 +250,6 @@ fn get_state_title(state: &mut ServerState) -> Option<String> {
 }
 
 /// `GET_SCREEN`'s `title` for the state's only pane: the engine's OSC title.
-#[allow(
-    clippy::future_not_send,
-    reason = "test helper driving pane actors on the current-thread LocalSet"
-)]
 async fn get_screen_title(state: &ServerState) -> Option<String> {
     let handles = state.upgrade_handles();
     assert_eq!(handles.len(), 1);
@@ -380,17 +370,13 @@ async fn an_open_question_crosses_while_its_source_does() {
 
 mod merge;
 mod unseen;
-mod validation;
+pub(crate) mod validation;
 
 impl ServerState {
     /// Assemble a [`StateBlob`] from the live tree for a graceful upgrade,
     /// asking each pane actor for its PTY descriptors and replay snapshot.
     /// Runs inside the actors' `LocalSet`; an unreachable pane is recorded
     /// without a handoff.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: the server runs on a LocalSet; pane actors are reached through !Send local futures"
-    )]
     pub(crate) async fn build_upgrade_blob(&mut self, listener_fd: RawFd) -> StateBlob {
         self.intern_upgrade_wires();
         let mut handoffs = std::collections::HashMap::new();

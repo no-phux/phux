@@ -357,9 +357,5 @@ fn wait_for<T>(mut found: impl FnMut() -> Option<T>) -> Result<Option<T>, String
 }
 
 fn fail(message: &str, hint: &str, code: u8) -> ExitCode {
-    json_err::emit(
-        false,
-        &json_err::CliError::new(json_err::codes::WORKLOAD, message, hint),
-        code,
-    )
+    json_err::Refusal::new(json_err::codes::WORKLOAD, message, hint, code).emit(false)
 }

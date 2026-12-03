@@ -1,9 +1,6 @@
 //! phux CLI — subcommand parsing and dispatch, exposed as [`run`].
 //!
-//! A library so `src/main.rs` and the `dhat-heap` profiling binary
-//! (`src/bin/dhat_heap.rs`) share it: keeping dhat's allocator in a separate
-//! `required-features` target means `--all-features` never wires it into the
-//! `phux` binary the integration tests spawn.
+//! A library so `src/main.rs` stays a thin shim over it.
 
 #![forbid(unsafe_code)]
 #![allow(
@@ -12,10 +9,6 @@
 )]
 // No crate-level `clippy::print_stdout` allow: stdout goes through
 // `outln!` / `out!`, which survive a closed reader (`phux ls | head`).
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "internal submodules expose items to the crate root via pub(crate) rather than plain `pub`; the crate's only real public API is `run`, everything else stays crate-private on purpose"
-)]
 
 // usage 7's derive output names the package, even when Cargo calls it `usage`.
 extern crate usage as usage_rs;
@@ -92,7 +85,7 @@ struct Cli {
     rec: commands::RecOpts,
 
     /// Server socket to dial (default: `$PHUX_SOCKET`)
-    // Global (ADR-0065): `phux --socket X ls` == `phux ls --socket X`.
+    // Global: `phux --socket X ls` == `phux ls --socket X`.
     // Verbs that never dial refuse it (`commands::socketless_verb`).
     #[usage(long, global, value_name = "PATH")]
     socket: Option<std::path::PathBuf>,
@@ -320,6 +313,9 @@ fn run_cli() -> ExitCode {
     if let Some(code) = usage_refusal(&cli) {
         return code;
     }
+
+    // After every refusal, so a usage error stays the only thing on stderr.
+    environment::reserved::warn_unknown();
 
     // The launcher must be transparent: replace this process before tracing,
     // config, socket, or TTY setup can alter the MCP stdio contract.

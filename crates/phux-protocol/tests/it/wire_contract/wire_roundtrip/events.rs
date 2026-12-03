@@ -20,7 +20,7 @@ pub(super) fn arb_actor() -> impl Strategy<Value = phux_protocol::wire::frame::A
         })
 }
 
-/// A journal stamp (ADR-0123) over the full `u64` range, with and without
+/// A journal stamp over the full `u64` range, with and without
 /// an actor and an operation id; an all-zero key draw means no key.
 pub(super) fn arb_event_stamp() -> impl Strategy<Value = phux_protocol::wire::frame::EventStamp> {
     (

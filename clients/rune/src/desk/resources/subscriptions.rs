@@ -9,7 +9,7 @@ use phux_protocol::{
 
 use super::{Body, Desk};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Subscription {
     Unrequested,
     Pending(u32),

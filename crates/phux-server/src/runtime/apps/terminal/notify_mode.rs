@@ -3,7 +3,7 @@
 //! which outlives the process, and reinstalls it at every activation and
 //! after an upgrade.
 
-use phux_core::{LaunchSpec, TerminalLaunch};
+use phux_core::TerminalLaunch;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::frame::{PaneNotify, RESOURCE_NOTIFY_KEY, Scope};
 
@@ -49,24 +49,10 @@ pub(crate) fn install(s: &mut ServerState, wire: &ResourceId, launch: &TerminalL
     }
 }
 
-/// Install the stored mode of the live pane `wire`, from its record.
-pub(crate) fn reinstall(s: &mut ServerState, wire: &ResourceId) {
-    let launch = s
-        .idspace
-        .resource_from_wire(wire)
-        .and_then(|id| s.registry().record(id))
-        .and_then(|record| match &record.launch {
-            Some(LaunchSpec::Terminal(launch)) => Some(launch.clone()),
-            _ => None,
-        });
-    if let Some(launch) = launch {
-        install(s, wire, &launch);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use phux_core::LaunchSpec;
 
     fn stored(state: &SharedState, pane: phux_core::ids::ResourceId) -> Option<String> {
         state.with(
@@ -91,7 +77,7 @@ mod tests {
         assert_eq!(stored(&state, pane).as_deref(), Some("off"));
         // A new server image holds no pane metadata until it is reinstalled.
         state.with_mut(|s| s.metadata_delete(&scope, RESOURCE_NOTIFY_KEY));
-        state.with_mut(|s| reinstall(s, &wire));
+        state.with_mut(|s| super::super::resume::reinstall_launch_metadata(s, &wire));
         let held = state.with(|s| s.metadata().get(&scope, RESOURCE_NOTIFY_KEY));
         assert_eq!(held.as_deref(), Some(&b"off"[..]));
 

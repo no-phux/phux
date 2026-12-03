@@ -18,6 +18,12 @@ pub(in crate::desk) struct Transfer {
     choice: u64,
 }
 
+impl std::fmt::Debug for Transfer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Transfer").finish_non_exhaustive()
+    }
+}
+
 impl Desk {
     /// Keep the panel usable while main asks the server to move its terminal.
     pub fn move_to_tab(&mut self) {
@@ -69,7 +75,10 @@ impl Desk {
                 self.connection.view_epoch,
             )
         });
-        if intent.as_ref().is_some_and(|intent| intent.refused()) {
+        if intent
+            .as_ref()
+            .is_some_and(super::super::view_intent::ViewIntent::refused)
+        {
             finish(Err(
                 "The quick terminal's original server view is no longer available.".to_owned(),
             ));
@@ -117,7 +126,7 @@ impl Desk {
                 "The main window has not found the quick terminal yet. Try again once it connects.",
             )?;
         client
-            .move_resource(resource, session)
+            .with_control(|control| control.move_resource(resource, session))
             .map(|operation| (operation, session))
             .map_err(|error| format!("Couldn't move the quick terminal: {error}"))
     }
@@ -143,7 +152,9 @@ impl Desk {
         if !self.owns_quick_move(operation) {
             return false;
         }
-        let mut pending = self.connection.quick_move.take().expect("matched move");
+        let Some(mut pending) = self.connection.quick_move.take() else {
+            return false;
+        };
         let result = if matches!(outcome, OrgOutcome::Committed(_)) {
             self.place_quick_tab(client, &mut pending)
         } else {

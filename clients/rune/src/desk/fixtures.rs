@@ -3,7 +3,7 @@
 use phux_protocol::ids::ResourceId;
 
 /// A topology of just `sessions` and `panes`.
-pub fn topology(
+pub(crate) fn topology(
     sessions: Vec<phux_client_runtime::control::SessionDescriptor>,
     panes: Vec<phux_client_runtime::control::PaneDescriptor>,
 ) -> phux_client_runtime::control::Topology {

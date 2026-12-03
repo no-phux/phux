@@ -102,10 +102,6 @@ impl OrganizeError {
 /// `files_host` names this machine when
 /// the server shares its filesystem, so working directories resolve to
 /// repositories; `None` (a remote server) uses only session attributes.
-///
-/// # Errors
-///
-/// A failed read.
 pub async fn gather(
     conn: &mut Connection,
     files_host: Option<&str>,
@@ -534,7 +530,6 @@ impl Outcome {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::testkit::{OrgFixture, ScriptSpec};

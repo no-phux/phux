@@ -14,7 +14,6 @@ pub struct AskMarker {
     /// Stable question id an answer correlates against. Empty when the title
     /// omits the `[id]` segment — see [`AskMarker::is_identified`].
     pub id: String,
-    /// The question text presented to the human.
     pub question: String,
     /// Suggested answers, in presentation order; empty when none were given.
     pub suggestions: Vec<String>,

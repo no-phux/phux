@@ -145,7 +145,7 @@ fn a_delayed_pick_cannot_cross_a_replaced_runtime_even_with_the_same_pane_id() {
             "old request uploaded after replacement"
         );
         desk.connection
-            .seed_view_sources(vec![1; 16], &replacement.sources);
+            .seed_view_sources(&[1; 16], &replacement.sources);
         let next = ask(&mut desk);
         assert!(next > id, "request IDs cannot regain an old callback");
         desk.attach_from_host(id, "png", Some(vec![1]));
@@ -259,12 +259,7 @@ fn refused_native_action(mut desk: Desk, paste: bool) -> rune::Runtime<Desk> {
     let native = desk.native.as_mut().unwrap();
     native.paste_requested = true;
     native.attach_requested = true;
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        (393.0, 852.0),
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = crate::test_support::app(desk, (393.0, 852.0), 1.0);
     rt.update(|desk, tx| {
         if paste {
             desk.shortcut(crate::keys::Shortcut::Paste, tx);
@@ -331,12 +326,7 @@ fn a_successful_native_paste_exports_its_own_pane_bound_request() {
     let mut desk = phone();
     let previous = ask(&mut desk);
     show(&mut desk, 2);
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        (393.0, 852.0),
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = crate::test_support::app(desk, (393.0, 852.0), 1.0);
     rt.update(|desk, tx| desk.shortcut(crate::keys::Shortcut::Paste, tx));
     let requests = crate::mobile::take_requests(&mut rt);
     assert_eq!(requests["paste"], true);
@@ -356,12 +346,7 @@ fn cross_kind_native_requests_never_relabel_an_undrained_intent() {
         let native = desk.native.as_mut().unwrap();
         native.paste_requested = !paste;
         native.attach_requested = paste;
-        let mut rt = crate::test_support::runtime(
-            desk,
-            crate::ui::view,
-            (393.0, 852.0),
-            rune::Env::new(true, 1.0),
-        );
+        let mut rt = crate::test_support::app(desk, (393.0, 852.0), 1.0);
         rt.update(|desk, tx| {
             if paste {
                 desk.shortcut(crate::keys::Shortcut::Paste, tx);

@@ -31,7 +31,6 @@ use super::{
 };
 
 mod encode_handshake;
-mod encode_metadata;
 mod encode_resource;
 mod encode_stream;
 mod payload;
@@ -249,7 +248,7 @@ fn generation_fields(
     enc.write_u64_field(field::bootstrap_begin::BOOTSTRAP_ID, bootstrap_id.get());
 }
 
-/// Write an `EVENT` journal stamp (fields 3-6, ADR-0123). `seq` and `ts_ms`
+/// Write an `EVENT` journal stamp (fields 3-6). `seq` and `ts_ms`
 /// always travel together; `actor` and `operation_id` only when set.
 fn encode_event_stamp(enc: &mut Encoder<'_>, stamp: &EventStamp) {
     enc.write_u64_field(field::event::SEQ, stamp.seq);

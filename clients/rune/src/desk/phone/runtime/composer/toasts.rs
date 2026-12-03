@@ -95,7 +95,7 @@ fn composer_growth_keeps_a_whole_dismiss_target_at_ax5() {
     assert_eq!(element(&rt, "phone-compose-send").rect, send);
 
     rt.update(|d, _| d.say(NoticeKind::Error, WARNING));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     complete(&rt, "toast-close");
     assert_eq!(bridge.snapshot(&rt).text, multiline);
 }
@@ -109,7 +109,7 @@ fn check_layout(size: (f32, f32), light: bool, large: bool) {
             d.clear_notices();
             d.say(kind, WARNING);
         });
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         assert!(contains(stage, element(&rt, "toast").rect));
         complete(&rt, "toast-close");
         let words = element(&rt, "toast-words");
@@ -118,7 +118,7 @@ fn check_layout(size: (f32, f32), light: bool, large: bool) {
             "{words:?}"
         );
         rt.update(|_, tx| tx.scroll_to_instant("toast-words", 0.0, 100_000.0));
-        settle(&mut rt);
+        settle_ticks(&mut rt);
         let text = rt
             .elements()
             .into_iter()
@@ -141,7 +141,7 @@ fn check_layout(size: (f32, f32), light: bool, large: bool) {
 fn phone_toast_touch_scroll_and_cancellation_preserve_draft_and_pause_the_timer() {
     let (client, mut rt) = arrange((320.0, 340.0), false, true);
     rt.update(|d, _| d.say(NoticeKind::Error, WARNING));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let mut bridge = Bridge::default();
     let draft = bridge.snapshot(&rt).text;
     let view = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
@@ -155,7 +155,7 @@ fn phone_toast_touch_scroll_and_cancellation_preserve_draft_and_pause_the_timer(
     rt.touch(1, TouchPhase::Started, x, bottom, 3.0);
     assert!(rt.state.phone.as_ref().unwrap().touch.is_none());
     rt.touch(1, TouchPhase::Moved, x, top, 3.1);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let text = rt
         .elements()
         .into_iter()
@@ -169,7 +169,7 @@ fn phone_toast_touch_scroll_and_cancellation_preserve_draft_and_pause_the_timer(
         "a held notice cannot expire"
     );
     rt.touch(1, TouchPhase::Cancelled, x, top, 3.2);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(
         rt.state.toasts().next_due().is_some(),
         "cancellation resumes the timer"
@@ -197,7 +197,7 @@ fn tick(rt: &mut Runtime<Desk>, clock: f64) {
         d.clock = clock;
         d.expire_notice(tx);
     });
-    settle(rt);
+    settle_ticks(rt);
 }
 
 #[test]
@@ -210,13 +210,13 @@ fn phone_toast_dismiss_preserves_draft_and_advances_the_existing_queue() {
         d.say(NoticeKind::Info, "Earlier notice");
         d.say(NoticeKind::Error, WARNING);
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(bridge.snapshot(&rt).kind, "field", "before dismiss");
     let (x, y) = rt.find("toast-close").unwrap();
     rt.touch(1, TouchPhase::Started, x, y, 3.0);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.touch(1, TouchPhase::Ended, x, y, 3.05);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(
         rt.state.toasts().front().unwrap().options.text,
         "Earlier notice"
@@ -234,12 +234,12 @@ fn phone_toast_offer_and_keyboard_dismiss_are_complete_and_run_their_handlers() 
     rt.update(|d, _| {
         d.settings.notifications = true;
         d.offer(WARNING, "Turn off notifications", |d| {
-            d.settings.notifications = false
+            d.settings.notifications = false;
         });
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.update(|_, tx| tx.scroll_to_instant("toast-words", 0.0, 100_000.0));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     complete(&rt, "toast-offer");
     let offer = element(&rt, "toast-offer").rect;
     let label = rt
@@ -260,7 +260,7 @@ fn phone_toast_offer_and_keyboard_dismiss_are_complete_and_run_their_handlers() 
         },
     });
     rt.key(crate::keys::plain(rune::Key::Tab));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let focused = element(&rt, "toast-offer");
     assert!(focused.focus_visible);
     let viewport = element(&rt, "toast-words").rect;
@@ -279,7 +279,7 @@ fn phone_toast_offer_and_keyboard_dismiss_are_complete_and_run_their_handlers() 
         d.say(NoticeKind::Error, WARNING);
         tx.focus("toast-close", false);
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.key(rune::KeyEvent {
         key: rune::Key::Tab,
         mods: rune::Mods {
@@ -288,11 +288,11 @@ fn phone_toast_offer_and_keyboard_dismiss_are_complete_and_run_their_handlers() 
         },
     });
     rt.key(crate::keys::plain(rune::Key::Tab));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(element(&rt, "toast-close").focus_visible);
     complete(&rt, "toast-close");
     rt.key(crate::keys::plain(rune::Key::Text(" ".to_owned())));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.state.toasts().is_empty());
     no_terminal_input(&client);
 }
@@ -301,13 +301,13 @@ fn phone_toast_offer_and_keyboard_dismiss_are_complete_and_run_their_handlers() 
 fn phone_toast_empty_region_does_not_capture_the_terminal_below_a_short_notice() {
     let (_client, mut rt) = arrange((393.0, 852.0), false, false);
     rt.update(|d, _| d.say(NoticeKind::Info, "Copied"));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let card = element(&rt, "toast").rect;
     let stage = element(&rt, "phone-stage").rect;
     let (x, y) = (stage[0] + stage[2] / 2.0, card[1] + card[3] + 30.0);
     assert!(y < stage[1] + stage[3]);
     rt.touch(1, TouchPhase::Started, x, y, 3.0);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.state.phone.as_ref().unwrap().touch.is_some());
     rt.touch(1, TouchPhase::Cancelled, x, y, 3.1);
 }
@@ -317,7 +317,7 @@ fn phone_toast_reading_position_belongs_to_one_notice_not_the_shared_slot() {
     let (_client, mut rt) = arrange((320.0, 340.0), false, true);
     let first = format!("{}: {WARNING}", crate::machines::LOCAL);
     rt.update(|d, _| d.say(NoticeKind::Error, &first));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(contains(
         element(&rt, "toast").rect,
         element(&rt, "toast-error").rect
@@ -328,11 +328,11 @@ fn phone_toast_reading_position_belongs_to_one_notice_not_the_shared_slot() {
     ));
     let id = rt.state.toasts().front().unwrap().id;
     rt.update(|_, tx| tx.scroll_to_instant("toast-words", 0.0, 100_000.0));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(message_offset(&rt, &first) > 0.0);
     let first_offset = message_offset(&rt, &first);
     rt.update(|d, _| d.say(NoticeKind::Error, &first));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.toasts().front().unwrap().id, id);
     assert!(
         message_offset(&rt, &first) > 0.0,
@@ -340,16 +340,16 @@ fn phone_toast_reading_position_belongs_to_one_notice_not_the_shared_slot() {
     );
     let next = format!("A different warning. {WARNING}");
     rt.update(|d, _| d.say(NoticeKind::Error, &next));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(
         message_offset(&rt, &next),
         0.0,
         "a new notice opens at its start"
     );
     rt.update(|_, tx| tx.scroll_to_instant("toast-words", 0.0, 100_000.0));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.update(|d, _| d.dismiss_notice());
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.toasts().front().unwrap().id, id);
     assert_eq!(
         message_offset(&rt, &first),

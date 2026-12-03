@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use phux_protocol::ids::ResourceId;
 
 use crate::attach::chrome_ctx::ChromeCtx;
-use crate::attach::paint::{StatusBarPaint, paint_full_frame};
+use crate::attach::paint::{PaintScene, StatusBarPaint, paint_full_frame};
 use crate::attach::pane_state::{AttachKernel, PaneSlot};
 use crate::attach::render::{SelectionRect, write_cup};
 use crate::layout::LayoutState;
@@ -56,7 +56,11 @@ pub(super) fn paint_active_overlay<W: crate::attach::RenderSink>(
     // Floating modal: repaint the base frame (panes and sidebar stay
     // visible), then only the modal's bounded region; no full clear.
     let painted = base.map_or(StatusBarPaint::NotPublished, |ls| {
-        paint_full_frame(out, ls, panes, engine_kernel, focused, chrome)
+        paint_full_frame(
+            out,
+            PaintScene::new(ls, panes, engine_kernel, focused),
+            chrome,
+        )
     });
     // `display-panes`: each shown pane's number over it.
     if let (Some(numbered), Some(ls)) = (overlays.pane_numbers(), base) {
@@ -99,7 +103,11 @@ fn paint_copy_mode<W: crate::attach::RenderSink>(
             dim: false,
         });
     }
-    let painted = paint_full_frame(out, base, panes, engine_kernel, focused, chrome);
+    let painted = paint_full_frame(
+        out,
+        PaintScene::new(base, panes, engine_kernel, focused),
+        chrome,
+    );
     if let Some(slot) = panes.get_mut(fid) {
         slot.renderer.set_copy_marks(CopyMarks::default());
     }
@@ -193,7 +201,7 @@ pub(super) fn paint_copy_mode_status<W: Write>(
         // Linear: bounding-box arithmetic, saturating on reversed columns.
         span_rows * (u32::from(sel.end_col.saturating_sub(sel.start_col)) + 1)
     };
-    // Block vs linear, cycled by `Tab` (ADR-0045).
+    // Block vs linear, cycled by `Tab`.
     let geom = if sel.rectangle { "block" } else { "linear" };
     let unit = if cell_count == 1 { "cell" } else { "cells" };
     let status = search.map_or_else(

@@ -24,13 +24,8 @@ fn replica() -> Replica {
 }
 fn window(replica: &Replica) -> rune::Runtime<Desk> {
     let mut desk = replica.window();
-    desk.show(id(1), "budget");
-    test_support::runtime(
-        desk,
-        crate::ui::view,
-        test_support::SIZE,
-        rune::Env::new(true, 1.0),
-    )
+    desk.show(&id(1), "budget");
+    test_support::app(desk, test_support::SIZE, 1.0)
 }
 fn open(rt: &mut rune::Runtime<Desk>, line: &str) -> u32 {
     rt.update(|desk, _| {
@@ -229,7 +224,7 @@ fn lifecycle_events_before_opened_cannot_dismiss_the_newest_popup_with_the_same_
         desk.close_popup(client, false);
         // A qualified fresh observation establishes the new intent while the
         // old lifecycle event is still queued before ConnectionOpened.
-        desk.connection.seed_view_sources(vec![2; 16], &[source]);
+        desk.connection.seed_view_sources(&[2; 16], &[source]);
     });
     let latest = open(&mut rt, "latest command");
     spawned(client, latest);
@@ -270,8 +265,8 @@ fn an_old_runtime_receipt_with_reused_request_and_resource_ids_cannot_touch_the_
         desk.connection.status = replacement.client.status();
         desk.connection.topology = replacement.client.topology();
         desk.connection
-            .seed_view_sources(vec![1; 16], &replacement.sources);
-        desk.show(id(1), "budget");
+            .seed_view_sources(&[1; 16], &replacement.sources);
+        desk.show(&id(1), "budget");
     });
     let latest = open(&mut rt, "latest command");
     assert_eq!(
