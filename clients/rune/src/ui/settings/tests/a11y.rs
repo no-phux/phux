@@ -3,6 +3,52 @@ use super::*;
 use crate::ui::keyed;
 
 #[test]
+fn native_predictive_echo_explains_its_default_and_disables_a_legacy_opt_in() {
+    for (source, expected) in [
+        ("", false),
+        ("[experimental]\npredictive-echo = true", true),
+    ] {
+        let config: phux_config_core::ClientConfig = toml::from_str(source).unwrap();
+        let echo = config.predictive_echo();
+        let mut rt = runtime((393.0, 852.0), true);
+        rt.update(|d, tx| {
+            d.native = Some(crate::mobile::Platform::test());
+            d.adopt_labs(config.developer.mode, config.labs, echo);
+            tx.instant();
+        });
+        rt.frame(1.0);
+        let tree = rt.accessibility_json();
+        let category = keyed(&tree, "settings-labs").unwrap();
+        assert_eq!(category["value"], if expected { "1 on" } else { "0 on" });
+        rt.update(|d, tx| {
+            d.settings_category(Category::Labs);
+            tx.instant();
+        });
+        rt.frame(1.0);
+        let tree = rt.accessibility_json();
+        let key = "set-lab-predictive-echo";
+        let switch = keyed(&tree, key).unwrap();
+        assert_eq!(switch["role"], "switch");
+        let detail = switch["description"].as_str().unwrap();
+        assert!(detail.contains("Off by default on this phone"));
+        assert!(detail.contains("even when a program hides its input"));
+        assert!(
+            switch["states"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!(if expected {
+                    "checked"
+                } else {
+                    "unchecked"
+                }))
+        );
+        assert!(rt.accessibility_action(key, Action::Click, None));
+        rt.frame(1.0);
+        assert_eq!(rt.state.predictive_echo, Some(!expected));
+    }
+}
+
+#[test]
 fn settings_switches_expose_one_name_and_keep_description_state_and_action() {
     for (phone, size) in [(false, (640.0, 360.0)), (true, (393.0, 852.0))] {
         let mut rt = runtime(size, phone);

@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use phux_client_runtime::control::{ControlOptions, ControlPlane};
+use phux_client_runtime::control::{ControlOptions, ControlPlane, PredictionStyle};
 use phux_client_runtime::engine::ViewSource;
 use phux_client_runtime::{Client, Runtime, ViewId};
 use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet};
@@ -96,9 +96,29 @@ impl Replica {
     }
 
     fn with_shape(shape: Shape) -> Self {
+        Self::with_shape_and_style(shape, PredictionStyle::Underline)
+    }
+
+    /// A terminal whose guesses look exactly like Rune's production connection,
+    /// not the runtime's default underlined prediction.
+    pub(crate) fn plain(cols: u16, rows: u16, terminals: u32) -> Self {
+        Self::with_shape_and_style(
+            Shape {
+                size: (cols, rows),
+                terminals,
+                sessions: 1,
+                streamed: terminals,
+                capabilities: ServerCapabilities::new(),
+            },
+            PredictionStyle::Plain,
+        )
+    }
+
+    fn with_shape_and_style(shape: Shape, prediction_style: PredictionStyle) -> Self {
         let client = Runtime::embedded(ControlOptions {
             attach: Some(AttachTarget::ByName("budget".into())),
             viewport: shape.size,
+            prediction_style,
             ..ControlOptions::default()
         });
         let ids = seed(&client, 1, 0, shape);

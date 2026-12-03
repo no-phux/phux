@@ -11,7 +11,7 @@ use crate::desk::{Desk, SettingsCategory as Category};
 use crate::ui::tokens::{Paint, Tokens};
 
 mod developer;
-use developer::{diagnostics, lab_toggle};
+use developer::{diagnostics, lab_detail, lab_toggle};
 
 /// One Settings row, whole: where it lives, what it says, what search
 /// finds it by, when it shows, and what it is. The inventory is a table of
@@ -511,9 +511,8 @@ impl Entry {
             Self::Fixed(spec) => (spec.title, (spec.detail)(), spec.value(desk), spec.aliases),
             Self::Lab(lab) => (
                 lab.title,
-                lab.detail,
-                desk.labs
-                    .get(lab.id)
+                lab_detail(lab, desk),
+                desk.lab_choice(lab)
                     .map_or_else(|| "Default".to_owned(), on_off),
                 "labs feature flag experimental preview",
             ),

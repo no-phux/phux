@@ -317,7 +317,7 @@ impl Desk {
             self.machines.current.is_none() && self.native.is_none() && terminal.host().is_none();
         let guess = guess.filter(|_| {
             self.predictive_echo
-                .unwrap_or(!local && self.native.is_none())
+                .unwrap_or_else(|| !local && self.native.is_none())
         });
         let others = self.sync_others(&terminal);
         let frame = client.acquire_view(view);

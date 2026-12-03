@@ -16,6 +16,11 @@ use phux_protocol::input::key::PhysicalKey;
 
 use crate::keys::Typed;
 
+#[cfg(test)]
+mod defaults;
+#[cfg(test)]
+mod review;
+
 /// What `typed` should put on screen, for drawing ahead of a remote echo:
 /// the text itself, or a bare Backspace. Enter, arrows and chords wait for
 /// the server, since only the program knows what they do.
