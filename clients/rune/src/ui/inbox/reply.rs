@@ -4,12 +4,11 @@
 use rune::{El, col, text_input};
 use rune_kit::Spinner;
 
-use super::{field_shell, touch_input};
 use crate::desk::Desk;
 use crate::inbox::Item;
 use crate::ui::icons;
-use crate::ui::pressable;
 use crate::ui::tokens::{Paint, Tokens};
+use crate::ui::{Field, pressable};
 
 /// The picked question's reply field.
 pub(super) fn reply(desk: &Desk, t: &Tokens) -> El {
@@ -27,13 +26,24 @@ pub(super) fn reply(desk: &Desk, t: &Tokens) -> El {
         .on_input_key(|d: &mut Desk, event, tx| d.inbox_key(event, tx))
         .on_submit(|d: &mut Desk, tx| d.submit_picked(tx));
     let s = &t.space;
-    let field = field_shell(touch_input(input, font, phone, t), t, true)
-        .fill(r.layer.ground.paint())
-        .focus_visible_within_ring(s.hairline, -s.hairline, r.border.focus.paint());
+    let frame = Field {
+        fill: Some(r.layer.ground.paint()),
+        touch: phone,
+        enabled: true,
+    };
+    let field = (frame.shell(t))
+        .focus_visible_within_ring(s.hairline, -s.hairline, r.border.focus.paint())
+        .child(frame.fit(input, font, t));
     if !phone {
         return field;
     }
-    field.gap(t.space.s2).pr(0.0).child(send_reply(desk, t))
+    // The filled Send is a whole touch target of its own: the frame keeps
+    // a step of room above and below it, rather than shrink it.
+    field
+        .py(t.space.s1)
+        .gap(t.space.s2)
+        .pr(0.0)
+        .child(send_reply(desk, t))
 }
 
 /// A named Send beside the phone's editor, so Return is not its only

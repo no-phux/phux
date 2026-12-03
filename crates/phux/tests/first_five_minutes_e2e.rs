@@ -421,10 +421,7 @@ fn run_journey(harness: &mut Harness) {
         !full.contains("EXIT STATUS"),
         "the exit-code table moved to `phux help exit-codes`:\n{full}"
     );
-    assert!(
-        full.lines().count() > short.lines().count() * 3,
-        "--help must remain materially more complete than -h"
-    );
+    assert!(full.lines().count() > short.lines().count() * 3);
 
     let mut first = PtyClient::naked(harness, "first-attach");
     // Capture the auto-spawned daemon's PID to arm Drop's signal fallback.
@@ -473,10 +470,7 @@ fn run_journey(harness: &mut Harness) {
 
     let mistake = harness.capture("recoverable-mistake", &["--json", "ls"]);
     assert_eq!(mistake.status.code(), Some(2));
-    assert!(
-        mistake.stdout.is_empty(),
-        "usage failure wrote stdout bytes"
-    );
+    assert!(mistake.stdout.is_empty());
     assert_misplaced_json_error(mistake.stderr);
 
     let redirected_socket = harness.runtime.join("redirected.sock");

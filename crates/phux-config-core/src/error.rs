@@ -44,7 +44,7 @@ pub enum ConfigError {
         referenced_from: PathBuf,
     },
 
-    /// A layer file violates the layering rules (ADR-0039): a bad `extends`,
+    /// A layer file violates the layering rules: a bad `extends`,
     /// nesting past the depth cap, or `-append` misuse.
     #[error("{}: {message}", path.display())]
     Layer {

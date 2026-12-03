@@ -14,6 +14,9 @@
   "plurals": {
     "count.needs_you": "{count, plural, one {# needs you} other {# need you}}",
     "count.failed": "{count, plural, one {# failed} other {# failed}}",
-    "count.done": "{count, plural, one {# done} other {# done}}"
+    "count.done": "{count, plural, one {# done} other {# done}}",
+    "count.panes": "{count, plural, =0 {No panes} one {# pane} other {# panes}}",
+    "count.sessions": "{count, plural, one {# session} other {# sessions}}",
+    "count.terminals": "{count, plural, one {# terminal} other {# terminals}}"
   }
 }

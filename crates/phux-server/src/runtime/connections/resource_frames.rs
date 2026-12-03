@@ -25,11 +25,8 @@ use tokio_util::sync::CancellationToken;
 /// One client's stream or input frame about a resource, with what the
 /// connection it arrived on lends the app to serve it.
 pub(crate) struct ResourceFrame<'a> {
-    /// Server state.
     pub(crate) state: &'a SharedState,
-    /// The sending connection.
     pub(crate) client_id: ClientId,
-    /// The connection's cancellation.
     pub(crate) token: &'a CancellationToken,
     /// The connection's place on the input lane, when it has one.
     pub(crate) lane: Option<&'a mut ConnectionLane>,

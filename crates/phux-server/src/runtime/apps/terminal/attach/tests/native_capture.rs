@@ -1,8 +1,4 @@
 //! Native capture invalidation, vanished panes, and capacity failures.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the attach test topics share the parent test namespace"
-)]
 
 use super::*;
 use phux_terminal::actor::TerminalResource as _;

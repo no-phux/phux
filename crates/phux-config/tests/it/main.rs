@@ -2,6 +2,13 @@
 //! configuration layers and distributions. The loader's tests mutate the
 //! process environment, so they keep their own binary.
 
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    unreachable_pub,
+    reason = "integration tests"
+)]
+
 mod common;
 
 mod configuration;

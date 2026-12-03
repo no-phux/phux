@@ -82,7 +82,6 @@ impl ServerGuard {
         })
     }
 
-    /// As [`Self::await_record`], for a `phux.transcript/v1` entry with `role`.
     fn await_transcript(
         &self,
         target: &str,
@@ -100,18 +99,12 @@ impl ServerGuard {
         deadline: Duration,
         want: impl Fn(&serde_json::Value) -> bool,
     ) -> Vec<serde_json::Value> {
-        let end = Instant::now() + deadline;
-        loop {
-            let records = self.agent_log(target);
-            if records.iter().any(&want) {
-                return records;
-            }
-            assert!(
-                Instant::now() < end,
-                "{target} never logged {what} within {deadline:?}; last: {records:?}"
-            );
-            std::thread::sleep(RECORD_POLL);
-        }
+        crate::common::await_value(
+            &format!("{what} in the log of {target}"),
+            deadline,
+            || self.agent_log(target),
+            |records| records.iter().any(&want),
+        )
     }
 }
 
@@ -122,7 +115,6 @@ fn is_transcript(record: &serde_json::Value, role: &str) -> bool {
         && record["data"]["entry"]["role"] == role
 }
 
-/// The last `phux.transcript/v1` entry with `role` in `records`.
 fn transcript_entry(records: &[serde_json::Value], role: &str) -> serde_json::Value {
     records
         .iter()
@@ -134,15 +126,6 @@ fn transcript_entry(records: &[serde_json::Value], role: &str) -> serde_json::Va
         )
 }
 
-/// The generated wrapper, fed Claude's real hook payloads, drives an agent
-/// session end to end: `SessionStart` opens it with Claude's `session_id`;
-/// prompt, tool, ask, and stop hooks log records and the pane derives
-/// `working`, `blocked`, then `done`; `SessionEnd` closes it. No prompt text,
-/// tool input, or tool output may appear in a typed record; the conversation
-/// rides `provider_raw` records in the `phux.transcript/v1` convention
-/// (ADR-0156), and the transcript path never appears at all. States are read from a
-/// `phux watch` because the detector's next screen tick supersedes a stream
-/// edge within ~300 ms.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 #[allow(clippy::too_many_lines, reason = "one linear hook-by-hook scenario")]
@@ -174,10 +157,7 @@ fn the_generated_claude_shim_feeds_the_agent_session_stream() {
     let server = start_with_env(&[("PHUX_AGENT_STARTUP_GRACE_MS", TEST_STARTUP_GRACE_MS)]);
     // The wrapper takes its stream path only when the server serves
     // `AgentSession`; without it the test would prove nothing.
-    assert!(
-        server.serves_resource_kinds(),
-        "this server must advertise `resource_kinds`"
-    );
+    assert!(server.serves_resource_kinds());
     let terminal_id = server.spawn_pane(&fake_claude);
     let target = format!("@{terminal_id}");
     // Live for the whole scenario: every state edge below is a published

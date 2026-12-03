@@ -1,23 +1,33 @@
 //! The Developer and Labs rows that are not plain toggles.
 
-use phux_config_core::labs::Lab;
-use rune::{El, col, row, text};
+use phux_config_core::labs::{Lab, PREDICTIVE_ECHO};
+use rune::El;
 
-use super::super::super::pressable;
+use super::super::super::{ListRow, Rhythm};
 use super::super::controls;
-use super::{Entry, chevron};
+use super::Spec;
 use crate::desk::Desk;
-use crate::ui::tokens::{Paint, Tokens};
+use crate::ui::tokens::Tokens;
+
+/// Display and search must explain the same platform-specific default.
+pub(super) fn lab_detail(lab: &'static Lab, desk: &Desk) -> &'static str {
+    if lab.id == PREDICTIVE_ECHO && desk.native.is_some() {
+        "Draws your typing before the server echoes it. Off by default on this phone. \
+         Turn on to try faster feedback on slow links; guesses can briefly show text \
+         even when a program hides its input."
+    } else {
+        lab.detail
+    }
+}
 
 /// A lab's switch: on as the file or the lab's default has it. Saving
 /// writes `[labs]`, which every part of phux reads.
 pub(super) fn lab_toggle(lab: &'static Lab, desk: &Desk, t: &Tokens) -> El {
     controls::toggle(
-        desk,
         controls::Toggle {
             key: format!("set-lab-{}", lab.id),
             title: lab.title,
-            detail: lab.detail,
+            detail: lab_detail(lab, desk),
             on: desk.lab_on(lab),
             press: move |d: &mut Desk| d.toggle_lab(lab),
             enabled: true,
@@ -26,45 +36,17 @@ pub(super) fn lab_toggle(lab: &'static Lab, desk: &Desk, t: &Tokens) -> El {
     )
 }
 
-pub(super) fn diagnostics(desk: &Desk, t: &Tokens) -> El {
-    let s = &t.space;
-    pressable("copy-diagnostics", t)
-        .w_full()
-        .min_h(s.touch_min)
-        .px(s.s4)
-        .py(s.s3)
-        .focusable(true)
+pub(super) fn diagnostics(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
+    let title = if desk.updater.copied {
+        "Copied"
+    } else {
+        "Copy diagnostics"
+    };
+    ListRow::new("copy-diagnostics", title, Rhythm::form(t.touch()))
         .label("Copy diagnostics")
-        .description(Entry::Diagnostics.detail())
+        .detail((spec.detail)(), t)
+        .description((spec.detail)())
+        .disclosure()
         .on_press_tx(|d: &mut Desk, tx| d.copy_diagnostics(tx))
-        .child(
-            row()
-                .w_full()
-                .gap(s.s3)
-                .items_center()
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(s.s0_5)
-                        .child(
-                            text(if desk.updater.copied {
-                                "Copied"
-                            } else {
-                                "Copy diagnostics"
-                            })
-                            .font(super::super::primary(desk, t))
-                            .color(t.roles.text.text.paint())
-                            .wrap(),
-                        )
-                        .child(
-                            text(Entry::Diagnostics.detail())
-                                .font(super::super::secondary(desk, t))
-                                .color(t.roles.text.dim.paint())
-                                .wrap(),
-                        ),
-                )
-                .child(chevron(t))
-                .a11y_hidden(),
-        )
+        .build(t)
 }

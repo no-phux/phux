@@ -2,7 +2,7 @@
 
 use phux_protocol::ResourceId;
 
-/// The catalog's facts about an `AgentSession` resource (ADR-0103).
+/// The catalog's facts about an `AgentSession` resource.
 ///
 /// The Terminal it belongs to and its provider identity, as listed when the
 /// runtime subscribed it. Every field is `None` for a stream a binding

@@ -5,13 +5,6 @@
 //! `APPLY_INPUT` refusal. This one does both and records every submit's
 //! operation id, so idempotency is read off the wire.
 
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::future_not_send,
-    reason = "tests; the prompt futures are !Send by design"
-)]
-
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

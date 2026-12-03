@@ -64,29 +64,6 @@ impl Roles {
         Self::from_tokens(mode, pick(mode, &tokens::CONTRAST_MORE))
     }
 
-    /// An owned copy of generated roles.
-    #[must_use]
-    pub fn from_tokens(mode: Mode, r: &tokens::Roles) -> Self {
-        let mut syntax = [Rgba8::hex(0); 16];
-        for (slot, c) in syntax.iter_mut().zip(r.syntax) {
-            *slot = *c;
-        }
-        Self {
-            mode,
-            layer: r.layer,
-            text: r.text,
-            border: r.border,
-            wash: r.wash,
-            accent: r.accent,
-            status: r.status,
-            selection: r.selection,
-            r#match: r.r#match,
-            diff: r.diff,
-            syntax,
-            flat: r.flat,
-        }
-    }
-
     /// The opaque colour of `layer`.
     #[must_use]
     pub const fn layer(&self, layer: Layer) -> Rgba8 {

@@ -118,15 +118,13 @@ pub(crate) fn run(args: MigrateArgs, socket: Option<PathBuf>) -> ExitCode {
         .parent()
         .map_or_else(|| home.clone(), Path::to_path_buf);
     if let Err(err) = std::fs::create_dir_all(&dir) {
-        return json_err::emit(
-            json,
-            &CliError::new(
-                codes::IO,
-                format!("cannot create {}: {err}", dir.display()),
-                "check the permissions of your config directory",
-            ),
+        return json_err::Refusal::new(
+            codes::IO,
+            format!("cannot create {}: {err}", dir.display()),
+            "check the permissions of your config directory",
             1,
-        );
+        )
+        .emit(json);
     }
     let command = agent_argv(agent, &program, text.clone());
     let launched = match launch(command, &dir, socket, json) {
@@ -357,11 +355,7 @@ fn choose_agent(
             .join(", ")
     };
     let refuse = |message: String, remedy: &str| {
-        json_err::emit(
-            json,
-            &CliError::new(codes::USAGE_ERROR, message, remedy),
-            EXIT_USAGE,
-        )
+        json_err::Refusal::new(codes::USAGE_ERROR, message, remedy, EXIT_USAGE).emit(json)
     };
     if let Some(wanted) = wanted {
         return installed
@@ -458,7 +452,6 @@ fn launch(
             &format!("@{pane}"),
             OPEN_TO_THE_RIGHT,
             0.5,
-            None,
             None,
             json,
         )?;

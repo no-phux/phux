@@ -11,7 +11,7 @@ capabilities = ["terminal-control", "session-supervision"]
 [detect]
 mode = "opt-in"
 command = "sh"
-env = "PHUX_AGENT_TOOLS_DETECT"
+env = "AGENT_TOOLS_DETECT"
 
 [link]
 mode = "state-file"

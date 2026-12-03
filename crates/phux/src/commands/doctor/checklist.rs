@@ -408,7 +408,7 @@ fn restore(supervision: Supervision, server_up: bool) -> Item {
     const ID: &str = "restore";
     const TITLE: &str = "Restore after restart";
     // A running server must be adopted, or the unit would fight it for the
-    // socket (ADR-0088).
+    // socket.
     let install = if server_up {
         "phux service install --adopt"
     } else {

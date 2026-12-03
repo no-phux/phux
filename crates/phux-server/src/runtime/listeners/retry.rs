@@ -32,19 +32,8 @@ pub(super) fn probe_bind(transport: RemoteListenerTransport, addr: SocketAddr) -
 }
 
 /// Capped exponential backoff: 1s, 2s, 4s, ... up to [`MAX_DELAY`].
-pub(super) struct Backoff(Duration);
-
-impl Backoff {
-    pub(super) const fn new() -> Self {
-        Self(FIRST_DELAY)
-    }
-
-    /// The next delay to wait.
-    pub(super) fn next_delay(&mut self) -> Duration {
-        let delay = self.0;
-        self.0 = (delay * 2).min(MAX_DELAY);
-        delay
-    }
+pub(super) const fn backoff() -> crate::hub::link::Backoff {
+    crate::hub::link::Backoff::new(FIRST_DELAY, MAX_DELAY)
 }
 
 /// How [`retry_until_bindable`] ended.
@@ -70,7 +59,7 @@ pub(super) async fn retry_until_bindable(
 ) -> Retried {
     let mut last = first;
     let mut in_use_since = (first == ErrorKind::AddrInUse).then(Instant::now);
-    let mut backoff = Backoff::new();
+    let mut backoff = backoff();
     loop {
         tokio::select! {
             () = token.cancelled() => return Retried::Cancelled,

@@ -9,7 +9,7 @@ use phux_client::upload::{UploadOutcome, UploadReceipt};
 use phux_client_runtime::runtime::Target;
 use phux_client_runtime::target::AuthorityPin;
 
-use super::json_err::{self, CliError, codes};
+use super::json_err::{self, codes};
 
 /// Run `phux upload` as parsed.
 pub(crate) fn run(args: crate::commands::UploadArgs, socket: Option<PathBuf>) -> ExitCode {
@@ -39,15 +39,13 @@ pub(crate) fn run(args: crate::commands::UploadArgs, socket: Option<PathBuf>) ->
     let selector = match selector::parse(&raw) {
         Ok(value) => value,
         Err(err) => {
-            return json_err::emit(
-                json,
-                &CliError::new(
-                    codes::INVALID_SELECTOR,
-                    err.to_string(),
-                    "use a headless target selector",
-                ),
+            return json_err::Refusal::new(
+                codes::INVALID_SELECTOR,
+                err.to_string(),
+                "use a headless target selector",
                 2,
-            );
+            )
+            .emit(json);
         }
     };
     let deadline = start + Duration::from_secs(timeout);
@@ -149,15 +147,13 @@ fn print_receipt(receipt: &UploadReceipt, json: bool) -> ExitCode {
 }
 
 fn fail(json: bool, message: &str, status: u8) -> ExitCode {
-    json_err::emit(
-        json,
-        &CliError::new(
-            codes::TRANSPORT,
-            message,
-            "check the local file and target; do not blindly retry a started transfer",
-        ),
+    json_err::Refusal::new(
+        codes::TRANSPORT,
+        message,
+        "check the local file and target; do not blindly retry a started transfer",
         status,
     )
+    .emit(json)
 }
 
 /// Adapt the already validated headless dial without resolving/pairing a second time.
@@ -197,8 +193,8 @@ pub(super) fn managed_target(dial: Dial) -> Target {
             target.client_identity = quic.identity.unwrap_or(phux_dial::TlsClientIdentity::None);
             if let Some(inner) = quic.inner {
                 // Only a relayed dial carries its server name forward: the
-                // runtime reads any TLS server name as a relay route
-                // (ADR-0180), so a direct dial's endpoint-derived default
+                // runtime reads any TLS server name as a relay route,
+                // so a direct dial's endpoint-derived default
                 // (`localhost`, the host) must stay unset and be re-derived.
                 target.tls_server_name = Some(quic.server_name);
                 target.authority.route = Some(inner.server_name);
@@ -225,7 +221,6 @@ pub(super) fn managed_target(dial: Dial) -> Target {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests")]
     use super::*;
     use phux_client::attach::{QuicDial, WsDial};
     use phux_client_runtime::runtime::Transport;
@@ -286,7 +281,7 @@ mod tests {
     }
 
     /// A direct QUIC dial must not come back as a relay route: the runtime
-    /// reads any TLS server name as one (ADR-0180) and would refuse the plan
+    /// reads any TLS server name as one and would refuse the plan
     /// for want of a CA pin.
     #[test]
     fn managed_target_keeps_a_direct_quic_dial_direct() {

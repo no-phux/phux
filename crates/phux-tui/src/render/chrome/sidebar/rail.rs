@@ -1,13 +1,10 @@
 //! The collapsed rail (`[sidebar] rail`): what the strip keeps while hidden.
 //!
-//! [`RAIL_WIDTH`] columns: an outer marker column, the glyph column, and the
-//! separator rule. Top to bottom: how many agents need you, a solid chip
-//! across the two columns (opens the agent fleet), one dot per session in
-//! the colour its Sessions row draws (the active session on the selection
-//! bed, as its expanded row is), an overflow mark (opens the session
-//! picker), and the expand chevron on the last row
-//! (`toggle-sidebar`). It speaks the strip's [`SidebarRow`] vocabulary, so a
-//! click resolves through the same [`SidebarTargets`](super::SidebarTargets).
+//! [`RAIL_WIDTH`] columns. Top to bottom: how many agents need you, a chip
+//! that opens the agent fleet, one dot per session in its Sessions-row
+//! colour, an overflow mark that opens the session picker, and the expand
+//! chevron. It speaks the strip's [`SidebarRow`] vocabulary, so a click
+//! resolves through the same [`SidebarTargets`](super::SidebarTargets).
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect as RataRect;
@@ -23,14 +20,14 @@ use super::{MIN_FOOTER_HEIGHT, RAIL_WIDTH, SidebarCounts};
 
 /// The chevron on a left-docked rail's bottom corner; it points the way
 /// the strip opens. A right-docked rail mirrors it.
-pub const EXPAND_GLYPH: &str = "›";
+pub(crate) const EXPAND_GLYPH: &str = "›";
 /// The mark under the last dot when more sessions exist than rows.
-pub const OVERFLOW_MARK: &str = "…";
+pub(crate) const OVERFLOW_MARK: &str = "…";
 
 /// Whether a strip `width` columns wide paints as the rail: too narrow for
 /// any row text, so a glyph column is all it can say.
 #[must_use]
-pub const fn is_rail(width: u16) -> bool {
+pub(crate) const fn is_rail(width: u16) -> bool {
     width <= RAIL_WIDTH
 }
 

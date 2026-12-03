@@ -9,46 +9,18 @@ use phux_core::process::{PromptState, TerminalProcessState};
 use phux_protocol::ids::ResourceId;
 use phux_protocol::input::key::PhysicalKey;
 use phux_protocol::wire::frame::{
-    AgentEvent, AttachTarget, Command, CommandResult, CommandValue, ErrorCode, FrameKind,
-    SpawnResult, ViewportInfo,
+    AgentEvent, Command, CommandResult, CommandValue, ErrorCode, FrameKind, SpawnResult,
 };
 use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, ServerHandles, Spawn, command, recv_until, recv_until_deadline,
-    run_local, send_frame, spawn_resource, spawn_server, wait_for_socket,
+    Spawn, command, recv_until_deadline, run_local, send_frame, spawn_resource,
 };
-use tempfile::TempDir;
 use tokio::net::UnixStream;
 use tokio::time::timeout;
 
-use super::common::named_key;
+use super::common::{named_key, server_and_client};
 
 /// Hang guard only.
 const DEADLINE: Duration = Duration::from_secs(30);
-
-/// A server with session `work` attached on the returned stream.
-async fn server_and_client(tmp: &TempDir) -> (UnixStream, ServerHandles) {
-    let socket_path = tmp.path().join("phux.sock");
-    let server = spawn_server(socket_path.clone(), None);
-    let mut stream = wait_for_socket(&socket_path, SOCKET_CONNECT_DEADLINE).await;
-    let attach = FrameKind::Attach {
-        attach_id: 1,
-        target: AttachTarget::CreateIfMissing {
-            name: "work".to_owned(),
-            command: None,
-            cwd: None,
-        },
-        viewport: ViewportInfo::new(80, 24),
-        request_scrollback: false,
-        scrollback_limit_lines: 0,
-        role_policy: None,
-    };
-    send_frame(&mut stream, &attach).await;
-    recv_until(&mut stream, |_, f| {
-        matches!(f, FrameKind::BootstrapBegin { .. }).then_some(())
-    })
-    .await;
-    (stream, server)
-}
 
 async fn spawn_pane(stream: &mut UnixStream, argv: &[&str], cwd: Option<&Path>) -> ResourceId {
     let spawn = Spawn {
@@ -140,10 +112,9 @@ fn unix_now_ms() -> u64 {
 #[test]
 fn process_facet_reports_child_foreground_and_cwd() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let work = tmp.path().join("work");
+        let (mut stream, server) = server_and_client().await;
+        let work = server.tmp.path().join("work");
         std::fs::create_dir(&work).unwrap();
-        let (mut stream, _server) = server_and_client(&tmp).await;
         let before_ms = unix_now_ms();
         let pane = spawn_pane(&mut stream, &["/bin/sleep", "30"], Some(&work)).await;
 
@@ -177,8 +148,7 @@ fn process_facet_reports_child_foreground_and_cwd() {
 #[test]
 fn get_terminal_state_prompt_state_flips_at_osc133_marks() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let (mut stream, _server) = server_and_client(&tmp).await;
+        let (mut stream, _server) = server_and_client().await;
         let script = "printf '\\033]133;A\\007$ '; read _; \
                       printf '\\033]133;C\\007'; read _; \
                       printf '\\033]133;D;3\\007'; read _";
@@ -207,8 +177,7 @@ fn get_terminal_state_prompt_state_flips_at_osc133_marks() {
 #[test]
 fn exits_are_reported_on_resource_closed_and_reap_the_facet() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let (mut stream, _server) = server_and_client(&tmp).await;
+        let (mut stream, _server) = server_and_client().await;
         let killed = spawn_pane(&mut stream, &["/bin/sh", "-c", "read _; kill -9 $$"], None).await;
         press_enter(&mut stream, &killed).await;
         assert_eq!(await_closed(&mut stream, &killed).await, (None, Some(9)));
@@ -251,11 +220,10 @@ fn cwd_changed_announces_the_start_dir_once_then_real_moves() {
         return;
     };
     run_local(async move {
-        let tmp = TempDir::new().unwrap();
-        let work = tmp.path().join("work");
+        let (mut stream, server) = server_and_client().await;
+        let work = server.tmp.path().join("work");
         std::fs::create_dir(&work).unwrap();
         assert_ne!(canonical(&work), canonical(&home));
-        let (mut stream, _server) = server_and_client(&tmp).await;
         let script = "read _; printf 'one\\n'; read _; printf 'two\\n'; \
                       read _; cd \"$HOME\" && printf '\\033]133;D;0\\007'; read _";
         let pane = spawn_pane(&mut stream, &["/bin/sh", "-c", script], Some(&work)).await;
@@ -311,8 +279,7 @@ fn cwd_changed_announces_the_start_dir_once_then_real_moves() {
 #[test]
 fn get_state_reports_the_program_title_without_streaming_the_pane() {
     run_local(async move {
-        let tmp = TempDir::new().unwrap();
-        let (mut stream, _server) = server_and_client(&tmp).await;
+        let (mut stream, _server) = server_and_client().await;
         let script = "printf '\\033]2;build the docs\\007'; read _";
         let pane = spawn_pane(&mut stream, &["/bin/sh", "-c", script], None).await;
 

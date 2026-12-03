@@ -1,5 +1,7 @@
 //! Nested wheel routing through the real Changes consumer, not a stand-in UI.
 
+use std::fmt::Write as _;
+
 use super::*;
 
 const PANES: [&str; 2] = ["changes-files", "changes-diff"];
@@ -8,7 +10,7 @@ fn short_sheet() -> (Arc<Client>, Runtime<Desk>) {
     let (client, mut rt) = fixture(true);
     rt.set_viewport((640.0, 360.0), 2.0);
     open(&mut rt);
-    let id = request(&client, CheckoutRequest::Status);
+    let id = request(&client, &CheckoutRequest::Status);
     reply(
         &client,
         id,
@@ -28,9 +30,10 @@ fn short_sheet() -> (Arc<Client>, Runtime<Desk>) {
             area: CheckoutArea::Unstaged,
             text: format!(
                 "@@ -0,0 +1,80 @@\n{}",
-                (0..80)
-                    .map(|i| format!("+wheel-proof-{i:02}\n"))
-                    .collect::<String>()
+                (0..80).fold(String::new(), |mut out, i| {
+                    let _ = writeln!(out, "+wheel-proof-{i:02}");
+                    out
+                })
             ),
             truncated: false,
             binary: false,
@@ -44,20 +47,12 @@ fn short_sheet() -> (Arc<Client>, Runtime<Desk>) {
     (client, rt)
 }
 
-fn rect(rt: &Runtime<Desk>, key: &str) -> [f32; 4] {
-    rt.elements()
-        .into_iter()
-        .find(|e| e.key.as_deref() == Some(key))
-        .unwrap_or_else(|| panic!("missing {key}"))
-        .rect
-}
-
 /// The viewport's window y follows the outer sheet; the child's relative y
 /// follows only the inner scroll. This distinguishes handoff from inner motion.
 fn positions(rt: &Runtime<Desk>, pane: &str) -> (f32, f32) {
-    let viewport = rect(rt, pane);
+    let viewport = crate::ui::element(rt, pane).rect;
     let child = if pane == "changes-files" {
-        rect(rt, "changes-row-0")
+        crate::ui::element(rt, "changes-row-0").rect
     } else {
         rt.elements()
             .into_iter()

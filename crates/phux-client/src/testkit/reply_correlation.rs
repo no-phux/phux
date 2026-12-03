@@ -52,10 +52,6 @@ fn schedules<'a>(
     })
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "the client and scripted peer run together on the test's current thread"
-)]
 async fn assert_reply_schedules<T: Debug + PartialEq>(
     expected_request: &FrameKind,
     unrelated: &[FrameKind],

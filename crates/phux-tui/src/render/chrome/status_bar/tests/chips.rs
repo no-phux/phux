@@ -1,7 +1,6 @@
 //! The bar's overlays: notices, badges, the attention hint, and the
 //! prefix chip.
 
-#[allow(clippy::wildcard_imports)]
 use super::*;
 
 /// A notice strip laid by char would emit `cols + 1` columns when a wide

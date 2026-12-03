@@ -6,12 +6,8 @@ use super::{
     scroll_focused_pane_viewport,
 };
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
-    /// ADR-0147: close the floating overlay, if one is open, by killing its
+    /// Close the floating overlay, if one is open, by killing its
     /// Terminal. The slot goes at once so input and paint return to the
     /// layout without waiting for the close; `true` when one was open.
     pub(super) async fn dismiss_floating(&mut self) -> Result<bool, AttachError> {
@@ -79,7 +75,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         resolved: &phux_config::keybind::ResolvedAction,
         source: phux_plugin::ActionSource,
     ) -> Result<bool, AttachError> {
-        // ADR-0147: built-in actions first dismiss the floating overlay; for
+        // Built-in actions first dismiss the floating overlay; for
         // `kill-pane` that is the whole action. An extension must not kill a
         // floating terminal as an implicit side effect of invocation.
         let extension = resolved.action == phux_config::plugin::actions::PLUGIN_ACTION_NAME;

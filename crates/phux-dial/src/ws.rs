@@ -5,7 +5,7 @@
 //! It also owns this lane's **liveness**. A laptop that switches networks
 //! leaves the old TCP socket with no FIN or RST, so a read would park
 //! forever. [`WsKeepalive`] applies RFC 6455 ping/pong at the QUIC lane's
-//! 10s/30s cadence, and [`recv_message_alive`] is the read path that uses it.
+//! 10s/30s cadence, and [`recv_activity_alive`] is the read path that uses it.
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -21,9 +21,6 @@ use tokio_tungstenite::{WebSocketStream, client_async};
 
 use crate::DialError;
 use crate::tls::{CertTrust, TlsClientIdentity};
-
-mod phase;
-pub use phase::WsPhase;
 
 /// How often an otherwise silent WebSocket sends a client-initiated ping.
 /// Every RFC 6455 peer answers with a pong, so this needs no server support.
@@ -427,7 +424,7 @@ impl WsReader {
     /// render pass.
     ///
     /// A single no-op-waker poll is safe because the caller always returns
-    /// to an awaiting [`recv_message_alive`], which re-registers the waker.
+    /// to an awaiting [`recv_activity_alive`], which re-registers the waker.
     ///
     /// # Errors
     ///
@@ -481,11 +478,12 @@ pub enum WsActivity {
     Closed,
 }
 
-/// Receive the next phux frame, pinging after 10s of silence and returning
+/// Receive the next activity, pinging after 10s of silence and returning
 /// [`DialError::Stalled`] after [`WS_LIVENESS_TIMEOUT`] with nothing back.
 ///
-/// Takes both halves because liveness is asked on the sink and answered on
-/// the stream.
+/// Returns after a control frame too, for callers running a shorter probe
+/// deadline for which a pong is the answer. Takes both halves because
+/// liveness is asked on the sink and answered on the stream.
 ///
 /// # Cancel safety
 ///
@@ -497,29 +495,6 @@ pub enum WsActivity {
 ///
 /// [`DialError::Stalled`] when the peer stops answering; otherwise transport
 /// failures.
-pub async fn recv_message_alive(
-    reader: &mut WsReader,
-    writer: &mut WsWriter,
-) -> Result<Option<Vec<u8>>, DialError> {
-    loop {
-        match recv_activity_alive(reader, writer).await? {
-            WsActivity::Message(data) => return Ok(Some(data)),
-            WsActivity::Control => {}
-            WsActivity::Closed => return Ok(None),
-        }
-    }
-}
-
-/// [`recv_message_alive`] that also returns after a control frame, for
-/// callers running a shorter probe deadline for which a pong is the answer.
-///
-/// # Cancel safety
-///
-/// As [`recv_message_alive`].
-///
-/// # Errors
-///
-/// As [`recv_message_alive`].
 pub async fn recv_activity_alive(
     reader: &mut WsReader,
     writer: &mut WsWriter,
@@ -547,6 +522,23 @@ pub async fn recv_activity_alive(
             Err(_elapsed) => {}
         }
     }
+}
+
+/// Payload-free establishment boundaries, observed before each operation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WsPhase {
+    /// Resolve the target's host name.
+    Resolve,
+    /// Connect the TCP socket.
+    TcpConnect,
+    /// Prepare TLS trust and the client identity.
+    TlsConfig,
+    /// Complete the TLS handshake.
+    TlsHandshake,
+    /// Build and exchange the HTTP WebSocket upgrade.
+    Upgrade,
+    /// The peer accepted the WebSocket upgrade.
+    Upgraded,
 }
 
 #[cfg(test)]

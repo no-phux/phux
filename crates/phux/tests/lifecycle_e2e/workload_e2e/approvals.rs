@@ -1,5 +1,5 @@
 /// A paired server, the owner's socket, and one enrolled workload whose
-/// grant holds `?signal` (ADR-0128).
+/// grant holds `?signal`.
 struct HeldWorld {
     dir: TempDir,
     _server: Server,
@@ -58,7 +58,6 @@ impl HeldWorld {
         phux(self.dir.path(), &all)
     }
 
-    /// `phux ARGS` in the background, as the owner or as the workload.
     fn spawn(&self, args: &[&str], as_workload: bool) -> Child {
         let mut command = common::phux_cmd(crate::runner::phux_bin());
         command
@@ -74,7 +73,6 @@ impl HeldWorld {
         command.spawn().expect("spawn phux")
     }
 
-    /// The first pending approval, once one exists.
     fn first_approval(&self) -> serde_json::Value {
         let start = Instant::now();
         loop {
@@ -88,7 +86,6 @@ impl HeldWorld {
     }
 }
 
-/// The NDJSON event named `name` in `watched`'s stdout.
 fn watched_event(watched: &Output, name: &str) -> serde_json::Value {
     let found = text(&watched.stdout)
         .lines()
@@ -102,7 +99,7 @@ fn watched_event(watched: &Output, name: &str) -> serde_json::Value {
     found.expect("checked above")
 }
 
-/// ADR-0128 end to end: a `?signal` grant's kill is held; `phux approvals`
+/// A `?signal` grant's kill is held; `phux approvals`
 /// lists it, `approve` runs it once as the workload, and a resumed `phux watch`
 /// renders both approval events. A dangerous verb without `--yes` on a
 /// non-terminal exits 2 and sends nothing.

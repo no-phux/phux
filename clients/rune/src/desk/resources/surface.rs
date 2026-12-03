@@ -9,7 +9,7 @@ use super::{Body, Document, Resources};
 // document jobs across the entire cache, including jobs whose documents died.
 pub(super) const MAX_DECODES: usize = 4;
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub(super) struct Decodes {
     outstanding: Vec<rune::Image>,
     #[cfg(test)]
@@ -43,14 +43,14 @@ impl Decodes {
 impl Resources {
     /// A window renewal reuses the cache, so it must also reuse its admission
     /// accounting, even though every old resource/document is discarded.
-    pub(in crate::desk) fn carry_images(&mut self, next: &mut Resources) {
+    pub(in crate::desk) fn carry_images(&mut self, next: &mut Self) {
         next.images = self.images.take();
         next.decodes = std::mem::take(&mut self.decodes);
         next.viewers = std::mem::take(&mut self.viewers);
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub(super) struct Surface {
     pub(super) flight: Option<Decode>,
     pub(super) pending: Option<Vec<u8>>,
@@ -58,6 +58,7 @@ pub(super) struct Surface {
     pub(super) started: usize,
 }
 
+#[derive(Debug)]
 pub(super) struct Decode {
     pub(super) image: rune::Image,
     present: bool,

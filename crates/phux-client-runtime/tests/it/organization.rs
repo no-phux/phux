@@ -1,10 +1,6 @@
 //! The control plane's organization lane driven sans-IO: frames fed
 //! directly, outbound commands answered by hand.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use phux_client_core::org_ops::{OrgOutcome, SubmitError};
 use phux_client_runtime::control::{ControlOptions, ControlPlane, Event, ReplicaState};
 use phux_protocol::caps::{ServerFeature, ServerFeatureExt, ServerFeatureExtSet, ServerFeatureSet};

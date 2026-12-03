@@ -24,6 +24,7 @@ const FOLDS: &str = "sidebar_folds";
 /// pointer, focus, output), so an idle window stays asleep.
 const RECHECK: f64 = 1.5;
 
+#[derive(Debug)]
 pub struct Views {
     /// `[sidebar]`'s views, as the file last loaded.
     pub config: SidebarViews,
@@ -90,7 +91,7 @@ fn stamp() -> Option<SystemTime> {
 }
 
 /// One palette row per view, the drawn one marked.
-pub fn items(views: &Views) -> Vec<crate::palette::Item> {
+pub(crate) fn items(views: &Views) -> Vec<crate::palette::Item> {
     views
         .listed()
         .into_iter()
@@ -113,7 +114,7 @@ impl Desk {
         let Some(spec) = self.views.config.get(name) else {
             return;
         };
-        self.views.name = name.to_owned();
+        name.clone_into(&mut self.views.name);
         self.views.spec = spec;
         let _ = self.prefs.set(PICKED, name);
         self.want_glances();
@@ -169,7 +170,7 @@ impl Desk {
     }
 
     /// Read config.toml's views again when the file changed since.
-    pub(super) fn tick_views(&mut self, tx: &mut Tx) -> bool {
+    pub(super) fn tick_views(&mut self, tx: &Tx) -> bool {
         // A hidden window has no list to redraw; it looks once it shows.
         if cfg!(test) || !tx.window_visible() {
             return false;

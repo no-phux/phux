@@ -18,26 +18,23 @@ use crate::ui::tokens::GlassSurface;
 /// sheet lowers as the drawer comes in. Under Reduce Motion it lands at
 /// once.
 pub(super) fn layer(desk: &Desk, page_el: El, page: Page, top: f32, p: &Look) -> El {
-    let (away, layer) = match page {
-        Page::Sessions => {
-            let drift = p.space.s16;
-            // The list goes ahead of its frost, which clears after it.
-            let springs = list_springs(p);
-            let drawer = rune::Transition::offset(-drift, 0.0)
-                .combined(rune::Transition::opacity())
-                .springs(springs);
-            // Over a sheet it replaces (the switcher's All sessions), which
-            // lowers under the frost rather than across the list.
-            let layer = el().transition(drawer).paint_order(OVER_LEAVING);
-            (Away::Sessions, layer.child(page_el))
-        }
-        _ => {
-            let sheet = el()
-                .transition(motion::sheet(p))
-                .child(page_el)
-                .child(crate::ui::phone::sheet::grabber(top, p));
-            (Away::Sheet(page), sheet)
-        }
+    let (away, layer) = if page == Page::Sessions {
+        let drift = p.space.s16;
+        // The list goes ahead of its frost, which clears after it.
+        let springs = list_springs(p);
+        let drawer = rune::Transition::offset(-drift, 0.0)
+            .combined(rune::Transition::opacity())
+            .springs(springs);
+        // Over a sheet it replaces (the switcher's All sessions), which
+        // lowers under the frost rather than across the list.
+        let layer = el().transition(drawer).paint_order(OVER_LEAVING);
+        (Away::Sessions, layer.child(page_el))
+    } else {
+        let sheet = el()
+            .transition(motion::sheet(p))
+            .child(page_el)
+            .child(crate::ui::phone::sheet::grabber(top, p));
+        (Away::Sheet(page), sheet)
     };
     let layer = layer.key(layer_key(page)).cover();
     crate::ui::phone::swipeable(desk, layer, away, p)
@@ -86,7 +83,7 @@ pub(super) fn drawer(sheet: El, page: Page, pull: Option<f32>, width: f32, p: &L
 pub(in crate::ui) fn frost(desk: &Desk) -> Option<El> {
     let phone = desk.phone.as_ref()?;
     let pull = phone.swipe.pull.filter(|_| desk.phone_page().is_none());
-    let page = desk.phone_page().or(pull.map(|_| Page::Sessions))?;
+    let page = desk.phone_page().or_else(|| pull.map(|_| Page::Sessions))?;
     if page != Page::Sessions {
         return None;
     }

@@ -4,28 +4,22 @@
 //! sweep directly, so this is the test that fails if it is never sent. The
 //! histogram (not the row, which exists without any sweep) is the assertion.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::time::{Duration, Instant};
 
 use common::ServerGuard;
 use phux_client::attach::connection::Connection;
-use phux_client::layout::ArrangementDoc;
-use phux_client::layout_ops::layout_key;
-use phux_protocol::ids::{GroupId, ResourceId, SessionId};
-use phux_protocol::wire::frame::{FrameKind, Scope};
+use phux_client::layout_ops::LayoutOps;
+use phux_protocol::ids::{ResourceId, SessionId};
 
 /// The session the client attaches to, listed in the Sessions panel like
-/// every other session since ADR-0112.
+/// every other session.
 const SESSION: &str = "work";
 /// The session it does NOT attach to, whose row must carry the swept
 /// histogram.
 const PEER: &str = "scratch";
-/// How many session ids to probe for the peer's persisted layout.
 const SESSION_ID_SCAN: u32 = 8;
-/// How long to wait for the briefly attached peer client to write its layout.
 const LAYOUT_DEADLINE: Duration = Duration::from_secs(20);
 /// A liveness bound: the roster is allowed to arrive late.
 const ROSTER_DEADLINE: Duration = Duration::from_secs(20);
@@ -46,29 +40,18 @@ fn peer_pane(server: &ServerGuard) -> ResourceId {
 /// a working sweep from a missing one. Session ids are scanned because no
 /// JSON surface exposes them.
 fn wait_for_persisted_layout(server: &ServerGuard, pane: &ResourceId) {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("tokio runtime");
+    let runtime = crate::common::runtime();
     let deadline = Instant::now() + LAYOUT_DEADLINE;
     loop {
         let found = runtime.block_on(async {
             let mut conn = Connection::connect(&server.socket)
                 .await
-                .expect("connect metadata client");
+                .expect("connect layout client");
             for candidate in 1..=SESSION_ID_SCAN {
-                let request_id = candidate;
-                conn.send(&FrameKind::GetMetadata {
-                    request_id,
-                    scope: Scope::Group(GroupId::new(1)),
-                    key: layout_key(SessionId::new(candidate)),
-                })
-                .await
-                .expect("request candidate layout");
-                if let FrameKind::MetadataValue {
-                    value: Some(bytes), ..
-                } = conn.recv().await.expect("candidate layout reply")
-                    && let Ok(workspace) = ArrangementDoc::decode_cbor(&bytes)
+                let read = LayoutOps::new(&mut conn, SessionId::new(candidate), candidate * 256)
+                    .read()
+                    .await;
+                if let Ok(workspace) = read
                     && workspace
                         .groups
                         .iter()
@@ -170,9 +153,6 @@ fn latest_roster_cell<'a>(painted: &'a str, name: &str) -> Option<&'a str> {
         })
 }
 
-/// Everything the peer needs exists before the client attaches, so only the
-/// deferred sweep stands between the peer row and its histogram (verified to
-/// fail with the deferred send stubbed out).
 #[test]
 #[ignore = "spawns a real server and attached PTY client; run in the e2e lane"]
 fn deferred_peer_sweep_still_describes_the_spaces_roster() {

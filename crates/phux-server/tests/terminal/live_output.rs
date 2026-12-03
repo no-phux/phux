@@ -9,10 +9,7 @@ use phux_protocol::wire::frame::FrameKind;
 use tempfile::TempDir;
 use tokio::time::timeout;
 
-use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, attach_by_name, recv_typed, run_local, send_frame,
-    spawn_server_with_seed_cmd, wait_for_socket,
-};
+use phux_server_testkit::{SpawnedServer, attach_by_name, recv_typed, run_local, send_frame};
 
 use super::common::{count, sh};
 
@@ -21,7 +18,6 @@ fn acked_live_output_is_delivered_once_with_monotonic_seq() {
     const MARKER: &[u8] = b"PHUX3UVACKMARKER";
     run_local(async {
         let tmp = TempDir::new().unwrap();
-        let socket_path = tmp.path().join("phux.sock");
         let go = tmp.path().join("go");
         // The seed prints only after the test has drained the bootstrap, so
         // the marker is provably a live delta (a timed sleep flaked, phux-285q).
@@ -29,8 +25,8 @@ fn acked_live_output_is_delivered_once_with_monotonic_seq() {
             "until [ -e \"$PHUX_TEST_GO\" ]; do sleep 0.05; done; printf PHUX3UVACKMARKER; sleep 30",
         );
         cmd.env("PHUX_TEST_GO", &go);
-        let (shutdown, _server) = spawn_server_with_seed_cmd(socket_path.clone(), "default", cmd);
-        let mut stream = wait_for_socket(&socket_path, SOCKET_CONNECT_DEADLINE).await;
+        let server = SpawnedServer::seeded_in(tmp, "default", cmd);
+        let mut stream = server.connect().await;
         send_frame(&mut stream, &attach_by_name("default")).await;
         loop {
             match recv_typed(&mut stream).await.1 {
@@ -90,6 +86,6 @@ fn acked_live_output_is_delivered_once_with_monotonic_seq() {
             "marker delivered more than once: {:?}",
             String::from_utf8_lossy(&delivered),
         );
-        drop(shutdown);
+        drop(server);
     });
 }

@@ -1,7 +1,6 @@
 //! The Terminal lane's publication of staged generations and live output.
 
 use super::lane::{AttachSignal, LaneCx, LaneRegistry, OutputFrame};
-use super::staging_rules::{fence_replaced, reject_retired, retire_for_codec_failure};
 use super::{
     BootstrapStreamProfile, DocumentAnchorId, EffectBuffer, EngineAdapter, GenerationId,
     HistoryCache, HistoryUnavailableReason, KernelDamage, KernelDamageKind, KernelEffect,
@@ -59,7 +58,8 @@ impl<R> TerminalState<R> {
         };
         let history_status = replacement.history.status();
         if let Some(old) = self.published.replace(replacement) {
-            fence_replaced(&mut self.retired, generation_of(&old.key), old.last_seq);
+            self.retired
+                .fence_replaced(generation_of(&old.key), old.last_seq);
         }
 
         cx.attach = AttachSignal::Resolved;
@@ -101,7 +101,7 @@ impl<R> TerminalState<R> {
         terminal_id: &ResourceId,
         generation: GenerationId,
     ) -> Result<&mut Replica<R>, KernelError<X>> {
-        reject_retired(&self.retired, terminal_id, generation)?;
+        self.retired.reject(terminal_id, generation)?;
         self.published
             .as_mut()
             .filter(|replica| generation_of(&replica.key) == generation)
@@ -145,13 +145,8 @@ impl<R> TerminalState<R> {
         cx.attach = AttachSignal::Unresolved {
             pending_removal: damage_blocked,
         };
-        retire_for_codec_failure(
-            &mut self.retired,
-            cx.resource_id,
-            generation,
-            last_valid_seq,
-            effects,
-        );
+        self.retired
+            .retire_for_codec_failure(cx.resource_id, generation, last_valid_seq, effects);
         if !damage_blocked {
             effects.push(KernelEffect::Damage(KernelDamage {
                 terminal_id: cx.resource_id.clone(),

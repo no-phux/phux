@@ -16,7 +16,6 @@
 use crate::caps::{BootstrapCodec, ServerFeature, ServerFeatureExt};
 use crate::ids::{ResourceId, ResourceKind, SatelliteHost};
 // The catalog names every tag and key the codec declares.
-#[allow(clippy::wildcard_imports)]
 use crate::wire::frame::*;
 
 include!("kinds/classification_types.rs");
@@ -94,7 +93,7 @@ fn rule_is_dangerous(rule: &Rule) -> bool {
         .any(|method| method.rules.iter().any(|row| core::ptr::eq(*row, rule)))
 }
 
-/// Whether this instance of a nested command is dangerous (ADR-0128): its
+/// Whether this instance of a nested command is dangerous: its
 /// method is [`MethodSpec::dangerous`], except `SIGNAL_TERMINAL` with
 /// `freeze` or `resume`, the reversible brake.
 #[must_use]
@@ -109,7 +108,7 @@ pub fn command_is_dangerous(command: &Command) -> bool {
     !reversible && rule_is_dangerous(command_rule(command))
 }
 
-/// Whether this instance of a client frame is dangerous (ADR-0128): its
+/// Whether this instance of a client frame is dangerous: its
 /// row belongs to a [`MethodSpec::dangerous`] method, except a decision to
 /// `deny`, which releases nothing.
 #[must_use]

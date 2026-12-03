@@ -1,8 +1,3 @@
-#![allow(
-    clippy::unwrap_used,
-    reason = "test code; a failed unwrap is the failure"
-)]
-
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
@@ -75,8 +70,6 @@ fn inventory_reports_existing_files_with_size_and_age() {
     );
 }
 
-/// `--client` picks the newest log by mtime; `--pid` overrides with the
-/// exact per-pid file.
 #[test]
 fn client_selection_prefers_newest_and_honors_pid() {
     let dir = tempfile::tempdir().unwrap();

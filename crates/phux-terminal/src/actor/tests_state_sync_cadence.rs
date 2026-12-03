@@ -1,8 +1,6 @@
 use super::*;
 
-// ---- phux-q0e.5: RTT-adaptive tick interval ----
-//
-// The estimator, clamping, and the emit-instant cap are unit-tested where
+// RTT-adaptive tick interval. The estimator, clamping, and the emit-instant cap are unit-tested where
 // they live (`phux_resource::replication`); these pin the actor's wiring.
 
 /// Through the actor, a slow ack backs the cadence off and a fast one pins

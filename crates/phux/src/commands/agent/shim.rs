@@ -31,13 +31,6 @@ const MANIFEST: &str = "claude-install.json";
 /// Behavioral version of the generated wrapper, stamped into the script so
 /// an installed copy (which a binary upgrade does not rewrite) can be
 /// recognized as stale by `install-claude` and `phux doctor`.
-///
-/// 1 declared a `state` on every hook (standing the detector down); 2 wrote
-/// identity on every hook (clobbering derived state each turn); 3 writes
-/// identity once at session start; 4 feeds per-turn edges through
-/// `report-state`; 5 reads the hook payload and, when the server serves
-/// `AgentSession` resources, feeds a session stream with `agent emit`; 6 adds
-/// the `phux.transcript/v1` entries for prompts, tool results, and replies.
 pub(crate) const SHIM_SCHEMA: u32 = 7;
 
 /// Prefix of the wrapper's schema stamp line. A `#` comment, so it is inert

@@ -13,9 +13,9 @@ use super::{
 };
 
 /// Mint a token into the store and print it with the certificate
-/// fingerprint. Defaults are the shared paths the server reads (ADR-0031), and
+/// fingerprint. Defaults are the shared paths the server reads, and
 /// the certificate is provisioned if absent. Nothing is minted unless the
-/// server on `socket` has a remote listener bound (ADR-0141). With a
+/// server on `socket` has a remote listener bound. With a
 /// reachable wss listener the credentials are also printed as a connect
 /// link, followed on a terminal by its QR unless `--no-qr`; `--qr` is the
 /// camera form, the QR alone. With `relay` the credential is minted for a
@@ -173,8 +173,8 @@ fn run_pair(
         return ExitCode::FAILURE;
     }
     provision_pairing_certificate(&certificate, &addresses.advertised);
-    // A device enrolls trusting the CA its link pins and never learns one
-    // (ADR-0179), so a certificate no workload CA issued has nothing to give
+    // A device enrolls trusting the CA its link pins and never learns one,
+    // so a certificate no workload CA issued has nothing to give
     // it. Refused before anything is minted.
     if enroll
         && phux_server::transport::tls::presented_authority(&certificate.cert)

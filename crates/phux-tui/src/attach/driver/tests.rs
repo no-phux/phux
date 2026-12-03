@@ -1,6 +1,5 @@
 //! Driver test fixtures and attach/onboarding/reflow scenarios. Config,
 //! peer-watch and composited-chrome families live in private sibling modules.
-#![allow(clippy::expect_used, reason = "tests")]
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -17,8 +16,8 @@ use crate::attach::connection::{Connection, Dial};
 use crate::attach::onboarding;
 use crate::attach::outcome::AttachError;
 use crate::attach::paint::{
-    SidebarEdge, SidebarReservation, StatusBarPaint, content_rect, paint_bar_after_pane,
-    paint_full_frame, sidebar_reservation,
+    PaintScene, SidebarEdge, SidebarReservation, StatusBarPaint, content_rect,
+    paint_bar_after_pane, paint_full_frame, sidebar_reservation,
 };
 use crate::attach::pane_state::{AttachKernel, PaneSlot, published_test_state};
 use crate::attach::render::SelectionRect;
@@ -30,7 +29,6 @@ use crate::settings::{build_resolver_from, config_error_line, keybind_error_line
 use phux_client::agent_meta::{
     AgentMetaState, AgentRecord, RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY,
 };
-use phux_client::layout_ops::{DEFAULT_LAYOUT_GROUP_ID as DEFAULT_GROUP_ID, layout_key};
 use phux_client::testkit::{ScriptSpec, ScriptedServer};
 use phux_config::KeybindingsCfg;
 
@@ -100,7 +98,6 @@ fn apply_initial_notice_sets_the_painter_slot_at_attach() {
     assert!(!apply_initial_notice(Some(&mut painter), None));
 }
 
-/// A painter carrying the return-onboarding notice, and the claim for it.
 fn returning(path: &Path) -> (onboarding::AttachClaim, StatusBarPainter) {
     let intro = onboarding::begin_attach(path).expect("intro claim");
     assert!(intro.commit());
@@ -295,8 +292,8 @@ fn headless_completion_drains_history_and_metadata_after_attach_ready() {
     }
 }
 
-/// Negotiation sends exactly one HELLO, captures `server_id` verbatim
-/// (ADR-0053), and refuses a second local negotiation.
+/// Negotiation sends exactly one HELLO, captures `server_id` verbatim,
+/// and refuses a second local negotiation.
 #[tokio::test(flavor = "current_thread")]
 async fn attach_negotiation_waits_for_hello_ok_and_sends_one_hello() {
     let (client_stream, server_stream) = UnixStream::pair().expect("pair");
@@ -323,6 +320,30 @@ async fn attach_negotiation_waits_for_hello_ok_and_sends_one_hello() {
 }
 
 mod negotiation;
+
+/// A server without `ORGANIZATION` holds no arrangement record to lay the
+/// session out from: the attach is refused as an incompatible protocol
+/// before `ATTACH`, with the terminal untouched.
+#[tokio::test(flavor = "current_thread")]
+async fn attach_refuses_a_server_without_organization() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let spec = ScriptSpec::new().server_features_ext(phux_protocol::ServerFeatureExtSet::new());
+    let (socket, server) = phux_client::testkit::serve_one(dir.path(), spec);
+    let mut out = Vec::new();
+    let err = run_with_stdout(&socket, AttachTarget::Last, &mut out)
+        .await
+        .expect_err("an older server is refused");
+    assert!(
+        matches!(&err, AttachError::IncompatibleProtocol(message) if message.contains("ORGANIZATION")),
+        "{err:?}"
+    );
+    assert!(out.is_empty(), "{out:?}");
+    let seen = server.await.expect("scripted server task");
+    assert!(
+        matches!(seen.as_slice(), [FrameKind::Hello { .. }]),
+        "{seen:?}"
+    );
+}
 
 /// A non-HELLO_OK reply is explained as version skew with a remedy.
 #[tokio::test(flavor = "current_thread")]

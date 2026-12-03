@@ -1,5 +1,4 @@
 //! Parser and codec conformance tests.
-#![allow(clippy::expect_used, reason = "tests")]
 use super::*;
 use phux_protocol::input::{
     focus::FocusEvent,

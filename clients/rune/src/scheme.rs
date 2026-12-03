@@ -10,7 +10,7 @@ const MIME: &str = "x-scheme-handler/phux";
 
 /// Add the handler to the installed entry when it lacks one. Best effort:
 /// blocks on the desktop's tools, so it runs on a thread of its own.
-pub fn repair() {
+pub(crate) fn repair() {
     let Some(dir) = applications() else { return };
     let path = dir.join(ENTRY);
     let Some(entry) = std::fs::read_to_string(&path).ok() else {
@@ -50,7 +50,7 @@ fn quietly(tool: &str, args: &[&std::ffi::OsStr]) {
         .status();
 }
 
-/// `entry` with `%u` on its Exec line and the `phux` scheme in its MimeType,
+/// `entry` with `%u` on its Exec line and the `phux` scheme in its `MimeType`,
 /// or `None` when it already names the scheme.
 fn with_handler(entry: &str) -> Option<String> {
     if entry

@@ -19,7 +19,7 @@ use crate::render::chrome::sidebar::{AgentEntry, SidebarPainter};
 use crate::render::chrome::status_bar::StatusBarPainter;
 use phux_client::agent_meta::{AgentAttention, AgentMetaState, AgentRecord};
 
-/// ADR-0033: the focused pane's supervisory badge (lifecycle + lease
+/// The focused pane's supervisory badge (lifecycle + lease
 /// holder, "you" for this client), or `None` when running and un-leased.
 fn supervisory_badge(
     panes: &HashMap<ResourceId, PaneSlot>,
@@ -28,7 +28,7 @@ fn supervisory_badge(
 ) -> Option<String> {
     let id = focused_resource?;
     let slot = panes.get(id)?;
-    // ADR-0124: a retained pane's process is gone; how it ended is the whole
+    // A retained pane's process is gone; how it ended is the whole
     // story, and no lease or brake applies to it any more.
     if let Some(mark) = slot.exited {
         return Some(format!("[ {} ]", mark.label()));
@@ -119,7 +119,7 @@ pub(super) fn refresh_window_chrome(
         changed |= feed_status_bar(sb, windows.clone(), scene, own_client_id);
     }
     if let Some(sidebar_painter) = chrome.sidebar_painter.as_deref_mut() {
-        // ADR-0148: plugin sections read the same tab labels the strip shows.
+        // Plugin sections read the same tab labels the strip shows.
         let sections = crate::attach::plugin_sidebar::project(
             sidebar_painter.plugin_specs(),
             workspace,
@@ -236,7 +236,7 @@ pub(super) fn window_infos(
     panes: &HashMap<ResourceId, PaneSlot>,
     // Only the active window's tab shows the zoom marker.
     zoomed: Option<&ResourceId>,
-    // ADR-0040: Terminal → decoded `phux.agent/v1` record, kept live by the
+    // Terminal → decoded `phux.agent/v1` record, kept live by the
     // driver's per-pane metadata subscriptions.
     agent_meta: &HashMap<ResourceId, AgentRecord>,
     // Pane-cwd index + branch memo. The window's branch line is
@@ -294,7 +294,7 @@ fn agent_locator(window_name: &str, slot: Option<&PaneSlot>) -> String {
         .unwrap_or_else(|| window_name.to_owned())
 }
 
-/// ADR-0124: compact exit mark for a window with a retained exited leaf,
+/// Compact exit mark for a window with a retained exited leaf,
 /// preferring the focused pane's.
 fn window_exited_mark(
     leaves: &[ResourceId],
@@ -471,5 +471,4 @@ pub(super) fn mark_focused_seen(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

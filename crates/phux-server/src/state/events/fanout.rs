@@ -16,7 +16,7 @@ use crate::state::journal::{EventRecord, JournalEntry, now_unix_ms};
 impl ServerState {
     /// Stamp `record` in the journal and offer it to every subscription,
     /// under the state lock. Returns the `seq` (`None` if exhausted).
-    pub fn record_and_fanout(&mut self, mut record: EventRecord) -> Option<u64> {
+    pub(crate) fn record_and_fanout(&mut self, mut record: EventRecord) -> Option<u64> {
         let actor = record
             .actor_ref
             .take()
@@ -33,7 +33,7 @@ impl ServerState {
 
     /// [`Self::record_relayed_event_as`] with no known consumer.
     #[cfg(test)]
-    pub fn record_relayed_event(
+    pub(crate) fn record_relayed_event(
         &mut self,
         terminal: WireResourceId,
         event: AgentEvent,
@@ -49,7 +49,7 @@ impl ServerState {
     ///, when known. A relayed `RESOURCE_CLOSED` first withdraws
     /// holds on that Terminal (ADR-0128). Not retained: satellite cursors are
     /// answered with a gap.
-    pub fn record_relayed_event_as(
+    pub(crate) fn record_relayed_event_as(
         &mut self,
         terminal: WireResourceId,
         event: AgentEvent,
@@ -81,7 +81,7 @@ impl ServerState {
     /// subscriptions, the newest `seq` their replay will deliver (gaps
     /// included) so catch-up always completes; otherwise the global head.
     #[must_use]
-    pub fn journal_head_for(&self, client: Option<ClientId>) -> u64 {
+    pub(crate) fn journal_head_for(&self, client: Option<ClientId>) -> u64 {
         match client.and_then(|id| self.clients.event_subscriptions.get(&id)) {
             Some(sub) if !sub.scopes.is_empty() => self
                 .journal
@@ -113,7 +113,7 @@ impl ServerState {
     }
 
     /// Install `SUBSCRIBE_RESOURCE_EVENTS`: `terminal`'s scope with `filter`.
-    pub fn subscribe_resource_events(
+    pub(crate) fn subscribe_resource_events(
         &mut self,
         client_id: ClientId,
         terminal: WireResourceId,
@@ -128,7 +128,7 @@ impl ServerState {
 
     /// Install a cursor subscription and start its replay. What
     /// the mailbox takes is queued now; the pump pulls the rest.
-    pub fn subscribe_events_after(
+    pub(crate) fn subscribe_events_after(
         &mut self,
         client_id: ClientId,
         terminal: Option<WireResourceId>,
@@ -147,7 +147,7 @@ impl ServerState {
     /// Install a hub consumer's satellite Terminal scope; relayed
     /// events are not retained, so a missing cursor range is owed a gap.
     /// Returns the prior scope for [`Self::restore_satellite_scope`].
-    pub fn subscribe_satellite_events(
+    pub(crate) fn subscribe_satellite_events(
         &mut self,
         client_id: ClientId,
         terminal: WireResourceId,
@@ -179,7 +179,11 @@ impl ServerState {
 
     /// Undo a refused satellite subscribe: restore the prior filter or
     /// remove the scope; an owed gap is kept.
-    pub fn restore_satellite_scope(&mut self, client_id: ClientId, change: SatelliteScopeChange) {
+    pub(crate) fn restore_satellite_scope(
+        &mut self,
+        client_id: ClientId,
+        change: SatelliteScopeChange,
+    ) {
         let SatelliteScopeChange {
             terminal,
             prior,
@@ -209,24 +213,6 @@ impl ServerState {
         }
     }
 
-    /// End a satellite scope whose link went away: the consumer is owed a
-    /// gap at a freshly taken `seq`. The subscription stays until detach so
-    /// the gap is delivered.
-    pub fn interrupt_satellite_scope(&mut self, client_id: ClientId, terminal: &WireResourceId) {
-        let scope = EventScope::Terminal(terminal.clone());
-        let Some(sub) = self.clients.event_subscriptions.get_mut(&client_id) else {
-            return;
-        };
-        if sub.scopes.remove(&scope).is_none() {
-            return;
-        }
-        let Some(seq) = self.journal.allocate_seq() else {
-            return;
-        };
-        sub.owe_gap(seq, seq);
-        sub.fill(&self.journal);
-    }
-
     /// Retire every cursor/scope owned by an ended or replaced host link.
     pub(crate) fn interrupt_satellite_host(&mut self, host: &phux_protocol::ids::SatelliteHost) {
         for sub in self.clients.event_subscriptions.values_mut() {
@@ -245,7 +231,7 @@ impl ServerState {
 
     /// Claim `client_id`'s event pump, once; `None` without a subscription
     /// or if its pump already runs.
-    pub fn claim_event_pump(&mut self, client_id: ClientId) -> Option<EventPump> {
+    pub(crate) fn claim_event_pump(&mut self, client_id: ClientId) -> Option<EventPump> {
         let sub = self.clients.event_subscriptions.get_mut(&client_id)?;
         if sub.pump_claimed {
             return None;
@@ -264,7 +250,7 @@ impl ServerState {
 
     /// The next frame for subscription `epoch`'s pump: an owed frame,
     /// [`PumpStep::Idle`], or [`PumpStep::Gone`] once replaced or ended.
-    pub fn next_owed_event_frame(&mut self, client_id: ClientId, epoch: u64) -> PumpStep {
+    pub(crate) fn next_owed_event_frame(&mut self, client_id: ClientId, epoch: u64) -> PumpStep {
         let Some(sub) = self.clients.event_subscriptions.get_mut(&client_id) else {
             return PumpStep::Gone;
         };
@@ -276,12 +262,12 @@ impl ServerState {
     }
 
     /// Drop `client`'s event scope for terminal `wire` (`DETACH_RESOURCE`).
-    pub fn unsubscribe_resource_events(&mut self, client: ClientId, wire: &WireResourceId) {
+    pub(crate) fn unsubscribe_resource_events(&mut self, client: ClientId, wire: &WireResourceId) {
         self.clients.unsubscribe_resource_events(client, wire);
     }
 
     /// Remember `client_id`'s `HELLO.client_name` for its `ActorRef`.
-    pub fn set_client_name(&mut self, client_id: ClientId, name: String) {
+    pub(crate) fn set_client_name(&mut self, client_id: ClientId, name: String) {
         self.clients.client_names.insert(client_id, name);
     }
 
@@ -308,7 +294,7 @@ impl ServerState {
     /// not touched, and a full mailbox drops the frame (there is no `seq`
     /// to owe as a `journal_gap`). `origin` is the HELLO name, or
     /// `client:<id>` when the name is missing.
-    pub fn offer_input_activity(&mut self, terminal: &WireResourceId, sender: ClientId) {
+    pub(crate) fn offer_input_activity(&mut self, terminal: &WireResourceId, sender: ClientId) {
         let origin = self.input_origin(sender);
         let subject = crate::policy::filter::EventSubject::at(self, Some(terminal), None);
         let frame = FrameKind::Event {

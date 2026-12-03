@@ -1,15 +1,8 @@
 //! Helpers shared by the engine suites.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::time::Duration;
 
 use libghostty_vt::Terminal as GhosttyTerminal;
-use libghostty_vt::render::{CellIterator, RenderState, RowIterator};
-use libghostty_vt::screen::CellWide;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_terminal::actor::ResourceOutput;
 use phux_terminal::pty::CommandBuilder;
@@ -44,35 +37,8 @@ pub(crate) fn fresh(cols: u16, rows: u16) -> GhosttyTerminal<'static, 'static> {
 
 /// Viewport rows as right-trimmed text, skipping wide-cell tails.
 pub(crate) fn render_grid(t: &GhosttyTerminal<'_, '_>) -> Vec<String> {
-    let mut rs = RenderState::new().unwrap();
-    let snap = rs.update(t).unwrap();
-    let rows_n = usize::from(snap.rows().unwrap());
-    let mut row_storage = RowIterator::new().unwrap();
-    let mut cell_storage = CellIterator::new().unwrap();
-    let mut row_iter = row_storage.update(&snap).unwrap();
-    let mut grid = Vec::with_capacity(rows_n);
-    while grid.len() < rows_n
-        && let Some(row) = row_iter.next()
-    {
-        let mut line = String::new();
-        let mut cells = cell_storage.update(row).unwrap();
-        while let Some(cell) = cells.next() {
-            if matches!(
-                cell.raw_cell().unwrap().wide().unwrap(),
-                CellWide::SpacerTail
-            ) {
-                continue;
-            }
-            let g = cell.graphemes().unwrap();
-            if g.is_empty() {
-                line.push(' ');
-            } else {
-                line.extend(g);
-            }
-        }
-        grid.push(line.trim_end().to_owned());
-    }
-    grid
+    let mut synth = phux_terminal::grid::SnapshotSynthesizer::new().unwrap();
+    synth.screen_state(t, 0).unwrap().lines
 }
 
 /// Drain a pane's output broadcast until `needle` appears. A lag is a hard

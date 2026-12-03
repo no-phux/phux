@@ -1,13 +1,10 @@
-use crate::grid::ConsumerReference;
-use phux_resource::replication::ConsumerSync;
-
 use super::{
     ClientId, ConsumerSyncState, FrameKind, Outbound, SnapshotSynthesizer, TerminalActor,
     TickEmitWalk, TickOutcome, TickRender, debug, trace, warn,
 };
 
 impl TerminalActor {
-    /// One tick of the state-sync emitter (ADR-0018).
+    /// One tick of the state-sync emitter.
     ///
     /// For each tick-managed consumer: diff against its own reference (not
     /// libghostty's shared dirty bits), skip an empty body, else stamp the
@@ -28,10 +25,10 @@ impl TerminalActor {
         let Some(force_all_consumers) = self.tick_emit_audience() else {
             return;
         };
-        let Some(mutated) = self.take_tick_mutation() else {
+        if !self.take_tick_mutation() {
             return;
-        };
-        let Some(walk) = self.emit_ready_tick(force_all_consumers, mutated) else {
+        }
+        let Some(walk) = self.emit_ready_tick(force_all_consumers) else {
             return;
         };
         tick_span.record("emitted", walk.emitted);
@@ -67,30 +64,20 @@ impl TerminalActor {
         Some(force_all_consumers)
     }
 
-    /// Take the "mutated since last tick" flag. On a clean terminal the walk
-    /// is skipped unless some consumer still needs one.
-    pub(super) fn take_tick_mutation(&mut self) -> Option<bool> {
-        let mutated = self.terminal_dirty_since_tick;
-        self.terminal_dirty_since_tick = false;
-        if !mutated
-            && !self
+    /// Clear the "mutated since last tick" flag and say whether to walk: a
+    /// clean terminal is skipped unless some consumer still needs a walk.
+    pub(super) fn take_tick_mutation(&mut self) -> bool {
+        std::mem::take(&mut self.terminal_dirty_since_tick)
+            || self
                 .publication
                 .consumers
                 .values()
                 .any(|s| s.sync.must_walk_when_clean())
-        {
-            return None;
-        }
-        Some(mutated)
     }
 
     /// Render once and walk every consumer. `None` when `prepare_tick`
     /// fails. Timed here so cheap skipped ticks do not swamp the histogram.
-    pub(super) fn emit_ready_tick(
-        &mut self,
-        force_all_consumers: bool,
-        mutated: bool,
-    ) -> Option<TickEmitWalk> {
+    pub(super) fn emit_ready_tick(&mut self, force_all_consumers: bool) -> Option<TickEmitWalk> {
         let started = std::time::Instant::now();
 
         let canonical = self.terminal.borrow();
@@ -117,14 +104,7 @@ impl TerminalActor {
         let mut emitted: u64 = 0;
         let mut total_out_bytes: usize = 0;
         for (client_id, state) in &mut self.publication.consumers {
-            match Self::emit_consumer_tick(
-                *client_id,
-                state,
-                &synth,
-                render,
-                mutated,
-                force_all_consumers,
-            ) {
+            match Self::emit_consumer_tick(*client_id, state, &synth, render, force_all_consumers) {
                 TickOutcome::Skipped => {}
                 TickOutcome::Closed => closed.push(*client_id),
                 TickOutcome::Emitted(out_bytes) => {
@@ -149,7 +129,6 @@ impl TerminalActor {
         state: &mut ConsumerSyncState,
         synth: &SnapshotSynthesizer<'_>,
         render: TickRender,
-        mutated: bool,
         force_all_consumers: bool,
     ) -> TickOutcome {
         if state.cancellation.is_cancelled() {
@@ -162,8 +141,7 @@ impl TerminalActor {
         if !*state.live_gate.borrow() {
             return TickOutcome::Skipped;
         }
-        // Captured before the reset: a delta held back by backpressure.
-        let was_behind = state.sync.begin_turn();
+        state.sync.begin_turn();
         // Reserve before diffing: the diff advances the reference, so a
         // delta that then failed to send would be lost for good. A full
         // mailbox skips this consumer untouched; a closed one is reaped.
@@ -204,13 +182,17 @@ impl TerminalActor {
         )
         .entered();
         let synth_started = std::time::Instant::now();
-        let bytes = consumer_delta(synth, render, &mut state.sync);
+        let bytes = synth
+            .diff_consumer(
+                render.cols,
+                render.rows,
+                render.live_cm,
+                &mut state.sync.reference,
+            )
+            .bytes;
         crate::perf::TICK_SYNTH.record_elapsed(synth_started);
         if bytes.is_empty() {
             // Unchanged; the permit drops unused.
-            return TickOutcome::Skipped;
-        }
-        if state.sync.holds_delta(mutated, was_behind) {
             return TickOutcome::Skipped;
         }
         let out_bytes = bytes.len();
@@ -225,11 +207,7 @@ impl TerminalActor {
         };
         // Infallible with a reserved permit.
         permit.send(Outbound::Frame(frame));
-        // Loss-tolerant: remember the grid this `seq` shipped so a later
-        // ack can advance the acked reference to it (bounded).
-        state.sync.record_emit(seq, || {
-            synth.snapshot_tick_reference(render.cols, render.rows, render.live_cm)
-        });
+        state.sync.record_emit(seq);
         trace!(
             ?client_id,
             wire_terminal_id = state.wire_terminal_id,
@@ -238,31 +216,5 @@ impl TerminalActor {
             "state-sync tick: RESOURCE_OUTPUT emitted",
         );
         TickOutcome::Emitted(out_bytes)
-    }
-}
-/// One consumer's delta against the just-rendered tick. Loss-tolerant
-/// consumers diff against their last-acked reference (not advanced on emit),
-/// so a dropped frame self-heals; others use emit-once `diff_consumer`.
-fn consumer_delta(
-    synth: &SnapshotSynthesizer<'_>,
-    render: TickRender,
-    sync: &mut ConsumerSync<ConsumerReference>,
-) -> Vec<u8> {
-    if sync.loss_tolerant {
-        synth.diff_against_base(
-            render.cols,
-            render.rows,
-            render.live_cm,
-            &sync.acked_reference,
-        )
-    } else {
-        synth
-            .diff_consumer(
-                render.cols,
-                render.rows,
-                render.live_cm,
-                &mut sync.reference,
-            )
-            .bytes
     }
 }

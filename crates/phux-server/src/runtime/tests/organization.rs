@@ -8,16 +8,15 @@ use phux_core::{Actor, ExecState, ExitOutcome, ExitPolicy, Op, SessionLifetime, 
 /// stays the one its session names.
 #[test]
 fn open_org_store_backfills_sessions_that_have_no_arrangement() {
-    use crate::org_store::{LIVE_IMPORT_MIGRATION, OrgStore as _, SqliteOrgStore};
+    use crate::org_store::{OrgStore as _, SqliteOrgStore};
 
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("v1.sqlite3");
     let (org, arrangement_key) = org_with_one_arrangement();
     {
         let mut store = SqliteOrgStore::open(&path).unwrap();
-        store.import(&org, None, phux_core::Stamp(1_000)).unwrap();
+        store.import(&org).unwrap();
         assert_eq!(store.count("arrangements").unwrap(), 1);
-        assert!(!store.has_migration(LIVE_IMPORT_MIGRATION).unwrap());
     }
 
     let state = SharedState::new();
@@ -68,7 +67,6 @@ fn open_org_store_backfills_sessions_that_have_no_arrangement() {
         .unwrap();
     assert!(backfill.groups.is_empty());
     assert_eq!(backfill.revision, phux_core::Revision::FIRST);
-    assert!(!store.has_migration(LIVE_IMPORT_MIGRATION).unwrap());
 }
 
 const REJECT_REPORT: &str = "CREATE TRIGGER reject_report BEFORE UPDATE ON resources \

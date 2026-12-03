@@ -2,8 +2,6 @@
 //! and then never answers, on a private socket and its own thread, so the
 //! verbs must give up with their timeout code on time.
 
-#![allow(clippy::expect_used, reason = "test harness")]
-
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc;

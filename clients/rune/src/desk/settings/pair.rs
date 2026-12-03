@@ -20,7 +20,7 @@ const SLOW: Duration = Duration::from_secs(60);
 /// phone that pairs shows up on its own.
 const WATCH_EVERY: f64 = 3.0;
 /// The QR's smallest side in pixels: crisp at its 2x display size.
-pub const QR_PIXELS: u32 = 440;
+pub(crate) const QR_PIXELS: u32 = 440;
 /// Where a computer with no tailnet gets one.
 const TAILSCALE: &str = "https://tailscale.com/download";
 
@@ -30,6 +30,7 @@ enum Done {
     Revoked(String, Result<(), String>),
 }
 
+#[derive(Debug)]
 pub struct Pairing {
     /// The code on screen, or why there is none; `None` before one is asked for.
     pub code: Option<Result<Code, String>>,
@@ -120,7 +121,7 @@ impl Desk {
         });
     }
 
-    pub fn revoke_device(&mut self, id: String) {
+    pub fn revoke_device(&self, id: String) {
         let target = id.clone();
         self.pair_ask(
             &["pair", "revoke", &target, "--json"],
@@ -179,7 +180,7 @@ impl Desk {
         }
     }
 
-    fn pairing_shown(&self) -> bool {
+    const fn pairing_shown(&self) -> bool {
         self.settings_open || self.onboarding.open
     }
 

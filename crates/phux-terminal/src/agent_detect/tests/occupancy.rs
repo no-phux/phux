@@ -75,7 +75,7 @@ fn a_single_vacant_observation_does_not_retract() {
     assert_eq!(h.identity_tick(), DetectOutcome::Quiet);
 }
 
-// --- the occupant changed (phux-w7z2.27) --------------------------------
+// --- the occupant changed --------------------------------
 
 /// A different kind in the same pane is corrected, not left beside a
 /// stale `kind`.

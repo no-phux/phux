@@ -49,7 +49,6 @@ fn bar_env(position: Position, with_painter: bool) -> Env<'static> {
     Env::new(fx)
 }
 
-/// Bar-row clicks select tabs or open menus and never reach a pane.
 #[tokio::test]
 async fn bar_clicks_select_tabs_and_never_reach_a_pane() {
     let cases = [

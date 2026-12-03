@@ -1,52 +1,31 @@
 use std::sync::Arc;
 
 use super::*;
-use phux_client_runtime::Runtime;
-use phux_client_runtime::control::{ControlOptions, ControlPlane, Status, Topology};
-use phux_protocol::PROTOCOL_VERSION;
-use phux_protocol::caps::{
-    BootstrapLimits, BootstrapProfile, ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet,
-};
+use phux_client_runtime::control::{ControlOptions, Status, Topology};
+use phux_protocol::caps::ServerFeatureExt;
 use phux_protocol::ids::{AuthorityId, Revision, SessionId, WindowId};
 use phux_protocol::wire::frame::{
     AttachTarget, Command, CommandResult, CommandValue, FrameKind, OrganizationPage, SessionRecord,
 };
 use phux_protocol::wire::info::{SessionInfo, SessionSnapshot};
 
-use crate::launch::Resolved;
-
 fn key(n: u8) -> SessionKey {
     SessionKey::new([n; 16]).unwrap()
 }
 
-fn sent(client: &Client) -> Vec<FrameKind> {
-    client
-        .take_outbound()
-        .iter()
-        .map(|bytes| FrameKind::decode(bytes).unwrap().0)
-        .collect()
-}
+use crate::wire_fixture::outbound as sent;
 
-/// A real browsing connection with SESSION_KILL, two empty sessions and a
+/// A real browsing connection with `SESSION_KILL`, two empty sessions and a
 /// seeded organization journal. No process or socket.
 fn fixture() -> (Arc<Client>, Desk) {
-    let client = Arc::new(Runtime::embedded(ControlOptions::default()));
-    client.with_control(ControlPlane::connection_opened);
-    let _ = sent(&client);
-    client
-        .feed(FrameKind::HelloOk {
-            protocol_major: PROTOCOL_VERSION.major,
-            protocol_minor: PROTOCOL_VERSION.minor,
-            protocol_patch: PROTOCOL_VERSION.patch,
-            server_caps: ServerCapabilities::new().with_features_ext(ServerFeatureExtSet::with(&[
-                ServerFeatureExt::Organization,
-                ServerFeatureExt::SessionKill,
-            ])),
-            server_id: vec![1; 16],
-            selected_profile: Some(BootstrapProfile::SynthesizedVtRaw),
-            bootstrap_limits: BootstrapLimits::default(),
-        })
-        .unwrap();
+    let features = [
+        ServerFeatureExt::Organization,
+        ServerFeatureExt::SessionKill,
+    ];
+    let (client, asked) = crate::wire_fixture::greeted(
+        ControlOptions::default(),
+        crate::wire_fixture::caps(&features),
+    );
     let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(0))
         .with_sessions(vec![
             SessionInfo::new(SessionId::new(1), "selected"),
@@ -59,7 +38,7 @@ fn fixture() -> (Arc<Client>, Desk) {
             SessionRecord::new(key(2), "empty", Revision::new(1))
                 .with_live(Some(SessionId::new(2))),
         ]);
-    for frame in sent(&client) {
+    for frame in asked {
         let FrameKind::Command {
             request_id,
             command,
@@ -82,19 +61,15 @@ fn fixture() -> (Arc<Client>, Desk) {
     }
     client.attach_session(AttachTarget::ByName("selected".into()));
     assert_eq!(client.selected_session(), Some(1));
-    let mut desk = Desk::with_preferences(
-        &Resolved::offline("session close"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.connection.client = Some(client.clone());
     desk.connection.status = Status::Attached;
     desk.connection.topology = Some(Topology::from_snapshot(&snapshot));
     for session in &mut desk.connection.topology.as_mut().unwrap().sessions {
-        session.key = Some(key(session.id as u8));
+        session.key = Some(key(u8::try_from(session.id).unwrap()));
     }
     // The window observed this server's HELLO: selection is scoped to it.
-    desk.connection.seed_view_sources(vec![1; 16], &[]);
+    desk.connection.seed_view_sources(&[1; 16], &[]);
     let _ = sent(&client);
     (client, desk)
 }
@@ -113,15 +88,10 @@ fn an_unavailable_terminal_close_is_visible_and_sends_nothing() {
 #[test]
 fn a_partial_terminal_close_result_is_visible() {
     use phux_client_runtime::control::Event;
-    use rune::Env;
 
     let (client, desk) = fixture();
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        crate::test_support::SIZE,
-        Env::new(true, crate::test_support::SCALE),
-    );
+    let mut rt =
+        crate::test_support::app(desk, crate::test_support::SIZE, crate::test_support::SCALE);
     rt.update(|desk, tx| {
         assert!(desk.apply(
             &client,

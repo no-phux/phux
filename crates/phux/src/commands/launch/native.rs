@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use phux_plugin::{LaunchableIntegration, ResolvedLaunch};
 use phux_protocol::native_agent::SpawnNativeAgent;
 
-use crate::commands::cli_runtime;
+use crate::commands::block_on;
 
 pub(super) fn availability(item: &LaunchableIntegration) -> Option<String> {
     item.native.as_ref()?;
@@ -49,15 +49,12 @@ pub(super) fn spawn(
         guardian_expected: None,
     };
     let socket = socket.map_or_else(phux_config::socket::default_socket_path, Path::to_owned);
-    let runtime = match cli_runtime() {
-        Ok(runtime) => runtime,
-        Err(code) => return code,
-    };
-    runtime.block_on(async {
+    block_on(async {
         match phux_client::native_agent::spawn(&socket, spec).await {
             Ok(spawned) => {
                 let terminal_id = match spawned.parent {
-                    phux_protocol::ids::ResourceId::Local { id } | phux_protocol::ids::ResourceId::Satellite { id, .. } => id,
+                    phux_protocol::ids::ResourceId::Local { id }
+                    | phux_protocol::ids::ResourceId::Satellite { id, .. } => id,
                 };
                 let agent = phux_client::selector::format_terminal_id(&spawned.agent);
                 if json {
@@ -67,11 +64,17 @@ pub(super) fn spawn(
                         "integration":resolved.integration_id,"native":true,"ready":false,
                     }))
                 } else {
-                    outln!("Native {} created: @{terminal_id}, agent {agent}; awaiting actual SDK readiness", resolved.integration_id);
+                    outln!(
+                        "Native {} created: @{terminal_id}, agent {agent}; awaiting actual SDK readiness",
+                        resolved.integration_id
+                    );
                     ExitCode::SUCCESS
                 }
             }
-            Err(error) => { error!("native launch refused: {}", launch_error(error)); ExitCode::FAILURE }
+            Err(error) => {
+                error!("native launch refused: {}", launch_error(error));
+                ExitCode::FAILURE
+            }
         }
     })
 }

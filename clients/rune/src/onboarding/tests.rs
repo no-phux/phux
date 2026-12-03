@@ -130,7 +130,7 @@ fn the_next_permission_and_who_asks_for_it() {
     );
     let bare = Permissions {
         responsible_path: Some("/usr/local/bin".into()),
-        ..perms.clone()
+        ..perms
     };
     assert!(!bare.prompts_here(Service::ScreenRecording, Path::new("/usr/local/bin/x")));
 }

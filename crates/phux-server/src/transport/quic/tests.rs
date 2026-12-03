@@ -5,7 +5,7 @@ use super::*;
 use super::super::tls::{QUIC_ALPN, ensure_self_signed};
 use phux_protocol::ids::ResourceId;
 
-const TEST_TOKEN: [u8; crate::auth::TOKEN_LEN] = [0x11; crate::auth::TOKEN_LEN];
+use crate::test_support::{TEST_TOKEN, token_store};
 /// One complete framed message: 4-byte length prefix (body = 3) + body.
 const FRAME: [u8; 7] = [0, 0, 0, 3, 0xde, 0xad, 0xbe];
 
@@ -53,17 +53,6 @@ fn listener(
     .unwrap();
     let addr = listener.local_addr().unwrap();
     (dir, listener, addr)
-}
-
-/// A token store file holding the one known [`TEST_TOKEN`].
-fn token_store() -> (
-    tempfile::NamedTempFile,
-    Arc<crate::auth::ReloadingTokenStore>,
-) {
-    let file = tempfile::NamedTempFile::new().unwrap();
-    crate::auth::write_test_credential(file.path(), &TEST_TOKEN);
-    let store = crate::auth::ReloadingTokenStore::load(file.path().to_path_buf()).unwrap();
-    (file, Arc::new(store))
 }
 
 /// A client endpoint offering the phux ALPN, trusting any certificate

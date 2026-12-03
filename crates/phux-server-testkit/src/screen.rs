@@ -3,12 +3,16 @@
 //! the same `RenderPool` the production client uses. Walk failures degrade
 //! to empty rows rather than panicking inside an assertion helper.
 
+use std::collections::HashMap;
+
 use libghostty_vt::Terminal as GhosttyTerminal;
 use libghostty_vt::screen::{Cell, CellWide};
 use libghostty_vt::{
     point::{Coordinate as PointCoordinate, Point},
     terminal::ScrollViewport,
 };
+use phux_protocol::ids::{BootstrapId, ResourceId, StreamId};
+use phux_protocol::wire::frame::FrameKind;
 use phux_vt::render_pool::{RenderPool, RenderWalk};
 
 /// One terminal per `Screen`, so the pool identity never changes.
@@ -173,6 +177,71 @@ impl Screen {
             out.push(String::new());
         }
         out
+    }
+}
+
+/// The client kernel's `expect_next_seq` beside a [`Screen`]: every
+/// generation is opened by its bootstrap, and every live frame on it is the
+/// exact next sequence.
+pub struct SeqOracle {
+    next: HashMap<(ResourceId, StreamId, BootstrapId), u64>,
+    /// Bootstrap generations opened so far; more than one means a resync.
+    pub generations: usize,
+    /// The terminal the latest bootstrap named.
+    pub pane: Option<ResourceId>,
+    /// Bootstrap chunks and live output, rendered.
+    pub screen: Screen,
+}
+
+impl SeqOracle {
+    pub fn new(cols: u16, rows: u16) -> Self {
+        Self {
+            next: HashMap::new(),
+            generations: 0,
+            pane: None,
+            screen: Screen::new(cols, rows).expect("screen oracle"),
+        }
+    }
+
+    /// Fold one frame in. Panics on a live sequence gap, on output for a
+    /// generation no bootstrap opened, and on the server ending the
+    /// subscription (`DETACHED`, `ERROR`) instead of resyncing.
+    pub fn apply(&mut self, frame: &FrameKind) {
+        match frame {
+            FrameKind::BootstrapBegin {
+                terminal_id,
+                stream_id,
+                bootstrap_id,
+                base_seq,
+                ..
+            } => {
+                self.pane = Some(terminal_id.clone());
+                let key = (terminal_id.clone(), *stream_id, *bootstrap_id);
+                self.next.insert(key, base_seq + 1);
+                self.generations += 1;
+            }
+            FrameKind::BootstrapChunk { payload, .. } => self.screen.write(payload),
+            FrameKind::ResourceOutput {
+                terminal_id,
+                stream_id,
+                bootstrap_id,
+                seq,
+                bytes,
+            } => {
+                let key = (terminal_id.clone(), *stream_id, *bootstrap_id);
+                let expected = self
+                    .next
+                    .get_mut(&key)
+                    .unwrap_or_else(|| panic!("seq={seq} for a generation no bootstrap opened"));
+                assert_eq!(*seq, *expected, "live sequence gap");
+                *expected = seq + 1;
+                self.screen.write(bytes);
+            }
+            FrameKind::Detached { .. } | FrameKind::Error { .. } => {
+                panic!("server ended the subscription instead of resyncing: {frame:?}")
+            }
+            _ => {}
+        }
     }
 }
 

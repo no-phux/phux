@@ -32,12 +32,14 @@ mod platform {
         // Never query pid 0 (the calling process).
         let pid = i32::try_from(pid).ok().filter(|p| *p > 0)?;
 
+        // SAFETY: `proc_vnodepathinfo` is a plain C struct of integers and
+        // `c_char` arrays, for which all-zero bytes are a valid value.
         let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
         let size = std::mem::size_of::<libc::proc_vnodepathinfo>();
-        // SAFETY: `info` is an owned, zeroed, aligned `proc_vnodepathinfo`
-        // and `size` is its exact size, so the kernel cannot overrun it. A
-        // short write (dead pid, EPERM) is treated as no answer.
         let size_i32 = i32::try_from(size).ok()?;
+        // SAFETY: `info` is an owned, zeroed, aligned `proc_vnodepathinfo`
+        // and `size_i32` is its exact size, so the kernel cannot overrun it. A
+        // short write (dead pid, EPERM) is treated as no answer.
         let written = unsafe {
             libc::proc_pidinfo(
                 pid,
@@ -53,11 +55,14 @@ mod platform {
 
         // `vip_path` is a NUL-terminated path in a `[[c_char; 32]; 32]`.
         let raw = &info.pvi_cdir.vip_path;
+        // SAFETY: the nested array is one contiguous, initialised allocation
+        // of `size_of_val(raw)` bytes borrowed from `info` for the slice's
+        // lifetime, and `c_char` has the size, alignment and validity of `u8`.
         let bytes: &[u8] = unsafe {
             std::slice::from_raw_parts(raw.as_ptr().cast::<u8>(), std::mem::size_of_val(raw))
         };
-        // SAFETY: bounded by the field's size; a missing NUL is an error,
-        // not an out-of-bounds read.
+        // Bounded by the field's size: a missing NUL is an error, not an
+        // out-of-bounds read.
         let cstr = CStr::from_bytes_until_nul(bytes).ok()?;
         let path = cstr.to_str().ok()?;
         if path.is_empty() {

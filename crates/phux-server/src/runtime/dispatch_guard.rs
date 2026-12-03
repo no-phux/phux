@@ -212,12 +212,7 @@ pub(super) async fn guard_command(
             crate::runtime::commands::document::audit::record_refusal(
                 state, client_id, command, &result,
             );
-            let _ = out_tx
-                .send(Outbound::Frame(FrameKind::CommandResult {
-                    request_id,
-                    result,
-                }))
-                .await;
+            crate::runtime::reply::send(out_tx, request_id, result).await;
         }
     }
     Guarded::Refused

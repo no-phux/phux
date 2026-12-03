@@ -86,7 +86,6 @@ fn launch_schema() -> Value {
             "target": string_schema(),
             "split": placement_split_schema(),
             "ratio": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
-            "projection": { "type": "string", "description": "Legacy option; placed launch refuses named projections." },
             "cwd": string_schema(),
             "extra": { "type": "array", "maxItems": 64, "items": string_schema() },
             "socket": string_schema(),
@@ -104,7 +103,6 @@ fn spawn_schema() -> Value {
             "satellite": string_schema(),
             "split": placement_split_schema(),
             "ratio": { "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 },
-            "projection": { "type": "string", "description": "Legacy option; placed spawn refuses named projections." },
             "cwd": string_schema(),
             "command": { "type": "array", "maxItems": 64, "items": string_schema() },
             "retain_secs": {
@@ -124,16 +122,6 @@ fn spawn_schema() -> Value {
         }),
         &[],
     )
-}
-
-/// A single named-projection metadata key (ADR-0129): requires `target`.
-fn projection_key_schema() -> Value {
-    json!({
-        "type": "string",
-        "minLength": 1,
-        "maxLength": 4096,
-        "description": "Named projection key (`<prefix>.layout/v1/<session-id>`) to place into instead of the shared default; requires `target`.",
-    })
 }
 
 fn signal_schema() -> Value {
@@ -211,15 +199,6 @@ fn spatial_schema(name: &str, description: &str, roles: &[&str], geometry: bool)
             json!({ "type": "number", "exclusiveMinimum": 0, "exclusiveMaximum": 1 }),
         );
     }
-    properties.insert(
-        "projection".to_owned(),
-        json!({
-            "type": "array",
-            "maxItems": 2,
-            "items": projection_key_schema(),
-            "description": "Named projection key(s) to edit instead of the shared default (ADR-0129): 0 or 1 for a same-session edit, or exactly 2 (source and destination) for a cross-session move-pane.",
-        }),
-    );
     properties.insert("socket".to_owned(), string_schema());
     schema(name, description, Value::Object(properties), roles)
 }
@@ -284,7 +263,6 @@ async fn launch(args: &Value, adapter: &CliAdapter) -> Result<Value, ToolError> 
             "target",
             "split",
             "ratio",
-            "projection",
             "cwd",
             "extra",
             "socket",
@@ -313,14 +291,12 @@ fn launch_argv(args: &Value) -> Result<Vec<String>, ToolError> {
     launch_one_argv(args, integration.unwrap_or_default(), placement)
 }
 
-/// The exact local placement the launched pane takes, if any. `split`,
-/// `ratio`, and `projection` are meaningless without a `target` to place
-/// against.
+/// The exact local placement the launched pane takes, if any. `split` and
+/// `ratio` are meaningless without a `target` to place against.
 struct Placement {
     target: Option<String>,
     split: String,
     ratio: Option<f64>,
-    projection: Option<String>,
 }
 
 fn launch_placement(args: &Value) -> Result<Placement, ToolError> {
@@ -332,18 +308,13 @@ fn launch_placement(args: &Value) -> Result<Placement, ToolError> {
         Some("horizontal"),
     )?;
     let ratio = ratio(args)?;
-    let projection = bounded_string(args, "projection", false)?;
-    if target.is_none() && (args.get("split").is_some() || ratio.is_some() || projection.is_some())
-    {
-        return Err(ToolError::new(
-            "`split`, `ratio`, and `projection` require `target`",
-        ));
+    if target.is_none() && (args.get("split").is_some() || ratio.is_some()) {
+        return Err(ToolError::new("`split` and `ratio` require `target`"));
     }
     Ok(Placement {
         target,
         split,
         ratio,
-        projection,
     })
 }
 
@@ -351,15 +322,7 @@ fn launch_placement(args: &Value) -> Result<Placement, ToolError> {
 fn launch_list_argv(args: &Value) -> Result<Vec<String>, ToolError> {
     reject_present(
         args,
-        &[
-            "target",
-            "split",
-            "ratio",
-            "projection",
-            "cwd",
-            "extra",
-            "socket",
-        ],
+        &["target", "split", "ratio", "cwd", "extra", "socket"],
     )?;
     Ok(vec![
         "launch".to_owned(),
@@ -379,7 +342,6 @@ fn launch_one_argv(
         placement.target,
         &placement.split,
         placement.ratio,
-        placement.projection,
     );
     push_option(&mut argv, "-c", bounded_string(args, "cwd", false)?);
     push_socket(&mut argv, args)?;
@@ -426,13 +388,7 @@ async fn project_inspect(args: &Value, adapter: &CliAdapter) -> Result<Value, To
     adapter.run_json(argv, DEFAULT_CALL_TIMEOUT).await
 }
 
-fn push_placement(
-    argv: &mut Vec<String>,
-    target: Option<String>,
-    split: &str,
-    ratio: Option<f64>,
-    projection: Option<String>,
-) {
+fn push_placement(argv: &mut Vec<String>, target: Option<String>, split: &str, ratio: Option<f64>) {
     if let Some(target) = target {
         argv.extend([
             "--target".to_owned(),
@@ -442,9 +398,6 @@ fn push_placement(
         ]);
         if let Some(ratio) = ratio {
             argv.extend(["--ratio".to_owned(), ratio.to_string()]);
-        }
-        if let Some(projection) = projection {
-            argv.extend(["--projection".to_owned(), projection]);
         }
     }
 }

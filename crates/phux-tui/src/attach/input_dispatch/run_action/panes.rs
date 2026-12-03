@@ -8,8 +8,8 @@ use phux_protocol::wire::frame::{Command, FrameKind, InputMode};
 
 use crate::attach::actions::{self, ActionError, Adopt, PendingSplit, SplitHost};
 use crate::attach::input_dispatch::args::{
-    PaneMouseArg, amount_arg, direction_arg, kill_resource_frame, mouse_arg, resource_id_arg,
-    signal_arg, split_dir_arg,
+    PaneMouseArg, amount_arg, direction_arg, focus_pane_action, kill_resource_frame, mouse_arg,
+    resource_id_arg, select_window_action, signal_arg, split_dir_arg,
 };
 use crate::attach::input_dispatch::ctx::DispatchCtx;
 use crate::attach::input_dispatch::dispatch::predicted_split_size;
@@ -38,7 +38,6 @@ pub(in crate::attach) fn next_slot_tab(call: ActionCall<'_, '_>) {
     cycle_slot_tab(call, 1);
 }
 
-/// `previous-slot-tab`: show the previous tab of the focused pane's slot.
 pub(in crate::attach) fn previous_slot_tab(call: ActionCall<'_, '_>) {
     cycle_slot_tab(call, -1);
 }
@@ -291,7 +290,7 @@ fn focused_command(
     });
 }
 
-/// ADR-0033: seize the focused pane's input lease (preempting any holder).
+/// Seize the focused pane's input lease (preempting any holder).
 pub(in crate::attach) fn take_input(
     ActionCall {
         ctx,
@@ -307,7 +306,7 @@ pub(in crate::attach) fn take_input(
     });
 }
 
-/// ADR-0033: release the focused pane's input lease.
+/// Release the focused pane's input lease.
 pub(in crate::attach) fn give_input(
     ActionCall {
         ctx,
@@ -321,7 +320,7 @@ pub(in crate::attach) fn give_input(
     });
 }
 
-/// ADR-0033: deliver a POSIX signal to the focused pane's process
+/// Deliver a POSIX signal to the focused pane's process
 /// group. `freeze`/`resume` is the reversible brake; distinct from
 /// `kill-pane`, which removes the pane.
 pub(in crate::attach) fn signal_terminal(
@@ -350,7 +349,7 @@ pub(in crate::attach) fn signal_terminal(
     });
 }
 
-/// Flip the focused pane's client-local mouse opt-out (ADR-0048): off means
+/// Flip the focused pane's client-local mouse opt-out: off means
 /// no synthesized `INPUT_MOUSE` and outer capture dropped while focused.
 pub(in crate::attach) fn set_pane(
     ActionCall {
@@ -531,4 +530,62 @@ pub(in crate::attach) const fn toggle_sidebar(ActionCall { ctx, effects, .. }: A
     // reflow into/out of the reserved columns.
     effects.toggle_sidebar = true;
     effects.layout_mutated = true;
+}
+
+/// Turn synchronized input on for the tab in view, or off. Said out loud
+/// each time, because typing into panes you are not looking at is the kind
+/// of thing to know about.
+pub(in crate::attach) fn sync_panes(ActionCall { ctx, .. }: ActionCall<'_, '_>) {
+    let on = crate::attach::sync_input::toggle(ctx.workspace);
+    *ctx.rename_notice = Some(
+        if on {
+            "typing now goes to every pane in this tab; run sync-panes again to stop"
+        } else {
+            "typing goes to the focused pane only"
+        }
+        .to_owned(),
+    );
+}
+
+/// Number the tab's panes until the next key; a digit focuses that pane.
+pub(in crate::attach) fn display_panes(ActionCall { ctx, effects, .. }: ActionCall<'_, '_>) {
+    let window = ctx.workspace.active;
+    let panes = ctx
+        .workspace
+        .active_group()
+        .and_then(|group| group.tree.as_ref())
+        .map(crate::layout::leaves)
+        .unwrap_or_default();
+    if panes.is_empty() {
+        effects.bell = true;
+        return;
+    }
+    let picks = (0..panes.len())
+        .filter_map(|pane| focus_pane_action(window, pane))
+        .collect();
+    ctx.overlays
+        .push(Box::new(crate::render::overlay::PaneNumbers::new(
+            panes, picks,
+        )));
+}
+
+/// Move the keyboard into the sidebar, showing it first when hidden. The
+/// cursor starts on the tab in view.
+pub(in crate::attach) fn focus_sidebar(call: ActionCall<'_, '_>) {
+    let ActionCall { ctx, effects, .. } = call;
+    if !*ctx.sidebar_enabled {
+        if !crate::attach::paint::full_sidebar_fits(
+            ctx.viewport.0,
+            *ctx.sidebar_width,
+            ctx.chrome.min_pane_cols,
+        ) {
+            effects.bell = true;
+            return;
+        }
+        effects.toggle_sidebar = true;
+        effects.layout_mutated = true;
+    }
+    let start = select_window_action(ctx.workspace.active);
+    ctx.overlays
+        .push(Box::new(crate::render::overlay::SidebarCursor::new(start)));
 }

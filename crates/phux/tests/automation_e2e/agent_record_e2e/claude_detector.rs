@@ -52,16 +52,6 @@ fn run_hook(shim: &std::path::Path, event: &str, terminal_id: u32, socket: &std:
     );
 }
 
-/// The wrapper `agent install-claude` generates, run through its hook entry
-/// against a live server, leaves the ADR-0046 detector armed (the unit tests
-/// only pinned the rendered string and a hand-written identity-only write):
-///
-/// 1. after `SessionStart` the pane reaches `blocked`, a state only
-///    `rules/claude.toml` can produce;
-/// 2. repeated `blocked` hooks do not clobber it (a wholesale record write
-///    would publish `blocked -> unknown`, read by `agent wait` as departure);
-/// 3. counterfactual: declaring a state, as the old shim did, stands the
-///    detector down on the same screen.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn the_generated_claude_shim_leaves_the_detector_armed_on_a_live_pane() {
@@ -122,24 +112,12 @@ fn the_generated_claude_shim_leaves_the_detector_armed_on_a_live_pane() {
         run_hook(&shim, "blocked", terminal_id, &server.socket);
     }
     let observed = server.states_over(&target, HOLD_WINDOW);
-    assert_eq!(
-        observed,
-        vec!["blocked".to_owned()],
-        "a per-hook record write resets the derived state to `unknown`, which \
-         `agent wait` reads as the agent departing (phux-w7z2.37)"
-    );
+    assert_eq!(observed, vec!["blocked".to_owned()]);
 
     // --- 3. The counterfactual: schema 1's declaration disarms the detector -
     server.agent(&[
         "set", &target, "--name", "claude", "--kind", "claude", "--state", "idle",
     ]);
     let observed = server.states_over(&target, HOLD_WINDOW);
-    assert_eq!(
-        observed,
-        vec!["idle".to_owned()],
-        "a declared state outranks the detector (ADR-0046 point 8), so the pane \
-         sits on the declaration while its screen still shows a live permission \
-         dialog — this is exactly what the shipped shim used to do on every hook, \
-         and it is what phase 1 proves the generated wrapper no longer does"
-    );
+    assert_eq!(observed, vec!["idle".to_owned()]);
 }

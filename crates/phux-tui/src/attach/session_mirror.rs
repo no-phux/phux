@@ -48,7 +48,7 @@ pub(in crate::attach) struct SessionMirror {
     pub(in crate::attach) pending_splits: HashMap<u32, PendingSplit>,
     /// Parked `new-window` actions awaiting their `RESOURCE_SPAWNED` reply.
     pub(in crate::attach) pending_windows: HashMap<u32, PendingWindow>,
-    /// ADR-0147: floating plugin overlay spawns awaiting their reply, by
+    /// Floating plugin overlay spawns awaiting their reply, by
     /// request id, with the box title.
     pub(in crate::attach) pending_floating: HashMap<u32, String>,
     /// Closes this client requested; their pane-exit notice is suppressed.
@@ -117,7 +117,7 @@ impl SessionMirror {
     }
 
     /// The pane that owns paint focus: the floating overlay while one is
-    /// open (ADR-0147), else the focused leaf.
+    /// open, else the focused leaf.
     pub(in crate::attach) fn paint_focus(&self) -> Option<ResourceId> {
         super::floating::paint_focus(&self.panes, self.focused_resource.as_ref()).cloned()
     }

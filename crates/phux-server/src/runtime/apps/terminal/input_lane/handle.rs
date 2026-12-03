@@ -1,8 +1,4 @@
 //! The sending side of the lane: arming panes and routing input onto the queue.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "the connection read loop and command handlers use these through the lane's re-export"
-)]
 
 use phux_protocol::ids::InputOperationId;
 use phux_protocol::input::InputEvent;

@@ -94,14 +94,13 @@ uncorrelated satellite `ERROR` keeps the link; malformed bytes end it. A hub
 relays a command only to a satellite advertising its feature, else
 `UNSUPPORTED_SATELLITE_ROUTE`.
 
-## Legacy TUI layouts
+## Session layouts
 
-Older clients read and write `phux.tui.layout/v1/<session-id>`. The server
-decodes the legacy v3 envelope and commits it through the typed arrangement
-authority, never storing the bytes, so a bad or refused write changes
-nothing. A `GET` encodes the current arrangement, and every arrangement
-change is broadcast on the key. Current writers use the typed arrangement
-when both peers support it. The bridge is part of the 1.x promise.
+A session's layout is its arrangement record, read and written with the
+organization commands. The TUI refuses to attach to a server that does not
+advertise `ORGANIZATION`. The server no longer translates the old
+`phux.tui.layout/v1/<session-id>` metadata key: it is opaque metadata, like
+any other layout-family key, and is deleted with its session.
 
 ## Making a change compatible
 

@@ -40,8 +40,7 @@ fn screen_state_projects_text_lines_and_dims() {
 
 #[test]
 fn screen_state_without_cells_leaves_cells_none() {
-    // The default read path (cells = false) must not allocate the
-    // cells projection — back-compat with the pre-phux-8yl shape.
+    // The default read path (cells = false) must not allocate the cells projection.
     let screen = screen(20, 3, b"hello", None, false);
     assert!(screen.cells.is_none(), "cells = false leaves cells None");
 }
@@ -235,7 +234,7 @@ fn screen_state_reports_soft_wrap_in_scrollback() {
 }
 
 /// The OSC 0/2 title rides back when set, and is absent — not an empty
-/// string — when the pane never set one (ADR-0077 §3).
+/// string — when the pane never set one.
 #[test]
 fn screen_state_reports_the_osc_title_when_set() {
     let mut t = fresh(20, 2);

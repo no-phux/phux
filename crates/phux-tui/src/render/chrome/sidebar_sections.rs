@@ -1,5 +1,5 @@
-//! Plugin sidebar sections (ADR-0148): fixed-height panels between Agents and
-//! Sessions, so a section filling never moves Sessions (ADR-0112).
+//! Plugin sidebar sections: fixed-height panels between Agents and
+//! Sessions, so a section filling never moves Sessions.
 //!
 //! Laid only while both core zones keep `MIN_CORE_ROWS`; the last declared
 //! yields first.
@@ -16,39 +16,39 @@ pub(super) const MIN_CORE_ROWS: usize = 8;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginSectionSpec {
     /// Header text.
-    pub title: String,
+    pub(crate) title: String,
     /// Row template with `{token}` placeholders (validated at manifest load).
-    pub format: String,
+    pub(crate) format: String,
     /// Rows reserved under the header.
-    pub rows: u8,
+    pub(crate) rows: u8,
 }
 
 /// One projected row: its rendered text and the pane a click focuses.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PluginSectionRow {
+pub(crate) struct PluginSectionRow {
     /// The section's `format` with every token resolved for this pane.
-    pub text: String,
+    pub(crate) text: String,
     /// `select-window` index of the window holding the pane.
-    pub window: usize,
+    pub(crate) window: usize,
     /// The pane's DFS leaf ordinal in that window (`focus-pane`'s `pane`).
-    pub pane: usize,
+    pub(crate) pane: usize,
 }
 
 /// One section with its projected rows, in session window/leaf order.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PluginSection {
+pub(crate) struct PluginSection {
     /// Header text.
-    pub title: String,
+    pub(crate) title: String,
     /// Rows reserved under the header.
-    pub rows: u8,
+    pub(crate) rows: u8,
     /// Every pane that resolved all of the section's tokens.
-    pub entries: Vec<PluginSectionRow>,
+    pub(crate) entries: Vec<PluginSectionRow>,
 }
 
 /// The sections' shape as the row model needs it: `Copy`, so it rides in
 /// `SidebarCounts` and a click resolves against the shape it landed on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct PluginShape {
+pub(crate) struct PluginShape {
     len: usize,
     /// `(reserved rows, population)` per section.
     sections: [(u8, usize); MAX_PLUGIN_SECTIONS],
@@ -57,7 +57,7 @@ pub struct PluginShape {
 impl PluginShape {
     /// The shape of `sections`, keeping at most [`MAX_PLUGIN_SECTIONS`].
     #[must_use]
-    pub fn of(sections: &[PluginSection]) -> Self {
+    pub(crate) fn of(sections: &[PluginSection]) -> Self {
         let mut shape = Self::default();
         for section in sections.iter().take(MAX_PLUGIN_SECTIONS) {
             shape.sections[shape.len] = (section.rows, section.entries.len());
@@ -67,14 +67,14 @@ impl PluginShape {
     }
 
     /// The `(reserved rows, population)` of each section, in order.
-    pub fn sections(&self) -> impl Iterator<Item = (u8, usize)> + '_ {
+    pub(crate) fn sections(&self) -> impl Iterator<Item = (u8, usize)> + '_ {
         self.sections[..self.len].iter().copied()
     }
 
     /// How many leading sections fit a `body`-row strip while Agents and
     /// Sessions keep `MIN_CORE_ROWS`.
     #[must_use]
-    pub fn fitting(&self, body: usize) -> usize {
+    pub(crate) fn fitting(&self, body: usize) -> usize {
         let room = body.saturating_sub(MIN_CORE_ROWS);
         let mut used = 0;
         let mut fit = 0;
@@ -90,7 +90,7 @@ impl PluginShape {
 
     /// Rows the first `n` sections occupy (headers included).
     #[must_use]
-    pub fn height(&self, n: usize) -> usize {
+    pub(crate) fn height(&self, n: usize) -> usize {
         self.sections()
             .take(n)
             .map(|(rows, _)| 1 + usize::from(rows))

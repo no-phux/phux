@@ -6,11 +6,6 @@
 //! client's backpressure. The listener registry (`-R`, and announced `-L`
 //! listeners) is in [`registry`] and server listeners in [`listen`].
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "the connection dispatcher reaches this facade"
-)]
-
 pub(crate) mod agent;
 mod listen;
 pub(crate) mod registry;

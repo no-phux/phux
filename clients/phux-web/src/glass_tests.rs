@@ -1,7 +1,7 @@
 //! Actual-engine pixel checks for the opt-in glass appearance.
 #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 use super::*;
-use phux_vt_web::Vt;
+use crate::vt::Vt;
 use wasm_bindgen_test::wasm_bindgen_test;
 
 fn surface() -> (CanvasRenderingContext2d, Metrics) {

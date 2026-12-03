@@ -4,6 +4,8 @@
 
 use crate::wire::encode::Encoder;
 use crate::wire::field;
+use crate::wire::frame::directory::{encode_directory_listing, encode_list_directory};
+use crate::wire::frame::path::{encode_query, encode_results};
 
 use super::FrameKind;
 
@@ -16,12 +18,11 @@ impl FrameKind {
         match self {
             Self::Hello { .. }
             | Self::HelloOk { .. }
-            | Self::Ping { .. }
-            | Self::Pong { .. }
             | Self::ResourceOutput { .. }
             | Self::Detach
             | Self::Detached { .. }
             | Self::InputTerminalReply { .. } => self.encode_connection_payload(enc),
+            Self::Ping { .. } | Self::Pong { .. } => field::ping::encode(self, enc),
             Self::Attach { .. } => field::attach::encode(self, enc),
             Self::InputKey { .. } => field::input_key::encode(self, enc),
             Self::InputMouse { .. } => field::input_mouse::encode(self, enc),
@@ -38,9 +39,9 @@ impl FrameKind {
             | Self::BootstrapReady { .. }
             | Self::HistoryRequest { .. }
             | Self::HistoryPage { .. }
-            | Self::BootstrapTombstone { .. }
             | Self::HistoryTombstone { .. }
             | Self::HistoryRejected { .. } => self.encode_stream_payload(enc),
+            Self::BootstrapTombstone { .. } => field::bootstrap_tombstone::encode(self, enc),
             Self::Bell { .. } => field::bell::encode(self, enc),
             Self::Error { .. } => field::error::encode(self, enc),
             Self::GetMetadata { .. } | Self::DeleteMetadata { .. } => {
@@ -52,10 +53,22 @@ impl FrameKind {
             Self::MetadataChanged { .. } => field::metadata_changed::encode(self, enc),
             Self::MetadataValue { .. } => field::metadata_value::encode(self, enc),
             Self::MetadataKeys { .. } => field::metadata_keys::encode(self, enc),
-            Self::ListDirectory { .. }
-            | Self::DirectoryListing { .. }
-            | Self::PathQuery { .. }
-            | Self::PathResults { .. } => self.encode_metadata_payload(enc),
+            Self::ListDirectory {
+                request_id,
+                path,
+                host,
+            } => encode_list_directory(enc, *request_id, path, host.as_ref()),
+            Self::DirectoryListing { request_id, result } => {
+                encode_directory_listing(enc, *request_id, result);
+            }
+            Self::PathQuery {
+                request_id,
+                root,
+                query,
+                recursive,
+                host,
+            } => encode_query(enc, *request_id, root, query, *recursive, host.as_ref()),
+            Self::PathResults { request_id, result } => encode_results(enc, *request_id, result),
             Self::SpawnResource { .. }
             | Self::ResourceSpawned { .. }
             | Self::ResourceClosed { .. }

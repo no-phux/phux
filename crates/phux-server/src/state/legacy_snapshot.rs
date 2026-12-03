@@ -11,8 +11,6 @@
 //! restart, awaiting `restore`) is not, since a legacy client could do
 //! nothing with it. The designated Intake is listed only while it holds such
 //! a Terminal: older clients know nothing of it.
-//!
-//! Isolated here so it can be deleted with the translation layer.
 
 use std::collections::HashMap;
 
@@ -66,8 +64,10 @@ impl ServerState {
     /// ids as needed. Focus falls back to the session's default pane; an
     /// empty session carries `0` sentinels. `None` if `focus_session` is
     /// unknown.
-    #[allow(clippy::too_many_lines)]
-    pub fn build_session_snapshot(&mut self, focus_session: SessionId) -> Option<SessionSnapshot> {
+    pub(crate) fn build_session_snapshot(
+        &mut self,
+        focus_session: SessionId,
+    ) -> Option<SessionSnapshot> {
         let mut attached_counts: HashMap<SessionId, u16> = HashMap::new();
         for c in self.clients.attached.values() {
             let count = attached_counts.entry(c.session).or_insert(0);

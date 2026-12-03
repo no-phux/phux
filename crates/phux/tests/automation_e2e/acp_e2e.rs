@@ -1,33 +1,13 @@
 //! Real CLI, daemon, durable guardian and official Rust ACP connection.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "tests"
-)]
 use crate::common;
 use serde_json::{Value, json};
-use std::{
-    path::Path,
-    time::{Duration, Instant},
-};
+use std::{path::Path, time::Duration};
 
 fn document(server: &common::ServerGuard, args: &[&str]) -> Value {
     serde_json::from_str(&server.success(args)).unwrap()
 }
-fn await_value(mut read: impl FnMut() -> Value, want: impl Fn(&Value) -> bool) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(30);
-    loop {
-        let value = read();
-        if want(&value) {
-            return value;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "expected ACP state; last: {value}"
-        );
-        std::thread::sleep(Duration::from_millis(50));
-    }
+fn await_value(read: impl FnMut() -> Value, want: impl Fn(&Value) -> bool) -> Value {
+    common::await_value("ACP state", Duration::from_secs(30), read, want)
 }
 fn log(server: &common::ServerGuard, agent: &str) -> Value {
     let (code, stdout, stderr) = server.run(&["agent", "log", agent, "--json"]);
@@ -510,11 +490,7 @@ fn cli_acp_archive_load_is_capability_gated_and_history_is_finalized() {
             );
         }
         let calls = std::fs::read_to_string(&ledger).unwrap();
-        assert_eq!(
-            count(&calls, "\"method\": \"session/new\""),
-            1,
-            "never fresh-start an unsupported resume"
-        );
+        assert_eq!(count(&calls, "\"method\": \"session/new\""), 1);
         assert_eq!(
             count(&calls, "\"method\": \"session/load\""),
             usize::from(supports_load)

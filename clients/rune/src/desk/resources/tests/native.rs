@@ -35,7 +35,9 @@ fn bootstrap_before_identity_is_adopted_after_organization_seed() {
         .pending
         .get_mut(&id(99))
         .unwrap()
-        .since = Instant::now() - crate::desk::WANTED_GRACE;
+        .since = Instant::now()
+        .checked_sub(crate::desk::WANTED_GRACE)
+        .unwrap();
     rt.state.refresh_resources(&client);
     assert!(
         !rt.state.connection.resources.pending.contains_key(&id(99)),
@@ -123,7 +125,7 @@ fn epoch_retirement_reopens_by_key_not_reused_numeric_handle() {
 }
 
 #[test]
-fn native_png_headless_renderer_smoke() {
+fn native_resources_visual_review_frames() {
     let (client, mut rt) = fixture(
         &[
             record(1, ResourceKind::PixelSurface),
@@ -161,26 +163,17 @@ fn native_png_headless_renderer_smoke() {
             .any(|i| i.params[1] == rune::render::KIND_IMAGE),
         "native image draw reaches Rune painter"
     );
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
-    let pixels = crate::ui::offscreen(&gpu, &mut renderer, &mut rt, (800, 600));
+    let pixels = crate::ui::offscreen(gpu, &mut renderer, &mut rt, (800, 600));
     let accessibility = rt.accessibility_json().to_string();
     assert!(
         accessibility.contains("Native JSON inspector"),
         "JSON is native accessible text beside the image"
     );
     assert!(accessibility.contains("Read-only mirror"));
-    if let Some(path) = std::env::var_os("RUNE_RESOURCE_SNAP") {
-        let path = std::path::PathBuf::from(path);
-        crate::test_support::visual::write(
-            &path,
-            &rt,
-            (800, 600),
-            &pixels,
-            "mixed-native-resources",
-        );
-        eprintln!("native resource frame: {}", path.display());
-    }
+    let scenario = "mixed-native-resources";
+    crate::test_support::snap::frame("resources", "mixed", &rt, (800, 600), &pixels, scenario);
     assert!(
         pixels
             .as_chunks::<4>()

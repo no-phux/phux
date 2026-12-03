@@ -152,7 +152,6 @@ fn parse_head(contents: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

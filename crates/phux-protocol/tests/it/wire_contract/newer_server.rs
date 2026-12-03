@@ -6,8 +6,6 @@
 //! classifies, so a client skips that one frame instead of dropping the
 //! connection. Malformed bytes stay malformed.
 
-#![allow(clippy::unwrap_used, clippy::panic, reason = "tests")]
-
 use phux_protocol::ids::{
     ArrangementKey, BootstrapId, ResourceId, Revision, SatelliteHost, SessionKey, StreamId,
 };

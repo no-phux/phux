@@ -2,6 +2,28 @@
 
 use super::*;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ReceiveFlow {
+    Continue,
+    Stop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum WebTransportExit<'a> {
+    CleanEof,
+    PartialEof,
+    ReadError(&'a str),
+    MissingValue,
+}
+
+#[derive(Clone, Copy)]
+struct BatchEffects {
+    flow: ReceiveFlow,
+    render: bool,
+    badges: bool,
+    bell: bool,
+}
+
 pub(super) async fn await_protocol_ready(
     app: &Rc<RefCell<App>>,
     ready: oneshot::Receiver<Result<(), String>>,

@@ -230,7 +230,6 @@ fn finished(program: &str, output: &Output) -> Result<String, UpdateError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::validate_tag;
 

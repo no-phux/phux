@@ -5,8 +5,6 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::{Server, bearer, credential_count, phux};
 
-/// `--qr` with no address a device can dial is refused before minting; with
-/// `--host` over the bound wss listener it renders the link.
 #[test]
 fn a_qr_mints_only_when_it_can_carry_a_dialable_link() {
     let dir = tempfile::tempdir().unwrap();

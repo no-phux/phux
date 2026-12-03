@@ -1,10 +1,8 @@
-//! `phux server --autosave` (ADR-0150), now an export schedule: the archive
+//! `phux server --autosave`, now an export schedule: the archive
 //! tracks the sessions while the server runs, so a `SIGKILL` (the stand-in
 //! for a crash, an abort, or power loss) leaves the latest export on disk.
 //! `phux archive import` recreates its sessions without starting anything,
 //! and a fresh autosaving server comes back with them.
-
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
 
 use crate::common;
 
@@ -23,7 +21,6 @@ fn start_autosaving(prefix: &str, archive: &Path) -> common::ServerGuard {
         })
 }
 
-/// Session names (with the first pane's cwd) in an archive document, sorted.
 fn sessions(doc: &serde_json::Value) -> Vec<(String, Option<String>)> {
     let mut sessions: Vec<(String, Option<String>)> = doc["sessions"]
         .as_array()
@@ -67,7 +64,6 @@ fn wait_for_archive(
     panic!("archive never reached the expected state within {SAVE_BUDGET:?}; last: {last:?}");
 }
 
-/// The live sessions of `server`, as `archive export` renders them.
 fn live(server: &common::ServerGuard) -> serde_json::Value {
     serde_json::from_str(&server.success(&["archive", "export"])).expect("archive export JSON")
 }
@@ -77,18 +73,7 @@ fn wait_for_live(
     server: &common::ServerGuard,
     want: impl Fn(&serde_json::Value) -> bool,
 ) -> serde_json::Value {
-    let deadline = Instant::now() + SAVE_BUDGET;
-    loop {
-        let doc = live(server);
-        if want(&doc) {
-            return doc;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "workspace never restored within {SAVE_BUDGET:?}; live: {doc}"
-        );
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    common::await_value("restored workspace", SAVE_BUDGET, || live(server), want)
 }
 
 #[test]
@@ -122,8 +107,7 @@ fn a_sigkilled_server_leaves_the_latest_workspace_and_restore_brings_it_back() {
     assert!(
         !archive
             .with_file_name("workspace.json.autosave.tmp")
-            .exists(),
-        "no temp file is left behind"
+            .exists()
     );
 
     // `archive import` into a plain server recreates the sessions, empty and
@@ -166,10 +150,7 @@ fn a_development_build_refuses_a_production_autosave_path() {
         .stdin(std::process::Stdio::null())
         .output()
         .expect("run phux server");
-    assert!(
-        !output.status.success(),
-        "a dev build must not autosave into production"
-    );
+    assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("--autosave"),

@@ -84,10 +84,6 @@ pub(super) async fn stage_session<A: DocumentApi>(
 }
 
 /// Bootstrap a viewer at one cut of the newest document, then live.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "one ordered subscription/cut/retirement/publication transaction with negotiated context"
-)]
 pub(crate) async fn attach_document<A: DocumentApi>(
     reservation: crate::runtime::apps::StreamReservation,
     client_id: ClientId,

@@ -80,9 +80,9 @@ fn phone_find_recovery_cancellation_and_covering_modal_leave_the_query() {
     query(&mut rt, value);
     let (x, y) = rt.find("phone-find-clear").unwrap();
     rt.touch(19, TouchPhase::Started, x, y, 0.1);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.touch(19, TouchPhase::Cancelled, x, y, 0.2);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(element(&rt, "find-query").focused);
     assert_eq!(rt.state.connection.find_query.text, value);
     rt.update(|d, _| d.inbox.open = true);
@@ -191,7 +191,7 @@ fn phone_find_recovery_cannot_edit_while_a_confirmation_owns_input() {
         let (x, y) = rt.find("phone-find-clear").unwrap();
         if held {
             rt.touch(19, TouchPhase::Started, x, y, 0.1);
-            settle(&mut rt);
+            settle_ticks(&mut rt);
         }
         rt.update(|d, _| d.pending = Some(crate::desk::Pending::Close(ResourceId::local(1))));
         settle_for_snapshot(&mut rt);
@@ -219,7 +219,7 @@ fn phone_find_recovery_focused_control_traps_input_and_can_reopen_a_blurred_quer
     assert_eq!(Bridge::default().snapshot(&rt).kind, "none");
     rt.key(crate::keys::plain(Key::Text("must not type".into())));
     rt.paste("must not paste");
-    rt.update(|d, tx| d.soft(Soft::Char('x'), tx));
+    rt.update(|d, tx| d.soft(&Soft::Char('x'), tx));
     settle_for_snapshot(&mut rt);
     assert_eq!(rt.state.connection.find_query.text, value);
     no_terminal_input(&client);

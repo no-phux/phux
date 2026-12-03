@@ -1,12 +1,8 @@
 //! Settings' overflow cues, through the real view and renderer instances.
 
 use super::{Category, Desk, Runtime, rect, runtime};
+use crate::test_support::drive::settle_frames;
 use rune::accesskit::Action;
-
-fn settle(rt: &mut Runtime<Desk>) {
-    rt.frame(1.0);
-    rt.frame(1.0);
-}
 
 fn fades(rt: &Runtime<Desk>, viewport: &str) -> Vec<[f32; 4]> {
     let [_, y, _, h] = rect(rt, viewport);
@@ -31,7 +27,7 @@ fn assert_edges(rt: &Runtime<Desk>, viewport: &str, top: f32, bottom: f32) {
 fn wheel(rt: &mut Runtime<Desk>, viewport: &str, delta: f32) {
     let [x, y, w, h] = rect(rt, viewport);
     rt.wheel(x + w / 2.0, y + h / 2.0, delta);
-    settle(rt);
+    settle_frames(rt, 2, 1.0);
 }
 
 #[test]
@@ -43,7 +39,7 @@ fn overflowing_settings_fade_only_the_hidden_edges_in_both_forms() {
             // Real search results spanning multiple categories, not filler rows.
             d.settings_ui.query = rune::TextEdit::new("a");
         });
-        settle(&mut rt);
+        settle_frames(&mut rt, 2, 1.0);
         assert_edges(&rt, "settings-content", 0.0, -24.0);
         wheel(&mut rt, "settings-content", -60.0);
         assert_edges(&rt, "settings-content", 16.0, -24.0);
@@ -62,7 +58,7 @@ fn short_settings_and_phone_categories_have_no_fade() {
             tx.instant();
             d.settings_category(Category::Developer);
         });
-        settle(&mut rt);
+        settle_frames(&mut rt, 2, 1.0);
         // A phone's level has its own scroller.
         let scroller = rt.state.settings_scroller();
         assert_edges(&rt, scroller, 0.0, 0.0);
@@ -83,12 +79,12 @@ fn keyboard_reveal_keeps_settings_controls_clear_of_the_fades() {
             tx.instant();
             d.settings_ui.query = rune::TextEdit::new("a");
         });
-        settle(&mut rt);
+        settle_frames(&mut rt, 2, 1.0);
         assert!(rt.accessibility_action("settings-query", Action::Focus, None));
         let mut visited = std::collections::HashSet::new();
         for _ in 0..30 {
             rt.key(crate::keys::plain(rune::Key::Tab));
-            settle(&mut rt);
+            settle_frames(&mut rt, 2, 1.0);
             let focused = rt
                 .elements()
                 .into_iter()
@@ -124,7 +120,7 @@ fn keyboard_reveal_keeps_settings_controls_clear_of_the_fades() {
 #[test]
 fn minimum_desktop_category_rail_has_directional_overflow_cues() {
     let mut rt = runtime((640.0, 360.0), false);
-    settle(&mut rt);
+    settle_frames(&mut rt, 2, 1.0);
     assert_edges(&rt, "settings-navigation", 0.0, -24.0);
     wheel(&mut rt, "settings-navigation", -40.0);
     assert_edges(&rt, "settings-navigation", 16.0, -24.0);
@@ -149,7 +145,7 @@ fn a_changed_search_starts_at_its_first_result_in_both_forms() {
         assert!(rt.accessibility_action("settings-query", Action::Focus, None));
         rt.frame(0.0);
         rt.key(crate::keys::plain(rune::Key::Text("a".into())));
-        settle(&mut rt);
+        settle_frames(&mut rt, 2, 1.0);
         let scroll_down = |rt: &mut Runtime<Desk>| {
             wheel(rt, "settings-content", -60.0);
             assert!(edges(rt).0, "scrolled into the results");

@@ -1,4 +1,4 @@
-//! Launch executor resolution (ADR-0042): resolve an agent integration
+//! Launch executor resolution: resolve an agent integration
 //! template shipped by an enabled plugin under `integrations/` into a
 //! spawnable argv, which the CLI spawns through `SPAWN_RESOURCE`.
 
@@ -11,7 +11,7 @@ use phux_config::integration::{
     IntegrationSessionIdentity, IntegrationTemplate, LaunchWorkingDirectory, NativeBackend,
     SessionResumeError,
 };
-use phux_config::loader as config_loader;
+use phux_config::{is_executable, loader as config_loader};
 
 /// Where a plugin ships its integration templates, relative to its root.
 const INTEGRATIONS_DIR: &str = "integrations";

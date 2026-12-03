@@ -245,7 +245,7 @@ fn alt_screen_gate_tracks_dec_private_modes() {
 
 /// Through the real dispatch path a printable key queues one prediction in
 /// both screens; on the primary screen it displays at once, in an alt-screen
-/// app it stays hidden until an echo confirms (ADR-0090).
+/// app it stays hidden until an echo confirms.
 #[tokio::test]
 async fn dispatch_predicts_but_gates_display_in_alt_screen_apps() {
     for alt_screen in [false, true] {

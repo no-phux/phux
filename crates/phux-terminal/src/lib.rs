@@ -6,18 +6,13 @@
 //! over the screen ([`agent_detect`]). The crate depends on the kind-neutral
 //! [`phux_resource`] substrate and never on the server that hosts it.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "items shared inside the crate; pub would widen the app's API"
-)]
-
 pub mod actor;
 pub mod agent_detect;
 pub mod downsample;
 mod engine;
 pub mod grid;
 pub mod input;
-pub mod mailbox;
+pub use phux_terminal_api::mailbox;
 pub mod native_state;
 mod ordered_input;
 pub mod perf;

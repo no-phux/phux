@@ -4,9 +4,8 @@
     clippy::expect_used,
     clippy::unwrap_used,
     clippy::panic,
-    reason = "tests"
+    reason = "integration tests"
 )]
-#![allow(clippy::future_not_send, reason = "LocalSet-driven tests")]
 #![allow(
     clippy::similar_names,
     reason = "tests name clients and their streams alike"
@@ -25,6 +24,5 @@ mod get_perf;
 mod metadata_reply;
 mod path_query;
 mod perf_control;
-mod service_http;
 mod unseen;
 mod whoami;

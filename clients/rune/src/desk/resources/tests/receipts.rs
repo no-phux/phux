@@ -52,7 +52,9 @@ fn reattach(client: &Client, server: u8) {
 }
 
 fn advertise_spawn(client: &Client) {
-    let request_id = client.refresh_organization().unwrap();
+    let request_id = client
+        .with_control(ControlPlane::refresh_organization)
+        .unwrap();
     let page = OrganizationPage::new(AuthorityId::new([1; 16]).unwrap(), Revision::new(2), 0)
         .with_sessions(vec![
             SessionRecord::new(session(), "work", Revision::new(1))
@@ -242,6 +244,26 @@ fn plain_terminal_spawn_receipt_cannot_focus_a_reused_handle() {
     }
 }
 
+/// A sidebar header's ⊕ spawns into its own session by key; a key the
+/// topology no longer holds spawns nothing.
+#[test]
+fn a_new_terminal_in_a_keyed_session_is_submitted() {
+    let (client, mut rt) = one_document();
+    outbound(&client);
+    let key = rt
+        .state
+        .connection
+        .topology
+        .as_ref()
+        .and_then(|t| t.sessions.first()?.key);
+    let key = key.expect("the fixture's session is keyed");
+    let stale = phux_protocol::ids::SessionKey::new([9; 16]).unwrap();
+    rt.update(move |d, _| d.new_terminal_in_session(stale));
+    assert!(rt.state.connection.pending_spawns.is_empty());
+    rt.update(move |d, _| d.new_terminal_in_session(key));
+    assert_eq!(rt.state.connection.pending_spawns.len(), 1);
+}
+
 #[test]
 fn organization_outcomes_before_opened_settle_or_cancel_layout_correlations() {
     for server in [1, 2] {
@@ -294,7 +316,9 @@ fn an_unobserved_intermediate_socket_does_not_borrow_the_previous_hello_identity
     client.with_control(ControlPlane::connection_opened);
     step(&mut rt); // no HELLO yet; the remembered server identity is stale.
     reattach(&client, 2); // the UI never observes this server's identity.
-    let request = client.spawn_terminal(phux_client_runtime::control::SpawnRequest::default());
+    let request = client.with_control(|control| {
+        control.spawn_terminal(phux_client_runtime::control::SpawnRequest::default())
+    });
     rt.state
         .connection
         .pending_splits

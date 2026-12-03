@@ -1,6 +1,13 @@
 //! Lane-selected terminal geometry, fleet sidebar, and plugin surface
 //! acceptance tests.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration tests"
+)]
+
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../common/listeners.rs"]

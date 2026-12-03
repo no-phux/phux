@@ -1,10 +1,7 @@
 //! `RESOURCE_CLOSED`: fold a dead pane out of the arrangement and the session.
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{
-    DetachReason, ErrorCode, FrameKind, SessionLifetime, decode_session_keep_empty,
-    decode_session_rename,
-};
+use phux_protocol::wire::frame::{DetachReason, ErrorCode, FrameKind, SessionLifetime};
 
 use super::spawned::{close_floating, window_holding_pane};
 use super::{FrameCtx, FrameOutcome, pane_label};
@@ -197,44 +194,6 @@ pub(super) fn session_deleted(lifetime: SessionLifetime) -> FrameOutcome {
         exit_reason: Some(AttachEnd::Detached {
             reason: Some(DetachReason::SessionKilled),
         }),
-        ..FrameOutcome::default()
-    }
-}
-
-/// A legacy server's `phux.session.keep_empty/v1` broadcast: the session's
-/// lifetime as that server spells it. Only a mark on this client's own
-/// session changes what its last pane's close does.
-pub(super) fn apply_keep_empty_broadcast<W: crate::attach::RenderSink>(
-    ctx: &mut FrameCtx<'_, W>,
-    value: Option<&[u8]>,
-) -> FrameOutcome {
-    if let Some((name, keep)) = value.and_then(decode_session_keep_empty)
-        && name == ctx.session_name.as_str()
-    {
-        *ctx.lifetime = if keep {
-            SessionLifetime::Persistent
-        } else {
-            SessionLifetime::Ephemeral
-        };
-    }
-    FrameOutcome::default()
-}
-
-/// A `phux.session.name/v1` broadcast: rename our status name when it names
-/// us; the driver folds the pair into the peer graph.
-pub(super) fn apply_session_rename_broadcast<W: crate::attach::RenderSink>(
-    ctx: &mut FrameCtx<'_, W>,
-    value: Option<&[u8]>,
-) -> FrameOutcome {
-    let Some((current, new_name)) = value.and_then(decode_session_rename) else {
-        return FrameOutcome::default();
-    };
-    if current == ctx.session_name.as_str() {
-        new_name.clone_into(ctx.session_name);
-    }
-    FrameOutcome {
-        session_rename: Some((current.to_owned(), new_name.to_owned())),
-        chrome_dirty: true,
         ..FrameOutcome::default()
     }
 }

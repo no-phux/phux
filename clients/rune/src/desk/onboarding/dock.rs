@@ -2,6 +2,7 @@
 //! looks for Settings' window and moves this one so the two sit side by side,
 //! and puts it back once the grant comes through or the sheet closes.
 
+use crate::num;
 use std::time::Duration;
 
 use rune::Tx;
@@ -24,6 +25,12 @@ pub struct Dock {
     pub sheet_in_window: [f32; 4],
     until: f64,
     home: Option<(i32, i32)>,
+}
+
+impl std::fmt::Debug for Dock {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Dock").finish_non_exhaustive()
+    }
 }
 
 impl Default for Dock {
@@ -73,8 +80,8 @@ impl Desk {
             // Full-size content: the content's origin is the window's.
             let [gx, gy, ..] = dock.sheet_at;
             let [wx, wy, ..] = dock.sheet_in_window;
-            let px = |v: f32| (v * scale).round() as i32;
-            dock.home.get_or_insert((px(gx - wx), px(gy - wy)));
+            let px = |v: f32| num::sat_i32((v * scale).round());
+            dock.home.get_or_insert_with(|| (px(gx - wx), px(gy - wy)));
             window.set_position((px(x - wx), px(gy - wy)));
         }
         true

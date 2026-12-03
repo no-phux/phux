@@ -19,15 +19,15 @@ use rune::{Key, KeyEvent, Tx};
 use super::{Desk, Pending};
 
 /// The shortest time between two questions from one terminal.
-pub const PROMPT_COOLDOWN: Duration = Duration::from_secs(3);
+pub(super) const PROMPT_COOLDOWN: Duration = Duration::from_secs(3);
 
 /// How long a new question ignores the keys that allow, so a word being
 /// typed or a Return already on its way can't answer a read nobody saw.
-pub const PROMPT_ARMING: Duration = Duration::from_millis(500);
+pub(super) const PROMPT_ARMING: Duration = Duration::from_millis(500);
 
 /// This window's grants and recent questions.
-#[derive(Default)]
-pub struct ClipboardReads {
+#[derive(Default, Debug)]
+pub(super) struct ClipboardReads {
     /// `defaults.clipboard-read`, read from `config.toml` at the first read.
     policy: Option<ClipboardRead>,
     /// Terminals allowed on this transport epoch.
@@ -173,10 +173,9 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use rune::{Env, Key, Runtime};
+    use rune::{Key, Runtime};
 
     use super::*;
-    use crate::launch::Resolved;
 
     const C: ClipboardSelection = ClipboardSelection::Clipboard;
 
@@ -186,18 +185,14 @@ mod tests {
 
     /// A window showing terminal 1, applying `policy`.
     fn window(policy: ClipboardRead) -> Runtime<Desk> {
-        let mut desk = Desk::with_preferences(
-            &Resolved::offline("clipboard reads"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let mut desk = crate::test_support::window();
         desk.connection.resources.clipboard_reads = ClipboardReads::with_policy(policy);
         desk.connection.shown = Some(crate::desk::Shown {
             resource: id(1),
             view: phux_client_runtime::ViewId::from_raw(1),
         });
         desk.focused = true;
-        crate::test_support::runtime(desk, crate::ui::view, (800.0, 600.0), Env::new(true, 1.0))
+        crate::test_support::app(desk, (800.0, 600.0), 1.0)
     }
 
     #[test]
@@ -271,7 +266,9 @@ mod tests {
         use phux_client_runtime::control::ControlPlane;
 
         let mut rt = window(ClipboardRead::Ask);
-        let client = phux_client_runtime::Runtime::embedded(Default::default());
+        let client = phux_client_runtime::Runtime::embedded(
+            phux_client_runtime::control::ControlOptions::default(),
+        );
         let reads = &mut rt.state.connection.resources.clipboard_reads;
         reads.granted.insert(id(1));
         reads.asked.insert(id(1), Instant::now());

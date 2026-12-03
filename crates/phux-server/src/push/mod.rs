@@ -10,11 +10,6 @@
 //! gateway never sees terminal bytes, and a still-connected phone gets
 //! nothing.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private server module shared by sibling runtime/state modules"
-)]
-
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;

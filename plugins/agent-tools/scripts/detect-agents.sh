@@ -4,9 +4,9 @@
 # shellcheck disable=SC2154
 . "$(CDPATH=; cd -- "$(dirname -- "$0")" && pwd)/integration-common.sh"
 
-if [ "${PHUX_AGENT_TOOLS_DETECT:-0}" != "1" ]; then
+if [ "${AGENT_TOOLS_DETECT:-0}" != "1" ]; then
   printf 'agent detection disabled\n'
-  printf 'set PHUX_AGENT_TOOLS_DETECT=1 to probe opt-in integration templates\n'
+  printf 'set AGENT_TOOLS_DETECT=1 to probe opt-in integration templates\n'
   exit 0
 fi
 

@@ -5,10 +5,6 @@
 //! [`phux`], which disables overlay detection so `doctor` never dials a real
 //! tailnet server.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use std::process::{Command, Stdio};
 
 use crate::common::Out;

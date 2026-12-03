@@ -3,8 +3,6 @@
 //! would redial forever. Every capability byte decodes to a documented
 //! default instead.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use phux_protocol::caps::{
     ColorSupport, DEFAULT_BOOTSTRAP_CHUNK_BYTES, DEFAULT_HISTORY_PAGE_BYTES,
     MAX_BOOTSTRAP_CHUNK_BYTES, MAX_HISTORY_PAGE_BYTES, OutputMode, TerminalColor,

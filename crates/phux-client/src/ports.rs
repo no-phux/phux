@@ -2,8 +2,6 @@
 //! `phux.ports/v1` record (`docs/building.md#which-ports-a-pane-listens-on`),
 //! read once or followed by `phux watch` as `ports_changed`.
 
-use std::path::Path;
-
 pub use phux_core::process::{ListeningPort, PortFamily, PortsRecord};
 use phux_protocol::ids::ResourceId;
 pub use phux_protocol::wire::frame::RESOURCE_PORTS_KEY;
@@ -28,10 +26,6 @@ pub fn parse_ports(bytes: &[u8]) -> Option<Vec<ListeningPort>> {
 /// cannot ask, an older server, or a refused read. `Some(vec![])` is a
 /// tree that listens on nothing. A refusal, and any degradation the server
 /// pushed meanwhile, is added to `notices`.
-///
-/// # Errors
-///
-/// [`AttachError`] on a transport failure.
 pub async fn read_ports_on(
     conn: &mut Connection,
     terminal: &ResourceId,
@@ -56,34 +50,26 @@ pub async fn read_ports_on(
     }
 }
 
-/// One terminal's ports read on its own connection, with what the read
-/// could not see.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PortsRead {
-    /// As [`read_ports_on`] answers.
-    pub ports: Option<Vec<ListeningPort>>,
-    /// Degradation and refusal notices.
-    pub unreachable: Vec<String>,
-}
-
-/// Read `terminal`'s ports over a fresh connection to `socket`, as
-/// [`read_ports_on`] does.
-///
-/// # Errors
-///
-/// [`AttachError`] on a connect or transport failure.
-pub async fn read_ports(socket: &Path, terminal: &ResourceId) -> Result<PortsRead, AttachError> {
-    let mut conn = Connection::connect(socket).await?;
-    let mut unreachable = Vec::new();
-    let ports = read_ports_on(&mut conn, terminal, 1, &mut unreachable).await?;
-    Ok(PortsRead { ports, unreachable })
-}
-
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::testkit::{ScriptSpec, serve_one};
+
+    struct PortsRead {
+        ports: Option<Vec<ListeningPort>>,
+        unreachable: Vec<String>,
+    }
+
+    /// [`read_ports_on`] over a fresh connection, with its notices.
+    async fn read_ports(
+        socket: &std::path::Path,
+        terminal: &ResourceId,
+    ) -> Result<PortsRead, AttachError> {
+        let mut conn = Connection::connect(socket).await?;
+        let mut unreachable = Vec::new();
+        let ports = read_ports_on(&mut conn, terminal, 1, &mut unreachable).await?;
+        Ok(PortsRead { ports, unreachable })
+    }
 
     #[test]
     fn a_record_parses_and_garbage_is_no_answer() {

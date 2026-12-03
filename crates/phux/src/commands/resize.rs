@@ -54,19 +54,15 @@ fn parse_axis(value: &str, axis: &str) -> Result<NonZeroU16, String> {
 /// without attaching. Under a `window-size` policy other than `manual`, an
 /// attached view may supersede the size, so the exit code comes from the
 /// read-back and a mismatch exits nonzero naming the policy.
-pub(crate) fn run_resize(
-    target: &str,
-    geometry: Geometry,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
+pub(crate) fn run(args: crate::commands::ResizeArgs, socket: Option<PathBuf>) -> ExitCode {
+    let (target, geometry, json) = (args.target, args.geometry, args.json.json);
     ctx::run_local(socket, json, |ctx| {
-        let selector = parse_target(Some(target))?;
+        let selector = parse_target(Some(&target))?;
         ctx.rt.block_on(async {
             let pane = resolve_terminal_target(ctx.socket(), &selector, Verb::Resize).await?;
             let outcome = resize_to(ctx.socket(), &pane, geometry.cols, geometry.rows)
                 .await
-                .map_err(|err| failure(ctx, &err, target))?;
+                .map_err(|err| failure(ctx, &err, &target))?;
             Ok(report(&pane, outcome, json))
         })
     })
@@ -123,27 +119,8 @@ fn report(pane: &phux_protocol::ids::ResourceId, outcome: ResizeOutcome, json: b
     ExitCode::FAILURE
 }
 
-/// Run `phux resize` as parsed.
-pub(crate) fn run(
-    args: crate::commands::ResizeArgs,
-    socket: Option<std::path::PathBuf>,
-) -> ExitCode {
-    let crate::commands::ResizeArgs {
-        target,
-        geometry,
-        json,
-    } = args;
-    run_resize(&target, geometry, json.json, socket)
-}
-
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::expect_used,
-        clippy::unwrap_used,
-        clippy::panic,
-        reason = "tests"
-    )]
 
     use super::*;
 

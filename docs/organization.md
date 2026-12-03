@@ -32,8 +32,7 @@ object now has the same number.
 
 The pure [core apply](../crates/phux-core/src/apply.rs) owns these invariants
 and [arrangement validation](../crates/phux-core/src/arrangement.rs) owns tree
-validity. The legacy layout codec translates into this model; it does not
-replace it.
+validity.
 
 ### Slot tabs
 

@@ -1,5 +1,5 @@
 //! `phux rm`, `relaunch`, `restore`, `mv` into a session, and `rename` of a
-//! pane: the organization verbs (ADR-0160, ADR-0161), over
+//! pane: the organization verbs, over
 //! [`phux_client::org`].
 //!
 //! Each verb resolves its target to one session or resource record: a key
@@ -18,8 +18,9 @@ use phux_protocol::ids::{ResourceKey, SessionKey};
 use phux_protocol::wire::frame::{Committed, OrgFilter, ResourceRecord, SessionRecord};
 
 use crate::commands::confirm;
+use crate::commands::ctx;
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::server_target::{ServerSpec, ServerTarget};
+use crate::commands::server_target::ServerSpec;
 
 /// Schema of every result document these verbs print under `--json`.
 const SCHEMA_VERSION: u8 = 1;
@@ -39,7 +40,7 @@ mod restore_report;
 mod targeting;
 pub(crate) use lock::run_lock;
 pub(crate) use targeting::resolve;
-use targeting::{connect, key_text, records};
+use targeting::{key_text, records};
 
 /// One finished organization edit as `--json` prints it.
 fn committed_document(
@@ -64,7 +65,7 @@ fn committed_document(
 /// Run `body` on a fresh connection to the server `socket` names.
 fn run_on<F>(socket: Option<PathBuf>, verb: &str, json: bool, body: F) -> ExitCode
 where
-    F: AsyncFnOnce(&ServerTarget, &mut Connection) -> ExitCode,
+    F: AsyncFnOnce(&mut Connection) -> Result<ExitCode, Refusal>,
 {
     run_on_server(ServerSpec::local(socket), verb, json, body)
 }
@@ -73,18 +74,13 @@ where
 /// `--remote`.
 fn run_on_server<F>(spec: ServerSpec, verb: &str, json: bool, body: F) -> ExitCode
 where
-    F: AsyncFnOnce(&ServerTarget, &mut Connection) -> ExitCode,
+    F: AsyncFnOnce(&mut Connection) -> Result<ExitCode, Refusal>,
 {
-    let (rt, server) = match spec.prepare(verb, json) {
-        Ok(prepared) => prepared,
-        Err(code) => return code,
-    };
-    rt.block_on(async {
-        let mut conn = match connect(&server, json, verb).await {
-            Ok(conn) => conn,
-            Err(code) => return code,
-        };
-        body(&server, &mut conn).await
+    ctx::run(spec, verb, json, |ctx| {
+        ctx.rt.block_on(async {
+            let mut conn = ctx.connect(verb).await?;
+            body(&mut conn).await
+        })
     })
 }
 
@@ -94,15 +90,9 @@ pub(crate) fn run_rm(target: &str, yes: bool, json: bool, socket: Option<PathBuf
     if let Err(code) = confirm::confirmed_for(json, yes, &format!("remove {target}")) {
         return code;
     }
-    run_on(socket, "rm", json, async |_, conn| {
-        let inventory = match records(conn, "rm").await {
-            Ok(inventory) => inventory,
-            Err(failure) => return failure.emit(json),
-        };
-        let resolved = match resolve(conn, &inventory, target, "rm").await {
-            Ok(resolved) => resolved,
-            Err(failure) => return failure.emit(json),
-        };
+    run_on(socket, "rm", json, async |conn| {
+        let inventory = records(conn, "rm").await?;
+        let resolved = resolve(conn, &inventory, target, "rm").await?;
         let (result, key, line) = match &resolved {
             Target::Session(record) => (
                 org::delete_session(conn, record.key).await,
@@ -137,43 +127,34 @@ pub(crate) fn run_set_project(
     } else {
         "project unlink"
     };
-    run_on_server(server, verb, json, async |_, conn| {
-        let inventory = match records(conn, verb).await {
-            Ok(inventory) => inventory,
-            Err(failure) => return failure.emit(json),
-        };
-        let record = match resolve(conn, &inventory, target, verb).await {
-            Ok(Target::Session(record)) => record,
-            Ok(Target::Resource(_)) => {
-                return Refusal::new(
+    run_on_server(server, verb, json, async |conn| {
+        let inventory = records(conn, verb).await?;
+        let record = match resolve(conn, &inventory, target, verb).await? {
+            Target::Session(record) => record,
+            Target::Resource(_) => {
+                return Err(Refusal::new(
                     codes::WRONG_RESOURCE_KIND,
                     format!("{verb}: {target} is a pane; a project link names a session"),
                     "name the session (`phux ls` lists them)",
                     1,
-                )
-                .emit(json);
+                ));
             }
-            Err(failure) => return failure.emit(json),
         };
         let key = key_text(&inventory, *record.key.as_bytes());
-        match org::set_session_project(conn, record.key, project).await {
-            Ok(committed) if json => {
-                let mut document = committed_document(verb, target, &key, &committed);
-                document["session"] = serde_json::json!(record.name);
-                document["project"] = serde_json::json!(project);
-                crate::output::json(&document)
-            }
-            Ok(_) => {
-                match project {
-                    Some(project) => {
-                        outln!("linked session {:?} to project {project:?}", record.name);
-                    }
-                    None => outln!("unlinked session {:?} from its project", record.name),
-                }
-                ExitCode::SUCCESS
-            }
-            Err(err) => Refusal::org(verb, &err).emit(json),
+        let committed = org::set_session_project(conn, record.key, project)
+            .await
+            .map_err(|err| Refusal::org(verb, &err))?;
+        if json {
+            let mut document = committed_document(verb, target, &key, &committed);
+            document["session"] = serde_json::json!(record.name);
+            document["project"] = serde_json::json!(project);
+            return Ok(crate::output::json(&document));
         }
+        match project {
+            Some(project) => outln!("linked session {:?} to project {project:?}", record.name),
+            None => outln!("unlinked session {:?} from its project", record.name),
+        }
+        Ok(ExitCode::SUCCESS)
     })
 }
 
@@ -184,15 +165,12 @@ pub(crate) fn run_relaunch(
     json: bool,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    run_on(socket, "relaunch", json, async |_, conn| {
-        let inventory = match records(conn, "relaunch").await {
-            Ok(inventory) => inventory,
-            Err(failure) => return failure.emit(json),
-        };
-        let record = match resolve(conn, &inventory, target, "relaunch").await {
-            Ok(Target::Resource(record)) => record,
-            Ok(Target::Session(record)) => {
-                return Refusal::new(
+    run_on(socket, "relaunch", json, async |conn| {
+        let inventory = records(conn, "relaunch").await?;
+        let record = match resolve(conn, &inventory, target, "relaunch").await? {
+            Target::Resource(record) => record,
+            Target::Session(record) => {
+                return Err(Refusal::new(
                     codes::WRONG_RESOURCE_KIND,
                     format!(
                         "relaunch: {target} is session {:?}; relaunch takes a pane",
@@ -203,10 +181,8 @@ pub(crate) fn run_relaunch(
                         record.name
                     ),
                     1,
-                )
-                .emit(json);
+                ));
             }
-            Err(failure) => return failure.emit(json),
         };
         let key = key_text(&inventory, *record.key.as_bytes());
         if approve_raw {
@@ -239,17 +215,17 @@ fn finish(
     key: &str,
     result: Result<Committed, OrgError>,
     line: &str,
-) -> ExitCode {
+) -> Result<ExitCode, Refusal> {
     match result {
         Ok(committed) if json => {
-            crate::output::json(&committed_document(verb, target, key, &committed))
+            return Ok(crate::output::json(&committed_document(
+                verb, target, key, &committed,
+            )));
         }
-        Ok(_) => {
-            outln!("{line}");
-            ExitCode::SUCCESS
-        }
-        Err(err) => raw_relaunch::refusal(verb, target, &err).emit(json),
+        Ok(_) => outln!("{line}"),
+        Err(err) => return Err(raw_relaunch::refusal(verb, target, &err)),
     }
+    Ok(ExitCode::SUCCESS)
 }
 
 /// What `phux restore` relaunches ([`OrgInventory::restorable`]).
@@ -273,50 +249,44 @@ pub(crate) fn run_restore(
     json: bool,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    run_on(socket, "restore", json, async |_, conn| {
-        let inventory = match records(conn, "restore").await {
-            Ok(inventory) => inventory,
-            Err(failure) => return failure.emit(json),
-        };
-        let key = match session {
-            None => None,
-            Some(name) => match inventory.session_named(name) {
-                Some(record) => Some(record.key),
-                None => {
-                    return Refusal::new(
-                        codes::NO_SUCH_TARGET,
-                        format!("no such session: {name}"),
-                        "run `phux ls` to see sessions",
-                        1,
-                    )
-                    .emit(json);
-                }
-            },
-        };
+    run_on(socket, "restore", json, async |conn| {
+        let inventory = records(conn, "restore").await?;
+        let key =
+            match session {
+                None => None,
+                Some(name) => Some(inventory.session_named(name).map(|r| r.key).ok_or_else(
+                    || {
+                        Refusal::new(
+                            codes::NO_SUCH_TARGET,
+                            format!("no such session: {name}"),
+                            "run `phux ls` to see sessions",
+                            1,
+                        )
+                    },
+                )?),
+            };
         let targets = restore_targets(&inventory, key.as_ref());
         if dry_run {
             let resumes = super::program_resume::fetch(conn).await;
-            return restore_report::render_dry_run(
+            return Ok(restore_report::render_dry_run(
                 &KeyNames::of_inventory(&inventory),
                 &targets,
                 &resumes,
                 json,
-            );
+            ));
         }
         let mut results = Vec::new();
         for target in targets {
             let result = org::relaunch(conn, target).await;
             results.push((target, result));
         }
+        let names = KeyNames::of_inventory(&inventory);
         if json {
-            return restore_report::restore_document(&KeyNames::of_inventory(&inventory), &results);
+            return Ok(restore_report::restore_document(&names, &results));
         }
-        restore_report::render_restore(
-            &KeyNames::of_inventory(&inventory),
-            &results,
-            session,
-            verbose,
-        )
+        Ok(restore_report::render_restore(
+            &names, &results, session, verbose,
+        ))
     })
 }
 
@@ -373,36 +343,29 @@ pub(crate) fn run_move_into_session(
     json: bool,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    run_on(socket, "mv", json, async |_, conn| {
-        let inventory = match records(conn, "mv").await {
-            Ok(inventory) => inventory,
-            Err(failure) => return failure.emit(json),
-        };
-        let to: SessionKey = match resolve(conn, &inventory, dest, "mv").await {
-            Ok(Target::Session(record)) => record.key,
-            Ok(Target::Resource(_)) => {
-                return Refusal::new(
+    run_on(socket, "mv", json, async |conn| {
+        let inventory = records(conn, "mv").await?;
+        let to: SessionKey = match resolve(conn, &inventory, dest, "mv").await? {
+            Target::Session(record) => record.key,
+            Target::Resource(_) => {
+                return Err(Refusal::new(
                     codes::NO_SUCH_TARGET,
                     format!("mv: {dest} is not a session"),
                     "name the destination session, or a pane to place beside",
                     1,
-                )
-                .emit(json);
+                ));
             }
-            Err(failure) => return failure.emit(json),
         };
-        let record = match resolve(conn, &inventory, source, "mv").await {
-            Ok(Target::Resource(record)) => record,
-            Ok(Target::Session(record)) => {
-                return Refusal::new(
+        let record = match resolve(conn, &inventory, source, "mv").await? {
+            Target::Resource(record) => record,
+            Target::Session(record) => {
+                return Err(Refusal::new(
                     codes::WRONG_RESOURCE_KIND,
                     format!("mv: {source} is session {:?}; mv moves a pane", record.name),
                     "name one pane (`@N`, `name:N.M`, or a key `^ab23cd`)",
                     1,
-                )
-                .emit(json);
+                ));
             }
-            Err(failure) => return failure.emit(json),
         };
         let key = key_text(&inventory, *record.key.as_bytes());
         let result = org::move_resource(conn, record.key, to).await;
@@ -424,45 +387,37 @@ pub(crate) fn run_rename_resource(
     json: bool,
     server: ServerSpec,
 ) -> ExitCode {
-    let (rt, server) = match server.prepare("rename", json) {
-        Ok(prepared) => prepared,
-        Err(code) => return code,
-    };
-    rt.block_on(async {
-        let mut conn = match connect(&server, json, "rename").await {
-            Ok(conn) => conn,
-            Err(code) => return code,
-        };
-        let inventory = match records(&mut conn, "rename").await {
-            Ok(inventory) => inventory,
-            Err(failure) => return failure.emit(json),
-        };
-        let record = match resolve(&mut conn, &inventory, target, "rename").await {
-            Ok(Target::Resource(record)) => record,
-            Ok(Target::Session(record)) => {
-                // A key prefix can name a session: rename it as one.
-                drop(conn);
-                return crate::commands::rename::run_rename_on(
-                    &server,
-                    &record.name,
-                    new_name,
-                    json,
-                )
-                .await;
-            }
-            Err(failure) => return failure.emit(json),
-        };
-        let key = key_text(&inventory, *record.key.as_bytes());
-        let result = org::rename_resource(&mut conn, record.key, Some(new_name)).await;
-        drop(conn);
-        finish(
-            json,
-            "rename",
-            target,
-            &key,
-            result,
-            &format!("renamed {key} to {new_name:?}"),
-        )
+    ctx::run(server, "rename", json, |ctx| {
+        ctx.rt.block_on(async {
+            let mut conn = ctx.connect("rename").await?;
+            let inventory = records(&mut conn, "rename").await?;
+            let record = match resolve(&mut conn, &inventory, target, "rename").await? {
+                Target::Resource(record) => record,
+                Target::Session(record) => {
+                    // A key prefix can name a session: rename it as one.
+                    drop(conn);
+                    let session = &record.name;
+                    return crate::commands::rename::rename_session(
+                        &ctx.target,
+                        session,
+                        new_name,
+                        json,
+                    )
+                    .await;
+                }
+            };
+            let key = key_text(&inventory, *record.key.as_bytes());
+            let result = org::rename_resource(&mut conn, record.key, Some(new_name)).await;
+            drop(conn);
+            finish(
+                json,
+                "rename",
+                target,
+                &key,
+                result,
+                &format!("renamed {key} to {new_name:?}"),
+            )
+        })
     })
 }
 

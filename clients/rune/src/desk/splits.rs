@@ -16,6 +16,7 @@ use crate::ui::PAD;
 
 /// A terminal waiting for one session's arrangement, never whichever session
 /// happens to be selected when its replica or retry becomes ready.
+#[derive(Debug)]
 pub(super) struct Unplaced {
     pub(super) terminal: ResourceId,
     session: SessionKey,
@@ -26,6 +27,7 @@ pub(super) struct Unplaced {
 }
 
 /// An arrangement write for a spawned terminal.
+#[derive(Debug)]
 pub(super) struct SplitWrite {
     /// The operation, until the server answers.
     sent: Option<OperationId>,
@@ -42,7 +44,7 @@ pub(super) struct SplitWrite {
 const PATIENCE: Duration = Duration::from_secs(3);
 
 impl Desk {
-    pub(super) fn splits_waiting(&self) -> bool {
+    pub(super) const fn splits_waiting(&self) -> bool {
         !self.connection.unplaced_splits.is_empty() || self.connection.split_write.is_some()
     }
 
@@ -279,7 +281,7 @@ impl Desk {
             // stays wherever the person has moved it since.
             false if preview.is_some() => {}
             false if item.follow && item.choice == self.connection.view_choice => {
-                self.want_automatic(item.terminal)
+                self.want_automatic(item.terminal);
             }
             false => {}
             true if late => self.give_up_split(item),
@@ -384,7 +386,7 @@ impl Desk {
             .as_ref()
             .and_then(|t| t.session_keyed(&session)?.arrangement);
         if let Some(arrangement) = session {
-            let _ = client.fetch_arrangement(arrangement);
+            let _ = client.with_control(|control| control.fetch_arrangement(arrangement));
         }
     }
 

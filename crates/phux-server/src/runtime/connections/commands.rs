@@ -26,12 +26,7 @@ fn spawn_input_receipt(
     receipts.spawn_local(async move {
         let _slot = slot;
         let result = receipt.await;
-        let _ = out_tx
-            .send(Outbound::Frame(FrameKind::CommandResult {
-                request_id,
-                result,
-            }))
-            .await;
+        crate::runtime::reply::send(&out_tx, request_id, result).await;
     });
 }
 
@@ -140,8 +135,6 @@ pub(in crate::runtime) enum Route {
     /// seconds and a link waits on a person, and neither control frames nor
     /// uploads should queue behind it.
     Detached,
-    /// The connection's service exchanges, which bound their own tasks.
-    ServiceHttp,
     /// The connection's forwards, which bound their own tasks.
     Forward,
     /// The command handler.
@@ -185,9 +178,6 @@ pub(in crate::runtime) fn route(command: &Command, input_lane: Option<&InputLane
     ) {
         return Route::Detached;
     }
-    if crate::runtime::service_http::is_service_http(command) {
-        return Route::ServiceHttp;
-    }
     if crate::runtime::forward::is_forward(command) {
         return Route::Forward;
     }
@@ -211,9 +201,6 @@ pub(super) struct CommandDispatch<'a> {
     /// The waiters of this connection's held commands (ADR-0128). Aborted
     /// with the connection, which withdraws their approvals.
     pub(super) held_commands: &'a mut JoinSet<()>,
-    /// This connection's open service exchanges.
-    pub(super) service_http: &'a crate::runtime::service_http::Exchanges,
-    /// This connection's TCP forwards.
     pub(super) forwards: &'a crate::runtime::forward::Forwards,
 }
 
@@ -283,16 +270,6 @@ impl CommandDispatch<'_> {
                 self.submit_feed(request_id, command, command_started).await;
                 return None;
             }
-            Route::ServiceHttp => {
-                crate::runtime::service_http::submit(
-                    self.context(),
-                    self.service_http,
-                    request_id,
-                    command,
-                )
-                .await;
-                return None;
-            }
             Route::Forward => {
                 crate::runtime::forward::submit(self.context(), self.forwards, request_id, command)
                     .await;
@@ -346,28 +323,17 @@ impl CommandDispatch<'_> {
             return;
         };
         let Ok(slot) = self.input_receipt_slots.clone().try_acquire_owned() else {
-            let _ = self
-                .out_tx
-                .send(Outbound::Frame(FrameKind::CommandResult {
-                    request_id,
-                    result: CommandResult::error(
-                        ErrorCode::ResourceExhausted,
-                        "input completion capacity exhausted",
-                    ),
-                }))
-                .await;
+            let result = CommandResult::error(
+                ErrorCode::ResourceExhausted,
+                "input completion capacity exhausted",
+            );
+            crate::runtime::reply::send(self.out_tx, request_id, result).await;
             return;
         };
         let receipt = match lane.begin(self.state, self.client_id, command).await {
             Ok(receipt) => receipt,
             Err(result) => {
-                let _ = self
-                    .out_tx
-                    .send(Outbound::Frame(FrameKind::CommandResult {
-                        request_id,
-                        result,
-                    }))
-                    .await;
+                crate::runtime::reply::send(self.out_tx, request_id, result).await;
                 return;
             }
         };
@@ -390,13 +356,7 @@ impl CommandDispatch<'_> {
         let ctx = self.context();
         let task = async move { run_handler(&ctx, request_id, command, command_started).await };
         if let Err(result) = self.command_tasks.try_submit(retained, task) {
-            let _ = self
-                .out_tx
-                .send(Outbound::Frame(FrameKind::CommandResult {
-                    request_id,
-                    result,
-                }))
-                .await;
+            crate::runtime::reply::send(self.out_tx, request_id, result).await;
         }
     }
 }
@@ -418,16 +378,11 @@ impl CommandDispatch<'_> {
         command_started: std::time::Instant,
     ) {
         let Ok(slot) = DETACHED_COMMANDS.clone().try_acquire_owned() else {
-            let _ = self
-                .out_tx
-                .send(Outbound::Frame(FrameKind::CommandResult {
-                    request_id,
-                    result: CommandResult::error(
-                        ErrorCode::ResourceExhausted,
-                        "too many long-running commands in flight; retry",
-                    ),
-                }))
-                .await;
+            let result = CommandResult::error(
+                ErrorCode::ResourceExhausted,
+                "too many long-running commands in flight; retry",
+            );
+            crate::runtime::reply::send(self.out_tx, request_id, result).await;
             return;
         };
         let ctx = self.context();

@@ -3,16 +3,6 @@
 use super::*;
 use crate::ui::tokens::Voice;
 
-/// A chord as kit key caps (`Keybind`): `⇧⌘S`, or `Ctrl+Shift+S`.
-fn caps(chord: &str, t: &Tokens) -> El {
-    let parts: Vec<String> = if chord.contains('+') {
-        chord.split('+').map(str::to_owned).collect()
-    } else {
-        chord.chars().map(String::from).collect()
-    };
-    rune_kit::Keybind::new(&parts).build(&t.kit)
-}
-
 /// Three keys worth knowing, from the keymap Rune runs.
 const KEYS: [Shortcut; 3] = [
     Shortcut::Palette,
@@ -39,7 +29,7 @@ fn keep_alive(desk: &Desk, t: &Tokens) -> El {
         press: Desk::toggle_keep_alive,
         enabled: true,
     };
-    card(t).child(crate::ui::settings::toggle(desk, toggle, t))
+    card(t).child(crate::ui::settings::toggle(toggle, t))
 }
 
 /// Start an agent found here, so the first run ends with one at work; with
@@ -108,15 +98,10 @@ fn mark(desk: &Desk, t: &Tokens) -> El {
 
 pub(super) fn done(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
-    let rule = t.roles.border.base.paint();
     let mut list = card(t);
     for (at, command) in KEYS.into_iter().filter_map(keys::command).enumerate() {
         if at > 0 {
-            list = list.child(
-                el().w_full()
-                    .px(s.s3)
-                    .child(el().w_full().h(s.hairline).fill(rule)),
-            );
+            list = list.child(crate::ui::Rule::Strong.inset(s.s3, t));
         }
         list = list.child(
             row()
@@ -135,7 +120,7 @@ pub(super) fn done(desk: &Desk, t: &Tokens) -> El {
                         .wrap()
                         .a11y_hidden(),
                 )
-                .child(caps(&command.hint(), t).a11y_hidden()),
+                .child(crate::ui::keycaps(&command.keycaps(), t)),
         );
     }
     col()
@@ -153,19 +138,23 @@ pub(super) fn done(desk: &Desk, t: &Tokens) -> El {
                 .wrap(),
         )
         .children(words::KEEP_ALIVE.then(|| keep_alive(desk, t)))
-        .child(primary(
-            "onboarding-start",
-            "Open terminal",
-            t,
-            Desk::start_using,
-        ))
+        .child(
+            button(
+                "onboarding-start",
+                "Open terminal",
+                ButtonVariant::Submit,
+                Size::HERO,
+                t,
+            )
+            .on_press(Desk::start_using),
+        )
         .child(start_agent(desk, t))
         .child(
             col()
                 .w_full()
                 .max_w(GEOMETRY.list_max)
                 .gap(s.s2)
-                .child(crate::ui::settings::section("Keyboard shortcuts", t).px(s.s3))
+                .child(level_heading(Level::Section, "Keyboard shortcuts", false, t).px(s.s3))
                 .child(list),
         )
         // Optional: the phone app, from the same screen Settings shows.

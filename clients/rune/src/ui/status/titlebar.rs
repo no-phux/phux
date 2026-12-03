@@ -3,6 +3,7 @@
 //! terminal's size while it changes, and the toolbar that shows on hover.
 
 use crate::ui::tokens::Voice;
+use crate::ui::tokens::layout::TITLEBAR;
 use phux_client_runtime::control::Status;
 use phux_config_core::rune::{TabBar, TitleBar};
 use phux_design::State;
@@ -54,7 +55,7 @@ fn place(desk: &Desk, t: &Tokens) -> El {
     // The window title ends in its session; here that sits in front.
     let title = title
         .strip_suffix(&format!(" — {session}"))
-        .map_or(title.clone(), str::to_owned);
+        .map_or_else(|| title.clone(), str::to_owned);
     // The terminal's title grows from nothing into what is left, so a narrow
     // window cuts it before it cuts the session's name.
     // With no terminal on screen the window title is the app's own name.
@@ -71,7 +72,7 @@ fn place(desk: &Desk, t: &Tokens) -> El {
         .gap(t.space.icon_gap)
         .min_w(0.0)
         .shrink()
-        .grow(8.0)
+        .grow(TITLEBAR.place_share)
         .items_center()
         .child(
             text(session)
@@ -84,7 +85,7 @@ fn place(desk: &Desk, t: &Tokens) -> El {
 
 /// With "Show toolbar on hover", the top edge reveals the toolbar over
 /// the panes. It changes no terminal bounds.
-pub fn hover_toolbar(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
+pub(crate) fn hover_toolbar(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
     let t = p;
     let shown = desk.pointer.toolbar || (desk.sidebar_narrow() && desk.sidebar_shown());
     (desk.settings.title_bar == TitleBar::Hover).then(|| {
@@ -115,7 +116,7 @@ pub fn hover_toolbar(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El
 /// What sits where the title bar would: the band itself, or with
 /// `title-bar = "hidden"` the tabs as a row of their own (`tab-bar = "top"`)
 /// or a thin strip, either of which still moves the window.
-pub fn top(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
+pub(crate) fn top(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
     let drag_strip = |height| el().key("window-drag").w_full().h(height).window_drag();
     match desk.settings.title_bar {
         TitleBar::Shown => Some(band(desk, p, chrome, Color::TRANSPARENT)),
@@ -138,7 +139,7 @@ pub fn top(desk: &Desk, p: &Tokens, chrome: ChromeInsets) -> Option<El> {
 
 /// The tabs on a row of their own at `at`: under the panes with
 /// `tab-bar = "bottom"`, or along the top with the title bar hidden.
-pub fn tab_row(desk: &Desk, p: &Tokens, at: TabBar) -> Option<El> {
+pub(crate) fn tab_row(desk: &Desk, p: &Tokens, at: TabBar) -> Option<El> {
     let here = desk.tab_bar() == at
         && (at == TabBar::Bottom || desk.settings.title_bar == TitleBar::Hidden);
     let strip = here.then(|| tabs::strip(desk, p)).flatten()?;

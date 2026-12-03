@@ -1,5 +1,4 @@
-//! Control-plane command, result, and agent-event types
-//! (ADR-0021, ADR-0022).
+//! Control-plane command, result, and agent-event types.
 
 use crate::caps::{ServerFeatureExt, ServerFeatureExtSet};
 use crate::ids::{
@@ -91,7 +90,7 @@ impl Command {
         }
     }
 
-    /// Subscribe to an `AgentSession` record stream (ADR-0159).
+    /// Subscribe to an `AgentSession` record stream.
     ///
     /// `after_seq` is the last committed record, or `None` for a full
     /// bootstrap. Send a cursor only when the server advertises
@@ -133,8 +132,8 @@ impl Command {
     }
 
     /// The operation id of a keyed supervisory command
-    /// (`docs/protocol.md#receipts-retries-and-backpressure`) or of a mutating organization command
-    ///, or `None`.
+    /// (`docs/protocol.md#receipts-retries-and-backpressure`) or of a mutating organization command,
+    /// or `None`.
     #[must_use]
     pub const fn idempotency_key(&self) -> Option<&crate::ids::IdempotencyKey> {
         match self {
@@ -221,10 +220,6 @@ pub enum CommandValue {
     FileChunk(FileChunk),
     /// A checkout answer (reply to `CHECKOUT`).
     Checkout(Box<crate::checkout::CheckoutAnswer>),
-    /// A host service's response head (reply to `SERVICE_HTTP_OPEN`).
-    ServiceHttpHead(crate::service_http::ServiceHttpHead),
-    /// Response body bytes (reply to `SERVICE_HTTP_READ`).
-    ServiceHttpChunk(crate::service_http::ServiceHttpChunk),
     /// The id of a dialed forward (reply to `FORWARD_OPEN`). Never reused
     /// by the server that issued it.
     ForwardOpened(u64),

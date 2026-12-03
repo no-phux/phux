@@ -27,6 +27,10 @@
 #     longer describes one commit. This is detection, not prevention: a
 #     session that edits files or switches branches without running a guarded
 #     recipe is never stopped, and uncommitted edits under a run are not seen.
+#   - An agent session never builds in the primary checkout or on `main`
+#     (exit 3): changes happen on a branch in a linked worktree, and the
+#     primary checkout only integrates. PHUX_PRIMARY_CHECKOUT=1 is the escape
+#     for a deliberate integration run there.
 #   - CI (GITHUB_ACTIONS) has one checkout per job and is never checked.
 
 # worktree_owner_id: print the running agent session id, or fail for a human.
@@ -58,12 +62,33 @@ worktree_owner_head() {
     git -C "$1" rev-parse -q --verify HEAD 2>/dev/null || true
 }
 
+# worktree_owner_placement <dir inside the worktree> <caller name>
+# Refuse (exit 3) the primary checkout and the `main` branch.
+worktree_owner_placement() {
+    local dir="$1" caller="$2" git_dir common_dir branch why=""
+    [[ "${PHUX_PRIMARY_CHECKOUT:-0}" != "1" ]] || return 0
+    git_dir="$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null)" || return 0
+    common_dir="$(cd "$dir" && cd "$(git rev-parse --git-common-dir)" && pwd -P)"
+    branch="$(git -C "$dir" symbolic-ref -q --short HEAD || true)"
+    if [[ "$(cd "$git_dir" && pwd -P)" == "$common_dir" ]]; then
+        why="this is the primary checkout"
+    elif [[ "$branch" == main ]]; then
+        why="this worktree is on main"
+    fi
+    [[ -n "$why" ]] || return 0
+    printf '%s: REFUSING: %s; agent sessions work on a branch in a linked worktree.\n' "$caller" "$why" >&2
+    printf '  git worktree add -b BRANCH ../NAME origin/main\n' >&2
+    printf '  (PHUX_PRIMARY_CHECKOUT=1 for a deliberate integration run here.)\n' >&2
+    return 3
+}
+
 # worktree_owner_claim <dir inside the worktree> <caller name>
 worktree_owner_claim() {
     local dir="$1" caller="$2"
     local owner lease now held_owner held_at held_by age ttl
     [[ -z "${GITHUB_ACTIONS:-}" ]] || return 0
     owner="$(worktree_owner_id)" || return 0
+    worktree_owner_placement "$dir" "$caller" || return
     lease="$(worktree_owner_lease "$dir")" || return 0
     now="$(date +%s)"
     ttl="${PHUX_WORKTREE_LEASE_SECONDS:-21600}"

@@ -1,4 +1,4 @@
-//! Engine-owned per-client VT byte-stream rewriter (ADR-0013).
+//! Engine-owned per-client VT byte-stream rewriter.
 //!
 //! Raw PTY bytes are adapted to each client's capabilities: truecolor SGR
 //! (semicolon or ITU colon form) is quantised to its [`ColorSupport`]; sixel,

@@ -2,7 +2,7 @@
 //!
 //! Most IDs are opaque server-allocated `u32`s, never reused within a server's
 //! lifetime. [`ResourceId`] is a tagged union that also names the owning
-//! federation host (ADR-0016, ADR-0007).
+//! federation host.
 
 macro_rules! id_type {
     ($(#[$meta:meta])* $name:ident) => {
@@ -46,8 +46,8 @@ id_type!(
 );
 id_type!(
     /// Opaque grouping key: the `Scope::Group` metadata scope, the spawn
-    /// `group` field, and `CommandValue::GroupId`. Not a lifecycle tier
-    /// (ADR-0019, ADR-0027); servers expose a single static `GroupId(1)`.
+    /// `group` field, and `CommandValue::GroupId`. Not a lifecycle tier;
+    /// servers expose a single static `GroupId(1)`.
     GroupId
 );
 

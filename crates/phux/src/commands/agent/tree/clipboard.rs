@@ -146,10 +146,6 @@ impl Clipboard {
 
     /// Answer `intent` when it is a copy, with the clipboard's text; false
     /// for any other intent. A failure is logged; the mirror goes on.
-    #[allow(
-        clippy::future_not_send,
-        reason = "the CLI runtime is single-threaded; the connection is not shared"
-    )]
     pub(super) async fn answered(
         &self,
         conn: &mut Connection,
@@ -174,10 +170,6 @@ impl Clipboard {
     /// anything else goes straight to `act`. A failure is logged, and a
     /// paste's outcome, or a copy of the selection, goes back to the viewer
     /// ([`Self::report`]).
-    #[allow(
-        clippy::future_not_send,
-        reason = "the CLI runtime is single-threaded; the connection is not shared"
-    )]
     pub(super) async fn carry_out(
         &self,
         conn: &mut Connection,
@@ -203,10 +195,6 @@ impl Clipboard {
     /// clipboard to settle and answers with its text. A server holding the
     /// paste (`SEND_DOCUMENT_INPUT`) takes a `ClipboardText` answer with
     /// reply 0 as its outcome; an older server refuses it, which is ignored.
-    #[allow(
-        clippy::future_not_send,
-        reason = "the CLI runtime is single-threaded; the connection is not shared"
-    )]
     pub(super) async fn report(
         &self,
         conn: &mut Connection,

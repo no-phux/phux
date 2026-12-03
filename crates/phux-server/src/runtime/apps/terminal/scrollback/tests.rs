@@ -44,11 +44,7 @@ fn armed<T>(
     store: &Path,
     body: impl AsyncFnOnce(Option<Arc<Keeper>>) -> T,
 ) -> T {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("runtime");
-    tokio::task::LocalSet::new().block_on(&runtime, async {
+    crate::runtime::test_support::block_on_local(async {
         start(state, Some(store), &CancellationToken::new());
         let out = body(keeper(state)).await;
         finish(state).await;

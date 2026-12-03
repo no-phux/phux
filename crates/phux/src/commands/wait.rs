@@ -8,7 +8,7 @@ use phux_client::read::{Resolved, Route, Verb};
 use phux_client::wait::{Condition, MatchRegex, MatchScope};
 use phux_config::socket::default_socket_path;
 
-use crate::commands::{cli_runtime, json_err, parse_selector, read_kind, resolve_resource};
+use crate::commands::{block_on, json_err, parse_selector, read_kind, resolve_resource};
 
 /// Row count a bare `--tail` requests; pinned to the attribute literal and
 /// the `phux-core` constant by [`tests::bare_tail_matches_the_documented_constant`].
@@ -58,7 +58,7 @@ const NO_MARKS_NOTE: &str = "wait --output-only: this pane reports no OSC-133 sh
      so no line can be identified as your typed input; matching every line. \
      Enable shell integration, or match on text that appears only in output.";
 
-/// `phux wait [TARGET]` — poll until a pane meets a condition (ADR-0022 §4):
+/// `phux wait [TARGET]` — poll until a pane meets a condition:
 /// `--until TEXT`, `--regex PATTERN`, or `--idle MS` (the default). Exits 0 when
 /// met, 124 on `--timeout`. Reads via side-effect-free `GET_SCREEN`, matching
 /// against soft-wrap-joined lines so a needle across the right edge is found.
@@ -82,12 +82,7 @@ pub(crate) fn run_wait(mut args: WaitArgs<'_>) -> ExitCode {
     let condition = condition_for(&mut args);
     let timeout = args.timeout.map(Duration::from_secs);
     let socket_path = args.socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-
-    rt.block_on(async move {
+    block_on(async move {
         let deadline = Deadline::new(timeout);
         let preparation = async {
             let (resolved, route) =
@@ -197,16 +192,14 @@ fn report_result(result: &phux_client::wait::WaitResult, json: bool) -> ExitCode
         WaitOutcome::Met => ExitCode::SUCCESS,
         // The screen above is still printed: what the pane shows when the
         // budget ran out is the evidence a caller needs next.
-        WaitOutcome::TimedOut => json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::TIMED_OUT,
-                format!("wait timed out after {} polls", result.polls),
-                "raise `--timeout`, or read the pane with `phux snapshot` to see why the \
+        WaitOutcome::TimedOut => json_err::Refusal::new(
+            json_err::codes::TIMED_OUT,
+            format!("wait timed out after {} polls", result.polls),
+            "raise `--timeout`, or read the pane with `phux snapshot` to see why the \
                  condition never held",
-            ),
             crate::exit_codes::EXIT_WAIT_TIMEOUT,
-        ),
+        )
+        .emit(json),
     }
 }
 
@@ -236,7 +229,6 @@ pub(crate) fn run(args: crate::commands::WaitArgs, socket: Option<PathBuf>) -> E
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
 
     use super::*;
@@ -365,7 +357,6 @@ mod tests {
 /// phux-69pq.10: `--timeout` bounds the whole wait, including a server that
 /// accepts the connection and then never answers.
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod deadline_tests {
     use std::path::PathBuf;
     use std::process::ExitCode;

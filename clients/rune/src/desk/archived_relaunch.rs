@@ -4,7 +4,7 @@ use phux_client_runtime::{Target, archived_relaunch::RelaunchReview};
 use phux_protocol::wire::frame::{CommandResult, CommandValue};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Review {
     pub document: Option<String>,
     ready: Option<RelaunchReview>,
@@ -13,10 +13,10 @@ pub struct Review {
     socket: Option<std::path::PathBuf>,
 }
 impl Review {
-    pub fn open(&self) -> bool {
+    pub const fn open(&self) -> bool {
         self.document.is_some() || self.preparing.is_some() || self.approving.is_some()
     }
-    pub fn can_approve(&self) -> bool {
+    pub const fn can_approve(&self) -> bool {
         self.ready.is_some()
     }
 }

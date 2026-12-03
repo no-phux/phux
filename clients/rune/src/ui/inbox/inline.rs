@@ -13,7 +13,7 @@ use crate::ui::tokens::{Paint, Tier, Tokens};
 use crate::ui::{MOD, terminal_padding};
 
 /// A visible inline question and its text-input ownership.
-pub struct AskCard {
+pub(crate) struct AskCard {
     pub content: El,
     /// Only a field in the card actually shown can take the terminal's IME.
     pub editing: bool,
@@ -34,7 +34,12 @@ fn inline_size(area: [f32; 2], phone: bool, t: &Tokens) -> Option<[f32; 2]> {
 /// A focused pane's agent is asking: the question over the pane's corner,
 /// answerable with a click. Hidden while find or the inbox covers it. On a
 /// phone it scrolls within the pane, independent of the terminal.
-pub fn ask_card(desk: &Desk, id: &ResourceId, area: [f32; 2], p: &Tokens) -> Option<AskCard> {
+pub(crate) fn ask_card(
+    desk: &Desk,
+    id: &ResourceId,
+    area: [f32; 2],
+    p: &Tokens,
+) -> Option<AskCard> {
     let t = p;
     let s = &t.space;
     let r = &t.roles;

@@ -79,7 +79,6 @@ async fn keyboard_focus_crosses_a_document_leaf_and_typing_there_is_a_no_op() {
     );
 }
 
-/// A click on the placeholder focuses it and forwards no mouse report.
 #[tokio::test]
 async fn a_click_on_a_document_leaf_focuses_it_without_a_mouse_report() {
     let mut env = surface_leaf_env();
@@ -94,7 +93,6 @@ async fn a_click_on_a_document_leaf_focuses_it_without_a_mouse_report() {
     assert!(!sends_input(&sent.frames), "{:?}", sent.frames);
 }
 
-/// A window of terminal 1 beside document 3, focused on `focus`.
 fn terminal_beside_document(focus: u32) -> CtxFixture {
     let mut workspace = crate::layout::ArrangementDoc::single(tid(1));
     let tree = crate::layout::split_at(

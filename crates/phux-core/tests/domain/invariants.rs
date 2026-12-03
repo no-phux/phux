@@ -2,8 +2,6 @@
 //! step, every refusal leaves state unchanged (both checked by the
 //! harness), and registry handles track the records exactly.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use phux_core::{
     ActivationId, Actor, ArrangementOwner, Attrs, Command, EntryRef, ExecState, ExitOutcome, Group,
     LayoutNode, Op, Outcome, ResourceKey, Revision, SessionKey, SessionLifetime, SourcePin,

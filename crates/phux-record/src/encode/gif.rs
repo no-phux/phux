@@ -130,7 +130,6 @@ fn encode_err(what: &str, err: &::gif::EncodingError) -> RecordError {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use std::collections::HashSet;
 

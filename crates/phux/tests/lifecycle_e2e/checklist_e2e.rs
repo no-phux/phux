@@ -1,15 +1,10 @@
 //! What works here, end to end: what a phone reads over `HOST_CHECKLIST` is
 //! the `checklist` of the host's own `phux doctor --json`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use common::ServerGuard;
 
-/// Same items, same order, same verdicts over the wire as from the CLI.
 #[test]
 #[ignore = "spawns real phux processes; runs in the e2e lane"]
 fn the_wire_checklist_is_doctors_checklist() {
@@ -17,10 +12,7 @@ fn the_wire_checklist_is_doctors_checklist() {
     let (_, stdout, stderr) = server.run(&["doctor", "--json"]);
     let doctor: serde_json::Value =
         serde_json::from_str(&stdout).unwrap_or_else(|err| panic!("{err}: {stdout}\n{stderr}"));
-    let rt = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let rt = crate::common::runtime();
     let wire = rt
         .block_on(phux_client::checklist::fetch(&server.socket))
         .unwrap();

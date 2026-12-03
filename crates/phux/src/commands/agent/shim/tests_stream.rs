@@ -231,7 +231,7 @@ fn payload_text_never_reaches_a_command_line_unless_raw_is_opted_in() {
     );
 }
 
-/// Transcript entries are on by default (ADR-0156): the `working`,
+/// Transcript entries are on by default: the `working`,
 /// `tool-end`, and `done` arms feed what `agent hook-transcript` prints to
 /// a `provider_raw` emit on stdin, `done` before its terminal-for-the-turn
 /// `stop`. `PHUX_AGENT_TRANSCRIPT=0` turns them off, an empty helper

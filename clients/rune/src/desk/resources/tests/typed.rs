@@ -143,7 +143,7 @@ fn a_cut_text_caption_names_its_type_and_the_cut() {
     let long = format!("a{}", "é".repeat(MAX_TEXT));
     let (_, detail) = typed("text/plain", long.as_bytes());
     assert_eq!(detail, "text/plain · showing the first 256 KiB of 513 KiB");
-    let (_, detail) = typed("text/plain", &[b'a'; MAX_TEXT]);
+    let (_, detail) = typed("text/plain", &vec![b'a'; MAX_TEXT]);
     assert_eq!(detail, "text/plain", "exactly the cap is not cut");
 }
 

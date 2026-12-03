@@ -4,6 +4,7 @@
 use super::*;
 use crate::desk::phone::navigation::Held;
 use crate::desk::phone::touch::Feedback;
+use crate::num;
 
 mod native;
 
@@ -12,21 +13,20 @@ mod native;
 pub(super) fn hold(rt: &mut Runtime<Desk>, key: &str, at: f64) {
     let row = crate::ui::element(rt, key).rect;
     let list = crate::ui::element(rt, "phone-session-list").rect;
-    if row[1] < list[1] || row[1] + row[3] > list[1] + list[3] {
+    let (row_bottom, list_bottom) = (row[1] + row[3], list[1] + list[3]);
+    if row[1] < list[1] || row_bottom > list_bottom {
         // Measure from the top, then bring the row up under the search field.
         rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 0.0));
-        settle(rt);
+        settle_ticks(rt);
         let offset = crate::ui::element(rt, key).rect[1] - list[1] - 20.0;
         rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, offset));
-        settle(rt);
+        settle_ticks(rt);
     }
     let (x, y) = rt.find(key).unwrap_or_else(|| panic!("no {key}"));
     rt.touch(1, TouchPhase::Started, x, y, at);
-    for _ in 0..40 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(rt, 40);
     rt.touch(1, TouchPhase::Ended, x, y, at + 0.7);
-    settle(rt);
+    settle_ticks(rt);
 }
 
 fn open(rt: &mut Runtime<Desk>) {
@@ -35,7 +35,7 @@ fn open(rt: &mut Runtime<Desk>) {
         d.open_phone_sessions();
         tx.instant();
     });
-    settle(rt);
+    settle_ticks(rt);
 }
 
 /// The server reports persistent keys; the fixture's sessions need them to
@@ -60,8 +60,7 @@ fn menu(rt: &Runtime<Desk>) -> Option<Held> {
 
 #[test]
 fn needs_you_leads_and_quiet_sessions_fold_under_their_names() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     open(&mut rt);
     let band = crate::ui::element(&rt, "phone-needs-you").rect;
     let first = crate::ui::element(&rt, "phone-session-section-1").rect;
@@ -87,7 +86,7 @@ fn needs_you_leads_and_quiet_sessions_fold_under_their_names() {
     assert!(rt.find("phone-session-section-3").is_none());
     // The last band stays above the footer.
     rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(
         crate::ui::element(&rt, "phone-quiet")
             .label
@@ -96,14 +95,17 @@ fn needs_you_leads_and_quiet_sessions_fold_under_their_names() {
             .contains("folded")
     );
     tap(&mut rt, "phone-quiet", 0.1);
-    assert!(rt.state.phone.as_ref().unwrap().quiet_shown);
+    assert_eq!(
+        rt.state.views.fold(crate::desk::phone::navigation::QUIET),
+        Some(false)
+    );
     assert!(rt.find("phone-session-section-3").is_some());
     // A search lists every match in place; the triage band steps aside.
     rt.update(|d, tx| {
         d.phone.as_mut().unwrap().query.replace_text("notes");
         d.phone_search_edited(tx);
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.find("phone-needs-you").is_none());
     assert!(rt.find("phone-quiet").is_none());
     assert!(rt.find("phone-session-section-3").is_some());
@@ -111,8 +113,7 @@ fn needs_you_leads_and_quiet_sessions_fold_under_their_names() {
 
 #[test]
 fn the_full_session_header_discloses_panes_without_opening_the_session() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     open(&mut rt);
     let _ = client.take_outbound();
     assert!(rt.find("phone-session-pane-@3").is_some());
@@ -123,7 +124,7 @@ fn the_full_session_header_discloses_panes_without_opening_the_session() {
     let y = header.rect[1] + header.rect[3] / 2.0;
     rt.touch(1, TouchPhase::Started, x, y, 0.1);
     rt.touch(1, TouchPhase::Ended, x, y, 0.15);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.find("phone-session-pane-@3").is_none(), "folded");
     assert!(rt.find("phone-session-1").is_some(), "header stays");
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
@@ -132,9 +133,9 @@ fn the_full_session_header_discloses_panes_without_opening_the_session() {
         Some(false)
     );
     rt.update(|_, tx| tx.focus("phone-session-1", true));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.key(crate::keys::plain(Key::Text(" ".into())));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.find("phone-session-pane-@3").is_some(), "unfolded");
     let sent: Vec<_> = client
         .take_outbound()
@@ -157,8 +158,7 @@ fn the_full_session_header_discloses_panes_without_opening_the_session() {
 
 #[test]
 fn a_hold_on_a_pane_opens_its_menu_with_a_tick_and_never_types() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     open(&mut rt);
     let _ = client.take_outbound();
     hold(&mut rt, "phone-session-pane-@3", 0.1);
@@ -187,15 +187,15 @@ fn a_hold_on_a_pane_opens_its_menu_with_a_tick_and_never_types() {
     );
     // Escape and a press outside both dismiss it.
     rt.key(crate::keys::plain(Key::Escape));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(menu(&rt), None);
     assert_eq!(rt.state.phone_page(), Some(Page::Sessions));
     hold(&mut rt, "phone-session-pane-@3", 1.0);
     let (x, y) = (20.0, 840.0);
     rt.touch(1, TouchPhase::Started, x, y, 2.0);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.touch(1, TouchPhase::Ended, x, y, 2.05);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(menu(&rt), None);
     assert!(
         client.take_outbound().into_iter().all(|bytes| !matches!(
@@ -208,8 +208,7 @@ fn a_hold_on_a_pane_opens_its_menu_with_a_tick_and_never_types() {
 
 #[test]
 fn a_pane_menu_opens_it_or_closes_it_by_the_close_rules() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     open(&mut rt);
     hold(&mut rt, "phone-session-pane-@3", 0.1);
     tap(&mut rt, "phone-menu-Open", 1.0);
@@ -271,14 +270,13 @@ fn a_pane_menu_opens_it_or_closes_it_by_the_close_rules() {
 
 #[test]
 fn a_session_menu_folds_renames_and_asks_before_closing() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     keyed(&mut rt);
     open(&mut rt);
     hold(&mut rt, "phone-session-2", 0.1);
     assert_eq!(menu(&rt), Some(Held::Session(2)));
     tap(&mut rt, "phone-menu-Fold", 1.0);
-    assert!(rt.state.phone.as_ref().unwrap().folded.contains(&2));
+    assert!(folded(&rt, 2));
     assert!(rt.find("phone-session-pane-@5").is_none());
     assert_eq!(menu(&rt), None);
     // Rename opens the rename sheet on that session, by its key, named.
@@ -316,15 +314,14 @@ fn a_session_menu_folds_renames_and_asks_before_closing() {
 
 #[test]
 fn a_search_offers_no_fold_and_shows_folded_sessions_whole() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     open(&mut rt);
-    rt.update(|d, _| d.toggle_phone_fold(1));
+    rt.update(|d, _| d.toggle_session_fold(1));
     rt.update(|d, tx| {
         d.phone.as_mut().unwrap().query.replace_text("phux");
         d.phone_search_edited(tx);
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.find("phone-session-pane-@3").is_some(), "matches show");
     assert_eq!(crate::ui::element(&rt, "phone-session-1").expanded, None);
     hold(&mut rt, "phone-session-1", 0.1);
@@ -335,14 +332,13 @@ fn a_search_offers_no_fold_and_shows_folded_sessions_whole() {
         d.phone.as_mut().unwrap().query.clear();
         d.phone_search_edited(tx);
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.find("phone-session-pane-@3").is_none(), "fold restored");
 }
 
 #[test]
 fn a_question_that_arrives_under_the_menu_is_answered_first() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     open(&mut rt);
     hold(&mut rt, "phone-session-pane-@5", 0.1);
     let asked = crate::desk::Pending::Close(ResourceId::local(4));
@@ -357,25 +353,23 @@ fn a_question_that_arrives_under_the_menu_is_answered_first() {
 
 #[test]
 fn escape_closes_the_page_when_the_held_row_has_gone() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     open(&mut rt);
     hold(&mut rt, "phone-session-pane-@3", 0.1);
     rt.update(|d, _| {
         d.phone.as_mut().unwrap().menu.as_mut().unwrap().held =
             Held::Pane(ResourceId::local(99), "phux".into());
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.find("phone-menu").is_none(), "nothing to draw");
     rt.key(crate::keys::plain(Key::Escape));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.state.phone_page().is_none());
 }
 
 #[test]
 fn a_session_menu_starts_a_pane_in_that_session() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     open(&mut rt);
     let _ = client.take_outbound();
     let before = rt.state.connection.pending_spawns.len();
@@ -397,8 +391,7 @@ fn a_session_menu_starts_a_pane_in_that_session() {
 
 #[test]
 fn a_late_native_menu_pick_cannot_consume_a_newer_menu() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     keyed(&mut rt);
     rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
     open(&mut rt);
@@ -416,15 +409,14 @@ fn a_late_native_menu_pick_cannot_consume_a_newer_menu() {
     assert!(!crate::mobile::menu_pick(&mut rt, old, "fold"));
     crate::mobile::menu_dismiss(&mut rt, old);
     assert_eq!(menu(&rt), Some(Held::Session(1)));
-    assert!(!rt.state.phone.as_ref().unwrap().folded.contains(&1));
+    assert!(!folded(&rt, 1));
     assert!(crate::mobile::menu_pick(&mut rt, new, "fold"));
-    assert!(rt.state.phone.as_ref().unwrap().folded.contains(&1));
+    assert!(folded(&rt, 1));
 }
 
 #[test]
 fn the_native_host_opens_the_systems_menu_once_and_runs_its_pick() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     keyed(&mut rt);
     rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
     open(&mut rt);
@@ -441,7 +433,7 @@ fn the_native_host_opens_the_systems_menu_once_and_runs_its_pick() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|v| v.as_f64().unwrap() as f32)
+        .map(|v| num::narrow(v.as_f64().unwrap()))
         .collect();
     assert_eq!(rect, row, "it opens from the held row");
     let items = ask["items"].as_array().unwrap();
@@ -468,12 +460,63 @@ fn the_native_host_opens_the_systems_menu_once_and_runs_its_pick() {
         !crate::mobile::menu_pick(&mut rt, request, "fold"),
         "once only"
     );
-    settle(&mut rt);
-    assert!(rt.state.phone.as_ref().unwrap().folded.contains(&2));
+    settle_ticks(&mut rt);
+    assert!(folded(&rt, 2));
     assert_eq!(menu(&rt), None);
     // A menu UIKit dismissed leaves Escape to close the page.
     hold(&mut rt, "phone-session-2", 2.0);
     rt.key(crate::keys::plain(Key::Escape));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.phone_page(), None);
+}
+
+#[test]
+fn the_phone_folds_a_session_in_the_sidebars_store() {
+    let (_, mut rt) = detailed();
+    open(&mut rt);
+    let pane = ResourceId::local(3);
+    assert!(crate::ui::sidebar_drawn(&rt.state).rows.contains(&pane));
+    tap(&mut rt, "phone-session-1", 0.1);
+    assert!(folded(&rt, 1));
+    assert!(rt.find("phone-session-pane-@3").is_none());
+    // One fold, by the view's path: the sidebar hides the same rows.
+    assert!(!crate::ui::sidebar_drawn(&rt.state).rows.contains(&pane));
+    rt.update(|d, _| d.toggle_session_fold(1));
+    settle_ticks(&mut rt);
+    assert!(rt.find("phone-session-pane-@3").is_some());
+}
+
+#[test]
+fn another_machine_is_a_group_of_the_shared_outline() {
+    let (_, mut rt) = detailed();
+    rt.update(|d, _| {
+        d.machines.hosts = vec![crate::machines::Host {
+            name: "mini".into(),
+            ssh: None,
+            ssh_only: false,
+            paused: false,
+        }];
+        let work = crate::machines::Glance {
+            name: "work".into(),
+            terminals: 2,
+            running: 0,
+        };
+        d.machines
+            .glances
+            .insert(Some("mini".into()), Ok(vec![work]));
+    });
+    open(&mut rt);
+    let row = crate::ui::element_keys::phone_remote(Some("mini"), "work");
+    let heading = crate::ui::element_keys::phone_host("mini");
+    // Folded at first, as the sidebar starts another machine.
+    assert_eq!(crate::ui::element(&rt, &heading).expanded, Some(false));
+    assert!(rt.find(&row).is_none());
+    rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
+    settle_ticks(&mut rt);
+    tap(&mut rt, &heading, 0.1);
+    assert_eq!(rt.state.views.fold("host:mini"), Some(false));
+    rt.update(|_, tx| tx.scroll_to_instant("phone-session-list", 0.0, 100_000.0));
+    settle_ticks(&mut rt);
+    let line = crate::ui::element(&rt, &row);
+    assert_eq!(line.label.as_deref(), Some("work · 2 terminals"));
 }

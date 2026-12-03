@@ -191,7 +191,7 @@ fn fold_org_event<W: crate::attach::RenderSink>(
     }
 }
 
-/// ADR-0033: fold a `TerminalControl` broadcast into the slot for the badge.
+/// Fold a `TerminalControl` broadcast into the slot for the badge.
 /// A holder transition on the focused pane raises a notice; the first event
 /// a slot sees is the attach-time state and stays silent.
 fn fold_terminal_control<W: crate::attach::RenderSink>(
@@ -210,7 +210,7 @@ fn fold_terminal_control<W: crate::attach::RenderSink>(
     let holder_changed = slot.input_holder != input_holder;
     slot.lifecycle = lifecycle;
     slot.input_holder = input_holder;
-    // ADR-0147: a retained floating overlay closes with its process, or
+    // A retained floating overlay closes with its process, or
     // holds a failure on screen until a key dismisses it.
     if matches!(lifecycle, ResourceLifecycle::Exited) && slot.floating.is_some() {
         let mark = crate::attach::pane_state::ExitMark {
@@ -225,7 +225,7 @@ fn fold_terminal_control<W: crate::attach::RenderSink>(
         outcome.kill_orphans.push(terminal.clone());
         return outcome;
     }
-    // ADR-0124: the first `Exited` carries the status.
+    // The first `Exited` carries the status.
     if matches!(lifecycle, ResourceLifecycle::Exited) && slot.exited.is_none() {
         slot.exited = Some(crate::attach::pane_state::ExitMark {
             status: exit_status,
@@ -246,7 +246,7 @@ fn fold_terminal_control<W: crate::attach::RenderSink>(
     }
 }
 
-/// ADR-0035: an agent waits on a human. Raise the pane's attention flag
+/// An agent waits on a human. Raise the pane's attention flag
 /// (cleared by input to the pane); a repeat requests no repaint.
 fn fold_agent_ask<W: crate::attach::RenderSink>(
     ctx: &mut FrameCtx<'_, W>,

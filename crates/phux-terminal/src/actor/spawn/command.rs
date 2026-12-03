@@ -3,11 +3,6 @@
 //! The pane's shell, login mode, `TERM`, ids and cwd are launch intent,
 //! built once by [`phux_terminal_api::launch`].
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private submodule re-exported by spawn at crate visibility"
-)]
-
 use portable_pty::CommandBuilder;
 
 /// Strip the server-private `PHUX_UPGRADE_*` handoff from a pane child's

@@ -162,7 +162,7 @@ impl<E: EngineAdapter> SessionKernel<E> {
                 exit_code: *exit_code,
             }),
             // `action` marks the transition once; `lifecycle` is restamped on
-            // every later lease change (ADR-0033).
+            // every later lease change.
             AgentEvent::TerminalControl {
                 action: ControlAction::Exited,
                 exit_status,

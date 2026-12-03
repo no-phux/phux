@@ -1,8 +1,4 @@
 //! The output pump loop and its fault handling.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the split attach modules share the parent attach namespace"
-)]
 
 use super::*;
 

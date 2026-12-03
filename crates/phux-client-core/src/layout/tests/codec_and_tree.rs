@@ -1,4 +1,4 @@
-//! Tree operations, render zoom, and CBOR encode/decode.
+//! Tree operations and render zoom.
 
 use super::*;
 
@@ -51,36 +51,4 @@ fn focus_direction_across_columns_keeps_the_row() {
     assert_eq!(tree.first_leaf(), &t(1));
     assert_eq!(focus_direction(&tree, &t(2), Direction::Right), Some(t(4)));
     assert_eq!(focus_direction(&tree, &t(4), Direction::Left), Some(t(2)));
-}
-
-#[test]
-fn cbor_round_trip_satellite_focus() {
-    let focus = ResourceId::satellite("peer.example", 42);
-    let state = LayoutState {
-        tree: Some(LayoutNode::Leaf(focus.clone())),
-        focus: Some(focus),
-    };
-    let bytes = encode_state(&state);
-    let decoded = ArrangementDoc::decode_cbor(&bytes).unwrap();
-    assert_eq!(decoded.groups[0].state, state);
-}
-
-/// Slot tabs survive the envelope, which carries an arrangement read to the
-/// TUI's layout handler: losing them there made the next write drop them.
-#[test]
-fn cbor_round_trip_keeps_slot_tabs() {
-    let mut doc = ws_split(1, 2, 1);
-    doc.slots.push(Slot {
-        strip: vec![t(2), t(3), t(4)],
-        default: 1,
-        shown: 2,
-    });
-    let decoded = ArrangementDoc::decode_cbor(&doc.encode_cbor().unwrap()).unwrap();
-    assert_eq!(decoded.slots, doc.slots);
-}
-
-#[test]
-fn cbor_arrangement_rejects_empty() {
-    let err = ArrangementDoc::default().encode_cbor().unwrap_err();
-    assert!(matches!(err, LayoutEncodeError::Empty));
 }

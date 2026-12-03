@@ -1,8 +1,4 @@
 //! Native pump final drains and final capture failures.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the attach test topics share the parent test namespace"
-)]
 
 use super::*;
 use phux_terminal::actor::TerminalResource as _;
@@ -25,20 +21,14 @@ pub(super) fn spawn_native_pump(
     let ctx = native_pump_context(out_tx, terminal, resize);
     let (gate_tx, gate_rx) = oneshot::channel();
     gate_tx
-        .send(OutputPumpStart {
-            superseded: false,
-            published_cut: 0,
-            replay: Vec::new(),
-            live: None,
-            interest: None,
-        })
+        .send(OutputPumpStart::at_cut(0))
         .unwrap_or_else(|_| panic!("gate receiver alive"));
     let live = output.subscribe();
     let task = tokio::task::spawn_local(async move { run_output_pump(&ctx, gate_rx, live).await });
     TwoPumpConsumer { out_rx, task }
 }
 
-fn native_pump_context(
+pub(super) fn native_pump_context(
     out_tx: tokio::sync::mpsc::Sender<Outbound>,
     terminal: phux_terminal::actor::TerminalHandle,
     resize: ResizeSender,
@@ -197,18 +187,7 @@ async fn a_superseded_final_publication_with_lost_resync_spends_the_existing_gap
         ctx.drain = Some(drain);
         let output = handle.output.subscribe();
         let mut pump = tokio::task::spawn_local(async move {
-            run_started_output_pump(
-                &ctx,
-                OutputPumpStart {
-                    superseded: false,
-                    published_cut: 0,
-                    replay: Vec::new(),
-                    live: None,
-                    interest: None,
-                },
-                output,
-            )
-            .await
+            run_started_output_pump(&ctx, OutputPumpStart::at_cut(0), output).await
         });
         let capture = captures.recv().await.expect("final capture");
         let reply = empty_native_checkpoint(&capture);

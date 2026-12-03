@@ -20,7 +20,7 @@ pub const AUTO_SPAWN_IDLE_ENV: &str = "PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE";
 const AUTO_SPAWN_IDLE_MAX_SECS: u64 = 86_400;
 
 /// Resolve the idle limit an auto-spawned daemon should carry, if any.
-/// `None` in production: an unattended server stays up (ADR-0063); the
+/// `None` in production: an unattended server stays up; the
 /// variable is an opt-in for test harnesses so auto-spawned daemons cannot
 /// leak. A malformed value warns (unless `quiet`) and is ignored.
 fn auto_spawn_idle_limit(quiet: bool) -> Option<u64> {
@@ -90,7 +90,7 @@ pub(crate) fn maybe_auto_spawn_server(
         // terminal; the server and every pane it spawns must not inherit it.
         .env_remove(phux_tui::attach::hosts::ALT_SCREEN_HANDOFF_ENV);
     // A server started from a non-login environment gets the service marker, so
-    // its panes run login shells (ADR-0120).
+    // its panes run login shells.
     if login_shell {
         cmd.env(crate::commands::service::SERVICE_MANAGED_ENV, "1");
     }
@@ -279,7 +279,7 @@ fn ensure_server_with(
         );
     }
 
-    // A pending `--adopt` unit for this socket gets first refusal (ADR-0088);
+    // A pending `--adopt` unit for this socket gets first refusal;
     // an ordinary installed unit does not, so a stopped server stays stopped.
     if matches!(
         crate::commands::service::complete_pending_adoption(socket_path, quiet),

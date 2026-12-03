@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use phux_client::attach::connection::Connection;
@@ -40,7 +38,6 @@ fn ok(args: &[&str], xdg: Option<&Path>) -> String {
     stdout
 }
 
-/// `archive export` of `socket` to `path`, parsed. Export prints nothing.
 fn export(socket: &str, path: &Path, xdg: Option<&Path>) -> Value {
     let path_arg = path.to_str().expect("utf-8 archive");
     let stdout = ok(
@@ -81,7 +78,6 @@ fn import_and_restore(path: &Path, socket: &str, name: &str, xdg: Option<&Path>)
     summary
 }
 
-/// The archive's session called `name`.
 fn archived<'a>(archive: &'a Value, name: &str) -> &'a Value {
     archive["sessions"]
         .as_array()
@@ -100,14 +96,12 @@ fn archived_mut<'a>(archive: &'a mut Value, name: &str) -> &'a mut Value {
         .expect("archived session")
 }
 
-/// Named session's windows array from an archive.
 fn session_windows<'a>(archive: &'a Value, name: &str) -> &'a Vec<Value> {
     archived(archive, name)["windows"]
         .as_array()
         .unwrap_or_else(|| panic!("{name:?} session has no windows array: {archive}"))
 }
 
-/// Total pane count across every window of `windows`.
 fn total_panes(windows: &[Value]) -> usize {
     windows
         .iter()
@@ -165,12 +159,8 @@ fn kill_and_wait_absent(socket: &str, selector: &str) {
     panic!("{selector} was still present {budget:?} after kill");
 }
 
-/// Run `read` against `socket`'s organization records.
 fn with_org<T>(socket: &str, read: impl AsyncFnOnce(&mut Connection, OrgInventory) -> T) -> T {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("runtime");
+    let runtime = crate::common::runtime();
     runtime.block_on(async {
         let mut conn = Connection::connect(Path::new(socket))
             .await
@@ -229,7 +219,6 @@ fn arranged_terminal(socket: &str, name: &str, terminal_id: u32) -> bool {
     })
 }
 
-/// Assert the session `name` on `socket` carries each `(key, value)` attribute.
 fn assert_attrs(socket: &str, name: &str, expected: &[(&str, &str)]) {
     let attrs = session_attrs(socket, name);
     for (key, value) in expected {
@@ -244,9 +233,6 @@ fn attr<'a>(attrs: &'a [(String, String)], key: &str) -> Option<&'a str> {
         .map(|(_, value)| value.as_str())
 }
 
-/// Two Git repositories with the same checkout basename must never share a
-/// session. Organization attributes survive an archive export/import even
-/// though project open does not write the legacy singleton metadata.
 #[test]
 #[ignore = "spawns real phux servers; run explicitly when validating project sessions."]
 fn project_open_keeps_canonical_checkout_identity_and_archive_attributes() {
@@ -386,14 +372,9 @@ fn project_open_requires_trust_only_on_first_creation() {
     );
     let reopened_id = u32::try_from(reopened["terminal_id"].as_u64().expect("terminal"))
         .expect("local terminal id");
-    assert!(
-        arranged_terminal(&socket, "trusted", reopened_id),
-        "new shell must appear in the session arrangement"
-    );
+    assert!(arranged_terminal(&socket, "trusted", reopened_id));
 }
 
-/// A recipe pane's working directory is independent of the session's typed
-/// checkout directory, including after an archive export/import.
 #[test]
 #[ignore = "spawns real phux servers; run explicitly when validating project recipes."]
 fn project_recipe_first_pane_cwd_survives_archive_roundtrip() {
@@ -432,10 +413,7 @@ fn project_recipe_first_pane_cwd_survives_archive_roundtrip() {
     let saved = export(&source_socket, &archive, None);
     let site = archived(&saved, "site");
     assert_eq!(site["cwd"], root_path, "session identity is checkout root");
-    assert_eq!(
-        site["windows"][0]["panes"][0]["cwd"], web_path,
-        "pane launch cwd is web"
-    );
+    assert_eq!(site["windows"][0]["panes"][0]["cwd"], web_path);
 
     let dest_socket = dest.socket_text();
     import_and_restore(&archive, &dest_socket, "site", None);
@@ -443,14 +421,9 @@ fn project_recipe_first_pane_cwd_survives_archive_roundtrip() {
     let restored = export(&dest_socket, &root.path().join("resaved.json"), None);
     let site = archived(&restored, "site");
     assert_eq!(site["cwd"], root_path);
-    assert_eq!(
-        site["windows"][0]["panes"][0]["cwd"], web_path,
-        "restored pane must launch in web"
-    );
+    assert_eq!(site["windows"][0]["panes"][0]["cwd"], web_path);
 }
 
-/// Multiple openers share exactly one newly created pane, and exactly one
-/// reseeded pane after that session's first shell exits.
 #[test]
 #[ignore = "spawns a real phux server; run explicitly when validating project concurrency."]
 fn concurrent_project_opens_share_the_same_shell() {
@@ -520,8 +493,6 @@ fn parallel_project_opens(socket: &str, path: &str, count: usize) -> Vec<Value> 
     })
 }
 
-/// `archive export` archives a session's real L3 split layout (not the flat
-/// fallback), and export -> import -> restore -> export keeps the same split.
 #[test]
 #[ignore = "spawns real phux servers; run explicitly when validating workspace archives."]
 fn archive_export_captures_a_real_split_tree_and_restore_replays_it() {
@@ -550,7 +521,7 @@ fn archive_export_captures_a_real_split_tree_and_restore_replays_it() {
     let seed_pane = created["terminal_id"]
         .as_u64()
         .expect("new --json names the seed pane");
-    // A placed pane writes a real two-leaf split into the layout envelope.
+    // A placed pane writes a real two-leaf split into the arrangement.
     ok(
         &[
             "spawn",
@@ -586,9 +557,6 @@ fn archive_export_captures_a_real_split_tree_and_restore_replays_it() {
     assert_split(&resaved, "round-tripped");
 }
 
-/// Importing an archive whose session is on host `edge`, in `/src/api`, and
-/// tagged `phux` keeps that organization. The directory does not have to
-/// exist: the child falls back, and the registry still records the request.
 #[test]
 #[ignore = "spawns real phux servers; run explicitly when validating workspace archives."]
 fn import_keeps_edge_host_src_api_directory_phux_project_and_link() {
@@ -632,11 +600,6 @@ fn import_keeps_edge_host_src_api_directory_phux_project_and_link() {
     }
 }
 
-/// A stored layout can miss live panes (a headless spawn never touches it)
-/// and keep leaves of closed panes (nothing prunes them). `archive export`
-/// must drop the dead leaf and put the headless pane in an `"unplaced"`
-/// window with a warning, so export -> import -> restore -> export keeps
-/// exactly the two live panes.
 #[test]
 #[ignore = "spawns real phux servers; run explicitly when validating workspace archives."]
 fn archive_export_reconciles_a_dead_layout_leaf_and_a_headless_spawn() {

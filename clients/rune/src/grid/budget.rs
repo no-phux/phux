@@ -25,15 +25,12 @@ use phux_protocol::wire::frame::FrameKind;
 use rune::{Cx, El, Env, Runtime, row};
 
 use super::{Bold, DEFAULT_FONT_SIZE, Metrics, paint};
-use crate::desk::Shown;
 use crate::perf;
 
 mod crowd;
 
-use crate::test_support::input_fixture;
 use crate::test_support::terminal::{FILL, Replica};
-const SCALE: f32 = 2.0;
-const SIZE: (f32, f32) = (1100.0, 720.0);
+use crate::test_support::{SCALE, SIZE, input_fixture};
 
 /// The bench's whole view: panes side by side, nothing else.
 struct Panes {
@@ -78,10 +75,14 @@ struct Work {
 }
 
 /// Run `tick` `frames` times; print the phase's line and return its work.
+#[expect(
+    clippy::print_stdout,
+    reason = "the budget report is this benchmark's output"
+)]
 fn phase(name: &str, frames: u64, mut tick: impl FnMut(u64)) -> Work {
     let snapshot = || phux_perf::snapshot("client", perf::TABLE, std::time::Duration::ZERO);
     let before = snapshot();
-    let mut micros = Vec::with_capacity(frames as usize);
+    let mut micros = Vec::with_capacity(usize::try_from(frames).unwrap());
     for index in 0..frames {
         let started = Instant::now();
         tick(index);
@@ -173,14 +174,14 @@ fn draw(runtime: &mut Runtime<Panes>) {
 
 /// Every row changes, as in cmatrix: printable ASCII stamped by the frame.
 fn redraw(rows: u16, cols: u16, index: u64) -> String {
-    (0..u64::from(rows))
-        .map(|row| {
-            let line: String = (0..u64::from(cols) - 1)
-                .map(|col| char::from(b' ' + ((index + row * 7 + col * 11) % 95) as u8))
-                .collect();
-            format!("\x1b[{};1H{line}", row + 1)
-        })
-        .collect()
+    use std::fmt::Write as _;
+    (0..u64::from(rows)).fold(String::new(), |mut out, row| {
+        let line: String = (0..u64::from(cols) - 1)
+            .map(|col| char::from(b' ' + ((index + row * 7 + col * 11) % 95) as u8))
+            .collect();
+        let _ = write!(out, "\x1b[{};1H{line}", row + 1);
+        out
+    })
 }
 
 fn terminal_phases() {
@@ -189,24 +190,24 @@ fn terminal_phases() {
     let cached = phase("cached", FRAMES, |_| draw(&mut runtime));
     assert_eq!(cached, work(FRAMES, 0, 0, 0), "cached");
     // The cursor moves to the sparse row first: it is one row after that.
-    replica.feed("\x1b[13;1HY".to_owned());
+    replica.feed("\x1b[13;1HY");
     draw(&mut runtime);
     let sparse = phase("sparse", FRAMES, |index| {
         let letter = if index % 2 == 0 { 'X' } else { 'Y' };
-        replica.feed(format!("\x1b[13;1H{letter}"));
+        replica.feed(&format!("\x1b[13;1H{letter}"));
         draw(&mut runtime);
     });
     assert_eq!((sparse.patched, sparse.rows), (FRAMES, FRAMES), "sparse");
     let ascii = phase("ascii_redraw", FRAMES, |index| {
-        replica.feed(redraw(24, 80, index));
+        replica.feed(&redraw(24, 80, index));
         draw(&mut runtime);
     });
     assert_eq!((ascii.patched, ascii.rows), (FRAMES, 24 * FRAMES), "ascii");
     // One line settles the cursor on the bottom row, as in every scroll below.
-    replica.feed(scroll_line(24, 9999));
+    replica.feed(&scroll_line(24, 9999));
     draw(&mut runtime);
     let scroll = phase("scroll", FRAMES, |index| {
-        replica.feed(scroll_line(24, index));
+        replica.feed(&scroll_line(24, index));
         draw(&mut runtime);
     });
     assert_eq!((scroll.patched, scroll.rows), (FRAMES, FRAMES), "scroll");
@@ -219,15 +220,15 @@ fn wide_phases() {
     let cached = phase("wide_cached", FRAMES, |_| draw(&mut runtime));
     assert_eq!(cached, work(FRAMES, 0, 0, 0), "wide_cached");
     let redrawn = phase("wide_redraw", FRAMES, |index| {
-        replica.feed(redraw(60, 200, index));
+        replica.feed(&redraw(60, 200, index));
         draw(&mut runtime);
     });
     // The pattern repeats a frame back 27 rows away, and those rows are kept.
     assert_eq!(redrawn.rows, 1824, "wide_redraw");
-    replica.feed(scroll_line(60, 9999));
+    replica.feed(&scroll_line(60, 9999));
     draw(&mut runtime);
     let scroll = phase("wide_scroll", FRAMES, |index| {
-        replica.feed(scroll_line(60, index));
+        replica.feed(&scroll_line(60, index));
         draw(&mut runtime);
     });
     assert_eq!(scroll.rows, FRAMES, "wide_scroll");
@@ -237,10 +238,10 @@ fn wide_phases() {
 fn split_phase() {
     const FRAMES: u64 = 128;
     let (mut replica, mut runtime) = fixture(80, 40, 2);
-    replica.feed(scroll_line(40, 9999));
+    replica.feed(&scroll_line(40, 9999));
     draw(&mut runtime);
     let split = phase("split_stream", FRAMES, |index| {
-        replica.feed(scroll_line(40, index));
+        replica.feed(&scroll_line(40, index));
         draw(&mut runtime);
     });
     assert_eq!(split, work(FRAMES, FRAMES, FRAMES, FRAMES), "split_stream");
@@ -252,24 +253,14 @@ fn window_phase() {
     let (cols, rows) = (120, 40);
     let mut replica = Replica::new(cols, rows, 1);
     let mut desk = crate::test_support::window();
-    desk.connection.client = Some(Arc::clone(&replica.client));
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
-    desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
-        replica.terminal.clone(),
-    ));
-    desk.connection.shown = Some(Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
-    let mut runtime =
-        crate::test_support::runtime(desk, crate::ui::view, SIZE, Env::new(true, SCALE));
+    replica.show(&mut desk);
+    let mut runtime = crate::test_support::app(desk, SIZE, SCALE);
     runtime.frame(0.0);
-    replica.feed(scroll_line(rows, 9999));
+    replica.feed(&scroll_line(rows, 9999));
     runtime.update(|desk, _| desk.generation += 1);
     runtime.frame(1.0 / 60.0);
     let stream = phase("window_stream", FRAMES, |index| {
-        replica.feed(scroll_line(rows, index));
+        replica.feed(&scroll_line(rows, index));
         runtime.update(|desk, _| desk.generation += 1);
         runtime.frame(1.0 / 60.0);
     });
@@ -282,7 +273,7 @@ fn window_phase() {
 /// replaces the last, as an animating program does.
 fn kitty_frame(index: u64) -> String {
     const SIDE: usize = 128;
-    let shade = (index % 256) as u8;
+    let shade = index.to_le_bytes()[0];
     let rgba: Vec<u8> = [shade, 255 - shade, 128, 255].repeat(SIDE * SIDE);
     format!(
         "\x1b[1;1H\x1b_Ga=T,f=32,s={SIDE},v={SIDE},i=1,p=1,c=40,r=20,C=1,q=2;{}\x1b\\",
@@ -314,20 +305,20 @@ fn base64(bytes: &[u8]) -> String {
 fn image_phases() {
     const FRAMES: u64 = 120;
     let (mut replica, mut runtime) = fixture(80, 24, 1);
-    replica.feed(kitty_frame(0));
+    replica.feed(&kitty_frame(0));
     draw(&mut runtime);
     let uploads = || perf::IMAGE_UPLOADS.get();
     let before = uploads();
     let still = phase("image_still", FRAMES, |index| {
         let letter = if index % 2 == 0 { 'X' } else { 'Y' };
-        replica.feed(format!("\x1b[24;1H{letter}"));
+        replica.feed(&format!("\x1b[24;1H{letter}"));
         draw(&mut runtime);
     });
     assert_eq!(still.patched, FRAMES, "image_still redraws the pane");
     assert_eq!(uploads() - before, 0, "image_still uploads nothing again");
     let before = uploads();
     phase("image_animation", FRAMES, |index| {
-        replica.feed(kitty_frame(index + 1));
+        replica.feed(&kitty_frame(index + 1));
         draw(&mut runtime);
     });
     assert_eq!(uploads() - before, FRAMES, "one upload per animation frame");
@@ -388,6 +379,10 @@ fn non_typing_keys_follow_runtime_input_and_stop_at_settings() {
 }
 
 #[test]
+#[expect(
+    clippy::print_stdout,
+    reason = "the budget report is this benchmark's output"
+)]
 fn perf_budget() {
     if std::env::var_os(ALONE).is_some() {
         terminal_phases();

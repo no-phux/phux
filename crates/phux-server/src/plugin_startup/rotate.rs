@@ -31,7 +31,6 @@ fn harden(path: &Path) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod tests {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 

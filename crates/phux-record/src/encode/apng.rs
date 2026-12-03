@@ -125,7 +125,6 @@ fn encode_err(what: &str, err: &png::EncodingError) -> RecordError {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 

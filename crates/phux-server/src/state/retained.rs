@@ -146,7 +146,6 @@ impl ServerState {
         &self.retained
     }
 
-    /// Mutable [`Self::retained`].
     pub(crate) const fn retained_mut(&mut self) -> &mut RetainedTable {
         &mut self.retained
     }

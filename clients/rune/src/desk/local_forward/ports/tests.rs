@@ -1,12 +1,10 @@
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-
 use std::net::{Ipv4Addr, Ipv6Addr, TcpListener};
 use std::sync::atomic::{AtomicU16, Ordering};
 
 use phux_client_runtime::Client;
 use phux_protocol::caps::{ServerFeatureExt, ServerFeatureExtSet};
 use phux_protocol::wire::frame::{FrameKind, RESOURCE_PORTS_KEY, Scope};
-use rune::{Env, Runtime, Tx};
+use rune::{Runtime, Tx};
 
 use super::super::Open;
 use super::*;
@@ -25,8 +23,7 @@ fn window() -> (Runtime<Desk>, std::sync::Arc<Client>) {
     let mut desk = crate::test_support::window();
     desk.connection.client = Some(replica.client);
     desk.machines.current = Some("mini".to_owned());
-    let rt =
-        crate::test_support::runtime(desk, crate::ui::view, (800.0, 600.0), Env::new(true, 1.0));
+    let rt = crate::test_support::app(desk, (800.0, 600.0), 1.0);
     (rt, client)
 }
 

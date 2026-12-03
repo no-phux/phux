@@ -285,31 +285,25 @@ impl RelaySession {
                 deadline,
                 detach_upstream,
             } => {
-                if matches!(&frame, FrameKind::ResourceClosed { .. }) {
-                    // The upstream close supersedes a queued delivery-gap
-                    // fence (and its redundant detach).
-                    sub.gate = SnapshotGate::Retiring {
-                        failure: frame,
-                        deadline,
-                        detach_upstream: false,
-                    };
-                } else {
-                    sub.gate = SnapshotGate::Retiring {
-                        failure,
-                        deadline,
-                        detach_upstream,
-                    };
-                }
+                // The upstream close supersedes a queued delivery-gap fence
+                // (and its redundant detach).
+                let closed = matches!(&frame, FrameKind::ResourceClosed { .. });
+                sub.gate = SnapshotGate::Retiring {
+                    failure: if closed { frame } else { failure },
+                    deadline,
+                    detach_upstream: detach_upstream && !closed,
+                };
                 return;
             }
         };
         let next_bytes = retained_bytes.saturating_add(frame_bytes);
-        let next_frames = frames.len().saturating_add(1);
-        if next_bytes > MAX_RELAY_SUBSCRIBER_RETAINED_BYTES
-            || next_frames > MAX_RELAY_SUBSCRIBER_RETAINED_FRAMES
-            || connection_bytes.saturating_add(frame_bytes) > MAX_RELAY_CONNECTION_RETAINED_BYTES
-            || connection_frames.saturating_add(1) > MAX_RELAY_CONNECTION_RETAINED_FRAMES
-        {
+        if Self::retention_exceeded(
+            frame_bytes,
+            retained_bytes,
+            frames.len(),
+            *connection_bytes,
+            *connection_frames,
+        ) {
             *connection_bytes = connection_bytes.saturating_sub(retained_bytes);
             *connection_frames = connection_frames.saturating_sub(frames.len());
             Self::begin_retirement(sub, delivery_failure);
@@ -339,35 +333,26 @@ impl RelaySession {
         let mut retained_frames = self.retained_frames;
         subs.retain_mut(|sub| {
             Self::observe_generation(sub, frame);
-            if matches!(
+            let gated = matches!(
                 sub.gate,
                 SnapshotGate::Retained { .. } | SnapshotGate::Retiring { .. }
-            ) {
-                let failure = Self::delivery_failure(sub, host, id, frame);
-                Self::retain_ordered_frame(
-                    sub,
-                    frame.clone(),
-                    failure,
-                    &mut retained_bytes,
-                    &mut retained_frames,
-                );
-                return true;
-            }
-            match sub.deliver(frame) {
-                Ok(()) => !sub.retire_after_flush,
-                Err(mpsc::error::TrySendError::Full(())) => {
-                    let failure = Self::delivery_failure(sub, host, id, frame);
-                    Self::retain_ordered_frame(
-                        sub,
-                        frame.clone(),
-                        failure,
-                        &mut retained_bytes,
-                        &mut retained_frames,
-                    );
-                    true
+            );
+            if !gated {
+                match sub.deliver(frame) {
+                    Ok(()) => return !sub.retire_after_flush,
+                    Err(mpsc::error::TrySendError::Full(())) => {}
+                    Err(mpsc::error::TrySendError::Closed(())) => return false,
                 }
-                Err(mpsc::error::TrySendError::Closed(())) => false,
             }
+            let failure = Self::delivery_failure(sub, host, id, frame);
+            Self::retain_ordered_frame(
+                sub,
+                frame.clone(),
+                failure,
+                &mut retained_bytes,
+                &mut retained_frames,
+            );
+            true
         });
         self.retained_bytes = retained_bytes;
         self.retained_frames = retained_frames;

@@ -41,13 +41,13 @@ macro_rules! supervisory_commands {
     /// Subscribe to one resource's content stream: a fresh
     /// bootstrap generation, then `RESOURCE_OUTPUT`. Does not resize.
     /// Re-attaching replaces the generation. The verb a federation hub relays
-    /// for two-hop attach (ADR-0007 §4). Construct with
+    /// for two-hop attach. Construct with
     /// [`Self::attach_terminal`] or [`Self::attach_agent_session`]; the fields
     /// below are the unchanged wire shape.
     AttachResource {
         /// The resource whose content stream to subscribe to.
         terminal_id: ResourceId,
-        /// Attach intent (ADR-0127), one trailing byte; `None`
+        /// Attach intent, one trailing byte; `None`
         /// writes nothing unless a cursor follows, in which case the canonical
         /// `{ PRIMARY, NEVER }` byte occupies the role slot. Send a non-default
         /// policy only to a server advertising `ATTACH_ROLES`.
@@ -56,8 +56,8 @@ macro_rules! supervisory_commands {
         /// `AgentStreamResume`; Terminal resources reject a cursor.
         agent_after_seq: Option<u64>,
     },
-    /// Drop the caller's output and event subscriptions on `terminal_id`
-    ///. Idempotent, so it never races a natural close into an
+    /// Drop the caller's output and event subscriptions on `terminal_id`.
+    /// Idempotent, so it never races a natural close into an
     /// error.
     DetachResource {
         /// The Terminal whose subscriptions to drop.
@@ -79,7 +79,7 @@ macro_rules! supervisory_commands {
         scope: StateScope,
     },
     /// Read the current screen as a JSON `phux_core::ScreenState` with no
-    /// side effects (ADR-0022 §5); answered `OkWith(Json)`.
+    /// side effects; answered `OkWith(Json)`.
     GetScreen {
         /// The Terminal whose screen to project.
         terminal_id: ResourceId,
@@ -98,7 +98,7 @@ macro_rules! supervisory_commands {
         format: u8,
     },
     /// Deliver an input `event` to `terminal_id` without attaching or
-    /// resizing (ADR-0022).
+    /// resizing.
     RouteInput {
         /// The Terminal to deliver the input to.
         terminal_id: ResourceId,
@@ -116,8 +116,8 @@ macro_rules! supervisory_commands {
         events: Vec<InputEvent>,
     },
     /// Terminate every Terminal in `ids` in one acquisition of the server's
-    /// state lock, so no command observes a half-killed group
-    /// (ADR-0019 / ADR-0027). Unknown ids are skipped.
+    /// state lock, so no command observes a half-killed group.
+    /// Unknown ids are skipped.
     KillResources {
         /// The Terminals to terminate.
         ids: Vec<ResourceId>,
@@ -152,15 +152,15 @@ macro_rules! supervisory_commands {
         /// Empty vector = all event types.
         event_types: Vec<ResourceEventType>,
     },
-    /// Graceful in-place re-exec that keeps live PTYs (ADR-0032).
+    /// Graceful in-place re-exec that keeps live PTYs.
     Upgrade,
-    /// Stop the server with a clean exit, so a supervisor keeps it stopped
-    /// (ADR-0080). **Local only**: refused off the Unix socket. A client MUST
+    /// Stop the server with a clean exit, so a supervisor keeps it stopped.
+    /// **Local only**: refused off the Unix socket. A client MUST
     /// see [`ServerFeature::Shutdown`](crate::caps::ServerFeature::Shutdown)
     /// first: a 1.x server without it answers `UNSUPPORTED` and keeps
     /// running.
     Shutdown,
-    /// Take an exclusive input lease on `terminal_id` (ADR-0033): only the
+    /// Take an exclusive input lease on `terminal_id`: only the
     /// holder's input reaches the PTY; others are acked and dropped.
     AcquireInput {
         /// The Terminal whose input authority to seize.
@@ -171,12 +171,12 @@ macro_rules! supervisory_commands {
         ttl_ms: u32,
     },
     /// Release the caller's input lease on `terminal_id`; a no-op when not
-    /// held (ADR-0033).
+    /// held.
     ReleaseInput {
         /// The Terminal whose lease to release.
         terminal_id: ResourceId,
     },
-    /// Deliver `signal` to the process group inside `terminal_id` (ADR-0033).
+    /// Deliver `signal` to the process group inside `terminal_id`.
     SignalTerminal {
         /// The Terminal whose process group to signal.
         terminal_id: ResourceId,
@@ -203,8 +203,8 @@ macro_rules! supervisory_commands {
         /// The request, or its answer.
         op: crate::open_url::OpenUrlOp,
     },
-    /// Report that an agent in `terminal_id` is blocked on a question
-    /// (ADR-0036); the server emits [`AgentEvent::Asked`]. An empty question
+    /// Report that an agent in `terminal_id` is blocked on a question;
+    /// the server emits [`AgentEvent::Asked`]. An empty question
     /// with an id withdraws the question reported under that id, and does
     /// nothing when the pane no longer holds it.
     ReportAsked {
@@ -320,7 +320,7 @@ macro_rules! supervisory_commands {
         targets: String,
     },
     /// Kill one resource only if every precondition holds, checked and
-    /// applied atomically (`docs/protocol.md`, ADR-0109); otherwise
+    /// applied atomically (`docs/protocol.md`); otherwise
     /// `PRECONDITION_FAILED`. Gated on
     /// [`ServerFeature::ConditionalKill`](crate::caps::ServerFeature::ConditionalKill).
     KillResourceIf {

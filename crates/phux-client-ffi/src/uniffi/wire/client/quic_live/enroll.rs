@@ -28,7 +28,7 @@ fn a_phone_enrolls_with_a_ticket_and_attaches_to_a_paired_server() {
     let key = test_key();
     let authority = phux_server::workload::ca_fingerprint(&paths.ca_cert).expect("ca");
     // A phone that pins no CA is refused before it spends the ticket: the CA
-    // comes from the link, never from the reply (ADR-0179).
+    // comes from the link, never from the reply.
     let unpinned = RemoteClient::new(endpoint.clone(), 80, 24, Some(leaf.clone()), None);
     let refused = unpinned
         .enroll_device(ticket.clone(), Arc::clone(&key))

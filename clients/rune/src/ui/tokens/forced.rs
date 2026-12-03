@@ -86,7 +86,7 @@ impl Forced {
     }
 }
 
-fn status(text: Rgb8) -> StatusRoles {
+const fn status(text: Rgb8) -> StatusRoles {
     let (t, c) = (text.opaque(), clear(text));
     StatusRoles {
         needs_you: t,

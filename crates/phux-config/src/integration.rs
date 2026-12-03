@@ -1,4 +1,4 @@
-//! Agent integration templates (`integrations/<id>.toml`, ADR-0042): the
+//! Agent integration templates (`integrations/<id>.toml`): the
 //! launchable agents a plugin ships.
 //!
 //! What the launcher needs is modeled (`id`, `display_name`, `kind`,
@@ -49,7 +49,7 @@ pub struct IntegrationTemplate {
 }
 
 /// A template's `[agent_identity]`: the identity the launched program
-/// declares (ADR-0040).
+/// declares.
 ///
 /// Its `kind` is the detection slug (`claude`), not the
 /// template's package category, so `phux agent start --kind` can find the

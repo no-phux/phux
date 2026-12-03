@@ -84,7 +84,7 @@ test("the split preserves real native, trust, transport and signed-byte qualific
   expect(ios.match(/python3 clients\/rune\/ios\/qualify.py/g)?.length).toBe(2);
   const desktop = steps(action("rune-host")).map(run).join("\n");
   for (const command of [
-    "clients/rune/scripts/check.sh",
+    "cargo test --locked --all-features",
     "clients/rune/scripts/package.sh",
     "sign-macos-desktop.sh --check-config",
     "xcrun stapler validate",

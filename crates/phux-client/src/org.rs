@@ -234,10 +234,6 @@ pub async fn commit(
 
 /// Send a command the server answers `ACCEPTED` (its effects follow as
 /// events).
-///
-/// # Errors
-///
-/// As [`commit`].
 pub async fn accept(
     conn: &mut Connection,
     request_id: u32,
@@ -275,13 +271,7 @@ fn outcome_error(outcome: OrgOutcome) -> OrgError {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests;
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    reason = "recovery regression assertions"
-)]
 mod recovery_tests;

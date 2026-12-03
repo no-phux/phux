@@ -1,10 +1,5 @@
 //! Helpers shared by the metadata and event suites.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::path::{Path, PathBuf};
 
 use phux_protocol::caps::{ClientCapabilities, ColorSupport, LayerSet, ServerFeatureExt};
@@ -14,9 +9,7 @@ use phux_server::LaunchCommand as CommandBuilder;
 use tempfile::TempDir;
 use tokio::net::UnixStream;
 
-use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, SpawnedServer, command, recv_typed, send_frame, wait_for_raw_socket,
-};
+use phux_server_testkit::{SpawnedServer, command, send_frame};
 
 /// Every layer, true color: what a full client advertises.
 pub(crate) const fn full_caps() -> ClientCapabilities {
@@ -25,21 +18,7 @@ pub(crate) const fn full_caps() -> ClientCapabilities {
         .with_layers(LayerSet::all())
 }
 
-/// Connect and HELLO as `name` with `caps`; returns the stream and `HELLO_OK`.
-pub(crate) async fn connect_as(
-    socket: &Path,
-    name: &str,
-    caps: ClientCapabilities,
-) -> (UnixStream, FrameKind) {
-    let mut stream = wait_for_raw_socket(socket, SOCKET_CONNECT_DEADLINE).await;
-    send_frame(&mut stream, &phux_server_testkit::hello(name, caps)).await;
-    let (_, hello_ok) = recv_typed(&mut stream).await;
-    assert!(
-        matches!(hello_ok, FrameKind::HelloOk { .. }),
-        "{hello_ok:?}"
-    );
-    (stream, hello_ok)
-}
+pub(crate) use phux_server_testkit::connect_as;
 
 /// Whether `hello_ok` (a `HELLO_OK`) advertises `feature`.
 pub(crate) fn advertises(hello_ok: &FrameKind, feature: ServerFeatureExt) -> bool {

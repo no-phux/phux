@@ -9,7 +9,7 @@ use phux_config::loader as config_loader;
 use phux_config::settings::{Edit, write_edit};
 
 use super::super::config_action::{LabState, LabsAction, Switch};
-use crate::commands::json_err::{CliError, codes, emit};
+use crate::commands::json_err::{Refusal, codes};
 
 pub(super) fn run(action: &LabsAction) -> ExitCode {
     let path = config_loader::config_path();
@@ -163,13 +163,11 @@ fn saved(json: bool, key: &str, value: Option<bool>, applies: &str) -> ExitCode 
 }
 
 fn refuse(json: bool, code: &'static str, message: String, exit: u8) -> ExitCode {
-    emit(
-        json,
-        &CliError::new(
-            code,
-            message,
-            "run `phux config labs list` and `phux config check`; nothing was changed",
-        ),
+    Refusal::new(
+        code,
+        message,
+        "run `phux config labs list` and `phux config check`; nothing was changed",
         exit,
     )
+    .emit(json)
 }

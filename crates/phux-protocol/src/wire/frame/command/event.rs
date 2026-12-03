@@ -8,7 +8,7 @@ use crate::wire::frame::{ActorRef, ArrangementOwner, ExecState, Outcome, Session
 
 wire_enum! { to_u8 / from_u8;
 /// Process lifecycle state of a Terminal, carried by
-/// [`AgentEvent::TerminalControl`] (ADR-0033). An exit status rides
+/// [`AgentEvent::TerminalControl`]. An exit status rides
 /// alongside in the event body.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum ResourceLifecycle {
@@ -24,7 +24,7 @@ pub enum ResourceLifecycle {
 
 wire_enum! { to_u8 / from_u8;
 /// The supervisory action that produced an [`AgentEvent::TerminalControl`]
-/// broadcast (ADR-0033).
+/// broadcast.
 ///
 /// Names *what just happened* so consumers can render a log line and the audit
 /// trail can record an intent, not just a state.
@@ -49,13 +49,13 @@ pub enum ControlAction {
     /// The process exited (natural or post-signal); lifecycle is now `Exited`.
     Exited = 8,
     /// An input lease reached its `ttl_ms` and the server returned the
-    /// Terminal to `Open` (ADR-0123). A decoder that predates the value
+    /// Terminal to `Open`. A decoder that predates the value
     /// cannot read it, so a server sends it only to a journal-aware
     /// subscription and reports the same transition as `Released` to any
     /// other (`docs/protocol.md#commands-events-resources`).
     Expired = 9,
-    /// The actor re-attached the Terminal with a different declared role
-    /// (ADR-0127): a `VIEWER` widened to `PRIMARY`, or the reverse. Like
+    /// The actor re-attached the Terminal with a different declared role:
+    /// a `VIEWER` widened to `PRIMARY`, or the reverse. Like
     /// `Expired`, a pre-`0.9.0-draft.15` decoder fails the frame on it, so
     /// a server sends it only to a journal-aware subscription and withholds
     /// it from any other; a later decoder that predates it reads
@@ -65,7 +65,7 @@ pub enum ControlAction {
 }
 
 wire_enum! { to_u8 / from_u8;
-/// How a held action's approval ended (ADR-0128), carried by
+/// How a held action's approval ended, carried by
 /// [`AgentEvent::ApprovalDecided`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ApprovalOutcome {
@@ -141,8 +141,8 @@ pub enum AgentEvent {
     Dirty,
     /// Output settled after a `Dirty`.
     Idle,
-    /// The input lease changed hands or the process lifecycle moved
-    /// (ADR-0033), with the acting client.
+    /// The input lease changed hands or the process lifecycle moved,
+    /// with the acting client.
     TerminalControl {
         /// Current process lifecycle of the Terminal.
         lifecycle: ResourceLifecycle,
@@ -174,26 +174,26 @@ pub enum AgentEvent {
         /// The Terminal's new working directory (absolute, lossy UTF-8).
         cwd: String,
     },
-    /// The subscription missed journaled events `first_missing..=last_missing`
-    /// (ADR-0123); re-read level state. Never journaled or stamped.
+    /// The subscription missed journaled events `first_missing..=last_missing`;
+    /// re-read level state. Never journaled or stamped.
     JournalGap {
         /// First missing journal sequence, inclusive.
         first_missing: u64,
         /// Last missing journal sequence, inclusive.
         last_missing: u64,
     },
-    /// The resource lost `dropped` events before journaling (ADR-0123).
+    /// The resource lost `dropped` events before journaling.
     SourceGap {
         /// How many events were lost at the source.
         dropped: u64,
     },
-    /// A `SIGNAL` action was held for approval (ADR-0128); details live in
+    /// A `SIGNAL` action was held for approval; details live in
     /// the `phux.approval/v1/<id>` record. Body: 16 id bytes.
     ApprovalRequested {
         /// The held action's approval id.
         id: crate::ids::ApprovalId,
     },
-    /// A held action's approval ended (ADR-0128). Body: 16 id bytes then
+    /// A held action's approval ended. Body: 16 id bytes then
     /// `outcome: u8`; an unknown outcome makes the event `Unknown`.
     ApprovalDecided {
         /// The held action's approval id.

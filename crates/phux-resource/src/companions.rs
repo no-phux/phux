@@ -38,7 +38,7 @@ impl std::fmt::Debug for Resizable {
     }
 }
 
-/// An engine told when its input lease changes (ADR-0033).
+/// An engine told when its input lease changes.
 pub trait LeaseSink: Send + Sync {
     /// Tell the engine its input lease changed, waiting for mailbox room.
     fn lease_changed(&self, change: LeaseChange) -> Delivery;

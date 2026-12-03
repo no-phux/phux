@@ -6,11 +6,6 @@
 //! oldest-to-newest, so recency and LRU eviction need no clock or counter.
 //! Inherited apps are resolved only in consumer snapshots.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private terminal module shared by sibling runtime and state modules"
-)]
-
 use std::fmt::Write as _;
 
 use base64::Engine as _;

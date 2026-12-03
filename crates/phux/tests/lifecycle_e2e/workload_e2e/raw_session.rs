@@ -24,10 +24,7 @@ impl RawSession {
             }),
             inner: None,
         };
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("runtime");
+        let runtime = crate::common::runtime();
         let mut connection = runtime
             .block_on(phux_dial::quic::dial(&dial))
             .expect("the TLS handshake completes on the client side");
@@ -48,7 +45,6 @@ impl RawSession {
         }
     }
 
-    /// The next frame, or `None` once the server closed the stream.
     fn next_frame(&mut self) -> Option<phux_protocol::wire::frame::FrameKind> {
         let recv = &mut self.connection.3;
         self.runtime.block_on(async {
@@ -84,7 +80,6 @@ impl RawSession {
         );
     }
 
-    /// Why the connection closed, as quinn reports it.
     fn close_reason(&self) -> String {
         format!("{:?}", self.connection.1.close_reason())
     }
@@ -106,10 +101,7 @@ impl RawSession {
             }),
             inner: None,
         };
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("runtime");
+        let runtime = crate::common::runtime();
         let mut connection = runtime
             .block_on(phux_dial::quic::dial(&dial))
             .expect("the TLS handshake completes on the client side");
@@ -152,7 +144,6 @@ impl RawSession {
         Self::write_frame(runtime, &mut connection.2, frame);
     }
 
-    /// The `COMMAND_RESULT` for `request_id`, failing if the server closes first.
     fn await_command_result(
         &mut self,
         request_id: u32,

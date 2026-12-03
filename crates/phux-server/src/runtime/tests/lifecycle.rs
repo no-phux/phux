@@ -4,9 +4,7 @@ use super::*;
 /// `pane-exit` with the exit code (docs/hooks.md).
 #[test]
 fn pane_lifecycle_hooks_fire() {
-    let rt = Builder::new_current_thread().enable_all().build().unwrap();
-    let local = LocalSet::new();
-    local.block_on(&rt, async {
+    crate::runtime::test_support::block_on_local(async {
         let state = crate::runtime::apps::terminal::test_support::terminal_state();
         let mut hooks = capture_hooks(&state);
         let token = CancellationToken::new();
@@ -51,9 +49,7 @@ fn pane_lifecycle_hooks_fire() {
 /// that process instead of cutting its grace short.
 #[test]
 fn a_pane_killed_before_its_exit_still_fires_pane_exit_and_holds_self_exit() {
-    let rt = Builder::new_current_thread().enable_all().build().unwrap();
-    let local = LocalSet::new();
-    local.block_on(&rt, async {
+    crate::runtime::test_support::block_on_local(async {
         let state = crate::runtime::apps::terminal::test_support::terminal_state();
         let mut hooks = capture_hooks(&state);
         let root = CancellationToken::new();
@@ -104,9 +100,7 @@ fn a_pane_killed_before_its_exit_still_fires_pane_exit_and_holds_self_exit() {
 fn focus_hooks_fire_only_for_authorized_focus_gained() {
     use phux_protocol::input::focus::FocusEvent;
 
-    let rt = Builder::new_current_thread().enable_all().build().unwrap();
-    let local = LocalSet::new();
-    local.block_on(&rt, async {
+    crate::runtime::test_support::block_on_local(async {
         let state = crate::runtime::apps::terminal::test_support::terminal_state();
         let mut hooks = capture_hooks(&state);
         let (_sid, pane) = state.with_mut(|s| s.seed_session("focus"));
@@ -143,9 +137,7 @@ fn focus_hooks_fire_only_for_authorized_focus_gained() {
 /// a client that attached.
 #[test]
 fn detach_fires_client_detached_hook_only_for_attached_clients() {
-    let rt = Builder::new_current_thread().enable_all().build().unwrap();
-    let local = LocalSet::new();
-    local.block_on(&rt, async {
+    crate::runtime::test_support::block_on_local(async {
         let state = crate::runtime::apps::terminal::test_support::terminal_state();
         let mut hooks = capture_hooks(&state);
         let _ = state.with_mut(|s| s.seed_session("leaving"));

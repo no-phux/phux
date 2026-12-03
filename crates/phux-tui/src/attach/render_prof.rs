@@ -1,11 +1,6 @@
 //! The once-a-second `render_prof` log line (`PHUX_RENDER_PROF=1`) over the
 //! always-on [`phux_client::perf`] counters.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "the module is `pub(crate)`, so `pub(crate)` items are what actually name their reach; `pub` here trips `unreachable_pub` instead"
-)]
-
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use phux_client::perf;

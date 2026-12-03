@@ -1,5 +1,5 @@
 //! `TerminalActor` driven directly over its channels: the tick scheduler and
-//! `FRAME_ACK` routing (ADR-0018), PTY output fanout and replay totality, and
+//! `FRAME_ACK` routing, PTY output fanout and replay totality, and
 //! child teardown. Field-level ack and tick-emit semantics are unit-tested in
 //! `src/actor/tests_state_sync.rs`; these pin the channel plumbing.
 
@@ -199,7 +199,7 @@ fn replay(cols: u16, rows: u16, bytes: &[u8]) -> Vec<String> {
     render_grid(&t)
 }
 
-/// Replay totality (phux-r4k): a snapshot `S0` plus every byte broadcast
+/// Replay totality: a snapshot `S0` plus every byte broadcast
 /// afterwards reconstructs the server's grid `S1`, with and without a live
 /// resize in between (the resize is carried by the re-broadcast resync).
 /// The pane prints one atomic block per released `read`, and `S0` is taken

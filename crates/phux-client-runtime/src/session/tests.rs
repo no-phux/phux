@@ -1,7 +1,5 @@
 //! Session behavior against a scripted peer on a socket pair.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-
 use std::io;
 use std::time::Duration;
 

@@ -9,10 +9,6 @@ use phux_client_core::input_replay::{
     ReplayDisposition, ReplayReport, UserPasteDelivery, operation_id_hex, user_paste_delivery,
 };
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// A key press headed for the pane snaps a scrolled viewport back to the
     /// live screen (tmux), before the predict peek reads the grid.
@@ -22,7 +18,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     }
 
     /// The pane keyboard input reaches: the floating overlay while one is
-    /// open (ADR-0147), else the active window's focused leaf.
+    /// open, else the active window's focused leaf.
     pub(super) fn input_target(&self) -> Option<ResourceId> {
         crate::attach::floating::floating_pane(self.panes)
             .or_else(|| {
@@ -35,7 +31,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     }
 
     /// Feed a key to predictive echo, peeking the focused grid so arrows can
-    /// size the grapheme they cross (ADR-0090).
+    /// size the grapheme they cross.
     pub(super) fn feed_predict(&mut self, ev: &InputEvent) -> bool {
         use crate::predict::PredictionOutcome;
         let InputEvent::Key(key_event) = ev else {
@@ -99,7 +95,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         true
     }
 
-    /// Forward key/paste input to the focused pane (ADR-0019). Input
+    /// Forward key/paste input to the focused pane. Input
     /// before ATTACHED, or to an exited or unreachable pane, is dropped.
     /// The outer window's focus reports aren't forwarded: the driver's
     /// `report_focus` tells the panes, as it does for every focus move.
@@ -119,7 +115,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
             let _ = crate::attach::actions::write_bell(self.out);
             return Ok(false);
         }
-        // ADR-0124: a retained pane's process exited; there is nothing to
+        // A retained pane's process exited; there is nothing to
         // type into, and the server would refuse it anyway. A held popup
         // failure closes on any key.
         if crate::attach::pane_state::pane_exited(self.panes, &pane) {
