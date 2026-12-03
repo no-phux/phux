@@ -83,6 +83,9 @@ pub fn handle(
             "share is off: set [share] enabled = true",
         );
     }
+    if let Some(message) = phux_protocol::share::path::share_exclude_fault(&cfg.excludes) {
+        return CommandResult::error(ErrorCode::Unavailable, message);
+    }
     if let Some(answer) = empty_hub(&cfg.entries, &request) {
         return json(&answer);
     }
@@ -98,7 +101,10 @@ pub fn handle(
         }
     };
     store.set_actor(actor);
-    store.set_limits(cfg);
+    if let Err(message) = store.set_limits(cfg) {
+        park(store);
+        return CommandResult::error(ErrorCode::Unavailable, message);
+    }
     let rail = store_rail_key(actor);
     store.set_rail(&rail, cfg.bulk_delete_window_secs);
     store.set_lens(journal::FeedLens::owner());
@@ -126,6 +132,9 @@ async fn watch(
             ErrorCode::Unavailable,
             "share is off: set [share] enabled = true",
         );
+    }
+    if let Some(message) = phux_protocol::share::path::share_exclude_fault(&cfg.excludes) {
+        return CommandResult::error(ErrorCode::Unavailable, message);
     }
     if let Some(answer) = empty_hub(&cfg.entries, &request) {
         return json(&answer);
@@ -218,7 +227,7 @@ async fn follow_head(
                         return json(&answer);
                     }
                     Ok((store, _)) => opened.put(store),
-                    Err(code) => return feed_error(code),
+                    Err(fail) => return open_fail(fail),
                 },
             }
         }
@@ -247,7 +256,7 @@ async fn follow_head(
                             opened.put(store);
                             json(&answer)
                         }
-                        Err(code) => feed_error(code),
+                        Err(fail) => open_fail(fail),
                     },
                 );
             }
@@ -265,13 +274,13 @@ fn abandoned(after: u64) -> CommandResult {
 /// `None` when the caller cancelled. The blocking open keeps running; this
 /// wait does not.
 async fn join_or_abandon(
-    join: tokio::task::JoinHandle<Result<(ShareStore, ShareAnswer), ShareCode>>,
+    join: tokio::task::JoinHandle<Result<(ShareStore, ShareAnswer), OpenFail>>,
     cancel: &CancellationToken,
-) -> Option<Box<Result<(ShareStore, ShareAnswer), ShareCode>>> {
+) -> Option<Box<Result<(ShareStore, ShareAnswer), OpenFail>>> {
     tokio::select! {
         biased;
         () = cancel.cancelled() => None,
-        polled = join => Some(Box::new(polled.unwrap_or(Err(ShareCode::Forbidden)))),
+        polled = join => Some(Box::new(polled.unwrap_or(Err(OpenFail::Share(ShareCode::Forbidden))))),
     }
 }
 
@@ -283,7 +292,7 @@ fn spawn_read(
     lens: &journal::FeedLens,
     after: u64,
     limit: u32,
-) -> tokio::task::JoinHandle<Result<(ShareStore, ShareAnswer), ShareCode>> {
+) -> tokio::task::JoinHandle<Result<(ShareStore, ShareAnswer), OpenFail>> {
     let cfg = cfg.clone();
     let state_dir = state_dir.to_path_buf();
     let name = name.to_owned();
@@ -291,6 +300,20 @@ fn spawn_read(
     tokio::task::spawn_blocking(move || {
         open_and_read(store, &cfg, &state_dir, &name, lens, after, limit)
     })
+}
+
+/// A feed open failed. An exclude fault keeps its text; other failures stay
+/// share codes.
+enum OpenFail {
+    Share(ShareCode),
+    Unavailable(String),
+}
+
+fn open_fail(fail: OpenFail) -> CommandResult {
+    match fail {
+        OpenFail::Share(code) => feed_error(code),
+        OpenFail::Unavailable(message) => CommandResult::error(ErrorCode::Unavailable, message),
+    }
 }
 
 fn open_and_read(
@@ -301,19 +324,19 @@ fn open_and_read(
     lens: journal::FeedLens,
     after: u64,
     limit: u32,
-) -> Result<(ShareStore, ShareAnswer), ShareCode> {
+) -> Result<(ShareStore, ShareAnswer), OpenFail> {
     let mut store = match store {
         Some(store) => store,
-        None => prepare(&cfg.entries, state_dir, name)?,
+        None => prepare(&cfg.entries, state_dir, name).map_err(OpenFail::Share)?,
     };
     // Every poll, including a store parked by an earlier command. A limit
     // or exclude changed since that open has to apply to this read.
-    store.set_limits(cfg);
+    store.set_limits(cfg).map_err(OpenFail::Unavailable)?;
     store.set_lens(lens);
     store
         .poll_changes(after, limit)
         .map(|answer| (store, answer))
-        .map_err(|_| ShareCode::Forbidden)
+        .map_err(|_| OpenFail::Share(ShareCode::Forbidden))
 }
 
 /// Start the external-change scan. It looks every 30 seconds.
@@ -612,6 +635,10 @@ mod rail_gate_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod quota_tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod exclude_fault_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
