@@ -2973,6 +2973,7 @@ dependencies = [
  "phux-work",
  "quinn",
  "rcgen",
+ "regex",
  "ring",
  "rusqlite",
  "rustix",
