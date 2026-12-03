@@ -9,6 +9,20 @@ from test_ios_build import build
 
 @unittest.skipUnless(sys.platform == "darwin", "Swift host execution needs Xcode")
 class NativeFramePolicyTests(unittest.TestCase):
+    def test_composer_delivery_diagnostics_are_strict_and_change_sensitive(self):
+        ios = Path(__file__).resolve().parents[1] / "ios"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            main = root / "main.swift"
+            main.write_bytes((ios / "Tests/ComposerDelivery.swift").read_bytes())
+            compiled = subprocess.run([
+                "/usr/bin/xcrun", "--sdk", "macosx", "swiftc", "-swift-version", "6",
+                "-warnings-as-errors", str(ios / "Sources/QualificationEvidence.swift"),
+                str(main), "-o", str(root / "delivery"),
+            ], env=build.apple_environment(root), capture_output=True, text=True, timeout=120)
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            subprocess.run([str(root / "delivery")], check=True, timeout=10)
+
     def test_failed_drawables_and_unpresented_evidence_never_claim_success(self):
         source = Path(__file__).resolve().parents[1] / "ios/Sources/FrameCadence.swift"
         with tempfile.TemporaryDirectory() as temporary:
