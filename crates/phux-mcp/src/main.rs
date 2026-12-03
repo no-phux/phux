@@ -41,6 +41,7 @@ mod pane_tools;
 mod perf_tools;
 mod plugin_tools;
 mod resource_tools;
+mod share_tools;
 mod stdio;
 mod terminal_tools;
 mod tool_table;
@@ -123,7 +124,7 @@ fn write_stdout(bytes: &[u8]) -> std::process::ExitCode {
 }
 
 fn write_schema() -> std::process::ExitCode {
-    match serde_json::to_vec_pretty(&tools::catalog()) {
+    match serde_json::to_vec_pretty(&tools::served_catalog()) {
         Ok(mut rendered) => {
             rendered.push(b'\n');
             write_stdout(&rendered)
@@ -139,6 +140,10 @@ fn write_schema() -> std::process::ExitCode {
 }
 
 fn main() -> std::process::ExitCode {
+    if let Err(message) = share_tools::validate_share_key() {
+        diagnostic("error", format_args!("{message}"));
+        return std::process::ExitCode::from(2);
+    }
     match parse_mode(std::env::args_os().skip(1)) {
         Ok(Mode::Skill) => return write_stdout(SKILL.as_bytes()),
         Ok(Mode::Schema) => return write_schema(),

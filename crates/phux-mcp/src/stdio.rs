@@ -208,7 +208,7 @@ pub(super) async fn handle_request(request: Request) -> Option<Value> {
         "notifications/initialized" | "notifications/cancelled" => None,
         "tools/list" => Some(crate::jsonrpc::success(
             id,
-            json!({ "tools": tools::catalog() }),
+            json!({ "tools": tools::served_catalog() }),
         )),
         "tools/call" if is_notification => None,
         "tools/call" => Some(handle_tools_call(id, request.params.as_ref()).await),

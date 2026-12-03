@@ -71,6 +71,32 @@ acquisition, including one from your own pane. A stale receipt must not be
 replaced with a newly listed fence automatically. You speak as your own pane;
 claims lapse at expiry, not when a worker appears finished.
 
+## Hand off through a share
+
+Pass a file to another agent with the share tools, not by typing into its
+pane. `phux_claim_take` the path, `phux_share_read` it, and keep `rev`.
+Create a file with `phux_share_write` (`if_absent: true` and `text`). Change
+one with `phux_share_edit` (`base_rev` from that read, plus `old` and `new`).
+`phux_mail_send` the share name, path, and rev. `phux_claim_release` when
+the hand-off is done. `phux_share_ls` lists a directory. `phux_share_rm`
+removes a file.
+
+A `base_rev` that is not the file's revision returns `stale_revision` and
+`current_rev`. Read again. Do not invent a revision. A matching `base_rev`
+returns `not_yet_available` (waiting on S05) and does not write: this server
+has no compare-and-swap yet. `phux_share_grep` waits on S05 and
+`phux_share_changes` waits on S06. Neither returns an empty success.
+
+Page `phux_share_read` by bytes (`offset`, `max_bytes`) or by lines (`line`
+is 1-based, `max_lines`). Do not pass both. While `[share] enabled` is false,
+every share tool returns `share disabled`.
+
+A sandboxed agent is started with `PHUX_SHARE_KEY` set to non-empty UTF-8.
+That process lists only the share tools. An empty, blank, or non-UTF-8
+value refuses to start. The variable does not scope access until S07:
+share-key mode still sends `Command::Share` on the owner Unix socket, with
+no credential check, and it rejects a caller-supplied `socket`.
+
 ## Safety
 
 - MCP input mutates a real PTY that a human may share. Layout changes never
