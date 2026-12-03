@@ -41,7 +41,6 @@ pub fn read_undecodable_frame(
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests")]
 
     use super::*;
 

@@ -84,7 +84,7 @@ pub(in crate::attach) fn switch_session(
     });
 }
 
-/// ADR-0140: `switch-host { host, name }`: re-attach this terminal to
+/// `switch-host { host, name }`: re-attach this terminal to
 /// session `name` on another machine (`host` is a `phux.hosts/v1` row name).
 pub(in crate::attach) fn switch_host(
     ActionCall {
@@ -101,8 +101,8 @@ pub(in crate::attach) fn switch_host(
 
 /// `switch-session { name, host }` for a session on a satellite of this hub.
 ///
-/// `ATTACH` is session-scoped and session ids are not federation-routable
-/// (ADR-0016), so the session's active pane is opened as a window here and
+/// `ATTACH` is session-scoped and session ids are not federation-routable,
+/// so the session's active pane is opened as a window here and
 /// attached through the relay (`ATTACH_RESOURCE`), like a `spawn --satellite`
 /// pane; choosing it again focuses that window. The window holds the real
 /// Terminal, so closing it kills the pane on the satellite (a full cross-host

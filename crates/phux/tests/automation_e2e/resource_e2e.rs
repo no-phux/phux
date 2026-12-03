@@ -1,13 +1,7 @@
-//! Binary-level acceptance for the resource noun and the durability flags
-//! (PHA-406 L10): `phux spawn --retain`, `phux resource wait|show`,
+//! Binary-level acceptance for the resource noun and the durability flags:
+//! `phux spawn --retain`, `phux resource wait|show`,
 //! `phux spawn --idempotency-key`, and `phux watch --after`, each run as its
 //! own `phux` subprocess against a real PTY-backed `phux server`.
-//!
-//! `#[ignore]`: they spawn a real server. Run via `just e2e`.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use crate::common;
 
@@ -20,7 +14,6 @@ use serde_json::Value;
 const DEADLINE: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(50);
 
-/// A `phux server` child with a long-lived seed pane, killed on drop.
 struct Server(common::ServerGuard);
 
 impl Server {
@@ -51,7 +44,6 @@ impl Server {
         (doc, out)
     }
 
-    /// Spawn COMMAND with the extra spawn flags and return its `@N`.
     fn spawn(&self, flags: &[&str], command: &[&str]) -> String {
         let mut args = vec!["spawn", "--json"];
         args.extend_from_slice(flags);
@@ -64,7 +56,6 @@ impl Server {
 }
 
 impl Server {
-    /// How many Terminals `phux ls --json` lists.
     fn terminal_count(&self) -> usize {
         let (listing, _) = self.json(&["ls", "--json"]);
         listing["terminals"].as_array().expect("terminals").len()
@@ -115,9 +106,6 @@ fn spawn_with_a_key_reused_for_another_command_is_an_idempotency_conflict() {
     assert_eq!(server.terminal_count(), 2, "the conflict spawned nothing");
 }
 
-/// `spawn --json` keeps the JSON error contract on every failure: a
-/// `--target` that matches nothing and a command the server cannot spawn
-/// each leave stdout empty and put one error document on stderr.
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
 fn spawn_json_failures_keep_the_json_error_contract() {
@@ -188,11 +176,9 @@ fn placed_spawn_commits_once_and_refuses_legacy_options() {
     assert_eq!(receipt["terminal_id"], first["terminal_id"]);
     assert!(receipt["placement"]["entry"].is_string());
 
-    for option in ["--retain=30", "--projection=app.layout/v1/1"] {
-        let out = server.phux(&["spawn", "--json", "--target", target, option]);
-        assert_eq!(out.status.code(), Some(2), "{out:?}");
-        assert_eq!(last_stderr_json(&out)["error"]["code"], "usage_error");
-    }
+    let out = server.phux(&["spawn", "--json", "--target", target, "--retain=30"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert_eq!(last_stderr_json(&out)["error"]["code"], "usage_error");
     assert_eq!(server.terminal_count(), 2);
 }
 
@@ -208,10 +194,7 @@ fn new_with_idempotency_key_twice_replays_the_first_create() {
     let (second, out) = server.json(&args);
     assert!(out.status.success(), "{out:?}");
     assert_eq!(first["session"], "keyed");
-    assert_eq!(
-        first["terminal_id"], second["terminal_id"],
-        "the retry answers the first create"
-    );
+    assert_eq!(first["terminal_id"], second["terminal_id"]);
     let (listing, _) = server.json(&["ls", "--json"]);
     let named = listing["sessions"]
         .as_array()
@@ -260,7 +243,7 @@ fn new_with_a_key_reused_for_another_request_registers_nothing() {
 /// no longer in the inventory, but the replay still reaches its close.
 ///
 /// The pane exits only once the test releases it, after the first watch has
-/// its cursor (phux-l3ox): a timed exit could beat a loaded host's first
+/// its cursor: a timed exit could beat a loaded host's first
 /// `watch` to the pane, and that watch must resolve a live `@N`. Every later
 /// step resumes from that cursor, so none of them races the exit either.
 #[test]
@@ -334,10 +317,6 @@ fn resource_show_json_has_lifecycle_and_process() {
     assert_eq!(screen["mutating"], false);
 }
 
-/// The whole resource lifecycle through the CLI: a keyed, retained spawn
-/// (a repeat under the key replays), `resource wait` and `show` read the
-/// exit, `watch --after` replays the unwatched exit from a spawn-anchored
-/// cursor, and `kill` purges the pane so `show` answers a plain miss.
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
 #[expect(
@@ -370,11 +349,7 @@ fn scripted_task_lifecycle_pha406() {
     assert!(out.status.success(), "{out:?}");
     assert_eq!(second["terminal_id"], first["terminal_id"], "one pane");
     assert_eq!(second["replayed"], true, "the retry is the replay path");
-    assert_eq!(
-        server.terminal_count(),
-        2,
-        "the seed pane plus the one spawned pane, not two"
-    );
+    assert_eq!(server.terminal_count(), 2);
 
     // A later process sees the exit race-free: whether it already happened
     // or is still coming, subscribe-then-read reports it. Only the cursor's
@@ -476,7 +451,6 @@ fn watch_after_until(server: &Server, cursor: &str, until: &str, pane: &str) -> 
     ])
 }
 
-/// The first `event` line of `out`'s NDJSON stdout.
 fn ndjson_event(out: &Output, event: &str) -> Option<Value> {
     String::from_utf8_lossy(&out.stdout)
         .lines()

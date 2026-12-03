@@ -1,14 +1,9 @@
 //! From a resolved registry entry to a dial.
 //!
-//! The lower native planners share the CLI's route/pin/token decisions.
-//! This adapter resolves addresses, reads token files and words failures.
-//! An in-memory token overrides the file without reading it. The token is
-//! read just before the dial and dropped after it. The client TLS identity
-//! is the one the registry entry enrolled
-//! ([`crate::target::Resolved::client_identity`]), else
-//! [`phux_dial::TlsClientIdentity::None`]; it is never read from the
-//! environment, so an embedder never inherits a launcher shell's workload
-//! certificate.
+//! Resolve addresses, read token files, and word failures over the CLI's route,
+//! pin and token decisions. The token is read just before the dial and dropped
+//! after it. The client TLS identity is the one the registry entry enrolled,
+//! never the environment's.
 
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -333,7 +328,7 @@ pub fn dial_message(name: &str, err: &DialError) -> String {
     }
 }
 
-/// The `authority_changed` refusal (ADR-0153): both fingerprints, why it is
+/// The `authority_changed` refusal: both fingerprints, why it is
 /// refused, and the re-pair that accepts a rotation the operator made.
 #[must_use]
 pub(crate) fn authority_changed_message(name: &str, change: &phux_dial::AuthorityChange) -> String {

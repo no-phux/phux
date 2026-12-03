@@ -153,7 +153,7 @@ fn typing_a_query_clears_old_rows_before_recursive_reply() {
     browse_home(&mut picker);
     let key = press_text(PhysicalKey::X, Some("x"));
     assert_eq!(picker.handle_key(&key), OverlayCommand::Stay);
-    assert_eq!(picker.path_search(), Some(("/home", "x")));
+    assert_eq!(picker.path_search(), ("/home", "x"));
     assert_eq!(
         picker.handle_key(&press_text(PhysicalKey::Enter, None)),
         OverlayCommand::Stay,
@@ -162,7 +162,7 @@ fn typing_a_query_clears_old_rows_before_recursive_reply() {
     // A paste is a query edit too.
     browse_home(&mut picker);
     picker.handle_paste("y\u{7}");
-    assert_eq!(picker.path_search(), Some(("/home", "xy")));
+    assert_eq!(picker.path_search(), ("/home", "xy"));
     assert_eq!(
         picker.handle_key(&press_text(PhysicalKey::Enter, None)),
         OverlayCommand::Stay
@@ -175,7 +175,7 @@ fn the_first_j_or_k_is_search_text_not_navigation() {
     browse_home(&mut picker);
     picker.handle_key(&press_text(PhysicalKey::J, Some("j")));
     picker.handle_key(&press_text(PhysicalKey::K, Some("k")));
-    assert_eq!(picker.path_search(), Some(("/src", "jk")));
+    assert_eq!(picker.path_search(), ("/src", "jk"));
 }
 
 /// Enter commits the highlighted row; arrows, `C-n`/`C-p`, and the wheel

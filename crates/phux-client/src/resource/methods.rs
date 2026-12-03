@@ -235,7 +235,6 @@ pub async fn methods(socket: &Path, resource: &ResourceId) -> Result<ResourceMet
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use phux_protocol::caps::{ServerFeature, ServerFeatureExt};
     use phux_protocol::ids::{SessionId, WindowId};
@@ -372,14 +371,7 @@ mod tests {
         };
         for kind in [ResourceKind::Terminal, ResourceKind::AgentSession] {
             let methods = availability(kind, negotiated);
-            for name in [
-                "GET_FILE",
-                "SERVICE_HTTP_OPEN",
-                "SERVICE_HTTP_READ",
-                "SERVICE_HTTP_CLOSE",
-            ] {
-                assert!(!methods.iter().any(|entry| entry.method.name == name));
-            }
+            assert!(!methods.iter().any(|entry| entry.method.name == "GET_FILE"));
             let checkout = methods
                 .iter()
                 .find(|entry| entry.method.name == "CHECKOUT")

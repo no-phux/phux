@@ -11,9 +11,6 @@ fn silent_socket(dir: &std::path::Path) -> String {
     path.to_str().expect("utf-8 temp path").to_owned()
 }
 
-/// A server that accepts and never answers fails inside `PHUX_TIMEOUT`, with
-/// exit 4 and a message naming the socket and the duration, in both output
-/// modes; the JSON document carries `code: timeout`.
 #[test]
 fn a_server_that_never_answers_times_out_with_exit_four() {
     let tmp = TempDir::new().expect("tempdir");
@@ -47,7 +44,6 @@ fn a_server_that_never_answers_times_out_with_exit_four() {
     }
 }
 
-/// A deadline that is not a number is refused, not silently replaced.
 #[test]
 fn an_invalid_timeout_is_a_usage_error() {
     let (code, stdout, stderr) =

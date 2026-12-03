@@ -289,7 +289,6 @@ pub fn parse_agent_record(bytes: &[u8]) -> Option<AgentRecord> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use phux_core::screen::{CellInfo, CellStyle, CursorState};
 

@@ -1,35 +1,39 @@
 //! Session actions in a stable slot, separate from the header's select/drag hit.
 
+use super::super::{CloseAt, Tokens, close_button, icons, row_action};
+use crate::desk::Desk;
 use phux_protocol::ids::SessionKey;
 use rune::{El, el};
-use rune_kit::{IconButton, IconButtonVariant};
-
-use super::super::{Tokens, icons};
-use crate::desk::Desk;
 
 /// A fixed close slot for local sessions. Satellites have no supported
 /// session mutation on this connection, so expose no misleading button.
 pub(super) fn session_controls(key: Option<SessionKey>, name: &str, t: &Tokens) -> El {
     let Some(key) = key else { return el() };
-    let label = format!("Close session {name}");
     // Its own press handler owns the hit, including pointer moves: Rune
     // does not forward a child button's gesture to its draggable parent.
-    // Muted (kit `GhostMuted`): a close on every header is a lot of ink
-    // beside the names it sits with; the hover wash still marks it.
-    IconButton::new(&icons::CLOSE)
-        .variant(IconButtonVariant::GhostMuted)
-        .label("Close session")
-        .on_press(move |d: &mut Desk| d.close_session_key(key))
-        .build(&t.kit)
-        .key(format!("session-close-{key}"))
-        .size(t.space.pointer_min, t.space.pointer_min)
-        .radius(t.radius.sm)
-        // Pointer only: the list's arrows press what they reach, so a Tab stop
-        // here would ask to end the session as focus passed. The palette and
-        // the session's menu close it from the keyboard.
-        .focusable(false)
-        .label(label.clone())
-        .help(label)
+    // Pointer only: the list's arrows press what they reach, so a Tab stop
+    // here would ask to end the session as focus passed. The palette and
+    // the session's menu close it from the keyboard.
+    close_button(
+        super::element_keys::session_close(key),
+        format!("Close session {name}"),
+        CloseAt::Row,
+        t,
+        move |d: &mut Desk| d.close_session_key(key),
+    )
+}
+
+/// A new terminal in this session, without selecting it first: the
+/// header's ⊕. Satellites take no session mutation on this connection.
+pub(super) fn new_terminal(key: Option<SessionKey>, name: &str, t: &Tokens) -> El {
+    let Some(key) = key else { return el() };
+    row_action(
+        &icons::PLUS,
+        super::element_keys::session_new_terminal(key),
+        format!("New terminal in {name}"),
+        t,
+        move |d: &mut Desk| d.new_terminal_in_session(key),
+    )
 }
 
 #[cfg(test)]
@@ -68,7 +72,9 @@ mod tests {
                     SessionInfo::new(SessionId::new(1), "budget"),
                     SessionInfo::new(SessionId::new(2), "empty"),
                 ]);
-        let request_id = client.refresh_topology().unwrap();
+        let request_id = client
+            .with_control(phux_client_runtime::control::ControlPlane::refresh_topology)
+            .unwrap();
         client
             .feed(phux_protocol::wire::frame::FrameKind::CommandResult {
                 request_id,
@@ -81,7 +87,7 @@ mod tests {
         desk.connection.topology.as_mut().unwrap().sessions[1].key = Some(key());
         let mut rt = crate::test_support::runtime(desk, header, (240.0, 80.0), Env::new(true, 1.0));
         rt.frame(0.0);
-        let button = format!("session-close-{}", key());
+        let button = crate::ui::element_keys::session_close(key());
         let (x, y) = rt.find(&button).expect("an always-visible close control");
         let rect = rt.presented(&button).unwrap().0;
         let side = phux_design::tokens::SPACE.pointer_min;
@@ -142,7 +148,7 @@ mod tests {
             crate::test_support::runtime(desk, satellite, (80.0, 30.0), Env::new(true, 1.0));
         rt.frame(0.0);
         assert!(!rt.accessibility_action(
-            &format!("session-close-{}", key()),
+            &crate::ui::element_keys::session_close(key()),
             rune::accesskit::Action::Click,
             None,
         ));

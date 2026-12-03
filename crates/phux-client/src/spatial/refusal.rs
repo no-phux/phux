@@ -20,24 +20,9 @@ fn move_refusal(error: &PaneMoveError) -> SpatialRefusal {
             "pick a hub-local pane for layout edits",
             1,
         ),
-        PaneMoveError::DestinationChanged { .. } => (
-            codes::DESTINATION_CHANGED,
-            "re-run `phux ls` and retry with current selectors",
-            1,
-        ),
-        PaneMoveError::PostMoveState { .. } => (
-            codes::POST_MOVE_STATE_FAILED,
-            "run `phux ls` to verify where the pane landed",
-            1,
-        ),
         PaneMoveError::DestinationLayout { .. } => (
             codes::DESTINATION_LAYOUT_FAILED,
             "run `phux ls` to verify pane ownership, then retry the move",
-            1,
-        ),
-        PaneMoveError::SourceLayout(_) => (
-            codes::SOURCE_LAYOUT_FAILED,
-            "retry the layout edit before relying on either session's topology",
             1,
         ),
         PaneMoveError::SamePane => (
@@ -59,16 +44,6 @@ fn move_refusal(error: &PaneMoveError) -> SpatialRefusal {
             codes::LAYOUT_REJECTED,
             "run `phux ls` to inspect the winning layout, then retry",
             1,
-        ),
-        PaneMoveError::ProjectionArityMismatch => (
-            codes::PROJECTION_ARITY,
-            "pass --projection twice (source and destination keys) or not at all",
-            2,
-        ),
-        PaneMoveError::ProjectionArityTooMany => (
-            codes::PROJECTION_ARITY,
-            "this move touches one session layout; pass at most one --projection",
-            2,
         ),
         // Routed to `SpatialError::Transport` before this table.
         PaneMoveError::Transport(_) => {
@@ -107,12 +82,6 @@ pub(super) fn layout_error(err: LayoutOpsError) -> SpatialError {
             codes::NOT_A_TAB,
             "the selected pane is not a tab of a slot",
             "make it one with `phux slot add PANE --to SLOT`",
-            2,
-        ),
-        LayoutOpsError::InvalidProjectionKey(_) => SpatialRefusal::new(
-            codes::PROJECTION_INVALID,
-            err.to_string(),
-            "pass a key shaped `<prefix>.layout/v1/<session-id>` for this session",
             2,
         ),
         other => SpatialRefusal::new(

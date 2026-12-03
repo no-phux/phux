@@ -23,13 +23,13 @@ events in libghostty's vocabulary, which the server encodes for the PTY.
 Selection and text extraction belong to libghostty.
 
 The browser runs libghostty-vt compiled to WebAssembly:
-[phux-vt-web](../clients/phux-vt-web/README.md) loads `ghostty-vt.wasm`, and
-[phux-web](../clients/phux-web/README.md) paints its grid on a canvas.
+[phux-web](../clients/phux-web/README.md) loads `ghostty-vt.wasm` and paints
+its grid on a canvas.
 
 Native and browser engines build one source revision.
 `bun tools/main.ts ghostty-pin` fails unless the `libghostty-vt` revision in
 `Cargo.lock`, `revision=` and `archive_sha256=` in
-`clients/phux-vt-web/scripts/build-vt-wasm.sh`, and the Zig version in
+`clients/phux-web/scripts/build-vt-wasm.sh`, and the Zig version in
 `.config/zig-toolchain.json` agree; bump them together. Build options are in
 [development](./development.md#libghostty-vt).
 
@@ -74,13 +74,7 @@ growth and column shrink. Do not add transport glue to the engine.
 
 ## Measuring capture
 
-```sh
-PHUX_CAPTURE_CHECK_ONLY=1 cargo bench -p phux-terminal --features capture-bench --bench capture
-PHUX_CAPTURE_DHAT=1 cargo bench -p phux-terminal --features capture-bench --bench capture
-```
-
-Corpora and thresholds are in `crates/phux-terminal/benches/capture.rs`. To
-time stock encoding and decoding against a separately built install prefix:
+To time stock encoding and decoding against a separately built install prefix:
 
 ```sh
 cc -O2 -I "$prefix/include" crates/phux-terminal/benches/c/libghostty-capture.c \

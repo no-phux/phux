@@ -228,8 +228,8 @@ pub enum Subject {
     NamedSession,
     /// The encoded metadata [`Scope`].
     MetadataScope,
-    /// The held action a `phux.approval.decide/v1/<id>` key names
-    /// (ADR-0128): every subject the held command needs, resolved
+    /// The held action a `phux.approval.decide/v1/<id>` key names:
+    /// every subject the held command needs, resolved
     /// side-effect-free under the current topology from the pending
     /// approval. An id with no pending approval resolves to nothing, so it
     /// is refused like an absent target.

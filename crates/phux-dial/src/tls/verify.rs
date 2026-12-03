@@ -58,7 +58,7 @@ fn canonical_authority(pin: &str) -> String {
     )
 }
 
-/// The certificate authority a presented chain names (ADR-0153).
+/// The certificate authority a presented chain names.
 ///
 /// That is its last certificate, when the leaf verifies under it as a trust
 /// anchor for server authentication now (signature, validity, key usage; the
@@ -143,7 +143,7 @@ impl Verifier {
 
     /// The authority pin: the leaf must chain to the pinned authority. A
     /// leaf that chains to none is refused like a changed authority; there is
-    /// no leaf beside the pin to fall back on (ADR-0179).
+    /// no leaf beside the pin to fall back on.
     fn verify_authority(
         &self,
         ca: &str,

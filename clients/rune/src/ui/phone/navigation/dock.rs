@@ -7,7 +7,7 @@ use rune::{Color, El, text};
 
 use super::{Desk, Look, control};
 use crate::mobile::Control;
-use crate::ui::tokens::{Paint, Voice};
+use crate::ui::tokens::{Paint, Tokens, Voice};
 use crate::ui::{icons, phone};
 
 /// One dock action: what it says and shows, and what it does.
@@ -42,8 +42,8 @@ pub(super) fn footer(desk: &Desk, name: &str, ink: Color, large_text: bool, p: &
         enabled: desk.connection.client.is_some(),
         primary: true,
     };
-    capsule(desk, dock, ink, large_text, p, |d, _| {
-        d.phone_create_session()
+    capsule(desk, &dock, ink, large_text, p, |d, _| {
+        d.phone_create_session();
     })
 }
 
@@ -62,7 +62,7 @@ pub(super) fn close(desk: &Desk, p: &Look) -> El {
     };
     let large_text = p.type_scale >= crate::ui::tokens::layout::PHONE.stacked_title_scale;
     let ink = p.roles.text.text.paint();
-    capsule(desk, dock, ink, large_text, p, |d, tx| {
+    capsule(desk, &dock, ink, large_text, p, |d, tx| {
         d.close_phone_navigation();
         tx.blur();
     })
@@ -70,7 +70,7 @@ pub(super) fn close(desk: &Desk, p: &Look) -> El {
 
 fn capsule(
     desk: &Desk,
-    dock: Dock,
+    dock: &Dock,
     ink: Color,
     large_text: bool,
     p: &Look,
@@ -98,9 +98,9 @@ fn capsule(
         } else {
             p.radius.full
         };
-        let face = phone::surface(labelled(capsule, &dock, words, p).radius(radius), p);
+        let face = phone::surface(labelled(capsule, dock, words, p).radius(radius), p);
         if dock.primary && dock.enabled {
-            face.fill(p.stack(p.roles.wash.current, p.roles.layer.raised))
+            face.fill(Tokens::stack(p.roles.wash.current, p.roles.layer.raised))
         } else {
             face
         }
@@ -125,7 +125,7 @@ fn labelled(capsule: El, dock: &Dock, ink: Color, p: &Look) -> El {
         .child(
             text(dock.title)
                 .key(format!("{}-label", dock.key))
-                .font(p.ty.label.medium())
+                .font(p.phone.label.medium())
                 .color(ink)
                 .wrap()
                 .min_w(0.0)

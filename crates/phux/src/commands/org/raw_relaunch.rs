@@ -57,28 +57,22 @@ pub(super) async fn run(
     record: &ResourceRecord,
     target: &str,
     json: bool,
-) -> ExitCode {
+) -> Result<ExitCode, Refusal> {
     // There is no `--yes`: refuse before preparing anything without a person.
     if !std::io::stdin().is_terminal() {
-        return Refusal::new(
+        return Err(Refusal::new(
             codes::CONFIRMATION_REQUIRED,
             "relaunch --approve-raw: an exact raw recipe needs a typed yes at a terminal",
             "nothing was prepared or sent; run it from an interactive terminal (there is no --yes)",
             crate::commands::confirm::NOT_CONFIRMED,
-        )
-        .emit(json);
+        ));
     }
     let operation = org::mint_operation();
-    let approval = match org::prepare_relaunch(conn, operation, record.key, record.revision).await {
-        Ok(approval) => approval,
-        Err(error) => return Refusal::org("relaunch", &error).emit(json),
-    };
-    let displayed = match serde_json::to_string_pretty(&approval) {
-        Ok(displayed) => displayed,
-        Err(error) => {
-            return Refusal::org("relaunch", &OrgError::Unexpected(error.to_string())).emit(json);
-        }
-    };
+    let approval = org::prepare_relaunch(conn, operation, record.key, record.revision)
+        .await
+        .map_err(|error| Refusal::org("relaunch", &error))?;
+    let displayed = serde_json::to_string_pretty(&approval)
+        .map_err(|error| Refusal::org("relaunch", &OrgError::Unexpected(error.to_string())))?;
     // JSON quoting escapes control characters in untrusted recipe content.
     eprintln!("Exact archived execution proposal (untrusted content):\n{displayed}");
     if let Err(code) = crate::commands::confirm::confirmed_for(
@@ -89,7 +83,7 @@ pub(super) async fn run(
             operation.to_hex()
         ),
     ) {
-        return code;
+        return Ok(code);
     }
     match org::approve_relaunch(conn, approval).await {
         Ok(OrgOutcome::Committed(receipt)) => super::finish(
@@ -100,20 +94,21 @@ pub(super) async fn run(
             Ok(*receipt),
             "raw relaunch committed; execution outcome follows separately",
         ),
-        Ok(OrgOutcome::Accepted) if json => crate::output::json(&serde_json::json!({
+        Ok(OrgOutcome::Accepted) if json => Ok(crate::output::json(&serde_json::json!({
             "schema_version": 1, "verb": "relaunch", "operation": operation.to_hex(),
             "admission": "accepted", "execution": "unconfirmed",
-        })),
+        }))),
         Ok(OrgOutcome::Accepted) => {
             outln!(
                 "raw relaunch accepted; execution is not yet confirmed ({})",
                 operation.to_hex()
             );
-            ExitCode::SUCCESS
+            Ok(ExitCode::SUCCESS)
         }
-        Ok(other) => {
-            Refusal::org("relaunch", &OrgError::Unexpected(format!("{other:?}"))).emit(json)
-        }
-        Err(error) => Refusal::org("relaunch", &error).emit(json),
+        Ok(other) => Err(Refusal::org(
+            "relaunch",
+            &OrgError::Unexpected(format!("{other:?}")),
+        )),
+        Err(error) => Err(Refusal::org("relaunch", &error)),
     }
 }

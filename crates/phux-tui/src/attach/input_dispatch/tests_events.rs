@@ -1,6 +1,5 @@
 //! Event-routing tests: overlay key interception, sidebar and bar
 //! clicks, mouse forwarding, set-pane, and predictive echo gating.
-#![allow(clippy::expect_used, reason = "tests")]
 
 use std::collections::HashSet;
 

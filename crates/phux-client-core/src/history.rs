@@ -119,7 +119,6 @@ impl DocumentAnchorId {
 /// A frontend viewport follows live output or a stable engine document anchor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ViewportAnchor {
-    /// Follow the live tail.
     Tail,
     /// Keep an engine-tracked document location fixed on screen.
     Pinned(DocumentAnchorId),
@@ -149,9 +148,7 @@ pub enum HistoryLoadState {
 /// Frontend presentation state for progressive history.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HistoryStatus {
-    /// Current load state.
     pub state: HistoryLoadState,
-    /// Retained immutable pages.
     pub loaded_pages: usize,
     /// Retained opaque bytes plus replay fingerprint accounting.
     pub loaded_bytes: usize,
@@ -188,7 +185,6 @@ pub enum HistoryCacheError {
     SequenceGap {
         /// Exact next sequence required by this cursor chain.
         expected: u64,
-        /// Sequence supplied by the response.
         actual: u64,
     },
     /// A non-final page would overflow its cursor-local sequence.
@@ -199,39 +195,14 @@ pub enum HistoryCacheError {
     EmptyPayload,
     /// One page alone exceeds the configured opaque byte budget.
     #[error("history page requires {required} bytes, budget is {budget}")]
-    PageTooLarge {
-        /// Required payload bytes.
-        required: usize,
-        /// Configured maximum bytes.
-        budget: usize,
-    },
+    PageTooLarge { required: usize, budget: usize },
     /// Adapter projection accounting would exceed the configured row budget.
     #[error("history projection requires {required} rows, budget is {budget}")]
     ProjectionTooLarge {
         /// Declared or materialized rows required.
         required: usize,
-        /// Configured maximum rows.
         budget: usize,
     },
-    /// Legacy error from when anchors could pin opaque cache pages.
-    #[error("pinned history requires {required} bytes, budget is {budget}")]
-    PinnedBudget {
-        /// Bytes required while preserving pinned pages.
-        required: usize,
-        /// Configured maximum bytes.
-        budget: usize,
-    },
-    /// Legacy error from when anchors could pin cached projections.
-    #[error("pinned history projection requires {required} rows, budget is {budget}")]
-    PinnedProjectionBudget {
-        /// Rows required while preserving pinned projections.
-        required: usize,
-        /// Configured maximum rows.
-        budget: usize,
-    },
-    /// Legacy error from registering an anchor for an unavailable cache page.
-    #[error("history page is not loaded")]
-    PageUnavailable,
     /// The requested engine anchor is invalidated or unknown.
     #[error("document anchor is unavailable")]
     AnchorUnavailable,
@@ -326,7 +297,6 @@ impl HistoryCache {
         self.loaded_bytes
     }
 
-    /// Current viewport anchor.
     #[must_use]
     pub(crate) const fn viewport_anchor(&self) -> ViewportAnchor {
         self.viewport
@@ -678,7 +648,6 @@ impl HistoryCache {
         Ok(())
     }
 
-    /// Drop one adapter anchor.
     pub(crate) fn remove_anchor(&mut self, anchor: DocumentAnchorId) {
         self.anchors.remove(&anchor);
         if self.viewport == ViewportAnchor::Pinned(anchor) {

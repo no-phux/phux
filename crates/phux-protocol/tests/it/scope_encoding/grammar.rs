@@ -98,7 +98,7 @@ fn scope_grammar_parses_every_selector_form_and_rejects_partial_grants() {
     assert!(!format!("{error:?}").contains("MIIEvQ"));
 }
 
-/// `?signal` marks the grant's `SIGNAL` as held for approval (ADR-0128):
+/// `?signal` marks the grant's `SIGNAL` as held for approval:
 /// it parses, prints back, merges as a union of authority, reaches the
 /// effective clauses, and never reaches the canonical image.
 #[test]

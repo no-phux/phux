@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use phux_protocol::ResourceId;
-use phux_protocol::wire::frame::{FrameKind, Scope};
+use phux_protocol::wire::frame::FrameKind;
 
 use crate::attach::actions;
 use crate::attach::connection::Connection;
@@ -13,30 +13,70 @@ use crate::attach::outcome::AttachError;
 use crate::attach::pane_state::{PaneSlot, reanchor_predict_to_pane};
 use crate::layout::ArrangementDoc;
 use crate::predict::PredictionState;
-use phux_client::layout_ops::{DEFAULT_LAYOUT_GROUP_ID as DEFAULT_GROUP_ID, layout_key};
 
 use super::ctx::DispatchCtx;
 
-mod chord;
 mod send;
 mod types;
 
-pub(super) use chord::{ChordOutcome, consume_chord};
 use send::{
     record_reattach_request, send_command_frames, send_detach, send_directory_request,
     send_kill_frames, send_parked_spawns, send_session_rename, start_job,
 };
+pub(in crate::attach) use types::PendingSessionRename;
 pub use types::ReattachTarget;
 pub(super) use types::{ActionEffects, PaneMoveIntent};
-pub(in crate::attach) use types::{PendingSessionRename, encode_layout_or_log};
+
+/// Result of feeding a key event through the resolver.
+pub(in crate::attach) enum ChordOutcome {
+    /// Chord extended a partial sequence; absorb and wait.
+    Partial,
+    /// Chord completed a binding; effects follow.
+    Resolved(phux_config::keybind::ResolvedAction),
+    /// An exclusive key mode ate a key it does not bind.
+    Swallowed,
+}
+
+/// Feed a key press to the resolver (releases and repeats are ignored, so
+/// held keys do not re-fire). `None` on no match.
+pub(in crate::attach) fn consume_chord(
+    ctx: &mut DispatchCtx<'_>,
+    key_event: &phux_protocol::input::key::KeyEvent,
+) -> Option<ChordOutcome> {
+    use phux_protocol::input::key::{KeyAction, ModSet};
+    let resolver = &mut *ctx.resolver;
+    if !matches!(key_event.action, KeyAction::Press) {
+        return None;
+    }
+    let chord = phux_config::keybind::KeyChord {
+        // A kitty-mode host reports Caps/Num Lock on `CSI u` keys (Ctrl+A is
+        // `CSI 97;69u` with Caps Lock on); bindings name held modifiers only.
+        modifiers: key_event.mods - (ModSet::CAPS_LOCK | ModSet::NUM_LOCK),
+        key: key_event.key,
+    };
+    match resolver.feed(chord) {
+        phux_config::keybind::Feed::NoMatch => None,
+        phux_config::keybind::Feed::Partial => {
+            // Mid-chord: the user is partway through a multi-chord binding.
+            // Debug (not info) — chord progress is finer-grained than the
+            // resolved-action lifecycle event in `run_action`.
+            tracing::debug!("chord: partial match, awaiting next chord");
+            Some(ChordOutcome::Partial)
+        }
+        phux_config::keybind::Feed::Resolved(r) => {
+            tracing::debug!(action = %r.action, "chord: resolved to action");
+            Some(ChordOutcome::Resolved(r))
+        }
+        phux_config::keybind::Feed::Swallowed => {
+            tracing::debug!("chord: swallowed by an exclusive key mode");
+            Some(ChordOutcome::Swallowed)
+        }
+    }
+}
 
 /// Apply a resolved action's side effects, shared by keybindings and overlay
 /// commits. The applier order is observable, and is the one thing this
 /// function encodes. Returns `true` if the layout changed.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 pub(super) async fn apply_action_effects<W: crate::attach::RenderSink>(
     effects: ActionEffects,
     out: &mut W,
@@ -57,7 +97,9 @@ pub(super) async fn apply_action_effects<W: crate::attach::RenderSink>(
         predict,
         panes,
     );
-    broadcast_changed_layout(effects.set_metadata, conn, ctx).await?;
+    if effects.set_metadata {
+        broadcast_layout(ctx);
+    }
     write_local_output(out, effects.bell, effects.clipboard);
     send_detach(effects.detach, conn, ctx.detach_pending).await?;
     send_spawn_requests(
@@ -130,19 +172,6 @@ fn write_local_output<W: crate::attach::RenderSink>(
     }
 }
 
-#[allow(clippy::future_not_send, reason = "current-thread TUI connection")]
-async fn broadcast_changed_layout(
-    changed: bool,
-    conn: &mut Connection,
-    ctx: &mut DispatchCtx<'_>,
-) -> Result<(), AttachError> {
-    if changed {
-        broadcast_layout(conn, ctx).await?;
-    }
-    Ok(())
-}
-
-#[allow(clippy::future_not_send, reason = "current-thread TUI connection")]
 async fn send_spawn_requests(
     terminal: Option<(u32, actions::PendingSplit, FrameKind)>,
     window: Option<(u32, actions::PendingWindow, FrameKind)>,
@@ -166,7 +195,6 @@ async fn send_spawn_requests(
     Ok(())
 }
 
-#[allow(clippy::future_not_send, reason = "current-thread TUI connection")]
 async fn send_path_query(
     query: Option<(crate::attach::path_picker::PendingPath, FrameKind)>,
     conn: &mut Connection,
@@ -205,10 +233,6 @@ fn queue_driver_requests(
 /// shell command or an Enter key. A placeholder leaf takes no paste, and a
 /// Terminal with no stream yet cannot carry one: bell instead of failing
 /// the send.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 async fn send_path_insert<W: crate::attach::RenderSink>(
     insert: Option<(ResourceId, String)>,
     out: &mut W,
@@ -233,10 +257,6 @@ async fn send_path_insert<W: crate::attach::RenderSink>(
 /// Execute a picker-committed pane move on a dedicated control connection:
 /// the attach connection's correlated helpers would consume interleaved pane
 /// output, and a failure stays a toast instead of ending the attach.
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0003 binds TUI state and its async dispatcher to the current thread"
-)]
 async fn apply_pane_move(
     intent: Option<PaneMoveIntent>,
     ctx: &mut DispatchCtx<'_>,
@@ -258,7 +278,6 @@ async fn apply_pane_move(
             intent.target,
             intent.dir,
             intent.ratio,
-            &[],
         )
         .await
         .map_err(|error| AttachError::Protocol(error.to_string()))
@@ -377,52 +396,16 @@ fn apply_focus_effect(
     }
 }
 
-/// Broadcast the workspace on this session's layout key (`SET_METADATA`),
-/// once the initial shared read has landed; with an arrangement record,
-/// leave the write to the driver after the batch.
-#[allow(
-    clippy::future_not_send,
-    reason = "DispatchCtx holds current-thread state"
-)]
-pub(super) async fn broadcast_layout(
-    conn: &mut Connection,
-    ctx: &mut DispatchCtx<'_>,
-) -> Result<(), AttachError> {
-    if !ctx.layout_read_complete {
+/// Owe the driver a write of the workspace as the session's arrangement
+/// record after the batch, once the initial shared read has landed.
+pub(super) fn broadcast_layout(ctx: &mut DispatchCtx<'_>) {
+    if ctx.layout_read_complete {
+        *ctx.arrangement_write_owed = true;
+    } else {
         tracing::info!(
             reason = "layout read fence",
             groups = ctx.workspace.groups.len(),
             "arrangement save skipped"
         );
-        return Ok(());
     }
-    if let Some(owed) = ctx.arrangement_write_owed.as_deref_mut() {
-        *owed = true;
-        return Ok(());
-    }
-    let Some(session) = ctx.peers.focused_session else {
-        tracing::info!(
-            reason = "no focused session",
-            groups = ctx.workspace.groups.len(),
-            "arrangement save skipped"
-        );
-        return Ok(());
-    };
-    tracing::debug!(
-        %session,
-        groups = ctx.workspace.groups.len(),
-        path = "metadata",
-        "arrangement save attempt"
-    );
-    let Some(bytes) = encode_layout_or_log(ctx.workspace) else {
-        return Ok(());
-    };
-    let request_id = ctx.take_request_id();
-    conn.send(&FrameKind::SetMetadata {
-        request_id,
-        scope: Scope::Group(DEFAULT_GROUP_ID),
-        key: layout_key(session),
-        value: bytes,
-    })
-    .await
 }

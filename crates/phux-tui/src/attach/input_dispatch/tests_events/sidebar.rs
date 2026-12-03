@@ -38,7 +38,7 @@ fn sidebar_click_action_maps_rows_to_registry_actions() {
     assert!(hit(4, 10).is_none() && hit(27, 0).is_none());
 }
 
-/// ADR-0148: a plugin section row focuses its pane; the section header is
+/// A plugin section row focuses its pane; the section header is
 /// inert.
 #[test]
 fn sidebar_plugin_rows_commit_focus_pane() {
@@ -141,7 +141,6 @@ fn sidebar_queue_and_roster_rows_commit_their_own_actions() {
     );
 }
 
-/// Every action a sidebar click commits is a dispatched action name.
 #[test]
 fn sidebar_click_actions_are_dispatched_names() {
     let t = targets(9, 3, 2);

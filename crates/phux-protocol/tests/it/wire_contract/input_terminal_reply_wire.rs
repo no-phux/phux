@@ -1,7 +1,5 @@
 //! Protocol-0.7 opaque client terminal-emulator reply wire contract.
 
-#![allow(clippy::unwrap_used)]
-
 use bytes::Bytes;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::DecodeError;

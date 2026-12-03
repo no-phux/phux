@@ -7,11 +7,10 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use phux_protocol::ids::{GroupId, ResourceId, SatelliteHost};
 use phux_protocol::wire::frame::{
-    FrameKind, SESSION_DIRECTORY_KEY, SESSION_HOST_KEY, SESSION_PROJECT_KEY, Scope,
-    decode_session_directory, decode_session_host, decode_session_project,
-    encode_session_directory, encode_session_host, encode_session_project,
+    SESSION_DIRECTORY_KEY, SESSION_HOST_KEY, SESSION_PROJECT_KEY, Scope, decode_session_directory,
+    decode_session_host, decode_session_project, encode_session_directory, encode_session_host,
+    encode_session_project,
 };
 
 use crate::attach::AttachError;
@@ -161,48 +160,6 @@ async fn set_named_tag(
     Ok(())
 }
 
-/// Spawn frame for one restored pane.
-///
-/// `host` is the session's satellite. `None` and `""` leave the pane on the
-/// attached server. `owner` joins that pane's window. A local owner cannot
-/// cross a satellite link, so it is omitted and the satellite places the pane.
-#[must_use]
-pub fn restored_spawn_frame(
-    owner: Option<&ResourceId>,
-    command: Option<Vec<String>>,
-    cwd: Option<String>,
-    env: Option<Vec<(String, String)>>,
-    host: Option<&str>,
-) -> FrameKind {
-    FrameKind::SpawnResource {
-        request_id: 1,
-        group: GroupId::new(1),
-        command,
-        cwd,
-        env,
-        term: None,
-        satellite: host.filter(|host| !host.is_empty()).map(SatelliteHost::new),
-        owner_terminal: owner_on_spawn_host(owner, host),
-        agent_session: None,
-        initial_size: None,
-        resource: None,
-    }
-}
-
-/// An owner may ride a spawn only when it lives on the same host as the pane.
-fn owner_on_spawn_host(owner: Option<&ResourceId>, host: Option<&str>) -> Option<ResourceId> {
-    let owner = owner?;
-    let Some(host) = host.filter(|host| !host.is_empty()) else {
-        return Some(owner.clone());
-    };
-    match owner {
-        ResourceId::Satellite {
-            host: owner_host, ..
-        } if owner_host.as_str() == host => Some(owner.clone()),
-        _ => None,
-    }
-}
-
 /// `SET_METADATA` has no reply. The caller reads the key back on this connection.
 async fn write_tag(
     socket_path: &Path,
@@ -210,11 +167,10 @@ async fn write_tag(
     value: &[u8],
 ) -> Result<Option<Vec<u8>>, SessionProjectError> {
     let mut conn = Connection::connect(socket_path).await?;
-    conn.send(&tag_set_frame(key, value)).await?;
-    let reply = conn
-        .request_metadata(2, Scope::Global, key.to_owned())
-        .await?;
-    let (answer, _) = reply.into_parts();
+    let (answer, _) = conn
+        .set_metadata_confirmed(1, Scope::Global, key, value.to_vec())
+        .await?
+        .into_parts();
     let stored = answer.map_err(|err| SessionProjectError::Refused(err.to_string()))?;
     drop(conn);
     Ok(stored)
@@ -229,71 +185,10 @@ async fn read_tag(conn: &mut Connection, key: &str) -> Option<Vec<u8>> {
     answer.ok().flatten()
 }
 
-fn tag_set_frame(key: &str, value: &[u8]) -> FrameKind {
-    FrameKind::SetMetadata {
-        request_id: 1,
-        scope: Scope::Global,
-        key: key.to_owned(),
-        value: value.to_vec(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn restored_spawn_uses_the_session_host() {
-        let frame = restored_spawn_frame(
-            Some(&ResourceId::local(1)),
-            None,
-            Some("/src/api".to_owned()),
-            None,
-            Some("edge"),
-        );
-        match frame {
-            FrameKind::SpawnResource {
-                satellite: Some(host),
-                cwd: Some(dir),
-                owner_terminal: None,
-                ..
-            } => {
-                assert_eq!(host.as_str(), "edge");
-                assert_eq!(dir, "/src/api");
-            }
-            other => panic!("spawn dropped the session host: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn restored_spawn_keeps_an_owner_on_the_same_satellite() {
-        let owner = ResourceId::satellite("edge", 4);
-        let frame = restored_spawn_frame(Some(&owner), None, None, None, Some("edge"));
-        match frame {
-            FrameKind::SpawnResource {
-                satellite: Some(host),
-                owner_terminal: Some(kept),
-                ..
-            } => {
-                assert_eq!(host.as_str(), "edge");
-                assert_eq!(kept, owner);
-            }
-            other => panic!("same-host owner was dropped: {other:?}"),
-        }
-    }
-
-    #[test]
-    fn restored_spawn_stays_local_without_a_host() {
-        let frame = restored_spawn_frame(Some(&ResourceId::local(1)), None, None, None, Some(""));
-        match frame {
-            FrameKind::SpawnResource {
-                satellite: None,
-                owner_terminal: Some(owner),
-                ..
-            } => assert_eq!(owner, ResourceId::local(1)),
-            other => panic!("empty host became a satellite: {other:?}"),
-        }
-    }
+    use phux_protocol::wire::frame::FrameKind;
 
     #[tokio::test]
     async fn set_session_project_round_trips_through_the_server_store() {

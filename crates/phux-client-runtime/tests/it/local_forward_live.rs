@@ -4,51 +4,23 @@
 //! `close` and on drop, and served again after a reconnect. A refusal is
 //! reported from the first connection it stops, once.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use phux_client_runtime::control::Status;
 use phux_client_runtime::control::forward::ForwardError;
-use phux_client_runtime::control::{ControlOptions, Status};
 use phux_client_runtime::local_forward::{
     EnsureError, Failure, LocalForwards, Port, Remote, Report, Stage,
 };
-use phux_client_runtime::reconnect::Ladder;
-use phux_client_runtime::{Client, ClientOptions, ConnectOptions, Runtime, Target};
+use phux_client_runtime::{Runtime, Target};
 use phux_protocol::wire::frame::{AttachTarget, ErrorCode};
 use phux_server_testkit::{eventually, run_local, spawn_server, spawn_server_with};
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-fn browsing() -> ClientOptions {
-    ClientOptions {
-        control: ControlOptions {
-            client_name: "phux-local-forward-e2e".to_owned(),
-            attach: None,
-            viewport: (0, 0),
-            ..ControlOptions::default()
-        },
-        connect: ConnectOptions {
-            ladder: Ladder::AGENT_VERB,
-            ..ConnectOptions::default()
-        },
-    }
-}
-
-async fn wait_for_status(client: &Client, status: Status) {
-    eventually(
-        &format!("status {status:?}"),
-        Duration::from_secs(20),
-        Duration::from_millis(10),
-        || (client.status() == status).then_some(()),
-    )
-    .await;
-}
+use super::forward_support::{browsing, connected, free_port, wait_for};
 
 /// A target on the server's loopback that answers each connection with
 /// `name`, then echoes until its peer finishes.
@@ -65,15 +37,6 @@ async fn target(name: &'static str) -> u16 {
         }
     });
     port
-}
-
-/// A port nothing here listens on, as the system just handed it out.
-fn unused_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
 }
 
 /// What `local` answers a connection with, and its echo of `ping`.
@@ -126,19 +89,13 @@ async fn reported(seen: &Seen) -> Vec<Failure> {
     .await
 }
 
-async fn connected(socket: &std::path::Path, options: ClientOptions) -> Client {
-    let client = Runtime::connect(Target::uds(socket), options).unwrap();
-    wait_for_status(&client, Status::Attached).await;
-    client
-}
-
 #[test]
 fn a_loopback_port_is_forwarded_reused_and_stopped() {
     run_local(async {
         let tmp = TempDir::new().unwrap();
         let socket = tmp.path().join("phux.sock");
         let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let client = connected(&socket, browsing()).await;
+        let client = connected(&socket, "phux-local-forward-e2e").await;
         let (report, seen) = failures();
         let forwards = LocalForwards::new(client.clone(), report).unwrap();
 
@@ -201,7 +158,7 @@ fn a_sign_in_gets_the_number_itself_beside_an_earlier_forward_on_another() {
         let tmp = TempDir::new().unwrap();
         let socket = tmp.path().join("phux.sock");
         let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let client = connected(&socket, browsing()).await;
+        let client = connected(&socket, "phux-local-forward-e2e").await;
         let forwards = LocalForwards::new(client.clone(), failures().0).unwrap();
         // A program here held the port when the page was opened...
         let held = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -229,9 +186,9 @@ fn callers_asking_for_one_port_at_once_share_one_forward() {
         let tmp = TempDir::new().unwrap();
         let socket = tmp.path().join("phux.sock");
         let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let client = connected(&socket, browsing()).await;
+        let client = connected(&socket, "phux-local-forward-e2e").await;
         let forwards = Arc::new(LocalForwards::new(client.clone(), failures().0).unwrap());
-        let port = unused_port();
+        let port = free_port();
         // Every racer is running before any asks: a double tap, four times.
         let start = Arc::new(std::sync::Barrier::new(4));
         #[allow(
@@ -264,7 +221,7 @@ fn dropping_the_forwards_stops_them_and_closes_what_they_carry() {
         let tmp = TempDir::new().unwrap();
         let socket = tmp.path().join("phux.sock");
         let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let client = connected(&socket, browsing()).await;
+        let client = connected(&socket, "phux-local-forward-e2e").await;
         let forwards = LocalForwards::new(client.clone(), failures().0).unwrap();
         let local = forwards.ensure(target("dev").await, Port::Prefer).unwrap();
         let mut carried = TcpStream::connect(local).await.unwrap();
@@ -291,7 +248,7 @@ fn a_listener_outlives_a_reconnect_and_serves_again() {
         let tmp = TempDir::new().unwrap();
         let socket = tmp.path().join("phux.sock");
         let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        let client = connected(&socket, browsing()).await;
+        let client = connected(&socket, "phux-local-forward-e2e").await;
         let (report, seen) = failures();
         let forwards = LocalForwards::new(client.clone(), report).unwrap();
         let port = target("dev").await;
@@ -304,19 +261,19 @@ fn a_listener_outlives_a_reconnect_and_serves_again() {
 
         drop(shutdown);
         server.await.unwrap().unwrap();
-        wait_for_status(&client, Status::Connecting).await;
+        wait_for(&client, Status::Connecting).await;
         // Down: a connection is closed, and the outage is not a failure.
         cut(local).await;
         // A running forward is still reused; a new one waits for the
         // connection.
         assert_eq!(forwards.ensure(port, Port::Prefer), Ok(local));
         assert_eq!(
-            forwards.ensure(unused_port(), Port::Prefer),
+            forwards.ensure(free_port(), Port::Prefer),
             Err(EnsureError::Forward(ForwardError::NotConnected))
         );
 
         let (shutdown, server) = spawn_server(socket.clone(), Some("main"));
-        wait_for_status(&client, Status::Attached).await;
+        wait_for(&client, Status::Attached).await;
         assert_eq!(exchange(local, "dev").await, "dev");
         assert!(
             seen.lock().unwrap().is_empty(),
@@ -339,7 +296,7 @@ fn a_server_that_does_not_forward_starts_nothing() {
         let (shutdown, server) = spawn_server_with(socket.clone(), Some("main"), |config| {
             config.forward.tcp = false;
         });
-        let client = connected(&socket, browsing()).await;
+        let client = connected(&socket, "phux-local-forward-e2e").await;
         let forwards = LocalForwards::new(client.clone(), failures().0).unwrap();
         let err = forwards.ensure(target("dev").await, Port::Prefer);
         assert_eq!(err, Err(EnsureError::Forward(ForwardError::Unsupported)));
@@ -369,9 +326,10 @@ fn a_viewer_without_input_is_refused_at_its_first_connection_once() {
             config.policy_engine = Some(engine);
         });
         // A viewer attaches to watch.
-        let mut options = browsing();
+        let mut options = browsing("phux-local-forward-e2e");
         options.control.attach = Some(AttachTarget::ByName("main".to_owned()));
-        let client = connected(&socket, options).await;
+        let client = Runtime::connect(Target::uds(&socket), options).unwrap();
+        wait_for(&client, Status::Attached).await;
         let (report, seen) = failures();
         let forwards = LocalForwards::new(client.clone(), report).unwrap();
         let port = target("dev").await;

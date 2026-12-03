@@ -20,15 +20,13 @@ pub(super) fn run(action: &DistroAction) -> ExitCode {
     };
     match execute(action, json) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(message) => crate::commands::json_err::emit(
-            json,
-            &crate::commands::json_err::CliError::new(
-                crate::commands::json_err::codes::INVALID_CONFIG,
-                message,
-                "check the distro path and `phux config check`; no selection was changed",
-            ),
+        Err(message) => crate::commands::json_err::Refusal::new(
+            crate::commands::json_err::codes::INVALID_CONFIG,
+            message,
+            "check the distro path and `phux config check`; no selection was changed",
             1,
-        ),
+        )
+        .emit(json),
     }
 }
 

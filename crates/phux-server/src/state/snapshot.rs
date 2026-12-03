@@ -5,7 +5,7 @@ use super::{AttachSnapshotPane, ServerState};
 impl ServerState {
     /// Members of every kind in `session` with live handles and wire ids.
     #[must_use]
-    pub fn attach_snapshot_panes(&mut self, session: SessionId) -> Vec<AttachSnapshotPane> {
+    pub(crate) fn attach_snapshot_panes(&mut self, session: SessionId) -> Vec<AttachSnapshotPane> {
         let mut panes = Vec::new();
         for pid in self.session_resources(session) {
             if let Some(handle) = self.resources().handle(pid).cloned() {
@@ -20,14 +20,15 @@ impl ServerState {
     }
 
     /// A hash of everything `phux workspace save` restores structurally:
-    /// session ids, names, and lifetimes; membership and arrangement; each
-    /// pane's cwd; each live agent session's identity; and the archived
-    /// metadata keys (layout envelopes, agent-session records).
-    /// The autosave probe (ADR-0150)
-    /// compares it once a second; titles and sizes are left to its floor.
+    /// session ids, names, and lifetimes; membership; each arrangement's
+    /// key and revision, so a split, swap or tab edit that keeps membership
+    /// still counts; each pane's cwd; each live agent session's identity;
+    /// and the archived metadata keys (agent-session records). The autosave
+    /// probe (ADR-0150) compares it once a second; titles and sizes are
+    /// left to its floor.
     /// Only equality within one process is meaningful.
     #[must_use]
-    pub fn workspace_revision(&self) -> u64 {
+    pub(crate) fn workspace_revision(&self) -> u64 {
         use std::hash::{Hash as _, Hasher as _};
 
         let registry = &self.sessions.registry;
@@ -38,6 +39,11 @@ impl ServerState {
             session.lifetime.hash(&mut hasher);
             session.members.hash(&mut hasher);
             session.arrangement.hash(&mut hasher);
+            session
+                .arrangement
+                .and_then(|key| self.org().arrangement(&key))
+                .map(|arrangement| arrangement.revision)
+                .hash(&mut hasher);
             for member in session
                 .members
                 .iter()
@@ -65,6 +71,7 @@ impl ServerState {
 mod tests {
     use phux_core::ids::ResourceId;
     use phux_core::resource::AgentFacet;
+    use phux_core::{ArrangementOwner, Op};
     use phux_protocol::wire::frame::{RESOURCE_AGENT_SESSION_KEY, Scope};
 
     use super::ServerState;
@@ -87,16 +94,50 @@ mod tests {
         let _ = state.metadata_set(&Scope::Global, "phux.agent/v1", b"busy".to_vec());
         assert_eq!(state.workspace_revision(), renamed);
 
+        // A layout envelope key is opaque metadata the archive never reads.
         let _ = state.metadata_set(&Scope::Global, "phux.tui.layout/v1/1", b"{}".to_vec());
-        let layout = state.workspace_revision();
-        assert_ne!(layout, renamed, "a layout envelope write");
+        assert_eq!(state.workspace_revision(), renamed);
 
         let _ = state.metadata_set(&Scope::Global, RESOURCE_AGENT_SESSION_KEY, b"r".to_vec());
         assert_ne!(
             state.workspace_revision(),
-            layout,
+            renamed,
             "an agent-session record"
         );
+    }
+
+    /// The archive saves each session's arrangement, so an edit that keeps
+    /// membership (a tab rename here) must still wake the autosave probe.
+    #[test]
+    fn workspace_revision_moves_with_arrangement_content() {
+        let mut state = ServerState::new();
+        let (session, _pane) = state.seed_session("main");
+        let session = state.registry().session_key(session).expect("session key");
+        let key = state
+            .org()
+            .session(&session)
+            .and_then(|record| record.arrangement)
+            .expect("a seeded session has an arrangement");
+        let arrangement = state.org().arrangement(&key).expect("arrangement").clone();
+        let before = state.workspace_revision();
+
+        let mut groups = arrangement.groups;
+        groups[0].name = Some("renamed".to_owned());
+        state
+            .commit_system(Op::ArrangementReplace {
+                owner: ArrangementOwner::Session(session),
+                expected: arrangement.revision,
+                groups,
+                slot_tabs: false,
+            })
+            .expect("replace commits");
+
+        assert_eq!(
+            state.org().session(&session).and_then(|r| r.arrangement),
+            Some(key),
+            "same arrangement, same members"
+        );
+        assert_ne!(state.workspace_revision(), before, "an arrangement edit");
     }
 
     /// Set a field of `agent`'s facet in place.

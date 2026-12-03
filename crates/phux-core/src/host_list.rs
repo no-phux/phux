@@ -6,8 +6,8 @@
 //! answer keeps its row with `reachable: false` and the reason, so a
 //! consumer can draw "mini is down" instead of silently losing a machine.
 //!
-//! This document is also the contract a TUI sidebar hosts provider speaks
-//! (ADR-0140): the built-in provider is `phux ls --all --json`, and a
+//! This document is also the contract a TUI sidebar hosts provider speaks:
+//! the built-in provider is `phux ls --all --json`, and a
 //! replacement provider is any command that prints this shape. The
 //! per-session rows reuse [`SessionJson`] so a session means the same thing
 //! here as in `phux ls --json`.

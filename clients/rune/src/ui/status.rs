@@ -1,6 +1,7 @@
 //! The window's words about itself: the status line, the bar an action
 //! waits in, and what stands in for a terminal that isn't there.
 
+use crate::ui::controls::Surface;
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::STATUS;
 use phux_design::State;
@@ -10,7 +11,7 @@ use rune_kit::{Button, ButtonVariant, ControlSize, Progress};
 use super::Tokens;
 
 use super::tokens::{MONO, Tier};
-use super::{Paint, badge, icons, keep_from_pane, settings::kit_button, tabs, tip};
+use super::{Paint, Size, badge, button, icons, keep_from_pane, tabs, tip};
 use crate::desk::link::{Banner, Standing};
 use crate::desk::{Desk, Pending};
 use crate::keys::Shortcut;
@@ -20,22 +21,17 @@ mod confirm;
 mod phone;
 pub(in crate::ui) use phone::empty as phone_empty;
 mod titlebar;
-pub use confirm::confirm_bar;
+pub(super) use confirm::confirm_bar;
 #[cfg(test)]
 use confirm::question;
 pub(in crate::ui) use confirm::question_bar;
-pub use titlebar::{hover_toolbar, tab_row, top};
+pub(super) use titlebar::{hover_toolbar, tab_row, top};
 #[cfg(test)]
 mod chrome_gallery;
 
-/// A button as this window is used: on a phone, big enough to touch.
-fn touchable(desk: &Desk, button: El) -> El {
-    if desk.phone.is_some() {
-        let min = phux_design::tokens::SPACE.touch_min;
-        button.min_h(min).min_w(min)
-    } else {
-        button
-    }
+/// A button as this window's form is used: on a phone, big enough to touch.
+fn touchable(button: El, t: &Tokens) -> El {
+    button.min_h(t.touch_min()).min_w(t.touch_min())
 }
 
 /// The refusal says the server is the one behind.
@@ -198,7 +194,7 @@ impl Act {
         } else {
             ButtonVariant::Outline
         };
-        kit_button(self.key, self.label, variant, t)
+        button(self.key, self.label, variant, Size::LARGE, t)
             .grow(0.0)
             .label(self.label)
             .on_press(self.press)
@@ -295,7 +291,7 @@ fn title_line(title: String, failed: bool, t: &Tokens) -> El {
 }
 
 /// What stands in for the terminal, and what can be done about it.
-pub fn placeholder(desk: &Desk, p: &Tokens) -> El {
+pub(super) fn placeholder(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     let standing = desk.standing();
     let native = desk.native.is_some();
@@ -374,7 +370,7 @@ pub fn placeholder(desk: &Desk, p: &Tokens) -> El {
 
 /// A phone's pane whose first frame has not arrived: the stage's calm
 /// opening state, never drawn over terminal text.
-pub fn opening(stalled: bool, phone: bool, p: &Tokens) -> El {
+pub(super) fn opening(stalled: bool, phone: bool, p: &Tokens) -> El {
     if !phone && !stalled {
         return text("Opening…")
             .font(p.ty.caption)
@@ -406,7 +402,7 @@ pub fn opening(stalled: bool, phone: bool, p: &Tokens) -> El {
 
 /// Over panes that have stopped updating: what happened, and a way to act.
 /// It floats, so it never resizes a terminal. On the raised tier, opaque.
-pub fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
+pub(super) fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     let s = &t.space;
     let banner = desk.banner()?;
@@ -478,7 +474,7 @@ pub fn banner(desk: &Desk, p: &Tokens) -> Option<El> {
             .px(s.s3)
             .items_center()
             .transition(rune::Transition::opacity())
-            .child(t.elevate_framed(surface, Tier::Raised)),
+            .child(Surface::new(Tier::Raised).dress(surface, t)),
     )
 }
 

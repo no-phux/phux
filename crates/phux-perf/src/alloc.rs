@@ -161,13 +161,13 @@ impl<A> Counting<A> {
     }
 }
 
-// SAFETY: every method forwards the caller's arguments unchanged to the inner
-// allocator, which upholds the `GlobalAlloc` contract; the bookkeeping only
-// touches atomics and never allocates, so it cannot recurse.
 #[allow(
     unsafe_code,
     reason = "implementing GlobalAlloc is unsafe by definition; see the SAFETY note"
 )]
+// SAFETY: every method forwards the caller's arguments unchanged to the inner
+// allocator, which upholds the `GlobalAlloc` contract; the bookkeeping only
+// touches atomics and never allocates, so it cannot recurse.
 unsafe impl<A: GlobalAlloc> GlobalAlloc for Counting<A> {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         // SAFETY: forwarded unchanged; the caller upholds `alloc`'s contract.

@@ -59,7 +59,7 @@ pub static SUBSTRATE_METHODS: &[MethodSpec] = methods! {
 ///
 /// `journal_gap` tells a subscriber which journal `seq` range it missed; it
 /// is never journaled itself. `approval_requested` and
-/// `approval_decided` report a held `SIGNAL` action (ADR-0128). The
+/// `approval_decided` report a held `SIGNAL` action. The
 /// organization events report committed changes to keyed records,
 /// which outlive any one live resource.
 pub static SERVER_EVENTS: &[EventSpec] = events! {

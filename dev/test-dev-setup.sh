@@ -141,9 +141,9 @@ cp "$bin/npm" "$bin/pkg-config"
 
 # Browser-client work reuses its committed engine; Zig must not be required.
 export SETUP_TEST_SYSROOT="$scratch/sysroot"
-mkdir -p "$SETUP_TEST_SYSROOT/lib/rustlib/wasm32-unknown-unknown/lib" "$repo/clients/phux-web" "$repo/clients/phux-vt-web/vendor"
+mkdir -p "$SETUP_TEST_SYSROOT/lib/rustlib/wasm32-unknown-unknown/lib" "$repo/clients/phux-web/vendor"
 cp "$root/clients/phux-web/Cargo.toml" "$repo/clients/phux-web/"
-touch "$repo/clients/phux-vt-web/vendor/ghostty-vt.wasm"
+touch "$repo/clients/phux-web/vendor/ghostty-vt.wasm"
 bindgen="$(sed -n 's/^wasm-bindgen = "=\([^"]*\)"/\1/p' "$root/clients/phux-web/Cargo.toml")"
 cat >"$bin/wasm-bindgen" <<SH
 #!/bin/sh
@@ -282,8 +282,8 @@ expect_pass "$repo/dev/install-zig.sh" "$scratch/toolchains"
 # old artifact on ABI failure, and never replaces it in comparison mode. It
 # builds only with the digest-verified Zig it installs, never a Zig on PATH,
 # and tolerates the compiler's occasional nondeterministic build.
-mkdir -p "$repo/clients/phux-vt-web/scripts"
-cp "$root/clients/phux-vt-web/scripts/build-vt-wasm.sh" "$repo/clients/phux-vt-web/scripts/"
+mkdir -p "$repo/clients/phux-web/scripts"
+cp "$root/clients/phux-web/scripts/build-vt-wasm.sh" "$repo/clients/phux-web/scripts/"
 mkdir -p "$repo/dev/zig-mirrors"
 cp "$root/dev/zig-mirrors/"{build.zig,build.zig.zon} "$repo/dev/zig-mirrors/"
 ln -s "$(command -v cmp)" "$bin/cmp"
@@ -292,7 +292,7 @@ ln -s "$(command -v cut)" "$bin/cut"
 export PHUX_TOOLCHAIN_DIR="$scratch/toolchains"
 export SETUP_TEST_ZIG_CALLS="$scratch/zig-calls"
 export SETUP_TEST_ARO=aro-0.0.0-JSD1QtuBNwCASyBtNF3pqTl_W3oAJQGEVyFAtrBSE_Pa
-engine="$repo/clients/phux-vt-web/vendor/ghostty-vt.wasm"
+engine="$repo/clients/phux-web/vendor/ghostty-vt.wasm"
 printf old >"$engine"
 printf corrupt >"$SETUP_TEST_ARCHIVE"
 cat >"$bin/zig" <<'SH'
@@ -300,7 +300,7 @@ cat >"$bin/zig" <<'SH'
 echo 'decoy zig on PATH was used'
 exit 1
 SH
-expect_fail 'source checksum mismatch' "$repo/clients/phux-vt-web/scripts/build-vt-wasm.sh"
+expect_fail 'source checksum mismatch' "$repo/clients/phux-web/scripts/build-vt-wasm.sh"
 [[ "$(cat "$engine")" = old ]]
 [[ ! -s "$SETUP_TEST_ZIG_CALLS" ]]
 export GHOSTTY_SRC="$scratch/local engine"
@@ -370,7 +370,7 @@ SH
 printf not-consumed >"$SETUP_TEST_BUILDS"
 for mode in build --check; do
     : >"$SETUP_TEST_ZIG_CALLS"
-    SETUP_TEST_FETCH_FAIL=1 expect_fail 'fixture mirror rejected' "$repo/clients/phux-vt-web/scripts/build-vt-wasm.sh" "$mode"
+    SETUP_TEST_FETCH_FAIL=1 expect_fail 'fixture mirror rejected' "$repo/clients/phux-web/scripts/build-vt-wasm.sh" "$mode"
     [[ "$(cat "$SETUP_TEST_ZIG_CALLS")" = fetch ]]
     [[ "$(cat "$SETUP_TEST_BUILDS")" = not-consumed ]]
     [[ "$(cat "$engine")" = old ]]
@@ -382,21 +382,21 @@ echo 'fixture ABI rejected'
 exit 1
 SH
 : >"$SETUP_TEST_ZIG_CALLS"
-expect_fail 'ABI rejected' "$repo/clients/phux-vt-web/scripts/build-vt-wasm.sh"
+expect_fail 'ABI rejected' "$repo/clients/phux-web/scripts/build-vt-wasm.sh"
 [[ "$(cat "$SETUP_TEST_ZIG_CALLS")" = $'fetch\ncompile' ]]
 [[ "$(cat "$engine")" = old ]]
 cp "$bin/npm" "$bin/node"
 : >"$SETUP_TEST_ZIG_CALLS"
-expect_fail 'engine differs in 3 rebuilds' "$repo/clients/phux-vt-web/scripts/build-vt-wasm.sh" --check
+expect_fail 'engine differs in 3 rebuilds' "$repo/clients/phux-web/scripts/build-vt-wasm.sh" --check
 [[ "$(cat "$SETUP_TEST_ZIG_CALLS")" = $'fetch\ncompile\ncompile\ncompile' ]]
 [[ "$(grep -c '^attempt [123]: rebuilt sha256' "$scratch/output")" = 3 ]]
 [[ "$(cat "$engine")" = old ]]
 : >"$SETUP_TEST_ZIG_CALLS"
-expect_pass "$repo/clients/phux-vt-web/scripts/build-vt-wasm.sh"
+expect_pass "$repo/clients/phux-web/scripts/build-vt-wasm.sh"
 [[ "$(cat "$SETUP_TEST_ZIG_CALLS")" = $'fetch\ncompile\ncompile' ]]
 [[ "$(cat "$engine")" = rebuilt ]]
 : >"$SETUP_TEST_ZIG_CALLS"
-expect_pass "$repo/clients/phux-vt-web/scripts/build-vt-wasm.sh" --check
+expect_pass "$repo/clients/phux-web/scripts/build-vt-wasm.sh" --check
 [[ "$(cat "$SETUP_TEST_ZIG_CALLS")" = $'fetch\ncompile' ]]
 # Resolve a relative development override (including spaces) before the fetch
 # changes cwd to the manifest shim.
@@ -404,21 +404,21 @@ expect_pass "$repo/clients/phux-vt-web/scripts/build-vt-wasm.sh" --check
     cd "$scratch"
     export GHOSTTY_SRC="local engine"
     : >"$SETUP_TEST_ZIG_CALLS"
-    expect_pass "$repo/clients/phux-vt-web/scripts/build-vt-wasm.sh" --check
+    expect_pass "$repo/clients/phux-web/scripts/build-vt-wasm.sh" --check
     [[ "$(cat "$SETUP_TEST_ZIG_CALLS")" = $'fetch\ncompile' ]]
 )
 # One divergent build is retried from fresh caches; two that disagree never
 # become the committed engine.
 printf 'variant\nrebuilt\n' >"$SETUP_TEST_BUILDS"
-expect_pass "$repo/clients/phux-vt-web/scripts/build-vt-wasm.sh" --check
+expect_pass "$repo/clients/phux-web/scripts/build-vt-wasm.sh" --check
 grep -Fq 'matches the verified source rebuild (attempt 2)' "$scratch/output"
 [[ "$(cat "$engine")" = rebuilt ]]
 printf 'variant-1\nvariant-2\nrebuilt\n' >"$SETUP_TEST_BUILDS"
-expect_pass "$repo/clients/phux-vt-web/scripts/build-vt-wasm.sh" --check
+expect_pass "$repo/clients/phux-web/scripts/build-vt-wasm.sh" --check
 grep -Fq 'matches the verified source rebuild (attempt 3)' "$scratch/output"
 [[ "$(cat "$engine")" = rebuilt ]]
 printf 'variant\nrebuilt\n' >"$SETUP_TEST_BUILDS"
-expect_fail 'two rebuilds differ' "$repo/clients/phux-vt-web/scripts/build-vt-wasm.sh"
+expect_fail 'two rebuilds differ' "$repo/clients/phux-web/scripts/build-vt-wasm.sh"
 [[ "$(cat "$engine")" = rebuilt ]]
 unset GHOSTTY_SRC SETUP_TEST_BUILDS PHUX_TOOLCHAIN_DIR SETUP_TEST_ZIG_CALLS SETUP_TEST_ARO SETUP_TEST_EXPECT_SOURCE
 echo 'dev setup tests passed (scoped PATH, version/SDK errors, opt-in components, checksum rejection, idempotence)'

@@ -9,7 +9,7 @@ use phux_protocol::ids::ResourceId;
 use super::presentation::{self, Diff, Listing, Row};
 
 /// The panel, while open, and what the server has answered so far.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Changes {
     pub open: bool,
     /// The terminal whose checkout this shows.
@@ -35,7 +35,7 @@ impl Changes {
         };
     }
 
-    pub fn close(&mut self) {
+    pub const fn close(&mut self) {
         self.open = false;
     }
 
@@ -61,7 +61,9 @@ impl Changes {
 
     fn ask(&self, client: Option<&Client>, request: CheckoutRequest) -> u32 {
         match (client, &self.terminal) {
-            (Some(client), Some(terminal)) => client.checkout(terminal.clone(), request),
+            (Some(client), Some(terminal)) => {
+                client.with_control(|control| control.checkout(terminal.clone(), request))
+            }
             _ => 0,
         }
     }
@@ -86,7 +88,7 @@ impl Changes {
     /// Drain the runtime's replies; stale or closed-panel requests don't count.
     pub fn take_answers(&mut self, client: &Client, connected: bool) -> bool {
         client
-            .take_checkout_answers()
+            .with_control(phux_client_runtime::control::ControlPlane::take_checkout_answers)
             .iter()
             .filter(|answer| self.answered(answer, client, connected))
             .count()

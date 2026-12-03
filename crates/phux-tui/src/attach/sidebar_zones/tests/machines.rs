@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// ADR-0140: attached to `mini`, the roster reads as three machine
+/// Attached to `mini`, the roster reads as three machine
 /// segments: mini's live sessions first (labelled by its registry name,
 /// not re-listed from the provider), then this laptop and a host that is
 /// down, each routing a click through `switch-host`.

@@ -2,7 +2,7 @@
 //! engine boundary.
 //!
 //! The wire atoms are libghostty-free (so the published codec builds for
-//! wasm) but share libghostty's discriminants (ADR-0024). Neither side is
+//! wasm) but share libghostty's discriminants. Neither side is
 //! local to this crate, so the orphan rule rules out `From` impls; these
 //! extension traits stand in for them.
 
@@ -72,7 +72,7 @@ impl ToGhostty for PhysicalKey {
     type Ghostty = key::Key;
 
     fn to_ghostty(self) -> key::Key {
-        // Same discriminants (ADR-0024); unknown -> Unidentified.
+        // Same discriminants; unknown -> Unidentified.
         key::Key::try_from(self as i32).unwrap_or(key::Key::Unidentified)
     }
 }

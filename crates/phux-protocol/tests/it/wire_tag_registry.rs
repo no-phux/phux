@@ -1,4 +1,4 @@
-//! Compile-time uniqueness of wire discriminants (phux-ke0c).
+//! Compile-time uniqueness of wire discriminants.
 //!
 //! `src/wire/frame/mod.rs`, its frame catalog (`catalog.rs`), and its
 //! `tags.rs` / `command_tags.rs` modules declare every discriminant through
@@ -9,8 +9,6 @@
 //! list of allocated bytes.
 
 #![allow(
-    clippy::expect_used,
-    clippy::panic,
     clippy::print_stderr,
     reason = "test harness helpers fail loudly and report a skipped probe on stderr"
 )]
@@ -110,7 +108,7 @@ fn duplicate_tags_fail_even_when_reserved_or_declared_in_another_block() {
     // These declarations have no decoder arms; their collisions must still
     // be rejected. Use distinct names so they cannot conflict with each other.
     // TYPE_WORKLOAD_CHALLENGE is gone with the retired in-band workload-auth
-    // wire (ADR-0116); TYPE_FRAME_COMPRESSED covers that Message block.
+    // wire; TYPE_FRAME_COMPRESSED covers that Message block.
     let conflicts = [
         ("Message", "TYPE_HELLO"),
         ("Message", "TYPE_FRAME_COMPRESSED"),

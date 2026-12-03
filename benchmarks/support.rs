@@ -9,12 +9,7 @@
     reason = "shared source is included as a private module by multiple benchmark/test crate roots"
 )]
 
-use std::fmt;
-use std::time::Duration;
-
 pub(crate) const FIXED_SEED: u64 = 0x7068_7578_736c_6f67;
-pub(crate) const WARMUP_SAMPLES: usize = 12;
-pub(crate) const MEASURED_SAMPLES: usize = 80;
 pub(crate) const HISTORY_PAGE_LIMIT: usize = 256 * 1024 - 1;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -48,75 +43,6 @@ impl Corpus {
             Self::Unicode50k => 50_000,
         }
     }
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum Comparison {
-    AtMost,
-    LessThan,
-    AtLeast,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Threshold {
-    pub(crate) metric: &'static str,
-    pub(crate) corpus: Corpus,
-    pub(crate) clients: usize,
-    pub(crate) comparison: Comparison,
-    pub(crate) observed: f64,
-    pub(crate) limit: f64,
-    pub(crate) unit: &'static str,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ThresholdFailure(String);
-
-impl fmt::Display for ThresholdFailure {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for ThresholdFailure {}
-
-impl Threshold {
-    pub(crate) fn check(self) -> Result<(), ThresholdFailure> {
-        let passes = match self.comparison {
-            Comparison::AtMost => self.observed <= self.limit,
-            Comparison::LessThan => self.observed < self.limit,
-            Comparison::AtLeast => self.observed >= self.limit,
-        };
-        if passes {
-            return Ok(());
-        }
-        let relation = match self.comparison {
-            Comparison::AtMost => "<=",
-            Comparison::LessThan => "<",
-            Comparison::AtLeast => ">=",
-        };
-        Err(ThresholdFailure(format!(
-            "threshold failed: metric={} corpus={} clients={} observed={:.3}{} required={} {:.3}{} seed={FIXED_SEED:#x}",
-            self.metric,
-            self.corpus.label(),
-            self.clients,
-            self.observed,
-            self.unit,
-            relation,
-            self.limit,
-            self.unit,
-        )))
-    }
-}
-
-pub(crate) fn percentile(samples: &mut [Duration], percentile: usize) -> Duration {
-    assert!(!samples.is_empty(), "percentile needs at least one sample");
-    assert!(
-        (1..=100).contains(&percentile),
-        "percentile must be 1..=100"
-    );
-    samples.sort_unstable();
-    let rank = samples.len().saturating_mul(percentile).saturating_add(99) / 100;
-    samples[rank.saturating_sub(1).min(samples.len() - 1)]
 }
 
 pub(crate) fn deterministic_line(index: usize) -> String {

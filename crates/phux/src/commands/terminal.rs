@@ -56,20 +56,11 @@ pub(crate) fn run(args: crate::commands::TerminalArgs, socket: Option<PathBuf>) 
             let request: TerminalCreate = match serde_json::from_str(request_json) {
                 Ok(request) => request,
                 Err(error) => {
-                    eprintln!(
-                        "{}",
-                        serde_json::to_value(phux_protocol::api::ErrorDocument {
-                            schema_version: 1,
-                            error: phux_protocol::api::OperationError {
-                                code: phux_protocol::api::ErrorCode::InvalidArgument,
-                                outcome: phux_protocol::api::OperationOutcome::NotSent,
-                                message: error.to_string(),
-                                idempotency_key: None,
-                            },
-                        })
-                        .unwrap_or_default()
+                    return super::public_api::fail(
+                        phux_protocol::api::ErrorCode::InvalidArgument,
+                        error,
+                        2,
                     );
-                    return ExitCode::from(2);
                 }
             };
             match runtime.block_on(phux_client::terminal::create_on(&local_socket(), &request)) {

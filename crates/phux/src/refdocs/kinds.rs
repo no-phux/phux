@@ -1,6 +1,6 @@
 //! The generated kind-catalog reference, rendered from
-//! `phux_protocol::kinds`: the same table the workload-auth classifier reads
-//! (ADR-0125), so this page, `phux --capabilities --json`, and dispatch
+//! `phux_protocol::kinds`: the same table the workload-auth classifier reads,
+//! so this page, `phux --capabilities --json`, and dispatch
 //! cannot disagree about what a method needs.
 
 use std::fmt::Write as _;
@@ -237,7 +237,6 @@ mod tests {
         assert_eq!(cell("`{ a: X | Y }`"), "`{ a: X \\| Y }`");
     }
 
-    /// Every catalog method and every classification row appears on the page.
     #[test]
     fn kinds_page_lists_every_method_and_rule() {
         let body = page().body;

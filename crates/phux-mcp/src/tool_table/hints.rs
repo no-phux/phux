@@ -5,7 +5,7 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::kinds::{self, Verb, Verbs};
 use phux_protocol::wire::frame::{Command, FrameKind, RESOURCE_TAGS_KEY, Scope};
 
-use super::{CURRENT_QUESTIONS, METADATA_WRITE, PERF_READ, Touches, row};
+use super::{CURRENT_QUESTIONS, METADATA_WRITE, PERF_READ, SHARE_READ, Touches, row};
 
 /// The two hints one tool carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +76,11 @@ fn method_facts(name: &str) -> Option<(Verbs, bool, bool)> {
     if name == PERF_READ {
         let verbs = kinds::command_rule(&Command::GetPerf { reset: false }).verb_set();
         return Some((verbs, verbs.is_empty() || verbs.mutates(), false));
+    }
+    if name == SHARE_READ {
+        // A share read or list does not change bytes. `SHARE` itself stays
+        // mutating: its grant is `INPUT` because a write uses the same command.
+        return Some((Verbs::of(&[Verb::Observe]), false, false));
     }
     if name == CURRENT_QUESTIONS {
         let request = phux_protocol::native_agent::NativeRequestPayload::new(

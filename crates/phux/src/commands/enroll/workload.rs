@@ -74,7 +74,7 @@ pub(crate) fn settle_identity(
     settlement
 }
 
-/// Enroll a workload client certificate on the far host (ADR-0116):
+/// Enroll a workload client certificate on the far host:
 /// generate the key here (in this machine's hardware when asked), send
 /// only its CSR over ssh stdin to `phux workload add-key --cert-stdout`,
 /// validate the returned chain against the
@@ -167,9 +167,9 @@ pub(super) fn accept_and_store(
 }
 
 /// Enroll a fresh local key with the single-use `ticket_hex` a connect link
-/// carried (ADR-0154): over the link's `quic` endpoint, under the enrollment
+/// carried: over the link's `quic` endpoint, under the enrollment
 /// ALPN, trusting the server by the link's pins. The link must pin the
-/// server's CA (`ca`), which is never learned from the reply (ADR-0179). The
+/// server's CA (`ca`), which is never learned from the reply. The
 /// reply is checked as an ssh enrollment's is ([`ClientRequest::accept`]),
 /// its CA must be the link's `ca`, and the pair is stored owner-only in
 /// `workload.dir`.
@@ -267,7 +267,7 @@ pub(crate) struct TicketPins<'a> {
     /// The CA fingerprint (`ca`): the server's.
     pub(crate) authority: Option<&'a str>,
     /// The relay route (`sni`), when the link reaches the server through a
-    /// relay (ADR-0154 item 5).
+    /// relay.
     pub(crate) route: Option<&'a str>,
 }
 

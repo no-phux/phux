@@ -1,6 +1,5 @@
 #[cfg(test)]
 mod upload_tests {
-    #![allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
     use super::*;
 
     #[tokio::test]

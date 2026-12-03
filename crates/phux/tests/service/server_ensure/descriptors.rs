@@ -40,7 +40,7 @@ fn concurrent_ensures_elect_one_spawner() {
 /// server instead of the ensure. On macOS a multi-threaded caller leaks sibling
 /// capture pipes exactly this way (`Command` sets `FD_CLOEXEC` after `pipe()`),
 /// which is how `concurrent_ensures_elect_one_spawner` blocked until the
-/// server's idle exit and then found no server (phux-5wxp.5).
+/// server's idle exit and then found no server.
 ///
 /// The inheritable writer leaks into whatever a sibling test spawns at the
 /// same moment, so under `cargo test`'s shared process this re-runs itself

@@ -89,7 +89,6 @@ pub(super) fn walk<'a, S: Source>(
 
 /// The object the node `id` names, found by walking its path from `root`
 /// through the same children the walk numbers.
-#[allow(clippy::future_not_send, reason = "the CLI runtime is single-threaded")]
 pub(super) async fn resolve<S: Source>(source: &S, root: S::Ref, id: &str) -> Option<S::Ref> {
     let mut at = root;
     for index in super::mirror::node_path(id)? {
@@ -140,15 +139,13 @@ mod bus {
             json: bool,
         ) -> Result<Self, ExitCode> {
             let conn = a11y_bus().await.map_err(|err| {
-                json_err::emit(
-                    json,
-                    &json_err::CliError::new(
-                        json_err::codes::WORKLOAD,
-                        format!("cannot reach the accessibility bus: {err}"),
-                        "run inside the graphical session's D-Bus (DBUS_SESSION_BUS_ADDRESS) with at-spi2-core installed",
-                    ),
+                json_err::Refusal::new(
+                    json_err::codes::WORKLOAD,
+                    format!("cannot reach the accessibility bus: {err}"),
+                    "run inside the graphical session's D-Bus (DBUS_SESSION_BUS_ADDRESS) with at-spi2-core installed",
                     EXIT_FAILURE,
                 )
+                .emit(json)
             })?;
             let registry = ("org.a11y.atspi.Registry".to_owned(), path(ROOT));
             let apps: Vec<Ref> = call(&conn, &registry, ACCESSIBLE, "GetChildren", &())
@@ -178,18 +175,16 @@ mod bus {
                 names.push(if name.is_empty() { root.0 } else { name });
             }
             let wanted = pid.map_or_else(|| format!("named {app:?}"), |p| format!("with pid {p}"));
-            Err(json_err::emit(
-                json,
-                &json_err::CliError::new(
-                    json_err::codes::NO_SUCH_TARGET,
-                    format!(
-                        "no AT-SPI application {wanted}; registered: {}",
-                        names.join(", ")
-                    ),
-                    "name a registered application, or pass `--pid`; Qt and Chromium apps register only with accessibility on (QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1, --force-renderer-accessibility)",
+            Err(json_err::Refusal::new(
+                json_err::codes::NO_SUCH_TARGET,
+                format!(
+                    "no AT-SPI application {wanted}; registered: {}",
+                    names.join(", ")
                 ),
+                "name a registered application, or pass `--pid`; Qt and Chromium apps register only with accessibility on (QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1, --force-renderer-accessibility)",
                 EXIT_USAGE,
-            ))
+            )
+            .emit(json))
         }
 
         pub(in crate::commands::agent::tree) const fn pid(&self) -> u32 {
@@ -197,10 +192,6 @@ mod bus {
         }
 
         /// The whole tree, or `Null` once the application stops answering.
-        #[allow(
-            clippy::future_not_send,
-            reason = "the walk is not Send; the CLI runtime is single-threaded"
-        )]
         pub(in crate::commands::agent::tree) async fn read(&self, depth: usize) -> Value {
             let mut budget = MAX_NODES;
             walk(self, &self.root, "0".to_owned(), depth, &mut budget).await
@@ -211,7 +202,6 @@ mod bus {
         /// skipped.
         // ponytail: no pixel fallback here; Linux input lives in the window
         // surface's mirror (`phux agent tree click --pixel`).
-        #[allow(clippy::future_not_send, reason = "the CLI runtime is single-threaded")]
         pub(in crate::commands::agent::tree) async fn activate(&self, id: &str) {
             let Some(at) = super::resolve(self, self.root.clone(), id).await else {
                 eprintln!("phux: activate {id} skipped: no such node");

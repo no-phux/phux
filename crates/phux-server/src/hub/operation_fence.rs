@@ -209,7 +209,6 @@ pub(crate) fn fenced_key(command: &Command) -> Option<OperationKey> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use std::time::Duration;

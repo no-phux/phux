@@ -1,10 +1,5 @@
 //! Helpers shared by the attach suites.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::path::{Path, PathBuf};
 
 use phux_protocol::caps::ClientCapabilities;
@@ -14,8 +9,7 @@ use phux_protocol::wire::frame::{AttachTarget, FrameKind, ViewportInfo};
 use phux_protocol::wire::info::SessionSnapshot;
 use phux_server_testkit::screen::Screen;
 use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, WIRE_RECV_TIMEOUT, ascii_key, enter_key, recv_typed, recv_until,
-    recv_until_deadline, send_frame, wait_for_raw_socket,
+    WIRE_RECV_TIMEOUT, ascii_key, enter_key, recv_until, recv_until_deadline, send_frame,
 };
 use tokio::net::UnixStream;
 
@@ -76,14 +70,7 @@ pub(crate) fn focused_name(snapshot: &SessionSnapshot) -> &str {
 
 /// Connect and complete HELLO with `caps`, asserting `HELLO_OK`.
 pub(crate) async fn connect_with(path: &Path, caps: ClientCapabilities) -> UnixStream {
-    let mut stream = wait_for_raw_socket(path, SOCKET_CONNECT_DEADLINE).await;
-    send_frame(
-        &mut stream,
-        &phux_server_testkit::hello("phux-attach-test", caps),
-    )
-    .await;
-    let (_, reply) = recv_typed(&mut stream).await;
-    assert!(matches!(reply, FrameKind::HelloOk { .. }), "{reply:?}");
+    let (stream, _) = phux_server_testkit::connect_as(path, "phux-attach-test", caps).await;
     stream
 }
 

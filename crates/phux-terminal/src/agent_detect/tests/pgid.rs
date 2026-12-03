@@ -1,6 +1,6 @@
 use super::*;
 
-// --- pid reuse (phux-w7z2.43) -------------------------------------------
+// --- pid reuse -------------------------------------------
 
 /// A transiently unreadable start time does not erase the known one.
 #[test]
@@ -22,7 +22,7 @@ fn a_transiently_unreadable_start_time_does_not_erase_the_one_we_have() {
     );
 }
 
-// --- the cheap pgid probe (phux-w7z2.50) --------------------------------
+// --- the cheap pgid probe --------------------------------
 
 /// A pgid change is caught by the cheap probe on an ordinary tick.
 #[test]

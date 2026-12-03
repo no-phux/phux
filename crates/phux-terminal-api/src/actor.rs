@@ -32,7 +32,7 @@ pub use native::{
     NativeReleaseRequest,
 };
 
-/// Register a consumer with the actor (ADR-0018), sent by the ATTACH path.
+/// Register a consumer with the actor, sent by the ATTACH path.
 ///
 /// For state-sync consumers the actor synthesizes the bootstrap snapshot,
 /// primes the reference from the same terminal cut, and replies with both,
@@ -66,9 +66,8 @@ pub struct ConsumerAttachRequest {
     pub bootstrap_max_frames: usize,
     /// Negotiated maximum bytes per synthesized bootstrap chunk.
     pub bootstrap_chunk_bytes: usize,
-    /// Use the loss-tolerant model (ADR-0042): the reference advances on
-    /// `FRAME_ACK` instead of on emit, so dropped frames self-heal. Only
-    /// meaningful with `wants_state_sync`.
+    /// Ignored; no loss-tolerant model exists. Delete with its one writer
+    /// in phux-server.
     pub loss_tolerant: bool,
     /// Aggregate-attach gate: while false, no live state-sync frames.
     pub live_gate: watch::Receiver<bool>,
@@ -206,7 +205,7 @@ pub struct SetDefaultColorsRequest {
     pub reply: oneshot::Sender<()>,
 }
 
-/// Project the pane's screen (`GET_SCREEN`, ADR-0022); read-only.
+/// Project the pane's screen (`GET_SCREEN`); read-only.
 #[derive(Debug)]
 pub struct ScreenRequest {
     /// Wire-local pane id to stamp into the projected `ScreenState`.
@@ -271,15 +270,15 @@ pub use resize::*;
 pub struct TerminalHandle {
     /// Concrete presentation adaptation without exposing a VT parser.
     pub presentation: crate::Presentation,
-    /// Supervisory control (ADR-0033).
+    /// Supervisory control.
     pub control: mpsc::Sender<ControlRequest>,
-    /// Register a consumer before its bootstrap goes out (ADR-0018).
+    /// Register a consumer before its bootstrap goes out.
     pub consumer_attach: mpsc::Sender<ConsumerAttachRequest>,
     /// Drop a consumer (detach or EOF cleanup); idempotent.
     pub consumer_detach: mpsc::Sender<ConsumerDetachRequest>,
     /// Inbound `FRAME_ACK`s for this resource.
     pub consumer_ack: mpsc::Sender<ConsumerAckRequest>,
-    /// Graceful-upgrade handoff requests (ADR-0032).
+    /// Graceful-upgrade handoff requests.
     pub upgrade: mpsc::Sender<UpgradeHandleRequest>,
     /// Input events, encoded by the actor and written to the PTY.
     pub input: mpsc::Sender<TerminalInput>,

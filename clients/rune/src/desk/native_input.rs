@@ -1,4 +1,4 @@
-//! Target-bound synchronous native input. UIKit can ask about its document
+//! Target-bound synchronous native input. `UIKit` can ask about its document
 //! during a callback: never queue an unaddressed edit for a later Rune frame.
 use rune::{Key, KeyEvent, Mods, Runtime};
 use serde::{Deserialize, Serialize};
@@ -15,7 +15,7 @@ pub(super) use target::Field;
 mod tests;
 mod unicode;
 
-#[derive(Clone, Serialize, PartialEq)]
+#[derive(Clone, Serialize, PartialEq, Debug)]
 pub struct Snapshot {
     pub token: u64,
     pub revision: u64,
@@ -30,7 +30,7 @@ pub struct Snapshot {
     pub caret: Option<[f32; 4]>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Debug)]
 pub struct Operation {
     pub token: u64,
     pub revision: u64,
@@ -38,7 +38,7 @@ pub struct Operation {
     pub action: Action,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Debug)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Action {
     Replace {
@@ -79,7 +79,7 @@ pub enum Action {
     },
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Bridge {
     target: Option<Target>,
     previous: Option<Snapshot>,
@@ -90,7 +90,7 @@ pub struct Bridge {
 impl Bridge {
     /// Retire only transient composition when the responder's owner changes.
     /// Direct app-model preedit is not tracked by Rune's queued IME hook.
-    pub fn reconcile(&mut self, rt: &mut Runtime<Desk>) -> bool {
+    pub fn reconcile(&self, rt: &mut Runtime<Desk>) -> bool {
         let closed_composer = rt.state.composer_needs_close();
         if closed_composer {
             rt.update(|d, _| d.retire_composer());
@@ -187,17 +187,12 @@ impl Bridge {
             self.retire();
             return Ok(true);
         }
-        let accepted = self.dispatch(rt, &target, operation.action)?;
+        let accepted = Self::dispatch(rt, &target, operation.action)?;
         self.snapshot(rt);
         Ok(accepted)
     }
 
-    fn dispatch(
-        &self,
-        rt: &mut Runtime<Desk>,
-        target: &Target,
-        action: Action,
-    ) -> Result<bool, String> {
+    fn dispatch(rt: &mut Runtime<Desk>, target: &Target, action: Action) -> Result<bool, String> {
         if let Action::Key {
             name,
             ctrl,
@@ -212,7 +207,7 @@ impl Bridge {
                     field.key(d, &event, tx);
                     tx.instant();
                 }
-                Target::Terminal(_) => accessory::key(d, event, tx),
+                Target::Terminal(_) => accessory::key(d, &event, tx),
                 Target::Control(_) => {
                     d.key(&event, tx);
                 }
@@ -220,14 +215,13 @@ impl Bridge {
             return Ok(true);
         }
         match target {
-            Target::Field(field, _) => self.field(rt, field, action),
-            Target::Terminal(_) => self.terminal(rt, action),
+            Target::Field(field, _) => Self::field(rt, field, action),
+            Target::Terminal(_) => Ok(Self::terminal(rt, action)),
             Target::Control(_) => Ok(false),
         }
     }
 
     fn field(
-        &self,
         rt: &mut Runtime<Desk>,
         field: &target::Field,
         action: Action,
@@ -251,10 +245,10 @@ impl Bridge {
         Ok(true)
     }
 
-    fn terminal(&self, rt: &mut Runtime<Desk>, action: Action) -> Result<bool, String> {
+    fn terminal(rt: &mut Runtime<Desk>, action: Action) -> bool {
         match action {
-            Action::Copy => rt.update(|d, tx| d.copy(tx)),
-            Action::SelectAll => rt.update(|d, tx| d.select_all(tx)),
+            Action::Copy => rt.update(super::Desk::copy),
+            Action::SelectAll => rt.update(super::Desk::select_all),
             Action::Text { text } => {
                 rt.update(|d, tx| {
                     accessory::text(d, text, tx);
@@ -267,13 +261,13 @@ impl Bridge {
             }
             Action::Cancel => rt.update(|d, _| d.connection.preedit = None),
             Action::Paste { text } => rt.update(|d, _| {
-                if let Some(id) = d.connection.shown.as_ref().map(|s| s.resource.clone()) {
+                if let Some(id) = d.shown_resource().cloned() {
                     d.paste(&id, &text);
                 }
             }),
-            _ => return Ok(false),
+            _ => return false,
         }
-        Ok(true)
+        true
     }
 }
 
@@ -316,6 +310,10 @@ fn dismiss(rt: &mut Runtime<Desk>, target: &Target) {
     });
 }
 
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "one flag per modifier key, as the native host sends them"
+)]
 fn event(
     name: &str,
     ctrl: bool,

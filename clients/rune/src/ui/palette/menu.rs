@@ -6,6 +6,7 @@ use rune_kit::{MenuItem, context_menu as kit_menu};
 
 use super::super::kit_overlay;
 use super::super::tokens::Tokens;
+use super::super::tokens::layout::OVERLAY;
 use crate::desk::{CONTEXT_MENU, Desk, TAB_MENU};
 use crate::keys::{self, Shortcut};
 
@@ -27,7 +28,7 @@ const fn group(action: Shortcut) -> u8 {
 /// at the press, flips to stay inside the window, takes the keyboard
 /// (arrows, Home and End, Return, Escape) and gives focus back on close.
 /// The menu mounts in the kit layer; what this returns marks its place.
-pub fn context_menu(desk: &Desk, at: PointerPress, p: &Tokens) -> El {
+pub(crate) fn context_menu(desk: &Desk, at: PointerPress, p: &Tokens) -> El {
     let t = p;
     let actions: &[Shortcut] = if desk.pointer.tab_menu {
         &TAB_MENU
@@ -89,14 +90,12 @@ fn context_row_width(title: &str, hint: &str, t: &Tokens) -> f32 {
     } else {
         rune::text::measure(hint, &[], ty.small_medium, None).0 + t.space.s6
     };
-    // List inset (2 a side), row padding (12 leading, 6 trailing).
-    let chrome = 2.0 * 2.0 + 12.0 + 6.0;
-    (label + chord + chrome).ceil()
+    (label + chord + OVERLAY.menu_row_chrome).ceil()
 }
 
 fn context_item(action: Shortcut, title: &'static str, hint: String, locked: bool) -> MenuItem {
     let item = MenuItem::new(title)
-        .danger(matches!(action, Shortcut::CloseTerminal | Shortcut::CloseTab))
+        .danger(action.destructive())
         // A locked tab refuses to close: say so before the press.
         .disabled(action == Shortcut::CloseTab && locked)
         .on_select_tx(move |d: &mut Desk, tx| d.context_pick(action, tx));

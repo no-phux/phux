@@ -269,10 +269,6 @@ pub async fn move_many(
 /// Undo a committed organization edit by its receipt. Checked against the
 /// current state: a changed record refuses `CONFLICT`, an expired receipt
 /// `NOT_FOUND`.
-///
-/// # Errors
-///
-/// The refusal; transport failures.
 pub async fn undo(conn: &mut Connection, receipt: &Committed) -> Result<Committed, OrgError> {
     let command = Command::OrganizationUndo {
         operation: mint_operation(),
@@ -283,10 +279,6 @@ pub async fn undo(conn: &mut Connection, receipt: &Committed) -> Result<Committe
 }
 
 /// Clear a session's Intake mark; members and execution are untouched.
-///
-/// # Errors
-///
-/// The refusal; transport failures.
 pub async fn intake_resolve(
     conn: &mut Connection,
     session: SessionKey,
@@ -307,10 +299,6 @@ pub async fn inbox_resolve(
 }
 
 /// Rename (or, with `None`, unname) a resource record.
-///
-/// # Errors
-///
-/// The refusal; transport failures.
 pub async fn rename_resource(
     conn: &mut Connection,
     resource: ResourceKey,

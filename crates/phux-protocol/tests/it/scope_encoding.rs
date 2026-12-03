@@ -5,8 +5,6 @@
 //! its own image, so a lenient decoder cannot hide behind a normalizing
 //! round trip.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 use phux_protocol::scope::{Host, ScopeGrant, TerminalScopeSet};
 
 fn host(name: &str) -> Host {

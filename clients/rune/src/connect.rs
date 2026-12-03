@@ -13,7 +13,7 @@ use crate::machines::{Add, Secret};
 
 /// Whether a launch argument is a link for this app to pair from rather
 /// than a flag. Anything else with a scheme is refused by [`request`].
-pub fn is_link(arg: &str) -> bool {
+pub(crate) fn is_link(arg: &str) -> bool {
     !arg.starts_with('-') && arg.contains("://")
 }
 
@@ -27,7 +27,7 @@ pub struct Offer {
 
 /// What a link offers, or why it can't be used. Errors never repeat the
 /// link: it carries a bearer token.
-pub fn request(url: &str) -> Result<Offer, String> {
+pub(crate) fn request(url: &str) -> Result<Offer, String> {
     let link = parse_connect_link(url)
         .map_err(|why| format!("This pairing link can't be used: {why}."))?;
     let name = name(&link).ok_or("This pairing link names no machine to register.")?;

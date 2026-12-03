@@ -1,16 +1,8 @@
 //! The organization surface of [`RemoteClient`]: Intake and the typed
-//! organization commands.
-//!
-//! Keys cross as full base32 text and operation ids as 32 hex digits. Each
-//! command returns its operation id; the outcome arrives later as
-//! [`WireEvent::OrganizationOperation`] (and [`WireEvent::KillFinished`] for
-//! `kill_session`). A submission that cannot be made throws
-//! [`WireError::Runtime`] with a stable reason word: `not_connected`,
-//! `invalid_session_key`, `invalid_resource_key`, `invalid_operation_id`,
-//! `invalid_session_name`, `unknown_record` (the replica does not hold a
-//! named record), `duplicate_operation`, `operation_journal_full`,
-//! `unknown_receipt` (no retained receipt for `undo`), or
-//! `organization_unavailable`.
+//! organization commands. Keys cross as base32 text and operation ids as 32 hex
+//! digits. Each command returns its operation id and the outcome arrives as
+//! [`WireEvent::OrganizationOperation`]; a submission that cannot be made throws
+//! [`WireError::Runtime`] with a stable reason word.
 
 use std::collections::VecDeque;
 
@@ -172,6 +164,13 @@ impl RemoteClient {
     fn connected(&self) -> Result<Client, WireError> {
         self.runtime_client().ok_or_else(|| reason("not_connected"))
     }
+
+    fn submit(
+        &self,
+        call: impl FnOnce(&mut ControlPlane) -> Result<OperationId, SubmitError>,
+    ) -> Result<String, WireError> {
+        submitted(self.connected()?.with_control(call))
+    }
 }
 
 #[uniffi::export]
@@ -180,7 +179,7 @@ impl RemoteClient {
     /// the server does not advertise `ORGANIZATION`.
     pub fn refresh_organization(&self) -> Option<u32> {
         self.runtime_client()
-            .and_then(|client| client.refresh_organization())
+            .and_then(|client| client.with_control(ControlPlane::refresh_organization))
     }
 
     /// Read a session's arrangement into the replica, so `topology()`
@@ -198,7 +197,9 @@ impl RemoteClient {
             .organization()
             .session(&key)
             .and_then(|session| session.arrangement);
-        Ok(arrangement.and_then(|arrangement| client.fetch_arrangement(arrangement)))
+        Ok(arrangement.and_then(|arrangement| {
+            client.with_control(|control| control.fetch_arrangement(arrangement))
+        }))
     }
 
     /// The owner-local Intake: the designated Intake session and every session
@@ -244,10 +245,9 @@ impl RemoteClient {
         cwd: Option<String>,
     ) -> Result<String, WireError> {
         session_name(&name)?;
-        match self
-            .connected()?
-            .create_session(name, lifetime.into(), create_launch(lifetime, cwd))
-        {
+        match self.connected()?.with_control(|control| {
+            control.create_session(name, lifetime.into(), create_launch(lifetime, cwd))
+        }) {
             phux_client_runtime::control::WorkflowSubmission::Journaled { operation, .. } => {
                 Ok(operation_text(&operation))
             }
@@ -275,7 +275,9 @@ impl RemoteClient {
             };
         };
         client
-            .ensure_session(name, lifetime.into(), create_launch(lifetime, cwd))
+            .with_control(|control| {
+                control.ensure_session(name, lifetime.into(), create_launch(lifetime, cwd))
+            })
             .into()
     }
 
@@ -290,7 +292,10 @@ impl RemoteClient {
     ) -> Result<String, WireError> {
         session_name(&name)?;
         let key = session_key(&session_key_text)?;
-        submitted(self.connected()?.rename_session(key, &name))
+        submitted(
+            self.connected()?
+                .with_control(|control| control.rename_session(key, &name)),
+        )
     }
 
     /// Link a session into a named project, or clear its link with `None`.
@@ -304,10 +309,7 @@ impl RemoteClient {
         project: Option<String>,
     ) -> Result<String, WireError> {
         let key = session_key(&session_key_text)?;
-        submitted(
-            self.connected()?
-                .set_session_project(key, project.as_deref()),
-        )
+        self.submit(|control| control.set_session_project(key, project.as_deref()))
     }
 
     /// Make a session persistent or ephemeral.
@@ -320,7 +322,7 @@ impl RemoteClient {
         lifetime: WireSessionLifetime,
     ) -> Result<String, WireError> {
         let key = session_key(&session_key_text)?;
-        submitted(self.connected()?.set_session_lifetime(key, lifetime.into()))
+        self.submit(|control| control.set_session_lifetime(key, lifetime.into()))
     }
 
     /// Delete an empty session; one with members is refused `not_empty`
@@ -330,7 +332,7 @@ impl RemoteClient {
     /// See the module docs.
     pub fn delete_session(&self, session_key_text: String) -> Result<String, WireError> {
         let key = session_key(&session_key_text)?;
-        submitted(self.connected()?.delete_session(key))
+        self.submit(|control| control.delete_session(key))
     }
 
     /// Clear a session's Intake mark; legacy binding name retained.
@@ -347,7 +349,7 @@ impl RemoteClient {
     /// See the module docs.
     pub fn intake_resolve(&self, session_key_text: String) -> Result<String, WireError> {
         let key = session_key(&session_key_text)?;
-        submitted(self.connected()?.intake_resolve(key))
+        self.submit(|control| control.intake_resolve(key))
     }
 
     /// Move resources into a session (membership only; they keep running).
@@ -363,7 +365,7 @@ impl RemoteClient {
         let to = session_key(&to)?;
         Ok(self
             .connected()?
-            .move_resources(&keys, to)
+            .with_control(|control| control.move_resources(&keys, to))
             .map_err(submit_error)?
             .iter()
             .map(operation_text)
@@ -381,7 +383,7 @@ impl RemoteClient {
         } else {
             TerminateMode::Graceful
         };
-        submitted(self.connected()?.terminate_resource(key, mode))
+        self.submit(|control| control.terminate_resource(key, mode))
     }
 
     /// Remove an inactive resource record.
@@ -390,7 +392,7 @@ impl RemoteClient {
     /// See the module docs.
     pub fn remove_resource(&self, key: String) -> Result<String, WireError> {
         let key = resource_key(&key)?;
-        submitted(self.connected()?.remove_resource(key))
+        self.submit(|control| control.remove_resource(key))
     }
 
     /// Start a new activation of an inactive resource.
@@ -399,7 +401,10 @@ impl RemoteClient {
     /// See the module docs.
     pub fn relaunch_resource(&self, key: String) -> Result<String, WireError> {
         let key = resource_key(&key)?;
-        submitted(self.connected()?.relaunch_resource(key))
+        submitted(
+            self.connected()?
+                .with_control(|control| control.relaunch_resource(key)),
+        )
     }
 
     /// Undo a committed organization edit by its operation id. Only the
@@ -419,7 +424,7 @@ impl RemoteClient {
             .find(|receipt| receipt.operation == operation)
             .cloned()
             .ok_or_else(|| reason("unknown_receipt"))?;
-        submitted(self.connected()?.undo(&receipt))
+        self.submit(|control| control.undo(&receipt))
     }
 
     /// Kill a whole session with one `SESSION_KILL`: the server ends every
@@ -431,7 +436,10 @@ impl RemoteClient {
     /// not advertise `SESSION_KILL`.
     pub fn kill_session(&self, session_key_text: String) -> Result<u64, WireError> {
         let key = session_key(&session_key_text)?;
-        let operation = self.connected()?.kill_session(key).map_err(submit_error)?;
+        let operation = self
+            .connected()?
+            .with_control(|control| control.kill_session(key))
+            .map_err(submit_error)?;
         let workflow = 1 + self
             .last_kill
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);

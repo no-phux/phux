@@ -8,10 +8,6 @@ use super::{
 use phux_protocol::ids::ResourceKind;
 
 /// One engine batch handed out by [`ControlPlane::prepare_engine_apply`].
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "crate-wide items in a private module: `pub` trips `unreachable_pub` instead"
-)]
 pub(crate) struct EngineApply {
     pub(crate) engine: EngineHandle,
     pub(crate) events: Vec<EngineEvent>,
@@ -144,11 +140,10 @@ impl ControlPlane {
         match effect {
             KernelEffect::Send(send) => self.process_send(send),
             KernelEffect::Damage(damage) => {
-                if damage.kind != phux_client_core::session::KernelDamageKind::Removed {
-                    self.stream_recoveries.remove(&damage.terminal_id);
-                    if !self.damaged.contains(&damage.terminal_id) {
-                        self.damaged.push(damage.terminal_id);
-                    }
+                if damage.kind != phux_client_core::session::KernelDamageKind::Removed
+                    && !self.damaged.contains(&damage.terminal_id)
+                {
+                    self.damaged.push(damage.terminal_id);
                 }
             }
             KernelEffect::Status(status) => self.process_status(status),

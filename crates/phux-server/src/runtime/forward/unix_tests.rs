@@ -4,14 +4,8 @@ use tokio::net::UnixListener;
 use super::slots::Forwards;
 use super::{DIAL_DEADLINE, Target, admit_open_unix, connect, read, unix_target, write};
 use crate::runtime::commands::CommandContext;
+use crate::runtime::test_support::expect_error_code as code;
 use crate::state::{ClientId, SharedState};
-
-fn code(result: &CommandResult) -> ErrorCode {
-    match result {
-        CommandResult::Error { code, .. } => *code,
-        other => panic!("expected an error, got {other:?}"),
-    }
-}
 
 #[test]
 fn a_unix_target_is_only_a_path_the_allow_list_spells_exactly() {

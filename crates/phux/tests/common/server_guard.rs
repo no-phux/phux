@@ -1,9 +1,4 @@
-//! Shared spawn+wait-for-socket harness for binary e2e tests (phux-n0du).
-//!
-//! Each suite used to copy the same `phux server` child, unique UDS path,
-//! idle-backstop argv, and poll-until-the-socket-appears loop. Drop still
-//! kills through [`super::ServerProcess`]: an assertion failure must not
-//! leak a daemon.
+//! Shared spawn+wait-for-socket harness for binary e2e tests.
 
 #![allow(
     dead_code,
@@ -42,9 +37,7 @@ pub struct ServerGuard {
     /// [`Self::cmd`] and [`Self::cmd_global`] reuse so a client verb sees the
     /// same state and config as the server it dials.
     pub xdg: super::ambient::XdgDirs,
-    /// Instant the child was spawned, matching the server's idle-clock origin.
     pub spawned_at: Instant,
-    /// The private home [`ServerSpawn::isolated_home`] made, if any.
     home: Option<IsolatedHome>,
 }
 
@@ -64,12 +57,10 @@ impl IsolatedHome {
         Self { dir }
     }
 
-    /// The tempdir holding `home`, `config`, `state` and `runtime`.
     pub fn root(&self) -> &Path {
         self.dir.path()
     }
 
-    /// The four variables, pointing into [`Self::root`].
     pub fn env(&self) -> Vec<(&'static str, PathBuf)> {
         let root = self.root();
         vec![
@@ -180,7 +171,6 @@ impl ServerGuard {
         cmd
     }
 
-    /// `phux --socket <sock> <args...>`. Root-global form (ADR-0065).
     #[must_use]
     pub fn cmd_global(&self, args: &[&str]) -> Command {
         let mut cmd = super::ambient::phux_cmd(crate::runner::phux_bin());
@@ -205,6 +195,18 @@ impl ServerGuard {
         let (code, stdout, stderr) = self.run(args);
         assert_eq!(code, 0, "phux {args:?} exited {code}; stderr={stderr}");
         stdout
+    }
+
+    /// Run `phux upgrade`, then wait until the re-exec'd server (same PID)
+    /// answers again.
+    pub fn upgrade(&self) {
+        self.success(&["upgrade"]);
+        assert!(
+            super::eventually(SERVER_DEADLINE, || {
+                super::process_exists(self.pid()) && self.run(&["ls"]).0 == 0
+            }),
+            "the upgraded server never answered"
+        );
     }
 
     /// Create a pane running `command` and return its local Terminal id.

@@ -1,5 +1,6 @@
 use super::*;
-use crate::render::chrome::status_bar::widgets::{CellHit, WindowInfo};
+use crate::render::chrome::status_bar::widgets::CellHit;
+use crate::test_util::window as win;
 use phux_config::WidgetSpec;
 use std::time::UNIX_EPOCH;
 
@@ -37,14 +38,6 @@ fn bar(left: Vec<Widget>, center: Vec<Widget>, right: Vec<Widget>) -> StatusBar 
         ..Default::default()
     };
     StatusBar::build(&cfg, &WidgetRegistry::with_builtins()).unwrap()
-}
-
-fn win(name: &str, active: bool) -> WindowInfo {
-    WindowInfo {
-        name: name.to_owned(),
-        active,
-        ..WindowInfo::default()
-    }
 }
 
 fn window_hits(row: &[Cell]) -> Vec<Option<usize>> {

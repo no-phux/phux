@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
-
 use super::*;
 
 /// A PEM key and a certificate beside it, as an enrollment stores them.

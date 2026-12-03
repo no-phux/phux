@@ -1,7 +1,7 @@
 //! Correlated peer/sidebar reads and their refusal, expiry and subscription
 //! lifetimes. The enclosing watch retains the observed caches and projection.
 
-use phux_protocol::ids::{ResourceId, SessionId};
+use phux_protocol::ids::ResourceId;
 
 use super::{AttachError, Connection, FrameKind, PeerWatch, Scope};
 
@@ -17,7 +17,6 @@ pub(in crate::attach::driver) enum SidebarFact {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::attach::driver) enum PeerRead {
     Fact(SidebarFact),
-    Layout(SessionId),
     Agent(ResourceId),
     Asked(ResourceId),
 }
@@ -52,27 +51,16 @@ impl PeerWatch {
     pub(in crate::attach::driver) async fn subscribe_global_session_keys(
         &mut self,
         conn: &mut Connection,
-        organization: bool,
     ) -> Result<(), AttachError> {
-        use phux_protocol::wire::frame::{
-            CONFIG_RELOAD_KEY, SESSION_KEEP_EMPTY_KEY, SESSION_NAME_KEY, SESSION_PROJECT_KEY,
-        };
+        use phux_protocol::wire::frame::{CONFIG_RELOAD_KEY, SESSION_PROJECT_KEY};
         if self.global_subscribed {
             return Ok(());
         }
-        let legacy: &[&str] = if organization {
-            &[]
-        } else {
-            &[SESSION_KEEP_EMPTY_KEY, SESSION_NAME_KEY]
-        };
         for key in [
             CONFIG_RELOAD_KEY,
             SESSION_PROJECT_KEY,
             phux_client::session_order::SESSION_ORDER_KEY,
-        ]
-        .into_iter()
-        .chain(legacy.iter().copied())
-        {
+        ] {
             conn.send(&FrameKind::SubscribeMetadata {
                 scope: Scope::Global,
                 key: key.to_owned(),

@@ -1,9 +1,8 @@
 //! Kitty graphics replay helpers for phux's VT-byte snapshot/render paths.
 //!
-//! ADR-0034 keeps images inside the libghostty terminal state rather than
-//! introducing a structured image wire tier. These helpers project that image
-//! state back into Kitty graphics APC bytes when a phux renderer or snapshot
-//! synthesizer needs to repaint from a libghostty mirror.
+//! Images live inside the libghostty terminal state; there is no structured
+//! image wire tier. These helpers project that state back into Kitty graphics
+//! APC bytes when a renderer or snapshot synthesizer repaints from a mirror.
 
 use std::io::{self, Write};
 

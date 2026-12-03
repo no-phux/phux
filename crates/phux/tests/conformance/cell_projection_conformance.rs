@@ -1,25 +1,4 @@
 //! Conformance: the three libghostty cell projections must agree.
-//!
-//! The snapshot-to-cell projection exists in `phux-client`'s renderer (the
-//! human's glass, `snapshot --rendered`), `phux-server`'s synthesizer (what an
-//! agent reads, `snapshot --cells`), and `phux-record`'s replayer (what a
-//! recording exports). The style mapping is the shared `phux_vt::cell_style`
-//! (its unit tests pin palette identity); each crate keeps its own cell walk,
-//! so this file feeds one VT corpus through all three and compares cell for
-//! cell.
-//!
-//! `RenderState::update` consumes the terminal's dirty bits, so each
-//! projection gets its own private `Terminal` fed the same bytes; never point
-//! two render states at one terminal here.
-//!
-//! Two asymmetries are structural and asserted: the server projection is
-//! sparse (no default cells, no wide-glyph tail) while the other two are dense
-//! ([`dense_as_screen_state`] bridges them), and only the server carries
-//! OSC-133 semantics.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use libghostty_vt::Terminal as GhosttyTerminal;
 use phux_core::screen::{
@@ -159,8 +138,6 @@ fn debug_rows(frame: &RenderedFrame) -> Vec<String> {
         .collect()
 }
 
-/// The two dense projections must be identical, whole struct and all (the
-/// strongest comparison; read it first on a failure).
 #[test]
 fn client_and_replay_frames_are_identical() {
     for case in CORPUS {
@@ -204,8 +181,6 @@ fn client_and_replay_frames_are_identical() {
     }
 }
 
-/// The server's sparse projection must describe the same screen the dense
-/// ones do, once the shapes are bridged by [`dense_as_screen_state`].
 #[test]
 fn server_state_matches_the_dense_projections() {
     for case in CORPUS {
@@ -251,8 +226,6 @@ fn server_state_matches_the_dense_projections() {
     }
 }
 
-/// A wide glyph's tail is `""` in dense projections (preserving
-/// `cells[row * cols + col]` indexing) and absent from the sparse one.
 #[test]
 fn wide_tail_is_dense_only_and_the_server_omits_it() {
     let case = CORPUS
@@ -313,8 +286,6 @@ fn wide_tail_is_dense_only_and_the_server_omits_it() {
     );
 }
 
-/// OSC-133 semantic marks are the server's alone: a rendered frame shows
-/// what the glass shows, and a mark shows nothing.
 #[test]
 fn osc133_semantics_are_server_only() {
     let case = CORPUS

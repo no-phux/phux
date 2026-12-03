@@ -1,4 +1,4 @@
-//! Authority over the `phux.agent/v1` record (ADR-0046 §E).
+//! Authority over the `phux.agent/v1` record.
 //!
 //! An explicit `SET_METADATA` that supplies a `state` outranks the detector
 //! until `DELETE`; one that supplies only identity is preserved field for
@@ -22,11 +22,6 @@
 //! decode alike), so it is tracked explicitly, fed only by the
 //! `SET_METADATA` entry point, which the detector's drain never passes.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "items shared inside the crate; pub would widen its API"
-)]
-
 use std::collections::HashMap;
 
 use phux_protocol::ids::ResourceId as WireResourceId;
@@ -35,16 +30,16 @@ use crate::agent_record::AgentRecordJson;
 
 /// Where a claim about a Terminal's agent `state` came from.
 ///
-/// Ordered by authority (ADR-0103 §5): closeness to the agent's own knowledge,
+/// Ordered by authority: closeness to the agent's own knowledge,
 /// not freshness. A declaration ([`AgentRecordArbiter`]) outranks all of them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EvidenceSource {
-    /// Derived from the grid by the rules (ADR-0046): the weakest source.
+    /// Derived from the grid by the rules: the weakest source.
     Screen,
-    /// `REPORT_AGENT_STATE` from an integration (ADR-0085): the agent
+    /// `REPORT_AGENT_STATE` from an integration: the agent
     /// speaking, but lossy and edge-triggered.
     Hook,
-    /// A live `AgentSession` child's record stream (ADR-0103): the agent
+    /// A live `AgentSession` child's record stream: the agent
     /// describing itself over a sequenced, gap-detecting channel.
     Stream,
 }
@@ -323,5 +318,4 @@ pub fn withdraw_state(existing: Option<&[u8]>) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

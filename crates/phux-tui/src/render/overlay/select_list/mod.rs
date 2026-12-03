@@ -1,24 +1,14 @@
-//! Reusable selectable-list overlay on ratcn's [`Input`](ratcn::Input) and
-//! [`List`](ratcn::List).
+//! Reusable selectable-list overlay: a [`Modal`] frame around a ratcn
+//! [`Input`](ratcn::Input) over a ratcn [`List`](ratcn::List) whose rows commit
+//! a [`ResolvedAction`](phux_config::keybind::ResolvedAction). It backs the
+//! command palette and every picker.
 //!
-//! A themed [`Modal`] frame around a ratcn query field over a ratcn list of
-//! filtered rows, whose rows commit a
-//! [`ResolvedAction`](phux_config::keybind::ResolvedAction) through
-//! `run_action()`. It backs the command palette and every picker.
-//!
-//! Keys: Up/`C-p`, Down/`C-n` (and `j`/`k` while the query is empty),
-//! `PageUp`/`PageDown`, `Home`/`End` and Enter go to the list; everything
-//! else edits the query (ratcn's readline field: Left/Right, `C-w`, `C-u`,
-//! Backspace, typing); Esc dismisses. The wheel moves the selection
-//! [`WHEEL_SCROLL_ROWS`] rows; a click commits the row under the pointer.
-//!
-//! The list's rows are value-keyed by item index, so filtering and live
-//! refreshes keep the cursor on the same item. Section headers are disabled
-//! rows ratcn's navigation skips. Only the rows that fit are painted,
-//! windowed around the selection, with a scrollbar on the border when the
-//! list overflows. A non-empty query is a scored fuzzy match
-//! ([`fuzzy_score`]) ranked best-first; [`SelectKind::Header`] rows group an
-//! empty query and vanish once the user types.
+//! Navigation keys (and `j`/`k` while the query is empty) go to the list,
+//! everything else edits the query, Esc dismisses; the wheel moves
+//! [`WHEEL_SCROLL_ROWS`] rows and a click commits. Rows are keyed by item
+//! index, so filtering and live refreshes keep the cursor on the same item.
+//! A non-empty query is a [`fuzzy_score`] ranking; [`SelectKind::Header`]
+//! rows group an empty query and vanish once the user types.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -46,7 +36,7 @@ const CHROME_ROWS: u16 = 4;
 const DEFAULT_PLACEHOLDER: &str = "Type to filter";
 
 /// Rows the selection moves per wheel detent (matches copy-mode).
-pub const WHEEL_SCROLL_ROWS: usize = 3;
+pub(crate) const WHEEL_SCROLL_ROWS: usize = 3;
 
 /// The ratcn ids of the query field and the row list.
 const QUERY: &str = "query";
@@ -59,15 +49,17 @@ mod paint;
 mod rows;
 
 pub(super) use fuzzy::fuzzy_rank;
-pub use fuzzy::fuzzy_score;
-pub use item::{SelectItem, SelectKind};
+pub(crate) use fuzzy::fuzzy_score;
+pub(crate) use item::SelectItem;
+#[cfg(test)]
+pub(crate) use item::SelectKind;
 pub(super) use paint::list_style;
 
 use model::{Model, Msg, surface};
 
 /// A themed, filterable, selectable list rendered as an overlay.
 #[derive(Debug)]
-pub struct SelectList {
+pub(crate) struct SelectList {
     /// Modal title (e.g. `"command palette"`).
     title: String,
     /// All items, unfiltered (filtering is recomputed per keystroke); shared
@@ -129,14 +121,14 @@ impl Clone for SelectList {
 
 impl SelectList {
     /// Current filter, for server-backed lists which refresh as it changes.
-    pub fn query(&self) -> &str {
+    pub(crate) fn query(&self) -> &str {
         self.model.query.value()
     }
 
     /// A list titled `title` over `items`, selection on the first selectable
     /// row, empty query.
     #[must_use]
-    pub fn new(title: impl Into<String>, items: Vec<SelectItem>, theme: &Theme) -> Self {
+    pub(crate) fn new(title: impl Into<String>, items: Vec<SelectItem>, theme: &Theme) -> Self {
         let mut list = Self {
             title: title.into(),
             items: items.into(),
@@ -161,28 +153,28 @@ impl SelectList {
 
     /// Opt this list into live row refreshes tagged `key`.
     #[must_use]
-    pub const fn with_live_key(mut self, key: &'static str) -> Self {
+    pub(crate) const fn with_live_key(mut self, key: &'static str) -> Self {
         self.live_key = Some(key);
         self
     }
 
     /// Enable Tab → management on session rows, preserving their exact identity args.
     #[must_use]
-    pub const fn with_session_management(mut self) -> Self {
+    pub(crate) const fn with_session_management(mut self) -> Self {
         self.session_management = true;
         self
     }
 
     /// Show `status` at the footer's left instead of the `N of M` count.
     #[must_use]
-    pub fn with_footer_status(mut self, status: impl Into<String>) -> Self {
+    pub(crate) fn with_footer_status(mut self, status: impl Into<String>) -> Self {
         self.footer_status = Some(status.into());
         self
     }
 
     /// Say `placeholder` in the empty query field (what can be searched).
     #[must_use]
-    pub const fn with_placeholder(mut self, placeholder: &'static str) -> Self {
+    pub(crate) const fn with_placeholder(mut self, placeholder: &'static str) -> Self {
         self.placeholder = placeholder;
         self
     }
@@ -190,14 +182,17 @@ impl SelectList {
     /// Remember each committed row at `path`, so the palette learns what
     /// this user runs.
     #[must_use]
-    pub fn with_recents(mut self, path: std::path::PathBuf) -> Self {
+    pub(crate) fn with_recents(mut self, path: std::path::PathBuf) -> Self {
         self.recents = Some(path);
         self
     }
 
     /// Open on the row committing `action`, when it is listed.
     #[must_use]
-    pub fn with_selected(mut self, action: Option<&phux_config::keybind::ResolvedAction>) -> Self {
+    pub(crate) fn with_selected(
+        mut self,
+        action: Option<&phux_config::keybind::ResolvedAction>,
+    ) -> Self {
         let indices = self.filtered_indices();
         if let Some(row) = action.and_then(|action| self.row_of_action(&indices, action)) {
             self.model.cursor = Some(indices[row]);
@@ -207,7 +202,7 @@ impl SelectList {
 
     /// Reserve bare `j`/`k` for filter text, even before typing starts.
     #[must_use]
-    pub const fn without_vi_navigation(mut self) -> Self {
+    pub(crate) const fn without_vi_navigation(mut self) -> Self {
         self.vi_navigation = false;
         self
     }

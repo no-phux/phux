@@ -118,7 +118,7 @@ fn prepare_tick_renders_only_rows_the_pool_rebuilt() {
 }
 
 /// The agent detector's and `GET_SCREEN`'s viewport projection reads the
-/// pool without clearing its flags (phux-69pq.14): it sees the live
+/// pool without clearing its flags: it sees the live
 /// write, and the next tick still re-renders exactly the written row.
 #[test]
 fn screen_state_leaves_the_next_tick_incremental() {

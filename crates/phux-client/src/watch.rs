@@ -90,10 +90,6 @@ where
 /// A level read sent next on this same connection is answered
 /// after the subscription registers, so no transition between the two is
 /// lost (`phux agent wait`, ADR-0076 point 5).
-///
-/// # Errors
-///
-/// Returns [`AttachError`] on connect or send failure.
 pub async fn subscribe(
     socket: &Path,
     terminal: Option<ResourceId>,

@@ -1,20 +1,11 @@
 /// `phux archive export`: write the running server's sessions as an archive.
-pub(crate) fn run_export(
-    socket: Option<PathBuf>,
-    output: Option<&PathBuf>,
-    projection: Option<&str>,
-) -> ExitCode {
-    if let Some(prefix) = projection
-        && let Err(err) = validate_save_projection_prefix(prefix)
-    {
-        return usage_error(&err);
-    }
+pub(crate) fn run_export(socket: Option<PathBuf>, output: Option<&PathBuf>) -> ExitCode {
     let socket_path = socket.unwrap_or_else(default_socket_path);
     let rt = match cli_runtime() {
         Ok(rt) => rt,
         Err(code) => return code,
     };
-    let rendered = match rt.block_on(capture_archive(&socket_path, projection)) {
+    let rendered = match rt.block_on(capture_archive(&socket_path)) {
         Ok(rendered) => rendered,
         Err(CaptureError::NoServer(err)) => {
             return report_no_server(&err, &socket_path, "archive export");
@@ -26,7 +17,7 @@ pub(crate) fn run_export(
         return ExitCode::SUCCESS;
     };
     // Atomic, so an interrupted save never replaces a good archive with a
-    // torn one (ADR-0150).
+    // torn one.
     match phux_server::autosave::write_atomic(path, rendered.as_bytes()) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => fail(&format!("could not write {}: {err}", path.display())),
@@ -42,12 +33,9 @@ enum CaptureError {
 }
 
 /// Render the archive `archive export` writes: the state snapshot,
-/// native agent-session records, and each session's L3 layout, confirmed
+/// native agent-session records, and each session's arrangement, confirmed
 /// unchanged across the capture. Warnings go to stderr.
-async fn capture_archive(
-    socket_path: &Path,
-    projection: Option<&str>,
-) -> Result<String, CaptureError> {
+async fn capture_archive(socket_path: &Path) -> Result<String, CaptureError> {
     let (snapshot, degradation) = phux_client::state::get_state(socket_path)
         .await
         .map_err(CaptureError::NoServer)?
@@ -62,7 +50,7 @@ async fn capture_archive(
         })?;
     let native_launches = capture_native_launches(socket_path, &snapshot).await?;
     // Agents started inside an existing shell carry a live `AgentSession`
-    // instead of a launch record (ADR-0151).
+    // instead of a launch record.
     let (agent_sessions, bridge_warnings) = bridge::bridge_live_agent_sessions(
         &snapshot,
         recorded,
@@ -77,11 +65,9 @@ async fn capture_archive(
             CaptureError::Failed(format!("could not capture session attributes: {err}"))
         })?;
     // `GET_STATE` never carries split trees, so each session's is read from
-    // its arrangement (or, under `--projection`, its L3 layout key),
-    // best-effort: missing or undecodable falls back to the
+    // its arrangement, best-effort: missing or unreadable falls back to the
     // pane-list projection.
-    let (layouts, layout_warnings) =
-        fetch_session_layouts(socket_path, &snapshot, projection, &records).await;
+    let layouts = fetch_session_layouts(socket_path, &snapshot, &records).await;
     let confirmation = phux_client::state::get_state(socket_path)
         .await
         .map_err(CaptureError::NoServer)?
@@ -114,7 +100,6 @@ async fn capture_archive(
     }
     for warning in bridge_warnings
         .iter()
-        .chain(&layout_warnings)
         .chain(&reconcile_warnings)
     {
         warn!("{warning}");
@@ -151,7 +136,7 @@ async fn capture_native_launches(
     Ok(records)
 }
 
-/// The `phux server --autosave` archiver (ADR-0150), now an export schedule:
+/// The `phux server --autosave` archiver, now an export schedule:
 /// the same capture as `phux archive export`, run on the autosave thread
 /// against the server's own socket. The organization store keeps sessions
 /// across a restart, so a cold start only imports what the store lacks, and
@@ -179,7 +164,7 @@ impl phux_server::autosave::WorkspaceArchiver for AutosaveArchiver {
         let Some(runtime) = &self.runtime else {
             return Err("the autosave runtime is missing".to_owned());
         };
-        match runtime.block_on(capture_archive(socket, None)) {
+        match runtime.block_on(capture_archive(socket)) {
             Ok(rendered) => Ok(rendered.into_bytes()),
             Err(CaptureError::NoServer(err)) => Err(format!("could not reach the server: {err}")),
             Err(CaptureError::Failed(err)) => Err(err),
@@ -187,77 +172,21 @@ impl phux_server::autosave::WorkspaceArchiver for AutosaveArchiver {
     }
 }
 
-/// Validate an `archive export --projection` value. Unlike the other
-/// `--projection` flags it takes the bare `<prefix>.layout/v1` prefix and
-/// appends each session id itself; a full key would silently match nothing.
-fn validate_save_projection_prefix(value: &str) -> Result<(), String> {
-    const SUFFIX: &str = ".layout/v1";
-    let Some(prefix) = value.strip_suffix(SUFFIX) else {
-        return Err(format!(
-            "--projection {value:?} does not end in \"{SUFFIX}\": `archive export` takes the \
-             bare prefix, not a full key, and appends \"/<session-id>\" itself for each \
-             session — pass \"<prefix>{SUFFIX}\", e.g. \"myapp{SUFFIX}\""
-        ));
-    };
-    if prefix.is_empty() {
-        return Err(format!(
-            "--projection {value:?} has nothing before \"{SUFFIX}\"; the expected form is \
-             \"<prefix>{SUFFIX}\""
-        ));
-    }
-    Ok(())
-}
-
-fn usage_error(message: &str) -> ExitCode {
-    error!("{message}");
-    ExitCode::from(2)
-}
-
 /// Each session's stored layout, by live session id.
 type SessionLayouts = HashMap<phux_protocol::ids::SessionId, ArrangementDoc>;
 
-/// Best-effort per-session L3 layout read over one connection. A session
-/// with nothing decodable is absent from the map (and falls back to the
-/// registry projection); under an explicit `--projection` the absence is also
-/// a warning, since the key was probably mistyped.
+/// Best-effort read of each session's arrangement over one connection. A
+/// session with nothing readable is absent from the map (and falls back to
+/// the registry projection).
 async fn fetch_session_layouts(
     socket_path: &Path,
     snapshot: &phux_protocol::wire::info::SessionSnapshot,
-    projection: Option<&str>,
     records: &phux_client::org::OrgInventory,
-) -> (SessionLayouts, Vec<String>) {
-    let mut layouts = HashMap::new();
-    let mut warnings = Vec::new();
-    let Ok(mut conn) = Connection::connect(socket_path).await else {
-        return (layouts, warnings);
-    };
-    let Some(prefix) = projection else {
-        return (
-            fetch_session_arrangements(&mut conn, snapshot, records).await,
-            warnings,
-        );
-    };
-    let mut request_id = 1u32;
-    for session in &snapshot.sessions {
-        let key = format!("{prefix}/{}", session.id.get());
-        let found = match LayoutOps::with_key(&mut conn, session.id, key.clone(), request_id) {
-            Ok(mut ops) => {
-                request_id = request_id.wrapping_add(2);
-                ops.read().await.is_ok_and(|workspace| {
-                    layouts.insert(session.id, workspace);
-                    true
-                })
-            }
-            Err(_) => false,
-        };
-        if !found {
-            warnings.push(format!(
-                "archive export: session {:?} has no layout stored at projection key {key:?}",
-                session.name
-            ));
-        }
+) -> SessionLayouts {
+    match Connection::connect(socket_path).await {
+        Ok(mut conn) => fetch_session_arrangements(&mut conn, snapshot, records).await,
+        Err(_) => HashMap::new(),
     }
-    (layouts, warnings)
 }
 
 /// Each listed session's arrangement (`ArrangementGet`) that someone has

@@ -23,12 +23,8 @@ fn setup() -> (CommandContext, ResourceKey, Revision) {
         s.clients_mut().set_peer_identity(
             client,
             PeerIdentity {
-                uid: rustix::process::geteuid().as_raw(),
                 pid: Some(std::process::id()),
-                exe_path: None,
-                mcp_host_key: None,
-                transport: TransportType::UnixSocket,
-                source_addr: None,
+                ..crate::test_support::peer(TransportType::UnixSocket)
             },
         );
         s.set_connection_grant(client, crate::policy::ConnectionGrant::owner());

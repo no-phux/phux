@@ -39,14 +39,12 @@ fn with_strays(panes: Vec<ResourceId>, now: Instant) -> OrphanKills {
     with_spawned(panes.into_iter().map(SpawnedPane::unbound).collect(), now)
 }
 
-/// [`with_strays`] for spawned panes.
 fn with_spawned(panes: Vec<SpawnedPane>, now: Instant) -> OrphanKills {
     let mut kills = OrphanKills::default();
     kills.park_for_switch(panes, HashSet::new(), now);
     kills
 }
 
-/// The panes of `strays`, in order.
 fn panes_of(strays: Vec<Stray>) -> Vec<ResourceId> {
     strays.into_iter().map(|stray| stray.pane).collect()
 }
@@ -173,8 +171,6 @@ fn the_record_is_capped_oldest_first_and_deduplicated() {
     assert_eq!(due, (2..=cap + 1).map(edge).collect::<Vec<_>>());
 }
 
-/// An unconditional stray is due within [`STRAY_TTL`]; a conditional one
-/// within [`BOUND_STRAY_TTL`]; past its TTL either is forgotten.
 #[test]
 fn a_stray_is_due_within_its_ttl_and_forgotten_after() {
     let recorded = Instant::now();

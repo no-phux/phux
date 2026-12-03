@@ -13,9 +13,7 @@ authors.workspace = true
 workspace = true
 
 [dependencies]
-# Manifest predicates are data compiled at load (ADR-0046). `regex` compiles
-# each leaf once; evaluation is a linear scan. Already in Cargo.lock via
-# `tracing-subscriber`, so this names a crate the workspace already builds.
+# Manifest predicates compile once at load; evaluation is a linear scan.
 regex = "1"
 serde.workspace = true
 toml.workspace = true
@@ -23,5 +21,4 @@ tracing.workspace = true
 
 [dev-dependencies]
 # Region parsing tests deserialize the manifest spelling through JSON.
-# Already a workspace dependency; tests only.
 serde_json.workspace = true

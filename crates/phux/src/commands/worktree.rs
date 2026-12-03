@@ -1,4 +1,4 @@
-//! `phux worktree` — git worktrees bound to sessions by name (ADR-0054).
+//! `phux worktree` — git worktrees bound to sessions by name.
 //!
 //! A composition layer: it shells out to `git worktree` and reuses `new` / `ls`
 //! / `kill`; the server learns nothing about git. The binding is a pure
@@ -28,7 +28,7 @@ mod session;
 /// `-s NAME` overrides.
 const FALLBACK_NAME: &str = "worktree";
 
-/// Derive the session name bound to a worktree path (ADR-0054):
+/// Derive the session name bound to a worktree path:
 /// deterministic, with characters outside `[A-Za-z0-9._-]` collapsed to `-`
 /// because the selector grammar reserves `:`, leading `@`/`#`, and a bare `.`.
 #[must_use]
@@ -77,8 +77,9 @@ struct BoundWorktree {
     bound: Option<bool>,
 }
 
-pub(crate) fn run_worktree(action: &WorktreeAction, socket: Option<PathBuf>) -> ExitCode {
-    match action {
+pub(crate) fn run(args: crate::commands::WorktreeArgs, socket: Option<PathBuf>) -> ExitCode {
+    let action = args.action;
+    match &action {
         WorktreeAction::List { path, json } => run_list(path, *json, socket.as_deref()),
         WorktreeAction::New {
             branch,
@@ -151,20 +152,16 @@ fn removal_json(
 }
 
 /// Report a failure: under `--json` one contract line on stderr with stdout
-/// empty (ADR-0065 §4), otherwise the historical prose. Exit is `1` either way.
+/// empty, otherwise the historical prose. Exit is `1` either way.
 fn fail_json(json: bool, code: &'static str, message: &str, remedy: &str) -> ExitCode {
-    crate::commands::json_err::emit(
-        json,
-        &crate::commands::json_err::CliError::new(code, message.to_owned(), remedy),
-        1,
-    )
+    crate::commands::json_err::Refusal::new(code, message.to_owned(), remedy, 1).emit(json)
 }
 
 fn run_list(path: &Path, json: bool, socket: Option<&Path>) -> ExitCode {
     let entries = match collect(path) {
         Ok(entries) => entries,
-        // Every worktree verb now carries `--json` (phux-w7z2.34), and they
-        // all report failure through the one shared contract (phux-i0e8.8.3).
+        // Every worktree verb now carries `--json`, and they
+        // all report failure through the one shared contract.
         // The prose spelling is unchanged.
         Err(err) => {
             return fail_json(
@@ -343,7 +340,7 @@ fn kill_bound_session(
 
     // `phux worktree rm` names this worktree, and removing it means ending
     // the session bound to it: the verb itself is the consent the dangerous
-    // kill needs (ADR-0128), so it does not ask again.
+    // kill needs, so it does not ask again.
     if super::kill::run_kill(
         name,
         None,
@@ -531,15 +528,6 @@ pub(crate) fn live_session_names(socket: Option<&Path>) -> Option<Vec<String>> {
             .map(|session| session.name.clone())
             .collect(),
     )
-}
-
-/// Run `phux worktree` as parsed.
-pub(crate) fn run(
-    args: crate::commands::WorktreeArgs,
-    socket: Option<std::path::PathBuf>,
-) -> ExitCode {
-    let crate::commands::WorktreeArgs { action } = args;
-    run_worktree(&action, socket)
 }
 
 #[cfg(test)]

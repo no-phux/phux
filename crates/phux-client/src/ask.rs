@@ -86,10 +86,6 @@ pub async fn report(
 ///
 /// Only a reported ask: the other sources either have a title to read, or
 /// come from a stream whose prompt is not answered by typing a line.
-///
-/// # Errors
-///
-/// Transport failure.
 pub async fn reported(
     conn: &mut Connection,
     pane: &ResourceId,

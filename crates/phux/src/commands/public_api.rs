@@ -257,7 +257,8 @@ fn receipt_error(error: &CreateError, key: &str) -> ExitCode {
     ExitCode::FAILURE
 }
 
-fn fail(code: ErrorCode, error: impl std::fmt::Display, status: u8) -> ExitCode {
+/// One `not_sent` error document on stderr, exiting `status`.
+pub(super) fn fail(code: ErrorCode, error: impl std::fmt::Display, status: u8) -> ExitCode {
     report_error(code, error, OperationOutcome::NotSent, None, status)
 }
 

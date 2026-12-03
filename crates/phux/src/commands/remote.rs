@@ -1,4 +1,4 @@
-//! The remote half of the machine registries (ADR-0055, ADR-0066): a
+//! The remote half of the machine registries: a
 //! `[[remote]]` entry stores the endpoint, the certificate pin, and a token-file
 //! path once, so `phux attach NAME` resolves through it. The verbs live in
 //! [`super::host`].
@@ -40,7 +40,7 @@ pub(crate) struct RemoteEntry {
     /// TLS certificate SHA-256 pin, as printed by `phux pair`. Not a secret.
     pub(crate) cert_fingerprint: Option<String>,
     /// The TLS server name a dial offers instead of the endpoint's host: the
-    /// relay route when the endpoint is a relay (ADR-0149).
+    /// relay route when the endpoint is a relay.
     pub(crate) tls_server_name: Option<String>,
     /// Session to request on arrival, when the operator pinned one.
     pub(crate) session: Option<String>,
@@ -62,8 +62,8 @@ pub(crate) struct RemoteEntry {
 }
 
 impl RemoteEntry {
-    /// The certificate-authority pin beside this entry's leaf pin
-    /// (ADR-0153): the one `known-authorities` holds from pairing, if any.
+    /// The certificate-authority pin beside this entry's leaf pin:
+    /// the one `known-authorities` holds from pairing, if any.
     pub(crate) fn authority_pin(&self) -> phux_client_runtime::target::AuthorityPin {
         phux_client_runtime::target::AuthorityPin::from_store(
             &config_loader::config_path(),
@@ -219,14 +219,14 @@ pub(crate) fn load_registry() -> Result<Vec<RemoteEntry>, String> {
 }
 
 /// The `known-authorities` store beside the registry this CLI reads and
-/// writes (ADR-0153).
+/// writes.
 pub(crate) fn known_authorities() -> PathBuf {
     phux_config::known_authorities::path_beside(&config_loader::config_path())
 }
 
 /// Pin `authority` beside the leaf pin a pairing just registered for `name`.
 /// A failure is a warning: the entry still pins the leaf, and nothing learns
-/// the authority later (ADR-0179); re-pair to pin it.
+/// the authority later; re-pair to pin it.
 /// For a relayed server, `route` keys the pin beside the relay's leaf.
 pub(crate) fn pin_authority(
     name: &str,
@@ -292,7 +292,7 @@ impl NewRemote {
     }
 
     /// Offer `name` as the TLS server name on every dial of this entry: the
-    /// relay route when the endpoint is a relay (ADR-0149). Validated as a
+    /// relay route when the endpoint is a relay. Validated as a
     /// DNS name; blank clears it. An `ssh://` endpoint has no TLS of its own
     /// to name, so it is refused there.
     pub(crate) fn with_tls_server_name(mut self, name: Option<&str>) -> Result<Self, String> {

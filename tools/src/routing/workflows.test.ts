@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 import { repoPath } from "../lib/repo.ts";
 import { capture } from "../lib/process.ts";
-import { list, str, table, type Table } from "../lib/value.ts";
+import { list, str, table } from "../lib/value.ts";
 import {
   action,
   job,
@@ -24,22 +24,14 @@ import {
 import { classifyEvent } from "./detect.ts";
 import { LANE_RECIPES, LANES, plan, planOutputs } from "./plan.ts";
 import { STRICT_AGGREGATE_STEP } from "../release/pr-ready-proof.ts";
+import { executed, runsRecipe } from "./workflow-recipes.fixture.ts";
 
 const CI = workflow("ci.yml");
 
-/** A job's scripts, including one level of local composite action. */
-function executed(lane: Table): string {
-  return steps(lane)
-    .flatMap((step) => {
-      const local = /^\.\/\.github\/actions\/([^/@]+)$/.exec(uses(step))?.[1];
-      return local === undefined ? [run(step)] : steps(action(local)).map(run);
-    })
-    .join("\n");
-}
 const FFI = ["ffi-xcframework.yml", "ffi-android.yml"];
 const AFTER_LANES = ["ci", "content", "prune-build-cache"];
 
-/** Recipe name to its one-line bodies, from just's own parser. */
+/** Recipe name to its body lines, from just's own parser. */
 const RECIPES: Record<string, string[]> = Object.fromEntries(
   Object.entries(
     table(
@@ -105,24 +97,112 @@ test("each lane's jobs are gated on its plan output and together run its recipes
     );
     const owners = gated.filter(([id]) => !["test-build", "queue-apple"].includes(id));
     expect([lane, owners.length]).toEqual([lane, lane === "web" ? 2 : 1]);
-    const commands = owners
-      .flatMap(([, laneJob]) => {
-        const called = uses(laneJob).replace("./.github/workflows/", "");
-        const laneJobs = called === "" ? [laneJob] : Object.values(jobs(workflow(called)));
-        return laneJobs.map(executed);
-      })
-      .join("\n");
+    const commands = owners.flatMap(([, laneJob]) => {
+      const called = uses(laneJob).replace("./.github/workflows/", "");
+      const laneJobs = called === "" ? [laneJob] : Object.values(jobs(workflow(called)));
+      return laneJobs.flatMap((laneJob) => executed(laneJob));
+    });
     for (const argv of LANE_RECIPES[lane]) {
       const [recipe] = argv;
       expect([lane, recipe, recipe in RECIPES]).toEqual([lane, recipe, true]);
-      // A job without just installed runs the recipe's one-line body instead.
       const body = RECIPES[recipe] ?? [];
-      const runs =
-        commands.includes(`just ${argv.join(" ")}`) ||
-        (argv.length === 1 && body.length === 1 && commands.includes(body[0] ?? "\0"));
-      expect([lane, recipe, runs]).toEqual([lane, recipe, true]);
+      expect([lane, recipe, runsRecipe(argv, body, commands)]).toEqual([lane, recipe, true]);
     }
   }
+});
+
+test("inline Rune recipe parity requires every ordered command and its effective directory", () => {
+  const body = RECIPES["rune-check"] ?? [];
+  const check = steps(action("rune-host")).find((step) => step["name"] === "Check the Rune client");
+  expect(check).toBeDefined();
+  const script = run(check ?? {});
+  const cwd = str(check?.["working-directory"]) ?? ".";
+  const commands = script.trim().split("\n");
+  expect(commands).toHaveLength(5);
+  expect(cwd).toBe("clients/rune");
+  const matches = (script: string, directory = cwd) =>
+    runsRecipe(["rune-check"], body, [{ script, cwd: directory }]);
+  const actual = executed(job(workflow("rune-build.yml"), "linux-x86_64"));
+  expect(actual).toContainEqual({ script, cwd });
+  expect(runsRecipe(["rune-check"], body, actual)).toBe(true);
+  expect(matches(script)).toBe(true);
+  expect(matches(script, "./clients/rune/")).toBe(true);
+  expect(matches(`cd ./clients/rune/\n${script}`, ".")).toBe(true);
+  expect(
+    matches(`#!/usr/bin/env bash\nset -euo pipefail\n# check\ncd ${cwd}\n${script}`, "."),
+  ).toBe(true);
+  for (let index = 0; index < commands.length; index++) {
+    expect(matches(commands.filter((_, i) => i !== index).join("\n"))).toBe(false);
+  }
+  expect(matches(commands.toReversed().join("\n"))).toBe(false);
+  expect(matches(`${script}\necho extra`)).toBe(false);
+  expect(matches(`${commands[0]}\n# the remaining checks are absent`)).toBe(false);
+  for (const directory of [
+    ".",
+    "clients/phux-web",
+    "$RUNE",
+    "${{ inputs.directory }}",
+    "../clients/rune",
+  ]) {
+    expect(matches(script, directory)).toBe(false);
+  }
+  for (const cd of [
+    'cd "$RUNE"',
+    "cd -P clients/rune",
+    "cd clients/rune && true",
+    "cd clients/rune/..",
+  ]) {
+    expect(matches(`${cd}\n${script}`, ".")).toBe(false);
+  }
+  expect(matches(`${script}\ncd ${cwd}`)).toBe(false);
+  expect(matches(`set +e\n${script}`)).toBe(false);
+  expect(matches(`#!/usr/bin/env fish\n${script}`)).toBe(false);
+  expect(runsRecipe(["rune-check"], [...body, "echo extra"], [{ script, cwd }])).toBe(false);
+  expect(runsRecipe(["rune-check"], ["cd $RUNE", script], [{ script, cwd }])).toBe(false);
+});
+
+test("recipe parity retains job defaults, step overrides and legacy invocation paths", () => {
+  const scripts = executed({
+    defaults: { run: { "working-directory": "clients/rune" } },
+    steps: [{ run: "first" }, { run: "second", "working-directory": "." }],
+  });
+  expect(scripts).toEqual([
+    { script: "first", cwd: "clients/rune" },
+    { script: "second", cwd: "." },
+  ]);
+  expect(
+    runsRecipe(["test", "unit"], ["different"], [{ script: "just test unit", cwd: "." }]),
+  ).toBe(true);
+  expect(runsRecipe(["check"], ["bash check.sh"], [{ script: "bash check.sh", cwd: "." }])).toBe(
+    true,
+  );
+  expect(
+    runsRecipe(["check", "arg"], ["bash check.sh"], [{ script: "bash check.sh", cwd: "." }]),
+  ).toBe(false);
+});
+
+test("recipe parity never inherits job run defaults inside a composite action", () => {
+  const body = RECIPES["rune-check"] ?? [];
+  const check = steps(action("rune-host")).find((step) => step["name"] === "Check the Rune client");
+  const script = run(check ?? {});
+  const lane = {
+    defaults: { run: { "working-directory": "clients/rune" } },
+    steps: [{ uses: "./.github/actions/rune-host" }],
+  };
+  const composite = executed(lane, (name) => {
+    expect(name).toBe("rune-host");
+    return { runs: { steps: [{ run: script }] } };
+  });
+  expect(composite).toEqual([{ script, cwd: "." }]);
+  expect(runsRecipe(["rune-check"], body, composite)).toBe(false);
+  const direct = executed({ ...lane, steps: [{ run: script }] });
+  expect(direct).toEqual([{ script, cwd: "clients/rune" }]);
+  expect(runsRecipe(["rune-check"], body, direct)).toBe(true);
+  const explicit = executed(lane, () => ({
+    runs: { steps: [{ run: script, "working-directory": "clients/rune" }] },
+  }));
+  expect(explicit).toEqual([{ script, cwd: "clients/rune" }]);
+  expect(runsRecipe(["rune-check"], body, explicit)).toBe(true);
 });
 
 test("the strict ci aggregate needs every lane and rejects missing plan evidence", () => {

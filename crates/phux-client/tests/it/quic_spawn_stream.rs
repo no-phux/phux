@@ -6,11 +6,6 @@
 //! client's `STREAM_BIND` rather than leak onto control, and once bound the
 //! pane must take the resize and input the TUI sends it straight away.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-#![allow(clippy::future_not_send, reason = "ServerRuntime owns LocalSet actors")]
-
 use std::time::Duration;
 
 use phux_client::attach::connection::Connection;

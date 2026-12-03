@@ -1,7 +1,7 @@
 //! A `paired` server and an enrolled client, for suites that dial a remote
 //! listener: `phux server` runs one only under `[policy] mode = "paired"`,
 //! and admits only a connection presenting an enrolled workload certificate
-//! (ADR-0179, `docs/remote.md#who-can-connect`).
+//! (`docs/remote.md#who-can-connect`).
 
 #![allow(
     dead_code,
@@ -28,14 +28,10 @@ pub fn write_paired_policy(config_toml: &Path) {
     std::fs::write(config_toml, body).expect("write paired policy");
 }
 
-/// A client certificate and key the server's workload registry admits.
 #[derive(Debug, Clone)]
 pub struct Enrolled {
-    /// The issued chain, leaf then CA.
     pub cert: PathBuf,
-    /// The owner-only private key.
     pub key: PathBuf,
-    /// The registry's `sha256:` id for it.
     pub credential_id: String,
 }
 
@@ -60,7 +56,6 @@ impl Enrolled {
     }
 }
 
-/// Run `command` with `stdin` and collect it, for [`enroll_client`].
 pub fn output_with_stdin(mut command: std::process::Command, stdin: &[u8]) -> Output {
     use std::io::Write as _;
     use std::process::Stdio;

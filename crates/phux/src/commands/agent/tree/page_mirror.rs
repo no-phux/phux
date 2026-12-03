@@ -176,15 +176,13 @@ pub(super) fn run_mirror(args: MirrorArgs<'_>) -> ExitCode {
         match mirror(&mut publisher, ends, screencast(frames), interval).await {
             Ok(()) => Ok(ExitCode::SUCCESS),
             Err(Failure::Tree(err)) => Err(report(json, &err)),
-            Err(Failure::Browser(message)) => Err(json_err::emit(
-                json,
-                &json_err::CliError::new(
-                    json_err::codes::WORKLOAD,
-                    format!("the browser connection failed: {message}"),
-                    "start the browser with `--remote-debugging-port` and keep the page open",
-                ),
+            Err(Failure::Browser(message)) => Err(json_err::Refusal::new(
+                json_err::codes::WORKLOAD,
+                format!("the browser connection failed: {message}"),
+                "start the browser with `--remote-debugging-port` and keep the page open",
                 EXIT_FAILURE,
-            )),
+            )
+            .emit(json)),
         }
     })
 }
@@ -329,10 +327,6 @@ impl Cdp {
 /// and every input intent a viewer sends is carried out, then the tree is
 /// read again. A lost connection (a server upgrade) is redialed and the
 /// last frame and tree published again, which re-adopts both resources.
-#[allow(
-    clippy::future_not_send,
-    reason = "the CLI runtime is single-threaded; the connection is not shared"
-)]
 async fn mirror(
     publisher: &mut Publisher,
     (tree_res, surface, ws_url): (&ResourceId, &ResourceId, &str),
@@ -412,7 +406,6 @@ async fn mirror(
 }
 
 /// Collect the frame, or re-adopt the surface and tree after a redial.
-#[allow(clippy::future_not_send, reason = "the CLI runtime is single-threaded")]
 async fn receive(
     publisher: &mut Publisher,
     frame: Result<phux_protocol::wire::frame::FrameKind, phux_client::attach::AttachError>,
@@ -443,15 +436,13 @@ fn screencast(frames: Frames) -> serde_json::Value {
 }
 
 fn usage(json: bool, message: &str) -> ExitCode {
-    json_err::emit(
-        json,
-        &json_err::CliError::new(
-            json_err::codes::USAGE_ERROR,
-            message,
-            "start the browser with `--remote-debugging-port=9222`, run inside a pane or pass `--pane @N`",
-        ),
+    json_err::Refusal::new(
+        json_err::codes::USAGE_ERROR,
+        message,
+        "start the browser with `--remote-debugging-port=9222`, run inside a pane or pass `--pane @N`",
         EXIT_USAGE,
     )
+    .emit(json)
 }
 
 /// The pane this process runs in, from the injected `PHUX_TERMINAL_ID`.

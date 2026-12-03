@@ -39,7 +39,7 @@ fn item(
 
 /// The menu bar, on top of the Edit and Window menus Rune adds. Other
 /// platforms have no native menu bar here; the palette reaches everything.
-pub fn with_menus(app: App<Desk>) -> App<Desk> {
+pub(crate) fn with_menus(app: App<Desk>) -> App<Desk> {
     const FILE: Option<&str> = Some("File");
     const VIEW: Option<&str> = Some("View");
     const TERMINAL: Option<&str> = Some("Terminal");
@@ -71,7 +71,7 @@ pub fn with_menus(app: App<Desk>) -> App<Desk> {
         item!(VIEW, RestoreSessions),
         item!(VIEW, ReviewRawRelaunch),
         item!(VIEW, Inbox),
-        item!(VIEW, Playground),
+        item!(VIEW, Galaxy),
         item!(VIEW, Palette),
         item!(VIEW, KeyboardShortcuts),
         item!(VIEW, EssentialShortcuts),

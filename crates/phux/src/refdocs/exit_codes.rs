@@ -46,7 +46,6 @@ pub(crate) fn page() -> Page {
 mod tests {
     use super::{EXIT_CODES, page};
 
-    /// One table row per canonical exit code, and no extras.
     #[test]
     fn exit_codes_page_has_a_row_per_code() {
         let page = page();

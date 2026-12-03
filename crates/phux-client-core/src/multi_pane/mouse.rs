@@ -25,11 +25,10 @@ pub enum RouteDecision {
         focus_changed: bool,
     },
     /// The click hit the divider of the split at `node_path`; `axis` picks
-    /// the pointer coordinate that drives its ratio (ADR-0048).
+    /// the pointer coordinate that drives its ratio.
     Divider {
         /// Path from the layout root to the controlling split.
         node_path: NodePath,
-        /// The split's axis.
         axis: SplitDir,
     },
     /// The click fell outside every pane rect AND every divider cell

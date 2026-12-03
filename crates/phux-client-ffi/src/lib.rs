@@ -1,5 +1,5 @@
 //! The phux mobile binding crate: the `UniFFI` Swift and Kotlin surface over
-//! the client runtime (ADR-0135).
+//! the client runtime.
 //!
 //! `projection` derives the product vocabulary from `phux-client-runtime`
 //! in binding-neutral Rust; `crate::uniffi` marshals it.

@@ -395,10 +395,6 @@ pub fn terminal_text(kind: Kind, document: &Document) -> Option<String> {
 }
 
 /// The newest document of `resource`, over a fresh connection.
-///
-/// # Errors
-///
-/// The refusal, or a connection failure.
 pub async fn document(socket: &Path, resource: &ResourceId) -> Result<Document, TreeError> {
     let mut conn = Connection::connect(socket).await?;
     tree::snapshot(&mut conn, resource).await

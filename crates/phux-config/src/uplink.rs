@@ -1,4 +1,4 @@
-//! Satellite uplink registry schema (ADR-0182).
+//! Satellite uplink registry schema.
 
 use std::path::PathBuf;
 

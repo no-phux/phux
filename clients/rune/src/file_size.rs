@@ -8,8 +8,8 @@
 /// stays ignored across `exec`, into every program this app starts.
 #[cfg(unix)]
 #[allow(unsafe_code)]
-pub fn fail_writes_past_the_limit() {
-    extern "C" fn nothing(_: libc::c_int) {}
+pub(crate) fn fail_writes_past_the_limit() {
+    const extern "C" fn nothing(_: libc::c_int) {}
     // SAFETY: the handler touches no state, so it is async-signal-safe, and
     // the zeroed `sigaction` is a valid empty mask with no flags.
     unsafe {

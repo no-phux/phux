@@ -1,19 +1,5 @@
 //! A harness-spawned TUI must not paint the "newer phux is available" toast,
 //! even when the state dir already caches a newer release.
-//!
-//! v0.82.0 made `plugin_overlay_and_sidebar_section_drive_a_real_tui` fail
-//! three times on
-//! <https://github.com/no-phux/phux/actions/runs/38922955520>: the toast ate
-//! the `e` in `echo`, and the shell saw `cho`. `PHUX_NO_UPDATE_CHECK` skips
-//! the live lookup and suppresses a cached notice. This plants that cache
-//! (fresh, same build, so a missed opt-out would still paint `v9.9.9` and
-//! would not reach the network) and drives a real attach through `PtyAttach`.
-//!
-//! `phux` and `phux-tui` share the workspace version. The cache `current`
-//! field has to equal that version, which is what the toast compares
-//! against, or it would stay down even with the check enabled.
-
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
 
 use crate::common;
 
@@ -24,7 +10,6 @@ use portable_pty::CommandBuilder;
 const SESSION: &str = "work";
 const DEADLINE: Duration = Duration::from_secs(20);
 const POLL: Duration = Duration::from_millis(100);
-/// How long the status bar keeps polling a background update check.
 const UPDATE_POLL_WINDOW: Duration = Duration::from_secs(8);
 /// A version no real release uses, so a painted toast can only be this stub.
 const STUB_LATEST: &str = "v9.9.9";
@@ -88,8 +73,5 @@ fn harness_attach_hides_a_stubbed_newer_release() {
 
     client.send(b"echo STILL-$((4+4))\r");
     client.await_painted(&["STILL-8"], DEADLINE);
-    assert!(
-        client.is_running(),
-        "the attach exited while proving the update notice stays down"
-    );
+    assert!(client.is_running());
 }

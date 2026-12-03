@@ -160,7 +160,6 @@ fn kitty_residency_resets_on_forced_paint_and_invalidation() {
     assert!(paint_slot(&mut slot).is_empty());
 }
 
-/// An image deleted inside the pane is deleted from the outer terminal.
 #[test]
 fn a_deleted_kitty_image_is_deleted_from_the_outer_terminal() {
     let mut slot = Pane::new(10, 5);

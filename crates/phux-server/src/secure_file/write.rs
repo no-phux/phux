@@ -2,7 +2,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use super::{
@@ -28,10 +28,7 @@ pub(crate) fn open_owner_dir(path: &Path) -> Result<File, SecureFileError> {
     // guard for writes.
     refuse_production(path)?;
     let dir = parent_of(path);
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)?;
+    crate::owner_dir::create(dir)?;
     repair_own_state_dir(dir);
     let named = fs::symlink_metadata(dir)?;
     validate_owner_dir(&named)?;

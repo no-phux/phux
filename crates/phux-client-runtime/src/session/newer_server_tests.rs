@@ -2,8 +2,6 @@
 //! through here, so an unknown frame type or enum value must skip that one
 //! frame, and a correlated reply it cannot fully read must still settle.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-
 use std::time::Duration;
 
 use phux_protocol::ids::{GroupId, ResourceId};

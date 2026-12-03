@@ -121,8 +121,6 @@ fn json_render_is_pinned() {
     );
 }
 
-/// A server on another minor or patch prints its own version, with this
-/// client's beside it, in both formats.
 #[test]
 fn a_skewed_server_reports_its_version_and_the_clients() {
     let mut report = fabricated();
@@ -149,9 +147,6 @@ fn a_server_on_another_release_names_both_versions() {
     assert_eq!(doc["client_version"], "0.9.0");
 }
 
-/// A degraded fleet view surfaces in both formats: an indented
-/// `partial view:` line in the human report, the notice in the JSON
-/// `unreachable` list.
 #[test]
 fn degradation_surfaces_in_both_formats() {
     let mut report = fabricated();
@@ -170,8 +165,6 @@ fn degradation_surfaces_in_both_formats() {
     );
 }
 
-/// Unknown pid and unstattable socket degrade to honest words, not
-/// invented values.
 #[test]
 fn unknown_pid_and_since_render_as_unknown() {
     let mut report = fabricated();
@@ -206,8 +199,6 @@ fn not_running_document_is_pinned() {
     );
 }
 
-/// `build_report` name-sorts sessions and splits satellite Terminals (not
-/// their documents) out of the pane list, and carries the degradation notices through.
 #[test]
 fn build_report_sorts_and_splits() {
     let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
@@ -263,8 +254,6 @@ fn uptime_renders_two_most_significant_units() {
     assert_eq!(format_uptime(2 * 86_400 + 3 * 3600 + 60), "2d 3h");
 }
 
-/// The remote line names each listener and relay tunnel, and why one that
-/// is down is down.
 #[test]
 fn the_remote_line_names_listeners_and_relays() {
     use phux_protocol::wire::{RemoteListenerSlot, RemoteListenerTransport, RemoteListenersReport};

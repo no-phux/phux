@@ -1,13 +1,14 @@
 //! `phux mission`: JSON goldens and the schema, `mission start`, and the
 //! keeper's projection of agent state into task state.
 
-#![cfg(unix)]
 #![allow(
-    clippy::unwrap_used,
     clippy::expect_used,
+    clippy::unwrap_used,
     clippy::panic,
-    reason = "assertions in an integration test"
+    unreachable_pub,
+    reason = "integration tests"
 )]
+#![cfg(unix)]
 
 #[path = "../common/runner.rs"]
 mod runner;

@@ -1,8 +1,8 @@
 //! The TCP ports a process tree listens on: sockets in `LISTEN` state that
 //! `root` or any descendant holds, read straight from the kernel.
 //!
-//! Linux reads the tree's socket inodes from `/proc/<pid>/fd` and asks
-//! `NETLINK_SOCK_DIAG` which of them listen (`linux`). macOS lists each
+//! Linux reads the tree's socket inodes from `/proc/<pid>/fd` and the
+//! `LISTEN` rows of `/proc/<root>/net/tcp{,6}` (`linux`). macOS lists each
 //! process's descriptors and reads every socket's TCP state through libproc
 //! (`macos`). Elsewhere there is no answer. Nothing is spawned and no
 //! tool output is parsed.
@@ -34,15 +34,6 @@ pub fn listening_ports(root: i32) -> Option<PortsRecord> {
 )]
 mod proc_net;
 
-#[cfg_attr(
-    not(target_os = "linux"),
-    allow(
-        dead_code,
-        reason = "compiled everywhere so the codec is covered off a Linux CI leg"
-    )
-)]
-mod sock_diag;
-
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
@@ -66,5 +57,4 @@ mod platform {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

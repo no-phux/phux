@@ -10,7 +10,7 @@ use phux_client::run::{RunOutcome, Submission};
 use phux_config::socket::default_socket_path;
 
 use crate::commands::json_err::codes;
-use crate::commands::{cli_runtime, json_err, parse_selector, resolve_target_for_input};
+use crate::commands::{block_on, json_err, parse_selector, resolve_target_for_input};
 
 /// Default `run` timeout when `--timeout` is unset. Bounds the poll so an
 /// interactive or never-returning command does not hang forever; users opt
@@ -19,7 +19,7 @@ const RUN_DEFAULT_TIMEOUT_SECS: u64 = 600;
 
 /// Exit code `run` returns when it gives up waiting for the sentinel.
 /// Distinct from a mirrored child code (the wrapper-failure convention).
-/// Canonical value in `crate::exit_codes` (phux-i0e8.11.4).
+/// Canonical value in `crate::exit_codes`.
 const RUN_TIMEOUT_EXIT_CODE: u8 = crate::exit_codes::EXIT_RUN_TIMEOUT;
 
 /// `phux run TARGET CMD...` — run a command in one pane (the selected pane
@@ -49,12 +49,7 @@ pub(crate) fn run_run(
     };
     let nonce = run_nonce();
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-
-    rt.block_on(async move {
+    block_on(async move {
         let deadline = Deadline::new(timeout);
         let pane = match deadline
             .run(resolve_target_for_input(&socket_path, &selector, Verb::Run))
@@ -357,8 +352,6 @@ mod tests {
         assert_ne!(run_nonce(), run_nonce());
     }
 
-    /// A refusal names what IS in the foreground, says nothing was sent,
-    /// and carries the same stable code `agent start`'s precondition does.
     #[test]
     fn the_refusal_names_the_foreground_process_and_the_escape_hatch() {
         let err = not_available_error(
@@ -400,7 +393,6 @@ mod tests {
 /// phux-69pq.10: `--timeout` bounds the whole run, including a server that
 /// accepts the connection and then never answers.
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod deadline_tests {
     use std::time::Duration;
 

@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, reason = "tests")]
-
 use crate::common::Out;
 use crate::support::{PLUGIN_ID, demo_xdg, repo_root};
 
@@ -109,23 +107,14 @@ fn integration_template_actions_are_local_and_validated() {
 fn agent_detection_is_opt_in_and_path_overridable() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let codex = tmp.path().join("codex");
-    std::fs::write(&codex, "#!/bin/sh\nexit 0\n").expect("fake codex");
-    let mut perms = std::fs::metadata(&codex)
-        .expect("fake codex metadata")
-        .permissions();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        perms.set_mode(0o755);
-    }
-    std::fs::set_permissions(&codex, perms).expect("fake codex executable");
+    crate::common::write_executable(&codex, "#!/bin/sh\nexit 0\n");
 
     let fake_path = tmp.path().to_str().expect("utf8 tempdir");
     let (code, stdout, stderr) = Out::of(
         std::process::Command::new("/bin/sh")
             .arg(repo_root().join("plugins/agent-tools/scripts/detect-agents.sh"))
-            .env("PHUX_AGENT_TOOLS_DETECT", "1")
-            .env("PHUX_AGENT_TOOLS_PATH", fake_path),
+            .env("AGENT_TOOLS_DETECT", "1")
+            .env("AGENT_TOOLS_PATH", fake_path),
     )
     .into_parts();
     assert_eq!(code, 0, "opt-in detection should succeed; stderr={stderr}");
@@ -169,9 +158,6 @@ fn action_does_not_inherit_an_ambient_socket() {
     assert!(!stdout.contains("not-for-this-plugin.socket"));
 }
 
-/// ADR-0151: the template claiming each in-shell integration's `AgentSession`
-/// provider declares the source-verified resume (and, only where the provider
-/// accepts one, fresh-identity) arguments `archive import` rebuilds.
 #[test]
 fn shipped_templates_resume_the_providers_in_shell_integrations_report() {
     let dir = repo_root().join("plugins/agent-tools/integrations");

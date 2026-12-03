@@ -60,12 +60,12 @@ impl PreparedEnrollment {
     }
 
     /// [`Self::commit`], revoking `replaces` in the same registry write
-    /// ([`WorkloadRegistry::register_replacing`]) and recording who the
+    /// (`WorkloadRegistry::register_replacing`) and recording who the
     /// credential is for when `enrolled_for` names it.
     ///
     /// # Errors
     ///
-    /// As [`WorkloadRegistry::register_replacing`].
+    /// As `WorkloadRegistry::register_replacing`.
     pub fn commit_replacing(
         &self,
         registry: &Path,
@@ -88,7 +88,7 @@ impl PreparedEnrollment {
     ///
     /// # Errors
     ///
-    /// As [`WorkloadRegistry::register_share`].
+    /// As `WorkloadRegistry::register_share`.
     pub fn commit_share(
         &self,
         registry: &Path,

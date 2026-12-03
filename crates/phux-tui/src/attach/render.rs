@@ -1,10 +1,10 @@
 //! Render a pane's local `libghostty_vt::Terminal` to the outer terminal as
-//! VT (ADR-0013).
+//! VT.
 //!
 //! A paint diffs dirty rows against the pane's `FrontBuffer` and emits only
 //! changed spans; SGR only on a pen change. A painted frame is one DEC 2026
 //! transaction (`SyncOutput` nests), a clean frame emits nothing, and the
-//! renderer never flushes (ADR-0029). The cell loop allocates nothing.
+//! renderer never flushes. The cell loop allocates nothing.
 
 use std::io::{self, Write};
 
@@ -178,7 +178,7 @@ fn style_run_index(
 }
 
 /// The copy-mode selection the renderer reverse-videos while painting. Owned
-/// by `render::overlay::selection` (ADR-0045) so the renderer and the copy
+/// by `render::overlay::selection` so the renderer and the copy
 /// UX agree on what a selection covers.
 pub use crate::render::overlay::selection::SelectionRect;
 use crate::render::overlay::selection::{CellMark, CopyMarks};
@@ -222,7 +222,7 @@ impl<'a, 'alloc, 'cb> ReplicaWalk<'a, 'alloc, 'cb> {
 
 /// Per-pane render scaffolding: a [`RenderPool`] (rebuilt on geometry or
 /// generation change) plus the front buffer, walked through a
-/// [`ReplicaWalk`] (ADR-0086).
+/// [`ReplicaWalk`].
 #[derive(Debug)]
 pub struct TerminalRenderer<'alloc> {
     /// Pooled render state + row/cell iterators.
@@ -577,7 +577,7 @@ impl<'alloc> TerminalRenderer<'alloc> {
         clipped_frame_cursor(&snapshot, origin, extent)
     }
 
-    /// Render letterboxed into the rect (ADR-0027): a smaller mirror is
+    /// Render letterboxed into the rect: a smaller mirror is
     /// centred with blanked margins; a larger one clamps exactly like
     /// [`Self::render_at_full`].
     pub fn render_at_letterboxed(
@@ -787,7 +787,6 @@ struct RowAt {
 }
 
 impl RowAt {
-    /// The row's outer-viewport row.
     const fn outer_row(self) -> u16 {
         self.row_index.saturating_add(self.origin.1)
     }
@@ -1196,7 +1195,6 @@ fn emit_sgr_absolute(
 /// The per-column cell source a row walk reads. [`RowCells`] is the only
 /// production implementation; the trait lets tests stage an unreadable cell.
 trait RowCellSource<'buf> {
-    /// How many cells the row holds.
     fn cell_count(&self) -> usize;
     /// The cell at `col`, or `None` if the read cannot produce one.
     fn cell_at(&self, col: usize) -> Option<RowCell<'buf>>;
@@ -1248,7 +1246,7 @@ fn emit_cell_glyphs(out: &mut Vec<u8>, cluster: &[u8]) {
 
 /// Close out a painted frame: reset SGR, place and cache the cursor, apply the
 /// cursor style, and clear the global dirty bit. It does NOT flush:
-/// `paint::end_of_frame_cursor` is the single flush authority (ADR-0029).
+/// `paint::end_of_frame_cursor` is the single flush authority.
 fn emit_frame_epilogue(
     snapshot: &Snapshot<'_, '_>,
     out: &mut impl Write,
@@ -1421,7 +1419,7 @@ pub fn write_reset(out: &mut impl Write) -> io::Result<()> {
     out.flush()
 }
 
-// CURSOR-AUTHORITY: the canonical CUP formatter (ADR-0029); raw `\x1b[..H`
+// CURSOR-AUTHORITY: the canonical CUP formatter; raw `\x1b[..H`
 // elsewhere under attach/ is banned.
 pub(super) fn write_cup(out: &mut impl Write, row: u16, col: u16) -> io::Result<()> {
     let r = row.saturating_add(1);
@@ -1484,7 +1482,6 @@ fn emit_sgr_if_changed(
     *emitted = Some(key);
 }
 
-/// Write `\x1b[0m` followed by the SGR set for `(style, fg, bg)`.
 fn emit_sgr_set(out: &mut Vec<u8>, style: &Style, fg: Option<Rgb>, bg: Option<Rgb>) {
     // The shared server/client SGR emitter, so the two ends cannot drift;
     // it appends straight to the row buffer.
@@ -1508,7 +1505,6 @@ fn emit_cursor_style(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use libghostty_vt::{
@@ -1664,7 +1660,7 @@ mod tests {
 
     // ---- pooled render state -----------------------------------------------
 
-    /// ADR-0086: a geometry change rebuilds the pooled render state so a
+    /// A geometry change rebuilds the pooled render state so a
     /// post-resize paint serves the live grid, not stale pooled rows.
     #[test]
     fn pooled_render_state_is_rebuilt_after_a_geometry_change() {
@@ -1768,7 +1764,7 @@ mod tests {
         assert_eq!(after, SYNC_OUTPUT_END);
     }
 
-    /// ADR-0029: the composite end-of-frame owns the single flush; a pane
+    /// The composite end-of-frame owns the single flush; a pane
     /// paint (dirty or cursor-only) never flushes.
     #[test]
     fn pane_paint_does_not_flush() {
@@ -1885,7 +1881,6 @@ mod tests {
 
     // ---- SGR coalescing and round trips ------------------------------------
 
-    /// One SGR per style run, not per cell.
     #[test]
     fn sgr_is_emitted_once_per_style_run() {
         let row = |bytes: &[u8]| render_once(&pane(80, 1, bytes));

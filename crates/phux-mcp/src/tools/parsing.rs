@@ -94,6 +94,11 @@ pub(crate) fn socket_or_default(args: &Value) -> PathBuf {
 ///
 /// A present `socket` that is not a string.
 pub(crate) fn socket_arg(args: &Value) -> Result<PathBuf, ToolError> {
+    if crate::share_tools::share_key_set() && args.get("socket").is_some() {
+        return Err(ToolError::new(
+            "a share key cannot set `socket`; share calls use this process's owner socket",
+        ));
+    }
     match args.get("socket") {
         None => Ok(socket_path(None)),
         Some(Value::String(path)) => Ok(socket_path(Some(path))),

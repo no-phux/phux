@@ -10,11 +10,11 @@ use phux_protocol::ids::{ResourceId, SessionKey};
 use crate::addressable::Addressable;
 use crate::keys::{COMMANDS, ESSENTIALS, Shortcut};
 
-pub mod phone;
-pub mod sections;
+pub(crate) mod phone;
+pub(crate) mod sections;
 
 /// One thing the palette can do.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
     Mirror(crate::desk::resources::Source),
     StartMirror(crate::desk::resources::Source, String),
@@ -66,8 +66,6 @@ pub enum Mode {
     Shortcuts,
     /// The keys worth learning first, then a row to the full list.
     Essentials,
-    /// The playground's scenes.
-    Playground,
     /// Sessions, and one to create by name.
     Sessions,
     /// Themes, previewed as the highlight moves.
@@ -81,9 +79,9 @@ pub enum Mode {
 }
 
 /// The most rows the palette renders; the highlight stays within them.
-pub const ROWS: usize = 64;
+pub(crate) const ROWS: usize = 64;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
     pub title: String,
     /// Dim text beside the title: the session, or an action's keys.
@@ -93,7 +91,7 @@ pub struct Item {
 }
 
 /// A ranked item and the title's matched character positions.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hit {
     pub item: Item,
     pub score: i32,
@@ -103,7 +101,7 @@ pub struct Hit {
 /// Everything the palette lists, in its empty-query order: what `shown`
 /// can put on screen (terminals, then documents), then sessions (in the
 /// stored `order`), then actions, then themes.
-pub fn items(
+pub(crate) fn items(
     topology: Option<&Topology>,
     shown: &[Addressable],
     order: &[SessionKey],
@@ -145,7 +143,7 @@ pub fn items(
 }
 
 /// Every terminal, with its session.
-pub fn terminal_items(topology: Option<&Topology>) -> Vec<Item> {
+pub(crate) fn terminal_items(topology: Option<&Topology>) -> Vec<Item> {
     let panes = topology.into_iter().flat_map(|t| &t.panes);
     panes
         .map(|pane| Item {
@@ -161,7 +159,7 @@ pub fn terminal_items(topology: Option<&Topology>) -> Vec<Item> {
 }
 
 /// Every theme, System first.
-pub fn theme_items() -> Vec<Item> {
+pub(crate) fn theme_items() -> Vec<Item> {
     let mut out = Vec::new();
     out.push(Item {
         title: "Theme: System".to_owned(),
@@ -189,7 +187,7 @@ pub fn theme_items() -> Vec<Item> {
 /// The sessions, each with its terminal count, in the stored `order` and
 /// grouped by project: a grouped session names its project, and a linked
 /// worktree is marked `└`.
-pub fn session_items(topology: Option<&Topology>, order: &[SessionKey]) -> Vec<Item> {
+pub(crate) fn session_items(topology: Option<&Topology>, order: &[SessionKey]) -> Vec<Item> {
     let Some(topology) = topology else {
         return Vec::new();
     };
@@ -247,7 +245,7 @@ pub fn session_items(topology: Option<&Topology>, order: &[SessionKey]) -> Vec<I
 /// projects of two or more sessions first, each primary checkout followed
 /// by its linked worktrees, then every other session in its place. Order
 /// within a group and among the rest is the order `sessions` come in.
-pub fn project_blocks(
+pub(crate) fn project_blocks(
     sessions: &[&SessionDescriptor],
     needs_you: impl Fn(u32) -> usize,
 ) -> Vec<Block> {
@@ -268,7 +266,7 @@ pub fn project_blocks(
 }
 
 /// A row creating the session `query` names, unless one has that name.
-pub fn new_session_item(topology: Option<&Topology>, query: &str) -> Option<Item> {
+pub(crate) fn new_session_item(topology: Option<&Topology>, query: &str) -> Option<Item> {
     let name = query.trim();
     let taken = topology.is_some_and(|t| t.sessions.iter().any(|s| s.name == name));
     (!name.is_empty() && !taken).then(|| Item {
@@ -280,7 +278,7 @@ pub fn new_session_item(topology: Option<&Topology>, query: &str) -> Option<Item
 }
 
 /// A row creating a worktree, and its session, for the branch `query` names.
-pub fn new_worktree_item(query: &str) -> Option<Item> {
+pub(crate) fn new_worktree_item(query: &str) -> Option<Item> {
     let branch = query.trim();
     (!branch.is_empty() && !branch.contains(char::is_whitespace)).then(|| Item {
         title: format!("New worktree \u{201c}{branch}\u{201d}"),
@@ -291,7 +289,7 @@ pub fn new_worktree_item(query: &str) -> Option<Item> {
 }
 
 /// A path row: named below `origin` when it lies there.
-pub fn path_item(path: &str, directory: bool, origin: &str) -> Item {
+pub(crate) fn path_item(path: &str, directory: bool, origin: &str) -> Item {
     let shown = crate::paths::relative(path, origin).unwrap_or(path);
     // Control characters never reach the screen raw.
     let shown: String = shown
@@ -311,7 +309,7 @@ pub fn path_item(path: &str, directory: bool, origin: &str) -> Item {
 }
 
 /// Every chord the app answers to, generated from the command table.
-pub fn shortcut_items() -> Vec<Item> {
+pub(crate) fn shortcut_items() -> Vec<Item> {
     // The bare window is an easter egg: its chord is found, not listed.
     let bound = COMMANDS
         .iter()
@@ -327,7 +325,7 @@ pub fn shortcut_items() -> Vec<Item> {
 }
 
 /// `actions` in order, each with its chords beside it.
-pub fn action_items(actions: &[Shortcut]) -> Vec<Item> {
+pub(crate) fn action_items(actions: &[Shortcut]) -> Vec<Item> {
     actions
         .iter()
         .filter_map(|action| crate::keys::command(*action))
@@ -342,7 +340,7 @@ pub fn action_items(actions: &[Shortcut]) -> Vec<Item> {
 
 /// The essentials in teaching order, ending with the row that opens every
 /// chord. Picking any row runs it, so reading the list is also trying it.
-pub fn essential_items() -> Vec<Item> {
+pub(crate) fn essential_items() -> Vec<Item> {
     let mut out = action_items(ESSENTIALS);
     out.push(Item {
         title: "All Keyboard Shortcuts".to_owned(),
@@ -356,7 +354,7 @@ pub fn essential_items() -> Vec<Item> {
 /// A terminal's name, else what runs in it and where (`claude · phux`):
 /// the one rule every client shares (`PaneDescriptor::label`), with the
 /// pane's icon in front (`phux_config_core::pane_icon`).
-pub fn pane_label(pane: &PaneDescriptor) -> String {
+pub(crate) fn pane_label(pane: &PaneDescriptor) -> String {
     phux_config_core::pane_icon::with_icon(
         pane.label(),
         pane.icon.as_deref(),
@@ -369,7 +367,7 @@ pub fn pane_label(pane: &PaneDescriptor) -> String {
 /// ([`phux_design::palette`]): every word must match, in any order, as
 /// fragments or initials, and the matched characters are placed where they
 /// read best (word starts, runs). `None` when some word does not match.
-pub fn score(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
+pub(crate) fn score(query: &str, text: &str) -> Option<(i32, Vec<usize>)> {
     let fields = Fields {
         title: text,
         ..Fields::default()
@@ -391,13 +389,13 @@ fn scored(item: &Item, query: &str) -> Option<(i32, Vec<usize>)> {
 }
 
 /// The items matching `query`, best first. An empty query keeps list order.
-pub fn rank(items: Vec<Item>, query: &str) -> Vec<Hit> {
+pub(crate) fn rank(items: Vec<Item>, query: &str) -> Vec<Hit> {
     rank_grouped(items, &[], query)
 }
 
 /// A tab's terminals, which the palette lists under the tab's title.
 #[derive(Debug, Clone, PartialEq)]
-pub struct TabGroup {
+pub(crate) struct TabGroup {
     pub title: String,
     pub session: String,
     pub panes: Vec<ResourceId>,
@@ -406,7 +404,7 @@ pub struct TabGroup {
 /// [`rank`], with each terminal of `tabs` under a heading for its tab,
 /// placed where its best terminal ranks. A tab whose title matches brings
 /// all its terminals, and a matched terminal brings its tab's heading.
-pub fn rank_grouped(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> Vec<Hit> {
+pub(crate) fn rank_grouped(items: Vec<Item>, tabs: &[TabGroup], query: &str) -> Vec<Hit> {
     let tab_of = |item: &Item| match &item.target {
         Target::Terminal { id, .. } if item.kind == "terminal" => {
             tabs.iter().position(|tab| tab.panes.contains(id))

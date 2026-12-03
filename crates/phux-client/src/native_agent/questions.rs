@@ -34,9 +34,6 @@ pub fn target(value: &str) -> Option<QuestionTarget> {
 }
 
 /// Observe all current questions on this exact local wire handle.
-///
-/// # Errors
-/// Transport failure, refusal, or malformed server reply.
 pub async fn current(
     socket: &Path,
     target: QuestionTarget,
@@ -45,9 +42,6 @@ pub async fn current(
 }
 
 /// Observe current questions through an explicit dial without changing origin.
-///
-/// # Errors
-/// Transport failure, refusal, or malformed server reply.
 pub async fn current_on(
     dial: &Dial,
     target: QuestionTarget,
@@ -57,9 +51,6 @@ pub async fn current_on(
 
 /// Observe current questions over an open connection that carries no other
 /// subscription.
-///
-/// # Errors
-/// Transport failure, refusal, or malformed server reply.
 pub async fn current_over(
     connection: &mut Connection,
     target: QuestionTarget,
@@ -256,7 +247,6 @@ async fn exchange<T: DeserializeOwned>(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test assertions")]
 mod tests {
     use super::*;
     use crate::testkit::{ScriptSpec, ScriptedServer};

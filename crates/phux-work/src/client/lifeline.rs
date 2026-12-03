@@ -10,9 +10,10 @@ use std::os::fd::{AsFd, BorrowedFd};
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
-use rustix::event::{PollFd, PollFlags, Timespec};
+use rustix::event::{PollFd, PollFlags};
 
 use crate::error::Error;
+use crate::service::timespec;
 
 /// How long a reply may take, and the caller whose exit abandons it.
 #[derive(Debug, Clone, Copy)]
@@ -49,12 +50,5 @@ pub(super) fn await_reply(stream: &UnixStream, patience: Patience<'_>) -> Result
         return Err(Error::Keeper(
             "the waiting caller exited; nothing was taken".to_owned(),
         ));
-    }
-}
-
-fn timespec(duration: Duration) -> Timespec {
-    Timespec {
-        tv_sec: i64::try_from(duration.as_secs()).unwrap_or(i64::MAX),
-        tv_nsec: i64::from(duration.subsec_nanos()),
     }
 }

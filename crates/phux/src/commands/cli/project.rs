@@ -6,13 +6,10 @@ use usage::{Args, Subcommands};
 /// Open a project session from a trusted recipe
 ///
 /// A project is a checkout. `open` attaches to its session, building it
-/// first from the checkout's `.phux/project.toml` recipe (windows,
-/// panes, splits, commands, environment, focus) when it is not running.
-/// A recipe runs only after its exact bytes are approved on this machine
-/// (`trust`); a live session is reopened as it is and its recipe is never
-/// rerun. `[[projects]]` entries in config.toml name checkouts so `open
-/// NAME` works from anywhere. The session name is the one `phux worktree`
-/// derives from the checkout path.
+/// first from the checkout's `.phux/project.toml` recipe when it is not
+/// running. A recipe runs only after its exact bytes are approved on this
+/// machine (`trust`); a live session's recipe is never rerun.
+/// `[[projects]]` entries in config.toml name checkouts.
 #[derive(Debug, Args)]
 pub(crate) struct ProjectArgs {
     #[usage(subcommand)]
@@ -22,9 +19,7 @@ pub(crate) struct ProjectArgs {
 /// Manage git worktrees and their bound sessions
 ///
 /// Each worktree binds to one session whose name is derived from the
-/// worktree's directory basename. The derivation is a pure function of
-/// the path, so the binding is computed on demand and can never go
-/// stale — phux stores no worktree state and the server knows no git.
+/// worktree's directory basename; phux stores no worktree state.
 #[derive(Debug, Args)]
 pub(crate) struct WorktreeArgs {
     #[usage(subcommand)]
@@ -37,10 +32,9 @@ pub(crate) enum ProjectAction {
     /// Attach to a project's session, building it from its recipe if absent
     ///
     /// TARGET is a `[[projects]]` name or a directory (default: the current
-    /// one); inside git, the checkout root is used. An unapproved recipe is
-    /// shown and must be approved at the terminal; without a terminal, or
-    /// with `--json`, it is refused (exit 2) until `phux project trust`.
-    /// No recipe opens one shell at the root.
+    /// one). An unapproved recipe must be approved at the terminal; without
+    /// one, or with `--json`, it is refused (exit 2) until `phux project
+    /// trust`. No recipe opens one shell at the root.
     Open {
         /// Project name or directory.
         target: Option<String>,
@@ -102,12 +96,9 @@ pub(crate) enum ProjectAction {
 
     /// Link a session into a named project, on any machine
     ///
-    /// The link is stored on the server that owns SESSION, so every client
-    /// (desktop, TUI, `phux ls`) sees it, and groups sessions by project
-    /// name across hosts: a link outranks the git repository a session was
-    /// created in, and a link named like a repository joins that
-    /// repository's group. Relinking replaces the link; the last writer
-    /// wins. NAME is trimmed.
+    /// The link is stored on the server that owns SESSION and groups
+    /// sessions by project name across hosts, outranking the session's git
+    /// repository. Relinking replaces the link.
     Link {
         /// Session name or key (`^ab23cd`).
         session: String,
@@ -204,11 +195,8 @@ pub(crate) enum WorktreeAction {
         #[usage(long)]
         attach: bool,
 
-        /// Emit a stable JSON document — branch, path, session, and the seed
-        /// pane's `terminal_id` — instead of human text. This is the first
-        /// call in a fan-out script, and the id it returns is the pane the
-        /// caller then sends its first prompt to. Cannot combine with
-        /// `--attach`: an attached session owns stdout.
+        /// Emit a stable JSON document (branch, path, session, and the seed
+        /// pane's `terminal_id`) instead of human text.
         #[usage(long, conflicts("--attach"))]
         json: bool,
 
@@ -234,17 +222,16 @@ pub(crate) enum WorktreeAction {
         attach: bool,
 
         /// Emit the same document `worktree new --json` emits, whether the
-        /// session was created now or was already live — so a script that
-        /// re-enters a fleet gets the seed pane without special-casing.
+        /// session was created now or was already live.
         #[usage(long, conflicts("--attach"))]
         json: bool,
     },
 
     /// Remove a worktree, killing the session bound to it first
     ///
-    /// The session is killed before git runs, because git refuses to remove
-    /// a worktree whose files are held open and a shell sitting in that
-    /// directory holds it open. Refuses the worktree you are standing in.
+    /// The session is killed before git runs, because a shell sitting in
+    /// the directory holds it open. Refuses the worktree you are standing
+    /// in.
     #[usage(alias = "rm")]
     Remove {
         /// Worktree path, branch, or derived session name.
@@ -258,8 +245,7 @@ pub(crate) enum WorktreeAction {
         #[usage(long, default = ".", value_name = "PATH")]
         repo: std::path::PathBuf,
 
-        /// Emit a stable JSON document instead of human text. A fan-out
-        /// teardown script has the same parsing problem creation does.
+        /// Emit a stable JSON document instead of human text.
         #[usage(long)]
         json: bool,
     },

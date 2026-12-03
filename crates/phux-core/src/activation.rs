@@ -227,7 +227,6 @@ impl SessionLifetime {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used)]
 mod compatibility_tests {
     use super::*;
 

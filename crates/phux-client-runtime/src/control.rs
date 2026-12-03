@@ -1,17 +1,11 @@
-//! The sans-IO control plane (ADR-0133 decision 1).
+//! The sans-IO control plane.
 //!
-//! A [`ControlPlane`] is a synchronous state machine over the session
-//! kernel: decoded frames go in through [`ControlPlane::feed`] (or bytes
-//! through [`ControlPlane::feed_bytes`]), encoded frames come out of
+//! A synchronous state machine over the session kernel. Frames go in through
+//! [`ControlPlane::feed`], encoded frames come out of
 //! [`ControlPlane::take_outbound`] and owned [`Event`]s out of
-//! [`ControlPlane::take_events`]. It never touches a socket or a clock it
-//! is not handed.
-//!
-//! It owns the connection lifecycle, topology, per-terminal operations,
-//! raw and acknowledged input, and event subscriptions; terminal state is
-//! the kernel's, on the [`engine`](crate::engine) owner thread.
-//! [`ControlPlane::send_command`], [`ControlPlane::queue_frame`] and
-//! [`Event::Frame`] let a binding add a lane without a second state machine.
+//! [`ControlPlane::take_events`]. It never touches a socket or a clock it is
+//! not handed; terminal state is the kernel's, on the [`engine`](crate::engine)
+//! thread.
 
 use std::collections::{HashMap, HashSet};
 #[cfg(feature = "engine")]
@@ -47,6 +41,7 @@ use crate::publication::Publication;
 mod agent_delivery;
 mod agents;
 mod approvals;
+mod calls;
 mod checklist;
 mod checkout;
 mod clipboard;
@@ -71,7 +66,6 @@ pub mod organization;
 mod private_upload;
 mod responses;
 mod roster;
-mod service_http;
 mod state;
 mod subscriptions;
 mod tab_lock;
@@ -101,7 +95,6 @@ pub use organization::{IntakeView, OrganizationReplica, ReplicaAction, ReplicaSt
 /// A pane's listening TCP sockets, as [`ControlPlane::listening_ports`] returns them.
 pub use phux_core::process::{ListeningPort, PortFamily};
 pub use private_upload::PrivateUploadDestination;
-pub use service_http::{MAX_SERVICE_HTTP_IN_FLIGHT, ServiceHttpCall, ServiceHttpError};
 pub use topology::{
     AgentSessionDescriptor, DocumentDescriptor, PaneDescriptor, ResourceDescriptor,
     SatelliteSession, SessionDescriptor, Topology,
@@ -132,17 +125,6 @@ pub struct SpawnRequest {
     pub session_id: Option<u32>,
     /// The pane geometry; `None` is the viewport.
     pub initial_size: Option<(u16, u16)>,
-}
-
-/// How `ensure_stream` decided to make a terminal's stream live again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StreamRecovery {
-    /// A per-terminal attach was queued on the live socket.
-    Attached,
-    /// Only a reconnect (fresh snapshots) can help; the driver resyncs.
-    Reconnect,
-    /// Nothing to do: closed, or recovery already in flight.
-    Noop,
 }
 
 /// Identifies the exact unknown-delivery fence a presentation can acknowledge.
@@ -186,8 +168,8 @@ enum Pending {
     Transcribe(u64),
     /// A checkout method on this Terminal's checkout.
     Checkout(ResourceId),
-    /// A host-service HTTP command; its answer resolves a waiting call.
-    ServiceHttp,
+    /// A correlated command whose answer resolves a waiting call.
+    Call,
     /// The runtime's own subscription to an `AgentSession` stream.
     AgentSubscription(ResourceId),
     /// The runtime's release of an `AgentSession` stream whose pane it
@@ -255,8 +237,6 @@ pub struct ControlPlane {
     terminal_roles: HashMap<ResourceId, RolePolicy>,
     /// Resources bootstrapped on this connection, excluding retained old frames.
     geometry_bootstrapped: HashSet<ResourceId>,
-    /// Terminals whose replacement snapshot is requested but not published.
-    stream_recoveries: HashSet<ResourceId>,
     /// The `AgentSession` resources the last topology listed, kept for
     /// subscribing one whose parent this connection admits later.
     agent_catalog: Vec<phux_protocol::wire::info::ResourceInfo>,
@@ -301,7 +281,7 @@ pub struct ControlPlane {
     organization: organization::OrganizationReplica,
     /// The organization operation journal and close batches.
     org: org_plane::OrgLane,
-    /// The opt-in projection of server-held approvals (ADR-0128).
+    /// The opt-in projection of server-held approvals.
     approvals: approvals::ApprovalWatch,
 }
 

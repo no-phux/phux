@@ -3,8 +3,7 @@
 //! `deny_unknown_fields` already rejects typos, but serde names only the leaf
 //! field, a merged layer stack has no usable span, and the loader stops at the
 //! first error. [`check`] reports every finding in one pass with its full
-//! dotted path (from [`serde_path_to_error`]) and the layer that introduced it
-//! (ADR-0039).
+//! dotted path (from [`serde_path_to_error`]) and the layer that introduced it.
 //!
 //! A semantic pass then runs over the deserialized [`Config`] for mistakes
 //! that parse fine and do nothing at runtime: out-of-range ceilings, chords
@@ -295,5 +294,4 @@ fn attribute(key: &str, provenance: &ConfigProvenance) -> Option<LayerSource> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

@@ -1,4 +1,4 @@
-//! The server-held approval projection (ADR-0128) driven sans-IO: listing,
+//! The server-held approval projection driven sans-IO: listing,
 //! live discovery and endings, gap recovery, and each decision outcome.
 
 use super::*;

@@ -25,7 +25,7 @@ fn deserializes_v1_json_without_additive_keys() {
     assert!(!screen.has_soft_wrap_info());
 }
 
-/// Soft-wrapped runs join into logical lines (ADR-0077 §2): within the
+/// Soft-wrapped runs join into logical lines: within the
 /// viewport, across the scrollback seam, at the stream end, and with
 /// malformed indices ignored.
 #[test]

@@ -2,10 +2,6 @@
 //! long-lived server filled its descriptor table. Repeated upgrades with
 //! several panes must leave the count where the first upgrade left it.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use crate::common;
 
 use std::process::Command;
@@ -32,18 +28,6 @@ fn open_descriptors(pid: u32) -> usize {
 }
 
 /// `phux upgrade`, then wait until the re-execed server answers again.
-fn upgrade(server: &ServerGuard) {
-    assert_eq!(server.run(&["upgrade"]).0, 0, "`phux upgrade` should ack");
-    assert!(
-        common::eventually(Duration::from_secs(15), || server.run(&["ls"]).0 == 0),
-        "the resumed server should accept connections again"
-    );
-    assert!(
-        common::process_exists(server.pid()),
-        "the server re-execed in place"
-    );
-}
-
 #[test]
 #[ignore = "spawns a real phux server + performs real in-place re-execs; run via `just e2e`."]
 fn repeated_upgrades_do_not_leak_descriptors() {
@@ -57,11 +41,11 @@ fn repeated_upgrades_do_not_leak_descriptors() {
 
     // The first upgrade sets the baseline: a cold start opens some
     // descriptors lazily.
-    upgrade(&server);
+    server.upgrade();
     std::thread::sleep(Duration::from_secs(1));
     let baseline = open_descriptors(pid);
     for _ in 0..UPGRADES {
-        upgrade(&server);
+        server.upgrade();
     }
     // A leak grows by one per pane per upgrade; allow a couple of
     // descriptors a just-closed client may still hold.

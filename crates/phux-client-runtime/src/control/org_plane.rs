@@ -1,14 +1,8 @@
-//! The control plane's organization lane: the replica's seed and event
-//! routing, the operation journal (one `OperationId` per action, resent with
-//! the same id after a reconnect inside the horizon, reported unknown past
-//! it), and the typed commands a consumer submits.
-//!
-//! Everything here is inert against a server that does not advertise
-//! `ORGANIZATION`: no seed is read, submissions resolve
-//! [`OrgOutcome::NotSent`], and `close_terminals` can use the advertised
-//! legacy `CLOSE_TAB_RESOURCES` path.
-//!
-//! [`OrgOutcome::NotSent`]: phux_client_core::org_ops::OrgOutcome::NotSent
+//! The control plane's organization lane: the replica's seed and event routing,
+//! the operation journal (one `OperationId` per action, resent with the same id
+//! after a reconnect inside the horizon, reported unknown past it), and the
+//! typed commands a consumer submits. Inert against a server that does not
+//! advertise `ORGANIZATION`.
 
 use std::collections::{HashMap, HashSet};
 

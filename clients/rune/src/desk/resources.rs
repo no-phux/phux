@@ -1,6 +1,7 @@
 //! Live document mirrors. Organization keys are identity; handles are only
 //! addresses on the current connection. No terminal view is ever allocated.
 
+use crate::num;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
@@ -20,7 +21,7 @@ mod startup;
 mod subscriptions;
 mod surface;
 mod typed;
-pub use startup::Source;
+pub(crate) use startup::Source;
 use subscriptions::Subscription;
 
 #[cfg(test)]
@@ -58,11 +59,19 @@ pub struct Resources {
     pub(super) link_declined: Option<std::time::Instant>,
 }
 
+impl std::fmt::Debug for Resources {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Resources").finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug)]
 struct PendingDocument {
     publication: Arc<DocumentPublication>,
     since: Instant,
 }
 
+#[derive(Debug)]
 pub struct Document {
     pub record: ResourceRecord,
     pub seq: Option<u64>,
@@ -73,6 +82,7 @@ pub struct Document {
     surface: surface::Surface,
     subscription: Subscription,
 }
+#[derive(Debug)]
 
 pub enum Body {
     Pending,
@@ -94,7 +104,7 @@ impl Resources {
     }
 }
 
-pub fn text_key(id: &ResourceId) -> String {
+pub(crate) fn text_key(id: &ResourceId) -> String {
     format!("document-json-{id}")
 }
 
@@ -171,7 +181,12 @@ impl Desk {
             .keys()
             .filter_map(|id| {
                 let [width, _] = self.pane_area(id)?;
-                (width > 0.0).then(|| (id.clone(), (width / 7.5).floor().clamp(10.0, 100.0) as u16))
+                (width > 0.0).then(|| {
+                    (
+                        id.clone(),
+                        num::sat_u16((width / 7.5).floor().clamp(10.0, 100.0)),
+                    )
+                })
             })
             .collect();
         let resources = &mut self.connection.resources;
@@ -370,7 +385,9 @@ impl Desk {
             .retain(|_, doc| live.iter().any(|r| same_execution(r, &doc.record)));
         let mut changed = self.connection.resources.entries.len() != before;
         for record in live {
-            let id = record.live.clone().expect("live records");
+            let Some(id) = record.live.clone() else {
+                continue;
+            };
             match self.connection.resources.entries.entry(id) {
                 std::collections::hash_map::Entry::Vacant(entry) => {
                     entry.insert(Document::new(record));

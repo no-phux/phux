@@ -57,7 +57,7 @@ pub fn hello(client_name: String, client_caps: ClientCapabilities) -> FrameKind 
 pub struct HelloOk {
     /// The protocol triple the server selected.
     pub protocol: (u16, u16, u16),
-    /// The server's incarnation identity (ADR-0053).
+    /// The server's incarnation identity.
     pub server_id: Vec<u8>,
     /// What the server advertised.
     pub server_caps: ServerCapabilities,

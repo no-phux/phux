@@ -216,8 +216,8 @@ case "$scope" in
         if [[ -n "$sysroot" && -d "$sysroot/lib/rustlib/wasm32-unknown-unknown/lib" ]]; then ok 'Rust WASM target'; else
             fail 'Rust WASM target' "$(env_remedy 'bash dev/setup-rust.sh web')"
         fi
-        if [[ -f clients/phux-vt-web/vendor/ghostty-vt.wasm ]]; then ok 'Committed WASM engine present (run tests to verify ABI)'; else
-            fail 'committed ghostty-vt.wasm' 'Restore clients/phux-vt-web/vendor/ghostty-vt.wasm from the checkout; see docs/development.md#browser-client'
+        if [[ -f clients/phux-web/vendor/ghostty-vt.wasm ]]; then ok 'Committed WASM engine present (run tests to verify ABI)'; else
+            fail 'committed ghostty-vt.wasm' 'Restore clients/phux-web/vendor/ghostty-vt.wasm from the checkout; see docs/development.md#browser-client'
         fi
         ;;
     ci)

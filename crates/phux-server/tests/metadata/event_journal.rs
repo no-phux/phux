@@ -15,64 +15,16 @@ use std::path::Path;
 use std::time::Duration;
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{
-    AgentEvent, Command, CommandResult, CommandValue, EventStamp, FrameKind, SpawnResult,
-};
+use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FrameKind, SpawnResult};
 use tokio::net::UnixStream;
 use tokio::time::{Instant, timeout};
 
 use phux_server_testkit::{
-    Spawn, SpawnedServer, WIRE_RECV_TIMEOUT, recv_typed, recv_typed_before, send_frame,
+    Seen, Spawn, SpawnedServer, WIRE_RECV_TIMEOUT, next_event, recv_typed, recv_typed_before,
+    send_frame,
 };
 
 use crate::common::{attach_pane, connect_as, full_caps};
-
-/// One observed `EVENT` frame.
-#[derive(Debug, Clone)]
-struct Seen {
-    terminal: Option<ResourceId>,
-    event: AgentEvent,
-    stamp: Option<Box<EventStamp>>,
-}
-
-impl Seen {
-    fn seq(&self) -> u64 {
-        self.stamp
-            .as_ref()
-            .expect("a journaled event is stamped")
-            .seq
-    }
-
-    fn asked_id(&self) -> Option<&str> {
-        match &self.event {
-            AgentEvent::Asked { id, .. } => Some(id),
-            _ => None,
-        }
-    }
-
-    fn actor_name(&self) -> Option<&str> {
-        self.stamp.as_ref()?.actor.as_ref()?.client_name.as_deref()
-    }
-
-    const fn is_gap(&self) -> bool {
-        matches!(self.event, AgentEvent::JournalGap { .. })
-    }
-}
-
-fn as_seen(frame: FrameKind) -> Option<Seen> {
-    match frame {
-        FrameKind::Event {
-            terminal,
-            event,
-            stamp,
-        } => Some(Seen {
-            terminal,
-            event,
-            stamp,
-        }),
-        _ => None,
-    }
-}
 
 /// A server seeding session `demo` without a PTY, with an optional journal size.
 struct Server(SpawnedServer);
@@ -130,7 +82,7 @@ async fn command(
                 request_id: got,
                 result,
             } if got == request_id => return (result, seen),
-            other => seen.extend(as_seen(other)),
+            other => seen.extend(Seen::from_frame(other)),
         }
     }
 }
@@ -194,21 +146,6 @@ async fn ask_padded(
     assert_eq!(result, CommandResult::Ok, "the producer is never blocked");
 }
 
-/// The next `EVENT` `matches` accepts.
-async fn next_event(stream: &mut UnixStream, matches: impl Fn(&Seen) -> bool) -> Seen {
-    let deadline = Instant::now() + WIRE_RECV_TIMEOUT;
-    loop {
-        let (_, frame) = recv_typed_before(stream, deadline)
-            .await
-            .unwrap_or_else(|| panic!("no matching EVENT within {WIRE_RECV_TIMEOUT:?}"));
-        if let Some(seen) = as_seen(frame)
-            && matches(&seen)
-        {
-            return seen;
-        }
-    }
-}
-
 /// Every event up to and including the first `done` accepts.
 async fn read_until(stream: &mut UnixStream, done: impl Fn(&Seen) -> bool) -> Vec<Seen> {
     let mut seen = Vec::new();
@@ -226,7 +163,7 @@ async fn read_until(stream: &mut UnixStream, done: impl Fn(&Seen) -> bool) -> Ve
 async fn drain_until_quiet(stream: &mut UnixStream, quiet: Duration) -> Vec<Seen> {
     let mut seen = Vec::new();
     while let Ok((_, frame)) = timeout(quiet, recv_typed(stream)).await {
-        seen.extend(as_seen(frame));
+        seen.extend(Seen::from_frame(frame));
     }
     seen
 }
@@ -275,7 +212,7 @@ async fn spawn_pane(
                 };
                 return (id, before);
             }
-            other => before.extend(as_seen(other)),
+            other => before.extend(Seen::from_frame(other)),
         }
     }
 }

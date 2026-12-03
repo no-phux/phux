@@ -1,10 +1,5 @@
 //! Rebuilding server state from a blob.
 
-#[allow(
-    unused_imports,
-    clippy::wildcard_imports,
-    reason = "the parent's namespace is shared across this split"
-)]
 use super::*;
 
 /// A committed rebuild: every rebuilt resource's exit receiver (see
@@ -27,8 +22,7 @@ pub(in crate::state) struct Keyed {
 
 impl ServerState {
     /// Rebuild the tree from a [`StateBlob`] in the re-exec'd image
-    /// (ADR-0032): merge the carried records with the store's (or import a
-    /// pre-record tree), restore allocators and ledgers, then let each of
+    /// (ADR-0032): merge the carried records with the store's, restore allocators and ledgers, then let each of
     /// `kinds` rebuild the engines its app carried, in order, so a parent's
     /// app runs before its children's. Returns each rebuilt resource's exit
     /// receiver.
@@ -36,11 +30,6 @@ impl ServerState {
     /// Transactional: built on a fresh state and committed only on full
     /// success; the store is written only once the tree is built. Runs
     /// inside the actors' `LocalSet`.
-    ///
-    /// # Errors
-    ///
-    /// [`RebuildError`] for bad topology, records, store, or actor
-    /// failures, or dangling wire ids.
     pub(crate) fn rebuild_from_blob(
         &mut self,
         blob: &StateBlob,
@@ -55,26 +44,14 @@ impl ServerState {
             fresh.idspace.set_instance(self.idspace.instance());
         }
         fresh.restore_counters(blob);
-        let RebuiltRecords {
-            keyed,
-            imported,
-            arranged_now,
-        } = fresh.rebuild_records(self.org(), self.org.loaded, blob)?;
+        let (keyed, arranged_now) = fresh.rebuild_records(self.org(), self.org.loaded, blob)?;
         let mut cx = ResumeCx::new(&mut fresh, blob, &keyed);
         for kind in kinds.iter_mut() {
             kind.rebuild(&mut cx)?;
         }
         let exit_watchers = cx.finish();
-        if imported {
-            self.org.store.import(
-                fresh.org(),
-                Some(crate::org_store::LIVE_IMPORT_MIGRATION),
-                crate::state::now_stamp(),
-            )?;
-        } else if !self.org.loaded || arranged_now {
-            self.org
-                .store
-                .import(fresh.org(), None, crate::state::now_stamp())?;
+        if !self.org.loaded || arranged_now {
+            self.org.store.import(fresh.org())?;
         }
         self.commit_rebuilt_tree(fresh);
         self.restore_upgrade_metadata(blob);
@@ -86,18 +63,16 @@ impl ServerState {
 
     /// Install the blob's organization records in this fresh server and bind
     /// its sessions: every step of a resume that needs no live process, and
-    /// so all [`dry_run_records`] can prove.
+    /// so all [`dry_run_records`] can prove. Returns the blob's keys and
+    /// whether a carried session gained its arrangement, so the store must
+    /// learn it.
     fn rebuild_records(
         &mut self,
         current: &Org,
         loaded: bool,
         blob: &StateBlob,
-    ) -> Result<RebuiltRecords, RebuildError> {
-        let instance = self.instance_id();
-        let (mut org, keyed, imported) = match &blob.org {
-            Some(carried) => merge_carried(current, loaded, carried, blob, instance)?,
-            None => import_tree(current, blob, instance)?,
-        };
+    ) -> Result<(Keyed, bool), RebuildError> {
+        let (mut org, keyed) = merge_carried(current, loaded, &blob.org, blob, self.instance_id())?;
         // Every session has an arrangement; a carried session
         // written before that rule gets its missing one now, and the store
         // learns it after the rebuild.
@@ -107,11 +82,7 @@ impl ServerState {
         }
         self.sessions.registry = phux_core::Registry::new(org);
         self.bind_session_wires(blob, &keyed)?;
-        Ok(RebuiltRecords {
-            keyed,
-            imported,
-            arranged_now,
-        })
+        Ok((keyed, arranged_now))
     }
 
     /// Bind every carried session's wire id, and its synthetic window's, to
@@ -187,7 +158,7 @@ impl ServerState {
 
     /// Close every pane the old image retained after exit (ADR-0124 §6),
     /// through its exit watcher. Returns how many.
-    pub fn close_upgrade_retained(&mut self, blob: &StateBlob) -> u32 {
+    pub(crate) fn close_upgrade_retained(&mut self, blob: &StateBlob) -> u32 {
         let retained: Vec<ResourceId> = blob
             .panes
             .iter()
@@ -220,15 +191,6 @@ impl ServerState {
                 .set_instance(phux_protocol::ids::ServerInstance::new(bytes));
         }
     }
-}
-
-/// What [`ServerState::rebuild_records`] leaves for the rest of the rebuild.
-struct RebuiltRecords {
-    keyed: Keyed,
-    /// The tree came from an image that predates the records.
-    imported: bool,
-    /// A carried session gained its arrangement, so the store must learn it.
-    arranged_now: bool,
 }
 
 /// Run a resume's record rebuild against an empty in-memory server. Touches

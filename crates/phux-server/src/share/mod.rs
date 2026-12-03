@@ -186,10 +186,7 @@ async fn follow_head(
     let mut opened = Pooled::default();
     loop {
         if cancel.is_cancelled() {
-            return json(&ShareAnswer::Changes {
-                changes: Vec::new(),
-                cursor: after,
-            });
+            return abandoned(after);
         }
         // Compare the published head before any database lock. A caught-up
         // waiter waits. Opening the store, including its migration, is on
@@ -201,19 +198,28 @@ async fn follow_head(
             || wait.is_zero()
             || tokio::time::Instant::now() >= deadline
         {
-            let polled =
-                blocking_read(opened.take(), &cfg, &state_dir, &name, &lens, after, limit).await;
-            match polled {
-                Ok((store, answer))
-                    if !pending(&answer)
-                        || wait.is_zero()
-                        || tokio::time::Instant::now() >= deadline =>
-                {
-                    opened.put(store);
-                    return json(&answer);
-                }
-                Ok((store, _)) => opened.put(store),
-                Err(code) => return feed_error(code),
+            // The open runs on a blocking thread, which cancel cannot
+            // interrupt. Drop the join so a dropped caller returns while
+            // that open finishes in the background.
+            match join_or_abandon(
+                spawn_read(opened.take(), &cfg, &state_dir, &name, &lens, after, limit),
+                cancel,
+            )
+            .await
+            {
+                None => return abandoned(after),
+                Some(polled) => match *polled {
+                    Ok((store, answer))
+                        if !pending(&answer)
+                            || wait.is_zero()
+                            || tokio::time::Instant::now() >= deadline =>
+                    {
+                        opened.put(store);
+                        return json(&answer);
+                    }
+                    Ok((store, _)) => opened.put(store),
+                    Err(code) => return feed_error(code),
+                },
             }
         }
         let notified = hub.notified();
@@ -225,36 +231,51 @@ async fn follow_head(
         tokio::select! {
             biased;
             () = cancel.cancelled() => {
-                return json(&ShareAnswer::Changes {
-                    changes: Vec::new(),
-                    cursor: after,
-                });
+                return abandoned(after);
             }
             () = &mut notified => {}
             () = tokio::time::sleep_until(deadline) => {
-                return match blocking_read(
-                    opened.take(),
-                    &cfg,
-                    &state_dir,
-                    &name,
-                    &lens,
-                    after,
-                    limit,
+                return join_or_abandon(
+                    spawn_read(opened.take(), &cfg, &state_dir, &name, &lens, after, limit),
+                    cancel,
                 )
                 .await
-                {
-                    Ok((store, answer)) => {
-                        opened.put(store);
-                        json(&answer)
-                    }
-                    Err(code) => feed_error(code),
-                };
+                .map_or_else(
+                    || abandoned(after),
+                    |polled| match *polled {
+                        Ok((store, answer)) => {
+                            opened.put(store);
+                            json(&answer)
+                        }
+                        Err(code) => feed_error(code),
+                    },
+                );
             }
         }
     }
 }
 
-async fn blocking_read(
+fn abandoned(after: u64) -> CommandResult {
+    json(&ShareAnswer::Changes {
+        changes: Vec::new(),
+        cursor: after,
+    })
+}
+
+/// `None` when the caller cancelled. The blocking open keeps running; this
+/// wait does not.
+async fn join_or_abandon(
+    join: tokio::task::JoinHandle<Result<(ShareStore, ShareAnswer), ShareCode>>,
+    cancel: &CancellationToken,
+) -> Option<Box<Result<(ShareStore, ShareAnswer), ShareCode>>> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => None,
+        polled = join => Some(Box::new(polled.unwrap_or(Err(ShareCode::Forbidden)))),
+    }
+}
+
+fn spawn_read(
     store: Option<ShareStore>,
     cfg: &phux_config::ShareCfg,
     state_dir: &Path,
@@ -262,7 +283,7 @@ async fn blocking_read(
     lens: &journal::FeedLens,
     after: u64,
     limit: u32,
-) -> Result<(ShareStore, ShareAnswer), ShareCode> {
+) -> tokio::task::JoinHandle<Result<(ShareStore, ShareAnswer), ShareCode>> {
     let cfg = cfg.clone();
     let state_dir = state_dir.to_path_buf();
     let name = name.to_owned();
@@ -270,8 +291,6 @@ async fn blocking_read(
     tokio::task::spawn_blocking(move || {
         open_and_read(store, &cfg, &state_dir, &name, lens, after, limit)
     })
-    .await
-    .unwrap_or(Err(ShareCode::Forbidden))
 }
 
 fn open_and_read(
@@ -417,6 +436,68 @@ pub(super) fn backdate_parked_stages(state_dir: &Path, name: &str) {
     }
 }
 
+/// First chunks wait here after the temp file exists and before the cap insert.
+#[cfg(test)]
+pub(super) fn wait_stage_cap_gate() {
+    let gate = STAGE_CAP_GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(gate) = gate {
+        gate.wait();
+    }
+}
+
+#[cfg(test)]
+pub(super) fn arm_stage_cap_gate(parties: usize) {
+    let gate = std::sync::Arc::new(std::sync::Barrier::new(parties));
+    *STAGE_CAP_GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(gate);
+}
+
+#[cfg(test)]
+pub(super) fn clear_stage_cap_gate() {
+    *STAGE_CAP_GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+#[cfg(test)]
+static STAGE_CAP_GATE: std::sync::Mutex<Option<std::sync::Arc<std::sync::Barrier>>> =
+    std::sync::Mutex::new(None);
+
+/// Both writers wait here when a quota test has armed the gate.
+#[cfg(test)]
+pub(super) fn wait_stage_quota_gate() {
+    let gate = STAGE_QUOTA_GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone();
+    if let Some(gate) = gate {
+        gate.wait();
+    }
+}
+
+#[cfg(test)]
+pub(super) fn arm_stage_quota_gate(parties: usize) {
+    let gate = std::sync::Arc::new(std::sync::Barrier::new(parties));
+    *STAGE_QUOTA_GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(gate);
+}
+
+#[cfg(test)]
+pub(super) fn clear_stage_quota_gate() {
+    *STAGE_QUOTA_GATE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
+#[cfg(test)]
+static STAGE_QUOTA_GATE: std::sync::Mutex<Option<std::sync::Arc<std::sync::Barrier>>> =
+    std::sync::Mutex::new(None);
+
 /// Take the parked store, as a feed wait does, so a test can overlap a chunk.
 #[cfg(test)]
 pub(in crate::share) fn take_pooled(state_dir: &Path, name: &str) -> Option<ShareStore> {
@@ -527,6 +608,10 @@ mod rails_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod rail_gate_tests;
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod quota_tests;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]

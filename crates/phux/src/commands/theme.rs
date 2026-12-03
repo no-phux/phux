@@ -1,4 +1,4 @@
-//! `phux theme <action>`: the theme catalog (ADR-0157).
+//! `phux theme <action>`: the theme catalog.
 //!
 //! A theme is a directory holding an Omarchy-schema `colors.toml`. Names
 //! resolve through [`phux_config::theme::catalog`]: the managed directory
@@ -19,14 +19,15 @@ use phux_config::theme::{self, FILE_KEY, NAME_KEY, ThemeEntry, ThemeSelection, T
 
 use crate::commands::ThemeAction;
 
-pub(crate) fn run_theme(action: &ThemeAction, socket: Option<PathBuf>) -> ExitCode {
-    let json = match action {
+pub(crate) fn run(args: crate::commands::ThemeArgs, socket: Option<PathBuf>) -> ExitCode {
+    let action = args.action;
+    let json = match &action {
         ThemeAction::List { json }
         | ThemeAction::Show { json, .. }
         | ThemeAction::Install { json, .. } => *json,
         ThemeAction::Set { .. } | ThemeAction::Remove { .. } => false,
     };
-    let result = match action {
+    let result = match &action {
         ThemeAction::List { json } => list(*json),
         ThemeAction::Show { name, json } => show(name.as_deref(), *json),
         ThemeAction::Set { name, file } => set(name.as_deref(), file.as_deref(), socket),
@@ -351,27 +352,16 @@ fn remove(name: &str) -> Result<ExitCode, String> {
 
 fn fail(json: bool, message: &str) -> ExitCode {
     if json {
-        return crate::commands::json_err::emit(
-            true,
-            &crate::commands::json_err::CliError::new(
-                crate::commands::json_err::codes::REGISTRY,
-                message,
-                "run `phux theme list` to see installed themes",
-            ),
+        return crate::commands::json_err::Refusal::new(
+            crate::commands::json_err::codes::REGISTRY,
+            message,
+            "run `phux theme list` to see installed themes",
             1,
-        );
+        )
+        .emit(true);
     }
     error!("{message}");
     ExitCode::FAILURE
-}
-
-/// Run `phux theme` as parsed.
-pub(crate) fn run(
-    args: crate::commands::ThemeArgs,
-    socket: Option<std::path::PathBuf>,
-) -> ExitCode {
-    let crate::commands::ThemeArgs { action } = args;
-    run_theme(&action, socket)
 }
 
 #[cfg(test)]

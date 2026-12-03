@@ -10,7 +10,7 @@ use super::ServerState;
 
 impl ServerState {
     /// Record (or replace) one remote listener bind outcome.
-    pub fn record_remote_listener(&mut self, slot: RemoteListenerSlot) {
+    pub(crate) fn record_remote_listener(&mut self, slot: RemoteListenerSlot) {
         self.remote_listeners.upsert(slot);
     }
 
@@ -41,7 +41,7 @@ impl ServerState {
 
     /// Whether any remote listener slot has been recorded yet.
     #[must_use]
-    pub const fn has_remote_listener_report(&self) -> bool {
+    pub(crate) const fn has_remote_listener_report(&self) -> bool {
         !self.remote_listeners.listeners.is_empty()
     }
 }

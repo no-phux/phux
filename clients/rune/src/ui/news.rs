@@ -5,14 +5,14 @@ use crate::ui::tokens::Voice;
 use phux_design::Tone;
 use rune::{El, col, el, text};
 
-use super::overlay::{EXTENTS, key_hint};
-use super::tokens::{Paint, Tokens};
+use super::tokens::{Paint, SheetWidth, Tokens};
 use super::{Sheet, icon_press, icons};
 use crate::desk::Desk;
 use crate::desk::news::NOTES;
+use crate::desk::phone::dismiss::Bottom;
 
 /// What a screen reader says for the bell.
-pub fn bell_name(desk: &Desk) -> &'static str {
+pub(super) const fn bell_name(desk: &Desk) -> &'static str {
     if desk.news.unread {
         "What's new, unread"
     } else {
@@ -22,18 +22,18 @@ pub fn bell_name(desk: &Desk) -> &'static str {
 
 /// The bell's own dot while a note is unread, `size` across at `at`: the
 /// bell's tone, and no word, since the bell's name says it.
-pub fn unread_dot(desk: &Desk, p: &Tokens, at: (f32, f32), size: f32) -> Option<El> {
+pub(super) fn unread_dot(desk: &Desk, p: &Tokens, at: (f32, f32), size: f32) -> Option<El> {
     desk.news.unread.then(|| dot(p, at, size, unread_tone(p)))
 }
 
 /// The unread dot's colour: the bell's tone.
-pub fn unread_tone(p: &Tokens) -> rune::Color {
+pub(super) const fn unread_tone(p: &Tokens) -> rune::Color {
     p.status.tone(Tone::Bell).ink
 }
 
 /// A `size` dot of `tone` at `at` over its parent, hidden from
 /// accessibility (the control's name says it).
-pub fn dot(p: &Tokens, at: (f32, f32), size: f32, tone: rune::Color) -> El {
+pub(super) fn dot(p: &Tokens, at: (f32, f32), size: f32, tone: rune::Color) -> El {
     el().absolute(at.0, at.1)
         .w(size)
         .h(size)
@@ -43,7 +43,7 @@ pub fn dot(p: &Tokens, at: (f32, f32), size: f32, tone: rune::Color) -> El {
 }
 
 /// The title bar's bell.
-pub fn bell(desk: &Desk, p: &Tokens) -> El {
+pub(super) fn bell(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     let s = &t.space;
     // Over the button's top-right corner, cut out of the bar by a ring of
@@ -64,57 +64,38 @@ pub fn bell(desk: &Desk, p: &Tokens) -> El {
     )
 }
 
-pub fn view(desk: &Desk, p: &Tokens) -> El {
+/// What's new as a sheet: a phone's rests on the bottom edge and closes
+/// from its header's button or a swipe down.
+pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     let s = &t.space;
     let r = &t.roles;
-    let body = col()
-        .w_full()
-        .px(s.sheet_pad)
-        .py(s.s3)
-        .gap(s.s4)
-        .children(NOTES.iter().map(|note| {
-            col()
-                .w_full()
-                .gap(s.s1)
-                .child(
-                    text(note.date.as_str())
-                        .font(t.ty.caption)
-                        .color(r.text.dim.paint()),
-                )
-                .child(
-                    text(note.title.as_str())
-                        .font(t.ty.label.semibold())
-                        .color(r.text.text.paint())
-                        .wrap(),
-                )
-                .child(
-                    text(note.body.as_str())
-                        .font(t.ty.label)
-                        .color(r.text.dim.paint())
-                        .wrap(),
-                )
-        }));
-    // A phone's rests on the bottom edge, its notes on the page margin,
-    // and closes from its header's button or a swipe down.
-    if desk.phone.is_some() {
-        let sheet = super::phone::sheet::BottomSheet {
-            which: crate::desk::phone::dismiss::Bottom::News,
-            title: "What's new",
-            close: Desk::close_news,
-            body: body.px(s.s4),
-            foot: None,
-        };
-        return super::phone::sheet::bottom(desk, sheet, p);
-    }
-    let sheet = Sheet {
-        key: "news",
-        title: "What's new",
-        width: EXTENTS.news_w,
-        top: s.s12 + s.s12,
-        close: Desk::close_news,
-    };
-    sheet.build(None, body, Some(key_hint("esc", "close", p)), p)
+    let body = col().w_full().gap(s.s4).children(NOTES.iter().map(|note| {
+        col()
+            .w_full()
+            .gap(s.s1)
+            .child(
+                text(note.date.as_str())
+                    .font(t.ty.caption)
+                    .color(r.text.dim.paint()),
+            )
+            .child(
+                text(note.title.as_str())
+                    .font(t.ty.label.semibold())
+                    .color(r.text.text.paint())
+                    .wrap(),
+            )
+            .child(
+                text(note.body.as_str())
+                    .font(t.ty.label)
+                    .color(r.text.dim.paint())
+                    .wrap(),
+            )
+    }));
+    Sheet::new("news", "What's new", SheetWidth::Compact, Desk::close_news)
+        .bottom(Bottom::News)
+        .hints(vec![("esc", "close")])
+        .build(desk, body, p)
 }
 
 #[cfg(test)]
@@ -168,7 +149,7 @@ mod tests {
             rune::Env::new(false, 1.0),
         );
         rt.frame(0.0);
-        rt.update(|d, tx| d.soft(Soft::Key(rune::Key::Escape), tx));
+        rt.update(|d, tx| d.soft(&Soft::Key(rune::Key::Escape), tx));
         assert!(!rt.state.news.open);
     }
 }

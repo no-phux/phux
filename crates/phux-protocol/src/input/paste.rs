@@ -1,6 +1,5 @@
 //! Paste input: `PasteEvent` and the caller's `PasteTrust` claim, which the
-//! server uses to gate `paste::is_safe` before `paste::encode`
-//! (ADR-0008).
+//! server uses to gate `paste::is_safe` before `paste::encode`.
 
 #![allow(clippy::module_name_repetitions)]
 
@@ -16,8 +15,8 @@ pub enum PasteTrust {
 }
 
 /// A paste event from a client. Bracketing is the server's call
-/// from the pane's DEC 2004 state. `Debug` never prints the payload
-/// (ADR-0028): clipboards carry secrets.
+/// from the pane's DEC 2004 state. `Debug` never prints the payload:
+/// clipboards carry secrets.
 #[derive(Clone, PartialEq, Eq)]
 pub struct PasteEvent {
     /// Trust classification for `data`.
@@ -27,7 +26,7 @@ pub struct PasteEvent {
 }
 
 /// Clipboard text a client answers a pane's OSC 52 read with
-/// (`CLIPBOARD_REPLY`). `Debug` never prints it (ADR-0028).
+/// (`CLIPBOARD_REPLY`). `Debug` never prints it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ClipboardData(pub String);
 

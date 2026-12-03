@@ -4,14 +4,8 @@
 //! `xxd` style so the two golden sets read alike. `wire_snapshots.rs` checks
 //! the goldens.
 
-#![allow(clippy::unwrap_used)]
-
 use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, FileChunk, FrameKind};
 
-#[expect(
-    clippy::redundant_pub_crate,
-    reason = "`pub` alone trips `unreachable_pub`; `wire_snapshots.rs` checks these"
-)]
 pub(crate) fn fixtures() -> Vec<(&'static str, FrameKind)> {
     vec![
         // GET_FILE (tag 0x3a): a bounded read of a file on the named

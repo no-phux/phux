@@ -23,7 +23,7 @@ use super::{WorkloadError, validate_scopes};
 use crate::secure_file::{self, FileRole};
 
 /// File name beside the workload registry.
-pub const TICKETS_FILE: &str = "enrollment-tickets";
+pub(crate) const TICKETS_FILE: &str = "enrollment-tickets";
 
 /// Bytes of ticket secret.
 pub const TICKET_BYTES: usize = 32;

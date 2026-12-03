@@ -146,7 +146,6 @@ fn reap_cancelled(pid: Pid) {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test setup")]
 mod tests {
     use super::*;
 

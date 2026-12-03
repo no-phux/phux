@@ -16,7 +16,7 @@ use crate::updates::install::{self, Progress};
 use crate::updates::phux::{self, Cli, Handoff};
 use crate::updates::{self, Release};
 
-const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const CHECK_EVERY: Duration = Duration::from_hours(6);
 const COPIED_FOR: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,6 +70,10 @@ enum Done {
     CopiedShown,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about the updater, not states of one machine"
+)]
 pub struct Updater {
     pub automatic: bool,
     pub manage_phux: bool,
@@ -96,6 +100,12 @@ pub struct Updater {
     pub copied: bool,
     done: (Sender<Done>, Receiver<Done>),
     waker: Option<Waker>,
+}
+
+impl std::fmt::Debug for Updater {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Updater").finish_non_exhaustive()
+    }
 }
 
 impl Updater {
@@ -195,7 +205,7 @@ impl Updater {
     }
 
     /// Whether this window updates phux at all, whatever the switch says.
-    pub fn can_manage_phux(&self) -> bool {
+    pub const fn can_manage_phux(&self) -> bool {
         self.target.is_some()
     }
 
@@ -346,6 +356,10 @@ impl Updater {
 
     /// A staged app stays out while the server still needs moving, so a plain
     /// quit can't land a new app on an old server.
+    #[expect(
+        clippy::print_stderr,
+        reason = "stderr is the app's log for a failure the window also reports"
+    )]
     fn sync_hold(&self) {
         if let (Ok(path), Some(_)) = (&self.install, &self.staged)
             && let Err(error) = install::hold(path, self.phux_due())
@@ -391,7 +405,10 @@ impl Updater {
         if let Some(cli) = self.cli.as_mut().filter(|_| installed) {
             cli.current = cli.target.clone();
             cli.available = false;
-            cli.protocol_current = cli.protocol_target.clone().or(cli.protocol_current.take());
+            cli.protocol_current = cli
+                .protocol_target
+                .clone()
+                .or_else(|| cli.protocol_current.take());
         }
         self.message = (!handoff.done).then(|| {
             format!(
@@ -404,152 +421,7 @@ impl Updater {
     }
 }
 
-impl Desk {
-    /// Drain finished work. True when the window should repaint.
-    pub(super) fn pump_updates(&mut self, tx: &mut Tx) -> bool {
-        let mut changed = false;
-        while let Ok(done) = self.updater.done.1.try_recv() {
-            changed = true;
-            let updater = &mut self.updater;
-            match done {
-                Done::Tick => {
-                    if updater.automatic {
-                        updater.check();
-                    }
-                }
-                Done::Checked(release, cli) => updater.checked(release, cli),
-                Done::Progress(Progress::Downloading(percent)) => {
-                    updater.work = Work::Downloading(percent);
-                }
-                Done::Progress(Progress::Verifying) => updater.work = Work::Verifying,
-                Done::Staged(result) => {
-                    updater.work = Work::Idle;
-                    match result {
-                        Ok(release) => {
-                            updater.staged = Some(release.version);
-                            updater.sync_hold();
-                        }
-                        Err(error) => updater.message = Some(format!("Phux Rune: {error}")),
-                    }
-                }
-                Done::CopiedShown => updater.copied = false,
-                Done::Server(result, restart_after, installed) => {
-                    match (updater.server_done(result, installed), restart_after) {
-                        (true, true) => self.restart(tx),
-                        (true, false) => self.server_handed_off(),
-                        (false, _) => {}
-                    }
-                }
-            }
-        }
-        changed
-    }
-
-    /// Reopens on the session this window shows; the server keeps its panes.
-    fn restart(&mut self, tx: &mut Tx) {
-        let Ok(path) = self.updater.install.clone() else {
-            return;
-        };
-        let session = self.return_session();
-        match install::relaunch_after_exit(&path, session.as_deref()) {
-            Ok(()) => tx.quit(),
-            Err(error) => self.updater.message = Some(error),
-        }
-    }
-
-    /// The session to reopen. A reconnect clears the selection until the
-    /// window attaches again, and a handoff is a reconnect.
-    fn return_session(&self) -> Option<String> {
-        let home = self.link.home.as_ref().map(|(name, _)| name.clone());
-        self.selected_session_name().or(home)
-    }
-
-    pub fn update_act(&mut self, tx: &mut Tx) {
-        match self.updater.action() {
-            Some(Action::Download | Action::DownloadForBoth) => self.updater.download(),
-            Some(Action::Restart) => self.restart(tx),
-            Some(Action::UpdateServer { .. }) => self.updater.update_server(false),
-            Some(Action::RestartAndUpdateServer) => self.updater.update_server(true),
-            Some(Action::Quit) => tx.quit(),
-            None => {}
-        }
-    }
-
-    /// The palette's one verb: do what's due, or go and look.
-    pub fn install_update(&mut self, tx: &mut Tx) {
-        if self.updater.action().is_some() {
-            self.updater.reopen();
-            self.update_act(tx);
-        } else {
-            self.updater.check_now();
-        }
-    }
-
-    /// The facts a bug report needs, and the logs, for the person to paste.
-    pub fn copy_diagnostics(&mut self, tx: &mut Tx) {
-        let updater = &self.updater;
-        let install = match &updater.install {
-            Ok(path) => path.display().to_string(),
-            Err(reason) => (*reason).to_owned(),
-        };
-        let phux = updater.cli.as_ref().map(|cli| cli.current.clone());
-        let facts = [
-            ("connection", format!("{:?}", self.connection.status)),
-            (
-                "connection error",
-                self.connection.error.clone().unwrap_or_default(),
-            ),
-            ("install", install),
-            ("protocol", updates::own_protocol()),
-            ("phux", phux.unwrap_or_default()),
-            (
-                "phux channel",
-                updater
-                    .phux_channel
-                    .map_or("installed", Channel::as_str)
-                    .to_owned(),
-            ),
-            ("update work", format!("{:?}", updater.work)),
-            (
-                "update message",
-                updater.message.clone().unwrap_or_default(),
-            ),
-        ];
-        tx.copy(diag::report(&facts));
-        self.updater.show_copied(COPIED_FOR);
-    }
-
-    pub fn toggle_update_automatic(&mut self) {
-        self.updater.automatic = !self.updater.automatic;
-        let _ = self.prefs.set("update_automatic", &self.updater.automatic);
-        if self.updater.automatic {
-            self.updater.check();
-        }
-    }
-
-    pub fn set_phux_channel(&mut self, channel: Option<Channel>) {
-        if !self.updater.choose_phux_channel(channel) {
-            return;
-        }
-        let value = channel.map_or("installed", Channel::as_str);
-        let _ = self.prefs.set("update_phux_channel", &value);
-        self.updater.check();
-    }
-
-    pub fn toggle_update_phux(&mut self) {
-        if !self.updater.can_toggle_phux_management() {
-            return;
-        }
-        self.updater.manage_phux = !self.updater.manage_phux;
-        let _ = self.prefs.set("update_phux", &self.updater.manage_phux);
-        if self.updater.manage_phux {
-            self.updater.check();
-        } else {
-            self.updater.cli = None;
-            self.updater.sync_hold();
-        }
-    }
-}
+mod desk_actions;
 
 #[cfg(test)]
 mod tests;

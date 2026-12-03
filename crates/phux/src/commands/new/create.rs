@@ -15,17 +15,15 @@ pub(super) fn report_create_refused(
     name: &str,
     refusal: &phux_protocol::wire::frame::Refusal,
 ) -> ExitCode {
-    use crate::commands::json_err::{CliError, codes, emit};
+    use crate::commands::json_err::{Refusal, codes};
     if matches!(refusal, phux_protocol::wire::frame::Refusal::NameTaken) {
-        return emit(
-            json,
-            &CliError::new(
-                codes::SESSION_EXISTS,
-                format!("session '{name}' already exists"),
-                format!("attach it with `phux attach {name}`, or pick another name"),
-            ),
+        return Refusal::new(
+            codes::SESSION_EXISTS,
+            format!("session '{name}' already exists"),
+            format!("attach it with `phux attach {name}`, or pick another name"),
             1,
-        );
+        )
+        .emit(json);
     }
     if matches!(
         refusal,
@@ -58,16 +56,14 @@ pub(super) fn report_create_failed_with(
     detail: impl std::fmt::Display,
     remedy: &str,
 ) -> ExitCode {
-    use crate::commands::json_err::{CliError, codes, emit};
-    emit(
-        json,
-        &CliError::new(
-            codes::SESSION_CREATE_FAILED,
-            format!("create-session failed: {detail}"),
-            remedy,
-        ),
+    use crate::commands::json_err::{Refusal, codes};
+    Refusal::new(
+        codes::SESSION_CREATE_FAILED,
+        format!("create-session failed: {detail}"),
+        remedy,
         1,
     )
+    .emit(json)
 }
 
 /// Create a named session without attaching via

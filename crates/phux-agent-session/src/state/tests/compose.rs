@@ -122,7 +122,7 @@ fn compose_is_stable_across_repeats() {
     assert_eq!(first, second, "a steady state must produce identical bytes");
 }
 
-// --- a contradicted explicit kind (phux-w7z2.45) ------------------------
+// --- a contradicted explicit kind ------------------------
 
 /// Two kinds with manifests.
 fn detectable() -> RuleSet {

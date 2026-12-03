@@ -138,7 +138,7 @@ fn server_owned_samples() -> Vec<(FrameKind, &'static Rule)> {
     samples
 }
 
-/// The decision key and the approval records (ADR-0128).
+/// The decision key and the approval records.
 fn approval_samples() -> Vec<(FrameKind, &'static Rule)> {
     let id = "0123456789abcdef0123456789abcdef";
     let decide = format!("{APPROVAL_DECIDE_KEY_PREFIX}{id}");

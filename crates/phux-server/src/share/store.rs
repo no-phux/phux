@@ -340,21 +340,46 @@ impl ShareStore {
         if let Some(answer) = self.admit_publish(path.as_str(), chunk.data.len() as u64) {
             return answer;
         }
-        if !(chunk.offset == 0 && chunk.end) {
+        let staging = !(chunk.offset == 0 && chunk.end);
+        #[cfg(test)]
+        {
+            // After admission and before the stage lock or the one-shot
+            // reservation. A test parks both writers here.
+            super::wait_stage_quota_gate();
+        }
+        if staging {
             return self.append_chunk(&path, chunk);
         }
+        self.publish_oneshot(&path, chunk, upload.as_ref(), &actor, path_text)
+    }
+
+    /// One-shot publish: reserve the quota, write the file, then release.
+    fn publish_oneshot(
+        &mut self,
+        path: &SharePath,
+        chunk: &WriteChunk<'_>,
+        upload: Option<&db::Upload<'_>>,
+        actor: &str,
+        path_text: &str,
+    ) -> ShareAnswer {
         let bytes = chunk.data;
+        let reserved = bytes.len() as u64;
+        if let Err(answer) = self.reserve_publish(path.as_str(), reserved) {
+            return answer;
+        }
         let absent = chunk.if_absent;
         if let Some(expected) = chunk.base_rev {
             let (rev, sha) = self.observed(path.as_str());
             if rev != expected {
+                self.release_publish(reserved);
                 return db::stale(rev, sha);
             }
         }
         let written = match write_file(self.root.as_fd(), path.as_rel(), bytes, absent) {
             Ok(written) => written,
             Err(error) => {
-                if let Some(upload) = &upload {
+                self.release_publish(reserved);
+                if let Some(upload) = upload {
                     let _ = upload.clear(&self.db);
                 }
                 return db::error(map_write(error.kind()));
@@ -363,7 +388,7 @@ impl ShareStore {
         let sha256 = hex::encode(Sha256::digest(bytes));
         let (mtime_ns, ctime_ns) = super::scan::stamp(self.root.as_fd(), path.as_rel());
         let share_key = self.key.clone();
-        let Ok((rev, seq)) = journal::published(
+        let published = journal::published(
             &mut self.db,
             &share_key,
             &journal::FileNote {
@@ -374,10 +399,12 @@ impl ShareStore {
                 mtime_ns,
                 ctime_ns,
                 ino: written.ino,
-                actor: &actor,
+                actor,
                 upload_id: chunk.upload_id,
             },
-        ) else {
+        );
+        self.release_publish(reserved);
+        let Ok((rev, seq)) = published else {
             return db::error(ShareCode::Forbidden);
         };
         let answer = ShareAnswer::Write {
@@ -388,7 +415,7 @@ impl ShareStore {
             staged: false,
         };
         if let Some(key) = chunk.key {
-            let _ = db::remember(&self.db, &actor, path_text, key, &answer);
+            let _ = db::remember(&self.db, actor, path_text, key, &answer);
         }
         answer
     }

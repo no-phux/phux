@@ -2,7 +2,7 @@
 //!
 //! `phux server --autosave PATH` keeps an archive at `PATH` that a crash,
 //! `SIGKILL` or power loss cannot leave missing, torn, or minutes stale. The
-//! server thread probes [`ServerState::workspace_revision`] once a second (in
+//! server thread probes `ServerState::workspace_revision` once a second (in
 //! memory, no I/O); a saver thread restores `PATH` once on a cold start, then
 //! debounces revision changes ([`Debounce`]) into [`write_atomic`] saves, with
 //! a periodic floor for drift the revision does not cover. The archive format
@@ -22,7 +22,7 @@ use tracing::{info, warn};
 use crate::state::{ServerState, SharedState};
 
 /// How often the server thread re-hashes the workspace revision.
-pub const PROBE_INTERVAL: Duration = Duration::from_secs(1);
+pub(crate) const PROBE_INTERVAL: Duration = Duration::from_secs(1);
 
 /// A change is saved once the revision has held still this long.
 pub const QUIET: Duration = Duration::from_secs(2);
@@ -32,7 +32,7 @@ pub const MAX_DELAY: Duration = Duration::from_secs(10);
 
 /// Saved at least this often once armed, to catch drift the revision does
 /// not hash (titles, pane sizes, the focused session).
-pub const FLOOR: Duration = Duration::from_secs(60);
+pub(crate) const FLOOR: Duration = Duration::from_secs(60);
 
 /// What an archive is: the embedder's capture and restore of the workspace
 /// over the server's own socket.
@@ -428,7 +428,6 @@ fn latest_revision(rx: &Receiver<u64>) -> Option<u64> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 

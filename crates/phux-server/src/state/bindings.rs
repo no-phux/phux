@@ -50,7 +50,7 @@ impl ClosePlan {
 impl ServerState {
     /// `parent`'s descendants, breadth-first.
     #[must_use]
-    pub fn resource_descendants(&self, parent: ResourceId) -> Vec<ResourceId> {
+    pub(crate) fn resource_descendants(&self, parent: ResourceId) -> Vec<ResourceId> {
         let mut descendants = self.sessions.registry.children(parent);
         let mut index = 0;
         while index < descendants.len() {
@@ -68,7 +68,7 @@ impl ServerState {
     /// The parent `child` named at spawn; the close path must resolve it
     /// before the reap retires the binding.
     #[must_use]
-    pub fn resource_parent(&self, child: ResourceId) -> Option<ResourceId> {
+    pub(crate) fn resource_parent(&self, child: ResourceId) -> Option<ResourceId> {
         self.sessions
             .registry
             .resource(child)
@@ -87,7 +87,7 @@ impl ServerState {
     /// Whether `parent` has a live record-stream child, an `AgentSession`
     /// (the detector's ADR-0103 §5 query).
     #[must_use]
-    pub fn has_live_agent_session_child(&self, parent: ResourceId) -> bool {
+    pub(crate) fn has_live_agent_session_child(&self, parent: ResourceId) -> bool {
         self.sessions
             .registry
             .children(parent)
@@ -133,7 +133,7 @@ impl ServerState {
 
     /// Why `resource` is leaving when a closer has marked it.
     #[must_use]
-    pub fn pending_close_reason(&self, resource: ResourceId) -> Option<CloseReason> {
+    pub(crate) fn pending_close_reason(&self, resource: ResourceId) -> Option<CloseReason> {
         self.pending_closes.get(&resource).map(|close| close.reason)
     }
 
@@ -141,13 +141,13 @@ impl ServerState {
     /// Targets get `reason`, descendants `ParentClosed` unless also targeted.
     /// Only cancels; each exit watcher reaps and emits. Returns how many
     /// closed.
-    pub fn close_resources(&mut self, targets: &[ResourceId], reason: CloseReason) -> u32 {
+    pub(crate) fn close_resources(&mut self, targets: &[ResourceId], reason: CloseReason) -> u32 {
         self.close_resources_attributed(targets, reason, super::CloseAttribution::default())
     }
 
     /// [`Self::close_resources`], stamping every closed resource's
     /// `pane_closed` with `attribution`: the kill's connection and key.
-    pub fn close_resources_attributed(
+    pub(crate) fn close_resources_attributed(
         &mut self,
         targets: &[ResourceId],
         reason: CloseReason,

@@ -1,6 +1,13 @@
 //! Lane-selected agent automation and workspace archive acceptance tests.
 //! nextest preserves per-test process isolation across these suite modules.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration tests"
+)]
+
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../common/runner.rs"]

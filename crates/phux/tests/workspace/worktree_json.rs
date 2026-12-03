@@ -2,13 +2,8 @@
 //! refuses `--attach`, and a failure leaves stdout empty with one error line
 //! from the closed code vocabulary on stderr. No server is involved.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use tempfile::TempDir;
 
-/// Run `phux <args...>` and return `(exit_code, stdout, stderr)`.
 fn run(args: &[&str]) -> (i32, String, String) {
     // An `--all-features` build carries the dhat profiler, whose Drop
     // prints nondeterministic heap stats to stderr. Those are a build
@@ -51,13 +46,6 @@ fn not_a_repo() -> TempDir {
     dir
 }
 
-/// Every worktree verb that creates or destroys state now carries `--json`,
-/// and each reports a local failure through the one shared contract rather
-/// than prose a script would have to pattern-match.
-///
-/// `new` fails on the repository lookup — nothing was searched, so the code is
-/// `workspace`. `open` and `remove` fail the same way for the same reason: a
-/// path outside a repository is not a target miss.
 #[test]
 fn worktree_verbs_report_local_failures_on_the_json_contract() {
     let dir = not_a_repo();
@@ -78,11 +66,6 @@ fn worktree_verbs_report_local_failures_on_the_json_contract() {
     );
 }
 
-/// Inside a real repository, a target that matches nothing is a *different*
-/// failure from "not a repository", and the code says so. A fan-out teardown
-/// script branches on exactly this distinction: `no_such_target` means the
-/// worktree is already gone (fine, keep going), `workspace` means the caller
-/// is standing somewhere unexpected (stop).
 #[test]
 fn a_target_miss_inside_a_repository_is_not_a_workspace_failure() {
     let dir = TempDir::new().expect("tempdir");

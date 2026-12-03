@@ -3,7 +3,7 @@
 
 use rune::{Key, Runtime};
 
-use super::{ANSWERS, WORDS, approval, delivery, question, settle};
+use super::{ANSWERS, WORDS, approval, delivery, question, settle_layout};
 use crate::desk::Desk;
 
 #[derive(Clone, Copy)]
@@ -59,7 +59,7 @@ impl Scene {
                 }
             }
             Self::Question | Self::Reply | Self::NativeReply | Self::Inline => {
-                question(desk, &ANSWERS)
+                question(desk, &ANSWERS);
             }
             Self::InlineNoChoices => question(desk, &[]),
             Self::Sending
@@ -97,7 +97,7 @@ impl Scene {
                 rt.key(crate::keys::plain(Key::Text(
                     "Please keep the existing pairing and run the checks.".into(),
                 )));
-                settle(rt);
+                settle_layout(rt);
                 assert!(rt.state.inbox.reply.text.contains("existing pairing"));
             }
             Self::Scrolled => {
@@ -106,7 +106,7 @@ impl Scene {
                     rt.state.connection.shown.as_ref().unwrap().resource
                 );
                 rt.update(|_, tx| tx.scroll_into_view(&key));
-                settle(rt);
+                settle_layout(rt);
                 let [_, y, _, h] = rt.presented(&key).unwrap().0;
                 assert!(y >= 0.0 && y + h <= rt.viewport.1);
                 assert_eq!(rt.state.inbox_items().len(), 7);

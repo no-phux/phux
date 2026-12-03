@@ -1,11 +1,6 @@
 //! What an app's rebuild works on: the fresh state a resume builds, the
 //! blob, and the resources apps before it rebuilt.
 
-#[allow(
-    unused_imports,
-    clippy::wildcard_imports,
-    reason = "the parent's namespace is shared across this split"
-)]
 use super::*;
 
 /// One kind's half of a resume. Its app wrote its part of the blob at the
@@ -90,11 +85,6 @@ impl<'a> ResumeCx<'a> {
 
     /// Register `handle` as `core`'s engine under the blob's wire id and
     /// spawn it, watching `exit_notify` once the tree is committed.
-    ///
-    /// # Errors
-    ///
-    /// [`RebuildError::Registration`] when the engine does not match the
-    /// record it would own.
     pub(crate) fn spawn(
         &mut self,
         core: ResourceId,

@@ -58,8 +58,6 @@ async fn the_resize_mode_resizes_swallows_and_leaves_on_esc() {
     assert!(!sent.frames.is_empty(), "x reaches the pane again");
 }
 
-/// A non-exclusive mode passes unbound keys to the pane; `once` leaves
-/// after the first of the mode's keys.
 #[tokio::test]
 async fn a_once_mode_passes_unbound_keys_through_and_leaves_after_one_binding() {
     let mut env = mode_env(

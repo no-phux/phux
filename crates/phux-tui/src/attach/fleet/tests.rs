@@ -188,7 +188,6 @@ fn stream_sessions_outrank_the_record_and_list_one_row_each() {
     );
 }
 
-/// With no record the provider names the stream row.
 #[test]
 fn a_stream_without_a_record_is_named_by_its_provider() {
     let workspace = ArrangementDoc::single(tid(1));
@@ -339,7 +338,6 @@ fn sessions_order_current_first_then_by_name() {
     assert_eq!(headers, vec!["work (current)", "alpha", "zeta"]);
 }
 
-/// A foreign session with a cached layout lists one-step pane rows.
 #[test]
 fn foreign_session_with_cached_layout_lists_one_step_pane_rows() {
     let workspace = ArrangementDoc::single(tid(10));
@@ -415,8 +413,6 @@ fn foreign_session_with_cached_layout_lists_one_step_pane_rows() {
     );
 }
 
-/// A foreign session with an EMPTY cached layout still falls
-/// back to the single switch-session hop.
 #[test]
 fn foreign_session_with_empty_cached_layout_falls_back_to_switch_row() {
     let workspace = ArrangementDoc::single(tid(1));

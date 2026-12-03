@@ -188,7 +188,6 @@ pub(super) fn upsert_entry(lock: &mut PluginLockFile, entry: PluginLockEntry) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "tests")]
 
     use super::{PluginLockEntry, PluginLockFile, PluginSourceKind, read_lockfile, upsert_entry};
 

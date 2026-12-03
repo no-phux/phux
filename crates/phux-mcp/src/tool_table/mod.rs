@@ -90,6 +90,10 @@ pub(crate) const METADATA_WRITE: &str = "SET_METADATA (ordinary key)";
 /// row the classifier gives one ([`phux_protocol::kinds::command_rule`]).
 pub(crate) const PERF_READ: &str = "GET_PERF (no reset)";
 
+/// A `SHARE` read or list. The command's grant is `INPUT` because a write
+/// uses the same verb; the read or list payload does not change share bytes.
+pub(crate) const SHARE_READ: &str = "SHARE (read)";
+
 pub(crate) const CURRENT_QUESTIONS: &str = "NATIVE_AGENT (current questions)";
 
 /// Why the `AgentSession` verbs stay on the CLI.
@@ -156,6 +160,38 @@ pub(crate) const TOOLS: &[Row] = &[
         Touches::Wire(&[RESOLVE, "PUT_FILE"]),
     ),
     cli("phux_git", "git", Touches::Wire(&[RESOLVE, "CHECKOUT"])),
+    cli("phux_share_ls", "share ls", Touches::Wire(&[SHARE_READ])),
+    cli(
+        "phux_share_read",
+        "share read",
+        Touches::Wire(&[SHARE_READ]),
+    ),
+    cli("phux_share_write", "share write", Touches::Wire(&["SHARE"])),
+    Row {
+        name: "phux_share_edit",
+        surface: Surface::AutomationOnly(
+            "compare-and-swap edit waits on S05; a stale base_rev is refused from the read revision and a match does not write",
+        ),
+        exec: Exec::InProcess,
+        touches: Touches::Wire(&["SHARE"]),
+    },
+    Row {
+        name: "phux_share_grep",
+        surface: Surface::AutomationOnly(
+            "share grep waits on S05 and does not invent an empty match list",
+        ),
+        exec: Exec::InProcess,
+        touches: Touches::Wire(&[SHARE_READ]),
+    },
+    Row {
+        name: "phux_share_changes",
+        surface: Surface::AutomationOnly(
+            "the share change feed waits on S06 and does not invent an empty change list",
+        ),
+        exec: Exec::InProcess,
+        touches: Touches::Wire(&[SHARE_READ]),
+    },
+    cli("phux_share_rm", "share rm", Touches::Wire(&["SHARE"])),
     cli(
         "phux_snapshot",
         "snapshot",

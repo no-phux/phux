@@ -180,7 +180,6 @@ fn validate_values(values: &SecretValues, count: usize) -> Result<(), Credential
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, reason = "test setup and assertions")]
 
     use super::*;
 

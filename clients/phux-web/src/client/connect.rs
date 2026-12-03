@@ -2,6 +2,42 @@
 
 use super::*;
 
+const CONNECT_DEADLINE_MS: u32 = 10_000;
+
+const PHUX_WS_PROTOCOL: &str = "phux.v1";
+const PHUX_WS_BEARER_PREFIX: &str = "phux.bearer.";
+
+struct AttemptDeadline {
+    end_ms: f64,
+}
+
+/// A transport an establishment owns until the app takes it; dropped while
+/// still armed (a failed or cancelled attempt), it closes.
+pub(super) struct Attempt<T> {
+    transport: Option<T>,
+    close: fn(&T),
+}
+
+pub(super) struct AppEstablishment {
+    app: Option<Rc<RefCell<App>>>,
+}
+
+pub(super) struct ReconnectConfig {
+    pub(super) wt_url: Option<String>,
+    pub(super) ws_url: String,
+    pub(super) canvas: HtmlCanvasElement,
+    pub(super) cols: u16,
+    pub(super) rows: u16,
+    pub(super) input_delivery: Rc<RefCell<crate::session::input_delivery::InputDelivery>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FallbackToken<'a> {
+    Missing,
+    Valid(&'a str),
+    Invalid,
+}
+
 impl<T> Attempt<T> {
     pub(super) fn get(&self) -> &T {
         self.transport
@@ -105,10 +141,6 @@ async fn load_vt() -> Result<Rc<Vt>, JsValue> {
 /// Connect to a phux server over WebSocket and render the attached terminal
 /// into the given canvas, routing keyboard input back. Resolves only after the
 /// aggregate attach reaches READY; handlers then run for the connection's lifetime.
-///
-/// # Errors
-/// Fails if the engine can't load, the canvas has no 2D context, or the
-/// WebSocket can't be opened.
 pub async fn run(
     ws_url: &str,
     canvas: HtmlCanvasElement,
@@ -133,10 +165,6 @@ enum WsMode {
 ///
 /// The first message must be the text `phux.session.v1` envelope. HELLO waits
 /// until that preamble arrives; later binary messages are the phux wire.
-///
-/// # Errors
-/// Fails if the engine, canvas, or WebSocket cannot be initialized, or if the
-/// hosted preamble is missing or invalid.
 pub async fn run_hosted(
     ws_url: &str,
     canvas: HtmlCanvasElement,
@@ -151,9 +179,6 @@ pub async fn run_hosted(
 
 /// Connect over WebSocket while explicitly advertising synthesized
 /// compatibility profiles only.
-///
-/// # Errors
-/// Fails if the engine, canvas, or WebSocket cannot be initialized.
 pub async fn run_synthesized_compat(
     ws_url: &str,
     canvas: HtmlCanvasElement,
@@ -223,9 +248,6 @@ async fn complete_establishment(
 /// `wt_url` is an `https://` session URL; a token-authenticated listener
 /// takes `?token=<hex>` (the JS API cannot set headers). The fallback offers
 /// that token through `Sec-WebSocket-Protocol`, never the WSS URL.
-///
-/// # Errors
-/// Fails only if *both* paths fail to come up.
 pub async fn run_with_fallback(
     wt_url: &str,
     ws_url: &str,

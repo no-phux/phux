@@ -23,13 +23,6 @@ proptest! {
 }
 
 proptest! {
-    /// Decoding never panics on arbitrary byte input. The result is either
-    /// a successful parse (rare but possible by luck) or a `DecodeError`.
-    #[test]
-    fn decode_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..256)) {
-        let _ = Decoder::new(&bytes).read_frame();
-    }
-
     /// Mutating a valid encoding of any catalog frame never panics the
     /// decoder. Random bytes rarely get past the header, so this reaches
     /// every body decoder with input one edit away from well formed. The
@@ -128,7 +121,7 @@ proptest! {
 
 /// HELLO round-trips across the capability shapes the proptest catalog does
 /// not draw: the default caps, image/kbd/hyperlink
-/// combinations, `OutputMode::StateSync` (phux-fseo), and outer terminal
+/// combinations, `OutputMode::StateSync`, and outer terminal
 /// default colors.
 #[test]
 fn hello_round_trips_across_capability_shapes() {

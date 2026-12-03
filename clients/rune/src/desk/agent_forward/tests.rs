@@ -10,7 +10,6 @@ use phux_protocol::wire::frame::{AgentEvent, Command, FrameKind};
 use rune::{Key, Tx};
 
 use super::*;
-use crate::launch::Resolved;
 use crate::wire_fixture::{hello_with, outbound};
 
 fn string(value: &[u8]) -> Vec<u8> {
@@ -47,11 +46,7 @@ fn agent(dir: &tempfile::TempDir) -> PathBuf {
 
 fn connected() -> (Arc<Client>, Desk) {
     let client = Arc::new(ClientRuntime::embedded(ControlOptions::default()));
-    let mut desk = Desk::with_preferences(
-        &Resolved::offline("agent"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.connection.client = Some(client.clone());
     desk.connection.status = Status::Attached;
     connect(&client);
@@ -154,19 +149,19 @@ fn a_signature_waits_in_the_confirm_bar_and_only_the_chord_signs() {
     for needle in ["pane @4 on mini", "SHA256:", "(me@here)"] {
         assert!(text.contains(needle), "{needle}: {text}");
     }
-    let mut tx = Tx::default();
-    let mut key = |desk: &mut Desk, key: Key, chord: bool| {
+    let tx = Tx::default();
+    let key = |desk: &mut Desk, key: Key, chord: bool| {
         let mut event = crate::keys::plain(key);
         if chord {
             event.mods.cmd = true;
             event.mods.shift = !cfg!(target_os = "macos");
         }
-        desk.agent_sign_key(&event, &mut tx)
+        desk.agent_sign_key(&event, &tx)
     };
     // Too soon for the chord, and typing never answers.
     assert_eq!(key(&mut desk, Key::Enter, true), Some(false));
     let shown = &mut desk.connection.agent.asking.as_mut().unwrap().1;
-    *shown = shown.map(|at| at - QUESTION_ARMING);
+    *shown = shown.map(|at| at.checked_sub(QUESTION_ARMING).unwrap());
     for typed in [Key::Enter, Key::Text("y".into()), Key::Text("a".into())] {
         assert_eq!(key(&mut desk, typed, false), Some(false));
     }

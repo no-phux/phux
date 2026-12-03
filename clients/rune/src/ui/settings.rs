@@ -4,88 +4,58 @@
 //! phone gives each level its own full-bleed page. Both use the window's [`Tokens`].
 
 use super::tokens::layout::SETTINGS as GEOMETRY;
-use crate::ui::tokens::Voice;
 use rune::{El, TextStyle, col, el, row, text, text_input};
 use rune_kit::{IconButton, IconButtonVariant};
 
-use super::tokens::{Paint, Tier, Tokens};
-use super::{icons, pressable, updates};
+use super::tokens::{Paint, SheetWidth, Tokens};
+use super::{Field, Level, Sheet, empty_state, form_type, heading, icons, pressable, updates};
 use crate::desk::{Desk, SettingsCategory as Category};
 
 mod controls;
 mod entries;
-mod theme_row;
 
-pub(super) use controls::{Toggle, grown, kit_button, section, toggle};
+pub(super) use controls::{Toggle, toggle};
 
-/// Primary copy: a row's title. The phone reads a size up, `lead` for
-/// `body` (the phone type bumps onto roles).
-pub(super) fn primary(desk: &Desk, t: &Tokens) -> TextStyle {
-    if desk.phone.is_some() {
-        t.ty.lead
-    } else {
-        t.ty.body
-    }
+/// Primary copy: a row's title. A touch form reads a size up, `lead` for
+/// `body`.
+pub(super) fn primary(t: &Tokens) -> TextStyle {
+    if t.touch() { t.ty.lead } else { t.ty.body }
 }
 
-/// Secondary copy: a row's detail or value; `body` on the phone for
+/// Secondary copy: a row's detail or value; `body` under touch for
 /// `caption`.
-pub(super) fn secondary(desk: &Desk, t: &Tokens) -> TextStyle {
-    if desk.phone.is_some() {
-        t.ty.body
-    } else {
-        t.ty.caption
-    }
+pub(super) fn secondary(t: &Tokens) -> TextStyle {
+    if t.touch() { t.ty.body } else { t.ty.caption }
 }
 
-/// A section's heading type: `label` a weight up.
-pub(super) fn heading_type(desk: &Desk, t: &Tokens) -> TextStyle {
-    let base = if desk.phone.is_some() {
-        t.ty.body
-    } else {
-        t.ty.label
-    };
-    base.semibold()
-}
-
-/// The search field, styled like a kit `TextInput` (control outline,
-/// `radius.sm`) around Rune's native editor, which keeps the app-owned
-/// history and the 44 pt target the phone needs.
+/// The search field: the one field frame around Rune's native editor,
+/// which keeps the app-owned history, at the 44 pt target on every form.
 fn search(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
-    let style = primary(desk, t);
-    let height = s.touch_min.max(style.line_px());
+    let style = primary(t);
     let field = text_input(&desk.settings_ui.query, style)
         .key("settings-query")
         .label("Search settings")
         .single_line()
-        .min_h(height)
-        // Native input lays out from its top inset, not the row's alignment.
-        // Center the line in the full target.
-        .py((height - style.line_px()) / 2.0)
         .grow(1.0)
-        .min_w(0.0)
         .color(t.roles.text.text.paint())
         .placeholder("Search", t.roles.text.dim.paint())
         .on_edit(|d: &mut Desk| &mut d.settings_ui.query)
         .on_input_key(Desk::settings_field_key)
         .on_input_change(|d: &mut Desk, tx| d.settings_search_edited(tx));
-    row()
-        .w_full()
-        .min_h(height)
-        .pl(s.s4)
-        .pr(s.s1)
-        .gap(s.s2)
-        .items_center()
-        .radius(t.radius.sm)
-        .fill(t.roles.layer.sidebar.paint())
-        .border(s.hairline, t.roles.border.control.paint())
+    let frame = Field {
+        fill: Some(t.roles.layer.sidebar.paint()),
+        touch: true,
+        enabled: true,
+    };
+    frame
+        .shell(t)
         .child(
             rune::icon(&icons::SEARCH, t.icon.grid)
                 .color(t.roles.text.dim.paint())
                 .a11y_hidden(),
         )
-        .child(field)
+        .child(frame.fit(field, style, t))
         .children((!desk.settings_ui.query.text.is_empty()).then(|| {
             IconButton::new(&icons::CLOSE)
                 .variant(IconButtonVariant::Ghost)
@@ -147,14 +117,14 @@ fn category_row(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El 
 
 fn category_copy(category: Category, desk: &Desk, t: &Tokens, phone: bool) -> El {
     let title = text(category.name())
-        .font(primary(desk, t))
+        .font(primary(t))
         .color(t.roles.text.text.paint())
         .wrap();
     if !phone {
         return title.grow(1.0).min_w(0.0).a11y_hidden();
     }
     let value = text(entries::category_value(category, desk))
-        .font(secondary(desk, t))
+        .font(secondary(t))
         .color(t.roles.text.dim.paint())
         .wrap_anywhere();
     if t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale {
@@ -207,8 +177,8 @@ fn categories(desk: &Desk, t: &Tokens) -> El {
         }))
 }
 
-fn large_phone_text(desk: &Desk, t: &Tokens) -> bool {
-    desk.phone.is_some() && t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale
+fn large_phone_text(t: &Tokens) -> bool {
+    t.touch() && t.type_scale >= super::tokens::layout::PHONE.stacked_title_scale
 }
 
 fn detail(desk: &Desk, t: &Tokens) -> El {
@@ -220,23 +190,22 @@ fn detail(desk: &Desk, t: &Tokens) -> El {
     let groups = entries::matching(desk);
     let mut body = col().w_full().gap(s.section);
     if groups.is_empty() {
-        return no_results(desk, t);
+        return no_results(t);
     }
     // At accessibility sizes the keyboard and editor can leave only one
     // line for results. Put the first setting there when it's the only group.
-    let show_group = !searching || !large_phone_text(desk, t) || groups.len() > 1;
+    let show_group = !searching || !large_phone_text(t) || groups.len() > 1;
     for (category, entries) in groups {
         let rows = entries
             .into_iter()
             .map(|entry| entry.view(desk, t))
             .collect();
+        let title = heading(Level::Section, category.name(), t.touch(), t);
         body = body.child(
             col()
                 .w_full()
                 .gap(s.s1)
-                .children(
-                    show_group.then(|| category_heading(category, searching, desk, t).px(s.s4)),
-                )
+                .children(show_group.then(|| title.wrap().px(s.s4)))
                 .child(controls::rows(rows, t)),
         );
         if category == Category::Appearance && !searching {
@@ -246,83 +215,16 @@ fn detail(desk: &Desk, t: &Tokens) -> El {
     body
 }
 
-fn category_heading(category: Category, searching: bool, desk: &Desk, t: &Tokens) -> El {
-    let heading = section(category.name(), t).wrap();
-    if searching {
-        heading.font(heading_type(desk, t))
-    } else {
-        heading
-            .font(if desk.phone.is_some() {
-                t.ty.body.medium()
-            } else {
-                t.ty.lead.medium()
-            })
-            .color(t.roles.text.text.paint())
-    }
-}
-
-fn no_results(desk: &Desk, t: &Tokens) -> El {
-    let s = &t.space;
-    col()
-        .key("settings-no-results")
-        .w_full()
-        .px(s.s4)
-        .py(s.s6)
-        .gap(s.s2)
-        .child(
-            text("No matching settings")
-                .font(primary(desk, t).medium())
-                .color(t.roles.text.text.paint())
-                .role("heading")
-                .level(2)
-                .wrap(),
-        )
-        .child(
-            text("Try a setting name or value, such as “theme” or “100%”.")
-                .font(secondary(desk, t))
-                .color(t.roles.text.dim.paint())
-                .wrap(),
-        )
-}
-
-/// The sheet's close: kit `IconButton`, ghost, as every sheet's is; no
-/// rest fill (`wash.current` is the keyboard cursor's).
-fn close(t: &Tokens) -> El {
-    let side = t.space.touch_min;
-    super::icon_press(
-        &icons::CLOSE,
-        "Close",
-        "settings-close",
+/// A search that found nothing, and what to try instead.
+fn no_results(t: &Tokens) -> El {
+    empty_state(
+        Some(&icons::SEARCH),
+        "No matching settings",
+        Some("Try a setting name or value, such as “theme” or “100%”.".to_owned()),
+        &form_type(t.touch(), t),
         t,
-        Desk::close_settings,
     )
-    .min_w(side)
-    .min_h(side)
-}
-
-fn title(t: &Tokens) -> El {
-    text("Settings")
-        .font(t.ty.title)
-        .color(t.roles.text.text.paint())
-        .role("heading")
-        .level(1)
-}
-
-fn heading(desk: &Desk, t: &Tokens) -> El {
-    if desk.phone.is_some() {
-        return phone_heading(desk, t);
-    }
-    let s = &t.space;
-    row()
-        .w_full()
-        .min_h(s.s12)
-        .px(s.s4)
-        .py(s.s1)
-        .gap(s.s3)
-        .items_center()
-        .child(title(t).font(t.ty.lead.medium()))
-        .child(el().grow(1.0))
-        .child(close(t))
+    .key("settings-no-results")
 }
 
 /// Back leads only where there is a level to go back to; Close always ends
@@ -330,7 +232,7 @@ fn heading(desk: &Desk, t: &Tokens) -> El {
 /// left edge goes back, or at the top level closes.
 fn phone_heading(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
-    let back = desk.phone.is_some() && desk.settings_ui.category.is_some();
+    let back = desk.settings_ui.category.is_some();
     let close = super::phone::close_button(desk, "settings-close", "Close", t)
         .focusable(true)
         .on_press(Desk::close_settings);
@@ -351,8 +253,7 @@ fn phone_heading(desk: &Desk, t: &Tokens) -> El {
         // text sizes the close keeps its place on the trailing margin.
         .child(
             el().grow(1.0).min_w(0.0).center().child(
-                title(t)
-                    .font(super::phone::sheet::title_type(t))
+                heading(Level::Title, "Settings", true, t)
                     .min_w(0.0)
                     .truncate(),
             ),
@@ -415,7 +316,7 @@ fn content(desk: &Desk, t: &Tokens) -> El {
 /// it replaces fades where it stood.
 fn phone(desk: &Desk, t: &Tokens) -> El {
     let ground = t.roles.layer.raised.paint();
-    let search_inset = if large_phone_text(desk, t) {
+    let search_inset = if large_phone_text(t) {
         t.space.s2
     } else {
         t.space.s3
@@ -448,7 +349,7 @@ fn phone(desk: &Desk, t: &Tokens) -> El {
                 .clip_rounded(0.0)
                 .fill(ground)
                 .transition(super::phone::motion::level(true, t))
-                .child(heading(desk, t))
+                .child(phone_heading(desk, t))
                 .child(scroller(desk, t))
                 .child(
                     el().w_full()
@@ -461,9 +362,10 @@ fn phone(desk: &Desk, t: &Tokens) -> El {
         ))
 }
 
+/// The desktop's sheet: the category rail beside the detail, which
+/// scroll apart, at a fixed height so a category never resizes it.
 fn desktop(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
-    let rule = t.roles.border.base.paint();
     let rail = col()
         .key("settings-navigation")
         .w(GEOMETRY.rail_w)
@@ -479,51 +381,36 @@ fn desktop(desk: &Desk, t: &Tokens) -> El {
         .role("navigation")
         .label("Settings categories")
         .children(Category::shown().map(|c| category_row(c, desk, t, false)));
-    let panel = col()
-        .key("settings")
-        .w_full()
-        .max_w(GEOMETRY.sheet_w)
+    let detail = col()
+        .grow(1.0)
+        .min_w(0.0)
         .h_full()
-        .max_h(GEOMETRY.sheet_h)
-        .min_h(0.0)
-        .radius(t.radius.lg)
-        .clip_rounded(t.radius.lg)
-        .fill(t.roles.layer.sidebar.paint())
-        .transition(t.enter())
-        .child(heading(desk, t))
-        .child(rune::rule(s.hairline, rule).w_full())
+        // Leave the panel's inside rim clear of the detail fill.
+        .mr(s.hairline)
+        .mb(s.hairline)
+        .fill(t.roles.layer.raised.paint())
         .child(
-            row().w_full().grow(1.0).min_h(0.0).child(rail).child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .h_full()
-                    // Leave the panel's inside rim clear of the detail fill.
-                    .mr(s.hairline)
-                    .mb(s.hairline)
-                    .fill(t.roles.layer.raised.paint())
-                    .child(
-                        el().w_full()
-                            .px(s.s4)
-                            .pt(s.s3)
-                            .pb(s.s2)
-                            .child(search(desk, t)),
-                    )
-                    .child(scroller(desk, t)),
-            ),
-        );
+            el().w_full()
+                .px(s.s4)
+                .pt(s.s3)
+                .pb(s.s2)
+                .child(search(desk, t)),
+        )
+        .child(scroller(desk, t));
     // Clearing a search moves its results, so the dismissal needs the Tx.
-    super::scrim(
-        col().key("settings-scrim").padding(s.s8).center(),
+    Sheet::new(
+        "settings",
         "Settings",
-        None,
-        t,
+        SheetWidth::Wide,
+        Desk::close_settings,
     )
-    .modal_tx(true, Desk::settings_escape)
-    .child(t.elevate_framed(panel, Tier::Overlay))
+    .fill(t.roles.layer.sidebar.paint())
+    .fixed(GEOMETRY.sheet_h)
+    .escape(Desk::settings_escape)
+    .build(desk, row().child(rail).child(detail), t)
 }
 
-pub fn view(desk: &Desk, p: &Tokens) -> El {
+pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     match desk.phone {
         Some(_) => phone(desk, t),

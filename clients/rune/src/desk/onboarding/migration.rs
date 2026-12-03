@@ -5,6 +5,7 @@ use super::{Done, Migrate, Migration, SLOW, words};
 use crate::desk::{Desk, NoticeKind, connection::CallbackFence, view_intent::ViewIntent};
 use phux_protocol::{ids::ResourceId, wire::frame::AttachTarget};
 
+#[derive(Debug)]
 pub(super) struct Scope {
     origin: CallbackFence,
     server: Option<Vec<u8>>,

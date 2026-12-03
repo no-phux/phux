@@ -9,25 +9,19 @@ use usage::Args;
 #[usage(
     about = "Record a pane to a cast, GIF, or APNG",
     long_about = "Record a pane and export it as an asciinema cast, an animated GIF, or an APNG.\n\n\
-            TARGET is a selector (default: the focused pane). Recording one pane is a pure \
-            observer: it does not attach the session and never resizes the pane, so it is safe \
-            to run against a live session someone is using.\n\n\
+            TARGET is a selector (default: the focused pane). Recording one pane neither \
+            attaches the session nor resizes the pane.\n\n\
             --composited records the whole session the way `phux --rec` does (tiled panes, \
-            dividers, status bar, sidebar) into a virtual viewport. It attaches with a zero \
-            size vote, so real panes keep their size. --size is pixels of the recording face \
-            (Spleen 8x16); 1920x1080 is 240x67 cells and is the default.\n\n\
-            The format follows the output extension (.cast, .gif, .png, .apng); pass --format \
-            to override. Use --from to re-render an existing recording without capturing \
-            anything. --speed-marked and --marker-labels apply when rendering a GIF or APNG; \
-            the .cast keeps original timing and asciicast `m` markers.\n\n\
-            `phux rec mark LABEL` posts a marker to every recording in progress (the same \
-            event as the `rec-mark` action during `phux --rec`).\n\n\
+            dividers, status bar, sidebar) into a virtual viewport of --size pixels \
+            (default 1920x1080, 240x67 cells); real panes keep their size.\n\n\
+            The format follows the output extension (.cast, .gif, .png, .apng) unless \
+            --format is given. --from re-renders an existing recording. `phux rec mark \
+            LABEL` posts a marker to every recording in progress.\n\n\
             Examples:\n  \
             phux rec -o demo.gif\n  \
             phux rec work:1.0 -o demo.cast --duration 30\n  \
             phux rec --composited work --size 1920x1080 -o demo.cast\n  \
-            phux rec --from demo.cast -o demo.gif --speed-marked 2 --marker-labels\n  \
-            phux rec mark \"label\""
+            phux rec --from demo.cast -o demo.gif --speed-marked 2 --marker-labels"
 )]
 pub(crate) struct RecArgs {
     #[usage(subcommand)]

@@ -11,11 +11,6 @@
 //!
 //! [`COORD_ALPN`]: phux_protocol::policy::COORD_ALPN
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) module; pub would be crate-visible and unreachable_pub would reject it"
-)]
-
 use std::os::fd::AsFd as _;
 use std::sync::Arc;
 
@@ -73,10 +68,6 @@ pub(crate) fn admit(
     tokio::task::spawn_local(serve(connection, gateway));
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: connection tasks run on the server's LocalSet"
-)]
 async fn serve(connection: quinn::Connection, gateway: Gateway) {
     let calls = Arc::new(Semaphore::new(MAX_CALLS));
     while let Ok((send, recv)) = connection.accept_bi().await {

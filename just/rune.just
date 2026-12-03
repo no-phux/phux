@@ -1,22 +1,45 @@
 # The Rune client (clients/rune). Its workspace and lock are its own, so these
-# are the only recipes that reach it; rune-build.yml runs the same lines.
+# are the only recipes that reach it; the rune-host action runs rune-check's lines.
 [group('rune')]
-[doc('Format check, clippy, tests and release-rule tests for the Rune client')]
+[doc('Format check, clippy, tests (code policy included) and release-rule tests for the Rune client')]
 rune-check: worktree-claim
-    bash clients/rune/scripts/check.sh
-
-[group('rune')]
-[doc('Paint every snapshot gallery into DIR: chrome, settings, onboarding, phone navigation, resources')]
-rune-gallery DIR: worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
-    dir="$(mkdir -p "{{DIR}}" && cd "{{DIR}}" && pwd)"
-    mkdir -p "$dir/gallery" "$dir/settings" "$dir/onboarding" "$dir/navigation"
     cd clients/rune
-    RUNE_GALLERY_SNAP="$dir/gallery" RUNE_SETTINGS_SNAP="$dir/settings" \
-        RUNE_ONBOARDING_SNAP="$dir/onboarding" RUNE_NAVIGATION_SNAP="$dir/navigation" \
-        RUNE_RESOURCE_SNAP="$dir/resource.png" \
-        cargo test --locked --all-features -- gallery settings_native_render_frames every_step_renders_its_parts navigation resource
+    cargo fmt --check
+    cargo clippy --locked --all-targets --all-features -- -D warnings
+    cargo test --locked --all-features
+    # The packaging, release and iOS drivers still in Python.
+    python3 -B -m unittest discover -s scripts -p 'test_*.py'
+    bun test scripts/notice-texts.test.ts
+
+# Each `*_visual_review_frames` test paints through Rune's real renderer;
+# the harness (src/test_support/snap.rs) refuses a DIR inside the checkout.
+[group('rune')]
+[doc('Paint every review frame into absolute DIR/<family>/, or only tests matching FILTER')]
+rune-snap DIR FILTER="visual_review_frames": worktree-claim
+    #!/usr/bin/env bash
+    set -euo pipefail
+    [[ "{{DIR}}" == /* ]] || { echo "rune-snap: DIR must be absolute: {{DIR}}" >&2; exit 2; }
+    cd clients/rune
+    # A filter that names no test would paint nothing and pass.
+    tests="$(cargo test --locked --lib -- --list "{{FILTER}}")"
+    grep -q ': test$' <<<"$tests" || { echo "rune-snap: no test matches {{FILTER}}" >&2; exit 1; }
+    # Never a production server's address or another run's preferences.
+    unset $(compgen -e | grep -E '^(SIMCTL_CHILD_)?PHUX_')
+    RUNE_SNAP_DIR="{{DIR}}" RUNE_PREFS_DIR="{{DIR}}/prefs" \
+        cargo test --locked --lib "{{FILTER}}" -- --test-threads=1
+
+# Claim a fresh DIR, paint every frame into it, then package and check it
+# (src/test_support/review.rs). See clients/rune/VISUAL_REVIEW.md.
+[group('rune')]
+[doc('Paint and package a visual review bundle into a fresh absolute DIR outside the checkout')]
+rune-review DIR: worktree-claim
+    cd clients/rune && RUNE_REVIEW_DIR="{{DIR}}" cargo test --locked --lib --quiet test_support::review::claim_review_dir -- --exact
+    {{just_executable()}} rune-snap "{{DIR}}"
+    cd clients/rune && RUNE_REVIEW_DIR="{{DIR}}" cargo test --locked --lib --quiet test_support::review::package_review_dir -- --exact
+    @echo "Evidence: {{DIR}}/index.html"
+    @echo "NOT REVIEWED: complete {{DIR}}/judgments.md after inspecting before and after."
 
 [group('rune')]
 [doc('Film the themes demo headless into clients/rune/demo/themes.mp4 (needs ffmpeg)')]

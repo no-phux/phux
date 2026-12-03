@@ -117,7 +117,7 @@ fn uncertain_spawn<W: crate::attach::RenderSink>(
     }
 }
 
-/// ADR-0147: a floating overlay's spawn answered: seed its slot at the box
+/// A floating overlay's spawn answered: seed its slot at the box
 /// interior, in no window. A refusal bells; a racing second overlay or a
 /// non-local id is killed.
 fn handle_floating_spawned<W: crate::attach::RenderSink>(
@@ -167,7 +167,7 @@ fn handle_floating_spawned<W: crate::attach::RenderSink>(
     })
 }
 
-/// ADR-0147: the floating overlay closed or its process exited: drop its
+/// The floating overlay closed or its process exited: drop its
 /// slot (ending the modal) and repaint the panes it covered. `None` when
 /// `terminal_id` is not the floating pane.
 pub(super) fn close_floating<W: crate::attach::RenderSink>(
