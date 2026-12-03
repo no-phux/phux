@@ -16,7 +16,7 @@ impl ServerState {
     /// (ADR-0129): a TUI republish can race the reap and would resurrect
     /// the key. `None` when not a layout key in that Group.
     #[must_use]
-    pub fn layout_key_names_a_dead_session(
+    pub(crate) fn layout_key_names_a_dead_session(
         &self,
         scope: &phux_protocol::wire::frame::Scope,
         key: &str,
@@ -36,7 +36,7 @@ impl ServerState {
     /// record (an ephemeral session it empties goes in the same commit), and
     /// free its server-side bookkeeping, descendants included. Returns
     /// whether the server now executes nothing (R13). Idempotent.
-    pub fn reap_resource(&mut self, pane: ResourceId) -> bool {
+    pub(crate) fn reap_resource(&mut self, pane: ResourceId) -> bool {
         let token = self.reap_resource_deferring_actor_cancel(pane, ExitOutcome::UNKNOWN, false);
         let idle = !self.has_live_activation();
         if let Some(token) = token {
@@ -106,7 +106,7 @@ impl ServerState {
 
     /// Drain the sessions a commit deleted whose attached clients still need
     /// `DETACHED { SESSION_KILLED }`.
-    pub fn take_killed_sessions(&mut self) -> Vec<SessionId> {
+    pub(crate) fn take_killed_sessions(&mut self) -> Vec<SessionId> {
         self.sessions.take_killed()
     }
 

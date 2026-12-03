@@ -10,7 +10,7 @@ use phux_protocol::checkout::{
 /// Most diff lines drawn.
 // ponytail: the panel draws every line it keeps, so a huge diff is cut here
 // and says so; virtualize the lines if people review diffs longer than this.
-pub const MAX_LINES: usize = 2000;
+pub(super) const MAX_LINES: usize = 2000;
 
 /// One changed file in one area.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,13 +80,13 @@ fn row(entry: &CheckoutEntry) -> Row {
 }
 
 /// The status as rows, in the server's order (by area, then path).
-pub fn listing(status: &CheckoutStatus) -> Listing {
+pub(super) fn listing(status: &CheckoutStatus) -> Listing {
     let mut parts = vec![status.branch.clone().unwrap_or_else(|| {
         let head = status.head.as_deref().unwrap_or_default();
-        match head.get(..7) {
-            Some(short) => format!("detached at {short}"),
-            None => "no commits yet".to_owned(),
-        }
+        head.get(..7).map_or_else(
+            || "no commits yet".to_owned(),
+            |short| format!("detached at {short}"),
+        )
     })];
     if status.ahead > 0 {
         parts.push(format!("{} ahead", status.ahead));
@@ -120,7 +120,7 @@ pub fn listing(status: &CheckoutStatus) -> Listing {
 
 /// A unified diff's lines by kind. `+++` and `---` are headers only before
 /// the first hunk; after it they are content that starts with `++` or `--`.
-pub fn classify(text: &str) -> Vec<(Line, &str)> {
+pub(super) fn classify(text: &str) -> Vec<(Line, &str)> {
     let mut in_hunk = false;
     text.lines()
         .map(|line| {
@@ -141,7 +141,7 @@ pub fn classify(text: &str) -> Vec<(Line, &str)> {
 
 /// A diff answer as runs, at most `max_lines` of them drawn, saying what
 /// the server or this panel cut.
-pub fn diff(answer: &CheckoutDiff, max_lines: usize) -> Diff {
+pub(super) fn diff(answer: &CheckoutDiff, max_lines: usize) -> Diff {
     let lines = classify(&answer.text);
     let mut runs: Vec<(Line, String)> = Vec::new();
     for (kind, line) in lines.iter().take(max_lines) {
@@ -172,7 +172,7 @@ pub fn diff(answer: &CheckoutDiff, max_lines: usize) -> Diff {
 
 /// A typed refusal in words. The server's own message follows only where
 /// ours can't say what went wrong.
-pub fn refusal(refusal: &CheckoutRefusal) -> String {
+pub(super) fn refusal(refusal: &CheckoutRefusal) -> String {
     use CheckoutRefusalCode as Code;
     let words = match refusal.code {
         Code::CwdUnknown => "The server can't tell which folder this terminal is in.",
@@ -204,7 +204,7 @@ pub fn refusal(refusal: &CheckoutRefusal) -> String {
 }
 
 /// A request that never reached the checkout, in words.
-pub fn failure(failure: CheckoutFailure, message: &str) -> String {
+pub(super) fn failure(failure: CheckoutFailure, message: &str) -> String {
     let words = match failure {
         CheckoutFailure::PermissionDenied => {
             "Permission denied: this connection may not read that terminal's checkout."
@@ -219,7 +219,7 @@ pub fn failure(failure: CheckoutFailure, message: &str) -> String {
 }
 
 /// Why nothing was sent: `checkout` answered zero.
-pub const fn unsent(connected: bool) -> &'static str {
+pub(super) const fn unsent(connected: bool) -> &'static str {
     if connected {
         "This server doesn't support changes. Update phux on that machine."
     } else {
@@ -235,7 +235,7 @@ fn with_detail(words: &str, detail: &str) -> String {
 }
 
 /// The status an outcome carries, or why there is none.
-pub fn status_of(outcome: &CheckoutOutcome) -> Result<Listing, String> {
+pub(super) fn status_of(outcome: &CheckoutOutcome) -> Result<Listing, String> {
     match answer_of(outcome)? {
         CheckoutAnswer::Status(status) => Ok(listing(status)),
         _ => Err("The server answered something other than a status.".to_owned()),
@@ -243,7 +243,7 @@ pub fn status_of(outcome: &CheckoutOutcome) -> Result<Listing, String> {
 }
 
 /// The diff an outcome carries, or why there is none.
-pub fn diff_of(outcome: &CheckoutOutcome) -> Result<Diff, String> {
+pub(super) fn diff_of(outcome: &CheckoutOutcome) -> Result<Diff, String> {
     match answer_of(outcome)? {
         CheckoutAnswer::Diff(answer) => Ok(diff(answer, MAX_LINES)),
         _ => Err("The server answered something other than a diff.".to_owned()),

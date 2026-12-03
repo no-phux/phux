@@ -185,9 +185,8 @@ Everything else is a `COMMAND` answered by `COMMAND_RESULT`, or a subscribed
 - An `AgentSession` or document has one immutable parent Terminal. Purging
   the parent closes its children atomically; closing a child never kills the
   parent ([organization](./organization.md)).
-- Organization commands own membership and arrangement; the
-  `phux.tui.layout/v1` metadata key is a
-  [legacy adapter](./compatibility.md#legacy-tui-layouts).
+- Organization commands own membership and arrangement; no metadata key
+  [carries a layout](./compatibility.md#session-layouts).
 - A `RESOURCE_CREATE` placement needs `CREATE` and `ORGANIZE` on the
   destination session and admits no cross-session anchor.
 - `GET_CREATION` returns a retained creation receipt or `NOT_FOUND`; it
@@ -198,8 +197,7 @@ Everything else is a `COMMAND` answered by `COMMAND_RESULT`, or a subscribed
   traces write files on the host and accounting slows every allocation.
   Delegated and remote grants cannot enable it.
 
-[Host operations](./protocol-files.md) covers files, checkout, host services,
-and push.
+[Host operations](./protocol-files.md) covers files, checkout, and push.
 
 ## Changing the wire
 

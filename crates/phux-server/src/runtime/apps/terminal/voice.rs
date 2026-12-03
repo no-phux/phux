@@ -60,10 +60,6 @@ pub(in crate::runtime) async fn handle_transcribe(
 /// Resolve the upload, run the configured transcriber on it, and return the
 /// trimmed transcript with the run's duration; every failure is already a
 /// `CommandResult` refusal with its remedy.
-#[allow(
-    clippy::literal_string_with_formatting_args,
-    reason = "`{path}` names the config token verbatim; these are plain messages, not format strings"
-)]
 async fn run_transcriber(
     voice: &phux_config::VoiceCfg,
     env: &crate::runtime::ServerEnv,

@@ -22,12 +22,12 @@ pub struct EffectiveClause {
     /// The verbs both carry.
     pub verbs: Verbs,
     /// The verbs of [`Self::verbs`] held for approval: held when either
-    /// side holds it (ADR-0128). Not part of the canonical image.
+    /// side holds it. Not part of the canonical image.
     pub held: Verbs,
 }
 
-/// The requested set intersected with a ceiling, as conjunctive clauses
-///. A Group or Host ceiling stays a Group or Host clause: it is never
+/// The requested set intersected with a ceiling, as conjunctive clauses.
+/// A Group or Host ceiling stays a Group or Host clause: it is never
 /// laundered into a permanent Terminal grant.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EffectiveScopeSet {
@@ -115,7 +115,7 @@ impl EffectiveScopeSet {
     /// the subject, as `contains` decides against the live topology.
     ///
     /// A held verb is admitted here; `without_holds().admits(..)` asks
-    /// whether it reaches the subject without a decision (ADR-0128).
+    /// whether it reaches the subject without a decision.
     pub fn admits(&self, verb: Verb, contains: impl Fn(&Selector) -> bool) -> bool {
         self.clauses.iter().any(|clause| {
             clause.verbs.contains(verb) && contains(&clause.requested) && contains(&clause.ceiling)

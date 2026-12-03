@@ -1,5 +1,4 @@
 //! Additive diagnostic/persistence fields and exact-key resource filtering.
-#![allow(clippy::unwrap_used)]
 use bytes::BytesMut;
 use phux_protocol::{
     api::{LaunchDiagnostic, LaunchStage},

@@ -37,7 +37,7 @@ impl AgentDetector {
         screen: Option<&[String]>,
     ) -> DetectOutcome {
         // 0. Rank: a live `AgentSession` child outranks the screen
-        //    (ADR-0103 §5). Read once so every step agrees.
+        //   . Read once so every step agrees.
         let live_session = self.live_session_active();
         if self.live_session_held && !live_session {
             // The session ended: the store holds the stream's last word, so
@@ -137,7 +137,7 @@ impl AgentDetector {
             return DetectOutcome::Quiet;
         }
 
-        // 4b. Precedence (ADR-0103 §5): with a live child, the screen may
+        // 4b. Precedence: with a live child, the screen may
         //     not publish `working`/`blocked`/`done`, and its `idle` only per
         //     `screen_may_publish`. `published` is not advanced by a
         //     suppressed write.

@@ -5,6 +5,7 @@
 //! changes, so a still image uploads once and an animation's frames reuse
 //! their atlas slot instead of allocating one per frame.
 
+use crate::num;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
@@ -96,22 +97,27 @@ fn texture(
 /// placeholder cell's slice) shows through a clip the size of the
 /// destination.
 fn image_el(placement: &ImagePlacement, pixels: &Pixels, m: &Metrics) -> Option<El> {
-    let [sx, sy, sw, sh] = placement.source.map(|v| v as f32);
+    let [sx, sy, sw, sh] = placement.source.map(num::narrow);
     let (width, height) = (placement.image.width as f32, placement.image.height as f32);
     if sw <= 0.0 || sh <= 0.0 || width <= 0.0 || height <= 0.0 {
         return None;
     }
     let (dw, dh) = (
-        placement.cols as f32 * m.cell_w,
-        placement.rows as f32 * m.cell_h,
+        num::narrow(placement.cols) * m.cell_w,
+        num::narrow(placement.rows) * m.cell_h,
     );
     let at = el()
         .absolute(
-            placement.col as f32 * m.cell_w,
-            placement.row as f32 * m.cell_h,
+            num::narrow(placement.col) * m.cell_w,
+            num::narrow(placement.row) * m.cell_h,
         )
         .size(dw, dh);
-    if sx == 0.0 && sy == 0.0 && sw == width && sh == height {
+    #[expect(
+        clippy::float_cmp,
+        reason = "an uncropped source is exactly the image's own rect"
+    )]
+    let uncropped = sx == 0.0 && sy == 0.0 && sw == width && sh == height;
+    if uncropped {
         return Some(at.pixels(pixels));
     }
     let (kx, ky) = (dw / sw, dh / sh);
@@ -123,8 +129,8 @@ fn image_el(placement: &ImagePlacement, pixels: &Pixels, m: &Metrics) -> Option<
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod tests {
+    use crate::num;
     use crate::test_support::{SCALE, SIZE, input_fixture_showing};
     use phux_protocol::ResourceId;
 
@@ -136,15 +142,15 @@ mod tests {
         let (_, mut rt) = input_fixture_showing(direct);
         rt.frame(0.0);
         rt.frame(1.0 / 60.0);
-        let gpu = rune::render::Gpu::headless();
+        let gpu = crate::test_support::gpu();
         let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
-        let size = ((SIZE.0 * SCALE) as u32, (SIZE.1 * SCALE) as u32);
-        let rgba = crate::ui::offscreen(&gpu, &mut renderer, &mut rt, size);
+        let size = (num::sat_u32(SIZE.0 * SCALE), num::sat_u32(SIZE.1 * SCALE));
+        let rgba = crate::ui::offscreen(gpu, &mut renderer, &mut rt, size);
         let [x, y] = rt.state.connection.origins[&ResourceId::local(1)];
         let m = rt.state.metrics();
         let at = (
-            ((x + cell.0 * m.cell_w) * SCALE) as usize,
-            ((y + cell.1 * m.cell_h) * SCALE) as usize,
+            num::sat_usize((x + cell.0 * m.cell_w) * SCALE),
+            num::sat_usize((y + cell.1 * m.cell_h) * SCALE),
         );
         let i = (at.1 * size.0 as usize + at.0) * 4;
         rgba[i..i + 4].try_into().unwrap()

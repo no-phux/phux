@@ -1,28 +1,15 @@
-//! Reverse enrollment (ADR-0182): `phux host ticket NAME` on a hub, and
-//! `phux host join CODE` on a machine the hub cannot dial.
+//! Reverse enrollment: `phux host ticket NAME` on a hub, and `phux host
+//! join CODE` on a machine the hub cannot dial.
 //!
 //! `ticket` mints a single-use satellite ticket into the workload store,
 //! registers `[[satellites]] NAME` as `inbound://`, and prints the join code.
 //! `join` enrolls a key it generates with that code, records `[[uplink]]`,
 //! and rings the local server, which dials the hub at once.
 //!
-//! With `--mail-only` on both, `ticket` registers no entry and `join` records
-//! `link = "mail-only"`, which the server never dials: the joined machine's
-//! `phux mail` and `phux claim` use the hub's store, and the hub reaches
-//! none of its terminals.
-//!
-//! With `--share-only`, `ticket` enrolls a share credential (never a
-//! satellite one) and registers no `inbound://` entry. `join` records
-//! `link = "share-only"`, so this server never dials `phux-satellite/1`.
-//! A full ticket writes `link = "full"` on the satellite entry: that
-//! positive marker is what later admits the machine on the share channel.
-//! A missing marker grants no share.
-//!
-//! `host ticket --json` emits `{"schema_version":1,"satellite","ticket_id",
-//! "expires_at","hub","ca_fingerprint","join_code","enabled","hub_reload"}`; `host join
-//! --json` emits `{"schema_version":1,"satellite","hub","credential_id",
-//! "client_cert","client_key","server_reload"}`. Both follow the shared JSON
-//! error contract on failure.
+//! `--mail-only` and `--share-only` register no `inbound://` entry and
+//! record a `link` the server never dials. A full ticket writes `link =
+//! "full"` on the satellite entry: that positive marker is what later
+//! admits the machine on the share channel.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -187,7 +174,7 @@ fn pinned_authority(cert: &Path) -> Result<String, CliError> {
 }
 
 /// Only a hub that verifies workload certificates offers the satellite ALPN
-/// (ADR-0182), so a ticket minted for any other would enroll a satellite the
+///, so a ticket minted for any other would enroll a satellite the
 /// hub then refuses.
 fn require_paired(config: &Path) -> Result<(), CliError> {
     let config =

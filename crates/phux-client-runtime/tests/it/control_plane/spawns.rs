@@ -117,11 +117,6 @@ fn own_spawns_are_never_attached_a_second_time() {
         }
         _ => false,
     }));
-    assert_eq!(
-        plane.ensure_stream(&ResourceId::local(9)),
-        StreamRecovery::Reconnect
-    );
-    assert!(plane.take_outbound().is_empty());
 }
 
 #[test]

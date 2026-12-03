@@ -4,7 +4,7 @@
 use phux_protocol::ids::{ResourceId, SessionKey};
 use rune::El;
 
-use super::super::{Paint, Tokens};
+use super::super::Tokens;
 use crate::desk::{Desk, Grab};
 
 /// Bound sidebar drops to the list's actual scroll viewport, not its footer.
@@ -48,18 +48,11 @@ pub(super) fn resource_target(handle: El, id: &ResourceId, session: SessionKey) 
 pub(super) fn reorderable(handle: El, key: Option<SessionKey>, target: bool, t: &Tokens) -> El {
     let Some(key) = key else { return handle };
     let grab = Grab::Session(key);
-    handle
+    let handle = handle
         .on_drag(move |d: &mut Desk, drag, _| d.drag_reorder(grab, drag))
         .on_layout_tx(move |d: &mut Desk, rect, tx| {
             d.connection.reorder.laid_out(grab, rect);
             tx.live_only();
-        })
-        .border(
-            t.space.hairline,
-            if target {
-                t.roles.border.focus.paint()
-            } else {
-                rune::Color::TRANSPARENT
-            },
-        )
+        });
+    super::super::rows::drop_outline(handle, target, t)
 }

@@ -1,10 +1,5 @@
 //! EOF closes input admission without inventing delivery for already handed-off work.
 
-#![allow(
-    clippy::future_not_send,
-    reason = "PTY process tests drive the LocalSet-only actor"
-)]
-
 use crate::actor::{
     EncodedInputRequest, TerminalActor, TerminalResource as _, WriteCompletion, WriteCompletionSink,
 };

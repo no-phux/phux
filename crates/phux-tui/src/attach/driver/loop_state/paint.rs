@@ -171,41 +171,18 @@ impl super::SessionLoop {
             &self.mirror.leaves,
         );
         let focus = self.mirror.paint_focus();
-        let focused = focus.as_ref();
+        let scene = crate::attach::paint::PaintScene::new(
+            ls.as_ref(),
+            &mut self.mirror.panes,
+            &self.mirror.engine_kernel,
+            focus.as_ref(),
+        );
         Some(match level {
             RepaintLevel::None => StatusBarPaint::NotPublished,
-            RepaintLevel::Chrome => paint_chrome_in_place(
-                out,
-                ls.as_ref(),
-                &self.mirror.panes,
-                &self.mirror.engine_kernel,
-                focused,
-                &mut chrome,
-            ),
-            RepaintLevel::Rows => paint_pane_rows_in_place(
-                out,
-                ls.as_ref(),
-                &mut self.mirror.panes,
-                &self.mirror.engine_kernel,
-                focused,
-                &mut chrome,
-            ),
-            RepaintLevel::Panes => paint_panes_in_place(
-                out,
-                ls.as_ref(),
-                &mut self.mirror.panes,
-                &self.mirror.engine_kernel,
-                focused,
-                &mut chrome,
-            ),
-            RepaintLevel::Full => paint_full_frame(
-                out,
-                ls.as_ref(),
-                &mut self.mirror.panes,
-                &self.mirror.engine_kernel,
-                focused,
-                &mut chrome,
-            ),
+            RepaintLevel::Chrome => paint_chrome_in_place(out, scene, &mut chrome),
+            RepaintLevel::Rows => paint_pane_rows_in_place(out, scene, &mut chrome),
+            RepaintLevel::Panes => paint_panes_in_place(out, scene, &mut chrome),
+            RepaintLevel::Full => paint_full_frame(out, scene, &mut chrome),
         })
     }
 
@@ -320,7 +297,7 @@ impl super::SessionLoop {
             }
             return;
         }
-        // ADR-0147: under the floating overlay only the overlay paints; the
+        // Under the floating overlay only the overlay paints; the
         // rest repaint whole when it closes.
         let focus = self.mirror.paint_focus();
         let floating = crate::attach::floating::floating_pane(&self.mirror.panes).cloned();
@@ -446,7 +423,7 @@ impl super::SessionLoop {
             .map_or((0, 0), |r| (r.x, r.y))
     }
 
-    /// ADR-0140: a hosts-provider answer; redraw machines and the picker.
+    /// A hosts-provider answer; redraw machines and the picker.
     pub(super) fn on_hosts<W: crate::attach::RenderSink>(
         &mut self,
         out: &mut W,
@@ -464,7 +441,7 @@ impl super::SessionLoop {
         self.drain_repaint(out, sidebar, &mut repaint);
     }
 
-    /// A background job finished (ADR-0172): toast its result, and when it
+    /// A background job finished: toast its result, and when it
     /// changed the session graph, dirty the session chrome and ask for a
     /// fresh host inventory.
     pub(super) async fn on_job_done<W: crate::attach::RenderSink>(

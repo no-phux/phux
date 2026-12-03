@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// Most wheel clicks one wheel event reports, so a flung trackpad cannot
+/// flood the program.
+const MAX_WHEEL_CLICKS: i32 = 10;
+
+/// Most arrow keys one wheel event sends: the rows of
+/// [`MAX_WHEEL_CLICKS`] clicks.
+const MAX_WHEEL_ARROWS: i32 = 30;
+
 /// One finger over the canvas ([`crate::touch`]): a drag scrolls as the
 /// wheel does, a hold then drag selects (and copies when the finger lifts),
 /// and a tap opens the link under it, or else clicks a mouse-tracking

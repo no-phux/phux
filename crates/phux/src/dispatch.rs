@@ -55,25 +55,19 @@ pub(crate) fn dispatch(
         Some(Command::Take(args)) => commands::supervise::take(args, socket),
         Some(Command::Give(args)) => commands::supervise::give(args, socket),
         Some(Command::Signal(args)) => commands::supervise::signal(args, socket),
-        Some(Command::Notify(commands::NotifyArgs {
-            title,
-            body,
-            level,
-            pane,
-            json,
-        })) => commands::agent::run_notify(
-            &title,
-            body.as_deref(),
-            level,
-            pane.as_deref(),
-            json.json,
+        Some(Command::Notify(args)) => commands::agent::run_notify(
+            &args.title,
+            args.body.as_deref(),
+            args.level,
+            args.pane.as_deref(),
+            args.json.json,
             socket,
         ),
-        Some(Command::NotifyMode(commands::NotifyModeArgs { target, mode, json })) => {
-            commands::agent::run_notify_mode(&target, mode, json.json, socket)
+        Some(Command::NotifyMode(args)) => {
+            commands::agent::run_notify_mode(&args.target, args.mode, args.json.json, socket)
         }
-        Some(Command::Seen(commands::SeenArgs { target, json })) => {
-            commands::agent::run_seen(&target, json.json, socket)
+        Some(Command::Seen(args)) => {
+            commands::agent::run_seen(&args.target, args.json.json, socket)
         }
         Some(Command::Approvals(args)) => commands::approvals::run(args, socket),
         Some(Command::Credentials(args)) => commands::credentials::run(args, socket),

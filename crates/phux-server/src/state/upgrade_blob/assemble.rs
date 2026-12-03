@@ -1,10 +1,5 @@
 //! Assembling the blob's tree: sessions, windows, panes, wire ids.
 
-#[allow(
-    unused_imports,
-    clippy::wildcard_imports,
-    reason = "the parent's namespace is shared across this split"
-)]
 use super::*;
 
 impl ServerState {
@@ -12,7 +7,6 @@ impl ServerState {
     /// tree's identity alone. Each app adds what its engines carry at the
     /// cut (`runtime::upgrade::kinds::UpgradeCut::carry`), so a busy engine never
     /// makes the tree look changed.
-    #[allow(clippy::too_many_lines, reason = "one pass per tree level")]
     pub(crate) fn assemble_upgrade_blob(&self, listener_fd: RawFd) -> StateBlob {
         let mut sessions = Vec::new();
         let mut windows = Vec::new();
@@ -104,7 +98,7 @@ impl ServerState {
             // What engines carry, each app adds at the cut.
             agent_sessions: Vec::new(),
             metadata: Vec::new(),
-            org: Some(OrgBlob {
+            org: OrgBlob {
                 authority: *org.authority(),
                 // `recent` is advisory and moves with every keystroke; it does
                 // not cross, so typing cannot make the tree look changed.
@@ -117,7 +111,7 @@ impl ServerState {
                     .collect(),
                 resources: org.resources().cloned().collect(),
                 arrangements: org.arrangements().cloned().collect(),
-            }),
+            },
             // Carried by the upgrade itself, with descriptors it owns
             // (`runtime::delegation::carry_delegations`); not part of the
             // tree's identity.

@@ -1,36 +1,26 @@
-//! Headless read-modify-write of a session's shared arrangement, for the CLI
+//! Headless read-modify-write of a session's arrangement record, for the CLI
 //! and MCP.
 //!
-//! Against a server that advertises `ORGANIZATION`, the arrangement is the
-//! session's record: [`LayoutOps`] reads it with `ARRANGEMENT_GET`,
-//! translates its keys to live handles ([`crate::layout::wire`]), applies the
-//! pure [`apply_mutation`], and writes it back with `ARRANGEMENT_REPLACE`
-//! naming the revision it read: a real compare-and-swap, retried on
-//! `CONFLICT` against a fresh read. Such a server gives every session an
-//! arrangement, so seeding is the same compare-and-swap:
-//! an arrangement with no groups takes the fallback.
-//!
-//! Against an older server, and always for a named projection key
-//! (ADR-0129), the layout is the v3 [`ArrangementDoc`] envelope under L3
-//! metadata (`phux.tui.layout/v1/<session>`). Writes there are
-//! last-write-wins; a trailing `GET_METADATA` flushes the fire-and-forget SET
-//! and confirms it.
+//! [`LayoutOps`] reads the record with `ARRANGEMENT_GET`, translates its keys
+//! to live handles ([`crate::layout::wire`]), applies the pure
+//! [`apply_mutation`], and writes it back with `ARRANGEMENT_REPLACE` naming
+//! the revision it read: a compare-and-swap, retried on `CONFLICT` against a
+//! fresh read. Every session has an arrangement, so seeding is the same
+//! compare-and-swap: an arrangement with no groups takes the fallback.
 //!
 //! There is deliberately no headless focus mutation (ADR-0049). Use a
 //! dedicated, unsubscribed connection.
 
-use phux_protocol::ids::{ArrangementKey, AuthorityId, GroupId, ResourceId, Revision, SessionId};
+use phux_protocol::ids::{ArrangementKey, AuthorityId, GroupId, ResourceId, Revision};
 use phux_protocol::wire::frame::{ArrangementValue, ResourceRecord};
 use thiserror::Error;
 
 use crate::attach::AttachError;
 use crate::layout::wire::{EntryBinding, HandleMap, WireError};
-use crate::layout::{
-    ArrangementDoc, LayoutDecodeError, LayoutEncodeError, LayoutError, MutationError,
-};
+use crate::layout::{ArrangementDoc, LayoutError, MutationError};
 use crate::org::OrgError;
 
-pub use crate::layout::{LAYOUT_KEY, LayoutMutation, layout_key};
+pub use crate::layout::LayoutMutation;
 
 mod ops;
 
@@ -62,68 +52,20 @@ impl From<MutationError> for LayoutOpsError {
     }
 }
 
-/// The static Group used by v0.x servers for layout metadata.
+/// The one Group that `Scope::Group` metadata lands in.
 pub const DEFAULT_LAYOUT_GROUP_ID: GroupId = crate::layout::LAYOUT_METADATA_GROUP;
 
-/// Whose layout a [`LAYOUT_KEY`] names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LayoutKeyOwner {
-    /// The bare legacy key: it names no session, so it is the reader's own.
-    Legacy,
-    /// The per-session key for this session.
-    Session(SessionId),
-}
-
-/// Whose layout `key` names, or `None` when it is not attributable.
-///
-/// Only the TUI's own `phux.tui.layout/v1` family (docs/organization.md) is
-/// recognized: a named projection under another prefix is private to
-/// its writer and must never be adopted by the TUI.
-#[must_use]
-pub fn layout_key_session(key: &str) -> Option<LayoutKeyOwner> {
-    if key == LAYOUT_KEY {
-        return Some(LayoutKeyOwner::Legacy);
-    }
-    let suffix = key.strip_prefix(phux_protocol::wire::info::TUI_LAYOUT_KEY_PREFIX)?;
-    // An unparsable suffix is `None`, never `Legacy` (which reads as ours).
-    Some(LayoutKeyOwner::Session(SessionId::new(
-        suffix.parse::<u32>().ok()?,
-    )))
-}
-
-/// Validate a `--projection KEY` value against the grammar
-/// `<prefix>.layout/v1/<session-id>`, naming `session`.
-///
-/// # Errors
-///
-/// [`LayoutOpsError::InvalidProjectionKey`] when `key` does not parse, or
-/// names another session.
-pub fn validate_projection_key(key: &str, session: SessionId) -> Result<(), LayoutOpsError> {
-    let invalid = || LayoutOpsError::InvalidProjectionKey(key.to_owned());
-    let id = crate::layout::projection_key_session(key).ok_or_else(invalid)?;
-    if id != session {
-        return Err(invalid());
-    }
-    Ok(())
-}
-
-/// Errors from pure mutations and metadata request/reply operations.
+/// Errors from pure mutations and arrangement requests.
 #[derive(Debug, Error)]
 pub enum LayoutOpsError {
     /// Transport or framing failed.
     #[error(transparent)]
     Transport(#[from] AttachError),
-    /// The stored envelope was malformed or unsupported.
-    #[error(transparent)]
-    Decode(#[from] LayoutDecodeError),
-    /// The rewritten v3 envelope could not be encoded.
-    #[error(transparent)]
-    Encode(#[from] LayoutEncodeError),
     /// An existing tree operation rejected the request.
     #[error(transparent)]
     Layout(#[from] LayoutError),
-    /// No layout value exists for the requested session.
-    #[error("session has no persisted layout metadata")]
+    /// The session has no arrangement, or is not listed.
+    #[error("session has no persisted layout")]
     MissingLayout,
     /// A mutation named a pane outside this workspace.
     #[error("pane is not in this session layout: {0:?}")]
@@ -143,12 +85,6 @@ pub enum LayoutOpsError {
     /// The server rejected a correlated request.
     #[error("server refused layout request: {0}")]
     Refused(String),
-    /// A `--projection` value did not parse as `<prefix>.layout/v1/<session>`
-    /// for the session being addressed (ADR-0129).
-    #[error(
-        "projection key {0:?} must be `<prefix>.layout/v1/<session-id>` naming the addressed session"
-    )]
-    InvalidProjectionKey(String),
     /// An organization request failed.
     #[error(transparent)]
     Org(#[from] OrgError),
@@ -158,13 +94,6 @@ pub enum LayoutOpsError {
     /// Every compare-and-swap attempt lost to a concurrent writer.
     #[error("the arrangement kept changing underneath this edit; retry")]
     Conflict,
-    /// The confirming read found other bytes than those just written.
-    #[error(
-        "layout write was not confirmed: the read-back value did not match what was written \
-         (a concurrent writer, or the write exceeded limits.metadata-value-bytes and was \
-         silently dropped — SET_METADATA has no reply to report that directly)"
-    )]
-    NotConfirmed,
 }
 
 /// A session arrangement as read from the server, with what writing it back

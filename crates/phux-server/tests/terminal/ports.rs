@@ -5,14 +5,8 @@
 use std::time::Duration;
 
 use phux_core::process::{PortFamily, PortsRecord};
-use phux_protocol::wire::frame::{
-    AttachTarget, FrameKind, RESOURCE_PORTS_KEY, Scope, SpawnResult, ViewportInfo,
-};
-use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, Spawn, recv_until, recv_until_deadline, run_local, send_frame,
-    spawn_resource, spawn_server, wait_for_socket,
-};
-use tempfile::TempDir;
+use phux_protocol::wire::frame::{FrameKind, RESOURCE_PORTS_KEY, Scope, SpawnResult};
+use phux_server_testkit::{Spawn, recv_until_deadline, run_local, send_frame, spawn_resource};
 use tokio::net::UnixStream;
 
 /// The full identity recheck is 5 s; a hang guard well past it.
@@ -60,30 +54,7 @@ async fn next_ports(
 #[test]
 fn a_pane_that_listens_reports_its_port_and_loses_it_when_it_stops() {
     run_local(async {
-        let tmp = TempDir::new().unwrap();
-        let socket_path = tmp.path().join("phux.sock");
-        let _server = spawn_server(socket_path.clone(), None);
-        let mut stream = wait_for_socket(&socket_path, SOCKET_CONNECT_DEADLINE).await;
-        send_frame(
-            &mut stream,
-            &FrameKind::Attach {
-                attach_id: 1,
-                target: AttachTarget::CreateIfMissing {
-                    name: "work".to_owned(),
-                    command: None,
-                    cwd: None,
-                },
-                viewport: ViewportInfo::new(80, 24),
-                request_scrollback: false,
-                scrollback_limit_lines: 0,
-                role_policy: None,
-            },
-        )
-        .await;
-        recv_until(&mut stream, |_, f| {
-            matches!(f, FrameKind::BootstrapBegin { .. }).then_some(())
-        })
-        .await;
+        let (mut stream, _server) = super::common::server_and_client().await;
 
         // A shell runs the listener as its child, as a dev server would.
         let exe = std::env::current_exe().unwrap();

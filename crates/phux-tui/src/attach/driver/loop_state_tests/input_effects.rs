@@ -54,7 +54,7 @@ async fn the_prefix_press_shows_its_chip_on_the_bar_until_the_chord_completes() 
     drop(server);
 }
 
-/// ADR-0172: the one job arm toasts a result and, for a job that changed
+/// The one job arm toasts a result and, for a job that changed
 /// the session graph, asks for a fresh host inventory; a quiet finish shows
 /// and sends nothing.
 #[tokio::test(flavor = "current_thread")]

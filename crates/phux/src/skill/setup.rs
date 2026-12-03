@@ -12,7 +12,7 @@ use serde::Serialize;
 use usage::ValueEnum;
 
 use crate::commands::agent::shim::{atomic_write, installed_shim_path};
-use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::json_err::{self, codes};
 use crate::companion::is_executable;
 
 mod hook;
@@ -231,11 +231,9 @@ pub(crate) fn run(
             print_human(&report);
             ExitCode::SUCCESS
         }
-        Err(err) => json_err::emit(
-            json,
-            &CliError::new(codes::IO, err, "fix the path above and re-run"),
-            1,
-        ),
+        Err(err) => {
+            json_err::Refusal::new(codes::IO, err, "fix the path above and re-run", 1).emit(json)
+        }
     }
 }
 

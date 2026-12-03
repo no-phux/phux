@@ -11,12 +11,12 @@ impl RemoteClient {
     }
 
     pub fn attach_terminal(&self, terminal_id: String) -> u32 {
-        self.with_terminal(&terminal_id, Client::attach_terminal)
+        self.with_terminal_control(&terminal_id, ControlPlane::attach_terminal)
             .unwrap_or(0)
     }
 
     pub fn detach_terminal(&self, terminal_id: String) -> u32 {
-        self.with_terminal(&terminal_id, Client::detach_terminal)
+        self.with_terminal_control(&terminal_id, ControlPlane::detach_terminal)
             .unwrap_or(0)
     }
 
@@ -67,7 +67,7 @@ impl RemoteClient {
     }
 
     pub fn kill_terminal(&self, terminal_id: String) {
-        let _ = self.with_terminal(&terminal_id, Client::kill_terminal);
+        let _ = self.with_terminal_control(&terminal_id, ControlPlane::kill_terminal);
     }
     /// Request graceful close per live activation on organization peers,
     /// or an advertised keep-empty batch on older peers. The id correlates
@@ -84,7 +84,9 @@ impl RemoteClient {
         else {
             return 0;
         };
-        client.close_terminals(ids).unwrap_or(0)
+        client
+            .with_control(|control| control.close_terminals(ids))
+            .unwrap_or(0)
     }
 }
 
@@ -94,7 +96,11 @@ impl RemoteClient {
             || WireWorkflowSubmission::NotQueued {
                 reason: "not_connected".into(),
             },
-            |client| client.submit_spawn(request).into(),
+            |client| {
+                client
+                    .with_control(|control| control.submit_spawn(request))
+                    .into()
+            },
         )
     }
 }

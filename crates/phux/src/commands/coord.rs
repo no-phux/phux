@@ -1,5 +1,4 @@
-//! `phux mail` and `phux claim`: agent coordination in the work store
-//! (ADR-0187).
+//! `phux mail` and `phux claim`: agent coordination in the work store.
 //!
 //! Both talk to the work store's keeper, which `phux mission` also uses and
 //! starts on demand. `mail send` only stores the message. Nothing is ever
@@ -201,12 +200,13 @@ fn whoami(me: &AsOpt) -> String {
     phux_work::caller_address(me.me.as_deref())
 }
 
-pub(crate) fn run_mail(action: &MailAction) -> ExitCode {
-    let address = match mail_address(action) {
+pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
+    let action = args.action;
+    let address = match mail_address(&action) {
         Ok(address) => address,
         Err(code) => return code,
     };
-    match action {
+    match &action {
         MailAction::Send {
             to,
             message,
@@ -267,8 +267,9 @@ fn mail_address(action: &MailAction) -> Result<String, ExitCode> {
     })))
 }
 
-pub(crate) fn run_claim(action: &ClaimAction) -> ExitCode {
-    match action {
+pub(crate) fn claim(args: crate::commands::ClaimArgs) -> ExitCode {
+    let action = args.action;
+    match &action {
         ClaimAction::Take {
             paths,
             shared,
@@ -302,15 +303,13 @@ fn store(json: bool) -> Result<phux_work::Client, ExitCode> {
     match phux_client::hub_mail::hub_link() {
         Ok(Some(link)) => Ok(phux_work::Client::remote(std::sync::Arc::new(link))),
         Ok(None) => super::mission::client(json),
-        Err(message) => Err(json_err::emit(
-            json,
-            &json_err::CliError::new(
-                codes::INVALID_CONFIG,
-                message,
-                "fix the [[uplink]] entry `phux host join` wrote, or join again",
-            ),
+        Err(message) => Err(json_err::Refusal::new(
+            codes::INVALID_CONFIG,
+            message,
+            "fix the [[uplink]] entry `phux host join` wrote, or join again",
             crate::exit_codes::EXIT_USAGE,
-        )),
+        )
+        .emit(json)),
     }
 }
 
@@ -334,15 +333,13 @@ fn mail_conversation(
 }
 
 fn mail_config_error(json: bool, message: String) -> ExitCode {
-    json_err::emit(
-        json,
-        &json_err::CliError::new(
-            codes::INVALID_CONFIG,
-            message,
-            "fix the exact PHUX_CHAT_RECORD conversation; mail was not redirected to another store",
-        ),
+    json_err::Refusal::new(
+        codes::INVALID_CONFIG,
+        message,
+        "fix the exact PHUX_CHAT_RECORD conversation; mail was not redirected to another store",
         crate::exit_codes::EXIT_USAGE,
     )
+    .emit(json)
 }
 
 fn emit(document: &serde_json::Value) {
@@ -355,11 +352,13 @@ fn emit(document: &serde_json::Value) {
 }
 
 fn usage_error(json: bool, message: impl Into<String>, remedy: &str) -> ExitCode {
-    json_err::emit(
-        json,
-        &json_err::CliError::new(codes::USAGE_ERROR, message, remedy),
+    json_err::Refusal::new(
+        codes::USAGE_ERROR,
+        message,
+        remedy,
         crate::exit_codes::EXIT_USAGE,
     )
+    .emit(json)
 }
 
 /// A claimed path as the store wants it: absolute and normalized, resolved
@@ -520,18 +519,6 @@ fn list(path: Option<&str>, holder: Option<String>, json: bool) -> ExitCode {
         }
         Err(err) => super::mission::report_as(json, &err, SCHEMA),
     }
-}
-
-/// Run `phux mail` as parsed.
-pub(crate) fn mail(args: crate::commands::MailArgs) -> ExitCode {
-    let crate::commands::MailArgs { action } = args;
-    run_mail(&action)
-}
-
-/// Run `phux claim` as parsed.
-pub(crate) fn claim(args: crate::commands::ClaimArgs) -> ExitCode {
-    let crate::commands::ClaimArgs { action } = args;
-    run_claim(&action)
 }
 
 #[cfg(test)]

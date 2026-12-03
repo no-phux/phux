@@ -1,12 +1,5 @@
 //! Bulk moves use one receipt per chunk, with fresh inventory between chunks.
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "test assertions"
-)]
-
 use phux_client_core::org_ops::{ORG_JOURNAL_MAX_OPS, OrgOutcome, SubmitError};
 use phux_client_runtime::control::{ControlOptions, ControlPlane, Event};
 use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet};

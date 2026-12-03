@@ -8,7 +8,7 @@ use super::tokens::{Paint, Tokens};
 use crate::desk::Desk;
 use crate::desk::resources::Body;
 
-pub fn view(desk: &Desk, id: &ResourceId, p: &Tokens) -> El {
+pub(super) fn view(desk: &Desk, id: &ResourceId, p: &Tokens) -> El {
     let ink = p;
     let focused = id.clone();
     let selected = id.clone();
@@ -21,10 +21,10 @@ pub fn view(desk: &Desk, id: &ResourceId, p: &Tokens) -> El {
         (Body::Tree(source), Some(viewer)) => Some(viewer.text(source)),
         _ => None,
     };
-    let content = match shown {
-        Some(words) => source_text(words, ink, id),
-        None => body(&document.body, area, ink, id),
-    };
+    let content = shown.map_or_else(
+        || body(&document.body, area, ink, id),
+        |words| source_text(words, ink, id),
+    );
     let interactive = desk.document_input_frame(id).is_some();
     let state = match desk.document_input_refused(id) {
         Some(reason) => format!("View only: {reason}"),
@@ -133,14 +133,13 @@ fn takes_input(surface: El, id: &ResourceId, area: [f32; 2]) -> El {
         .touch_drags_at_once()
         .on_drag(move |d: &mut Desk, drag, _| match drag.phase {
             rune::Phase::Down => d.focus_pane(&pressed),
-            rune::Phase::Move => {}
             rune::Phase::Up if !drag.cancelled() => d.document_release(
                 &pressed,
                 [drag.start_x, drag.start_y],
                 [drag.x, drag.y],
                 [drag.w, drag.h],
             ),
-            rune::Phase::Up => {}
+            rune::Phase::Move | rune::Phase::Up => {}
         })
         .on_wheel(move |d: &mut Desk, event, _| {
             d.document_wheel(&wheeled, area, [event.dx, event.dy])

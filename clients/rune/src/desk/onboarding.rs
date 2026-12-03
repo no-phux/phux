@@ -31,16 +31,20 @@ const STEP_KEY: &str = "onboarding_step";
 /// The server state directory in a real run. Tests pass their own directory
 /// so nothing here reads the user's onboarding file.
 #[cfg(not(test))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the test build's twin returns None"
+)]
 pub(super) fn default_state_dir() -> Option<PathBuf> {
     Some(phux_config::instance::state_dir())
 }
 
 #[cfg(test)]
-pub(super) fn default_state_dir() -> Option<PathBuf> {
+pub(super) const fn default_state_dir() -> Option<PathBuf> {
     None
 }
 
-fn to_shared(step: Step) -> phux_config::onboarding::OnboardingStep {
+const fn to_shared(step: Step) -> phux_config::onboarding::OnboardingStep {
     use phux_config::onboarding::OnboardingStep as Shared;
     match step {
         Step::Welcome => Shared::Welcome,
@@ -52,7 +56,7 @@ fn to_shared(step: Step) -> phux_config::onboarding::OnboardingStep {
     }
 }
 
-fn from_shared(step: phux_config::onboarding::OnboardingStep) -> Step {
+const fn from_shared(step: phux_config::onboarding::OnboardingStep) -> Step {
     use phux_config::onboarding::OnboardingStep as Shared;
     match step {
         Shared::Welcome => Step::Welcome,
@@ -119,6 +123,11 @@ enum Done {
     Service(Result<Vec<u8>, String>),
 }
 
+#[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent answers the person gave, not states of one machine"
+)]
 pub struct Onboarding {
     pub open: bool,
     pub step: Step,
@@ -303,7 +312,7 @@ impl Desk {
         self.write_shared(Step::Done);
     }
 
-    pub fn toggle_keep_alive(&mut self) {
+    pub const fn toggle_keep_alive(&mut self) {
         self.onboarding.keep_alive = !self.onboarding.keep_alive;
     }
 
@@ -389,11 +398,11 @@ impl Desk {
         });
     }
 
-    pub fn open_grant_sheet(&mut self) {
+    pub const fn open_grant_sheet(&mut self) {
         self.onboarding.grant_sheet = true;
     }
 
-    pub fn close_grant_sheet(&mut self) {
+    pub const fn close_grant_sheet(&mut self) {
         self.onboarding.grant_sheet = false;
     }
 
@@ -448,7 +457,9 @@ impl Desk {
                     let probe = Probe::from(result);
                     if let Some(perms) = probe.ready() {
                         if let Some(path) = perms.responsible_path.clone() {
-                            self.onboarding.bundle.get_or_insert(PathBuf::from(path));
+                            self.onboarding
+                                .bundle
+                                .get_or_insert_with(|| PathBuf::from(path));
                         }
                         self.came_through(perms, tx);
                     }

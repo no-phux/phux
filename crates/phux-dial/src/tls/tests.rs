@@ -275,7 +275,7 @@ fn issue(issuer: &rcgen::Issuer<'static, rcgen::KeyPair>, ca: &CertificateDer<'s
     }
 }
 
-/// A self-signed leaf, as a server provisioned before ADR-0153 holds.
+/// A self-signed leaf, as a server provisioned before it had a CA holds.
 fn self_signed_leaf() -> Issued {
     let certified = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()]).expect("leaf");
     Issued {
@@ -316,7 +316,7 @@ async fn handshake_with(
     })
 }
 
-/// ADR-0153: a client pinning the CA accepts every leaf it issued, so a
+/// A client pinning the CA accepts every leaf it issued, so a
 /// re-issued server certificate needs no re-pair.
 #[tokio::test]
 async fn an_authority_pin_accepts_any_leaf_the_authority_issued() {
@@ -372,7 +372,7 @@ async fn a_swapped_authority_is_refused_naming_both_fingerprints() {
 
 /// Adversarial: a forged chain that names the pinned CA but whose leaf
 /// the CA never signed is not the pinned authority, and a self-signed
-/// leaf is refused (ADR-0179 retired the leaf pinned beside the CA).
+/// leaf is refused: no leaf is pinned beside the CA.
 #[tokio::test]
 async fn a_forged_chain_or_a_self_signed_leaf_is_refused() {
     let (_, ca) = authority();

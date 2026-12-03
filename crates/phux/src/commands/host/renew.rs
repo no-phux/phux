@@ -10,7 +10,7 @@ use super::super::remote::{self, Endpoint, RemoteEntry};
 use super::super::remote_target::{QuicUpgrade, upgrade_to_quic};
 
 use super::HostRole;
-use super::add::{registry_failure, reject_enrollment};
+use super::add::{registry_failure, reject_entry};
 use super::enrollment::{EnrollmentReport, PreviousEnrollment};
 use super::list::{HostRow, row_json};
 use super::manage::find_host;
@@ -142,7 +142,7 @@ impl RenewPlan {
             );
         }
         let rewritten =
-            remote::NewRemote::from_entry(&entry).map_err(|err| (reject_enrollment(err), 2))?;
+            remote::NewRemote::from_entry(&entry).map_err(|err| (reject_entry(err), 2))?;
         Ok(Self {
             entry,
             rewritten,
@@ -181,7 +181,7 @@ impl RenewPlan {
                 fresh.certificate.as_path(),
                 fresh.private_key.as_path(),
             )))
-            .map_err(reject_enrollment)?;
+            .map_err(reject_entry)?;
         remote::add_or_update(&new).map_err(registry_failure)?;
         Ok(new)
     }

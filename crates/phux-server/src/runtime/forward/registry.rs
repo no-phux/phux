@@ -138,7 +138,7 @@ impl Registry {
             client: ctx.client_id,
             direction,
             spec,
-            since_ms: unix_ms(),
+            since_ms: phux_resource::now_unix_ms(),
             out_tx: ctx.out_tx.clone(),
             token: ctx.token.clone(),
             serving,
@@ -252,14 +252,6 @@ fn shorten(text: &str, max: usize) -> &str {
         end -= 1;
     }
     &text[..end]
-}
-
-fn unix_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| {
-            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-        })
 }
 
 /// Register `spec` for `ctx`'s connection (`action` names the command in

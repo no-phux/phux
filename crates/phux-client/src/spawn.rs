@@ -23,10 +23,6 @@ pub use placed::{PlacedSpawn, PlacedSpawnError};
 /// folded into [`SpawnResult::Err`]: a refusal into `SpawnFailed`, but a code
 /// this build does not know (`UNREADABLE_REPLY` included) into
 /// [`SpawnError::Unknown`], since the pane may exist.
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::request_spawn`].
 pub async fn spawn(
     conn: &mut Connection,
     frame: &FrameKind,
@@ -46,10 +42,6 @@ pub async fn spawn(
 }
 
 /// [`spawn`] over a fresh connection.
-///
-/// # Errors
-///
-/// Transport failures from [`Connection::connect`] or [`spawn`].
 pub async fn spawn_on(
     socket_path: &Path,
     frame: &FrameKind,
@@ -81,10 +73,6 @@ pub async fn owner_pane(socket_path: &Path, id: u32) -> Result<Option<ResourceId
 /// Record local pane `parent` as the `phux.parent/v1` of the pane `child`
 /// just spawned, and confirm it with a read-back: `SET_METADATA` has no
 /// reply. `Ok(false)` when the server refused or kept another value.
-///
-/// # Errors
-///
-/// Transport failures from [`Connection::connect`] or the read.
 pub async fn record_parent(
     socket_path: &Path,
     child: &ResourceId,
@@ -93,15 +81,8 @@ pub async fn record_parent(
     let scope = Scope::Resource(child.clone());
     let value = parent.to_string().into_bytes();
     let mut conn = Connection::connect(socket_path).await?;
-    conn.send(&FrameKind::SetMetadata {
-        request_id: 1,
-        scope: scope.clone(),
-        key: RESOURCE_PARENT_KEY.to_owned(),
-        value: value.clone(),
-    })
-    .await?;
     let (answer, _) = conn
-        .request_metadata(2, scope, RESOURCE_PARENT_KEY.to_owned())
+        .set_metadata_confirmed(1, scope, RESOURCE_PARENT_KEY, value.clone())
         .await?
         .into_parts();
     Ok(answer.is_ok_and(|held| held == Some(value)))
@@ -214,24 +195,8 @@ pub fn session_name_for_terminal(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use phux_protocol::ids::GroupId;
+    use crate::testkit::agent_spawn_frame;
     use phux_protocol::wire::frame::ErrorCode;
-
-    fn spawn_frame() -> FrameKind {
-        FrameKind::SpawnResource {
-            request_id: 1,
-            group: GroupId::new(1),
-            command: Some(vec!["agent".to_owned()]),
-            cwd: None,
-            env: None,
-            term: None,
-            satellite: None,
-            owner_terminal: None,
-            agent_session: None,
-            initial_size: None,
-            resource: None,
-        }
-    }
 
     /// A spawn answered with an unreadable reply leaves its outcome unknown:
     /// never folded into a refusal, and the message points at `phux ls`.
@@ -241,7 +206,9 @@ mod tests {
             .refuse_spawn(ErrorCode::UNREADABLE_REPLY, "reply carried an unknown tag");
         let temp = tempfile::TempDir::new().expect("tempdir");
         let (socket, server) = crate::testkit::serve_one(temp.path(), spec);
-        let (result, _degradation) = spawn_on(&socket, &spawn_frame()).await.expect("transport");
+        let (result, _degradation) = spawn_on(&socket, &agent_spawn_frame())
+            .await
+            .expect("transport");
         let SpawnResult::Err(error) = &result else {
             panic!("got {result:?}");
         };
@@ -270,7 +237,7 @@ mod tests {
             let (socket, server) = crate::testkit::serve_one(temp.path(), spec);
             let (result, _degradation) = tokio::time::timeout(
                 std::time::Duration::from_secs(20),
-                spawn_on(&socket, &spawn_frame()),
+                spawn_on(&socket, &agent_spawn_frame()),
             )
             .await
             .expect("a refused spawn must return, not wedge")

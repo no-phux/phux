@@ -85,10 +85,6 @@ pub async fn result(
 ///
 /// The route may use a remote transport; it must resolve to the authority in
 /// the execution reference on every reconnect. There is no host fallback.
-///
-/// # Errors
-///
-/// As [`result`].
 pub async fn result_on(
     dial: &Dial,
     request: &ExecutionResultRequest,
@@ -233,7 +229,6 @@ fn classify(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test assertions")]
 mod tests {
     use super::*;
     use phux_protocol::{

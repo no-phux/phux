@@ -1,8 +1,4 @@
 //! The WebSocket listener and its frame reader and writer.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private transport module; the accept loop uses these through the transport re-export"
-)]
 
 use std::io;
 use std::net::SocketAddr;

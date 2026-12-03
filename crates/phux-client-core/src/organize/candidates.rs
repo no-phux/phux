@@ -20,7 +20,6 @@ const MEMBERS_PER_OPTION: usize = 6;
 /// The option that leaves a terminal where it is when no session fits.
 pub(super) const STAY_OPTION: &str = "leave where it is";
 
-/// A session the plan creates.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NewSession {
     /// Its name, unique among the sessions the planner saw.
@@ -37,7 +36,6 @@ pub struct NewSession {
 /// Where a verdict sends a terminal.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Destination {
-    /// An existing session.
     Existing(SessionKey),
     /// A session the plan creates, by its index in the candidate list's
     /// new sessions.
@@ -51,7 +49,6 @@ pub enum Destination {
 pub struct Candidate {
     /// The option text the judge sees and answers with.
     pub option: String,
-    /// What the option means.
     pub destination: Destination,
     /// What the judge is told about the option, besides its members.
     pub description: Value,
@@ -88,7 +85,6 @@ pub struct Candidates {
     pub new_sessions: Vec<NewSession>,
     /// Every session, generated-name ones adopted by their repository.
     pub sessions: Vec<SessionFacts>,
-    /// The renames those adoptions make.
     pub renames: Vec<PlannedRename>,
 }
 

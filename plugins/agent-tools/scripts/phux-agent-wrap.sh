@@ -12,14 +12,14 @@
 # record. Every value reaches `phux` as its own argv element (no eval), and
 # record writes are best-effort: a missing phux or server never blocks launch.
 #
-# The pane target is resolved once, from --target / PHUX_AGENT_TARGET, else
+# The pane target is resolved once, from --target / AGENT_WRAP_TARGET, else
 # @$PHUX_TERMINAL_ID, and reused for both set and clear. It never falls back to
 # the focused pane: the exit-time clear would race focus and could delete a
 # sibling agent's record. With no target the wrapper writes nothing.
 #
 # Env overrides: PHUX_AGENT_PHUX_BIN / PHUX_BIN (phux binary), PHUX_AGENT_NAME,
-# PHUX_AGENT_KIND, PHUX_AGENT_STATE, PHUX_AGENT_TARGET,
-# PHUX_AGENT_STREAM_SINGLE_TURN (1 to enable), PHUX_AGENT_PROMPT_LENGTH.
+# PHUX_AGENT_KIND, AGENT_WRAP_STATE, AGENT_WRAP_TARGET,
+# AGENT_WRAP_STREAM_SINGLE_TURN (1 to enable), AGENT_WRAP_PROMPT_LENGTH.
 #
 # --stream-single-turn is only for a process whose lifetime is exactly one
 # turn (never an interactive TUI): it opens an AgentSession, emits prompt, and
@@ -30,10 +30,10 @@ set -eu
 phux_bin=${PHUX_AGENT_PHUX_BIN:-${PHUX_BIN:-phux}}
 agent_name=${PHUX_AGENT_NAME:-}
 agent_kind=${PHUX_AGENT_KIND:-}
-agent_state=${PHUX_AGENT_STATE:-}
-agent_target=${PHUX_AGENT_TARGET:-}
-stream_single_turn=${PHUX_AGENT_STREAM_SINGLE_TURN:-0}
-prompt_length=${PHUX_AGENT_PROMPT_LENGTH:-0}
+agent_state=${AGENT_WRAP_STATE:-}
+agent_target=${AGENT_WRAP_TARGET:-}
+stream_single_turn=${AGENT_WRAP_STREAM_SINGLE_TURN:-0}
+prompt_length=${AGENT_WRAP_PROMPT_LENGTH:-0}
 stream_target=
 child_pid=
 received_signal=
@@ -93,7 +93,7 @@ if [ -z "$agent_target" ] && [ -n "${PHUX_TERMINAL_ID:-}" ]; then
 fi
 
 if [ -z "$agent_target" ]; then
-  printf '%s: no pane target (set PHUX_AGENT_TARGET/--target, or run where PHUX_TERMINAL_ID is set); launching %s without a phux.agent record\n' \
+  printf '%s: no pane target (set AGENT_WRAP_TARGET/--target, or run where PHUX_TERMINAL_ID is set); launching %s without a phux.agent record\n' \
     "$0" "$agent_name" >&2
 fi
 

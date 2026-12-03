@@ -40,7 +40,7 @@ python = "3.15.2"
 # binary emits. Pin the same train as the `usage-rs` crate. nixpkgs
 # has lagged this CLI, so flake.nix reads this value and fetches the
 # GitHub release until nixpkgs catches up — the bun pin, applied to a CLI.
-usage = "7.1.4"
+usage = "7.5.0"
 
 # --- Build cache --------------------------------------------------------------
 # mbx (jdx/mr-boxington), the Cargo wrapper the `rust` entry above enables.

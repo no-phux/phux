@@ -36,7 +36,7 @@ pub(super) struct KernelRoute {
     /// Per-pane progressive-history health this frame established (`true`:
     /// unavailable). Last word wins; absent panes keep their flag.
     pub(super) history_degraded: HashMap<ResourceId, bool>,
-    /// OSC 52 writes from live output (ADR-0158), for the driver's policy.
+    /// OSC 52 writes from live output, for the driver's policy.
     pub(super) clipboard_writes: Vec<(ResourceId, phux_client_core::engine::ClipboardText)>,
     /// OSC 52 reads from live output, for the driver's policy.
     pub(super) clipboard_reads: Vec<(ResourceId, phux_client_core::engine::ClipboardSelection)>,

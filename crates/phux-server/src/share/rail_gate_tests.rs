@@ -253,6 +253,103 @@ fn grep_uses_the_configured_exclude_list() {
 }
 
 #[test]
+fn ls_omits_the_recorded_revision_of_an_excluded_name() {
+    let mut fix = Fix::new();
+    fix.cfg.excludes.push("Secret".to_owned());
+    std::fs::write(fix.root.join(".env"), b"secret").unwrap();
+    std::fs::write(fix.root.join("secret"), b"hidden").unwrap();
+    std::fs::write(fix.root.join("keep.txt"), b"ok").unwrap();
+    let database = fix.state.join("share").join("notes.db");
+    let store = super::store::ShareStore::open(&fix.root, &database).unwrap();
+    for (path, rev) in [(".env", 4_u64), ("secret", 9), ("keep.txt", 3)] {
+        super::db::upsert_file(
+            &store.db,
+            &super::db::FileStamp {
+                path,
+                rev,
+                sha256: "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b",
+                size: 6,
+                mtime: 0,
+                mtime_ns: 0,
+                ctime_ns: 0,
+                ino: 1,
+            },
+        )
+        .unwrap();
+    }
+    drop(store);
+    let ShareAnswer::Ls { entries, .. } = fix.run(ShareRequest::Ls {
+        prefix: String::new(),
+    }) else {
+        panic!("ls");
+    };
+    let rev_of = |name: &str| {
+        entries
+            .iter()
+            .find(|entry| entry.name == name)
+            .map(|entry| entry.rev)
+    };
+    assert_eq!(rev_of(".env"), Some(0), "{entries:?}");
+    assert_eq!(rev_of("secret"), Some(0), "{entries:?}");
+    assert_eq!(rev_of("keep.txt"), Some(3), "{entries:?}");
+}
+
+#[test]
+fn an_excluded_directory_hides_its_descendants() {
+    let mut fix = Fix::new();
+    fix.cfg.excludes.push("secret".to_owned());
+    std::fs::create_dir_all(fix.root.join("secret/a")).unwrap();
+    std::fs::write(fix.root.join("secret/a/b"), b"hidden").unwrap();
+    let database = fix.state.join("share").join("notes.db");
+    let store = super::store::ShareStore::open(&fix.root, &database).unwrap();
+    super::db::upsert_file(
+        &store.db,
+        &super::db::FileStamp {
+            path: "secret/a/b",
+            rev: 7,
+            sha256: "2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b",
+            size: 6,
+            mtime: 0,
+            mtime_ns: 0,
+            ctime_ns: 0,
+            ino: 1,
+        },
+    )
+    .unwrap();
+    drop(store);
+    for path in ["secret/a", "secret/a/b"] {
+        let listed = fix.run(ShareRequest::Ls {
+            prefix: path.to_owned(),
+        });
+        assert!(
+            matches!(
+                listed,
+                ShareAnswer::Error {
+                    code: ShareCode::Forbidden,
+                    ..
+                }
+            ),
+            "{path} ls {listed:?}"
+        );
+        let read = fix.run(ShareRequest::Read {
+            path: path.to_owned(),
+            offset: 0,
+            max: 64,
+        });
+        assert!(
+            matches!(
+                read,
+                ShareAnswer::Error {
+                    code: ShareCode::Forbidden,
+                    ..
+                }
+            ),
+            "{path} read {read:?}"
+        );
+    }
+}
+
+#[test]
 fn rm_of_an_excluded_file_does_not_return_its_digest() {
     let fix = Fix::new();
     std::fs::write(fix.root.join(".env"), b"secret").unwrap();

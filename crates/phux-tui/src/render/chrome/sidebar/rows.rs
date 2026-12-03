@@ -10,7 +10,7 @@ use super::{agent_filter, hit_test};
 /// The side of the strip that carries the separator rule: always the side
 /// that faces the panes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum SidebarRule {
+pub(crate) enum SidebarRule {
     /// The last column, for a left-docked strip.
     #[default]
     Trailing,
@@ -21,7 +21,7 @@ pub enum SidebarRule {
 impl SidebarRule {
     /// The strip-local column the rule occupies in a `width`-wide strip.
     #[must_use]
-    pub const fn column(self, width: u16) -> u16 {
+    pub(crate) const fn column(self, width: u16) -> u16 {
         match self {
             Self::Trailing => width.saturating_sub(1),
             Self::Leading => 0,
@@ -40,7 +40,7 @@ impl SidebarRule {
 /// One row of the strip, top to bottom. Both the painter and [`hit_test`]
 /// derive from this single model, so paint and click targets cannot drift.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SidebarRow {
+pub(crate) enum SidebarRow {
     /// Fixed Agents header (legacy name).
     NeedsYouHeader,
     /// The filter chips under the Agents header ([`agent_filter`]).
@@ -57,7 +57,7 @@ pub enum SidebarRow {
     SpacesHeader,
     /// Roster entry `j`'s row (dot + session name + state histogram).
     RosterEntry(usize),
-    /// ADR-0140: the machine segment header opening at roster entry `j`
+    /// The machine segment header opening at roster entry `j`
     /// (host label, and `here` for the attached machine); shares entry
     /// `j`'s target. ADR-0168: a project group's header when the segment
     /// is one; it toggles the group.
@@ -81,7 +81,7 @@ pub enum SidebarRow {
 /// The target a mouse position resolves to: index-based (`Copy`, derivable
 /// from counts), resolved against [`SidebarTargets`] at commit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SidebarHit {
+pub(crate) enum SidebarHit {
     /// A nested window row selects window `i` (its `select-window` index).
     Window(usize),
     /// Agent row `j` (legacy variant name).
@@ -90,7 +90,7 @@ pub enum SidebarHit {
     AgentFilter(FilterChip),
     /// Session name or host row `j`.
     Roster(usize),
-    /// ADR-0168: the project group header opening at roster entry `j`.
+    /// The project group header opening at roster entry `j`.
     Project(usize),
     /// Plugin section `s`'s row `j`: focuses that row's pane.
     Plugin(usize, usize),
@@ -107,7 +107,7 @@ pub enum SidebarHit {
 
 /// What an agent row commits when clicked.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SidebarTarget {
+pub(crate) enum SidebarTarget {
     /// A pane in the focused session: move client-local focus, nothing more.
     Window(usize),
     /// A pane in another session: re-attach, select the window, focus the
@@ -131,31 +131,31 @@ pub enum SidebarTarget {
 /// The click-resolution table for one painted frame. A `switch-session`
 /// commits the resolved session id, since membership can change after.
 #[derive(Debug, Clone, Default)]
-pub struct SidebarTargets {
+pub(crate) struct SidebarTargets {
     /// The counts the frame was painted from — the same ones [`hit_test`]
     /// must be given, so a click resolves against the shape it landed on.
-    pub counts: SidebarCounts,
+    pub(crate) counts: SidebarCounts,
     /// Agent targets, in stable display order.
-    pub needs_you: Vec<SidebarTarget>,
+    pub(crate) needs_you: Vec<SidebarTarget>,
     /// Session destinations in display order; placeholders have no target.
-    pub roster: Vec<Option<SessionRosterTarget>>,
-    /// ADR-0168: each roster entry's project group key, when it has one.
-    pub projects: Vec<Option<String>>,
-    /// ADR-0148: per plugin section, each row's `(window, pane)` for
+    pub(crate) roster: Vec<Option<SessionRosterTarget>>,
+    /// Each roster entry's project group key, when it has one.
+    pub(crate) projects: Vec<Option<String>>,
+    /// Per plugin section, each row's `(window, pane)` for
     /// `focus-pane`.
-    pub plugin: Vec<Vec<(usize, usize)>>,
+    pub(crate) plugin: Vec<Vec<(usize, usize)>>,
 }
 
 /// Explicit session identity and optional satellite route for a roster click.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SessionRosterTarget {
+pub(crate) struct SessionRosterTarget {
     /// Session name, resolved against the painted frame.
-    pub name: String,
+    pub(crate) name: String,
     /// Stable session identity when the row is a local-graph session.
-    pub id: Option<SessionId>,
+    pub(crate) id: Option<SessionId>,
     /// Satellite name passed to `switch-session`, if required.
-    pub host: Option<String>,
-    /// ADR-0140: the machine a `switch-host` re-attaches to, for a session
+    pub(crate) host: Option<String>,
+    /// The machine a `switch-host` re-attaches to, for a session
     /// on another machine. Wins over [`Self::host`].
-    pub switch_host: Option<String>,
+    pub(crate) switch_host: Option<String>,
 }

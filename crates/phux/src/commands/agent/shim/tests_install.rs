@@ -62,9 +62,6 @@ fn run_on_pty(wrapper: &Path, envs: &[(&str, &str)]) -> (u32, String) {
     )
 }
 
-/// Install over a stale, unstamped (schema-1) install, then uninstall: the
-/// stale shim is replaced and reported, the hook settings are private, and
-/// uninstall removes exactly its own three files plus the rc block.
 #[test]
 fn install_over_a_stale_shim_upgrades_it_and_uninstall_removes_exactly_its_own_files() {
     let dir = tempfile::tempdir().expect("scratch dir");

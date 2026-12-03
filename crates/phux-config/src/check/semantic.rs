@@ -150,7 +150,7 @@ fn defaults_findings(
         }
     }
 
-    // A zero TTL would expire every hold before anyone could see it (ADR-0128).
+    // A zero TTL would expire every hold before anyone could see it.
     let ttl = defaults.approval_ttl_secs;
     if ttl == 0 || ttl > crate::MAX_APPROVAL_TTL_SECS {
         push_semantic(

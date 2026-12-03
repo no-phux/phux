@@ -1,4 +1,4 @@
-//! Project groups in the Sessions zone (ADR-0168): the group header row and
+//! Project groups in the Sessions zone: the group header row and
 //! the member rows' indentation. Grouping itself is the projection's job;
 //! this paints what it was handed.
 
@@ -94,7 +94,6 @@ impl SidebarPainter {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::super::{SidebarHit, SidebarRow, hit_test, row_model};
     use super::*;

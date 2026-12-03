@@ -17,12 +17,12 @@ static SCHEME: AtomicU8 = AtomicU8::new(UNKNOWN);
 
 /// The system appearance: the portal's answer once it has one, else
 /// `fallback`, Rune's own (`cx.system_dark()`).
-pub fn system_dark(fallback: bool) -> bool {
+pub(crate) fn system_dark(fallback: bool) -> bool {
     scheme_dark(SCHEME.load(Ordering::Relaxed)).unwrap_or(fallback)
 }
 
 /// Dark only on 1. The portal spec reads any other value as no preference.
-fn scheme_dark(scheme: u8) -> Option<bool> {
+const fn scheme_dark(scheme: u8) -> Option<bool> {
     match scheme {
         UNKNOWN => None,
         1 => Some(true),
@@ -32,7 +32,7 @@ fn scheme_dark(scheme: u8) -> Option<bool> {
 
 /// Follow the portal for as long as Rune runs. Nothing runs off Linux.
 #[cfg(target_os = "linux")]
-pub fn watch(waker: Waker) {
+pub(super) fn watch(waker: Waker) {
     let _ = std::thread::Builder::new()
         .name("phux-appearance".into())
         .spawn(move || {
@@ -41,7 +41,7 @@ pub fn watch(waker: Waker) {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn watch(_waker: Waker) {}
+pub(super) fn watch(_waker: Waker) {}
 
 #[cfg(target_os = "linux")]
 async fn follow(waker: &Waker) -> Option<()> {

@@ -424,10 +424,16 @@ impl ShareStore {
             } else {
                 format!("{prefix}/{}", item.name)
             };
-            let rev = db::file(&self.db, &full)
-                .ok()
-                .flatten()
-                .map_or(0, |row| row.rev);
+            // The name stays visible. Its recorded revision does not: that
+            // number is how a caller learns the share has hashed the file.
+            let rev = if share_path(&full).is_ok_and(|path| excluded(&path, &self.excludes)) {
+                0
+            } else {
+                db::file(&self.db, &full)
+                    .ok()
+                    .flatten()
+                    .map_or(0, |row| row.rev)
+            };
             entries.push(ShareEntry {
                 name: item.name,
                 directory: item.directory,

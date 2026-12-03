@@ -14,7 +14,7 @@ use super::{GUTTER, MIN_FOOTER_HEIGHT, SessionRosterEntry, SidebarCounts};
 /// helper), plugin sections between them; name/host pairs never split. A
 /// one-row strip keeps session navigation.
 #[must_use]
-pub fn row_model(counts: SidebarCounts, h: u16) -> Vec<SidebarRow> {
+pub(crate) fn row_model(counts: SidebarCounts, h: u16) -> Vec<SidebarRow> {
     let h = usize::from(h);
     let show_footer = h >= usize::from(MIN_FOOTER_HEIGHT);
     let body = h - usize::from(show_footer);
@@ -27,7 +27,7 @@ pub fn row_model(counts: SidebarCounts, h: u16) -> Vec<SidebarRow> {
         // Agents and Sessions keep their minimum; population never decides.
         let sections = counts.plugin.fitting(body);
         let core = body - counts.plugin.height(sections);
-        // ADR-0112: while the strip has anything to show, the Agents panel
+        // While the strip has anything to show, the Agents panel
         // keeps a fixed share of the body whatever its population, so gaining
         // or resolving an agent never moves Sessions. A strip with no content
         // at all paints no panels.
@@ -51,7 +51,7 @@ pub fn row_model(counts: SidebarCounts, h: u16) -> Vec<SidebarRow> {
 /// The Agents panel's height: `share` percent of the body rows left after the
 /// plugin bands, rounded to nearest, kept to `1..core` so both panels keep at
 /// least a header. Depends only on the viewport, the plugin bands, and the
-/// share — never on the population (ADR-0112).
+/// share — never on the population.
 #[must_use]
 pub(super) fn agents_budget(share: u8, core: usize) -> usize {
     if share == 0 || core < 2 {
@@ -63,7 +63,7 @@ pub(super) fn agents_budget(share: u8, core: usize) -> usize {
 }
 
 /// Keep overflow reachable even when only one content row fits. An empty
-/// population paints a quiet placeholder, not a blank panel (ADR-0112).
+/// population paints a quiet placeholder, not a blank panel.
 fn push_agents(rows: &mut Vec<SidebarRow>, count: usize, budget: usize) {
     if budget == 0 {
         return;
@@ -201,7 +201,7 @@ fn push_session_entries(rows: &mut Vec<SidebarRow>, counts: SidebarCounts, limit
 /// Resolve an outer-viewport cell to a sidebar target; `None` off the strip,
 /// on the rule, or on a blank row. `counts` must match the painted frame.
 #[must_use]
-pub fn hit_test(rect: Rect, counts: SidebarCounts, x: u16, y: u16) -> Option<SidebarHit> {
+pub(crate) fn hit_test(rect: Rect, counts: SidebarCounts, x: u16, y: u16) -> Option<SidebarHit> {
     let local_x = x.checked_sub(rect.x)?;
     let local_y = y.checked_sub(rect.y)?;
     if local_x >= rect.w || local_y >= rect.h {

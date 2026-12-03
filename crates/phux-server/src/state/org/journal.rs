@@ -1,10 +1,5 @@
 //! Journaling what an applied organization change did.
 
-#[allow(
-    unused_imports,
-    clippy::wildcard_imports,
-    reason = "shares the parent's namespace"
-)]
 use super::*;
 
 impl ServerState {

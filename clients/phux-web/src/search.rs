@@ -5,7 +5,7 @@
 //! The native clients search through the runtime's tracked document anchors,
 //! which need the native engine; the browser has no such runtime. It searches
 //! the engine's own plain-text rendering of the screen instead
-//! ([`phux_vt_web::Terminal::screen_rows`]), one row at a time: a match does
+//! ([`crate::vt::Terminal::screen_rows`]), one row at a time: a match does
 //! not span a soft-wrapped line break. Matching ignores ASCII case.
 
 use crate::Mark;

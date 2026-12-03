@@ -38,17 +38,15 @@ pub(super) fn report_invalid_session_name(
     name: &str,
     invalid: &phux_client::rename::SessionNameError,
 ) -> ExitCode {
-    use crate::commands::json_err::{CliError, codes, emit};
-    emit(
-        json,
-        &CliError::new(
-            codes::INVALID_SESSION_NAME,
-            format!("invalid session name {name:?}: {invalid}"),
-            "pick a non-empty name of at most 256 bytes, without control characters, a leading \
+    use crate::commands::json_err::{Refusal, codes};
+    Refusal::new(
+        codes::INVALID_SESSION_NAME,
+        format!("invalid session name {name:?}: {invalid}"),
+        "pick a non-empty name of at most 256 bytes, without control characters, a leading \
              `@`, `#`, or `%`, `:`, or `/@`",
-        ),
         2,
     )
+    .emit(json)
 }
 
 /// The server's names, used only to choose a convenient generated name.

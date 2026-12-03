@@ -11,18 +11,12 @@ const PER_EVENT: usize = 32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BatchTooLarge {
     /// More events than [`MAX_APPLY_INPUT_EVENTS`](phux_protocol::wire::frame::MAX_APPLY_INPUT_EVENTS).
-    Events {
-        /// Events in the batch.
-        measured: usize,
-        /// The protocol cap.
-        limit: usize,
-    },
+    Events { measured: usize, limit: usize },
     /// A conservative encoded-body bound over
     /// [`MAX_APPLY_INPUT_COMMAND_BODY`](phux_protocol::wire::frame::MAX_APPLY_INPUT_COMMAND_BODY).
     Bytes {
         /// The batch's encoded-body upper bound.
         measured: usize,
-        /// The protocol cap.
         limit: usize,
     },
 }
@@ -48,7 +42,6 @@ pub enum UserPasteDelivery {
     Acknowledged,
     /// Queue one unreceipted paste frame, never split into chunks.
     Raw,
-    /// Nothing may be queued.
     Refused(&'static str),
 }
 

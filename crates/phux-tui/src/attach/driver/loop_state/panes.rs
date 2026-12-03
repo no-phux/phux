@@ -1,10 +1,47 @@
 //! Satellite pane adoption and the orphan kills that follow a refused attach.
 
 use super::{
-    AttachError, Command, Connection, FrameKind, FrameOutcome, HostAnswers, ParkedAdopt,
-    ResourceId, SATELLITE_PROBE_INTERVAL, SatelliteHost, parked_spawned_panes,
-    send_unless_peer_gone, unanswered_spawns,
+    AttachError, Command, Connection, FrameKind, FrameOutcome, HashMap, HashSet, HostAnswers,
+    ParkedAdopt, PendingSplit, PendingWindow, ResourceId, SATELLITE_PROBE_INTERVAL, SatelliteHost,
+    send_unless_peer_gone,
 };
+use crate::attach::pane_state::{pane_exited, pane_satellite_down};
+
+/// The satellite panes a frame's parked windows and splits were spawned as;
+/// each proves its satellite answered a relayed spawn.
+pub(in super::super) fn spawned_satellite_panes(parked: &[ParkedAdopt]) -> Vec<ResourceId> {
+    parked
+        .iter()
+        .filter_map(ParkedAdopt::pane)
+        .cloned()
+        .collect()
+}
+
+/// The panes this client spawned for windows/splits still awaiting attach.
+pub(in super::super) fn parked_spawned_panes(
+    windows: &HashMap<u32, PendingWindow>,
+    splits: &HashMap<u32, PendingSplit>,
+) -> Vec<crate::attach::actions::SpawnedPane> {
+    let windows = windows.values().filter_map(PendingWindow::spawned_pane);
+    let splits = splits.values().filter_map(PendingSplit::spawned_pane);
+    windows.chain(splits).cloned().collect()
+}
+
+/// Request ids of windows and splits whose spawn has not answered yet.
+pub(in super::super) fn unanswered_spawns(
+    windows: &HashMap<u32, PendingWindow>,
+    splits: &HashMap<u32, PendingSplit>,
+) -> HashSet<u32> {
+    let windows = windows
+        .iter()
+        .filter(|(_, window)| window.adopt.is_none())
+        .map(|(id, _)| *id);
+    let splits = splits
+        .iter()
+        .filter(|(_, split)| split.awaiting_spawn())
+        .map(|(id, _)| *id);
+    windows.chain(splits).collect()
+}
 
 impl super::SessionLoop {
     /// Attach discovered layout leaves or agent children, coalescing pending
@@ -250,6 +287,44 @@ impl super::SessionLoop {
             }
             ParkedAdopt::Split(split) => {
                 self.mirror.pending_splits.insert(request_id, split);
+            }
+        }
+    }
+
+    /// Tell the panes where keyboard focus went since the last call: a pane,
+    /// tab or session switch, a floating pane opening or closing, a pane
+    /// closing, or the outer window's own focus. `leaving` is the switch or
+    /// detach that takes focus from every pane here. Best effort: a report
+    /// the connection won't carry is logged, never fatal.
+    pub(in super::super) async fn report_focus(&mut self, conn: &mut Connection, leaving: bool) {
+        let keyboard = if leaving {
+            None
+        } else {
+            crate::attach::floating::floating_pane(&self.mirror.panes)
+                .or_else(|| {
+                    self.mirror
+                        .workspace
+                        .active_group()
+                        .and_then(|group| group.focus.as_ref())
+                })
+                .cloned()
+        };
+        let surfaces = crate::attach::surface_leaf::SurfaceLeaves::new(
+            &self.mirror.engine_kernel,
+            &self.mirror.leaves,
+        );
+        let owed = self.focus_reports.owed(keyboard.as_ref(), |id| {
+            conn.can_route_terminal(id)
+                && !pane_exited(&self.mirror.panes, id)
+                && !pane_satellite_down(&self.mirror.panes, id)
+                && !surfaces.contains(id)
+        });
+        for (pane, event) in owed {
+            if let Err(err) = conn
+                .send(&phux_protocol::input::InputEvent::Focus(event).into_frame(pane))
+                .await
+            {
+                tracing::debug!(?err, "focus report not sent");
             }
         }
     }

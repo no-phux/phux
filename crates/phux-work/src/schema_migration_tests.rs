@@ -1,5 +1,4 @@
 //! Real SQLite upgrades and downgrade fencing for work records.
-#![allow(clippy::expect_used, reason = "test fixture assertions")]
 use super::{
     AddObjective, Alias, Error, ObjectiveState, OpaqueId, OperationId, Store, params, schema,
 };

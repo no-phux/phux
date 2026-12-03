@@ -95,21 +95,14 @@ fn a_retained_terminal_expires_work_at_exit_and_keeps_done_and_error_records() {
         let success = pane.record("success").await;
         let failure = pane.record("failure").await;
         std::fs::write(pane.tmp.path().join("exit"), b"exit").unwrap();
-        timeout(WIRE_RECV_TIMEOUT, async {
-            loop {
-                let request_id = pane.next_request();
-                let snapshot =
-                    phux_server_testkit::server_state(&mut pane.stream, request_id).await;
-                if snapshot.resources.iter().any(|resource| {
-                    resource.id == pane.terminal && resource.lifecycle == ResourceLifecycle::Exited
-                }) {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+        let first_request_id = pane.next_request() + 10_000;
+        let what = "the exited pane to remain in inventory";
+        phux_server_testkit::state_until(&mut pane.stream, first_request_id, what, |snapshot| {
+            snapshot.resources.iter().any(|resource| {
+                resource.id == pane.terminal && resource.lifecycle == ResourceLifecycle::Exited
+            })
         })
-        .await
-        .expect("pane must remain in inventory after exit");
+        .await;
         pane.wait_value(&record_key("running"), Option::is_none)
             .await;
         pane.assert_absent(&["waiting"]).await;

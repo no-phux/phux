@@ -19,13 +19,13 @@ export PHUX
 for _name in ${!PHUX_@}; do
     unset "$_name"
 done
-PHUX_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/phux-example.XXXXXX")"
-export PHUX_SOCKET="$PHUX_TMPDIR/phux.sock"
+EXAMPLE_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/phux-example.XXXXXX")"
+export PHUX_SOCKET="$EXAMPLE_TMPDIR/phux.sock"
 PHUX_SESSION=demo
-export HOME="$PHUX_TMPDIR/home"
+export HOME="$EXAMPLE_TMPDIR/home"
 export XDG_CONFIG_HOME="$HOME/.config" XDG_STATE_HOME="$HOME/.local/state"
 export XDG_DATA_HOME="$HOME/.local/share" XDG_CACHE_HOME="$HOME/.cache"
-export XDG_RUNTIME_DIR="$PHUX_TMPDIR/run"
+export XDG_RUNTIME_DIR="$EXAMPLE_TMPDIR/run"
 export SHELL=/bin/sh PHUX_NO_UPDATE_CHECK=1
 unset ENV BASH_ENV ZDOTDIR PYTHONSTARTUP
 mkdir -p "$HOME" "$XDG_RUNTIME_DIR"
@@ -36,7 +36,7 @@ _phux_server_pid=""
 phux_start_server() {
     local attempt
     "$PHUX" server --session "$PHUX_SESSION" --socket "$PHUX_SOCKET" --exit-after-idle 60 \
-        >"$PHUX_TMPDIR/server.log" 2>&1 &
+        >"$EXAMPLE_TMPDIR/server.log" 2>&1 &
     _phux_server_pid=$!
     # Poll for the bind for up to ~5s.
     for (( attempt=0; attempt<200; attempt++ )); do
@@ -45,7 +45,7 @@ phux_start_server() {
         sleep 0.025
     done
     echo "examples/agents: server did not bind $PHUX_SOCKET" >&2
-    cat "$PHUX_TMPDIR/server.log" >&2 || true
+    cat "$EXAMPLE_TMPDIR/server.log" >&2 || true
     return 1
 }
 
@@ -54,7 +54,7 @@ phux_cleanup() {
         kill "$_phux_server_pid" 2>/dev/null || true
         wait "$_phux_server_pid" 2>/dev/null || true
     fi
-    rm -rf "$PHUX_TMPDIR" 2>/dev/null || true
+    rm -rf "$EXAMPLE_TMPDIR" 2>/dev/null || true
 }
 trap phux_cleanup EXIT
 trap 'exit 130' INT

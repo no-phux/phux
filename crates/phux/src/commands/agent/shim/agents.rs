@@ -269,11 +269,9 @@ fn finish(report: &Report, json: bool) -> ExitCode {
 
 /// `phux agent install-shim`.
 pub(in crate::commands::agent) fn run_install_shim(
-    agents: &[SkillAgent],
-    all: bool,
-    shell: Option<&str>,
-    json: bool,
+    flags: &crate::commands::agent::action_flags::InstallShimFlags,
 ) -> ExitCode {
+    let (agents, all, shell) = (&flags.agent, flags.all, flags.shell.as_deref());
     if !all && agents.is_empty() {
         error!("agent: name an agent with --agent, or pass --all for every installed agent");
         return ExitCode::from(2);
@@ -323,7 +321,7 @@ pub(in crate::commands::agent) fn run_install_shim(
             action: "install",
             agents: rows,
         },
-        json,
+        flags.json,
     )
 }
 

@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::start::token_ok;
+
 /// Sentence passed as the harness's initial message. The brief itself is a
 /// file argument, never keystrokes.
 pub const START_LINE: &str = "Start the task in the brief.";
@@ -152,14 +154,6 @@ pub fn parse_agent(text: &str) -> Result<(String, Option<String>), crate::Error>
         });
     }
     Ok((kind.to_owned(), model.map(str::to_owned)))
-}
-
-fn token_ok(text: &str, max: usize) -> bool {
-    !text.is_empty()
-        && text.len() <= max
-        && text
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' || ch == '.')
 }
 
 /// Launch template ids to try for an agent kind, preferred first.

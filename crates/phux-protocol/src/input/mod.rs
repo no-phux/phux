@@ -1,5 +1,5 @@
 //! Wire-level input event types, mirroring libghostty-vt's input events with
-//! matching discriminants (ADR-0006); encoding lives in [`crate::wire`].
+//! matching discriminants; encoding lives in [`crate::wire`].
 
 pub mod focus;
 pub mod key;
@@ -28,7 +28,7 @@ pub enum InputEvent {
 
 impl InputEvent {
     /// A one-line log narration of the event's structure, never its secret
-    /// payload (key text, pasted bytes) (ADR-0028).
+    /// payload (key text, pasted bytes).
     #[must_use]
     pub fn narrate(&self) -> String {
         match self {

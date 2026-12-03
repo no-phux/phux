@@ -28,7 +28,6 @@ export interface Export {
 /** The exports phux commits, at their repository paths; `design-gen --check` refuses drift in them. */
 const COMMITTED: Record<string, string> = {
   "rust/phux_tokens.rs": "crates/phux-design/src/generated/tokens.rs",
-  "themes.json": "crates/phux-design/tokens/themes.json",
   "derive-vectors.subset.json": "crates/phux-design/tokens/derive-vectors.subset.json",
   "css/phux-tokens.css": "clients/phux-web/assets/phux-tokens.css",
   "ios/AccentColor.colorset/Contents.json":
@@ -48,7 +47,6 @@ export function tokenExports(R: Resolved, S: Sources): Export[] {
   const model = { R, S, sha };
   const mobileThemes = R.catalog.themes.filter((t) => t.ships.includes("mobile"));
   return [
-    { path: "themes.json", bytes: encodeJson(R.catalog) },
     { path: "derive-vectors.subset.json", bytes: vectorSubset(vectors(R, S)) },
     { path: "rust/phux_tokens.rs", bytes: emitRust(model) },
     { path: "swift/PhuxTokens.swift", bytes: emitSwift(model) },

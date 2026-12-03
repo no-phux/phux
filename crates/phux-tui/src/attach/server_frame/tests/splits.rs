@@ -3,7 +3,6 @@
 
 use super::*;
 
-/// A split of pane 1 parked with `host` and `adopt`.
 fn parked_split(host: SplitHost, adopt: Option<ResourceId>) -> PendingSplit {
     PendingSplit {
         focused_at_request: tid(1),
@@ -173,7 +172,6 @@ fn a_spawned_satellite_split_refusal_bells_and_names_the_host() {
     }
 }
 
-/// A satellite split whose relayed spawn is refused bells and names the host.
 #[test]
 fn a_satellite_split_whose_spawn_is_refused_names_the_host() {
     use phux_protocol::wire::frame::SpawnError;
@@ -199,8 +197,6 @@ fn a_satellite_split_whose_spawn_is_refused_names_the_host() {
     assert!(outcome.adopt_spawned.is_empty());
 }
 
-/// A split parked across a window switch lands beside its source, in that
-/// pane's window, without moving the visible window or focus.
 #[test]
 fn a_split_parked_across_a_window_switch_lands_beside_its_source() {
     let mut ws = ArrangementDoc::single(tid(1));

@@ -1,20 +1,10 @@
-//! The double-buffered grid (ADR-0133 decision 4).
+//! The double-buffered grid.
 //!
-//! The engine owner thread projects a terminal's viewport into a back
-//! [`GridBuffer`] and publishes it behind an `Arc`; [`Publication::acquire`]
-//! hands any thread an immutable [`GridFrame`] it may hold indefinitely.
-//! Each publish bumps a per-presentation generation
-//! ([`TerminalPublication::generation`]) and carries libghostty's dirty rows
-//! ([`GridFrame::dirty_rows`]); a first or full projection marks every row.
-//!
-//! Publication is paced by reads: while the current frame is unread the owner
-//! defers projection and marks the slot stale, and the next acquire catches
-//! it up first. A consumer never gets a frame older than the replica when it
-//! asked, the owner never projects faster than consumers read, and dirty rows
-//! accumulate across a deferral.
-//!
-//! A document resource shares the table and generation counter but is never
-//! projected or deferred; [`Publication::acquire_document`] reads it.
+//! The engine owner thread projects a terminal's viewport and publishes it
+//! behind an `Arc`; [`Publication::acquire`] hands any thread an immutable
+//! [`GridFrame`]. Publication is paced by reads: an unread frame defers
+//! projection, and the next acquire catches it up first. Documents share the
+//! table and generation counter but are never projected or deferred.
 
 use std::collections::HashMap;
 use std::sync::atomic::Ordering;
@@ -88,12 +78,10 @@ pub struct TerminalPublication {
 
 impl TerminalPublication {
     /// The original slot and replica token identify source, not presentation.
-    #[cfg(feature = "engine")]
     pub(crate) fn same_slot(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.slot, &other.slot)
     }
 
-    #[cfg(feature = "engine")]
     pub(crate) fn source_generation(&self) -> Option<u128> {
         match self
             .slot

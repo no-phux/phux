@@ -176,7 +176,6 @@ impl ControlPlane {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::unwrap_used, reason = "test assertions")]
 
     use std::time::Duration;
 

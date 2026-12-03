@@ -1,8 +1,4 @@
 //! Spawn planning, refusal, and the spawned pane output pump.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the split attach modules share the parent attach namespace"
-)]
 
 use super::*;
 

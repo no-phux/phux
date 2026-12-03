@@ -14,71 +14,19 @@
 //!          \______________ TLS 1.3 (server CA pin) ______________/
 //! ```
 
-use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
 use phux_dial::TlsClientIdentity;
 use phux_dial::quic::DialedStream;
 use phux_protocol::wire::frame::FrameKind;
 use phux_server_testkit::WIRE_RECV_TIMEOUT;
-use phux_server_testkit::relay::RelayHarness;
-use tempfile::TempDir;
 use tokio::time::{sleep, timeout};
 
-use crate::relay_common::{
-    RelayedServer, embedder_seeded, inner, loopback, plan, read_frame, relay_config, relay_pin,
-    write_frame,
-};
+use crate::relay_common::{Topology, embedder_seeded, inner, plan, read_frame, write_frame};
 
 const ROUTE: &str = "connector-test";
 const PING_NONCE: u64 = 0xC011_EC70;
 const TUNNEL_TOKEN: [u8; 32] = [0x11; 32];
-
-/// A relay and a connector-configured server behind it, sharing a tempdir.
-struct Topology {
-    dir: TempDir,
-    relay: Option<RelayHarness>,
-    addr: SocketAddr,
-    fingerprint: String,
-    server: RelayedServer,
-}
-
-impl Topology {
-    /// Start the relay, then a server whose connector dials it.
-    fn start() -> Self {
-        let dir = TempDir::new().unwrap();
-        let relay = RelayHarness::start(relay_config(dir.path(), loopback(), ROUTE, &TUNNEL_TOKEN));
-        let fingerprint = relay_pin(dir.path());
-        let server = RelayedServer::start(
-            dir.path(),
-            relay.addr,
-            &fingerprint,
-            &TUNNEL_TOKEN,
-            |cfg, _| embedder_seeded(cfg, None),
-        );
-        Self {
-            dir,
-            addr: relay.addr,
-            relay: Some(relay),
-            fingerprint,
-            server,
-        }
-    }
-
-    async fn stop(self) {
-        self.server.stop().await;
-        self.relay.expect("relay running").stop().await;
-    }
-
-    /// Stop the relay and start a fresh one on the same address.
-    async fn restart_relay(&mut self) {
-        self.relay.take().expect("relay running").stop().await;
-        let config = relay_config(self.dir.path(), self.addr, ROUTE, &TUNNEL_TOKEN);
-        let restarted = RelayHarness::start(config);
-        assert_eq!(restarted.addr, self.addr);
-        self.relay = Some(restarted);
-    }
-}
 
 /// A consumer's end-to-end session through the relay.
 struct Consumer {
@@ -90,7 +38,7 @@ struct Consumer {
 
 async fn dial(t: &Topology, route: &str, token: Option<Vec<u8>>) -> Result<Consumer, String> {
     let session = inner(&t.server.authority, TlsClientIdentity::None, route);
-    let dial = plan(t.addr, &t.fingerprint, route, token, Some(session));
+    let dial = plan(t.addr, &t.relay_pin, route, token, Some(session));
     let (endpoint, conn, stream) = phux_dial::quic::dial_stream(&dial)
         .await
         .map_err(|err| err.to_string())?;
@@ -148,7 +96,7 @@ async fn wait_for_pong(t: &Topology) {
 #[test]
 fn connector_bridges_consumers_rejects_bad_auth_and_redials() {
     phux_server_testkit::run_local(async {
-        let mut t = Topology::start();
+        let mut t = Topology::start(ROUTE, TUNNEL_TOKEN, |cfg, _| embedder_seeded(cfg, None));
         wait_for_pong(&t).await;
 
         let bad_auth = ping(&t, ROUTE, Some(vec![0x33; 32])).await;

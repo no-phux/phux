@@ -59,7 +59,7 @@ pub(super) fn check_workload_authority() -> Check {
 }
 
 /// The pure half of [`check_workload_authority`]: the CA fingerprint and the
-/// registry generation (ADR-0116). It never reads or names the CA key.
+/// registry generation. It never reads or names the CA key.
 pub(super) fn workload_authority_check(
     ca_cert: &std::path::Path,
     registry: &std::path::Path,
@@ -120,7 +120,7 @@ pub(super) fn workload_authority_check(
 }
 
 /// Are the workload client certificates `phux host add` enrolled for this
-/// machine's remotes good for a while yet (ADR-0116)? Reads only the public
+/// machine's remotes good for a while yet? Reads only the public
 /// certificates the `[[remote]]` entries name, never a key.
 pub(super) fn check_client_certs() -> Check {
     match crate::commands::remote::load_registry() {

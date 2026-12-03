@@ -118,10 +118,6 @@ impl PublicationOwner {
         }
     }
 
-    #[allow(
-        clippy::future_not_send,
-        reason = "native captures stay on the terminal LocalSet"
-    )]
     pub(super) async fn next_cancelled(&mut self) -> Option<((), sync::PublicationCancellation)> {
         self.cancellations.next().await
     }

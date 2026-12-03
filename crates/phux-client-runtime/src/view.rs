@@ -34,10 +34,6 @@ impl ViewId {
 /// View, document, and gesture handles share a non-reusing process-local
 /// allocator so callbacks from a replaced owner cannot alias new handles.
 #[cfg(feature = "engine")]
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "internal allocator must not be exported; unreachable_pub rejects pub in this private module"
-)]
 pub(crate) fn allocate_handle() -> Option<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))

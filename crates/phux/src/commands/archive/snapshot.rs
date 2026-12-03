@@ -200,7 +200,7 @@ fn registry_windows(
     vec![WorkspaceWindow {
         name: SESSION_WINDOW_NAME.to_owned(),
         active: true,
-        // `GET_STATE` carries no split tree (ADR-0030); only a layout does.
+        // `GET_STATE` carries no split tree; only a layout does.
         layout: None,
         panes: archive_panes(&ids, focus, resources_by_id, agent_sessions),
     }]
@@ -423,7 +423,6 @@ const fn split_dir(dir: SplitDir) -> WorkspaceSplitDir {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use phux_protocol::ids::{ResourceId, SessionId, WindowId};
     use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
@@ -734,8 +733,6 @@ mod tests {
         assert!(ops.windows[0].layout.is_some());
     }
 
-    /// A leaf naming another session's pane is not this session's: it is
-    /// dropped, and this session's own panes are reported unplaced.
     #[test]
     fn a_layout_keeps_only_its_own_sessions_panes() {
         let layout = ArrangementDoc::from_groups(vec![Group::new(
@@ -756,8 +753,6 @@ mod tests {
         assert_eq!(warnings.len(), 1, "{warnings:?}");
     }
 
-    /// The session-level recent input target names the focused pane without
-    /// any legacy window.
     #[test]
     fn the_reported_recent_input_target_is_the_focused_pane() {
         let id = SessionId::new(1);

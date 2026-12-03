@@ -3,28 +3,24 @@
 The phux browser client, compiled to WebAssembly. It renders a live phux
 terminal in a `<canvas>` with libghostty-vt (also compiled to wasm) and the
 same `phux-protocol` codec the server uses: no JavaScript terminal, no
-reimplementation. It is a working client and a starting point for
-embedding, not a shipped product; nothing serves it today. See
-[clients](../../docs/clients.md).
+reimplementation. It is experimental; see [clients](../../docs/clients.md).
 
 ## What it glues together
 
 ```text
-phux-vt-web   ── drives ghostty-vt.wasm (the VT engine)          "render bytes"
+src/vt        ── drives ghostty-vt.wasm (the VT engine)             "render bytes"
 phux-protocol ── the exact FrameKind wire codec (shared w/ server)  "the wire"
 web-sys       ── WebSocket, <canvas>, KeyboardEvent                 "the browser"
-        └────────────────► phux-web ◄────────────────┘
 ```
 
 `phux-web` connects to a phux server — over WebTransport (HTTP/3 over QUIC,
 via `phux server --webtransport`; the browser's QUIC-class transport) when a
 session URL is supplied, falling back to a WebSocket after a bounded setup
-and protocol HELLO — decodes each frame
-with `phux-protocol`, feeds the terminal bytes into the engine via
-`phux-vt-web`, paints the grid (with a blinking cursor), and sends keystrokes
-back as `INPUT_KEY` frames. Both transports carry the identical wire; the
-WebTransport stream is length-prefixed frames reassembled by
-`framing::FrameBuffer`, a WebSocket message is one frame.
+and protocol HELLO — decodes each frame with `phux-protocol`, feeds the
+terminal bytes into the engine, paints the grid (with a blinking cursor), and
+sends keystrokes back as `INPUT_KEY` frames. Both transports carry the
+identical wire; the WebTransport stream is length-prefixed frames reassembled
+by `framing::FrameBuffer`, a WebSocket message is one frame.
 
 After `HELLO_OK` the client picks a session before it attaches. A server
 advertising `ORGANIZATION` is asked for its organization page and the client
@@ -37,28 +33,62 @@ each replacement attempt has bounded WT and HELLO setup, then retries through
 the authenticated WebSocket fallback after a short delay. Direct `run*` Rust
 callers receive a failure-visible `Client` and may reconnect explicitly.
 
-## The dependency chain (build time)
+## The VT engine
 
-The confusing part: there are **two wasm modules, one nested in the other.**
+`src/vt` is a safe Rust driver for ghostty's `libghostty-vt` compiled to
+WebAssembly, so truecolor, OSC 8 hyperlinks, Kitty keyboard and grapheme
+clustering behave as they do natively. The engine is a self-contained module
+that imports nothing and bundles its own allocator. `phux_web_bg.wasm`
+embeds the committed `vendor/ghostty-vt.wasm` with `include_bytes!`,
+instantiates it at runtime as a second wasm instance, and copies bytes across
+the boundary; no Zig is linked into the Rust binary.
 
-```text
-ghostty (Zig)
-   │  zig build               (clients/phux-vt-web/scripts/build-vt-wasm.sh)
-   ▼
-ghostty-vt.wasm  ── the engine, vendored into phux-vt-web/vendor/
-   │  include_bytes!          (baked in as raw bytes)
-   ▼
-phux-vt-web ──┐
-              ├──►  phux-web  ──wasm-pack build──►  phux_web_bg.wasm + phux_web.js
-phux-protocol ┤
-web-sys ──────┘
+```rust
+use phux_web::vt::Vt;
+
+let vt = Vt::load().await?;      // instantiate ghostty-vt.wasm
+let term = vt.terminal(80, 24);  // a terminal of cols × rows
+term.write(b"\x1b[1;32mhello\x1b[0m\n");
+let grid = term.grid();          // row-major styled cells plus the cursor
 ```
 
-`phux_web_bg.wasm` (this crate, Rust) **literally contains** `ghostty-vt.wasm`
-(the engine, Zig) as embedded bytes. At runtime the Rust module instantiates the
-Zig module as a **second, separate** wasm instance and calls across to it. Two
-wasm instances live in the page; bytes are copied across the boundary (fine for
-terminal traffic). See / for why this beats linking them.
+A native bootstrap arrives as the server's official GHOSTSNP snapshot.
+`Vt::native_snapshot_available()` reports whether the engine decoded a
+snapshot through the browser's reader at load; only then does the client offer
+`LibghosttySnapshotV1` (codec 5, distinct from pre-1.0 codec 4).
+`Vt::native_decoder` stages one unit at a time: feed the READY prefix and call
+`ready()` for a renderable `Terminal`, then feed each history page with its
+optional Kitty placements, image payload, or FINISH and call
+`next_checked(rows)`. A truncated, corrupt, or mismatched unit fails closed
+and leaves the READY terminal intact.
+
+The freestanding engine has Kitty graphics disabled: its target has no clock
+support. The driver checks every record's CRC and the complete unit's framing
+before discarding unsupported image pixels and PAGE placements. Image units
+report explicit zero-row progress without calling the engine. Up to two
+HISTORY manifests preceding skipped pixels are retained in fixed storage and
+delivered with the next PAGE or FINISH. This is snapshot compatibility, not
+browser graphics-rendering parity; native clients still decode all pixels.
+
+`tests/fixtures/server-snapshot-v1.bin` is a server capture, regenerated with
+`PHUX_BLESS_WEB_FIXTURE=1 cargo nextest run -p phux-terminal browser_snapshot_fixture`.
+GHOSTSNP bytes and page splits follow the encoding host's page layout, so that
+test compares the decoded terminal, not the bytes; a capture blessed on macOS
+or Linux passes on both.
+
+Ordinary client builds reuse the committed engine without Zig; `build.rs`
+fails with a clear message if it is missing. To regenerate it from verified
+pinned source (the script installs the release-pinned Zig itself):
+
+```sh
+bash clients/phux-web/scripts/build-vt-wasm.sh          # → clients/phux-web/vendor/ghostty-vt.wasm
+bash clients/phux-web/scripts/build-vt-wasm.sh --check  # byte-for-byte regeneration check
+```
+
+The driver uses 1.0's frozen style, grid-reference and selection layouts and
+the option-based formatter. `scripts/prepare-vt-wasm.mjs` checks those
+layouts, buffer descriptors, enum values and required exports before an
+artifact can replace the committed engine.
 
 ## Public API
 
@@ -111,7 +141,7 @@ verified source acquisition and the byte-for-byte regeneration check.
 ## Tests
 
 ```sh
-wasm-pack test --node                 # session/codec, input, search, and link routing
+wasm-pack test --node                 # engine driver, session/codec, input, search, and link routing
 # headless Chrome suites against a fresh ws_demo_server, as CI runs them
 # (from the repository root):
 nix develop .#browser -c bun tools/main.ts web-browser

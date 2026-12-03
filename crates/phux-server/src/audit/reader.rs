@@ -14,7 +14,7 @@ use super::{AuditRecord, GENESIS, KEEP_ROTATED, LOG_FILE, PUBLIC_KEY_FILE, SCHEM
 
 /// Every log file in `dir`, oldest first.
 #[must_use]
-pub fn log_files(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn log_files(dir: &Path) -> Vec<PathBuf> {
     (1..=KEEP_ROTATED)
         .rev()
         .map(|n| rotated(dir, n))
@@ -34,11 +34,7 @@ pub struct Unreadable {
 
 /// Every record in `dir`, oldest first; a line that does not parse is an
 /// `Err` in its place.
-///
-/// # Errors
-///
-/// A file could not be opened or read.
-pub fn read_records(dir: &Path) -> io::Result<Vec<Result<AuditRecord, Unreadable>>> {
+pub(crate) fn read_records(dir: &Path) -> io::Result<Vec<Result<AuditRecord, Unreadable>>> {
     // ponytail: reads every file (at most 5 x 64 MiB); seek from the end if
     // `tail -n` on a full log gets slow.
     let mut out = Vec::new();
@@ -61,7 +57,7 @@ pub fn read_records(dir: &Path) -> io::Result<Vec<Result<AuditRecord, Unreadable
 ///
 /// # Errors
 ///
-/// As [`read_records`]; unreadable lines are skipped.
+/// As `read_records`; unreadable lines are skipped.
 pub fn tail(dir: &Path, n: usize, since: Option<u64>) -> io::Result<Vec<AuditRecord>> {
     let mut kept = VecDeque::with_capacity(n.min(4096));
     for record in read_records(dir)?.into_iter().flatten() {

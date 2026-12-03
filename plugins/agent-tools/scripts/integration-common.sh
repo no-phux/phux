@@ -3,8 +3,8 @@
 set -eu
 
 agent_tools_root=${PHUX_PLUGIN_ROOT:-$(CDPATH=; cd -- "$(dirname -- "$0")/.." && pwd)}
-agent_tools_state_dir=${PHUX_AGENT_TOOLS_STATE_DIR:-"$agent_tools_root/state/integrations"}
-agent_tools_default_packages=${PHUX_AGENT_PACKAGES:-${PHUX_AGENT_PACKAGE:-"codex claude-code"}}
+agent_tools_state_dir=${AGENT_TOOLS_STATE_DIR:-"$agent_tools_root/state/integrations"}
+agent_tools_default_packages=${AGENT_TOOLS_PACKAGES:-${AGENT_TOOLS_PACKAGE:-"codex claude-code"}}
 
 top_key() {
   key=$1
@@ -72,7 +72,7 @@ integration_state_file() {
 
 command_exists() {
   command_name=$1
-  search_path=${PHUX_AGENT_TOOLS_PATH:-$PATH}
+  search_path=${AGENT_TOOLS_PATH:-$PATH}
   old_ifs=$IFS
   IFS=:
   for dir in $search_path; do

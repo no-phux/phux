@@ -109,7 +109,7 @@ fn every_action_is_documented() {
 
 #[test]
 fn signal_terminal_palette_default_is_the_reversible_freeze() {
-    // ADR-0033: signals are not lease-gated server-side, so the palette
+    // Signals are not lease-gated server-side, so the palette
     // default must stay the reversible `freeze`.
     let sig = find("signal-terminal").expect("signal-terminal registered");
     assert_eq!(

@@ -4,15 +4,20 @@
 //! icon buttons and key hints.
 
 pub(super) use super::tokens::layout::OVERLAY as EXTENTS;
+use crate::ui::controls::{Edging, Ground, Surface};
+use crate::ui::{CloseAt, close_button};
 use phux_client_runtime::publication::GridFrame;
-use phux_design::{Rgba8, State};
+use phux_design::State;
 use phux_protocol::ids::ResourceId;
 use rune::{Edge, El, TextStyle, Transition, col, el, row, text, text_input};
 use rune_kit::toast_stack::{ToastEntry, VISIBLE};
-use rune_kit::{Button, ButtonVariant, ControlSize, SegmentedControl, ToastRegion};
+use rune_kit::{
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, SegmentedControl,
+    ToastRegion,
+};
 
 use super::tokens::{Paint, Tier, Tokens, Voice};
-use super::{badge, icon_press, icons, keep_from_pane, terminal_padding};
+use super::{badge, icons, keep_from_pane, terminal_padding};
 use crate::desk::notice::ToastInput;
 use crate::desk::{Desk, Notice, NoticeKind};
 use crate::grid::Metrics;
@@ -22,18 +27,6 @@ mod phone_toast;
 
 pub(super) use super::tokens::GlassSurface as Glass;
 
-/// `panel` on `layer`, or glass over the terminal when the look puts glass
-/// on this surface and the window lets it draw: the layer as a tint at the
-/// `Settings.glass` alpha, never thinner than the verified floor.
-/// Opaque under increased contrast, reduce transparency and forced
-/// colours, and on a phone, whose one blur is its dock.
-pub(super) fn glass(panel: El, t: &Tokens, layer: Rgba8, surface: Glass, phone: bool) -> El {
-    if phone {
-        return panel.fill(layer.paint());
-    }
-    t.glass_panel(panel, surface, layer, layer)
-}
-
 /// Exits fade; entries scale up from `enter_scale` on the pop spring.
 pub(super) fn pop(t: &Tokens) -> Transition {
     t.enter()
@@ -41,13 +34,13 @@ pub(super) fn pop(t: &Tokens) -> Transition {
 
 /// The held-⌘ link's underline, in grid points: a hairline of the accent's
 /// text ink.
-pub fn link_underline(desk: &Desk, id: &ResourceId, m: &Metrics, p: &Tokens) -> Vec<El> {
+pub(super) fn link_underline(desk: &Desk, id: &ResourceId, m: &Metrics, p: &Tokens) -> Vec<El> {
     let t = p;
     let Some((_, link)) = desk.pointer.hover.as_ref().filter(|(t, _)| t == id) else {
         return Vec::new();
     };
     let thick = t.space.hairline;
-    let ink = t.roles.accent.accent_text.paint();
+    let text_ink = t.roles.accent.accent_text.paint();
     link.spans
         .iter()
         .map(|&(row, start, end)| {
@@ -57,7 +50,7 @@ pub fn link_underline(desk: &Desk, id: &ResourceId, m: &Metrics, p: &Tokens) -> 
             )
             .w(f32::from(end.saturating_sub(start)) * m.cell_w)
             .h(thick)
-            .fill(ink)
+            .fill(text_ink)
             .inert()
         })
         .collect()
@@ -127,7 +120,7 @@ fn notice_text(notice: &Notice, t: &Tokens) -> El {
 /// above the composer. Timers pause while held. The inbox's footer says
 /// the front one instead while the drawer is open. Opaque: the house look
 /// keeps glass off toasts (`material.glass.where`).
-pub fn toast(desk: &Desk, p: &Tokens) -> Option<El> {
+pub(super) fn toast(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     if desk.inbox.open {
         return None;
@@ -198,16 +191,17 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         .py(s.s1)
         .gap(s.s2)
         .items_center()
-        .radius(t.radius.md)
         .continuous_corners()
-        .fill(ground)
         .transition(Transition::asymmetric(
             Transition::move_edge(Edge::Bottom).springs(t.motion.pop),
             Transition::opacity(),
         ))
         .children(named_machine(desk, &notice.text).map(|host| dot(host, s.s2, ground)))
         .child(notice_words(notice, t));
-    let toast = t.elevate_framed(toast, Tier::Floating);
+    let toast = Surface::new(Tier::Floating)
+        .radius(t.radius.md)
+        .ground(Ground::Fill(ground))
+        .dress(toast, t);
     let toast = match notice.action {
         Some((label, _)) => toast.child(
             Button::new(label)
@@ -219,16 +213,13 @@ fn toast_card(desk: &Desk, entry: &ToastEntry<Notice>, front: bool, t: &Tokens) 
         ),
         None => toast,
     };
-    toast.child(
-        rune_kit::IconButton::new(&icons::CLOSE)
-            .variant(rune_kit::IconButtonVariant::Ghost)
-            .control_size(ControlSize::Small)
-            .label("Dismiss")
-            .on_press(move |d: &mut Desk| d.dismiss_toast(id))
-            .build(&t.kit)
-            .key(key("toast-close"))
-            .help("Dismiss"),
-    )
+    toast.child(close_button(
+        key("toast-close"),
+        "Dismiss",
+        CloseAt::Card,
+        t,
+        move |d: &mut Desk| d.dismiss_toast(id),
+    ))
 }
 
 /// Find is keyed under the stage so a live resize can move it without
@@ -291,7 +282,7 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
                 .min_w(0.0)
                 .truncate()
         }));
-    let tools = find_tools(case, t);
+    let tools = find_tools(case, !query.is_empty(), t);
     let body = if width < EXTENTS.find_inline_w {
         col()
             .py(s.s1)
@@ -319,39 +310,41 @@ fn find_panel(desk: &Desk, id: &ResourceId, width: f32, t: &Tokens) -> Option<El
             d.find_key(event, tx)
         })
         .px(s.s1)
-        .radius(t.radius.md)
         .transition(pop(t));
-    let bar = glass(bar, t, r.layer.overlay, Glass::Floating, false);
-    Some(t.elevate_framed(bar, Tier::Floating))
+    Some(
+        Surface::new(Tier::Floating)
+            .radius(t.radius.md)
+            .ground(Ground::Glass(Glass::Floating, r.layer.overlay))
+            .dress(bar, t),
+    )
 }
 
-fn find_tools(case: El, t: &Tokens) -> El {
+fn find_tools(case: El, has_query: bool, t: &Tokens) -> El {
+    let step = |icon, name, key, by| {
+        IconButton::new(icon)
+            .variant(IconButtonVariant::Ghost)
+            .label(name)
+            .disabled(!has_query)
+            .on_press(move |d: &mut Desk| d.step_find(by))
+            .build(&t.kit)
+            .key(key)
+            .help(name)
+            .hit()
+            .preserve_focus_on_press(!has_query)
+    };
     row()
         .gap(t.space.s1)
         .items_center()
         .child(case)
-        .child(
-            icon_press(&icons::ARROW_UP, "Older match", "find-older", t, |d| {
-                d.step_find(-1)
-            })
-            .help("Older match"),
-        )
-        .child(
-            icon_press(&icons::ARROW_DOWN, "Newer match", "find-newer", t, |d| {
-                d.step_find(1)
-            })
-            .help("Newer match"),
-        )
-        .child(
-            icon_press(
-                &icons::CLOSE,
-                "Close find",
-                "find-close",
-                t,
-                Desk::close_find,
-            )
-            .help("Close find"),
-        )
+        .child(step(&icons::ARROW_UP, "Older match", "find-older", -1))
+        .child(step(&icons::ARROW_DOWN, "Newer match", "find-newer", 1))
+        .child(close_button(
+            "find-close",
+            "Close find",
+            CloseAt::Card,
+            t,
+            Desk::close_find,
+        ))
 }
 
 /// The same editor and search callbacks in the desktop toolbar and phone dock.
@@ -399,7 +392,7 @@ fn live_words(unread: u64) -> String {
 /// Where the viewport sits in history, and a pill back to the live tail,
 /// only while scrolled back. The pill is a button: the primary fill while
 /// lines wait, quiet otherwise.
-pub fn history(
+pub(super) fn history(
     desk: &Desk,
     id: &ResourceId,
     frame: &GridFrame,
@@ -451,26 +444,16 @@ pub fn history(
         .key(format!("live-{id}"))
         .pin(None, None, Some(pad + s.s2), Some(pad + s.s2))
         .transition(pop(t));
+    // Unread, the pill is the accent's own button; read, it rests on the
+    // overlay like any floating surface.
     let pill = if unread == 0 {
-        t.elevate_framed(pill.fill(t.roles.layer.overlay.paint()), Tier::Floating)
+        Surface::new(Tier::Floating).ground(Ground::Fill(t.roles.layer.overlay.paint()))
     } else {
-        t.elevate(pill, Tier::Floating)
-    };
-    let pill = if desk.phone.is_some() {
-        pill.min_h(s.touch_min).min_w(s.touch_min)
-    } else {
-        pill
-    };
+        Surface::new(Tier::Floating).edge(Edging::Shadow)
+    }
+    .dress(pill, t);
+    let pill = pill.min_h(t.touch_min()).min_w(t.touch_min());
     vec![rail, pill]
-}
-
-/// A column of words a surface shows in place of content.
-pub(super) fn empty_note(words: impl Into<String>, t: &Tokens) -> El {
-    col().w_full().py(t.space.s4).items_center().child(
-        text(words.into())
-            .font(t.ty.caption)
-            .color(t.roles.text.dim.paint()),
-    )
 }
 
 #[cfg(test)]

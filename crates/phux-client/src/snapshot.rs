@@ -20,10 +20,6 @@ use crate::attach::AttachError;
 use crate::attach::connection::Connection;
 
 /// Read `terminal_id`'s current screen, viewport only.
-///
-/// # Errors
-///
-/// See [`get_screen_scrollback`].
 pub async fn get_screen(
     socket: &Path,
     terminal_id: ResourceId,
@@ -41,10 +37,6 @@ pub async fn get_screen(
 /// server's agent detector evaluates. `ResourceInfo::title` in a `GET_STATE`
 /// snapshot is a different field: the user-set title, unset unless a client
 /// named the pane.
-///
-/// # Errors
-///
-/// See [`get_screen_scrollback`].
 pub async fn get_screen_on(
     conn: &mut Connection,
     request_id: u32,
@@ -340,7 +332,6 @@ pub fn bounded_document(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
 
     use phux_protocol::ResourceId;

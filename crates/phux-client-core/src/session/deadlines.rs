@@ -9,7 +9,7 @@
 //! long as frames keep arriving: it reads the clock only while a deadline
 //! is pending and scans the lanes only once the earliest one is due.
 
-use super::lane::{LaneRails, ResourceLane};
+use super::lane::ResourceLane;
 use super::{
     EffectBuffer, EngineAdapter, GenerationId, KernelEffect, KernelError, KernelInput,
     KernelStatus, ResourceId, SessionKernel, TombstoneReason,
@@ -56,7 +56,10 @@ impl<E: EngineAdapter> SessionKernel<E> {
     }
 
     fn earliest_deadline_ms(&self) -> Option<u64> {
-        self.lanes.values().filter_map(LaneRails::deadline_ms).min()
+        self.lanes
+            .values()
+            .filter_map(ResourceLane::deadline_ms)
+            .min()
     }
 
     /// A lane's deadline moved earlier (a cut opened, a recut is awaited).

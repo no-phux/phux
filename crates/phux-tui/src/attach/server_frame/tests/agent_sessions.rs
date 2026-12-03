@@ -129,7 +129,7 @@ fn a_layout_naming_an_agent_session_tiles_it_as_a_placeholder() {
     let (mut h, _) = kind_attached();
     let mut mixed = ArrangementDoc::single(tid(1));
     mixed.groups[0].state = split2(1, 2, 1);
-    let outcome = h.send(layout_changed(1, Some(mixed.encode_cbor().unwrap())));
+    let outcome = h.adopt(mixed);
     assert!(outcome.layout_replaced && outcome.attach_panes.is_empty());
     assert_eq!(h.leaves(), vec![tid(1), tid(2)]);
     assert!(!h.mirror.panes.contains_key(&tid(2)));

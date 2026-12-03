@@ -1,6 +1,3 @@
-/// An enrolled certificate dials a workload-mTLS QUIC listener; after
-/// `revoke`, the next connection with the same certificate is refused by
-/// the same running server.
 #[test]
 #[ignore = "spawns a real server with a workload-mTLS QUIC listener; runs in the e2e lane"]
 fn revoke_marks_the_record_and_a_new_connection_is_refused() {
@@ -57,8 +54,6 @@ fn bearer_bytes(encoded: &str) -> Vec<u8> {
         .collect()
 }
 
-/// A ticket-store failure must not mint a bearer or replace the old one,
-/// regardless of the CLI output mode. A healthy retry still mints both.
 #[test]
 #[ignore = "spawns a real server with a workload-mTLS QUIC listener; runs in the e2e lane"]
 fn pair_enroll_ticket_failure_preserves_credentials_and_output() {
@@ -106,15 +101,8 @@ fn pair_enroll_ticket_failure_preserves_credentials_and_output() {
             text(&out.stdout)
         );
         assert!(text(&out.stderr).contains("could not mint an enrollment ticket"));
-        assert!(
-            !text(&out.stderr).contains(old),
-            "old bearer must stay secret"
-        );
-        assert_eq!(
-            std::fs::read(&tokens).unwrap(),
-            before,
-            "replacement must not run"
-        );
+        assert!(!text(&out.stderr).contains(old));
+        assert_eq!(std::fs::read(&tokens).unwrap(), before);
         assert!(
             phux_server::auth::TokenStore::load(&tokens)
                 .unwrap()
@@ -162,10 +150,6 @@ fn pair_enroll_ticket_failure_preserves_credentials_and_output() {
     assert!(shown.contains("Pairing token"), "{shown}");
 }
 
-/// ADR-0154 end to end through the CLI: a `paired` server mints a ticket
-/// with `phux pair --enroll`; a connect code carrying it registers the host
-/// and enrolls a key the client generated, which then reaches the paired
-/// listener; the same code enrolls nothing a second time.
 #[test]
 #[ignore = "spawns a real server with a workload-mTLS QUIC listener; runs in the e2e lane"]
 fn a_connect_code_with_a_ticket_enrolls_once_and_reaches_a_paired_server() {

@@ -1,5 +1,4 @@
 //! Server-generated arrangements must satisfy the same bounds as wire writes.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 use super::*;
 use phux_core::{CreatePlacement, Reply, SplitDir};
 
@@ -26,11 +25,9 @@ fn destination(state: &mut ServerState) -> phux_core::SessionKey {
     let session = state.seed_empty_session("bounds").unwrap();
     state.registry().session_key(session).unwrap()
 }
-#[test]
-fn incremental_splits_refuse_depth_overflow_before_store_or_effects() {
-    let mut state = ServerState::new();
-    let session = destination(&mut state);
-    let first = create(&mut state, session, CreatePlacement::NewGroup).unwrap();
+/// Create `session`'s first entry and name the split placed beside it.
+fn beside_first(state: &mut ServerState, session: phux_core::SessionKey) -> CreatePlacement {
+    let first = create(state, session, CreatePlacement::NewGroup).unwrap();
     let Reply::Ok { created, .. } = first.applied.reply else {
         panic!("created")
     };
@@ -43,14 +40,20 @@ fn incremental_splits_refuse_depth_overflow_before_store_or_effects() {
         .as_ref()
         .unwrap()
         .instance;
-    let beside = CreatePlacement::Beside {
+    CreatePlacement::Beside {
         entry: created.entry.unwrap(),
         resource,
         instance,
         activation: phux_core::ActivationId::FIRST,
         dir: SplitDir::Horizontal,
         ratio: 0.5,
-    };
+    }
+}
+#[test]
+fn incremental_splits_refuse_depth_overflow_before_store_or_effects() {
+    let mut state = ServerState::new();
+    let session = destination(&mut state);
+    let beside = beside_first(&mut state, session);
     for _ in 0..63 {
         create(&mut state, session, beside.clone()).unwrap();
     }
@@ -71,30 +74,10 @@ fn sqlite_reopens_every_accepted_near_limit_arrangement_and_receipt() {
     let path = dir.path().join("near-limit.sqlite3");
     let mut state = ServerState::new();
     let mut store = SqliteOrgStore::open(&path).unwrap();
-    store.import(state.org(), None, Stamp(0)).unwrap();
+    store.import(state.org()).unwrap();
     state.set_org_store(Box::new(store));
     let session = destination(&mut state);
-    let first = create(&mut state, session, CreatePlacement::NewGroup).unwrap();
-    let Reply::Ok { created, .. } = first.applied.reply else {
-        panic!("create")
-    };
-    let resource = created.resource.unwrap();
-    let instance = state
-        .org()
-        .resource(&resource)
-        .unwrap()
-        .activation
-        .as_ref()
-        .unwrap()
-        .instance;
-    let beside = CreatePlacement::Beside {
-        entry: created.entry.unwrap(),
-        resource,
-        instance,
-        activation: phux_core::ActivationId::FIRST,
-        dir: SplitDir::Horizontal,
-        ratio: 0.5,
-    };
+    let beside = beside_first(&mut state, session);
     let mut refused = false;
     for _ in 0..64 {
         let before = state.org().clone();
@@ -128,6 +111,9 @@ fn sqlite_reopens_every_accepted_near_limit_arrangement_and_receipt() {
     // A flat membership command can still carry a deeply nested inverse.
     // The store reads back whatever the wire bounds admitted, so it commits
     // and the next load still decodes it.
+    let CreatePlacement::Beside { resource, .. } = beside else {
+        panic!("a split")
+    };
     let moved = state.commit_system(Op::ResourceMove {
         resource,
         from: session,

@@ -23,10 +23,6 @@ fn refused_io() -> AttachError {
     AttachError::Io(std::io::Error::from(std::io::ErrorKind::ConnectionRefused))
 }
 
-/// The CLI spells every `%name` refusal with the same code the client,
-/// the spatial verbs, and MCP report, and a partial index exits 3 except
-/// behind the shared single-pane resolver, which keeps its status
-/// (ADR-0075 point 3).
 #[test]
 fn agent_resolve_exit_matches_the_refusal_unless_status_is_kept() {
     use phux_client::selector::AgentResolveError;
@@ -67,10 +63,6 @@ fn agent_resolve_exit_matches_the_refusal_unless_status_is_kept() {
 const SERVER_LOG: &str = "server log: /state/phux/server.log";
 const DOCTOR: &str = "run `phux doctor` for a health check";
 
-/// phux-i0e8.7.3: the no-server arm names the exact start commands, and
-/// every arm ends with the server log and the doctor pointer. A
-/// mid-command disconnect has no start command to suggest, and the
-/// generic arm keeps the error's own sentence first.
 #[test]
 fn no_server_lines_name_their_cause_log_and_doctor() {
     let socket = Path::new("/tmp/phux-test.sock");
@@ -125,9 +117,9 @@ fn no_server_unreachable_socket_names_the_path_and_reason() {
 /// The three self-explaining attach arms stay single-line (`phux-roz`: the
 /// no-server one is copy-pasteable). A disconnect that reaches the printer
 /// without the reconnect window names the SERVER log, where the reason
-/// lives (phux-i0e8.2.3); the fallthrough names this client's own log and
+/// lives; the fallthrough names this client's own log and
 /// the client protocol triple, since a `Protocol` error usually means the
-/// binaries disagree (phux-i0e8.7.3).
+/// binaries disagree.
 #[test]
 fn attach_error_lines_name_their_cause_and_remedy() {
     let lines = |err: &AttachError| {

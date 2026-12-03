@@ -56,7 +56,7 @@ pub(super) fn validate_start(request: &StartRequest) -> Result<(), Error> {
     Ok(())
 }
 
-fn token_ok(text: &str, max: usize) -> bool {
+pub(crate) fn token_ok(text: &str, max: usize) -> bool {
     !text.is_empty()
         && text.len() <= max
         && text

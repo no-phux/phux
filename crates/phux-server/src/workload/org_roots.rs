@@ -23,7 +23,7 @@ const ORG_ROOTS_DIR: &str = "workload-org-roots";
 /// Where the organization roots live: beside the registry at `registry`, so
 /// they move with `PHUX_WORKLOAD_KEYS`.
 #[must_use]
-pub fn org_roots_dir(registry: &Path) -> PathBuf {
+pub(crate) fn org_roots_dir(registry: &Path) -> PathBuf {
     registry.with_file_name(ORG_ROOTS_DIR)
 }
 

@@ -1,4 +1,4 @@
-//! `phux bootstrap` — the far end of `phux attach --ssh` (ADR-0120).
+//! `phux bootstrap` — the far end of `phux attach --ssh`.
 //!
 //! `phux attach --ssh HOST` runs this on HOST through ssh. It makes sure the
 //! user's server there is running (handing an older build to this one in

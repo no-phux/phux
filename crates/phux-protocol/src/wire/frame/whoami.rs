@@ -1,4 +1,4 @@
-//! The `phux.whoami/v1` record (`docs/remote.md#who-can-do-what`, ADR-0106).
+//! The `phux.whoami/v1` record (`docs/remote.md#who-can-do-what`).
 //!
 //! A server-owned, read-only `Global` metadata key. `GET_METADATA` on it is
 //! answered per connection: the value describes the connection that asked,
@@ -12,7 +12,7 @@
 use serde::{Deserialize, Serialize};
 
 /// The read-only `Global` metadata key that reports the asking connection's
-/// identity (ADR-0106).
+/// identity.
 pub const WHOAMI_KEY: &str = "phux.whoami/v1";
 
 /// The `schema_version` a [`WhoamiRecord`] of this shape carries. Additive
@@ -51,7 +51,7 @@ pub const AUTH_ROUTE_LOOPBACK_WS: &str = "loopback-ws";
 pub const AUTH_ROUTE_LOOPBACK_WEBTRANSPORT: &str = "loopback-webtransport";
 
 /// The OS user the server runs as. Every pane is a child of that user, and
-/// the server never switches to another one (ADR-0106).
+/// the server never switches to another one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServingUser {
     /// The serving user's uid.

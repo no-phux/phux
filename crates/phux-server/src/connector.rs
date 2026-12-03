@@ -153,10 +153,6 @@ impl Incoming for ConnectorIncoming {
     /// Consumers authenticate concurrently: anyone who knows the route can
     /// open a bridged stream, so one that stalls its preamble must not hold
     /// every other consumer behind its deadline.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: the server runs on a LocalSet; admissions are !Send local futures"
-    )]
     async fn accept(&self) -> io::Result<BridgedConsumer> {
         self.admissions
             .next(|| async {
@@ -380,10 +376,6 @@ struct Bridge {
     inner: Arc<InnerTls>,
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: connector dispatch runs on the server LocalSet"
-)]
 async fn supervise(
     spec: ConnectorSpec,
     bridge: Bridge,

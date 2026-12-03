@@ -49,7 +49,7 @@ impl HubReload {
 
 /// Ring the config-reload doorbell on this machine's server so a running hub
 /// re-reads `[[satellites]]` now: it dials added entries, stops removed ones,
-/// and leaves every other link and pane alone (phux-lpn7.2). A development
+/// and leaves every other link and pane alone. A development
 /// build never rings the production server.
 pub(super) fn reload_local_hub() -> HubReload {
     use super::super::config::{ReloadRingError, ring_config_reload};

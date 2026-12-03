@@ -15,8 +15,6 @@ fn kill_requires_a_target_or_server() {
     ]);
 }
 
-/// `phux signal` takes the POSIX names a `kill(1)` user types, in any
-/// case, beside its own words.
 #[test]
 fn signal_accepts_posix_spellings() {
     use crate::commands::SignalArg;
@@ -49,7 +47,8 @@ fn completion_accepts_every_powershell_spelling() {
             matches!(
                 cli.command,
                 Some(Command::Completion(crate::commands::CompletionArgs {
-                    shell: crate::commands::CompletionShell::PowerShell
+                    shell: crate::commands::CompletionShell::PowerShell,
+                    ..
                 }))
             ),
             "{word}"
@@ -130,9 +129,6 @@ fn spawn_and_launch_placement_flags_validate() {
     ]);
 }
 
-/// `--ratio` on the spatial verbs now validates at parse time
-/// (phux-i0e8.8.4): out-of-range or non-numeric ratios are clap usage
-/// errors, not runtime failures.
 #[test]
 fn spatial_ratio_validates_at_parse_time() {
     for verb in ["insert-pane", "mv"] {

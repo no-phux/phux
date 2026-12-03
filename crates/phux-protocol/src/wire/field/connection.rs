@@ -5,7 +5,7 @@ use crate::input::focus::FocusEvent;
 use crate::input::key::KeyEvent;
 use crate::input::mouse::MouseEvent;
 use crate::input::paste::{ClipboardData, PasteEvent};
-use crate::wire::frame::{AttachTarget, ErrorCode, RolePolicy, ViewportInfo};
+use crate::wire::frame::{AttachTarget, ErrorCode, RolePolicy, TombstoneReason, ViewportInfo};
 use crate::wire::info::SessionSnapshot;
 
 tlv_body! {
@@ -24,7 +24,7 @@ tlv_body! {
         /// Frame compressions the client accepts (`u8` bitset); absent = none.
         /// Top-level because the `CLIENT_CAPS` byte order is fixed.
         pub const COMPRESSION: u32 = 6;
-        // Ids 7 and 8 are retired-unshipped (ADR-0116) and stay reserved.
+        // Ids 7 and 8 are retired-unshipped and stay reserved.
         /// Positional `SshOrigin` stamped by `phux stdio-bridge`
         /// (`docs/reference/cli.md#phux-whoami`); honored only from a same-uid Unix peer.
         pub const SSH_ORIGIN: u32 = 9;
@@ -70,14 +70,14 @@ tlv_body! {
 
 tlv_body! {
     /// `PING` / `PONG` body fields (`docs/protocol.md#handshake`).
-    pub mod ping {
+    pub mod ping for Ping => decode_ping, Pong => decode_pong {
         /// Nonce the peer echoes back (`u64`). Shared id for `PING` and `PONG`.
-        pub const NONCE: u32 = 1;
+        pub const NONCE: u32 = 1 => required nonce: u64;
     }
 }
 
 tlv_body! {
-    /// `RESOURCE_OUTPUT` body fields (`docs/protocol.md#attach-and-output`, ADR-0013).
+    /// `RESOURCE_OUTPUT` body fields (`docs/protocol.md#attach-and-output`).
     pub mod terminal_output {
         /// Target `ResourceId` (positional tagged union).
         pub const TERMINAL_ID: u32 = 1;
@@ -105,7 +105,7 @@ tlv_body! {
         pub const SCROLLBACK_LIMIT_LINES: u32 = 4 => default scrollback_limit_lines: u32;
         /// Client-chosen attach correlation id (`u32`).
         pub const ATTACH_ID: u32 = 5 => required attach_id: u32;
-        /// `role_policy: u8` (ADR-0127); absent = `{ PRIMARY, NEVER }`.
+        /// `role_policy: u8`; absent = `{ PRIMARY, NEVER }`.
         pub const ROLE_POLICY: u32 = 6 => optional role_policy: RolePolicy;
     }
 }
@@ -330,17 +330,17 @@ tlv_body! {
 
 tlv_body! {
     /// `BOOTSTRAP_TOMBSTONE` body fields (`docs/protocol.md#generations-publication-and-history`).
-    pub mod bootstrap_tombstone {
+    pub mod bootstrap_tombstone for BootstrapTombstone => decode_bootstrap_tombstone {
         /// Target `ResourceId`.
-        pub const TERMINAL_ID: u32 = 1;
+        pub const TERMINAL_ID: u32 = 1 => required terminal_id: ResourceId;
         /// Logical `StreamId`.
-        pub const STREAM_ID: u32 = 2;
+        pub const STREAM_ID: u32 = 2 => required stream_id: StreamId;
         /// Replica `BootstrapId`.
-        pub const BOOTSTRAP_ID: u32 = 3;
+        pub const BOOTSTRAP_ID: u32 = 3 => required bootstrap_id: BootstrapId;
         /// `TombstoneReason` tag (`u8`).
-        pub const REASON: u32 = 4;
+        pub const REASON: u32 = 4 => required reason: TombstoneReason;
         /// Highest valid live sequence (`u64`).
-        pub const LAST_VALID_SEQ: u32 = 5;
+        pub const LAST_VALID_SEQ: u32 = 5 => required last_valid_seq: u64;
     }
 }
 

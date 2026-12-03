@@ -30,9 +30,7 @@ pub(in super::super) struct CarriedPeers {
     agents: HashMap<ResourceId, AgentRecord>,
     /// Foreign panes whose agent asked for a human.
     attention: HashSet<ResourceId>,
-    /// Session project tags.
     project_tags: HashMap<SessionId, String>,
-    /// The federation host inventory.
     hosts: Vec<phux_protocol::wire::info::HostInventory>,
     /// Attached session names, oldest first, for `last-session`.
     session_history: Vec<String>,
@@ -60,9 +58,7 @@ impl super::SessionLoop {
     /// published grid.
     fn switch_view_ready(&self, sidebar: Option<SidebarReservation>) -> bool {
         let layout_settled = self.layout_read_complete
-            || (self.bootstrap_outbound.is_none()
-                && self.layout_get_request_id.is_none()
-                && !self.arrangement_read_owed);
+            || (self.bootstrap_outbound.is_none() && !self.arrangement_read_owed);
         if !layout_settled || self.pending_attach_ready.is_some() {
             return false;
         }

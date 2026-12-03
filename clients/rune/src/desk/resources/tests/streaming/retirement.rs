@@ -17,6 +17,10 @@ const DONE: &str = "retirement body completed:";
 /// Run the test `name` (its function name in this module) in a child copy of
 /// this binary that runs nothing else, or run `body` when this process is
 /// that child. Call it before any fixture touches the decoder pool.
+#[expect(
+    clippy::print_stdout,
+    reason = "the parent process reads the done line"
+)]
 fn alone(name: &str, body: fn()) {
     if std::env::var_os(ALONE).is_some_and(|test| test == name) {
         body();
@@ -67,7 +71,7 @@ fn busy_cache(rt: &mut Runtime<Desk>, base: &[u8]) -> (Release, mpsc::Receiver<(
     })));
     let release = Release { blocked }; // releases workers even if an assertion panics.
     let workers = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
+        .map_or(1, std::num::NonZero::get)
         .min(surface::MAX_DECODES);
     for n in 0..workers {
         // Warmers deliberately bypass the application's admission gate: they
@@ -151,16 +155,17 @@ fn churn(mode: &str, client: &Arc<Client>, rt: &mut Runtime<Desk>, base: &[u8]) 
     let mut stream = StreamId::new(1).unwrap();
     for n in 1..=64u8 {
         let bytes = stamped(if n == 64 { &last } else { base }, u64::from(n));
-        let mut resource = record(n + 1, ResourceKind::PixelSurface).with_live(Some(id(1)));
-        if mode == "activation" {
-            resource = record(1, ResourceKind::PixelSurface).with_activation(Some(
+        let resource = if mode == "activation" {
+            record(1, ResourceKind::PixelSurface).with_activation(Some(
                 phux_protocol::wire::frame::ActivationInfo::new(
                     phux_protocol::ids::ActivationId::new(u64::from(n)),
                     phux_protocol::ids::ServerInstance::new([1; 16]),
                     phux_protocol::wire::frame::ExecState::Running,
                 ),
-            ));
-        }
+            ))
+        } else {
+            record(n + 1, ResourceKind::PixelSurface).with_live(Some(id(1)))
+        };
         if mode == "epoch" {
             stream = reattach(client, resource.clone(), &bytes);
         } else {
@@ -196,44 +201,40 @@ fn churn(mode: &str, client: &Arc<Client>, rt: &mut Runtime<Desk>, base: &[u8]) 
     stream
 }
 
-fn run_case(mode: &str, latest: &str) {
-    let base = png(0);
-    let (client, mut rt, _, _) = live();
-    let (release, wake) = busy_cache(&mut rt, &base);
-    publish(&client, 1, ResourceKind::PixelSurface, &base);
-    observe(&mut rt, &client);
-    let stream = churn(mode, &client, &mut rt, &base);
-    let pending = rt.state.connection.resources.entries[&id(1)]
+fn pending_buffer(rt: &Runtime<Desk>) -> Option<*const u8> {
+    rt.state.connection.resources.entries[&id(1)]
         .surface
         .pending
         .as_ref()
-        .unwrap()
-        .as_ptr();
+        .map(Vec::as_ptr)
+}
+
+/// Polling a blocked admission keeps its buffer rather than copying a PNG.
+fn assert_admission_keeps_its_buffer(rt: &mut Runtime<Desk>) {
+    let pending = pending_buffer(rt).unwrap();
     rt.state.finish_document_images();
     assert_eq!(
-        rt.state.connection.resources.entries[&id(1)]
-            .surface
-            .pending
-            .as_ref()
-            .unwrap()
-            .as_ptr(),
+        pending_buffer(rt).unwrap(),
         pending,
         "a blocked admission retains its buffer instead of copying a PNG every poll"
     );
-    if latest == "invalid" {
-        update_on(&client, stream, 1000, b"malformed latest PNG");
-        observe(&mut rt, &client);
-        assert!(matches!(
-            rt.state.connection.resources.entries[&id(1)].body,
-            Body::Invalid(_)
-        ));
-        assert!(
-            rt.state.connection.resources.entries[&id(1)]
-                .surface
-                .pending
-                .is_none()
-        );
-    }
+}
+
+fn shows_invalid(rt: &Runtime<Desk>) -> bool {
+    matches!(
+        rt.state.connection.resources.entries[&id(1)].body,
+        Body::Invalid(_)
+    )
+}
+
+/// Release the blocked workers, then publish the `latest` cut each case ends on.
+fn release_to_latest(
+    client: &Arc<Client>,
+    rt: &mut Runtime<Desk>,
+    (release, wake): (Release, mpsc::Receiver<()>),
+    stream: StreamId,
+    latest: &str,
+) -> mpsc::Receiver<()> {
     drop(release);
     if latest == "newer" {
         // Free all old permits without polling the queued current cut. A
@@ -241,39 +242,29 @@ fn run_case(mode: &str, latest: &str) {
         for _ in 0..surface::MAX_DECODES {
             wake.recv_timeout(Duration::from_secs(10)).unwrap();
         }
-        update_on(&client, stream, 1000, &stamped(&png(197), 1000));
-        observe(&mut rt, &client);
-        assert!(
-            rt.state.connection.resources.entries[&id(1)]
-                .surface
-                .pending
-                .is_none()
-        );
+        update_on(client, stream, 1000, &stamped(&png(197), 1000));
+        observe(rt, client);
+        assert!(pending_buffer(rt).is_none());
     } else if latest == "invalid" {
         for _ in 0..surface::MAX_DECODES {
-            finish(&mut rt, &wake);
+            finish(rt, &wake);
         }
         assert!(
-            matches!(
-                rt.state.connection.resources.entries[&id(1)].body,
-                Body::Invalid(_)
-            ),
+            shows_invalid(rt),
             "retired completions cannot conceal the latest error"
         );
         assert_eq!(
             rt.state.connection.resources.decodes.started,
             surface::MAX_DECODES
         );
-        update_on(&client, stream, 1001, &stamped(&png(173), 1001));
-        observe(&mut rt, &client);
+        update_on(client, stream, 1001, &stamped(&png(173), 1001));
+        observe(rt, client);
     }
-    while ready(&rt).is_none() {
-        finish(&mut rt, &wake);
-    }
-    assert!(
-        rt.state.connection.resources.decodes.started <= surface::MAX_DECODES + 1,
-        "only the current latest cut may follow the bounded retired jobs"
-    );
+    wake
+}
+
+/// The presented image is exactly the latest cut, and the GPU paints it.
+fn assert_latest_painted(rt: &mut Runtime<Desk>, latest: &str) {
     let (color, seq) = match latest {
         "newer" => (197, 1000),
         "invalid" => (173, 1001),
@@ -288,16 +279,16 @@ fn run_case(mode: &str, latest: &str) {
         .unwrap()
         .load(stamped(&png(color), seq));
     assert_eq!(
-        ready(&rt),
+        ready(rt),
         Some(expected.id()),
         "the presented image is exactly the latest encoded cut"
     );
-    step(&mut rt); // a renewed window also needs its normal focus/layout pass.
-    let gpu = rune::render::Gpu::headless();
+    step(rt); // a renewed window also needs its normal focus/layout pass.
+    let gpu = crate::test_support::gpu();
     let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
     rt.frame(1.0);
     rt.frame(1.0);
-    let pixels = render(&mut rt, &gpu, &mut renderer);
+    let pixels = render(rt, gpu, &mut renderer);
     // The pane's focus glass tints these pixels slightly. Retired cuts have
     // red=0; the current cut's marker has red=173/197, also checked by exact
     // image identity above. Verify the real painter displays the new marker.
@@ -305,9 +296,38 @@ fn run_case(mode: &str, latest: &str) {
         marker(&pixels)[0] > 150,
         "GPU paints the latest identity's pixels, never an old completion"
     );
+}
+
+fn run_case(mode: &str, latest: &str) {
+    let base = png(0);
+    let (client, mut rt, _, _) = live();
+    let busy = busy_cache(&mut rt, &base);
+    publish(&client, 1, ResourceKind::PixelSurface, &base);
+    observe(&mut rt, &client);
+    let stream = churn(mode, &client, &mut rt, &base);
+    assert_admission_keeps_its_buffer(&mut rt);
+    if latest == "invalid" {
+        update_on(&client, stream, 1000, b"malformed latest PNG");
+        observe(&mut rt, &client);
+        assert!(shows_invalid(&rt));
+        assert!(pending_buffer(&rt).is_none());
+    }
+    let wake = release_to_latest(&client, &mut rt, busy, stream, latest);
+    while ready(&rt).is_none() {
+        finish(&mut rt, &wake);
+    }
+    assert!(
+        rt.state.connection.resources.decodes.started <= surface::MAX_DECODES + 1,
+        "only the current latest cut may follow the bounded retired jobs"
+    );
+    assert_latest_painted(&mut rt, latest);
+    report(mode, latest, rt.state.connection.resources.decodes.started);
+}
+
+#[expect(clippy::print_stderr, reason = "the acceptance run's evidence line")]
+fn report(mode: &str, latest: &str, started: usize) {
     eprintln!(
-        "retirement acceptance: {mode}/{latest}, 64 turnovers, {} document decoder submissions (limit {} outstanding)",
-        rt.state.connection.resources.decodes.started,
+        "retirement acceptance: {mode}/{latest}, 64 turnovers, {started} document decoder submissions (limit {} outstanding)",
         surface::MAX_DECODES
     );
 }
@@ -341,7 +361,7 @@ fn waiting_surface_gets_a_freed_slot() {
     for n in 2..=5 {
         rt.state.connection.resources.entries.insert(
             id(n),
-            Document::new(record(n as u8, ResourceKind::PixelSurface)),
+            Document::new(record(u8::try_from(n).unwrap(), ResourceKind::PixelSurface)),
         );
     }
     let ids: Vec<_> = rt

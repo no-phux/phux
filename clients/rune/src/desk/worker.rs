@@ -40,14 +40,14 @@ impl Desk {
             let _ = sender.send(done(Err("phux is not installed".to_owned())));
             return;
         };
-        let mut argv: Vec<String> = match &self.launch.socket {
+        let mut command: Vec<String> = match &self.launch.socket {
             Ok(socket) if server => vec!["--socket".to_owned(), socket.display().to_string()],
             _ => Vec::new(),
         };
-        argv.extend(args.iter().map(|a| (*a).to_owned()));
+        command.extend(args.iter().map(|a| (*a).to_owned()));
         spawn(sender, self.waker.clone(), move |send| {
-            let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
-            send(done(run_for(&phux, &argv, timeout)));
+            let command: Vec<&str> = command.iter().map(String::as_str).collect();
+            send(done(run_for(&phux, &command, timeout)));
         });
     }
 }

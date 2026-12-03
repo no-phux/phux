@@ -92,18 +92,6 @@ impl FrameKind {
                 enc.write_u64_field(field::history_page::PAGE_SEQ, *page_seq);
                 enc.write_u32_field(field::history_page::ROWS, *rows);
             }
-            Self::BootstrapTombstone {
-                terminal_id,
-                stream_id,
-                bootstrap_id,
-                reason,
-                last_valid_seq,
-            } => {
-                generation_fields(enc, terminal_id, *stream_id, *bootstrap_id);
-                enc.write_u8_field(field::bootstrap_tombstone::REASON, reason.as_wire());
-                let last = *last_valid_seq;
-                enc.write_u64_field(field::bootstrap_tombstone::LAST_VALID_SEQ, last);
-            }
             Self::HistoryTombstone {
                 terminal_id,
                 stream_id,

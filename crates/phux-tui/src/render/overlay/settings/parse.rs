@@ -169,7 +169,6 @@ pub(super) fn display_path_for(path: &Path, home: Option<&str>) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 

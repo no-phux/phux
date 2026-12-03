@@ -1,4 +1,4 @@
-//! Level-triggered agent-state detector (ADR-0046).
+//! Level-triggered agent-state detector.
 //!
 //! Re-deriving state from the screen every tick is self-healing, unlike
 //! edge-triggered hooks, where one missed transition lies forever.
@@ -20,11 +20,6 @@
 //! That is what makes a retraction trustworthy enough to withdraw a human's
 //! declaration (`docs/program-sequences.md#the-agent-record`). Occupants are `(pgid, start time)`
 //! pairs, so a restart or a recycled pgid is a new occupant.
-
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private server module shared by the sibling terminal_actor / runtime / state modules"
-)]
 
 pub(crate) mod identify;
 pub use phux_agent_session::agent_record as record;
@@ -201,7 +196,7 @@ pub(crate) struct AgentDetector {
     /// stream paths consult it; the screen is ranked by the live-session
     /// probe instead. `Screen` is the floor.
     published_source: phux_agent_session::state::EvidenceSource,
-    /// "Does this pane own a live `AgentSession` child?" (ADR-0103 §5).
+    /// "Does this pane own a live `AgentSession` child?".
     /// `None` means no.
     live_session: Option<phux_terminal_api::agent_detect::LiveSessionProbe>,
     /// The probe's previous answer, so the child ending is an edge.
@@ -229,5 +224,4 @@ impl std::fmt::Debug for AgentDetector {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

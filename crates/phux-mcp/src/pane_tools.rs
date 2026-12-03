@@ -48,7 +48,6 @@ struct SpawnRequest {
     satellite: Option<String>,
     split: SplitDir,
     ratio: f32,
-    projection: Option<String>,
     cwd: Option<String>,
     command: Vec<String>,
     retain_secs: Option<u32>,
@@ -74,20 +73,15 @@ impl SpawnRequest {
             Some("horizontal"),
         )?;
         let ratio = cli_ratio(args)?;
-        let projection = bounded_string(args, "projection", false)?;
-        let placed =
-            args.get("split").is_some() || args.get("ratio").is_some() || projection.is_some();
+        let placed = args.get("split").is_some() || args.get("ratio").is_some();
         if target.is_none() && placed {
-            return Err(ToolError::new(
-                "`split`, `ratio`, and `projection` require `target`",
-            ));
+            return Err(ToolError::new("`split` and `ratio` require `target`"));
         }
         Ok(Self {
             target,
             satellite,
             split: split_dir(&split),
             ratio,
-            projection,
             cwd: bounded_string(args, "cwd", false)?,
             command: bounded_strings(args, "command", false)?,
             retain_secs,
@@ -166,7 +160,6 @@ pub(crate) async fn spawn(args: &Value) -> Result<Value, ToolError> {
             "satellite",
             "split",
             "ratio",
-            "projection",
             "cwd",
             "command",
             "retain_secs",
@@ -210,14 +203,8 @@ async fn spawn_placed(
             refusal_error(&refusal, exit)
         }
     };
-    let placed = PlacedSpawn::from_spawn_frame(
-        frame,
-        request.split,
-        request.ratio,
-        request.projection.as_deref(),
-        None,
-    )
-    .map_err(report)?;
+    let placed =
+        PlacedSpawn::from_spawn_frame(frame, request.split, request.ratio, None).map_err(report)?;
     let selector = parse_selector(target)?;
     let (result, degradation) = placed.run(socket, &selector, 1).await.map_err(report)?;
     warn_partial_view("spawn", degradation.notices());
@@ -377,7 +364,7 @@ impl Spatial {
 pub(crate) async fn spatial(args: &Value, edit: Spatial) -> Result<Value, ToolError> {
     let roles = edit.roles();
     let mut allowed = roles.to_vec();
-    allowed.extend(["socket", "projection"]);
+    allowed.push("socket");
     if edit.geometry() {
         allowed.extend(["direction", "ratio"]);
     }
@@ -398,9 +385,6 @@ pub(crate) async fn spatial(args: &Value, edit: Spatial) -> Result<Value, ToolEr
         _ => Direction::Horizontal,
     };
     let ratio = cli_ratio(args)?;
-    // ADR-0129: 0 or 1 key for a same-session edit; a cross-session
-    // `move-pane` needs both (source and destination).
-    let projection = bounded_strings(args, "projection", false)?;
     let socket = socket_arg(args)?;
     let operation = match edit {
         Spatial::Insert => SpatialOp::Insert {
@@ -408,20 +392,14 @@ pub(crate) async fn spatial(args: &Value, edit: Spatial) -> Result<Value, ToolEr
             new_pane: second,
             direction,
             ratio,
-            projection,
         },
         Spatial::Move => SpatialOp::Move {
             source: first,
             target: second,
             direction,
             ratio,
-            projection,
         },
-        Spatial::Swap => SpatialOp::Swap {
-            first,
-            second,
-            projection,
-        },
+        Spatial::Swap => SpatialOp::Swap { first, second },
     };
     let mut notices = Vec::new();
     match phux_client::spatial::run(&socket, operation, &mut notices).await {
@@ -437,7 +415,6 @@ pub(crate) async fn spatial(args: &Value, edit: Spatial) -> Result<Value, ToolEr
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 
@@ -504,23 +481,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unsupported_placed_options_refuse_before_connecting() {
-        for (field, value, message) in [
-            ("projection", json!("app.layout/v1/1"), "named projections"),
-            ("retain_secs", json!(0), "timed screen retention"),
-        ] {
-            let mut args = json!({ "target": "@1", "socket": "/nonexistent/phux.sock" });
-            args[field] = value;
-            let error = spawn(&args).await.unwrap_err();
-            let document: Value = serde_json::from_str(&error.0).unwrap();
-            assert_eq!(document["error"]["code"], "usage_error");
-            assert!(
-                document["error"]["message"]
-                    .as_str()
-                    .unwrap()
-                    .contains(message)
-            );
-        }
+    async fn timed_retention_refuses_a_placed_spawn_before_connecting() {
+        let args = json!({ "target": "@1", "retain_secs": 0, "socket": "/nonexistent/phux.sock" });
+        let error = spawn(&args).await.unwrap_err();
+        let document: Value = serde_json::from_str(&error.0).unwrap();
+        assert_eq!(document["error"]["code"], "usage_error");
+        let message = document["error"]["message"].as_str().unwrap();
+        assert!(message.contains("timed screen retention"), "{message}");
     }
 
     #[test]

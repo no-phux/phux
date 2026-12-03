@@ -1,4 +1,4 @@
-//! Row-exact classifier coverage (ADR-0125).
+//! Row-exact classifier coverage.
 //!
 //! One sample per `Command` variant and per client-originated `FrameKind`
 //! variant, with every payload-dependent split, each pinned to the exact row
@@ -126,52 +126,6 @@ fn forward_samples() -> Vec<(Command, &'static Rule)> {
     .collect()
 }
 
-/// One sample per service-HTTP command, then a request carrying every
-/// optional part and a read at the largest size the decoder accepts; all
-/// share a row.
-fn service_http_samples() -> Vec<(Command, &'static Rule)> {
-    use crate::service_http::{MAX_SERVICE_HTTP_READ_BYTES, ServiceHttpRequest};
-    let bare = ServiceHttpRequest {
-        host: None,
-        service: "opencode".to_owned(),
-        method: "GET".to_owned(),
-        target: "/api/info".to_owned(),
-        headers: Vec::new(),
-        body: Vec::new(),
-    };
-    let full = ServiceHttpRequest {
-        host: Some("mini".to_owned()),
-        method: "POST".to_owned(),
-        target: "/api/session?directory=%2Ftmp".to_owned(),
-        headers: vec![
-            ("content-type".to_owned(), "application/json".to_owned()),
-            ("accept".to_owned(), "text/event-stream".to_owned()),
-        ],
-        body: br#"{"title":"x"}"#.to_vec(),
-        ..bare.clone()
-    };
-    [
-        Command::ServiceHttpOpen {
-            request: Box::new(bare),
-        },
-        Command::ServiceHttpRead {
-            exchange: 1,
-            max_bytes: 1,
-        },
-        Command::ServiceHttpClose { exchange: 1 },
-        Command::ServiceHttpOpen {
-            request: Box::new(full),
-        },
-        Command::ServiceHttpRead {
-            exchange: u64::MAX,
-            max_bytes: u32::try_from(MAX_SERVICE_HTTP_READ_BYTES).unwrap(),
-        },
-    ]
-    .into_iter()
-    .map(|command| (command, &C_SERVICE_HTTP))
-    .collect()
-}
-
 fn operation() -> IdempotencyKey {
     IdempotencyKey::new([3; 16]).unwrap()
 }
@@ -192,10 +146,6 @@ include!("samples/metadata_samples.rs");
 /// Every client-originated frame shape, each with the row it lands on. The
 /// wire schema samples these too, so each optional field appears both set
 /// and unset.
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "the wire schema's samples, outside `kinds`, read it"
-)]
 pub(crate) fn frame_samples() -> Vec<(FrameKind, &'static Rule)> {
     let mut samples = connection_samples();
     samples.extend(input_samples());
@@ -302,10 +252,6 @@ fn every_client_frame_variant_lands_on_its_row() {
 /// Assert that server-to-client `frame` has no client index, classifies as
 /// unclassified, and is carried by no catalog method. The wire-schema
 /// samples run it over every server-to-client variant.
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "the wire schema's tests, outside `kinds`, call it"
-)]
 pub(crate) fn assert_wrong_direction_denied(frame: &FrameKind) {
     let unclassified: &Rule = &F_UNCLASSIFIED;
     assert_ne!(frame.type_byte() & 0x80, 0, "{frame:?} is client to server");
@@ -380,7 +326,7 @@ fn dangerous_methods_are_exactly_the_adr_0128_list() {
 }
 
 /// R07: the v2 verbs gate only the organization commands and the
-/// delegation commands that came with them (ADR-0163). Every legacy command
+/// delegation commands that came with them. Every legacy command
 /// and frame keeps exactly the verbs it needed before, so no stored grant
 /// loses an operation, and every organization method is gated on
 /// `features_ext.ORGANIZATION`.

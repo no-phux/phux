@@ -219,6 +219,28 @@ sees only paths its grant covers, and nothing when it has no grant.
 
 Dropping the connection abandons a wait. The wait does not remove rows.
 
+## MCP
+
+`phux mcp` serves `phux_share_ls`, `phux_share_read`, `phux_share_write`,
+`phux_share_rm`, `phux_share_edit`, `phux_share_grep`, and
+`phux_share_changes`. They call the same client as `phux share`. While
+`[share] enabled` is false, each tool returns `share disabled`.
+
+`phux_share_write` with `if_absent` true creates a file. A `base_rev` on
+write or edit reads the current revision and, when it differs, returns
+`stale_revision` and `current_rev`. Applying that write waits on S05: a
+matching revision returns `not yet available` and does not change the file.
+Grep waits on S05. The change feed waits on S06.
+
+A sandboxed agent is started with `PHUX_SHARE_KEY` set to a non-empty UTF-8
+value. That process exposes the share tools only. An empty, blank, or
+non-UTF-8 value refuses to start and does not fall open to the owner
+catalog. `PHUX_SHARE_KEY` today only limits which tools are exposed. It
+does not scope access until S07. Share-key mode currently sends
+`Command::Share` over the owner Unix socket, with no credential check, and
+it rejects a caller-supplied `socket`. The hand-off with mail and claims
+is in [agents](./agents.md#hand-off-through-a-share).
+
 ## Older builds
 
 `Config`, `UplinkConfigEntry`, and the workload registry's `RegistryRecord`

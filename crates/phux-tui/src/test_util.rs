@@ -1,11 +1,12 @@
 //! Helpers shared by the crate's tests: key events and rendered overlays.
-#![allow(clippy::redundant_pub_crate, reason = "crate-wide test helpers")]
 
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
+use phux_protocol::input::mouse::{MouseAction, MouseButton, MouseEvent};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-use crate::render::overlay::RenderOverlay;
+use crate::render::chrome::status_bar::widgets::WindowInfo;
+use crate::render::overlay::{OverlayCommand, RenderOverlay};
 
 /// A press of `key` holding `mods`, producing `text`.
 pub(crate) fn key_event(key: PhysicalKey, mods: ModSet, text: Option<&str>) -> KeyEvent {
@@ -33,6 +34,33 @@ pub(crate) fn press_text(key: PhysicalKey, text: Option<&str>) -> KeyEvent {
 /// A press of `key` holding `mods`, with no text.
 pub(crate) fn press_mods(key: PhysicalKey, mods: ModSet) -> KeyEvent {
     key_event(key, mods, None)
+}
+
+/// An unmodified mouse event at cell (`x`, `y`).
+pub(crate) fn mouse_event(action: MouseAction, button: MouseButton, x: u16, y: u16) -> MouseEvent {
+    MouseEvent {
+        action,
+        button,
+        mods: ModSet::empty(),
+        x: f64::from(x),
+        y: f64::from(y),
+    }
+}
+
+/// A left click on cell `at`: the press is inert, the release is the answer.
+pub(crate) fn click(overlay: &mut dyn RenderOverlay, (x, y): (u16, u16)) -> OverlayCommand {
+    let press = mouse_event(MouseAction::Press, MouseButton::Left, x, y);
+    assert_eq!(overlay.handle_mouse(&press), OverlayCommand::Stay);
+    overlay.handle_mouse(&mouse_event(MouseAction::Release, MouseButton::Left, x, y))
+}
+
+/// A window named `name`, active or not, with nothing else set.
+pub(crate) fn window(name: &str, active: bool) -> WindowInfo {
+    WindowInfo {
+        name: name.to_owned(),
+        active,
+        ..WindowInfo::default()
+    }
 }
 
 /// `overlay` rendered into a `cols x rows` buffer, one trimmed line per row.

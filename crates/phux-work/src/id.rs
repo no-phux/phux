@@ -4,7 +4,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::error::Error;
 
-/// Maximum byte length of a repo id. Matches a project id (ADR-0168).
+/// Maximum byte length of a repo id. Matches a project id.
 pub(crate) const MAX_REPO_BYTES: usize = 256;
 
 /// Maximum byte length of a task title.

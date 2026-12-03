@@ -49,7 +49,6 @@ impl ControlPlane {
             preserve_terminal_geometry: HashSet::new(),
             terminal_roles: HashMap::new(),
             geometry_bootstrapped: HashSet::new(),
-            stream_recoveries: HashSet::new(),
             agent_catalog: Vec::new(),
             agent_delivery: agent_delivery::AgentDelivery::default(),
             own_client_id: None,
@@ -94,8 +93,8 @@ impl ControlPlane {
         self.history_config = Some(config.normalized());
     }
 
-    /// Install (or clear, with `None`) the client-side terminal theme
-    /// (ADR-0157). It applies to every replica now and on every later
+    /// Install (or clear, with `None`) the client-side terminal theme.
+    /// It applies to every replica now and on every later
     /// connection, and outlives reconnects; an application's own OSC colour
     /// changes still win over it.
     pub fn set_terminal_theme(&mut self, theme: Option<crate::engine::TerminalTheme>) {
@@ -112,12 +111,6 @@ impl ControlPlane {
     #[must_use]
     pub const fn connection_epoch(&self) -> u64 {
         self.connection_epoch
-    }
-
-    /// The options this plane was built with.
-    #[must_use]
-    pub const fn options(&self) -> &ControlOptions {
-        &self.options
     }
 
     /// Where the session is.
@@ -386,7 +379,6 @@ impl ControlPlane {
         // state would be a protocol error.
         self.subscriptions.clear(Origin::AttachResource);
         self.terminal_roles.clear();
-        self.stream_recoveries.clear();
         self.subscriptions.clear(Origin::OwnSpawn);
         self.command_states.clear();
         self.handshake_ready = false;

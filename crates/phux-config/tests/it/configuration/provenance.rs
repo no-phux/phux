@@ -1,9 +1,6 @@
 //! Provenance recording for the layered merge: every leaf and array
 //! element attributed to the layer that set it.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
-
 use std::path::PathBuf;
 
 use phux_config::{ConfigProvenance, KeyOrigin, LayerSource, merged_config_with_provenance};

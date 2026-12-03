@@ -50,3 +50,61 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 | `TERM` | Set to `dumb` to keep human output plain, even when forced. |
 
 Run `phux server --listen 127.0.0.1:8787` to expose a port, with `[policy] mode = "paired"` in config.toml; see `phux server --help` for the remote and TLS details.
+
+## The `PHUX_` prefix
+
+phux owns every name that starts with `PHUX_`. A plugin, a distro or a script of your own names its variables another way. The table above is what you set; the names below are set by phux for the programs it runs, or belong to its installer and its repository. A `PHUX_*` variable that is on neither list is a typo or comes from another version: `phux` says so on a terminal, and `phux doctor` lists it.
+
+### Set in a pane
+
+The server sets these for the program a pane runs. `PHUX_TERMINAL_ID` is the pane's id as bare digits; `phux` verbs read it to mean "this pane".
+
+`PHUX_FD_SHRINK_CWD`, `PHUX_FD_SHRINK_STRICT_CWD`, `PHUX_PROFILE`, `PHUX_TERMINAL_ID`, `PHUX_ZDOTDIR`
+
+### Set for an agent
+
+phux sets these when it starts or wraps an agent, and the agent integrations read them. A launch template spells two of them as `${PHUX_AGENT_SESSION_ID}` and `${PHUX_RESUME_TOKEN}`.
+
+`PHUX_AGENT_ADDRESS`, `PHUX_AGENT_EMIT_RAW`, `PHUX_AGENT_ID`, `PHUX_AGENT_KIND`, `PHUX_AGENT_NAME`, `PHUX_AGENT_PHUX_BIN`, `PHUX_AGENT_REPORTING`, `PHUX_AGENT_TRANSCRIPT`, `PHUX_BIN`, `PHUX_RESUME_TOKEN`
+
+### Set for hooks, plugin actions and link handlers
+
+phux sets these for a command it runs on an event, a plugin action or an opened link. [Plugins](../plugins.md) says which command gets which.
+
+`PHUX_ACTION_CONTEXT`, `PHUX_BRANCH`, `PHUX_CLIENT_ID`, `PHUX_EVENT`, `PHUX_EXIT_CODE`, `PHUX_FOCUS`, `PHUX_FROM`, `PHUX_LINK_CWD`, `PHUX_LINK_HOST`, `PHUX_LINK_LINE`, `PHUX_LINK_PANE`, `PHUX_LINK_PATH`, `PHUX_LINK_URL`, `PHUX_PANE`, `PHUX_PLUGIN_ACTION_ID`, `PHUX_PLUGIN_EVENT_ID`, `PHUX_PLUGIN_ID`, `PHUX_PLUGIN_NAME`, `PHUX_PLUGIN_PANE_ID`, `PHUX_PLUGIN_ROOT`, `PHUX_PLUGIN_STATE`, `PHUX_PLUGIN_VERSION`, `PHUX_REPO`, `PHUX_SESSION`, `PHUX_TO`, `PHUX_WINDOW`, `PHUX_WORKTREE`
+
+### Read by the agent integrations
+
+Settings of the packages under `integrations/`, which run the `phux` CLI.
+
+`PHUX_AGENT_TIMEOUT`, `PHUX_CONTEXT_AWARENESS`, `PHUX_TARGET`
+
+### Passed between phux processes
+
+One phux process sets these for another: an upgrade handoff, a service manager's unit, an ssh bridge. Setting one by hand is not supported.
+
+`PHUX_ALT_SCREEN_HANDOFF`, `PHUX_ASKPASS`, `PHUX_MISSION_CHILD`, `PHUX_MISSION_EXPECT_BUSY`, `PHUX_MISSION_OP`, `PHUX_MISSION_PATH`, `PHUX_MISSION_TITLE`, `PHUX_PROBE_BUILD_KIND`, `PHUX_PROBE_UPGRADE_BLOB`, `PHUX_RECOVERY_TEST_SOCKET`, `PHUX_SERVICE_MANAGED`, `PHUX_UPGRADE_SNAPSHOT_DIR`, `PHUX_UPGRADE_SOURCE_EXE`
+
+### Unstable
+
+Read by the binary for tuning, diagnosis and maintainers' own verbs. They can change or go without notice. `PHUX_WORKLOAD_MTLS` is retired and refused with the setting that replaced it.
+
+`PHUX_AGENT_IDENTIFY_RECHECK_MS`, `PHUX_AGENT_STARTUP_GRACE_MS`, `PHUX_DEMO_PANE`, `PHUX_DIRECT_PROBE_TIMEOUT_MS`, `PHUX_DISTROS_DIR`, `PHUX_ECHO_FAST`, `PHUX_ECHO_HOPS`, `PHUX_ENSURE_TIMEOUT_SECS`, `PHUX_FRAME_INTERVAL_MS`, `PHUX_IDEAS_KEY`, `PHUX_IDEAS_KEY_ID`, `PHUX_INPUT_GRACE_MS`, `PHUX_MISSION_PROJECTOR_DELAY_MS`, `PHUX_MISSION_SUBSCRIBE_AFTER`, `PHUX_NO_PANE_SCOPE`, `PHUX_NO_UPDATE_CHECK`, `PHUX_PLUGIN_GIT_TIMEOUT_MS`, `PHUX_REC_MARK_DIR`, `PHUX_RENDER_PROF`, `PHUX_REQUIRE_PAIRED`, `PHUX_TTY_READINESS`, `PHUX_WORKLOAD_MTLS`, `PHUX_WORK_IDLE_EXIT_SECS`, `PHUX_WSL_DISTRO`
+
+### Read by the installer
+
+The install script reads these; [Install](../install.md) documents the ones meant to be set.
+
+`PHUX_CHANNEL`, `PHUX_DESKTOP_APPLICATIONS_DIR`, `PHUX_DESKTOP_EXEC`, `PHUX_DESKTOP_ICON`, `PHUX_INSTALL_DIR`, `PHUX_NO_MODIFY_PATH`, `PHUX_NO_REPO`, `PHUX_NO_SERVICE`, `PHUX_OS_RELEASE`, `PHUX_REPO_URL`, `PHUX_REQUIRE_SIGNATURE`, `PHUX_VERSION`
+
+### Repository tooling
+
+The build, the test runners, the release workflows and the development scripts of the phux repository. The binary reads none of them at run time.
+
+`PHUX_AUTO_RELEASE`, `PHUX_BASE_SHA`, `PHUX_BINARY`, `PHUX_BLESS_FROZEN`, `PHUX_BLESS_WEB_FIXTURE`, `PHUX_BUILD_CHANNEL`, `PHUX_BUILD_SHA`, `PHUX_CI_MBX`, `PHUX_DECODE_FUZZ_ITERS`, `PHUX_DECODE_FUZZ_SEED`, `PHUX_DEMO_REPO`, `PHUX_DESKTOP_DEV_SOCKET`, `PHUX_E2E`, `PHUX_ENV`, `PHUX_FFI_IOS_DEPLOYMENT_TARGET`, `PHUX_FFI_MACOS_DEPLOYMENT_TARGET`, `PHUX_GALLERY_OWNER`, `PHUX_GLIBC_MAX`, `PHUX_LIVE_PATH_TABLE_ONLY`, `PHUX_MACOS_MIN_MAX`, `PHUX_MBX_EXPORT_HEADROOM`, `PHUX_MINISIGN_SECRET_KEY`, `PHUX_NEXTEST_FILTERSET`, `PHUX_NEXTEST_PARTITION`, `PHUX_NO_MBX`, `PHUX_PACKAGES_GPG_KEY`, `PHUX_PACKAGES_PUBLIC_KEY`, `PHUX_PACKAGES_URL`, `PHUX_PERF_BASELINE_UPDATE`, `PHUX_PIXELS_DUMP`, `PHUX_PI_REAL_SMOKE`, `PHUX_PRIMARY_CHECKOUT`, `PHUX_PRUNE_BASE`, `PHUX_RELEASE_ARTIFACT`, `PHUX_REV`, `PHUX_RUNE_QUALIFY`, `PHUX_SCRUB_CANARY`, `PHUX_SOAK_ROUNDS`, `PHUX_TOOLCHAIN_DIR`, `PHUX_TRACE_DIR`, `PHUX_UNIT_MODE`, `PHUX_UNIT_TARGETS`, `PHUX_UPDATE_MIGRATE_GOLDENS`, `PHUX_UPDATE_MISSION_GOLDENS`, `PHUX_UPDATE_WIRE_SCHEMA`, `PHUX_VERSION_LABEL`, `PHUX_WEB_ENGINE`, `PHUX_WORKTREE_LEASE_SECONDS`, `PHUX_WORKTREE_OWNER`, `PHUX_WORKTREE_TAKEOVER`
+
+### Open names
+
+- `PHUX_*_SESSION_ID`: the native session id an agent integration's `[session_identity] native_env` names.
+- `PHUX_NATIVE_*`: reserved for the native agent host; a launch that sets one is refused.
+- `PHUX_TEST_*`: test hooks; debug builds and the repository's own tests read them.

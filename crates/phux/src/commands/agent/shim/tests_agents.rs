@@ -37,8 +37,6 @@ fn every_agent_wrapper_is_valid_sh() {
     }
 }
 
-/// A codex shim beside Claude's: one rc block for both, a one-shot run goes
-/// straight to the real binary, and the rc block leaves with the last shim.
 #[test]
 fn codex_shim_shares_the_rc_block_and_passes_one_shot_runs_through() {
     let dir = tempfile::tempdir().expect("scratch dir");

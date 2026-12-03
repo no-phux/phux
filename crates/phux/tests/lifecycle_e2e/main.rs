@@ -1,5 +1,13 @@
 //! Lane-selected failure, idle-exit, upgrade, relay, and remote acceptance tests.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    unreachable_pub,
+    reason = "integration tests"
+)]
+
 #[path = "../common/mod.rs"]
 mod common;
 #[path = "../common/listeners.rs"]

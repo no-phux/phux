@@ -23,10 +23,10 @@ writer per scope, and a small fleet over a wall of idle agents.
    A shared profile can contain other leads' work: own only tasks whose brief
    names this lead home (or work the operator explicitly hands over). Surface
    other work as context; do not take it over or dispatch replacements for it.
-4. If tools are missing, run `python3 "$PHUX_CREW_BUNDLE/crew.py" doctor`.
+4. If tools are missing, run `python3 "$CREW_BUNDLE/crew.py" doctor`.
    Explain the precise missing prerequisite; never install or upgrade it silently.
 
-The bundle is `$PHUX_CREW_BUNDLE`; the home is `$PHUX_CREW_HOME`. These are
+The bundle is `$CREW_BUNDLE`; the home is `$CREW_HOME`. These are
 set by the launcher. Read bundled skills by their explicit paths below;
 no global agent configuration or hook installation is needed for the prose.
 Install the harness's phux integration for lifecycle reporting and automatic
@@ -42,8 +42,8 @@ Choose **ship** for implementation, **scout** for investigation. Each brief
 must name the repository, outcome, scope/non-goals, acceptance checks,
 publication authority, role and report destination. Keep related work together;
 split independent scopes. Never turn a small fix into a framework project.
-Use absolute paths in worker briefs; the lead's `PHUX_CREW_HOME` and
-`PHUX_CREW_BUNDLE` environment are not promised inside a mission worker.
+Use absolute paths in worker briefs; the lead's `CREW_HOME` and
+`CREW_BUNDLE` environment are not promised inside a mission worker.
 Include `Lead home: <absolute home>` in each mission description, so recovery
 can attribute execution without adding another task database.
 

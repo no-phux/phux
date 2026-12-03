@@ -1,14 +1,9 @@
-//! Yes/no confirmation modals on ratcn's [`Dialog`](ratcn::Dialog).
+//! Yes/no confirmation modals on ratcn's [`Dialog`](ratcn::Dialog): paste
+//! protection, clipboard writes under `clipboard-write = "ask"`, and
+//! `kill-window` / `kill-pane`, which name the terminals that end.
 //!
 //! Enter presses the focused button, initially Cancel or Deny. Tab or the
-//! mouse selects an action; `y` explicitly confirms, while Esc or `n`
-//! drops the held command from anywhere.
-//!
-//! - Paste protection: a paste that would reach a pane as typed input.
-//! - Clipboard writes under `defaults.clipboard-write = "ask"` (ADR-0158).
-//! - `kill-window` / `kill-pane`: names how many terminals end and which are
-//!   also shown elsewhere, so closing a view is never mistaken for killing;
-//!   the commit kills the exact set shown.
+//! mouse selects an action; `y` confirms, Esc or `n` drops the held command.
 
 use std::collections::BTreeMap;
 
@@ -32,18 +27,18 @@ use crate::render::kit;
 
 /// The arg `kill-window` and `kill-pane` carry once confirmed: the selectors
 /// of exactly the terminals the confirm named.
-pub const KILL_TARGETS_ARG: &str = "terminals";
+pub(crate) const KILL_TARGETS_ARG: &str = "terminals";
 
 /// Most "also shown" lines listed before the rest are counted.
 const MAX_SHARED_LINES: usize = 4;
 
 /// One terminal the kill would end that another view also shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SharedTarget {
+pub(crate) struct SharedTarget {
     /// The terminal's label, e.g. `pane 3`.
-    pub label: String,
+    pub(crate) label: String,
     /// Where else it is shown, e.g. `window build`, `session notes`.
-    pub elsewhere: Vec<String>,
+    pub(crate) elsewhere: Vec<String>,
 }
 
 const DIALOG: &str = "confirm";
@@ -68,7 +63,7 @@ struct Buttons {
 }
 
 /// Holds one command until the user confirms or drops it.
-pub struct ConfirmOverlay {
+pub(crate) struct ConfirmOverlay {
     title: &'static str,
     lines: Vec<String>,
     buttons: Buttons,
@@ -125,7 +120,7 @@ impl ConfirmOverlay {
     /// Ask before delivering `paste` of `lines` lines; `bracketed` is the
     /// pane's DEC 2004 state, which decides what the warning says.
     #[must_use]
-    pub fn paste(paste: PasteEvent, lines: usize, bracketed: bool, theme: &Theme) -> Self {
+    pub(crate) fn paste(paste: PasteEvent, lines: usize, bracketed: bool, theme: &Theme) -> Self {
         let message = if bracketed {
             "This paste can end bracketed paste early and run commands.".to_owned()
         } else if lines == 1 {
@@ -144,7 +139,7 @@ impl ConfirmOverlay {
 
     /// Ask before `source` (a pane label) sets the clipboard to `text`.
     #[must_use]
-    pub fn clipboard(source: &str, text: ClipboardText, theme: &Theme) -> Self {
+    pub(crate) fn clipboard(source: &str, text: ClipboardText, theme: &Theme) -> Self {
         let message = format!(
             "{source} wants to set the clipboard ({} bytes)",
             text.0.len()
@@ -161,7 +156,7 @@ impl ConfirmOverlay {
     /// Ask before terminating `targets`, the terminals of window `window`;
     /// `shared` names those also shown elsewhere.
     #[must_use]
-    pub fn kill_window(
+    pub(crate) fn kill_window(
         window: &str,
         targets: &[ResourceId],
         shared: &[SharedTarget],
@@ -180,7 +175,7 @@ impl ConfirmOverlay {
     /// Ask before terminating `target`, the focused pane's terminal, named
     /// `label` (e.g. `pane 3`); `shared` names it when shown elsewhere.
     #[must_use]
-    pub fn kill_pane(
+    pub(crate) fn kill_pane(
         label: &str,
         target: &ResourceId,
         shared: &[SharedTarget],

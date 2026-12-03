@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
-use phux_client_runtime::control::{ControlOptions, ControlPlane};
+use phux_client_runtime::control::{ControlOptions, ControlPlane, PredictionStyle};
 use phux_client_runtime::engine::ViewSource;
 use phux_client_runtime::{Client, Runtime, ViewId};
 use phux_protocol::caps::{ServerCapabilities, ServerFeatureExt, ServerFeatureExtSet};
@@ -14,13 +14,14 @@ use phux_protocol::wire::frame::{
 use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
 use phux_wire_fixtures::{HelloOk, attached, bootstrap_frames, decode_one, output};
 
-pub const FILL: &str = "terminal workload terminal workload terminal workload terminal workload ";
+pub(crate) const FILL: &str =
+    "terminal workload terminal workload terminal workload terminal workload ";
 
 /// The organization authority the fixture server keeps across restarts:
 /// session `n`'s durable key is `[n; 16]` in it.
-pub const DURABLE_AUTHORITY: [u8; 16] = [0x0A; 16];
+pub(crate) const DURABLE_AUTHORITY: [u8; 16] = [0x0A; 16];
 
-pub struct Replica {
+pub(crate) struct Replica {
     pub client: Arc<Client>,
     pub views: Vec<ViewId>,
     pub terminal: ResourceId,
@@ -42,11 +43,11 @@ struct Shape {
 }
 
 impl Replica {
-    pub fn new(cols: u16, rows: u16, terminals: u32) -> Self {
+    pub(crate) fn new(cols: u16, rows: u16, terminals: u32) -> Self {
         Self::with_capabilities(cols, rows, terminals, ServerCapabilities::new())
     }
 
-    pub fn with_capabilities(
+    pub(crate) fn with_capabilities(
         cols: u16,
         rows: u16,
         terminals: u32,
@@ -58,13 +59,13 @@ impl Replica {
     /// [`Self::new`] on a server that serves the organization, so each
     /// session has a durable authority and key: a new incarnation
     /// ([`Self::replace_server`]) recovers the session only through those.
-    pub fn durable(cols: u16, rows: u16, terminals: u32) -> Self {
+    pub(crate) fn durable(cols: u16, rows: u16, terminals: u32) -> Self {
         Self::with_capabilities(cols, rows, terminals, organized(ServerCapabilities::new()))
     }
 
     /// `terminals` dealt round `sessions` sessions, one window each; the
     /// first terminal, in the first session, is attached and fed.
-    pub fn spread(
+    pub(crate) fn spread(
         cols: u16,
         rows: u16,
         terminals: u32,
@@ -84,7 +85,7 @@ impl Replica {
     /// after the attach (a server sends `ATTACH_READY` only once every
     /// attached terminal is ready), so only the inventory names it. Durable,
     /// like [`Self::durable`].
-    pub fn pending(cols: u16, rows: u16, terminals: u32) -> Self {
+    pub(crate) fn pending(cols: u16, rows: u16, terminals: u32) -> Self {
         Self::with_shape(Shape {
             size: (cols, rows),
             terminals,
@@ -95,9 +96,29 @@ impl Replica {
     }
 
     fn with_shape(shape: Shape) -> Self {
+        Self::with_shape_and_style(shape, PredictionStyle::Underline)
+    }
+
+    /// A terminal whose guesses look exactly like Rune's production connection,
+    /// not the runtime's default underlined prediction.
+    pub(crate) fn plain(cols: u16, rows: u16, terminals: u32) -> Self {
+        Self::with_shape_and_style(
+            Shape {
+                size: (cols, rows),
+                terminals,
+                sessions: 1,
+                streamed: terminals,
+                capabilities: ServerCapabilities::new(),
+            },
+            PredictionStyle::Plain,
+        )
+    }
+
+    fn with_shape_and_style(shape: Shape, prediction_style: PredictionStyle) -> Self {
         let client = Runtime::embedded(ControlOptions {
             attach: Some(AttachTarget::ByName("budget".into())),
             viewport: shape.size,
+            prediction_style,
             ..ControlOptions::default()
         });
         let ids = seed(&client, 1, 0, shape);
@@ -133,7 +154,7 @@ impl Replica {
     /// authority and key. The same incarnation keeps its replicas, so like a
     /// real server it streams each terminal on a new stream for the new
     /// attach.
-    pub fn replace_server(&self, server: u8) {
+    pub(crate) fn replace_server(&self, server: u8) {
         let (previous, attaches) = self.server.get();
         let attaches = if previous == server { attaches + 1 } else { 0 };
         self.server.set((server, attaches));
@@ -144,17 +165,39 @@ impl Replica {
         seed(&self.client, server, attaches, shape);
     }
 
-    pub fn window(&self) -> crate::desk::Desk {
+    /// A test window connected to this replica, with its status and graph.
+    pub(crate) fn window(&self) -> crate::desk::Desk {
         let mut desk = super::window();
-        desk.connection.client = Some(self.client.clone());
+        self.attach(&mut desk);
         desk.connection.status = self.client.status();
         desk.connection.topology = self.client.topology();
-        desk.connection
-            .seed_view_sources(vec![1; 16], &self.sources);
         desk
     }
 
-    pub fn feed(&mut self, bytes: String) {
+    /// Give `desk` this server's client and its view sources.
+    pub(crate) fn attach(&self, desk: &mut crate::desk::Desk) {
+        desk.connection.client = Some(self.client.clone());
+        desk.connection.seed_view_sources(&[1; 16], &self.sources);
+    }
+
+    /// [`Self::attach`], with the first terminal on screen alone.
+    pub(crate) fn show(&self, desk: &mut crate::desk::Desk) {
+        self.attach(desk);
+        desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
+            self.terminal.clone(),
+        ));
+        desk.connection.shown = Some(self.shown());
+    }
+
+    /// The first terminal, through its first view.
+    pub(crate) fn shown(&self) -> crate::desk::Shown {
+        crate::desk::Shown {
+            resource: self.terminal.clone(),
+            view: Some(self.views[0]),
+        }
+    }
+
+    pub(crate) fn feed(&mut self, bytes: &str) {
         self.seq += 1;
         self.client
             .feed(output(&self.terminal, self.seq, bytes.as_bytes()))
@@ -163,14 +206,14 @@ impl Replica {
 }
 
 /// `capabilities` that also serve the organization replica.
-pub fn organized(capabilities: ServerCapabilities) -> ServerCapabilities {
+pub(crate) fn organized(capabilities: ServerCapabilities) -> ServerCapabilities {
     let organization = ServerFeatureExtSet::with(&[ServerFeatureExt::Organization]);
     let features_ext = capabilities.features_ext.as_wire() | organization.as_wire();
     capabilities.with_features_ext(ServerFeatureExtSet::from_wire(features_ext))
 }
 
 fn bootstrap(client: &Client, id: &ResourceId, ids: [u64; 2], size: (u16, u16), payload: &str) {
-    for frame in bootstrap_frames(id, ids, [size.0, size.1], payload.as_bytes()) {
+    for frame in bootstrap_frames(id, ids, size.into(), payload.as_bytes()) {
         client.feed(frame).expect("bootstrap");
     }
 }
@@ -252,7 +295,7 @@ fn seed(client: &Client, server: u8, attaches: u64, shape: Shape) -> Vec<Resourc
         .or_else(|| attach_id(&decoded(client)))
         .expect("attach request");
     let ids: Vec<_> = (1..=terminals).map(ResourceId::local).collect();
-    let session_of = |index: usize| SessionId::new(index as u32 % sessions + 1);
+    let session_of = |index: usize| SessionId::new(u32::try_from(index).unwrap() % sessions + 1);
     let resources = ids
         .iter()
         .enumerate()

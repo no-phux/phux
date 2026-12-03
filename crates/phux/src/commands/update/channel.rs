@@ -96,7 +96,6 @@ pub(crate) fn display(version: &str, channel: Channel, sha: Option<&str>) -> Str
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use phux_client_runtime::release::Channel;
 

@@ -1,6 +1,7 @@
 //! What a native host does for the runtime it embeds: it owns the
 //! pasteboard, the link opener, haptics and the screen outside the surface.
 
+use crate::num;
 use serde_json::{Value, json};
 
 use super::State;
@@ -52,8 +53,10 @@ pub fn viewport_changed(rt: &mut rune::Runtime<State>) {
     rt.update(|state, _| state.phone_viewport_changed());
 }
 
-/// What the last frame asked of the system. An embedded runtime reaches no
-/// pasteboard, link opener or haptics; the host that owns them answers.
+/// What the last frame asked of the system.
+///
+/// An embedded runtime reaches no pasteboard, link opener or haptics; the
+/// host that owns them answers.
 /// Every copy here is plain: this app writes no secret to the clipboard.
 pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
     use crate::desk::phone::touch::Feedback;
@@ -97,9 +100,11 @@ pub fn take_requests(rt: &mut rune::Runtime<State>) -> Value {
         "attached": attached})
 }
 
-/// A tap on the phone's card, widget or Dynamic Island: `phux://inbox`, or a
-/// pane to show once the computer's sessions are known. The host holds it
-/// until attached. False for any other link, which is the host's to handle.
+/// A tap on the phone's card, widget or Dynamic Island.
+///
+/// `phux://inbox`, or a pane to show once the computer's sessions are known.
+/// The host holds it until attached. False for any other link, which is the
+/// host's to handle.
 pub fn open_link(rt: &mut rune::Runtime<State>, url: &str) -> bool {
     use crate::desk::presence::INBOX;
     use crate::desk::reveal::{Link, target};
@@ -197,15 +202,16 @@ pub fn zoom(rt: &mut rune::Runtime<State>, larger: bool) {
     rt.update(|state, tx| state.shortcut(step, tx));
 }
 
-/// The surface's edge colour as sRGB, so UIKit can paint the status-bar and
+/// The surface's edge colour as sRGB, so `UIKit` can paint the status-bar and
 /// home-indicator strips it keeps outside the surface as one ground.
 pub fn edge_srgb(rt: &rune::Runtime<State>) -> [f32; 3] {
     srgb(crate::ui::phone_edge_color(&rt.state))
 }
 
-/// The floating controls UIKit draws as Liquid Glass this frame, where the
-/// frame drew them (view points) and how opaque: `[]` off the native host
-/// or where glass may not draw. A control something else covers (a sheet,
+/// The floating controls `UIKit` draws as Liquid Glass this frame.
+///
+/// Where the frame drew them (view points) and how opaque: `[]` off the
+/// native host or where glass may not draw. A control something else covers (a sheet,
 /// a page, a menu) is left out, so its glass never floats over a modal or
 /// takes a tap meant for it.
 pub fn controls(rt: &rune::Runtime<State>) -> Value {
@@ -239,7 +245,10 @@ pub fn controls(rt: &rune::Runtime<State>) -> Value {
     // A row's controls share a centre line whatever their heights.
     shown.sort_by_key(|c| {
         let r = |i: usize| c["rect"][i].as_f64().unwrap_or_default();
-        ((r(1) + r(3) / 2.0).round() as i64, r(0).round() as i64)
+        (
+            num::sat_i64((r(1) + r(3) / 2.0).round()),
+            num::sat_i64(r(0).round()),
+        )
     });
     Value::Array(shown)
 }
@@ -256,7 +265,7 @@ pub fn press(rt: &mut rune::Runtime<State>, key: &str) -> bool {
     known && rt.accessibility_action(key, rune::accesskit::Action::Click, None)
 }
 
-/// A linear colour as sRGB, for UIKit.
+/// A linear colour as sRGB, for `UIKit`.
 fn srgb(color: rune::Color) -> [f32; 3] {
     [color.r, color.g, color.b].map(|linear| {
         let linear = linear.clamp(0.0, 1.0);

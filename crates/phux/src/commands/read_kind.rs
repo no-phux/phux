@@ -17,7 +17,7 @@ use phux_client::tree::{Document, Kind, TreeError};
 use phux_client::wait::Condition;
 
 use crate::commands::agent::tree::{print_document, report};
-use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::json_err::{self, codes};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE, EXIT_WAIT_TIMEOUT};
 
 /// A verb refused for the resource's kind: `wrong_resource_kind`, exit 2.
@@ -70,11 +70,7 @@ fn needs_text(json: bool, resolved: &Resolved) -> ExitCode {
 }
 
 fn usage(json: bool, message: String, remedy: impl Into<String>) -> ExitCode {
-    json_err::emit(
-        json,
-        &CliError::new(codes::USAGE_ERROR, message, remedy),
-        EXIT_USAGE,
-    )
+    json_err::Refusal::new(codes::USAGE_ERROR, message, remedy, EXIT_USAGE).emit(json)
 }
 
 fn report_read(json: bool, socket: &Path, verb: &str, err: &TreeError) -> ExitCode {
@@ -160,28 +156,24 @@ pub(crate) async fn wait_document(
             outln!("{}", read::document_json(&document));
             ExitCode::SUCCESS
         }
-        Ok(DocumentWait::TimedOut { reads }) => json_err::emit(
-            json,
-            &CliError::new(
-                codes::TIMED_OUT,
-                format!(
-                    "wait timed out after {reads} {} of {id}",
-                    if reads == 1 { "document" } else { "documents" }
-                ),
-                "raise `--timeout`, or read it with `phux snapshot` to see why the condition \
+        Ok(DocumentWait::TimedOut { reads }) => json_err::Refusal::new(
+            codes::TIMED_OUT,
+            format!(
+                "wait timed out after {reads} {} of {id}",
+                if reads == 1 { "document" } else { "documents" }
+            ),
+            "raise `--timeout`, or read it with `phux snapshot` to see why the condition \
                  never held",
-            ),
             EXIT_WAIT_TIMEOUT,
-        ),
-        Ok(DocumentWait::Closed { .. }) => json_err::emit(
-            json,
-            &CliError::new(
-                codes::WORKLOAD,
-                format!("{id} closed before a document matched"),
-                "its producer closed it",
-            ),
+        )
+        .emit(json),
+        Ok(DocumentWait::Closed { .. }) => json_err::Refusal::new(
+            codes::WORKLOAD,
+            format!("{id} closed before a document matched"),
+            "its producer closed it",
             EXIT_FAILURE,
-        ),
+        )
+        .emit(json),
         Err(err @ WaitError::NotText { .. }) => {
             usage(json, err.to_string(), "wait on a text document or a tree")
         }

@@ -17,7 +17,7 @@ use crate::render::{ChromeBreakpoints, Theme};
 
 /// A dismiss-on-any-key notice modal.
 #[derive(Debug)]
-pub struct ToastOverlay {
+pub(crate) struct ToastOverlay {
     title: String,
     lines: Vec<String>,
     /// Snapshotted (copied) at construction so the overlay stays `'static`.
@@ -34,7 +34,7 @@ pub struct ToastOverlay {
 impl ToastOverlay {
     /// Build a toast titled `title` showing `lines`, styled with `theme`.
     #[must_use]
-    pub fn new(title: impl Into<String>, lines: Vec<String>, theme: &Theme) -> Self {
+    pub(crate) fn new(title: impl Into<String>, lines: Vec<String>, theme: &Theme) -> Self {
         Self {
             title: title.into(),
             lines,
@@ -48,7 +48,7 @@ impl ToastOverlay {
 
     /// Build a notice that disappears on the next key without consuming it.
     #[must_use]
-    pub fn passthrough(title: impl Into<String>, lines: Vec<String>, theme: &Theme) -> Self {
+    pub(crate) fn passthrough(title: impl Into<String>, lines: Vec<String>, theme: &Theme) -> Self {
         Self {
             passthrough: true,
             ..Self::new(title, lines, theme)
@@ -59,7 +59,7 @@ impl ToastOverlay {
     /// means the server user's home) sent as `request_id`, titled like the
     /// picker it turns into.
     #[must_use]
-    pub fn listing(path: &str, request_id: u32, theme: &Theme) -> Self {
+    pub(crate) fn listing(path: &str, request_id: u32, theme: &Theme) -> Self {
         let shown = if path.is_empty() { "~" } else { path };
         let line = format!("Listing {shown}\u{2026}");
         Self {
@@ -70,7 +70,7 @@ impl ToastOverlay {
 
     /// Show `keys` in the border instead of `any key`.
     #[must_use]
-    pub const fn with_keys(mut self, keys: &'static str) -> Self {
+    pub(crate) const fn with_keys(mut self, keys: &'static str) -> Self {
         self.keys = Some(keys);
         self
     }
@@ -96,6 +96,13 @@ impl ToastOverlay {
         Modal::new(&self.theme, self.title.clone(), body)
             .wrap(true)
             .footer("", keys)
+    }
+}
+
+impl ToastOverlay {
+    /// The request id this placeholder ([`Self::listing`]) awaits.
+    pub(super) const fn pending_request(&self) -> Option<u32> {
+        self.pending
     }
 }
 
@@ -128,17 +135,12 @@ impl RenderOverlay for ToastOverlay {
         OverlayCommand::Dismiss
     }
 
-    fn pending_request(&self) -> Option<u32> {
-        self.pending
-    }
-
     fn is_input_passthrough(&self) -> bool {
         self.passthrough
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::render::overlay::{OverlayState, SelectList};

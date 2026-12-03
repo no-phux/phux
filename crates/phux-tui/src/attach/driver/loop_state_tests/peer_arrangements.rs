@@ -1,6 +1,3 @@
-/// ADR-0161: with an arrangement link, the peer sweep reads each peer's
-/// arrangement record over it instead of the translated layout key, and a
-/// peer's `ARRANGEMENT_CHANGED` re-reads it.
 #[tokio::test(flavor = "current_thread")]
 async fn peer_sweep_reads_arrangement_records_over_the_link() {
     use phux_client::testkit::{OrgFixture, ScriptSpec, serve_one};
@@ -63,10 +60,10 @@ async fn peer_sweep_reads_arrangement_records_over_the_link() {
     assert!(
         !sent.iter().any(|frame| matches!(
             frame,
-            FrameKind::GetMetadata { key, .. } | FrameKind::SubscribeMetadata { key, .. }
-                if key.starts_with(phux_client::layout_ops::LAYOUT_KEY)
+            FrameKind::GetMetadata { scope: Scope::Group(_), .. }
+                | FrameKind::SubscribeMetadata { scope: Scope::Group(_), .. }
         )),
-        "no translated layout key is read: {sent:?}"
+        "no layout metadata is read: {sent:?}"
     );
 
     // A peer's change re-reads only that peer.
@@ -93,60 +90,9 @@ async fn settle_peer_reads(state: &mut SessionLoop, client: &mut Connection, out
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn refused_rename_barrier_keeps_the_current_status_name() {
-    let (mut state, mut client, _server, _) = bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    parked_rename(&mut state, "notes");
-    answer_rename_barrier(
-        &mut state,
-        &mut client,
-        vec![
-            SessionInfo::new(SessionId::new(1), "test"),
-            SessionInfo::new(SessionId::new(2), "taken"),
-        ],
-    )
-    .await;
-    assert!(state.rename_pending.is_none());
-    assert_eq!(
-        state.mirror.session_name, "test",
-        "a refused rename must leave the current status name authoritative"
-    );
-    let names: Vec<&str> = state
-        .peers
-        .sessions
-        .iter()
-        .map(|session| session.name.as_str())
-        .collect();
-    assert_eq!(names, ["test", "taken"]);
-}
-
-#[tokio::test(flavor = "current_thread")]
-async fn confirmed_rename_barrier_applies_the_new_name() {
-    let (mut state, mut client, _server, _) = bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    parked_rename(&mut state, "notes");
-    answer_rename_barrier(
-        &mut state,
-        &mut client,
-        vec![
-            SessionInfo::new(SessionId::new(1), "notes"),
-            SessionInfo::new(SessionId::new(2), "peer"),
-        ],
-    )
-    .await;
-    assert!(state.rename_pending.is_none());
-    assert_eq!(state.mirror.session_name, "notes");
-    let ours = state
-        .peers
-        .sessions
-        .iter()
-        .find(|session| session.id == SessionId::new(1))
-        .expect("this session remains");
-    assert_eq!(ours.name, "notes");
-}
-
-#[tokio::test(flavor = "current_thread")]
 async fn rename_barrier_error_keeps_the_current_status_name() {
     let (mut state, mut client, _server, _) = bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    parked_rename(&mut state, "notes");
+    parked_org_rename(&mut state, "notes");
     let passed = state
         .intercept_peer_reply(
             &mut client,

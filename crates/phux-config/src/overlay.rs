@@ -1,4 +1,4 @@
-//! Best-effort overlay-network address detection for `phux pair` (ADR-0037).
+//! Best-effort overlay-network address detection for `phux pair`.
 //!
 //! `$PHUX_OVERLAY_ADDRS` explicitly selects addresses for any private network
 //! (including Defguard/WireGuard); when set it is authoritative, even empty or
@@ -290,7 +290,7 @@ pub fn tailscale_cli() -> Option<std::path::PathBuf> {
     });
     on_path
         .chain(KNOWN_TAILSCALE_CLIS.iter().map(std::path::PathBuf::from))
-        .find(|candidate| is_executable(candidate))
+        .find(|candidate| crate::is_executable(candidate))
 }
 
 /// Where the Tailscale installers put the CLI when it is not on `PATH`.
@@ -301,12 +301,6 @@ const KNOWN_TAILSCALE_CLIS: &[&str] = &[
     "/usr/bin/tailscale",
     "/snap/bin/tailscale",
 ];
-
-fn is_executable(path: &std::path::Path) -> bool {
-    use std::os::unix::fs::PermissionsExt as _;
-    std::fs::metadata(path)
-        .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
 
 /// Parse `tailscale ip` output: one address per line, tolerating v6 lines
 /// and garbage, dropping loopback and unspecified addresses.

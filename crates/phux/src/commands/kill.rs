@@ -6,7 +6,7 @@ use phux_client::kill::{KillError, ShutdownOutcome};
 use phux_config::socket::default_socket_path;
 use phux_protocol::ids::IdempotencyKey;
 
-use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::json_err::{self, codes};
 use crate::commands::server_target::{ServerSpec, ServerTarget};
 use crate::commands::{cli_runtime, report_no_server, warn_interleaved_degradation};
 use crate::commands::{confirm, partial};
@@ -20,7 +20,7 @@ const REMOTE_SHUTDOWN_REFUSAL: &str = "`kill --server` is local-socket only: the
      `phux kill --remote HOST NAME`";
 
 /// `phux kill` as parsed: a selector or `--server`. `key` is
-/// `--idempotency-key`. A selector kill is dangerous (ADR-0128) and
+/// `--idempotency-key`. A selector kill is dangerous and
 /// needs `yes` or a typed "y"; `--server` never asks.
 pub(crate) fn run_request(
     target: Option<String>,
@@ -54,7 +54,7 @@ fn run_kill_server_spec(server: ServerSpec) -> ExitCode {
 
 /// `phux kill --server` — stop the running server, ending every session.
 /// A `SHUTDOWN` wire command rather than a signal, so the server exits 0 and
-/// launchd's `KeepAlive{SuccessfulExit: false}` leaves it stopped (ADR-0080).
+/// launchd's `KeepAlive{SuccessfulExit: false}` leaves it stopped.
 /// Exit 0 when stopped or already gone (idempotent), 1 when unreachable, 2 when
 /// refused.
 pub(crate) fn run_kill_server(socket: Option<PathBuf>) -> ExitCode {
@@ -167,15 +167,13 @@ pub(crate) fn run_kill_reporting(
     let selector = match selector::parse(target) {
         Ok(sel) => sel,
         Err(err) => {
-            return json_err::emit(
-                json,
-                &CliError::new(
-                    codes::INVALID_SELECTOR,
-                    format!("invalid target '{target}': {err}"),
-                    "see `phux help targets` for the selector grammar",
-                ),
+            return json_err::Refusal::new(
+                codes::INVALID_SELECTOR,
+                format!("invalid target '{target}': {err}"),
+                "see `phux help targets` for the selector grammar",
                 crate::exit_codes::EXIT_FAILURE,
-            );
+            )
+            .emit(json);
         }
     };
     let (rt, server) = match server.prepare("kill", json) {
@@ -310,21 +308,19 @@ fn report_kill_error_json(err: KillError, server: &ServerTarget, target: &str) -
         return ExitCode::from(2);
     }
     let refused = |code: &'static str, message: String, remedy: &str| {
-        json_err::emit(true, &CliError::new(code, message, remedy), 2)
+        json_err::Refusal::new(code, message, remedy, 2).emit(true)
     };
     match err {
         KillError::OutcomeUnknown { .. }
         | KillError::Partial { .. }
         | KillError::NotSent { .. } => unreachable!("projected above"),
-        KillError::NoSuchTarget { target } => json_err::emit(
-            true,
-            &CliError::new(
-                codes::NO_SUCH_TARGET,
-                format!("no such target: {target}"),
-                "run `phux ls` to see live sessions and panes",
-            ),
+        KillError::NoSuchTarget { target } => json_err::Refusal::new(
+            codes::NO_SUCH_TARGET,
+            format!("no such target: {target}"),
+            "run `phux ls` to see live sessions and panes",
             crate::exit_codes::EXIT_FAILURE,
-        ),
+        )
+        .emit(true),
         KillError::Unresolved {
             target,
             degradation,
@@ -424,7 +420,6 @@ mod tests {
         );
     }
 
-    /// A session kill is one line, however many members it ended.
     #[test]
     fn a_session_kill_reports_one_summary_line() {
         assert_eq!(

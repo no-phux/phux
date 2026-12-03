@@ -1,6 +1,7 @@
 //! A populated server for the painted galleries: sessions, terminals, agent
 //! reports, and the frame as the app shows it.
 
+use crate::num;
 use phux_client_runtime::control::{
     Event, PaneDescriptor, ResourceDescriptor, SessionDescriptor, Topology,
 };
@@ -9,15 +10,16 @@ use rune::Runtime;
 
 use crate::desk::Desk;
 
-pub fn session(id: u32, name: impl Into<String>, key: u8) -> SessionDescriptor {
+/// Session `id` with nothing set: no key, clients, members or project.
+pub(crate) fn bare_session(id: u32, name: &str) -> SessionDescriptor {
     SessionDescriptor {
         id,
-        name: name.into(),
-        attached_client_count: 1,
-        keep_empty: true,
+        name: name.to_owned(),
+        attached_client_count: 0,
+        keep_empty: false,
         created_at_unix_secs: 0,
-        key: SessionKey::new([key; 16]),
-        touched: Some(u64::from(100 - id)),
+        key: None,
+        touched: None,
         lifetime: None,
         revision: None,
         members: 0,
@@ -28,27 +30,30 @@ pub fn session(id: u32, name: impl Into<String>, key: u8) -> SessionDescriptor {
     }
 }
 
-/// Terminal `id` in `session`, titled `title`, at `~/workspace/phux` unless
-/// `cwd` says otherwise.
-pub fn pane(
-    id: u32,
-    session: &SessionDescriptor,
-    title: impl Into<String>,
-    cwd: Option<&str>,
-) -> PaneDescriptor {
-    let title = title.into();
+pub(crate) fn session(id: u32, name: impl Into<String>, key: u8) -> SessionDescriptor {
+    SessionDescriptor {
+        attached_client_count: 1,
+        keep_empty: true,
+        key: SessionKey::new([key; 16]),
+        touched: Some(u64::from(100 - id)),
+        ..bare_session(id, &name.into())
+    }
+}
+
+/// Terminal `id` of session `session_id`, 80 by 24, with nothing else set.
+pub(crate) fn bare_pane(id: u32, session_id: u32, session_name: &str) -> PaneDescriptor {
     PaneDescriptor {
         terminal_id: ResourceId::local(id),
-        session_id: session.id,
-        session_name: session.name.clone(),
-        cols: 120,
-        rows: 40,
-        title: Some(title.clone()),
-        cwd: Some(cwd.unwrap_or("~/workspace/phux").to_owned()),
-        is_focused: id == 1,
+        session_id,
+        session_name: session_name.to_owned(),
+        cols: 80,
+        rows: 24,
+        title: None,
+        cwd: None,
+        is_focused: false,
         key: None,
         revision: None,
-        name: Some(title),
+        name: None,
         activation: None,
         exec: None,
         foreground: None,
@@ -59,18 +64,50 @@ pub fn pane(
     }
 }
 
-/// An agent of `kind` reporting `state` in terminal `id`.
-pub fn agent(id: u32, kind: &str, state: &str) -> Event {
+/// Terminal `id` in `session`, titled `title`, at `~/workspace/phux` unless
+/// `cwd` says otherwise.
+pub(crate) fn pane(
+    id: u32,
+    session: &SessionDescriptor,
+    title: impl Into<String>,
+    cwd: Option<&str>,
+) -> PaneDescriptor {
+    let title = title.into();
+    PaneDescriptor {
+        cols: 120,
+        rows: 40,
+        title: Some(title.clone()),
+        cwd: Some(cwd.unwrap_or("~/workspace/phux").to_owned()),
+        is_focused: id == 1,
+        name: Some(title),
+        ..bare_pane(id, session.id, &session.name)
+    }
+}
+
+/// An agent of `kind`, named for it, reporting `state` in terminal `id`.
+pub(crate) fn agent(id: u32, kind: &str, state: &str) -> Event {
+    let record = serde_json::json!({"name": kind, "kind": kind, "state": state});
+    agent_metadata(ResourceId::local(id), Some(&record))
+}
+
+/// An agent named `name`, of no known kind, reporting `state` in `terminal`.
+pub(crate) fn agent_named(terminal: ResourceId, name: &str, state: &str) -> Event {
+    agent_metadata(
+        terminal,
+        Some(&serde_json::json!({"name": name, "state": state})),
+    )
+}
+
+/// `terminal`'s agent metadata: `record`, or `None` when the agent clears it.
+pub(crate) fn agent_metadata(terminal: ResourceId, record: Option<&serde_json::Value>) -> Event {
     Event::AgentMetadata {
-        terminal_id: ResourceId::local(id),
-        value: Some(
-            format!(r#"{{"name":"{kind}","kind":"{kind}","state":"{state}"}}"#).into_bytes(),
-        ),
+        terminal_id: terminal,
+        value: record.map(|record| serde_json::to_vec(record).expect("an agent record")),
     }
 }
 
 /// Every pane of `topology` as a terminal resource.
-pub fn terminal_resources(topology: &mut Topology) {
+pub(crate) fn terminal_resources(topology: &mut Topology) {
     topology.resources = (topology.panes.iter())
         .map(|p| ResourceDescriptor {
             id: p.terminal_id.clone(),
@@ -83,41 +120,50 @@ pub fn terminal_resources(topology: &mut Topology) {
         .collect();
 }
 
-/// Let the window's transitions finish.
-pub fn settle(rt: &mut Runtime<Desk>) {
-    for t in [0.0, 0.5, 1.0, 2.0, 3.0] {
-        rt.frame(t);
-    }
-}
-
 /// The settled frame as the app shows it, blended in sRGB, at `size`
-/// points times `scale`: it must paint more than grey, and it is written
-/// to `$<snap_var>/<file>.png` when that variable is set.
-pub fn paint(
+/// points times `scale`: it must paint more than grey. Written as
+/// `family/<file>.png` under `RUNE_SNAP_DIR` ([`super::snap`]).
+pub(crate) fn paint(
     gpu: &rune::render::Gpu,
     rt: &mut Runtime<Desk>,
     size: (f32, f32),
     scale: f32,
-    snap_var: &str,
+    family: &str,
     file: &str,
 ) -> Vec<u8> {
+    let (pixels, px) = settled_pixels(gpu, rt, size, scale, file);
+    super::snap::png(family, file, px, &pixels);
+    pixels
+}
+
+/// [`paint`], with the frame's review projection beside its PNG.
+pub(crate) fn paint_frame(
+    gpu: &rune::render::Gpu,
+    rt: &mut Runtime<Desk>,
+    size: (f32, f32),
+    scale: f32,
+    family: &str,
+    (file, scenario): (&str, &str),
+) -> Vec<u8> {
+    let (pixels, px) = settled_pixels(gpu, rt, size, scale, file);
+    super::snap::frame(family, file, rt, px, &pixels, scenario);
+    pixels
+}
+
+fn settled_pixels(
+    gpu: &rune::render::Gpu,
+    rt: &mut Runtime<Desk>,
+    size: (f32, f32),
+    scale: f32,
+    file: &str,
+) -> (Vec<u8>, (u32, u32)) {
     rt.set_srgb_blend(true);
-    settle(rt);
-    #[allow(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "a fixed size"
-    )]
-    let (w, h) = ((size.0 * scale) as u32, (size.1 * scale) as u32);
-    let pixels = crate::ui::offscreen_as_app(gpu, rt, (w, h));
+    super::drive::settle(rt);
+    let px = (num::sat_u32(size.0 * scale), num::sat_u32(size.1 * scale));
+    let pixels = crate::ui::offscreen_as_app(gpu, rt, px);
     assert!(
         pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]),
         "{file} painted nothing but grey"
     );
-    if let Some(dir) = std::env::var_os(snap_var) {
-        let dir = std::path::Path::new(&dir);
-        std::fs::create_dir_all(dir).unwrap();
-        rune::render::write_png(&dir.join(format!("{file}.png")), w, h, &pixels).unwrap();
-    }
-    pixels
+    (pixels, px)
 }

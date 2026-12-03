@@ -46,23 +46,20 @@ pub(crate) struct AddOpts {
     pub(crate) ssh_only: bool,
 
     /// The `phux` to run on the host, for when a non-interactive ssh
-    /// shell's `PATH` does not find it (a Homebrew or Nix install). It is
-    /// recorded in the entry, so later attaches and renewals use it too;
-    /// omitted, a re-add keeps the one recorded.
+    /// shell's `PATH` does not find it. Recorded in the entry for later
+    /// attaches and renewals.
     #[usage(long, value_name = "PATH", default = "phux")]
     pub(crate) remote_phux: String,
 
     /// Install phux on the host with the official installer when it is
     /// missing, or update it with its own `phux update` when it is older
-    /// than this one, on this machine's release channel. The installer puts
-    /// it in the host's `~/.local/bin`; an update keeps the host's panes.
+    /// than this one. An update keeps the host's panes.
     #[usage(long, conflicts("--ssh-only", "--remote-phux"))]
     pub(crate) install: bool,
 
     /// Let ssh record the host key of a machine it has never connected to
-    /// (`StrictHostKeyChecking=accept-new`) instead of refusing it; a key
-    /// that changed is still refused. For a host whose address something
-    /// else vouches for, such as a Tailscale peer.
+    /// (`StrictHostKeyChecking=accept-new`); a key that changed is still
+    /// refused.
     #[usage(long, conflicts("--ssh-only"))]
     pub(crate) accept_new_host_key: bool,
 
@@ -79,34 +76,26 @@ pub(crate) struct AddOpts {
 
     /// Manual form, `--role remote` only: the TLS server name (SNI) every
     /// dial offers instead of the endpoint's host. Through a relay this is
-    /// the route: register the relay's `quic://RELAY:PORT` with the relay's
-    /// `--cert-fingerprint`, the server's `--token-file`, and the server's
-    /// `--ca-fingerprint`.
+    /// the route, and `--ca-fingerprint` is required.
     #[usage(long, value_name = "NAME")]
     pub(crate) tls_server_name: Option<String>,
 
-    /// Manual form with `--tls-server-name` on a `quic://` endpoint, and
-    /// required there: the certificate authority of the server behind the
-    /// relay route (`sha256:` and 64 hex digits, the `ca_fingerprint` `phux
-    /// pair --relay-route` prints). Every dial runs end to end with that
-    /// server inside the relayed stream, so the relay sees only ciphertext.
+    /// Manual form with `--tls-server-name` on a `quic://` endpoint: the
+    /// certificate authority of the server behind the relay route
+    /// (`sha256:` and 64 hex digits, as `phux pair --relay-route` prints).
     #[usage(long, value_name = "SHA256")]
     pub(crate) ca_fingerprint: Option<String>,
 
     /// Pair from a connect link instead of over ssh, registering TARGET as
-    /// the name: the `https://phux.sh/connect?...` link `phux pair` prints
-    /// (or its `phux://connect?...` spelling), relay links included. `-`
-    /// reads the link from stdin, which keeps its token out of the process
-    /// list. A link's single-use enrollment ticket must redeem, or nothing is
-    /// registered. Phux Rune runs this for a link it is opened with.
+    /// the name: the `https://phux.sh/connect?...` link `phux pair` prints.
+    /// `-` reads the link from stdin, keeping its token out of the process
+    /// list.
     #[usage(long, value_name = "LINK")]
     pub(crate) code: Option<String>,
 
     /// Keep the client certificate's key in this Mac's Secure Enclave
-    /// instead of a file, so a copy of the key file is useless anywhere
-    /// else. For the ssh form and `--code`; refused, with nothing changed,
-    /// on a machine without a Secure Enclave. A host added this way keeps a
-    /// hardware key through later renewals.
+    /// instead of a file. For the ssh form and `--code`; refused, with
+    /// nothing changed, on a machine without a Secure Enclave.
     #[usage(long, conflicts("--ssh-only", "--token-file", "--cert-fingerprint"))]
     pub(crate) hardware_key: bool,
 
@@ -129,25 +118,17 @@ pub(crate) struct AddOpts {
 pub(crate) enum HostAction {
     /// Add a machine so `phux attach NAME` reaches it
     ///
-    /// `phux host add me@mini` is all a new machine needs. Over the ssh
-    /// trust you already have it confirms phux is installed there, starts
-    /// the server and keeps it running across reboots, pairs, tries the
-    /// direct routes, and registers the first one that answers. Nothing to
-    /// type by hand: no port, no token, no fingerprint. Run it again on a
-    /// registered machine to check it and repair it if it stopped
-    /// answering.
+    /// `phux host add me@mini` is all a new machine needs: over ssh it
+    /// confirms phux is installed there, starts the server and its service,
+    /// pairs, and registers the first direct route that answers. Run it
+    /// again on a registered machine to check and repair it.
     ///
     /// The manual form registers an endpoint you already hold credentials
     /// for: `phux host add NAME quic://HOST:PORT --token-file PATH
     /// --cert-fingerprint FP` (`wss://` likewise; `ssh://HOST` needs no
-    /// credentials). It replaces the whole entry, so repeat the credential
-    /// flags when re-adding a name. `--role satellite` registers a peer
-    /// this hub dials for its users instead of a server you attach to.
-    ///
-    /// `phux host add NAME --code LINK` registers NAME from the connect link
-    /// `phux pair` printed on the other machine, relay links included,
-    /// without ssh and without attaching. A link pasted as ENDPOINT does the
-    /// same, and one pasted alone registers under the name it carries.
+    /// credentials). It replaces the whole entry. `phux host add NAME
+    /// --code LINK` registers NAME from the connect link `phux pair`
+    /// printed, without ssh.
     Add {
         /// `[USER@]HOST[:PORT]` to set up over ssh, an endpoint URI
         /// (`quic://`, `wss://`, `ssh://`) to register as is, a connect link
@@ -179,14 +160,11 @@ pub(crate) enum HostAction {
 
     /// List the machines on this computer's Tailscale network
     ///
-    /// Reads the local Tailscale client (`tailscale status --json`): whether
-    /// it is signed in and connected, every other machine on the tailnet,
-    /// which run an OS phux ships for, and which are already registered. Set
-    /// one up with `phux host add DNS_NAME --name NAME --install`. Nothing is
-    /// registered or contacted. `--login` first brings the client up: it opens
-    /// the macOS app, reconnects a stopped client, or starts a browser sign-in
-    /// and prints its link (`tailscale.auth_url` under `--json`), returning
-    /// once the link is known while the sign-in finishes in the browser.
+    /// Reads the local Tailscale client: whether it is connected, every
+    /// other machine on the tailnet, which run an OS phux ships for, and
+    /// which are already registered. Nothing is registered or contacted.
+    /// `--login` first brings the client up, printing a browser sign-in
+    /// link when one is needed (`tailscale.auth_url` under `--json`).
     Discover {
         /// Sign in to Tailscale, or reconnect it, before listing.
         #[usage(long)]
@@ -198,10 +176,8 @@ pub(crate) enum HostAction {
 
     /// Remove a registered machine
     ///
-    /// Its token file is left in place.
-    ///
-    /// With no `--role`, the name is resolved across both registries; a name
-    /// registered in both is refused until `--role` disambiguates.
+    /// Its token file is left in place. A name registered in both
+    /// registries is refused until `--role` disambiguates.
     #[usage(name = "rm", alias = "remove")]
     Remove {
         /// Registered name.
@@ -240,12 +216,10 @@ pub(crate) enum HostAction {
 
     /// Set the colour a host is drawn in, or go back to its automatic one
     ///
-    /// Every client hashes a host's name to one of eight palette colours;
-    /// this overrides that for a `[[remote]]` or `[[satellites]]` entry, or
-    /// for this machine with `--local` (`[host] color`). `auto` removes the
-    /// override. A name registered in both roles needs `--role`; an override
-    /// on one role colours the name in both, unless the other role has its
-    /// own.
+    /// Overrides the palette colour every client hashes a host's name to,
+    /// for a `[[remote]]` or `[[satellites]]` entry, or for this machine
+    /// with `--local` (`[host] color`). `auto` removes the override. A name
+    /// registered in both roles needs `--role`.
     Color {
         /// `NAME COLOR` for a registered host, or `COLOR` alone with
         /// `--local`. COLOR is a palette id (blue, violet, magenta, sky,
@@ -264,12 +238,10 @@ pub(crate) enum HostAction {
 
     /// Renew a remote's workload client certificate over ssh
     ///
-    /// Enrolls a fresh certificate the way `phux host add` does (the key is
-    /// generated here; only its CSR crosses ssh), records it in the entry,
-    /// and only then revokes the one it replaces on the far host. Nothing
-    /// else about the entry changes: no re-pairing, no service install.
-    /// Certificates are issued for 90 days; dials warn and `phux doctor`
-    /// reports one within 14 days of expiry.
+    /// Enrolls a fresh certificate the way `phux host add` does, records it
+    /// in the entry, and only then revokes the one it replaces on the far
+    /// host. Certificates are issued for 90 days; `phux doctor` reports one
+    /// within 14 days of expiry.
     Renew {
         /// Registered remote name.
         name: String,
@@ -281,9 +253,8 @@ pub(crate) enum HostAction {
         remote_phux: String,
 
         /// Make the new key in this Mac's Secure Enclave instead of a file,
-        /// and remove the file key it replaces. Refused, with nothing
-        /// changed, on a machine without a Secure Enclave. A host already on
-        /// a hardware key stays on one without this flag.
+        /// and remove the file key it replaces. A host already on a
+        /// hardware key stays on one without this flag.
         #[usage(long)]
         hardware_key: bool,
 
@@ -294,13 +265,10 @@ pub(crate) enum HostAction {
     /// Move registered remotes from `wss://` (or ssh) onto QUIC
     ///
     /// For each remote, or just NAME, dials its QUIC route with the saved
-    /// token and pin: a kept direct route, else (beside the default
-    /// `wss://HOST:8787`, not on loopback) the same host on port 8788, where
-    /// the server binds QUIC beside WebSocket with the same certificate and
-    /// tokens. When it answers, the entry is rewritten to
-    /// `quic://`; otherwise it is left as it was. An attach does the same
-    /// automatically, with a shorter wait; this verb is the explicit,
-    /// reported form. `phux host ls` shows each entry's transport.
+    /// token and pin (a kept direct route, else the same host on port
+    /// 8788). When it answers, the entry is rewritten to `quic://`;
+    /// otherwise it is left as it was. An attach does the same
+    /// automatically.
     Upgrade {
         /// Registered remote name. Omitted: every remote.
         name: Option<String>,
@@ -337,14 +305,12 @@ pub(crate) enum HostAction {
 
     /// Mint a one-time code a machine this hub cannot reach joins with
     ///
-    /// For a sandbox or VM behind NAT, with no listener the hub could dial.
-    /// Registers NAME as an `inbound://` satellite and prints a join code
-    /// carrying this hub's QUIC address, the CA it is pinned by, and a
-    /// single-use ticket. On that machine, `phux host join CODE` enrolls a
-    /// key it keeps and dials out to this hub, which adopts the connection
-    /// as NAME's link. The hub must run `[policy] mode = "paired"`. Revoke an
-    /// unused code with `phux workload revoke t-…`, and the joined machine
-    /// with `phux host rm NAME`.
+    /// For a sandbox or VM behind NAT. Registers NAME as an `inbound://`
+    /// satellite and prints a single-use join code; `phux host join CODE`
+    /// on that machine enrolls a key and dials out to this hub. The hub
+    /// must run `[policy] mode = "paired"`. Revoke an unused code with
+    /// `phux workload revoke t-…`, and the joined machine with `phux host
+    /// rm NAME`.
     Ticket {
         /// Satellite name: how this hub addresses the machine's terminals.
         name: String,
@@ -366,15 +332,12 @@ pub(crate) enum HostAction {
         expires_in: i64,
 
         /// For mail and claims only: register no `inbound://` entry, so this
-        /// hub never reaches the machine's terminals. Pair with `phux host
-        /// join --mail-only` there.
+        /// hub never reaches the machine's terminals.
         #[usage(long)]
         mail_only: bool,
 
-        /// For the share channel only: `NAME` is `SHARE` or `SHARE/prefix`.
-        /// The hub registers no `inbound://` entry and enrolls a share
-        /// credential, never a satellite one. Pair with `phux host join
-        /// --share-only` there.
+        /// For the share channel only: `NAME` is `SHARE` or `SHARE/prefix`,
+        /// and the hub enrolls a share credential, never a satellite one.
         #[usage(long)]
         share_only: bool,
 
@@ -398,19 +361,17 @@ pub(crate) enum HostAction {
 
     /// Join a hub as a satellite with the code `phux host ticket` printed
     ///
-    /// Generates a key here (it never leaves this machine), enrolls it with
-    /// the code's single-use ticket, records an `[[uplink]]` entry, and asks
-    /// the running server to dial the hub. The server keeps that connection
-    /// up, redialing after any drop, and needs no listener of its own: the
-    /// hub reaches this machine's terminals through it.
+    /// Generates a key here, enrolls it with the code's single-use ticket,
+    /// records an `[[uplink]]` entry, and asks the running server to dial
+    /// the hub and keep that connection up. The hub reaches this machine's
+    /// terminals through it.
     Join {
         /// The `phux://satellite?...` code from the hub, or `-` to read it
         /// from stdin and keep it out of `ps` and shell history.
         code: String,
 
         /// For mail and claims only: `phux mail` and `phux claim` here use
-        /// the hub's store, and the server never dials the hub, so the hub
-        /// reaches no terminal here.
+        /// the hub's store, and the hub reaches no terminal here.
         #[usage(long)]
         mail_only: bool,
 

@@ -104,8 +104,6 @@ fn a_missing_session_names_the_create_and_list_verbs() {
     assert!(missing_session_lines("my work")[1].contains("`phux new 'my work'`"));
 }
 
-/// A detach the user chose says nothing; every other ending names its
-/// cause (phux-l83x), and a last-pane death names the exit shape.
 #[test]
 fn attach_end_explanation_covers_all_shapes() {
     let detached = |reason| AttachEnd::Detached { reason };

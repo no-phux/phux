@@ -19,20 +19,13 @@ fn hidden_view_env(fence_up: bool) -> Env<'static> {
     env
 }
 
-fn sent_set_metadata(frames: &[FrameKind]) -> bool {
-    frames
-        .iter()
-        .any(|frame| matches!(frame, FrameKind::SetMetadata { .. }))
-}
-
 /// #1475: arrangement edits pressed while the initial layout read is out are
 /// queued, applied to the adopted workspace, and saved.
 #[tokio::test(flavor = "current_thread")]
 async fn hidden_view_actions_wait_for_the_layout_read_fence() {
     let mut env = hidden_view_env(false);
     let before = crate::attach::arrangement_shape(&env.fx.workspace);
-    let sent = env
-        .dispatch(vec![ctrl_a(), press(PhysicalKey::R, Some("r"))])
+    env.dispatch(vec![ctrl_a(), press(PhysicalKey::R, Some("r"))])
         .await;
     assert_eq!(
         crate::attach::arrangement_shape(&env.fx.workspace),
@@ -40,9 +33,8 @@ async fn hidden_view_actions_wait_for_the_layout_read_fence() {
         "reopen-views must not edit the fallback workspace before the layout read"
     );
     assert!(
-        !sent_set_metadata(&sent.frames),
-        "no save while the fence is down: {:?}",
-        sent.frames
+        !env.fx.arrangement_write_owed,
+        "no save while the fence is down"
     );
     assert_eq!(
         env.fx.deferred_arrangement_edits,
@@ -62,15 +54,14 @@ async fn hidden_view_actions_wait_for_the_layout_read_fence() {
 
     let mut env = hidden_view_env(false);
     let before = crate::attach::arrangement_shape(&env.fx.workspace);
-    let sent = env
-        .dispatch(vec![ctrl_a(), press(PhysicalKey::V, Some("v"))])
+    env.dispatch(vec![ctrl_a(), press(PhysicalKey::V, Some("v"))])
         .await;
     assert_eq!(
         crate::attach::arrangement_shape(&env.fx.workspace),
         before,
         "close-view must not edit the fallback workspace before the layout read"
     );
-    assert!(!sent_set_metadata(&sent.frames), "{:?}", sent.frames);
+    assert!(!env.fx.arrangement_write_owed);
     assert_eq!(
         env.fx.deferred_arrangement_edits,
         vec![super::deferred::DeferredArrangementEdit::CloseView { target: tid(1) }]
@@ -98,10 +89,10 @@ async fn hidden_view_actions_after_a_failed_read_queue_and_request_one_retry() {
         let mut env = hidden_view_env(true);
         env.fx.unloaded_arrangement_read = Some(false);
         let before = env.fx.workspace.clone();
-        let sent = env.dispatch(vec![ctrl_a(), press(key, Some(text))]).await;
+        env.dispatch(vec![ctrl_a(), press(key, Some(text))]).await;
         assert_eq!(env.fx.workspace, before);
         assert_eq!(env.fx.deferred_arrangement_edits.len(), 1);
         assert_eq!(env.fx.unloaded_arrangement_read, Some(true));
-        assert!(!sent_set_metadata(&sent.frames));
+        assert!(!env.fx.arrangement_write_owed);
     }
 }

@@ -35,7 +35,10 @@ pub(in crate::runtime) fn spawn_drain(
                 if s.config().from_programs != phux_config::FromPrograms::Notes {
                     return false;
                 }
-                let Some(value) = note.as_ref().and_then(|n| note_json(n, now_ms())) else {
+                let Some(value) = note
+                    .as_ref()
+                    .and_then(|n| note_json(n, phux_resource::now_unix_ms()))
+                else {
                     return false;
                 };
                 s.metadata_set(&Scope::Resource(terminal.clone()), RESOURCE_NOTE_KEY, value);
@@ -75,12 +78,6 @@ fn clip(text: &str, max: usize) -> String {
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
     flat.trim().chars().take(max).collect()
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 #[cfg(test)]

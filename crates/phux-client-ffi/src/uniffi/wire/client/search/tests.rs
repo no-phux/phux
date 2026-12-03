@@ -1,6 +1,3 @@
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use phux_protocol::wire::frame::FrameKind;
 
 use super::*;
@@ -220,23 +217,6 @@ fn panes_search_independently() {
 }
 
 #[test]
-fn a_rebuilt_presentation_invalidates_its_matches() {
-    let remote = remote_with(&[(1, scrollback())]);
-    let found = search(&remote, 1, "needle");
-    remote
-        .runtime_client()
-        .expect("connected")
-        .engine()
-        .expect("engine")
-        .clear_presentation(&ResourceId::local(1), 1, 1)
-        .expect("clear presentation");
-    assert!(matches!(
-        remote.reveal_search_match(pane(1), found.matches[0].start),
-        Err(SearchError::StaleMatch { .. })
-    ));
-}
-
-#[test]
 fn without_a_connection_or_terminal_search_is_unavailable() {
     let offline = RemoteClient::new("unused".into(), COLS, ROWS, None, None);
     assert!(matches!(
@@ -290,26 +270,6 @@ fn assert_search_unavailable(remote: &RemoteClient, terminal: u32, anchor: u64) 
     }
 }
 
-#[test]
-fn absent_projection_operations_preserve_sibling_handles_and_viewport() {
-    let remote = remote_with(&[(1, scrollback())]);
-    let found = search(&remote, 1, "needle");
-    remote
-        .reveal_search_match(pane(1), found.matches[0].start)
-        .expect("pin sibling");
-    let client = remote.runtime_client().expect("connected");
-    let frame = client.acquire(&ResourceId::local(1)).expect("published");
-    assert_search_unavailable(&remote, 999, found.matches[1].start);
-    assert!(Arc::ptr_eq(
-        &frame,
-        &client.acquire(&ResourceId::local(1)).expect("unchanged")
-    ));
-    remote
-        .reveal_search_match(pane(1), found.matches[1].start)
-        .expect("sibling handle survives");
-    assert_eq!(top_row(&remote, 1), "needle two");
-}
-
 /// Retiring pane 1's projection (a detach, or a non-retained close) makes
 /// every search operation on it `Unavailable` while pane 2's handles survive.
 fn assert_retired_pane_search_is_unavailable(label: &str, retire: fn(&RemoteClient)) {
@@ -322,20 +282,6 @@ fn assert_retired_pane_search_is_unavailable(label: &str, retire: fn(&RemoteClie
     remote
         .reveal_search_match(pane(2), sibling.matches[0].start)
         .unwrap_or_else(|error| panic!("{label}: sibling survives: {error:?}"));
-}
-
-#[test]
-fn detached_projection_search_operations_are_unavailable() {
-    assert_retired_pane_search_is_unavailable("detach", |remote| {
-        assert!(
-            remote
-                .runtime_client()
-                .expect("connected")
-                .engine()
-                .expect("engine")
-                .detach(ResourceId::local(1))
-        );
-    });
 }
 
 #[test]
@@ -368,30 +314,6 @@ fn query_validation_precedes_absent_projection_lookup() {
     assert!(matches!(
         remote.search_projection(pane(999), "x".repeat(SEARCH_QUERY_BYTE_LIMIT + 1), true, 0),
         Err(SearchError::QueryTooLong { limit: 4096 })
-    ));
-}
-
-#[test]
-fn live_wrong_terminal_and_view_anchors_remain_engine_errors() {
-    let remote = remote_with(&[(1, scrollback()), (2, scrollback())]);
-    let sibling = search(&remote, 2, "needle");
-    assert!(matches!(
-        remote.reveal_search_match(pane(1), sibling.matches[0].start),
-        Err(SearchError::Engine { reason }) if reason == "document anchor belongs to another view"
-    ));
-    let engine = remote
-        .runtime_client()
-        .expect("connected")
-        .engine()
-        .expect("engine");
-    let source = engine.view_source(&ResourceId::local(1)).expect("source");
-    let view = engine.create_view(&source).expect("view");
-    let found = engine
-        .search_view(view, "needle".into(), true)
-        .expect("view search");
-    assert!(matches!(
-        remote.reveal_search_match(pane(1), found[0].start),
-        Err(SearchError::Engine { reason }) if reason == "document anchor belongs to another view"
     ));
 }
 

@@ -15,13 +15,13 @@ use crate::wire::encode::Encoder;
 use crate::wire::error::DecodeError;
 use crate::wire::frame::{
     ActorRef, AttachTarget, CommandResult, ErrorCode, MAX_CLIPBOARD_TEXT, MoveResult, RolePolicy,
-    Scope, ViewportInfo, decode_actor_ref, decode_attach_target, decode_bootstrap_id,
-    decode_command_result, decode_focus_event, decode_key_event, decode_mouse_event,
-    decode_move_result, decode_paste_event, decode_scope, decode_stream_id, decode_string_list,
-    decode_terminal_id, decode_viewport_info, encode_actor_ref, encode_attach_target,
-    encode_command_result, encode_focus_event, encode_key_event, encode_mouse_event,
-    encode_move_result, encode_paste_event, encode_scope, encode_string_list, encode_terminal_id,
-    encode_viewport_info,
+    Scope, TombstoneReason, ViewportInfo, decode_actor_ref, decode_attach_target,
+    decode_bootstrap_id, decode_command_result, decode_focus_event, decode_key_event,
+    decode_mouse_event, decode_move_result, decode_paste_event, decode_scope, decode_stream_id,
+    decode_string_list, decode_terminal_id, decode_viewport_info, encode_actor_ref,
+    encode_attach_target, encode_command_result, encode_focus_event, encode_key_event,
+    encode_mouse_event, encode_move_result, encode_paste_event, encode_scope, encode_string_list,
+    encode_terminal_id, encode_viewport_info,
 };
 use crate::wire::info::{
     SessionSnapshot, decode_client_id, decode_session_snapshot, encode_client_id,
@@ -201,7 +201,7 @@ impl TlvValue for FocusEvent {
     }
 }
 
-/// `role_policy: u8` (ADR-0127); a reserved bit is an unknown value.
+/// `role_policy: u8`; a reserved bit is an unknown value.
 impl TlvValue for RolePolicy {
     fn put(&self, enc: &mut Encoder<'_>, id: u32) {
         self.to_u8().put(enc, id);
@@ -209,6 +209,17 @@ impl TlvValue for RolePolicy {
 
     fn take(value: &[u8], field: &'static str) -> Result<Self, DecodeError> {
         Self::from_wire(u8::take(value, field)?)
+    }
+}
+
+/// `TombstoneReason` (`u8`); a reason this build does not define is `Unknown`.
+impl TlvValue for TombstoneReason {
+    fn put(&self, enc: &mut Encoder<'_>, id: u32) {
+        self.as_wire().put(enc, id);
+    }
+
+    fn take(value: &[u8], field: &'static str) -> Result<Self, DecodeError> {
+        u8::take(value, field).map(|raw| Self::from_wire(raw).unwrap_or(Self::Unknown))
     }
 }
 

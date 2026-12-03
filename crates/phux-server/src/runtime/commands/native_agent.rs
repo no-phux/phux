@@ -17,4 +17,4 @@ pub(crate) use relaunch::claim_relaunch;
 pub(crate) use source_dispatch::source_exited;
 
 #[cfg(test)]
-mod tests;
+pub(in crate::runtime) mod tests;

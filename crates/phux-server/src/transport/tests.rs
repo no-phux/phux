@@ -22,7 +22,7 @@ use tokio::task::LocalSet;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_util::sync::CancellationToken;
 
-const TEST_TOKEN: [u8; crate::auth::TOKEN_LEN] = [0x11; crate::auth::TOKEN_LEN];
+use crate::test_support::TEST_TOKEN;
 /// One complete framed message: 4-byte length prefix (body = 3) + body.
 const FRAME: [u8; 7] = [0, 0, 0, 3, 0xde, 0xad, 0xbe];
 

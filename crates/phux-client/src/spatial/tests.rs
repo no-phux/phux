@@ -41,7 +41,6 @@ async fn cross_session_move_takes_the_shared_l1_path() {
         target: "@3".to_owned(),
         direction: Direction::Horizontal,
         ratio: 0.5,
-        projection: Vec::new(),
     };
     match plan(op).await.unwrap() {
         PlanKind::CrossMove(plan) => {
@@ -58,7 +57,6 @@ async fn cross_session_move_takes_the_shared_l1_path() {
         new_pane: "@3".to_owned(),
         direction: Direction::Horizontal,
         ratio: 0.5,
-        projection: Vec::new(),
     };
     assert_eq!(plan(op).await.unwrap_err().code, "cross_session");
 }
@@ -86,7 +84,6 @@ async fn percent_name_resolves_through_the_agent_resolver() {
     let swap = |first: &str, second: &str| SpatialOp::Swap {
         first: first.to_owned(),
         second: second.to_owned(),
-        projection: Vec::new(),
     };
     let plan_on = |op: SpatialOp| {
         let socket = socket.clone();
@@ -166,7 +163,6 @@ async fn plans_map_arguments_to_all_layout_mutations() {
             new_pane: "@2".to_owned(),
             direction: Direction::Vertical,
             ratio: 0.3,
-            projection: Vec::new(),
         })
         .await
         .unwrap(),
@@ -195,7 +191,6 @@ async fn plans_map_arguments_to_all_layout_mutations() {
             target: "@2".to_owned(),
             direction: Direction::Horizontal,
             ratio: 0.5,
-            projection: Vec::new(),
         })
         .await
         .unwrap(),
@@ -216,7 +211,6 @@ async fn plans_map_arguments_to_all_layout_mutations() {
         plan(SpatialOp::Swap {
             first: "@1".to_owned(),
             second: "@2".to_owned(),
-            projection: Vec::new(),
         })
         .await
         .unwrap(),
@@ -226,7 +220,6 @@ async fn plans_map_arguments_to_all_layout_mutations() {
     let same = SpatialOp::Swap {
         first: "@1".to_owned(),
         second: "@1".to_owned(),
-        projection: Vec::new(),
     };
     assert_eq!(plan(same).await.unwrap_err().code, "same_pane");
 }

@@ -27,13 +27,13 @@ fn read_request(client: &Client, pane: u32) -> u32 {
     read.expect("one read-only screen request")
 }
 
+/// Swiping previews without attaching and only the current read can paint.
 #[test]
-fn swiping_previews_without_attaching_and_only_the_current_read_can_paint() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+fn switcher_preview_visual_review_frames() {
+    let (client, mut rt) = detailed();
     rt.set_viewport((393.0, 852.0), 2.0);
     rt.set_system_reduced_motion(true);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let _ = client.take_outbound();
     tap(&mut rt, "phone-place", 0.1);
     assert_eq!(rt.state.phone_page(), Some(Page::Switcher));
@@ -47,7 +47,7 @@ fn swiping_previews_without_attaching_and_only_the_current_read_can_paint() {
         (TouchPhase::Ended, -150.0, 0.44),
     ] {
         rt.touch(1, phase, x + dx, y, at);
-        settle(&mut rt);
+        settle_ticks(&mut rt);
     }
     assert_eq!(
         rt.state.phone_page(),
@@ -82,28 +82,18 @@ fn swiping_previews_without_attaching_and_only_the_current_read_can_paint() {
             tx
         ));
     });
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let page = rt.state.phone.as_ref().unwrap().switcher.as_ref().unwrap();
     assert_eq!(
         page.preview.as_deref(),
         Some("\nPinned to the previewed session\n  ❯ ")
     );
-    if let Some(dir) = std::env::var_os("RUNE_COMPOSER_SNAP") {
-        let dir = std::path::PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        for _ in 0..90 {
-            rt.frame(1.0 / 60.0);
-        }
-        let gpu = rune::render::Gpu::headless();
+    if crate::test_support::snap::dir("composer").is_some() {
+        run_frames(&mut rt, 90);
         let size = (786, 1704);
-        let pixels = crate::ui::offscreen_as_app(&gpu, &mut rt, size);
-        crate::test_support::visual::write(
-            &dir.join("switcher-393.png"),
-            &rt,
-            size,
-            &pixels,
-            "session preview",
-        );
+        let pixels = crate::ui::offscreen_as_app(crate::test_support::gpu(), &mut rt, size);
+        let scenario = "session preview";
+        crate::test_support::snap::frame("composer", "switcher-393", &rt, size, &pixels, scenario);
     }
     tap(&mut rt, "phone-switcher-card", 0.7);
     assert!(rt.state.phone_page().is_none());
@@ -135,10 +125,9 @@ fn feedback(rt: &mut Runtime<Desk>) -> Option<crate::desk::phone::touch::Feedbac
 fn the_switcher_card_follows_the_finger_and_pages_as_the_terminal_does() {
     use crate::desk::phone::touch::Feedback;
     use TouchPhase::{Ended, Moved, Started};
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.set_system_reduced_motion(true);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     // The app's poll: where a paged card settles.
     rt.poll = Some(Desk::poll);
     tap(&mut rt, "phone-place", 0.1);
@@ -147,7 +136,7 @@ fn the_switcher_card_follows_the_finger_and_pages_as_the_terminal_does() {
     // One to one, with no commit per move.
     rt.touch(1, Started, x, y, 1.0);
     rt.touch(1, Moved, x - 20.0, y, 1.01);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     let commits = rt.stats.commits;
     for dx in [40.0, 80.0, 120.0] {
         rt.touch(1, Moved, x - dx, y, 1.02);
@@ -165,11 +154,9 @@ fn the_switcher_card_follows_the_finger_and_pages_as_the_terminal_does() {
     assert_eq!(feedback(&mut rt), None, "once per crossing");
     // Back short of it and let go, still: home, on the same session.
     rt.touch(1, Moved, x - 60.0, y, 1.05);
-    for _ in 0..12 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 12);
     rt.touch(1, Ended, x - 60.0, y, 1.3);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(previewed(&rt), 0);
     assert_eq!(card_shift(&rt), [0.0, 0.0]);
     // Before the first session nothing lies beyond: it resists.
@@ -180,7 +167,7 @@ fn the_switcher_card_follows_the_finger_and_pages_as_the_terminal_does() {
     let band = card_shift(&rt)[0];
     assert!(band > 0.0 && band < 100.0, "rubber band: {band}");
     rt.touch(1, Ended, x + 200.0, y, 2.03);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(previewed(&rt), 0);
     // A flick pages, ticking the detent it never crossed.
     let _ = feedback(&mut rt);
@@ -189,14 +176,12 @@ fn the_switcher_card_follows_the_finger_and_pages_as_the_terminal_does() {
     rt.frame(1.0 / 60.0);
     rt.touch(1, Moved, x - 60.0, y, 3.02);
     rt.touch(1, Ended, x - 60.0, y, 3.03);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(previewed(&rt), 1, "a flick pages");
     assert_eq!(feedback(&mut rt), Some(Feedback::Detent));
     assert_eq!(rt.state.phone_page(), Some(Page::Switcher));
     // The next card was drawn beside the stage and settles in, next frame.
-    for _ in 0..30 {
-        rt.frame(1.0 / 60.0);
-    }
+    run_frames(&mut rt, 30);
     assert_eq!(card_shift(&rt), [0.0, 0.0]);
     no_terminal_input(&client);
 }

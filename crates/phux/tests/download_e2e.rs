@@ -78,8 +78,7 @@ fn malformed_download_arguments_do_not_connect_or_write() {
     assert!(
         std::fs::read_dir(dir.path())
             .unwrap()
-            .all(|entry| entry.unwrap().file_name() == "taken"),
-        "a refusal must leave nothing behind"
+            .all(|entry| entry.unwrap().file_name() == "taken")
     );
 }
 
@@ -111,11 +110,7 @@ fn download_pulls_multichunk_files_verifies_them_and_respects_force() {
     let landed = dest.join("deck.pptx");
     assert_eq!(doc["receipt"]["local_path"], landed.to_str().unwrap());
     assert_eq!(std::fs::read(&landed).unwrap(), data);
-    assert_eq!(
-        std::fs::read_dir(&dest).unwrap().count(),
-        1,
-        "no part file left"
-    );
+    assert_eq!(std::fs::read_dir(&dest).unwrap().count(), 1);
 
     // An existing destination is refused without --force and replaced with it.
     std::fs::write(&source, b"second").unwrap();
@@ -180,8 +175,5 @@ fn download_pulls_multichunk_files_verifies_them_and_respects_force() {
     assert!(!dir.path().join("hub-only").exists());
 
     let after: Value = serde_json::from_str(&server.success(&["ls", "--json"])).unwrap();
-    assert_eq!(
-        before, after,
-        "download changed session/attached-client state"
-    );
+    assert_eq!(before, after);
 }

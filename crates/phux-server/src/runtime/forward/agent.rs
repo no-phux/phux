@@ -336,9 +336,7 @@ fn note_unanswered(state: &SharedState, pane: &ResourceId, reason: &str) {
         .ok()
         .and_then(|name| name.into_string().ok())
         .unwrap_or_default();
-    let at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    let at = phux_resource::now_unix_ms();
     let note = serde_json::json!({
         "level": "info",
         "title": "ssh key request not answered",

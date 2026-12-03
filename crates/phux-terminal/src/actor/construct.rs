@@ -91,7 +91,7 @@ impl TerminalActor {
     }
 
     /// Rebuild an actor around a PTY master fd and child pid inherited across
-    /// a graceful-upgrade exec (ADR-0032), replaying `seed` so the grid
+    /// a graceful-upgrade exec, replaying `seed` so the grid
     /// matches the old image.
     pub fn new_with_adopted_pty(
         master_fd: std::os::fd::RawFd,
@@ -145,8 +145,7 @@ impl TerminalActor {
             terminal
         };
         // Install the byte limit too: libghostty applies whichever bound is
-        // hit first, and its constructor default would otherwise decide
-        // (ADR-0094).
+        // hit first, and its constructor default would otherwise decide.
         terminal.set_scrollback_max_bytes(Some(scrollback.bytes as usize))?;
         terminal.set_continuation_max_bytes(64 * 1024 * 1024)?;
         phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal)?;

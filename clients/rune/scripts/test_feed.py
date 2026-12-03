@@ -1,4 +1,4 @@
-"""feed.py's release rules. Run by scripts/check.sh."""
+"""feed.py's release rules. Run by `just rune-check`."""
 import json
 import os
 import subprocess

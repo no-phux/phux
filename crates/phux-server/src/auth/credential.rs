@@ -86,7 +86,7 @@ impl PruneOutcome {
 
 /// Identity and policy captured at connection establishment. Revocation
 /// and expiry still end the connection live (`docs/remote.md#managing-credentials`), via
-/// [`BearerAdmission`] and the grant.
+/// `BearerAdmission` and the grant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AuthenticatedCredential {
     /// Stable credential identifier shared by its rotated generations.
@@ -116,7 +116,7 @@ pub struct AuthenticatedCredential {
 /// Transport identity plus the credential attestation from establishment
 /// (absent for local and SSH trust paths), retained for the connection.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConnectionIdentity {
+pub(crate) struct ConnectionIdentity {
     /// Existing transport identity used by current terminal policy.
     pub peer: PeerIdentity,
     /// Structured remote credential, when bearer authentication was used.
@@ -152,7 +152,7 @@ impl std::ops::Deref for ConnectionIdentity {
 
 /// The pairing credential that admitted a connection.
 #[derive(Clone, Debug)]
-pub struct BearerAdmission {
+pub(crate) struct BearerAdmission {
     store: std::sync::Arc<ReloadingTokenStore>,
     /// The credential id.
     pub id: String,
@@ -163,7 +163,7 @@ pub struct BearerAdmission {
 impl BearerAdmission {
     /// Record that `credential` was admitted from `store`.
     #[must_use]
-    pub fn new(
+    pub(crate) fn new(
         store: std::sync::Arc<ReloadingTokenStore>,
         credential: &AuthenticatedCredential,
     ) -> Self {
@@ -184,7 +184,7 @@ impl BearerAdmission {
     /// `None` when the store gives no verdict (see
     /// [`ReloadingTokenStore::watch_snapshot`]).
     #[must_use]
-    pub fn standing(&self) -> Option<Standing> {
+    pub(crate) fn standing(&self) -> Option<Standing> {
         self.store.standing(&self.id, self.generation)
     }
 }

@@ -1,11 +1,11 @@
-//! The one terminal cell layout every binding projects (ADR-0133 decision 3).
+//! The one terminal cell layout every binding projects.
 //!
 //! A [`GridProjector`] walks libghostty's render state once per build and
 //! flattens the viewport into a [`GridBuffer`]: one plain-old-data [`Cell`]
 //! per viewport cell in row-major order, the UTF-8 arena their text and
 //! hyperlink URIs address, and one [`CellMetadata`] record per cell carrying
 //! the color provenance the resolved RGB fields lose. The mobile bridge copies
-//! it as byte vectors (ADR-0133 decision 3) and defines no second cell.
+//! it as byte vectors and defines no second cell.
 //!
 //! [`Cell`] is `#[repr(C)]` and its 36-byte layout is what the mobile bridge
 //! serializes (`phux-client-ffi`'s `projection::grid::encode_cells`). The
@@ -85,17 +85,11 @@ pub struct Cell {
     pub semantic_content: u8,
     /// The `CELL_*` flag word.
     pub flags: u32,
-    /// Resolved foreground, red.
     pub foreground_r: u8,
-    /// Resolved foreground, green.
     pub foreground_g: u8,
-    /// Resolved foreground, blue.
     pub foreground_b: u8,
-    /// Resolved background, red.
     pub background_r: u8,
-    /// Resolved background, green.
     pub background_g: u8,
-    /// Resolved background, blue.
     pub background_b: u8,
     /// libghostty `Underline` discriminant.
     pub underline: u8,
@@ -170,7 +164,6 @@ pub enum CursorWidth {
     Narrow,
     /// The head cell of a wide character.
     Wide,
-    /// The spacer tail of a wide character.
     WideTail,
 }
 
@@ -191,11 +184,9 @@ pub struct Cursor {
     pub col: u16,
     /// Viewport row; zero when the cursor is off the viewport.
     pub row: u16,
-    /// Shape to draw.
     pub style: CursorStyle,
     /// The terminal asked for a blinking cursor.
     pub blinking: bool,
-    /// Width of the glyph under the cursor.
     pub width: CursorWidth,
 }
 
@@ -296,7 +287,6 @@ pub struct GridSnapshot<'a> {
     pub cols: u16,
     /// Viewport height in cells.
     pub rows: u16,
-    /// Cursor placement and shape.
     pub cursor: Cursor,
     /// The default colors, cursor color, and palette the cells were
     /// resolved against.
@@ -325,7 +315,6 @@ pub enum GridError {
     /// promises a dense viewport, so a short grid is a defect, not data.
     #[error("render iterators produced {produced} cells for a {expected}-cell viewport")]
     SparseViewport {
-        /// Cells the walk produced.
         produced: usize,
         /// `cols * rows`.
         expected: usize,
@@ -336,7 +325,7 @@ pub enum GridError {
 ///
 /// The trio is a [`RenderPool`]: a geometry change or a new `generation`
 /// passed to [`project`](Self::project) rebuilds it (`phux-5pyx`,
-/// `phux-994s`, ADR-0086). The buffer and the per-cell scratch are reused
+/// `phux-994s`). The buffer and the per-cell scratch are reused
 /// across projections, so a steady-state build allocates only when the
 /// viewport or a grapheme outgrows what earlier builds reserved.
 pub struct GridProjector {

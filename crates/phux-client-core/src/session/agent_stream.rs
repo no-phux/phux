@@ -71,15 +71,12 @@ pub enum AgentEventKind {
     Prompt,
     /// A tool call began (`data.tool_name`).
     ToolStart,
-    /// A tool call finished.
     ToolEnd,
     /// A provider notification (`data.kind`).
     Notification,
     /// The agent is blocked on a human answer.
     Ask,
-    /// The agent finished its turn.
     Stop,
-    /// The provider session ended.
     SessionEnd,
     /// An explicit lifecycle state (`data.state`).
     State,
@@ -134,7 +131,6 @@ pub struct AgentEventRecord {
     pub seq: u64,
     /// Server-assigned append time, milliseconds since the Unix epoch.
     pub ts_ms: u64,
-    /// The record type.
     pub kind: AgentEventKind,
     /// The type-specific payload; an empty object when absent.
     pub data: Value,
@@ -148,7 +144,7 @@ impl AgentEventRecord {
     }
 
     /// The `phux.transcript/v1` entry this record carries, when it is a
-    /// `provider_raw` record in that convention (ADR-0156).
+    /// `provider_raw` record in that convention.
     #[must_use]
     pub fn transcript_entry(&self) -> Option<TranscriptEntry> {
         if self.kind != AgentEventKind::ProviderRaw {
@@ -164,10 +160,8 @@ pub enum AgentRecordError {
     /// A line exceeded [`MAX_RECORD_BYTES`].
     #[error("agent record of {0} bytes exceeds the {MAX_RECORD_BYTES} byte limit")]
     Oversize(usize),
-    /// A line was not valid JSON.
     #[error("agent record is not valid JSON: {0}")]
     Json(String),
-    /// A line was JSON but not an object.
     #[error("agent record is not a JSON object")]
     NotAnObject,
     /// A required field was missing or had the wrong type.
@@ -303,7 +297,6 @@ pub struct AgentSessionState {
     pub provider: Option<String>,
     /// Opaque provider session id.
     pub native_id: Option<String>,
-    /// Derived lifecycle status.
     pub status: AgentSessionStatus,
 }
 
@@ -383,7 +376,6 @@ impl AgentLog {
         }
     }
 
-    /// Drop every retained record.
     pub fn clear(&mut self) {
         self.records.clear();
     }
@@ -393,19 +385,16 @@ impl AgentLog {
         self.records.iter()
     }
 
-    /// Number of retained records.
     #[must_use]
     pub fn len(&self) -> usize {
         self.records.len()
     }
 
-    /// Whether nothing is retained.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.records.is_empty()
     }
 
-    /// The newest retained record.
     #[must_use]
     pub fn last(&self) -> Option<&AgentEventRecord> {
         self.records.back()
@@ -413,7 +402,6 @@ impl AgentLog {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

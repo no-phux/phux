@@ -7,31 +7,10 @@ use phux_client::resource;
 use phux_protocol::ids::ResourceId;
 use phux_protocol::wire::info::SessionSnapshot;
 
-use crate::commands::server_target::ServerSpec;
-
 mod all_hosts;
 mod glance_rows;
 mod lines;
 mod session_view;
-/// Run `phux ls` as parsed.
-pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathBuf>) -> ExitCode {
-    match args {
-        crate::commands::LsArgs {
-            json, all: true, ..
-        } => run_ls_all(json.json, socket),
-        crate::commands::LsArgs {
-            json,
-            remote,
-            session,
-            detail,
-            ..
-        } => run_ls(
-            json.json,
-            &Depth::of(session, detail),
-            remote.with_socket(socket),
-        ),
-    }
-}
 
 #[cfg(test)]
 mod tests;
@@ -73,12 +52,17 @@ impl Depth {
 const AGENT_READ_FIRST_REQUEST_ID: u32 = 0x8000_0000;
 
 /// `phux ls` — list sessions via `GET_STATE`; never auto-starts a server.
-/// `--json` emits the stable [`SessionListJson`] (ADR-0022), complete at
+/// `--json` emits the stable [`SessionListJson`], complete at
 /// every depth. A partial listing from a degraded hub still exits 0,
 /// reporting the gap on stderr or in the `unreachable` list (see
 /// [`partial`]).
-pub(crate) fn run_ls(json: bool, depth: &Depth, server: ServerSpec) -> ExitCode {
-    let (rt, target) = match server.prepare("ls", json) {
+pub(crate) fn run(args: crate::commands::LsArgs, socket: Option<std::path::PathBuf>) -> ExitCode {
+    let json = args.json.json;
+    if args.all {
+        return run_ls_all(json, socket);
+    }
+    let depth = &Depth::of(args.session, args.detail);
+    let (rt, target) = match args.remote.with_socket(socket).prepare("ls", json) {
         Ok(prepared) => prepared,
         Err(code) => return code,
     };

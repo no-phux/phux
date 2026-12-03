@@ -104,7 +104,6 @@ impl PtyAttach {
         Self::start_client("attach", args, (cols, rows), configure)
     }
 
-    /// Run a different interactive client mode with the same PTY isolation.
     pub fn start_client(
         verb: &str,
         args: &[&str],
@@ -182,7 +181,6 @@ impl PtyAttach {
         self.writer.flush().expect("flush attach PTY");
     }
 
-    /// Whether the `phux attach` process is still running.
     pub fn is_running(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
     }
@@ -202,7 +200,6 @@ impl PtyAttach {
         }
     }
 
-    /// Everything painted so far, with terminal control sequences removed.
     pub fn painted(&self) -> String {
         strip_terminal_controls(&self.transcript.lock().expect("transcript lock"))
     }

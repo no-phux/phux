@@ -3,8 +3,6 @@ use phux_protocol::ids::KEY_MIN_PREFIX;
 use super::restore_report::restore_lines;
 use super::*;
 
-/// A key prints as its shortest prefix no other listed key shares, at
-/// least six digits, and that prefix is the protocol key's own text.
 #[test]
 fn keys_print_as_their_shortest_unique_prefix() {
     let mut near = [7; 16];
@@ -26,8 +24,6 @@ fn keys_print_as_their_shortest_unique_prefix() {
     assert!(!b.to_string().starts_with(&da[1..]), "{da} also names {b}");
 }
 
-/// A bare session name renames the session; every pane form labels a
-/// resource.
 #[test]
 fn rename_tells_a_pane_from_a_session() {
     assert!(!names_resource("work"));
@@ -63,8 +59,6 @@ fn restore_summarizes_and_names_each_refusal() {
     assert!(lines[1].ends_with("relaunched"), "{lines:?}");
 }
 
-/// A pane no current trusted template admits names the exact review command;
-/// any other refusal does not invent one.
 #[test]
 fn restore_names_the_review_for_an_untrusted_recipe() {
     use phux_protocol::wire::frame::Refusal;

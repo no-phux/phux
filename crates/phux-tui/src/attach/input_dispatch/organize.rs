@@ -1,6 +1,6 @@
-//! `organize`, `organize-session`, `organize-undo` (ADR-0174): the
+//! `organize`, `organize-session`, `organize-undo`: the
 //! [`phux_client::organize`] path `phux organize` runs, on the control dial,
-//! as a background job (ADR-0172) that toasts its result.
+//! as a background job that toasts its result.
 
 use phux_client::organize::{self, Options, Outcome};
 use phux_config::keybind::ResolvedAction;

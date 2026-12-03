@@ -17,11 +17,7 @@ export const ROOT_TRAIN = {
 export const TRAINS = [ROOT_TRAIN] as const;
 
 /** Locks that record the root path crates outside the root workspace. */
-export const STANDALONE_LOCKS = [
-  "clients/phux-vt-web/Cargo.lock",
-  "clients/phux-web/Cargo.lock",
-  "clients/rune/Cargo.lock",
-];
+export const STANDALONE_LOCKS = ["clients/phux-web/Cargo.lock", "clients/rune/Cargo.lock"];
 
 /** Every lock a root release rewrites, in the release commit itself. */
 export const WORKSPACE_LOCKS = ["Cargo.lock", ...STANDALONE_LOCKS];

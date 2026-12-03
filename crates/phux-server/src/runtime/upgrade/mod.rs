@@ -4,11 +4,6 @@
 //! [`prepare_upgrade`] is reversible; [`UpgradePlan::exec`] is not, and the
 //! caller acks the client between the two.
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "crate-private upgrade modules share their items across the runtime; pub would violate unreachable_pub"
-)]
-
 use std::ffi::OsString;
 use std::io::{Seek, SeekFrom, Write};
 use std::os::fd::{AsRawFd, BorrowedFd, OwnedFd, RawFd};
@@ -41,10 +36,6 @@ const UPGRADE_SNAPSHOT_DIR: &str = crate::upgrade::SNAPSHOT_DIR_ENV;
 /// Errors preparing a graceful upgrade. Any of these leaves the running server
 /// untouched (the children are never stranded — see the module docs).
 #[derive(Debug, thiserror::Error)]
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "each app's upgrade cut returns it; pub would violate unreachable_pub"
-)]
 pub(crate) enum UpgradeError {
     /// The server hasn't captured its upgrade context yet (not serving).
     #[error("server not ready for upgrade (no listener context)")]

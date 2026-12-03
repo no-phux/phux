@@ -1,6 +1,6 @@
 use super::*;
 
-// --- agent-detector dirty-flag accounting (ADR-0046) -------------------
+// --- agent-detector dirty-flag accounting -------------------
 
 /// `detect_tick` consumes the detector dirty flag only when it scanned; an
 /// unidentified pane never scans, so the flag must survive.
@@ -72,7 +72,7 @@ fn input_snapshot_publishes_after_seed_output_and_resize() {
 }
 
 /// Without a live `AgentSession`, a state record falls back to the
-/// detector path (ADR-0085): a real report, not a swallowed one.
+/// detector path: a real report, not a swallowed one.
 #[test]
 fn a_synthesized_state_record_falls_back_to_the_detector_path() {
     let bundle = TerminalActor::new(20, 5).expect("new");

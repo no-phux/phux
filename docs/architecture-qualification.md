@@ -22,7 +22,7 @@ Commands below do not claim complete coverage; observed runs are in [evidence](.
 | Narrow | `cargo nextest run --locked -p phux-server --lib state::org::lifecycle`; substitute `runtime::organization`, `runtime::revocation_conformance`, `hub::relay`, `runtime::upgrade`, `upgrade::blob::golden`. Paste: `cargo nextest run --locked -p phux-client-runtime control_plane::paste`. |
 | Binding | `cargo test --locked -p phux-client-ffi --no-default-features --features uniffi --lib` (`binding-uniffi-test`, `just/gates.just`); not foreign-app proof. |
 | Browser | `just web-vt-check`: Node ABI/VT wasm tests; `PHUX_WEB_ENGINE=1` adds pinned engine reproduction. `just web-client-check`: wasm tests, shipping `wasm-pack build --target web --release --out-dir pkg --locked`, then Chrome via `bun tools/main.ts web-browser`. `just web-check` runs both; Node is not paint proof. |
-| Rune | `just rune-check`: separate locked workspace/all-feature tests plus driver tests (`clients/rune/scripts/check.sh`); root never reaches it. `just rune-gallery /absolute/scratch/gallery` paints, not OS interaction. |
+| Rune | `just rune-check`: separate locked workspace/all-feature tests (code policy included) plus driver tests (`just/rune.just`); root never reaches it. `just rune-snap /absolute/scratch/frames` paints, not OS interaction. |
 | Packaged Rune | `bash clients/rune/scripts/qualify.sh ARCHIVE PHUX EVIDENCE_DIR`: same-source isolated server/archive/headless frames, available Linux X11/Wayland branches. Name branches executed. |
 | Perf | `just e2e`: server `measure`; `just stress`: `phux-server/stress,phux-terminal/stress`, allocation tests. `just perf-icount`: x86_64/Nix. See [evidence](./architecture-qualification-evidence.md#executed) for historical echo measurements. |
 
@@ -115,7 +115,7 @@ Wire: `PHUX_UPDATE_WIRE_SCHEMA=1 cargo nextest run -p phux-protocol wire_schema_
 
 ### 11. Native performance and platform qualification
 
-**Existing:** `ST/perf/main.rs`: PTY settle, not photons; `crates/phux-terminal/tests/perf_bursty_output.rs`: synthesis allocations/damage; `crates/phux-terminal/benches/capture.rs`: fanout. `just/perf.just`: echo/headless/photon. Not blanket native proof.
+**Existing:** `ST/perf/main.rs`: PTY settle, not photons; `crates/phux-terminal/tests/perf_bursty_output.rs`: synthesis allocations/damage; `crates/phux-terminal/tests/benchmark_budget.rs`: fanout. `just/perf.just`: echo/headless/photon. Not blanket native proof.
 
 **Required:** compare optimized before/after artifacts on representative hardware. Record corpus/grid/views/clients, repetitions/warmup, p50/p95/p99, allocations/copies/hops and queue/memory/backpressure. Predeclare budgets for flooding, stalled readers, many views, resize/bootstrap/history and sustained input. Preserve libghostty owner-thread ordering/borrowed batching without added hot-path allocation/copy/hops. Compilation/idle frames/coarse settle cannot replace latency/allocation proof.
 

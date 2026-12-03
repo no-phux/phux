@@ -1,4 +1,4 @@
-//! RTT-adaptive tick cadence and the loss-tolerant retransmit timeout.
+//! RTT-adaptive tick cadence.
 
 /// Cold-start state-sync tick interval (~33 Hz), used until a consumer's RTT
 /// is measured.
@@ -59,23 +59,4 @@ impl RttEstimator {
 #[must_use]
 pub fn adaptive_tick_interval(srtt: std::time::Duration) -> std::time::Duration {
     (srtt / 2).clamp(MIN_TICK_INTERVAL, MAX_TICK_INTERVAL)
-}
-
-/// Lower clamp on the loss-tolerant retransmit timeout (ADR-0042).
-pub const RETRANSMIT_MIN: std::time::Duration = std::time::Duration::from_millis(100);
-
-/// Upper clamp on the loss-tolerant retransmit timeout.
-pub const RETRANSMIT_MAX: std::time::Duration = std::time::Duration::from_millis(1000);
-
-/// Cold-start retransmit timeout before any RTT sample exists (phux-v45.8).
-pub const RETRANSMIT_DEFAULT: std::time::Duration = std::time::Duration::from_millis(250);
-
-/// Retransmit timeout for a loss-tolerant consumer: `clamp(3·srtt, MIN,
-/// MAX)`, or [`RETRANSMIT_DEFAULT`] without a sample. Several RTTs, so a
-/// late ack can land before bandwidth is spent on a re-diff.
-#[must_use]
-pub fn retransmit_timeout(srtt: Option<std::time::Duration>) -> std::time::Duration {
-    srtt.map_or(RETRANSMIT_DEFAULT, |s| {
-        (s * 3).clamp(RETRANSMIT_MIN, RETRANSMIT_MAX)
-    })
 }

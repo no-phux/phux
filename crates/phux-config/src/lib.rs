@@ -46,10 +46,10 @@ pub use mirror::MirrorConfigEntry;
 pub use phux_config_core::guard as production;
 use phux_config_core::layer;
 pub use phux_config_core::{
-    ConfigError, ConfigProvenance, IconConfigEntry, KeyOrigin, LayerSource, MAX_EXTENDS_DEPTH,
-    OrganizeCfg, RemoteConfigEntry, RuneCfg, SessionConfigEntry, byte_offset_to_line_col,
-    host_color, instance, known_authorities, labs, loaded_config_files, pane_icon, remote,
-    server_bundle, session_color, socket,
+    ConfigError, ConfigProvenance, IconConfigEntry, KeyOrigin, LayerSource, LoadedConfigSource,
+    MAX_EXTENDS_DEPTH, OrganizeCfg, RemoteConfigEntry, RuneCfg, SessionConfigEntry,
+    byte_offset_to_line_col, host_color, instance, is_executable, known_authorities, labs, loaded_config_files,
+    loaded_config_sources, pane_icon, remote, server_bundle, session_color, socket,
 };
 pub use producer::ProducerConfigEntry;
 pub use project::ProjectConfigEntry;
@@ -68,8 +68,9 @@ pub use schema::{
     MAX_APPROVAL_TTL_SECS, MAX_EVENT_JOURNAL_BYTES, MAX_EVENT_JOURNAL_ENTRIES, MAX_HISTORY_BYTES,
     MAX_RETAIN_ON_EXIT_MAX, NotificationsCfg, NotifyMode, NotifyProtocol, ParamAction, PolicyCfg,
     PolicyMode, RESUME_TOKEN_PLACEHOLDER, RestoreCfg, RestoreProgram, RestoreTrust,
-    ScrollbackLimits, ShareCfg, ShareEntry, SidebarCfg, SidebarPosition, StatusCfg, StatusPosition,
-    ThemeCfg, VoiceCfg, Widget, WidgetSpec, WindowSize, resolve_share_root, valid_share_name,
+    SHARE_CONFIG_STAMP_MAX_BYTES, ScrollbackLimits, ShareCfg, ShareEntry, SidebarCfg,
+    SidebarPosition, StatusCfg, StatusPosition, ThemeCfg, VoiceCfg, Widget, WidgetSpec, WindowSize,
+    resolve_share_root, valid_share_name,
 };
 pub use session_name::{
     NameRng, RANDOM_NAME_PLACEHOLDER, random_name, render_session_name_template_with,
@@ -114,8 +115,7 @@ pub fn parse_str(input: &str, path: &Path) -> Result<Config, ConfigError> {
         .map_err(|e| ConfigError::parse(path, input, e.span(), e.message()))
 }
 
-/// Parse `user_input` over [`DEFAULT_CONFIG_TOML`] and any `extends` layers
-/// (ADR-0039).
+/// Parse `user_input` over [`DEFAULT_CONFIG_TOML`] and any `extends` layers.
 ///
 /// Every leaf a later layer sets wins and tables merge recursively. Arrays
 /// replace, unless the key is spelled `x-append`, which appends to the
@@ -128,32 +128,7 @@ pub fn parse_str(input: &str, path: &Path) -> Result<Config, ConfigError> {
 /// [`ConfigError::LayerRead`], [`ConfigError::LayerCycle`], or
 /// [`ConfigError::Layer`] for layer-resolution failures.
 pub fn parse_with_defaults(user_input: &str, path: &Path) -> Result<Config, ConfigError> {
-    let settled = settled(layer::merged_with_budget(
-        DEFAULT_CONFIG_TOML,
-        user_input,
-        path,
-        None,
-    )?);
-    settled.into_config(user_input, path)
-}
-
-/// [`parse_with_defaults`] with an aggregate byte budget over `user_input`
-/// and every inherited file (the embedded defaults excluded).
-///
-/// # Errors
-/// As [`parse_with_defaults`]; exhausting the budget is a
-/// [`ConfigError::LayerRead`] with [`std::io::ErrorKind::FileTooLarge`].
-pub fn parse_with_defaults_bounded(
-    user_input: &str,
-    path: &Path,
-    max_read_bytes: usize,
-) -> Result<Config, ConfigError> {
-    let settled = settled(layer::merged_with_budget(
-        DEFAULT_CONFIG_TOML,
-        user_input,
-        path,
-        Some(max_read_bytes),
-    )?);
+    let settled = settled(layer::merged_layers(DEFAULT_CONFIG_TOML, user_input, path)?);
     settled.into_config(user_input, path)
 }
 
@@ -193,13 +168,31 @@ pub fn merged_config_with_provenance(
     user_input: &str,
     path: &Path,
 ) -> Result<(toml::Table, ConfigProvenance), ConfigError> {
+    let settled = settled(layer::merged_layers(DEFAULT_CONFIG_TOML, user_input, path)?);
+    Ok((settled.merged, settled.provenance))
+}
+
+/// [`parse_with_defaults`] that also caps each `extends` file.
+///
+/// A layer that is not a regular file, or that yields more than
+/// `max_file_bytes`, is unreadable. The root text is the string already read.
+///
+/// # Errors
+///
+/// As [`parse_with_defaults`], plus that per-file cap.
+pub fn parse_with_defaults_file_cap(
+    user_input: &str,
+    path: &Path,
+    max_file_bytes: u64,
+) -> Result<Config, ConfigError> {
     let settled = settled(layer::merged_with_budget(
         DEFAULT_CONFIG_TOML,
         user_input,
         path,
         None,
+        Some(max_file_bytes),
     )?);
-    Ok((settled.merged, settled.provenance))
+    settled.into_config(user_input, path)
 }
 
 /// A merged layer stack with its binding tables settled.

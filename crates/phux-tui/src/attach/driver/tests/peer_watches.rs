@@ -3,25 +3,28 @@
 
 use super::*;
 
-/// Foreign layout and agent GET replies cache on a decodable value and clear
-/// on garbage or a tombstone; an identical agent record reports no change.
+/// Peer arrangement reads cache a record and clear on an absent one; a
+/// full sweep drops sessions it did not read. Agent GET replies cache on a
+/// decodable value and clear on garbage or a tombstone; an identical agent
+/// record reports no change.
 #[test]
 fn foreign_replies_cache_clear_and_survive_garbage() {
-    let sid = SessionId::new(7);
+    let (sid, other) = (SessionId::new(7), SessionId::new(8));
     let mut peers = PeerWatch::default();
     let mut ws = ArrangementDoc::single(ResourceId::local(1));
     ws.add_group("logs".to_owned(), ResourceId::local(2));
-    let bytes = ws.encode_cbor().expect("encode");
-    peers.apply_layout_reply(sid, Some(&bytes));
+    let read = |session, document| HashMap::from([(session, document)]);
+    peers.apply_arrangement_reads(read(sid, Some(ws.clone())), false);
     assert_eq!(
         peers.foreign_layouts.get(&sid).map(|w| w.groups.len()),
         Some(2)
     );
-    peers.apply_layout_reply(sid, Some(b"not cbor"));
-    assert!(!peers.foreign_layouts.contains_key(&sid));
-    peers.apply_layout_reply(sid, Some(&bytes));
-    peers.apply_layout_reply(sid, None);
-    assert!(!peers.foreign_layouts.contains_key(&sid));
+    peers.apply_arrangement_reads(read(other, Some(ws.clone())), false);
+    assert!(peers.foreign_layouts.contains_key(&sid), "a targeted read");
+    peers.apply_arrangement_reads(read(other, Some(ws)), true);
+    assert!(!peers.foreign_layouts.contains_key(&sid), "a full sweep");
+    peers.apply_arrangement_reads(read(other, None), false);
+    assert!(peers.foreign_layouts.is_empty());
 
     let id = ResourceId::local(3);
     let record = AgentRecord {
@@ -38,45 +41,6 @@ fn foreign_replies_cache_clear_and_survive_garbage() {
     peers.apply_agent_reply(id.clone(), Some(&record.encode()));
     peers.apply_agent_reply(id.clone(), None);
     assert!(!peers.foreign_agents.contains_key(&id));
-}
-
-/// Peer layout keys are SUBSCRIBED once (there is no unsubscribe), still
-/// GET each sweep, and our own session is never subscribed here.
-#[tokio::test]
-async fn peer_layout_keys_are_subscribed_not_just_read() {
-    let (mut client, server) = pair();
-    let mut peers = PeerWatch::default();
-    peers.sessions = vec![
-        phux_protocol::wire::info::SessionInfo::new(SessionId::new(1), "work").with_window_count(1),
-        phux_protocol::wire::info::SessionInfo::new(SessionId::new(2), "scratch")
-            .with_window_count(1),
-    ];
-    peers.focused_session = Some(SessionId::new(1));
-    let mut next = 1;
-    for _ in 0..2 {
-        peers
-            .sweep_layouts(&mut client, &mut next)
-            .await
-            .expect("sweep sends");
-    }
-    let frames = drain(client, server).await;
-    let (peer_key, own_key) = (layout_key(SessionId::new(2)), layout_key(SessionId::new(1)));
-    let subscribe_count = |key: &str| {
-        frames
-            .iter()
-            .filter(|f| {
-                matches!(f, FrameKind::SubscribeMetadata { scope, key: k }
-                if *scope == Scope::Group(DEFAULT_GROUP_ID) && k == key)
-            })
-            .count()
-    };
-    assert_eq!(subscribe_count(&peer_key), 1, "{frames:?}");
-    assert_eq!(subscribe_count(&own_key), 0, "{frames:?}");
-    assert!(
-        frames
-            .iter()
-            .any(|f| matches!(f, FrameKind::GetMetadata { key, .. } if *key == peer_key))
-    );
 }
 
 /// Foreign agent watches: each terminal (deduped) is fetched once and

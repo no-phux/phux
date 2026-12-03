@@ -125,10 +125,6 @@ static REGISTRIES: Mutex<
 /// Audit how a valid registry snapshot differs from the last one seen at
 /// `path`. The first snapshot per path is the baseline; several listeners
 /// tracking one file report each change once.
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "re-exported by `audit` to the crate"
-)]
 pub(crate) fn registry_loaded(path: &Path, registry: &crate::workload::WorkloadRegistry) {
     if !enabled() {
         return;
@@ -227,10 +223,6 @@ fn failed(error: &io::Error) {
 
 /// Route this thread's records to a log in `dir` (tests only).
 #[cfg(test)]
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "re-exported by `audit` to the crate"
-)]
 pub(crate) fn capture_for_test(dir: &Path, rotate_at: u64) {
     let mut log = AuditLog::open(dir).expect("open test audit log");
     log.rotate_at = rotate_at;
@@ -239,10 +231,6 @@ pub(crate) fn capture_for_test(dir: &Path, rotate_at: u64) {
 
 /// Stop routing this thread's records (tests only).
 #[cfg(test)]
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "re-exported by `audit` to the crate"
-)]
 pub(crate) fn release_test_capture() {
     TEST_LOG.with(|slot| slot.borrow_mut().take());
 }

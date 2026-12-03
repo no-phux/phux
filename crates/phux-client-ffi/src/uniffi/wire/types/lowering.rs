@@ -1,10 +1,5 @@
 //! Lowering agent badges and runtime events into [`WireEvent`].
 
-#![allow(
-    clippy::wildcard_imports,
-    reason = "wire records intentionally share the parent UniFFI enum namespace"
-)]
-
 use super::*;
 
 impl From<agent::AgentBadge> for WireEvent {
@@ -28,7 +23,7 @@ impl From<agent::AgentBadge> for WireEvent {
 /// Replica tombstones, progressive history and `Exited` lower to nothing:
 /// a phone re-reads the pane, and the runtime follows `Exited` with a
 /// `TerminalClosed` for a pane that is really gone, so a retained pane
-/// (ADR-0124) must not disappear from the phone's list.
+/// must not disappear from the phone's list.
 #[allow(
     clippy::result_large_err,
     reason = "the Err payload is the caller's own event handed back, not an error; boxing it would allocate once per drained event"

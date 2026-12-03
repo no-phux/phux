@@ -1,4 +1,3 @@
-/// The pane's live title once it starts with `prefix`, polled through `snapshot`.
 fn await_title(server: &ServerGuard, target: &str, prefix: &str) -> String {
     let end = Instant::now() + DETECT_DEADLINE;
     loop {
@@ -14,21 +13,14 @@ fn await_title(server: &ServerGuard, target: &str, prefix: &str) -> String {
 
 /// Wait until `file` holds `lines` lines and return it.
 fn await_lines(file: &std::path::Path, lines: usize) -> String {
-    let end = Instant::now() + DETECT_DEADLINE;
-    loop {
-        if let Ok(text) = std::fs::read_to_string(file)
-            && text.lines().count() >= lines
-        {
-            return text;
-        }
-        assert!(Instant::now() < end, "{} never reached {lines} lines", file.display());
-        std::thread::sleep(RECORD_POLL);
-    }
+    crate::common::await_value(
+        &format!("{lines} lines in {}", file.display()),
+        DETECT_DEADLINE,
+        || std::fs::read_to_string(file).unwrap_or_default(),
+        |text| text.lines().count() >= lines,
+    )
 }
 
-/// phux-nigxp: `phux pick` raises its items as a `phux-ask`, an answer from
-/// outside the pane (what a client's card sends) is printed with exit 0 and
-/// the ask is retracted, and Escape cancels with exit 1.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn pick_prints_the_answered_item_and_escape_cancels() {
@@ -63,8 +55,6 @@ fn pick_prints_the_answered_item_and_escape_cancels() {
     assert_eq!(await_lines(&out, 3), "beta\nexit=0\nexit=1\n");
 }
 
-/// phux-dsako.3: a `phux ask` question, which sets no title, is answered by
-/// the same verb, once: the answer closes it, so a second one types nothing.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn a_phux_ask_question_is_answered_once() {
@@ -84,7 +74,6 @@ fn a_phux_ask_question_is_answered_once() {
     assert_ne!(
         server.run(&["agent", "answer", "--id", "q2", "--choice", "2", &target]).0,
         0,
-        "another question's id is refused"
     );
     assert_eq!(server.run(&choose).0, 0, "the open question is answered");
     assert!(!questions().contains("\"q3\""), "{}", questions());

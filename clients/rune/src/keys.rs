@@ -10,12 +10,12 @@ use rune::{Key, Mods, PhysicalKeyCode};
 mod commands;
 #[cfg(all(test, not(target_os = "macos")))]
 mod linux_tests;
-pub use commands::{COMMANDS, Command, ESSENTIALS, PLAYGROUND, bind, command};
+pub(crate) use commands::{COMMANDS, Command, ESSENTIALS, bind, command};
 use commands::{Cap, Chord};
 
 /// What a key press should do in the terminal.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Typed {
+pub(crate) enum Typed {
     /// Committed layout text with no Ctrl or Meta: type it.
     Text(String),
     /// A key the encoder resolves with its modifiers (Enter, arrows, Ctrl-C).
@@ -85,20 +85,8 @@ pub enum Shortcut {
     Changes,
     /// One command in a floating terminal, closed when it exits.
     Popup,
-    /// The fleet as a galaxy: machines, their agents, and how they relate.
+    /// Opens or closes the galaxy view of the fleet.
     Galaxy,
-    /// The fleet as a reef: machines as reefs, agents as fish.
-    Reef,
-    /// The fleet as football training: machines as squads, agents as players.
-    Pitch,
-    /// The fleet as a kitchen: machines as lines, agents as chefs.
-    Kitchen,
-    /// The fleet as a pit lane: machines as garages, agents as race cars.
-    PitLane,
-    /// The fleet as beehives: machines as comb frames, agents as bees.
-    Hive,
-    /// The palette over the six scenes above, as View's Playground.
-    Playground,
     Settings,
     /// The themes, previewed live as the highlight moves.
     ChangeTheme,
@@ -151,6 +139,15 @@ pub enum Shortcut {
 }
 
 impl Shortcut {
+    /// Ends something running: every menu draws it in the failure tone,
+    /// last, and a native host marks it destructive.
+    pub const fn destructive(self) -> bool {
+        matches!(
+            self,
+            Self::CloseTerminal | Self::CloseTab | Self::CloseSession
+        )
+    }
+
     /// Over the inbox or settings the terminal behind is out of reach: no
     /// pasting into it or closing it unseen.
     pub const fn works_over_sheets(self) -> bool {
@@ -158,11 +155,6 @@ impl Shortcut {
             self,
             Self::Inbox
                 | Self::Galaxy
-                | Self::Reef
-                | Self::Pitch
-                | Self::Kitchen
-                | Self::PitLane
-                | Self::Hive
                 | Self::Settings
                 | Self::PairPhone
                 | Self::ChangeTheme
@@ -179,14 +171,14 @@ impl Shortcut {
 }
 
 /// `key` pressed with no modifier held.
-pub fn plain(key: Key) -> rune::KeyEvent {
+pub(crate) fn plain(key: Key) -> rune::KeyEvent {
     rune::KeyEvent {
         key,
         mods: Mods::default(),
     }
 }
 
-pub fn mods(mods: Mods) -> ModSet {
+pub(crate) fn mods(mods: Mods) -> ModSet {
     let mut set = ModSet::empty();
     set.set(ModSet::SHIFT, mods.shift);
     set.set(ModSet::CTRL, mods.ctrl);
@@ -253,7 +245,7 @@ fn function(n: u8) -> Option<PhysicalKey> {
 
 /// The US-layout character of a physical key: what a chord means whatever
 /// the active layout types there (Ctrl-C on a Cyrillic layout is still ^C).
-pub fn us_char(code: PhysicalKeyCode) -> Option<char> {
+pub(crate) fn us_char(code: PhysicalKeyCode) -> Option<char> {
     use PhysicalKeyCode as C;
     const LETTERS: [PhysicalKeyCode; 26] = [
         C::KeyA,
@@ -296,10 +288,10 @@ pub fn us_char(code: PhysicalKeyCode) -> Option<char> {
         C::Digit9,
     ];
     if let Some(i) = LETTERS.iter().position(|k| *k == code) {
-        return char::from_u32('a' as u32 + i as u32);
+        return char::from_u32('a' as u32 + u32::try_from(i).ok()?);
     }
     if let Some(i) = DIGITS.iter().position(|k| *k == code) {
-        return char::from_digit(i as u32, 10);
+        return char::from_digit(u32::try_from(i).ok()?, 10);
     }
     Some(match code {
         C::Minus => '-',
@@ -321,7 +313,11 @@ pub fn us_char(code: PhysicalKeyCode) -> Option<char> {
 /// The app's action for a press, if it is exactly a chord in the table.
 /// `physical` names the key itself, so a shifted chord (Ctrl-Shift-minus
 /// arrives as `_`) and other layouts still match.
-pub fn shortcut(key: &Key, mods: Mods, physical: Option<PhysicalKeyCode>) -> Option<Shortcut> {
+pub(crate) fn shortcut(
+    key: &Key,
+    mods: Mods,
+    physical: Option<PhysicalKeyCode>,
+) -> Option<Shortcut> {
     let cap = match key {
         // An Option chord types a character on macOS (⌥; is …): the key
         // under it is the chord.
@@ -394,7 +390,7 @@ fn chord(physical: Option<PhysicalKeyCode>, fallback: Option<char>) -> Option<(P
 /// Translate one key down. `base` is the character the key types with no
 /// modifiers (Rune's `Tx::key_base`) and `physical` the key itself
 /// (`Tx::physical_key`). `None`: not terminal input.
-pub fn typed(
+pub(crate) fn typed(
     key: &Key,
     key_mods: Mods,
     base: Option<char>,

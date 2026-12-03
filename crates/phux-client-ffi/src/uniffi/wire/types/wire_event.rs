@@ -1,10 +1,5 @@
 //! The [`WireEvent`] vocabulary and its redacting `Debug`.
 
-#![allow(
-    clippy::wildcard_imports,
-    reason = "wire records intentionally share the parent UniFFI enum namespace"
-)]
-
 use super::*;
 
 /// A state change pushed by the server, drained by Swift via `take_events()`
@@ -140,7 +135,7 @@ pub enum WireEvent {
     /// The pane's working directory changed (kernel cwd re-queried at prompt
     /// boundaries). The topology's pane entry is updated in place as well.
     CwdChanged { terminal_id: String, cwd: String },
-    /// The pane's input lease changed hands or was restated (ADR-0033).
+    /// The pane's input lease changed hands or was restated.
     /// `holder` is the server's client id of whoever drives it, `None`
     /// while the wheel is free; `mine` says it is this connection. Taking
     /// over is a deliberate `acquire_input(seize: true)`, never implied by
@@ -222,14 +217,14 @@ pub enum WireEvent {
         /// Whether `attention` was declared, derived, or an unsupported word.
         attention_reading: AgentAttentionReading,
     },
-    /// Records from an agent session (ADR-0103): the `AgentSession`
+    /// Records from an agent session: the `AgentSession`
     /// resource `agent_session_id`, running in the pane
     /// `parent_terminal_id`, streams `AgentEventsJsonlV1` records, and the
     /// bridge subscribes every one whose pane this connection streams.
     /// `jsonl` holds zero or more complete records, one JSON object per
     /// line (`{"seq","ts_ms","type","data"}`; key order is not
     /// significant), including the `phux.transcript/v1` entries
-    /// `provider_raw` records carry (ADR-0156). `seq` is the newest
+    /// `provider_raw` records carry. `seq` is the newest
     /// record's server-assigned sequence, 0 when there is none.
     ///
     /// `Retained` is the session's whole retained stream: replace every

@@ -1,31 +1,14 @@
 //! Unseen marks (`phux.unseen/v1`): a bell nobody saw is listed by
 //! `phux ls --json`, and `phux seen` clears it.
-//!
-//! `#[ignore]`: it spawns a real server. Run via `just e2e`.
-
-#![allow(clippy::expect_used, reason = "tests")]
 
 use crate::common;
 
-use std::process::{Output, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::Value;
 
-fn phux(server: &common::ServerGuard, args: &[&str]) -> Output {
-    let out = common::phux_cmd(crate::runner::phux_bin())
-        .arg("--socket")
-        .arg(&server.socket)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .expect("run phux");
-    assert!(out.status.success(), "`phux {}`: {out:?}", args.join(" "));
-    out
-}
-
 fn json(server: &common::ServerGuard, args: &[&str]) -> Value {
-    serde_json::from_slice(&phux(server, args).stdout).expect("JSON")
+    common::Out::of(&mut server.cmd_global(args)).json()
 }
 
 fn unseen(server: &common::ServerGuard, pane: &str) -> Option<String> {
@@ -38,11 +21,10 @@ fn unseen(server: &common::ServerGuard, pane: &str) -> Option<String> {
 }
 
 fn until(server: &common::ServerGuard, pane: &str, want: Option<&str>) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while unseen(server, pane).as_deref() != want {
-        assert!(Instant::now() < deadline, "{:?}", unseen(server, pane));
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    let seen = || unseen(server, pane);
+    common::await_value("unseen marker", Duration::from_secs(10), seen, |seen| {
+        seen.as_deref() == want
+    });
 }
 
 #[test]

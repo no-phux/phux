@@ -1,7 +1,5 @@
-//! The attached session's arrangement record on an `ORGANIZATION` server.
-//!
-//! Correlated control reads settle the attach's layout independently of
-//! the legacy metadata subscription.
+//! The attached session's arrangement record, read and written over a
+//! control connection of its own.
 
 use phux_protocol::ids::SessionId;
 
@@ -15,17 +13,13 @@ impl super::SessionLoop {
         self.arrangement.as_ref().is_some_and(|link| !link.loaded())
     }
 
-    /// Open the arrangement link for `session` on an `ORGANIZATION` server
-    /// with a control dial; `true` when it owes its first read. It connects
-    /// on that read, so a failure is a failed read, never the legacy key.
-    pub(super) fn open_arrangement_link(&mut self, session: SessionId) -> bool {
+    /// Open the arrangement link for `session` on the control dial. It
+    /// connects on its first read, so a failure is a failed read.
+    pub(super) fn open_arrangement_link(&mut self, session: SessionId) {
         self.arrangement = None;
         self.peer_reader = None;
-        if !self.organization_supported {
-            return false;
-        }
         let Some(dial) = self.control_dial.as_deref() else {
-            return false;
+            return;
         };
         self.arrangement = Some(ArrangementLink::lazy(dial.clone(), session));
         // Peers' records are read off the loop on their own connection.
@@ -34,7 +28,6 @@ impl super::SessionLoop {
             session,
         ));
         self.arrangement_read_owed = true;
-        true
     }
 
     /// Settle the initial read, or apply a subsequent arrangement change.
@@ -113,12 +106,12 @@ impl super::SessionLoop {
         Ok(Step::Continue)
     }
 
-    /// Write `document` as the arrangement record; `false` without a link.
+    /// Write `document` as the arrangement record; nothing without a link.
     /// Nothing is written before a read succeeded (a blind compare-and-swap
     /// would replace the record whole): the edit is reported unsaved.
-    pub(super) async fn write_arrangement(&mut self, document: &ArrangementDoc) -> bool {
+    pub(super) async fn write_arrangement(&mut self, document: &ArrangementDoc) {
         let Some(link) = self.arrangement.as_mut() else {
-            return false;
+            return;
         };
         let session = link.session();
         if !link.loaded() {
@@ -132,7 +125,7 @@ impl super::SessionLoop {
             self.show_notices([Notice::warn(
                 "layout not saved: the stored layout is not loaded yet".to_owned(),
             )]);
-            return true;
+            return;
         }
         if let Err(err) = link.write(document).await {
             tracing::info!(
@@ -150,6 +143,5 @@ impl super::SessionLoop {
                 "arrangement save committed"
             );
         }
-        true
     }
 }

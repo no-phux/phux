@@ -4,11 +4,23 @@ use super::ArgValue::{Int, Str};
 use super::{ActionSpec, Category, Palette};
 use crate::attach::input_dispatch::run_action as run;
 use crate::attach::input_dispatch::{organize, session_management, size_lock, tab_lock};
-mod approvals;
+
+/// Approval review's palette entry; decisions are hidden, explicit actions.
+const REVIEW: ActionSpec = ActionSpec {
+    name: "approvals",
+    description: "Review pending credential requests and held actions on the attached server",
+    params: "",
+    palette: Palette::Row {
+        title: "Approvals…",
+        category: Category::Session,
+        args: &[],
+    },
+    run: crate::attach::input_dispatch::approvals::queue,
+};
 
 /// The actions with a palette row, in the order the palette lists them.
 pub(super) const PALETTE_ROWS: &[ActionSpec] = &[
-    approvals::REVIEW,
+    REVIEW,
     row! { "split-pane", run::split_pane, Pane, "Split right", [("direction", Str("vertical"))],
     "Split the focused pane side-by-side (vertical divider)",
     "`direction` = `horizontal` | `vertical`; `host?` (satellite); `resource?` (`@N` or `host/@N`)" },

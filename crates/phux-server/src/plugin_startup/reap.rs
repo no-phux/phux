@@ -316,6 +316,8 @@ fn linux_group_has_later_member(pgid: i32, recorded: &str) -> bool {
 fn macos_group_has_later_member(pgid: i32, recorded: &str) -> bool {
     // A null buffer asks for the size and gets bytes; a filled buffer
     // answers with the number of pids written, not bytes.
+    // SAFETY: a null buffer with size 0 is the documented size query; the
+    // kernel writes nothing.
     let needed = unsafe { libc::proc_listpgrppids(pgid, std::ptr::null_mut(), 0) };
     let count = pid_count_from_bytes(needed);
     if count == 0 {
@@ -323,6 +325,10 @@ fn macos_group_has_later_member(pgid: i32, recorded: &str) -> bool {
     }
     let mut pids = vec![0_i32; count];
     let bytes = i32::try_from(pids.len() * std::mem::size_of::<libc::pid_t>()).unwrap_or(i32::MAX);
+    // SAFETY: `pids` is a live, exclusively borrowed buffer of `count`
+    // `pid_t`s and `bytes` is its exact length in bytes (it fits `i32`
+    // because `count` came from an `i32` byte count), so the kernel writes
+    // at most that much even if the group grew since the size query.
     let got = unsafe { libc::proc_listpgrppids(pgid, pids.as_mut_ptr().cast(), bytes) };
     let count = usize::try_from(got).unwrap_or(0).min(pids.len());
     if count == 0 {

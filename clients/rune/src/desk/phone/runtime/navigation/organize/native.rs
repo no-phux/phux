@@ -1,8 +1,7 @@
 use super::*;
 
 fn asked() -> (std::sync::Arc<Client>, Runtime<Desk>, u64) {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     keyed(&mut rt);
     rt.update(|d, _| d.native = Some(crate::mobile::Platform::test()));
     open(&mut rt);
@@ -15,7 +14,7 @@ fn asked() -> (std::sync::Arc<Client>, Runtime<Desk>, u64) {
 
 fn refused(rt: &mut Runtime<Desk>, request: u64) {
     assert!(!crate::mobile::menu_pick(rt, request, "fold"));
-    assert!(!rt.state.phone.as_ref().unwrap().folded.contains(&2));
+    assert!(!folded(rt, 2));
 }
 
 #[test]
@@ -101,7 +100,7 @@ fn native_menu_can_dismiss_without_selection_and_a_new_hold_gets_new_identity() 
     crate::mobile::menu_dismiss(&mut rt, request);
     crate::mobile::menu_dismiss(&mut rt, request);
     assert_eq!(menu(&rt), None);
-    assert!(!rt.state.phone.as_ref().unwrap().folded.contains(&2));
+    assert!(!folded(&rt, 2));
     hold(&mut rt, "phone-session-2", 2.0);
     let next = crate::mobile::take_requests(&mut rt)["menu"]["request"]
         .as_u64()
@@ -116,7 +115,7 @@ fn native_menu_preserves_a_satellite_panes_open_only_offer() {
     let (_, mut rt) = fixture();
     set_inventory(
         &mut rt,
-        SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
+        &SessionSnapshot::new(SessionId::new(1), WindowId::new(1), ResourceId::local(1))
             .with_resources(vec![
                 ResourceInfo::new(
                     ResourceId::satellite("build-box", 7),

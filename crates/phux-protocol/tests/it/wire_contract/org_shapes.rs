@@ -5,7 +5,6 @@
 //! organization event an older decoder cannot read stays opaque.
 
 #![allow(
-    clippy::unwrap_used,
     clippy::missing_const_for_fn,
     reason = "fixtures: unwrap a known-good key; helpers stay plain fns"
 )]

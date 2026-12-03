@@ -5,7 +5,6 @@
 //! the menus and identity marks instead of kit `TabStrip`'s keys and busy dots.
 
 use crate::addressable::Addressable;
-use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::TABS;
 use phux_design::tokens::{SPACE, Space};
 use phux_protocol::ids::ResourceId;
@@ -14,9 +13,13 @@ use rune_kit::{Button, ButtonVariant, Dialog};
 use std::collections::HashMap;
 
 use super::controls::{return_to_terminal_on_click, terminal_icon_press};
-use super::rows::{Base, State as Forced, forced_face};
-use super::sidebar::face;
-use super::{Cover, Paint, Tokens, icons, reveal, tip};
+use super::item::Item;
+use super::rows::drop_outline;
+use super::state_marks::face;
+use super::{
+    CloseAt, Cover, Paint, Pressable, Tokens, close_button, element_keys, icons, lifted, tip,
+    under_pointer, until_pointer,
+};
 use crate::activity::Mark;
 use crate::desk::{Desk, Grab, Renaming, Tab};
 use crate::keys::{self, Shortcut};
@@ -53,7 +56,6 @@ impl Fit {
     /// widest. The active tab keeps its least first, and the strip scrolls
     /// once the others reach their label budget. Before layout, tabs can
     /// take their natural width up to the usual cap.
-    #[allow(clippy::cast_precision_loss, reason = "a strip holds few tabs")]
     fn share(self, room: f32, count: usize) -> f32 {
         if room <= 0.0 || count == 0 {
             return self.widest;
@@ -104,28 +106,24 @@ fn trailing(index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
         let lock = rune::el().size(slot, slot).center().child(lock);
         return Some(lock.help("Locked: unlock it to close it"));
     }
-    let close = rune_kit::IconButton::new(&icons::CLOSE)
-        .variant(rune_kit::IconButtonVariant::Ghost)
-        .control_size(rune_kit::ControlSize::Small)
-        .label("Close tab")
-        .on_press(move |d: &mut Desk| d.close_tab(index))
-        .build(&t.kit)
-        .key(format!("tab-close-{index}"))
-        .max_w(slot)
-        .max_h(slot)
-        // Pointer only: the strip's arrows select what they reach, and ⌘W
-        // closes the tab from the keyboard.
-        .focusable(false);
+    // Pointer only: the strip's arrows select what they reach, and ⌘W
+    // closes the tab from the keyboard.
+    let close = close_button(
+        element_keys::tab_close(index),
+        "Close tab",
+        CloseAt::Tab,
+        t,
+        move |d: &mut Desk| d.close_tab(index),
+    );
     let close = tip(close, "Close tab", Shortcut::CloseTab);
     if active {
         return Some(close);
     }
     let hint = chord(index).map(|hint| {
-        reveal(
+        until_pointer(
             text(hint)
                 .font(t.ty.caption)
                 .color(t.roles.text.faint.paint()),
-            false,
         )
         .a11y_hidden()
     });
@@ -136,69 +134,58 @@ fn trailing(index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
             .items_center()
             .justify_end()
             .children(hint)
-            .child(reveal(close.pin(None, Some(0.0), Some(0.0), None), true)),
+            .child(under_pointer(close.pin(None, Some(0.0), Some(0.0), None))),
     )
-}
-
-/// The loudest state among a tab's terminals that its tile's badge tells.
-fn loudest(desk: &Desk, tab: &Tab) -> Option<Mark> {
-    super::tile::loudest(tab.resources.iter().map(|id| desk.activities.mark(id)))
 }
 
 /// The tab's tile: the agent working in it, the first one of a split, or
 /// the prompt; badged with its loudest state. The sidebar's rows lead with
-/// the same tile.
-fn lead(
-    desk: &Desk,
-    tab: &Tab,
-    mark: Mark,
-    all: &HashMap<&ResourceId, &Addressable>,
-    t: &Tokens,
-) -> El {
-    let members: Vec<_> = tab
-        .resources
-        .iter()
-        .filter_map(|id| all.get(id).copied())
-        .collect();
-    let lead = members
-        .iter()
-        .find(|r| desk.activities.agent_name(&r.id).is_some())
-        .or(members.first());
-    let identity = lead
-        .map(|r| r.presentation(desk).identity)
-        .unwrap_or_else(|| {
-            crate::addressable::Identity::kind(phux_protocol::ids::ResourceKind::Unknown { tag: 0 })
-        });
-    super::tile::tile(
-        &identity,
-        mark,
-        members.len(),
-        t.roles.layer.ground.paint(),
-        t,
-    )
+/// the same tile, from the same [`Item`].
+fn lead(desk: &Desk, item: Option<&Item<'_>>, t: &Tokens) -> El {
+    let (identity, mark, members) = item.map_or_else(
+        || {
+            (
+                crate::addressable::Identity::kind(phux_protocol::ids::ResourceKind::Unknown {
+                    tag: 0,
+                }),
+                Mark::None,
+                0,
+            )
+        },
+        |item| {
+            (
+                item.lead(&desk.activities).presentation(desk).identity,
+                item.loudest(&desk.activities).unwrap_or(Mark::None),
+                item.members().len(),
+            )
+        },
+    );
+    super::tile::tile(&identity, mark, members, t.roles.layer.ground.paint(), t)
 }
 
-/// The glyph is already in the identity surface. Keep the tab's authoritative
-/// given/remembered name, without changing the palette/window-title contract.
-fn navigation_label(desk: &Desk, tab: &Tab, all: &HashMap<&ResourceId, &Addressable>) -> String {
-    if !tab.name.is_empty() && tab.name.parse::<u32>().is_err() {
-        return tab.name.clone();
+/// What a tab is called on every form's strip: its given name, else its
+/// focused pane's. The glyph is already in the identity surface. Keep the
+/// tab's authoritative given/remembered name, without changing the
+/// palette/window-title contract.
+pub(in crate::ui) fn navigation_label(
+    desk: &Desk,
+    tab: &Tab,
+    all: &HashMap<&ResourceId, &Addressable>,
+) -> String {
+    if let Some(name) = tab.given_name() {
+        return name.to_owned();
     }
     desk.tab_focus(tab)
-        .or(tab.resources.first())
+        .or_else(|| tab.resources.first())
         .and_then(|id| all.get(id))
         .map_or_else(|| desk.tab_label(tab), |r| r.presentation(desk).name)
 }
 
-/// A tab's face for `state` over its selection (`rows::forced_face`).
-fn face_for(base: El, active: bool, state: Forced, t: &Tokens) -> El {
-    let under = if active { Base::Selected } else { Base::Plain };
-    let face = forced_face(base, under, state, t);
-    if state == Forced::Rest {
-        t.kit.interactive(face)
-    } else {
-        face
-    }
+/// A live tab's face over its selection: lifted when active, washing
+/// itself under the pointer.
+fn face_for(base: El, active: bool, t: &Tokens) -> El {
+    let base = if active { lifted(base, t) } else { base };
+    base.pressable(t)
 }
 
 /// What a live tab answers to: select, rename, its menu and a drag.
@@ -223,18 +210,14 @@ fn handled(base: El, index: usize, grab: Grab) -> El {
         })
 }
 
-fn tab_name(label: &str, active: bool, state: Forced, t: &Tokens) -> El {
-    let ink = match state {
-        Forced::Disabled => t.roles.text.faint,
-        _ if active || state == Forced::Hover => t.roles.text.text,
-        _ => t.roles.text.dim,
+fn tab_name(label: &str, active: bool, t: &Tokens) -> El {
+    let ink = if active {
+        t.roles.text.text
+    } else {
+        t.roles.text.dim
     };
     let name = text(label.to_owned())
-        .font(if active {
-            t.ty.label.semibold()
-        } else {
-            t.ty.label
-        })
+        .font(super::rows::label_font(t.ty.label, active))
         .color(ink.paint())
         // A long name fades out, as a browser's does: no ellipsis taking
         // letters from a narrow tab.
@@ -253,15 +236,17 @@ fn tab(
     index: usize,
     width: f32,
     t: &Tokens,
-    state: Forced,
     all: &HashMap<&ResourceId, &Addressable>,
 ) -> El {
     let s = &t.space;
-    let loud = loudest(desk, tab);
+    let item = Item::of_tab(tab, all);
+    let loud = item
+        .as_ref()
+        .and_then(|item| item.loudest(&desk.activities));
     let activity = loud.map(|m| face(m, t));
     let word = activity.as_ref().and_then(|f| f.word);
     let label = navigation_label(desk, tab, all);
-    let name = tab_name(&label, tab.active, state, t).grow(1.0).min_w(0.0);
+    let name = tab_name(&label, tab.active, t).grow(1.0).min_w(0.0);
     let capacity = FIT.capacity(desk.connection.tabs.room);
     let min_width = if tab.active {
         FIT.active_least.min(capacity)
@@ -273,9 +258,9 @@ fn tab(
     let grab = Grab::Tab(tab.id);
     let target = desk.connection.reorder.target() == Some(grab);
     let base = rune::el()
-        .key(format!("tab-{index}"))
+        .key(element_keys::tab(index))
         .cursor(rune::Cursor::Pointer);
-    let base = face_for(base, tab.active, state, t)
+    let base = face_for(base, tab.active, t)
         .h(s.pointer_min)
         .pl(if roomy { s.s2 } else { s.s1 })
         .pr(s.s1)
@@ -289,19 +274,11 @@ fn tab(
         .role("tab")
         .label(label.clone())
         .description(word.unwrap_or_default())
-        .focusable(state != Forced::Disabled)
+        .focusable(true)
         .focus_selected(tab.active);
-    let base = if state == Forced::Disabled {
-        base
-    } else {
-        handled(base, index, grab)
-    };
+    let base = super::rows::inset_ring(handled(base, index, grab), t);
     // Where a dragged tab would land.
-    let base = if target {
-        base.border(s.hairline, t.roles.border.focus.paint())
-    } else {
-        base
-    };
+    let base = drop_outline(base, target, t);
     let n = u8::try_from(index).ok().filter(|i| *i < 9);
     let base = match n {
         Some(n) => tip(base, label, Shortcut::Tab(n)),
@@ -310,7 +287,7 @@ fn tab(
     // In a compact tab the name takes the tile's room. Only a meaningful
     // activity mark still needs a glyph there.
     let lead = if roomy {
-        Some(lead(desk, tab, loud.unwrap_or(Mark::None), all, t))
+        Some(lead(desk, item.as_ref(), t))
     } else {
         activity.map(|f| {
             rune::icon(f.icon, t.icon.size.xs)
@@ -339,7 +316,7 @@ fn divider(shown: bool, t: &Tokens) -> El {
         })
 }
 
-pub fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
+pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
     let t = ink;
     let tabs = &desk.connection.tabs.list;
     if tabs.len() < 2 {
@@ -370,7 +347,7 @@ pub fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
             let beside_active = item.active || tabs[index - 1].active;
             line = line.child(divider(!beside_active, t));
         }
-        line = line.child(tab(desk, item, index, width, t, Forced::Rest, &all));
+        line = line.child(tab(desk, item, index, width, t, &all));
     }
     let add = terminal_icon_press(&icons::PLUS, "New tab", "tab-new", t, Desk::new_tab);
     Some(
@@ -412,7 +389,7 @@ fn rename_field(desk: &Desk, t: &Tokens) -> El {
 }
 
 /// Renaming a tab or session: a short question, so the kit's fitted dialog.
-pub fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
+pub(super) fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
     let t = ink;
     let s = &t.space;
     let title = match desk.connection.tabs.renaming.as_ref()? {

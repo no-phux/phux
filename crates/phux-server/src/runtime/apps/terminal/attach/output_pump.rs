@@ -1,8 +1,4 @@
 //! Per-pane output pump context: forwarding, control, and native capture.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the split attach modules share the parent attach namespace"
-)]
 
 use super::*;
 
@@ -87,14 +83,12 @@ pub(super) const fn tombstone_reason_for(
 /// Everything one output pump needs for the life of its subscription: the
 /// client it serves, the pane it reads, and the negotiated bootstrap shape.
 pub(crate) struct OutputPumpContext {
-    /// This client's outbound mailbox.
     pub(crate) out_tx: tokio::sync::mpsc::Sender<Outbound>,
     /// Where a lagged pump asks the actor for an in-band resync addressed to
     /// it ([`Self::resync_target`]).
     pub(crate) resize: ResizeSender,
     /// Wire identity of the pane being pumped.
     pub(crate) wire_terminal_id: phux_protocol::ids::ResourceId,
-    /// Stream this pump publishes on.
     pub(crate) stream_id: StreamId,
     /// Generation the first published bootstrap carries.
     pub(crate) initial_bootstrap_id: BootstrapId,
@@ -102,9 +96,7 @@ pub(crate) struct OutputPumpContext {
     pub(crate) client_id: ClientId,
     /// Negotiated capabilities every payload is adapted to.
     pub(crate) client_caps: ClientCapabilities,
-    /// Negotiated bootstrap stream profile.
     pub(crate) profile: BootstrapStreamProfile,
-    /// Negotiated bootstrap bounds.
     pub(crate) limits: BootstrapLimits,
     /// How this pump names itself in the broadcast-lag warning.
     pub(crate) lag_label: &'static str,
@@ -330,13 +322,8 @@ impl OutputPumpContext {
                     %error,
                     "native checkpoint resync refused"
                 );
-                let _ = self
-                    .out_tx
-                    .send(Outbound::Frame(FrameKind::Error {
-                        request_id: None,
-                        code: ErrorCode::CodecUnavailable,
-                        message: "native checkpoint resync failed".to_owned(),
-                    }))
+                let message = "native checkpoint resync failed";
+                crate::runtime::send_error(&self.out_tx, ErrorCode::CodecUnavailable, message)
                     .await;
                 return Err(PumpFault::GenerationLost);
             }

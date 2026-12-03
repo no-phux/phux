@@ -1,11 +1,11 @@
-//! Letterboxing (ADR-0027): centre an undersized mirror in its render rect
+//! Letterboxing: centre an undersized mirror in its render rect
 //! and blank the margin bars around it.
 
 use std::io::{self, Write};
 
 use super::write_cup;
 
-/// The centred placement of a mirror within a render rect (ADR-0027): the
+/// The centred placement of a mirror within a render rect: the
 /// content's `inner_origin`/`inner_clip` for the core paint, and the four
 /// margin bars [`emit_letterbox_margins`] blanks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

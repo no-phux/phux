@@ -6,25 +6,25 @@ use phux_config::ChromeCfg;
 /// Column and row thresholds the whole chrome shares. [`Default`] is the
 /// shipped values, for sites with no config.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ChromeBreakpoints {
+pub(crate) struct ChromeBreakpoints {
     /// Width at or below which the chrome is column-starved. 64: a 60% box
     /// there leaves 34 columns of picker text, under a legible
     /// `session/window` plus branch.
-    pub compact_cols: u16,
+    pub(crate) compact_cols: u16,
 
     /// Height at or below which the chrome is row-starved. 18: a 60% box
     /// there keeps four list rows after the shared modal chrome.
-    pub compact_rows: u16,
+    pub(crate) compact_rows: u16,
 
     /// The narrowest pane area worth tiling into (40, half a classic
     /// terminal); no sidebar is reserved below `sidebar width + this`.
-    pub min_pane_cols: u16,
+    pub(crate) min_pane_cols: u16,
 }
 
 impl ChromeBreakpoints {
     /// The shipped thresholds as a `const` (a test pins them to `[chrome]`'s
     /// serde defaults).
-    pub const DEFAULT: Self = Self {
+    pub(crate) const DEFAULT: Self = Self {
         compact_cols: 64,
         compact_rows: 18,
         min_pane_cols: 40,
@@ -32,7 +32,7 @@ impl ChromeBreakpoints {
 
     /// Snapshot `[chrome]`; absent fields take their serde defaults.
     #[must_use]
-    pub const fn from_cfg(cfg: &ChromeCfg) -> Self {
+    pub(crate) const fn from_cfg(cfg: &ChromeCfg) -> Self {
         Self {
             compact_cols: cfg.compact_cols,
             compact_rows: cfg.compact_rows,
@@ -42,13 +42,13 @@ impl ChromeBreakpoints {
 
     /// Whether a viewport `cols` wide is column-starved.
     #[must_use]
-    pub const fn is_col_starved(self, cols: u16) -> bool {
+    pub(crate) const fn is_col_starved(self, cols: u16) -> bool {
         cols <= self.compact_cols
     }
 
     /// Whether a viewport `rows` tall is row-starved.
     #[must_use]
-    pub const fn is_row_starved(self, rows: u16) -> bool {
+    pub(crate) const fn is_row_starved(self, rows: u16) -> bool {
         rows <= self.compact_rows
     }
 }

@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, reason = "fixture assertions")]
-
 use super::*;
 
 use serde_json::{Value, json};

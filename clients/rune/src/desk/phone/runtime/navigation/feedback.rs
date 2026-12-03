@@ -9,8 +9,7 @@ fn no_match_feedback_stays_concise_without_changing_the_search_or_terminal() {
             "UICTContentSizeCategoryL",
             "UICTContentSizeCategoryAccessibilityXXXL",
         ] {
-            let (client, mut rt) = fixture();
-            detailed_inventory(&mut rt);
+            let (client, mut rt) = detailed();
             rt.set_viewport(size, 2.0);
             rt.update(|d, _| {
                 d.native = Some(crate::mobile::Platform::test());
@@ -18,7 +17,7 @@ fn no_match_feedback_stays_concise_without_changing_the_search_or_terminal() {
                 d.phone.as_mut().unwrap().keyboard = false;
                 d.open_phone_sessions();
             });
-            settle(&mut rt);
+            settle_ticks(&mut rt);
             tap(&mut rt, "phone-session-query", 0.1);
             let shown = rt.state.connection.shown.as_ref().unwrap().resource.clone();
             let session = client.selected_session();
@@ -36,7 +35,7 @@ fn no_match_feedback_stays_concise_without_changing_the_search_or_terminal() {
                 });
                 rt.key(crate::keys::plain(Key::Text(query.clone())));
                 rt.settle_all();
-                settle(&mut rt);
+                settle_ticks(&mut rt);
                 let feedback = element(&rt, "phone-session-empty");
                 let prefix = format!("{}/", feedback.path);
                 let words: Vec<_> = rt

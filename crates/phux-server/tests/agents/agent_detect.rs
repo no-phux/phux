@@ -40,9 +40,10 @@ const PANE_PAINT_DEADLINE: Duration = Duration::from_secs(60);
 
 /// Nextest runs each test in its own process and this runs before the server
 /// thread exists; the overrides are read once per process.
-fn shorten_detector_timers() {
-    // SAFETY-adjacent: `set_var` is unsafe on edition 2024 only because of
-    // concurrent env access, which cannot happen here.
+pub(crate) fn shorten_detector_timers() {
+    // SAFETY: `set_var` is unsafe only because of concurrent environment
+    // access. Every caller runs this first, in its own nextest process,
+    // before any server or helper thread exists.
     unsafe {
         std::env::set_var(
             "PHUX_AGENT_STARTUP_GRACE_MS",
@@ -84,14 +85,11 @@ impl Pane {
     async fn agent(tmp: &TempDir, agent: &Path) -> Self {
         let pane = Self::start(tmp, LaunchCommand::new(agent), RESOURCE_AGENT_KEY).await;
         let painted = tmp.path().join("painted");
-        let end = tokio::time::Instant::now() + PANE_PAINT_DEADLINE;
-        while !painted.exists() {
-            assert!(
-                tokio::time::Instant::now() < end,
-                "the fake agent never painted: the environment starved it, not the detector",
-            );
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
+        // A timeout here is the environment starving the pane, not the detector.
+        let tick = Duration::from_millis(10);
+        let seen = || painted.exists().then_some(());
+        phux_server_testkit::eventually("the fake agent to paint", PANE_PAINT_DEADLINE, tick, seen)
+            .await;
         pane
     }
 

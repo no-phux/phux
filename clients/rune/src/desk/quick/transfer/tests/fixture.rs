@@ -1,10 +1,7 @@
 use super::*;
-use phux_client_runtime::{
-    Runtime as ClientRuntime,
-    control::{ControlOptions, ControlPlane},
-};
+use phux_client_runtime::control::ControlOptions;
 use phux_protocol::{
-    ids::{ArrangementKey, AuthorityId, ClientId, ResourceKey, ResourceKind, Revision, WindowId},
+    ids::{ArrangementKey, AuthorityId, ResourceKey, ResourceKind, Revision, WindowId},
     wire::{
         frame::{
             Command, CommandValue, FrameKind, OrganizationPage, ResourceRecord, SessionRecord,
@@ -13,13 +10,7 @@ use phux_protocol::{
     },
 };
 
-pub(super) fn outbound(client: &Client) -> Vec<FrameKind> {
-    client
-        .take_outbound()
-        .iter()
-        .map(|bytes| FrameKind::decode(bytes).unwrap().0)
-        .collect()
-}
+pub(super) use crate::wire_fixture::outbound;
 
 pub(super) fn session(n: u8) -> SessionKey {
     SessionKey::new([n; 16]).unwrap()
@@ -27,31 +18,16 @@ pub(super) fn session(n: u8) -> SessionKey {
 
 /// Embedded protocol driver only: no sockets, desktop, shortcuts or processes.
 pub(super) fn connected() -> (Arc<Client>, Desk) {
-    let client = Arc::new(ClientRuntime::embedded(ControlOptions {
+    use phux_protocol::caps::ServerFeatureExt::{Organization, SlotTabs};
+    let options = ControlOptions {
         attach: Some(AttachTarget::ByName("work".to_owned())),
         ..ControlOptions::default()
-    }));
-    client.with_control(ControlPlane::connection_opened);
-    outbound(&client);
-    client.feed(crate::wire_fixture::hello(1, true)).unwrap();
-    let sent = outbound(&client);
-    let attach_id = sent
-        .iter()
-        .find_map(|frame| match frame {
-            FrameKind::Attach { attach_id, .. } => Some(*attach_id),
-            _ => None,
-        })
-        .unwrap();
-    let request_id = sent
-        .iter()
-        .find_map(|frame| match frame {
-            FrameKind::Command {
-                request_id,
-                command: Command::GetOrganization { .. },
-            } => Some(*request_id),
-            _ => None,
-        })
-        .unwrap();
+    };
+    let (client, sent) = crate::wire_fixture::greeted(
+        options,
+        crate::wire_fixture::caps(&[Organization, SlotTabs]),
+    );
+    let attach_id = crate::wire_fixture::attach_id(&sent).unwrap();
     let page = OrganizationPage::new(AuthorityId::new([1; 16]).unwrap(), Revision::new(1), 0)
         .with_sessions(vec![
             SessionRecord::new(session(1), "work", Revision::new(1))
@@ -79,12 +55,7 @@ pub(super) fn connected() -> (Arc<Client>, Desk) {
             .with_kind(ResourceKind::Terminal)
             .with_live(Some(ResourceId::local(8))),
         ]);
-    client
-        .feed(FrameKind::CommandResult {
-            request_id,
-            result: CommandResult::OkWith(CommandValue::OrganizationPage(Box::new(page))),
-        })
-        .unwrap();
+    crate::wire_fixture::organization(&client, &sent, page);
     let snapshot = SessionSnapshot::new(SessionId::new(1), WindowId::new(1), terminal())
         .with_sessions(vec![
             SessionInfo::new(SessionId::new(1), "work").with_key(Some(session(1))),
@@ -94,19 +65,13 @@ pub(super) fn connected() -> (Arc<Client>, Desk) {
             ResourceInfo::new(terminal(), WindowId::new(1), 80, 24)
                 .with_session(Some(SessionId::new(2))),
         ]);
-    client
-        .feed(FrameKind::Attached {
-            attach_id,
-            snapshot,
-            initial_client_id: ClientId::new(1),
-        })
-        .unwrap();
+    crate::wire_fixture::attached(&client, attach_id, snapshot);
     client.feed(FrameKind::AttachReady { attach_id }).unwrap();
     let mut desk = crate::test_support::settings_window();
     desk.connection.status = Status::Attached;
     desk.connection.topology = client.topology();
     desk.connection.client = Some(client.clone());
-    desk.connection.seed_view_sources(vec![1; 16], &[]);
+    desk.connection.seed_view_sources(&[1; 16], &[]);
     let _ = client.take_activity();
     outbound(&client);
     (client, desk)
@@ -170,7 +135,9 @@ pub(super) fn install_arrangement(client: &Client, n: u8) {
         wire::{EntryBinding, HandleMap, to_protocol},
     };
     use phux_protocol::wire::frame::{ArrangementOwner, ArrangementValue};
-    let request_id = client.fetch_arrangement(arrangement(n)).unwrap();
+    let request_id = client
+        .with_control(|control| control.fetch_arrangement(arrangement(n)))
+        .unwrap();
     let document = to_protocol(
         &ArrangementDoc::default(),
         &HandleMap::new(),
@@ -183,10 +150,9 @@ pub(super) fn install_arrangement(client: &Client, n: u8) {
         Revision::new(1),
         document,
     );
-    client
-        .feed(FrameKind::CommandResult {
-            request_id,
-            result: CommandResult::OkWith(CommandValue::Arrangement(Box::new(value))),
-        })
-        .unwrap();
+    crate::wire_fixture::answer(
+        client,
+        request_id,
+        CommandValue::Arrangement(Box::new(value)),
+    );
 }
