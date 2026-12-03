@@ -84,7 +84,6 @@ Only `phux-protocol` is published. Cargo manifests define the edges.
 | --- | --- |
 | `phux-protocol` | wire codec, message catalog, capabilities, kind catalog (also the authorization classifier); pure Rust |
 | `phux-vt` | libghostty glue: conversions, render pool, replay helpers |
-| `phux-layout-codec` | legacy TUI layout envelope |
 | `phux-core` | domain records and the pure `apply()` that organizes them; no I/O |
 | `phux-config-core` | config location, `extends` layering, profile and socket paths |
 | `phux-config` | `config.toml` schema, loader, defaults, validators |
@@ -93,9 +92,7 @@ Only `phux-protocol` is published. Cargo manifests define the edges.
 | `phux-git` | the user's `git`/`gh` behind the server's checkout methods |
 | `phux-agent-rules` | agent detection manifests |
 | `phux-crash` | fatal-signal handler that restores the terminal |
-| `portable-pty-adopt` | rebuild PTY handles from fds inherited across `execve` |
-| `quictun` | blind QUIC relay; knows nothing about phux |
-| `phux-dial` | outbound QUIC and WebSocket dialing, TLS pinning, relay binding |
+| `phux-dial` | outbound QUIC and WebSocket dialing, TLS pinning, and the binding to [quictun](https://github.com/no-phux/quictun), the blind QUIC relay, a pinned git dependency |
 | `phux-work` | SQLite work store with a single-writer keeper, and missions |
 | `phux-record` | asciicast codec, VT replay, GIF/APNG export |
 | `phux-plugin` | plugin action runtime contracts |
@@ -124,8 +121,7 @@ within an incarnation. Where both are in scope, alias the wire type with a
 `Wire` prefix (`ResourceId as WireResourceId`).
 
 Outside the root workspace: `clients/rune` (Phux Rune, own workspace and
-lock), `clients/phux-web` (browser client), `clients/phux-vt-web`
-(libghostty compiled to wasm). `integrations/` holds agent-host packages; they
+lock), `clients/phux-web` (browser client, with libghostty compiled to wasm). `integrations/` holds agent-host packages; they
 run the `phux` CLI and never speak the wire.
 
 ## Enforced boundaries

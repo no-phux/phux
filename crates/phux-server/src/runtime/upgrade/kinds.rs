@@ -101,10 +101,6 @@ pub(crate) fn resumes(state: &SharedState) -> Vec<Box<dyn KindResume>> {
 
 /// Rebuild `blob` into `state` through `resumes`, in [`KIND_ORDER`] order: the
 /// Terminal, every other kind's parent, comes first.
-///
-/// # Errors
-///
-/// See [`ServerState::rebuild_from_blob`].
 pub(crate) fn rebuild(
     state: &mut ServerState,
     blob: &StateBlob,

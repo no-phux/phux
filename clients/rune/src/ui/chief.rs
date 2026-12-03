@@ -9,7 +9,7 @@ use super::{Field, Sheet, error_line};
 use crate::desk::Desk;
 
 /// The composer as a glass sheet in the palette's column.
-pub fn view(desk: &Desk, p: &Tokens) -> El {
+pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     let r = &t.roles;
     let chief = &desk.chief;

@@ -5,6 +5,7 @@ use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::*;
 use crate::desk::updates::Work;
+use crate::test_support::drive::rect;
 
 mod a11y;
 mod editing;
@@ -16,11 +17,12 @@ mod size_controls;
 mod themes;
 
 fn surface(desk: &Desk, cx: &mut Cx<Desk>) -> El {
-    let ink = super::super::tokens_for(cx.system_dark(), desk.settings.theme);
-    let page = view(desk, &ink);
     if desk.phone.is_none() {
-        return page;
+        let ink = super::super::tokens_for(cx.system_dark(), desk.settings.theme);
+        return view(desk, &ink);
     }
+    // A phone's page takes the phone form's tokens, as its stage gives it.
+    let page = view(desk, &super::super::phone::page_look(desk));
     // A phone's page sits in the stage under the top bar's slot, and
     // reaches up over it.
     rune::col()
@@ -37,12 +39,6 @@ fn runtime(size: (f32, f32), phone: bool) -> Runtime<Desk> {
     rt.on_key = Some(Desk::key);
     rt.frame(0.0);
     rt
-}
-
-fn rect(rt: &Runtime<Desk>, key: &str) -> [f32; 4] {
-    rt.presented(key)
-        .unwrap_or_else(|| panic!("missing {key}"))
-        .0
 }
 
 #[test]
@@ -124,10 +120,10 @@ fn phone_typography_and_wrapping_fit_long_labels_and_values_without_shrinking() 
     });
     rt.frame(1.0);
     // The phone reads a role up: lead for body, body for caption.
-    let t = tokens(&rt.state);
-    assert_eq!(super::primary(&rt.state, &t), t.ty.lead);
-    assert_eq!(super::secondary(&rt.state, &t), t.ty.body);
-    assert!(super::primary(&rt.state, &t).size > t.ty.body.size);
+    let t = super::super::phone::page_look(&rt.state);
+    assert_eq!(super::primary(&t), t.ty.lead);
+    assert_eq!(super::secondary(&t), t.ty.body);
+    assert!(super::primary(&t).size > t.ty.body.size);
     for category in Category::ALL {
         let [x, _, width, height] = rect(&rt, category.key());
         assert!(height >= 56.0, "{}", category.name());
@@ -181,7 +177,7 @@ fn ax5_phone_settings_stack_category_values_and_fit_the_search_line() {
 #[test]
 fn native_search_editing_and_tab_do_not_change_preferences() {
     let mut rt = runtime((1100.0, 720.0), false);
-    let before = rt.state.settings;
+    let before = rt.state.settings.clone();
     assert!(rt.accessibility_action("settings-query", Action::Focus, None));
     rt.key(crate::keys::plain(Key::Text("clipboard".into())));
     rt.frame(0.0);
@@ -298,13 +294,6 @@ fn phone_update_preference_text_shares_the_card_content_gutter() {
     );
 }
 
-fn tokens(desk: &Desk) -> std::rc::Rc<crate::ui::Tokens> {
-    crate::ui::Tokens::resolve(&crate::ui::tokens::Inputs {
-        theme: desk.settings.theme.copied(),
-        ..crate::ui::tokens::Inputs::system(false)
-    })
-}
-
 /// Every word Settings draws reaches 4.5:1 on both its grounds (the sheet
 /// and its cards), and the control outline 3:1 (D4), for the house
 /// look and every built-in theme in both modes.
@@ -336,22 +325,22 @@ struct Camera<'g> {
     gpu: &'g rune::render::Gpu,
     renderer: rune::render::Renderer,
     size: (u32, u32),
-    name: &'static str,
+    name: String,
 }
 
 impl<'g> Camera<'g> {
-    fn new(gpu: &'g rune::render::Gpu, size: (u32, u32), name: &'static str) -> Self {
+    fn new(gpu: &'g rune::render::Gpu, size: (u32, u32), name: impl Into<String>) -> Self {
         let renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
         Self {
             gpu,
             renderer,
             size,
-            name,
+            name: name.into(),
         }
     }
 
     /// Paint `rt`, assert the frame is not blank, and keep it under
-    /// `RUNE_SETTINGS_SNAP` when that is set.
+    /// `settings` under `RUNE_SNAP_DIR`.
     fn shoot(&mut self, rt: &mut Runtime<Desk>, suffix: &str) {
         let (size, name) = (self.size, format!("{}{suffix}", self.name));
         // A focus reveal commits its scroll after layout. Paint the following
@@ -366,16 +355,13 @@ impl<'g> Camera<'g> {
                 .iter()
                 .any(|pixel| pixel[0] != pixel[1])
         );
-        if let Some(directory) = std::env::var_os("RUNE_SETTINGS_SNAP") {
-            let path = std::path::PathBuf::from(directory).join(format!("{name}.png"));
-            crate::test_support::visual::write(&path, rt, size, &pixels, &name);
-        }
+        crate::test_support::snap::frame("settings", &name, rt, size, &pixels, &name);
     }
 }
 
 #[test]
-fn settings_native_render_frames() {
-    let gpu = rune::render::Gpu::headless();
+fn settings_native_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for (phone, size, name) in [
         (false, (1100, 720), "desktop"),
         (false, (640, 360), "desktop-min"),
@@ -383,7 +369,7 @@ fn settings_native_render_frames() {
         (true, (320, 568), "small"),
     ] {
         let mut rt = runtime((size.0 as f32, size.1 as f32), phone);
-        let mut camera = Camera::new(&gpu, size, name);
+        let mut camera = Camera::new(gpu, size, name);
         camera.shoot(&mut rt, "");
         rt.update(|d, tx| {
             tx.instant();
@@ -404,7 +390,7 @@ fn settings_native_render_frames() {
         rt.key(crate::keys::plain(Key::Text("clipboard".into())));
         rt.frame(0.0);
         camera.shoot(&mut rt, "-typed-search");
-        rt.update(|d, tx| d.clear_settings_search(tx));
+        rt.update(crate::desk::Desk::clear_settings_search);
         rt.key(crate::keys::plain(Key::Text("no-such-setting".into())));
         rt.frame(0.0);
         camera.shoot(&mut rt, "-no-match");
@@ -449,9 +435,10 @@ fn theme_query(rt: &mut Runtime<Desk>) {
     assert_eq!(rt.state.settings.theme, crate::theme::find("nord"));
 }
 
+/// Mobile appearance and real theme palette render accept and cancel.
 #[test]
-fn mobile_appearance_and_real_theme_palette_render_accept_and_cancel() {
-    let gpu = rune::render::Gpu::headless();
+fn settings_appearance_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for (size, name) in [((393, 852), "phone"), ((320, 568), "small")] {
         let mut desk = crate::test_support::settings_window().with_phone(true);
         desk.settings_category(Category::Appearance);
@@ -465,7 +452,7 @@ fn mobile_appearance_and_real_theme_palette_render_accept_and_cancel() {
         );
         rt.on_key = Some(Desk::key);
         rt.frame(1.0);
-        let mut camera = Camera::new(&gpu, size, name);
+        let mut camera = Camera::new(gpu, size, name);
         camera.shoot(&mut rt, "-appearance-before");
         theme_query(&mut rt);
         camera.shoot(&mut rt, "-appearance-chooser");

@@ -30,18 +30,17 @@ fn failed(error: &str) -> Desk {
     desk.connection.client = Some(embedded());
     desk.connection.status = Status::Failed;
     desk.connection.error = Some(error.to_owned());
-    desk.link.down_since = Some(Instant::now() - Duration::from_secs(5));
+    desk.link.down_since = Some(Instant::now().checked_sub(Duration::from_secs(5)).unwrap());
     desk
 }
 
 fn drawn(desk: Desk, size: (f32, f32)) -> rune::Runtime<Desk> {
-    let mut rt =
-        crate::test_support::runtime(desk, crate::ui::view, size, rune::Env::new(true, 2.0));
+    let mut rt = crate::test_support::app(desk, size, 2.0);
     rt.frame(0.0);
     rt
 }
 
-const PHONE: (f32, f32) = (393.0, 852.0);
+use crate::test_support::PHONE;
 
 #[test]
 fn the_phone_reads_failures_without_transport_text_or_commands() {
@@ -113,7 +112,8 @@ fn the_phone_says_what_to_check_once_a_dial_runs_long() {
             desk.connection.client = Some(embedded());
             desk.connection.status = Status::Connecting;
             assert_eq!(desk.standing(), Standing::Connecting(String::new()));
-            desk.link.down_since = Some(Instant::now() - Duration::from_secs(2));
+            desk.link.down_since =
+                Some(Instant::now().checked_sub(Duration::from_secs(2)).unwrap());
             assert_eq!(desk.standing(), Standing::Connecting(hint.clone()));
             desk.connection.status = Status::Failed;
             desk.connection.error = Some(UNANSWERED.to_owned());

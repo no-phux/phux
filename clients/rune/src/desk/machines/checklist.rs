@@ -4,7 +4,7 @@
 //! words; this shows them as they come, so an item a newer server adds
 //! shows too. A fix is copied, or run in a new pane on that machine.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use phux_client_runtime::control::{ChecklistError, ControlOptions};
@@ -43,6 +43,7 @@ pub struct Item {
 type Answer = Option<Result<Vec<Item>, String>>;
 
 /// The checklist out under one machine's row.
+#[derive(Debug)]
 pub struct Checklist {
     /// `None` is this computer.
     pub machine: Option<String>,
@@ -57,7 +58,7 @@ pub struct Checklist {
 }
 
 /// The items of a `checklist` document.
-pub fn parse(doc: &Value) -> Vec<Item> {
+pub(crate) fn parse(doc: &Value) -> Vec<Item> {
     let items = doc["items"].as_array().into_iter().flatten();
     items
         .filter_map(|item| {
@@ -83,7 +84,7 @@ pub fn parse(doc: &Value) -> Vec<Item> {
 }
 
 /// What to tell the person when there is no checklist.
-pub fn words(error: &ChecklistError) -> String {
+pub(crate) fn words(error: &ChecklistError) -> String {
     match error {
         ChecklistError::NotConnected => "Not connected. Connect to this machine, then refresh.",
         ChecklistError::Unsupported => {
@@ -96,7 +97,7 @@ pub fn words(error: &ChecklistError) -> String {
 }
 
 /// `base`, or `base-2`, `base-3`, … whichever no session is called yet.
-pub fn fresh_name(base: &str, taken: &[String]) -> String {
+pub(crate) fn fresh_name(base: &str, taken: &[String]) -> String {
     let free = |name: &String| !taken.contains(name);
     let mut names = std::iter::once(base.to_owned()).chain((2..).map(|n| format!("{base}-{n}")));
     names.find(free).unwrap_or_default()
@@ -154,7 +155,7 @@ fn ask(client: &Client) -> Result<Vec<Item>, String> {
     // ponytail: a server that never answers leaves the row asking; Refresh
     // asks again. Put a deadline on it if that is ever seen.
     let call = client
-        .with_control(|c| c.host_checklist())
+        .with_control(phux_client_runtime::control::ControlPlane::host_checklist)
         .map_err(|e| words(&e))?;
     pollster::block_on(call)
         .map(|doc| parse(&doc))
@@ -177,11 +178,13 @@ fn start(target: Target, base: &str, command: Vec<String>) -> Result<String, Str
     }
     wait(&client, |client| client.organization().is_live())?;
     let phux_client_runtime::control::WorkflowSubmission::Journaled { operation, .. } = client
-        .create_session(
-            name.clone(),
-            SessionLifetime::Ephemeral,
-            Some(Box::new(LaunchSpec::new(command))),
-        )
+        .with_control(|control| {
+            control.create_session(
+                name.clone(),
+                SessionLifetime::Ephemeral,
+                Some(Box::new(LaunchSpec::new(command))),
+            )
+        })
     else {
         client.close();
         return Err("Session creation was not queued.".into());
@@ -195,7 +198,7 @@ fn start(target: Target, base: &str, command: Vec<String>) -> Result<String, Str
             } = event
                 && id == operation
             {
-                *result.lock().unwrap() = Some(match outcome {
+                *result.lock().unwrap_or_else(PoisonError::into_inner) = Some(match outcome {
                     phux_client_core::org_ops::OrgOutcome::Committed(receipt)
                         if receipt.session.is_some() =>
                     {
@@ -205,13 +208,16 @@ fn start(target: Target, base: &str, command: Vec<String>) -> Result<String, Str
                 });
             }
         }
-        result.lock().unwrap().is_some()
+        result
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
     });
     client.close();
     settled?;
     result
         .into_inner()
-        .unwrap()
+        .unwrap_or_else(PoisonError::into_inner)
         .unwrap_or_else(|| Err("Session creation outcome is unknown.".into()))?;
     Ok(name)
 }
@@ -219,10 +225,10 @@ fn start(target: Target, base: &str, command: Vec<String>) -> Result<String, Str
 impl Desk {
     /// Where to dial `machine` from this window: `None` is this computer.
     fn checklist_target(&self, machine: Option<&str>) -> Result<Target, String> {
-        match machine {
-            Some(host) => Target::resolve(host, None),
-            None => self.launch.socket.clone().map(Target::uds),
-        }
+        machine.map_or_else(
+            || self.launch.socket.clone().map(Target::uds),
+            |host| Target::resolve(host, None),
+        )
     }
 
     /// Show `machine`'s checklist under its row, or put it away.
@@ -243,20 +249,23 @@ impl Desk {
     /// is on that machine, else a short-lived one.
     pub fn ask_checklist(&mut self, machine: Option<String>) {
         let inbox = Arc::new(Mutex::new(None));
-        let job: Box<dyn FnOnce() -> Result<Vec<Item>, String> + Send> =
-            if machine == self.machines.current {
-                let call = match &self.connection.client {
-                    Some(client) => client.with_control(|c| c.host_checklist()),
-                    None => Err(ChecklistError::NotConnected),
-                };
-                Box::new(move || {
-                    let doc = pollster::block_on(call.map_err(|e| words(&e))?);
-                    doc.map(|doc| parse(&doc)).map_err(|e| words(&e))
-                })
-            } else {
-                let target = self.checklist_target(machine.as_deref());
-                Box::new(move || ask(&dial(target?)?))
-            };
+        let job: Box<dyn FnOnce() -> Result<Vec<Item>, String> + Send> = if machine
+            == self.machines.current
+        {
+            let call = self.connection.client.as_ref().map_or_else(
+                || Err(ChecklistError::NotConnected),
+                |client| {
+                    client.with_control(phux_client_runtime::control::ControlPlane::host_checklist)
+                },
+            );
+            Box::new(move || {
+                let doc = pollster::block_on(call.map_err(|e| words(&e))?);
+                doc.map(|doc| parse(&doc)).map_err(|e| words(&e))
+            })
+        } else {
+            let target = self.checklist_target(machine.as_deref());
+            Box::new(move || ask(&dial(target?)?))
+        };
         let (filled, waker) = (inbox.clone(), self.waker.clone());
         std::thread::spawn(move || {
             let result = job();
@@ -347,13 +356,14 @@ impl Desk {
         let Some(checklist) = &mut self.machines.checklist else {
             return false;
         };
-        let mut changed = false;
-        if checklist.answer.is_none()
+        let changed = if checklist.answer.is_none()
             && let Some(answer) = checklist.inbox.lock().ok().and_then(|mut a| a.take())
         {
             checklist.answer = Some(answer);
-            changed = true;
-        }
+            true
+        } else {
+            false
+        };
         let Some(ran) = checklist.ran.lock().ok().and_then(|mut ran| ran.take()) else {
             return changed;
         };

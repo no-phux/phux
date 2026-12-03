@@ -26,20 +26,8 @@ pub(crate) fn run_rename(target: &str, new_name: &str, json: bool, server: Serve
 /// Version of the session `rename --json` document.
 pub(crate) const RENAME_SCHEMA_VERSION: u8 = 1;
 
-/// Rename the session `session` on `target`, reporting a refusal itself;
-/// see [`run_rename`].
-pub(crate) async fn run_rename_on(
-    target: &ServerTarget,
-    session: &str,
-    new_name: &str,
-    json: bool,
-) -> ExitCode {
-    rename_session(target, session, new_name, json)
-        .await
-        .unwrap_or_else(|refusal| refusal.emit(json))
-}
-
-async fn rename_session(
+/// Rename the session `session` on `target`; see [`run_rename`].
+pub(crate) async fn rename_session(
     target: &ServerTarget,
     session: &str,
     new_name: &str,

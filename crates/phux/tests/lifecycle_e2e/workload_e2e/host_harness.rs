@@ -25,7 +25,6 @@ impl FarHost {
         env
     }
 
-    /// `phux ARGS` on the far host.
     fn phux(&self, args: &[&str]) -> Output {
         common::phux_cmd(crate::runner::phux_bin())
             .envs(self.env())
@@ -100,7 +99,6 @@ impl FarHost {
         path
     }
 
-    /// What the far server logged so far, for a failure message.
     fn server_log(&self) -> String {
         std::fs::read_to_string(self.root.join("server.stderr")).unwrap_or_default()
     }
@@ -128,7 +126,6 @@ fn client_phux(dir: &Path, ssh: &Path, args: &[&str]) -> Output {
         .expect("run client phux")
 }
 
-/// The `[[remote]]` entry `host add` wrote for `name`.
 fn remote_entry(dir: &Path, name: &str) -> toml::Value {
     let raw =
         std::fs::read_to_string(dir.join("client/config/phux/config.toml")).expect("client config");

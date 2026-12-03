@@ -1,13 +1,10 @@
-//! The other ports a forwarded page's pane serves (`docs/ssh.md#opening-links`).
+//! The other ports a forwarded page's pane serves
+//! (`docs/ssh.md#opening-links`).
 //!
-//! A page forwarded from another machine often calls a second port there (an
-//! API beside the dev server) by its number, and that call hangs here until
-//! the port is forwarded too. A client follows the pane's listening ports
-//! (`ControlPlane::follow_ports`) while a forward from it runs, and offers
-//! what it serves that no forward reaches, each port once; it never forwards
-//! one unasked. A forward whose port the pane stops serving is only marked:
-//! the dev server may come back. [`PortOffers`] is that memory, the one Rune
-//! and the phone apps keep.
+//! A client follows the pane's listening ports while a forward from it runs and
+//! offers what no forward reaches, each port once; it never forwards one
+//! unasked. A forward whose port stops being served is only marked.
+//! [`PortOffers`] is that memory.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::net::SocketAddr;

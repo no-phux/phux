@@ -1,5 +1,4 @@
 //! Dedicated native broker wire contract, including hostile JSON bounds.
-#![allow(clippy::unwrap_used, clippy::panic, reason = "tests")]
 use crate::common;
 
 use phux_protocol::ids::ResourceId;

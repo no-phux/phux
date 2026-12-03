@@ -1,4 +1,4 @@
-//! Outbound relay connector registry schema (ADR-0052).
+//! Outbound relay connector registry schema.
 
 use std::path::PathBuf;
 

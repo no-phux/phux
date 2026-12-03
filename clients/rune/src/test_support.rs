@@ -4,20 +4,38 @@
 use std::sync::Arc;
 
 use phux_client_runtime::Client;
+use phux_protocol::wire::frame::FrameKind;
 use rune::{Env, Runtime};
 
-use crate::desk::{Desk, Shown};
+use crate::desk::Desk;
 use crate::launch::Resolved;
 
-pub mod server;
-pub mod terminal;
-pub mod visual;
+pub(crate) mod drive;
+mod review;
+pub(crate) mod server;
+pub(crate) mod snap;
+pub(crate) mod terminal;
+pub(crate) mod visual;
 
-pub const SCALE: f32 = 2.0;
-pub const SIZE: (f32, f32) = (1100.0, 720.0);
+/// The pixel scale every fixture window paints at.
+pub(crate) const SCALE: f32 = 2.0;
+/// The fixture window, in points.
+pub(crate) const SIZE: (f32, f32) = (1100.0, 720.0);
+/// The galleries' desktop window, in points: room for the sidebar, a split
+/// and an overlay at once.
+pub(crate) const GALLERY: (f32, f32) = (1280.0, 800.0);
+/// The galleries' phone, in points.
+pub(crate) const PHONE: (f32, f32) = (393.0, 852.0);
+
+/// The test process's one headless GPU: a device per test, built some
+/// seventy times over, costs more than the frames it paints.
+pub(crate) fn gpu() -> &'static rune::render::Gpu {
+    static GPU: std::sync::OnceLock<rune::render::Gpu> = std::sync::OnceLock::new();
+    GPU.get_or_init(rune::render::Gpu::headless)
+}
 
 /// Shape fixtures with the same embedded fonts and family slots as `AppSpec`.
-pub fn runtime<S: 'static>(
+pub(crate) fn runtime<S: 'static>(
     state: S,
     view: fn(&S, &mut rune::Cx<S>) -> rune::El,
     viewport: (f32, f32),
@@ -32,11 +50,14 @@ pub fn runtime<S: 'static>(
     )
 }
 
+/// The app's own view of `desk`, dark, in `viewport` at `scale`.
+pub(crate) fn app(desk: Desk, viewport: (f32, f32), scale: f32) -> Runtime<Desk> {
+    runtime(desk, crate::ui::view, viewport, Env::new(true, scale))
+}
+
 #[test]
 fn runtime_shapes_with_the_app_families_and_embedded_inter() {
-    let style = crate::ui::Tokens::resolve(&crate::ui::tokens::Inputs::system(false))
-        .ty
-        .body;
+    let style = crate::ui::tokens_for(false, None).ty.body;
     let mut rt = runtime(
         style,
         |style, _| rune::text("Inter").font(*style),
@@ -63,7 +84,11 @@ fn runtime_shapes_with_the_app_families_and_embedded_inter() {
 /// Exercise production preference-opening factories in a private child process.
 /// `full_test_name` is the exact libtest name, without the crate prefix.
 /// Call before constructing any fixture; the parent never changes its environment.
-pub fn isolated_preferences(full_test_name: &str, body: impl FnOnce()) {
+#[expect(
+    clippy::print_stdout,
+    reason = "the parent test process reads this done line"
+)]
+pub(crate) fn isolated_preferences(full_test_name: &str, body: impl FnOnce()) {
     const CHILD: &str = "RUNE_TEST_PRIVATE_PREFERENCES";
     const DONE: &str = "private preferences body completed:";
     if std::env::var_os(CHILD).is_some_and(|name| name == full_test_name) {
@@ -102,7 +127,7 @@ fn isolated_preferences_rejects_a_missing_test() {
 
 /// A window with the System theme picked, so a test never paints the
 /// host's Omarchy theme (a never-chosen theme follows Omarchy's).
-pub fn window() -> Desk {
+pub(crate) fn window() -> Desk {
     let mut prefs = rune::prefs::Prefs::memory();
     prefs
         .set("theme", &String::new())
@@ -110,38 +135,88 @@ pub fn window() -> Desk {
     Desk::with_preferences(&Resolved::offline("test window"), None, prefs)
 }
 
-pub fn settings_window() -> Desk {
+pub(crate) fn settings_window() -> Desk {
     let mut desk = window();
     desk.settings_open = true;
     desk
 }
 
-pub fn input_fixture() -> (Arc<Client>, Runtime<Desk>) {
+pub(crate) fn input_fixture() -> (Arc<Client>, Runtime<Desk>) {
     input_fixture_showing("")
 }
 
-pub fn input_fixture_showing(output: &str) -> (Arc<Client>, Runtime<Desk>) {
+pub(crate) fn input_fixture_showing(output: &str) -> (Arc<Client>, Runtime<Desk>) {
     let mut replica = terminal::Replica::new(120, 40, 1);
     if !output.is_empty() {
-        replica.feed(output.to_owned());
+        replica.feed(output);
     }
     let mut desk = window();
-    desk.connection.client = Some(Arc::clone(&replica.client));
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
-    desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(
-        replica.terminal.clone(),
-    ));
-    desk.connection.shown = Some(Shown {
-        resource: replica.terminal,
-        view: Some(replica.views[0]),
-    });
-    let mut rt = crate::test_support::runtime(desk, crate::ui::view, SIZE, Env::new(true, SCALE));
+    replica.show(&mut desk);
+    let mut rt = crate::test_support::app(desk, SIZE, SCALE);
     rt.on_key = Some(Desk::key);
     (replica.client, rt)
 }
 
 /// The text of the notice `desk` shows; panics when it shows none.
-pub fn notice(desk: &Desk) -> &str {
+pub(crate) fn notice(desk: &Desk) -> &str {
     &desk.notice.as_ref().expect("a notice is showing").text
+}
+
+/// Nothing the window's client queued types into a terminal; drains the queue.
+pub(crate) fn no_terminal_input(desk: &Desk) {
+    let client = desk.connection.client.as_ref().expect("a client");
+    for frame in sent(client) {
+        assert!(
+            !matches!(
+                frame,
+                FrameKind::InputKey { .. } | FrameKind::InputPaste { .. }
+            ),
+            "terminal input leaked: {frame:?}"
+        );
+    }
+}
+
+/// Assert `client` sent nothing that types, points, focuses, writes
+/// metadata or decides: a gesture that only looks or navigates.
+pub(crate) fn assert_no_input(client: &Client) {
+    for frame in sent(client) {
+        assert!(!is_input(&frame), "unintended input: {frame:?}");
+    }
+}
+
+/// [`assert_no_input`], letting the panes report focus and leaving view,
+/// as they do while a sheet covers them and after it closes.
+pub(crate) fn assert_no_typing(client: &Client) {
+    for frame in sent(client) {
+        let pane = match &frame {
+            FrameKind::SetMetadata { key, .. } => {
+                key == phux_protocol::wire::frame::RESOURCE_IN_VIEW_KEY
+            }
+            FrameKind::InputFocus { .. } => true,
+            _ => false,
+        };
+        assert!(pane || !is_input(&frame), "unintended input: {frame:?}");
+    }
+}
+
+pub(crate) fn sent(client: &Client) -> Vec<FrameKind> {
+    (client.take_outbound().iter())
+        .map(|bytes| FrameKind::decode(bytes).expect("an outbound frame").0)
+        .collect()
+}
+
+fn is_input(frame: &FrameKind) -> bool {
+    matches!(
+        frame,
+        FrameKind::InputKey { .. }
+            | FrameKind::InputPaste { .. }
+            | FrameKind::InputMouse { .. }
+            | FrameKind::InputFocus { .. }
+            | FrameKind::SetMetadata { .. }
+            | FrameKind::Command {
+                command: phux_protocol::wire::frame::Command::ApplyInput { .. }
+                    | phux_protocol::wire::frame::Command::NativeAgent { .. },
+                ..
+            }
+    )
 }

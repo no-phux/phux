@@ -1,26 +1,24 @@
 //! The chrome's gallery: the window's main surfaces with a populated
 //! sidebar, painted through Rune's real renderer, on the desktop and the
 //! phone, over the design fixture: six themes, the accessibility modes,
-//! three locales and a page of forced states. `RUNE_GALLERY_SNAP=DIR` writes
-//! each as `DIR/NAME.png`; without it the frames are still built and
-//! painted, so a surface that stops drawing fails here.
+//! three locales and a page of forced states, in the `gallery` family
+//! (`test_support::snap`).
 
 use rune::{Env, Runtime};
 
 use crate::desk::Desk;
-use crate::test_support::server::{self, agent, pane, session, settle};
+use crate::test_support::drive::settle;
+use crate::test_support::server::{self, agent, pane, session};
 use crate::theme::Theme;
 
-mod fixture;
+pub(super) mod fixture;
 mod palette;
 mod sheets;
 mod states;
 
 use fixture::{Locale, Look};
 
-const SCALE: f32 = 2.0;
-const DESKTOP: (f32, f32) = (1280.0, 800.0);
-const PHONE: (f32, f32) = (393.0, 852.0);
+use crate::test_support::{GALLERY, PHONE, SCALE};
 
 const SCREEN: &str = "\x1b[2J\x1b[H\x1b[1;38;5;208m✻\x1b[0m Welcome to \x1b[1mClaude Code\x1b[0m\r\n\r\n\
 \x1b[2m> \x1b[0mrestyle the sidebar on rune-kit\r\n\r\n\
@@ -68,33 +66,24 @@ fn window_with(
     use phux_client_core::layout::{LayoutNode, SplitDir};
     let mut replica =
         crate::test_support::terminal::Replica::new(120, 40, if split { 2 } else { 1 });
-    replica.feed(SCREEN.to_owned());
+    replica.feed(SCREEN);
     let mut desk = crate::test_support::window().with_phone(phone);
     desk.settings.theme = theme;
-    desk.connection.client = Some(std::sync::Arc::clone(&replica.client));
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
-    let first = LayoutNode::Leaf(replica.terminal.clone());
-    desk.connection.layout = Some(if split {
+    replica.show(&mut desk);
+    if split {
         let second = phux_protocol::ids::ResourceId::local(2);
         desk.connection
             .others
             .insert(second.clone(), Some(replica.views[1]));
-        LayoutNode::Split {
+        desk.connection.layout = Some(LayoutNode::Split {
             dir: SplitDir::Horizontal,
             ratio: 0.5,
-            left: Box::new(first),
+            left: Box::new(LayoutNode::Leaf(replica.terminal.clone())),
             right: Box::new(LayoutNode::Leaf(second)),
-        }
-    } else {
-        first
-    });
-    desk.connection.shown = Some(crate::desk::Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
+        });
+    }
     let t = |s: &str| locale.say(s);
-    let (phux, site, mobile) = (
+    let (phux, website, mobile) = (
         session(1, t("phux"), 1),
         session(2, t("website"), 2),
         session(3, t("phux-mobile"), 3),
@@ -103,8 +92,8 @@ fn window_with(
         pane(1, &phux, t("restyle sidebar"), Some("~/workspace/phux")),
         pane(2, &phux, t("cargo test"), Some("~/workspace/phux")),
         pane(3, &phux, t("review #2617"), Some("~/workspace/phux")),
-        pane(4, &site, t("docs build"), Some("~/workspace/website")),
-        pane(5, &site, "zsh", Some("~/workspace/website")),
+        pane(4, &website, t("docs build"), Some("~/workspace/website")),
+        pane(5, &website, "zsh", Some("~/workspace/website")),
         pane(
             6,
             &mobile,
@@ -118,7 +107,7 @@ fn window_with(
             Some("~/workspace/phux-mobile"),
         ),
     ];
-    let mut topology = crate::desk::topology(vec![phux, site, mobile], panes);
+    let mut topology = crate::desk::topology(vec![phux, website, mobile], panes);
     server::terminal_resources(&mut topology);
     let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, Env::new(dark, SCALE));
     rt.on_key = Some(Desk::key);
@@ -140,9 +129,9 @@ fn window_with(
     rt
 }
 
-/// The frame as the app shows it, under `RUNE_GALLERY_SNAP`.
+/// The frame as the app shows it, in the `gallery` family.
 fn paint(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, size: (f32, f32), name: &str) -> Vec<u8> {
-    server::paint(gpu, rt, size, SCALE, "RUNE_GALLERY_SNAP", name)
+    server::paint(gpu, rt, size, SCALE, "gallery", name)
 }
 
 /// A surface page: its name and how the window opens it.
@@ -162,7 +151,7 @@ fn surfaces(gpu: &rune::render::Gpu, make: impl Fn() -> Runtime<Desk>, tag: &str
         })
         .count();
     assert!(rows >= 6, "{tag}: the sidebar lists every terminal: {rows}");
-    paint(gpu, &mut rt, DESKTOP, &format!("window-{tag}"));
+    paint(gpu, &mut rt, GALLERY, &format!("window-{tag}"));
     let pages: [Page; 3] = [
         ("palette", Desk::toggle_palette),
         ("settings", |d| d.settings_open = true),
@@ -172,30 +161,31 @@ fn surfaces(gpu: &rune::render::Gpu, make: impl Fn() -> Runtime<Desk>, tag: &str
         let mut rt = make();
         settle(&mut rt);
         rt.update(|d, _| open(d));
-        paint(gpu, &mut rt, DESKTOP, &format!("{page}-{tag}"));
+        paint(gpu, &mut rt, GALLERY, &format!("{page}-{tag}"));
     }
 }
 
+/// Every look's window, with its palette, settings and inbox over it.
 #[test]
-fn the_gallery_paints() {
-    let gpu = rune::render::Gpu::headless();
+fn gallery_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for look in Look::ALL {
-        let make = || window(DESKTOP, look.dark(), look.theme(), Locale::En);
-        surfaces(&gpu, make, look.tag());
+        let make = || window(GALLERY, look.dark(), look.theme(), Locale::En);
+        surfaces(gpu, make, look.tag());
     }
     // Rune's one built-in Catppuccin, kept so the before-and-after set
     // still lines up.
     let mocha = crate::theme::find("catppuccin-mocha");
-    surfaces(&gpu, || window(DESKTOP, true, mocha, Locale::En), "mocha");
+    surfaces(gpu, || window(GALLERY, true, mocha, Locale::En), "mocha");
 }
 
 /// The phone's terminal with three tabs: with the keyboard down its chrome
 /// is three rows; typing tucks the tabs away, leaving two, and the title
-/// says which tab is shown. Painted under `RUNE_GALLERY_SNAP` as
+/// says which tab is shown. Painted in the `gallery` family as
 /// `phone-terminal-tabs` and `phone-terminal-typing`.
 #[test]
-fn the_phone_terminal_keeps_its_chrome_to_three_rows() {
-    let gpu = rune::render::Gpu::headless();
+fn phone_terminal_chrome_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for (typing, name) in [
         (false, "phone-terminal-tabs"),
         (true, "phone-terminal-typing"),
@@ -230,7 +220,7 @@ fn the_phone_terminal_keeps_its_chrome_to_three_rows() {
             assert!(height("phone-tab-strip") <= 44.5);
             assert!(!said, "the strip names it");
         }
-        paint(&gpu, &mut rt, PHONE, name);
+        paint(gpu, &mut rt, PHONE, name);
     }
 }
 
@@ -239,7 +229,7 @@ fn the_phone_terminal_keeps_its_chrome_to_three_rows() {
 /// where they started.
 #[test]
 fn the_fold_moves_the_drawer_and_the_pane_together() {
-    let mut rt = window(DESKTOP, true, None, Locale::En);
+    let mut rt = window(GALLERY, true, None, Locale::En);
     settle(&mut rt);
     let pane = format!("pane-host-{}", phux_protocol::ids::ResourceId::local(1));
     let width = |rt: &Runtime<Desk>, key: &str| rt.presented(key).expect(key).0[2];
@@ -258,7 +248,7 @@ fn the_fold_moves_the_drawer_and_the_pane_together() {
         for &(drawer, pane) in &seen {
             let far = drawer + pane;
             assert!(
-                far <= DESKTOP.0 + 0.5 && far >= edge - 0.5,
+                far <= GALLERY.0 + 0.5 && far >= edge - 0.5,
                 "the far edge holds: {seen:?}"
             );
         }
@@ -290,11 +280,11 @@ fn the_fold_moves_the_drawer_and_the_pane_together() {
 /// sidebar open and folded: how focus reads among panes without a colour
 /// of its own, and the split keeping its cards when the sidebar is away.
 #[test]
-fn the_gallery_paints_a_split() {
-    let gpu = rune::render::Gpu::headless();
+fn gallery_split_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for dark in [true, false] {
         for folded in [false, true] {
-            let mut rt = window_with(DESKTOP, dark, None, Locale::En, false, true);
+            let mut rt = window_with(GALLERY, dark, None, Locale::En, false, true);
             settle(&mut rt);
             if folded {
                 rt.update(|d, _| d.sidebar_open = false);
@@ -302,16 +292,16 @@ fn the_gallery_paints_a_split() {
             }
             let tone = if dark { "dark" } else { "light" };
             let side = if folded { "-folded" } else { "" };
-            paint(&gpu, &mut rt, DESKTOP, &format!("split-{tone}{side}"));
+            paint(gpu, &mut rt, GALLERY, &format!("split-{tone}{side}"));
         }
         // One pane, folded: the window is one surface (`Desk::flush`).
-        let mut rt = window(DESKTOP, dark, None, Locale::En);
+        let mut rt = window(GALLERY, dark, None, Locale::En);
         settle(&mut rt);
         rt.update(|d, _| d.sidebar_open = false);
         settle(&mut rt);
         assert!(rt.state.flush());
         let tone = if dark { "dark" } else { "light" };
-        paint(&gpu, &mut rt, DESKTOP, &format!("flush-{tone}"));
+        paint(gpu, &mut rt, GALLERY, &format!("flush-{tone}"));
     }
 }
 
@@ -319,7 +309,7 @@ fn the_gallery_paints_a_split() {
 /// panel, their radius the panel's less the inset.
 #[test]
 fn the_palettes_rows_nest_inside_its_panel() {
-    let mut rt = window(DESKTOP, true, None, Locale::En);
+    let mut rt = window(GALLERY, true, None, Locale::En);
     rt.update(|d, _| d.toggle_palette());
     settle(&mut rt);
     let panel = crate::ui::element(&rt, "palette");
@@ -339,7 +329,7 @@ fn the_palettes_rows_nest_inside_its_panel() {
 /// its first frame, gone on the frame it closes.
 #[test]
 fn reduced_motion_opens_and_closes_without_movement() {
-    let mut rt = window(DESKTOP, true, None, Locale::En);
+    let mut rt = window(GALLERY, true, None, Locale::En);
     rt.set_system_reduced_motion(true);
     settle(&mut rt);
     rt.update(|d, _| d.toggle_palette());
@@ -371,7 +361,7 @@ fn glass_stays_within_its_budget() {
     let mut drawn = 0;
     for look in [Look::HouseDark, Look::HouseLight] {
         for (page, open) in pages {
-            let mut rt = window(DESKTOP, look.dark(), look.theme(), Locale::En);
+            let mut rt = window(GALLERY, look.dark(), look.theme(), Locale::En);
             rt.update(|d, _| {
                 d.settings.glass = 100;
                 open(d);
@@ -405,30 +395,32 @@ fn glass_stays_within_its_budget() {
     }
 }
 
+/// The phone window in the house look's two modes.
 #[test]
-fn the_gallery_paints_the_phone() {
-    let gpu = rune::render::Gpu::headless();
+fn gallery_phone_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for look in [Look::HouseDark, Look::HouseLight] {
         let mut rt = window_on(PHONE, look.dark(), look.theme(), Locale::En, true);
-        paint(&gpu, &mut rt, PHONE, &format!("phone-{}", look.tag()));
+        paint(gpu, &mut rt, PHONE, &format!("phone-{}", look.tag()));
     }
 }
 
+/// Every accessibility mode in the house look's two modes.
 #[test]
-fn the_gallery_paints_every_mode() {
-    let gpu = rune::render::Gpu::headless();
+fn gallery_mode_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for look in [Look::HouseDark, Look::HouseLight] {
         let tag = look.tag();
-        let fresh = || window(DESKTOP, look.dark(), look.theme(), Locale::En);
+        let fresh = || window(GALLERY, look.dark(), look.theme(), Locale::En);
 
         let mut rt = fresh();
         rt.set_system_increased_contrast(true);
-        paint(&gpu, &mut rt, DESKTOP, &format!("mode-contrast-more-{tag}"));
+        paint(gpu, &mut rt, GALLERY, &format!("mode-contrast-more-{tag}"));
         rt.update(|d, _| d.toggle_palette());
         paint(
-            &gpu,
+            gpu,
             &mut rt,
-            DESKTOP,
+            GALLERY,
             &format!("mode-contrast-more-palette-{tag}"),
         );
 
@@ -436,7 +428,7 @@ fn the_gallery_paints_every_mode() {
         rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(
             look.dark(),
         )));
-        paint(&gpu, &mut rt, DESKTOP, &format!("mode-forced-colors-{tag}"));
+        paint(gpu, &mut rt, GALLERY, &format!("mode-forced-colors-{tag}"));
 
         let mut rt = fresh();
         rt.update(|d, _| {
@@ -444,49 +436,51 @@ fn the_gallery_paints_every_mode() {
             d.set_reduce_transparency(true);
         });
         paint(
-            &gpu,
+            gpu,
             &mut rt,
-            DESKTOP,
+            GALLERY,
             &format!("mode-reduce-transparency-{tag}"),
         );
 
         let mut rt = fresh();
         rt.set_system_reduced_motion(true);
-        paint(&gpu, &mut rt, DESKTOP, &format!("mode-reduce-motion-{tag}"));
+        paint(gpu, &mut rt, GALLERY, &format!("mode-reduce-motion-{tag}"));
 
         let mut rt = fresh();
         rt.update(|d, _| {
             d.set_text_scale(fixture::LARGEST_TEXT);
         });
-        paint(&gpu, &mut rt, DESKTOP, &format!("mode-largest-text-{tag}"));
+        paint(gpu, &mut rt, GALLERY, &format!("mode-largest-text-{tag}"));
     }
 }
 
+/// The long pseudo-locale and Arabic in the house look's two modes.
 #[test]
-fn the_gallery_paints_every_locale() {
-    let gpu = rune::render::Gpu::headless();
+fn gallery_locale_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for locale in [Locale::PseudoLong, Locale::Arabic] {
         for look in [Look::HouseDark, Look::HouseLight] {
-            let mut rt = window(DESKTOP, look.dark(), look.theme(), locale);
+            let mut rt = window(GALLERY, look.dark(), look.theme(), locale);
             paint(
-                &gpu,
+                gpu,
                 &mut rt,
-                DESKTOP,
+                GALLERY,
                 &format!("locale-{}-{}", locale.tag(), look.tag()),
             );
         }
     }
 }
 
+/// The gallery paints the states page.
 #[test]
-fn the_gallery_paints_the_states_page() {
-    let gpu = rune::render::Gpu::headless();
+fn gallery_states_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     // Focus is Rune's own ring on every focusable control, not one the
     // page paints: forced on, as DevTools forces `:focus-visible`.
     for look in [Look::HouseDark, Look::HouseLight] {
         let mut rt = states::focus_page(look.dark(), look.theme());
         paint(
-            &gpu,
+            gpu,
             &mut rt,
             states::SIZE,
             &format!("states-focus-{}", look.tag()),
@@ -499,7 +493,7 @@ fn the_gallery_paints_the_states_page() {
                 rt.set_system_increased_contrast(true);
             }
             let pixels = paint(
-                &gpu,
+                gpu,
                 &mut rt,
                 states::SIZE,
                 &format!("states-{}{suffix}", look.tag()),

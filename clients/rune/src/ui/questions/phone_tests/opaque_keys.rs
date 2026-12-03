@@ -2,7 +2,7 @@
 use super::*;
 
 fn desktop(d: &Desk, _: &mut rune::Cx<Desk>) -> El {
-    let t = Tokens::resolve(&crate::ui::tokens::Inputs::system(true));
+    let t = crate::ui::tokens_for(true, None);
     let terminal = ResourceId::local(10);
     panel(d, &terminal, &d.inbox.questions.ask(&terminal).unwrap(), &t)
 }
@@ -34,27 +34,13 @@ fn fixture(second: &str, custom: bool) -> (Runtime<Desk>, Owner) {
     let terminal = ResourceId::local(10);
     d.inbox.questions.views.insert(
         terminal.clone(),
-        (
-            ResourceId::local(11),
-            NativeView {
-                activation: "first".into(),
-                backend: "acp".into(),
-                capabilities: NativeCapabilities {
-                    questions: true.into(),
-                    ..Default::default()
-                },
-                connected: true,
-                turn_id: None,
-                provider_session_id: None,
-                questions: vec![asked],
-            },
-        ),
+        (ResourceId::local(11), asking("first", asked)),
     );
     d.inbox.questions.reconcile();
     let owner = d.inbox.questions.owner(&terminal, ID).unwrap().clone();
     let mut rt =
         crate::test_support::runtime(d, desktop, (1100.0, 1200.0), rune::Env::new(true, 1.0));
-    settle(&mut rt);
+    settle_animations(&mut rt);
     (rt, owner)
 }
 
@@ -69,7 +55,7 @@ fn click(rt: &mut Runtime<Desk>, path: &str) {
     let [x, y, w, h] = at_path(rt, path).rect;
     rt.pointer_down(x + w / 2.0, y + h / 2.0);
     rt.pointer_up(x + w / 2.0, y + h / 2.0);
-    settle(rt);
+    settle_animations(rt);
 }
 
 #[test]
@@ -115,9 +101,9 @@ fn desktop_opaque_item_paths_keep_radios_focus_and_text_independent() {
                     rune::accesskit::Action::Focus,
                     None
                 ));
-                settle(&mut rt);
+                settle_animations(&mut rt);
                 rt.ime(rune::Ime::Commit(text.into()));
-                settle(&mut rt);
+                settle_animations(&mut rt);
             }
             let draft = rt.state.inbox.questions.draft(&owner).unwrap();
             assert_eq!(draft.text("x"), "first text");
@@ -156,7 +142,7 @@ fn provider_option_named_cancel_does_not_alias_the_internal_cancel_action() {
         .unwrap()
         .clone();
     rt.update(|_, tx| tx.instant());
-    settle(&mut rt);
+    settle_animations(&mut rt);
     let provider = crate::ui::element(&rt, &owner.widget(Widget::Option("cancel")));
     let internal = crate::ui::element(&rt, &owner.widget(Widget::Action("cancel")));
     assert_ne!(provider.path, internal.path);

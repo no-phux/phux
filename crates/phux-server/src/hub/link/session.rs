@@ -11,10 +11,6 @@ use super::{
 /// Supervise one satellite link: plan, dial, relay, redial, until `cancel`
 /// or every relay handle is dropped. A refused link still drains its
 /// mailbox with typed errors.
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: hub link supervisors run on the server's LocalSet; the transport seam is generic so tests can inject !Send scripted transports"
-)]
 pub(crate) async fn run_link<T: LinkTransport>(
     host: SatelliteHost,
     entry: HubEntry,
@@ -133,10 +129,6 @@ pub(crate) async fn run_link<T: LinkTransport>(
 
 /// A link whose plan was refused is never dialed: publish the refusal,
 /// then fail relay requests fast until the supervisor exits.
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: runs on the server's LocalSet inside run_link"
-)]
 pub(super) async fn refuse_link(
     statuses: &HubLinkStatuses,
     refusal: &impl std::fmt::Display,
@@ -178,10 +170,6 @@ impl LinkInbox<'_> {
     /// the next connection would resume. `None` means the supervisor
     /// should exit: `cancel` fired, or every relay or unsubscribe handle was
     /// dropped.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: runs on the server's LocalSet inside run_link"
-    )]
     pub(super) async fn drain_until<F: std::future::Future>(
         &mut self,
         until: F,
@@ -208,7 +196,6 @@ impl LinkInbox<'_> {
 /// the connection was lost (redial); `None` means exit. Session teardown
 /// runs on every path.
 #[allow(
-    clippy::future_not_send,
     clippy::too_many_arguments,
     reason = "ADR-0014: one LocalSet session receives its connection, queues, and incarnation-scoped shared facts"
 )]
@@ -348,10 +335,6 @@ pub(super) fn negotiated_relay_session<C: LinkConn>(
     Ok(session)
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "called only by the LocalSet-bound hub session with its Rc-local bounded writer"
-)]
 pub(super) async fn handle_relay_inbound<R: LinkReader>(
     reader: &mut R,
     inbound: Result<Option<Vec<u8>>, String>,
@@ -411,10 +394,6 @@ pub(super) fn handle_satellite_frame(
     session.handle_inbound(&encoded)
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "called only by the LocalSet-bound hub session with its Rc-local bounded writer"
-)]
 pub(super) async fn send_framing_goodbye(
     write_tx: &tokio::sync::mpsc::Sender<QueuedLinkWrite>,
     queued_write_bytes: &Rc<Cell<usize>>,
@@ -433,10 +412,6 @@ pub(super) async fn send_framing_goodbye(
 }
 
 /// Bound reply retention and retry slow snapshots before probing the transport.
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: runs on the server's LocalSet inside run_relay_session"
-)]
 pub(super) fn maintain_relay_session(
     session: &mut crate::hub::relay::RelaySession,
 ) -> Result<(), String> {

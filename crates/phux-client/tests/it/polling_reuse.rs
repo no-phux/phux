@@ -1,13 +1,6 @@
 //! Production-UDS acceptance for screen-poll connection reuse: a wait
 //! reconnects after a real socket loss while retaining its deadline.
 
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "production-path test harness"
-)]
-#![allow(clippy::future_not_send, reason = "ServerRuntime owns LocalSet actors")]
-
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

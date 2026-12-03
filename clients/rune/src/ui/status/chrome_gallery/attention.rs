@@ -43,13 +43,13 @@ fn focus_inbox(rt: &mut Runtime<Desk>) {
 fn attention_window(size: (u16, u16), dark: bool, forced: bool, state: &str) -> Runtime<Desk> {
     let mut rt = window(dark);
     rt.on_key = Some(Desk::key);
-    rt.set_viewport((f32::from(size.0), f32::from(size.1)), scale());
+    rt.set_viewport((f32::from(size.0), f32::from(size.1)), SCALE);
     rt.set_system_reduced_motion(true);
     rt.update(|d, _| d.pending = None);
     if forced {
         rt.set_system_contrast(Some(crate::test_support::visual::forced_colors(dark)));
     }
-    server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     assert!(
         crate::ui::element(&rt, "inbox-button")
             .label
@@ -72,30 +72,21 @@ fn attention_window(size: (u16, u16), dark: bool, forced: bool, state: &str) -> 
 
 #[test]
 fn attention_contrast_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for size in [(1100, 720), (640, 360)] {
         for (dark, theme) in [(true, "dark"), (false, "light")] {
             for (forced, mode) in [(false, "normal"), (true, "forced")] {
                 for state in ["closed", "focused", "inbox"] {
                     let mut rt = attention_window(size, dark, forced, state);
                     let name = format!("attention-{theme}-{mode}-{state}-{}x{}-2x", size.0, size.1);
-                    let pixels = server::paint(
-                        &gpu,
+                    server::paint_frame(
+                        gpu,
                         &mut rt,
                         (f32::from(size.0), f32::from(size.1)),
-                        scale(),
-                        "RUNE_NAVIGATION_SNAP",
-                        &name,
+                        SCALE,
+                        "navigation",
+                        (&name, &name),
                     );
-                    if let Some(dir) = std::env::var_os("RUNE_NAVIGATION_SNAP") {
-                        crate::test_support::visual::write(
-                            &std::path::Path::new(&dir).join(format!("{name}.png")),
-                            &rt,
-                            (u32::from(size.0) * 2, u32::from(size.1) * 2),
-                            &pixels,
-                            &name,
-                        );
-                    }
                 }
             }
         }

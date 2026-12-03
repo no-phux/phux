@@ -1,10 +1,4 @@
 //! Two independent CLI environments, a real paired hub, and no production state.
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test fixture assertions"
-)]
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -12,7 +6,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use tempfile::TempDir;
 
-use crate::hermetic::{self, Server};
+use crate::hermetic::{self, Server, text};
 use crate::listeners;
 
 mod journey;
@@ -130,10 +124,6 @@ fn invoke(dir: &Path, args: &[&str], input: &[u8]) -> std::process::Output {
     )
 }
 
-fn text(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes).into_owned()
-}
-
 fn success(output: &std::process::Output) -> Value {
     assert!(output.status.success(), "{}", text(&output.stderr));
     hermetic::json_doc(output)
@@ -161,10 +151,7 @@ fn chat_reused_invites_fail_without_leaking_secrets_or_poisoning_the_alias() {
     assert!(!replay.status.success());
     assert!(replay.stdout.is_empty());
     assert!(!text(&replay.stderr).contains(code));
-    assert!(
-        !peers.peer.join("state/phux/chats/reused").exists(),
-        "an unspent local identity must not be fabricated after refusal"
-    );
+    assert!(!peers.peer.join("state/phux/chats/reused").exists());
     let resumed = success(&invoke(
         &peers.peer,
         &["chat", "join", "friend", "--json"],
@@ -205,10 +192,7 @@ fn chat_refuses_unknown_versions_and_does_not_fall_back_when_the_hub_is_down() {
     assert!(started.elapsed() < Duration::from_secs(9));
     assert!(!peers.peer.join("state/phux/work/work-v1.sqlite").exists());
     let record = joined["record"].as_str().unwrap();
-    assert!(
-        phux_client::conversation::load_path(Path::new(record)).is_ok(),
-        "network failure never deletes the enrolled identity"
-    );
+    assert!(phux_client::conversation::load_path(Path::new(record)).is_ok());
 }
 
 #[test]
@@ -338,10 +322,7 @@ fn chat_explicit_mcp_route_works_under_an_unrelated_home_and_defaults_its_identi
         .parent()
         .unwrap()
         .join("phux-mcp");
-    assert!(
-        binary.is_file(),
-        "build the companion first: cargo build -p phux-mcp"
-    );
+    assert!(binary.is_file());
     let mut command = std::process::Command::new(binary);
     command
         .envs(hermetic::hermetic_env(&wrong))
@@ -516,10 +497,7 @@ fn chat_inviter_resumes_its_saved_identity_after_a_failed_welcome_exchange() {
         ],
         b"",
     ));
-    assert_eq!(
-        resumed["welcome_id"], invite["welcome_id"],
-        "the welcome send replays rather than duplicating"
-    );
+    assert_eq!(resumed["welcome_id"], invite["welcome_id"]);
     let joined = success(&invoke(
         &peers.peer,
         &["chat", "join", "friend", "--json"],
@@ -540,8 +518,7 @@ fn chat_inviter_resumes_its_saved_identity_after_a_failed_welcome_exchange() {
             b""
         )
         .status
-        .success(),
-        "a completed alias is never reused"
+        .success()
     );
 }
 

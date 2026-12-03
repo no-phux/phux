@@ -94,15 +94,13 @@ pub(crate) fn json(value: &impl serde::Serialize) -> ExitCode {
             outln!("{rendered}");
             ExitCode::SUCCESS
         }
-        Err(err) => crate::commands::json_err::emit(
-            true,
-            &crate::commands::json_err::CliError::new(
-                crate::commands::json_err::codes::JSON_SERIALIZE,
-                format!("could not render JSON: {err}"),
-                "this is a phux bug; run `phux doctor` and report it",
-            ),
+        Err(err) => crate::commands::json_err::Refusal::new(
+            crate::commands::json_err::codes::JSON_SERIALIZE,
+            format!("could not render JSON: {err}"),
+            "this is a phux bug; run `phux doctor` and report it",
             1,
-        ),
+        )
+        .emit(true),
     }
 }
 

@@ -43,6 +43,10 @@ fn release(archive_sha: &str) -> Release {
     }
 }
 
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "stands in for a download, which can fail"
+)]
 fn signed_files(url: &str) -> Result<Vec<u8>, String> {
     if url.ends_with(".minisig") {
         Ok(MINISIG.to_vec())
@@ -107,7 +111,7 @@ fn the_download_must_match_its_digest() {
             .contains("does not match")
     );
     let digest = Sha256::digest(b"phux");
-    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let hex = crate::num::hex(&digest);
     check_digest(&file, &hex).unwrap();
 }
 
@@ -162,22 +166,22 @@ fn recorder(dir: &Path) -> (PathBuf, PathBuf) {
 #[cfg(target_os = "macos")]
 fn quitting_swaps_the_app_without_reopening_it() {
     let apps = temp("quit");
-    let (opener, opened) = recorder(&apps);
+    let (opener, launched) = recorder(&apps);
     let output = swap(&apps, &opener, None);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(fs::read(apps.join(APP).join("marker")).unwrap(), b"new");
     assert!(!apps.join(STAGING).exists());
-    assert!(!opened.exists());
+    assert!(!launched.exists());
 }
 
 #[test]
 #[cfg(target_os = "macos")]
 fn a_restart_reopens_the_session() {
     let apps = temp("restart");
-    let (opener, opened) = recorder(&apps);
+    let (opener, launched) = recorder(&apps);
     let output = swap(&apps, &opener, Some("my work"));
     assert!(output.status.success(), "{output:?}");
-    let args = fs::read_to_string(opened).unwrap();
+    let args = fs::read_to_string(launched).unwrap();
     let expected = format!("{}\n--args\n--session\nmy work\n", apps.join(APP).display());
     assert_eq!(args, expected);
 }

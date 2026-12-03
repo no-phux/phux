@@ -13,7 +13,6 @@
 //! words and no variable pitch. They sit in one source list, as the kit's
 //! `Sidebar` keeps them: a single Tab stop whose arrows move the selection.
 
-use crate::ui::tokens::Voice;
 use std::collections::HashMap;
 
 use phux_client_runtime::control::SessionDescriptor;
@@ -22,8 +21,8 @@ use phux_protocol::ids::SessionKey;
 use rune::{El, Key, col, el, row, text};
 
 use super::element_keys;
-use super::state_marks::{Counts, dot_size, histogram};
-use super::{Paint, Tokens, reveal};
+use super::state_marks::{Counts, attention_dot, dot_size};
+use super::{Paint, Pressable, Tokens, under_pointer};
 use crate::desk::{Desk, Grab};
 use crate::host_color;
 use crate::keys::Shortcut;
@@ -31,16 +30,18 @@ use crate::keys::Shortcut;
 mod actions;
 mod items;
 pub(crate) use items::focus_target;
-pub(crate) use outline::{Drawn, drawn};
+pub(crate) use outline::{Drawn, drawn, session_fold};
+pub(in crate::ui) use outline::{Listing, Model, Source, Unit};
 mod row;
 use row::Owner;
+pub(in crate::ui) use row::doing;
 mod chrome;
 use chrome::{awake_button, foot, inbox_button, rule, search};
 mod drag;
+mod heading;
+use heading::Level as Heading;
 mod hosts;
 mod outline;
-mod projects;
-use projects::branch_mark;
 
 /// Which session a header heads: a local one, by its id, or another
 /// machine's, by its place in the outline's model. The two never share an
@@ -151,34 +152,27 @@ impl<'a> Header<'a> {
     }
 }
 
-fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
+fn session_heading(session: &Header<'_>, inline: bool, t: &Tokens) -> El {
     let key = session.key;
     let label = session.name.to_owned();
     let name = label.clone();
     let fold_state = session.fold.clone();
     let sidebar = t.roles.layer.sidebar.paint();
-    // A session is a section label over its rows, quieter than the rows
-    // and the project above it. Where you are reads from the row's fill,
-    // so the label only brightens; a folded session takes the fill itself.
-    let ink = if session.current && !inline {
+    // Where you are reads from the row's fill, so the label only
+    // brightens, at its own weight; a folded session takes the fill itself.
+    let here = session.current && !inline;
+    let ink = if here {
         t.roles.text.text
     } else {
-        t.roles.text.dim
+        Heading::Session.ink(t)
     };
-    let font = if session.current && !inline {
-        t.ty.caption.medium()
+    let font = if inline {
+        super::rows::label_font(Heading::Session.font(t), session.current)
     } else {
-        t.ty.caption
+        Heading::Session.font(t)
     };
-    let leading = [
-        session
-            .host
-            .map(|(host, _)| host_color::dot(host, dot_size(t), sidebar)),
-        session
-            .color
-            .map(|rgb| host_color::mark(rgb, dot_size(t), sidebar)),
-        session.branch.then(|| branch_mark(t)),
-    ];
+    let host = session.host.map(|(host, _)| host);
+    let leading = session_marks(host, session.color, session.branch, sidebar, t);
     let heading = row()
         .key(session.heading_key())
         .min_w(0.0)
@@ -188,17 +182,24 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
         .items_center();
     // Marks lead the name inline, so the label starts where the rows'
     // program icons do instead of behind an empty column.
-    let heading = heading.children(leading.into_iter().flatten());
+    let heading = heading.children(leading);
     let name_line = text(session.name.to_owned()).font(font).color(ink.paint());
     let heading = heading.child(if session.branch {
         name_line.truncate_middle()
     } else {
         name_line.truncate()
     });
+    // An empty session says so beside its name, where a row's detail sits.
+    let heading = heading.children((session.count == 0 && !inline).then(|| {
+        text("empty")
+            .font(t.ty.caption)
+            .color(t.roles.text.faint.paint())
+            .a11y_hidden()
+    }));
     match key {
         Some(key) => {
-            t.kit
-                .interactive(heading)
+            heading
+                .pressable(t)
                 .focusable(true)
                 .focus_selected(session.current)
                 .cursor(rune::Cursor::Grab)
@@ -230,6 +231,25 @@ fn session_heading(session: &Header, inline: bool, t: &Tokens) -> El {
     }
 }
 
+/// What leads a session's name, on every surface that heads one: its
+/// machine's dot (another machine's), its own `[[sessions]]` colour, and the
+/// branch of a linked worktree. `ground` is what the dots sit on.
+pub(in crate::ui) fn session_marks(
+    host: Option<&str>,
+    color: Option<u32>,
+    branch: bool,
+    ground: rune::Color,
+    t: &Tokens,
+) -> impl Iterator<Item = El> {
+    [
+        host.map(|host| host_color::dot(host, dot_size(t), ground)),
+        color.map(|rgb| host_color::mark(rgb, dot_size(t), ground)),
+        branch.then(|| branch_mark(t)),
+    ]
+    .into_iter()
+    .flatten()
+}
+
 /// Pointer selection finishes a peek; arrow navigation keeps the rail open.
 fn return_from_sidebar(desk: &mut Desk, tx: &mut rune::Tx) {
     if !tx.by_keys() {
@@ -238,34 +258,19 @@ fn return_from_sidebar(desk: &mut Desk, tx: &mut rune::Tx) {
     }
 }
 
-fn session_header(session: &Header, t: &Tokens) -> El {
+fn session_header(session: &Header<'_>, t: &Tokens) -> El {
     let key = session.key;
-    // An open session's rows show their own state; the summary is for a
-    // session whose rows are hidden.
+    // At rest a session is its label: an open session's rows show their
+    // own state, so only a folded one keeps a dot for what waits inside.
     let folded = session.fold.as_ref().is_none_or(|(_, folded)| *folded);
-    let header = row()
-        .key(session.element_key())
-        .w_full()
-        .min_h(t.space.pointer_min)
-        .mt(t.space.s2)
-        .pl(t.space.s1)
-        .pr(t.space.s2)
-        .gap(t.space.icon_gap)
-        .radius(t.radius.sm)
-        .items_center()
-        .hover_group()
+    let header = Heading::Session
+        .shell(session.element_key(), t)
         .child(session_heading(session, false, t).grow(1.0))
-        .children(session.fold.as_ref().map(|(path, folded)| fold_button(path, *folded, t)))
-        .children((session.count == 0).then(|| {
-            text("empty")
-                .font(t.ty.caption)
-                .color(t.roles.text.faint.paint())
-                .a11y_hidden()
-        }))
-        .children(folded.then(|| histogram(session.counts, t)))
-        // Close waits under the pointer: one on every header is a lot of
-        // ink beside the names.
-        .child(reveal(actions::session_controls(key, session.name, t), true));
+        .children(folded.then(|| attention_dot(session.counts, t)).flatten())
+        // A new terminal waits under the pointer, then the fold: Rex's
+        // header. Ending a session is the File menu's and the palette's.
+        .child(under_pointer(actions::new_terminal(key, session.name, t)))
+        .children(session.fold.as_ref().map(|(path, folded)| fold_button(path, *folded, t)));
     // Folded over what you are looking at, the session is where you are.
     let header = if session.current && folded {
         super::lifted(header, t)
@@ -275,20 +280,22 @@ fn session_header(session: &Header, t: &Tokens) -> El {
     drag::reorderable(header, key, session.target, t)
 }
 
-/// A session's fold: shown while folded, else under the pointer.
+/// A session's fold: its own press, since the heading's opens the session.
 fn fold_button(path: &str, folded: bool, t: &Tokens) -> El {
     let path = path.to_owned();
-    let label = if folded { "Show rows" } else { "Hide rows" };
+    let help = Heading::Session.fold_help(folded);
     let button = super::pressable(element_keys::fold(&path), t)
         .size(t.space.pointer_min, t.space.pointer_min)
         .radius(t.radius.sm)
         .center()
         .focusable(false)
-        .label(label)
-        .help(label)
+        .label(help.clone())
+        .help(help)
         .on_press(move |d: &mut Desk| d.toggle_fold(&path, folded))
         .child(outline::chevron(folded, t));
-    reveal(button, !folded)
+    // The button, not only its chevron: in sight and in reach while
+    // folded, under the pointer while open.
+    heading::folded_or_hovered(button, folded)
 }
 
 /// Native controls keep their own band; the machine menu gets a readable row.
@@ -324,7 +331,7 @@ fn header(desk: &Desk, t: &Tokens, inset: f32, leading: f32, waiting: usize) -> 
         )
 }
 
-pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
+pub(super) fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
     let t = ink;
     let s = &t.space;
     let all = desk.addressable();
@@ -336,7 +343,7 @@ pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
         t,
     }
     .nodes(&model.outline(desk), &mut rows);
-    let list = outline::list(desk, t).children(rows);
+    let list = outline::list(t).children(rows);
     let counts: &HashMap<u32, Counts> = &model.counts;
     let waiting = desk.inbox.approvals.len() + counts.values().map(|c| c.waiting()).sum::<usize>();
     let rail = col().key("sidebar-body").w(desk.sidebar_width()).h_full();
@@ -387,3 +394,10 @@ pub fn view(desk: &Desk, ink: &Tokens, inset: f32, leading: f32) -> El {
 pub(in crate::ui) mod tests;
 #[cfg(test)]
 mod views_tests;
+
+/// A linked worktree's branch, drawn in the same icon language as its controls.
+fn branch_mark(t: &Tokens) -> El {
+    rune::icon(&super::icons::BRANCH, t.icon.size.sm)
+        .color(t.roles.text.dim.paint())
+        .a11y_hidden()
+}

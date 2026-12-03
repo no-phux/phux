@@ -392,21 +392,9 @@ mod hot;
 mod reactor;
 mod read;
 
-#[allow(
-    unused_imports,
-    clippy::wildcard_imports,
-    reason = "re-export for siblings"
-)]
+#[allow(unused_imports, reason = "re-export for siblings")]
 use hot::*;
-#[allow(
-    unused_imports,
-    clippy::wildcard_imports,
-    reason = "re-export for siblings"
-)]
+#[allow(unused_imports, reason = "re-export for siblings")]
 use reactor::*;
-#[allow(
-    unused_imports,
-    clippy::wildcard_imports,
-    reason = "re-export for siblings"
-)]
+#[allow(unused_imports, reason = "re-export for siblings")]
 pub(super) use read::*;

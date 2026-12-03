@@ -3,7 +3,8 @@ use phux_client_runtime::Client;
 use phux_protocol::wire::frame::{AgentEvent, Command, CommandResult, ErrorCode, FrameKind};
 use rune::{Key, Runtime};
 
-use super::{Desk, QUESTION, Scene, WORDS, settle};
+use super::{Desk, QUESTION, Scene, WORDS, press, settle_layout};
+use crate::test_support::assert_no_typing;
 
 pub(super) const DRAFT: &str = "Keep the pairing and run the checks.";
 pub(super) const NEXT: &str = "Review the next build first.";
@@ -30,13 +31,13 @@ fn poll(rt: &mut Runtime<Desk>) {
     rt.update(|d, tx| {
         d.poll(0.0, tx);
     });
-    settle(rt);
+    settle_layout(rt);
 }
 
 fn type_reply(rt: &mut Runtime<Desk>, words: &str) {
     assert!(rt.accessibility_action("inbox-reply", rune::accesskit::Action::Focus, None));
     rt.key(crate::keys::plain(Key::Text(words.into())));
-    settle(rt);
+    settle_layout(rt);
 }
 
 fn send_touch(
@@ -59,7 +60,7 @@ fn send_touch(
     assert_eq!(held.token, before.token);
     assert!(crate::ui::element(rt, "inbox-reply").focused);
     rt.touch(1, finish, x, y, 0.15);
-    settle(rt);
+    settle_layout(rt);
     bridge.reconcile(rt);
     let released = bridge.snapshot(rt);
     assert_eq!(released.kind, "field", "release/cancel keeps the keyboard");
@@ -101,7 +102,7 @@ fn assert_send_disabled(rt: &mut Runtime<Desk>, client: &Client) {
     // Rune may queue a forced request even though the AX node offers no Click.
     // Its eventual application effect, not queue admission, must be inert.
     let _ = rt.accessibility_action("inbox-send", rune::accesskit::Action::Click, None);
-    settle(rt);
+    settle_layout(rt);
     assert_eq!(
         (
             rt.state.inbox.answers.len(),
@@ -110,7 +111,7 @@ fn assert_send_disabled(rt: &mut Runtime<Desk>, client: &Client) {
         ),
         before
     );
-    super::no_actions(client);
+    assert_no_typing(client);
 }
 
 pub(super) fn prepare(rt: &mut Runtime<Desk>, scene: Scene) {
@@ -119,7 +120,7 @@ pub(super) fn prepare(rt: &mut Runtime<Desk>, scene: Scene) {
     let client = rt.state.connection.client.as_ref().unwrap().clone();
     let _ = client.take_outbound();
     rt.key(crate::keys::plain(Key::Enter));
-    settle(rt);
+    settle_layout(rt);
     let requests: Vec<_> = client
         .take_outbound()
         .iter()
@@ -195,9 +196,89 @@ fn answer_receipts_retire_only_the_submitted_untouched_draft() {
                 Scene::Unknown => assert!(notice.contains("read the pane first")),
                 _ => assert!(notice.starts_with("Answer sent")),
             }
-            super::no_actions(&client);
+            assert_no_typing(&client);
         }
     }
+}
+
+/// An empty Send is a named button that does nothing.
+fn assert_empty_send_does_nothing(rt: &mut Runtime<Desk>, client: &Client) {
+    let button = crate::ui::element(rt, "inbox-send");
+    assert_eq!(button.role, "button");
+    assert_send_disabled(rt, client);
+    press(rt, "inbox-send", rune::TouchPhase::Ended);
+    assert!(
+        rt.state.inbox.open,
+        "an empty Send cannot open the terminal"
+    );
+    assert!(rt.state.inbox.answers.is_empty());
+    assert_no_typing(client);
+}
+
+/// The one input request a send sent, and nothing but resizes beside it.
+fn one_send(client: &Client) -> u32 {
+    let requests: Vec<_> = client
+        .take_outbound()
+        .iter()
+        .filter_map(|bytes| match FrameKind::decode(bytes).unwrap().0 {
+            FrameKind::Command {
+                request_id,
+                command: Command::ApplyInput { .. },
+            } => Some(request_id),
+            FrameKind::ResizeTerminal { .. } => None,
+            other => panic!("unexpected send traffic: {other:?}"),
+        })
+        .collect();
+    let [request] = requests.as_slice() else {
+        panic!("one send: {requests:?}")
+    };
+    *request
+}
+
+/// Return while the send is pending neither dismisses nor types.
+fn assert_pending_return_stays(rt: &mut Runtime<Desk>, client: &Client) {
+    assert_send_disabled(rt, client);
+    rt.key(crate::keys::plain(Key::Enter));
+    // Rune runs field callbacks on its frame. Deliver this pending key
+    // before feeding the later receipt, not after the receipt cleared it.
+    settle_layout(rt);
+    assert!(
+        rt.state.inbox.open,
+        "pending Return must not dismiss: {:?}, draft={:?}",
+        rt.state.inbox_items(),
+        rt.state.inbox.reply.text
+    );
+    assert_no_typing(client);
+}
+
+/// After delivery the native editor's pre-receipt snapshot cannot type.
+fn assert_stale_edit_refused(
+    rt: &mut Runtime<Desk>,
+    client: &Client,
+    bridge: &mut crate::desk::native_input::Bridge,
+    snapshot: &crate::desk::native_input::Snapshot,
+) {
+    bridge.reconcile(rt);
+    let after = bridge.snapshot(rt);
+    assert_eq!(after.kind, "field");
+    assert!(after.revision > snapshot.revision);
+    assert!(
+        !bridge
+            .apply(
+                rt,
+                crate::desk::native_input::Operation {
+                    token: snapshot.token,
+                    revision: snapshot.revision,
+                    action: crate::desk::native_input::Action::Paste {
+                        text: "stale".into()
+                    },
+                }
+            )
+            .unwrap(),
+        "a pre-receipt edit snapshot cannot type after delivery"
+    );
+    assert!(rt.state.inbox.reply.text.is_empty());
+    assert_no_typing(client);
 }
 
 #[test]
@@ -212,16 +293,7 @@ fn phone_send_is_named_reachable_and_sends_once_without_return() {
         rt.state.native = native.then(crate::mobile::Platform::test);
         super::prepare(&mut rt, Scene::Question, false);
         ask(&mut rt, QUESTION);
-        let button = crate::ui::element(&rt, "inbox-send");
-        assert_eq!(button.role, "button");
-        assert_send_disabled(&mut rt, &client);
-        super::touch(&mut rt, "inbox-send", rune::TouchPhase::Ended);
-        assert!(
-            rt.state.inbox.open,
-            "an empty Send cannot open the terminal"
-        );
-        assert!(rt.state.inbox.answers.is_empty());
-        super::no_actions(&client);
+        assert_empty_send_does_nothing(&mut rt, &client);
         type_reply(&mut rt, DRAFT);
         super::reveal(&mut rt, "inbox-send");
         assert!(rt.accessibility_json().to_string().contains("Send reply"));
@@ -229,7 +301,7 @@ fn phone_send_is_named_reachable_and_sends_once_without_return() {
         let snapshot = bridge.snapshot(&rt);
         let _ = client.take_outbound();
         send_touch(&mut rt, &mut bridge, rune::TouchPhase::Cancelled);
-        super::no_actions(&client);
+        assert_no_typing(&client);
         send_touch(&mut rt, &mut bridge, rune::TouchPhase::Ended);
         assert_eq!(rt.state.inbox.answers.len(), 1);
         assert!(
@@ -243,36 +315,11 @@ fn phone_send_is_named_reachable_and_sends_once_without_return() {
             assert!(pending.wanted);
             assert_eq!(pending.token, snapshot.token);
         }
-        let requests: Vec<_> = client
-            .take_outbound()
-            .iter()
-            .filter_map(|bytes| match FrameKind::decode(bytes).unwrap().0 {
-                FrameKind::Command {
-                    request_id,
-                    command: Command::ApplyInput { .. },
-                } => Some(request_id),
-                FrameKind::ResizeTerminal { .. } => None,
-                other => panic!("unexpected send traffic: {other:?}"),
-            })
-            .collect();
-        let [request] = requests.as_slice() else {
-            panic!("one send: {requests:?}")
-        };
-        assert_send_disabled(&mut rt, &client);
-        rt.key(crate::keys::plain(Key::Enter));
-        // Rune runs field callbacks on its frame. Deliver this pending key
-        // before feeding the later receipt, not after the receipt cleared it.
-        settle(&mut rt);
-        assert!(
-            rt.state.inbox.open,
-            "pending Return must not dismiss: {:?}, draft={:?}",
-            rt.state.inbox_items(),
-            rt.state.inbox.reply.text
-        );
-        super::no_actions(&client);
+        let request = one_send(&client);
+        assert_pending_return_stays(&mut rt, &client);
         client
             .feed(FrameKind::CommandResult {
-                request_id: *request,
+                request_id: request,
                 result: CommandResult::Ok,
             })
             .unwrap();
@@ -284,27 +331,7 @@ fn phone_send_is_named_reachable_and_sends_once_without_return() {
         assert!(rt.state.inbox.open);
         assert!(crate::test_support::notice(&rt.state).contains("Answer sent"));
         if native {
-            bridge.reconcile(&mut rt);
-            let after = bridge.snapshot(&rt);
-            assert_eq!(after.kind, "field");
-            assert!(after.revision > snapshot.revision);
-            assert!(
-                !bridge
-                    .apply(
-                        &mut rt,
-                        crate::desk::native_input::Operation {
-                            token: snapshot.token,
-                            revision: snapshot.revision,
-                            action: crate::desk::native_input::Action::Paste {
-                                text: "stale".into()
-                            },
-                        }
-                    )
-                    .unwrap(),
-                "a pre-receipt edit snapshot cannot type after delivery"
-            );
-            assert!(rt.state.inbox.reply.text.is_empty());
-            super::no_actions(&client);
+            assert_stale_edit_refused(&mut rt, &client, &mut bridge, &snapshot);
         }
     }
 }
@@ -333,7 +360,7 @@ fn accessible_send_works_without_taking_the_native_editor() {
         );
         let _ = client.take_outbound();
         assert!(rt.accessibility_action("inbox-send", rune::accesskit::Action::Click, None));
-        settle(&mut rt);
+        settle_layout(&mut rt);
         bridge.reconcile(&mut rt);
         let after = bridge.snapshot(&rt);
         assert_eq!(after.kind, "field");
@@ -373,18 +400,11 @@ fn accessible_send_works_without_taking_the_native_editor() {
 fn phone_keyboard_tab_keeps_question_navigation_and_return_answers_that_question() {
     use phux_protocol::ids::ResourceId;
     let replica = crate::test_support::terminal::Replica::new(120, 40, 2);
-    let client = replica.client;
+    let client = replica.client.clone();
     let mut desk = crate::test_support::window();
     desk.phone = Some(crate::desk::phone::Phone::default());
-    desk.connection.client = Some(client.clone());
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
+    replica.show(&mut desk);
     desk.connection.topology = client.topology();
-    desk.connection.shown = Some(crate::desk::Shown {
-        resource: replica.terminal.clone(),
-        view: Some(replica.views[0]),
-    });
-    desk.connection.layout = Some(phux_client_core::layout::LayoutNode::Leaf(replica.terminal));
     let mut rt = crate::test_support::runtime(
         desk,
         crate::ui::view,
@@ -408,11 +428,11 @@ fn phone_keyboard_tab_keeps_question_navigation_and_return_answers_that_question
     }
     poll(&mut rt);
     rt.update(|d, _| d.toggle_inbox());
-    settle(&mut rt);
+    settle_layout(&mut rt);
     let first = rt.state.inbox.picked.clone();
     assert!(rt.accessibility_action("inbox-reply", rune::accesskit::Action::Focus, None));
     rt.key(crate::keys::plain(Key::Tab));
-    settle(&mut rt);
+    settle_layout(&mut rt);
     assert_ne!(rt.state.inbox.picked, first);
     let Some(crate::inbox::Key::Terminal(target, Some(_))) = rt.state.inbox.picked.clone() else {
         panic!("picked question")
@@ -420,7 +440,7 @@ fn phone_keyboard_tab_keeps_question_navigation_and_return_answers_that_question
     type_reply(&mut rt, DRAFT);
     let _ = client.take_outbound();
     rt.key(crate::keys::plain(Key::Enter));
-    settle(&mut rt);
+    settle_layout(&mut rt);
     let destinations: Vec<_> = client
         .take_outbound()
         .iter()
@@ -449,9 +469,9 @@ fn phone_receipt_confirmation_keeps_the_question_and_editor_in_place() {
             d.say(
                 crate::desk::NoticeKind::Info,
                 "Answer sent; current draft kept.",
-            )
+            );
         });
-        settle(&mut rt);
+        settle_layout(&mut rt);
         assert_eq!(
             crate::ui::element(&rt, "inbox-scroll").rect,
             before,
@@ -473,14 +493,15 @@ fn phone_receipt_confirmation_keeps_the_question_and_editor_in_place() {
             "the whole confirmation fits the header"
         );
         let [_, y, _, h] = crate::ui::element(&rt, "inbox-header").rect;
-        assert!(status.rect[1] + status.rect[3] <= y + h);
+        let (header_bottom, status_bottom) = (y + h, status.rect[1] + status.rect[3]);
+        assert!(status_bottom <= header_bottom);
         rt.update(|d, _| {
             d.say(
                 crate::desk::NoticeKind::Error,
                 "The answer may not have landed; read the pane first.",
-            )
+            );
         });
-        settle(&mut rt);
+        settle_layout(&mut rt);
         assert!(
             crate::ui::element(&rt, "inbox-scroll").rect[3] < before[3],
             "errors retain their full wrapping footer"

@@ -11,7 +11,7 @@ use rune_kit::{ButtonVariant, Checkbox, RadioGroup, RadioItem};
 use serde_json::{Value, json};
 
 use super::tokens::{Paint, Tokens};
-use super::{Button, Field, Size, error_line};
+use super::{Button, Field, Pressable, Size, error_line};
 use crate::activity::Ask;
 use crate::desk::Desk;
 use crate::desk::questions::{CLOSED, Draft, Owner, Questions, Widget, response};
@@ -68,7 +68,7 @@ impl At<'_> {
 }
 
 /// An ACP ask on `terminal`: its question's controls, or why there are none.
-pub fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -> El {
+pub(crate) fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -> El {
     let t = p;
     let questions = &desk.inbox.questions;
     let Some((owner, view, draft)) = questions.open(terminal, &ask.id) else {
@@ -137,7 +137,7 @@ pub fn panel(desk: &Desk, terminal: &ResourceId, ask: &Ask, p: &Tokens) -> El {
 }
 
 /// Why nothing can be sent, and the question's latest status or error.
-fn status(mut panel: El, questions: &Questions, view: &NativeView, at: &At, t: &Tokens) -> El {
+fn status(mut panel: El, questions: &Questions, view: &NativeView, at: &At<'_>, t: &Tokens) -> El {
     if !view.connected {
         panel = panel.child(note("ACP controller disconnected. Nothing can be sent.", t));
     } else if !view.capabilities.questions.is_supported() {
@@ -173,7 +173,7 @@ fn details(question: &NativeQuestion) -> Option<String> {
         .then(|| serde_json::to_string_pretty(&question.fields).unwrap_or_default())
 }
 
-fn controls(mut panel: El, draft: &Draft, at: &At, t: &Tokens) -> El {
+fn controls(mut panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
     let question = &draft.question;
     match question.kind.as_str() {
         "confirm" => panel.child(
@@ -229,7 +229,7 @@ fn controls(mut panel: El, draft: &Draft, at: &At, t: &Tokens) -> El {
     }
 }
 
-fn form(mut panel: El, draft: &Draft, at: &At, t: &Tokens) -> El {
+fn form(mut panel: El, draft: &Draft, at: &At<'_>, t: &Tokens) -> El {
     let question = &draft.question;
     let Some(properties) = question.fields.get("properties").and_then(Value::as_object) else {
         return panel.child(note(
@@ -257,7 +257,14 @@ fn form(mut panel: El, draft: &Draft, at: &At, t: &Tokens) -> El {
 }
 
 /// One field's heading, help and control, grouped only by the phone caller.
-fn form_field(mut group: El, draft: &Draft, id: &str, schema: &Value, at: &At, t: &Tokens) -> El {
+fn form_field(
+    mut group: El,
+    draft: &Draft,
+    id: &str,
+    schema: &Value,
+    at: &At<'_>,
+    t: &Tokens,
+) -> El {
     let title = schema.get("title").and_then(Value::as_str).unwrap_or(id);
     let star = if response::required(&draft.question, id) {
         " *"
@@ -283,16 +290,16 @@ fn form_field(mut group: El, draft: &Draft, id: &str, schema: &Value, at: &At, t
 }
 
 fn labelled(option: &NativeOption) -> String {
-    match &option.description {
-        Some(detail) => format!("{} — {detail}", option.label),
-        None => option.label.clone(),
-    }
+    option.description.as_ref().map_or_else(
+        || option.label.clone(),
+        |detail| format!("{} — {detail}", option.label),
+    )
 }
 
 /// A button that answers (`response`) or submits the draft (`None`). While
 /// the question is held, disabled (the kit's look), never hidden.
 fn action(
-    at: &At,
+    at: &At<'_>,
     widget: Widget<'_>,
     label: &str,
     answer: Option<Value>,
@@ -306,17 +313,21 @@ fn action(
         let on = matches!(variant, ButtonVariant::Submit);
         return touch_row(at, key, label, on, press, t).role("button");
     }
-    Button::new(key, label, variant, Size::LARGE)
+    let button = Button::new(key, label, variant, Size::LARGE)
         .disabled(at.held)
-        .build(t)
-        .on_press(press)
+        .build(t);
+    if at.held {
+        button
+    } else {
+        button.on_press(press)
+    }
 }
 
 /// A phone's control: a full-width touch target in the control outline,
 /// its words wrapping, washed when `on` (the primary action, a chosen
 /// option). Disabled while the question is held, never hidden.
 fn touch_row(
-    at: &At,
+    at: &At<'_>,
     key: String,
     label: &str,
     on: bool,
@@ -349,33 +360,25 @@ fn touch_row(
                 .wrap()
                 .a11y_hidden(),
         );
-    let base = if on {
-        base.fill(r.wash.selected.paint())
-    } else {
-        base
-    };
+    let base = if on { crate::ui::lifted(base, t) } else { base };
     if at.held {
         return base.disabled(true);
     }
-    t.kit
-        .interactive(base)
-        .focusable(true)
-        .cursor(rune::Cursor::Pointer)
-        .on_press(press)
+    base.pressable(t).focusable(true).on_press(press)
 }
 
 /// The options offered for one item or field: radios for one choice,
 /// checkboxes for several. None starts chosen, not even the provider's
 /// recommendation.
 fn choices(
-    at: &At,
+    at: &At<'_>,
     draft: &Draft,
     item: &str,
     offered: &[NativeOption],
     multi: bool,
     t: &Tokens,
 ) -> El {
-    let chosen = draft.choices.get(item).map(Vec::as_slice).unwrap_or(&[]);
+    let chosen = draft.choices.get(item).map_or(&[][..], Vec::as_slice);
     let pick = |option: &NativeOption| {
         let (owner, item, id) = (at.owner.clone(), item.to_owned(), option.id.clone());
         move |d: &mut Desk| d.inbox.questions.choose(&owner, &item, &id, multi)
@@ -432,7 +435,14 @@ fn choices(
 
 /// A text field, when the draft has one by `id`. Return submits, except in
 /// an editor, where it breaks the line.
-fn field(at: &At, draft: &Draft, id: &str, label: &str, multiline: bool, t: &Tokens) -> Option<El> {
+fn field(
+    at: &At<'_>,
+    draft: &Draft,
+    id: &str,
+    label: &str,
+    multiline: bool,
+    t: &Tokens,
+) -> Option<El> {
     let r = &t.roles;
     let edit: &TextEdit = draft.texts.get(id)?;
     let ink = if at.held { r.text.faint } else { r.text.text };

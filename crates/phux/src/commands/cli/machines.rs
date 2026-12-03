@@ -9,13 +9,9 @@ use usage::Args;
     about = "Copy one file between hosts",
     long_about = "Copy one file from one host on the hub to another.
 
-SRC is an absolute path on the server you connect to (`/etc/hostname`) or `HOST:/absolute/path` on a satellite. DEST is `HOST:` and has no path. The file lands in that host's upload sandbox: the server chooses the directory and the name, and the command prints the path.
+SRC is an absolute path on the server you connect to, or `HOST:/absolute/path` on a satellite. DEST is `HOST:` with no path: the file lands in that host's upload sandbox and the command prints the path. A live terminal on the destination selects the host; `--pane` names one.
 
-A live terminal on the destination host selects the host. `--pane` names one. With no live terminal the command fails with `no live terminal on HOST; open one or pass --pane`.
-
-The copy runs on this client. It reads with GET_FILE and writes with PUT_FILE, one chunk at a time, and resumes from the last acknowledged offset if the connection drops. The file is published only when the source SHA-256 matches the digest the destination verified. A file over the 67108864 byte limit is refused before anything is written.
-
-cp dials configured remote transports headlessly; it never pairs over SSH. `--json` prints `src`, `dst_host`, `dst_path`, `bytes`, and `sha256`."
+The copy resumes after a dropped connection and is published only when the SHA-256 matches. A file over 67108864 bytes is refused. cp never pairs over SSH."
 )]
 pub(crate) struct CpArgs {
     /// Absolute path on the server, or `HOST:/absolute/path` on a satellite.
@@ -40,9 +36,7 @@ pub(crate) struct CpArgs {
 #[usage(
     long_about = "Download a file from the server you connect to, or from one of its satellites, to this client's filesystem.
 
-SOURCE is an absolute path on that server (`/Users/me/deck.pptx`) or `HOST:/path` for a satellite the server federates; any regular file the serving user can read. LOCAL defaults to SOURCE's file name in the current directory, and a directory LOCAL receives the file under its name. An existing LOCAL is refused unless --force replaces it. Bytes land in a fresh sibling `.phux-part` file and move into place only after the whole-file SHA-256 verifies, so a refusal leaves nothing behind.
-
-Download dials configured remote transports headlessly; it never pairs over SSH. The timeout covers resolution and transfer. Completed prints LOCAL; --json prints the receipt for completed or refused outcomes. Refused exits nonzero."
+SOURCE is an absolute path on that server or `HOST:/path` on a satellite. LOCAL defaults to SOURCE's file name in the current directory; an existing LOCAL is refused unless --force replaces it. The file moves into place only after its SHA-256 verifies. Download never pairs over SSH. Refused exits nonzero."
 )]
 pub(crate) struct DownloadArgs {
     /// Absolute path on the server, or `HOST:/path` on a satellite.
@@ -68,17 +62,13 @@ pub(crate) struct DownloadArgs {
     subcommand_negates_reqs = true,
     long_about = "Listen on this machine and carry each TCP connection to a port on the machine the phux server runs on, like `ssh -L`, through the phux connection you already have.
 
-`-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches localhost:8080 there; a leading BIND_ADDR changes the local address, and `-L 5173` alone is `-L 5173:localhost:5173`. The server dials only its own loopback (`localhost`, `127.0.0.1`, `::1`, and names under `localhost`) unless its `[forward] allow` lists the target. If the phux connection drops, open connections are closed, the listener stays, and new connections are served once it reconnects.
+`-L 3000:localhost:8080` listens on 127.0.0.1:3000 here and reaches localhost:8080 there; `-L 5173` alone is `-L 5173:localhost:5173`. The server dials only its own loopback unless its `[forward] allow` lists the target. A target that is an absolute path is a Unix socket. `@3` forwards the ports pane @3 listens on; `@3:5173` only that one.
 
-`@3` forwards the ports pane @3 listens on when the run starts, each on the same port here when it is free; `@3:5173` only that one.
+`-R 8080:localhost:3000` is the reverse, like `ssh -R`: the server listens on its own loopback and each connection reaches this machine. Port 0 lets the server pick.
 
-A target that is an absolute path is a Unix socket: `-L 8080:/run/app.sock` reaches a socket on the server that its `[forward] allow` lists exactly, and `-R 8080:/tmp/dev.sock` one on this machine.
+`-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C; listeners come back after a reconnect. `phux forward ls` lists every forward listener on the server and `phux forward close ID` stops one.
 
-`-R 8080:localhost:3000` is the reverse, like `ssh -R`: the server listens on its own 127.0.0.1:8080 and each connection there reaches localhost:3000 on this machine. A leading `localhost:` (both loopback families), `127.0.0.1:` or `[::1]:` picks the server's address; it never listens beyond loopback. Port 0 lets the server pick, and the line printed names the port. After a reconnect it listens on the same port again.
-
-`-L`, `@N` and `-R` combine in one run, which lasts until Ctrl-C or until none is left; a `-R` port another program took while the connection was down is dropped with a warning and the rest go on. `phux forward ls` lists every forward listener on the server, from every client, and `phux forward close ID` stops one: a server listener stops accepting and its open connections go on; a listener here stops listening.
-
-`--agent` serves this machine's ssh-agent to the panes on that server instead, like `ssh -A`, when the server has `[forward] agent = true`: `ssh` and `git` in a pane there can list your keys and ask for signatures, and every signature is shown here for a yes or no first. Nothing can add or remove keys. Runs in the foreground until Ctrl-C."
+`--agent` serves this machine's ssh-agent to the panes on that server, like `ssh -A`, when the server has `[forward] agent = true`; every signature is shown here for a yes or no first."
 )]
 pub(crate) struct ForwardArgs {
     #[usage(subcommand)]
@@ -92,9 +82,7 @@ pub(crate) struct ForwardArgs {
     #[usage(short = 'L', value_name = "SPEC")]
     pub(crate) local: Vec<String>,
     /// What to forward back: `[BIND_ADDR:]SERVER_PORT:LOCAL_HOST:LOCAL_PORT`,
-    /// `[BIND_ADDR:]SERVER_PORT:/SOCKET` for a Unix socket here, or `PORT`
-    /// for `PORT:localhost:PORT`, listening on the server's loopback. Repeat
-    /// for more than one.
+    /// `[BIND_ADDR:]SERVER_PORT:/SOCKET`, or `PORT`. Repeat for more than one.
     #[usage(short = 'R', value_name = "SPEC")]
     pub(crate) reverse: Vec<String>,
     /// Serve this machine's ssh-agent (`SSH_AUTH_SOCK`) to the server's
@@ -156,41 +144,20 @@ pub(crate) enum ForwardAction {
 
 /// Mint, rotate, revoke, list, or prune remote credentials
 ///
-/// With no subcommand, mint one credential into the server's store and
-/// print its stable ID, one-time bearer secret, and certificate fingerprint.
-/// On a terminal the connect link is followed by a scannable QR of it
-/// (`--no-qr` leaves it out). Both forms include phone enrollment when a
-/// QR is shown; they refuse before minting if the phone cannot enroll.
-/// `--qr` is the camera form: a large terminal QR and a clear expiry line,
-/// with the bearer and connect link omitted from the text (they exist only
-/// inside the QR). `--secret-file PATH` is the off-camera pre-pair: the
-/// bearer is written to a new mode-0600 file and is not printed. `--json`
-/// still prints the bearer for `phux host add` and cannot combine with
-/// `--qr` or `--secret-file`. `ls` lists ids with mint time, last seen,
-/// and revoked status; `prune --unused-for DURATION` revokes idle credentials; `rotate`
-/// replaces the bearer with a bounded overlap; `revoke` denies all
-/// generations on future connections. These operations update the store
-/// directly and take effect without restarting the server.
-///
-/// Minting first asks the running server (`--socket`) which remote
-/// listeners it has bound, and mints nothing when none would accept the
-/// credential: no server, no bound listener, `--host` with no wss
-/// listener, or `--qr` with no address a device can dial. On a tailnet
-/// with `MagicDNS` the link names the host's `MagicDNS` name rather than its
-/// tailnet address. `--relay-route`
-/// mints for a relay route instead, which needs the server to answer but
-/// no bound listener. When nothing is bound because `[policy] mode` is
-/// unset, a terminal asks once whether to write `mode = "paired"` and
-/// restart the server (panes are kept). `--json`, and a run whose stdin
-/// is not a terminal, do not ask. `--enable` answers yes without a
-/// prompt. A mode that is already set is left as it is; that refusal names `--listen` or
-/// `--quic`. `ls`, `prune`, `rotate`, and `revoke` only edit the store
-/// and need no server.
+/// With no subcommand, mint one credential and print its ID, one-time
+/// bearer secret, certificate fingerprint, and connect link (with a QR on
+/// a terminal). Minting needs a running server with a remote listener
+/// that would accept the credential, or `--relay-route`. `ls`, `prune`,
+/// `rotate`, and `revoke` edit the store directly, need no server, and
+/// take effect without a restart.
 #[allow(
     clippy::struct_excessive_bools,
     reason = "one independent CLI flag per bool, as the verb declares them"
 )]
 #[derive(Debug, Args)]
+// Every flag here mints a credential or is a global the actions repeat, so
+// one in front of `ls`, `prune`, `rotate` or `revoke` is a mistake.
+#[usage(args_conflicts_with_subcommands = true)]
 pub(crate) struct PairArgs {
     #[usage(subcommand)]
     pub(crate) action: Option<PairAction>,
@@ -204,34 +171,20 @@ pub(crate) struct PairArgs {
     #[usage(long, value_name = "PATH")]
     pub(crate) cert: Option<std::path::PathBuf>,
 
-    /// Render the pairing link as a camera-sized terminal QR and do not
-    /// print the bearer or the link. The QR is the largest scale that
-    /// fits the terminal width. The expiry line says when the credential
-    /// stops working, or that it does not expire. Needs a server address:
-    /// pass `--host`, or let it derive one from the running server's
-    /// bound wss listener. Also includes a single-use phone enrollment
-    /// ticket (as `--enroll` does): needs a device-dialable QUIC listener
-    /// and a server certificate issued by its workload CA. Refused before
-    /// minting if any of these are missing. Cannot combine with `--json`,
-    /// which prints the bearer.
+    /// Show the link only as a large terminal QR; the bearer and the link
+    /// are not printed. Includes phone enrollment, as `--enroll` does, and
+    /// is refused before minting if the phone could not dial or enroll.
     #[usage(long, conflicts("--json", "--no-qr"))]
     pub(crate) qr: bool,
 
-    /// Write the bearer and connect link to PATH (mode 0600, created
-    /// anew) and do not print them. PATH must not already exist. This is
-    /// the off-camera pre-pair: the filmed terminal never shows the
-    /// token. Cannot combine with `--json`, which prints the bearer.
+    /// Write the bearer and connect link to a new mode-0600 file at PATH
+    /// and do not print them. PATH must not already exist.
     #[usage(long, value_name = "PATH", conflicts("--json"))]
     pub(crate) secret_file: Option<std::path::PathBuf>,
 
-    /// Absolute expiry for the minted credential (`30d`, `24h`, `15m`,
-    /// `45s`, or a bare number of seconds), from 1 second through 30
-    /// days; any device may use it until then. Omitted: a printed link
-    /// (and a `--json --enroll` mint) is single use: unused after ten
-    /// minutes it stops working, and the device that pairs first keeps
-    /// it until it is revoked. A plain `--json` mint does not expire. The
-    /// human output always states which of those is true. Admission
-    /// fails after the instant; revocation still works.
+    /// Absolute expiry (`30d`, `24h`, `15m`, `45s`, or seconds), from 1
+    /// second through 30 days. Omitted: a printed link is single use and
+    /// lapses unused after ten minutes; a plain `--json` mint never expires.
     #[usage(long, value_name = "DURATION")]
     pub(crate) expires: Option<String>,
 
@@ -245,12 +198,8 @@ pub(crate) struct PairArgs {
     #[usage(long)]
     pub(crate) no_qr: bool,
 
-    /// Server address (`host:port`, or a full `ws://`/`wss://` URL) to
-    /// embed in the connect link so it is fully self-contained; the
-    /// running server must have a wss listener bound behind it. Omitted:
-    /// the address its wss listener is bound to (an overlay address for
-    /// a `0.0.0.0`/`::` bind); with no such address no link is printed
-    /// (the device enters the address itself).
+    /// Server address (`host:port` or a `ws://`/`wss://` URL) to embed in
+    /// the connect link. Omitted: the address the wss listener is bound to.
     #[usage(long, value_name = "HOST:PORT")]
     pub(crate) host: Option<String>,
 
@@ -271,12 +220,9 @@ pub(crate) struct PairArgs {
     #[usage(long, value_name = "HEX")]
     pub(crate) replace_token: Option<String>,
 
-    /// Mint for a relay route instead of a listener: the connect link
-    /// dials the `[[connector]]` relay this server tunnels to, pins the
-    /// relay's certificate, and names ROUTE as its TLS server name (the
-    /// route `phux relay pair --route` enrolled). Needs a running server
-    /// but no bound listener; the link reaches the server while its
-    /// connector holds the route.
+    /// Mint for a relay route instead of a listener: the link dials the
+    /// `[[connector]]` relay and names ROUTE, as `phux relay pair --route`
+    /// enrolled it. Needs a running server but no bound listener.
     #[usage(long, value_name = "ROUTE", conflicts("--host"))]
     pub(crate) relay_route: Option<String>,
 
@@ -286,13 +232,9 @@ pub(crate) struct PairArgs {
     #[usage(long, value_name = "HOST:PORT", requires("--relay-route"))]
     pub(crate) relay: Option<String>,
 
-    /// Also mint a single-use enrollment ticket into the link, so a
-    /// device without ssh (a phone) enrolls a workload certificate for a
-    /// key it generates and keeps. Needed to reach a server in `paired`
-    /// policy mode. Every link a terminal mint prints, QR or not,
-    /// implies this, including through a relay; `--json` needs it
-    /// spelled out. The ticket expires in ten minutes. With
-    /// `--relay-route` the device enrolls end to end through the relay.
+    /// Also mint a single-use enrollment ticket (ten minutes) into the
+    /// link, so a device without ssh can enroll a workload certificate.
+    /// Terminal mints imply it; `--json` needs it spelled out.
     #[usage(long)]
     pub(crate) enroll: bool,
 
@@ -302,13 +244,8 @@ pub(crate) struct PairArgs {
     pub(crate) no_enroll: bool,
 
     /// When no remote listener is bound because `[policy] mode` is unset,
-    /// write `mode = "paired"` and restart the server (`phux upgrade`,
-    /// panes kept) without asking. On a terminal, `phux pair` asks once
-    /// and this flag is the yes. With no terminal, or with `--json`, and
-    /// without this flag, pairing refuses in one line that names this flag
-    /// and the setting.
-    /// A listener that is already bound is left alone, and a mode that is
-    /// already set is not rewritten.
+    /// write `mode = "paired"` and restart the server (panes kept) without
+    /// asking. A mode that is already set is not rewritten.
     #[usage(long)]
     pub(crate) enable: bool,
 }
@@ -316,13 +253,9 @@ pub(crate) struct PairArgs {
 /// Manage the mTLS workload authority
 ///
 /// The workload CA and the registry of client credentials it admits over
-/// mutual TLS. `authority` prints the CA fingerprint (`--init` creates
-/// the CA); `add-key` enrolls a client certificate or signs a CSR read
-/// from stdin or `--file`, never from the command line; `list` and
-/// `revoke` show and retire credentials. `repair-paired` explicitly restores
-/// the permissions missing from an old full-control paired device. These write the state directory
-/// directly and never contact a server; a running server applies each
-/// change on its next connection, with no restart.
+/// mutual TLS. These verbs write the state directory directly and never
+/// contact a server; a running server applies each change on its next
+/// connection.
 #[derive(Debug, Args)]
 pub(crate) struct WorkloadArgs {
     #[usage(subcommand)]
@@ -351,12 +284,9 @@ pub(crate) struct ShareArgs {
 
 /// Add and manage the machines phux reaches
 ///
-/// One namespace over both machine registries. `--role remote` (the
-/// default) manages the servers `phux attach <name>` dials; `--role
-/// satellite` manages the peers a federation hub dials for its users.
-/// The two registries stay separate in config (`[[remote]]` vs
-/// `[[satellites]]`) because they encode opposite trust directions;
-/// this verb absorbs the split into a flag.
+/// `--role remote` (the default) manages the servers `phux attach <name>`
+/// dials (`[[remote]]`); `--role satellite` manages the peers a federation
+/// hub dials for its users (`[[satellites]]`).
 #[derive(Debug, Args)]
 pub(crate) struct HostArgs {
     #[usage(subcommand)]

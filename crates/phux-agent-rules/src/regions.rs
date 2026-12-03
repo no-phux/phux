@@ -1,4 +1,4 @@
-//! Structural sub-slices of the live viewport (ADR-0046 §C).
+//! Structural sub-slices of the live viewport.
 //!
 //! A rule matches a region, never the whole screen: `"do you want to
 //! proceed?"` in a printed diff means nothing, while the same text in the
@@ -301,7 +301,6 @@ fn rule_fenced_body(lines: &[String], end: usize) -> Option<&[String]> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::{Region, Screen, extract, is_rule};
 

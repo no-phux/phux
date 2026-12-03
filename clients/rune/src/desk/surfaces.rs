@@ -1,67 +1,9 @@
 //! Back-to-front surface order, shared by composition and input ownership.
 //!
-//! Settings and the theme palette may deliberately nest. Playground scenes,
-//! in contrast, share one active slot rather than competing open flags.
+//! Settings and the theme palette may deliberately nest.
 
 use super::Desk;
 use super::input::Modal;
-use super::scene_host::FleetScene;
-pub use crate::playground::Playground;
-
-/// A playground view's row: what has the keyboard while it is open, and
-/// the Desk's ways in, out and through it.
-#[derive(Clone, Copy)]
-pub struct Scene {
-    pub playground: Playground,
-    /// The prefix of the view's element keys: `reef-close`, `reef-ring`.
-    pub key: &'static str,
-    pub toggle: fn(&mut Desk),
-    pub close: fn(&mut Desk),
-    /// Escape: lets go of a pick first, then closes.
-    pub escape: fn(&mut Desk),
-    /// Return: opens the pick.
-    pub enter: fn(&mut Desk),
-    tick: fn(&mut Desk, &mut rune::Tx) -> bool,
-}
-
-impl Scene {
-    const fn fleet<S: FleetScene>() -> Self {
-        Self {
-            playground: S::PLAYGROUND,
-            key: S::KEY,
-            toggle: Desk::toggle_scene::<S>,
-            close: Desk::close_scene::<S>,
-            escape: Desk::scene_escape::<S>,
-            enter: Desk::open_scene_pick::<S>,
-            tick: Desk::tick_scene::<S>,
-        }
-    }
-}
-
-impl Playground {
-    /// Every playground view, in the enum's order. A new view is one more row.
-    pub const ALL: [Scene; 6] = [
-        Scene {
-            playground: Self::Galaxy,
-            key: "galaxy",
-            toggle: Desk::toggle_galaxy,
-            close: Desk::close_galaxy,
-            escape: Desk::close_galaxy,
-            enter: Desk::open_picked,
-            tick: Desk::tick_galaxy,
-        },
-        Scene::fleet::<crate::reef::Reef>(),
-        Scene::fleet::<crate::pitch::Pitch>(),
-        Scene::fleet::<crate::kitchen::Kitchen>(),
-        Scene::fleet::<crate::pitlane::PitLane>(),
-        Scene::fleet::<crate::hive::Hive>(),
-    ];
-
-    /// This view's row.
-    pub fn scene(self) -> Scene {
-        Self::ALL[self as usize]
-    }
-}
 
 /// Only floating surfaces belong here. In-pane find, confirmation and the
 /// onboarding stage keep their own layout and are considered below these.
@@ -72,7 +14,7 @@ pub enum Surface {
     /// painted where the open drawer is, never the keyboard's owner.
     PhonePull,
     Inbox,
-    Playground(Playground),
+    Galaxy,
     Settings,
     Machines,
     News,
@@ -92,11 +34,11 @@ pub enum Surface {
 impl Surface {
     /// The input owner this surface is, if any: toasts never take the
     /// keyboard from the terminal.
-    pub(super) fn modal(self) -> Option<Modal> {
+    pub(super) const fn modal(self) -> Option<Modal> {
         Some(match self {
             Self::PhoneNavigation => Modal::PhoneNavigation,
             Self::Inbox => Modal::Inbox,
-            Self::Playground(scene) => Modal::Playground(scene),
+            Self::Galaxy => Modal::Galaxy,
             Self::Settings => Modal::Settings,
             Self::Machines => Modal::Machines,
             Self::News => Modal::News,
@@ -113,11 +55,6 @@ impl Surface {
 }
 
 impl Desk {
-    pub(super) fn tick_playground(&mut self, tx: &mut rune::Tx) -> bool {
-        self.playground
-            .is_some_and(|scene| (scene.scene().tick)(self, tx))
-    }
-
     /// Active surfaces in their paint order. The last one owns input; phone
     /// Settings is a page in the stage, below its floating navigation.
     pub fn surfaces(&self) -> impl DoubleEndedIterator<Item = Surface> {
@@ -127,9 +64,8 @@ impl Desk {
                 .map(|_| Surface::PhoneNavigation)
                 .or_else(|| self.phone_pulling().then_some(Surface::PhonePull)),
             self.inbox.open.then_some(Surface::Inbox),
-            self.playground
-                .filter(|_| self.phone.is_none() || !self.settings_open)
-                .map(Surface::Playground),
+            (self.galaxy.open && (self.phone.is_none() || !self.settings_open))
+                .then_some(Surface::Galaxy),
             (self.phone.is_none() && self.settings_open).then_some(Surface::Settings),
             self.machines.open.then_some(Surface::Machines),
             self.news.open.then_some(Surface::News),
@@ -164,12 +100,6 @@ impl Desk {
             return Some(Modal::Confirm);
         }
         surface.modal()
-    }
-
-    pub(super) fn close_playground(&mut self, scene: Playground) {
-        if self.playground == Some(scene) {
-            self.playground = None;
-        }
     }
 }
 

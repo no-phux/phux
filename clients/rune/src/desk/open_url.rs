@@ -170,11 +170,11 @@ impl Desk {
 mod tests {
     use phux_protocol::open_url::OpenUrlOp;
     use phux_protocol::wire::frame::{Command, FrameKind};
-    use rune::{Env, Key, Runtime};
+    use rune::{Key, Runtime};
 
     use super::*;
     use crate::keys::plain;
-    use crate::launch::Resolved;
+
     use crate::test_support::terminal::Replica;
 
     const LINK: &str = "https://id.example/auth?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2F";
@@ -184,16 +184,12 @@ mod tests {
     /// A window on `mini`, its pane asking to open `url`.
     fn window(url: &str) -> Runtime<Desk> {
         let replica = Replica::new(20, 4, 1);
-        let mut desk = Desk::with_preferences(
-            &Resolved::offline("links"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let mut desk = crate::test_support::window();
         desk.connection.epoch = replica.client.connection_epoch();
         desk.connection.client = Some(replica.client);
         desk.machines.current = Some("mini".to_owned());
         desk.open_url_asked(id(), 3, url);
-        crate::test_support::runtime(desk, crate::ui::view, (800.0, 600.0), Env::new(true, 1.0))
+        crate::test_support::app(desk, (800.0, 600.0), 1.0)
     }
 
     fn id() -> ResourceId {

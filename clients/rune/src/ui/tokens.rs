@@ -6,10 +6,12 @@
 //! out of views (`TextStyle::new`, `El::box_shadow`, `Spring::new`, colour
 //! literals) are legal here and nowhere else. Views read `Tokens`.
 
+use crate::num;
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
+use phux_config_core::views::Density;
 use phux_design::tokens as tok;
 use phux_design::{Mode, Rgb8, Rgba8, Roles};
 use rune::{Color, Cx, El, Family, Spring, SpringPair};
@@ -17,9 +19,12 @@ use rune::{Color, Cx, El, Family, Spring, SpringPair};
 use crate::desk::Desk;
 use crate::theme::Theme;
 
+mod form;
 pub(crate) mod glass;
+pub(crate) mod identity;
 mod kit;
 pub(crate) mod layout;
+mod list;
 pub(crate) mod phone;
 mod status;
 #[cfg(test)]
@@ -27,7 +32,9 @@ mod tests;
 mod tiers;
 mod ty;
 
+pub(crate) use form::Form;
 pub(crate) use glass::GlassSurface;
+pub(crate) use list::List;
 pub(crate) use status::StatusInk;
 pub(crate) use tiers::{Tier, Tiers};
 use ty::style;
@@ -117,34 +124,6 @@ impl MotionPairs {
             enter_scale: m.enter_scale,
         }
     }
-
-    fn hash_into(&self, h: &mut impl Hasher) {
-        for p in [
-            self.press,
-            self.control,
-            self.select,
-            self.list,
-            self.pop,
-            self.drawer,
-            self.page,
-            self.settle,
-        ] {
-            for s in [p.enter, p.exit] {
-                [s.duration, s.bounce].map(f32::to_bits).hash(h);
-            }
-        }
-        [
-            self.fade.duration,
-            self.recolor.duration,
-            self.pulse.period,
-            self.pulse.min_opacity,
-            self.shimmer,
-            self.indeterminate,
-            self.enter_scale,
-        ]
-        .map(f32::to_bits)
-        .hash(h);
-    }
 }
 
 /// Icon and mark sizes at the chrome's text scale: a
@@ -172,37 +151,71 @@ fn icon_at(scale: f32) -> tok::Icon {
     }
 }
 
-/// What a window's tokens depend on. Equal inputs share one `Tokens`.
+/// What a window's tokens depend on: every knob a person or the system
+/// turns. Equal inputs share one `Tokens`, and the inputs alone set its
+/// [`Tokens::version`], so a knob added here reaches every memo keyed on it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Inputs {
+    pub(crate) form: Form,
     /// The chosen theme, by value: Omarchy swaps palettes under one id.
     pub(crate) theme: Option<Theme>,
     /// The system appearance, which picks the house mode with no theme.
     pub(crate) dark: bool,
     /// The system's forced colours (Windows contrast themes), when on.
     pub(crate) forced: Option<forced::Forced>,
-    /// The window's machine colour, `0xRRGGBB`, before easing.
-    pub(crate) host: Option<u32>,
     /// `Settings.glass`, 0 to 1.
     pub(crate) glass: f32,
     pub(crate) type_scale: f32,
     pub(crate) increased_contrast: bool,
     pub(crate) reduce_transparency: bool,
+    /// How tightly lists draw (`[sidebar.views] density`).
+    pub(crate) density: Density,
+}
+
+impl Hash for Inputs {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        // No `..`: a field added to `Inputs` does not build until it is
+        // hashed here, so the version can never miss a knob.
+        let Self {
+            form,
+            theme,
+            dark,
+            forced,
+            glass,
+            type_scale,
+            increased_contrast,
+            reduce_transparency,
+            density,
+        } = *self;
+        (form, theme, dark, forced, density).hash(h);
+        (increased_contrast, reduce_transparency).hash(h);
+        [glass, type_scale].map(f32::to_bits).hash(h);
+    }
 }
 
 impl Inputs {
-    /// The inputs a window has with no theme, glass or host.
+    /// The inputs a window has with no theme or glass.
     pub(crate) const fn system(dark: bool) -> Self {
         Self {
+            form: Form::Desktop,
             theme: None,
             dark,
             forced: None,
-            host: None,
             glass: 0.0,
             type_scale: 1.0,
             increased_contrast: false,
             reduce_transparency: false,
+            density: Density::Comfortable,
         }
+    }
+
+    /// The version of the tokens these inputs build: the design tokens'
+    /// own version and every input, nothing derived.
+    fn version(&self) -> u64 {
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        phux_design::DESIGN_VERSION.hash(&mut h);
+        self.hash(&mut h);
+        h.finish()
     }
 }
 
@@ -215,22 +228,34 @@ pub(crate) struct Tokens {
     controls: [rune_kit::Kit; 2],
     /// Every colour role, the variant for increased contrast included.
     pub(crate) roles: Roles,
+    /// The form these tokens style: a phone's roles and least press.
+    pub(crate) form: Form,
     pub(crate) space: tok::Space,
     pub(crate) radius: tok::Radius,
+    /// A list's rows and gaps at the window's density.
+    pub(crate) list: List,
     pub(crate) icon: tok::Icon,
+    /// The chrome's type roles at the window's text size: the desktop's,
+    /// which a touch form's shared views read a role up.
     pub(crate) ty: Type,
+    /// The phone's own type roles (the tokens' iOS values) at the window's
+    /// text size, for the views only a phone draws.
+    pub(crate) phone: Type,
+    /// The roles a phone's bar sets its words in: the phone's, stopped at
+    /// the grid's text cap as iOS stops a bar's, so a bar keeps its
+    /// controls beside its words at the largest text.
+    pub(crate) bar: Type,
     pub(crate) motion: MotionPairs,
     pub(crate) tiers: Tiers,
     pub(crate) status: StatusInk,
-    /// The window's machine ink, eased to read on every layer.
-    pub(crate) host: Color,
     pub(crate) type_scale: f32,
     pub(crate) glass: f32,
     pub(crate) increased_contrast: bool,
     pub(crate) reduce_transparency: bool,
     /// The system's forced colours drew every role.
     pub(crate) forced: bool,
-    /// Changes whenever anything a memo reads here does.
+    /// Changes whenever anything a memo reads here does: a hash of the
+    /// [`Inputs`] these were built from ([`Inputs::version`]).
     pub(crate) version: u64,
 }
 
@@ -277,10 +302,10 @@ fn solved(inputs: &Inputs) -> Roles {
     match (theme, inputs.increased_contrast) {
         (None, false) => Roles::house(mode),
         (None, true) => Roles::house_contrast_more(mode),
-        (Some(t), more) => {
+        (Some(t), rest) => {
             let input = theme_input(&t);
             let derived = phux_design::derive(&input, &params);
-            if more {
+            if rest {
                 phux_design::contrast_more(&derived, &input.ansi, &params)
             } else {
                 derived
@@ -289,28 +314,16 @@ fn solved(inputs: &Inputs) -> Roles {
     }
 }
 
-/// `rgb` moved toward the mode's extreme, at most 50%, until it reads at
-/// 3:1 on the ground, the sidebar and raised surfaces.
-pub(crate) fn ease_host(rgb: u32, roles: &Roles) -> Color {
-    let lut = phux_design::Params::house().srgb_lut;
-    let c = Rgb8::hex(rgb);
-    let grounds = [roles.layer.ground, roles.layer.sidebar, roles.layer.raised].map(Rgba8::rgb);
-    let extreme = roles.mode.extreme();
-    let max = tok::IDENTITY.host_ease_max;
-    let bar = tok::IDENTITY.host_bar;
-    let step = |s: u8| phux_design::solve::mix(c, extreme, max * f64::from(s) / 50.0);
-    (0..=50)
-        .map(step)
-        .find(|x| phux_design::solve::worst(*x, &grounds, lut) >= bar)
-        .unwrap_or_else(|| step(50))
-        .paint()
-}
-
 impl Tokens {
     fn build(inputs: &Inputs) -> Self {
         let roles = roles_for(inputs);
         let scale = inputs.type_scale;
+        let bar_scale = scale.min(crate::desk::accessibility::GRID_CAP);
         let ty = Type::new(scale);
+        let (phone, bar) = match inputs.form {
+            Form::Desktop => (ty, ty),
+            Form::Phone => (phone::ty(scale), phone::ty(bar_scale)),
+        };
         let motion = MotionPairs::house();
         let forced = inputs.forced.is_some();
         // Forced colours drop every shadow.
@@ -320,54 +333,29 @@ impl Tokens {
             Tiers::new(&roles)
         };
         let kit = kit::build(&roles, &tiers, &motion, scale);
-        let host = inputs
-            .host
-            .map_or_else(|| roles.accent.accent.paint(), |rgb| ease_host(rgb, &roles));
         let controls = [false, true].map(|disabled| kit::controls(&kit, &roles, disabled));
-        let mut t = Self {
+        Self {
             kit,
             controls,
             status: StatusInk::new(&roles),
             roles,
+            form: inputs.form,
             space: tok::SPACE,
             radius: tok::RADIUS,
+            list: List::at(inputs.density),
             icon: icon_at(scale),
             ty,
+            phone,
+            bar,
             motion,
             tiers,
-            host,
             type_scale: scale,
             glass: inputs.glass,
             increased_contrast: inputs.increased_contrast || forced,
             reduce_transparency: inputs.reduce_transparency,
             forced,
-            version: 0,
-        };
-        t.version = t.fingerprint();
-        t
-    }
-
-    /// A hash of everything a memo reads here that Rune's memo environment
-    /// does not already cover.
-    fn fingerprint(&self) -> u64 {
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        phux_design::DESIGN_VERSION.hash(&mut h);
-        self.roles.hash(&mut h);
-        self.kit.c.hash(&mut h);
-        self.kit.ty.hash(&mut h);
-        self.kit.radius.hash(&mut h);
-        self.ty.hash(&mut h);
-        self.tiers.hash_into(&mut h);
-        self.motion.hash_into(&mut h);
-        self.host.hash(&mut h);
-        [self.type_scale, self.glass].map(f32::to_bits).hash(&mut h);
-        (
-            self.increased_contrast,
-            self.reduce_transparency,
-            self.forced,
-        )
-            .hash(&mut h);
-        h.finish()
+            version: inputs.version(),
+        }
     }
 
     /// The tokens for `inputs`, shared with every earlier caller that had
@@ -392,17 +380,18 @@ impl Tokens {
     }
 
     /// The desktop window's tokens: the chosen theme, the system
-    /// appearance and contrast, the machine and the glass setting.
+    /// appearance and contrast, the glass setting and the sidebar view's
+    /// density.
     pub(crate) fn for_window(desk: &Desk, cx: &Cx<Desk>) -> Rc<Self> {
         let dark = crate::theme::system_dark(cx.system_dark());
         Self::resolve(&Inputs {
             theme: desk.theme().copied(),
-            host: Some(crate::host_color::entry(desk.machines.label()).0),
             glass: desk.glass(),
             increased_contrast: cx.system_increased_contrast(),
             forced: cx.system_contrast().map(forced::Forced::from),
             reduce_transparency: desk.reduce_transparency(),
             type_scale: desk.type_scale(),
+            density: desk.views.spec.density,
             ..Inputs::system(dark)
         })
     }
@@ -438,24 +427,6 @@ impl Tokens {
             .fold(e, |e, s| e.box_shadow(*s))
     }
 
-    /// An elevated panel with an inside rim rather than an outside shadow
-    /// ring. The rim also works for clipped panels and in forced colours.
-    pub(crate) fn elevate_framed(&self, e: El, tier: Tier) -> El {
-        self.elevate_panel(
-            e.border(self.space.hairline, self.roles.border.base.paint()),
-            tier,
-        )
-    }
-
-    /// Full-bleed content reaches the panel's inside edge. An outside
-    /// outline stays visible without putting an element over the controls.
-    pub(crate) fn elevate_outlined(&self, e: El, tier: Tier) -> El {
-        self.elevate_panel(
-            e.outline(self.space.hairline, 0.0, self.roles.border.base.paint()),
-            tier,
-        )
-    }
-
     /// A slight tonal change down the opaque navigator, mixed from the
     /// current theme. Contrast modes keep the full-strength solid surface.
     pub(crate) fn sidebar_material(&self, e: El, glass: f32) -> El {
@@ -471,7 +442,9 @@ impl Tokens {
         e.gradient(top, foot)
     }
 
-    fn elevate_panel(&self, e: El, tier: Tier) -> El {
+    /// `e` lifted to `tier` without the tier's shadow ring, for a panel
+    /// that draws its own edge (`Surface`'s rim or outline).
+    pub(crate) fn elevate_panel(&self, e: El, tier: Tier) -> El {
         self.tiers
             .of(tier)
             .iter()
@@ -490,7 +463,7 @@ impl Tokens {
     /// `top` over `under`, both translucent, as one fill: the two washes
     /// composited the way the window blends them (in sRGB, straight
     /// alpha), so a held hover over a selection lands as the live one does.
-    pub(crate) fn stack(&self, top: Rgba8, under: Rgba8) -> Color {
+    pub(crate) fn stack(top: Rgba8, under: Rgba8) -> Color {
         let (ta, ua) = (f32::from(top.a) / 255.0, f32::from(under.a) / 255.0);
         let a = ta + ua * (1.0 - ta);
         if a <= 0.0 {
@@ -498,13 +471,7 @@ impl Tokens {
         }
         let mix = |t: u8, u: u8| {
             let v = (f32::from(t) * ta + f32::from(u) * ua * (1.0 - ta)) / a;
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "0..=255"
-            )]
-            let byte = v.round().clamp(0.0, 255.0) as u8;
-            byte
+            num::sat_u8(v.round())
         };
         let (tr, ur) = (top.rgb(), under.rgb());
         Rgb8 {
@@ -512,15 +479,7 @@ impl Tokens {
             g: mix(tr.g, ur.g),
             b: mix(tr.b, ur.b),
         }
-        .with_alpha_byte({
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "0..=1"
-            )]
-            let byte = (a * 255.0).round() as u8;
-            byte
-        })
+        .with_alpha_byte(num::sat_u8((a * 255.0).round()))
         .paint()
     }
 

@@ -60,7 +60,7 @@ assert_grok_prompt_length() {
   reset_logs
   prompt_status=0
   STUB_ARGV_LOG=$argv_log STUB_AGENT_LOG=$agent_log STUB_OPEN_RESOURCE=@54 \
-  PHUX_AGENT_PHUX_BIN=$stub_phux PHUX_GROK_BIN=$failure_agent PHUX_TERMINAL_ID=3 \
+  PHUX_AGENT_PHUX_BIN=$stub_phux GROK_BIN=$failure_agent PHUX_TERMINAL_ID=3 \
     sh "$grok_wrapper" "$@" || prompt_status=$?
   assert_status "$prompt_status" 7 'Grok prompt-length case changed provider failure'
   assert_line "agent${tab}emit${tab}@54${tab}--type${tab}prompt${tab}--data${tab}{\"length\":$expected_length}" \
@@ -138,7 +138,7 @@ status=0
 STUB_ARGV_LOG=$argv_log STUB_AGENT_LOG=$agent_log \
 STUB_OPEN_RESOURCE=@41 STUB_AMBIGUOUS_PARENT=1 \
 STUB_EXISTING_CHILD=@40 STUB_RACING_CHILD=@42 \
-PHUX_AGENT_PHUX_BIN=$stub_phux PHUX_GROK_BIN=$success_agent PHUX_TERMINAL_ID=3 \
+PHUX_AGENT_PHUX_BIN=$stub_phux GROK_BIN=$success_agent PHUX_TERMINAL_ID=3 \
   sh "$grok_wrapper" --no-alt-screen --prompt-file "$tmp/prompt.txt" || status=$?
 assert_status "$status" 0 'successful Grok wrapper changed the provider outcome'
 assert_line "agent${tab}session${tab}open${tab}@3${tab}--provider${tab}grok" \
@@ -257,7 +257,7 @@ assert_once "agent${tab}clear${tab}@3" \
 # Ordinary interactive Grok remains detector-driven and opens no stream.
 reset_logs
 STUB_ARGV_LOG=$argv_log STUB_AGENT_LOG=$agent_log \
-PHUX_AGENT_PHUX_BIN=$stub_phux PHUX_GROK_BIN=$failure_agent PHUX_TERMINAL_ID=3 \
+PHUX_AGENT_PHUX_BIN=$stub_phux GROK_BIN=$failure_agent PHUX_TERMINAL_ID=3 \
   sh "$grok_wrapper" --no-alt-screen >/dev/null 2>&1 || :
 assert_no_match "agent${tab}session" 'interactive Grok opened a one-turn stream'
 assert_no_match "agent${tab}emit" 'interactive Grok emitted one-turn records'
@@ -265,7 +265,7 @@ assert_no_match "agent${tab}emit" 'interactive Grok emitted one-turn records'
 # With no target, never touch a focused pane, but still run and preserve status.
 reset_logs
 status=0
-env -u PHUX_TERMINAL_ID -u PHUX_AGENT_TARGET \
+env -u PHUX_TERMINAL_ID -u AGENT_WRAP_TARGET \
   STUB_ARGV_LOG="$argv_log" STUB_AGENT_LOG="$agent_log" \
   PHUX_AGENT_PHUX_BIN="$stub_phux" \
   sh "$wrapper" --name claude --kind claude -- "$failure_agent" hi \

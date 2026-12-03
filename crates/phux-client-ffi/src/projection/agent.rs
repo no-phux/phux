@@ -1,21 +1,8 @@
-//! The `phux.agent/v1` L3 record, folded into a badge (ADR-0040/0046).
+//! The `phux.agent/v1` record, folded into a badge (`docs/agents.md#agent-states`).
 //!
-//! `state` and `attention` are OPEN vocabularies on the wire: a newer word
-//! must degrade, never fail. An absent record, a tombstone, malformed bytes,
-//! and a record without a name all fold to the same thing — "no declared
-//! agent" — so a stale badge can never survive a pane's change of hands.
-//!
-//! When the record declares no `attention`, the effective level is derived
-//! from `state` exactly as `docs/agents.md#agent-states` specifies.
-//!
-//! The normalized `state` and `attention` are what L3 says they mean, and a
-//! consumer's gates read them. Alongside them a badge carries how each was
-//! *read* ([`StateReading`], [`AttentionReading`]): no record at all, a
-//! record that omitted the field, an explicit `"unknown"`, a recognized word,
-//! or a word this build does not know, kept as bounded raw text. That is
-//! provenance, not a second vocabulary: it lets a consumer show a newer
-//! producer's `"waiting_approval"` as present-but-unsupported rather than
-//! fold it into "no agent" or an all-clear.
+//! `state` and `attention` are open vocabularies: a newer word degrades, never
+//! fails, and anything unreadable folds to "no declared agent". A badge also
+//! carries how each was read ([`StateReading`], [`AttentionReading`]).
 
 use phux_client_core::agent_record::parse_agent_record;
 pub use phux_client_core::agent_record::{

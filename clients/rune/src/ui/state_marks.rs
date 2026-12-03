@@ -97,7 +97,7 @@ impl Counts {
         }
     }
 
-    pub(in crate::ui) fn add(&mut self, mark: Mark) {
+    pub(in crate::ui) const fn add(&mut self, mark: Mark) {
         match state_of(mark) {
             State::NeedsYou => self.needs_you += 1,
             State::Failed => self.failed += 1,
@@ -156,15 +156,35 @@ fn rung(state: State, n: usize, ty: &Type, t: &Tokens) -> El {
 
 /// A quiet unboxed summary (`● 2  × 1  ✓ 3`), preserving tone, shape and
 /// count. Rungs with nothing to count are left out.
-pub(in crate::ui) fn histogram(counts: Counts, t: &Tokens) -> El {
-    histogram_in(counts, &t.ty, t)
-}
-
 fn histogram_in(counts: Counts, ty: &Type, t: &Tokens) -> El {
     row().gap(t.space.s1).items_center().children(
         (counts.rungs().into_iter())
             .filter(|(_, n)| *n > 0)
             .map(|(state, n)| rung(state, n, ty, t)),
+    )
+}
+
+/// A folded session's one quiet cue: a dot in the loudest waiting state's
+/// tone, spoken as the whole count (`2 need you, 1 failed`). `None` when
+/// nothing inside asks for you.
+pub(in crate::ui) fn attention_dot(counts: Counts, t: &Tokens) -> Option<El> {
+    let (state, _) = counts.rungs().into_iter().find(|(_, n)| *n > 0)?;
+    let said = (counts.rungs().into_iter())
+        .filter(|(_, n)| *n > 0)
+        .map(|(state, n)| {
+            phux_design::plural(plural_key(state), u64::try_from(n).unwrap_or(u64::MAX))
+                .unwrap_or_else(|| n.to_string())
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let size = dot_size(t);
+    Some(
+        rune::el()
+            .key("session-attention-dot")
+            .size(size, size)
+            .radius(t.radius.full)
+            .fill(t.status.state(state).tone.ink)
+            .label(said),
     )
 }
 

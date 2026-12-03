@@ -1,11 +1,6 @@
 //! Kind-owned stream capture and engine facts. Host command, spawn and
 //! upgrade operation owners retain policy, registration and evidence.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private module shared across the runtime; pub would violate unreachable_pub"
-)]
-
 use futures_util::future::LocalBoxFuture;
 use phux_protocol::wire::frame::FrameKind;
 

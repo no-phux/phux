@@ -12,7 +12,7 @@ mod runner;
 
 use std::os::unix::fs::PermissionsExt;
 use std::process::{Child, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 struct ChildGuard(Child);
 
@@ -25,15 +25,8 @@ impl Drop for ChildGuard {
     }
 }
 
-fn eventually<T>(mut condition: impl FnMut() -> Option<T>) -> T {
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
-        if let Some(value) = condition() {
-            return value;
-        }
-        assert!(Instant::now() < deadline, "credential e2e deadline");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+fn eventually<T>(condition: impl FnMut() -> Option<T>) -> T {
+    common::until(Duration::from_secs(20), condition).expect("credential e2e deadline")
 }
 
 fn pending(server: &common::ServerGuard) -> String {
@@ -143,10 +136,7 @@ fn assert_no_secret_output(child: &mut ChildGuard) {
     if let Some(mut stderr) = child.0.stderr.take() {
         std::io::Read::read_to_string(&mut stderr, &mut output).unwrap();
     }
-    assert!(
-        !output.contains("synthetic-e2e-canary"),
-        "credential value leaked into CLI output"
-    );
+    assert!(!output.contains("synthetic-e2e-canary"));
 }
 
 #[test]
@@ -205,10 +195,7 @@ printf synthetic-e2e-canary
     let declined = review(&server, &first, b"n\n");
     assert!(!declined.contains("synthetic-e2e-canary"));
     assert_eq!(pending(&server), first);
-    assert!(
-        !dir.path().join("calls").exists(),
-        "declined review cannot invoke op"
-    );
+    assert!(!dir.path().join("calls").exists());
     let approved = review(&server, &first, b"y\n");
     assert!(!approved.contains("synthetic-e2e-canary"));
     eventually(|| dir.path().join("calls").exists().then_some(()));
@@ -220,32 +207,18 @@ printf synthetic-e2e-canary
     assert!(!approved.contains("synthetic-e2e-canary"));
     std::fs::write(dir.path().join("release"), []).unwrap();
     let status = eventually(|| surviving.0.try_wait().unwrap());
-    assert_eq!(
-        status.code(),
-        Some(37),
-        "consumer exit status survives environment injection"
-    );
-    assert!(
-        provider.0.try_wait().unwrap().is_none(),
-        "one canceled exchange must not stop the provider"
-    );
+    assert_eq!(status.code(), Some(37));
+    assert!(provider.0.try_wait().unwrap().is_none());
     assert_eq!(std::fs::read(dir.path().join("calls")).unwrap(), b"xx");
     let mut refused = consumer(&server);
     let third = pending(&server);
     server.success(&["deny", &third]);
     let status = eventually(|| refused.0.try_wait().unwrap());
     assert!(!status.success());
-    assert_eq!(
-        std::fs::read(dir.path().join("calls")).unwrap(),
-        b"xx",
-        "denial cannot invoke op"
-    );
+    assert_eq!(std::fs::read(dir.path().join("calls")).unwrap(), b"xx");
     for child in [&mut canceled, &mut surviving, &mut refused] {
         assert_no_secret_output(child);
     }
     drop(provider);
-    assert!(
-        !reader.join().unwrap(),
-        "provider diagnostics leaked a value"
-    );
+    assert!(!reader.join().unwrap());
 }

@@ -66,10 +66,7 @@ fn sidebar_main_press_keeps_stable_identity_but_returns_to_the_remembered_member
     let mut topology = crate::desk::topology(vec![session], panes);
     crate::test_support::server::terminal_resources(&mut topology);
     desk.connection.topology = Some(topology);
-    desk.connection.shown = Some(super::super::Shown {
-        resource: id(1),
-        view: Some(replica.views[0]),
-    });
+    desk.connection.shown = Some(replica.shown());
     desk.connection.layout = Some(LayoutNode::Leaf(id(1)));
     let tab = Tab {
         id: [1; 16],
@@ -81,13 +78,8 @@ fn sidebar_main_press_keeps_stable_identity_but_returns_to_the_remembered_member
     desk.connection.tabs.focus.insert(tab.id, id(3));
     desk.connection.tabs.by_session.insert(1, vec![tab]);
     desk.sidebar_open = true;
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        (1100.0, 720.0),
-        rune::Env::new(true, 1.0),
-    );
-    crate::test_support::server::settle(&mut rt);
+    let mut rt = crate::test_support::app(desk, (1100.0, 720.0), 1.0);
+    crate::test_support::drive::settle(&mut rt);
     let row = rt
         .elements()
         .into_iter()

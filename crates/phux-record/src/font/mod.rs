@@ -1,6 +1,6 @@
 //! Vendored 1-bit bitmap font and procedural glyph coverage.
 //!
-//! A 1-bit font (not an antialiasing rasterizer) is load-bearing (ADR-0060):
+//! A 1-bit font (not an antialiasing rasterizer) is load-bearing:
 //! every pixel is the cell's fg or bg, so rendering adds no colours and GIF
 //! palettes stay exact. The accepted cost is narrow coverage; CJK and emoji
 //! render as tofu.

@@ -19,7 +19,6 @@ fn opening_env() -> Env<'static> {
 }
 
 /// The panes one key reaches.
-#[allow(clippy::future_not_send, reason = "the test env holds a !Send Terminal")]
 async fn typed_into(env: &mut Env<'_>) -> Vec<ResourceId> {
     let sent = env.dispatch(vec![press(PhysicalKey::A, Some("a"))]).await;
     sent.frames

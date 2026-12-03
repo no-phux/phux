@@ -1,17 +1,10 @@
-//! Server-held approvals (ADR-0128, `docs/agents.md#safety`): the record a
-//! server publishes for each held action, and the decision a client sends.
+//! Server-held approvals (`docs/agents.md#safety`).
 //!
-//! The pending set is the server-owned `phux.approval/v1/<id>` records under
-//! `Global`. A decision is a `SET_METADATA` of `phux.approval.decide/v1/<id>`
-//! with `approve` or `deny`, which the server intercepts and never stores.
-//! `SET_METADATA` has no reply, so a decision is confirmed by reading its
-//! record back on the same connection: the server handles one connection's
-//! frames in order, so a refused decision's correlated `ERROR` arrives before
-//! the read's answer.
-//!
-//! These types are the one parse of the record. The one-shot verbs
-//! (`phux approvals`, MCP) and the control plane's live projection
-//! ([`crate::control::ControlPlane::watch_approvals`]) share them.
+//! The record a server publishes for each held action, and the decision a
+//! client sends. A decision is a `SET_METADATA` the server intercepts; it has
+//! no reply, so it is confirmed by reading the record back on the same
+//! connection. The one-shot verbs and the control plane's live projection share
+//! this one parse.
 
 pub use phux_client_core::approvals::{Approval, CredentialApproval, Requester};
 use phux_protocol::wire::frame::{APPROVAL_APPROVE, APPROVAL_DENY, ErrorCode};

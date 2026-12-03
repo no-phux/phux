@@ -7,52 +7,34 @@ use super::resource::Place;
 use super::{Desk, Look, card, control, grid, resource_row};
 use crate::addressable::Addressable;
 use crate::desk::phone::navigation::Held;
-use crate::ui::icons;
 use crate::ui::tokens::Paint;
+use crate::ui::{element_keys, icons};
 
-/// What a session is up to, read once from its members' marks.
-pub(super) struct Tally {
-    pub waiting: usize,
-    pub live: usize,
+/// A local session as its section heads it: what the header names, counts
+/// and folds. The counts are the panes', as the sidebar's header counts them.
+pub(super) struct Heading<'a> {
+    pub(super) id: u32,
+    pub(super) name: &'a str,
+    /// Its `[[sessions]]` colour.
+    pub(super) color: Option<u32>,
+    /// A linked worktree of its project.
+    pub(super) linked: bool,
+    pub(super) panes: usize,
+    pub(super) working: usize,
+    pub(super) waiting: usize,
+    /// Its fold path and whether it is folded; `None` while searching
+    /// (every match shows, and nothing offers to fold) or with no panes.
+    pub(super) fold: Option<(String, bool)>,
 }
 
-impl Tally {
-    pub fn of(desk: &Desk, members: &[&Addressable]) -> Self {
-        let marks: Vec<_> = members
-            .iter()
-            .map(|r| desk.activities.mark(&r.id))
-            .collect();
-        Self {
-            waiting: marks.iter().filter(|m| m.needs_you()).count(),
-            live: marks.iter().filter(|m| m.live()).count(),
-        }
-    }
-
-    /// Nothing moving and nothing asking: the session can fold away.
-    pub const fn quiet(&self) -> bool {
-        self.waiting == 0 && self.live == 0
-    }
-}
-
-pub(super) fn session_section(
-    desk: &Desk,
-    session: &phux_client_runtime::control::SessionDescriptor,
-    members: &[&Addressable],
-    filtered: &[&Addressable],
-    // None while searching: every match shows, and nothing offers to fold.
-    fold: Option<bool>,
-    p: &Look,
-) -> El {
-    let folded = fold == Some(true);
-    let mut section = col()
-        .key(format!("phone-session-section-{}", session.id))
+/// A session's header over `body`, the cards of its panes.
+pub(super) fn session_section(desk: &Desk, heading: &Heading<'_>, body: Vec<El>, p: &Look) -> El {
+    col()
+        .key(element_keys::phone_session_section(heading.id))
         .w_full()
         .gap(p.space.s1)
-        .child(session_header(desk, session, members, fold, p));
-    if !folded && !filtered.is_empty() {
-        section = section.child(rows(desk, filtered, Place::Session, p));
-    }
-    section
+        .child(session_header(desk, heading, p))
+        .children(body)
 }
 
 /// Panes as one grouped card, an inset hairline between rows.
@@ -65,74 +47,74 @@ pub(super) fn rows(desk: &Desk, resources: &[&Addressable], place: Place, p: &Lo
     )
 }
 
-fn session_header(
-    desk: &Desk,
-    session: &phux_client_runtime::control::SessionDescriptor,
-    members: &[&Addressable],
-    fold: Option<bool>,
-    p: &Look,
-) -> El {
-    let fold = fold.filter(|_| !members.is_empty());
-    let s = &p.space;
-    let tally = Tally::of(desk, members);
-    let panes = match members.len() {
-        0 => "No panes".to_owned(),
-        1 => "1 pane".to_owned(),
-        n => format!("{n} panes"),
-    };
-    let name = session.name.clone();
-    let id = session.id;
-    let current = desk.selected_session_name().as_deref() == Some(&session.name);
-    let attention =
-        phux_design::plural("count.needs_you", tally.waiting as u64).unwrap_or_default();
-    let label = format!(
-        "{} · {panes}{} · {attention}",
-        session.name,
-        if current { " · current session" } else { "" },
-    );
-    // One summary line: where you are, how big it is, what is moving.
-    // Attention has its own mark and count, so it is not repeated here.
+/// One summary line: where you are, how big it is, what is moving.
+/// Attention has its own mark and count, so it is not repeated here.
+fn summary(heading: &Heading<'_>, current: bool, panes: &str) -> String {
     let mut summary = Vec::new();
     if current {
         summary.push("Current".to_owned());
     }
-    summary.push(panes);
-    if tally.live > 0 {
-        summary.push(format!("{} working", tally.live));
+    summary.push(panes.to_owned());
+    if heading.working > 0 {
+        summary.push(format!("{} working", heading.working));
     }
-    let color = crate::session_color::of(&session.name)
-        .map(|rgb| crate::host_color::mark(rgb, p.icon.size.xs, p.roles.layer.ground.paint()));
-    let title = heading_title(session.name.clone(), p).key(format!("phone-session-title-{id}"));
-    let header = control(&format!("phone-session-{id}"), &label, p, move |d, _| {
-        if fold.is_some() {
-            d.toggle_phone_fold(id);
-        } else {
-            d.phone_session(&name);
-        }
-    })
+    summary.join(" · ")
+}
+
+fn session_header(desk: &Desk, heading: &Heading<'_>, p: &Look) -> El {
+    let s = &p.space;
+    let id = heading.id;
+    let panes = phux_design::plural("count.panes", heading.panes as u64).unwrap_or_default();
+    let current = desk.selected_session_name().as_deref() == Some(heading.name);
+    let attention =
+        phux_design::plural("count.needs_you", heading.waiting as u64).unwrap_or_default();
+    let label = format!(
+        "{} · {panes}{} · {attention}",
+        heading.name,
+        if current { " · current session" } else { "" },
+    );
+    let marks = crate::ui::sidebar::session_marks(
+        None,
+        heading.color,
+        heading.linked,
+        p.roles.layer.ground.paint(),
+        p,
+    );
+    let title = heading_title(heading.name.to_owned(), p).key(format!("phone-session-title-{id}"));
+    let (name, fold) = (heading.name.to_owned(), heading.fold.clone());
+    let header = control(
+        &element_keys::phone_session(id),
+        &label,
+        p,
+        move |d, _| match &fold {
+            Some((path, folded)) => d.toggle_fold(path, *folded),
+            None => d.phone_session(&name),
+        },
+    )
     .on_secondary_press_local(move |d: &mut Desk, event, tx| {
         let at = [event.window_x, event.window_y];
-        d.open_phone_menu(Held::Session(id), format!("phone-session-{id}"), at, tx);
+        d.open_phone_menu(Held::Session(id), element_keys::phone_session(id), at, tx);
     });
-    let heading = heading_body(
+    let body = heading_body(
         row()
             .w_full()
             .gap(s.s2)
             .items_center()
             .child(title.shrink())
-            .children(color),
-        Some(summary.join(" · ")),
+            .children(marks),
+        Some(summary(heading, current, &panes)),
         p,
     );
     // The ⋯ takes the trailing column the rows' checks share, so the
     // header's own padding ends at it.
-    let header = with_count(heading_frame(header, p).pr(0.0), heading, tally.waiting, p);
-    let header = match fold {
+    let header = with_count(heading_frame(header, p).pr(0.0), body, heading.waiting, p);
+    let folded = heading.fold.as_ref().map(|(_, folded)| *folded);
+    let header = match folded {
         Some(folded) => header.expanded(!folded).child(chevron(folded, p)),
         None => header.child(chevron(true, p)),
     };
     // Folded, the current session's header stands for its current pane.
-    let header = if current && fold == Some(true) {
+    let header = if current && folded == Some(true) {
         super::resource::where_you_are(header)
     } else {
         header
@@ -143,7 +125,7 @@ fn session_header(
         .items_center()
         .pr(grid::clear_inset(p))
         .child(header.grow(1.0).min_w(0.0))
-        .child(more(id, &session.name, p))
+        .child(more(id, heading.name, p))
 }
 
 /// The session's menu in plain sight: the verbs a hold on its header
@@ -162,6 +144,24 @@ fn more(id: u32, name: &str, p: &Look) -> El {
             .color(p.roles.text.dim.paint())
             .a11y_hidden(),
     )
+}
+
+/// A group's heading that folds what it holds (a machine, a project, a
+/// state, a kind, or the quiet sessions): its `title` over an optional
+/// summary, what needs you under it, and the disclosure. A press folds or
+/// opens the group at `path`, which is `folded` now.
+pub(super) fn fold_heading(
+    key: &str,
+    label: &str,
+    title: El,
+    summary: Option<String>,
+    waiting: usize,
+    (path, folded): (String, bool),
+    p: &Look,
+) -> El {
+    let press = control(key, label, p, move |d, _| d.toggle_fold(&path, folded));
+    let frame = heading_row(press, p).expanded(!folded);
+    with_count(frame, heading_body(title, summary, p), waiting, p).child(chevron(folded, p))
 }
 
 /// Every section heading's frame: on the card's content inset, a touch row
@@ -185,7 +185,7 @@ fn heading_frame(heading: El, p: &Look) -> El {
 /// wrapped, at the accessibility sizes, where one line holds a word.
 pub(super) fn heading_title(title: String, p: &Look) -> El {
     let title = text(title)
-        .font(p.ty.lead.semibold())
+        .font(p.phone.lead.semibold())
         .color(p.roles.text.text.paint())
         .min_w(0.0)
         .a11y_hidden();
@@ -224,7 +224,7 @@ pub(super) fn heading_body(title: El, summary: Option<String>, p: &Look) -> El {
         .child(title)
         .children(summary.filter(|s| !s.is_empty()).map(|summary| {
             text(summary)
-                .font(p.ty.caption)
+                .font(p.phone.caption)
                 .color(p.roles.text.dim.paint())
                 .wrap()
                 .a11y_hidden()
@@ -233,12 +233,7 @@ pub(super) fn heading_body(title: El, summary: Option<String>, p: &Look) -> El {
 
 /// A trailing disclosure on the same grid as the pane selection check.
 pub(super) fn chevron(points_right: bool, p: &Look) -> El {
-    let icon = if points_right {
-        &icons::CHEVRON_RIGHT
-    } else {
-        &icons::CHEVRON
-    };
-    let mark = rune::icon(icon, grid::trail_mark(p)).color(p.roles.text.dim.paint());
+    let mark = crate::ui::rows::disclosure(points_right, grid::trail_mark(p), p);
     grid::trail_slot(Some(mark), grid::trail_w(p), p)
 }
 
@@ -246,7 +241,7 @@ pub(super) fn chevron(points_right: bool, p: &Look) -> El {
 /// it. The chrome's one count (`state_marks::attention_count`) at the
 /// phone's type, a touch row's glyph tall so headings line up.
 pub(super) fn attention_count(count: usize, p: &Look) -> El {
-    crate::ui::state_marks::attention_count(count, &p.ty, p)
+    crate::ui::state_marks::attention_count(count, &p.phone, p)
         .min_h(p.icon.size.lg + p.space.s1)
         .a11y_hidden()
 }
@@ -277,11 +272,7 @@ pub(super) fn inbox_heading(key: &str, title: &str, count: usize, label: String,
         .px(0.0)
         .w(grid::trail_w(p))
         .center()
-        .child(
-            rune::icon(&icons::CHEVRON_RIGHT, grid::trail_mark(p))
-                .color(p.roles.text.dim.paint())
-                .a11y_hidden(),
-        );
+        .child(crate::ui::rows::disclosure(true, grid::trail_mark(p), p));
     if !count_under(p) {
         return frame.child(name).children(count).child(disclosure);
     }

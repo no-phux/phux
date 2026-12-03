@@ -89,6 +89,10 @@ fn find_clipboard_commands_cannot_escape_to_the_terminal() {
 // Rune paints a field's selection as its foreground at 0.2; the test
 // derives the same colour to find it, it styles nothing.
 #[allow(clippy::disallowed_methods)]
+#[expect(
+    clippy::float_cmp,
+    reason = "the renderer copies the selection colour exactly"
+)]
 fn native_field_ink_follows_live_themes_in_both_forms() {
     for phone in [false, true] {
         let (_, mut rt) = crate::test_support::input_fixture();
@@ -134,7 +138,7 @@ fn native_field_ink_follows_live_themes_in_both_forms() {
                     i.params[1] == rune::render::KIND_RECT
                         && (i.rect[0] / 2.0 - caret[0]).abs() < 1.0
                         && i.rect[1] / 2.0 >= caret[1] - 1.0
-                        && (i.rect[1] + i.rect[3]) / 2.0 <= caret[1] + caret[3] + 1.0
+                        && f32::midpoint(i.rect[1], i.rect[3]) <= caret[1] + caret[3] + 1.0
                         && i.rect[2] <= 4.0
                         && i.rect[3] > 10.0
                 })
@@ -200,7 +204,7 @@ fn native_field_context_menu_edits_only_its_find_field_in_both_forms() {
         rt.update(|d, _| {
             d.connection
                 .find_query
-                .set_selection(0, d.connection.find_query.text.len())
+                .set_selection(0, d.connection.find_query.text.len());
         });
         rt.frame(0.0);
         let _ = client.take_outbound();

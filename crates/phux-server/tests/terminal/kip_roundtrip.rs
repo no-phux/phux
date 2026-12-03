@@ -21,14 +21,12 @@ use phux_protocol::ids::ResourceId;
 use phux_protocol::input::key::{KeyAction, KeyEvent, ModSet, PhysicalKey};
 use phux_protocol::wire::frame::{CloseReason, FrameKind};
 use phux_server::LaunchCommand as CommandBuilder;
-use tempfile::TempDir;
 use tokio::net::UnixStream;
 use tokio::time::timeout_at;
 
 use phux_server_testkit::screen::Screen;
 use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, WIRE_RECV_TIMEOUT, attach_by_name, recv_typed, run_local, seed_pty,
-    send_frame, spawn_server_with, wait_for_socket,
+    SpawnedServer, WIRE_RECV_TIMEOUT, attach_by_name, recv_typed, run_local, seed_pty, send_frame,
 };
 
 use super::common::{named_key, sh};
@@ -308,17 +306,13 @@ where
     F: AsyncFnOnce(&mut TuiProbe),
 {
     run_local(async move {
-        let tmp = TempDir::new().unwrap();
-        let socket_path = tmp.path().join("phux.sock");
-        let (shutdown_tx, _server) =
-            spawn_server_with(socket_path.clone(), Some("default"), |cfg| {
-                seed_pty(cfg, cmd);
-                term.clone_into(&mut cfg.term);
-            });
-        let stream = wait_for_socket(&socket_path, SOCKET_CONNECT_DEADLINE).await;
-        let mut probe = TuiProbe::attach(stream).await;
+        let server = SpawnedServer::start(Some("default"), |cfg| {
+            seed_pty(cfg, cmd);
+            term.clone_into(&mut cfg.term);
+        });
+        let mut probe = TuiProbe::attach(server.connect().await).await;
         scenario(&mut probe).await;
-        drop(shutdown_tx);
+        drop(server);
     });
 }
 

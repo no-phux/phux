@@ -291,7 +291,6 @@ pub fn agent_session_of(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use phux_protocol::ids::{SessionId, WindowId};
@@ -390,5 +389,46 @@ mod tests {
             .map(|info| info.id.clone())
             .collect();
         assert_eq!(in_two, [ResourceId::local(2)]);
+    }
+
+    #[test]
+    fn recent_terminal_reads_recent_input_then_the_legacy_window() {
+        use phux_protocol::wire::info::WindowInfo;
+        let session = SessionId::new(1);
+        let window = WindowId::new(1);
+        let local = ResourceId::local;
+        let pane = |n| ResourceInfo::new(local(n), window, 80, 24).with_session(Some(session));
+        let snap = |windows| {
+            SessionSnapshot::new(session, window, local(1))
+                .with_windows(windows)
+                .with_resources(vec![
+                    pane(1),
+                    pane(2),
+                    pane(3).with_kind(ResourceKind::AgentSession),
+                    pane(4).with_session(Some(SessionId::new(2))),
+                ])
+        };
+        let focused = |n| {
+            vec![WindowInfo::new(window, session, "window-0").with_active_resource(Some(local(n)))]
+        };
+        let plain = SessionInfo::new(session, "work");
+        let recent = |n| plain.clone().with_recent_input(Some(local(n)));
+
+        assert_eq!(
+            recent_terminal(&snap(focused(1)), &recent(2)),
+            Some(local(2))
+        );
+        assert_eq!(recent_terminal(&snap(focused(2)), &plain), Some(local(2)));
+        assert_eq!(recent_terminal(&snap(Vec::new()), &plain), None);
+        // A target that is not a live Terminal of the session is skipped:
+        // a child resource, another session's pane, a pane that is gone.
+        for stale in [3, 4, 9] {
+            assert_eq!(recent_terminal(&snap(Vec::new()), &recent(stale)), None);
+            assert_eq!(
+                recent_terminal(&snap(focused(2)), &recent(stale)),
+                Some(local(2))
+            );
+            assert_eq!(recent_terminal(&snap(focused(stale)), &plain), None);
+        }
     }
 }

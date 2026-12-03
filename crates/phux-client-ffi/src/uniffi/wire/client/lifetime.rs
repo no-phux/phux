@@ -4,7 +4,7 @@ use super::*;
 
 #[uniffi::export]
 impl RemoteClient {
-    /// A zero `cols` or `rows` casts no window-size vote (ADR-0145): attaches
+    /// A zero `cols` or `rows` casts no window-size vote: attaches
     /// and spawns then carry no geometry, and the client sizes exactly the
     /// panes it shows with [`Self::resize_terminal`].
     #[uniffi::constructor]
@@ -51,20 +51,20 @@ impl RemoteClient {
         let viewport = (cols.max(1), rows.max(1));
         *self.viewport.lock().unwrap() = viewport;
         if let Some(client) = self.runtime_client() {
-            client.resize_viewport(viewport.0, viewport.1);
+            client.with_control(|control| control.resize_viewport(viewport.0, viewport.1));
         }
     }
 
     /// Reach the server through a relay route (a connect link's `sni`,
     /// ADR-0149): the URL is then the relay, the fingerprint the relay's,
     /// and the authority pin the server's, verified end to end inside the
-    /// relayed stream, where the device identity is presented too
-    /// (ADR-0154). Takes effect at the next `connect` or `enroll_device`.
+    /// relayed stream, where the device identity is presented too.
+    /// Takes effect at the next `connect` or `enroll_device`.
     pub fn set_relay_route(&self, route: Option<String>) {
         *self.route.lock().unwrap() = route.filter(|route| !route.trim().is_empty());
     }
 
-    /// Attach watch-only (ADR-0127): the server grants `VIEWER`, so input
+    /// Attach watch-only: the server grants `VIEWER`, so input
     /// and resizes from this connection are refused rather than racing the
     /// primary. Takes effect at the next `connect`; the default declares no
     /// role. Taking the wheel later is `acquire_input(seize: true)` on an
@@ -89,7 +89,7 @@ impl RemoteClient {
     /// (public PEM): store it beside the key and hand both to
     /// `set_device_identity` on later launches. The server's CA must be
     /// pinned first ([`Self::set_authority_pin`], the link's `ca`); an
-    /// unpinned client is refused rather than learning it (ADR-0179).
+    /// unpinned client is refused rather than learning it.
     pub fn enroll_device(
         &self,
         ticket: String,
@@ -107,7 +107,7 @@ impl RemoteClient {
     }
 
     /// Present the enrolled chain, signed by `key`, on every dial from the
-    /// next `connect` (ADR-0154).
+    /// next `connect`.
     pub fn set_device_identity(
         &self,
         chain_pem: String,
@@ -138,14 +138,14 @@ impl RemoteClient {
             client.set_listener(Arc::new(ListenerProjection(listener)));
         }
         if let Some(theme) = *self.terminal_theme.lock().unwrap() {
-            client.set_terminal_theme(Some(theme));
+            client.with_control(|control| control.set_terminal_theme(Some(theme)));
         }
         *slot = Some(client);
         Ok(())
     }
 
-    /// Install (or clear, with `None`) the client-side terminal theme
-    /// (ADR-0157): palette 0..=15 and the default foreground, background,
+    /// Install (or clear, with `None`) the client-side terminal theme:
+    /// palette 0..=15 and the default foreground, background,
     /// and cursor every grid is resolved with. An application's OSC colour
     /// changes still win. Applies immediately when connected and to every
     /// later `connect`. Fails, changing nothing, unless `ansi16` holds
@@ -154,7 +154,7 @@ impl RemoteClient {
         let theme = theme.map(TryInto::try_into).transpose()?;
         *self.terminal_theme.lock().unwrap() = theme;
         if let Some(client) = self.runtime_client() {
-            client.set_terminal_theme(theme);
+            client.with_control(|control| control.set_terminal_theme(theme));
         }
         Ok(())
     }

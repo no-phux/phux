@@ -217,15 +217,13 @@ pub(super) async fn mirror_pane(
     crate::environment::own_terminal_id()
         .map(phux_protocol::ids::ResourceId::local)
         .ok_or_else(|| {
-            json_err::emit(
-                json,
-                &json_err::CliError::new(
-                    json_err::codes::USAGE_ERROR,
-                    "not running in a phux pane and no `--pane` given",
-                    "run the mirror inside a pane, or pass `--pane @N`",
-                ),
+            json_err::Refusal::new(
+                json_err::codes::USAGE_ERROR,
+                "not running in a phux pane and no `--pane` given",
+                "run the mirror inside a pane, or pass `--pane @N`",
                 EXIT_USAGE,
             )
+            .emit(json)
         })
 }
 
@@ -235,15 +233,13 @@ pub(super) async fn dial(
     json: bool,
 ) -> Result<Connection, ExitCode> {
     connect_socket(socket_path).await.map_err(|err| {
-        json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::NO_SERVER,
-                err.to_string(),
-                "start a server with `phux server --ensure`",
-            ),
+        json_err::Refusal::new(
+            json_err::codes::NO_SERVER,
+            err.to_string(),
+            "start a server with `phux server --ensure`",
             EXIT_FAILURE,
         )
+        .emit(json)
     })
 }
 
@@ -299,11 +295,7 @@ pub(crate) fn report(json: bool, err: &TreeError) -> ExitCode {
         TreeError::Refused(_) => (json_err::codes::WORKLOAD, "see the message"),
         TreeError::Protocol(_) => (json_err::codes::TRANSPORT, "retry"),
     };
-    json_err::emit(
-        json,
-        &json_err::CliError::new(code, err.to_string(), hint),
-        EXIT_FAILURE,
-    )
+    json_err::Refusal::new(code, err.to_string(), hint, EXIT_FAILURE).emit(json)
 }
 
 /// Where a followed document goes, and what ends the follow.
@@ -324,15 +316,13 @@ fn run_open(
     socket: Option<PathBuf>,
 ) -> ExitCode {
     if app.trim().is_empty() {
-        return json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::RECORD_INVALID,
-                format!("what the {} mirrors must be named", kind.label()),
-                "e.g. `--app Safari` for a tree, `--window Safari` for a surface",
-            ),
+        return json_err::Refusal::new(
+            json_err::codes::RECORD_INVALID,
+            format!("what the {} mirrors must be named", kind.label()),
+            "e.g. `--app Safari` for a tree, `--window Safari` for a surface",
             EXIT_USAGE,
-        );
+        )
+        .emit(json);
     }
     let verb = "agent tree open";
     run_on_target(target, verb, json, socket, async |conn, parent| {
@@ -369,15 +359,13 @@ pub(super) fn run_publish(
         None => std::io::stdin().read_to_end(&mut bytes).map(|_| ()),
     };
     if let Err(err) = read {
-        return json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::USAGE_ERROR,
-                format!("could not read the document: {err}"),
-                "pass `--file PATH` or pipe the document to stdin",
-            ),
+        return json_err::Refusal::new(
+            json_err::codes::USAGE_ERROR,
+            format!("could not read the document: {err}"),
+            "pass `--file PATH` or pipe the document to stdin",
             EXIT_USAGE,
-        );
+        )
+        .emit(json);
     }
     let shape = match kind {
         Kind::Tree => serde_json::from_slice::<serde_json::Value>(&bytes)
@@ -388,15 +376,13 @@ pub(super) fn run_publish(
         Kind::Document => Ok(()),
     };
     if let Err(message) = shape {
-        return json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::RECORD_INVALID,
-                message,
-                "publish one JSON document to a tree, one PNG or JPEG image to a surface",
-            ),
+        return json_err::Refusal::new(
+            json_err::codes::RECORD_INVALID,
+            message,
+            "publish one JSON document to a tree, one PNG or JPEG image to a surface",
             EXIT_USAGE,
-        );
+        )
+        .emit(json);
     }
     let verb = "agent tree publish";
     run_on_target(target, verb, json, socket, async move |conn, resource| {
@@ -452,15 +438,13 @@ pub(super) fn run_follow(
             match tokio::time::timeout(Duration::from_secs(secs), follow).await {
                 Ok(outcome) => outcome?,
                 Err(_) => {
-                    return Ok(json_err::emit(
-                        json,
-                        &json_err::CliError::new(
-                            json_err::codes::WORKLOAD,
-                            format!("no document matched within {secs}s"),
-                            "raise `--timeout` or loosen `--until`",
-                        ),
+                    return Ok(json_err::Refusal::new(
+                        json_err::codes::WORKLOAD,
+                        format!("no document matched within {secs}s"),
+                        "raise `--timeout` or loosen `--until`",
                         EXIT_FAILURE,
-                    ));
+                    )
+                    .emit(json));
                 }
             }
         } else {
@@ -469,14 +453,12 @@ pub(super) fn run_follow(
         if end == FollowEnd::Stopped || until.is_none() {
             return Ok(ExitCode::SUCCESS);
         }
-        Ok(json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::WORKLOAD,
-                format!("the tree ended ({end:?}) before a document matched"),
-                "the producer closed or the connection dropped",
-            ),
+        Ok(json_err::Refusal::new(
+            json_err::codes::WORKLOAD,
+            format!("the tree ended ({end:?}) before a document matched"),
+            "the producer closed or the connection dropped",
             EXIT_FAILURE,
-        ))
+        )
+        .emit(json))
     })
 }

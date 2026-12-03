@@ -6,7 +6,7 @@ use crate::ids::{
     SessionId,
 };
 
-/// The connection that caused an event or a metadata change (ADR-0123).
+/// The connection that caused an event or a metadata change.
 ///
 /// Positional on the wire: `client: u32 || credential_id: optional<str> ||
 /// client_name: optional<str>`, then the trailing pair `principal:
@@ -83,7 +83,7 @@ impl ActorRef {
     }
 }
 
-/// The journal stamp on an `EVENT` (fields 3-6, ADR-0123), present iff field
+/// The journal stamp on an `EVENT` (fields 3-6), present iff field
 /// 3 (`seq`) is. Boxed on the frame to keep [`FrameKind`](super::FrameKind)
 /// small.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,7 +157,7 @@ pub struct SpawnResource {
     /// ADR-0124); `Some(0)` is the server default. Needs
     /// [`ServerFeature::RetainOnExit`](crate::caps::ServerFeature::RetainOnExit).
     pub retain_secs: Option<u32>,
-    /// Idempotency key (field 17, ADR-0126): a same-payload repeat answers
+    /// Idempotency key (field 17): a same-payload repeat answers
     /// [`SpawnResult::Replayed`]. Needs
     /// [`ServerFeature::SpawnIdempotency`](crate::caps::ServerFeature::SpawnIdempotency).
     pub idempotency_key: Option<IdempotencyKey>,
@@ -337,7 +337,7 @@ pub enum SpawnError {
     ParentNotFound,
     /// The `parent` may not own this child kind.
     ParentKindMismatch,
-    /// The `idempotency_key` is bound to a different payload (ADR-0126);
+    /// The `idempotency_key` is bound to a different payload;
     /// nothing was created.
     IdempotencyConflict,
     /// A result this build cannot read, kept verbatim: a newer server's
@@ -355,15 +355,15 @@ pub enum SpawnResult {
     /// Structured failure; see [`SpawnError`].
     Err(SpawnError),
     /// The new id plus the instance token, answering
-    /// [`SpawnResource::bind_instance`] (ADR-0109): the `Ok` tag plus field 3.
+    /// [`SpawnResource::bind_instance`]: the `Ok` tag plus field 3.
     OkBound {
         /// The freshly spawned resource.
         id: ResourceId,
         /// The token naming the id space `id` was allocated from.
         instance: ServerInstance,
     },
-    /// The id an earlier same-key spawn created; nothing new was spawned
-    /// (ADR-0126). The `Ok` tag plus field 4 (and field 3 when bound).
+    /// The id an earlier same-key spawn created; nothing new was spawned.
+    /// The `Ok` tag plus field 4 (and field 3 when bound).
     Replayed {
         /// The resource the original spawn created.
         id: ResourceId,
@@ -401,7 +401,7 @@ impl SpawnResult {
     }
 }
 
-/// Why a move was refused (ADR-0056).
+/// Why a move was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MoveError {
@@ -415,7 +415,7 @@ pub enum MoveError {
     Unknown(crate::wire::UnreadableResult),
 }
 
-/// The `RESOURCE_MOVED` result (ADR-0056); the id is stable across a move.
+/// The `RESOURCE_MOVED` result; the id is stable across a move.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MoveResult {

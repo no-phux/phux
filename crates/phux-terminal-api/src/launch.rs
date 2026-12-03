@@ -396,7 +396,7 @@ mod tests {
     }
 
     /// Ghostty's terminfo advertises `fullkbd`, which makes ncurses apps
-    /// (htop) push kitty flags they cannot parse back (phux-7vx).
+    /// (htop) push kitty flags they cannot parse back.
     #[test]
     fn default_shells_start_on_the_baseline_term() {
         assert_eq!(DEFAULT_TERM, "xterm-256color");

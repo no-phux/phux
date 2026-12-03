@@ -1,4 +1,4 @@
-//! Server-held approvals (ADR-0128) against a real server: a `?signal`
+//! Server-held approvals against a real server: a `?signal`
 //! workload's kill is held, the owner's runtime lists it, approves it once,
 //! and a second decision on the same id comes back stale, not retried.
 
@@ -50,7 +50,7 @@ fn a_held_kill_is_listed_approved_once_and_a_second_decision_is_stale() {
             });
         let owner = Runtime::connect(Target::uds(&socket), options()).unwrap();
         wait_for_status(&owner, Status::Attached).await;
-        owner.watch_approvals();
+        owner.with_control(phux_client_runtime::control::ControlPlane::watch_approvals);
         let victim = spawn_cat(&owner).await;
         assert!(owner.approvals_supported());
         assert!(owner.approvals().is_empty());
@@ -87,7 +87,7 @@ fn a_held_kill_is_listed_approved_once_and_a_second_decision_is_stale() {
         );
         let id = ApprovalId::parse(&listed[0].id).unwrap();
 
-        assert!(owner.decide_approval(id, Decision::Approve));
+        assert!(owner.with_control(|control| control.decide_approval(id, Decision::Approve)));
         assert_eq!(decision_outcome(&owner, id).await, DecisionOutcome::Decided);
         assert!(owner.approvals().is_empty());
         let result = tokio::time::timeout(DEADLINE, async {
@@ -108,7 +108,7 @@ fn a_held_kill_is_listed_approved_once_and_a_second_decision_is_stale() {
             "the approved kill ran: {result:?}"
         );
 
-        assert!(owner.decide_approval(id, Decision::Deny));
+        assert!(owner.with_control(|control| control.decide_approval(id, Decision::Deny)));
         assert_eq!(
             decision_outcome(&owner, id).await,
             DecisionOutcome::Stale,

@@ -7,13 +7,8 @@
 /// what lets the same key read a terminal. `input` is absent on purpose.
 const HOST_READ_SCOPE: &str = "inventory,observe@host";
 
-/// Seven days, the suggested CI-runner lifetime.
 const HOST_READ_EXPIRES_IN: i64 = 7 * 24 * 60 * 60;
 
-/// `workload add-key --scope inventory,observe@host` on a paired loopback
-/// listener: the certificate lists and observes a real terminal but cannot
-/// type into it. Replacement closes its live connection and refuses its next
-/// dial; the equally restricted successor works until explicitly revoked.
 #[test]
 #[ignore = "spawns a real server with a workload-mTLS QUIC listener; runs in the e2e lane"]
 fn host_scoped_read_key_lists_refuses_input_and_revoke_closes_it() {
@@ -64,7 +59,6 @@ fn host_scoped_read_key_lists_refuses_input_and_revoke_closes_it() {
     assert_read_key_replacement(dir.path(), &original, &mut live, &terminal);
 }
 
-/// A live terminal whose output is readable without INPUT or BIND.
 fn create_read_terminal(dir: &Path, socket: &str, session: &str) -> phux_protocol::ids::ResourceId {
     let created = phux(
         dir,
@@ -184,10 +178,7 @@ fn assert_terminal_observed(live: &mut RawSession, terminal: &phux_protocol::ids
                 return;
             }
         }
-        assert!(
-            start.elapsed() < READY_DEADLINE,
-            "terminal output never appeared"
-        );
+        assert!(start.elapsed() < READY_DEADLINE);
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -222,7 +213,6 @@ fn assert_read_key_replacement(
     assert_revoked(&mut current);
 }
 
-/// One sandbox-only identity, shared by the initial and replacement enrollments.
 struct HostReadKey {
     cert: PathBuf,
     key: PathBuf,
@@ -280,7 +270,6 @@ impl HostReadKey {
     }
 }
 
-/// Enroll a sandbox CSR with explicit scopes, holder kind, and lifetime.
 fn enroll_scoped_read_key(
     dir: &Path,
     client: &ClientKey,
@@ -313,7 +302,6 @@ fn enroll_scoped_read_key(
     json_doc(&out)
 }
 
-/// `phux ls --all --json` once the registered host answers with its sessions.
 fn await_remote_listing(dir: &Path, socket: &str, identity: &[(&str, &Path)]) -> serde_json::Value {
     let start = Instant::now();
     loop {

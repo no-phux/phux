@@ -87,12 +87,12 @@ impl Desk {
     }
 
     /// The shown terminal's grid size as last seen.
-    pub fn last_size(&self) -> Option<(u16, u16)> {
+    pub const fn last_size(&self) -> Option<(u16, u16)> {
         self.size_seen
     }
 
     /// Typing shows the cursor and restarts its blink.
-    pub(crate) fn restart_blink(&mut self) {
+    pub(crate) const fn restart_blink(&mut self) {
         self.blink_since = self.clock;
         self.blink_on = true;
     }
@@ -116,11 +116,11 @@ impl Desk {
     /// A pane's grid moved or resized: `[x, y, w, h]` in window points.
     pub fn laid_out(&mut self, terminal: ResourceId, [x, y, w, h]: [f32; 4]) {
         if self.phone.is_some()
-            && !self
+            && self
                 .connection
                 .shown
                 .as_ref()
-                .is_some_and(|s| s.resource == terminal)
+                .is_none_or(|s| s.resource != terminal)
         {
             return;
         }
@@ -329,7 +329,7 @@ mod tests {
             ErrorCode::InputDeliveryUnknown,
             "uncertain input",
         );
-        replica.feed("\r\nnew authority".into());
+        replica.feed("\r\nnew authority");
         replica
     }
 
@@ -339,7 +339,7 @@ mod tests {
         let mut desk = crate::test_support::window();
         desk.connection.client = Some(Arc::clone(&replica.client));
         desk.connection
-            .seed_view_sources(vec![1; 16], &replica.sources);
+            .seed_view_sources(&[1; 16], &replica.sources);
         desk.connection.status = Status::Attached;
         let view = replica.views[0];
         let frame = replica.client.acquire_view(view).expect("current frame");
@@ -348,7 +348,7 @@ mod tests {
             replica.client.delivery_fenced(&replica.terminal),
             "building without the drawn callback is not presentation"
         );
-        replica.feed("\r\nreplacement authority".into());
+        replica.feed("\r\nreplacement authority");
         desk.drawn();
         assert!(
             replica.client.delivery_fenced(&replica.terminal),
@@ -369,7 +369,7 @@ mod tests {
         let mut desk = crate::test_support::window();
         desk.connection.client = Some(Arc::clone(&replica.client));
         desk.connection
-            .seed_view_sources(vec![1; 16], &replica.sources);
+            .seed_view_sources(&[1; 16], &replica.sources);
         desk.connection.status = Status::Attached;
         let view = replica.views[0];
         let frame = replica.client.acquire_view(view).expect("frame");

@@ -1,7 +1,7 @@
 //! A page's children come back to it: Inbox, Settings, What's new and the
 //! desktop-hosted Machines sheet opened from a navigation page return to
 //! that page on closing, however they close, rather than past it to the
-//! terminal. Connections on iOS is UIKit's sheet over the page instead.
+//! terminal. Connections on iOS is `UIKit`'s sheet over the page instead.
 
 use phux_protocol::ids::ResourceId;
 use rune::Tx;
@@ -12,18 +12,18 @@ use crate::keys::Shortcut;
 /// A destination a navigation page opens in its own place. Closing it goes
 /// back to that page rather than past it to the terminal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Child {
+pub(super) enum Child {
     Inbox,
     Settings,
     /// The desktop-hosted phone's Machines sheet. Native Connections is
-    /// UIKit's sheet over the page, which never closes for it.
+    /// `UIKit`'s sheet over the page, which never closes for it.
     Machines,
     News,
 }
 
 /// The page a child was opened from, and the pane on screen then: a child
 /// that leaves for another pane does not come back.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Return {
     page: Page,
     child: Child,
@@ -52,7 +52,7 @@ impl Desk {
         }
     }
 
-    /// Connections from a page: UIKit's sheet over it on iOS, which leaves
+    /// Connections from a page: `UIKit`'s sheet over it on iOS, which leaves
     /// the page where it is; the desktop-hosted phone's Machines sheet in
     /// its place, coming back to it on closing.
     pub fn phone_connections(&mut self, tx: &mut Tx) {
@@ -89,13 +89,17 @@ impl Desk {
         if !self.child_open(child) {
             return;
         }
-        let pane = self.shown_resource().cloned();
+        let shown = self.shown_resource().cloned();
         if let Some(phone) = &mut self.phone {
-            phone.return_to = Some(Return { page, child, pane });
+            phone.return_to = Some(Return {
+                page,
+                child,
+                pane: shown,
+            });
         }
     }
 
-    fn child_open(&self, child: Child) -> bool {
+    const fn child_open(&self, child: Child) -> bool {
         match child {
             Child::Inbox => self.inbox.open,
             // Themes temporarily replaces Settings, then reopens it on

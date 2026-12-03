@@ -20,7 +20,7 @@ pub use phux_dial::quic::QuicDial;
 pub use phux_dial::ws::WsDial;
 use phux_protocol::caps::ClientCapabilities;
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{Command, FrameKind, MoveResult, RolePolicy, Scope, SpawnResult};
+use phux_protocol::wire::frame::{Command, FrameKind, RolePolicy, Scope, SpawnResult};
 #[cfg(any(test, feature = "testkit"))]
 use tokio::net::UnixStream;
 
@@ -110,10 +110,6 @@ impl Connection {
     }
 
     /// Open the UDS and negotiate with the supplied client profile.
-    ///
-    /// # Errors
-    ///
-    /// Returns transport, protocol, or server-refusal errors from negotiation.
     pub async fn connect_with_hello(
         socket: &Path,
         client_name: String,
@@ -123,19 +119,11 @@ impl Connection {
     }
 
     /// Dial a remote QUIC listener and negotiate the control-plane profile.
-    ///
-    /// # Errors
-    ///
-    /// Returns transport, protocol, or server-refusal errors from negotiation.
     pub async fn connect_quic(dial: &QuicDial) -> Result<Self, AttachError> {
         Self::connect_dial(&Dial::Quic(dial.clone())).await
     }
 
     /// [`Self::connect_quic`] with a short incomplete-Terminal-frame deadline.
-    ///
-    /// # Errors
-    ///
-    /// Returns transport, protocol, or server-refusal errors from negotiation.
     #[cfg(feature = "testkit")]
     pub async fn connect_quic_with_terminal_frame_deadline_for_test(
         dial: &QuicDial,
@@ -148,20 +136,12 @@ impl Connection {
     }
 
     /// Connect over `dial` and negotiate the control-plane profile.
-    ///
-    /// # Errors
-    ///
-    /// Returns transport, protocol, or server-refusal errors from negotiation.
     pub async fn connect_dial(dial: &Dial) -> Result<Self, AttachError> {
         Self::connect_dial_with_hello(dial, default_client_name(), control_caps()).await
     }
 
     /// Connect over `dial` and negotiate with the supplied client profile.
     /// A development build refuses the production Unix socket.
-    ///
-    /// # Errors
-    ///
-    /// Returns transport, protocol, or server-refusal errors from negotiation.
     pub async fn connect_dial_with_hello(
         dial: &Dial,
         client_name: String,
@@ -208,10 +188,6 @@ impl Connection {
 
     /// Negotiate the protocol once. Production constructors already did; this
     /// is public for tests driving a `from_stream` connection.
-    ///
-    /// # Errors
-    ///
-    /// Any handshake failure, as [`AttachError`].
     pub async fn negotiate(
         &mut self,
         client_name: String,
@@ -349,10 +325,6 @@ impl Connection {
     /// A frame that is already available without waiting, or `Ok(None)`, so
     /// the attach loop can drain a burst into one paint. A clean close is
     /// reported by the next [`Self::recv`].
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::recv`].
     pub fn try_recv(&mut self) -> Result<Option<FrameKind>, AttachError> {
         Ok(self.session.try_recv()?)
     }
@@ -399,10 +371,6 @@ impl Connection {
 
     /// Send one `GET_METADATA` and wait for its `METADATA_VALUE`. A refusal
     /// is an `Err` answer, distinct from an unset key (`Ok(None)`).
-    ///
-    /// # Errors
-    ///
-    /// Transport and decode failures.
     pub async fn request_metadata(
         &mut self,
         request_id: u32,
@@ -415,6 +383,27 @@ impl Connection {
             Box::pin(self.session.request_metadata(request_id, scope, key)),
         )
         .await
+    }
+
+    /// Send `SET_METADATA`, which has no reply, then read the key back at
+    /// `request_id + 1`: the caller compares the stored bytes to its own.
+    pub async fn set_metadata_confirmed(
+        &mut self,
+        request_id: u32,
+        scope: Scope,
+        key: &str,
+        value: Vec<u8>,
+    ) -> Result<Reply<Answer<Option<Vec<u8>>>>, AttachError> {
+        let key = key.to_owned();
+        self.send(&FrameKind::SetMetadata {
+            request_id,
+            scope: scope.clone(),
+            key: key.clone(),
+            value,
+        })
+        .await?;
+        self.request_metadata(request_id.wrapping_add(1), scope, key)
+            .await
     }
 
     /// One `GET_METADATA` per `(scope, key)`, pipelined [`METADATA_WINDOW`]
@@ -438,10 +427,6 @@ impl Connection {
     }
 
     /// Send one `LIST_METADATA` and wait for its `METADATA_KEYS`.
-    ///
-    /// # Errors
-    ///
-    /// Transport and decode failures.
     pub async fn request_metadata_keys(
         &mut self,
         request_id: u32,
@@ -472,29 +457,9 @@ impl Connection {
         )
         .await
     }
-
-    /// Send one `MOVE_RESOURCE` and wait for its `RESOURCE_MOVED`
-    /// (ADR-0056).
-    ///
-    /// # Errors
-    ///
-    /// [`AttachError::Protocol`] when `frame` is not a `MOVE_RESOURCE`;
-    /// otherwise transport and decode failures.
-    pub async fn request_move(
-        &mut self,
-        frame: &FrameKind,
-    ) -> Result<Reply<Answer<MoveResult>>, AttachError> {
-        reply_deadline::reply(
-            self.reply_deadline,
-            &self.peer,
-            Box::pin(self.session.request_move(frame)),
-        )
-        .await
-    }
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::panic, reason = "tests")]
 mod tests {
     use super::{CLI_CLIENT_PRODUCT, MCP_CLIENT_PRODUCT, TUI_CLIENT_PRODUCT, product_client_name};
 

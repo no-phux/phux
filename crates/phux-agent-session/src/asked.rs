@@ -1,15 +1,10 @@
-//! The `agent.asked` ladder (ADR-0036): which source may say a pane waits on
+//! The `agent.asked` ladder: which source may say a pane waits on
 //! a human, and what subscribers see.
 //!
 //! Every source funnels through one [`AskedDetector`], which ranks sources
 //! (`AskedSource::priority`), coalesces repeats, and returns the
 //! [`AskedTransition`] to broadcast. Retraction is per-source: a source
 //! takes back only what it asserted.
-
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "items shared inside the crate; pub would widen its API"
-)]
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -18,8 +13,7 @@ use phux_core::ids::ResourceId;
 use phux_protocol::wire::frame::AgentEvent;
 use serde::{Deserialize, Serialize};
 
-/// Where a pending-question report came from, ordered by authority
-/// (ADR-0036 §Decision).
+/// Where a pending-question report came from, ordered by authority.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AskedSource {
@@ -37,7 +31,7 @@ pub enum AskedSource {
     /// identity and lifecycle, so it is authoritative.
     Hook,
     /// A live `AgentSession` child's `ask` (or permission/elicitation
-    /// notification) record (ADR-0103 §5): top of the ladder, like
+    /// notification) record: top of the ladder, like
     /// [`crate::state::EvidenceSource::Stream`].
     Stream,
 }
@@ -157,7 +151,7 @@ impl AskedDetector {
     }
 
     /// Whether any source holds a question on `terminal` (the
-    /// `phux.agent.asked/v1` flag, ADR-0136).
+    /// `phux.agent.asked/v1` flag).
     #[must_use]
     pub fn is_pending(&self, terminal: ResourceId) -> bool {
         self.states.contains_key(&terminal)
@@ -208,7 +202,7 @@ mod tests {
     }
 
     /// The full ladder in one pass: each rung displaces the one below it and
-    /// none of them can be displaced from below (ADR-0036 §Decision).
+    /// none of them can be displaced from below.
     #[test]
     fn each_rung_outranks_the_one_below_it() {
         let terminal = ResourceId::default();

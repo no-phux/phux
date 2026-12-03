@@ -17,21 +17,18 @@ mod badge;
 mod chief;
 mod controls;
 pub(crate) use controls::{
-    Button, Cover, Field, Level, Rule, Sheet, Size, button, centred_line, empty_state, error_line,
-    footer_hints, form_type, grown, heading, icon_press, keep_from_pane, keycap, keycaps, lifted,
-    pressable, reveal, scrim, tip,
+    Button, CloseAt, Cover, Field, Level, Pressable, Rule, Sheet, Size, button, centred_line,
+    close_button, empty_state, error_line, footer_hints, form_type, grown, heading, icon_press,
+    keep_from_pane, keycap, keycaps, lifted, pressable, row_action, scrim, tip, under_pointer,
+    until_pointer,
 };
 mod documents;
 pub(crate) mod element_keys;
 #[allow(clippy::disallowed_methods)] // illustration art
 mod galaxy;
-#[allow(clippy::disallowed_methods)] // illustration art
-mod hive;
 mod icons;
 mod inbox;
 mod item;
-#[allow(clippy::disallowed_methods)] // illustration art
-mod kitchen;
 mod machines;
 mod news;
 mod onboarding;
@@ -44,20 +41,17 @@ mod panes;
 mod phone;
 pub(crate) use phone::edge_color as phone_edge_color;
 pub(crate) use phone::navigation::native_menu as phone_menu;
-#[allow(clippy::disallowed_methods)] // illustration art
-mod pitch;
-#[allow(clippy::disallowed_methods)] // illustration art
-mod pitlane;
 mod playground;
 mod popup;
 pub(crate) mod questions;
-#[allow(clippy::disallowed_methods)] // illustration art
-mod reef;
 pub(crate) mod rows;
+pub(crate) use rows::{ListRow, Rhythm};
 mod settings;
 mod sidebar;
 pub(crate) use sidebar::focus_target as sidebar_focus_target;
-pub(crate) use sidebar::{Drawn as SidebarDrawn, drawn as sidebar_drawn};
+pub(crate) use sidebar::{
+    Drawn as SidebarDrawn, drawn as sidebar_drawn, session_fold as sidebar_session_fold,
+};
 mod spatial;
 mod state_marks;
 mod status;
@@ -84,7 +78,7 @@ pub(crate) const MOD: &str = if cfg!(any(target_os = "macos", target_os = "ios")
 pub(crate) use tokens::TERMINAL_PAD as PAD;
 
 /// The phone gives the grid the whole pane viewport inside the system safe area.
-fn terminal_padding(desk: &Desk) -> f32 {
+const fn terminal_padding(desk: &Desk) -> f32 {
     if desk.phone.is_some() { 0.0 } else { PAD }
 }
 
@@ -99,7 +93,7 @@ fn stage_gutters(desk: &Desk, s: &Space) -> [f32; 2] {
 /// The tokens for a theme, or the system appearance with none, as a
 /// window with no machine, glass or accessibility setting has them.
 #[cfg(test)]
-fn tokens_for(dark: bool, theme: Option<&crate::theme::Theme>) -> Rc<Tokens> {
+pub(crate) fn tokens_for(dark: bool, theme: Option<&crate::theme::Theme>) -> Rc<Tokens> {
     Tokens::resolve(&tokens::Inputs {
         theme: theme.copied(),
         ..tokens::Inputs::system(dark)
@@ -121,7 +115,7 @@ pub(crate) fn kit_overlay(overlay: El) {
 
 /// The window and phone roots: phux's own surfaces in `base`, the kit's
 /// overlays above them, the root carrying the kit's hover curves.
-pub fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
+pub(crate) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     KIT_LAYER.with_borrow_mut(Vec::clear);
     let base = window(desk, cx);
     rune_kit::root(base, KIT_LAYER.with_borrow_mut(std::mem::take))
@@ -322,7 +316,7 @@ fn tooltip(t: &Tokens) -> rune::HelpLook {
 }
 
 /// What floats over the window: banners, cards, sheets and menus.
-fn floating(root: El, desk: &Desk, p: &Tokens, band: f32, cx: &mut Cx<Desk>) -> El {
+fn floating(root: El, desk: &Desk, p: &Tokens, band: f32, cx: &Cx<Desk>) -> El {
     let root = root
         .on_key(|d: &mut Desk, event, _| d.heard_key(event))
         .children(status::banner(desk, p))
@@ -332,7 +326,7 @@ fn floating(root: El, desk: &Desk, p: &Tokens, band: f32, cx: &mut Cx<Desk>) -> 
 
 /// Paint exactly the ordering that determines keyboard, IME and paste
 /// ownership. The phone places its keyboard after these layers.
-fn floating_surfaces(mut root: El, desk: &Desk, p: &Tokens, top: f32, cx: &mut Cx<Desk>) -> El {
+fn floating_surfaces(mut root: El, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Desk>) -> El {
     for surface in desk.surfaces() {
         if matches!(surface, Surface::PhoneNavigation | Surface::PhonePull) {
             root = root.children(phone::navigation::frost(desk));
@@ -342,18 +336,20 @@ fn floating_surfaces(mut root: El, desk: &Desk, p: &Tokens, top: f32, cx: &mut C
     root
 }
 
-fn surface_view(
-    surface: Surface,
-    desk: &Desk,
-    p: &Tokens,
-    top: f32,
-    cx: &mut Cx<Desk>,
-) -> Option<El> {
+fn surface_view(surface: Surface, desk: &Desk, p: &Tokens, top: f32, cx: &Cx<Desk>) -> Option<El> {
     match surface {
         Surface::RawRelaunch => archived_relaunch::view(desk, p),
         Surface::PhoneNavigation | Surface::PhonePull => phone::navigation::view(desk, top),
         Surface::Inbox => Some(inbox::view(desk, p)),
-        Surface::Playground(_) => playground::open(desk, p, cx),
+        Surface::Galaxy => {
+            // A child of the view: the view is modal, so anything beside it is inert.
+            let right = cx.chrome_insets().trailing;
+            Some(galaxy::view(desk, p, cx).child(playground::esc_chip(
+                p,
+                Desk::close_galaxy,
+                right,
+            )))
+        }
         // A phone's Settings is already painted in its stage, not a scrim.
         Surface::Settings => desk.phone.is_none().then(|| settings::view(desk, p)),
         Surface::Machines => machines::sheet(desk, p),
@@ -409,8 +405,9 @@ fn bare(desk: &Desk, p: &Tokens, native_band: bool, band_h: f32, cx: &mut Cx<Des
 mod test_support;
 
 #[cfg(test)]
-pub use test_support::{
-    element, glass_panels, offscreen, offscreen_as_app, offscreen_as_app_with_renderer,
+pub(crate) use test_support::{
+    element, glass_panels, keyed, offscreen, offscreen_as_app, offscreen_as_app_with_renderer,
+    shows,
 };
 
 #[cfg(test)]

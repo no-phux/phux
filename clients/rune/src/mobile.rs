@@ -1,6 +1,8 @@
-//! Safe application interface for a native phone host. UIKit owns its
-//! window, input services and lifecycle; Rune owns the same Desk and view
-//! as the desktop. The small iOS bridge crate owns the C ABI's unsafe code.
+//! Safe application interface for a native phone host.
+//!
+//! `UIKit` owns its window, input services and lifecycle; Rune owns the same
+//! Desk and view as the desktop. The small iOS bridge crate owns the C ABI's
+//! unsafe code.
 
 use phux_client_runtime::Target;
 use serde::Deserialize;
@@ -19,6 +21,11 @@ pub use phux_client_runtime::enroll::{DeviceSigner, enroll_target_blocking, held
 pub use rune;
 
 /// Native-only state, absent from the desktop-hosted `--phone` form.
+#[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts the host reports, not states of one machine"
+)]
 pub struct Platform {
     pub(crate) target: Target,
     /// The distributed app and its version ("phux 0.4.98"), when it says.
@@ -45,7 +52,7 @@ pub struct Platform {
     /// When the app left the foreground. Wall time: a monotonic clock may
     /// stand still while the device sleeps.
     pub away_since: Option<SystemTime>,
-    /// The floating controls the last view run left for UIKit to draw as
+    /// The floating controls the last view run left for `UIKit` to draw as
     /// Liquid Glass ([`Control`]). The view only has `&Desk`, so it notes
     /// them here; the host reads where they landed after each frame.
     pub(crate) controls: RefCell<Vec<Control>>,
@@ -57,10 +64,14 @@ pub struct Platform {
 /// same size in its place, so layout, hit testing and its accessibility
 /// node are unchanged; a tap on the native control runs that node's press.
 #[derive(Clone, Debug, PartialEq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one control, not states of one machine"
+)]
 pub(crate) struct Control {
     /// The Rune element's key, which the host's tap names back.
     pub key: String,
-    /// The accessible name, which VoiceOver reads.
+    /// The accessible name, which `VoiceOver` reads.
     pub label: String,
     /// Visible text beside the symbol; none for a round symbol button.
     pub title: Option<String>,
@@ -78,12 +89,12 @@ pub(crate) struct Control {
     pub ink: rune::Color,
     /// A dot on its upper trailing shoulder (⋯ carrying What's new's unread dot).
     pub badge: Option<rune::Color>,
-    /// The surface paints this control; UIKit hosts its touch and AX target.
+    /// The surface paints this control; `UIKit` hosts its touch and AX target.
     pub painted: bool,
 }
 
 impl Control {
-    /// The shared hit target with a face supplied by UIKit.
+    /// The shared hit target with a face supplied by `UIKit`.
     pub(crate) fn glass(
         key: &str,
         label: &str,
@@ -139,6 +150,7 @@ impl Platform {
 
     /// A foreground phone app that has asked for nothing.
     #[cfg(test)]
+    #[must_use]
     pub fn test() -> Self {
         Self::new(Target::uds("/tmp/not-used"))
     }
@@ -158,7 +170,7 @@ impl Platform {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Configuration {
     pub endpoint: String,
@@ -199,7 +211,7 @@ impl Configuration {
         let loopback = is_loopback(&url)?;
         let mut target = endpoint_target(&url)?;
         target.cert_fingerprint = self.certificate_pin.as_deref().map(compact_pin);
-        target.token = self.token.clone();
+        target.token.clone_from(&self.token);
         target.authority.ca = self.authority_ca.as_deref().map(|pin| {
             format!(
                 "sha256:{}",
@@ -211,7 +223,7 @@ impl Configuration {
         Self::require_native_trust(&mut target, loopback)?;
         self.require_phone_pairing(loopback)?;
         if let Some(name) = self.display_name() {
-            target.name = name.to_owned();
+            name.clone_into(&mut target.name);
         }
         Ok(target)
     }
@@ -396,6 +408,7 @@ fn endpoint_target(url: &url::Url) -> Result<Target, String> {
     }
 }
 
+#[must_use]
 pub fn spec() -> rune::AppSpec<State> {
     crate::app_spec((393.0, 852.0), (1.0, 1.0))
 }

@@ -18,7 +18,7 @@ pub use spec::{
 use spec::{invalid, positive_opt, reject_unknown_opts, string_opt, style_opt};
 
 /// Visual style for a status-bar cell as plain data. Colors are strings
-/// (`"red"`, `"#cdd6f4"`, `"12"`) the render layer interprets (ADR-0020).
+/// (`"red"`, `"#cdd6f4"`, `"12"`) the render layer interprets.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Deserialize)]
 #[serde(deny_unknown_fields, default)]
 #[allow(

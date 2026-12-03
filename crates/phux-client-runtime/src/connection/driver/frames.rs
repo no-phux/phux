@@ -1,10 +1,5 @@
 //! Native lock handoff and engine execution for one ordered transport batch.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "crate-wide items in a private module: `pub` trips `unreachable_pub` instead"
-)]
-
 use std::sync::MutexGuard;
 
 use bytes::Bytes;
@@ -25,14 +20,6 @@ pub(crate) fn feed_shared_unlocked(
         FrameBatch::new(frames.into_iter(), |plane, bytes| {
             plane.decode_shared_frame(&bytes)
         }),
-    )
-}
-
-/// The embedded byte lane uses the same native lock-release protocol.
-pub(crate) fn feed_bytes_unlocked(shared: &Shared, bytes: &[u8]) -> Result<(), ControlError> {
-    drive(
-        shared,
-        FrameBatch::new(std::iter::once(bytes), ControlPlane::decode_frame),
     )
 }
 

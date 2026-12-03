@@ -27,8 +27,6 @@ nix = { version = "0.31", default-features = false, features = [
     "fs",
     "feature",
     "process",
-    # NETLINK_SOCK_DIAG for the ports a process tree listens on (Linux).
-    "socket",
     "user",
     "hostname",
 ] }

@@ -49,6 +49,11 @@ pub(crate) fn select_satellite(index: usize) -> String {
     format!("select-satellite-{index}")
 }
 
+/// A session header's new-terminal control.
+pub(crate) fn session_new_terminal(key: SessionKey) -> String {
+    format!("session-new-{key}")
+}
+
 /// A session's close control.
 pub(crate) fn session_close(key: SessionKey) -> String {
     format!("session-close-{key}")
@@ -99,6 +104,53 @@ pub(crate) fn palette_section(at: usize) -> String {
     format!("palette-section-{at}")
 }
 
+/// The phone's tab at `index`, in its top bar's strip.
+pub(crate) fn phone_tab(index: usize) -> String {
+    format!("phone-tab-{index}")
+}
+
+/// Local session `id`'s whole section on the phone's Sessions page: its
+/// header and the card of its panes.
+pub(crate) fn phone_session_section(id: u32) -> String {
+    format!("phone-session-section-{id}")
+}
+
+/// Local session `id`'s header on the phone's Sessions page: the press
+/// that folds it, or opens it where it has nothing to fold.
+pub(crate) fn phone_session(id: u32) -> String {
+    format!("phone-session-{id}")
+}
+
+/// Pane `id`'s row on the phone's Sessions page: in its session's card,
+/// or in the Needs you band, which lists it a second time.
+pub(crate) fn phone_pane(id: &ResourceId, needs_you: bool) -> String {
+    if needs_you {
+        format!("phone-needs-you-pane-{id}")
+    } else {
+        format!("phone-session-pane-{id}")
+    }
+}
+
+/// Machine `label`'s heading on the phone's Sessions page.
+pub(crate) fn phone_host(label: &str) -> String {
+    format!("phone-sessions-host-{label}")
+}
+
+/// The heading of the phone's outline group at `path`.
+pub(crate) fn phone_group(path: &str) -> String {
+    format!("phone-group-{path}")
+}
+
+/// Another machine's session `session` on the phone's Sessions page.
+/// `machine` is `None` for this computer; the pair is encoded whole, so
+/// `a`/`b-c` and `a-b`/`c` never share a key.
+pub(crate) fn phone_remote(machine: Option<&str>, session: &str) -> String {
+    format!(
+        "phone-remote-{}",
+        serde_json::to_string(&(machine, session)).unwrap_or_default()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -110,6 +162,18 @@ mod tests {
         assert!(is_sidebar_row(&sidebar_row(&id)));
         assert!(!is_sidebar_row(&pane_card(&id)));
         assert!(!is_sidebar_row(&sidebar_member(&id)));
+    }
+
+    #[test]
+    fn a_remote_row_keeps_its_machine_and_session_apart() {
+        assert_ne!(
+            phone_remote(Some("a"), "b-c"),
+            phone_remote(Some("a-b"), "c")
+        );
+        assert_ne!(
+            phone_remote(None, "work"),
+            phone_remote(Some(crate::machines::LOCAL), "work")
+        );
     }
 
     #[test]

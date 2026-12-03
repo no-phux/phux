@@ -24,7 +24,7 @@ pub enum ResourceEventType {
 }
 }
 
-/// Scope argument for [`Command::GetState`] (ADR-0021).
+/// Scope argument for [`Command::GetState`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StateScope {
@@ -33,7 +33,7 @@ pub enum StateScope {
 }
 
 wire_enum! { to_u8 / from_u8;
-/// Acquisition mode for [`Command::AcquireInput`] (ADR-0033).
+/// Acquisition mode for [`Command::AcquireInput`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InputMode {
     /// Grant only if the lease is free; otherwise
@@ -46,7 +46,7 @@ pub enum InputMode {
 
 wire_enum! { to_u8 / from_u8;
 /// A POSIX signal for a Terminal's process group via
-/// [`Command::SignalTerminal`] (ADR-0033). Unlike `KILL_RESOURCE`, the pane
+/// [`Command::SignalTerminal`]. Unlike `KILL_RESOURCE`, the pane
 /// stays addressable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TerminalSignal {
@@ -122,7 +122,7 @@ pub enum PerfOp {
 }
 }
 
-/// The preconditions a [`Command::KillResourceIf`] carries (ADR-0109).
+/// The preconditions a [`Command::KillResourceIf`] carries.
 ///
 /// Wire body, after the tagged `ResourceId`: an `Option` tag (`0`/`1`), the
 /// 16 instance bytes when it is `1`, then the condition bits as one `u8`.

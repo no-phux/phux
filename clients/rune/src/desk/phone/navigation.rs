@@ -13,8 +13,12 @@ pub(crate) mod native;
 mod returns;
 mod reveal;
 
-pub use returns::Return;
-pub use reveal::Reveal;
+pub(crate) use returns::Return;
+pub(crate) use reveal::Reveal;
+
+/// The Sessions page's Quiet band's fold path, kept in the sidebar view's
+/// fold store beside its groups': the band starts folded.
+pub(crate) const QUIET: &str = "phone:quiet";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -89,24 +93,30 @@ pub enum Verb {
 }
 
 impl Verb {
+    /// Ends something running: drawn last in the failure tone, and marked
+    /// destructive in a native host's menu.
+    pub const fn destructive(self) -> bool {
+        matches!(self, Self::Close)
+    }
+
     /// The name a native host's menu item answers with.
-    pub fn id(self) -> &'static str {
+    pub const fn id(self) -> &'static str {
         match self {
-            Verb::Open => "open",
-            Verb::NewPane => "new-pane",
-            Verb::Rename => "rename",
-            Verb::Fold => "fold",
-            Verb::Close => "close",
+            Self::Open => "open",
+            Self::NewPane => "new-pane",
+            Self::Rename => "rename",
+            Self::Fold => "fold",
+            Self::Close => "close",
         }
     }
 
-    pub fn from_id(id: &str) -> Option<Verb> {
+    pub fn from_id(id: &str) -> Option<Self> {
         [
-            Verb::Open,
-            Verb::NewPane,
-            Verb::Rename,
-            Verb::Fold,
-            Verb::Close,
+            Self::Open,
+            Self::NewPane,
+            Self::Rename,
+            Self::Fold,
+            Self::Close,
         ]
         .into_iter()
         .find(|verb| verb.id() == id)
@@ -210,7 +220,7 @@ impl Desk {
     }
 
     /// A filter starts at its first result, not the old inventory's offset.
-    /// Shared by drawn, hardware and UIKit editing.
+    /// Shared by drawn, hardware and `UIKit` editing.
     pub fn phone_search_edited(&mut self, tx: &mut Tx) {
         if self.phone_page() == Some(Page::Sessions) {
             tx.scroll_to_instant("phone-session-list", 0.0, 0.0);
@@ -268,18 +278,11 @@ impl Desk {
 
 // Folding and the long-press menu: the Sessions page's organisation.
 impl Desk {
-    /// Fold a session to its header, or unfold it.
-    pub fn toggle_phone_fold(&mut self, session: u32) {
-        let Some(phone) = &mut self.phone else { return };
-        if !phone.folded.remove(&session) {
-            phone.folded.insert(session);
-        }
-    }
-
-    /// Show or fold the quiet sessions under their band.
-    pub fn toggle_phone_quiet(&mut self) {
-        if let Some(phone) = &mut self.phone {
-            phone.quiet_shown = !phone.quiet_shown;
+    /// Fold local session `id` to its header, or unfold it, where the
+    /// view nests by session: the sidebar folds it with it.
+    pub fn toggle_session_fold(&mut self, id: u32) {
+        if let Some((path, folded)) = crate::ui::sidebar_session_fold(self, id) {
+            self.toggle_fold(&path, folded);
         }
     }
 
@@ -364,7 +367,7 @@ impl Desk {
         }
         match held {
             Held::Session(id) => self.session_verb(id, verb),
-            Held::Pane(id, session) => self.pane_verb(id, &session, verb),
+            Held::Pane(id, session) => self.pane_verb(&id, &session, verb),
         }
     }
 
@@ -382,7 +385,7 @@ impl Desk {
         match verb {
             Verb::Open => self.phone_session(&name),
             Verb::NewPane => self.phone_new_pane(id, None),
-            Verb::Fold => self.toggle_phone_fold(id),
+            Verb::Fold => self.toggle_session_fold(id),
             Verb::Rename => {
                 if let Some(key) = key {
                     self.close_phone_navigation();
@@ -398,7 +401,7 @@ impl Desk {
         }
     }
 
-    fn pane_verb(&mut self, id: ResourceId, session: &str, verb: Verb) {
+    fn pane_verb(&mut self, id: &ResourceId, session: &str, verb: Verb) {
         match verb {
             Verb::Open => {
                 self.close_phone_sessions_picked();
@@ -406,7 +409,7 @@ impl Desk {
             }
             Verb::NewPane => {
                 let topology = self.connection.topology.as_ref();
-                let pane = topology.and_then(|t| t.pane(&id));
+                let pane = topology.and_then(|t| t.pane(id));
                 let cwd = pane.and_then(|p| p.cwd.clone()).filter(|c| !c.is_empty());
                 let owner = topology
                     .and_then(|t| t.sessions.iter().find(|s| s.name == session))
@@ -419,7 +422,7 @@ impl Desk {
                 self.close_resource(id.clone());
                 // A busy terminal asks first; the question is about the pane
                 // on screen, so go to it.
-                if matches!(&self.pending, Some(Pending::Close(asked)) if *asked == id) {
+                if matches!(&self.pending, Some(Pending::Close(asked)) if *asked == *id) {
                     self.close_phone_navigation();
                     self.show(id, session);
                 }

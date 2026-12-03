@@ -79,8 +79,7 @@ pub(super) enum PtySource {
     None,
     /// Open a fresh PTY and spawn `cmd` on the slave.
     Spawn(CommandBuilder),
-    /// Re-adopt a PTY master fd and child pid after a graceful-upgrade exec
-    /// (ADR-0032).
+    /// Re-adopt a PTY master fd and child pid after a graceful-upgrade exec.
     Adopt {
         /// Inherited master descriptor (`FD_CLOEXEC` cleared before the exec).
         master_fd: std::os::fd::RawFd,

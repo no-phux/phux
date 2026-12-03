@@ -439,5 +439,4 @@ pub(crate) use state::*;
 use resume::ContentAttach;
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

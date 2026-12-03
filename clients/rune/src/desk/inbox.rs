@@ -23,7 +23,7 @@ const UNKNOWN_ANSWER: &str = "The answer may not have landed; read the pane firs
 
 /// Everything the alerts and the Dock are derived from. While it holds still
 /// there is nothing to post, take back or count, however busy the terminals.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct AlertInputs {
     marks: u64,
     listed: u64,
@@ -33,7 +33,7 @@ pub struct AlertInputs {
     enabled: bool,
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Inbox {
     pub open: bool,
     pub reply: TextEdit,
@@ -59,6 +59,7 @@ pub struct Inbox {
 }
 
 /// A receipt can retire only the untouched draft submitted for this question.
+#[derive(Debug)]
 pub struct Answer {
     terminal: ResourceId,
     reply_epoch: u64,
@@ -169,7 +170,7 @@ impl Desk {
         let items = self.inbox_items();
         let (count, at) = (items.len(), self.picked_index(&items).unwrap_or(0));
         let chord = decision_chord(
-            &event.mods,
+            event.mods,
             cfg!(any(target_os = "macos", target_os = "ios")),
         ) && !tx.key_repeat();
         if let Some(next) = super::input::list_nav(count, at, &event.key) {
@@ -209,12 +210,12 @@ impl Desk {
         let draft = self.inbox.reply.text.trim().to_owned();
         match waiting.ask {
             Some(ask) if ask.typed() && !draft.is_empty() => {
-                self.answer(&waiting.terminal, &ask.id, &draft)
+                self.answer(&waiting.terminal, &ask.id, &draft);
             }
             _ => {
                 self.close_inbox();
                 tx.blur();
-                self.show(waiting.terminal, &waiting.session);
+                self.show(&waiting.terminal, &waiting.session);
             }
         }
     }
@@ -224,7 +225,7 @@ impl Desk {
         let Some(Item::Terminal(waiting)) = self.picked_item() else {
             return;
         };
-        let Some(ask) = waiting.ask.filter(|ask| ask.typed()) else {
+        let Some(ask) = waiting.ask.filter(super::super::activity::Ask::typed) else {
             return;
         };
         let draft = self.inbox.reply.text.trim().to_owned();
@@ -237,7 +238,7 @@ impl Desk {
         let Some(Item::Terminal(waiting)) = self.picked_item() else {
             return;
         };
-        let Some(ask) = waiting.ask.filter(|ask| ask.typed()) else {
+        let Some(ask) = waiting.ask.filter(super::super::activity::Ask::typed) else {
             return;
         };
         if let Some(text) = ask.suggestions.get(index) {
@@ -302,7 +303,7 @@ impl Desk {
         let next = inbox::next_jump(&topology.panes, &self.activities, shown)
             .map(|p| (p.terminal_id.clone(), p.session_name.clone()));
         if let Some((terminal, session)) = next {
-            self.show(terminal, &session);
+            self.show(&terminal, &session);
         }
     }
 
@@ -314,7 +315,7 @@ impl Desk {
         let Some(id) = ApprovalId::parse(id) else {
             return;
         };
-        if !client.decide_approval(id, decision) {
+        if !client.with_control(|control| control.decide_approval(id, decision)) {
             self.say(NoticeKind::Error, "That decision is already on its way.");
         }
     }
@@ -420,16 +421,18 @@ impl Desk {
         if self.connection.status != Status::Attached {
             return false;
         }
-        let mut changed = false;
-        if let (true, Some(topology)) = (self.inbox.relist, &self.connection.topology) {
-            let listed: Vec<ResourceId> = topology
-                .panes
-                .iter()
-                .map(|pane| pane.terminal_id.clone())
-                .collect();
-            self.inbox.relist = false;
-            changed = self.activities.reconnected(&listed);
-        }
+        let mut changed =
+            if let (true, Some(topology)) = (self.inbox.relist, &self.connection.topology) {
+                let listed: Vec<ResourceId> = topology
+                    .panes
+                    .iter()
+                    .map(|pane| pane.terminal_id.clone())
+                    .collect();
+                self.inbox.relist = false;
+                self.activities.reconnected(&listed)
+            } else {
+                false
+            };
         if !self.inbox.relist && self.activities.unproven() {
             changed |= self.prove_commands();
         }
@@ -505,7 +508,7 @@ impl Desk {
             match target {
                 Target::Inbox if !self.inbox.open => self.toggle_inbox(),
                 Target::Inbox => {}
-                Target::Terminal { id, session } => self.show(id, &session),
+                Target::Terminal { id, session } => self.show(&id, &session),
             }
         }
         clicked
@@ -514,7 +517,7 @@ impl Desk {
 
 /// The exact chord a decision takes: ⌘ on macOS, Ctrl+Shift elsewhere, where
 /// Ctrl alone belongs to the reply field. Plain Return never qualifies.
-pub(super) const fn decision_chord(mods: &Mods, macos: bool) -> bool {
+pub(super) const fn decision_chord(mods: Mods, macos: bool) -> bool {
     mods.cmd && mods.shift != macos && !mods.alt
 }
 
@@ -523,7 +526,9 @@ fn decision_notice(outcome: &DecisionOutcome) -> Option<String> {
         DecisionOutcome::Decided => None,
         DecisionOutcome::Stale => Some("That action was already settled.".to_owned()),
         DecisionOutcome::Refused { message, .. } => Some(format!("Refused: {message}")),
-        _ => Some("The server never confirmed that decision; check before retrying.".to_owned()),
+        DecisionOutcome::Unconfirmed => {
+            Some("The server never confirmed that decision; check before retrying.".to_owned())
+        }
     }
 }
 

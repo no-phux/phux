@@ -62,7 +62,6 @@ pub(super) mod operation_hex {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "native JSON contract assertions")]
 mod tests {
     use super::*;
     use crate::native_agent::{NativeRequest, NativeRequestPayload};

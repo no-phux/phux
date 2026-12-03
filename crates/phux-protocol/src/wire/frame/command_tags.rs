@@ -1,10 +1,5 @@
 //! `COMMAND` envelope tags and the tags of the unions it carries.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`frame` re-exports these crate-internal tags"
-)]
-
 use super::tag_registry;
 #[cfg(doc)]
 use super::{Command, CommandResult};
@@ -21,7 +16,7 @@ pub(crate) const COMMAND_TAG_GET_STATE: u8 = 0x05;
 pub(crate) const COMMAND_TAG_GET_SCREEN: u8 = 0x07;
 pub(crate) const COMMAND_TAG_ROUTE_INPUT: u8 = 0x08;
 /// Wire tag for [`Command::KillResources`], reusing the slot the dissolved
-/// L2 lifecycle verbs freed (ADR-0019 / ADR-0027).
+/// L2 lifecycle verbs freed.
 pub(crate) const COMMAND_TAG_KILL_RESOURCES: u8 = 0x09;
 pub(crate) const COMMAND_TAG_GET_TERMINAL_STATE: u8 = 0x0c;
 pub(crate) const COMMAND_TAG_SUBSCRIBE_RESOURCE_EVENTS: u8 = 0x0d;
@@ -41,9 +36,8 @@ wire_tags! { Command;
 pub(crate) const COMMAND_TAG_PUT_FILE: u8 = 0x15;
 pub(crate) const COMMAND_TAG_GET_FILE: u8 = 0x3b;
 pub(crate) const COMMAND_TAG_CHECKOUT: u8 = 0x3c;
-pub(crate) const COMMAND_TAG_SERVICE_HTTP_OPEN: u8 = 0x3d;
-pub(crate) const COMMAND_TAG_SERVICE_HTTP_READ: u8 = 0x3e;
-pub(crate) const COMMAND_TAG_SERVICE_HTTP_CLOSE: u8 = 0x3f;
+// `0x3d`..`0x3f` (`SERVICE_HTTP_OPEN`, `_READ`, `_CLOSE`) are retired and
+// never reused; they decode as `UnknownEnumValue`.
 /// Wire tag for [`Command::Forward`] carrying `ForwardOp::Open`.
 pub(crate) const COMMAND_TAG_FORWARD_OPEN: u8 = 0x44;
 /// Wire tag for [`Command::Forward`] carrying `ForwardOp::Read`.
@@ -81,7 +75,7 @@ pub(crate) const COMMAND_TAG_PRIVACY_STATUS: u8 = 0x4c;
 pub(crate) const COMMAND_TAG_CREDENTIALS: u8 = 0x4e;
 /// Wire tag for [`Command::KillResourceIf`]: a new tag rather than a field on
 /// `KILL_RESOURCE`, so a peer without `CONDITIONAL_KILL` fails to decode it
-/// instead of killing unconditionally (ADR-0109).
+/// instead of killing unconditionally.
 pub(crate) const COMMAND_TAG_KILL_RESOURCE_IF: u8 = 0x1b;
 pub(crate) const COMMAND_TAG_OPEN_LISTENER: u8 = 0x1c;
 pub(crate) const COMMAND_TAG_CLOSE_TAB_RESOURCES: u8 = 0x1d;
@@ -110,7 +104,7 @@ pub(crate) const COMMAND_TAG_ARRANGEMENT_GET: u8 = 0x2d;
 pub(crate) const COMMAND_TAG_ARRANGEMENT_REPLACE: u8 = 0x2e;
 }
 
-// Delegated agent credentials (`docs/substrate.md`, ADR-0163), after the
+// Delegated agent credentials (`docs/substrate.md`), after the
 // reserved workspace block. Not organization commands: they are served
 // whatever `ORGANIZATION` says, and answer with ordinary results.
 wire_tags! { Command;
@@ -189,8 +183,8 @@ pub(crate) const COMMAND_VALUE_TAG_COMMITTED: u8 = 0x08;
 pub(crate) const COMMAND_VALUE_TAG_DELEGATION: u8 = 0x09;
 pub(crate) const COMMAND_VALUE_TAG_FILE_CHUNK: u8 = 0x0a;
 pub(crate) const COMMAND_VALUE_TAG_CHECKOUT: u8 = 0x0b;
-pub(crate) const COMMAND_VALUE_TAG_SERVICE_HTTP_HEAD: u8 = 0x0c;
-pub(crate) const COMMAND_VALUE_TAG_SERVICE_HTTP_CHUNK: u8 = 0x0d;
+// `0x0c` and `0x0d` (`SERVICE_HTTP_HEAD`, `SERVICE_HTTP_CHUNK`) are retired
+// and never reused.
 /// One-use, redacted credential values.
 pub(crate) const COMMAND_VALUE_TAG_CREDENTIAL_SECRETS: u8 = 0x0e;
 pub(crate) const COMMAND_VALUE_TAG_FORWARD_OPENED: u8 = 0x0f;

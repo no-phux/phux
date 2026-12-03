@@ -32,6 +32,41 @@ pub(super) fn emit_cell_sgr(
     params.finish()
 }
 
+/// Emit cells `cols` of buffer row `src_row` as one run from a CUP at the
+/// 0-based screen cell `at` (row, column), with per-cell SGR deltas between
+/// two resets. The run advances exactly `cols.len()` columns: the cell a wide
+/// glyph claims is skipped, and a glyph wider than what is left is a space.
+pub(super) fn emit_row(
+    out: &mut impl Write,
+    buf: &ratatui::buffer::Buffer,
+    src_row: u16,
+    cols: std::ops::Range<u16>,
+    at: (u16, u16),
+) -> io::Result<()> {
+    write!(
+        out,
+        "\x1b[{};{}H\x1b[0m",
+        at.0.saturating_add(1),
+        at.1.saturating_add(1)
+    )?;
+    let mut prev_styled = None;
+    let mut col = cols.start;
+    while col < cols.end {
+        let cell = &buf[(col, src_row)];
+        emit_cell_sgr(out, cell, &mut prev_styled)?;
+        let sym = cell.symbol();
+        let width = u16::try_from(super::display_width(sym)).unwrap_or(1).max(1);
+        if sym.is_empty() || width > cols.end - col {
+            out.write_all(b" ")?;
+            col += 1;
+        } else {
+            out.write_all(sym.as_bytes())?;
+            col += width;
+        }
+    }
+    out.write_all(b"\x1b[0m")
+}
+
 /// Whether a cell carries any styling at all: a non-empty modifier set, or a
 /// foreground/background that overrides the terminal default.
 fn cell_is_styled(cell: &ratatui::buffer::Cell) -> bool {
@@ -110,7 +145,7 @@ impl<'w, W: Write> SgrParams<'w, W> {
 
 /// Emit a standalone foreground or background SGR for `color` (for chrome
 /// painted outside the buffer path); `Reset` emits nothing.
-pub fn write_sgr_color(out: &mut impl Write, color: Color, fg: bool) -> io::Result<()> {
+pub(crate) fn write_sgr_color(out: &mut impl Write, color: Color, fg: bool) -> io::Result<()> {
     let Some(code) = SgrColor::of(color, fg) else {
         return Ok(());
     };
@@ -170,7 +205,6 @@ impl SgrColor {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

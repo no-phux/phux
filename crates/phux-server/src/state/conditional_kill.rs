@@ -13,7 +13,7 @@ use crate::resource::ResourceId;
 
 /// Why a `KILL_RESOURCE_IF` killed nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KillIfRefusal {
+pub(crate) enum KillIfRefusal {
     /// The id names no resource in this server's id space.
     NotFound,
     /// A precondition failed; the text says which, for the wire message.
@@ -26,12 +26,7 @@ impl ServerState {
     ///
     /// The instance is checked first: under another token the id may name a
     /// different resource.
-    ///
-    /// # Errors
-    ///
-    /// [`KillIfRefusal::Precondition`] when a condition fails,
-    /// [`KillIfRefusal::NotFound`] when the id names nothing.
-    pub fn admit_conditional_kill(
+    pub(crate) fn admit_conditional_kill(
         &self,
         terminal: &WireResourceId,
         precondition: &KillPrecondition,
@@ -91,7 +86,7 @@ impl ServerState {
 
     /// Note that `client` used `terminal` in a verb (ADR-0109);
     /// satellite or unknown ids are ignored.
-    pub fn note_resource_use(&mut self, terminal: &WireResourceId, client: super::ClientId) {
+    pub(crate) fn note_resource_use(&mut self, terminal: &WireResourceId, client: super::ClientId) {
         if let Some(core) = self.idspace.resource_from_wire(terminal) {
             self.resources.note_use(client, core);
         }

@@ -6,7 +6,7 @@ fn browser_fixture_path() -> std::path::PathBuf {
     std::path::PathBuf::from(
         std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"),
     )
-    .join("../../clients/phux-vt-web/tests/fixtures/server-snapshot-v1.bin")
+    .join("../../clients/phux-web/tests/fixtures/server-snapshot-v1.bin")
 }
 
 /// Capture the browser fixture through the production prefix and leased

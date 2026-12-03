@@ -43,13 +43,22 @@ fn targeted_geometry_and_observer_reconnect_use_authoritative_server_frames() {
         let second = spawn_cat(&owner).await;
 
         let desktop = live.attached(resource_options(None)).await;
-        assert_ne!(desktop.attach_terminal_preserving_geometry(&first), 0);
+        assert_ne!(
+            desktop.with_control(|control| control.attach_terminal_preserving_geometry(&first)),
+            0
+        );
         subscribed(&desktop, &first).await;
-        assert_ne!(desktop.attach_terminal_preserving_geometry(&second), 0);
+        assert_ne!(
+            desktop.with_control(|control| control.attach_terminal_preserving_geometry(&second)),
+            0
+        );
         subscribed(&desktop, &second).await;
         geometry(&desktop, &first, (40, 8)).await;
         geometry(&desktop, &second, (40, 8)).await;
-        assert_eq!(desktop.resize_terminal(&first, 55, 9), Resize::Queued);
+        assert_eq!(
+            desktop.with_control(|control| control.resize_terminal(&first, 55, 9)),
+            Resize::Queued
+        );
         geometry(&desktop, &first, (55, 9)).await;
         geometry(&owner, &first, (55, 9)).await;
         geometry(&desktop, &second, (40, 8)).await;
@@ -58,10 +67,16 @@ fn targeted_geometry_and_observer_reconnect_use_authoritative_server_frames() {
         let observer = live
             .attached(resource_options(Some(RolePolicy::VIEWER)))
             .await;
-        assert_ne!(observer.attach_terminal_preserving_geometry(&first), 0);
+        assert_ne!(
+            observer.with_control(|control| control.attach_terminal_preserving_geometry(&first)),
+            0
+        );
         subscribed(&observer, &first).await;
         geometry(&observer, &first, (55, 9)).await;
-        assert_eq!(observer.resize_terminal(&first, 5, 2), Resize::Observer);
+        assert_eq!(
+            observer.with_control(|control| control.resize_terminal(&first, 5, 2)),
+            Resize::Observer
+        );
         let _ = observer.take_events();
         observer.resync();
         subscribed(&observer, &first).await;

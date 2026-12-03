@@ -29,25 +29,21 @@ impl AgentSessionStatus {
     /// [`Self::Unknown`].
     #[must_use]
     pub fn parse(word: &str) -> Self {
-        match word {
-            "idle" => Self::Idle,
-            "working" => Self::Working,
-            "blocked" => Self::Blocked,
-            "done" => Self::Done,
-            _ => Self::Unknown,
+        match AgentState::from_word(word).unwrap_or_default() {
+            AgentState::Unknown => Self::Unknown,
+            AgentState::Idle => Self::Idle,
+            AgentState::Working => Self::Working,
+            AgentState::Blocked => Self::Blocked,
+            AgentState::Done => Self::Done,
         }
     }
 
     /// The kebab-case display word.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Unknown => "unknown",
-            Self::Idle => "idle",
-            Self::Working => "working",
-            Self::Blocked => "blocked",
-            Self::Done => "done",
-            Self::Ended => "ended",
+        match self.as_agent_state() {
+            Some(state) => state.as_str(),
+            None => "ended",
         }
     }
 

@@ -20,25 +20,21 @@ mod galaxy;
 // terminal content: SGR faint and underlines are the VT's, not chrome
 mod grid;
 mod handoff;
-mod hive;
 mod host_color;
 mod inbox;
 mod keys;
-mod kitchen;
 mod launch;
 mod links;
 mod machines;
 pub mod mobile;
+mod num;
 mod onboarding;
 mod pair;
 mod palette;
 mod paths;
 mod perf;
-mod pitch;
-mod pitlane;
 mod playground;
 mod quick_look;
-mod reef;
 #[cfg(any(target_os = "linux", test))]
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod scheme;
@@ -80,6 +76,11 @@ const INSTANCE_ID: &str = if cfg!(debug_assertions) {
     APP_ID
 };
 
+#[expect(
+    clippy::print_stderr,
+    clippy::print_stdout,
+    reason = "command-line output before any window exists"
+)]
 pub fn run_desktop() {
     // Before any write: the log's first line can already be past the limit.
     file_size::fail_writes_past_the_limit();

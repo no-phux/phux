@@ -53,10 +53,11 @@ fn create_and_rename_refuse_what_core_refuses() {
 #[test]
 fn created_session_key_is_correlated_with_its_committed_operation() {
     // No topology or session name is needed, including for an empty session.
-    for byte in [0x12, 0x34] {
+    for (byte, ensured) in [(0x12, None), (0x34, Some(true))] {
         let operation = OperationId::new([byte; 16]).unwrap();
         let session = SessionKey::new([byte + 1; 16]).unwrap();
-        let committed = Committed::new(operation, Revision::new(9)).with_session(Some(session));
+        let mut committed = Committed::new(operation, Revision::new(9)).with_session(Some(session));
+        committed.ensured_created = ensured;
         assert_eq!(
             lower(&Event::OrganizationOperation {
                 operation,
@@ -72,7 +73,7 @@ fn created_session_key_is_correlated_with_its_committed_operation() {
                 message: String::new(),
                 undoable: true,
                 created_session_key: Some(session.to_string()),
-                ensured_created: None,
+                ensured_created: ensured,
             })
         );
     }

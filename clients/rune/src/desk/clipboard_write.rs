@@ -17,8 +17,8 @@ use rune::Tx;
 use super::{Desk, Pending};
 
 /// This window's policy and its held write's question.
-#[derive(Default)]
-pub struct ClipboardWrites {
+#[derive(Default, Debug)]
+pub(super) struct ClipboardWrites {
     /// `defaults.clipboard-write`, read from `config.toml` at the first write.
     policy: Option<ClipboardWrite>,
     /// When the held write's question went up.
@@ -78,11 +78,10 @@ impl Desk {
 
 #[cfg(test)]
 mod tests {
-    use rune::{Env, Key, Runtime};
+    use rune::{Key, Runtime};
 
     use super::*;
     use crate::desk::clipboard_read::PROMPT_ARMING;
-    use crate::launch::Resolved;
 
     fn id(n: u32) -> ResourceId {
         ResourceId::local(n)
@@ -90,18 +89,14 @@ mod tests {
 
     /// A window showing terminal 1, applying `policy`.
     fn window(policy: ClipboardWrite) -> Runtime<Desk> {
-        let mut desk = Desk::with_preferences(
-            &Resolved::offline("clipboard writes"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let mut desk = crate::test_support::window();
         desk.connection.resources.clipboard_writes = ClipboardWrites::with_policy(policy);
         desk.connection.shown = Some(crate::desk::Shown {
             resource: id(1),
             view: phux_client_runtime::ViewId::from_raw(1),
         });
         desk.focused = true;
-        crate::test_support::runtime(desk, crate::ui::view, (800.0, 600.0), Env::new(true, 1.0))
+        crate::test_support::app(desk, (800.0, 600.0), 1.0)
     }
 
     #[test]
@@ -145,7 +140,8 @@ mod tests {
         assert!(rt.copy_request.is_none(), "Escape writes nothing");
         rt.update(|d, tx| {
             assert!(d.clipboard_write(id(1), "again".into(), tx));
-            d.connection.resources.clipboard_writes.asked = Some(Instant::now() - PROMPT_ARMING);
+            d.connection.resources.clipboard_writes.asked =
+                Some(Instant::now().checked_sub(PROMPT_ARMING).unwrap());
             let enter = crate::keys::plain(Key::Enter);
             let a = crate::keys::plain(Key::Text("a".into()));
             assert_eq!(d.clipboard_key(&a, tx), Some(false), "A grants reads only");

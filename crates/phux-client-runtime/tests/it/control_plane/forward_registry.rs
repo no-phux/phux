@@ -1,6 +1,6 @@
 //! The listener registry's calls and events on the control plane.
 
-use super::service_http::{ready, sent_request_id};
+use super::forward::{ready, sent_request_id};
 use super::*;
 
 use phux_client_runtime::control::forward::{ForwardError, ListenerEvent, listener_event};

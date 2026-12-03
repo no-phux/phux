@@ -41,7 +41,7 @@ impl ServerState {
 
     /// Record `client`'s current outer viewport (`phux-nk07`), as carried by
     /// `ATTACH` or a live `VIEWPORT_RESIZE`. No-op for an unattached client.
-    pub fn set_client_viewport(
+    pub(crate) fn set_client_viewport(
         &mut self,
         client: ClientId,
         viewport: phux_protocol::wire::frame::ViewportInfo,
@@ -58,7 +58,7 @@ impl ServerState {
 
     /// Record `client`'s new outer default colours (`VIEWPORT_COLORS`), which
     /// its later spawns inherit. No-op for an unattached client.
-    pub fn set_client_default_colors(
+    pub(crate) fn set_client_default_colors(
         &mut self,
         client: ClientId,
         colors: phux_protocol::caps::TerminalDefaultColors,
@@ -72,7 +72,7 @@ impl ServerState {
     /// when that makes it the most recently used view under the `active`
     /// policy, so its panes should take its size; false, and nothing
     /// changes, for any other policy or a client that already was.
-    pub fn note_client_activity(&mut self, client: ClientId) -> bool {
+    pub(crate) fn note_client_activity(&mut self, client: ClientId) -> bool {
         if self.config.window_size != phux_config::WindowSize::Active {
             return false;
         }
@@ -92,7 +92,7 @@ impl ServerState {
     /// newer than every earlier one, so the latest claimer holds a Terminal
     /// two locked views share. False, and nothing changes, for an unattached
     /// client or a release of no lock.
-    pub fn set_client_size_lock(&mut self, client: ClientId, locked: bool) -> bool {
+    pub(crate) fn set_client_size_lock(&mut self, client: ClientId, locked: bool) -> bool {
         let Some(c) = self.clients.attached.get_mut(&client) else {
             return false;
         };
@@ -112,7 +112,7 @@ impl ServerState {
     /// views of its session that subscribe to it. Only that view's
     /// `RESIZE_TERMINAL` and viewport size the Terminal while it holds it.
     #[must_use]
-    pub fn terminal_size_owner(&self, terminal: ResourceId) -> Option<ClientId> {
+    pub(crate) fn terminal_size_owner(&self, terminal: ResourceId) -> Option<ClientId> {
         self.terminal_viewport_clients(terminal)
             .filter(|c| c.size_lock_seq > 0)
             .max_by_key(|c| c.size_lock_seq)
@@ -139,7 +139,7 @@ impl ServerState {
     /// `Latest` policy. A size-locked Terminal takes only its lock holder's
     /// viewport, and `None` when that view sizes its panes explicitly.
     #[must_use]
-    pub fn resolve_terminal_geometry(
+    pub(crate) fn resolve_terminal_geometry(
         &self,
         terminal: ResourceId,
         latest: Option<phux_protocol::wire::frame::ViewportInfo>,
@@ -205,7 +205,7 @@ impl ServerState {
     /// belongs to one display). Pixels are then `cells x cell size`, keeping
     /// `ws_xpixel / ws_col` exact. `None` until some report has metrics.
     #[must_use]
-    pub fn resolve_terminal_cell_px(&self, terminal: ResourceId) -> Option<(u16, u16)> {
+    pub(crate) fn resolve_terminal_cell_px(&self, terminal: ResourceId) -> Option<(u16, u16)> {
         self.registry().terminal(terminal)?;
         self.terminal_viewport_clients(terminal)
             .filter_map(|c| Some((c.viewport_seq, viewport_cell_px(c.viewport.as_ref()?)?)))

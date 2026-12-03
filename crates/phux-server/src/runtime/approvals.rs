@@ -36,13 +36,7 @@ pub(super) async fn hold_command(
     // A keyed retry is never held twice: a key that already has an answer
     // replays it, and a repeat of a pending hold joins it.
     if let Some(result) = super::keyed_ops::prior_answer(&ctx.state, &command).await {
-        let _ = ctx
-            .out_tx
-            .send(Outbound::Frame(FrameKind::CommandResult {
-                request_id,
-                result,
-            }))
-            .await;
+        crate::runtime::reply::send(&ctx.out_tx, request_id, result).await;
         return;
     }
     match ctx

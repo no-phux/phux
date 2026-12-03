@@ -6,8 +6,8 @@ use super::{Desk, Look, control, grid};
 use crate::activity::Mark;
 use crate::addressable::Addressable;
 use crate::desk::phone::navigation::Held;
-use crate::ui::icons;
 use crate::ui::tokens::{Paint, Voice};
+use crate::ui::{element_keys, icons};
 
 /// Where a pane row is listed. Outside its session's card (Needs you,
 /// another machine) the detail names its session, and a row listed twice
@@ -20,6 +20,8 @@ pub(super) enum Place {
 }
 
 impl Place {
+    /// The row's key prefix: a row listed twice keeps a key of its own in
+    /// each place.
     const fn key(self) -> &'static str {
         match self {
             Self::NeedsYou => "phone-needs-you-pane",
@@ -45,7 +47,7 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
         .shown
         .as_ref()
         .is_some_and(|s| s.resource == resource.id);
-    let detail = resource_detail(desk, resource, mark);
+    let detail = resource_detail(desk, resource, mark, p);
     // Satellite and band rows have no session heading above them. Keep their
     // owning session visible even when two have identically named panes.
     let detail = if place != Place::Session || resource.id.host().is_some() {
@@ -59,14 +61,14 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
     };
     let (id, session) = (resource.id.clone(), resource.session.clone());
     let held = Held::Pane(id.clone(), session.clone());
-    let row_key = format!("{}-{}", place.key(), resource.id);
+    let row_key = element_keys::phone_pane(&resource.id, place == Place::NeedsYou);
     let label = format!(
         "{} · {} · {detail}{}",
         presentation.name,
         resource.session,
         if current { " · current pane" } else { "" }
     );
-    let line = p.ty.body.line_px();
+    let line = p.phone.body.line_px();
     // The check gets its own quiet face while the pane rests on the
     // group's surface. The shape still reads when washes are removed.
     let check = current.then(|| {
@@ -91,13 +93,13 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
     )
     .key(format!("{}-glyph-{}", place.key(), resource.id));
     let title = if current {
-        p.ty.body.semibold()
+        p.phone.body.semibold()
     } else {
-        p.ty.body
+        p.phone.body
     };
     let row = control(&row_key, &label, p, move |d, _| {
         d.close_phone_sessions_picked();
-        d.show(id.clone(), &session);
+        d.show(&id.clone(), &session);
     })
     .w_full()
     .gap(s.s2)
@@ -128,7 +130,7 @@ pub(super) fn resource_row(desk: &Desk, resource: &Addressable, place: Place, p:
             // the largest text sizes (audit row 25).
             .children((!detail.is_empty()).then(|| {
                 text(detail)
-                    .font(p.ty.caption)
+                    .font(p.phone.caption)
                     .color(p.roles.text.dim.paint())
                     .wrap()
                     .a11y_hidden()
@@ -149,17 +151,12 @@ pub(super) fn where_you_are(row: El) -> El {
 }
 
 /// Session membership is already the group heading. Spend the second line on
-/// the agent and its state, or the shell's folder, not repeated breadcrumbs.
-fn resource_detail(desk: &Desk, resource: &Addressable, mark: Mark) -> String {
-    let agent = desk.activities.agent_name(&resource.id).unwrap_or_default();
-    let state = if mark == Mark::Idle { "" } else { mark.word() };
-    let activity = [agent, state]
-        .into_iter()
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
-    if !activity.is_empty() {
-        return activity;
+/// what the pane is doing, as every list says it, or the shell's folder,
+/// not repeated breadcrumbs.
+fn resource_detail(desk: &Desk, resource: &Addressable, mark: Mark, p: &Look) -> String {
+    let agent = desk.activities.agent_name(&resource.id);
+    match crate::ui::sidebar::doing(agent, mark, p) {
+        Some((words, _)) => words,
+        None => resource.presentation(desk).detail,
     }
-    resource.presentation(desk).detail
 }

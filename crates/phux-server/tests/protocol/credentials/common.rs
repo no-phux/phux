@@ -3,7 +3,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_protocol::PROTOCOL_VERSION;
 use phux_protocol::caps::{ClientCapabilities, LayerSet};
 use phux_protocol::credentials::{CredentialOp, CredentialRequest, SecretValues};
 use phux_protocol::ids::ApprovalId;
@@ -13,8 +12,8 @@ use phux_protocol::wire::frame::{
 };
 use phux_server::policy::PolicyEngine;
 use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, SpawnedServer, WIRE_RECV_TIMEOUT, await_command_result, command,
-    recv_typed, recv_until, send_frame, wait_for_raw_socket,
+    SpawnedServer, WIRE_RECV_TIMEOUT, await_command_result, command, connect_as, recv_until,
+    send_frame,
 };
 use serde_json::Value;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -46,25 +45,10 @@ impl Server {
         name: &str,
         details: bool,
     ) -> UnixStream {
-        let mut stream = wait_for_raw_socket(&self.0.socket, SOCKET_CONNECT_DEADLINE).await;
-        send_frame(
-            &mut stream,
-            &FrameKind::Hello {
-                client_name: name.to_owned(),
-                protocol_major: PROTOCOL_VERSION.major,
-                protocol_minor: PROTOCOL_VERSION.minor,
-                protocol_patch: PROTOCOL_VERSION.patch,
-                client_caps: ClientCapabilities::new()
-                    .with_layers(LayerSet::all())
-                    .with_credential_approvals(details),
-            },
-        )
-        .await;
-        assert!(matches!(
-            recv_typed(&mut stream).await.1,
-            FrameKind::HelloOk { .. }
-        ));
-        stream
+        let caps = ClientCapabilities::new()
+            .with_layers(LayerSet::all())
+            .with_credential_approvals(details);
+        connect_as(&self.0.socket, name, caps).await.0
     }
 
     pub(super) async fn observer(&self) -> UnixStream {

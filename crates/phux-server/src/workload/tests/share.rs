@@ -170,32 +170,18 @@ fn a_share_credential_is_refused_by_every_terminal_scope_admission_path() {
     );
 
     let forged = AuthenticatedCredential {
-        id: registered.id.clone(),
-        principal: registered.id.clone(),
-        scopes: vec!["rw@share:notes".to_owned()],
-        issued_at: Timestamp::now(),
-        expires_at: None,
         generation: registered.generation,
-        registry_instance: None,
-        subject: None,
-        managed: None,
+        ..crate::test_support::credential(&registered.id, &["rw@share:notes"])
     };
     let policy = ScopedPolicy::paired(Arc::new(
         ReloadingWorkloadRegistry::load(fx.paths.registry.clone()).unwrap(),
     ));
     let peer = PeerIdentity {
         uid: 1,
-        pid: None,
-        exe_path: None,
-        mcp_host_key: None,
-        transport: TransportType::Quic,
         source_addr: Some(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
+        ..crate::test_support::peer(TransportType::Quic)
     };
-    let hello = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-        .block_on(policy.authorize_hello(&peer, Some(&forged)));
+    let hello = crate::test_support::block_on_local(policy.authorize_hello(&peer, Some(&forged)));
     assert!(
         hello.is_err(),
         "HELLO refuses a share credential: {hello:?}"

@@ -9,7 +9,7 @@ const WIDE_SPACER_TAIL: u8 = 2;
 
 /// The run of non-blank characters around `col` in `row`: the word under
 /// the pointer, as `ls` prints a file name.
-pub fn word_at(frame: &GridFrame, col: u16, row: u16) -> String {
+pub(crate) fn word_at(frame: &GridFrame, col: u16, row: u16) -> String {
     let mut cells = Vec::new();
     for c in 0..frame.cols {
         let text = frame.cell_text(row, c);
@@ -43,7 +43,7 @@ fn word(cells: &[(char, u16)], col: u16) -> String {
 /// The existing file `token` names, relative to `cwd`. Quotes and brackets
 /// around it go, and so do a trailing `:line:col` and sentence punctuation,
 /// as compilers and prose print paths.
-pub fn resolve(token: &str, cwd: Option<&Path>) -> Option<PathBuf> {
+pub(crate) fn resolve(token: &str, cwd: Option<&Path>) -> Option<PathBuf> {
     let wrap = |c| matches!(c, '"' | '\'' | '`' | '(' | ')' | '[' | ']' | '<' | '>');
     let mut token = token.trim();
     loop {

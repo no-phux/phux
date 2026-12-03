@@ -1,13 +1,6 @@
 //! A server on another minor or patch of this client's protocol major: the
 //! connection accepts it and keeps the server's version, not this build's.
 
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "tests"
-)]
-
 use bytes::BytesMut;
 use phux_client::attach::connection::Connection;
 use phux_protocol::PROTOCOL_VERSION;

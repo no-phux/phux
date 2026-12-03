@@ -1,16 +1,13 @@
-//! `phux host minimal` — Minimal (<https://minimal.dev>) boxes as satellites
-//! of this hub (ADR-0182's inbound join, delivered for the box).
+//! `phux host minimal`: Minimal (<https://minimal.dev>) boxes as satellites
+//! of this hub.
 //!
-//! A box is a Linux microVM or namespace whose loopback is its own, so the
-//! hub cannot dial it; the box can reach this machine's loopback as
-//! `host.min.internal`. `setup` writes a Minimal loadout that patches a Linux
-//! `phux` into every box and starts its server on activation, makes that
-//! loadout a default, and installs a per-user service running `watch`.
-//! `sync` (and `watch`, its loop) mints a single-use ticket for each running
-//! box that has not joined and hands the join code to `phux host join -`
-//! inside the box over `min session exec`'s stdin, so the code is never in a
-//! file or an argv. A destroyed box's satellite entry and credential go with
-//! it. Minimal has no host-side hook, which is why the hub watches.
+//! The hub cannot dial a box, but the box reaches this machine's loopback
+//! as `host.min.internal`. `setup` writes a Minimal loadout that patches a
+//! Linux `phux` into every box, and installs a per-user service running
+//! `watch`. `sync` (and `watch`, its loop) mints a single-use ticket for
+//! each running box that has not joined and hands the join code to `phux
+//! host join -` inside the box over stdin. A destroyed box's satellite
+//! entry and credential go with it.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

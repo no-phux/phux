@@ -12,7 +12,7 @@ use rune::{ClipboardContent, Tx};
 use super::{Desk, NoticeKind};
 
 /// `path` as one shell word.
-pub fn quoted(path: &Path) -> String {
+pub(super) fn quoted(path: &Path) -> String {
     let path = path.to_string_lossy();
     let safe = |c: char| c.is_ascii_alphanumeric() || "/._-+=:@%,".contains(c);
     if !path.is_empty() && path.chars().all(safe) {
@@ -171,7 +171,8 @@ impl Desk {
     /// Uploads finishing: paste each path where its image was pasted. True
     /// when any finished.
     pub(super) fn finish_uploads(&mut self, client: &Client) -> bool {
-        let receipts = client.take_file_upload_receipts();
+        let receipts = client
+            .with_control(phux_client_runtime::control::ControlPlane::take_file_upload_receipts);
         let finished = !receipts.is_empty();
         for receipt in receipts {
             let Some(at) = self
@@ -222,15 +223,8 @@ mod tests {
 
     use super::*;
     use crate::desk::Pending;
-    use crate::launch::Resolved;
 
-    fn desk() -> Desk {
-        Desk::with_preferences(
-            &Resolved::offline("not launched"),
-            None,
-            rune::prefs::Prefs::memory(),
-        )
-    }
+    use crate::test_support::window as desk;
 
     fn on_screen(desk: &mut Desk, terminal: u32) {
         desk.connection.client = Some(Arc::new(phux_client_runtime::Runtime::embedded(

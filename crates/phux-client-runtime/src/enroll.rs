@@ -1,12 +1,10 @@
-//! Device enrollment for clients without ssh.
+//! Device enrollment for clients without ssh
+//! (`docs/remote.md#pairing-with-a-link`).
 //!
-//! ADR-0154, `docs/remote.md#pairing-with-a-link`: a key the platform keystore
-//! holds, a CSR it signs, the enrollment ALPN exchange, and the identity every
-//! later dial presents.
-//!
-//! The private key never crosses this boundary. A [`DeviceSigner`] exposes
-//! the public point and signs; rcgen builds the CSR through it, and rustls
-//! asks it for each handshake signature.
+//! A key the platform keystore holds, a CSR it signs, the enrollment ALPN
+//! exchange, and the identity every later dial presents. The private key never
+//! crosses this boundary: a [`DeviceSigner`] exposes the public point and
+//! signs.
 
 use std::sync::Arc;
 
@@ -96,7 +94,7 @@ async fn enroll_target(
         .as_ref()
         .map_or(&plan.trust, |inner| &inner.trust);
     // The CA is pinned at pairing (the link's `ca`); enrollment never learns
-    // it from the reply (ADR-0179).
+    // it from the reply.
     let CertTrust::Authority { ca: pinned } = server_trust else {
         return Err(format!(
             "{name}: enrollment needs the server's certificate authority pinned (the link's \

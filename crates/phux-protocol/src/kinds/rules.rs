@@ -174,11 +174,6 @@ rule_table! {
     // named Terminal, and stage/unstage write its checkout's index: `INPUT`, not
     // `OBSERVE`, on the Terminal whose working directory selects the checkout.
     C_CHECKOUT = verbs("`CHECKOUT`", [Input], NamedTerminal);
-    // A host service answers as the serving user; an `INPUT` holder on this
-    // server can already run it from any shell, so `INPUT` on the server.
-    C_SERVICE_HTTP = verbs(
-        "`SERVICE_HTTP_OPEN`, `SERVICE_HTTP_READ`, `SERVICE_HTTP_CLOSE`", [Input], Global
-    );
     // The server dials as the serving user, which an `INPUT` holder on this
     // server can already do from any shell (`nc`): `INPUT` on the server.
     // Listening on the server's loopback, and stopping anyone's listener,

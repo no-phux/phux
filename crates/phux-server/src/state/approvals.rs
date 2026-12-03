@@ -70,7 +70,7 @@ impl PendingApproval {
 
 /// A newly held action, as the requester's waiter needs it.
 #[derive(Debug)]
-pub struct OpenedApproval {
+pub(crate) struct OpenedApproval {
     /// The approval's id.
     pub id: ApprovalId,
     /// Where the decision arrives. Closed without a value when the
@@ -82,7 +82,7 @@ pub struct OpenedApproval {
 
 /// Why an action could not be held.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HoldRefusal {
+pub(crate) enum HoldRefusal {
     /// The requester already holds `defaults.approval-max-pending` actions.
     TooManyPending,
     /// The server already holds `defaults.approval-max-pending-total`.
@@ -138,25 +138,20 @@ impl ServerState {
 
     /// How many held actions await a decision.
     #[must_use]
-    pub fn pending_approval_count(&self) -> usize {
+    pub(crate) fn pending_approval_count(&self) -> usize {
         self.approvals.pending.len()
     }
 
     /// Every pending approval's id, in no particular order.
     #[cfg(test)]
     #[must_use]
-    pub fn pending_approval_ids(&self) -> Vec<ApprovalId> {
+    pub(crate) fn pending_approval_ids(&self) -> Vec<ApprovalId> {
         self.approvals.pending.keys().copied().collect()
     }
 
     /// Hold `command` for `requester`: mint an id, write its record, and
     /// journal `approval_requested` with the requester as actor.
-    ///
-    /// # Errors
-    ///
-    /// [`HoldRefusal::TooManyPending`] at the per-connection bound, and
-    /// [`HoldRefusal::NoRandomness`] when no id could be minted.
-    pub fn open_approval(
+    pub(crate) fn open_approval(
         &mut self,
         requester: ClientId,
         command: &Command,
@@ -220,10 +215,7 @@ impl ServerState {
     /// `operation_id`) to its pending hold: one approval, one execution
     /// (ADR-0128). `Ok(None)` if unkeyed or unmatched. A joined waiter counts
     /// against the pending bound until [`Self::release_joined`].
-    /// # Errors
-    ///
-    /// [`HoldRefusal::TooManyPending`] at the per-connection bound.
-    pub fn join_approval(
+    pub(crate) fn join_approval(
         &mut self,
         requester: ClientId,
         command: &Command,
@@ -251,7 +243,7 @@ impl ServerState {
     }
 
     /// Release a joined waiter's count (see [`Self::join_approval`]).
-    pub fn release_joined(&mut self, requester: ClientId) {
+    pub(crate) fn release_joined(&mut self, requester: ClientId) {
         self.forget_hold(requester);
     }
 
@@ -259,14 +251,14 @@ impl ServerState {
     /// per-connection bound.
     #[cfg(test)]
     #[must_use]
-    pub fn approvals_held_by(&self, requester: ClientId) -> u32 {
+    pub(crate) fn approvals_held_by(&self, requester: ClientId) -> u32 {
         self.held_by(requester)
     }
 
     /// End approval `id` with `outcome`: remove it, delete its record, and
     /// journal `approval_decided` with `decider` as actor. `None` when it was
     /// no longer pending, so only the first caller ends it.
-    pub fn close_approval(
+    pub(crate) fn close_approval(
         &mut self,
         id: ApprovalId,
         outcome: ApprovalOutcome,
@@ -303,7 +295,7 @@ impl ServerState {
 
     /// Withdraw every action `requester` holds: its connection closed, so
     /// nothing runs and nobody is owed a result. Returns how many.
-    pub fn withdraw_approvals(&mut self, requester: ClientId) -> usize {
+    pub(crate) fn withdraw_approvals(&mut self, requester: ClientId) -> usize {
         let ids: Vec<ApprovalId> = self
             .approvals
             .pending
@@ -333,7 +325,7 @@ impl ServerState {
 
     /// Withdraw every action naming a reaped `terminal` (ADR-0128), whole
     /// batches included, journaled before the close.
-    pub fn withdraw_approvals_naming(&mut self, terminal: &WireResourceId) {
+    pub(crate) fn withdraw_approvals_naming(&mut self, terminal: &WireResourceId) {
         let ids: Vec<ApprovalId> = self
             .approvals
             .pending

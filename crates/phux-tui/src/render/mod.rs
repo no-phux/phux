@@ -1,30 +1,30 @@
 //! Layered render: ratatui chrome composited over libghostty pane interiors
 //! (`attach::render`). Chrome carves skip cells for pane rects, so the
-//! layers never interleave (ADR-0020).
+//! layers never interleave.
 
-pub mod breakpoints;
+pub(crate) mod breakpoints;
 pub mod chrome;
-pub mod kit;
+pub(crate) mod kit;
 pub mod overlay;
 mod sgr;
 pub mod theme;
 
-pub use breakpoints::ChromeBreakpoints;
+pub(crate) use breakpoints::ChromeBreakpoints;
 
 /// Color-preserving SGR emitter for chrome painted outside the ratatui-buffer
 /// path (the driver's copy-mode status strip).
-pub use sgr::write_sgr_color;
-pub use theme::Theme;
+pub(crate) use sgr::write_sgr_color;
+pub(crate) use theme::Theme;
 
 /// The single-cell "there is more here than fits" mark, shared with the
 /// status-bar composer so every surface cuts the same way.
-pub use chrome::status_bar::widgets::ELLIPSIS;
+pub(crate) use chrome::status_bar::widgets::ELLIPSIS;
 
 /// Clip `text` from the left to at most `max` display cells, led by
 /// [`ELLIPSIS`] when cut, so the tail stays: a path keeps its deepest
 /// directory, a file its name.
 #[must_use]
-pub fn clip_left(text: &str, max: usize) -> String {
+pub(crate) fn clip_left(text: &str, max: usize) -> String {
     if display_width(text) <= max {
         return text.to_owned();
     }
@@ -48,7 +48,7 @@ pub fn clip_left(text: &str, max: usize) -> String {
 /// `path` as the shell shows it: `~/rest` under `home` (at a `/` boundary
 /// only), `~` for an empty path.
 #[must_use]
-pub fn home_to_tilde(path: &str, home: Option<&str>) -> String {
+pub(crate) fn home_to_tilde(path: &str, home: Option<&str>) -> String {
     if path.is_empty() {
         return "~".to_owned();
     }
@@ -69,7 +69,7 @@ pub fn home_to_tilde(path: &str, home: Option<&str>) -> String {
 /// in the last cell. Cells, not chars: a wide glyph straddling the budget is
 /// dropped whole, and controls and bidi overrides are dropped.
 #[must_use]
-pub fn clip_text(s: &str, max: usize) -> String {
+pub(crate) fn clip_text(s: &str, max: usize) -> String {
     if max == 0 {
         return String::new();
     }
@@ -106,7 +106,8 @@ pub fn clip_text(s: &str, max: usize) -> String {
 
 /// Chrome measures text with the status bar's rules: one definition of what
 /// is printable and how wide it is.
-pub use chrome::status_bar::widgets::{cell_width, display_width, is_bidi_control};
+pub use chrome::status_bar::widgets::is_bidi_control;
+pub(crate) use chrome::status_bar::widgets::{cell_width, display_width};
 
 #[cfg(test)]
 mod home_to_tilde_tests {

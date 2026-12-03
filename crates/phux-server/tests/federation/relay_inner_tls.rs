@@ -13,64 +13,30 @@ use std::time::{Duration, Instant};
 use phux_dial::{CertTrust, DialError, QuicDial, TlsClientIdentity};
 use phux_protocol::wire::frame::FrameKind;
 use phux_server::workload::WorkloadPaths;
-use phux_server_testkit::relay::RelayHarness;
-use tempfile::TempDir;
 use tokio::time::sleep;
 
-use crate::relay_common::{
-    RelayedServer, loopback, private_dir, quic_hello, relay_config, relay_pin, write_private,
-};
+use crate::relay_common::{Topology, quic_hello, write_private};
 
 const ROUTE: &str = "inner-test";
 const TUNNEL_TOKEN: [u8; 32] = [0x31; 32];
 
-struct Topology {
-    _dir: TempDir,
-    relay: RelayHarness,
-    relay_pin: String,
-    server: RelayedServer,
-}
-
-impl Topology {
-    /// A relay, and behind it a server whose certificate its workload CA
-    /// issued; `paired` puts the server in `paired` policy mode, and
-    /// otherwise it runs an embedder engine (ADR-0072), the only way a
-    /// connector serves without `paired` (ADR-0179).
-    fn start(paired: bool) -> Self {
-        let dir = private_dir();
-        let d = dir.path();
-        let relay = RelayHarness::start(relay_config(d, loopback(), ROUTE, &TUNNEL_TOKEN));
-        let relay_pin = relay_pin(d);
-        let server =
-            RelayedServer::start(d, relay.addr, &relay_pin, &TUNNEL_TOKEN, |cfg, paths| {
-                if paired {
-                    // Naming the authority without `paired` refuses to start
-                    //, so only the paired server names it.
-                    cfg.policy_mode = Some(phux_config::PolicyMode::Paired);
-                    cfg.env.workload_ca = Some(paths.ca_cert.clone());
-                    cfg.env.workload_ca_key = Some(paths.ca_key.clone());
-                    cfg.env.workload_keys = Some(paths.registry.clone());
-                } else {
-                    crate::relay_common::embedder_seeded(cfg, None);
-                }
-            });
-        Self {
-            _dir: dir,
-            relay,
-            relay_pin,
-            server,
+/// A relay, and behind it a server whose certificate its workload CA
+/// issued; `paired` puts the server in `paired` policy mode, and
+/// otherwise it runs an embedder engine (ADR-0072), the only way a
+/// connector serves without `paired` (ADR-0179).
+fn start(paired: bool) -> Topology {
+    Topology::start(ROUTE, TUNNEL_TOKEN, |cfg, paths| {
+        if paired {
+            // Naming the authority without `paired` refuses to start
+            //, so only the paired server names it.
+            cfg.policy_mode = Some(phux_config::PolicyMode::Paired);
+            cfg.env.workload_ca = Some(paths.ca_cert.clone());
+            cfg.env.workload_ca_key = Some(paths.ca_key.clone());
+            cfg.env.workload_keys = Some(paths.registry.clone());
+        } else {
+            crate::relay_common::embedder_seeded(cfg, None);
         }
-    }
-
-    fn plan(&self, inner: Option<phux_dial::quic::InnerTls>) -> QuicDial {
-        let token = Some(self.server.bearer.clone());
-        crate::relay_common::plan(self.relay.addr, &self.relay_pin, ROUTE, token, inner)
-    }
-
-    async fn stop(self) {
-        self.server.stop().await;
-        self.relay.stop().await;
-    }
+    })
 }
 
 /// The end-to-end session to the server behind [`ROUTE`], pinning `ca`.
@@ -137,7 +103,7 @@ fn ticket(paths: &WorkloadPaths) -> Vec<u8> {
 #[test]
 fn under_an_embedder_engine_only_an_inner_session_reaches_the_server() {
     phux_server_testkit::run_local(async {
-        let t = Topology::start(false);
+        let t = start(false);
         wait_for_route(&t).await;
         // In every posture.
         assert_plain_refused(&first_answer(&t.plan(None)).await);
@@ -156,7 +122,7 @@ fn under_an_embedder_engine_only_an_inner_session_reaches_the_server() {
 #[test]
 fn under_paired_only_an_enrolled_certificate_crosses_the_relay() {
     phux_server_testkit::run_local(async {
-        let t = Topology::start(true);
+        let t = start(true);
         wait_for_route(&t).await;
         assert_plain_refused(&first_answer(&t.plan(None)).await);
         let bare = inner(&t.server.authority, TlsClientIdentity::None);
@@ -177,7 +143,7 @@ fn under_paired_only_an_enrolled_certificate_crosses_the_relay() {
             .to_vec();
         let ticket = ticket(&t.server.paths);
         let enroll_dial = phux_dial::enroll::EnrollDial {
-            addr: t.relay.addr,
+            addr: t.addr,
             alternates: Vec::new(),
             server_name: ROUTE.to_owned(),
             trust: CertTrust::Pinned(t.relay_pin.clone()),

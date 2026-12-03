@@ -280,7 +280,6 @@ async fn read_json(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use phux_protocol::ids::{ClientId, SessionId, WindowId};
     use phux_protocol::wire::frame::{CloseReason, ResourceLifecycle};

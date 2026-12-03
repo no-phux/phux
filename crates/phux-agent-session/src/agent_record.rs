@@ -1,5 +1,5 @@
-//! The server's copy of the `phux.agent/v1` record shape (ADR-0040,
-//! `docs/agents.md#agent-states`), duplicated from `phux-client` (no dependency).
+//! The server's copy of the `phux.agent/v1` record shape
+//! (`docs/agents.md#agent-states`), duplicated from `phux-client` (no dependency).
 //!
 //! `metadata_set` dedups on byte equality, so field order (`name`, `kind`,
 //! `state`, `attention`, `session`) and the skip set are pinned by tests.
@@ -46,7 +46,6 @@ impl AgentRecordJson {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::AgentRecordJson;
 

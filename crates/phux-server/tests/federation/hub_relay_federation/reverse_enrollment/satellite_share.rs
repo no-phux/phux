@@ -41,7 +41,7 @@ pub(super) fn full_marker() -> SatelliteConfigEntry {
     }
 }
 
-fn share_ticket(dir: &std::path::Path) -> tickets::MintedTicket {
+pub(super) fn share_ticket(dir: &std::path::Path) -> tickets::MintedTicket {
     tickets::mint_share_ticket(
         &tickets::tickets_path(&hub_paths(dir).registry),
         vec!["rw@share:notes".to_owned()],
@@ -92,6 +92,17 @@ pub(super) async fn call(conn: &quinn::Connection, request: Value) -> Value {
         .expect("the hub answers")
         .expect("a reply");
     serde_json::from_slice(&reply).expect("a JSON reply")
+}
+
+/// The hub closes `conn` as an authentication refusal; `why` names the cause.
+pub(super) async fn assert_auth_closed(conn: &quinn::Connection, why: &str) {
+    let closed = tokio::time::timeout(STEP_DEADLINE, conn.closed())
+        .await
+        .unwrap_or_else(|_| panic!("{why}"));
+    assert!(matches!(
+        phux_dial::quic::close_error(&closed),
+        DialError::AuthRefused(_)
+    ));
 }
 
 pub(super) async fn auth_failed(
@@ -182,13 +193,7 @@ fn share_only_join_pings_and_reaches_no_terminal() {
         }
 
         WorkloadRegistry::revoke(&hub_paths(d).registry, &joined.credential).unwrap();
-        let closed = tokio::time::timeout(STEP_DEADLINE, conn.closed())
-            .await
-            .expect("revocation closes the share channel");
-        assert!(matches!(
-            phux_dial::quic::close_error(&closed),
-            DialError::AuthRefused(_)
-        ));
+        assert_auth_closed(&conn, "revocation closes the share channel").await;
         hub.stop().await;
     });
 }

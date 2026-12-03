@@ -36,11 +36,7 @@ pub fn init_authority(cert_path: &Path, key_path: &Path) -> Result<AuthorityStat
 }
 
 /// Provision a stable self-signed workload CA if neither file exists.
-///
-/// # Errors
-///
-/// As [`init_authority`].
-pub fn ensure_ca(cert_path: &Path, key_path: &Path) -> Result<(), WorkloadError> {
+pub(crate) fn ensure_ca(cert_path: &Path, key_path: &Path) -> Result<(), WorkloadError> {
     init_authority(cert_path, key_path).map(drop)
 }
 
@@ -111,12 +107,9 @@ pub fn ca_fingerprint(cert_path: &Path) -> Result<String, WorkloadError> {
 /// The CA certificate's DER, read through the store's owner, mode,
 /// no-follow, and stable-read checks. TLS verifiers are built from these
 /// bytes rather than by re-reading the path.
-///
-/// # Errors
-///
-/// [`WorkloadError::AuthorityMissing`] when there is no CA certificate, or a
-/// failure to read or parse it.
-pub fn authority_certificate(cert_path: &Path) -> Result<CertificateDer<'static>, WorkloadError> {
+pub(crate) fn authority_certificate(
+    cert_path: &Path,
+) -> Result<CertificateDer<'static>, WorkloadError> {
     load_authority_certificate(cert_path).map(|(certificate, _)| certificate)
 }
 

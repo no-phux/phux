@@ -7,10 +7,10 @@ use crate::ui::tokens::layout::PHONE;
 use phux_design::State;
 use rune::{Color, El, col, el, row, text};
 
-use super::{
-    Look, badge, floating_round, glyph, hosted, icons, mark_ink, news, spatial, surface, touchable,
-};
+use super::{Look, floating_round, glyph, hosted, icons, news, spatial, surface, touchable};
 use crate::desk::Desk;
+use crate::ui::item::Item;
+use crate::ui::state_marks::face;
 use crate::ui::tokens::Paint;
 
 pub(super) fn top_bar(desk: &Desk, p: &Look) -> El {
@@ -128,7 +128,7 @@ fn place(desk: &Desk, title: String, detail: String, p: &Look) -> El {
                     text(title)
                         .min_w(0.0)
                         .shrink()
-                        .font(p.ty.lead.semibold())
+                        .font(p.phone.lead.semibold())
                         .color(p.roles.text.text.paint())
                         .truncate(),
                 )
@@ -144,7 +144,7 @@ fn place(desk: &Desk, title: String, detail: String, p: &Look) -> El {
                     text(detail)
                         .min_w(0.0)
                         .shrink()
-                        .font(p.ty.caption)
+                        .font(p.phone.caption)
                         .color(tone)
                         .truncate(),
                 )
@@ -171,8 +171,9 @@ fn place(desk: &Desk, title: String, detail: String, p: &Look) -> El {
     touchable(place, p)
 }
 
+/// The place's menu below: the disclosure every list draws, open.
 fn chevron(p: &Look) -> El {
-    glyph(&icons::CHEVRON, p.icon.size.sm, p.roles.text.dim.paint())
+    crate::ui::rows::disclosure(false, p.icon.size.sm, p)
 }
 
 pub(super) fn pane_title(desk: &Desk) -> String {
@@ -198,30 +199,19 @@ pub(super) fn computer(desk: &Desk, p: &Look) -> El {
         .items_center()
         .radius(p.radius.full)
         .child(
-            el().size(dot, dot).radius(p.radius.full).fill(
-                p.status
-                    .state(if desk.link_word() == "connected" {
-                        State::Done
-                    } else {
-                        State::Working
-                    })
-                    .tone
-                    .ink,
-            ),
+            el().size(dot, dot)
+                .radius(p.radius.full)
+                .fill(p.status.state(desk.link_state()).tone.ink),
         )
         .child(
             text(machine.to_owned())
                 .min_w(0.0)
                 .shrink()
-                .font(p.ty.label.medium())
+                .font(p.phone.label.medium())
                 .color(p.roles.text.text.paint())
                 .truncate(),
         )
-        .child(glyph(
-            &icons::CHEVRON,
-            p.icon.size.sm,
-            p.roles.text.dim.paint(),
-        ));
+        .child(chevron(p));
     let label = format!("Connections · {machine} · {}", desk.link_word());
     let key = "phone-switcher-computer";
     let hit = el()
@@ -245,11 +235,18 @@ fn native_machine(desk: &Desk) -> Option<&str> {
     (desk.native.is_some() && desk.connection.shown.is_some()).then(|| desk.machines.label())
 }
 
+/// The shown pane's state ink, as every mark of it draws; quiet ink for
+/// a plain shell.
 fn focused_tone(desk: &Desk, p: &Look) -> Color {
-    desk.connection.shown.as_ref().map_or_else(
-        || p.roles.text.dim.paint(),
-        |shown| mark_ink(desk.activities.mark(&shown.resource), p),
-    )
+    let mark = desk
+        .connection
+        .shown
+        .as_ref()
+        .map(|shown| desk.activities.mark(&shown.resource));
+    match mark {
+        Some(mark) if mark != crate::activity::Mark::None => face(mark, p).ink,
+        _ => p.roles.text.dim.paint(),
+    }
 }
 
 fn place_detail(desk: &Desk, session: &str) -> String {
@@ -258,10 +255,9 @@ fn place_detail(desk: &Desk, session: &str) -> String {
         .shown
         .as_ref()
         .map(|shown| desk.activities.mark(&shown.resource).word());
-    let mut detail = match state.filter(|word| !word.is_empty()) {
-        Some(word) => format!("{session} · {word}"),
-        None => session.to_owned(),
-    };
+    let mut detail = state
+        .filter(|word| !word.is_empty())
+        .map_or_else(|| session.to_owned(), |word| format!("{session} · {word}"));
     // With the strip tucked away the title says which tab this is; a
     // sideways swipe still pages between them.
     if let Some((at, of)) = tucked_tab(desk) {
@@ -301,8 +297,10 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
         // and one scrolled to stops clear of the fade.
         .scroll_edge_fade(s.s5)
         .scroll_margin(s.s5);
+    let resources = desk.addressable();
+    let all = resources.iter().map(|r| (&r.id, r)).collect();
     for (index, tab) in desk.connection.tabs.list.iter().enumerate() {
-        pills = pills.child(tab_pill(desk, index, tab, p));
+        pills = pills.child(tab_pill(desk, index, tab, &all, p));
     }
     // New tab sits with the labels; the active tab owns the strip's fill.
     let new = touchable(
@@ -336,27 +334,27 @@ pub(super) fn tab_pills(desk: &Desk, p: &Look) -> Option<El> {
     })
 }
 
-/// One tab: a 44-point pill, selected the one way, with the
-/// needs-you mark and word when one of its terminals asks.
-fn tab_pill(desk: &Desk, index: usize, tab: &crate::desk::Tab, p: &Look) -> El {
+/// One tab: a 44-point pill, selected the one way, named and marked as
+/// the desktop's strip names and marks it: its loudest state's mark, and
+/// that state's word spoken after its name.
+fn tab_pill(
+    desk: &Desk,
+    index: usize,
+    tab: &crate::desk::Tab,
+    all: &std::collections::HashMap<
+        &phux_protocol::ids::ResourceId,
+        &crate::addressable::Addressable,
+    >,
+    p: &Look,
+) -> El {
     let s = &p.space;
-    let waiting = tab
-        .resources
-        .iter()
-        .any(|id| desk.activities.mark(id).needs_you());
+    let loud = Item::of_tab(tab, all).and_then(|item| item.loudest(&desk.activities));
+    let face = loud.map(|mark| face(mark, p));
+    let label = crate::ui::tabs::navigation_label(desk, tab, all);
     let (ink, title) = if tab.active {
-        (p.roles.text.text, p.ty.label.semibold())
+        (p.roles.text.text, p.phone.label.semibold())
     } else {
-        (p.roles.text.dim, p.ty.label.medium())
-    };
-    let name = if waiting {
-        format!(
-            "Tab {}, {}",
-            index + 1,
-            State::NeedsYou.word().unwrap_or_default()
-        )
-    } else {
-        format!("Tab {}", index + 1)
+        (p.roles.text.dim, p.phone.label.medium())
     };
     // The chip is the size iOS draws a segment; the touch target around it
     // stays 44 points, so the strip reads light without shrinking a tap.
@@ -370,11 +368,13 @@ fn tab_pill(desk: &Desk, index: usize, tab: &crate::desk::Tab, p: &Look) -> El {
         .radius(p.radius.full)
         .items_center()
         .motion(p.motion.select.enter)
-        .children(waiting.then(|| {
-            badge::mark(p, State::NeedsYou, p.icon.size.sm).a11y_hidden()
+        .children(face.as_ref().map(|f| {
+            rune::icon(f.icon, p.icon.size.sm)
+                .color(f.ink)
+                .a11y_hidden()
         }))
         .child(
-            text(desk.tab_label(tab))
+            text(label.clone())
                 .font(title)
                 .color(ink.paint())
                 .truncate(),
@@ -385,12 +385,14 @@ fn tab_pill(desk: &Desk, index: usize, tab: &crate::desk::Tab, p: &Look) -> El {
         (false, _) => chip,
     };
     let pill = el()
-        .key(format!("phone-tab-{index}"))
+        .key(crate::ui::element_keys::phone_tab(index))
         .h(s.touch_min)
         .min_w(s.touch_min)
         .radius(p.radius.full)
         .center()
-        .label(name)
+        .role("tab")
+        .label(label)
+        .description(face.and_then(|f| f.word).unwrap_or_default())
         .on_press(move |d: &mut Desk| d.select_tab(index))
         .child(chip);
     touchable(pill, p)

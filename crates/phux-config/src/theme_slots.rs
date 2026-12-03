@@ -88,7 +88,7 @@ const fn color_slot(key: &'static str, summary: &'static str, detail: &'static s
     }
 }
 
-/// The theme slots as settings-page rows (ADR-0101), one per colour slot the
+/// The theme slots as settings-page rows, one per colour slot the
 /// renderer reads. Every slot reloads live.
 pub const SLOT_SPECS: &[SettingSpec] = &[
     color_slot(

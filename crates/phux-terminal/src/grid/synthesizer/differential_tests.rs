@@ -1,4 +1,4 @@
-//! Differential gate for the incremental state-sync tick (phux-69pq.13).
+//! Differential gate for the incremental state-sync tick.
 //!
 //! Two terminals receive the same seeded random VT workload. Terminal `a` is
 //! ticked by one long-lived synthesizer, so its ticks take the incremental
@@ -169,8 +169,6 @@ fn random_vt(rng: &mut Rng, cols: u16, rows: u16) -> Vec<u8> {
 struct Consumer {
     a: ConsumerReference,
     b: ConsumerReference,
-    base_a: ConsumerReference,
-    base_b: ConsumerReference,
 }
 
 struct Pair {
@@ -214,8 +212,6 @@ impl Pair {
         let mut consumer = Consumer {
             a: ConsumerReference::new(),
             b: ConsumerReference::new(),
-            base_a: ConsumerReference::new(),
-            base_b: ConsumerReference::new(),
         };
         if primed {
             self.synth_a
@@ -228,7 +224,7 @@ impl Pair {
         self.consumers.push(consumer);
     }
 
-    fn tick(&mut self, ctx: &str, ack: bool) {
+    fn tick(&mut self, ctx: &str) {
         let tick_a = self.synth_a.prepare_tick(&self.a).expect("tick a");
         // The full renderer: a rebuilt pool renders every row fresh.
         self.synth_b.note_foreign_walk();
@@ -273,17 +269,6 @@ impl Pair {
                 .synth_b
                 .diff_consumer(cols, rows_n, live_cm, &mut consumer.b);
             assert_eq!(da.bytes, db.bytes, "{ctx}: consumer {i} emit-once diff");
-            let la = self
-                .synth_a
-                .diff_against_base(cols, rows_n, live_cm, &consumer.base_a);
-            let lb = self
-                .synth_b
-                .diff_against_base(cols, rows_n, live_cm, &consumer.base_b);
-            assert_eq!(la, lb, "{ctx}: consumer {i} loss-tolerant diff");
-            if ack {
-                consumer.base_a = self.synth_a.snapshot_tick_reference(cols, rows_n, live_cm);
-                consumer.base_b = self.synth_b.snapshot_tick_reference(cols, rows_n, live_cm);
-            }
         }
     }
 }
@@ -324,14 +309,13 @@ fn run(seed: u64, (cols, rows): (u16, u16)) -> (usize, usize) {
         }
         // Tick often, and sometimes twice in a row (a clean tick).
         if rng.chance(45) {
-            let ack = rng.chance(50);
-            pair.tick(&ctx, ack);
+            pair.tick(&ctx);
             if rng.chance(10) {
-                pair.tick(&format!("{ctx} (again)"), ack);
+                pair.tick(&format!("{ctx} (again)"));
             }
         }
     }
-    pair.tick(&format!("seed {seed} {cols}x{rows} final"), true);
+    pair.tick(&format!("seed {seed} {cols}x{rows} final"));
     (pair.partial_ticks, pair.clean_ticks)
 }
 

@@ -1,30 +1,8 @@
-//! The arrangement surface of [`RemoteClient`]: a session's shared split
-//! layout, read as flat node lists and edited with typed mutations.
-//!
-//! The layout is the session's arrangement record (docs/organization.md).
-//! Focus, selection and zoom are client-local and never cross here. Each
-//! group's tree crosses as nodes in preorder, root first, because a binding
-//! record cannot be recursive; a split names its children by index. Leaves
-//! name panes by the same `terminal_id` [`PaneDescriptor`] carries.
-//!
-//! An edit names the revision its caller rendered. The client refuses
-//! `stale_arrangement` when the replica has moved on, so a gesture made
-//! against an old layout never lands on a new one; the caller re-reads with
-//! [`RemoteClient::arrangement`]. Otherwise the edit is applied to the held
-//! document and written with a compare-and-swap `ARRANGEMENT_REPLACE`; the
-//! outcome arrives as [`WireEvent::OrganizationOperation`] under the
-//! returned operation id. Reason words: `not_connected`,
-//! `invalid_session_key`, `arrangement_not_held` (call `fetch_arrangement`),
-//! `stale_arrangement`, `invalid_terminal_id`, `invalid_group_id`,
-//! `invalid_node`, `invalid_ratio`, `invalid_group_index`, `foreign_target`,
-//! `duplicate_pane`, `same_pane`, `last_pane`, `not_a_tab`,
-//! `slot_tabs_unsupported`, `unkeyed_pane`, and the submission words of the
-//! organization surface.
-//!
-//! A leaf can be a slot with several tabs (docs/organization.md#slot-tabs):
-//! the leaf names the slot's stored default, and [`SlotDescriptor`] lists
-//! every tab. Which tab a phone shows is its own business, like focus; the
-//! slot edits change what is stored.
+//! The arrangement surface of [`RemoteClient`]: a session's shared split layout
+//! (docs/organization.md), read as preorder node lists and edited with typed
+//! mutations. An edit names the revision its caller rendered and is written with
+//! a compare-and-swap `ARRANGEMENT_REPLACE`; a refusal is a stable reason word
+//! and the outcome arrives as [`WireEvent::OrganizationOperation`].
 
 use phux_client_core::layout::{
     ArrangementDoc, LayoutError, LayoutMutation, LayoutNode, MutationError, SplitDir,
@@ -447,12 +425,12 @@ impl RemoteClient {
             return Err(reason("stale_arrangement"));
         }
         // An older server would keep its own tabs and lose this one.
-        if edit.is_slot_edit() && !client.slot_tabs_supported() {
+        if edit.is_slot_edit() && !client.with_control(|control| control.slot_tabs_supported()) {
             return Err(reason("slot_tabs_unsupported"));
         }
         apply_edit(&mut document, &edit)?;
         client
-            .replace_arrangement(key, &document)
+            .with_control(|control| control.replace_arrangement(key, &document))
             .map(|operation| operation_text(&operation))
             .map_err(submit_error)
     }
@@ -460,17 +438,20 @@ impl RemoteClient {
     /// Whether the server keeps slot tabs, so the slot edits are offered.
     pub fn slot_tabs_supported(&self) -> bool {
         self.runtime_client()
-            .is_some_and(|client| client.slot_tabs_supported())
+            .is_some_and(|client| client.with_control(|control| control.slot_tabs_supported()))
     }
 
     /// Subscribe to a pane without voting on its size, so it can be shown
     /// at the host's geometry; 0 when the id is not a terminal here.
     pub fn attach_terminal_preserving_geometry(&self, terminal_id: String) -> u32 {
-        self.with_terminal(&terminal_id, Client::attach_terminal_preserving_geometry)
-            .unwrap_or(0)
+        self.with_terminal_control(
+            &terminal_id,
+            ControlPlane::attach_terminal_preserving_geometry,
+        )
+        .unwrap_or(0)
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::float_cmp)]
+#[allow(clippy::float_cmp)]
 mod tests;

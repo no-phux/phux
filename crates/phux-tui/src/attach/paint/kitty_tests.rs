@@ -23,14 +23,8 @@ fn paint_in_place(
 ) -> Vec<u8> {
     let mut chrome = ChromeCtx::bare(VIEWPORT, "demo");
     let mut out = Vec::new();
-    paint_panes_in_place(
-        &mut out,
-        layout,
-        panes,
-        kernel,
-        layout.focus.as_ref(),
-        &mut chrome,
-    );
+    let scene = PaintScene::new(layout, panes, kernel, layout.focus.as_ref());
+    paint_panes_in_place(&mut out, scene, &mut chrome);
     out
 }
 

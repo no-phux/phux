@@ -5,11 +5,6 @@
 //! [`Dial`] it was handed. Failures stay typed ([`DialFailure`]) so each
 //! words and classifies them in its own vocabulary.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "crate-internal: the session module establishes links; `unreachable_pub` forbids plain `pub`"
-)]
-
 use std::path::{Path, PathBuf};
 
 use phux_dial::DialError;

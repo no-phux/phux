@@ -3,19 +3,18 @@
 //! it, so a chord and what it says beside a command can't disagree.
 
 use super::Shortcut;
-use crate::playground::Playground;
 
 mod case;
 mod chord;
 #[cfg(test)]
 use case::PROPER;
-pub use case::sentence_case;
-pub use chord::{Cap, Chord};
+pub(super) use case::sentence_case;
+pub(super) use chord::{Cap, Chord};
 mod keycaps;
 
 /// One thing the app can do.
 #[derive(Debug)]
-pub struct Command {
+pub(crate) struct Command {
     pub action: Shortcut,
     pub title: &'static str,
     /// Its chords, the first shown beside it; aliases follow.
@@ -28,12 +27,12 @@ pub struct Command {
 impl Command {
     /// The command as the in-app lists (the palette, the phone's actions)
     /// say it: [`Self::title`] in sentence case.
-    pub fn label(&self) -> String {
+    pub(crate) fn label(&self) -> String {
         sentence_case(self.title)
     }
 
     /// This platform's chords.
-    pub const fn chords(&self) -> &'static [Chord] {
+    pub(crate) const fn chords(&self) -> &'static [Chord] {
         if cfg!(any(target_os = "macos", target_os = "ios")) {
             self.mac
         } else {
@@ -42,7 +41,7 @@ impl Command {
     }
 
     /// Every chord that reaches it, for the shortcut list.
-    pub fn hints(&self) -> String {
+    pub(crate) fn hints(&self) -> String {
         let chords = self.chords().iter();
         chords
             .map(|chord| chord.label())
@@ -51,7 +50,7 @@ impl Command {
     }
 
     /// The chord shown beside it, or nothing.
-    pub fn hint(&self) -> String {
+    pub(crate) fn hint(&self) -> String {
         self.chords()
             .first()
             .map_or_else(String::new, |c| c.label())
@@ -105,7 +104,7 @@ macro_rules! tab {
     };
 }
 
-pub const COMMANDS: &[Command] = &[
+pub(crate) const COMMANDS: &[Command] = &[
     row!(Shortcut::NewTerminal, "New Tab", [m('t')], [l('t')]),
     row!(Shortcut::NewSession, "New Session", [m('n')], [l('n')]),
     row!(
@@ -125,18 +124,7 @@ pub const COMMANDS: &[Command] = &[
         [],
         []
     ),
-    row!(Shortcut::Scene(Playground::Galaxy), "Open Galaxy", [], []),
-    row!(Shortcut::Scene(Playground::Reef), "Open Reef", [], []),
-    row!(Shortcut::Scene(Playground::Pitch), "Open Pitch", [], []),
-    row!(Shortcut::Scene(Playground::Kitchen), "Open Kitchen", [], []),
-    row!(
-        Shortcut::Scene(Playground::PitLane),
-        "Open Pit Lane",
-        [],
-        []
-    ),
-    row!(Shortcut::Scene(Playground::Hive), "Open Hive", [], []),
-    row!(Shortcut::Playground, "Playground…", [], []),
+    row!(Shortcut::Galaxy, "Open Galaxy", [], []),
     row!(Shortcut::Settings, "Settings", [m(',')], [l(',')]),
     row!(Shortcut::ChangeTheme, "Change Theme", [], []),
     row!(
@@ -414,7 +402,7 @@ pub const COMMANDS: &[Command] = &[
 /// The keys worth learning first, in teaching order: the ones that make a
 /// terminal, move between terminals, and find what needs you. Every one has
 /// a chord on each platform (tested), so the list never shows a bare title.
-pub const ESSENTIALS: &[Shortcut] = &[
+pub(crate) const ESSENTIALS: &[Shortcut] = &[
     Shortcut::NewTerminal,
     Shortcut::NewSession,
     Shortcut::Palette,
@@ -431,7 +419,7 @@ pub const ESSENTIALS: &[Shortcut] = &[
     Shortcut::Settings,
 ];
 
-pub fn command(action: Shortcut) -> Option<&'static Command> {
+pub(crate) fn command(action: Shortcut) -> Option<&'static Command> {
     COMMANDS.iter().find(|command| command.action == action)
 }
 
@@ -440,8 +428,6 @@ pub fn command(action: Shortcut) -> Option<&'static Command> {
 fn id(action: Shortcut) -> String {
     let name = match action {
         Shortcut::Tab(index) => return format!("tab-{}", index + 1),
-        // A view's id is its own name: `galaxy`, `pit-lane`.
-        Shortcut::Scene(view) => format!("{view:?}"),
         action => format!("{action:?}"),
     };
     let mut id = String::new();
@@ -455,7 +441,7 @@ fn id(action: Shortcut) -> String {
 }
 
 mod user;
-pub use user::{action_of, bind};
+pub(crate) use user::{action_of, bind};
 #[cfg(test)]
 use user::{lookup, user_keys};
 

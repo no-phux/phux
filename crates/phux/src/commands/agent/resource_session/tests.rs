@@ -56,8 +56,6 @@ fn an_unknown_record_type_is_a_record_invalid_refusal_not_a_usage_error() {
     );
 }
 
-/// Every server-side failure maps onto its exit; a transport failure keeps
-/// the shared no-server family.
 #[test]
 fn every_library_error_lands_on_its_registered_code_and_exit() {
     let socket = Path::new("/tmp/unused.sock");

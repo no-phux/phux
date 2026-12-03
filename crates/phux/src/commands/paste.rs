@@ -14,16 +14,12 @@ use crate::commands::{parse_target, resolve_target_for_input};
 /// as a single `InputEvent::Paste` over `ROUTE_INPUT`, without attaching; the
 /// server picks bracketed or raw delivery from DEC mode 2004. Trusted by
 /// default like `send-keys`; `--untrusted` opts into the server's paste gate.
-pub(crate) fn run_paste(
-    target: &str,
-    text: Option<String>,
-    untrusted: bool,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
+pub(crate) fn run(args: crate::commands::PasteArgs, socket: Option<PathBuf>) -> ExitCode {
+    let json = args.json.json;
     ctx::run_local(socket, json, |ctx| {
+        let target = args.target.as_str();
         let selector = parse_target(Some(target))?;
-        let data = payload_from(text, &mut std::io::stdin().lock()).map_err(|err| {
+        let data = payload_from(args.text, &mut std::io::stdin().lock()).map_err(|err| {
             Refusal::new(
                 codes::IO,
                 format!("cannot read paste payload from stdin: {err}"),
@@ -31,7 +27,7 @@ pub(crate) fn run_paste(
                 crate::exit_codes::EXIT_FAILURE,
             )
         })?;
-        let trust = if untrusted {
+        let trust = if args.untrusted {
             PasteTrust::Untrusted
         } else {
             PasteTrust::Trusted
@@ -59,26 +55,10 @@ fn payload_from(text: Option<String>, stdin: &mut impl Read) -> std::io::Result<
     }
 }
 
-/// Run `phux paste` as parsed.
-pub(crate) fn run(
-    args: crate::commands::PasteArgs,
-    socket: Option<std::path::PathBuf>,
-) -> ExitCode {
-    let crate::commands::PasteArgs {
-        target,
-        text,
-        untrusted,
-        json,
-    } = args;
-    run_paste(&target, text, untrusted, json.json, socket)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// An explicit TEXT argument is the payload verbatim; stdin is not
-    /// touched (the reader stays unread).
     #[test]
     fn text_argument_wins_over_stdin() {
         let mut stdin: &[u8] = b"stdin must not be read";
@@ -90,8 +70,6 @@ mod tests {
         );
     }
 
-    /// With TEXT omitted, the payload is all of stdin, raw bytes included
-    /// — embedded newlines and a trailing newline survive.
     #[test]
     fn omitted_text_reads_all_of_stdin() {
         let mut stdin: &[u8] = b"line one\nline two\n";

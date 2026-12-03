@@ -29,10 +29,6 @@ pub struct CompositedCapture<'a> {
 ///
 /// Sends no resize, so real panes keep their size. Stops on Ctrl-C,
 /// `capture.max_duration`, or the server going away, leaving a playable cast.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 pub async fn record_composited(
     socket: &Path,
     target: AttachTarget,
@@ -68,7 +64,7 @@ pub async fn record_composited(
     let viewport_dims = (capture.cols.max(1), capture.rows.max(1));
     let mut session =
         HeadlessSession::new(engine_kernel, headless_chrome(viewport_dims), viewport_dims);
-    let outcome = session.ingest(attached, None)?;
+    let outcome = session.ingest(attached)?;
     session.vcs.apply_snapshot(outcome.pane_cwds);
     let focused_session = outcome.sessions.map(|(_, focused)| focused);
     let title = session.mirror.session_name.clone();
@@ -140,10 +136,6 @@ pub(super) struct RecordingLink<'a> {
 impl RecordingLink<'_> {
     /// Ingest until the composite is ready, the settle cap, or the server
     /// drops. A timeout starts the recording on the frame already in hand.
-    #[allow(
-        clippy::future_not_send,
-        reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-    )]
     async fn settle(&mut self, settle_until: tokio::time::Instant) -> Result<(), AttachError> {
         while !self
             .completion
@@ -164,10 +156,6 @@ impl RecordingLink<'_> {
 
     /// Record the composite until Ctrl-C, `stop_at`, or the server drops.
     /// A protocol error is returned so the caller can still close the cast.
-    #[allow(
-        clippy::future_not_send,
-        reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-    )]
     async fn follow(
         &mut self,
         recorder: &mut crate::attach::record::SessionRecorder,
@@ -210,13 +198,9 @@ impl RecordingLink<'_> {
 
     /// Fold one server frame into the composite. Re-attach, when the engine
     /// asks, still votes no size.
-    #[allow(
-        clippy::future_not_send,
-        reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-    )]
     async fn absorb(&mut self, frame: FrameKind) -> Result<(), AttachError> {
         self.completion.observe_frame(&frame, *self.attach_id);
-        let outcome = self.session.ingest(frame, self.focused_session)?;
+        let outcome = self.session.ingest(frame)?;
         if outcome.resync_required {
             *self.attach_id =
                 restart_attach(self.conn, self.focused_session, self.completion).await?;
@@ -247,10 +231,6 @@ pub(super) fn capture_composite(
 }
 
 /// Detach without a size vote, close the cast, and shut the connection.
-#[allow(
-    clippy::future_not_send,
-    reason = "SessionRecorder's size probe is !Send; the capture stays on the current-thread runtime"
-)]
 pub(super) async fn end_composited(
     mut conn: Connection,
     recorder: &mut crate::attach::record::SessionRecorder,

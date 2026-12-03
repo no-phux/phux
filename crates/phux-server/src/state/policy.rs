@@ -4,7 +4,7 @@ impl ServerState {
     /// `client` as the input log names it: its credential id, `owner` on
     /// the owner's socket, else `anonymous`.
     #[must_use]
-    pub fn input_sender(&self, client: ClientId) -> String {
+    pub(crate) fn input_sender(&self, client: ClientId) -> String {
         if let Some(credential) = self.clients().authenticated_credential(client) {
             return credential.id.clone();
         }
@@ -19,7 +19,7 @@ impl ServerState {
     /// (`docs/authority.md#relayed-identity`): [`Self::input_sender`] and
     /// its `HELLO` name, each cut to `MAX_ON_BEHALF_OF` bytes.
     #[must_use]
-    pub fn relayed_for(&self, client: ClientId) -> phux_protocol::wire::frame::OnBehalfOf {
+    pub(crate) fn relayed_for(&self, client: ClientId) -> phux_protocol::wire::frame::OnBehalfOf {
         let cut = |text: &str| {
             let mut end = text.len().min(phux_protocol::wire::frame::MAX_ON_BEHALF_OF);
             while !text.is_char_boundary(end) {
@@ -35,7 +35,7 @@ impl ServerState {
 
     /// The audit actor for `client_id`; the server itself when unknown.
     #[must_use]
-    pub fn audit_actor(&self, client_id: ClientId) -> crate::audit::AuditActor {
+    pub(crate) fn audit_actor(&self, client_id: ClientId) -> crate::audit::AuditActor {
         let mut actor = self
             .clients
             .connection_identity(client_id)
@@ -48,7 +48,7 @@ impl ServerState {
     }
 
     /// Audit `client_id`'s connection opening or closing.
-    pub fn audit_connection(&self, client_id: ClientId, kind: crate::audit::Kind) {
+    pub(crate) fn audit_connection(&self, client_id: ClientId, kind: crate::audit::Kind) {
         if !crate::audit::enabled() {
             return;
         }
@@ -75,7 +75,7 @@ impl ServerState {
     /// Whether `client_id` may feed a producer-fed stream (ADR-0103 §3):
     /// local owner-socket clients only; unstamped connections are refused.
     #[must_use]
-    pub fn client_may_produce(&self, client_id: ClientId) -> bool {
+    pub(crate) fn client_may_produce(&self, client_id: ClientId) -> bool {
         matches!(
             self.clients()
                 .peer_identity(client_id)
@@ -88,7 +88,7 @@ impl ServerState {
     }
 
     /// Remove a peer identity and its grant on disconnect (not detach).
-    pub fn remove_peer_identity(&mut self, client_id: ClientId) {
+    pub(crate) fn remove_peer_identity(&mut self, client_id: ClientId) {
         self.clients.remove_peer_identity(client_id);
         if self
             .native_agents()
@@ -104,7 +104,7 @@ impl ServerState {
 
     /// Retain the connection's HELLO grant and wake the revocation watcher.
     /// A connection revoked mid-HELLO keeps its revoked placeholder.
-    pub fn set_connection_grant(
+    pub(crate) fn set_connection_grant(
         &mut self,
         client_id: ClientId,
         grant: crate::policy::ConnectionGrant,
@@ -134,7 +134,7 @@ impl ServerState {
 
     /// Whether this connection's authority was withdrawn while it was live.
     #[must_use]
-    pub fn connection_revoked(&self, client_id: ClientId) -> bool {
+    pub(crate) fn connection_revoked(&self, client_id: ClientId) -> bool {
         self.connection_grant(client_id)
             .is_some_and(|grant| grant.revocation().is_some())
     }
@@ -210,13 +210,16 @@ impl ServerState {
     /// The grant this connection holds; `None` before HELLO, and for a
     /// connection the dispatch guard therefore refuses everything.
     #[must_use]
-    pub fn connection_grant(&self, client_id: ClientId) -> Option<&crate::policy::ConnectionGrant> {
+    pub(crate) fn connection_grant(
+        &self,
+        client_id: ClientId,
+    ) -> Option<&crate::policy::ConnectionGrant> {
         self.clients.grants.get(&client_id)
     }
 
     /// Whether an uncorrelated `PERMISSION_DENIED` may be sent now (rate
     /// limited).
-    pub fn admit_denial_error(&mut self, client_id: ClientId) -> bool {
+    pub(crate) fn admit_denial_error(&mut self, client_id: ClientId) -> bool {
         let now = std::time::Instant::now();
         self.clients
             .grants

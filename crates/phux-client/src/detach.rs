@@ -49,10 +49,6 @@ impl DetachOutcome {
 ///
 /// A named session that detached nobody is looked up, and is
 /// [`DetachOutcome::NoSuchSession`] when it does not exist.
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::request`].
 pub async fn detach_clients(
     conn: &mut Connection,
     request_id: u32,

@@ -4,6 +4,7 @@ use phux_protocol::ids::ResourceKind;
 use rune::{Color, El, Icon, el, text};
 
 use super::state_marks::{face, tells};
+use super::tokens::identity::{TileKind, tile_face};
 use super::{Paint, Tokens, icons};
 use crate::activity::Mark;
 use crate::addressable::Identity;
@@ -63,7 +64,10 @@ fn monogram(identity: &Identity) -> Option<String> {
 }
 
 fn glyph_at(identity: &Identity, size: f32, t: &Tokens) -> El {
-    let ink = t.roles.text.dim.paint();
+    glyph_in(identity, size, t.roles.text.dim.paint(), t)
+}
+
+fn glyph_in(identity: &Identity, size: f32, ink: Color, t: &Tokens) -> El {
     match (&identity.glyph, monogram(identity)) {
         (Some(glyph), _) => text(glyph.clone())
             .key("identity-declared-glyph")
@@ -139,6 +143,70 @@ pub(in crate::ui) fn tile(
     };
     base.child(front)
         .children(tells(mark).then(|| badge(mark, ground, t)))
+}
+
+/// What colour `identity`'s app tile wears: its bundled brand, its
+/// initial's palette colour, else its resource kind's.
+fn tile_kind(identity: &Identity) -> TileKind<'_> {
+    match identity.tool.as_deref() {
+        Some(tool) if logo(tool).is_some() => TileKind::Tool(tool),
+        Some(tool) if monogram(identity).is_some() => TileKind::Monogram(tool),
+        Some(_) => TileKind::Other,
+        None if identity.agent => TileKind::Other,
+        None => match identity.kind {
+            ResourceKind::Terminal => TileKind::Terminal,
+            ResourceKind::Document => TileKind::Document,
+            ResourceKind::AccessibilityTree => TileKind::Tree,
+            ResourceKind::PixelSurface => TileKind::Surface,
+            _ => TileKind::Other,
+        },
+    }
+}
+
+/// A row's app tile: the program's glyph on a rounded square in its own
+/// colour (`tokens::identity`), a split's further panes as edges stacked
+/// behind it, and its state's badge on the lower trailing corner, ringed
+/// in `ground`. `members` is actual tab membership.
+pub(in crate::ui) fn app(
+    identity: &Identity,
+    mark: Mark,
+    members: usize,
+    ground: Color,
+    t: &Tokens,
+) -> El {
+    let size = t.space.s5;
+    let paint = tile_face(tile_kind(identity), t);
+    let layers = members.saturating_sub(1).min(2);
+    let reach = if layers > 0 { t.space.s1 } else { t.space.s0 };
+    let mut base = el().size(size + reach, size + reach).a11y_hidden();
+    for layer in (1..=layers).rev() {
+        let offset = if layer == 1 { t.space.s0_5 } else { t.space.s1 };
+        base = base.child(
+            el().pin(Some(offset), Some(offset), None, None)
+                .size(size, size)
+                .radius(t.radius.sm)
+                .fill(ground)
+                .border(t.space.hairline, t.roles.border.muted.paint())
+                .key(format!("identity-layer-{layer}"))
+                .inert(),
+        );
+    }
+    let front = el()
+        .key("identity-app-tile")
+        .size(size, size)
+        .radius(t.radius.sm)
+        .center()
+        .child(glyph_in(identity, t.icon.size.sm, paint.ink, t));
+    let front = match paint.fill {
+        Some(fill) => front.fill(fill),
+        None => front.border(t.space.hairline, paint.ink),
+    };
+    // The badge scales from the glyph a 14 point mark would be, so it
+    // marks the tile's corner without covering its glyph.
+    base.child(front.children(tells(mark).then(|| {
+        let f = face(mark, t);
+        state_badge(f.icon, f.ink, ground, t.icon.size.md, t)
+    })))
 }
 
 fn badge(mark: Mark, ground: Color, t: &Tokens) -> El {
@@ -259,8 +327,8 @@ mod tests {
     /// Fixed bundled SVGs exercise Rune's actual rasterizer in both appearances.
     /// Unknown is deliberately only an identity fixture, never a screen target.
     #[test]
-    fn native_resource_identity_render_frames() {
-        let gpu = rune::render::Gpu::headless();
+    fn native_identity_visual_review_frames() {
+        let gpu = crate::test_support::gpu();
         for dark in [true, false] {
             let mut desk = crate::test_support::window();
             desk.sidebar_open = dark;
@@ -270,11 +338,11 @@ mod tests {
                 (320.0, 260.0),
                 rune::Env::new(dark, 2.0),
             );
-            crate::test_support::server::settle(&mut rt);
+            crate::test_support::drive::settle(&mut rt);
             assert!(rt.find("phux-identity-claude").is_some());
             assert!(rt.find("phux-identity-codex").is_some());
             assert!(rt.find("phux-identity-opencode").is_some());
-            let pixels = crate::ui::offscreen_as_app(&gpu, &mut rt, (640, 520));
+            let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, (640, 520));
             let ground = pixels[..4].to_vec();
             assert!(
                 pixels
@@ -285,18 +353,9 @@ mod tests {
                     .count()
                     > 300
             );
-            if let Some(dir) = std::env::var_os("RUNE_IDENTITY_SNAP") {
-                let dir = std::path::Path::new(&dir);
-                std::fs::create_dir_all(dir).unwrap();
-                let mode = if dark { "dark" } else { "light" };
-                rune::render::write_png(
-                    &dir.join(format!("native-identities-{mode}.png")),
-                    640,
-                    520,
-                    &pixels,
-                )
-                .unwrap();
-            }
+            let mode = if dark { "dark" } else { "light" };
+            let name = format!("native-identities-{mode}");
+            crate::test_support::snap::png("identity", &name, (640, 520), &pixels);
         }
     }
 }

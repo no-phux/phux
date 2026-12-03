@@ -286,8 +286,6 @@ mod tests {
         );
     }
 
-    /// A listener that is already bound skips the prompt, the config, and
-    /// the restart.
     #[test]
     fn a_bound_listener_is_left_alone() {
         let mut prompt = ScriptedPrompt::silent();
@@ -308,8 +306,6 @@ mod tests {
         assert_eq!(setup.mode_reads, 0);
     }
 
-    /// Answering yes writes paired mode and continues with the listener the
-    /// restart bound. No, and an empty answer, leave the config alone.
     #[test]
     fn an_unset_mode_on_a_terminal_writes_paired_mode_only_on_yes() {
         let socket = Path::new("/run/phux.sock");
@@ -407,8 +403,6 @@ mod tests {
         assert!(setup.wrote && setup.rebound);
     }
 
-    /// A mode that is already set, with nothing bound, is a different cause:
-    /// no prompt, no write, and the refusal names the command that binds one.
     #[test]
     fn a_set_mode_with_nothing_bound_names_its_remedy_and_does_not_ask() {
         let socket = Path::new("/run/phux.sock");

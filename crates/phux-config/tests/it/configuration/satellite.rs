@@ -1,5 +1,3 @@
-#![allow(clippy::expect_used, reason = "tests")]
-
 use std::path::PathBuf;
 
 use phux_config::{SatelliteConfigEntry, parse_str};

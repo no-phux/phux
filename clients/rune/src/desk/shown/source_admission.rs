@@ -14,19 +14,14 @@ fn a_captured_focus_source_cannot_rebind_identical_wire_ids_on_another_server() 
     let mut desk = replica.window();
     desk.want(id(2)); // Captures before the deferred open.
     replica.replace_server(2); // Reuses resource 2, stream 2 and bootstrap 2.
-    let mut rt = test_support::runtime(
-        desk,
-        crate::ui::view,
-        test_support::SIZE,
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
     rt.update(|desk, tx| {
         desk.observe(client, client.take_activity(), tx);
         assert!(!desk.open_wanted(client));
         assert!(desk.connection.shown.is_none());
         assert!(desk.connection.wanted.is_none());
         // A qualified new gesture, unlike the old continuation, may open it.
-        desk.show(id(2), "budget");
+        desk.show(&id(2), "budget");
         assert_eq!(desk.shown_resource(), Some(&id(2)));
     });
 }
@@ -37,7 +32,7 @@ fn waiting_for_a_first_source_does_not_upgrade_to_a_new_epoch_even_on_the_same_s
         let replica = Replica::pending(80, 24, 2);
         let client = &replica.client;
         let mut desk = replica.window();
-        desk.show(id(2), "budget");
+        desk.show(&id(2), "budget");
         assert!(desk.connection.wanted.is_some());
         replica.replace_server(server);
         let _ = client.take_outbound();
@@ -56,7 +51,7 @@ fn an_unrendered_focus_intent_is_bound_to_its_original_runtime_allocation() {
     let original = Replica::pending(80, 24, 2);
     let replacement = Replica::new(80, 24, 2); // Same server, epoch and wire ids.
     let mut desk = original.window();
-    desk.show(id(2), "budget");
+    desk.show(&id(2), "budget");
     // Exercise admission with an old intent and a replaced embedded client.
     desk.connection.client = Some(replacement.client.clone());
     assert!(!desk.open_wanted(&replacement.client));
@@ -81,12 +76,7 @@ fn the_latest_focus_choice_wins_over_an_older_pending_open_and_spawn_receipt() {
             result: phux_protocol::wire::frame::SpawnResult::Ok(id(2)),
         })
         .unwrap();
-    let mut rt = test_support::runtime(
-        desk,
-        crate::ui::view,
-        test_support::SIZE,
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
     rt.update(|desk, tx| {
         desk.observe(client, client.take_activity(), tx);
         desk.open_wanted(client);
@@ -131,16 +121,11 @@ fn runtime_replacement_drops_numeric_intent_and_rejects_old_owner_observations()
     let original = Replica::pending(80, 24, 2);
     let replacement = Replica::new(80, 24, 2);
     let mut desk = original.window();
-    desk.show(id(2), "budget");
+    desk.show(&id(2), "budget");
     let observation = original.client.take_activity();
     desk.replace_connection(crate::desk::link::Replacement::Retry);
-    desk.connection.client = Some(replacement.client.clone());
-    let mut rt = test_support::runtime(
-        desk,
-        crate::ui::view,
-        test_support::SIZE,
-        rune::Env::new(true, 1.0),
-    );
+    desk.connection.client = Some(replacement.client);
+    let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
     rt.update(|desk, tx| {
         assert_eq!(
             desk.observe(&original.client, observation, tx),
@@ -171,12 +156,7 @@ fn connecting_with_cached_hello_does_not_requalify_the_old_topology_scope() {
     let client = &replica.client;
     let desk = replica.window();
     client.with_control(phux_client_runtime::control::ControlPlane::connection_opened);
-    let mut rt = test_support::runtime(
-        desk,
-        crate::ui::view,
-        test_support::SIZE,
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
     rt.update(|desk, tx| {
         desk.observe(client, client.take_activity(), tx);
         assert_eq!(desk.connection.epoch, 2);
@@ -184,7 +164,7 @@ fn connecting_with_cached_hello_does_not_requalify_the_old_topology_scope() {
             desk.connection.view_epoch, 1,
             "cached HELLO is not a new qualified source scope"
         );
-        desk.show(id(2), "budget");
+        desk.show(&id(2), "budget");
         assert!(desk.connection.shown.is_none());
         assert!(desk.connection.wanted.is_none());
     });
@@ -209,12 +189,7 @@ fn negotiated_replacement_does_not_relabel_cached_inventory_before_fresh_attach(
         .unwrap();
     assert_eq!(client.status(), Status::Negotiated);
     let _ = client.take_outbound();
-    let mut rt = test_support::runtime(
-        desk,
-        crate::ui::view,
-        test_support::SIZE,
-        rune::Env::new(true, 1.0),
-    );
+    let mut rt = test_support::app(desk, test_support::SIZE, 1.0);
     rt.update(|desk, tx| {
         desk.observe(client, client.take_activity(), tx);
         assert_eq!(
@@ -222,7 +197,7 @@ fn negotiated_replacement_does_not_relabel_cached_inventory_before_fresh_attach(
             Some(&[1_u8; 16][..])
         );
         assert_eq!(desk.connection.view_epoch, 1);
-        desk.show(id(2), "budget");
+        desk.show(&id(2), "budget");
         assert!(desk.connection.wanted.is_none());
         assert!(desk.connection.shown.is_none());
     });

@@ -3,6 +3,7 @@
 //! clock. Welcome idles; All set celebrates once, then idles. Reduced motion
 //! holds the still pose.
 
+use crate::num;
 use std::cell::Cell;
 use std::time::Duration;
 
@@ -23,7 +24,7 @@ const CELEBRATE_S: f64 = 0.72;
 /// Half the quickest frame, so no frame is skipped.
 const WAKE: Duration = Duration::from_millis(45);
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Fox {
     art: Option<Art>,
     /// When the step showing the fox opened, on the app clock.
@@ -33,6 +34,7 @@ pub struct Fox {
     shown: Option<Pose>,
 }
 
+#[derive(Debug)]
 struct Art {
     idle: Vec<rune::Image>,
     celebrate: Vec<rune::Image>,
@@ -51,7 +53,7 @@ pub(super) enum Pose {
 /// the fox idles on a loop.
 pub(super) fn pose(celebrating: bool, elapsed: f64) -> Pose {
     let elapsed = elapsed.max(0.0);
-    let frame = |t: f64, len: f64| ((t / len * FRAMES as f64) as usize).min(FRAMES - 1);
+    let frame = |t: f64, len: f64| num::sat_usize(t / len * FRAMES as f64).min(FRAMES - 1);
     if celebrating && elapsed < CELEBRATE_S {
         return Pose::Celebrate(frame(elapsed, CELEBRATE_S));
     }
@@ -85,7 +87,7 @@ fn frames(png_bytes: &[u8]) -> Option<(u32, Vec<Vec<u8>>)> {
                 .collect()
         })
         .collect();
-    Some((side as u32, cut))
+    Some((u32::try_from(side).ok()?, cut))
 }
 
 fn strip(cache: &rune::ImageCache, png_bytes: &[u8]) -> Option<Vec<rune::Image>> {
@@ -123,8 +125,8 @@ impl Desk {
         if !self.onboarding.open {
             return false;
         }
-        let mut changed = false;
-        if self.onboarding.fox.art.is_none() {
+        let changed = self.onboarding.fox.art.is_none();
+        if changed {
             let Some(cache) = self.connection.resources.images.as_ref() else {
                 return false;
             };
@@ -134,9 +136,10 @@ impl Desk {
                 still: cache.load(STILL),
                 badge: cache.load(BADGE),
             });
-            changed = true;
         }
-        let art = self.onboarding.fox.art.as_ref().expect("art loaded above");
+        let Some(art) = self.onboarding.fox.art.as_ref() else {
+            return changed;
+        };
         let shows = matches!(self.onboarding.step, Step::Welcome | Step::Done);
         if !shows || art.idle.len() != FRAMES || art.celebrate.len() != FRAMES {
             return changed;

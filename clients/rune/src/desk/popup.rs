@@ -58,12 +58,12 @@ impl Popup {
 }
 
 /// The command a typed line names, or `None` when it names nothing.
-pub fn command_line(typed: &str) -> Option<&str> {
+pub(crate) fn command_line(typed: &str) -> Option<&str> {
     Some(typed.trim()).filter(|line| !line.is_empty())
 }
 
 /// The palette's row running the typed line.
-pub fn item(query: &str) -> Option<Item> {
+pub(crate) fn item(query: &str) -> Option<Item> {
     command_line(query).map(|line| Item {
         title: format!("Run \u{201c}{line}\u{201d} in a Popup"),
         detail: "sh -c".to_owned(),
@@ -74,7 +74,7 @@ pub fn item(query: &str) -> Option<Item> {
 
 /// Why a popup can't start now, in the notice's words. `focused` is the
 /// terminal with the keyboard, when it is one.
-fn refusal(
+const fn refusal(
     busy: bool,
     phone: bool,
     up: bool,

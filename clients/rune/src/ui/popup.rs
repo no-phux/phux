@@ -1,39 +1,41 @@
 //! The popup's box: a scrim, the command line with a close button, and its
 //! terminal drawn as any pane is.
 
+use crate::ui::controls::{Edging, Ground, Surface};
 use crate::ui::tokens::Voice;
+use crate::ui::{CloseAt, close_button};
 use rune::{El, col, el, row, text};
 
 use super::overlay::{EXTENTS, pop};
 use super::tokens::{Paint, Tier};
-use super::{Tokens, icon_press, icons, panes, status, terminal_padding};
+use super::{Tokens, panes, status, terminal_padding};
 use crate::desk::Desk;
 
 /// A command's popup: its terminal in a box over the window, with the
 /// question bar inside it when the command asks.
-pub fn view(desk: &Desk, t: &Tokens) -> Option<El> {
+pub(super) fn view(desk: &Desk, t: &Tokens) -> Option<El> {
     let p = t;
     let s = &t.space;
     let r = &t.roles;
     let command = desk.connection.popup.command()?;
     let pad = terminal_padding(desk);
-    let body = match desk.connection.popup.terminal() {
-        Some(id) => panes::pane(desk, id, false, p),
-        // Laid out first, so the command starts at the size it will have.
-        None => el()
-            .key("popup-opening")
-            .w_full()
-            .h_full()
-            .center()
-            .on_layout(move |d: &mut Desk, [_, _, w, h]| {
-                d.popup_laid_out([w - 2.0 * pad, h - 2.0 * pad]);
-            })
-            .child(
-                text("Opening…")
-                    .font(t.ty.caption)
-                    .color(r.text.dim.paint()),
-            ),
-    };
+    let body = desk.connection.popup.terminal().map_or_else(
+        || {
+            el().key("popup-opening")
+                .w_full()
+                .h_full()
+                .center()
+                .on_layout(move |d: &mut Desk, [_, _, w, h]| {
+                    d.popup_laid_out([w - 2.0 * pad, h - 2.0 * pad]);
+                })
+                .child(
+                    text("Opening…")
+                        .font(t.ty.caption)
+                        .color(r.text.dim.paint()),
+                )
+        },
+        |id| panes::pane(desk, id, false, p),
+    );
     let header = row()
         .w_full()
         .min_h(s.row_h + s.s1)
@@ -49,24 +51,19 @@ pub fn view(desk: &Desk, t: &Tokens) -> Option<El> {
                 .min_w(0.0)
                 .truncate(),
         )
-        .child(
-            icon_press(
-                &icons::CLOSE,
-                "Close",
-                "popup-close",
-                t,
-                Desk::dismiss_popup,
-            )
-            .help("Close"),
-        );
+        .child(close_button(
+            "popup-close",
+            "Close",
+            CloseAt::Card,
+            t,
+            Desk::dismiss_popup,
+        ));
     let share = EXTENTS.popup_share;
     let panel = col()
         .key("popup")
         .w_frac(share)
         .grow(share)
         .min_h(0.0)
-        .radius(t.radius.lg)
-        .fill(r.layer.overlay.paint())
         .transition(pop(t))
         .child(header)
         .child(
@@ -76,7 +73,11 @@ pub fn view(desk: &Desk, t: &Tokens) -> Option<El> {
                 .child(body)
                 .children(status::question_bar(desk, p)),
         );
-    let panel = t.elevate_outlined(panel, Tier::Overlay);
+    let panel = Surface::new(Tier::Overlay)
+        .edge(Edging::Outline)
+        .radius(t.radius.lg)
+        .ground(Ground::Fill(r.layer.overlay.paint()))
+        .dress(panel, t);
     let margin = || el().grow((1.0 - share) / 2.0);
     Some(
         // Escape is the command's: only the button and the chord close.

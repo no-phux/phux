@@ -61,12 +61,8 @@ pub(crate) fn heading(level: Level, words: impl Into<String>, phone: bool, t: &T
 }
 
 /// The type roles of a form: a phone's are its own, a size up.
-pub(crate) fn form_type(phone: bool, t: &Tokens) -> Type {
-    if phone {
-        crate::ui::tokens::phone::ty(t.type_scale)
-    } else {
-        t.ty
-    }
+pub(crate) const fn form_type(phone: bool, t: &Tokens) -> Type {
+    if phone { t.phone } else { t.ty }
 }
 
 /// What stands where a list has nothing: an optional neutral symbol (no

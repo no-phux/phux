@@ -1,17 +1,10 @@
-//! Anchored context menu overlay (ADR-0058): a [`Modal`] frame pinned to the
-//! pointer cell around a ratcn [`List`] whose rows commit
-//! [`ResolvedAction`]s.
+//! Anchored context menu overlay: a [`Modal`] frame pinned to the pointer
+//! cell around a ratcn [`List`] whose rows commit [`ResolvedAction`]s.
 //!
 //! The top-left corner sits on the anchor (flipping to stay inside the pane
-//! area), so a click-and-release leaves the menu up while press-drag-release
-//! commits the row under the pointer, with no mode flag.
-//!
-//! ratcn's list owns the cursor, hover tracking, separator skipping (they are
-//! disabled rows), and the row hit-test. Two phux menu conventions sit on
-//! top: a press or a release over a row picks it (the opening press happened
-//! before the menu existed, so ratcn never sees a whole click), which is
-//! routed as a ratcn click at that cell; and the cursor wraps at either end,
-//! including for the wheel, which steps the cursor rather than scrolling.
+//! area), so click-and-release leaves the menu up while press-drag-release
+//! commits the row under the pointer. A press or a release over a row picks
+//! it, and the cursor wraps at either end, for the wheel too.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -50,7 +43,7 @@ const ROWS: &str = "rows";
 
 /// One row of a [`ContextMenu`].
 #[derive(Debug, Clone)]
-pub enum MenuRow {
+pub(crate) enum MenuRow {
     /// A selectable row committing `action`.
     Item {
         /// Primary label, e.g. `"Split right"`.
@@ -67,7 +60,7 @@ pub enum MenuRow {
 impl MenuRow {
     /// A selectable row labelled `label` committing `action`, unannotated.
     #[must_use]
-    pub fn item(label: impl Into<String>, action: ResolvedAction) -> Self {
+    pub(crate) fn item(label: impl Into<String>, action: ResolvedAction) -> Self {
         Self::Item {
             label: label.into(),
             secondary: None,
@@ -77,7 +70,7 @@ impl MenuRow {
 
     /// Attach the chord annotation (no-op on a separator).
     #[must_use]
-    pub fn secondary(mut self, secondary: Option<String>) -> Self {
+    pub(crate) fn secondary(mut self, secondary: Option<String>) -> Self {
         if let Self::Item {
             secondary: slot, ..
         } = &mut self
@@ -89,7 +82,7 @@ impl MenuRow {
 
     /// `true` when this row can hold the selection.
     #[must_use]
-    pub const fn is_selectable(&self) -> bool {
+    pub(crate) const fn is_selectable(&self) -> bool {
         matches!(self, Self::Item { .. })
     }
 
@@ -132,7 +125,7 @@ enum Msg {
 /// A themed menu anchored at a screen cell. Geometry is resolved once at
 /// construction: a pinned menu does not reflow.
 #[derive(Debug)]
-pub struct ContextMenu {
+pub(crate) struct ContextMenu {
     /// Border title, e.g. `"pane"` or a window's name.
     title: String,
     /// Rows top to bottom, separators included.
@@ -167,7 +160,7 @@ impl ContextMenu {
     /// A menu over `rows` with its top-left corner on `anchor`, clamped
     /// inside `area` (absolute viewport cells), selecting the first item.
     #[must_use]
-    pub fn new(
+    pub(crate) fn new(
         title: impl Into<String>,
         rows: Vec<MenuRow>,
         anchor: (u16, u16),
@@ -193,7 +186,7 @@ impl ContextMenu {
     /// The box this menu occupies, in absolute viewport cells.
     #[cfg(test)]
     #[must_use]
-    pub const fn rect(&self) -> Rect {
+    pub(crate) const fn rect(&self) -> Rect {
         self.rect
     }
 
@@ -409,10 +402,6 @@ impl RenderOverlay for ContextMenu {
 
     fn bounds(&self, _area: Rect) -> Option<Rect> {
         Some(self.rect)
-    }
-
-    fn wants_pointer_hover(&self) -> bool {
-        true
     }
 
     /// Pinned to the pre-resize pointer cell, so a resize drops it.

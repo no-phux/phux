@@ -140,7 +140,7 @@ fn target_for(
 /// `name` as the lookup-only retry for a server that cannot resolve
 /// `Last`, or `None` when the template draws `${random-name}`: a fresh
 /// pick names no existing session, so retrying it would only print a name
-/// nobody chose (phux-c2td.6).
+/// nobody chose.
 pub(super) fn fallback_lookup_name(name: &str) -> Option<&str> {
     let template = configured_session_name_template();
     (!phux_config::template_has_random_name(&template)).then_some(name)

@@ -1,10 +1,9 @@
-//! Bridge a pane's live `AgentSession` into its archived resume record
-//! (ADR-0151).
+//! Bridge a pane's live `AgentSession` into its archived resume record.
 //!
-//! `phux launch` stamps `phux.agent-session/v1` on the Terminal it spawns
-//! (ADR-0068). An agent started inside an existing shell (Claude Code through
+//! `phux launch` stamps `phux.agent-session/v1` on the Terminal it spawns.
+//! An agent started inside an existing shell (Claude Code through
 //! the hook shim, pi, omp, `OpenCode`) carries no such record; it opens an
-//! `AgentSession` child with `--provider` and `--native-id` instead (ADR-0103).
+//! `AgentSession` child with `--provider` and `--native-id` instead.
 //! Save turns that child into the same inert record when one enabled
 //! integration claims the provider as its `[agent_identity] kind` and declares
 //! native resume. Only the owner ids and the opaque native id are archived;
@@ -72,7 +71,7 @@ pub(super) fn bridge_live_agent_sessions(
 }
 
 /// The pane's only `AgentSession` child, when it names a native id. Several
-/// children are ambiguous, the same rule `agent list` applies (ADR-0103).
+/// children are ambiguous, the same rule `agent list` applies.
 fn unique_live_session<'a>(
     snapshot: &'a SessionSnapshot,
     pane: &'a ResourceInfo,

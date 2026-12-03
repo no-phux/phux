@@ -1,5 +1,3 @@
-/// Repair an already paired device without replacing its certificate, key,
-/// or expiry, then prove repeats and rejected repairs do not rewrite authority.
 #[test]
 #[ignore = "runs the real binary; runs in the e2e lane"]
 fn repair_paired_restores_control_without_reenrolling_or_widening_other_credentials() {
@@ -51,8 +49,6 @@ fn repair_paired_restores_control_without_reenrolling_or_widening_other_credenti
     }
 }
 
-/// Exercise the phone's actual mTLS/HELLO and command-dispatch boundary:
-/// repair is not an implicit elevation of an already connected client.
 #[test]
 #[ignore = "spawns a real paired server; runs in the e2e lane"]
 fn paired_repair_takes_effect_only_after_reconnect_on_the_same_certificate() {

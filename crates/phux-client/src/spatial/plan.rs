@@ -7,7 +7,7 @@ use serde_json::json;
 
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
-use crate::layout_ops::{LayoutMutation, validate_projection_key};
+use crate::layout_ops::LayoutMutation;
 use crate::selector::{self, Selector, format_terminal_id};
 use crate::state::Degradation;
 
@@ -25,10 +25,7 @@ fn cross_move_plan(
     terminals: &[ResourceId],
 ) -> Option<PlanKind> {
     let SpatialOp::Move {
-        direction,
-        ratio,
-        projection,
-        ..
+        direction, ratio, ..
     } = operation
     else {
         return None;
@@ -47,7 +44,6 @@ fn cross_move_plan(
         target: target.clone(),
         dir: direction.wire(),
         ratio,
-        projection: projection.clone(),
         outcome: SpatialOutcome {
             document: json!({
                 "schema_version": JSON_SCHEMA_VERSION,
@@ -175,14 +171,10 @@ pub(super) async fn build_plan(
     let [first, second] = terminals.as_slice() else {
         return Err(internal_error("spatial operation argument mismatch"));
     };
-    let (projection, mutation, document, summary) = match operation {
+    let (mutation, document, summary) = match operation {
         SpatialOp::Insert {
-            direction,
-            ratio,
-            projection,
-            ..
+            direction, ratio, ..
         } => (
-            projection,
             LayoutMutation::Split {
                 target: first.clone(),
                 new_pane: second.clone(),
@@ -206,12 +198,8 @@ pub(super) async fn build_plan(
             ),
         ),
         SpatialOp::Move {
-            direction,
-            ratio,
-            projection,
-            ..
+            direction, ratio, ..
         } => (
-            projection,
             LayoutMutation::Move {
                 source: first.clone(),
                 target: second.clone(),
@@ -234,8 +222,7 @@ pub(super) async fn build_plan(
                 direction.as_str(),
             ),
         ),
-        SpatialOp::Swap { projection, .. } => (
-            projection,
+        SpatialOp::Swap { .. } => (
             LayoutMutation::Swap {
                 first: first.clone(),
                 second: second.clone(),
@@ -256,36 +243,8 @@ pub(super) async fn build_plan(
     Ok(PlanKind::Local(Plan {
         session,
         mutation,
-        projection_key: resolve_local_projection(&projection, session)?,
         outcome: SpatialOutcome { document, summary },
     }))
-}
-
-/// `projection` for an edit of one session layout: `[]` or one key valid
-/// for `session` (ADR-0129).
-fn resolve_local_projection(
-    projection: &[String],
-    session: SessionId,
-) -> Result<Option<String>, SpatialRefusal> {
-    match projection {
-        [] => Ok(None),
-        [key] => validate_projection_key(key, session)
-            .map(|()| Some(key.clone()))
-            .map_err(|err| {
-                SpatialRefusal::new(
-                    codes::PROJECTION_INVALID,
-                    err.to_string(),
-                    "pass a key shaped `<prefix>.layout/v1/<session-id>` for this session",
-                    2,
-                )
-            }),
-        _ => Err(SpatialRefusal::new(
-            codes::PROJECTION_ARITY,
-            "this operation touches one session layout; pass at most one --projection",
-            "drop the extra --projection flags",
-            2,
-        )),
-    }
 }
 
 /// The "two selectors, one pane" refusal.

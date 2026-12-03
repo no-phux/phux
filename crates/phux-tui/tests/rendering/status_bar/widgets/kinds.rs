@@ -144,9 +144,9 @@ fn invalid_option_values_are_rejected_naming_the_kind() {
 // --- windows (tab-bar) widget
 
 /// Table-driven tab rendering with the default format/separator:
-/// plain tabs, the ` Z` zoom suffix on a zoomed window (phux-x2hm), the
-/// ladder's ` ●` needs-you suffix (phux-foz.1, ADR-0035) said once, the
-/// ` ×N` / ` –` retained-exit suffix (phux-fpgl.33, ADR-0124), and the
+/// plain tabs, the ` Z` zoom suffix on a zoomed window, the
+/// ladder's ` ●` needs-you suffix said once, the
+/// ` ×N` / ` –` retained-exit suffix, and the
 /// empty list.
 #[test]
 fn windows_widget_renders_tabs_and_markers() {
@@ -301,7 +301,7 @@ fn help_hints_widget_drops_whole_hints_as_it_narrows() {
 
 #[test]
 fn windows_widget_stamps_hits_with_custom_format_and_separator() {
-    // phux-foz.12: hit stamping follows the rendered segments, not the
+    // Hit stamping follows the rendered segments, not the
     // default template — a custom format/separator keeps targets aligned.
     let cells = render_windows(
         &[

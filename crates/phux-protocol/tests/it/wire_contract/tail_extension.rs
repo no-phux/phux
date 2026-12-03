@@ -8,8 +8,6 @@
 //! value, ends its field too, so the rest is skipped and the request settles
 //! as an [`ErrorCode::UNREADABLE_REPLY`] error.
 
-#![allow(clippy::unwrap_used, clippy::panic, reason = "tests")]
-
 use phux_protocol::ids::{IdempotencyKey, ResourceId};
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::focus::FocusEvent;

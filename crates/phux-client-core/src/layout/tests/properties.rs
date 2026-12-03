@@ -195,32 +195,6 @@ proptest! {
     }
 
 
-    /// Invariant 5: a multi-window [`ArrangementDoc`] CBOR-round-trips for
-    /// any groups derived from random ops.
-    #[test]
-    fn proptest_arrangement_cbor_round_trip(
-        per_window in prop::collection::vec(
-            prop::collection::vec(arb_op(), 1..10), 1..5),
-    ) {
-        let mut groups = Vec::new();
-        for (i, ops) in per_window.into_iter().enumerate() {
-            // A workspace has one durable namespace, not independently
-            // reused terminal IDs in each generated window.
-            let seed = u32::try_from(i).unwrap() * 100 + 1;
-            let (tree, alive) = apply_ops_from(ops, seed);
-            let (Some(tree), Some(focus)) = (tree, alive.last().cloned()) else {
-                continue;
-            };
-            groups.push(Group::new((i + 1).to_string(), LayoutState { tree: Some(tree), focus: Some(focus) }));
-        }
-        prop_assume!(!groups.is_empty());
-        let active = groups.len() / 2;
-        let ws = ArrangementDoc { groups, active, slots: Vec::new(),  };
-        let bytes = ws.encode_cbor().expect("encode");
-        let decoded = ArrangementDoc::decode_cbor(&bytes).expect("decode");
-        prop_assert_eq!(decoded, ws);
-    }
-
     #[test]
     fn spatial_edits_address_the_same_leaf_through_any_tab(
         across_groups in any::<bool>(),

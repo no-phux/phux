@@ -3,8 +3,8 @@
 #[cfg(doc)]
 use super::KernelStatus;
 use super::lane::{
-    AttachSignal, BeginFrame, ChunkFrame, KindLane, LaneCx, LaneKind, LaneRails, OutputFrame,
-    ReadyFrame, ResourceLane, StreamFrame,
+    AttachSignal, BeginFrame, ChunkFrame, LaneCx, LaneKind, OutputFrame, ReadyFrame, ResourceLane,
+    StreamFrame,
 };
 use super::{
     AgentSessionDeclaration, BootstrapStreamProfile, EffectBuffer, EngineAdapter, GenerationId,
@@ -334,8 +334,10 @@ impl<E: EngineAdapter> SessionKernel<E> {
     ) -> Option<(usize, usize)> {
         let mut bytes = payload_len;
         let mut chunks = 1_usize;
-        for (accepted_bytes, accepted_chunks) in
-            self.lanes.values().filter_map(LaneRails::staged_accounting)
+        for (accepted_bytes, accepted_chunks) in self
+            .lanes
+            .values()
+            .filter_map(ResourceLane::staged_accounting)
         {
             bytes = bytes.checked_add(accepted_bytes)?;
             chunks = chunks.checked_add(accepted_chunks)?;

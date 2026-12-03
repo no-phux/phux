@@ -1,10 +1,5 @@
 //! Unread native capture/activation replies own actual engine retains.
 
-#![allow(
-    clippy::future_not_send,
-    reason = "native replies tests drive the LocalSet-only actor"
-)]
-
 use crate::actor::{NativeBootstrapRequest, NativePublicationRequest, TerminalActor};
 use futures_util::FutureExt;
 use phux_protocol::ids::{BootstrapId, StreamId};
@@ -34,10 +29,6 @@ fn request(
     panic!("native capture exceeded its bounded cooperative fixture");
 }
 
-#[allow(
-    clippy::future_not_send,
-    reason = "drives the LocalSet-only terminal owner"
-)]
 async fn retire_cancelled(actor: &mut TerminalActor) {
     let mut state = actor.arm_run_loop().await;
     let deadline = tokio::time::sleep(std::time::Duration::from_secs(3600));

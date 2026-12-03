@@ -1,4 +1,4 @@
-//! Reconnect policy for every consumer (ADR-0133).
+//! Reconnect policy for every consumer.
 //!
 //! The backoff ladder and the refusals no retry can satisfy. Lanes share one
 //! shape (double, hold at the ceiling, reset to the floor on progress) and

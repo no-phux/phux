@@ -24,5 +24,3 @@ pub(super) use outcome::{FrameOutcome, ProjectTagFrame};
 use engine_route::route_engine_frame;
 #[cfg(test)]
 use handler::{handle_window_spawned, reconcile_loaded_workspace};
-#[cfg(test)]
-use phux_client::layout_ops::DEFAULT_LAYOUT_GROUP_ID as DEFAULT_GROUP_ID;

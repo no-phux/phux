@@ -87,14 +87,14 @@ impl StatusBarPainter {
 
     /// True when no widgets are configured (never for the error line).
     #[must_use]
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.error.is_none() && self.bar.is_empty()
     }
 
     /// The repaint cadence: `Some(1s)` for any non-empty bar (and the error
     /// line, so it survives pane output), `None` otherwise.
     #[must_use]
-    pub fn min_poll_interval(&self) -> Option<Duration> {
+    pub(crate) fn min_poll_interval(&self) -> Option<Duration> {
         if self.is_empty() {
             None
         } else {
@@ -105,7 +105,7 @@ impl StatusBarPainter {
     /// Paint the bar for a `cols × rows` viewport within `inset`; unchanged
     /// output and dims write nothing.
     #[cfg(test)]
-    pub fn paint<W: Write>(
+    pub(crate) fn paint<W: Write>(
         &mut self,
         out: &mut W,
         inset: BarInset,
@@ -341,7 +341,7 @@ impl StatusBarPainter {
             buffer[(gap, 0)].reset();
             buffer[(gap, 0)].set_bg(self.theme.surface);
         }
-        // ADR-0033: overlay the supervisory badge into the snapshot buffer so
+        // Overlay the supervisory badge into the snapshot buffer so
         // `phux snapshot --rendered` shows the same chip the live paint draws.
         if let Some(badge) = &self.supervisory {
             overlay_badge_into_buffer(
@@ -443,14 +443,14 @@ impl StatusBarPainter {
     /// The driver spawns one bounded interval runner per feed; an
     /// error-line painter (empty bar) has none.
     #[must_use]
-    pub fn exec_feeds(&self) -> Vec<crate::render::chrome::status_bar::widgets::ExecFeed> {
+    pub(crate) fn exec_feeds(&self) -> Vec<crate::render::chrome::status_bar::widgets::ExecFeed> {
         self.bar.exec_feeds()
     }
 
     /// Force the next `paint_outcome` to redraw unconditionally —
     /// e.g. after a SIGWINCH or after the pane renderer wrote the
     /// bottom row.
-    pub fn invalidate(&mut self) {
+    pub(crate) fn invalidate(&mut self) {
         self.last_row = None;
         self.last_viewport = None;
     }
@@ -459,7 +459,7 @@ impl StatusBarPainter {
     /// painted (so hits match the screen); `None` off the strip or on a
     /// non-tab cell.
     #[must_use]
-    pub fn window_hit_at(&self, x: u16) -> Option<usize> {
+    pub(crate) fn window_hit_at(&self, x: u16) -> Option<usize> {
         match self.hit_at(x)? {
             crate::render::chrome::status_bar::widgets::CellHit::Window(i) => Some(i),
             crate::render::chrome::status_bar::widgets::CellHit::Switch
@@ -470,7 +470,10 @@ impl StatusBarPainter {
     /// The interactive target under screen column `x`, resolved against the
     /// strip last painted.
     #[must_use]
-    pub fn hit_at(&self, x: u16) -> Option<crate::render::chrome::status_bar::widgets::CellHit> {
+    pub(crate) fn hit_at(
+        &self,
+        x: u16,
+    ) -> Option<crate::render::chrome::status_bar::widgets::CellHit> {
         let (origin, cols, row) = self.last_row.as_ref()?;
         let col = x.checked_sub(*origin)?;
         if self

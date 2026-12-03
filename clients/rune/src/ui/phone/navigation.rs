@@ -8,6 +8,7 @@ use crate::ui::tokens::Voice;
 use rune::{El, Key, Tx, col, el, row, text, text_input};
 
 use super::{Desk, Look};
+use crate::desk::phone::Phone;
 use crate::desk::phone::navigation::Page;
 use crate::ui::tokens::Paint;
 use crate::ui::{icons, pressable};
@@ -26,7 +27,9 @@ mod switcher;
 use crate::ui::Cover;
 use actions::actions;
 use connections::view as connections;
-use inventory::{matches, session_list};
+#[cfg(test)]
+use inventory::matches;
+use inventory::session_list;
 pub(in crate::ui) use layer::frost;
 use layer::{drawer, layer};
 pub(crate) use menu::native as native_menu;
@@ -38,7 +41,7 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
     // A finger pulling the drawer in from the left edge shows Sessions
     // before it is open: inert, following the finger, not yet a modal.
     let pull = phone.swipe.pull.filter(|_| desk.phone_page().is_none());
-    let page = desk.phone_page().or(pull.map(|_| Page::Sessions))?;
+    let page = desk.phone_page().or_else(|| pull.map(|_| Page::Sessions))?;
     let p = &super::page_look(desk);
     if page == Page::Switcher {
         return Some(layer(desk, switcher::view(desk, top, p), page, top, p));
@@ -50,7 +53,7 @@ pub(in crate::ui) fn view(desk: &Desk, top: f32) -> Option<El> {
     };
     let header = header(desk, page, title, p);
     let body = match page {
-        Page::Sessions => sessions(desk, p),
+        Page::Sessions => sessions(desk, phone, p),
         Page::Actions => actions(desk, p),
         Page::Switcher => unreachable!(),
     };
@@ -95,7 +98,7 @@ fn header(desk: &Desk, page: Page, title: &'static str, p: &Look) -> El {
     let s = &p.space;
     let heading = text(title)
         .key("phone-navigation-heading")
-        .font(p.ty.title.semibold())
+        .font(p.phone.title.semibold())
         .color(p.roles.text.text.paint())
         .role("heading")
         .wrap()
@@ -143,7 +146,7 @@ fn done(desk: &Desk, p: &Look) -> El {
     if !super::native_glass(desk, p) {
         return done.child(
             text("Done")
-                .font(p.ty.label.medium())
+                .font(p.phone.label.medium())
                 .color(ink)
                 .a11y_hidden(),
         );
@@ -153,7 +156,7 @@ fn done(desk: &Desk, p: &Look) -> El {
 }
 
 /// The widest a phone column grows (an iPad's is centred).
-fn column_max() -> f32 {
+const fn column_max() -> f32 {
     phux_design::tokens::LAYOUT.content_max.phone_column
 }
 
@@ -230,7 +233,7 @@ fn button(
 ) -> El {
     control(key, label, p, action).child(
         text(label.to_owned())
-            .font(p.ty.label.medium())
+            .font(p.phone.label.medium())
             .color(p.roles.text.text.paint())
             .truncate()
             .a11y_hidden(),
@@ -240,80 +243,15 @@ fn button(
 fn note(words: impl Into<String>, p: &Look) -> El {
     el().w_full().px(p.space.s3).py(p.space.s3).child(
         text(words.into())
-            .font(p.ty.body)
+            .font(p.phone.body)
             .color(p.roles.text.dim.paint()),
     )
 }
 
-fn sessions(desk: &Desk, p: &Look) -> El {
+fn sessions(desk: &Desk, phone: &Phone, p: &Look) -> El {
     let s = &p.space;
-    let phone = desk.phone.as_ref().expect("phone navigation");
-    let dim = p.roles.text.dim.paint();
     let ink = p.roles.text.text.paint();
-    // The lead role: an iOS field under 16 points zooms the page.
-    // The line sits on the field's centre line, with the magnifier: equal
-    // room above and below it at every text size.
-    let line = p.ty.lead.line_px();
-    let magnifier = grid::glyph(p);
-    let search = text_input(&phone.query, p.ty.lead)
-        .key("phone-session-query")
-        .single_line()
-        .grow(1.0)
-        .min_w(0.0)
-        .min_h(s.touch_min)
-        .py(((s.touch_min - line) / 2.0).max(s.s2))
-        .label("Search sessions, panes, agents, and folders")
-        .color(ink)
-        // Past the grid's text cap the full hint is cut mid-word on a
-        // phone; the page's title already says what is searched.
-        .placeholder(
-            if p.type_scale > crate::desk::accessibility::GRID_CAP {
-                "Search"
-            } else {
-                "Search sessions or panes"
-            },
-            dim,
-        )
-        .on_edit(|d: &mut Desk| &mut d.phone.as_mut().expect("phone").query)
-        .on_input_change(Desk::phone_search_edited)
-        .on_input_key(|d: &mut Desk, event, _| d.phone_navigation_key(event))
-        .on_submit(|d: &mut Desk, tx| d.blur_phone_search(tx));
-    let search = row()
-        .key("phone-session-search")
-        .w_full()
-        .pl(grid::inset(p))
-        .pr(grid::clear_inset(p))
-        .gap(s.s2)
-        .items_center()
-        .radius(p.radius.lg)
-        .continuous_corners()
-        .fill(p.roles.layer.raised.paint())
-        // The magnifier sits in the leading column the rows' marks use, at
-        // their size, and the text starts where their titles do.
-        .child(
-            grid::lead_slot(rune::icon(&icons::SEARCH, magnifier).color(dim), line, p)
-                .key("phone-session-search-mark")
-                .a11y_hidden(),
-        )
-        .child(search)
-        .children((!phone.query.text.is_empty()).then(|| {
-            control("phone-session-clear", "Clear search", p, Desk::clear_phone_search)
-                .px(0.0)
-                .center()
-                .preserve_focus_on_press(true)
-                .child(
-                    rune::icon(&icons::CLOSE, p.icon.grid * p.type_scale)
-                        .color(dim)
-                        .a11y_hidden(),
-                )
-        }));
-    // Increased contrast keeps the field's edge; otherwise the fill alone
-    // reads as a field, as a system search field does.
-    let search = if p.increased_contrast || p.forced {
-        search.border(s.hairline, p.roles.border.control.paint())
-    } else {
-        search
-    };
+    let search = search(phone, p);
     let connections = (!phone.query.focused).then(|| connections(desk, p));
     // Connections leads the list and scrolls with it; only the title and
     // search stay put, as a system list's do.
@@ -376,6 +314,87 @@ fn sessions(desk: &Desk, p: &Look) -> El {
         .child(el().w_full().px(margin).pt(s.s2).child(footer))
 }
 
+/// The session search: the magnifier in the rows' leading column, the
+/// field, and Clear once there is a query.
+fn search(phone: &Phone, p: &Look) -> El {
+    let s = &p.space;
+    let dim = p.roles.text.dim.paint();
+    let ink = p.roles.text.text.paint();
+    // The lead role: an iOS field under 16 points zooms the page.
+    // The line sits on the field's centre line, with the magnifier: equal
+    // room above and below it at every text size.
+    let line = p.phone.lead.line_px();
+    let magnifier = grid::glyph(p);
+    let search = text_input(&phone.query, p.phone.lead)
+        .key("phone-session-query")
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .min_h(s.touch_min)
+        .py(((s.touch_min - line) / 2.0).max(s.s2))
+        .label("Search sessions, panes, agents, and folders")
+        .color(ink)
+        // Past the grid's text cap the full hint is cut mid-word on a
+        // phone; the page's title already says what is searched.
+        .placeholder(
+            if p.type_scale > crate::desk::accessibility::GRID_CAP {
+                "Search"
+            } else {
+                "Search sessions or panes"
+            },
+            dim,
+        )
+        .on_edit(phone_query)
+        .on_input_change(Desk::phone_search_edited)
+        .on_input_key(|d: &mut Desk, event, _| d.phone_navigation_key(event))
+        .on_submit(|d: &mut Desk, tx| d.blur_phone_search(tx));
+    let search = row()
+        .key("phone-session-search")
+        .w_full()
+        .pl(grid::inset(p))
+        .pr(grid::clear_inset(p))
+        .gap(s.s2)
+        .items_center()
+        .radius(p.radius.lg)
+        .continuous_corners()
+        .fill(p.roles.layer.raised.paint())
+        // The magnifier sits in the leading column the rows' marks use, at
+        // their size, and the text starts where their titles do.
+        .child(
+            grid::lead_slot(rune::icon(&icons::SEARCH, magnifier).color(dim), line, p)
+                .key("phone-session-search-mark")
+                .a11y_hidden(),
+        )
+        .child(search)
+        .children((!phone.query.text.is_empty()).then(|| {
+            control("phone-session-clear", "Clear search", p, Desk::clear_phone_search)
+                .px(0.0)
+                .center()
+                .preserve_focus_on_press(true)
+                .child(
+                    rune::icon(&icons::CLOSE, p.icon.grid * p.type_scale)
+                        .color(dim)
+                        .a11y_hidden(),
+                )
+        }));
+    // Increased contrast keeps the field's edge; otherwise the fill alone
+    // reads as a field, as a system search field does.
+    if p.increased_contrast || p.forced {
+        search.border(s.hairline, p.roles.border.control.paint())
+    } else {
+        search
+    }
+}
+
+/// The session search's text, which exists while the phone page does.
+#[expect(
+    clippy::expect_used,
+    reason = "the search is drawn only on the phone page"
+)]
+const fn phone_query(d: &mut Desk) -> &mut rune::TextEdit {
+    &mut d.phone.as_mut().expect("phone").query
+}
+
 /// An inset hairline between touch rows, from the text column to the
 /// trailing column, with clear space inside both card edges.
 fn separator(p: &Look) -> El {
@@ -393,90 +412,9 @@ fn separator_at(lead: f32, p: &Look) -> El {
         .a11y_hidden()
 }
 
-fn other_hosts(mut list: El, desk: &Desk, query: &str, p: &Look) -> El {
-    // Native iOS has no local CLI or local server. Connections delegates to
-    // UIKit; never offer a phantom “This Mac” whose listing cannot run.
-    if desk.native.is_some() {
-        return list;
-    }
-    let local = desk
-        .machines
-        .current
-        .is_some()
-        .then_some((None, crate::machines::LOCAL));
-    let hosts = desk
-        .machines
-        .hosts
-        .iter()
-        .filter(|h| !h.paused && desk.machines.current.as_ref() != Some(&h.name))
-        .map(|h| (Some(h.name.clone()), h.name.as_str()));
-    for (host, label) in local.into_iter().chain(hosts) {
-        let held = host.clone();
-        list = list.child(
-            button(
-                &format!("phone-sessions-host-{label}"),
-                label,
-                p,
-                move |d, _| d.toggle_host(held.clone()),
-            )
-            .w_full(),
-        );
-        if !desk.machines.expanded.contains(&host) {
-            continue;
-        }
-        match desk.machines.glances.get(&host) {
-            Some(Ok(sessions)) => {
-                for session in sessions
-                    .iter()
-                    .filter(|s| matches(query, &[label, &s.name]))
-                {
-                    let (host, name) = (host.clone(), session.name.clone());
-                    list = list.child(
-                        button(
-                            &remote_key(&host, &name),
-                            &format!("{name} · {} terminals", session.terminals),
-                            p,
-                            move |d, _| {
-                                d.close_phone_sessions_picked();
-                                d.open_on(host.clone(), name.clone());
-                            },
-                        )
-                        .w_full(),
-                    );
-                }
-                if sessions.is_empty() {
-                    list = list.child(note("No sessions", p));
-                }
-            }
-            Some(Err(error)) => list = list.child(note(error.clone(), p)),
-            None => list = list.child(note("Listing…", p)),
-        }
-    }
-    list
-}
-
-fn remote_key(host: &Option<String>, session: &str) -> String {
-    format!(
-        "phone-remote-{}",
-        serde_json::to_string(&(host, session)).expect("string tuple")
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn remote_row_identity_keeps_host_and_session_boundaries() {
-        assert_ne!(
-            remote_key(&Some("a".into()), "b-c"),
-            remote_key(&Some("a-b".into()), "c")
-        );
-        assert_ne!(
-            remote_key(&None, "work"),
-            remote_key(&Some(crate::machines::LOCAL.into()), "work")
-        );
-    }
 
     #[test]
     fn session_search_matches_words_across_inventory_fields() {

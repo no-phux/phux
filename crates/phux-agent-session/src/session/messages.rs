@@ -48,8 +48,7 @@ pub struct AppendAccepted {
     /// What the append's records say about the session's state, if
     /// anything. The last state-bearing record in the batch wins.
     pub evidence: Option<StreamEvidence>,
-    /// The last question-bearing record's question, for the ask ladder
-    /// (ADR-0036).
+    /// The last question-bearing record's question, for the ask ladder.
     pub ask: Option<StreamAsk>,
 }
 
@@ -72,7 +71,7 @@ pub struct BootstrapRequest {
     /// Last committed consumer record; `None` requests the full retained ring.
     /// Upgrade seal/unseal requests always use `None`.
     pub after_seq: Option<u64>,
-    /// Graceful upgrade only (ADR-0032): `Some(true)` seals the stream at
+    /// Graceful upgrade only: `Some(true)` seals the stream at
     /// this cut, so no append can be acked and then lost before the re-exec;
     /// `Some(false)` lifts the seal when the upgrade does not happen. `None`
     /// for an ordinary consumer bootstrap.

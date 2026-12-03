@@ -1,12 +1,11 @@
 //! The attached session's arrangement record, read and written over a
-//! dedicated control connection on an `ORGANIZATION` server.
+//! dedicated control connection.
 //!
 //! The attach connection streams pane output, so the correlated helpers in
 //! [`phux_client::layout_ops`] run on a second connection: `ARRANGEMENT_GET`,
 //! and `ARRANGEMENT_REPLACE` as a compare-and-swap retried on conflict.
 //! `ARRANGEMENT_CHANGED` still arrives on the attach connection. A link that
-//! cannot connect reports the failure and retries on the next operation; it
-//! never falls back to the legacy layout key.
+//! cannot connect reports the failure and retries on the next operation.
 
 use phux_client::layout_ops::{LayoutOps, LayoutOpsError, ReadArrangement};
 use phux_protocol::ResourceId;
@@ -33,6 +32,17 @@ pub(in crate::attach) struct ArrangementLink {
     loaded: bool,
     /// Last read's key-space data, from the same cut as the presented layout.
     action_placement: Option<ActionPlacement>,
+    /// Loop tests: a record held here instead of on a server.
+    #[cfg(test)]
+    memory: Option<Memory>,
+}
+
+/// The record a test link reads and writes, and how often it was written.
+#[cfg(test)]
+#[derive(Debug, Default)]
+pub(in crate::attach) struct Memory {
+    pub(in crate::attach) stored: Option<ArrangementDoc>,
+    pub(in crate::attach) writes: usize,
 }
 
 /// Durable evidence from the last arrangement read.
@@ -131,7 +141,23 @@ impl ArrangementLink {
             next_request_id: 1,
             loaded: false,
             action_placement: None,
+            #[cfg(test)]
+            memory: None,
         }
+    }
+
+    /// A link over an in-memory record holding `stored`.
+    #[cfg(test)]
+    pub(in crate::attach) fn memory(session: SessionId, stored: Option<ArrangementDoc>) -> Self {
+        let mut link = Self::lazy(Dial::uds(std::path::Path::new("/nonexistent")), session);
+        link.memory = Some(Memory { stored, writes: 0 });
+        link
+    }
+
+    /// The in-memory record of a [`Self::memory`] link.
+    #[cfg(test)]
+    pub(in crate::attach) const fn stored(&self) -> &Memory {
+        self.memory.as_ref().expect("a memory link")
     }
 
     /// Whether a read has succeeded on this link. A read that failed is
@@ -167,6 +193,11 @@ impl ArrangementLink {
     pub(in crate::attach) async fn read(
         &mut self,
     ) -> Result<Option<ArrangementDoc>, LayoutOpsError> {
+        #[cfg(test)]
+        if let Some(memory) = &self.memory {
+            self.loaded = true;
+            return Ok(memory.stored.clone());
+        }
         let session = self.session;
         let first = self.take_request_ids();
         self.action_placement = None;
@@ -208,6 +239,12 @@ impl ArrangementLink {
         &mut self,
         document: &ArrangementDoc,
     ) -> Result<(), LayoutOpsError> {
+        #[cfg(test)]
+        if let Some(memory) = self.memory.as_mut() {
+            memory.stored = Some(document.clone());
+            memory.writes += 1;
+            return Ok(());
+        }
         let session = self.session;
         let first = self.take_request_ids();
         let result = LayoutOps::new(self.connection().await?, session, first)
@@ -250,12 +287,7 @@ impl ArrangementLink {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::expect_used,
-        clippy::unwrap_used,
-        clippy::significant_drop_tightening,
-        reason = "tests"
-    )]
+    #![allow(clippy::significant_drop_tightening, reason = "tests")]
 
     use phux_client::testkit::{OrgFixture, ScriptSpec, serve_one};
     use phux_protocol::wire::frame::{

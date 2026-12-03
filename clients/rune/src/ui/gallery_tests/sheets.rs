@@ -1,7 +1,7 @@
 //! The sheets page: every modal sheet in the one Sheet's frame.
 
 use super::fixture::{Locale, Look};
-use super::{DESKTOP, PHONE, Page, paint, settle, window, window_on};
+use super::{GALLERY, PHONE, Page, paint, settle, window, window_on};
 use crate::desk::Desk;
 
 /// Every sheet over the window, in the one Sheet's frame: Machines, What's
@@ -10,8 +10,8 @@ use crate::desk::Desk;
 /// looks; Machines and What's new also in the phone's bottom form. Each
 /// paints as `sheet-NAME-LOOK` (`sheet-NAME-phone` on the phone).
 #[test]
-fn the_gallery_paints_every_sheet() {
-    let gpu = rune::render::Gpu::headless();
+fn gallery_sheets_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     let sheets: [Page; 5] = [
         ("machines", Desk::toggle_machines),
         ("news", Desk::toggle_news),
@@ -32,16 +32,16 @@ fn the_gallery_paints_every_sheet() {
     ];
     for look in [Look::HouseDark, Look::HouseLight] {
         for (name, open) in sheets {
-            let mut rt = window(DESKTOP, look.dark(), look.theme(), Locale::En);
+            let mut rt = window(GALLERY, look.dark(), look.theme(), Locale::En);
             settle(&mut rt);
             rt.update(|d, _| open(d));
             settle(&mut rt);
             let scrim = format!("{}-scrim", sheet_key(name));
             assert!(rt.find(&scrim).is_some(), "{name}: {scrim} missing");
             paint(
-                &gpu,
+                gpu,
                 &mut rt,
-                DESKTOP,
+                GALLERY,
                 &format!("sheet-{name}-{}", look.tag()),
             );
         }
@@ -51,7 +51,7 @@ fn the_gallery_paints_every_sheet() {
         settle(&mut rt);
         rt.update(|d, _| open(d));
         settle(&mut rt);
-        paint(&gpu, &mut rt, PHONE, &format!("sheet-{name}-phone"));
+        paint(gpu, &mut rt, PHONE, &format!("sheet-{name}-phone"));
     }
 }
 

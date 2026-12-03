@@ -72,7 +72,7 @@ fn arrange(d: &mut Desk, state: &str, tx: &mut rune::Tx) {
 
 #[test]
 fn phone_states_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, scale, native) in SIZES {
         for (appearance, theme) in [
             ("dark", crate::theme::find("phux")),
@@ -108,10 +108,8 @@ fn phone_states_visual_review_frames() {
                     arrange(d, state, tx);
                 });
                 settle_for_snapshot(&mut rt);
-                let mut renderer = app_renderer(&gpu);
-                paint(
-                    &gpu,
-                    &mut renderer,
+                let mut renderer = app_renderer(gpu);
+                renderer.paint(
                     &mut rt,
                     (size.0 * scale, size.1 * scale),
                     &format!("states-{state}-{appearance}-native-{native}-{scale}x"),
@@ -127,8 +125,7 @@ fn phone_states_visual_review_frames() {
 #[test]
 fn the_phone_stage_stacks_its_actions_as_full_width_touch_targets() {
     for width in [320.0, 393.0] {
-        let (_, mut rt) = fixture();
-        detailed_inventory(&mut rt);
+        let (_, mut rt) = detailed();
         rt.set_viewport((width, 852.0), 1.0);
         rt.update(|d, tx| {
             d.native = Some(crate::mobile::Platform::test());
@@ -161,8 +158,7 @@ fn the_phone_stage_stacks_its_actions_as_full_width_touch_targets() {
 /// instead of a blank stage; a calm wait offers no Retry.
 #[test]
 fn a_phone_with_no_pane_chosen_says_a_terminal_is_opening() {
-    let (_, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (_, mut rt) = detailed();
     rt.set_viewport((393.0, 852.0), 1.0);
     rt.update(|d, tx| arrange(d, "opening", tx));
     settle_for_snapshot(&mut rt);

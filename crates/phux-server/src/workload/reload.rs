@@ -170,7 +170,7 @@ impl ReloadingWorkloadRegistry {
 
     /// The active credential for a verified TLS leaf, with registry stamps.
     #[must_use]
-    pub fn lookup_certificate(
+    pub(crate) fn lookup_certificate(
         &self,
         certificate: &[u8],
     ) -> Option<crate::auth::AuthenticatedCredential> {
@@ -183,7 +183,10 @@ impl ReloadingWorkloadRegistry {
     /// The active satellite credential for a verified TLS leaf (ADR-0182):
     /// its id and the satellite name it enrolled as.
     #[must_use]
-    pub fn lookup_satellite_certificate(&self, certificate: &[u8]) -> Option<(String, String)> {
+    pub(crate) fn lookup_satellite_certificate(
+        &self,
+        certificate: &[u8],
+    ) -> Option<(String, String)> {
         let snapshot = self.current();
         snapshot
             .lookup_satellite_certificate(certificate)
@@ -195,7 +198,7 @@ impl ReloadingWorkloadRegistry {
     /// The active share credential for a verified TLS leaf: its id and the
     /// grants still current. A terminal or satellite credential is `None`.
     #[must_use]
-    pub fn lookup_share_certificate(
+    pub(crate) fn lookup_share_certificate(
         &self,
         certificate: &[u8],
     ) -> Option<(super::CredentialId, Vec<phux_protocol::share::ShareScope>)> {
@@ -204,7 +207,7 @@ impl ReloadingWorkloadRegistry {
 
     /// Whether satellite credential `id` is still active as `name` right now.
     #[must_use]
-    pub fn satellite_is_active(&self, id: &str, name: &str) -> bool {
+    pub(crate) fn satellite_is_active(&self, id: &str, name: &str) -> bool {
         self.current()
             .lookup_satellite(id)
             .is_some_and(|credential| credential.satellite() == Some(name))

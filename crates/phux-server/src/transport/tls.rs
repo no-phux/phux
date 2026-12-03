@@ -53,7 +53,7 @@ pub enum TlsError {
         missing: String,
     },
     /// A development build aimed at the production certificate or key
-    /// ([`refuse_dev_on_production_tls`]).
+    /// (`refuse_dev_on_production_tls`).
     #[error("{0}")]
     ProductionState(String),
     /// The private key is owned by another account, or other accounts can
@@ -205,11 +205,10 @@ pub fn presented_authority(cert_path: &Path) -> Result<Option<String>, TlsError>
 /// Provisioning one would write production state, and presenting one would
 /// let a dev server answer as the production identity. The one check lives
 /// in [`phux_config::production::refuse_dev_on_production_state`].
-///
-/// # Errors
-///
-/// [`TlsError::ProductionState`] with the refusal.
-pub fn refuse_dev_on_production_tls(cert_path: &Path, key_path: &Path) -> Result<(), TlsError> {
+pub(crate) fn refuse_dev_on_production_tls(
+    cert_path: &Path,
+    key_path: &Path,
+) -> Result<(), TlsError> {
     for path in [cert_path, key_path] {
         phux_config::production::refuse_dev_on_production_state(path)
             .map_err(TlsError::ProductionState)?;
@@ -222,7 +221,7 @@ pub fn refuse_dev_on_production_tls(cert_path: &Path, key_path: &Path) -> Result
 /// Its own address when a remote consumer could dial it. Loopback is always covered, and a wildcard
 /// bind names no address (`phux pair` passes the overlay in directly).
 #[must_use]
-pub fn advertised_for_bind(addr: std::net::SocketAddr) -> Vec<String> {
+pub(crate) fn advertised_for_bind(addr: std::net::SocketAddr) -> Vec<String> {
     let ip = addr.ip();
     if ip.is_loopback() || ip.is_unspecified() {
         Vec::new()

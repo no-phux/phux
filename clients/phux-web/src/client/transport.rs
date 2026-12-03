@@ -2,6 +2,93 @@
 
 use super::*;
 
+pub(super) const MAX_OUTBOUND_BYTES: usize = 1024 * 1024;
+
+/// The send half of whichever transport carried the connection. Both carry
+/// identical encoded frames; only the byte-stream mechanics differ.
+pub(super) enum WireTx {
+    /// One binary message per frame.
+    Ws(WsTx),
+    /// Length-prefixed frames over the session's single bidirectional stream.
+    Wt(Rc<WtTx>),
+}
+
+type FailureCallback = Rc<dyn Fn(String)>;
+
+#[derive(Clone, Default)]
+struct FailureHook(Rc<RefCell<Option<FailureCallback>>>);
+
+pub(super) struct WsTx {
+    socket: WebSocket,
+    failure: FailureHook,
+}
+
+pub(super) struct WtTx {
+    writer: WritableStreamDefaultWriter,
+    session: WebTransport,
+    queue: RefCell<OutboundQueue>,
+    writing: Cell<bool>,
+    failed: Cell<bool>,
+    cancel: RefCell<Option<oneshot::Sender<()>>>,
+    failure: FailureHook,
+}
+
+pub(super) enum PromiseOutcome<T> {
+    Completed(Result<T, JsValue>, oneshot::Receiver<()>),
+    Cancelled,
+}
+
+#[derive(Default)]
+pub(super) struct OutboundQueue {
+    pub(super) frames: VecDeque<Vec<u8>>,
+    pub(super) bytes: usize,
+}
+
+type EventCallback = Closure<dyn FnMut(web_sys::Event)>;
+
+/// A socket's four handlers, kept alive until the socket lets go of them.
+pub(super) struct WebSocketBindings {
+    pub(super) socket: WebSocket,
+    pub(super) _handlers: WebSocketHandlers,
+}
+
+/// `onopen`, `onmessage`, `onerror`, and `onclose`.
+pub(super) type WebSocketHandlers = (
+    Closure<dyn FnMut()>,
+    Closure<dyn FnMut(MessageEvent)>,
+    EventCallback,
+    EventCallback,
+);
+
+/// The input surface and every listener it and the canvas carry.
+pub(super) struct InputBinding {
+    pub(super) surface: HtmlTextAreaElement,
+    pub(super) listeners: Listeners,
+}
+
+/// DOM event listeners removed together.
+#[derive(Default)]
+pub(super) struct Listeners(Vec<Listener>);
+
+struct Listener {
+    target: web_sys::EventTarget,
+    kind: &'static str,
+    callback: Closure<dyn FnMut(web_sys::Event)>,
+}
+
+/// The one animation-frame callback that paints, and its pending request.
+pub(super) struct FrameBinding {
+    pub(super) window: web_sys::Window,
+    pub(super) callback: Closure<dyn FnMut()>,
+    pub(super) pending: Cell<Option<i32>>,
+}
+
+pub(super) struct BlinkBinding {
+    pub(super) window: web_sys::Window,
+    pub(super) interval: i32,
+    pub(super) _callback: Closure<dyn FnMut()>,
+}
+
 impl WireTx {
     pub(super) fn preflight_input(&self, frame: &[u8]) -> Result<(), String> {
         match self {

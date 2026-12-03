@@ -213,7 +213,7 @@ pub(super) fn org_command() -> impl Strategy<Value = Command> {
     ]
 }
 
-/// The delegation commands (ADR-0163): field-tagged like the organization
+/// The delegation commands: field-tagged like the organization
 /// commands, but not organization commands.
 pub(super) fn delegation_command() -> impl Strategy<Value = Command> {
     prop_oneof![

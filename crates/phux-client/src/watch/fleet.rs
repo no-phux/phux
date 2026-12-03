@@ -46,10 +46,6 @@ impl FleetSubscription {
     }
 
     /// The next watch item, or `None` when the server closes the stream.
-    ///
-    /// # Errors
-    ///
-    /// [`AttachError`] on a transport or protocol failure.
     pub async fn recv_item(&mut self) -> Result<Option<WatchItem>, AttachError> {
         loop {
             let frame = match self.pending.pop_front() {

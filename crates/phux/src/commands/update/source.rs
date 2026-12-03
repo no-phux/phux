@@ -493,7 +493,6 @@ mod tests {
         assert_eq!(detect(&probe).source, InstallSource::Nix);
     }
 
-    /// Every source renders a distinct, stable `--json` token.
     #[test]
     fn source_tokens_are_the_frozen_vocabulary() {
         assert_eq!(InstallSource::DirectRelease.as_str(), "direct-release");

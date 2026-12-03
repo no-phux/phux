@@ -2,7 +2,6 @@
 //! pointer modal and the app's keyboard/IME/paste gate must agree.
 
 use crate::desk::Desk;
-use crate::desk::surfaces::Playground;
 use crate::keys::Shortcut;
 
 /// What has the keyboard instead of the terminal, in the order they claim it.
@@ -10,8 +9,8 @@ use crate::keys::Shortcut;
 pub enum Modal {
     ContextMenu,
     Inbox,
-    /// The open playground view.
-    Playground(Playground),
+    /// The open galaxy view.
+    Galaxy,
     Machines,
     News,
     Changes,
@@ -50,7 +49,7 @@ impl Modal {
             ),
             Self::Onboarding => matches!(action, Shortcut::Palette) || action.works_over_sheets(),
             Self::Settings => matches!(action, Shortcut::Find) || action.works_over_sheets(),
-            Self::Inbox | Self::Playground(_) => action.works_over_sheets(),
+            Self::Inbox | Self::Galaxy => action.works_over_sheets(),
             Self::ContextMenu
             | Self::Machines
             | Self::News
@@ -73,19 +72,18 @@ impl Modal {
 }
 
 impl Desk {
-    /// Escape and Enter over a playground view.
+    /// Escape and Enter over the galaxy.
     pub(in crate::desk) fn navigation_sheet_key(
         &mut self,
         modal: Modal,
         event: &rune::KeyEvent,
     ) -> bool {
-        let Modal::Playground(view) = modal else {
+        if modal != Modal::Galaxy {
             return false;
-        };
-        let scene = view.scene();
+        }
         match event.key {
-            rune::Key::Escape => (scene.escape)(self),
-            rune::Key::Enter => (scene.enter)(self),
+            rune::Key::Escape => self.close_galaxy(),
+            rune::Key::Enter => self.open_picked(),
             _ => return false,
         }
         true

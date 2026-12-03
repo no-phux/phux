@@ -2,21 +2,16 @@
 //! which of them listen. A tree that holds no socket costs one `readdir`
 //! per process and reads no socket table at all.
 //!
-//! The listeners come from `NETLINK_SOCK_DIAG` filtered to `LISTEN`, which
-//! scales with the host's listening sockets rather than all of its
-//! connections. The tables under `/proc/<root>/net` are the fallback: for a
-//! tree in another network namespace (the netlink socket answers for the
-//! server's), or a kernel that refuses the dump.
+//! The listeners come from the tables under `/proc/<root>/net`, which answer
+//! for the root's own network namespace.
 
 use std::collections::HashMap;
-use std::os::unix::fs::MetadataExt as _;
 
 use phux_core::process::{ListeningPort, PortFamily};
 
 use super::proc_net::{ListenRow, listen_rows, socket_inode};
-use super::sock_diag;
 
-/// The tables of the fallback, each with its sockets' family.
+/// The socket tables, each with its sockets' family.
 const TABLES: [(&str, PortFamily); 2] = [("tcp", PortFamily::Ipv4), ("tcp6", PortFamily::Ipv6)];
 
 /// The listening sockets `tree` holds; `None` when its root's descriptors
@@ -26,13 +21,8 @@ pub(super) fn listening_sockets(root: i32, tree: &[i32]) -> Option<Vec<Listening
     if owners.is_empty() {
         return Some(Vec::new());
     }
-    let listeners = if shares_our_network_namespace(root) {
-        sock_diag::listeners().or_else(|| namespace_tables(root))
-    } else {
-        namespace_tables(root)
-    }?;
     Some(
-        listeners
+        namespace_tables(root)?
             .into_iter()
             .filter_map(|row| owned_port(row, &owners))
             .collect(),
@@ -72,18 +62,6 @@ fn socket_inodes(pid: i32) -> Option<Vec<u64>> {
     )
 }
 
-/// Whether `root` is in this server's network namespace, where the netlink
-/// socket's answer applies. An unreadable namespace link is "no".
-fn shares_our_network_namespace(root: i32) -> bool {
-    let namespace = |path: &str| {
-        std::fs::metadata(path)
-            .ok()
-            .map(|meta| (meta.dev(), meta.ino()))
-    };
-    namespace("/proc/self/ns/net")
-        .is_some_and(|ours| namespace(&format!("/proc/{root}/ns/net")) == Some(ours))
-}
-
 /// Every `LISTEN` row of `root`'s namespace tables; `None` when neither
 /// could be read.
 fn namespace_tables(root: i32) -> Option<Vec<ListenRow>> {
@@ -106,10 +84,4 @@ fn owned_port(row: ListenRow, owners: &HashMap<u64, i32>) -> Option<ListeningPor
         family: row.family,
         pid: *owners.get(&row.inode)?,
     })
-}
-
-/// Both listener sources, for the live test to compare.
-#[cfg(test)]
-pub(super) fn sources(root: i32) -> (Option<Vec<ListenRow>>, Option<Vec<ListenRow>>) {
-    (sock_diag::listeners(), namespace_tables(root))
 }

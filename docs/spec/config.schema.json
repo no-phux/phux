@@ -86,7 +86,7 @@
       ]
     },
     "ClipboardWrite": {
-      "description": "What a client does with an OSC 52 clipboard write from a pane\n(`defaults.clipboard-write`, ADR-0158). Ghostty's `clipboard-write`.",
+      "description": "What a client does with an OSC 52 clipboard write from a pane\n(`defaults.clipboard-write`). Ghostty's `clipboard-write`.",
       "oneOf": [
         {
           "const": "allow",
@@ -169,28 +169,28 @@
       "properties": {
         "agent-log-bytes": {
           "default": 4194304,
-          "description": "Bytes of records an `AgentSession` retains and replays as its\nbootstrap (ADR-0103); older records are evicted with a tombstone\ncount. Ceiling: [`MAX_AGENT_LOG_BYTES`].",
+          "description": "Bytes of records an `AgentSession` retains and replays as its\nbootstrap; older records are evicted with a tombstone\ncount. Ceiling: [`MAX_AGENT_LOG_BYTES`].",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "approval-max-pending": {
           "default": 64,
-          "description": "Actions one connection may hold for approval at once (ADR-0128).",
+          "description": "Actions one connection may hold for approval at once.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "approval-max-pending-total": {
           "default": 1024,
-          "description": "Actions the whole server may hold for approval at once (ADR-0128).",
+          "description": "Actions the whole server may hold for approval at once.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "approval-ttl-secs": {
           "default": 120,
-          "description": "Seconds a held `SIGNAL` action waits for a decision before its\nrequester is denied (ADR-0128). Read at server start.",
+          "description": "Seconds a held `SIGNAL` action waits for a decision before its\nrequester is denied. Read at server start.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -224,7 +224,7 @@
             }
           ],
           "default": "allow",
-          "description": "What the client does with an OSC 52 clipboard write from the pane it\nis focused on (ADR-0158)."
+          "description": "What the client does with an OSC 52 clipboard write from the pane it\nis focused on."
         },
         "cwd-inheritance": {
           "allOf": [
@@ -244,7 +244,7 @@
         },
         "event-journal-entries": {
           "default": 4096,
-          "description": "Events the server's event journal retains for cursor replay\n(ADR-0123). A cursor older than the ring gets a journal gap.\nCeiling: [`MAX_EVENT_JOURNAL_ENTRIES`].",
+          "description": "Events the server's event journal retains for cursor replay.\nA cursor older than the ring gets a journal gap.\nCeiling: [`MAX_EVENT_JOURNAL_ENTRIES`].",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -259,7 +259,7 @@
         },
         "history-bytes": {
           "default": 10485760,
-          "description": "Bytes of scrollback per pane (ADR-0094): the bound that actually caps\na pane's resident memory, and usually the one that binds on wide\ngrids. Pruning is page-granular. Ceiling: [`MAX_HISTORY_BYTES`].",
+          "description": "Bytes of scrollback per pane: the bound that actually caps\na pane's resident memory, and usually the one that binds on wide\ngrids. Pruning is page-granular. Ceiling: [`MAX_HISTORY_BYTES`].",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -287,12 +287,12 @@
         },
         "mouse": {
           "default": true,
-          "description": "Whether the client enables outer-terminal mouse tracking on attach\n(ADR-0048). `false` leaves the host's native selection untouched.",
+          "description": "Whether the client enables outer-terminal mouse tracking on attach.\n`false` leaves the host's native selection untouched.",
           "type": "boolean"
         },
         "retain-on-exit": {
           "default": false,
-          "description": "Whether a Terminal spawned without `retain_secs` stays in the\ninventory, exited, after its process exits (ADR-0124).",
+          "description": "Whether a Terminal spawned without `retain_secs` stays in the\ninventory, exited, after its process exits.",
           "type": "boolean"
         },
         "retain-on-exit-max": {
@@ -354,7 +354,7 @@
             }
           ],
           "default": "smallest",
-          "description": "Which size wins when concurrent views of one Terminal disagree\n(ADR-0027). Governs views only: an explicit `RESIZE_TERMINAL` always\napplies (ADR-0062)."
+          "description": "Which size wins when concurrent views of one Terminal disagree.\nGoverns views only: an explicit `RESIZE_TERMINAL` always\napplies."
         }
       },
       "type": "object"
@@ -741,7 +741,7 @@
       "properties": {
         "metadata-value-bytes": {
           "default": 262144,
-          "description": "Largest L3 metadata value stored at one key (`docs/protocol.md#commands-events-resources`),\nin bytes; a larger write is refused (ADR-0129).",
+          "description": "Largest L3 metadata value stored at one key (`docs/protocol.md#commands-events-resources`),\nin bytes; a larger write is refused.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
@@ -1001,7 +1001,7 @@
     },
     "OrganizeCfg": {
       "additionalProperties": false,
-      "description": "`[organize]` table: who judges where panes belong for `phux organize`\n(ADR-0174). Read by the client that runs it, never by the server.",
+      "description": "`[organize]` table: who judges where panes belong for `phux organize`.\nRead by the client that runs it, never by the server.",
       "properties": {
         "jev-key-command": {
           "default": null,
@@ -1068,7 +1068,7 @@
     },
     "PolicyCfg": {
       "additionalProperties": false,
-      "description": "`[policy]`: the server's authorization posture\n(`docs/remote.md#who-can-connect`, ADR-0116). Read once at start.",
+      "description": "`[policy]`: the server's authorization posture\n(`docs/remote.md#who-can-connect`). Read once at start.",
       "properties": {
         "mode": {
           "anyOf": [
@@ -1080,7 +1080,7 @@
             }
           ],
           "default": null,
-          "description": "Unset is `local`, and a configured remote entry point or workload\nauthority location then refuses to start (ADR-0179)."
+          "description": "Unset is `local`, and a configured remote entry point or workload\nauthority location then refuses to start."
         },
         "tailnet-owner": {
           "default": false,
@@ -1180,14 +1180,14 @@
       "description": "A remote phux server declared in `config.toml`.",
       "properties": {
         "cert-fingerprint": {
-          "description": "SHA-256 pin of the remote's TLS leaf certificate (required for a\nnon-loopback dial, ADR-0031).",
+          "description": "SHA-256 pin of the remote's TLS leaf certificate (required for a\nnon-loopback dial).",
           "type": [
             "string",
             "null"
           ]
         },
         "client-cert": {
-          "description": "The workload client certificate chain (PEM, leaf first) this client\npresents to the remote over TLS, as `phux host add` enrolled it\n(ADR-0116). Set together with [`Self::client_key`].",
+          "description": "The workload client certificate chain (PEM, leaf first) this client\npresents to the remote over TLS, as `phux host add` enrolled it.\nSet together with [`Self::client_key`].",
           "type": [
             "string",
             "null"
@@ -1279,7 +1279,7 @@
           ]
         },
         "tls-server-name": {
-          "description": "TLS server name (SNI) a `quic://` or `wss://` dial offers instead of\nthe endpoint's host. Set, it names a relay route: the endpoint is\nthe relay, the pin is the relay's, and the relay splices the dial\nonto the server enrolled under this route (ADR-0052, ADR-0149).",
+          "description": "TLS server name (SNI) a `quic://` or `wss://` dial offers instead of\nthe endpoint's host. Set, it names a relay route: the endpoint is\nthe relay, the pin is the relay's, and the relay splices the dial\nonto the server enrolled under this route.",
           "type": [
             "string",
             "null"
@@ -1472,6 +1472,17 @@
             "null"
           ]
         },
+        "glass": {
+          "default": null,
+          "description": "How much Liquid Glass shows through the window chrome on macOS, in\npercent: 0 is solid, 100 the most the chrome allows. 0 when unset.",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "interface-size": {
           "default": null,
           "description": "Size of the sidebar, tabs, palette and Settings in percent, 80 to\n200; the terminal's text keeps `font-size`. 100 when unset.",
@@ -1585,6 +1596,15 @@
             "null"
           ]
         },
+        "sidebar-width": {
+          "default": null,
+          "description": "The sidebar's width in points, 160 to 480. Unset, it follows the\nwindow: about a quarter of its width, 208 to 264.",
+          "format": "float",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
         "ssh-agent": {
           "default": null,
           "description": "Socket of the SSH agent `ssh://` hosts use, such as\n`\"~/.1password/agent.sock\"`: an app opened from the Dock does not\nsee the shell's `SSH_AUTH_SOCK`.",
@@ -1648,7 +1668,7 @@
           ]
         },
         "client-cert": {
-          "description": "Enrolled client certificate PEM the hub presents when the satellite\nruns in `paired` mode (ADR-0116). Set together with\n[`Self::client_key`]; the same pair `[[remote]]` records.",
+          "description": "Enrolled client certificate PEM the hub presents when the satellite\nruns in `paired` mode. Set together with\n[`Self::client_key`]; the same pair `[[remote]]` records.",
           "type": [
             "string",
             "null"
@@ -1693,7 +1713,7 @@
           "type": "string"
         },
         "token-file": {
-          "description": "Path to the pairing token file `phux pair` minted (ADR-0038); the\ntoken itself never appears in `config.toml`.",
+          "description": "Path to the pairing token file `phux pair` minted; the\ntoken itself never appears in `config.toml`.",
           "type": [
             "string",
             "null"
@@ -1898,7 +1918,7 @@
       "properties": {
         "agents-share": {
           "default": 50,
-          "description": "Share of the sidebar body the Agents panel keeps, as a percent\n(default `50`, half). `0` drops the panel entirely.\n\nADR-0112: the Agents panel on top and the Sessions panel below share\nthe body at a **fixed** line, whatever the agent population, so\ngaining or resolving an agent never moves Sessions. An empty Agents\npanel keeps its header and a quiet placeholder. Plugin sections claim\ntheir fixed bands first, and the whole sidebar yields below\n`width + chrome.min-pane-cols` columns.",
+          "description": "Share of the sidebar body the Agents panel keeps, as a percent\n(default `50`, half). `0` drops the panel entirely.\n\nThe Agents panel on top and the Sessions panel below share\nthe body at a **fixed** line, whatever the agent population, so\ngaining or resolving an agent never moves Sessions. An empty Agents\npanel keeps its header and a quiet placeholder. Plugin sections claim\ntheir fixed bands first, and the whole sidebar yields below\n`width + chrome.min-pane-cols` columns.",
           "format": "uint8",
           "maximum": 255,
           "minimum": 0,
@@ -1911,7 +1931,7 @@
         },
         "hosts": {
           "default": true,
-          "description": "Segment the Sessions area by machine (ADR-0140). Default `true`.\n\nThe attached server's sessions are always shown live. The other\nmachines (this one, when attached to a remote, and every `[[remote]]`\nhost) come from a *hosts provider*: a command that prints the\n`phux.hosts/v1` document, re-run every `hosts-refresh-secs`. `false`\nlists only the attached server's sessions and runs no provider.",
+          "description": "Segment the Sessions area by machine. Default `true`.\n\nThe attached server's sessions are always shown live. The other\nmachines (this one, when attached to a remote, and every `[[remote]]`\nhost) come from a *hosts provider*: a command that prints the\n`phux.hosts/v1` document, re-run every `hosts-refresh-secs`. `false`\nlists only the attached server's sessions and runs no provider.",
           "type": "boolean"
         },
         "hosts-provider": {
@@ -2247,10 +2267,9 @@
         "group": {
           "default": [
             "host",
-            "project",
             "session"
           ],
-          "description": "Levels to nest by, outermost first: `host`, `project`, `session`,\n`state`, `kind`. `[]` lists every row flat. Default\n`[\"host\", \"project\", \"session\"]`.",
+          "description": "Levels to nest by, outermost first: `host`, `project`, `session`,\n`state`, `kind`. `[]` lists every row flat. Default\n`[\"host\", \"session\"]`: sessions over their rows, with a machine\nheading only where the view lists more than this one.",
           "items": {
             "$ref": "#/definitions/Level"
           },
@@ -2259,10 +2278,9 @@
         "group-append": {
           "default": [
             "host",
-            "project",
             "session"
           ],
-          "description": "Levels to nest by, outermost first: `host`, `project`, `session`,\n`state`, `kind`. `[]` lists every row flat. Default\n`[\"host\", \"project\", \"session\"]`.",
+          "description": "Levels to nest by, outermost first: `host`, `project`, `session`,\n`state`, `kind`. `[]` lists every row flat. Default\n`[\"host\", \"session\"]`: sessions over their rows, with a machine\nheading only where the view lists more than this one.",
           "items": {
             "$ref": "#/definitions/Level"
           },
@@ -2398,7 +2416,7 @@
       "type": "object"
     },
     "WindowSize": {
-      "description": "Which geometry wins when concurrent views of one Terminal disagree on\nsize (`defaults.window-size`, ADR-0027). Mirrors tmux's `window-size`.",
+      "description": "Which geometry wins when concurrent views of one Terminal disagree on\nsize (`defaults.window-size`). Mirrors tmux's `window-size`.",
       "oneOf": [
         {
           "const": "smallest",
@@ -2422,7 +2440,7 @@
         },
         {
           "const": "manual",
-          "description": "A fixed size set only by an explicit `RESIZE_TERMINAL` (ADR-0062).",
+          "description": "A fixed size set only by an explicit `RESIZE_TERMINAL`.",
           "type": "string"
         }
       ]
@@ -2448,7 +2466,7 @@
     },
     "connector": {
       "default": [],
-      "description": "Outbound relay links this server supervises (ADR-0052).",
+      "description": "Outbound relay links this server supervises.",
       "items": {
         "$ref": "#/definitions/ConnectorConfigEntry"
       },
@@ -2456,7 +2474,7 @@
     },
     "connector-append": {
       "default": [],
-      "description": "Outbound relay links this server supervises (ADR-0052).",
+      "description": "Outbound relay links this server supervises.",
       "items": {
         "$ref": "#/definitions/ConnectorConfigEntry"
       },
@@ -2706,7 +2724,7 @@
     },
     "projects": {
       "default": [],
-      "description": "Named projects `phux project open NAME` resolves (ADR-0152).",
+      "description": "Named projects `phux project open NAME` resolves.",
       "items": {
         "$ref": "#/definitions/ProjectConfigEntry"
       },
@@ -2714,7 +2732,7 @@
     },
     "projects-append": {
       "default": [],
-      "description": "Named projects `phux project open NAME` resolves (ADR-0152).",
+      "description": "Named projects `phux project open NAME` resolves.",
       "items": {
         "$ref": "#/definitions/ProjectConfigEntry"
       },
@@ -2722,7 +2740,7 @@
     },
     "remote": {
       "default": [],
-      "description": "Remote servers this machine attaches to (ADR-0055), written by\n`phux host add`.",
+      "description": "Remote servers this machine attaches to, written by\n`phux host add`.",
       "items": {
         "$ref": "#/definitions/RemoteConfigEntry"
       },
@@ -2730,7 +2748,7 @@
     },
     "remote-append": {
       "default": [],
-      "description": "Remote servers this machine attaches to (ADR-0055), written by\n`phux host add`.",
+      "description": "Remote servers this machine attaches to, written by\n`phux host add`.",
       "items": {
         "$ref": "#/definitions/RemoteConfigEntry"
       },
@@ -2765,6 +2783,7 @@
         "copy-on-select": null,
         "font-family": null,
         "font-size": null,
+        "glass": null,
         "interface-size": null,
         "key-defaults": null,
         "markdown-viewer": null,
@@ -2775,6 +2794,7 @@
         "quick-terminal-edge": null,
         "quick-terminal-size": null,
         "recent-first": null,
+        "sidebar-width": null,
         "ssh-agent": null,
         "tab-bar": null,
         "theme": null,
@@ -2894,7 +2914,7 @@
     },
     "uplink": {
       "default": [],
-      "description": "Hubs this server dials out to as a satellite (ADR-0182), written by\n`phux host join`.",
+      "description": "Hubs this server dials out to as a satellite, written by\n`phux host join`.",
       "items": {
         "$ref": "#/definitions/UplinkConfigEntry"
       },
@@ -2902,7 +2922,7 @@
     },
     "uplink-append": {
       "default": [],
-      "description": "Hubs this server dials out to as a satellite (ADR-0182), written by\n`phux host join`.",
+      "description": "Hubs this server dials out to as a satellite, written by\n`phux host join`.",
       "items": {
         "$ref": "#/definitions/UplinkConfigEntry"
       },

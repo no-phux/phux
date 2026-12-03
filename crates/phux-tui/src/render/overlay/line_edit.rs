@@ -2,35 +2,24 @@
 //! copy-mode search (the prompt modals use ratcn's `Input`).
 
 use phux_protocol::input::key::{KeyEvent, ModSet, PhysicalKey};
-use ratatui::style::{Modifier, Style};
-use ratatui::text::Span;
 
 /// A text buffer with a cursor at a char boundary.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LineEdit {
+pub(crate) struct LineEdit {
     text: String,
     /// Byte offset of the cursor, always on a char boundary.
     cursor: usize,
 }
 
 impl LineEdit {
-    /// A field holding `initial`, the cursor at its end.
-    #[must_use]
-    pub fn new(initial: &str) -> Self {
-        Self {
-            text: initial.to_owned(),
-            cursor: initial.len(),
-        }
-    }
-
     /// The current text.
     #[must_use]
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         &self.text
     }
 
     /// Insert `text` at the cursor, dropping control characters.
-    pub fn insert(&mut self, text: &str) {
+    pub(crate) fn insert(&mut self, text: &str) {
         let clean: String = text.chars().filter(|c| !c.is_control()).collect();
         self.text.insert_str(self.cursor, &clean);
         self.cursor += clean.len();
@@ -39,7 +28,7 @@ impl LineEdit {
     /// Apply one pressed key. `true` when the key was a line edit (the
     /// caller then consumes it); Enter, Escape, and anything unknown are
     /// left to the caller.
-    pub fn handle_key(&mut self, key: &KeyEvent) -> bool {
+    pub(crate) fn handle_key(&mut self, key: &KeyEvent) -> bool {
         if key.mods.contains(ModSet::CTRL) {
             return self.handle_ctrl(key.key);
         }
@@ -117,21 +106,6 @@ impl LineEdit {
         self.text.replace_range(start..self.cursor, "");
         self.cursor = start;
     }
-
-    /// The text as spans with a reverse-video caret at the cursor (the host
-    /// cursor is hidden while overlays paint).
-    #[must_use]
-    pub fn spans(&self, text_style: Style) -> Vec<Span<'static>> {
-        let caret = Style::default().add_modifier(Modifier::REVERSED);
-        let (before, rest) = self.text.split_at(self.cursor);
-        let mut chars = rest.chars();
-        let under = chars.next().map_or_else(|| " ".to_owned(), String::from);
-        vec![
-            Span::styled(before.to_owned(), text_style),
-            Span::styled(under, text_style.patch(caret)),
-            Span::styled(chars.as_str().to_owned(), text_style),
-        ]
-    }
 }
 
 #[cfg(test)]
@@ -149,7 +123,8 @@ mod tests {
 
     /// The field after `edits`, rendered with `|` at the cursor.
     fn after(initial: &str, edits: &[KeyEvent]) -> String {
-        let mut field = LineEdit::new(initial);
+        let mut field = LineEdit::default();
+        field.insert(initial);
         for edit in edits {
             assert!(field.handle_key(edit), "{edit:?} is an edit");
         }
@@ -234,7 +209,8 @@ mod tests {
 
     #[test]
     fn text_inserts_at_the_cursor_and_unknown_keys_pass_through() {
-        let mut field = LineEdit::new("ac");
+        let mut field = LineEdit::default();
+        field.insert("ac");
         assert!(field.handle_key(&plain(PhysicalKey::ArrowLeft)));
         assert!(field.handle_key(&key(PhysicalKey::B, ModSet::empty(), Some("b"))));
         field.insert("\u{1b}x\n");
@@ -245,23 +221,5 @@ mod tests {
         assert!(!field.handle_key(&ctrl(PhysicalKey::R)));
         assert!(!field.handle_key(&key(PhysicalKey::Tab, ModSet::empty(), Some("\t"))));
         assert_eq!(field.as_str(), "abxc");
-    }
-
-    #[test]
-    fn the_caret_covers_the_char_under_the_cursor_or_a_trailing_space() {
-        let text: Vec<String> = LineEdit::new("ab")
-            .spans(Style::default())
-            .iter()
-            .map(|span| span.content.to_string())
-            .collect();
-        assert_eq!(text, ["ab", " ", ""]);
-        let mut field = LineEdit::new("ab");
-        field.handle_key(&ctrl(PhysicalKey::A));
-        let text: Vec<String> = field
-            .spans(Style::default())
-            .iter()
-            .map(|span| span.content.to_string())
-            .collect();
-        assert_eq!(text, ["", "a", "b"]);
     }
 }

@@ -37,11 +37,7 @@ pub fn validate_satellite_name(name: &str) -> Result<(), WorkloadError> {
 /// An organization name, as a managed record carries it and
 /// `workload-org-roots/<org>.pem` names its roots: 1 to 63 of `a-z`, `0-9`,
 /// and `-`.
-///
-/// # Errors
-///
-/// [`WorkloadError::Malformed`].
-pub fn validate_org_name(org: &str) -> Result<(), WorkloadError> {
+pub(crate) fn validate_org_name(org: &str) -> Result<(), WorkloadError> {
     let valid = (1..=63).contains(&org.len())
         && org
             .bytes()
@@ -57,11 +53,7 @@ pub fn validate_org_name(org: &str) -> Result<(), WorkloadError> {
 
 /// A credential's subject, the person or agent its key belongs to: 1 to
 /// 256 characters, none of them a control character.
-///
-/// # Errors
-///
-/// [`WorkloadError::Malformed`].
-pub fn validate_subject(subject: &str) -> Result<(), WorkloadError> {
+pub(crate) fn validate_subject(subject: &str) -> Result<(), WorkloadError> {
     let valid =
         (1..=256).contains(&subject.chars().count()) && !subject.chars().any(char::is_control);
     if valid {
@@ -112,12 +104,6 @@ pub fn validate_share_expiry(expires_at: i64) -> Result<(), WorkloadError> {
 /// skew of a minute does not reject a grant minted at the cap. `None` is a
 /// named share-only machine:
 /// the credential lasts until it is revoked, and the scopes carry no expiry.
-///
-/// # Errors
-///
-/// [`WorkloadError::InvalidShareGrant`], [`WorkloadError::InvalidShareExpiry`]
-/// when `expires_at` is negative or past the cap, or [`WorkloadError::Malformed`] when the
-/// grants name more than one folder or repeat.
 pub(super) fn share_scopes(
     grants: &[String],
     expires_at: Option<i64>,
@@ -211,11 +197,7 @@ fn refuse_restartable_ids(scopes: &[String]) -> Result<(), WorkloadError> {
 }
 
 /// An expiry must lie after now and within [`MAX_EXPIRY_SECONDS`].
-///
-/// # Errors
-///
-/// [`WorkloadError::InvalidExpiry`].
-pub fn validate_expiry(expires_at: i64) -> Result<(), WorkloadError> {
+pub(crate) fn validate_expiry(expires_at: i64) -> Result<(), WorkloadError> {
     let now = Timestamp::now().as_second();
     if expires_at > now && expires_at - now <= MAX_EXPIRY_SECONDS {
         Ok(())
@@ -250,18 +232,18 @@ pub fn scrub(buffer: &mut [u8]) {
 
 /// Default persisted CA certificate path.
 #[must_use]
-pub fn default_ca_cert_path() -> PathBuf {
+pub(crate) fn default_ca_cert_path() -> PathBuf {
     crate::telemetry::state_dir().join("workload-ca.pem")
 }
 
 /// Default persisted CA private-key path.
 #[must_use]
-pub fn default_ca_key_path() -> PathBuf {
+pub(crate) fn default_ca_key_path() -> PathBuf {
     crate::telemetry::state_dir().join("workload-ca.key")
 }
 
 /// Default persisted workload-key registry path.
 #[must_use]
-pub fn default_registry_path() -> PathBuf {
+pub(crate) fn default_registry_path() -> PathBuf {
     crate::telemetry::state_dir().join("workload-keys")
 }

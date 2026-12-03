@@ -52,7 +52,6 @@ pub(super) fn close_views(
     closed
 }
 
-/// Close every placeholder view in the active window. `true` when any did.
 pub(super) fn close_active_window_views(
     ctx: &mut DispatchCtx<'_>,
     effects: &mut ActionEffects,

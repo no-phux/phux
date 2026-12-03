@@ -1,6 +1,6 @@
 //! Multi-pane composition: per-pane rectangles and the divider cells between.
 //!
-//! Dividers use the light box-drawing set (ADR-0019). Each `Horizontal`
+//! Dividers use the light box-drawing set. Each `Horizontal`
 //! split consumes one column and each `Vertical` split one row; focus
 //! emphasis is the chrome layer's job, not this pure compute step.
 
@@ -19,12 +19,7 @@ pub use mouse::{RouteDecision, route_mouse_event};
 pub use rasterize::{DividerCell, DividerHit};
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::unnested_or_patterns,
-    reason = "tests"
-)]
+#[allow(clippy::unnested_or_patterns, reason = "tests")]
 mod tests {
     use super::*;
     use crate::layout::{LayoutNode, LayoutState, Rect, SplitDir, split_at};
@@ -408,7 +403,7 @@ mod tests {
             prop_assert_eq!(covered.len(), usize::from(cols) * usize::from(rows));
 
             // The union of divider hit cells is exactly the painted divider set, and
-            // every hit's path resolves to a split (ADR-0048).
+            // every hit's path resolves to a split.
             let painted: HashSet<(u16, u16)> =
                 layout.dividers.iter().map(|c| (c.x, c.y)).collect();
             let mut hit_cells: HashSet<(u16, u16)> = HashSet::new();

@@ -4,17 +4,16 @@ use std::collections::HashMap;
 
 use phux_client_runtime::outline::Density;
 use phux_protocol::ids::{ResourceId, SessionKey};
-use rune::{Color, El, Key, col, el, memo, row, text};
+use rune::{Color, El, Key, el, memo, row, text};
 
 use super::super::item::Item;
 use super::super::state_marks::face;
-use super::super::{Paint, Tokens, element_keys, lifted, tile};
+use super::super::{ListRow, Paint, Rhythm, Tokens, element_keys, tile};
 use super::outline::Satellite;
 use super::{Header, drag, return_from_sidebar};
 use crate::activity::Mark;
 use crate::addressable::Identity;
 use crate::desk::Desk;
-use crate::host_color;
 use crate::ui::tokens::Voice;
 
 /// The session a row belongs to, for its press, its drag and its colour,
@@ -67,8 +66,6 @@ pub(super) struct Row<'a> {
     pub(super) selected: bool,
     /// Actual tab members, for the inline controls. Empty for singles.
     pub(super) members: Vec<Member>,
-    /// The terminal's machine and its colour, so a recolour redraws.
-    pub(super) host: (&'a str, u32),
     /// The session's colour, for its quiet mark.
     pub(super) color: Option<u32>,
 }
@@ -95,9 +92,12 @@ impl<'a> Row<'a> {
         let place = if twin {
             Some(id.to_string())
         } else {
-            place(desk, presentation.detail, owner.name)
+            place(
+                desk,
+                cwd(desk, id).unwrap_or(presentation.detail),
+                owner.name,
+            )
         };
-        let here = desk.machines.label();
         Self {
             id,
             target: press_target(desk, item, id),
@@ -111,7 +111,6 @@ impl<'a> Row<'a> {
             panes: item.members().len(),
             selected: item.shown(desk),
             members: Member::inline(desk, item),
-            host: (here, host_color::entry(here).0),
             color: owner.color,
         }
     }
@@ -134,14 +133,13 @@ impl<'a> Row<'a> {
             panes: 1,
             selected: desk.shown_resource() == Some(id),
             members: Vec::new(),
-            host: (host, host_color::entry(host).0),
             color: None,
         }
     }
 
-    /// The existing identity tile, with its spoken state kept beside the row.
+    /// The row's app tile, with its spoken state kept beside the row.
     fn identity(&self, ground: Color, t: &Tokens) -> El {
-        let lead = tile::tile(&self.identity, self.mark, self.panes, ground, t);
+        let lead = tile::app(&self.identity, self.mark, self.panes, ground, t);
         match (self.mark != Mark::None)
             .then(|| face(self.mark, t).word)
             .flatten()
@@ -155,15 +153,7 @@ impl<'a> Row<'a> {
     /// its status word, where it is, and how many panes it holds, so two
     /// rows with one name always read differently. Whether the word leads.
     pub(super) fn detail(&self, t: &Tokens) -> Option<(String, bool)> {
-        let word = (self.mark != Mark::None)
-            .then(|| face(self.mark, t).word)
-            .flatten();
-        let doing = match (self.agent, word) {
-            (Some(agent), Some(word)) => Some((format!("{agent} · {word}"), true)),
-            (None, Some(word)) => Some((word.to_owned(), true)),
-            (Some(agent), None) => Some((agent.to_owned(), false)),
-            (None, None) => None,
-        };
+        let doing = doing(self.agent, self.mark, t);
         let split = (self.panes > 1).then(|| {
             format!(
                 "{} panes: {}",
@@ -185,8 +175,9 @@ impl<'a> Row<'a> {
         (!words.is_empty()).then_some((words, tinted))
     }
 
-    /// Attention earns a word on the context line. The leading glyph
-    /// already shows routine states, and every state is named in the row.
+    /// Attention earns a word in the row, in its state's tone. The tile's
+    /// badge already shows routine states, and every state is named in the
+    /// row's description.
     fn attention(&self, t: &Tokens) -> Option<El> {
         if !self.mark.needs_you() || self.mark == Mark::Done {
             return None;
@@ -213,6 +204,27 @@ impl<'a> Row<'a> {
 
     fn context(&self, quiet: Color, t: &Tokens) -> Option<El> {
         self.attention(t).or_else(|| self.place(quiet, t))
+    }
+
+    /// What follows the name on a single's one line. What needs you keeps
+    /// its word whole and the name gives way; else where it is, in the
+    /// title's size and dim ink, takes only the room the name leaves and
+    /// fades out there, as a prompt's path runs off a narrow window.
+    fn inline(&self, t: &Tokens) -> Option<El> {
+        if let Some(word) = self.attention(t) {
+            return Some(word);
+        }
+        let place = self.place.clone()?;
+        Some(
+            text(place)
+                .font(Rhythm::List.metrics(t).title)
+                .color(t.roles.text.dim.paint())
+                .truncate_fade()
+                .w(0.0)
+                .grow(1.0)
+                .min_w(0.0)
+                .a11y_hidden(),
+        )
     }
 
     /// Keep the title's full width and let location elide before the status or count.
@@ -289,62 +301,21 @@ fn member(member: &Member, session: &str, t: &Tokens) -> El {
         base
     };
     base.on_press_tx(move |d: &mut Desk, tx| {
-        d.show(id.clone(), &session);
+        d.show(&id.clone(), &session);
         return_from_sidebar(d, tx);
     })
 }
 
-fn name(pane: &Row, session: Option<&Header>, t: &Tokens) -> El {
-    let (ink, quiet) = (t.roles.text.text.paint(), t.roles.text.dim.paint());
-    let title_font = t.ty.body.lh(t.ty.label.line_px());
-    let title = text(pane.name.clone())
-        .key("sidebar-resource-title")
-        .font(if pane.selected {
-            title_font.medium()
-        } else {
-            title_font
-        })
-        .color(ink)
-        .truncate()
-        .w_full()
-        .min_w(0.0)
-        .a11y_hidden();
-    let base = col().grow(1.0).min_w(0.0).child(title);
+/// What stands under a row's name: its session's line where the header
+/// shares it, else its split's members and count. A single has none: its
+/// context shares the name's line (`Row::inline`).
+fn lines(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> Vec<El> {
+    let quiet = t.roles.text.dim.paint();
     if let Some(session) = session {
-        return base.child(
-            row()
-                .w_full()
-                .min_w(0.0)
-                .gap(t.space.s1)
-                .items_center()
-                .child(
-                    row()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(t.space.s1)
-                        .items_center()
-                        .child(
-                            super::session_heading(session, true, t)
-                                .shrink()
-                                .min_w(t.space.pointer_min)
-                                .h(t.space.pointer_min),
-                        )
-                        .children(pane.context(quiet, t).map(|words| {
-                            words.max_w(t.space.s16 + t.space.s2).truncate()
-                        })),
-                )
-                // Closing belongs to the session line, not a blank column
-                // beside the resource title. Its target and hover group stay.
-                .children(session.key.map(|key| {
-                    super::super::reveal(
-                        super::actions::session_controls(Some(key), session.name, t),
-                        true,
-                    )
-                })),
-        );
+        return vec![session_line(pane, session, quiet, t)];
     }
     if pane.members.is_empty() {
-        return base.children(pane.context(quiet, t));
+        return Vec::new();
     }
     // Keep the declared order (also the Left/Right order). Wrap whole
     // targets before long captions can squeeze a neighbour out of the row.
@@ -359,12 +330,48 @@ fn name(pane: &Row, session: Option<&Header>, t: &Tokens) -> El {
                 .iter()
                 .map(|item| member(item, pane.session, t)),
         );
-    base.child(members).child(pane.split_context(quiet, t))
+    vec![members, pane.split_context(quiet, t)]
+}
+
+/// A merged row's session line: the session's heading, the row's context,
+/// and the session's close.
+fn session_line(pane: &Row<'_>, session: &Header<'_>, quiet: Color, t: &Tokens) -> El {
+    row()
+        .w_full()
+        .min_w(0.0)
+        .gap(t.space.s1)
+        .items_center()
+        .child(
+            row()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(t.space.s1)
+                .items_center()
+                .child(
+                    super::session_heading(session, true, t)
+                        .shrink()
+                        .min_w(t.space.pointer_min)
+                        .h(t.space.pointer_min),
+                )
+                .children(
+                    pane.context(quiet, t)
+                        .map(|words| words.max_w(t.space.s16 + t.space.s2).truncate()),
+                ),
+        )
+        // Closing belongs to the session line, not a blank column
+        // beside the resource title. Its target and hover group stay.
+        .children(session.key.map(|key| {
+            super::super::under_pointer(super::actions::session_controls(
+                Some(key),
+                session.name,
+                t,
+            ))
+        }))
 }
 
 /// A row as the sidebar draws it, memoized on everything it shows. With
 /// `merged`, its session's header shares its line.
-pub(super) fn draw(pane: &Row, merged: Option<&Header>, t: &Tokens) -> El {
+pub(super) fn draw(pane: &Row<'_>, merged: Option<&Header<'_>>, t: &Tokens) -> El {
     memo(
         element_keys::sidebar_row(pane.id),
         (pane, merged, t.version),
@@ -377,7 +384,7 @@ pub(super) fn draw(pane: &Row, merged: Option<&Header>, t: &Tokens) -> El {
 
 /// One flat resource row, with a separately owned session handle in its quiet
 /// context line. The whole row still accepts drops on the session.
-fn single_row(pane: &Row, session: &Header, t: &Tokens) -> El {
+fn single_row(pane: &Row<'_>, session: &Header<'_>, t: &Tokens) -> El {
     let body = el()
         .key(session.element_key())
         .w_full()
@@ -385,85 +392,66 @@ fn single_row(pane: &Row, session: &Header, t: &Tokens) -> El {
     drag::reorderable(body, session.key, session.target, t)
 }
 
-fn render_row(pane: &Row, session: Option<&Header>, t: &Tokens) -> El {
-    let selected = pane.selected;
+fn render_row(pane: &Row<'_>, session: Option<&Header<'_>>, t: &Tokens) -> El {
     let sidebar = t.roles.layer.sidebar.paint();
-    let host = host_color::on(pane.host.0, sidebar);
     let said = pane.detail(t).map(|(words, _)| words).unwrap_or_default();
     let tip = if said.is_empty() {
         pane.name.clone()
     } else {
         format!("{}: {said}", pane.name)
     };
-    let base = row().key(element_keys::sidebar_row(pane.id));
-    let base = if selected { lifted(base, t) } else { base };
-    let row = t
-        .kit
-        .interactive(base)
-        .w_full()
-        .min_h(t.space.s8)
-        .py(t.space.s0_5)
-        .pl(t.space.s1)
-        .pr(t.space.s2)
-        .gap(t.space.s2)
-        .radius(t.radius.sm)
-        .items_center()
-        .hover_group()
-        .focusable(true)
-        .focus_selected(selected)
-        .cursor(rune::Cursor::Pointer)
+    let row = lines(pane, session, t).into_iter().fold(
+        ListRow::new(
+            element_keys::sidebar_row(pane.id),
+            pane.name.clone(),
+            Rhythm::List,
+        ),
+        ListRow::line,
+    );
+    let one_line = session.is_none() && pane.members.is_empty();
+    let row = row
+        .inline(one_line.then(|| pane.inline(t)).flatten())
+        .title_key("sidebar-resource-title")
+        .leading(pane.identity(sidebar, t))
+        .selected(pane.selected)
         .label(format!("{} in session {}", pane.name, pane.session))
         .description(said)
-        .help(tip)
-        .child(pane.identity(sidebar, t).self_start().mt(t.space.s0_5))
-        .child(name(pane, session, t))
-        .children(selected.then(|| host_color::stripe(host, t)));
-    // An outward ring can be clipped by the scroll viewport or visually
-    // merge with a selection rail. In forced colours keep it inside.
-    let row = if t.forced {
-        let width = t.space.focus_ring.width;
-        row.focus_ring(width, -width, t.roles.border.focus.paint())
-    } else {
-        row
-    };
-    row_actions(row, pane)
+        .help(tip);
+    let row = pressed(row, pane).build(t);
+    dragged(member_keys(row, pane), pane)
 }
 
-/// Keep pointer selection, remembered split targets and drag ownership.
-fn row_actions(row: El, pane: &Row) -> El {
+/// Pointer selection shows the pane the tab last had the keyboard in.
+fn pressed(row: ListRow, pane: &Row<'_>) -> ListRow {
     let (target, session) = (pane.target.clone(), pane.session.to_owned());
-    let row = row.on_press_tx(move |d: &mut Desk, tx| {
-        d.show(target.clone(), &session);
+    row.on_press_tx(move |d: &mut Desk, tx| {
+        d.show(&target.clone(), &session);
         return_from_sidebar(d, tx);
-    });
-    let members: Vec<_> = pane
-        .members
-        .iter()
+    })
+}
+
+/// Left and Right step through a split's members; either is consumed
+/// rather than sent to a terminal behind the list.
+fn member_keys(row: El, pane: &Row<'_>) -> El {
+    let members: Vec<_> = (pane.members.iter())
         .map(|m| (m.id.clone(), m.selected))
         .collect();
     let session = pane.session.to_owned();
-    let row = row.on_key(move |d: &mut Desk, event, _| {
+    row.on_key(move |d: &mut Desk, event, _| {
         let next = match event.key {
             Key::Left => false,
             Key::Right => true,
             _ => return false,
         };
-        if members.is_empty() {
-            return true;
+        if let Some(id) = step(&members, next) {
+            d.show(&id.clone(), &session);
         }
-        let at = members
-            .iter()
-            .position(|(_, selected)| *selected)
-            .unwrap_or(0);
-        let index = if next {
-            (at + 1) % members.len()
-        } else {
-            (at + members.len() - 1) % members.len()
-        };
-        d.show(members[index].0.clone(), &session);
         true
-    });
-    // A split moves as its tab, from the tab strip; a lone pane drags here.
+    })
+}
+
+/// A split moves as its tab, from the tab strip; a lone pane drags here.
+fn dragged(row: El, pane: &Row<'_>) -> El {
     match pane.key {
         Some(key) if pane.panes == 1 => drag::resource(row, pane.id, key),
         Some(key) => drag::resource_target(row, pane.id, key),
@@ -471,7 +459,28 @@ fn row_actions(row: El, pane: &Row) -> El {
     }
 }
 
-/// What tells a row apart under its name, where the view shows detail:
+/// The member after (`next`) or before the shown one, round the split.
+fn step(members: &[(ResourceId, bool)], next: bool) -> Option<&ResourceId> {
+    if members.is_empty() {
+        return None;
+    }
+    let at = members.iter().position(|(_, shown)| *shown).unwrap_or(0);
+    let index = if next {
+        (at + 1) % members.len()
+    } else {
+        (at + members.len() - 1) % members.len()
+    };
+    Some(&members[index].0)
+}
+
+/// Where a terminal is, as its prompt would say it (`~/workspace/phux`).
+fn cwd(desk: &Desk, id: &ResourceId) -> Option<String> {
+    let topology = desk.connection.topology.as_ref()?;
+    let cwd = topology.pane(id)?.cwd.as_deref()?;
+    Some(phux_client_core::pane_label::home_path(cwd))
+}
+
+/// What tells a row apart beside its name, where the view shows detail:
 /// where it is, unless that only repeats its session's name.
 fn place(desk: &Desk, detail: String, session: &str) -> Option<String> {
     let says_more = !detail.is_empty() && detail != session;
@@ -490,7 +499,7 @@ fn press_target<'a>(desk: &'a Desk, item: &Item<'a>, id: &'a ResourceId) -> &'a 
 impl Member {
     /// A split tab's panes as its row's inline members, in its order. Two
     /// with one caption add their ids. A single pane has none.
-    fn inline(desk: &Desk, item: &Item) -> Vec<Self> {
+    fn inline(desk: &Desk, item: &Item<'_>) -> Vec<Self> {
         if item.members().len() < 2 {
             return Vec::new();
         }
@@ -517,5 +526,18 @@ impl Member {
             }
         }
         members
+    }
+}
+
+/// What a pane is doing, as every list of panes says it: its agent and its
+/// mark's word, and whether a state word is in it (it takes the state's
+/// tint). `None` when there is neither.
+pub(in crate::ui) fn doing(agent: Option<&str>, mark: Mark, t: &Tokens) -> Option<(String, bool)> {
+    let word = (mark != Mark::None).then(|| face(mark, t).word).flatten();
+    match (agent, word) {
+        (Some(agent), Some(word)) => Some((format!("{agent} · {word}"), true)),
+        (None, Some(word)) => Some((word.to_owned(), true)),
+        (Some(agent), None) => Some((agent.to_owned(), false)),
+        (None, None) => None,
     }
 }

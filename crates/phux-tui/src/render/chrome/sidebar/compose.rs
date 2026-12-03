@@ -374,10 +374,8 @@ pub(super) fn justify(
     Line::from(spans)
 }
 
-/// Emit `buf` at `rect`'s origin with per-cell SGR deltas, repainting whole
-/// changed rows (clearing a shortened label's tail). Each row is one run
-/// from its own CUP, so the cells spilled into by a wide glyph are skipped:
-/// writing them advanced the cursor past the strip into the panes.
+/// Emit `buf` at `rect`'s origin, repainting whole changed rows (clearing a
+/// shortened label's tail).
 pub(super) fn emit_changed<W: Write>(
     out: &mut W,
     buf: &Buffer,
@@ -390,27 +388,7 @@ pub(super) fn emit_changed<W: Write>(
             continue;
         }
         changed = true;
-        write!(out, "\x1b[{};{}H\x1b[0m", rect.y + row + 1, rect.x + 1)?;
-        let mut prev_styled = None;
-        let mut col = 0;
-        while col < rect.w {
-            let cell = &buf[(col, row)];
-            crate::render::sgr::emit_cell_sgr(out, cell, &mut prev_styled)?;
-            let sym = cell.symbol();
-            let advance = if sym.is_empty() {
-                out.write_all(b" ")?;
-                1
-            } else {
-                out.write_all(sym.as_bytes())?;
-                // Clamp: a symbol the strip believes is zero-width would
-                // otherwise spin this loop forever.
-                u16::try_from(crate::render::display_width(sym))
-                    .unwrap_or(1)
-                    .max(1)
-            };
-            col = col.saturating_add(advance);
-        }
-        out.write_all(b"\x1b[0m")?;
+        crate::render::sgr::emit_row(out, buf, row, 0..rect.w, (rect.y + row, rect.x))?;
     }
     if changed { out.flush() } else { Ok(()) }
 }

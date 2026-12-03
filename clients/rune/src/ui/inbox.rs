@@ -1,16 +1,17 @@
 //! The inbox: a drawer of everything waiting on you, answerable in place,
 //! and the card a focused pane shows when its agent is asking.
 
+use crate::ui::controls::{Edging, Ground, Surface};
 use crate::ui::tokens::Voice;
 use phux_client_runtime::approvals::{Approval, Decision};
 use phux_design::Tone;
 use phux_protocol::ids::ResourceId;
-use rune::{Cursor, Edge, El, TextStyle, Transition, col, el, row, text};
+use rune::{Edge, El, TextStyle, Transition, col, el, row, text};
 use rune_kit::{ButtonVariant, Spinner};
 
-use super::overlay::{EXTENTS, Glass, glass, notice_words, shortcut_text};
+use super::overlay::{EXTENTS, Glass, notice_words, shortcut_text};
 use super::tokens::{Paint, Tier, Tokens};
-use super::{Button, MOD, Rule, Size, badge, empty_state, footer_hints, icons, lifted};
+use super::{Button, MOD, Pressable, Rule, Size, badge, empty_state, footer_hints, icons, lifted};
 use crate::activity::{Ask, Mark};
 use crate::desk::phone::dismiss::Away;
 use crate::desk::{Desk, NoticeKind};
@@ -20,24 +21,24 @@ mod header;
 mod inline;
 use header::title;
 mod reply;
-pub use inline::ask_card;
+pub(super) use inline::ask_card;
 
 /// What an ask says: the label role on the desktop, the body role on a
 /// phone, where it is read at arm's length.
-fn words_font(t: &Tokens, phone: bool) -> TextStyle {
+const fn words_font(t: &Tokens, phone: bool) -> TextStyle {
     if phone { t.ty.body } else { t.ty.label }
 }
 
 /// `mark`'s vector mark and tone, colour and shape together.
 fn mark_icon(mark: Mark, t: &Tokens) -> El {
     let size = t.icon.size.sm;
-    match mark.state() {
-        Some(state) => badge::mark(t, state, size).a11y_hidden(),
-        None => {
+    mark.state().map_or_else(
+        || {
             let ink = t.status.tone(Tone::Bell).ink;
             rune::icon(&icons::BELL, size).color(ink).a11y_hidden()
-        }
-    }
+        },
+        |state| badge::mark(t, state, size).a11y_hidden(),
+    )
 }
 
 /// One suggested answer, with its shortcut while the row is picked.
@@ -94,10 +95,9 @@ fn chip(
     if busy {
         return chip.disabled(true);
     }
-    t.kit
-        .interactive(chip.fill(r.wash.hover.paint()))
+    chip.fill(r.wash.hover.paint())
+        .pressable(t)
         .focusable(true)
-        .cursor(Cursor::Pointer)
         .on_press(move |d: &mut Desk| d.answer(&terminal, &question, &send))
 }
 
@@ -353,9 +353,7 @@ fn item_row(desk: &Desk, item: &Item, index: usize, picked: bool, t: &Tokens) ->
         .py(t.space.s3)
         .radius(t.radius.md);
     let row = if picked { lifted(row, t) } else { row };
-    t.kit
-        .interactive(row)
-        .cursor(Cursor::Pointer)
+    row.pressable(t)
         .on_press_tx(move |d: &mut Desk, tx| d.pick_item(index, tx))
         .child(body.role("group"))
 }
@@ -384,7 +382,7 @@ fn footer(desk: &Desk, empty: bool, t: &Tokens) -> Option<El> {
 
 /// The drawer, on the trailing edge: it slides in on the drawer spring and
 /// fades out. A phone's is a sheet that rises whole and lowers again.
-pub fn view(desk: &Desk, p: &Tokens) -> El {
+pub(super) fn view(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     let s = &t.space;
     let r = &t.roles;
@@ -475,12 +473,12 @@ pub fn view(desk: &Desk, p: &Tokens) -> El {
             desk.swipes(Away::Inbox)
                 .then(|| super::phone::sheet::grabber(0.0, t)),
         );
-    let drawer = glass(drawer, t, r.layer.raised, Glass::Overlay, phone);
-    let drawer = if phone {
-        t.elevate(drawer, Tier::Overlay)
-    } else {
-        t.elevate_framed(drawer, Tier::Overlay)
-    };
+    // A phone's sheet is its own edge; a desktop's drawer is rimmed.
+    let edge = if phone { Edging::Shadow } else { Edging::Rim };
+    let drawer = Surface::new(Tier::Overlay)
+        .edge(edge)
+        .ground(Ground::glass(Glass::Overlay, r.layer.raised, phone))
+        .dress(drawer, t);
     let drawer = super::phone::swipeable(desk, drawer, Away::Inbox, t);
     let place = |row: El| row.w_full().h_full().child(el().grow(1.0)).child(drawer);
     // A phone's sheet rises whole over a scrim that fades in under it.

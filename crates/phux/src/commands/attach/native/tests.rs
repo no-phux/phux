@@ -116,6 +116,11 @@ fn an_unpinned_relay_route_is_refused_by_name_with_the_cli_remedy() {
     assert!(refused.contains("--ca-fingerprint"), "{refused}");
 }
 
+/// A leaf pin and a CA pin, as the case tables spell them.
+fn pins() -> (String, String) {
+    ("ab".repeat(32), format!("sha256:{}", "cd".repeat(32)))
+}
+
 fn parity_credentials(
     leaf: Option<&str>,
     ca: Option<&str>,

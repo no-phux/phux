@@ -3,15 +3,15 @@
 use crate::ui::tokens::layout::SETTINGS_LINK as GEOMETRY;
 use phux_config_core::labs::{LABS, Lab};
 use phux_config_core::rune::TitleBar;
-use rune::{El, col, el, row, text};
+use rune::{El, el, text};
 
-use super::super::{icons, pressable, updates};
+use super::super::{ListRow, Rhythm, updates};
 use super::controls;
 use crate::desk::{Desk, SettingsCategory as Category};
 use crate::ui::tokens::{Paint, Tokens};
 
 mod developer;
-use developer::{diagnostics, lab_toggle};
+use developer::{diagnostics, lab_detail, lab_toggle};
 
 /// One Settings row, whole: where it lives, what it says, what search
 /// finds it by, when it shows, and what it is. The inventory is a table of
@@ -66,12 +66,12 @@ fn on_off(on: bool) -> String {
 }
 
 /// A phone doesn't pair a phone, and has no toolbar to hide.
-fn desktop_only(desk: &Desk) -> bool {
+const fn desktop_only(desk: &Desk) -> bool {
     desk.phone.is_none()
 }
 
 /// Only a window with a quick terminal sets one up.
-fn quick(desk: &Desk) -> bool {
+const fn quick(desk: &Desk) -> bool {
     desk.quick_chord.available()
 }
 
@@ -80,7 +80,7 @@ fn theme_name(desk: &Desk) -> String {
 }
 
 fn font_size(desk: &Desk) -> String {
-    format!("{:.0} pt", desk.font_size)
+    format!("{:.0} pt", desk.settings.font_size)
 }
 
 const THEME: Spec = Spec {
@@ -96,21 +96,10 @@ const THEME: Spec = Spec {
     },
 };
 
-/// The theme's row: a link to the themes, or on a phone the row that
-/// shows the theme's own colours.
+/// The theme's row: a link to the themes.
 fn theme(spec: &Spec, desk: &Desk, t: &Tokens) -> El {
     let value = theme_name(desk);
-    if desk.phone.is_some() {
-        return super::theme_row::view(desk, &value, (spec.detail)(), t);
-    }
-    spec.link(
-        "settings-theme",
-        desk,
-        value,
-        Desk::settings_themes,
-        true,
-        t,
-    )
+    spec.link("settings-theme", value, Desk::settings_themes, true, t)
 }
 
 const HOVER_TOOLBAR: Spec = Spec {
@@ -141,7 +130,7 @@ const INTERFACE_SIZE: Spec = Spec {
     shown: always,
     managed: never,
     row: Row::Own {
-        value: |d| format!("{}%", d.interface_size),
+        value: |d| format!("{}%", d.settings.interface_size),
         view: |_, d, t| controls::interface_size(d, t),
     },
 };
@@ -169,7 +158,7 @@ const FONT: Spec = Spec {
     // Font cycles in place, so it has nowhere to point.
     row: Row::Link {
         key: "settings-font",
-        value: |d| match d.font_family.as_str() {
+        value: |d| match d.settings.font_family.as_str() {
             "" => "System".to_owned(),
             family => family.to_owned(),
         },
@@ -450,14 +439,14 @@ impl Spec {
                     press,
                     enabled: true,
                 };
-                controls::toggle(desk, toggle, t)
+                controls::toggle(toggle, t)
             }
             Row::Link {
                 key,
                 value,
                 press,
                 opens,
-            } => self.link(key, desk, value(desk), press, opens, t),
+            } => self.link(key, value(desk), press, opens, t),
             Row::Own { view, .. } => view(self, desk, t),
         }
     }
@@ -465,77 +454,33 @@ impl Spec {
     fn link(
         &self,
         key: &'static str,
-        desk: &Desk,
         value: String,
         press: fn(&mut Desk),
         opens: bool,
         t: &Tokens,
     ) -> El {
         let detail = (self.detail)();
-        let s = &t.space;
-        pressable(key, t)
-            .w_full()
-            .min_h(s.touch_min)
-            .px(s.s4)
-            .py(s.s3)
-            .gap(s.s3)
-            .items_center()
-            .focusable(true)
-            .label(self.title)
-            .description(detail)
-            .a11y_value(value.clone())
-            .on_press(press)
-            .child(self.link_copy(desk, &value, t))
-            .children(desk.phone.is_none().then(|| {
-                text(value)
-                    .font(t.ty.caption)
-                    .color(t.roles.text.dim.paint())
-                    .max_w(GEOMETRY.value_max)
-                    .truncate()
-                    .a11y_hidden()
-            }))
-            .children(opens.then(|| chevron(t)))
-    }
-
-    fn link_copy(&self, desk: &Desk, value: &str, t: &Tokens) -> El {
-        let title = text(self.title)
-            .font(super::primary(desk, t))
-            .color(t.roles.text.text.paint())
-            .wrap();
-        let heading = if desk.phone.is_some() {
-            row()
-                .w_full()
-                .gap(t.space.s2)
-                .flex_wrap()
-                .items_center()
-                .child(
-                    title
-                        .w(GEOMETRY.phone_title_min)
-                        .min_w(GEOMETRY.phone_title_min)
-                        .grow(1.0),
-                )
-                .child(
-                    text(value)
-                        .font(super::secondary(desk, t))
-                        .color(t.roles.text.dim.paint())
-                        .max_w(GEOMETRY.phone_value_max)
-                        .wrap_anywhere(),
-                )
-        } else {
-            title
-        };
-        col()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(t.space.s0_5)
-            .child(heading)
-            .child(
-                text((self.detail)())
-                    .font(super::secondary(desk, t))
-                    .color(t.roles.text.dim.paint())
-                    .wrap(),
+        let phone = t.touch();
+        let shown = text(value.clone())
+            .font(super::secondary(t))
+            .color(t.roles.text.dim.paint());
+        // A phone sets the value beside the title, wrapping under it; a
+        // desktop sets it on the trailing edge, before the chevron.
+        let row = ListRow::new(key, self.title, Rhythm::form(phone)).detail(detail, t);
+        let row = if phone {
+            row.aside(
+                shown
+                    .max_w(GEOMETRY.phone_value_max * t.type_scale)
+                    .wrap_anywhere(),
             )
-            .a11y_hidden()
+        } else {
+            row.trailing(shown.max_w(GEOMETRY.value_max).truncate().a11y_hidden())
+        };
+        let row = if opens { row.disclosure() } else { row };
+        row.description(detail)
+            .on_press(press)
+            .build(t)
+            .a11y_value(value)
     }
 }
 
@@ -554,7 +499,7 @@ impl Entry {
         (fixed.map(|spec| Self::Fixed(spec))).chain(LABS.iter().map(Self::Lab))
     }
 
-    fn category(self) -> Category {
+    const fn category(self) -> Category {
         match self {
             Self::Fixed(spec) => spec.category,
             Self::Lab(_) => Category::Labs,
@@ -566,11 +511,9 @@ impl Entry {
             Self::Fixed(spec) => (spec.title, (spec.detail)(), spec.value(desk), spec.aliases),
             Self::Lab(lab) => (
                 lab.title,
-                lab.detail,
-                match desk.labs.get(lab.id) {
-                    Some(value) => on_off(value),
-                    None => "Default".to_owned(),
-                },
+                lab_detail(lab, desk),
+                desk.lab_choice(lab)
+                    .map_or_else(|| "Default".to_owned(), on_off),
                 "labs feature flag experimental preview",
             ),
         };
@@ -585,12 +528,6 @@ impl Entry {
             Self::Lab(lab) => lab_toggle(lab, desk, t),
         }
     }
-}
-
-fn chevron(t: &Tokens) -> El {
-    rune::icon(&icons::CHEVRON_RIGHT, t.icon.size.md)
-        .color(t.roles.text.dim.paint())
-        .a11y_hidden()
 }
 
 pub(super) fn category_value(category: Category, desk: &Desk) -> String {

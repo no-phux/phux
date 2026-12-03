@@ -1,14 +1,14 @@
-//! phux's reference relay (ADR-0051, ADR-0052, ADR-0057): `quictun`'s relay
+//! phux's reference relay: `quictun`'s relay
 //! bound to phux's protocol and state directory (the `relay` feature).
 //!
 //! A phux server behind NAT dials OUT under the `phux-relay/1` ALPN and
 //! registers a tunnel for a named route; consumers dial IN under
 //! `phux-quic/1`, naming the route via TLS SNI. The relay splices each
 //! admitted consumer onto a fresh stream over the route's tunnel, and every
-//! consumer runs TLS end to end with the server inside it (ADR-0180).
+//! consumer runs TLS end to end with the server inside it.
 //!
-//! The relay itself is [`quictun`], which depends on no phux crate
-//! (ADR-0181). This module supplies only what makes it phux's: [`protocol`]
+//! The relay itself is [`quictun`], which depends on no phux crate.
+//! This module supplies only what makes it phux's: [`protocol`]
 //! (the two ALPNs and the `phxT` connection-ID tag) and the files under
 //! phux's state directory. The `phux relay` verb fronts it.
 
@@ -50,7 +50,7 @@ pub fn config(listen: SocketAddr) -> RelayConfig {
 /// phux's per-user state directory: `$XDG_STATE_HOME/phux`, else
 /// `$HOME/.local/state/phux`. Profile-free on purpose, unlike
 /// `phux_config::instance::state_dir`: the relay is not a profiled instance
-/// and must not depend on the daemon (ADR-0051).
+/// and must not depend on the daemon.
 fn state_dir() -> PathBuf {
     quictun::relay::state_dir("phux")
 }

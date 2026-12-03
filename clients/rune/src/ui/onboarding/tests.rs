@@ -1,16 +1,14 @@
 //! Every step through the real window, and fixture renders of each.
 
+use crate::num;
 use rune::accesskit::Action;
 use rune::{Env, Key, Runtime};
 
+use crate::test_support::drive::settle;
+use crate::test_support::{SCALE, SIZE};
+
 use super::*;
 use crate::onboarding::{AgentSkill, KEEP_ALIVE, Permissions};
-
-mod modes;
-
-const SIZE: (f32, f32) = (1100.0, 720.0);
-/// Snapshots render at the Retina scale.
-const SCALE: u8 = 2;
 
 fn skill(agent: &str, state: &str) -> AgentSkill {
     AgentSkill {
@@ -28,12 +26,7 @@ fn window(step: Step) -> Runtime<Desk> {
     desk.connection.resources.images = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
     desk.settings_open = false;
     desk.settings.theme = theme::find("midnight");
-    let mut rt = crate::test_support::runtime(
-        desk,
-        crate::ui::view,
-        SIZE,
-        Env::new(true, f32::from(SCALE)),
-    );
+    let mut rt = crate::test_support::app(desk, SIZE, SCALE);
     rt.on_key = Some(Desk::key);
     rt.update(|d, tx| {
         d.open_onboarding();
@@ -55,57 +48,70 @@ fn window(step: Step) -> Runtime<Desk> {
     rt
 }
 
-fn settle(rt: &mut Runtime<Desk>) {
-    for t in [0.0, 0.5, 1.0, 2.0] {
-        rt.frame(t);
-    }
-}
-
 fn has(rt: &Runtime<Desk>, key: &str) -> bool {
     rt.find(key).is_some()
 }
 
-/// `RUNE_ONBOARDING_SNAP=DIR` writes each frame as `DIR/NAME.png`.
+/// Painted, as `onboarding/<name>.png`, only under `RUNE_SNAP_DIR`.
 fn snap(rt: &mut Runtime<Desk>, name: &str) {
-    let Some(dir) = std::env::var_os("RUNE_ONBOARDING_SNAP") else {
+    if crate::test_support::snap::dir("onboarding").is_none() {
         return;
-    };
-    let (w, h) = (
-        (SIZE.0 * f32::from(SCALE)) as u32,
-        (SIZE.1 * f32::from(SCALE)) as u32,
-    );
-    let gpu = rune::render::Gpu::headless();
+    }
+    let (w, h) = (num::sat_u32(SIZE.0 * SCALE), num::sat_u32(SIZE.1 * SCALE));
+    let gpu = crate::test_support::gpu();
     let mut renderer = rune::render::Renderer::new(&gpu.device, rune::render::OFFSCREEN_FORMAT);
-    let pixels = crate::ui::offscreen(&gpu, &mut renderer, rt, (w, h));
-    let path = std::path::Path::new(&dir).join(format!("{name}.png"));
-    std::fs::create_dir_all(&dir).unwrap();
-    rune::render::write_png(&path, w, h, &pixels).unwrap();
+    let pixels = crate::ui::offscreen(gpu, &mut renderer, rt, (w, h));
+    crate::test_support::snap::png("onboarding", name, (w, h), &pixels);
 }
 
+fn has_all(rt: &Runtime<Desk>, keys: &[&str]) {
+    for key in keys {
+        assert!(has(rt, key), "{key}");
+    }
+}
+
+/// Every step renders its parts.
 #[test]
-fn every_step_renders_its_parts() {
+fn onboarding_steps_visual_review_frames() {
+    welcome_frame();
+    look_frame();
+    agents_frames();
+    migrate_frames();
+    done_frames();
+    done_pair_frames();
+    if KEEP_ALIVE {
+        keep_alive_switch();
+    }
+}
+
+fn welcome_frame() {
     let mut rt = window(Step::Welcome);
     assert!(has(&rt, "onboarding-continue") && has(&rt, "onboarding-skip"));
     assert!(rt.state.fox_image().is_some(), "the brand fox, not a glyph");
     assert!(!has(&rt, "onboarding-back"), "nothing to go back to");
     snap(&mut rt, "1-welcome");
+}
 
+fn look_frame() {
     let mut rt = window(Step::Look);
-    for key in [
-        "look-auto",
-        "look-light",
-        "look-dark",
-        "look-sidebar",
-        "look-theme-phux",
-    ] {
-        assert!(has(&rt, key), "{key}");
-    }
+    has_all(
+        &rt,
+        &[
+            "look-auto",
+            "look-light",
+            "look-dark",
+            "look-sidebar",
+            "look-theme-phux",
+        ],
+    );
     assert!(
         !has(&rt, "look-theme-catppuccin-latte"),
         "dark themes only on Dark"
     );
     snap(&mut rt, "2-look");
+}
 
+fn agents_frames() {
     let mut rt = window(Step::Agents);
     assert!(has(&rt, "onboarding-skill") && has(&rt, "onboarding-install"));
     assert!(has(&rt, "onboarding-shims") && has(&rt, "onboarding-shim"));
@@ -116,28 +122,35 @@ fn every_step_renders_its_parts() {
     );
     snap(&mut rt, "3-agents");
     if PERMISSIONS {
-        // One frame per runtime: a snapshot takes the glyph atlas's uploads.
-        let mut rt = window(Step::Agents);
-        assert!(rt.accessibility_action("onboarding-grant", Action::Click, None));
-        settle(&mut rt);
-        assert!(!has(&rt, "grant-full_disk_access"), "granted shows Granted");
-        assert!(has(&rt, "grant-screen_recording") && has(&rt, "grant-accessibility"));
-        assert!(has(&rt, "grant-drag"), "the server's app to drag in");
-        let badge = rt.state.badge_image().expect("the app badge").clone();
-        assert!(badge.wait().is_ok(), "the pinned app icon decodes");
-        settle(&mut rt);
-        snap(&mut rt, "3b-grant-sheet");
+        grant_sheet_frame();
     }
+}
 
+fn grant_sheet_frame() {
+    // One frame per runtime: a snapshot takes the glyph atlas's uploads.
+    let mut rt = window(Step::Agents);
+    assert!(rt.accessibility_action("onboarding-grant", Action::Click, None));
+    settle(&mut rt);
+    assert!(!has(&rt, "grant-full_disk_access"), "granted shows Granted");
+    assert!(has(&rt, "grant-screen_recording") && has(&rt, "grant-accessibility"));
+    assert!(has(&rt, "grant-drag"), "the server's app to drag in");
+    let badge = rt.state.badge_image().expect("the app badge").clone();
+    assert!(badge.wait().is_ok(), "the pinned app icon decodes");
+    settle(&mut rt);
+    snap(&mut rt, "3b-grant-sheet");
+}
+
+fn migrate_frames() {
     let mut rt = window(Step::Migrate);
-    for key in [
-        "migrate-claude",
-        "migrate-codex",
-        "migrate-skip",
-        "migrate-copy",
-    ] {
-        assert!(has(&rt, key), "{key}");
-    }
+    has_all(
+        &rt,
+        &[
+            "migrate-claude",
+            "migrate-codex",
+            "migrate-skip",
+            "migrate-copy",
+        ],
+    );
     assert!(
         !has(&rt, "migrate-opencode"),
         "only agents that are installed"
@@ -150,17 +163,20 @@ fn every_step_renders_its_parts() {
     assert!(has(&rt, "terminal"), "the agent's pane beside the step");
     assert_eq!(rt.state.modal(), None, "typing reaches the agent");
     snap(&mut rt, "4b-migrating");
+}
 
+fn done_frames() {
     let mut rt = window(Step::Done);
-    for key in [
-        "done-key-0",
-        "done-key-1",
-        "done-key-2",
-        "onboarding-start",
-        "pair-show",
-    ] {
-        assert!(has(&rt, key), "{key}");
-    }
+    has_all(
+        &rt,
+        &[
+            "done-key-0",
+            "done-key-1",
+            "done-key-2",
+            "onboarding-start",
+            "pair-show",
+        ],
+    );
     assert_eq!(has(&rt, "onboarding-keep-alive"), KEEP_ALIVE, "Linux only");
     assert!(has(&rt, "done-agent-claude") && has(&rt, "done-agent-codex"));
     assert!(!has(&rt, "done-agent-opencode") && !has(&rt, "done-tour"));
@@ -173,6 +189,9 @@ fn every_step_renders_its_parts() {
     assert!(rt.accessibility_action("done-tour", Action::Click, None));
     settle(&mut rt);
     assert!(!rt.state.onboarding.open && rt.state.palette_open);
+}
+
+fn done_pair_frames() {
     // A fresh window: a second snap's renderer misses glyphs the first uploaded.
     let mut rt = window(Step::Done);
     rt.update(|d, _| d.pairing_fixture());
@@ -198,13 +217,14 @@ fn every_step_renders_its_parts() {
     settle(&mut rt);
     assert!(has(&rt, "pair-tailscale") && !has(&rt, "pair-allow"));
     snap(&mut rt, "5-done-pair-no-tailnet");
-    if KEEP_ALIVE {
-        let mut rt = window(Step::Done);
-        assert!(rt.state.onboarding.keep_alive, "on by default");
-        assert!(rt.accessibility_action("onboarding-keep-alive", Action::Click, None));
-        settle(&mut rt);
-        assert!(!rt.state.onboarding.keep_alive, "the switch turns it off");
-    }
+}
+
+fn keep_alive_switch() {
+    let mut rt = window(Step::Done);
+    assert!(rt.state.onboarding.keep_alive, "on by default");
+    assert!(rt.accessibility_action("onboarding-keep-alive", Action::Click, None));
+    settle(&mut rt);
+    assert!(!rt.state.onboarding.keep_alive, "the switch turns it off");
 }
 
 #[test]
@@ -236,8 +256,9 @@ fn start_using_phux_closes_it() {
     assert!(!has(&rt, "onboarding"));
 }
 
+/// The glass slider steps and clamps.
 #[test]
-fn the_glass_slider_steps_and_clamps() {
+fn onboarding_glass_slider_visual_review_frames() {
     let mut rt = window(Step::Look);
     assert_eq!(
         has(&rt, "look-glass"),
@@ -294,8 +315,9 @@ fn skill_shows_installed_with_no_agent_found() {
     );
 }
 
+/// The machines step offers ssh and tailnet hosts to tick.
 #[test]
-fn the_machines_step_offers_ssh_and_tailnet_hosts_to_tick() {
+fn onboarding_machines_visual_review_frames() {
     let mut rt = window(Step::Machines);
     rt.update(|d, _| {
         let list = &mut d.machines;
@@ -326,4 +348,90 @@ fn the_machines_step_offers_ssh_and_tailnet_hosts_to_tick() {
     assert!(rt.state.machines.ssh.picked.contains("devbox"));
     assert!(has(&rt, "onboarding-machines-set-up"));
     snap(&mut rt, "4c-machines");
+}
+
+/// The largest chrome text scale the gallery checks (Rune `TextSize` max),
+/// in percent.
+const LARGEST: u8 = 140;
+
+/// The house look in `dark`, at `size`, on `step`; increased contrast and
+/// the text scale as asked.
+fn house(step: Step, size: (f32, f32), dark: bool, more: bool, scale: f32) -> Runtime<Desk> {
+    let mut desk = crate::test_support::settings_window();
+    desk.set_text_scale(scale);
+    desk.connection.resources.images = Some(rune::ImageCache::new(std::sync::Arc::new(|| {})));
+    desk.settings_open = false;
+    desk.settings.theme = None;
+    let mut rt = crate::test_support::runtime(desk, crate::ui::view, size, Env::new(dark, 1.0));
+    rt.on_key = Some(Desk::key);
+    rt.set_srgb_blend(true);
+    rt.set_system_increased_contrast(more);
+    rt.update(|d, tx| {
+        d.open_onboarding();
+        d.pump_onboarding(tx);
+        d.onboarding.skills = Probe::Ready(vec![
+            skill("claude", "installed"),
+            skill("codex", "missing"),
+        ]);
+        d.onboarding.step = step;
+    });
+    settle(&mut rt);
+    rt
+}
+
+/// Each step in the house look's both modes, under increased contrast and
+/// at the largest text, at the desktop and minimum window sizes. Onboarding
+/// is a desktop window's; the phone has its own (iOS) flow.
+#[test]
+fn onboarding_modes_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
+    let steps = [
+        Step::Welcome,
+        Step::Look,
+        Step::Agents,
+        Step::Migrate,
+        Step::Machines,
+        Step::Done,
+    ];
+    let modes = [
+        ("base", false, 1.0),
+        ("contrast-more", true, 1.0),
+        ("largest-text", false, f32::from(LARGEST) / 100.0),
+    ];
+    for (size, name) in [
+        ((1100.0, 720.0), "desktop"),
+        ((640.0, 360.0), "desktop-min"),
+    ] {
+        for dark in [false, true] {
+            for (mode, more, scale) in modes {
+                for step in steps {
+                    let mut rt = house(step, size, dark, more, scale);
+                    let tag = format!(
+                        "mode-{name}-{}-{mode}-{}",
+                        if dark { "dark" } else { "light" },
+                        step.id()
+                    );
+                    assert!(has(&rt, &format!("onboarding-{}", step.id())), "{tag}");
+                    let (w, h) = (num::sat_u32(size.0), num::sat_u32(size.1));
+                    let pixels = crate::ui::offscreen_as_app(gpu, &mut rt, (w, h));
+                    crate::test_support::snap::png("onboarding", &tag, (w, h), &pixels);
+                }
+            }
+        }
+    }
+}
+
+/// Every choice on the Look step is a focusable radio, and the step's
+/// actions are kit buttons in the Tab order.
+#[test]
+fn look_choices_are_radios_and_actions_are_tab_stops() {
+    let rt = window(Step::Look);
+    for key in ["look-auto", "look-light", "look-dark", "look-theme-phux"] {
+        assert!(crate::ui::element(&rt, key).focusable, "{key}");
+    }
+    let json = rt.accessibility_json().to_string();
+    assert!(json.contains("\"radio-button\""), "radio roles");
+    for key in ["onboarding-continue", "onboarding-back"] {
+        assert!(crate::ui::element(&rt, key).focusable, "{key}");
+    }
 }

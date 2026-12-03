@@ -48,9 +48,7 @@ pub mod upgrade;
 pub mod uplink;
 pub mod workload;
 
-pub use hub::link::{HubLinkStatuses, LinkStatus};
-pub use hub::{HubEntry, HubTable, HubTableError, SatelliteSource, SatelliteTarget, TableDiff};
-pub use id_bridge::IdBridge;
+pub use hub::{HubTableError, SatelliteSource, SatelliteTarget};
 pub use org_store::OrgStoreLocation;
 pub use resource::{
     ResourceCore, ResourceFacet, ResourceHandle, ResourceId, ResourceKind, WrongResourceKind,

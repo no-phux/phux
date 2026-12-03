@@ -31,7 +31,7 @@ fn batched_moves_choose_the_final_tab_position_without_leaving_the_session() {
     });
     rt.frame(1.0 / 60.0);
     poll(&mut rt);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(5));
     assert_eq!(rt.state.selected_session_name(), session);
     no_input(&client);
@@ -57,7 +57,7 @@ fn a_sideways_thumb_pages_to_the_next_tab_one_to_one() {
     );
     at(&mut rt, Ended, x - 150.0, y, 1.3);
     poll(&mut rt);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(5), "on to the next tab");
     assert_eq!(rt.state.selected_session_name(), session, "same session");
     assert_ne!(rt.state.page_key(), before, "a page of its own");

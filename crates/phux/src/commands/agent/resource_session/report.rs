@@ -99,9 +99,5 @@ pub(super) fn report_session_error(
             return json_err::report_no_server(json, inner, socket_path, verb);
         }
     };
-    json_err::emit(
-        json,
-        &json_err::CliError::new(code, format!("{verb}: {err}"), remedy),
-        exit_code,
-    )
+    json_err::Refusal::new(code, format!("{verb}: {err}"), remedy, exit_code).emit(json)
 }

@@ -13,8 +13,8 @@ use rune::{TextEdit, Tx, Waker};
 use super::Desk;
 use crate::machines::{self, Add, Glance, Host, Peer};
 
-pub mod checklist;
-pub mod ssh;
+pub(crate) mod checklist;
+pub(crate) mod ssh;
 
 /// How often an expanded machine's sessions are listed again, in seconds.
 const GLANCE_EVERY: f64 = 30.0;
@@ -49,11 +49,10 @@ pub struct Machines {
     pub removing: Option<String>,
     /// The row whose colour swatches are out; [`machines::LOCAL`] is this one.
     pub picking: Option<String>,
-    /// The other machines whose sessions the sidebar shows; `None` is this computer.
-    pub expanded: HashSet<Option<String>>,
-    /// The other machines the sidebar's view shows, so lists as well.
+    /// The other machines the sidebar's view shows, so lists; `None` is
+    /// this computer.
     wanted: HashSet<Option<String>>,
-    /// What each expanded or wanted machine last listed.
+    /// What each wanted machine last listed.
     pub glances: HashMap<Option<String>, Result<Vec<Glance>, String>>,
     /// When each machine's listing last started, on the app clock, and the
     /// ones still out.
@@ -83,6 +82,12 @@ pub struct Machines {
     pub ssh: ssh::Ssh,
 }
 
+impl std::fmt::Debug for Machines {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Machines").finish_non_exhaustive()
+    }
+}
+
 impl Machines {
     pub fn new(current: Option<String>, phux: Option<PathBuf>) -> Self {
         Self {
@@ -97,7 +102,6 @@ impl Machines {
             outcome: None,
             removing: None,
             picking: None,
-            expanded: HashSet::new(),
             wanted: HashSet::new(),
             glances: HashMap::new(),
             glanced: HashMap::new(),
@@ -163,22 +167,24 @@ impl Machines {
     /// List the machines a view shows that were not yet: `wanted` replaces
     /// what the view wanted before.
     pub(super) fn want(&mut self, wanted: HashSet<Option<String>>, clock: f64) {
-        for host in wanted.difference(&self.wanted).cloned().collect::<Vec<_>>() {
-            if !self.glances.contains_key(&host) {
-                self.peek(host, clock);
-            }
+        let unseen: Vec<_> = wanted
+            .difference(&self.wanted)
+            .filter(|host| !self.glances.contains_key(*host))
+            .cloned()
+            .collect();
+        for host in unseen {
+            self.peek(host, clock);
         }
         self.wanted = wanted;
     }
 
-    /// Relist expanded machines whose listing has gone stale, and wake for the next.
+    /// Relist wanted machines whose listing has gone stale, and wake for the next.
     pub(super) fn tick_glances(&mut self, clock: f64, tx: &mut Tx) {
         if !tx.window_visible() {
             return;
         }
         let mut next = None::<f64>;
-        let listed: HashSet<_> = self.expanded.union(&self.wanted).cloned().collect();
-        for host in listed {
+        for host in self.wanted.clone() {
             let due = self
                 .glanced
                 .get(&host)
@@ -228,7 +234,7 @@ impl Machines {
         });
     }
 
-    fn pause(&mut self, name: String, paused: bool) {
+    fn pause(&self, name: String, paused: bool) {
         let Some(phux) = self.phux.clone() else {
             return;
         };
@@ -240,7 +246,7 @@ impl Machines {
 
     /// Recolour `name` now, and have the CLI write it: `id` is a palette id
     /// or `auto`.
-    fn recolor(&mut self, name: String, id: &'static str) {
+    fn recolor(&self, name: String, id: &'static str) {
         let Some(phux) = self.phux.clone() else {
             return;
         };
@@ -264,13 +270,6 @@ impl Machines {
 
 impl Desk {
     /// Open or close another machine's session preview in the navigator.
-    pub fn toggle_host(&mut self, host: Option<String>) {
-        if !self.machines.expanded.remove(&host) {
-            self.machines.expanded.insert(host.clone());
-            self.machines.peek(host, self.clock);
-        }
-    }
-
     /// Move this window to `machine` and open `session` there.
     pub fn open_on(&mut self, machine: Option<String>, session: String) {
         self.go(machine, Some(session));
@@ -345,13 +344,19 @@ impl Desk {
         self.machines.field.focused = false;
     }
 
+    /// The typed field can start setup; aliases need no guessed syntax check.
+    pub(crate) fn can_setup_machine(&self) -> bool {
+        self.machines.adding.is_none() && !self.machines.field.text.trim().is_empty()
+    }
+
     /// `me@host` from the field, set up over the ssh trust you already have.
     pub fn add_typed_machine(&mut self) {
-        let target = self.machines.field.text.trim().to_owned();
-        if target.is_empty() {
-            self.machines.error = Some("Enter an ssh destination such as me@mini.".to_owned());
+        // The button, drawn keys and target-bound UIKit Return share admission.
+        // A held action must not overwrite a previous outcome or error.
+        if !self.can_setup_machine() {
             return;
         }
+        let target = self.machines.field.text.trim().to_owned();
         // The tailnet authenticates its peers' addresses, so typing one's
         // full name is the same as pressing its row.
         let peer = machines::peer_for(&self.machines.peers, &target);
@@ -457,7 +462,7 @@ impl Desk {
                     self.machines.peers = peers;
                     self.want_glances();
                     if let Some(host) = self.machines.take_added(refresh) {
-                        self.landed(host);
+                        self.landed(&host);
                     }
                 }
                 Done::Step(step) => {

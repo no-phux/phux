@@ -1,4 +1,4 @@
-//! The `.phux/project.toml` recipe (ADR-0152): parse, validate, and compile
+//! The `.phux/project.toml` recipe: parse, validate, and compile
 //! into the session archive `phux archive` already knows how to import and
 //! relaunch, so a recipe adds no second session-building engine.
 //!
@@ -587,7 +587,6 @@ fn parse_focus(focus: Option<&str>) -> Result<Option<(String, String)>, String> 
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

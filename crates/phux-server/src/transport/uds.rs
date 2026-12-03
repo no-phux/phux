@@ -1,8 +1,4 @@
 //! Frame assembly for byte-stream transports, and the Unix domain socket transport.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private transport module; the accept loop uses these through the transport re-export"
-)]
 
 use std::io;
 

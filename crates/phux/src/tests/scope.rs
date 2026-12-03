@@ -199,8 +199,6 @@ fn socketless_verbs_are_named_and_socket_consumers_are_not() {
     }
 }
 
-/// `project link` and `unlink` take a session, `--json` and the verb's
-/// own `--remote`, and dial a server, so `--socket` is theirs too.
 #[test]
 fn project_link_and_unlink_parse_their_target_and_remote() {
     use crate::commands::ProjectAction;
@@ -238,8 +236,6 @@ fn project_link_and_unlink_parse_their_target_and_remote() {
     crate::parse_cli(["phux", "project", "link", "notes"]).expect_err("link needs a NAME");
 }
 
-/// ADR-0127: `--viewer` and `--take` parse on `attach`, refuse each
-/// other at clap, and map onto the declared role every ATTACH carries.
 #[test]
 fn attach_viewer_and_take_parse_refuse_each_other_and_map_to_roles() {
     use phux_protocol::wire::frame::RolePolicy;
@@ -262,6 +258,22 @@ fn attach_viewer_and_take_parse_refuse_each_other_and_map_to_roles() {
         RolePolicy::PRIMARY,
         "no flag is the default attach, which writes no role byte"
     );
+}
+
+/// Every flag on `phux pair` mints a credential or is a global the actions
+/// take themselves, so one in front of an action is refused by the parser.
+#[test]
+fn pair_refuses_a_flag_in_front_of_an_action() {
+    assert_parses(&[
+        ("phux pair --qr --expires 15m", true),
+        ("phux pair ls --json --tokens /tmp/t.json", true),
+        ("phux pair revoke id --tokens /tmp/t.json", true),
+        ("phux pair --qr ls", false),
+        ("phux pair --expires 1d revoke id", false),
+        ("phux pair --host 10.0.0.1:8787 rotate id", false),
+        ("phux pair --json ls", false),
+        ("phux pair --tokens /tmp/t.json prune", false),
+    ]);
 }
 
 /// `phux forward` forwards `-L`, `@N` and `-R` together, or `--agent` alone,

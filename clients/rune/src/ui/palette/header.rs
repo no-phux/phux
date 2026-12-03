@@ -2,8 +2,9 @@
 //! query on the titles'; quiet scope and count at the trailing edge on a
 //! desktop, Cancel beside the search field on a phone.
 
+use crate::ui::Pressable;
 use crate::ui::tokens::Voice;
-use rune::{Cursor, El, el, row, text, text_input};
+use rune::{El, el, row, text, text_input};
 
 use super::super::icons;
 use super::super::overlay::EXTENTS;
@@ -13,14 +14,13 @@ use crate::desk::Desk;
 use crate::palette::Mode;
 
 /// What the field says it searches, by mode.
-fn prompt(mode: Mode, phone: bool) -> &'static str {
+const fn prompt(mode: Mode, phone: bool) -> &'static str {
     match mode {
         Mode::All if phone => "Search",
         Mode::All => "Jump to a terminal, session, or action…",
         Mode::Mirror(source) => source.prompt(),
         Mode::Shortcuts => "Filter keyboard shortcuts…",
         Mode::Essentials => "The keys worth learning first; pick one to try it…",
-        Mode::Playground => "Open a playground scene…",
         Mode::Sessions => "Switch session, or name a new one…",
         Mode::Themes => "Preview a theme…",
         Mode::Paths => "Find a file or folder…",
@@ -36,7 +36,6 @@ const fn mode_name(mode: Mode) -> Option<&'static str> {
         Mode::Mirror(_) => "Mirror",
         Mode::Shortcuts => "Shortcuts",
         Mode::Essentials => "Essentials",
-        Mode::Playground => "Playground",
         Mode::Sessions => "Sessions",
         Mode::Themes => "Themes",
         Mode::Paths => "Paths",
@@ -132,14 +131,13 @@ pub(super) fn desktop_header(desk: &Desk, t: &Tokens, g: &Grid, count: usize) ->
         .child(search)
 }
 
-/// The search bar's type: the phone's, stopped at the grid's text cap as
-/// iOS stops a bar's, so the field keeps room for its hint beside Cancel
-/// at the largest text.
-fn bar_type(t: &Tokens) -> Type {
-    crate::ui::tokens::phone::ty(bar_scale(t))
+/// The search bar's type: the phone's bar roles ([`Tokens::bar`]), so the
+/// field keeps room for its hint beside Cancel at the largest text.
+const fn bar_type(t: &Tokens) -> Type {
+    t.bar
 }
 
-fn bar_scale(t: &Tokens) -> f32 {
+const fn bar_scale(t: &Tokens) -> f32 {
     t.type_scale.min(crate::desk::accessibility::GRID_CAP)
 }
 
@@ -187,19 +185,15 @@ pub(super) fn phone_header(desk: &Desk, t: &Tokens, g: &Grid) -> El {
     } else {
         search
     };
-    let cancel = t
-        .kit
-        .interactive(
-            row()
-                .key("palette-cancel")
-                .role("button")
-                .label("Cancel")
-                .min_h(s.touch_min)
-                .min_w(s.touch_min)
-                .px(s.s1)
-                .center(),
-        )
-        .cursor(Cursor::Pointer)
+    let cancel = row()
+        .key("palette-cancel")
+        .role("button")
+        .label("Cancel")
+        .min_h(s.touch_min)
+        .min_w(s.touch_min)
+        .px(s.s1)
+        .center()
+        .pressable(t)
         // A press leaves the field its keyboard until the page closes;
         // Escape is Cancel's key.
         .preserve_focus_on_press(true)

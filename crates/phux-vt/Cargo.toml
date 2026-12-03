@@ -14,10 +14,8 @@ workspace = true
 
 [features]
 default = []
-# `render-pool` keeps the build to `render_pool` over plain libghostty-vt, with
-# no kitty graphics and no png. Walkers that pool a render trio without the
-# image or snapshot surface (phux-record and the testkit oracle) enable only
-# this. See ADR-0086.
+# `render_pool` over plain libghostty-vt: no kitty graphics, no png. For
+# walkers with no image or snapshot surface (phux-record, the testkit oracle).
 render-pool = []
 # `kitty` adds Kitty graphics replay, the SGR encoder, and the GHOSTSNP
 # snapshot codec, over libghostty-vt's kitty-graphics and png decoder.

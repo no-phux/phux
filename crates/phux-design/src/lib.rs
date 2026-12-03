@@ -8,7 +8,7 @@
 //!   bit for bit with the generator's `tools/src/design/derive.ts`;
 //! - [`tone_of`], [`plural`] and [`word`]: the status vocabulary;
 //! - [`verify()`]: the floor checks, as the generator runs them;
-//! - [`catalog()`]: the unified theme catalog (`tokens/themes.json`).
+//! - [`catalog()`]: the unified theme catalog (`tokens/src/themes.json`).
 //!
 //! `tests/vectors.rs` spot-checks it against the generated subset of the
 //! golden vectors (the generator's tests run the full set). The

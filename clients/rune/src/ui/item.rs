@@ -61,10 +61,11 @@ impl<'a> Item<'a> {
 
     /// The member the row is named after: the first an agent runs in, else
     /// the first. Never the loudest, so a row's name holds still.
+    #[expect(clippy::expect_used, reason = "items are built from non-empty groups")]
     pub(in crate::ui) fn lead(&self, activities: &Activities) -> &'a Addressable {
         let agent = |m: &&&Addressable| activities.agent_name(&m.id).is_some();
         (self.members.iter().find(agent))
-            .or(self.members.first())
+            .or_else(|| self.members.first())
             .copied()
             .expect("an item holds a member")
     }

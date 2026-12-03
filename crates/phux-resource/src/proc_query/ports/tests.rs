@@ -4,7 +4,6 @@ use phux_core::process::PortFamily;
 
 use super::listening_ports;
 use super::proc_net::{ListenRow, listen_rows, socket_inode};
-use super::sock_diag::{Batch, read_batch, request};
 
 /// `/proc/net/tcp` from a little-endian host: a loopback dev server, an
 /// all-interfaces one, an established connection, and a `TIME_WAIT` row.
@@ -77,91 +76,6 @@ fn only_socket_links_name_an_inode() {
     assert_eq!(socket_inode("pipe:[31337]"), None);
     assert_eq!(socket_inode("/dev/null"), None);
     assert_eq!(socket_inode("socket:[]"), None);
-}
-
-/// One netlink message of `kind` around `payload`, padded to 4 bytes.
-fn netlink(kind: u16, payload: &[u8]) -> Vec<u8> {
-    let length = u32::try_from(16 + payload.len()).expect("length");
-    let mut message = length.to_ne_bytes().to_vec();
-    message.extend_from_slice(&kind.to_ne_bytes());
-    message.extend_from_slice(&[0; 10]);
-    message.extend_from_slice(payload);
-    message.resize(message.len().next_multiple_of(4), 0);
-    message
-}
-
-/// An `inet_diag_msg` for a socket of family `af` in `state`.
-fn diag(af: u8, state: u8, port: u16, source: [u8; 16], inode: u32) -> Vec<u8> {
-    let mut payload = vec![af, state, 0, 0];
-    payload.extend_from_slice(&port.to_be_bytes());
-    payload.extend_from_slice(&[0; 2]);
-    payload.extend_from_slice(&source);
-    payload.extend_from_slice(&[0; 44]);
-    payload.extend_from_slice(&inode.to_ne_bytes());
-    payload
-}
-
-#[test]
-fn a_sock_diag_dump_yields_its_listeners_until_done() {
-    let request = request(PortFamily::Ipv6);
-    assert_eq!(request.len(), 72, "nlmsghdr + inet_diag_req_v2");
-    assert_eq!(&request[16..18], &[10, 6], "AF_INET6, IPPROTO_TCP");
-    assert_eq!(&request[20..24], &(1_u32 << 10).to_ne_bytes(), "LISTEN");
-
-    let mut loopback = [0_u8; 16];
-    loopback[..4].copy_from_slice(&[127, 0, 0, 1]);
-    let mut datagram = netlink(20, &diag(2, 10, 5173, loopback, 31337));
-    // An established socket the filter let through is still not a listener.
-    datagram.extend(netlink(20, &diag(2, 1, 5174, loopback, 31338)));
-    let mut rows = Vec::new();
-    assert_eq!(
-        read_batch(&datagram, PortFamily::Ipv4, &mut rows),
-        Some(Batch::More)
-    );
-    assert_eq!(rows, vec![row(31337, "127.0.0.1", 5173)]);
-    assert_eq!(
-        read_batch(&netlink(3, &[0; 4]), PortFamily::Ipv4, &mut rows),
-        Some(Batch::Done)
-    );
-    assert_eq!(
-        read_batch(&netlink(2, &[0; 20]), PortFamily::Ipv4, &mut rows),
-        None
-    );
-    assert_eq!(
-        read_batch(&[1, 2, 3], PortFamily::Ipv4, &mut rows),
-        None,
-        "truncated"
-    );
-
-    let mut v6 = [0_u8; 16];
-    v6[15] = 1;
-    let mut rows = Vec::new();
-    read_batch(
-        &netlink(20, &diag(10, 10, 8080, v6, 7)),
-        PortFamily::Ipv6,
-        &mut rows,
-    );
-    assert_eq!(rows, vec![row(7, "::1", 8080)]);
-}
-
-/// Netlink and the `/proc` tables agree about a listener this process holds.
-#[cfg(target_os = "linux")]
-#[test]
-fn sock_diag_and_the_proc_tables_name_the_same_listener() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
-    let port = listener.local_addr().expect("addr").port();
-    let me = i32::try_from(std::process::id()).expect("pid");
-    let (diag, tables) = super::linux::sources(me);
-    for rows in [
-        diag.expect("sock_diag answers"),
-        tables.expect("tables answer"),
-    ] {
-        assert!(
-            rows.iter()
-                .any(|row| row.port == port && row.address.is_loopback()),
-            "{port} in {rows:?}"
-        );
-    }
 }
 
 #[test]

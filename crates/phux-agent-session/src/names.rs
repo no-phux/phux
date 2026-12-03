@@ -80,7 +80,6 @@ fn is_kind_name(name: &str, base: &str) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use std::collections::BTreeMap;
 

@@ -428,7 +428,6 @@ fn absolute(path: &str) -> Result<String, ToolError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 

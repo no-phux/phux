@@ -5,6 +5,7 @@
 mod phux;
 
 use super::tokens::layout::UPDATES as GEOMETRY;
+use crate::ui::controls::{Ground, Surface};
 use crate::ui::tokens::Voice;
 use rune::{El, TextStyle, Transition, col, row, text};
 use rune_kit::{ButtonVariant, Progress};
@@ -32,11 +33,13 @@ fn progress(percent: u8, t: &Tokens) -> El {
 }
 
 fn headline(updater: &Updater) -> String {
-    let incoming = updater.staged.as_ref().or(updater
-        .release
-        .as_ref()
-        .filter(|_| updater.app_due())
-        .map(|release| &release.version));
+    let incoming = updater.staged.as_ref().or_else(|| {
+        updater
+            .release
+            .as_ref()
+            .filter(|_| updater.app_due())
+            .map(|release| &release.version)
+    });
     match (updater.work, updater.action(), incoming) {
         (Work::Downloading(percent), ..) => format!("Downloading… {percent}%"),
         (Work::Verifying, ..) => "Verifying…".to_owned(),
@@ -94,7 +97,7 @@ fn lines(desk: &Desk, t: &Tokens, style: TextStyle) -> El {
     list
 }
 
-pub fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
+pub(super) fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
     let t = p;
     let s = &t.space;
     let updater = &desk.updater;
@@ -110,9 +113,6 @@ pub fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
         .w(GEOMETRY.card_w)
         .padding(s.card_inset)
         .gap(s.s2)
-        .radius(t.radius.md)
-        .fill(t.roles.layer.raised.paint())
-        .border(s.hairline, t.roles.border.base.paint())
         .transition(Transition::opacity())
         .child(
             row()
@@ -126,10 +126,10 @@ pub fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
                         .wrap()
                         .grow(1.0),
                 )
-                .child(super::icon_press(
-                    &super::icons::CLOSE,
-                    "Dismiss",
+                .child(super::close_button(
                     "update-dismiss",
+                    "Dismiss",
+                    super::CloseAt::Card,
                     t,
                     |d: &mut Desk| d.updater.dismiss(),
                 )),
@@ -148,12 +148,17 @@ pub fn card(desk: &Desk, p: &Tokens, top: f32) -> Option<El> {
             .w_full()
             .pr(s.card_inset)
             .justify_end()
-            .child(t.elevate(body, Tier::Raised)),
+            .child(
+                Surface::new(Tier::Raised)
+                    .radius(t.radius.md)
+                    .ground(Ground::Fill(t.roles.layer.raised.paint()))
+                    .dress(body, t),
+            ),
     )
 }
 
 /// Reopens a closed card, so closing it never loses the update.
-pub fn pill(desk: &Desk, p: &Tokens) -> Option<El> {
+pub(super) fn pill(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     let updater = &desk.updater;
     let due = updater.action().is_some() || !matches!(updater.work, Work::Idle | Work::Checking);
@@ -183,15 +188,15 @@ fn version(desk: &Desk) -> String {
     )
 }
 
-pub fn settings(desk: &Desk, t: &Tokens) -> El {
+pub(super) fn settings(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
     let dim = t.roles.text.dim.paint();
     if desk.native.is_some() {
         return col().w_full().gap(s.s2)
-            .child(heading(Level::Group, "Updates", desk.phone.is_some(), t))
-            .child(text(version(desk)).font(primary(desk, t)).color(t.roles.text.text.paint()))
+            .child(heading(Level::Group, "Updates", t.touch(), t))
+            .child(text(version(desk)).font(primary(t)).color(t.roles.text.text.paint()))
             .child(text("Native iOS builds update through their distribution channel. This app never installs a desktop binary or starts a local server.")
-                .font(secondary(desk, t)).color(dim).wrap());
+                .font(secondary(t)).color(dim).wrap());
     }
     let updater = &desk.updater;
     let mut buttons = row().w_full().gap(s.s2).flex_wrap();
@@ -221,30 +226,30 @@ pub fn settings(desk: &Desk, t: &Tokens) -> El {
     let mut section = col()
         .w_full()
         .gap(s.s2)
-        .child(heading(Level::Group, "Updates", desk.phone.is_some(), t))
+        .child(heading(Level::Group, "Updates", t.touch(), t))
         .child(
             col()
                 .w_full()
                 .gap(s.s0_5)
                 .child(
                     text(headline(updater))
-                        .font(primary(desk, t).medium())
+                        .font(primary(t).medium())
                         .color(t.roles.text.text.paint())
                         .wrap(),
                 )
                 .child(
                     text(format!("Phux Rune {VERSION}{installed}"))
-                        .font(secondary(desk, t))
+                        .font(secondary(t))
                         .color(dim)
                         .wrap(),
                 ),
         )
-        .child(lines(desk, t, secondary(desk, t)));
+        .child(lines(desk, t, secondary(t)));
     if let Work::Downloading(percent) = updater.work {
         section = section.child(progress(percent, t));
     }
     if let Err(reason) = updater.install {
-        return section.child(text(reason).font(secondary(desk, t)).color(dim).wrap());
+        return section.child(text(reason).font(secondary(t)).color(dim).wrap());
     }
     let automatic = Toggle {
         key: "set-update-auto",
@@ -258,7 +263,7 @@ pub fn settings(desk: &Desk, t: &Tokens) -> El {
         .child(buttons)
         // The section's card supplies the row gutter, on a phone and a
         // desk alike: the toggle lines up with the words above it.
-        .child(toggle(desk, automatic, t).px(0.0));
+        .child(toggle(automatic, t).px(0.0));
     section.child(phux::settings(desk, t))
 }
 
@@ -296,7 +301,7 @@ pub(super) fn warnings(desk: &Desk, t: &Tokens) -> Option<El> {
                     .gap(s.s1)
                     .children(messages.into_iter().map(|message| {
                         text(message)
-                            .font(secondary(desk, t))
+                            .font(secondary(t))
                             .color(t.roles.text.text.paint())
                             .wrap()
                             .a11y_hidden()

@@ -50,7 +50,7 @@ the version you have.
 - [Program sequences](./program-sequences.md): the other escape sequences phux reads.
 - [Server protocol](./protocol.md): framing, handshake, and changing the wire.
 - [Compatibility](./compatibility.md): what an older or newer peer sees.
-- [File transfer and host services](./protocol-files.md): moving files and reaching host services.
+- [File transfer](./protocol-files.md): moving files and reaching the host.
 - [Resource kinds](./resource-kinds.md): trees, surfaces, documents, mirrors, and applications.
 - [Embed phux](./embedding.md): a phux terminal in your own app.
 

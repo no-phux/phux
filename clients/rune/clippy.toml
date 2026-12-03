@@ -1,5 +1,5 @@
 # Clippy does not merge configs, so this copies the root clippy.toml's keys
-# (scripts/test_style_literals.py asserts they agree) and adds the design
+# (tests/policy/style.rs asserts they agree) and adds the design
 # language's raw-style ratchet (docs/design-language.md).
 msrv = "1.99"
 avoid-breaking-exported-api = false

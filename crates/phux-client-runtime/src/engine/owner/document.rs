@@ -7,7 +7,6 @@ use super::{
 };
 
 impl Owner {
-    #[cfg(feature = "engine")]
     pub(super) fn track_anchor(
         &mut self,
         id: &ResourceId,
@@ -28,7 +27,6 @@ impl Owner {
         self.register_anchor(id, anchor)
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn register_anchor(
         &mut self,
         id: &ResourceId,
@@ -41,7 +39,6 @@ impl Owner {
         Ok(handle)
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn resolve_anchor(
         &self,
         id: &ResourceId,
@@ -56,7 +53,6 @@ impl Owner {
         Ok(anchor)
     }
 
-    #[cfg(feature = "engine")]
     fn owned_anchor(&self, id: &ResourceId, handle: u64) -> Result<DocumentAnchorId, EngineError> {
         let (owner, view, anchor) = self
             .anchors
@@ -69,7 +65,6 @@ impl Owner {
     }
 
     /// Where a tracked anchor is now, in history rows; `None` once pruned.
-    #[cfg(feature = "engine")]
     pub(super) fn anchor_history_point(
         &self,
         id: &ResourceId,
@@ -84,7 +79,6 @@ impl Owner {
         }))
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn release_anchor(
         &mut self,
         id: &ResourceId,
@@ -98,7 +92,6 @@ impl Owner {
         Ok(())
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn clear_presentation(
         &mut self,
         id: &ResourceId,
@@ -120,7 +113,6 @@ impl Owner {
         self.render_views(id).map(|_| ())
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn pin_viewport(
         &mut self,
         id: &ResourceId,
@@ -136,12 +128,10 @@ impl Owner {
         self.scroll(id, Scroll::Row(u64::from(point.y)))
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn follow_live(&mut self, id: &ResourceId) -> Result<EngineOutcome, EngineError> {
         self.scroll(id, Scroll::Bottom)
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn set_selection(
         &mut self,
         id: &ResourceId,
@@ -168,7 +158,6 @@ impl Owner {
         self.render_and_publish(id).map(|_| ())
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn clear_selection(&mut self, id: &ResourceId) -> Result<(), EngineError> {
         self.reset_gesture(id);
         self.terminal(id)?
@@ -178,7 +167,6 @@ impl Owner {
         self.render_and_publish(id).map(|_| ())
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn selection_text(&self, id: &ResourceId) -> Result<Vec<u8>, EngineError> {
         let selection = self
             .presentations
@@ -191,7 +179,6 @@ impl Owner {
             .map_err(|error| engine_error(error.to_string()))
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn selection_text_bounded(
         &self,
         id: &ResourceId,
@@ -205,7 +192,6 @@ impl Owner {
             .map_err(|error| engine_error(error.to_string()))
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn search(
         &mut self,
         id: &ResourceId,
@@ -243,7 +229,6 @@ impl Owner {
         })
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn scroll(
         &mut self,
         id: &ResourceId,
@@ -263,7 +248,6 @@ impl Owner {
         })
     }
 
-    #[cfg(feature = "engine")]
     fn scroll_active(&mut self, id: &ResourceId, scroll: Scroll) -> Result<(), EngineError> {
         let previous = self
             .terminal(id)?
@@ -281,7 +265,6 @@ impl Owner {
         Ok(())
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn update_history_viewport(&mut self, id: &ResourceId) -> Result<(), EngineError> {
         let scrollbar = self
             .terminal(id)?
@@ -301,7 +284,6 @@ impl Owner {
         Ok(())
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn follow_history_tail(&mut self, id: &ResourceId) -> Result<(), EngineError> {
         if let Some(old) = self.presentation_mut(id)?.viewport.take() {
             self.release_tracked_anchor(id, old)?;
@@ -309,7 +291,6 @@ impl Owner {
         self.reset_unread(id)
     }
 
-    #[cfg(feature = "engine")]
     pub(super) fn pin_history_viewport(&mut self, id: &ResourceId) -> Result<(), EngineError> {
         // The kernel cache still owns page budgets, cursor continuity, anchor
         // accounting, and prefetch. Its singleton viewport stays at Tail:

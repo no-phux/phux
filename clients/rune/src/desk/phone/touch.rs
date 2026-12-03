@@ -9,6 +9,7 @@
 //! Rune's drag carries no time. Every clock here is the app clock: a frame
 //! polls before it delivers its input, so a handler reads that frame's.
 
+use crate::num;
 use std::time::Duration;
 
 use phux_client_runtime::engine::MouseMode;
@@ -68,7 +69,7 @@ enum Mode {
 }
 
 #[derive(Debug, Clone)]
-pub struct Touch {
+pub(crate) struct Touch {
     terminal: ResourceId,
     /// Where the finger landed and where it is, in the grid's points.
     origin: [f32; 2],
@@ -93,7 +94,7 @@ pub struct Touch {
 }
 
 #[derive(Debug, Clone)]
-pub struct Fling {
+pub(crate) struct Fling {
     terminal: ResourceId,
     at: [f32; 2],
     velocity: f32,
@@ -285,7 +286,7 @@ impl Desk {
         self.phone_feedback(Feedback::Copied);
     }
 
-    pub(in crate::desk) fn phone_feedback(&mut self, feedback: Feedback) {
+    pub(in crate::desk) const fn phone_feedback(&mut self, feedback: Feedback) {
         if let Some(phone) = self.phone.as_mut() {
             phone.feedback = Some(feedback);
         }
@@ -317,7 +318,7 @@ impl Desk {
                 if clock - touch.moved > SETTLE {
                     touch.velocity = 0.0;
                 }
-                let dt = (clock - touch.sampled) as f32;
+                let dt = num::narrow(clock - touch.sampled);
                 if touch.untimed != 0.0 && dt > 0.0 {
                     let now = touch.untimed / dt;
                     touch.velocity = f32::midpoint(touch.velocity, now);
@@ -428,7 +429,7 @@ impl Desk {
             self.stop_coast();
             return false;
         }
-        let dt = (clock - fling.stamp).clamp(0.0, MAX_STEP) as f32;
+        let dt = num::narrow((clock - fling.stamp).clamp(0.0, MAX_STEP));
         let [x, y] = fling.at;
         self.wheel(&fling.terminal, x, y, fling.velocity * dt, Mods::default());
         let friction = if self.scrolls_history(&fling.terminal) {

@@ -17,18 +17,18 @@ mod builtin;
 mod ghostty;
 mod omarchy;
 mod portal;
-pub use builtin::themes;
-pub use ghostty::ghostty;
-pub use omarchy::omarchy;
-pub use portal::system_dark;
+pub(crate) use builtin::themes;
+pub(crate) use ghostty::ghostty;
+pub(crate) use omarchy::omarchy;
+pub(crate) use portal::system_dark;
 
 /// Wake Rune when Omarchy's theme or the desktop's light or dark changes.
-pub fn watch(waker: rune::Waker) {
+pub(crate) fn watch(waker: rune::Waker) {
     omarchy::watch(waker.clone());
     portal::watch(waker);
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Theme {
     pub id: &'static str,
     pub name: &'static str,
@@ -45,23 +45,24 @@ pub struct Theme {
 }
 
 const fn bytes(hex: u32) -> [u8; 3] {
-    [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8]
+    let [_, r, g, b] = hex.to_be_bytes();
+    [r, g, b]
 }
 
 /// `hex` as a Rune colour, decoded the way grid cells are.
-pub fn color(hex: u32) -> Color {
+pub(crate) fn color(hex: u32) -> Color {
     let [r, g, b] = bytes(hex);
     crate::grid::color(Rgb { r, g, b })
 }
 
 /// How far apart two colours read, 1 to 21 (WCAG's contrast ratio).
-pub fn contrast(a: Color, b: Color) -> f32 {
+pub(crate) fn contrast(a: Color, b: Color) -> f32 {
     let (a, b) = (a.luminance(), b.luminance());
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 /// Black or white, whichever reads on `fill`. One always clears WCAG AA.
-pub fn on_fill(fill: Color) -> Color {
+pub(crate) fn on_fill(fill: Color) -> Color {
     if contrast(Color::WHITE, fill) >= contrast(Color::BLACK, fill) {
         Color::WHITE
     } else {
@@ -71,14 +72,14 @@ pub fn on_fill(fill: Color) -> Color {
 
 /// The terminal's selection colours.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Selection {
+pub(crate) struct Selection {
     pub foreground: Color,
     pub background: Color,
 }
 
 impl Selection {
     /// These colours as a memo key: a new theme repaints the grid.
-    pub const fn key(self) -> [u32; 8] {
+    pub(crate) const fn key(self) -> [u32; 8] {
         let (f, b) = (self.foreground, self.background);
         [
             f.r.to_bits(),
@@ -93,7 +94,7 @@ impl Selection {
     }
 
     /// The house look's selection, before a window knows its appearance.
-    pub fn system() -> Self {
+    pub(crate) fn system() -> Self {
         use crate::ui::tokens::Paint;
         let s = phux_design::Roles::house(phux_design::Mode::Dark).selection;
         Self {
@@ -106,8 +107,8 @@ impl Selection {
 impl Theme {
     /// The house terminal palette for the system appearance: the grid
     /// matches the chrome with no theme picked.
-    pub fn system_terminal(dark: bool) -> Option<TerminalTheme> {
-        Some(builtin::required(if dark { "phux" } else { "phux-light" }).terminal())
+    pub fn system_terminal(dark: bool) -> TerminalTheme {
+        builtin::required(if dark { "phux" } else { "phux-light" }).terminal()
     }
 
     /// The engine's defaults for every replica.
@@ -123,13 +124,13 @@ impl Theme {
 
 /// Every theme on offer, in picker order: Omarchy's, the Ghostty config's,
 /// then the built-ins.
-pub fn all() -> impl Iterator<Item = &'static Theme> {
+pub(crate) fn all() -> impl Iterator<Item = &'static Theme> {
     omarchy().into_iter().chain(ghostty()).chain(themes())
 }
 
 /// A remembered id; `None` is System, and so is one no longer on offer.
 /// Old ids (`midnight`, `catppuccin`) still find their theme.
-pub fn find(id: &str) -> Option<&'static Theme> {
+pub(crate) fn find(id: &str) -> Option<&'static Theme> {
     all().find(|t| t.id == id).or_else(|| builtin::named(id))
 }
 

@@ -1,22 +1,20 @@
 //! The phone form: a live terminal with touch chrome outside its viewport:
-//! a top bar, navigation toolbar, tabs, accessory bar and keyboard. UIKit
+//! a top bar, navigation toolbar, tabs, accessory bar and keyboard. `UIKit`
 //! owns the native safe areas and keyboard; the desktop preview draws its
-//! own substitutes (see clients/rune/MOBILE_GAPS.md).
+//! own substitutes (see `clients/rune/MOBILE_GAPS.md`).
 //!
 //! Controls keep `space.touch_min` targets on opaque chrome. Navigation
 //! can spend one backdrop blur on its ground; on the native iOS host the
-//! floating controls can use UIKit's own Liquid Glass ([`hosted`]).
+//! floating controls can use `UIKit`'s own Liquid Glass ([`hosted`]).
 
 use std::ops::Deref;
 use std::rc::Rc;
 
-use phux_design::State;
-use rune::{Color, Cursor, Cx, El, col, el};
+use rune::{Color, Cx, El, col, el};
 
 use super::tokens::phone::{self as form, Scale};
-use super::tokens::{Paint, Tokens, Type};
-use super::{badge, icons, news, overlay, panes, settings, spatial, status};
-use crate::activity::Mark;
+use super::tokens::{Paint, Tokens};
+use super::{icons, news, overlay, panes, settings, spatial, status};
 use crate::desk::Desk;
 use crate::desk::phone::Phone;
 use crate::desk::phone::navigation::Page;
@@ -34,21 +32,16 @@ use accessory::accessory;
 use bars::{tab_pills, top_bar};
 use keyboard::keyboard;
 
-/// What the phone styles with: tokens for a ground and the
-/// phone's own type roles at the reported text size. Reads as its
-/// [`Tokens`].
+/// What the phone styles with: the phone form's tokens for a ground, its
+/// own type roles in [`Tokens::phone`] at the reported text size. Reads
+/// as its [`Tokens`].
 pub(super) struct Look {
     t: Rc<Tokens>,
-    /// The phone's type roles, not the desktop's `Tokens::ty`.
-    pub(super) ty: Type,
 }
 
 impl Look {
-    fn new(t: Rc<Tokens>) -> Self {
-        Self {
-            ty: form::ty(t.type_scale),
-            t,
-        }
+    const fn new(t: Rc<Tokens>) -> Self {
+        Self { t }
     }
 
     /// A round touch target's diameter.
@@ -78,7 +71,7 @@ pub(super) fn top_bar_height() -> f32 {
     top_bar_slot() + phux_design::tokens::SPACE.s2
 }
 
-pub fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
+pub(super) fn view(desk: &Desk, cx: &mut Cx<Desk>) -> El {
     form::observe(cx);
     // This run notes the native controls it lays out afresh.
     if let Some(native) = &desk.native {
@@ -244,7 +237,7 @@ pub(crate) fn edge_color(desk: &Desk) -> Color {
 /// Sheets, then the kit's overlays (menus, selects, toasts) this run built,
 /// all inside the content box, so the phone's keyboards stay after them
 ///. The window root's kit layer is then empty on the phone.
-fn overlays(root: El, desk: &Desk, ink: &Tokens, top: f32, cx: &mut Cx<Desk>) -> El {
+fn overlays(root: El, desk: &Desk, ink: &Tokens, top: f32, cx: &Cx<Desk>) -> El {
     let root = root.children(status::banner(desk, ink));
     let root = super::floating_surfaces(root, desk, ink, top, cx);
     root.children(super::KIT_LAYER.with_borrow_mut(std::mem::take))
@@ -276,7 +269,7 @@ fn returning(e: El, desk: &Desk) -> El {
 /// Modals precede the drawn keyboard so its keys belong to their fields.
 /// While Settings comes or goes, the stage lands where it goes at once
 /// (the bar's slot holds its top), so only the page moves.
-fn phone_stage(desk: &Desk, p: &Look, cx: &mut Cx<Desk>) -> El {
+fn phone_stage(desk: &Desk, p: &Look, cx: &Cx<Desk>) -> El {
     let stage = col().key("phone-stage");
     let stage = if desk.settings_settling() {
         // Over the top bar it replaces, too, as that fades where it stood.
@@ -317,7 +310,7 @@ pub(super) fn surface(e: El, p: &Tokens) -> El {
 /// A touch control's hover (an iPad pointer) and press washes, and the
 /// pointer.
 pub(super) fn touchable(e: El, p: &Tokens) -> El {
-    p.kit.interactive(e).cursor(Cursor::Pointer)
+    super::Pressable::pressable(e, p)
 }
 
 /// Whether the floating controls are the system's Liquid Glass: on the
@@ -325,7 +318,7 @@ pub(super) fn touchable(e: El, p: &Tokens) -> El {
 /// contrast, Reduce Transparency or forced colours Rune paints them opaque,
 /// as on every other host. The phone has no Glass slider (`Desk::glass`
 /// is the desktop's), so the setting is the system's.
-pub(super) fn native_glass(desk: &Desk, p: &Tokens) -> bool {
+pub(super) const fn native_glass(desk: &Desk, p: &Tokens) -> bool {
     desk.native.is_some() && p.glass_allowed()
 }
 
@@ -333,8 +326,8 @@ pub(super) fn native_glass(desk: &Desk, p: &Tokens) -> bool {
 /// noted for the native host to draw as `control` (see
 /// [`crate::mobile::Control`]). The caller keeps its press and state on
 /// the box, so a native tap and Rune's accessibility press run the same
-/// handler. Rune's accessibility node stays: it is not iOS VoiceOver's
-/// (the UIKit control is), so nothing is announced twice.
+/// handler. Rune's accessibility node stays: it is not iOS `VoiceOver`'s
+/// (the `UIKit` control is), so nothing is announced twice.
 pub(super) fn hosted(desk: &Desk, placeholder: El, control: crate::mobile::Control) -> El {
     if let Some(native) = &desk.native {
         native.controls.borrow_mut().push(control);
@@ -446,21 +439,6 @@ fn round_target(key: &str, name: &str, p: &Tokens) -> El {
 
 pub(super) fn glyph(icon: &'static rune::Icon, size: f32, color: Color) -> El {
     rune::icon(icon, size).color(color)
-}
-
-/// What the phone shows of a terminal's mark: the status ladder's state,
-/// none for a plain shell. The bell is its own tone and mark.
-pub(super) fn state_of(mark: Mark) -> Option<State> {
-    (mark != Mark::None).then(|| super::state_marks::state_of(mark))
-}
-
-/// `mark`'s ink, or quiet ink for a plain shell.
-fn mark_ink(mark: Mark, p: &Look) -> Color {
-    match (mark, state_of(mark)) {
-        (Mark::Bell, _) => p.status.tone(phux_design::Tone::Bell).ink,
-        (_, Some(state)) => p.status.state(state).tone.ink,
-        (_, None) => p.roles.text.dim.paint(),
-    }
 }
 
 #[cfg(test)]

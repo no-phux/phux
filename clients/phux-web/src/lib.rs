@@ -1,11 +1,6 @@
-//! phux-web — the phux browser client.
-//!
-//! Renders terminals to a `<canvas>` using the ghostty-vt engine (via
-//! [`phux_vt_web`]), and (subsequent milestones) speaks the phux wire over a
-//! WebSocket and routes keyboard input back. This module currently provides the
-//! canvas renderer over the engine's styled [`Grid`].
-
-#![deny(missing_docs)]
+//! The phux browser client: speaks the phux wire over WebTransport or a
+//! WebSocket, drives the ghostty-vt engine ([`vt`]) and paints its grid to a
+//! `<canvas>`.
 
 pub mod bell;
 pub mod canvas;
@@ -21,6 +16,7 @@ pub mod search;
 pub mod selection;
 pub mod session;
 pub mod touch;
+pub mod vt;
 
 pub use panes::PaneRect;
 
@@ -30,10 +26,10 @@ pub use session::{AgentBadge, AttachPreference, Connection, Outcome, PaneExit, W
 use std::cell::RefCell;
 use std::ops::Range;
 
+use crate::vt::{Grid, GridCell, Rgb};
 use futures_channel::oneshot;
 use futures_util::future::{Either, select};
 use phux_design::Roles;
-use phux_vt_web::{Grid, GridCell, Rgb};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::CanvasRenderingContext2d;
@@ -78,8 +74,8 @@ impl HostedClient {
     }
 
     /// Resize the terminal to `cols`x`rows` cells (for example after the
-    /// host element changes size). The canvas follows the server's new
-    /// geometry.
+    /// host element changes size). The server resizes the pane, subject to
+    /// its multi-client size policy, and the canvas follows the new geometry.
     pub fn resize(&self, cols: u16, rows: u16) {
         self.client.resize(cols, rows);
     }
@@ -292,9 +288,7 @@ fn canvas_by_id(canvas_id: &str) -> Result<web_sys::HtmlCanvasElement, JsValue> 
 /// cell is `cell_w`×`cell_h` logical CSS pixels; DPR only scales the backing store.
 #[derive(Clone, Debug)]
 pub struct Metrics {
-    /// Cell width in pixels.
     pub cell_w: f64,
-    /// Cell height in pixels.
     pub cell_h: f64,
     /// CSS font string, e.g. `"14px monospace"`.
     pub font: String,
@@ -302,9 +296,6 @@ pub struct Metrics {
 
 impl Metrics {
     /// Measure the same loaded face the canvas paints, before reporting a viewport.
-    ///
-    /// # Errors
-    /// Fails if the canvas cannot measure text.
     pub fn measure(ctx: &CanvasRenderingContext2d) -> Result<Self, JsValue> {
         let mut metrics = Self::default();
         ctx.set_font(&metrics.font);
@@ -340,7 +331,6 @@ impl Default for Metrics {
 pub struct Mark {
     /// Row-major cell indices.
     pub cells: Range<usize>,
-    /// Whether this is the current match.
     pub current: bool,
 }
 

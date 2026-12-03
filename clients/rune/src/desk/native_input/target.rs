@@ -135,7 +135,7 @@ impl Field {
         }
     }
 
-    pub(super) fn multiline(&self) -> bool {
+    pub(super) const fn multiline(&self) -> bool {
         matches!(
             self,
             Self::Composer(_)
@@ -172,13 +172,12 @@ impl Field {
                 tx.blur();
                 true
             }
-            Self::Machine => false,
             Self::PhoneSessions => d.phone_navigation_key(event),
             Self::Composer(_) if event.key == Key::Escape => {
                 d.close_composer(tx);
                 true
             }
-            Self::Composer(_) | Self::Question { .. } => false,
+            Self::Machine | Self::Composer(_) | Self::Question { .. } => false,
         }
     }
 
@@ -234,7 +233,7 @@ pub(super) fn resolve(rt: &Runtime<Desk>) -> Option<Target> {
         .into_iter()
         .find(|e| e.focused && !e.inert && !e.exiting)
     {
-        return focused_field(d, element, &connection);
+        return focused_field(d, &element, &connection);
     }
     match d.modal() {
         Some(_) => None,
@@ -253,7 +252,7 @@ fn terminal(d: &Desk, connection: &str) -> Option<Target> {
     )))
 }
 
-fn focused_field(d: &Desk, element: rune::ElementInfo, connection: &str) -> Option<Target> {
+fn focused_field(d: &Desk, element: &rune::ElementInfo, connection: &str) -> Option<Target> {
     if element.role != "textbox" {
         return None;
     }

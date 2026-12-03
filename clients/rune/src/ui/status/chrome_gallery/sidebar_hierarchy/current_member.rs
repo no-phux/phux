@@ -75,7 +75,7 @@ fn a_split_current_member_is_identifiable_without_colour() {
                         view: None,
                     });
                 });
-                server::settle(&mut rt);
+                crate::test_support::drive::settle(&mut rt);
                 assert_current(&rt, Some(2));
                 assert_eq!(
                     bounds(&rt),
@@ -83,7 +83,7 @@ fn a_split_current_member_is_identifiable_without_colour() {
                     "{size:?}/{mode}: a selection moved targets"
                 );
                 rt.update(|d, _| d.connection.shown = None);
-                server::settle(&mut rt);
+                crate::test_support::drive::settle(&mut rt);
                 assert_current(&rt, None);
             }
         }
@@ -110,7 +110,7 @@ fn pending_or_cancelled_member_presses_do_not_move_the_current_cue() {
     assert_current(&rt, Some(1));
     rt.pointer_move(x + 150.0, y + 80.0);
     rt.pointer_up(x + 150.0, y + 80.0);
-    server::settle(&mut rt);
+    crate::test_support::drive::settle(&mut rt);
     assert_current(&rt, Some(1));
     press(&mut rt, "sidebar-member-@3");
     assert_eq!(
@@ -119,5 +119,5 @@ fn pending_or_cancelled_member_presses_do_not_move_the_current_cue() {
     );
     assert_current(&rt, Some(1));
     assert_eq!(rt.state.connection.layout, layout);
-    super::tests::no_terminal_input(&rt);
+    crate::test_support::no_terminal_input(&rt.state);
 }

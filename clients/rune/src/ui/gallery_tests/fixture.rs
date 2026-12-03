@@ -124,7 +124,7 @@ fn edge(id: &'static str) -> &'static Theme {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Locale {
     En,
-    /// `en-XA`: accented and padded 40%, so truncation shows.
+    /// `en-XA`, by [`pseudo`].
     PseudoLong,
     /// `ar`: right-to-left script. Rune has no layout direction yet, so the
     /// page shows the script, not mirrored chrome (`DEVELOP.md`).
@@ -149,7 +149,8 @@ impl Locale {
     }
 }
 
-fn pseudo(s: &str) -> String {
+/// `en-XA`: accented and padded 40%, so truncation shows.
+pub(in crate::ui) fn pseudo(s: &str) -> String {
     let accented: String = s
         .chars()
         .map(|c| match c {

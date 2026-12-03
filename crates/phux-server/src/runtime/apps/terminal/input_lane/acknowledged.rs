@@ -44,10 +44,6 @@ impl AcknowledgedAdmission {
 /// Proof that this Terminal admitted the operation, held through the
 /// completion wait and released on drop.
 #[derive(Debug)]
-#[allow(
-    clippy::redundant_pub_crate,
-    reason = "escapes this private module as a field of the pub(crate) RoutedInputKind"
-)]
 pub(crate) struct AcknowledgedReservation {
     admission: Arc<AcknowledgedAdmission>,
     terminal_id: phux_protocol::ids::ResourceId,
@@ -307,10 +303,6 @@ pub(super) struct CompletionWaiter {
 
 impl CompletionWaiter {
     /// Spawn the waiter thread.
-    ///
-    /// # Errors
-    ///
-    /// Returns the OS error if the thread cannot be spawned.
     pub(super) fn spawn(cache: SharedOperationCache) -> std::io::Result<Self> {
         let (tx, rx) = std::sync::mpsc::channel();
         let join = std::thread::Builder::new()

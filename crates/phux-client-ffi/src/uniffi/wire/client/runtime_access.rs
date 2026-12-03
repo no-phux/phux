@@ -16,4 +16,15 @@ impl RemoteClient {
         let client = self.runtime_client()?;
         Some(call(&client, &id))
     }
+
+    /// [`Self::with_terminal`] for a call the control plane takes directly.
+    pub(super) fn with_terminal_control<T>(
+        &self,
+        terminal_id: &str,
+        call: impl FnOnce(&mut ControlPlane, &ResourceId) -> T,
+    ) -> Option<T> {
+        self.with_terminal(terminal_id, |client, id| {
+            client.with_control(|control| call(control, id))
+        })
+    }
 }

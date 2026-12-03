@@ -5,7 +5,6 @@
 //! the menus and identity marks instead of kit `TabStrip`'s keys and busy dots.
 
 use crate::addressable::Addressable;
-use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::TABS;
 use phux_design::tokens::{SPACE, Space};
 use phux_protocol::ids::ResourceId;
@@ -15,8 +14,12 @@ use std::collections::HashMap;
 
 use super::controls::{return_to_terminal_on_click, terminal_icon_press};
 use super::item::Item;
+use super::rows::drop_outline;
 use super::state_marks::face;
-use super::{Cover, Paint, Tokens, element_keys, icons, lifted, reveal, tip};
+use super::{
+    CloseAt, Cover, Paint, Pressable, Tokens, close_button, element_keys, icons, lifted, tip,
+    under_pointer, until_pointer,
+};
 use crate::activity::Mark;
 use crate::desk::{Desk, Grab, Renaming, Tab};
 use crate::keys::{self, Shortcut};
@@ -103,28 +106,24 @@ fn trailing(index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
         let lock = rune::el().size(slot, slot).center().child(lock);
         return Some(lock.help("Locked: unlock it to close it"));
     }
-    let close = rune_kit::IconButton::new(&icons::CLOSE)
-        .variant(rune_kit::IconButtonVariant::Ghost)
-        .control_size(rune_kit::ControlSize::Small)
-        .label("Close tab")
-        .on_press(move |d: &mut Desk| d.close_tab(index))
-        .build(&t.kit)
-        .key(element_keys::tab_close(index))
-        .max_w(slot)
-        .max_h(slot)
-        // Pointer only: the strip's arrows select what they reach, and ⌘W
-        // closes the tab from the keyboard.
-        .focusable(false);
+    // Pointer only: the strip's arrows select what they reach, and ⌘W
+    // closes the tab from the keyboard.
+    let close = close_button(
+        element_keys::tab_close(index),
+        "Close tab",
+        CloseAt::Tab,
+        t,
+        move |d: &mut Desk| d.close_tab(index),
+    );
     let close = tip(close, "Close tab", Shortcut::CloseTab);
     if active {
         return Some(close);
     }
     let hint = chord(index).map(|hint| {
-        reveal(
+        until_pointer(
             text(hint)
                 .font(t.ty.caption)
                 .color(t.roles.text.faint.paint()),
-            false,
         )
         .a11y_hidden()
     });
@@ -135,39 +134,49 @@ fn trailing(index: usize, tab: &Tab, width: f32, t: &Tokens) -> Option<El> {
             .items_center()
             .justify_end()
             .children(hint)
-            .child(reveal(close.pin(None, Some(0.0), Some(0.0), None), true)),
+            .child(under_pointer(close.pin(None, Some(0.0), Some(0.0), None))),
     )
 }
 
 /// The tab's tile: the agent working in it, the first one of a split, or
 /// the prompt; badged with its loudest state. The sidebar's rows lead with
 /// the same tile, from the same [`Item`].
-fn lead(desk: &Desk, item: Option<&Item>, t: &Tokens) -> El {
-    let (identity, mark, members) = match item {
-        Some(item) => (
-            item.lead(&desk.activities).presentation(desk).identity,
-            item.loudest(&desk.activities).unwrap_or(Mark::None),
-            item.members().len(),
-        ),
-        None => (
-            crate::addressable::Identity::kind(phux_protocol::ids::ResourceKind::Unknown {
-                tag: 0,
-            }),
-            Mark::None,
-            0,
-        ),
-    };
+fn lead(desk: &Desk, item: Option<&Item<'_>>, t: &Tokens) -> El {
+    let (identity, mark, members) = item.map_or_else(
+        || {
+            (
+                crate::addressable::Identity::kind(phux_protocol::ids::ResourceKind::Unknown {
+                    tag: 0,
+                }),
+                Mark::None,
+                0,
+            )
+        },
+        |item| {
+            (
+                item.lead(&desk.activities).presentation(desk).identity,
+                item.loudest(&desk.activities).unwrap_or(Mark::None),
+                item.members().len(),
+            )
+        },
+    );
     super::tile::tile(&identity, mark, members, t.roles.layer.ground.paint(), t)
 }
 
-/// The glyph is already in the identity surface. Keep the tab's authoritative
-/// given/remembered name, without changing the palette/window-title contract.
-fn navigation_label(desk: &Desk, tab: &Tab, all: &HashMap<&ResourceId, &Addressable>) -> String {
+/// What a tab is called on every form's strip: its given name, else its
+/// focused pane's. The glyph is already in the identity surface. Keep the
+/// tab's authoritative given/remembered name, without changing the
+/// palette/window-title contract.
+pub(in crate::ui) fn navigation_label(
+    desk: &Desk,
+    tab: &Tab,
+    all: &HashMap<&ResourceId, &Addressable>,
+) -> String {
     if let Some(name) = tab.given_name() {
         return name.to_owned();
     }
     desk.tab_focus(tab)
-        .or(tab.resources.first())
+        .or_else(|| tab.resources.first())
         .and_then(|id| all.get(id))
         .map_or_else(|| desk.tab_label(tab), |r| r.presentation(desk).name)
 }
@@ -176,7 +185,7 @@ fn navigation_label(desk: &Desk, tab: &Tab, all: &HashMap<&ResourceId, &Addressa
 /// itself under the pointer.
 fn face_for(base: El, active: bool, t: &Tokens) -> El {
     let base = if active { lifted(base, t) } else { base };
-    t.kit.interactive(base)
+    base.pressable(t)
 }
 
 /// What a live tab answers to: select, rename, its menu and a drag.
@@ -208,11 +217,7 @@ fn tab_name(label: &str, active: bool, t: &Tokens) -> El {
         t.roles.text.dim
     };
     let name = text(label.to_owned())
-        .font(if active {
-            t.ty.label.semibold()
-        } else {
-            t.ty.label
-        })
+        .font(super::rows::label_font(t.ty.label, active))
         .color(ink.paint())
         // A long name fades out, as a browser's does: no ellipsis taking
         // letters from a narrow tab.
@@ -271,13 +276,9 @@ fn tab(
         .description(word.unwrap_or_default())
         .focusable(true)
         .focus_selected(tab.active);
-    let base = handled(base, index, grab);
+    let base = super::rows::inset_ring(handled(base, index, grab), t);
     // Where a dragged tab would land.
-    let base = if target {
-        base.border(s.hairline, t.roles.border.focus.paint())
-    } else {
-        base
-    };
+    let base = drop_outline(base, target, t);
     let n = u8::try_from(index).ok().filter(|i| *i < 9);
     let base = match n {
         Some(n) => tip(base, label, Shortcut::Tab(n)),
@@ -315,7 +316,7 @@ fn divider(shown: bool, t: &Tokens) -> El {
         })
 }
 
-pub fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
+pub(super) fn strip(desk: &Desk, ink: &Tokens) -> Option<El> {
     let t = ink;
     let tabs = &desk.connection.tabs.list;
     if tabs.len() < 2 {
@@ -388,7 +389,7 @@ fn rename_field(desk: &Desk, t: &Tokens) -> El {
 }
 
 /// Renaming a tab or session: a short question, so the kit's fitted dialog.
-pub fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
+pub(super) fn rename_sheet(desk: &Desk, ink: &Tokens) -> Option<El> {
     let t = ink;
     let s = &t.space;
     let title = match desk.connection.tabs.renaming.as_ref()? {

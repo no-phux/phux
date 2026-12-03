@@ -82,7 +82,6 @@ impl<E: EngineDocumentAdapter> SessionKernel<E> {
         Ok(())
     }
 
-    /// Release one engine-owned anchor.
     pub fn release_document_anchor(
         &mut self,
         terminal_id: &ResourceId,

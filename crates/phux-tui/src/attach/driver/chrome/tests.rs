@@ -9,8 +9,6 @@ mod window_infos;
 
 use no_peers::no_peers;
 
-/// ADR-0124: a retained exited pane keeps its replica, gets an exit
-/// badge, and refuses input.
 #[test]
 fn a_retained_pane_renders_its_last_grid_with_an_exit_mark_and_refuses_input() {
     use crate::attach::pane_state::{ExitMark, pane_exited, published_terminal};

@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 
-use phux_client_runtime::outline::{Level, Node};
+use phux_client_runtime::outline::{Group, Level, Node};
 use phux_protocol::ids::{ResourceId, SessionKey};
 
 use super::model::{Model, Source, Unit};
@@ -35,7 +35,28 @@ pub(crate) fn drawn(desk: &Desk) -> Drawn {
     out
 }
 
-fn walk(model: &Model, desk: &Desk, nodes: &[Node], out: &mut Drawn) {
+/// Local session `id`'s group in the view drawn now: its fold path and
+/// whether it is folded. `None` where the view does not nest by session.
+pub(crate) fn session_fold(desk: &Desk, id: u32) -> Option<(String, bool)> {
+    let all = desk.addressable();
+    let model = Model::new(desk, &all);
+    let index = (model.sources.iter()).position(|s| matches!(s, Source::Local(d) if d.id == id))?;
+    let nodes = model.outline(desk);
+    let group = session_group(&nodes, index)?;
+    Some((group.path.clone(), group.folded))
+}
+
+fn session_group(nodes: &[Node], session: usize) -> Option<&Group> {
+    nodes.iter().find_map(|node| match node {
+        Node::Group(group) if group.level == Level::Session && group.session == Some(session) => {
+            Some(group)
+        }
+        Node::Group(group) => session_group(&group.children, session),
+        _ => None,
+    })
+}
+
+fn walk(model: &Model<'_>, desk: &Desk, nodes: &[Node], out: &mut Drawn) {
     for node in nodes {
         match node {
             Node::Leaf(leaf) => row(model, desk, *leaf, out),
@@ -59,7 +80,7 @@ fn walk(model: &Model, desk: &Desk, nodes: &[Node], out: &mut Drawn) {
     }
 }
 
-fn header(model: &Model, session: usize, out: &mut Drawn) {
+fn header(model: &Model<'_>, session: usize, out: &mut Drawn) {
     if let Source::Local(descriptor) = &model.sources[session]
         && let Some(key) = descriptor.key
     {
@@ -67,11 +88,11 @@ fn header(model: &Model, session: usize, out: &mut Drawn) {
     }
 }
 
-fn split(model: &Model, leaf: usize) -> bool {
+fn split(model: &Model<'_>, leaf: usize) -> bool {
     matches!(&model.units[leaf], Unit::Local(item) if item.members().len() > 1)
 }
 
-fn row(model: &Model, desk: &Desk, leaf: usize, out: &mut Drawn) {
+fn row(model: &Model<'_>, desk: &Desk, leaf: usize, out: &mut Drawn) {
     if let Unit::Local(item) = &model.units[leaf] {
         out.rows.insert(item.lead(&desk.activities).id.clone());
     }

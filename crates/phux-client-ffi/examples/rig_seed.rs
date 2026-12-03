@@ -110,10 +110,12 @@ fn seed_session(url: &str, spec: &SessionSpec) -> Result<usize, String> {
         if existing >= index + 2 {
             continue;
         }
-        let request_id = client.spawn_terminal(SpawnRequest {
-            command: command(*pane_command),
-            session_id: Some(session.id),
-            ..SpawnRequest::default()
+        let request_id = client.with_control(|control| {
+            control.spawn_terminal(SpawnRequest {
+                command: command(*pane_command),
+                session_id: Some(session.id),
+                ..SpawnRequest::default()
+            })
         });
         wait_for_spawn(&client, request_id)?;
         spawned += 1;

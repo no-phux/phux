@@ -1,4 +1,11 @@
-**Phux Rune 0.1.76**: 2 changes since 0.1.75.
+**Phux Rune 0.1.78**: 9 changes since 0.1.77.
 
-- Disable Find navigation when the search query is empty, on phone and desktop, without stealing focus from the search field (#3186).
-- Show the iOS keyboard toggle's direction correctly, restore spacebar cursor movement, and make Labs show predictive echo's effective phone state (#3175). Predictive echo's default is unchanged.
+- Keep new-terminal actions in the session you chose
+- Compact sidebar rows with recognisable app tiles
+- Keep a folded section's chevron under the pointer, and offer rex's new terminal
+- Normalize regional archives before qualification (#3204)
+- Wait for an address before offering machine setup (#3203)
+- Remove the legacy layout-key path and the layout codec
+- Repair iOS platform lint paths
+- Clear strict Linux lint failures
+- Remove the reef, pitch, kitchen, pit lane and hive scenes

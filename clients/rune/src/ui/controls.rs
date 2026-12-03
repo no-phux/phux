@@ -1,6 +1,6 @@
 //! The chrome's shared controls: one way to build each of a sheet, a
-//! heading, a button, a field, an empty place, a foot and a rule, and the
-//! presses, keycaps and tooltips around them. Each takes the window's
+//! heading, a button, a close button, a field, an empty place, a foot and
+//! a rule, and the presses, keycaps and tooltips around them. Each takes the window's
 //! [`Tokens`] and is built only from tokens and the kit.
 
 use rune::{El, Transition, el};
@@ -11,14 +11,18 @@ use crate::desk::Desk;
 
 mod button;
 mod chrome;
+mod close;
 mod field;
 mod sheet;
+mod surface;
 mod words;
 
 pub(crate) use button::{Button, Size, button, grown};
 pub(crate) use chrome::{Rule, footer_hints};
+pub(crate) use close::{CloseAt, close_button, row_action};
 pub(crate) use field::{Field, centred_line};
 pub(crate) use sheet::Sheet;
+pub(crate) use surface::{Edging, Ground, Surface};
 pub(crate) use words::{Level, empty_state, error_line, form_type, heading};
 
 /// The one scrim every modal sits on (`layer.scrim`): `base` over the
@@ -92,29 +96,51 @@ pub(crate) trait Cover {
 }
 
 impl Cover for El {
-    fn cover(self) -> El {
+    fn cover(self) -> Self {
         self.absolute(0.0, 0.0).w_full().h_full()
     }
 }
 
 /// Something to press: the hover wash under the pointer, the press wash in
-/// its place while held, and the pointer. Key errors name the
-/// caller, not this.
-#[track_caller]
-pub(crate) fn pressable(key: impl Into<String>, p: &Tokens) -> El {
-    p.kit
-        .interactive(el().key(key))
-        .cursor(rune::Cursor::Pointer)
+/// its place while held, and the pointer. Every pressed surface is made
+/// pressable here, so they all wash and point alike.
+pub(crate) trait Pressable {
+    fn pressable(self, t: &Tokens) -> El;
 }
 
-/// Shown at rest and hidden while the pointer is on the nearest hover
-/// group, or (`on_hover`) the other way round: one of two things in the
-/// same place. The chrome's one sanctioned opacity outside the owner
-/// paths (DEVELOP.md, "Design tokens"): Rune's `group_opacity` swaps them
-/// on the pointer without rebuilding the view, which a token colour swap
-/// would need. It is a reveal of 0 or 1, never a dimmed look.
-pub(crate) fn reveal(e: El, on_hover: bool) -> El {
-    let (rest, hover) = if on_hover { (0.0, 1.0) } else { (1.0, 0.0) };
+impl Pressable for El {
+    fn pressable(self, t: &Tokens) -> El {
+        t.kit.interactive(self).cursor(rune::Cursor::Pointer)
+    }
+}
+
+/// A new pressable element keyed `key`. Key errors name the caller, not
+/// this.
+#[track_caller]
+pub(crate) fn pressable(key: impl Into<String>, p: &Tokens) -> El {
+    el().key(key).pressable(p)
+}
+
+/// Shown only while the pointer is on the nearest hover group, and only
+/// then pressed: a control that waits beside a name. The chrome's one
+/// sanctioned opacity outside the owner paths (DEVELOP.md, "Design
+/// tokens"): Rune's `group_opacity` swaps it on the pointer without
+/// rebuilding the view. A reveal of 0 or 1, never a dimmed look.
+pub(crate) fn under_pointer(e: El) -> El {
+    swap_on_pointer(e, true)
+}
+
+/// Shown at rest and gone while the pointer is on the nearest hover group:
+/// the other of two things in one place, giving way to what
+/// [`under_pointer`] brings (a tab's chord hint, under its close).
+pub(crate) fn until_pointer(e: El) -> El {
+    swap_on_pointer(e, false)
+}
+
+/// All or nothing at rest and under the pointer, never a dimmed look;
+/// private so a caller names which of the two it means.
+fn swap_on_pointer(e: El, under: bool) -> El {
+    let (rest, hover) = if under { (0.0, 1.0) } else { (1.0, 0.0) };
     e.group_opacity(rest, hover)
 }
 
@@ -135,11 +161,11 @@ pub(crate) fn keycaps(keys: &[String], p: &Tokens) -> El {
 /// A tooltip for `el`: what pressing it does, and the chord that does the
 /// same from the keyboard.
 pub(crate) fn tip(el: El, words: impl Into<String>, action: crate::keys::Shortcut) -> El {
-    let keys = crate::keys::command(action).map_or_else(Vec::new, |command| command.keycaps());
+    let keys = crate::keys::command(action).map_or_else(Vec::new, crate::keys::Command::keycaps);
     el.help(words).help_keys(keys)
 }
 
 /// `on_drag` for a surface floating over panes. Taking the press stops it,
 /// and the wheel with it, reaching the pane underneath, without calling the
 /// surface a button as `on_press` would.
-pub(crate) fn keep_from_pane(_: &mut Desk, _: &mut rune::Drag, _: &mut rune::Tx) {}
+pub(crate) const fn keep_from_pane(_: &mut Desk, _: &mut rune::Drag, _: &mut rune::Tx) {}

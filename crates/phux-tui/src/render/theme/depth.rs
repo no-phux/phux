@@ -21,7 +21,7 @@ const TEXT_BAR: f64 = 4.5;
 
 /// The sRGB value of xterm palette entry `index` (16–255).
 #[must_use]
-pub fn xterm_rgb(index: u8) -> Rgb8 {
+pub(crate) fn xterm_rgb(index: u8) -> Rgb8 {
     if index >= 232 {
         let v = 8 + (index - 232) * 10;
         return Rgb8 { r: v, g: v, b: v };
@@ -41,7 +41,7 @@ fn distance(a: Rgb8, b: Rgb8) -> u32 {
 
 /// The xterm entry in 16–255 nearest `c`; ties keep the lower index.
 #[must_use]
-pub fn nearest_256(c: Rgb8) -> u8 {
+pub(crate) fn nearest_256(c: Rgb8) -> u8 {
     (16..=255_u8)
         .min_by_key(|&i| distance(c, xterm_rgb(i)))
         .unwrap_or(16)
@@ -73,7 +73,7 @@ const fn rgb_of(color: Color) -> Option<Rgb8> {
 
 /// Whether `color` is a 24-bit colour (one only truecolor terminals render).
 #[must_use]
-pub const fn is_24_bit(color: Color) -> bool {
+pub(crate) const fn is_24_bit(color: Color) -> bool {
     rgb_of(color).is_some()
 }
 
@@ -105,7 +105,7 @@ pub(super) fn to_256(theme: &mut Theme, mode: Mode, ground: Option<Rgb8>) {
 
 /// Any identity colour (a `[[sessions]]` or host colour) at `depth` 256.
 #[must_use]
-pub fn identity_256(color: Color) -> Color {
+pub(crate) fn identity_256(color: Color) -> Color {
     rgb_of(color).map_or(color, |rgb| Color::Indexed(nearest_256(rgb)))
 }
 

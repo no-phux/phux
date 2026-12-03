@@ -29,13 +29,13 @@ pub enum OutputMode {
     /// Raw PTY byte broadcast: the default, human-TUI path.
     #[default]
     Raw = 0,
-    /// Per-consumer synthesized grid deltas with a monotonic `seq` (ADR-0018).
+    /// Per-consumer synthesized grid deltas with a monotonic `seq`.
     StateSync = 1,
 }
 }
 
 // -----------------------------------------------------------------------------
-// Native bootstrap negotiation (ADR-0070).
+// Native bootstrap negotiation.
 // -----------------------------------------------------------------------------
 
 /// Hard upper bound for one `BOOTSTRAP_CHUNK.payload`; leaves envelope

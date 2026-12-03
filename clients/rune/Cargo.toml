@@ -1,6 +1,6 @@
 [package]
 name = "phux-rune"
-version = "0.1.76"
+version = "0.1.78"
 description = "The phux desktop client, built on the Rune UI framework."
 edition = "2024"
 publish = false
@@ -40,8 +40,6 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "d16ece223d6b86c4a
 image = { version = "0.25", default-features = false, features = ["gif", "webp"] }
 # Cuts the onboarding fox's 16-bit sprite strips into frames; already locked.
 png = "0.17"
-# Already in Rune's graph (resvg): paints the pitch's still background once per size.
-tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
 serde_json = "1"
 # Settings writes developer mode and labs back to config.toml; already locked (phux-config).
 toml = "1"
@@ -107,4 +105,47 @@ lto = "thin"
 opt-level = 1
 
 [lints.rust]
+# Rune exception: only `#[allow(unsafe_code)]` modules (platform FFI) use unsafe.
 unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+missing_debug_implementations = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+# Enable the threshold in clippy.toml; neither lint group includes it.
+cognitive_complexity = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+todo = "warn"
+dbg_macro = "warn"
+print_stdout = "warn"
+print_stderr = "warn"
+# Pedantic exceptions: too noisy for our style.
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+# The suggested empty-array comparison requires PartialEq on element types.
+assert_is_empty = "allow"
+# `unreachable_pub` (above) asks for `pub(crate)` on exactly the items this flags.
+redundant_pub_crate = "allow"
+# A split module shares its parent's namespace with `use super::*`.
+wildcard_imports = "allow"
+# The terminal and its clients are `!Send` and run on a current-thread LocalSet;
+# the compiler still rejects a `!Send` future wherever one must be `Send`.
+future_not_send = "allow"
+# Every unsafe block states the invariant it relies on.
+undocumented_unsafe_blocks = "deny"
+
+
+# Rune exceptions to the root policy above; tests/policy/lints.rs
+# requires every key above to match root and each exception to carry a reason.
+# `mul_add` fuses the rounding step, which moves rendered pixels; geometry stays f32.
+suboptimal_flops = "allow"
+# Counts, cells and pixel sizes stay far below 2^23, where f32 is exact.
+cast_precision_loss = "allow"
+# Geometry and simulation code names coordinates x/y/w/h/r/t/k, as the math does.
+many_single_char_names = "allow"

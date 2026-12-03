@@ -30,7 +30,7 @@ pub(crate) struct EnrollRequest<'a> {
     /// on the reuse probe and kept when the previous credential still works.
     pub(crate) previous_identity: Option<&'a ClientIdentityFiles>,
     /// Enroll a workload client certificate over the same ssh trust
-    /// (ADR-0116); `None` for a role that presents none (a satellite).
+    ///; `None` for a role that presents none (a satellite).
     pub(crate) workload: Option<WorkloadEnrollment<'a>>,
 }
 

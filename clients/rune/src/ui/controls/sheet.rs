@@ -2,6 +2,7 @@
 //! title and close in a header, a scrolling body, and a foot. On a phone
 //! a sheet that has a bottom form rests on the bottom edge instead.
 
+use crate::ui::controls::{Ground, Surface};
 use rune::{Color, El, Tx, col, el, row};
 
 use super::{Level, Rule, footer_hints, heading, icon_press, scrim};
@@ -63,7 +64,7 @@ impl Sheet {
     /// On a phone, rest on the bottom edge as `which` (the keyboard's
     /// room above it, a swipe down to close). Without it a sheet keeps its
     /// desktop form on every window.
-    pub(crate) fn bottom(mut self, which: Bottom) -> Self {
+    pub(crate) const fn bottom(mut self, which: Bottom) -> Self {
         self.bottom = Some(which);
         self
     }
@@ -88,27 +89,27 @@ impl Sheet {
     }
 
     /// Glass over the window where the look puts it, as the palette's.
-    pub(crate) fn glass(mut self) -> Self {
+    pub(crate) const fn glass(mut self) -> Self {
         self.glass = true;
         self
     }
 
     /// Fill the panel with `fill` rather than the overlay layer.
-    pub(crate) fn fill(mut self, fill: Color) -> Self {
+    pub(crate) const fn fill(mut self, fill: Color) -> Self {
         self.fill = Some(fill);
         self
     }
 
     /// Take `height` (or what the window has) whatever the body holds,
     /// and leave the body to lay out and scroll its own parts.
-    pub(crate) fn fixed(mut self, height: f32) -> Self {
+    pub(crate) const fn fixed(mut self, height: f32) -> Self {
         self.fixed_h = Some(height);
         self
     }
 
     /// Let the body run to the panel's edges, for one that divides itself
     /// into panes: Changes' files beside its diff.
-    pub(crate) fn flush(mut self) -> Self {
+    pub(crate) const fn flush(mut self) -> Self {
         self.flush = true;
         self
     }
@@ -170,7 +171,9 @@ impl Sheet {
             Some(height) => panel.h_full().max_h(height),
             None => panel.shrink().max_h(SHEET.max_h),
         };
-        let panel = t.elevate_framed(self.ground(panel, t), Tier::Overlay);
+        let panel = Surface::new(Tier::Overlay)
+            .ground(self.ground(t))
+            .dress(panel, t);
         let panel = match self.dress {
             Some(dress) => dress(panel),
             None => panel,
@@ -256,12 +259,12 @@ impl Sheet {
     }
 
     /// The panel's ground: glass where the look puts it, else opaque.
-    fn ground(&self, panel: El, t: &Tokens) -> El {
+    fn ground(&self, t: &Tokens) -> Ground {
         let overlay = t.roles.layer.overlay;
         if self.glass {
-            return t.glass_panel(panel, GlassSurface::Overlay, overlay, overlay);
+            return Ground::Glass(GlassSurface::Overlay, overlay);
         }
-        panel.fill(self.fill.unwrap_or_else(|| overlay.paint()))
+        Ground::Fill(self.fill.unwrap_or_else(|| overlay.paint()))
     }
 
     /// The panel on the scrim, `SHEET.top` down when the window has room.

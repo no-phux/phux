@@ -13,7 +13,7 @@ authors.workspace = true
 workspace = true
 
 # No dependencies, so the desktop, the browser (wasm32) and the TUI share it
-# without growing their graphs. The catalog is read by a small hand parser.
+# without growing their graphs.
 [dependencies]
 
 [dev-dependencies]

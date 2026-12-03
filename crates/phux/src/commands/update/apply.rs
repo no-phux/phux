@@ -1,18 +1,14 @@
-//! Verify, unpack, and replace — the half of `phux update` that touches the
+//! Verify, unpack, and replace: the half of `phux update` that touches the
 //! filesystem.
 //!
-//! 1. The checksum gates everything: nothing is unpacked or replaced unless the
-//!    published digest matches the file on disk.
-//! 2. Nothing downloaded is executed to decide whether to install it; the
-//!    archive's member list and extracted tree are both validated.
-//! 3. Publication is a recoverable transaction: a persistent lock serializes
-//!    publishers, the old pair is fsynced into a sibling journal before any
-//!    destination changes, every rename is followed by a directory fsync, and
-//!    renaming the journal into the rollback directory is the durable commit.
-//!    Later runs recover an interrupted pre-commit pair first.
+//! 1. Nothing is unpacked or replaced unless the published digest matches.
+//! 2. Nothing downloaded is executed; the archive's member list and
+//!    extracted tree are both validated.
+//! 3. Publication is a recoverable transaction: a lock serializes
+//!    publishers, the old pair is fsynced into a sibling journal first, and
+//!    renaming the journal into the rollback directory is the commit.
 //!
-//! Permissions come from the file being replaced, not the archive, so a
-//! restrictive mode survives and a smuggled setuid bit does not.
+//! Permissions come from the file being replaced, not the archive.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -341,7 +337,7 @@ impl Drop for UpdateLock {
 
 /// Atomically replace the release binaries in `bin_dir` from `staged`.
 /// `phux-mcp` is replaced alongside `phux` when present: the release is the
-/// compatibility unit (ADR-0071).
+/// compatibility unit.
 pub(crate) fn replace_binaries(
     bin_dir: &Path,
     staged: &Path,
@@ -530,5 +526,4 @@ fn adopt_permissions(staged: &Path, target: &Path) -> Result<(), UpdateError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests;

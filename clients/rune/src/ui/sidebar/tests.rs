@@ -170,7 +170,6 @@ fn twins_with_an_agent_still_name_their_pane() {
             panes: 1,
             selected: false,
             members: Vec::new(),
-            host: ("mini", 0),
             color: None,
         }
         .detail(&ink)
@@ -410,7 +409,7 @@ fn a_split_count_cannot_be_truncated_by_long_resource_detail() {
 }
 
 #[test]
-fn a_waiting_resource_keeps_its_title_width_and_aligns_its_status_below() {
+fn a_waiting_resource_keeps_its_status_whole_on_its_title_line() {
     let rt = listed(true);
     let row = crate::ui::element(
         &rt,
@@ -429,9 +428,21 @@ fn a_waiting_resource_keeps_its_title_width_and_aligns_its_status_below() {
         .filter(in_row)
         .find(|e| e.text.as_deref() == Some("needs you"))
         .expect("waiting status");
-    assert!(title.rect[2] >= row.rect[2] * 0.8, "{:?}", title.rect);
-    assert!((title.rect[0] - status.rect[0]).abs() < 0.5);
-    assert!(title.rect[1] + title.rect[3] <= status.rect[1]);
+    // One line: the word follows the name, and the name gives way to it.
+    assert!(
+        title.rect[0] + title.rect[2] <= status.rect[0],
+        "{:?}",
+        title.rect
+    );
+    let middle = |r: [f32; 4]| r[1] + r[3] / 2.0;
+    assert!((middle(title.rect) - middle(status.rect)).abs() < 1.0);
+    assert!(
+        (status.visible[2] - status.rect[2]).abs() < 0.01,
+        "the word is whole"
+    );
+    assert!(status.rect[0] + status.rect[2] <= row.rect[0] + row.rect[2]);
+    // The comfortable list's one-line row (`tokens::List`).
+    assert!((row.rect[3] - phux_design::tokens::SPACE.s8).abs() < 0.5);
 }
 
 #[test]
