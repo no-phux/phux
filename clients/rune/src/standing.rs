@@ -16,7 +16,8 @@ static TARGET: Mutex<Option<(PathBuf, PathBuf)>> = Mutex::new(None);
 
 /// Run the mirrors for the local server at `socket` with `phux`, on macOS.
 /// Tests hand in fake CLIs, which must not be run as the mirrors.
-pub fn follow(phux: Option<&PathBuf>, socket: &Path) {
+pub(crate) fn follow(phux: Option<&PathBuf>, socket: &Path) {
+    static STARTED: OnceLock<()> = OnceLock::new();
     if !cfg!(target_os = "macos") || cfg!(test) {
         return;
     }
@@ -24,7 +25,6 @@ pub fn follow(phux: Option<&PathBuf>, socket: &Path) {
     if let Ok(mut target) = TARGET.lock() {
         *target = Some((phux.clone(), socket.to_path_buf()));
     }
-    static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
         std::thread::spawn(supervise);
     });

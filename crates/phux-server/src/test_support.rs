@@ -1,8 +1,4 @@
 //! Explicit native composition used only by host unit fixtures.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "test-only re-export for sibling host fixtures, not a public server API"
-)]
 /// A peer on `transport` running as the serving user.
 pub(crate) fn peer(
     transport: phux_protocol::policy::TransportType,
@@ -14,6 +10,38 @@ pub(crate) fn peer(
         mcp_host_key: None,
         transport,
         source_addr: None,
+    }
+}
+
+/// Hold `$XDG_STATE_HOME` on `home` until drop. Share commands and the scan
+/// both read [`crate::telemetry::state_dir`], so two tests must not change it
+/// at once.
+#[cfg(test)]
+pub(crate) struct StateHome {
+    prev: Option<std::ffi::OsString>,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+pub(crate) fn hold_state_home(home: &std::path::Path) -> StateHome {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let lock = LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let prev = std::env::var_os("XDG_STATE_HOME");
+    unsafe { std::env::set_var("XDG_STATE_HOME", home) };
+    StateHome { prev, _lock: lock }
+}
+
+#[cfg(test)]
+impl Drop for StateHome {
+    fn drop(&mut self) {
+        unsafe {
+            match self.prev.take() {
+                Some(value) => std::env::set_var("XDG_STATE_HOME", value),
+                None => std::env::remove_var("XDG_STATE_HOME"),
+            }
+        }
     }
 }
 
@@ -30,4 +58,27 @@ pub(crate) fn credential(id: &str, scopes: &[&str]) -> crate::auth::Authenticate
         subject: None,
         managed: None,
     }
+}
+
+/// The one bearer secret transport fixtures know.
+pub(crate) const TEST_TOKEN: [u8; crate::auth::TOKEN_LEN] = [0x11; crate::auth::TOKEN_LEN];
+
+/// A token store file holding only [`TEST_TOKEN`].
+pub(crate) fn token_store() -> (
+    tempfile::NamedTempFile,
+    std::sync::Arc<crate::auth::ReloadingTokenStore>,
+) {
+    let file = tempfile::NamedTempFile::new().unwrap();
+    crate::auth::write_test_credential(file.path(), &TEST_TOKEN);
+    let store = crate::auth::ReloadingTokenStore::load(file.path().to_path_buf()).unwrap();
+    (file, std::sync::Arc::new(store))
+}
+
+/// `case` on a fresh current-thread runtime's `LocalSet`, as the server runs.
+pub(crate) fn block_on_local<T>(case: impl std::future::Future<Output = T>) -> T {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    tokio::task::LocalSet::new().block_on(&runtime, case)
 }

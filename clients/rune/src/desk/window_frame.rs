@@ -1,6 +1,7 @@
 //! The main window's frame across launches, and the display a new window
 //! opens on (`[rune] new-window-screen`).
 
+use crate::num;
 use std::cell::RefCell;
 
 use phux_config_core::rune::NewWindowScreen;
@@ -22,7 +23,7 @@ thread_local! {
 /// Where the main window was when it closed: its content size in points and
 /// its frame's top-left in physical desktop pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct Frame {
+pub(crate) struct Frame {
     pub size: (f32, f32),
     pub position: (i32, i32),
 }
@@ -34,7 +35,7 @@ impl Frame {
             return None;
         }
         let (position, (w, h)) = at.restore.unwrap_or((at.position, at.content_size));
-        let points = |px: u32| (f64::from(px) / at.scale) as f32;
+        let points = |px: u32| num::narrow(f64::from(px) / at.scale);
         Some(Self {
             size: (points(w), points(h)),
             position,
@@ -43,7 +44,7 @@ impl Frame {
 }
 
 /// The frame the last close saved.
-pub fn saved() -> Option<Frame> {
+pub(crate) fn saved() -> Option<Frame> {
     Prefs::open(super::PREFS_ID).get(KEY)
 }
 
@@ -59,7 +60,7 @@ impl super::Desk {
 
 /// The main window was created: keep its handle, and move it to the main
 /// display if the one it was restored to is gone.
-pub fn opened(window: &WindowHandle) {
+pub(crate) fn opened(window: &WindowHandle) {
     if window.placement().is_some_and(|at| !on_display(&at)) {
         place(window, NewWindowScreen::Main);
     }
@@ -68,7 +69,7 @@ pub fn opened(window: &WindowHandle) {
 
 /// Open centred near the top of the display `screen` names. `Current` keeps
 /// the restored position.
-pub fn place(window: &WindowHandle, screen: NewWindowScreen) {
+pub(crate) fn place(window: &WindowHandle, screen: NewWindowScreen) {
     let display = match screen {
         NewWindowScreen::Current => return,
         NewWindowScreen::Mouse => DisplayTarget::UnderPointer,

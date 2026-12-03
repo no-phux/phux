@@ -59,15 +59,16 @@ async fn resize_pane_resizes_the_panes_whose_tiles_moved() {
     drop(server);
 }
 
-/// #1207: a missing or partial layout must not hide the session's panes:
+/// #1207: a session with no arrangement record must not hide its panes:
 /// each gets a place, focus stays, a peer's pane stays out, and it is saved.
+/// R15: a member a stored record leaves out was closed on purpose, so it
+/// stays unarranged and nothing is written back.
 #[tokio::test(flavor = "current_thread")]
-async fn missing_or_partial_layout_places_every_session_pane_and_saves() {
+async fn a_missing_layout_places_every_session_pane_and_a_stored_one_keeps_closed_views() {
     let focus = ResourceId::local(1);
     let hidden = ResourceId::local(4);
     let foreign = ResourceId::local(7);
-    let stored_partial = ArrangementDoc::single(focus.clone()).encode_cbor().unwrap();
-    for stored in [None, Some(stored_partial)] {
+    for stored in [None, Some(ArrangementDoc::single(focus.clone()))] {
         let attached = FrameKind::Attached {
             attach_id: 1,
             initial_client_id: ClientId::new(1),
@@ -89,29 +90,15 @@ async fn missing_or_partial_layout_places_every_session_pane_and_saves() {
         let LoopRig {
             mut state,
             mut client,
-            server,
+            server: _server,
             mut out,
         } = Box::pin(LoopRig::plain().bootstrapped(attached)).await;
-        let mut server = Connection::from_stream(server);
         state
             .emit_deferred_bootstrap_outbound(&mut client)
             .await
             .unwrap();
-        let request_id = state.layout_get_request_id.unwrap();
-        state
-            .apply_server_frame(
-                &mut client,
-                &mut out,
-                None,
-                FrameKind::MetadataValue {
-                    request_id,
-                    value: stored.clone(),
-                },
-                false,
-                &mut RepaintAccumulator::default(),
-            )
-            .await
-            .unwrap();
+        let absent = stored.is_none();
+        settle_layout(&mut state, &mut client, &mut out, stored).await;
 
         let leaves: Vec<ResourceId> = state
             .mirror
@@ -121,96 +108,19 @@ async fn missing_or_partial_layout_places_every_session_pane_and_saves() {
             .filter_map(|group| group.state.tree.as_ref())
             .flat_map(crate::layout::leaves)
             .collect();
-        assert_eq!(leaves, [focus.clone(), hidden.clone()], "stored {stored:?}");
         assert_eq!(state.mirror.workspace.active, 0);
         assert_eq!(state.mirror.focused_resource.as_ref(), Some(&focus));
-        let saved = frames_sent(&mut client, &mut server)
-            .await
-            .into_iter()
-            .find_map(|frame| match frame {
-                FrameKind::SetMetadata { value, .. } => {
-                    Some(ArrangementDoc::decode_cbor(&value).unwrap())
-                }
-                _ => None,
-            })
-            .expect("the healed layout is saved");
-        assert_eq!(saved.groups.len(), 2, "stored {stored:?}");
-        drop(client);
-        drop(server);
+        let record = stored_layout(&state);
+        if absent {
+            assert_eq!(leaves, [focus.clone(), hidden.clone()]);
+            let saved = record.stored.as_ref().expect("the healed layout is saved");
+            assert_eq!(saved.groups.len(), 2);
+        } else {
+            assert_eq!(leaves, std::slice::from_ref(&focus));
+            assert_eq!(state.mirror.unarranged_members(), vec![hidden.clone()]);
+            assert_eq!(record.writes, 0, "a deliberate closed view is not written back");
+        }
     }
-}
-
-/// R15 against #1207's heal: on an `ORGANIZATION` server the layout is the
-/// session's arrangement record, so a member the record leaves out was
-/// closed on purpose. It stays unarranged and nothing is written back.
-#[tokio::test(flavor = "current_thread")]
-async fn an_organization_record_keeps_a_closed_view_unarranged() {
-    let focus = ResourceId::local(1);
-    let hidden = ResourceId::local(4);
-    let stored = ArrangementDoc::single(focus.clone()).encode_cbor().unwrap();
-    let attached = FrameKind::Attached {
-        attach_id: 1,
-        initial_client_id: ClientId::new(1),
-        snapshot: SessionSnapshot::new(SessionId::new(1), WindowId::new(1), focus.clone())
-            .with_sessions(vec![SessionInfo::new(SessionId::new(1), "default")])
-            .with_windows(vec![WindowInfo::new(
-                WindowId::new(1),
-                SessionId::new(1),
-                "window-0",
-            )])
-            .with_resources(vec![
-                ResourceInfo::new(focus.clone(), WindowId::new(1), 80, 24),
-                ResourceInfo::new(hidden.clone(), WindowId::new(1), 80, 24),
-            ]),
-    };
-    let organization =
-        phux_protocol::ServerFeatureExtSet::with(&[phux_protocol::ServerFeatureExt::Organization]);
-    let rig = LoopRig::new(ServerFeatureSet::new(), organization);
-    let LoopRig {
-        mut state,
-        mut client,
-        server,
-        mut out,
-    } = Box::pin(rig.bootstrapped(attached)).await;
-    let mut server = Connection::from_stream(server);
-    state
-        .emit_deferred_bootstrap_outbound(&mut client)
-        .await
-        .unwrap();
-    let request_id = state.layout_get_request_id.unwrap();
-    let _ = frames_sent(&mut client, &mut server).await;
-    state
-        .apply_server_frame(
-            &mut client,
-            &mut out,
-            None,
-            FrameKind::MetadataValue {
-                request_id,
-                value: Some(stored),
-            },
-            false,
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
-
-    let leaves: Vec<ResourceId> = state
-        .mirror
-        .workspace
-        .groups
-        .iter()
-        .filter_map(|group| group.state.tree.as_ref())
-        .flat_map(crate::layout::leaves)
-        .collect();
-    assert_eq!(leaves, std::slice::from_ref(&focus));
-    assert_eq!(state.mirror.unarranged_members(), vec![hidden]);
-    let saved = frames_sent(&mut client, &mut server)
-        .await
-        .into_iter()
-        .any(|frame| matches!(frame, FrameKind::SetMetadata { .. }));
-    drop(client);
-    drop(server);
-    assert!(!saved, "a deliberate closed view is not written back");
 }
 
 // ---------- repaint classification (the flicker fix) ----------

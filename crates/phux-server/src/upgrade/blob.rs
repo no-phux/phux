@@ -9,9 +9,8 @@
 //! The blob is a compatibility boundary (old writer, newer reader):
 //! [`StateBlob::version`] gates incompatible changes, additive fields use
 //! `#[serde(default)]`, unknown fields are ignored, and field names are the
-//! format (`golden_tests` pins the released shapes). Windows are synthesized
-//! so an older reader still rebuilds the tree; a blob without
-//! [`StateBlob::org`] predates the records and is imported on resume.
+//! format (`golden_tests` pins the released shapes). A blob without
+//! [`StateBlob::org`] predates the records and is refused.
 
 use std::os::fd::RawFd;
 use std::path::PathBuf;
@@ -73,10 +72,8 @@ pub struct StateBlob {
     /// reads as none.
     #[serde(default)]
     pub metadata: Vec<MetadataBlob>,
-    /// The organization records at the cut. Additive: an image that
-    /// predates them writes none, and its tree is imported on resume.
-    #[serde(default)]
-    pub org: Option<OrgBlob>,
+    /// The organization records at the cut.
+    pub org: OrgBlob,
     /// Every live delegated agent credential and its bound socket
     /// (ADR-0163 §5), so an agent's `PHUX_SOCKET` keeps answering across
     /// the upgrade. Additive: an older blob carries none, and an older
@@ -212,10 +209,6 @@ struct VersionProbe {
 /// Monotonic id allocators that must survive the restart so post-upgrade
 /// allocations never collide with restored wire ids.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[allow(
-    clippy::struct_field_names,
-    reason = "the `next_` prefix names each allocator's role; renaming loses meaning"
-)]
 pub struct Counters {
     /// Next session wire id (`IdBridge`'s allocator).
     pub next_session_wire_id: u32,
@@ -273,7 +266,8 @@ pub struct WindowBlob {
     pub pane_wire_ids: Vec<u32>,
     /// Active pane wire id, if any.
     pub active_resource: Option<u32>,
-    /// The split-tree layout over the panes, if any.
+    /// The split-tree layout an older image wrote. Never read: the
+    /// arrangement in [`StateBlob::org`] is the layout.
     #[serde(default)]
     pub layout: Option<LayoutBlob>,
     /// Most-recent working directory (cwd-inheritance = last-cwd-per-window).

@@ -18,7 +18,7 @@ tlv_body! {
         pub const ENV: u32 = 5;
         /// Optional first-class `TERM` for the new Terminal (absent = `None`).
         pub const TERM: u32 = 6;
-        /// Optional satellite host to spawn on (`docs/protocol.md`, ADR-0007).
+        /// Optional satellite host to spawn on (`docs/protocol.md`).
         pub const SATELLITE: u32 = 7;
         /// Optional Terminal whose owning window hosts the spawn.
         pub const OWNER_TERMINAL: u32 = 8;
@@ -40,12 +40,12 @@ tlv_body! {
         pub const PROVIDER: u32 = 13;
         /// Optional opaque provider-native session id (`str`).
         pub const NATIVE_ID: u32 = 14;
-        /// Optional `u8` flag: answer with the instance token (ADR-0109).
+        /// Optional `u8` flag: answer with the instance token.
         pub const BIND_INSTANCE: u32 = 15;
-        /// Optional `u32` post-exit retention seconds, `0` = server default
-        /// (ADR-0124). Terminal only.
+        /// Optional `u32` post-exit retention seconds, `0` = server default.
+        /// Terminal only.
         pub const RETAIN_SECS: u32 = 16;
-        /// Optional 16-byte non-zero idempotency key (ADR-0126).
+        /// Optional 16-byte non-zero idempotency key.
         pub const IDEMPOTENCY_KEY: u32 = 17;
         /// Optional `ControlClass` (`u8`) of a document; absent = none. An
         /// unknown class reads as none.
@@ -61,15 +61,15 @@ tlv_body! {
         /// `SpawnResult` tagged union (positional).
         pub const RESULT: u32 = 2;
         /// Optional 16-byte instance token, only when the spawn set
-        /// `BIND_INSTANCE` (ADR-0109).
+        /// `BIND_INSTANCE`.
         pub const INSTANCE: u32 = 3;
-        /// Optional `u8` replay flag, only beside `Ok` (ADR-0126).
+        /// Optional `u8` replay flag, only beside `Ok`.
         pub const REPLAYED: u32 = 4;
     }
 }
 
 tlv_body! {
-    /// `MOVE_RESOURCE` body fields (`docs/protocol.md#commands-events-resources`; ADR-0056).
+    /// `MOVE_RESOURCE` body fields (`docs/protocol.md#commands-events-resources`).
     pub mod move_terminal for MoveResource => decode_move_terminal {
         /// Correlating `request_id` (`u32`).
         pub const REQUEST_ID: u32 = 1 => default request_id: u32;
@@ -81,7 +81,7 @@ tlv_body! {
 }
 
 tlv_body! {
-    /// `RESOURCE_MOVED` body fields (`docs/protocol.md#commands-events-resources`; ADR-0056).
+    /// `RESOURCE_MOVED` body fields (`docs/protocol.md#commands-events-resources`).
     pub mod terminal_moved for ResourceMoved => decode_terminal_moved {
         /// Correlating `request_id` (`u32`).
         pub const REQUEST_ID: u32 = 1 => default request_id: u32;
@@ -114,8 +114,7 @@ tlv_body! {
         /// New row count (`u16`).
         pub const ROWS: u32 = 3;
         /// Optional cell width in pixels (`u16`), sent together with
-        /// [`CELL_HEIGHT_PX`]; absent keeps the Terminal's last cell size
-        /// (ADR-0145).
+        /// [`CELL_HEIGHT_PX`]; absent keeps the Terminal's last cell size.
         pub const CELL_WIDTH_PX: u32 = 4;
         /// Optional cell height in pixels (`u16`); see [`CELL_WIDTH_PX`].
         pub const CELL_HEIGHT_PX: u32 = 5;
@@ -147,14 +146,13 @@ tlv_body! {
     pub mod subscribe_events for SubscribeEvents => decode_subscribe_events {
         /// Optional `ResourceId` scope (absent field = server-scoped `None`).
         pub const TERMINAL: u32 = 1 => optional terminal: ResourceId;
-        /// Optional `u64` journal cursor to replay after (ADR-0123).
+        /// Optional `u64` journal cursor to replay after.
         pub const AFTER_SEQ: u32 = 2 => optional after_seq: u64;
     }
 }
 
 tlv_body! {
-    /// `EVENT` body fields (`docs/protocol.md#commands-events-resources`); 3-6 are the journal stamp
-    /// (ADR-0123).
+    /// `EVENT` body fields (`docs/protocol.md#commands-events-resources`); 3-6 are the journal stamp.
     pub mod event {
         /// Optional `ResourceId` scope (absent field = server-scoped `None`).
         pub const TERMINAL: u32 = 1;
@@ -226,11 +224,11 @@ pub mod session_state {
 pub mod resource_state {
     /// `ResourceLifecycle` (`u8`); absent = `RUNNING`.
     pub const LIFECYCLE: u32 = 1;
-    /// `ExitFacet` (positional); present iff exited and retained (ADR-0124).
+    /// `ExitFacet` (positional); present iff exited and retained.
     pub const EXIT: u32 = 2;
     /// `ClientId` (`u32`) of the input-lease holder; absent = open.
     pub const INPUT_HOLDER: u32 = 3;
-    /// `ClientId` (`u32`) of one `VIEWER` (ADR-0127); repeated.
+    /// `ClientId` (`u32`) of one `VIEWER`; repeated.
     pub const VIEWER: u32 = 4;
     /// A document's producer connection: `1` connected, `0` gone; absent =
     /// not a document or not reported.

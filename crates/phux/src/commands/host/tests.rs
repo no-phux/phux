@@ -64,9 +64,6 @@ fn host_edits_preserve_other_fields_and_refuse_inherited_or_colliding_names() {
     );
 }
 
-/// `host rm` with no `--role`: unique names resolve, a doubly-registered
-/// name is refused (exit 2) with both disambiguating commands named, and
-/// a miss is exit 1.
 #[test]
 fn rm_resolves_across_registries_and_refuses_ambiguity() {
     assert_eq!(
@@ -148,10 +145,6 @@ fn merged_rows_sort_by_name_then_remote_first() {
     );
 }
 
-/// The AUTH column classifies the transport: ssh rides ssh trust, the
-/// paired transports report which halves of token + pin are on file.
-/// A name in both registries: one override colours both roles; a role with
-/// its own override keeps it; other names are untouched.
 #[test]
 fn a_shared_name_shares_its_one_override() {
     let colored = |name, role, color: Option<&str>| HostRow {
@@ -222,8 +215,6 @@ fn rename_refuses_only_inbound_satellites() {
     assert!(inbound_rename_refusal(&remote).is_none());
 }
 
-/// The table carries the five pinned columns; STATE is `-` for remotes
-/// and the enabled bit for satellites.
 #[test]
 fn table_renders_role_state_and_auth_columns() {
     let rows = vec![
@@ -286,8 +277,6 @@ fn table_columns_fit_their_widest_cell_and_name_relay_routes() {
     );
 }
 
-/// `host ls` says where each client key is: a PEM file, this machine's
-/// hardware, or nowhere; the JSON row carries the same word.
 #[test]
 fn the_listing_names_where_each_client_key_is() {
     use super::list::row_json;

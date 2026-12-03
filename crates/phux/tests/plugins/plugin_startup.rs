@@ -1,8 +1,5 @@
 //! `phux plugin log --startup`.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use crate::common::{XdgDirs, phux_in};
 
 fn run(xdg: &XdgDirs, args: &[&str]) -> (i32, String, String) {

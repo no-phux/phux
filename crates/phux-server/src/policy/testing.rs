@@ -14,7 +14,7 @@ use super::{ConnectionGrant, GrantFuture, PolicyEngine, PolicyError};
 use crate::auth::AuthenticatedCredential;
 
 /// The decision a [`FnPolicy`] runs at each HELLO.
-pub type GrantFn = dyn Fn(&PeerIdentity, Option<&AuthenticatedCredential>) -> Result<ConnectionGrant, PolicyError>
+pub(crate) type GrantFn = dyn Fn(&PeerIdentity, Option<&AuthenticatedCredential>) -> Result<ConnectionGrant, PolicyError>
     + Send
     + Sync;
 
@@ -64,7 +64,7 @@ impl FnPolicy {
 
     /// [`Self::scoped`] over an already-parsed set.
     #[must_use]
-    pub fn scoped_set(set: TerminalScopeSet) -> Self {
+    pub(crate) fn scoped_set(set: TerminalScopeSet) -> Self {
         Self::new(move |_, credential| scoped_grant(&set, credential))
     }
 

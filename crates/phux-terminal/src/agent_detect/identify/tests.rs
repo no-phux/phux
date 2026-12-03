@@ -233,7 +233,7 @@ fn a_live_agent_in_a_real_pty_carries_its_real_process_group() {
     }
 }
 
-// --- occupant identity is the PAIR (phux-w7z2.43) ----------------------
+// --- occupant identity is the PAIR ----------------------
 
 /// An occupant is the (pgid, start time) pair: a recycled pgid with a new
 /// start time is someone else, while an unknown start time degrades to the

@@ -33,8 +33,6 @@ pub(super) fn opts() -> AddOpts {
     }
 }
 
-/// `--hardware-key` is refused where no client certificate is enrolled, and
-/// unasked it checks nothing.
 #[test]
 fn hardware_key_applies_only_where_a_certificate_is_enrolled() {
     use super::add::{hardware_key_misplaced, hardware_key_ready};
@@ -124,9 +122,6 @@ fn role_flag_mismatch_names_the_remedy() {
     assert!(role_flag_mismatch(HostRole::Remote, false, false).is_none());
 }
 
-/// The two forms are told apart from the arguments alone: a `NAME
-/// ENDPOINT` pair or a bare URI is manual, anything else is an ssh
-/// destination.
 #[test]
 fn add_mode_is_decided_by_the_arguments() {
     assert_eq!(
@@ -453,9 +448,6 @@ fn add_mode_code_form_takes_only_a_name() {
     }
 }
 
-/// A connect link pasted as the ENDPOINT, or as TARGET alone, is the
-/// `--code` form, under every link prefix; a flag that names what the link
-/// carries is refused the same way.
 #[test]
 fn a_pasted_connect_link_is_the_code_form() {
     let link = "https://phux.sh/connect?quic=quic://relay:4433&sni=lab&name=studio\
@@ -511,8 +503,6 @@ fn a_pasted_connect_link_is_the_code_form() {
     }
 }
 
-/// No refusal on the manual path echoes what follows `?` or `#`, where a
-/// pasted link or URI carries its token.
 #[test]
 fn endpoint_refusals_never_echo_a_secret() {
     let secret_bearing = [

@@ -16,7 +16,7 @@ pub(super) mod focus;
 mod modal;
 pub(super) mod selection;
 mod shortcuts;
-pub use modal::Modal;
+pub(super) use modal::Modal;
 
 /// What the window says while keys can't reach the terminal; the next key
 /// that does takes it back.
@@ -34,8 +34,22 @@ fn has_selection(frame: &GridFrame) -> bool {
 /// A paste that would arrive as typed keys with line breaks, each one an
 /// Enter, or that carries the bracket terminator: the user confirms first,
 /// as Ghostty's `clipboard-paste-protection` does.
-pub fn paste_needs_confirmation(bracketed: bool, text: &str) -> bool {
+pub(super) fn paste_needs_confirmation(bracketed: bool, text: &str) -> bool {
     text.contains("\x1b[201~") || (!bracketed && text.contains(['\n', '\r']))
+}
+
+/// Where an arrow key moves the pick in a list of `count` from `at`: Down
+/// and Tab to the next row, Up to the one before, round from either end.
+/// Any other key, or an empty list, moves nothing.
+pub(super) const fn list_nav(count: usize, at: usize, key: &rune::Key) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    match key {
+        rune::Key::Down | rune::Key::Tab => Some((at + 1) % count),
+        rune::Key::Up => Some((at + count - 1) % count),
+        _ => None,
+    }
 }
 
 impl Desk {
@@ -152,12 +166,16 @@ impl Desk {
         }
     }
 
-    fn dismiss_surface(&mut self, modal: Modal) -> bool {
+    /// What Escape does to a surface that closes on it: the one table for
+    /// every route a key takes (no focus, a native field, the key bar).
+    pub(in crate::desk) fn dismiss_surface(&mut self, modal: Modal) -> bool {
         match modal {
             Modal::ContextMenu => self.close_menu(),
             Modal::Rename => self.cancel_rename(),
             Modal::News => self.close_news(),
             Modal::Chief => self.close_chief(),
+            Modal::Machines => self.close_machines(),
+            Modal::RawRelaunch => self.cancel_raw_relaunch(),
             _ => return false,
         }
         true
@@ -193,16 +211,8 @@ impl Desk {
         tx: &mut Tx,
     ) -> bool {
         match modal {
-            Modal::Machines => {
-                self.machines_key(event, tx);
-            }
             Modal::Settings if action.is_none() => self.settings_key(event, tx),
             Modal::Confirm => self.confirm_bar_key(event, tx),
-            Modal::RawRelaunch => {
-                if event.key == rune::Key::Escape {
-                    self.cancel_raw_relaunch();
-                }
-            }
             Modal::PhonePicker => {
                 self.phone_picker_key(event);
             }
@@ -257,7 +267,7 @@ impl Desk {
     }
 
     /// A key that is terminal input, or `false` when it isn't.
-    fn type_key(&mut self, event: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    fn type_key(&mut self, event: &rune::KeyEvent, tx: &Tx) -> bool {
         self.restart_blink();
         let Some(typed) = keys::typed(
             &event.key,
@@ -302,14 +312,17 @@ impl Desk {
         };
         let terminal = terminal.clone();
         // Only this computer's server echoes inside a frame; anything else
-        // is a round trip away.
+        // is a round trip away. The phone waits for the echo unless asked.
         let local =
             self.machines.current.is_none() && self.native.is_none() && terminal.host().is_none();
-        let guess = guess.filter(|_| self.predictive_echo.unwrap_or(!local));
+        let guess = guess.filter(|_| {
+            self.predictive_echo
+                .unwrap_or_else(|| !local && self.native.is_none())
+        });
         let others = self.sync_others(&terminal);
         let frame = client.acquire_view(view);
         let behind = frame.as_ref().is_some_and(|f| !f.scrollbar.at_tail());
-        let sent = client.with_control(|control| {
+        let delivered = client.with_control(|control| {
             if !control.input_ready(&terminal) {
                 client.trace_input(false);
                 return false;
@@ -317,9 +330,9 @@ impl Desk {
             if behind {
                 let _ = control.scroll_view(view, Scroll::Bottom);
             }
-            let sent = send(control, &terminal);
-            client.trace_input(sent);
-            if let Some(text) = guess.filter(|_| sent) {
+            let delivered = send(control, &terminal);
+            client.trace_input(delivered);
+            if let Some(text) = guess.filter(|_| delivered) {
                 let _ = control.predict_view_text(view, text);
             }
             for other in &others {
@@ -327,9 +340,9 @@ impl Desk {
                     send(control, other);
                 }
             }
-            sent
+            delivered
         });
-        if !sent {
+        if !delivered {
             self.input_refusals += 1;
             return self.say(NoticeKind::Error, INPUT_PAUSED);
         }
@@ -436,6 +449,7 @@ impl Desk {
         terminal: &ResourceId,
         text: &str,
     ) -> Result<(), &'static str> {
+        use phux_client_core::input_replay::InputSubmission;
         const OFFLINE: &str = "Not connected; nothing was pasted.";
         if self.is_document(terminal) {
             return Err(OFFLINE);
@@ -443,7 +457,6 @@ impl Desk {
         let Some(client) = self.connection.client.clone() else {
             return Err(OFFLINE);
         };
-        use phux_client_core::input_replay::InputSubmission;
         match client.apply_user_paste_in_epoch(terminal, text, Some(self.connection.view_epoch)) {
             InputSubmission::NotQueued => return Err(OFFLINE),
             InputSubmission::Refused { .. } => {

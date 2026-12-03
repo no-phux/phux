@@ -9,7 +9,7 @@ use phux_client::agent::reads::{self, ListFilter};
 
 use super::action_flags::ListFlags;
 use super::{AgentView, print_agent_states, report_read_error, warn_partial_records};
-use crate::commands::{cli_runtime, partial};
+use crate::commands::partial;
 
 impl ListFlags {
     fn filter(&self) -> ListFilter<'_> {
@@ -22,11 +22,7 @@ impl ListFlags {
 
 pub(super) fn run(flags: &ListFlags, socket: Option<PathBuf>) -> ExitCode {
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-    rt.block_on(async move {
+    super::block_on(async move {
         let mut notices = Vec::new();
         let result = reads::list(&socket_path, &flags.filter(), &mut notices).await;
         warn_partial_records(&notices);

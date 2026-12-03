@@ -9,7 +9,7 @@ use phux_dial::CertTrust;
 use super::{JOIN_DEADLINE, resolve, split_host_port};
 
 /// The prefix of every join code.
-pub const JOIN_PREFIX: &str = "phux://satellite?";
+pub(crate) const JOIN_PREFIX: &str = "phux://satellite?";
 
 /// What `phux host ticket` prints and `phux host join` takes.
 ///
@@ -209,14 +209,11 @@ pub async fn join(code: &JoinCode, dir: &Path) -> Result<Joined, String> {
 /// Create `dir` owner-only, or check an existing one: it must be a directory
 /// this user owns, and any group or other access is removed.
 pub(super) fn ensure_private_dir(dir: &Path) -> Result<(), String> {
-    use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, PermissionsExt as _};
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
     let existing = match std::fs::symlink_metadata(dir) {
         Ok(metadata) => metadata,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(dir)
+            return crate::owner_dir::create(dir)
                 .map_err(|err| format!("could not create {}: {err}", dir.display()));
         }
         Err(err) => return Err(format!("could not inspect {}: {err}", dir.display())),

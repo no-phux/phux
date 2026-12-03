@@ -66,7 +66,7 @@ impl Way {
     }
 
     /// Travel on the other axis.
-    fn across(self, [dx, dy]: [f32; 2]) -> f32 {
+    const fn across(self, [dx, dy]: [f32; 2]) -> f32 {
         match self {
             Self::Left | Self::Back => dy,
             Self::Down => dx,
@@ -223,7 +223,7 @@ impl std::fmt::Debug for Dismiss {
             .field("shift", &self.shift.get())
             .field("shown", &self.shown.get())
             .field("finger", &self.finger)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -240,7 +240,12 @@ impl Dismiss {
     /// How far `away`'s list is scrolled: at its top until it reports.
     pub fn list_offset(&self, away: Away) -> f32 {
         let [offset, tag] = self.list_top.get();
-        if tag == away.tag() { offset } else { 0.0 }
+        #[expect(
+            clippy::float_cmp,
+            reason = "tags are small whole numbers, exact in f32"
+        )]
+        let reported = tag == away.tag();
+        if reported { offset } else { 0.0 }
     }
 
     /// Whether a finger is swiping the page away now.
@@ -259,7 +264,7 @@ impl Dismiss {
 
     fn retire(&mut self) -> bool {
         let finger = self.finger.take();
-        let id = self.primary.take().or(finger.map(|f| f.id));
+        let id = self.primary.take().or_else(|| finger.map(|f| f.id));
         if let Some(id) = id {
             self.cancelled = Some(id);
         }
@@ -370,7 +375,7 @@ impl Desk {
 }
 
 /// One host touch, seen before Rune sees it: the phone's only touch path.
-pub fn touch(rt: &mut Runtime<Desk>, id: u64, phase: TouchPhase, x: f32, y: f32, time: f64) {
+pub(crate) fn touch(rt: &mut Runtime<Desk>, id: u64, phase: TouchPhase, x: f32, y: f32, time: f64) {
     flush_cancelled(rt, time);
     // Rune keeps ownership of passthrough/editor touches. After claiming a
     // swipe we keep it instead: cancelling Rune's press must not admit a
@@ -398,7 +403,7 @@ fn finger(rt: &Runtime<Desk>) -> Option<Finger> {
     rt.state.phone.as_ref()?.dismiss.finger
 }
 
-fn set_finger(rt: &mut Runtime<Desk>, finger: Option<Finger>) {
+const fn set_finger(rt: &mut Runtime<Desk>, finger: Option<Finger>) {
     if let Some(phone) = rt.state.phone.as_mut() {
         phone.dismiss.finger = finger;
     }
@@ -562,7 +567,7 @@ fn lifted(rt: &mut Runtime<Desk>, id: u64, at: [f32; 2], time: f64, cancelled: b
 
 /// Let go short: the page springs back where it was, or lands there at
 /// once under Reduce Motion.
-fn spring_home(rt: &mut Runtime<Desk>) {
+fn spring_home(rt: &Runtime<Desk>) {
     let still = rt.system_reduced_motion();
     let Some(phone) = rt.state.phone.as_ref() else {
         return;

@@ -44,7 +44,6 @@ pub(crate) trait Voice {
     fn figures(self) -> Self;
 }
 
-#[allow(clippy::cast_precision_loss, reason = "font weights are 100..=900")]
 const fn weight(w: u32) -> f32 {
     w as f32
 }
@@ -121,7 +120,6 @@ impl Type {
     }
 }
 
-#[allow(clippy::cast_precision_loss, reason = "font weights are 100..=900")]
 pub(super) fn style(role: &tok::TypeRole, scale: f32) -> TextStyle {
     let size = role.size * scale;
     let features = if role.features.contains(&"tnum") {

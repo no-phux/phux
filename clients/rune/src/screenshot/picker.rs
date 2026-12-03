@@ -6,10 +6,10 @@ use std::process::{Child, Command, ExitStatus};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Debug)]
 pub(crate) struct Picker(Arc<Mutex<Process>>);
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 struct Process {
     child: Option<Child>,
     cancelled: bool,
@@ -37,16 +37,24 @@ impl Picker {
             process.child = Some(command.spawn()?);
         }
         loop {
-            {
-                let mut process = self.0.lock().map_err(|_| io::Error::other("picker lock"))?;
-                let child = process.child.as_mut().ok_or(io::ErrorKind::Interrupted)?;
-                if let Some(status) = child.try_wait()? {
-                    process.child = None;
-                    return Ok(status);
-                }
+            if let Some(status) = self.reap()? {
+                return Ok(status);
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    /// The picker's exit status once it has ended, clearing it; cancelled
+    /// when there is no picker to wait on.
+    fn reap(&self) -> io::Result<Option<ExitStatus>> {
+        let mut process = self.0.lock().map_err(|_| io::Error::other("picker lock"))?;
+        let child = process.child.as_mut().ok_or(io::ErrorKind::Interrupted)?;
+        let status = child.try_wait()?;
+        if status.is_some() {
+            process.child = None;
+        }
+        drop(process);
+        Ok(status)
     }
 }
 

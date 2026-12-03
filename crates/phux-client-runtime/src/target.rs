@@ -1,7 +1,7 @@
 //! Registry resolution for a remote host: rung 1 of the CLI's `phux --remote`
-//! ladder (ADR-0093), for native embedders.
+//! ladder, for native embedders.
 //!
-//! Reads the `[[remote]]` registry (ADR-0055) with the CLI's grammar, match
+//! Reads the `[[remote]]` registry with the CLI's grammar, match
 //! order, and token-file rule; only error wording differs
 //! ([`RemoteTarget::parse_labeled`]). Pairing stays in the CLI.
 
@@ -18,7 +18,7 @@ mod lookup;
 pub use authority::AuthorityPin;
 pub use lookup::{endpoint_host, endpoint_port, find_entry, find_entry_by, registration_name_by};
 
-/// The QUIC port a server auto-binds on its overlay address (ADR-0081), and
+/// The QUIC port a server auto-binds on its overlay address, and
 /// therefore the port a target with no `:PORT` means.
 pub const DEFAULT_QUIC_PORT: u16 = 8788;
 
@@ -343,12 +343,12 @@ pub struct Resolved {
     pub token_file: Option<PathBuf>,
     /// The SHA-256 leaf fingerprint to pin, or `None` for loopback.
     pub cert_fingerprint: Option<String>,
-    /// The certificate-authority pin beside the leaf pin (ADR-0153).
+    /// The certificate-authority pin beside the leaf pin.
     pub authority: AuthorityPin,
     /// The TLS server name (SNI) the dial offers instead of the endpoint's
-    /// host: a relay route when the endpoint is a relay (ADR-0149).
+    /// host: a relay route when the endpoint is a relay.
     pub tls_server_name: Option<String>,
-    /// The workload client certificate the entry enrolled (ADR-0116), or
+    /// The workload client certificate the entry enrolled, or
     /// [`TlsClientIdentity::None`]. A PEM key is read by the TLS stack at
     /// dial time, a hardware key is held; the environment is not consulted.
     pub client_identity: TlsClientIdentity,

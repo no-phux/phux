@@ -436,7 +436,7 @@ impl OrgStore for SqliteOrgStore {
         Ok(())
     }
 
-    fn import(&mut self, org: &Org, migration: Option<&str>, now: Stamp) -> Result<(), StoreError> {
+    fn import(&mut self, org: &Org) -> Result<(), StoreError> {
         let tx = self
             .conn
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -457,26 +457,9 @@ impl OrgStore for SqliteOrgStore {
                 receipts += 1;
             }
         }
-        if let Some(name) = migration {
-            exec(
-                &tx,
-                "INSERT INTO migrations (name, at) VALUES (?1, ?2) ON CONFLICT(name) DO NOTHING",
-                params![name, to_i64(now.as_millis())],
-            )?;
-        }
         tx.commit()?;
         self.receipts = receipts;
         Ok(())
-    }
-
-    fn has_migration(&mut self, name: &str) -> Result<bool, StoreError> {
-        Ok(self
-            .conn
-            .query_row("SELECT 1 FROM migrations WHERE name = ?1", [name], |_| {
-                Ok(())
-            })
-            .optional()?
-            .is_some())
     }
 
     fn path(&self) -> Option<&Path> {

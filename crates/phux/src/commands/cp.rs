@@ -9,7 +9,7 @@ use phux_protocol::ids::{ResourceId, ResourceKind};
 use phux_protocol::wire::frame::ResourceLifecycle;
 use phux_protocol::wire::info::SessionSnapshot;
 
-use super::json_err::{self, CliError, codes};
+use super::json_err::{self, codes};
 use super::server_target::ServerTarget;
 
 /// The sentence a destination with no live terminal produces.
@@ -151,15 +151,13 @@ async fn named_terminal(
     json: bool,
 ) -> Result<ResourceId, ExitCode> {
     let selector = selector::parse(raw).map_err(|err| {
-        json_err::emit(
-            json,
-            &CliError::new(
-                codes::INVALID_SELECTOR,
-                err.to_string(),
-                "use a pane selector",
-            ),
+        json_err::Refusal::new(
+            codes::INVALID_SELECTOR,
+            err.to_string(),
+            "use a pane selector",
             2,
         )
+        .emit(json)
     })?;
     let candidates = phux_client::state::resolve_targets_on(conn, &selector, view.snapshot())
         .await
@@ -238,15 +236,13 @@ fn print_receipt(src: &str, dst_host: &str, receipt: &CopyReceipt, json: bool) -
 }
 
 fn fail(json: bool, code: &'static str, message: &str, status: u8) -> ExitCode {
-    json_err::emit(
-        json,
-        &CliError::new(
-            code,
-            message,
-            "check the source, the destination host, and that a terminal is open there",
-        ),
+    json_err::Refusal::new(
+        code,
+        message,
+        "check the source, the destination host, and that a terminal is open there",
         status,
     )
+    .emit(json)
 }
 
 #[cfg(test)]

@@ -328,7 +328,7 @@ fn orphaned_pane<W: crate::attach::RenderSink>(
 
 /// The pane an unreachable refusal leaves running, when it was spawned bound
 /// to an instance token and is unreferenced: retried later only through the
-/// conditional kill (ADR-0109). Unbound panes are never returned.
+/// conditional kill. Unbound panes are never returned.
 fn stranded_bound_pane<W: crate::attach::RenderSink>(
     ctx: &FrameCtx<'_, W>,
     parked: &ParkedAdopt,

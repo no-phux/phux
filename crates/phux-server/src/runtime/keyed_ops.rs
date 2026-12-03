@@ -16,13 +16,9 @@ use phux_protocol::wire::frame::{Command, CommandResult, CommandValue, ErrorCode
 use sha2::{Digest, Sha256};
 
 use super::operation_dedupe::{
-    Admission, CachedOutcome, OperationClaim, OperationDomain, OperationKey,
+    Admission, CachedOutcome, OperationClaim, OperationDomain, OperationKey, REPEAT_WAIT,
 };
 use crate::state::SharedState;
-
-/// How long a repeat (in its connection's read loop) waits for an unresolved
-/// owner before it is refused.
-const REPEAT_WAIT: Duration = Duration::from_secs(10);
 
 /// How a keyed supervisory command is admitted.
 #[derive(Debug)]

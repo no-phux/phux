@@ -1,4 +1,4 @@
-//! The confirmation every dangerous verb shares (ADR-0128): `kill`,
+//! The confirmation every dangerous verb shares: `kill`,
 //! `signal interrupt|terminate|kill`, `detach`, and `approve` need `--yes` or a
 //! terminal "y". Dangerous is the catalog's fact
 //! ([`phux_protocol::kinds::MethodSpec::dangerous`]). Without a terminal and
@@ -66,16 +66,14 @@ pub(crate) fn consent_for(
 }
 
 fn refuse(json: bool, message: String) -> ExitCode {
-    use crate::commands::json_err::{CliError, codes, emit};
-    emit(
-        json,
-        &CliError::new(
-            codes::CONFIRMATION_REQUIRED,
-            message,
-            "nothing was sent; pass --yes to confirm",
-        ),
+    use crate::commands::json_err::{Refusal, codes};
+    Refusal::new(
+        codes::CONFIRMATION_REQUIRED,
+        message,
+        "nothing was sent; pass --yes to confirm",
         NOT_CONFIRMED,
     )
+    .emit(json)
 }
 
 fn is_yes(reply: &str) -> bool {

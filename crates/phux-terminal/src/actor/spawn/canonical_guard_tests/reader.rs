@@ -133,7 +133,7 @@ fn has_line_with(got: &[u8], marker: &[u8]) -> bool {
 ///
 /// Each seat is this test's own reader. A process-global tally also moves
 /// when another test parks a pane, and when a previous test's hot reader
-/// drops its slot only after that thread notices cancel (phux-x5aqg).
+/// drops its slot only after that thread notices cancel.
 #[test]
 fn idle_panes_share_one_poller() {
     use crate::actor::park::{ReaderPlace, reader_place};

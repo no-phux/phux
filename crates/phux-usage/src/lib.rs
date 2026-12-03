@@ -11,11 +11,6 @@
 //! sent only to the vendor that issued them. The Codex and Claude parsing
 //! rules follow token-tach (MIT, Copyright 2026 phall).
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) in private modules keeps unreachable_pub quiet"
-)]
-
 mod claude;
 mod codex;
 mod grok;

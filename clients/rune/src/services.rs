@@ -22,7 +22,7 @@ fn folders(urls: impl IntoIterator<Item = String>) -> Vec<PathBuf> {
 }
 
 #[cfg(target_os = "macos")]
-pub use mac::register;
+pub(crate) use mac::register;
 
 #[cfg(target_os = "macos")]
 #[allow(unsafe_code)]
@@ -62,7 +62,7 @@ mod mac {
                     let Some((app, _)) = provider.get() else { return };
                     for folder in folders {
                         app.open();
-                        app.update(move |desk, _| desk.terminal_at_folder(folder));
+                        app.update(move |desk, _| desk.terminal_at_folder(&folder));
                     }
                 });
             }
@@ -92,10 +92,12 @@ mod mac {
 
     /// Make this process the bundle's service provider. Call on the main
     /// thread once the app runs; headless runs have no services.
-    pub fn register(app: AppHandle<Desk>) {
+    pub(crate) fn register(app: AppHandle<Desk>) {
         let Some(mtm) = MainThreadMarker::new() else {
             return;
         };
+        // Safety: `Provider` declares no ivars, so `NSObject`'s `init` is its
+        // initializer; `alloc` on the main thread is checked by `mtm`.
         let provider: Retained<Provider> = unsafe { msg_send![Provider::alloc(mtm), init] };
         // Safety: `NSApp` lives for the process; main thread, checked above.
         unsafe {

@@ -14,8 +14,8 @@ pub enum Carrier {
     Metadata(&'static str),
 }
 
-/// The `HELLO_OK.server_caps` word a feature bit lives in. Word 0 is closed
-/// (ADR-0137), so a new feature lands in a trailing word.
+/// The `HELLO_OK.server_caps` word a feature bit lives in. Word 0 is closed,
+/// so a new feature lands in a trailing word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FeatureWord {
     /// `server_caps.features`, the original word.
@@ -145,8 +145,8 @@ pub struct MethodSpec {
     /// spec-only allocation.
     pub shipped: bool,
     /// Whether an instance can end a process, eject a client, stop or
-    /// re-exec the server, open a door into it, or release a held action
-    /// (ADR-0128). MCP `destructiveHint`/`confirm` and CLI `--yes` derive
+    /// re-exec the server, open a door into it, or release a held action.
+    /// MCP `destructiveHint`/`confirm` and CLI `--yes` derive
     /// from this; see [`command_is_dangerous`] and [`frame_is_dangerous`].
     pub dangerous: bool,
     /// The kind whose app serves this host-addressed method, though it names
@@ -300,12 +300,6 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
     // Named folders on the server (`docs/share.md`). Off unless
     // `[share] enabled` is true, which is also when `SHARE` is advertised.
     "SHARE" => Command(COMMAND_TAG_SHARE) [C_SHARE] ext2(Share);
-    "SERVICE_HTTP_OPEN" => Command(COMMAND_TAG_SERVICE_HTTP_OPEN) [C_SERVICE_HTTP]
-        ext(HostServiceHttp);
-    "SERVICE_HTTP_READ" => Command(COMMAND_TAG_SERVICE_HTTP_READ) [C_SERVICE_HTTP]
-        ext(HostServiceHttp);
-    "SERVICE_HTTP_CLOSE" => Command(COMMAND_TAG_SERVICE_HTTP_CLOSE) [C_SERVICE_HTTP]
-        ext(HostServiceHttp);
     // TCP port forwarding (`docs/ssh.md#forwarding-a-port`).
     "FORWARD_OPEN" => Command(COMMAND_TAG_FORWARD_OPEN) [C_FORWARD] ext(ForwardTcp);
     "FORWARD_READ" => Command(COMMAND_TAG_FORWARD_READ) [C_FORWARD] ext(ForwardTcp);
@@ -377,7 +371,7 @@ pub static SERVER_METHODS: &[MethodSpec] = methods! {
     "ARRANGEMENT_GET" => Command(COMMAND_TAG_ARRANGEMENT_GET) [C_ARRANGEMENT_GET] ext(Organization);
     "ARRANGEMENT_REPLACE" => Command(COMMAND_TAG_ARRANGEMENT_REPLACE) [C_ARRANGEMENT_REPLACE]
         ext(Organization);
-    // Delegated agent credentials (ADR-0163 §5): the owner hands an agent a
+    // Delegated agent credentials: the owner hands an agent a
     // grant narrower than its own. New, so no stored grant reached them
     // before; served whatever `ORGANIZATION` says.
     "DELEGATE_AGENT" => Command(COMMAND_TAG_DELEGATE_AGENT) [C_DELEGATION];

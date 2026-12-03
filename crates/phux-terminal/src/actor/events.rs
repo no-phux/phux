@@ -1,7 +1,7 @@
 //! Agent-event sourcing and supervisory control for [`TerminalActor`]:
 //! event sinks and subscribers, the agent-state detector tick, events
 //! sourced from engine effects (OSC 133, bell, OSC 7501), dirty/idle coalescing, cwd tracking, and signal
-//! delivery (ADR-0033, ADR-0046).
+//! delivery.
 
 use super::{
     AgentDetectEvent, AgentEvent, AskMarker, ControlAction, ControlRequest, DetectOutcome,
@@ -12,7 +12,7 @@ use phux_agent_session::asked::AskedPayload;
 
 impl TerminalActor {
     /// Wire the agent-event sink; the runtime drains it into the
-    /// event journal (ADR-0123). Set before `spawn_local`.
+    /// event journal. Set before `spawn_local`.
     pub fn set_event_sink(&mut self, sink: impl Into<phux_resource::event_sink::EventSink>) {
         self.event_sink = Some(sink.into());
     }
@@ -46,7 +46,7 @@ impl TerminalActor {
         }
     }
 
-    /// Wire the detector's sink (ADR-0046), drained by
+    /// Wire the detector's sink, drained by
     /// `spawn_agent_state_drain`. Crate-private: [`AgentDetectEvent`] is not
     /// a wire type.
     pub fn set_agent_state_sink(&mut self, sink: mpsc::Sender<AgentDetectEvent>) {
@@ -124,7 +124,7 @@ impl TerminalActor {
         }
     }
 
-    /// Wire the live-`AgentSession`-child probe (ADR-0103 §5); it depends on
+    /// Wire the live-`AgentSession`-child probe; it depends on
     /// `ServerState`, which the pane never holds.
     pub fn set_live_session_probe(
         &mut self,
@@ -134,7 +134,7 @@ impl TerminalActor {
     }
 
     /// Bind the producer channel of the `AgentSession` child just spawned
-    /// under this Terminal (ADR-0103 §6). The latest session wins.
+    /// under this Terminal. The latest session wins.
     pub(crate) fn bind_agent_session(
         &mut self,
         append: mpsc::Sender<phux_agent_session::session::AppendRequest>,
@@ -227,7 +227,7 @@ impl TerminalActor {
     /// Right-trimmed live-viewport rows: the detector's only grid read.
     /// Reads through the state-sync tick's pooled render state without
     /// clearing its dirty flags, so an agent pane's next tick stays
-    /// incremental (phux-69pq.14).
+    /// incremental.
     pub(super) fn viewport_lines(&self) -> Option<Vec<String>> {
         let canonical = self.terminal.borrow();
         let terminal = canonical.try_terminal()?;
@@ -242,7 +242,7 @@ impl TerminalActor {
         }
     }
 
-    /// One detector tick (ADR-0046); returns the interval to re-arm at. The
+    /// One detector tick; returns the interval to re-arm at. The
     /// detector is taken out of its `Option` for the borrow and always put
     /// back.
     pub(super) fn detect_tick(&mut self) -> Option<std::time::Duration> {
@@ -352,7 +352,7 @@ impl TerminalActor {
                 title: self.last_title.clone(),
             });
         }
-        // `phux-ask` title sentinel (ADR-0036 tier 2). `AskedDetector` in
+        // `phux-ask` title sentinel. `AskedDetector` in
         // `ServerState` ranks and coalesces; `last_ask` only keeps a stable
         // title from reporting per chunk. Both edges ship (a clear matters).
         // Re-parse only on a title change or an owed retry.
@@ -465,9 +465,5 @@ impl TerminalActor {
 
 mod control;
 
-#[allow(
-    unused_imports,
-    clippy::wildcard_imports,
-    reason = "re-export for siblings"
-)]
+#[allow(unused_imports, reason = "re-export for siblings")]
 use control::*;

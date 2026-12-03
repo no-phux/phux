@@ -23,9 +23,9 @@ pub use self::lifecycle::*;
 pub use self::reloading::*;
 pub use self::store::*;
 pub(crate) use self::tailnet_owner::admit as admit_tailnet_owner;
+pub(crate) use self::tailnet_owner::is_tailnet_owner;
 #[cfg(test)]
 pub(crate) use self::tailnet_owner::test_credential as tailnet_owner_test_credential;
-pub use self::tailnet_owner::{TAILNET_OWNER_PRINCIPAL, is_tailnet_owner};
 pub use crate::secure_file::CommitOutcome;
 
 #[cfg(test)]
@@ -34,7 +34,7 @@ mod tests;
 /// The bearer secret an on-demand listener admits (`OPEN_LISTENER`,
 /// ADR-0120): in memory only, as a SHA-256 verifier compared in constant
 /// time, and revoked by closing the listener.
-pub struct ListenerToken {
+pub(crate) struct ListenerToken {
     verifier: [u8; 32],
     id: String,
     issued_at: Timestamp,
@@ -51,14 +51,10 @@ impl std::fmt::Debug for ListenerToken {
 impl ListenerToken {
     /// The principal a listener token authenticates as, which is what
     /// `phux whoami` reports for such a connection.
-    pub const PRINCIPAL: &'static str = "ssh-bootstrap";
+    pub(crate) const PRINCIPAL: &'static str = "ssh-bootstrap";
 
     /// Mint a token and its one-time secret.
-    ///
-    /// # Errors
-    ///
-    /// When the OS CSPRNG cannot be read.
-    pub fn mint() -> Result<(Self, [u8; TOKEN_LEN]), AuthError> {
+    pub(crate) fn mint() -> Result<(Self, [u8; TOKEN_LEN]), AuthError> {
         let (id, secret) = random_identity_and_secret()?;
         let mut verifier = [0u8; 32];
         verifier.copy_from_slice(&Sha256::digest(secret));
@@ -72,14 +68,14 @@ impl ListenerToken {
 
     /// The credential id, stable for the listener's life.
     #[must_use]
-    pub fn id(&self) -> &str {
+    pub(crate) fn id(&self) -> &str {
         &self.id
     }
 
     /// Authenticate a presented secret. Grants what a pairing-store
     /// credential grants, so a bootstrapped attach can drive its panes.
     #[must_use]
-    pub fn authenticate(&self, presented: &[u8]) -> Option<AuthenticatedCredential> {
+    pub(crate) fn authenticate(&self, presented: &[u8]) -> Option<AuthenticatedCredential> {
         if presented.len() != TOKEN_LEN {
             return None;
         }
@@ -114,7 +110,7 @@ const STABLE_READ_ATTEMPTS: usize = 3;
 
 /// The initial scope of a terminal pairing; work-plane access is not
 /// implied (ADR-0092).
-pub const TERMINAL_CONTROL_SCOPE: &str = "terminal.control";
+pub(crate) const TERMINAL_CONTROL_SCOPE: &str = "terminal.control";
 
 /// Errors from loading or changing credentials.
 #[derive(Debug, thiserror::Error)]

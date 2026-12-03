@@ -228,6 +228,9 @@ pub fn plural(key: &str, count: u64) -> Option<String> {
         "count.needs_you" => c.needs_you,
         "count.failed" => c.failed,
         "count.done" => c.done,
+        "count.panes" => c.panes,
+        "count.sessions" => c.sessions,
+        "count.terminals" => c.terminals,
         _ => return None,
     };
     plural_message(message, count)
@@ -264,6 +267,16 @@ mod tests {
     fn the_quiet_class_shares_a_mark_but_not_a_word() {
         assert_eq!(State::DoneSeen.mark().glyph, State::Idle.mark().glyph);
         assert_ne!(State::DoneSeen.word(), State::Idle.word());
+    }
+
+    #[test]
+    fn panes_sessions_and_terminals_are_counted_in_words() {
+        assert_eq!(plural("count.panes", 0).as_deref(), Some("No panes"));
+        assert_eq!(plural("count.panes", 1).as_deref(), Some("1 pane"));
+        assert_eq!(plural("count.panes", 3).as_deref(), Some("3 panes"));
+        assert_eq!(plural("count.sessions", 1).as_deref(), Some("1 session"));
+        assert_eq!(plural("count.terminals", 1).as_deref(), Some("1 terminal"));
+        assert_eq!(plural("count.terminals", 0).as_deref(), Some("0 terminals"));
     }
 
     #[test]

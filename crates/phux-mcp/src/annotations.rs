@@ -155,20 +155,32 @@ pub(crate) fn annotate(tools: &mut Value) {
         return;
     };
     for entry in entries {
-        let hints = entry
-            .get("name")
-            .and_then(Value::as_str)
-            .and_then(tool_table::hints_for)
-            .unwrap_or(UNMAPPED);
-        entry["annotations"] = json!({
+        let name = entry.get("name").and_then(Value::as_str);
+        let hints = name.and_then(tool_table::hints_for).unwrap_or(UNMAPPED);
+        let mut annotations = json!({
             "readOnlyHint": hints.read_only,
             "destructiveHint": hints.destructive,
         });
+        if let Some(idempotent) = name.and_then(share_idempotent) {
+            annotations["idempotentHint"] = json!(idempotent);
+        }
+        entry["annotations"] = annotations;
+    }
+}
+
+/// `idempotentHint` for the share tools. Reads repeat without effect.
+/// Write, edit, and remove do not: a second call is another revision.
+fn share_idempotent(tool: &str) -> Option<bool> {
+    match tool {
+        "phux_share_ls" | "phux_share_read" | "phux_share_grep" | "phux_share_changes" => {
+            Some(true)
+        }
+        "phux_share_write" | "phux_share_edit" | "phux_share_rm" => Some(false),
+        _ => None,
     }
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::tool_table::{Hints, TOOLS};

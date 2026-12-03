@@ -148,7 +148,7 @@ pub(super) fn collapse(rows: Vec<SessionGlance>) -> Vec<String> {
     )
 }
 
-/// What groups one glance row (ADR-0168): its repository identity and its
+/// What groups one glance row: its repository identity and its
 /// explicit project link, which outranks the identity.
 #[derive(Debug, Clone, Default)]
 pub(super) struct RowProject {
@@ -156,7 +156,7 @@ pub(super) struct RowProject {
     pub(super) link: Option<String>,
 }
 
-/// [`collapse`], then the shown rows of one project (ADR-0168) grouped
+/// [`collapse`], then the shown rows of one project grouped
 /// under a `NAME (project)` header: the primary checkout two spaces in,
 /// its linked worktrees four. A project with one shown session stays a
 /// plain line.

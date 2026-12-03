@@ -16,6 +16,11 @@ use phux_protocol::input::key::PhysicalKey;
 
 use crate::keys::Typed;
 
+#[cfg(test)]
+mod defaults;
+#[cfg(test)]
+mod review;
+
 /// What `typed` should put on screen, for drawing ahead of a remote echo:
 /// the text itself, or a bare Backspace. Enter, arrows and chords wait for
 /// the server, since only the program knows what they do.
@@ -98,7 +103,11 @@ mod tests {
         let (client, mut rt) = crate::test_support::input_fixture_showing("\r\n$ ");
         let view = rt.state.connection.shown.as_ref().unwrap().view.unwrap();
         rt.frame(1.0);
-        let (x, y) = rt.find("pane-@1").expect("the terminal");
+        let (x, y) = rt
+            .find(&crate::ui::element_keys::pane_card(
+                &phux_protocol::ids::ResourceId::local(1),
+            ))
+            .expect("the terminal");
         rt.pointer_down(x, y);
         rt.pointer_up(x, y);
         rt.frame(1.0);
@@ -119,6 +128,11 @@ mod tests {
         rt.state.predictive_echo = Some(false);
         type_text(&mut rt, "x");
         assert_eq!(row(), "$ l", "predictive-echo = false waits for the server");
+
+        rt.state.predictive_echo = None;
+        rt.state.native = Some(crate::mobile::Platform::test());
+        type_text(&mut rt, "y");
+        assert_eq!(row(), "$ l", "unset, the phone waits for the server");
     }
 
     #[test]

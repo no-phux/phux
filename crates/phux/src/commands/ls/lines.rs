@@ -209,7 +209,7 @@ pub(super) fn agent_session_lines(
 }
 
 /// One session's `ls` line, with the real attached-client count (zero says
-/// nothing) and `(empty)` for a windowless session (ADR-0105). Shared with
+/// nothing) and `(empty)` for a windowless session. Shared with
 /// `phux status`.
 pub(crate) fn format_session_line(s: &SessionInfo) -> String {
     let windows = if s.window_count == 1 {

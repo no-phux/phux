@@ -44,7 +44,7 @@ pub(super) fn fixtures() -> Vec<(&'static str, FrameKind)> {
             .frame(),
         ),
         (
-            // The first-class `term` field (phux-ign): field id 6, a bare
+            // The first-class `term` field: field id 6, a bare
             // UTF-8 string. Distinct from the `TERM` env pair above — this is
             // the typed per-spawn override.
             "snap_spawn_terminal_term_field",

@@ -2,13 +2,6 @@
 //! already holds: the supervised server would fail to bind on every start and
 //! the init system would retry forever. `--adopt` is the non-destructive way
 //! past the refusal (writes and arms the unit without loading it).
-//!
-//! Safety: `Manager::unit_path` resolves from `HOME`, not `--socket`, and a
-//! real install runs `launchctl bootout`. So `HOME`/`XDG_CONFIG_HOME` point
-//! into the tempdir and each refusal test asserts no unit file was written.
-//! Never let these tests proceed past the guard and clean up afterwards.
-
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
 
 use crate::common;
 
@@ -44,7 +37,6 @@ fn sandboxed(home: &Path) -> Command {
     cmd
 }
 
-/// The regression: install against a live socket must fail, and must say why.
 #[test]
 fn install_refuses_while_a_server_holds_the_socket() {
     let server = LiveServer::start("incumbent");
@@ -87,7 +79,6 @@ fn install_refuses_while_a_server_holds_the_socket() {
     }
 }
 
-/// `--print` is a dry run and must keep working whatever is running.
 #[test]
 fn print_still_renders_while_a_server_holds_the_socket() {
     let server = LiveServer::start("incumbent");
@@ -119,7 +110,7 @@ fn print_still_renders_while_a_server_holds_the_socket() {
     }
 }
 
-/// `--adopt` (ADR-0088): the unit is written, the incumbent server keeps its
+/// `--adopt`: the unit is written, the incumbent server keeps its
 /// socket and panes (no signal, bootout, or `enable --now`), and the output
 /// does not claim the running server is now supervised.
 #[test]
@@ -207,7 +198,6 @@ fn adopt_installs_over_a_live_server_without_stopping_it() {
     );
 }
 
-/// Does a `phux doctor --json` document carry the armed-supervision warning?
 fn armed_supervision_reported(stdout: &[u8]) -> bool {
     let doc: serde_json::Value =
         serde_json::from_slice(stdout).expect("phux doctor --json emits one JSON document");

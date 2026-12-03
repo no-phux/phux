@@ -6,7 +6,6 @@ impl TerminalActor {
     /// shutdown; the run loop fires `exit_notify` after flushing gap
     /// resyncs. The runtime decides whether to close the pane or respawn a
     /// shell.
-    #[allow(clippy::future_not_send, reason = "terminal actor runs on a LocalSet")]
     pub(in crate::actor) async fn handle_pty_eof(&mut self) {
         debug!("PTY EOF; recording exit and keeping actor alive for a final resync flush");
         let exit = self.process.observe_eof().await;

@@ -1,16 +1,9 @@
-//! Grouping session rows by project identity (ADR-0168): one pure rule for
-//! the TUI sidebar, the session picker, `phux ls`, and Rune's sidebar and
-//! switcher.
+//! Grouping session rows by project identity.
 //!
-//! An explicit project link (`phux project link`) outranks the repository
-//! identity, and a link equal to an identity's display name joins that
-//! identity's group, so a linked non-git session sits beside the git
-//! sessions of the same project, on any host. The free-text label is only
-//! a fallback for a row with neither.
-//!
-//! Grouping is membership only. Blocks keep the first-appearance order of
-//! their input, so a caller that orders rows stably (the sidebar) stays
-//! stable and one that orders by what needs you (the picker) keeps that.
+//! One pure rule for every sidebar, picker and `phux ls`. An explicit project
+//! link outranks the repository identity and joins a same-named identity's
+//! group; the free-text label is only a fallback. Grouping is membership only:
+//! blocks keep first-appearance order.
 
 use std::collections::HashMap;
 
@@ -211,7 +204,6 @@ impl ProjectBlock {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::panic, reason = "tests")]
 mod tests {
     use super::*;
 

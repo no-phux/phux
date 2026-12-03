@@ -186,9 +186,7 @@ fn apply_handoff(pane: &mut PaneBlob, h: &ProcessHandoff) {
 
 /// One pane rebuilt around its inherited state, ready to register.
 pub(crate) struct RebuiltPane<W> {
-    /// The engine's handle.
     pub(crate) handle: ResourceHandle,
-    /// The engine's cancellation token.
     pub(crate) token: CancellationToken,
     /// The engine, not yet running.
     pub(crate) engine: std::pin::Pin<Box<dyn std::future::Future<Output = ()>>>,
@@ -297,8 +295,7 @@ where
     fn restore(&mut self, state: &mut ServerState, blob: &StateBlob) {
         for p in &blob.panes {
             let wire = WireResourceId::local(p.wire_id);
-            crate::runtime::apps::terminal::notify_mode::reinstall(state, &wire);
-            crate::runtime::apps::terminal::parent::reinstall(state, &wire);
+            crate::runtime::apps::terminal::resume::reinstall_launch_metadata(state, &wire);
             if let Some(held) = p.asked.as_ref().filter(|held| still_held(blob, p, held)) {
                 restore_ask(state, &wire, held);
             }

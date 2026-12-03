@@ -25,7 +25,7 @@ use tracing::{debug, info};
 use crate::workload::{ReloadingWorkloadRegistry, WorkloadPaths};
 
 /// The first byte of a TLS handshake record.
-pub const TLS_HANDSHAKE: u8 = 0x16;
+pub(crate) const TLS_HANDSHAKE: u8 = 0x16;
 
 /// A byte stream the inner session runs over and yields.
 pub trait InnerIo: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -106,7 +106,7 @@ impl InnerTls {
     /// Whether a plain WebTransport stream may still be admitted by its
     /// bearer: only outside `paired`. A relayed stream never is (ADR-0180).
     #[must_use]
-    pub const fn admits_plain(&self) -> bool {
+    pub(crate) const fn admits_plain(&self) -> bool {
         self.workload.is_none()
     }
 

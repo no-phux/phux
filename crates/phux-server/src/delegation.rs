@@ -1,7 +1,7 @@
 //! Delegated agent credentials (ADR-0163 §5).
 //!
 //! A launcher mints a credential an agent acts through: at most
-//! [`AGENT_VERBS`], on the launcher's session only, `on_behalf_of` the
+//! `AGENT_VERBS`, on the launcher's session only, `on_behalf_of` the
 //! launcher's human, for a bounded lifetime. Delegation only narrows: every
 //! verb must be one the launcher holds on that whole session, so `SIGNAL`,
 //! `TERMINATE`, `ORGANIZE` and `CREATE` are never delegated. `BIND` is: the
@@ -26,22 +26,22 @@ use phux_protocol::scope::{ScopeGrant, Selector, TerminalScopeSet};
 /// The verbs an agent credential may carry: read the session's records and
 /// content, type into it, and bind to it (attach, hold a free input lease,
 /// report agent state). Also the default request.
-pub const AGENT_VERBS: Verbs =
+pub(crate) const AGENT_VERBS: Verbs =
     Verbs::of(&[Verb::Inventory, Verb::Observe, Verb::Input, Verb::Bind]);
 
 /// The lifetime a request gets when it names none.
-pub const DEFAULT_LIFETIME: Duration = Duration::from_hours(12);
+pub(crate) const DEFAULT_LIFETIME: Duration = Duration::from_hours(12);
 
 /// The longest lifetime a delegated credential may have.
-pub const MAX_LIFETIME: Duration = Duration::from_hours(24);
+pub(crate) const MAX_LIFETIME: Duration = Duration::from_hours(24);
 
 /// The prefix of every delegated credential id; no workload-registry id
 /// (`sha256:`) or pairing id carries it.
-pub const ID_PREFIX: &str = "delegated:";
+pub(crate) const ID_PREFIX: &str = "delegated:";
 
 /// What a launcher asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DelegationRequest {
+pub(crate) struct DelegationRequest {
     /// The verbs to delegate; a subset of [`AGENT_VERBS`].
     pub verbs: Verbs,
     /// How long the credential lives; clamped to [`MAX_LIFETIME`] and to
@@ -129,7 +129,7 @@ impl DelegatedCredential {
 /// The live delegated credentials, by id. Withdrawn and lapsed ones are
 /// dropped, so a lookup that misses refuses.
 #[derive(Debug, Default)]
-pub struct DelegationTable {
+pub(crate) struct DelegationTable {
     live: HashMap<String, DelegatedCredential>,
     /// Each credential's own socket, once opened.
     listeners: HashMap<String, Listener>,
@@ -152,7 +152,7 @@ struct Listener {
 /// A live credential as a hot upgrade carries it: the credential, its bound
 /// socket, and the `DELEGATE_AGENT` operations that minted it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CarriedDelegation {
+pub(crate) struct CarriedDelegation {
     /// The credential.
     pub credential: DelegatedCredential,
     /// Its socket's path.
@@ -171,7 +171,7 @@ impl DelegationTable {
 
     /// The credential `id` names, while it is live at `now`.
     #[must_use]
-    pub fn live(&self, id: &str, now: Timestamp) -> Option<&DelegatedCredential> {
+    pub(crate) fn live(&self, id: &str, now: Timestamp) -> Option<&DelegatedCredential> {
         self.live
             .get(id)
             .filter(|credential| credential.expires_at > now)
@@ -197,7 +197,7 @@ impl DelegationTable {
 
     /// The socket `id`'s connections arrive on, once opened.
     #[must_use]
-    pub fn socket_path(&self, id: &str) -> Option<&Path> {
+    pub(crate) fn socket_path(&self, id: &str) -> Option<&Path> {
         self.listeners
             .get(id)
             .map(|listener| listener.path.as_path())
@@ -206,7 +206,7 @@ impl DelegationTable {
     /// Every credential live at `now` whose socket is open, as a hot
     /// upgrade carries it.
     #[must_use]
-    pub fn carried(&self, now: Timestamp) -> Vec<CarriedDelegation> {
+    pub(crate) fn carried(&self, now: Timestamp) -> Vec<CarriedDelegation> {
         let mut carried: Vec<CarriedDelegation> = self
             .listeners
             .iter()
@@ -236,7 +236,7 @@ impl DelegationTable {
 
     /// The credential `operation` minted, if it is still on file.
     #[must_use]
-    pub fn minted_by(&self, operation: &[u8; 16]) -> Option<&str> {
+    pub(crate) fn minted_by(&self, operation: &[u8; 16]) -> Option<&str> {
         self.operations.get(operation).map(String::as_str)
     }
 
@@ -252,33 +252,17 @@ impl DelegationTable {
 
     /// Every credential scoped to `session`.
     #[must_use]
-    pub fn for_session(&self, session: SessionId) -> Vec<String> {
+    pub(crate) fn for_session(&self, session: SessionId) -> Vec<String> {
         self.live
             .values()
             .filter(|credential| credential.session == session)
             .map(|credential| credential.id.clone())
             .collect()
     }
-
-    /// The number of live credentials.
-    #[must_use]
-    pub fn len(&self) -> usize {
-        self.live.len()
-    }
-
-    /// Whether no credential is live.
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.live.is_empty()
-    }
 }
 
 /// A fresh credential id: [`ID_PREFIX`] then 128 random bits in hex.
-///
-/// # Errors
-///
-/// [`DelegationError::Random`] when the system RNG fails.
-pub fn mint_id() -> Result<String, DelegationError> {
+pub(crate) fn mint_id() -> Result<String, DelegationError> {
     let mut bytes = [0_u8; 16];
     getrandom::fill(&mut bytes).map_err(|error| DelegationError::Random(error.to_string()))?;
     Ok(format!("{ID_PREFIX}{}", hex::encode(bytes)))
@@ -286,7 +270,7 @@ pub fn mint_id() -> Result<String, DelegationError> {
 
 /// Whether `id` is spelled as a delegated credential id.
 #[must_use]
-pub fn is_delegated_id(id: &str) -> bool {
+pub(crate) fn is_delegated_id(id: &str) -> bool {
     id.strip_prefix(ID_PREFIX)
         .is_some_and(|rest| rest.len() == 32 && rest.bytes().all(|b| b.is_ascii_hexdigit()))
 }

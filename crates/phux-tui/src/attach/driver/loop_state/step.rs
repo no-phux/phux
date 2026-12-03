@@ -257,15 +257,15 @@ impl super::SessionLoop {
                 Ok(Step::Continue)
             }
 
-            // Off-loop work finished: a background job (ADR-0172) toasts its
+            // Off-loop work finished: a background job toasts its
             // result and refreshes what it changed; a peer arrangement read
-            // (ADR-0161) folds into the peer caches; the forwarded ssh-agent
+            // folds into the peer caches; the forwarded ssh-agent
             // asks or answers.
             done = next_off_loop(&self.jobs, self.peer_reader.as_mut(), self.agent_link.as_deref()) => {
                 self.on_off_loop(conn, out, sidebar, done).await
             }
 
-            // ADR-0140: the hosts provider answered. Only a changed answer
+            // The hosts provider answered. Only a changed answer
             // repaints; the chrome drain is the same one a session-graph
             // change takes.
             Some(hosts) = self.hosts_rx.recv() => {
@@ -417,9 +417,8 @@ impl super::SessionLoop {
 
 /// Work that finished off the attach loop.
 enum OffLoop {
-    /// A background job (ADR-0172).
+    /// A background job.
     Job(crate::attach::jobs::JobDone),
-    /// A peer arrangement read (ADR-0161).
     PeerReads(crate::attach::peer_arrangements::PeerReadDone),
     /// The forwarded ssh-agent's question or answer.
     Agent(crate::attach::agent_forward::Due),

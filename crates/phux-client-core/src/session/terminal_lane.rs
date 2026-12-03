@@ -4,14 +4,10 @@
 //! and live output in [`output`](super::output); this module is the lane's
 //! state and the rails it shares with every other kind.
 
-use std::collections::HashMap;
-
 use phux_protocol::{BootstrapProfile, ResourceId};
 
-use super::lane::{
-    AttachSignal, BeginFrame, ChunkFrame, KindLane, LaneCx, LaneRails, OutputFrame, ReadyFrame,
-};
-use super::staging_rules::retire_for_codec_failure;
+use super::lane::{AttachSignal, BeginFrame};
+use super::staging_rules::GenerationFence;
 use super::{
     EffectBuffer, EngineAdapter, GenerationId, KernelError, Replica, Staging, TombstoneRecord,
     generation_of, profile_matches, retained_engine_effect_bytes,
@@ -20,7 +16,7 @@ use super::{
 pub(super) struct TerminalState<R> {
     pub(super) published: Option<Replica<R>>,
     pub(super) staging: Option<Staging<R>>,
-    pub(super) retired: HashMap<GenerationId, TombstoneRecord>,
+    pub(super) retired: GenerationFence,
 }
 
 impl<R> Default for TerminalState<R> {
@@ -28,7 +24,7 @@ impl<R> Default for TerminalState<R> {
         Self {
             published: None,
             staging: None,
-            retired: HashMap::new(),
+            retired: GenerationFence::default(),
         }
     }
 }
@@ -66,16 +62,13 @@ impl<R> TerminalState<R> {
             .as_ref()
             .is_some_and(|staging| generation_of(&staging.key) == generation)
     }
-}
 
-impl<R> LaneRails for TerminalState<R> {
-    fn on_tombstone(
+    pub(super) fn on_tombstone(
         &mut self,
         generation: GenerationId,
         record: TombstoneRecord,
-        _now_ms: u64,
     ) -> AttachSignal {
-        self.retired.entry(generation).or_insert(record);
+        self.retired.tombstone(generation, record);
         if self.staging_matches(generation) {
             self.staging = None;
         }
@@ -88,13 +81,13 @@ impl<R> LaneRails for TerminalState<R> {
         }
     }
 
-    fn staged_accounting(&self) -> Option<(usize, usize)> {
+    pub(super) fn staged_accounting(&self) -> Option<(usize, usize)> {
         self.staging
             .as_ref()
             .map(|staging| (staging.accepted_bytes, staging.accepted_chunks))
     }
 
-    fn expired_staging(&self, now_ms: u64) -> Option<GenerationId> {
+    pub(super) fn expired_staging(&self, now_ms: u64) -> Option<GenerationId> {
         let staging = self.staging.as_ref()?;
         staging
             .clock
@@ -102,66 +95,26 @@ impl<R> LaneRails for TerminalState<R> {
             .then(|| generation_of(&staging.key))
     }
 
-    fn deadline_ms(&self) -> Option<u64> {
+    pub(super) fn deadline_ms(&self) -> Option<u64> {
         let staging = self.staging.as_ref()?;
         Some(staging.clock.deadline_ms(staging.accepted_bytes))
     }
 
-    fn retire_for_limit(
+    pub(super) fn retire_for_limit(
         &mut self,
         resource_id: &ResourceId,
         generation: GenerationId,
         effects: &mut EffectBuffer,
     ) {
         let last_valid_seq = self.staging.take().map_or(0, |staging| staging.base_seq);
-        retire_for_codec_failure(
-            &mut self.retired,
-            resource_id,
-            generation,
-            last_valid_seq,
-            effects,
-        );
-    }
-}
-
-impl<E: EngineAdapter> KindLane<E> for TerminalState<E::Replica> {
-    fn on_begin(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
-        frame: &BeginFrame,
-        effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>> {
-        self.begin(cx, frame, effects)
+        self.retired
+            .retire_for_codec_failure(resource_id, generation, last_valid_seq, effects);
     }
 
-    fn on_chunk(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
-        frame: &ChunkFrame<'_>,
-        effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>> {
-        self.chunk(cx, frame, effects)
-    }
-
-    fn on_ready(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
-        frame: &ReadyFrame<'_>,
-        effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>> {
-        self.ready(cx, frame, effects)
-    }
-
-    fn on_output(
-        &mut self,
-        cx: &mut LaneCx<'_, E>,
-        frame: &OutputFrame<'_>,
-        effects: &mut EffectBuffer,
-    ) -> Result<(), KernelError<E::Error>> {
-        self.output(cx, frame, effects)
-    }
-
-    fn retained_staging_bytes(&self, adapter: &E) -> usize {
+    pub(super) fn retained_staging_bytes<E: EngineAdapter<Replica = R>>(
+        &self,
+        adapter: &E,
+    ) -> usize {
         self.staging.as_ref().map_or(0, |staging| {
             staging
                 .accepted_bytes

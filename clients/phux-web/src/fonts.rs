@@ -23,9 +23,6 @@ fn face() -> Result<FontFace, JsValue> {
 }
 
 /// Load and register the bundled Paper Mono face, shared by every client path.
-///
-/// # Errors
-/// Fails if the font cannot load or no browser document is available.
 pub async fn load() -> Result<(), JsValue> {
     let face = face()?;
     JsFuture::from(face.load()?).await?;

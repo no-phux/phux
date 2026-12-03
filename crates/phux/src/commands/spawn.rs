@@ -7,7 +7,7 @@ use phux_config::socket::default_socket_path;
 use phux_protocol::ids::{GroupId, IdempotencyKey, ResourceId, SatelliteHost};
 use phux_protocol::wire::frame::{FrameKind, SpawnError, SpawnResource, SpawnResult};
 
-use crate::commands::json_err::{CliError, codes};
+use crate::commands::json_err::codes;
 use crate::commands::{SpawnSplit, cli_runtime, json_err, parse_target};
 use crate::exit_codes::EXIT_USAGE;
 use phux_client::agent_session_record::{AgentSessionRecord, spawn_with_agent_session_on};
@@ -59,16 +59,14 @@ pub(crate) fn parse_key_arg(
     raw.map(phux_client::spawn::parse_idempotency_key)
         .transpose()
         .map_err(|err| {
-            json_err::emit(
-                json,
-                &CliError::new(
-                    codes::INVALID_IDEMPOTENCY_KEY,
-                    err.to_string(),
-                    "generate one with `openssl rand -hex 16` and reuse it on every retry \
+            json_err::Refusal::new(
+                codes::INVALID_IDEMPOTENCY_KEY,
+                err.to_string(),
+                "generate one with `openssl rand -hex 16` and reuse it on every retry \
                      of the same request",
-                ),
                 EXIT_USAGE,
             )
+            .emit(json)
         })
 }
 
@@ -83,7 +81,6 @@ pub(crate) fn run_spawn(
     target: Option<String>,
     split: SpawnSplit,
     ratio: f32,
-    projection: Option<&str>,
     cwd: Option<String>,
     json: bool,
     socket: Option<PathBuf>,
@@ -128,7 +125,6 @@ pub(crate) fn run_spawn(
             &target,
             split,
             ratio,
-            projection,
             None,
             json,
         ),
@@ -143,15 +139,13 @@ pub(crate) fn run_spawn(
         // A keyed retry inside the server's horizon: the first spawn's pane,
         // already placed by that spawn, so nothing is placed again.
         Ok(SpawnResult::Replayed { id, .. }) => print_spawned(&id, true, json),
-        Ok(SpawnResult::Err(SpawnError::IdempotencyConflict)) => json_err::emit(
-            json,
-            &CliError::new(
-                codes::IDEMPOTENCY_CONFLICT,
-                "the idempotency key was already used for a different spawn; nothing was spawned",
-                "reuse a key only to retry the identical spawn; draw a fresh key for a new one",
-            ),
+        Ok(SpawnResult::Err(SpawnError::IdempotencyConflict)) => json_err::Refusal::new(
+            codes::IDEMPOTENCY_CONFLICT,
+            "the idempotency key was already used for a different spawn; nothing was spawned",
+            "reuse a key only to retry the identical spawn; draw a fresh key for a new one",
             EXIT_USAGE,
-        ),
+        )
+        .emit(json),
         Ok(SpawnResult::Err(err)) => report_spawn_error(json, &err),
         // `SpawnResult` is `#[non_exhaustive]`: a kind with no arm here is a
         // vocabulary this client does not have, i.e. version skew.
@@ -237,7 +231,6 @@ pub(crate) fn dispatch_spawn_placed(
     target_text: &str,
     split: SpawnSplit,
     ratio: f32,
-    projection: Option<&str>,
     agent_session: Option<&AgentSessionRecord>,
     json: bool,
 ) -> Result<SpawnResult, ExitCode> {
@@ -249,9 +242,8 @@ pub(crate) fn dispatch_spawn_placed(
             json_err::emit(json, &refusal, exit)
         }
     };
-    let spawn =
-        PlacedSpawn::from_spawn_frame(frame, split_dir(split), ratio, projection, agent_session)
-            .map_err(report)?;
+    let spawn = PlacedSpawn::from_spawn_frame(frame, split_dir(split), ratio, agent_session)
+        .map_err(report)?;
     let selector = parse_target(Some(target_text)).map_err(|refusal| refusal.emit(json))?;
     let (result, degradation) = cli_runtime()?
         .block_on(spawn.run(socket_path, &selector, request_id))
@@ -304,15 +296,13 @@ fn print_app(socket_path: &Path, pane: &ResourceId, json: bool) -> ExitCode {
     let documents = match found {
         Ok(Some(documents)) => documents,
         Ok(None) => {
-            return json_err::emit(
-                json,
-                &CliError::new(
-                    codes::SPAWN_FAILED,
-                    "the app pane exited before it opened any document",
-                    "run `phux agent app run NAME` inside a pane to see why",
-                ),
+            return json_err::Refusal::new(
+                codes::SPAWN_FAILED,
+                "the app pane exited before it opened any document",
+                "run `phux agent app run NAME` inside a pane to see why",
                 1,
-            );
+            )
+            .emit(json);
         }
         Err(err) => return json_err::report_no_server(json, &err, socket_path, "spawn"),
     };
@@ -342,25 +332,21 @@ fn print_app(socket_path: &Path, pane: &ResourceId, json: bool) -> ExitCode {
 /// under `json`. Exits 1.
 pub(crate) fn report_spawn_error(json: bool, err: &SpawnError) -> ExitCode {
     if phux_client::spawn::spawn_outcome_unknown(err) {
-        return json_err::emit(
-            json,
-            &CliError::new(
-                codes::SPAWN_OUTCOME_UNKNOWN,
-                phux_client::spawn::spawn_error_message(err),
-                "run `phux ls` to see whether the pane exists before retrying",
-            ),
-            1,
-        );
-    }
-    json_err::emit(
-        json,
-        &CliError::new(
-            codes::SPAWN_FAILED,
+        return json_err::Refusal::new(
+            codes::SPAWN_OUTCOME_UNKNOWN,
             phux_client::spawn::spawn_error_message(err),
-            "check the command and working directory; `phux logs` has the server's view",
-        ),
+            "run `phux ls` to see whether the pane exists before retrying",
+            1,
+        )
+        .emit(json);
+    }
+    json_err::Refusal::new(
+        codes::SPAWN_FAILED,
+        phux_client::spawn::spawn_error_message(err),
+        "check the command and working directory; `phux logs` has the server's view",
         1,
     )
+    .emit(json)
 }
 
 /// Run `phux spawn` as parsed: refuse an `--app` the pane cannot host,
@@ -371,7 +357,6 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         target,
         split,
         ratio,
-        projection,
         cwd,
         retain,
         idempotency_key,
@@ -388,15 +373,13 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         headless,
     });
     if let Some(refusal) = spec.as_ref().and_then(phux_client::app::pane_refusal) {
-        return json_err::emit(
-            json.json,
-            &json_err::CliError::new(
-                json_err::codes::USAGE_ERROR,
-                refusal,
-                "pass `--browser` for a browser, which a pane can mirror",
-            ),
+        return json_err::Refusal::new(
+            json_err::codes::USAGE_ERROR,
+            refusal,
+            "pass `--browser` for a browser, which a pane can mirror",
             crate::exit_codes::EXIT_USAGE,
-        );
+        )
+        .emit(json.json);
     }
     let app = spec.map(|spec| {
         phux_client::app::helper_argv(
@@ -406,15 +389,13 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
         )
     });
     if app.is_some() && !command.is_empty() {
-        return json_err::emit(
-            json.json,
-            &json_err::CliError::new(
-                json_err::codes::USAGE_ERROR,
-                "`--app` runs its own command; drop the command after `--`",
-                "pass app arguments with `phux spawn -- phux agent app run NAME -- ARGS`",
-            ),
+        return json_err::Refusal::new(
+            json_err::codes::USAGE_ERROR,
+            "`--app` runs its own command; drop the command after `--`",
+            "pass app arguments with `phux spawn -- phux agent app run NAME -- ARGS`",
             crate::exit_codes::EXIT_USAGE,
-        );
+        )
+        .emit(json.json);
     }
     // A satellite's panes are not this server's.
     let own = if satellite.is_some() {
@@ -426,15 +407,13 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
     let parent = match parse_parent(parent.as_deref(), own) {
         Ok(parent) => parent,
         Err(message) => {
-            return json_err::emit(
-                json.json,
-                &json_err::CliError::new(
-                    json_err::codes::USAGE_ERROR,
-                    message,
-                    "name the parent as `@N` from `phux ls --json`",
-                ),
+            return json_err::Refusal::new(
+                json_err::codes::USAGE_ERROR,
+                message,
+                "name the parent as `@N` from `phux ls --json`",
                 EXIT_USAGE,
-            );
+            )
+            .emit(json.json);
         }
     };
     match parse_key_arg(idempotency_key.as_deref(), json.json) {
@@ -443,7 +422,6 @@ pub(crate) fn run(args: crate::commands::SpawnArgs, socket: Option<PathBuf>) -> 
             target,
             split,
             ratio,
-            projection.as_deref(),
             cwd,
             json.json,
             socket,

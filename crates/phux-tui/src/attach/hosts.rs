@@ -1,4 +1,4 @@
-//! Machine segments for the sidebar (ADR-0140).
+//! Machine segments for the sidebar.
 //!
 //! The attached server's sessions arrive over the attach stream; every other
 //! machine comes from a hosts provider printing the `phux.hosts/v1` document

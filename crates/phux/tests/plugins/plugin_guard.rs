@@ -2,9 +2,6 @@
 //! fetches time out, symlinks are refused, and recorded commits are pinned.
 //! No test contacts the network.
 
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use std::path::Path;
 use std::process::Command;
 
@@ -28,7 +25,6 @@ fn write_plugin(dir: &Path, id: &str, version: &str, build: bool) {
     .unwrap();
 }
 
-/// The installed copy of plugin `id`'s manifest.
 fn installed_manifest(home: &TestHome, id: &str) -> String {
     std::fs::read_to_string(home.plugins_dir().join(id).join("phux-plugin.toml")).unwrap()
 }
@@ -211,10 +207,7 @@ fn update_changed_build_steps_need_yes_off_a_terminal() {
     assert!(stderr.contains("Refused:"), "{stderr}");
     assert!(stderr.contains("echo B"), "{stderr}");
     assert!(installed.join("approved.txt").is_file());
-    assert!(
-        !installed.join("slipped.txt").exists(),
-        "changed build step B must not run"
-    );
+    assert!(!installed.join("slipped.txt").exists());
 
     let (code, _, stderr) = home.run(&["plugin", "update", "evil", "--yes"]);
     assert_eq!(code, 0, "{stderr}");
@@ -249,9 +242,5 @@ fn update_reasks_when_the_stored_build_hash_does_not_match() {
     assert!(stderr.contains("--yes"), "{stderr}");
     assert!(stderr.contains("Nothing was updated"), "{stderr}");
     assert!(stderr.contains("Refused:"), "{stderr}");
-    assert_eq!(
-        std::fs::read_to_string(&marker).unwrap().lines().count(),
-        1,
-        "a stale build hash must not run the command"
-    );
+    assert_eq!(std::fs::read_to_string(&marker).unwrap().lines().count(), 1);
 }

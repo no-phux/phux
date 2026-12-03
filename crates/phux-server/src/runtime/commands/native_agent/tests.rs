@@ -42,7 +42,7 @@ mod answer_reservations;
 mod append_effects;
 mod closure;
 mod command_admission;
-mod fixture;
+pub(in crate::runtime) mod fixture;
 mod integrations;
 mod publication_recovery;
 mod questions;

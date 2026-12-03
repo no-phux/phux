@@ -147,8 +147,8 @@ pub enum Event {
         /// Why it closed; `Unknown` when inferred rather than announced.
         reason: CloseReason,
     },
-    /// The terminal's process exited; the resource may be retained
-    /// (ADR-0124). Reported at most once per terminal by the kernel.
+    /// The terminal's process exited; the resource may be retained.
+    /// Reported at most once per terminal by the kernel.
     Exited {
         /// The terminal.
         terminal_id: ResourceId,
@@ -482,7 +482,7 @@ pub enum Event {
         /// Why, when known.
         message: Option<String>,
     },
-    /// The pending set of server-held approvals changed (ADR-0128); re-read
+    /// The pending set of server-held approvals changed; re-read
     /// `approvals()`. Only after `watch_approvals`.
     ApprovalsChanged,
     /// One decision `decide_approval` sent resolved. Lossless, and never

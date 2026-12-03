@@ -1,10 +1,3 @@
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use super::*;
 
 fn header(idle: Option<f64>) -> CastHeader {
@@ -37,8 +30,6 @@ fn args(file: &Path, passes: Option<u32>, idle: Option<f64>) -> Request<'_> {
     }
 }
 
-/// `phux play --json` pins `schema_version` 1 plus the documented result
-/// fields.
 #[test]
 fn play_json_pins_the_contract_shape() {
     let file = Path::new("/home/me/demo.cast");

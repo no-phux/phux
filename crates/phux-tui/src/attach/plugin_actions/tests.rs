@@ -1,7 +1,5 @@
 //! Failure toasts for completed plugin action jobs.
 
-#![allow(clippy::expect_used, reason = "tests")]
-
 use super::*;
 
 #[test]

@@ -1,5 +1,5 @@
 //! The enrollment exchange on [`crate::policy::ENROLL_ALPN`]
-//! (`docs/remote.md#pairing-with-a-link`, ADR-0154).
+//! (`docs/remote.md#pairing-with-a-link`).
 //!
 //! One bidirectional stream carries one request and one reply, each sent
 //! whole and then finished:

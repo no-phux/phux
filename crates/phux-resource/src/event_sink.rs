@@ -1,4 +1,4 @@
-//! The engine-to-runtime event sink and its loss counter (ADR-0123).
+//! The engine-to-runtime event sink and its loss counter.
 //!
 //! Engines `try_send` into a bounded channel the runtime drains into the
 //! journal. A full sink is the only pre-journal loss, so drops are counted
@@ -75,7 +75,7 @@ impl EventSink {
         };
         if let Err(TrySendError::Full(_)) = self.tx.try_send(emitted) {
             // Relaxed: the engine and the drain share one current-thread
-            // runtime (ADR-0014); the atomic only has to be shared.
+            // runtime; the atomic only has to be shared.
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }

@@ -322,7 +322,6 @@ fn append_panic_record_synchronously(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::rotation::LOG_ROTATE_THRESHOLD_BYTES;
     use super::*;
@@ -331,8 +330,14 @@ mod tests {
     /// env: nextest isolates tests.
     fn with_env<R>(key: &str, value: Option<&std::ffi::OsStr>, f: impl FnOnce() -> R) -> R {
         let prev = std::env::var_os(key);
+        // Both arms change the process-global environment. Nextest runs each
+        // test in its own process, and every caller's `f` runs synchronously
+        // on this thread and starts no threads, so nothing reads it
+        // concurrently.
         let set = |value: Option<&std::ffi::OsStr>| match value {
+            // SAFETY: single-threaded test process; see above.
             Some(v) => unsafe { std::env::set_var(key, v) },
+            // SAFETY: single-threaded test process; see above.
             None => unsafe { std::env::remove_var(key) },
         };
         set(value);

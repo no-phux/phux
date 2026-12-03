@@ -13,7 +13,7 @@ use super::{EndOfScript, FIXTURE_BOOTSTRAP_ID, FIXTURE_STREAM_ID, OrgFixture, Sc
 /// What every 1.x server advertises (wire 1.0 first shipped in v0.111.0).
 ///
 /// every word-0 bit but the transport-gated `QUIC_STREAMS`, and the extended
-/// bits `PATH_QUERY` through `HOST_SERVICE_HTTP`. Later bits stay opt-in.
+/// bits `PATH_QUERY` through `NATIVE_AGENT_LAUNCH`. Later bits stay opt-in.
 #[must_use]
 pub const fn baseline_features() -> (ServerFeatureSet, ServerFeatureExtSet) {
     use phux_protocol::caps::{ServerFeature, ServerFeatureExt};
@@ -32,9 +32,61 @@ pub const fn baseline_features() -> (ServerFeatureSet, ServerFeatureExtSet) {
             ServerFeatureExt::FileDownload,
             ServerFeatureExt::Checkout,
             ServerFeatureExt::NativeAgentLaunch,
-            ServerFeatureExt::HostServiceHttp,
         ]),
     )
+}
+
+/// A bearer-authenticated `whoami` record, for the whoami tests of each shell.
+#[must_use]
+pub fn bearer_whoami() -> phux_protocol::wire::frame::WhoamiRecord {
+    phux_protocol::wire::frame::WhoamiRecord {
+        schema_version: 1,
+        principal: Some("phone".to_owned()),
+        credential_id: Some("0123abcd".to_owned()),
+        auth_route: "bearer-quic".to_owned(),
+        peer_uid: None,
+        serving_user: phux_protocol::wire::frame::ServingUser {
+            uid: 501,
+            name: Some("me".to_owned()),
+        },
+        host: "mini".to_owned(),
+        server_version: "0.30.0".to_owned(),
+        ssh_client: None,
+    }
+}
+
+/// Session `work` (id 1) with one window `shell` (id 10) holding `@1`
+/// (focused) and `@2`.
+#[must_use]
+pub fn two_pane_state() -> SessionSnapshot {
+    use phux_protocol::ids::{SessionId, WindowId};
+    use phux_protocol::wire::info::{ResourceInfo, SessionInfo, WindowInfo};
+    let (session, window) = (SessionId::new(1), WindowId::new(10));
+    SessionSnapshot::new(session, window, ResourceId::local(1))
+        .with_sessions(vec![SessionInfo::new(session, "work").with_window_count(1)])
+        .with_windows(vec![WindowInfo::new(window, session, "shell")])
+        .with_resources(vec![
+            ResourceInfo::new(ResourceId::local(1), window, 80, 24),
+            ResourceInfo::new(ResourceId::local(2), window, 80, 24),
+        ])
+}
+
+/// A minimal `SPAWN_RESOURCE` running `agent`, request id 1.
+#[must_use]
+pub fn agent_spawn_frame() -> FrameKind {
+    FrameKind::SpawnResource {
+        request_id: 1,
+        group: phux_protocol::ids::GroupId::new(1),
+        command: Some(vec!["agent".to_owned()]),
+        cwd: None,
+        env: None,
+        term: None,
+        satellite: None,
+        owner_terminal: None,
+        agent_session: None,
+        initial_size: None,
+        resource: None,
+    }
 }
 
 impl ScriptSpec {
@@ -412,6 +464,18 @@ impl ScriptSpec {
     #[must_use]
     pub const fn end(mut self, end: EndOfScript) -> Self {
         self.end = end;
+        self
+    }
+
+    /// Answer `SHARE` with the JSON [`phux_protocol::share::ShareAnswer`] the
+    /// real server puts in `CommandValue::Json`. Without this, `SHARE` is
+    /// acked `Ok`, which the share client refuses as a non-JSON answer.
+    #[must_use]
+    pub fn share_responder(
+        mut self,
+        responder: impl FnMut(&str, &phux_protocol::share::ShareRequest) -> String + Send + 'static,
+    ) -> Self {
+        self.share_answer = Some(Box::new(responder));
         self
     }
 

@@ -2,8 +2,6 @@
 //! parent needs one that exists and can supervise a producer; whether a
 //! live parent is fit is its app's check at spawn.
 
-#![allow(clippy::expect_used, clippy::panic)]
-
 use phux_core::resource::{DocumentLaunch, SurfaceLaunch, TreeLaunch};
 use phux_core::{AgentLaunch, LaunchSpec, NewResource, Refusal, ResourceKey, SessionLifetime};
 

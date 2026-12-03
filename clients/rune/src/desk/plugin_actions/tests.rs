@@ -7,15 +7,10 @@ fn desk_with_client() -> Desk {
     let mut desk = crate::test_support::window();
     desk.connection.epoch = replica.client.connection_epoch();
     desk.connection.status = Status::Attached;
-    desk.connection.client = Some(replica.client);
-    desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
+    replica.attach(&mut desk);
     desk.connection.action_transport = Some("quic");
     desk.machines.current = Some("remote-a".into());
-    desk.connection.shown = Some(Shown {
-        resource: replica.terminal,
-        view: Some(replica.views[0]),
-    });
+    desk.connection.shown = Some(replica.shown());
     desk
 }
 

@@ -109,7 +109,6 @@ pub fn copy_outcome(result: &CommandResult) -> Option<Result<String, &'static st
 /// Why a document stopped taking this client's input.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refusal {
-    /// The document.
     pub resource: ResourceId,
     /// A short reason, for the pane and a notification.
     pub reason: &'static str,

@@ -1,4 +1,4 @@
-//! Machine-local approval of repository recipes (ADR-0152).
+//! Machine-local approval of repository recipes.
 //!
 //! An approval names three things: the repository's identity (its git
 //! common directory, so every worktree of one repository shares it, or the
@@ -12,8 +12,7 @@
 //! fails closed: nothing is trusted.
 
 use std::fs;
-use std::io::Write as _;
-use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -116,7 +115,7 @@ fn update(dir: &Path, change: impl FnOnce(&mut Store) -> bool) -> Result<bool, S
     store.schema = STORE_SCHEMA;
     let text =
         toml::to_string(&store).map_err(|err| format!("could not encode trust store: {err}"))?;
-    write_private(&path, text.as_bytes())?;
+    crate::commands::agent::shim::atomic_write(&path, text.as_bytes(), 0o600)?;
     Ok(true)
 }
 
@@ -183,32 +182,10 @@ fn lock(path: &Path) -> Result<fs::File, String> {
     Ok(file)
 }
 
-/// Replace `path` with `bytes`, mode 0600, via a synced sibling and rename.
-fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-    let result = (|| {
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&tmp)
-            .map_err(|err| format!("could not create {}: {err}", tmp.display()))?;
-        file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(|err| format!("could not chmod {}: {err}", tmp.display()))?;
-        file.write_all(bytes)
-            .and_then(|()| file.sync_all())
-            .map_err(|err| format!("could not write {}: {err}", tmp.display()))?;
-        fs::rename(&tmp, path).map_err(|err| format!("could not replace {}: {err}", path.display()))
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result
-}
-
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+
     use super::*;
 
     fn key(identity: &str) -> TrustKey {

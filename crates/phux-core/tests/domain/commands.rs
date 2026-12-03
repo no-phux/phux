@@ -2,8 +2,6 @@
 //! The harness asserts that every refusal leaves the organization
 //! unchanged and that every success preserves all invariants.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use phux_core::{
     ActivationId, Actor, ArrangementOwner, Attrs, Command, Effect, EntryRef, Event, ExecState,
     ExitOutcome, Group, LaunchMode, LayoutNode, NewResource, Op, Outcome, ProcIdentity, Refusal,

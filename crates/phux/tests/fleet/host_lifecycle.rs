@@ -1,22 +1,15 @@
-//! Satellite-registry lifecycle through the visible `phux host` verbs
-//! (ADR-0066).
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
+//! Satellite-registry lifecycle through the visible `phux host` verbs.
 
 use tempfile::TempDir;
 
 use crate::common::run_with_xdg;
 
-/// The stderr build banner, which no one-shot verb may print.
 const BANNER_FRAGMENT: &str = concat!("phux ", env!("CARGO_PKG_VERSION"));
 
-/// `host add --role satellite REST...`.
 fn satellite_add<'a>(rest: &[&'a str]) -> Vec<&'a str> {
     [&["host", "add", "--role", "satellite"][..], rest].concat()
 }
 
-/// Run `args`, assert exit 0, and parse stdout as JSON.
 fn json_ok(args: &[&str], xdg: &std::path::Path) -> serde_json::Value {
     let (code, stdout, stderr) = run_with_xdg(args, xdg);
     assert_eq!(code, 0, "{args:?}: stderr={stderr}");
@@ -132,10 +125,7 @@ fn auth_material_is_stored_by_reference_and_cleared_on_bare_update() {
         stdout.contains("token+pin"),
         "the AUTH column classifies the material: {stdout}"
     );
-    assert!(
-        !stdout.contains(secret),
-        "ls must not read or print the token"
-    );
+    assert!(!stdout.contains(secret));
 
     // `add` replaces the whole entry: omitting the auth flags clears them.
     let (code, stdout, stderr) = run_with_xdg(
@@ -210,9 +200,6 @@ fn a_second_server_on_one_machine_is_saved_beside_the_first() {
     assert_eq!(hosts.len(), 2, "{value}");
 }
 
-/// An `ssh://` entry carries only an attach, so every command `host add` and
-/// a refused session verb print is one that works, for any spelling `ssh`
-/// itself takes.
 #[test]
 fn an_ssh_entry_names_only_commands_that_work() {
     for (endpoint, destination) in [

@@ -304,10 +304,6 @@ pub const FIRST_READ_FLOOR: Duration = Duration::from_secs(2);
 /// [`poll_until`] with an explicit scope and a budget that also bounds
 /// connection setup; the first read is bounded by the budget raised to
 /// [`FIRST_READ_FLOOR`]. One connection is reused across polls.
-///
-/// # Errors
-///
-/// See [`poll_until`].
 pub async fn poll_until_scoped_with_deadline(
     socket: &Path,
     terminal_id: ResourceId,
@@ -360,7 +356,6 @@ pub async fn poll_until_scoped_with_deadline(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use phux_core::screen::{CellInfo, CellStyle, SoftWrap};
 
@@ -619,7 +614,6 @@ mod tests {
 
 /// A stalled peer ends the wait at the deadline, not never.
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod deadline_tests {
     use std::path::Path;
     use std::sync::Arc;

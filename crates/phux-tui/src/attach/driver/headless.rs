@@ -135,17 +135,11 @@ impl HeadlessSession {
 
     /// Feed one frame through the live dispatcher with `defer_paint = true`:
     /// mirrors ingest, stdout stays silent until the single compose pass.
-    fn ingest(
-        &mut self,
-        frame: FrameKind,
-        focused_session: Option<SessionId>,
-    ) -> Result<FrameOutcome, AttachError> {
+    fn ingest(&mut self, frame: FrameKind) -> Result<FrameOutcome, AttachError> {
         let env = FrameEnv {
-            focused_session,
             status_bar: self.status_bar.as_mut(),
             sidebar: self.sidebar,
             viewport_dims: self.viewport_dims,
-            pending_layout_request: None,
             overlay_active: false,
             defer_paint: true,
         };
@@ -228,10 +222,6 @@ impl HeadlessSession {
 }
 
 /// Read this session's arrangement once over a dedicated connection.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 async fn request_layout(
     socket: &Path,
     session: &mut HeadlessSession,
@@ -304,10 +294,6 @@ async fn request_history_page(
 
 /// Drain frames until the completion barrier reports the composite whole:
 /// `ATTACH_READY` can precede the history pages and metadata it unlocked.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 async fn drain_until_settled(
     conn: &mut Connection,
     session: &mut HeadlessSession,
@@ -318,7 +304,7 @@ async fn drain_until_settled(
     loop {
         let frame = conn.recv().await?;
         completion.observe_frame(&frame, *attach_id);
-        let outcome = session.ingest(frame, focused_session)?;
+        let outcome = session.ingest(frame)?;
         if outcome.resync_required {
             *attach_id = restart_attach(conn, focused_session, completion).await?;
             continue;
@@ -340,10 +326,6 @@ async fn drain_until_settled(
 ///
 /// Waits for `ATTACH_READY`, every requested history chain, and every metadata
 /// reply; the deadline is an error, never a partial frame.
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 pub async fn run_headless_rendered(
     socket: &Path,
     target: AttachTarget,
@@ -376,7 +358,7 @@ pub async fn run_headless_rendered(
 
     // Replay ATTACHED once. The composite does not watch layout changes;
     // its only layout input is the GET answer it asked for.
-    let outcome = session.ingest(attached, None)?;
+    let outcome = session.ingest(attached)?;
     session.vcs.apply_snapshot(outcome.pane_cwds);
     let focused_session = outcome.sessions.map(|(_, focused)| focused);
 

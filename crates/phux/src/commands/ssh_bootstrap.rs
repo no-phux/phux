@@ -1,4 +1,4 @@
-//! `phux attach --ssh [USER@]HOST` — attach mosh-style over ssh (ADR-0120).
+//! `phux attach --ssh [USER@]HOST` — attach mosh-style over ssh.
 //! ssh authenticates and gets out of the way; the session rides QUIC:
 //!
 //! 1. `ssh -T HOST phux bootstrap` starts the server if needed and opens a
@@ -44,8 +44,8 @@ pub(crate) struct SshAttach<'a> {
     pub(crate) remote_phux: String,
     /// `MIN-MAX` UDP port range for the host's listener, unparsed.
     pub(crate) udp_ports: Option<String>,
-    /// The workload client certificate a registered remote enrolled
-    /// (ADR-0116), presented on the probe and the attach; `None` reads the
+    /// The workload client certificate a registered remote enrolled,
+    /// presented on the probe and the attach; `None` reads the
     /// environment, as an unregistered `--ssh` destination does.
     pub(crate) identity: Option<phux_dial::TlsClientIdentity>,
     /// Recording spec for the attach that follows.

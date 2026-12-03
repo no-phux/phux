@@ -6,7 +6,6 @@ use crate::render::chrome::status_bar::widgets::CellStyle;
 use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier, Style};
 
-#[allow(clippy::wildcard_imports)]
 use super::cells::*;
 use super::*;
 use crate::render::chrome::status_bar::widgets::WidgetRegistry;

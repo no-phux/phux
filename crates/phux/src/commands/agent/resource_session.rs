@@ -1,22 +1,15 @@
-//! `phux agent session open|close`, `phux agent emit`, `phux agent log` —
-//! the CLI over the `AgentSession` resource (ADR-0103,
-//! `docs/agents.md#agents-without-an-integration`).
+//! `phux agent session open|close`, `phux agent emit`, `phux agent log`:
+//! the CLI over the `AgentSession` resource
+//! (`docs/agents.md#agents-without-an-integration`).
 //!
 //! Thin surfaces over [`phux_client::agent_session`], gated on the server's
-//! `RESOURCE_KINDS` bit. The policy here is which resource a selector names:
+//! `RESOURCE_KINDS` bit. `open` takes the parent pane; `close`, `emit`, and
+//! `log` take the session (its own id, a pane's unique live child, or
+//! `%name`).
 //!
-//! - `open` takes the **parent pane**: a Terminal-kind resource, by `@N`, by
-//!   `%name` (the named Terminal), or by any pane form. An `AgentSession` id
-//!   is `wrong_resource_kind`.
-//! - `close`, `emit`, and `log` take the **session**: an `AgentSession` id
-//!   names itself; a pane names its unique live child; `%name` names the
-//!   session of the agent so named. A pane with no child is
-//!   `no_agent_session`, one with several `agent_session_ambiguous`.
-//!
-//! Exit codes follow the two families the rest of `agent` uses: `open` and
-//! `close` address one pane the way `set`/`clear` do and spend `3` on a miss
-//! against a partial fleet view; `emit` and `log` keep `1` for a miss. Every
-//! refusal with nothing written or read is `2`.
+//! Exit codes: `open` and `close` spend `3` on a miss against a partial
+//! fleet view, as `set`/`clear` do; `emit` and `log` keep `1` for a miss.
+//! Every refusal with nothing written or read is `2`.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -49,17 +42,12 @@ pub(crate) enum SessionAction {
     /// Open an agent session bound to a pane
     ///
     /// Spawns an `AgentSession` resource whose parent is the Terminal
-    /// TARGET resolves to: the server-side, producer-fed event log the
-    /// agent's harness appends to with `phux agent emit`, and the thing
-    /// `%name`, `phux agent log`, and the sidebar read. Closing the pane
-    /// closes the session; closing the session never touches the pane. Any
-    /// local connection (this machine's socket or localhost) may append to
-    /// it, not only the one that opened it; a remote peer never may. The
+    /// TARGET resolves to: the event log the agent's harness appends to
+    /// with `phux agent emit` and `phux agent log` reads. Closing the pane
+    /// closes the session; closing the session never touches the pane. The
     /// server does not deduplicate: a pane that already has a live session
-    /// gets a second one.
-    ///
-    /// Refused with `unsupported_server` on a server that does not advertise
-    /// `RESOURCE_KINDS` (see `phux status --json`'s `features`).
+    /// gets a second one. Refused with `unsupported_server` on a server
+    /// that does not advertise `RESOURCE_KINDS`.
     Open {
         /// The parent pane: a selector resolving to one Terminal (`@N`,
         /// `%name`, `session:group.pane`).
@@ -94,15 +82,13 @@ pub(super) fn run_session_open(
     socket: Option<PathBuf>,
 ) -> ExitCode {
     if provider.trim().is_empty() {
-        return json_err::emit(
-            json,
-            &json_err::CliError::new(
-                json_err::codes::RECORD_INVALID,
-                "--provider must not be empty",
-                "name the harness, e.g. `--provider claude`",
-            ),
+        return json_err::Refusal::new(
+            json_err::codes::RECORD_INVALID,
+            "--provider must not be empty",
+            "name the harness, e.g. `--provider claude`",
             EXIT_USAGE,
-        );
+        )
+        .emit(json);
     }
     let verb = "agent session open";
     let open = async |mut scope: Scope, parent: ResourceId, socket_path: &Path| {
@@ -154,12 +140,13 @@ pub(super) fn run_session_close(target: &str, socket: Option<PathBuf>) -> ExitCo
 /// `phux agent emit TARGET --type T [--data JSON | -] [--json]`.
 pub(super) fn run_emit(
     target: &str,
-    event_type: &str,
-    data: Option<&str>,
-    json: bool,
+    flags: &super::action_flags::EmitFlags,
     socket: Option<PathBuf>,
 ) -> ExitCode {
-    let record = match read_data(data).and_then(|data| EmitRecord::new(event_type, data)) {
+    let json = flags.json;
+    let record =
+        read_data(flags.data.as_deref()).and_then(|data| EmitRecord::new(&flags.event_type, data));
+    let record = match record {
         Ok(record) => record,
         Err(err) => return report_session_error(json, &err, Path::new(""), "agent emit"),
     };
@@ -192,11 +179,10 @@ pub(super) fn run_emit(
 /// `phux agent log TARGET [--follow] [--tail N] [--json]`.
 pub(super) fn run_log(
     target: &str,
-    follow: bool,
-    tail: Option<usize>,
-    json: bool,
+    flags: &super::action_flags::LogFlags,
     socket: Option<PathBuf>,
 ) -> ExitCode {
+    let super::action_flags::LogFlags { follow, tail, json } = *flags;
     let verb = "agent log";
     let log = async |mut scope: Scope, session: ResourceId, socket_path: &Path| {
         let info = resource::find(&scope.snapshot, &session).cloned();

@@ -17,7 +17,6 @@ pub struct LoadedHistorySearch {
 /// Exact identity of one terminal replica generation.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ReplicaKey {
-    /// Protocol terminal identifier.
     pub terminal_id: ResourceId,
     /// Connection-scoped logical subscription.
     pub stream_id: StreamId,

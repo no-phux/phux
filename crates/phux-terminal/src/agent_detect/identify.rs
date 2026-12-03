@@ -1,4 +1,4 @@
-//! Which agent binary is running in a pane (ADR-0046 §A), from the kernel's
+//! Which agent binary is running in a pane, from the kernel's
 //! foreground process group rather than the spoofable title.
 //!
 //! Agents ship as native binaries or scripts under a runtime, so wrappers
@@ -217,5 +217,4 @@ fn is_runtime_wrapper(arg: &str) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

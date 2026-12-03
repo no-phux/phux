@@ -1,5 +1,4 @@
 //! The first-party agent distro is a real, composable config/plugin bundle.
-#![allow(clippy::expect_used, reason = "tests")]
 
 use std::path::{Path, PathBuf};
 

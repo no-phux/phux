@@ -1,24 +1,10 @@
 //! Local port forwards through one phux connection, like `ssh -L`
-//! (`docs/ssh.md#forwarding-a-port`): the one policy behind `phux forward -L`
-//! and the loopback links clients open from another machine's panes.
+//! (`docs/ssh.md#forwarding-a-port`).
 //!
-//! A [`LocalForwards`] listens here and carries each accepted connection to
-//! a port the server dials with [`forward::open`] and [`forward::relay`].
-//! Its listeners outlive a phux reconnect: a connection accepted while the
-//! phux connection is down is closed, and the next one is served once it is
-//! back. Dropping the manager stops every forward and closes everything it
-//! carries.
-//!
-//! Nothing is dialed until a connection arrives: the server is never asked
-//! to reach a port just to check it, since a sign-in's one-shot callback
-//! server would take that as its one request. A refusal is reported from the
-//! first connection it stops ([`Report`]).
-//!
-//! When the server keeps the forward registry (`FORWARD_REGISTRY`), each
-//! listener is announced to it, so `phux forward ls` on any client lists it
-//! and `phux forward close` stops it. A client feeds the manager its events
-//! ([`LocalForwards::handle_event`]): a reconnect announces every listener
-//! again, and a listener another client stopped closes here.
+//! [`LocalForwards`] listens here and carries each accepted connection to a
+//! port the server dials; its listeners outlive a reconnect. Nothing is dialed
+//! until a connection arrives, and a refusal is reported from the first
+//! connection it stops ([`Report`]).
 
 mod announce;
 mod bind;

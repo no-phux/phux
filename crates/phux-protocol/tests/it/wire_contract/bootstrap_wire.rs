@@ -1,7 +1,5 @@
 //! Focused protocol-0.7 bootstrap/profile wire contract tests.
 
-#![allow(clippy::unwrap_used)]
-
 use bytes::{Bytes, BytesMut};
 use phux_protocol::caps::{
     BootstrapCapabilities, BootstrapLimits, BootstrapProfile, BootstrapProfileKind,

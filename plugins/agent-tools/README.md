@@ -27,9 +27,9 @@ four roles. The demo scripts that operate on a live server are not actions.
 Run `scripts/launch-bench.sh`, `scripts/list-bench.sh`, or
 `scripts/drive-bench.sh` with `sh` and an explicit `PHUX_SOCKET`. They create
 one session per role, list the role/session table, or send keys to one role.
-Roles launch as plain shells, not real agent binaries. Customize with `PHUX_AGENT_BENCH_ROLES`,
-`PHUX_AGENT_BENCH_PROFILE`, `PHUX_AGENT_BENCH_STATE`, `PHUX_AGENT_BENCH_ROLE`,
-and `PHUX_AGENT_BENCH_KEYS`.
+Roles launch as plain shells, not real agent binaries. Customize with `AGENT_BENCH_ROLES`,
+`AGENT_BENCH_PROFILE`, `AGENT_BENCH_STATE`, `AGENT_BENCH_ROLE`,
+and `AGENT_BENCH_KEYS`.
 
 ## Integration templates
 
@@ -54,7 +54,7 @@ and `phux archive import` resumes it through the template's `resume_args`.
   checked-in template version.
 - Selecting `detect-agents` explicitly opts in to checking `PATH` for
   configured CLI executables. Direct script use still requires
-  `PHUX_AGENT_TOOLS_DETECT=1` and accepts `PHUX_AGENT_TOOLS_PATH` for tests.
+  `AGENT_TOOLS_DETECT=1` and accepts `AGENT_TOOLS_PATH` for tests.
 - `list-integrations` and `validate-integrations` read the launch templates.
 - `smoke-integrations` exercises validate, list, link, status, fake-CLI
   detection, and unlink in a temporary state directory.
@@ -85,7 +85,7 @@ phux launch codex --print         # print the argv without spawning
 ```
 
 To start a wrapped agent in an existing pane, run the wrapper directly (or
-alias it), passing `--target` / `PHUX_AGENT_TARGET` when `PHUX_TERMINAL_ID` is
+alias it), passing `--target` / `AGENT_WRAP_TARGET` when `PHUX_TERMINAL_ID` is
 not set. For plain `claude` outside phux, `phux agent install-claude` installs
 the product shim with lifecycle hooks instead.
 

@@ -81,10 +81,6 @@ pub async fn list(
 ///
 /// `%name` is singular (ADR-0075 point 3): the agent's pane, or a refusal
 /// that names why. A partial record read appends to `notices`.
-///
-/// # Errors
-///
-/// [`ReadError::Transport`], [`ReadError::Resolve`], or [`ReadError::Miss`].
 pub async fn show(
     socket: &Path,
     selector: &Selector,

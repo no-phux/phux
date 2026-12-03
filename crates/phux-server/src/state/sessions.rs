@@ -23,7 +23,7 @@ impl ServerState {
 
     /// The registry, mutably, for live facet edits (geometry, cwd, agent
     /// state). Records change only through [`Self::commit`].
-    pub const fn registry_mut(&mut self) -> &mut Registry {
+    pub(crate) const fn registry_mut(&mut self) -> &mut Registry {
         &mut self.sessions.registry
     }
 
@@ -36,7 +36,7 @@ impl ServerState {
     /// first arranged member, or oldest member. Terminal compatibility commands
     /// deliberately keep using `SessionTable::default_pane_of`.
     #[must_use]
-    pub fn active_resource_of_session(&self, session: SessionId) -> Option<ResourceId> {
+    pub(crate) fn active_resource_of_session(&self, session: SessionId) -> Option<ResourceId> {
         let record = self.registry().session(session)?;
         record
             .recent
@@ -53,7 +53,7 @@ impl ServerState {
 
     /// Live or activating session members, in membership order, of every kind.
     #[must_use]
-    pub fn session_resources(&self, session: SessionId) -> Vec<ResourceId> {
+    pub(crate) fn session_resources(&self, session: SessionId) -> Vec<ResourceId> {
         self.registry()
             .members(session)
             .into_iter()
@@ -66,7 +66,7 @@ impl ServerState {
     /// than the Intake. Empty Intake is never picked: older clients know
     /// nothing of it.
     #[must_use]
-    pub fn fallback_session(&self) -> Option<SessionId> {
+    pub(crate) fn fallback_session(&self) -> Option<SessionId> {
         let intake = self.org().authority().intake_session();
         let mut sessions: Vec<(phux_core::Stamp, SessionId, bool)> = self
             .sessions
@@ -83,7 +83,7 @@ impl ServerState {
     }
 
     /// Rename `current` to `new_name` as the owner; see
-    /// [`Self::rename_session_as`].
+    /// `Self::rename_session_as`.
     pub fn rename_session(&mut self, current: &str, new_name: &str) -> RenameOutcome {
         self.rename_session_as(current, new_name, &Actor::owner())
     }
@@ -91,7 +91,7 @@ impl ServerState {
     /// Commit a rename of `current` to `new_name` attributed to `actor`
     /// (names are unique); the outcome maps to `SESSION_NOT_FOUND`,
     /// `INVALID_COMMAND`, or success.
-    pub fn rename_session_as(
+    pub(crate) fn rename_session_as(
         &mut self,
         current: &str,
         new_name: &str,
@@ -137,7 +137,7 @@ impl ServerState {
     /// Commit an empty persistent session named `name` (the owner's
     /// `--empty`). `None` when the name is taken or the write is refused.
     #[cfg(test)]
-    pub fn seed_empty_session(&mut self, name: &str) -> Option<SessionId> {
+    pub(crate) fn seed_empty_session(&mut self, name: &str) -> Option<SessionId> {
         self.create_empty_session(name, SessionLifetime::Persistent, &Actor::owner())
             .ok()
     }
@@ -146,7 +146,7 @@ impl ServerState {
     /// `None` if `session` is unknown or the write is refused.
     #[cfg(test)]
     #[must_use]
-    pub fn add_pane_to_session(&mut self, session: SessionId) -> Option<ResourceId> {
+    pub(crate) fn add_pane_to_session(&mut self, session: SessionId) -> Option<ResourceId> {
         self.create_terminal(
             TerminalTarget::Session(session),
             TerminalLaunch::default(),
@@ -160,7 +160,7 @@ impl ServerState {
     /// The session holding the local Terminal `owner` (headless spawn
     /// targeting).
     #[must_use]
-    pub fn session_of_terminal_owner(&self, owner: &WireResourceId) -> Option<SessionId> {
+    pub(crate) fn session_of_terminal_owner(&self, owner: &WireResourceId) -> Option<SessionId> {
         let owner = self.idspace.resource_from_wire(owner)?;
         self.sessions.registry.session_of(owner)
     }
@@ -168,7 +168,7 @@ impl ServerState {
     /// Commit an agent conversation bound to `parent` as the owner (tests
     /// and in-process tools). `None` when refused.
     #[cfg(test)]
-    pub fn new_agent_session(
+    pub(crate) fn new_agent_session(
         &mut self,
         parent: ResourceId,
         facet: &phux_core::resource::AgentFacet,
@@ -196,11 +196,7 @@ impl ServerState {
 
     /// Commit a membership move of `resource` into `to` at the revisions
     /// current now, attributed to `actor`. A no-op when it is already there.
-    ///
-    /// # Errors
-    ///
-    /// The [`Refusal`]; nothing moved.
-    pub fn move_resource_to(
+    pub(crate) fn move_resource_to(
         &mut self,
         resource: ResourceId,
         to: SessionId,
@@ -239,7 +235,7 @@ impl ServerState {
     /// Sessions whose every Terminal member is in `targets` (and that have
     /// one): what a legacy group kill deletes once it has emptied them.
     #[must_use]
-    pub fn sessions_covered_by(&self, targets: &[ResourceId]) -> Vec<SessionId> {
+    pub(crate) fn sessions_covered_by(&self, targets: &[ResourceId]) -> Vec<SessionId> {
         self.sessions
             .registry
             .sessions()
@@ -254,7 +250,7 @@ impl ServerState {
     /// Delete each of `sessions` that is now empty and still exists,
     /// attributed to `actor`; the designated Intake is never deleted.
     /// Returns the deleted names. Their clients queue for `SESSION_KILLED`.
-    pub fn delete_emptied_sessions(
+    pub(crate) fn delete_emptied_sessions(
         &mut self,
         sessions: &[SessionId],
         actor: &Actor,
@@ -280,7 +276,7 @@ impl ServerState {
 
     /// Translate a `phux.session.keep_empty/v1` write: `true` sets the
     /// session persistent, `false` ephemeral, which deletes it when empty.
-    pub fn set_session_keep_empty(
+    pub(crate) fn set_session_keep_empty(
         &mut self,
         name: &str,
         keep: bool,

@@ -1,5 +1,5 @@
 //! Themes: Omarchy-schema `colors.toml` files and the catalog that names
-//! them (ADR-0157).
+//! them.
 //!
 //! A theme is a directory holding `colors.toml`: a `mode` plus named
 //! colours (`background`, `foreground`, `accent`, `selection`, `muted`, the
@@ -12,7 +12,7 @@
 //! (`$XDG_DATA_HOME/phux/themes/<name>`) first, then the `[[themes]]` entries
 //! of enabled plugins. `[theme]` in `config.toml` selects one with the
 //! reserved keys [`NAME_KEY`] or [`FILE_KEY`]; every other key is a renderer
-//! slot override layered on top (ADR-0026).
+//! slot override layered on top.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -132,7 +132,7 @@ pub enum ThemeMode {
     Light,
 }
 
-/// The palette-0..15 mapping every client applies (ADR-0157 decision 4):
+/// The palette-0..15 mapping every client applies:
 /// Omarchy's Ghostty template, so a theme is the same theme everywhere.
 pub const ANSI16_KEYS: [&str; 16] = [
     "background",
@@ -637,7 +637,6 @@ pub fn expand_home(path: &str) -> PathBuf {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

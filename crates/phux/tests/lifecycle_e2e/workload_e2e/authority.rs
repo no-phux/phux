@@ -1,5 +1,3 @@
-/// `authority --init` creates the CA and prints its fingerprint and nothing
-/// else; the key it wrote is owner-only and never appears in any output.
 #[test]
 #[ignore = "runs the real binary; runs in the e2e lane"]
 fn authority_init_prints_only_a_fingerprint() {
@@ -49,9 +47,6 @@ fn authority_init_prints_only_a_fingerprint() {
     assert_eq!(std::fs::read_to_string(&key).expect("re-read"), key_pem);
 }
 
-/// `authority --rotate` (ADR-0153) replaces the CA, reports both
-/// fingerprints and the re-pair it forces, keeps the old pair retired
-/// owner-only, and prints no key bytes, old or new.
 #[test]
 #[ignore = "runs the real binary; runs in the e2e lane"]
 fn authority_rotate_replaces_the_ca_and_prints_only_fingerprints() {
@@ -79,10 +74,7 @@ fn authority_rotate_replaces_the_ca_and_prints_only_fingerprints() {
         .expect("new fingerprint")
         .to_owned();
     assert_ne!(rotated, original);
-    assert!(
-        doc["server_cert_fingerprint"].is_null(),
-        "no server pair yet"
-    );
+    assert!(doc["server_cert_fingerprint"].is_null());
     assert_eq!(
         text(&phux(dir.path(), &["workload", "authority"]).stdout).trim(),
         rotated
@@ -169,10 +161,7 @@ fn add_key_from_stdin_enrolls_and_list_shows_the_ceiling() {
         serde_json::json!(["observe,input@host", "inventory@global"])
     );
     assert!(record["expires_at"].is_i64());
-    assert!(
-        record.get("public_key").is_none(),
-        "public keys only on request"
-    );
+    assert!(record.get("public_key").is_none());
 
     let with_keys = json_doc(&phux(
         dir.path(),
@@ -203,10 +192,7 @@ fn add_key_from_stdin_enrolls_and_list_shows_the_ceiling() {
         "{}",
         text(&again.stderr)
     );
-    assert!(
-        !again_out.exists(),
-        "a refused enrollment leaves no certificate"
-    );
+    assert!(!again_out.exists());
 
     let bad_scope = phux_with(
         dir.path(),
@@ -218,9 +204,6 @@ fn add_key_from_stdin_enrolls_and_list_shows_the_ceiling() {
     assert!(text(&bad_scope.stderr).contains("workload scope 1"));
 }
 
-/// Key material handed over argv, as a `--file` or `--cert-out` value
-/// (separate or `=`-joined), as a scope, or as a bare base64 line is
-/// refused, and none of it comes back out.
 #[test]
 #[ignore = "runs the real binary; runs in the e2e lane"]
 fn add_key_refuses_key_material_on_argv() {
@@ -302,14 +285,9 @@ fn add_key_refuses_key_material_on_argv() {
     );
     assert!(!joined.status.success());
     assert_no_key_bytes(&joined, &needles);
-    assert!(
-        find(dir.path(), "workload-keys").is_none(),
-        "nothing was enrolled"
-    );
+    assert!(find(dir.path(), "workload-keys").is_none());
 }
 
-/// A private key piped on stdin, alone or after a CSR, is refused without
-/// being echoed, and enrolls nothing.
 #[test]
 #[ignore = "runs the real binary; runs in the e2e lane"]
 fn add_key_refuses_key_material_on_stdin() {
@@ -346,15 +324,9 @@ fn add_key_refuses_key_material_on_stdin() {
         assert!(out.stdout.is_empty());
         assert_no_key_bytes(&out, &needles);
     }
-    assert!(
-        find(dir.path(), "workload-keys").is_none(),
-        "nothing was enrolled"
-    );
+    assert!(find(dir.path(), "workload-keys").is_none());
 }
 
-/// A base64url secret (a JWK `d`) carries no PEM marker, so it is caught by
-/// the usage-error redaction instead, as an extra `workload` argument and as
-/// the naked `phux` target alike.
 #[test]
 #[ignore = "runs the real binary; runs in the e2e lane"]
 fn usage_errors_never_echo_a_base64url_secret() {

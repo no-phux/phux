@@ -1,4 +1,4 @@
-//! The action registry (ADR-0172): one [`ActionSpec`] per action the TUI
+//! The action registry: one [`ActionSpec`] per action the TUI
 //! dispatches, with its description, parameters, [`Palette`] placement, and
 //! handler.
 //!
@@ -140,7 +140,6 @@ struct PaletteVariant {
     action: &'static str,
     /// The row's title, in the registry row's sentence case.
     title: &'static str,
-    /// The args that make it this variant.
     args: &'static [(&'static str, ArgValue)],
 }
 

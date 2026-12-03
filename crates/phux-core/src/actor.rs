@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PrincipalId {
-    /// The serving user (ADR-0106). Holds every verb on its authority.
+    /// The serving user. Holds every verb on its authority.
     Owner,
     /// An owner-registered agent or automation credential, by name.
     Credential(String),
@@ -14,7 +14,7 @@ pub enum PrincipalId {
     System,
 }
 
-/// What kind of party a principal is (ADR-0163 §6). Identity says who;
+/// What kind of party a principal is. Identity says who;
 /// kind says whether a person is at the keyboard, which is what input-lease
 /// precedence turns on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

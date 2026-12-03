@@ -56,20 +56,13 @@ fn snap(gpu: &rune::render::Gpu, rt: &mut Runtime<Desk>, size: (u32, u32), name:
         pixels.as_chunks::<4>().0.iter().any(|p| p[0] != p[1]),
         "{name} painted nothing but grey"
     );
-    if let Some(dir) = std::env::var_os("RUNE_SETTINGS_SNAP") {
-        let path = std::path::PathBuf::from(dir).join(format!("{name}.png"));
-        rune::render::write_png(&path, size.0, size.1, &pixels).unwrap();
-        std::fs::write(
-            path.with_extension("json"),
-            rt.accessibility_json().to_string(),
-        )
-        .unwrap();
-    }
+    crate::test_support::snap::frame("settings", name, rt, size, &pixels, name);
 }
 
+/// Settings render in every mode and size.
 #[test]
-fn settings_render_in_every_mode_and_size() {
-    let gpu = rune::render::Gpu::headless();
+fn settings_mode_visual_review_frames() {
+    let gpu = crate::test_support::gpu();
     for (phone, size, name) in [
         (false, (1100, 720), "desktop"),
         (false, (640, 360), "desktop-min"),
@@ -90,9 +83,9 @@ fn settings_render_in_every_mode_and_size() {
                     tx.instant();
                     d.settings_category(Category::Terminal);
                 });
-                snap(&gpu, &mut rt, size, &format!("{tag}-terminal"));
+                snap(gpu, &mut rt, size, &format!("{tag}-terminal"));
                 let mut rt = window((size.0 as f32, size.1 as f32), phone, dark, mode);
-                snap(&gpu, &mut rt, size, &tag);
+                snap(gpu, &mut rt, size, &tag);
                 // Every target still fits the window at the largest text.
                 for key in ["settings-close", "settings-query"] {
                     let [x, _, w, h] = rect(&rt, key);

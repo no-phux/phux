@@ -55,10 +55,6 @@ mod tests_process_lifetime;
 
 #[cfg(test)]
 impl TerminalActor {
-    #[allow(
-        clippy::future_not_send,
-        reason = "test fixture drives the LocalSet-only native actor"
-    )]
     pub(in crate::actor) async fn ingest_pty_for_test(&mut self, chunk: Bytes) {
         self.service_pty_event(Some(PtyEvent::Bytes {
             chunk,
@@ -182,10 +178,6 @@ struct RunLoopState {
 impl TerminalActor {
     /// Fire any owed gap resync, then tear the PTY down after the
     /// actor-global cancel token fires.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     async fn shutdown_from_cancel(&mut self, resync: &mut ResyncDebounce) {
         let _ = self.flush_final_gap_resync(resync);
         self.land_native_cuts();
@@ -216,10 +208,6 @@ impl TerminalActor {
     /// After PTY EOF: publish the last grid to everyone (queued gap requests
     /// ride it), then tell the exit watcher the child is gone. Exactly one
     /// replacement generation, and close never waits on mailbox room.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     async fn flush_exit_resync_if_needed(&mut self, resync: &mut ResyncDebounce) {
         if self.process.pty_rx.is_some()
             || self.core.exit_notify.is_none()
@@ -260,10 +248,6 @@ impl TerminalActor {
     /// Service one combined native-control / PTY-output ingress turn, then
     /// publish the exit resync if that turn saw the PTY close.
     /// `Break` means the raw output sequence is exhausted.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     async fn service_ingress_turn(
         &mut self,
         ingress: NativeOrPty,
@@ -284,10 +268,6 @@ impl TerminalActor {
 
     /// Service the native request or PTY event itself, alternating the
     /// combined arm's preference.
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: TerminalActor owns !Send Terminal; lives on LocalSet"
-    )]
     async fn service_ingress(
         &mut self,
         ingress: NativeOrPty,
@@ -400,7 +380,7 @@ impl TerminalActor {
         }
     }
 
-    /// One state-sync tick (ADR-0018): diff each tick-managed consumer
+    /// One state-sync tick: diff each tick-managed consumer
     /// against its own reference and ship non-empty deltas.
     pub(super) fn service_state_tick(&mut self) {
         // Close an idle output burst (independent of the emitter gate).
@@ -448,7 +428,7 @@ impl TerminalActor {
         }
     }
 
-    /// Install the agent detector (ADR-0046) at run start, so the grace
+    /// Install the agent detector at run start, so the grace
     /// anchors when the child begins painting. Every PTY-backed actor with a
     /// sink gets one: it also samples the foreground process and the ports
     /// the pane listens on, so an empty rule set (`PHUX_AGENT_DETECT=0`)
@@ -457,7 +437,7 @@ impl TerminalActor {
         let rules = crate::agent_detect::rules::global();
         if self.process.pty.is_some() && self.agent_state_sink.is_some() {
             let mut detector = AgentDetector::new(rules, std::time::Instant::now());
-            // ADR-0103 §5: only the spawn path can ask about a live
+            // Only the spawn path can ask about a live
             // `AgentSession` child; without a probe the answer is "no".
             if let Some(probe) = self.live_session_probe.clone() {
                 detector.set_live_session_probe(probe);

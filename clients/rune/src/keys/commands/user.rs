@@ -27,7 +27,7 @@ fn canonical(chord: &str) -> String {
 }
 
 /// Read `[rune.keys]`: the bindings, and a line for each one not understood.
-pub fn user_keys(keys: &std::collections::BTreeMap<String, String>) -> (Bound, Vec<String>) {
+pub(super) fn user_keys(keys: &std::collections::BTreeMap<String, String>) -> (Bound, Vec<String>) {
     let mut problems = Vec::new();
     let mut bound = Vec::new();
     for (chord, name) in keys {
@@ -49,7 +49,10 @@ pub fn user_keys(keys: &std::collections::BTreeMap<String, String>) -> (Bound, V
 
 /// Install `[rune.keys]` for this run, over the built-in chords unless
 /// `defaults` is false, and return what was not understood.
-pub fn bind(keys: &std::collections::BTreeMap<String, String>, defaults: bool) -> Vec<String> {
+pub(crate) fn bind(
+    keys: &std::collections::BTreeMap<String, String>,
+    defaults: bool,
+) -> Vec<String> {
     let (bound, problems) = user_keys(keys);
     let _ = USER.set((bound, defaults));
     problems
@@ -77,7 +80,7 @@ pub(super) fn lookup(
 }
 
 /// What a chord does here, if anything.
-pub fn action_of(chord: Chord) -> Option<Shortcut> {
+pub(crate) fn action_of(chord: Chord) -> Option<Shortcut> {
     let (user, defaults) = USER
         .get()
         .map_or((&[][..], true), |(u, d)| (u.as_slice(), *d));

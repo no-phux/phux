@@ -5,6 +5,14 @@ use serde_json::Value;
 static TRACED: Histogram = Histogram::new();
 static TABLE: &[Metric] = &[Metric::histogram("test.traced", Unit::Micros, &TRACED)];
 
+fn chrome_json(capture: &Capture, process: &str, tables: &[&[Metric]]) -> Value {
+    let mut out = Vec::new();
+    capture
+        .write_chrome_json(&mut out, process, tables)
+        .unwrap_or_else(|e| panic!("{e}"));
+    serde_json::from_slice(&out).unwrap_or_else(|e| panic!("{e}"))
+}
+
 /// Captures are process-global; one test drives the whole lifecycle so a
 /// parallel test cannot disarm another's capture.
 #[test]
@@ -29,8 +37,7 @@ fn capture_names_spans_from_tables_and_respects_the_budget() {
     TRACED.record_duration(Duration::from_millis(1));
     assert!(stop().is_none(), "disarmed after stop");
 
-    let doc: Value = serde_json::from_str(&capture.to_chrome_json("phux test", &[TABLE]))
-        .unwrap_or_else(|e| panic!("{e}"));
+    let doc = chrome_json(&capture, "phux test", &[TABLE]);
     let events = doc["traceEvents"]
         .as_array()
         .unwrap_or_else(|| panic!("events"));
@@ -124,8 +131,7 @@ fn retrospective_span_keeps_its_end_before_the_clock_epoch() {
             }],
         }],
     };
-    let doc: Value = serde_json::from_str(&capture.to_chrome_json("test", &[]))
-        .unwrap_or_else(|e| panic!("{e}"));
+    let doc = chrome_json(&capture, "test", &[]);
     let event = &doc["traceEvents"][2];
     assert_eq!(event["ts"].as_f64(), Some(985_000.0));
     assert_eq!(event["dur"].as_f64(), Some(20_000.0));

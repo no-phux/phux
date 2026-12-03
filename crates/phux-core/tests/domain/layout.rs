@@ -1,7 +1,5 @@
 //! Split-tree operations on [`LayoutNode<u32>`].
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use phux_core::arrangement::{collapse, remove};
 use phux_core::{LayoutError, LayoutNode, SplitDir};
 

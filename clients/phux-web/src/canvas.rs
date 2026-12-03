@@ -38,9 +38,6 @@ impl CanvasGeometry {
 
     /// Size the backing store and reset its transform (never compound scaling).
     /// CSS dimensions remain logical; no grid or wire coordinates change.
-    ///
-    /// # Errors
-    /// Returns DOM style or canvas transform errors.
     pub fn prepare(
         &self,
         canvas: &HtmlCanvasElement,
@@ -74,9 +71,6 @@ impl CanvasGeometry {
 
 /// Publish measured logical metrics for browser wrappers without a WASM API change.
 /// Read `canvas.dataset.phuxCellWidth` and `canvas.dataset.phuxCellHeight`.
-///
-/// # Errors
-/// Returns a DOM attribute error.
 pub fn publish_metrics(canvas: &HtmlCanvasElement, metrics: &Metrics) -> Result<(), JsValue> {
     canvas.set_attribute("data-phux-cell-width", &metrics.cell_w.to_string())?;
     canvas.set_attribute("data-phux-cell-height", &metrics.cell_h.to_string())

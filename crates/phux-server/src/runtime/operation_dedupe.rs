@@ -19,6 +19,9 @@ pub(crate) const DEDUPE_MAX_ENTRIES: usize = 65_536;
 pub(crate) const DEDUPE_RETENTION: Duration = Duration::from_mins(10);
 /// Repeats that may wait on one unresolved operation at once.
 pub(crate) const MAX_PENDING_RETRY_WAITERS: usize = 64;
+/// How long a repeat (in its connection's read loop) waits for an unresolved
+/// owner before it is refused.
+pub(super) const REPEAT_WAIT: Duration = Duration::from_secs(10);
 
 /// Which verb an id belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

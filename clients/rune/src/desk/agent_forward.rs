@@ -34,7 +34,8 @@ enum Due {
 }
 
 /// One client's forwarded agent.
-pub struct AgentForward {
+#[derive(Debug)]
+pub(super) struct AgentForward {
     serving: Option<Arc<AgentServing>>,
     /// The connection last offered on.
     offered: Option<u64>,
@@ -63,7 +64,7 @@ impl Default for AgentForward {
 }
 
 /// Whose agent to serve, from where, and which of its keys.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Offer {
     host: String,
     agent: Result<PathBuf, String>,
@@ -81,11 +82,11 @@ impl Desk {
     /// What `config.toml` says to serve to this window's machine.
     #[cfg(not(test))]
     fn agent_to_offer(&self) -> Option<Offer> {
+        use phux_client_runtime::target;
         // The quick terminal's window may be hidden, with nobody to ask.
         if self.quick.is_some() || self.native.is_some() {
             return None;
         }
-        use phux_client_runtime::target;
         let current = target::RemoteTarget::parse(self.machines.current.as_deref()?).ok()?;
         let remotes = phux_config_core::loader::load_client().ok()?.remote;
         let entry = target::find_entry(&remotes, &current).filter(|entry| entry.forward_agent)?;
@@ -179,7 +180,7 @@ impl Desk {
     }
 
     /// A pane asked: answer off the main thread.
-    pub(super) fn agent_request(&mut self, request: AgentRequest) -> bool {
+    pub(super) fn agent_request(&self, request: AgentRequest) -> bool {
         let Some(serving) = &self.connection.agent.serving else {
             return false;
         };
@@ -248,16 +249,12 @@ impl Desk {
 
     /// The confirm bar's keys while a signature is asked: the approval chord
     /// signs, Escape refuses, and typing does neither. `None` when none is.
-    pub(super) fn agent_sign_key(
-        &mut self,
-        event: &rune::KeyEvent,
-        tx: &mut rune::Tx,
-    ) -> Option<bool> {
+    pub(super) fn agent_sign_key(&mut self, event: &rune::KeyEvent, tx: &rune::Tx) -> Option<bool> {
         if !matches!(self.pending, Some(Pending::SshSign(_))) {
             return None;
         }
         let macos = cfg!(any(target_os = "macos", target_os = "ios"));
-        let chord = inbox::decision_chord(&event.mods, macos) && !tx.key_repeat();
+        let chord = inbox::decision_chord(event.mods, macos) && !tx.key_repeat();
         Some(match event.key {
             rune::Key::Escape => self.answer_agent_question(false),
             rune::Key::Enter if chord => self.answer_agent_question(true),

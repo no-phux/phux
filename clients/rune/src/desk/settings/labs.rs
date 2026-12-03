@@ -48,14 +48,20 @@ impl Desk {
         crate::perf::show_hud(developer_mode);
     }
 
-    /// Whether `lab` is on here: the file's choice, else its default. A lab
-    /// that decides per use (predictive echo) reads off until chosen, except
-    /// on the phone, where every terminal is another machine's and it is on.
-    pub fn lab_on(&self, lab: &Lab) -> bool {
-        if lab.id == PREDICTIVE_ECHO && self.native.is_some() {
-            return self.predictive_echo.unwrap_or(true);
+    /// The explicit choice, including the legacy predictive-echo key.
+    pub(crate) fn lab_choice(&self, lab: &Lab) -> Option<bool> {
+        // The effective explicit choice includes the legacy [experimental]
+        // key. The first tap must disable an existing opt-in, not save it again.
+        if lab.id == PREDICTIVE_ECHO {
+            return self.predictive_echo;
         }
-        self.labs.get(lab.id).or(lab.default).unwrap_or(false)
+        self.labs.get(lab.id)
+    }
+
+    /// Whether `lab` is on here: the file's choice, else its default. A lab
+    /// that decides per use (predictive echo) reads off until chosen.
+    pub fn lab_on(&self, lab: &Lab) -> bool {
+        self.lab_choice(lab).or(lab.default).unwrap_or(false)
     }
 
     /// Flip `lab` and save it under `[labs]` in config.toml, where every
@@ -103,20 +109,46 @@ mod tests {
             .iter()
             .find(|lab| lab.id == PREDICTIVE_ECHO)
             .unwrap();
-        let mut desk = Desk::with_preferences(
-            &crate::launch::Resolved::offline("labs"),
-            None,
-            rune::prefs::Prefs::memory(),
-        );
+        let mut desk = crate::test_support::window();
         assert!(
             !desk.lab_on(lab),
             "this computer's terminals wait for the echo"
         );
         desk.native = Some(crate::mobile::Platform::test());
-        assert!(desk.lab_on(lab), "unset, the phone draws ahead of the echo");
-        // One tap turns it off, not on.
+        assert!(!desk.lab_on(lab), "unset, the phone waits for the echo too");
         desk.toggle_lab(lab);
-        assert_eq!(desk.predictive_echo, Some(false));
-        assert!(!desk.lab_on(lab));
+        assert_eq!(desk.predictive_echo, Some(true));
+        assert!(desk.lab_on(lab));
+    }
+
+    #[test]
+    fn predictive_echo_labs_honors_legacy_choices_and_labs_precedence() {
+        let lab = phux_config_core::labs::lab(PREDICTIVE_ECHO).unwrap();
+        for (source, expected) in [
+            ("", false),
+            ("[experimental]\npredictive-echo = true", true),
+            ("[experimental]\npredictive-echo = false", false),
+            (
+                "[experimental]\npredictive-echo = true\n[labs]\npredictive-echo = false",
+                false,
+            ),
+            (
+                "[experimental]\npredictive-echo = false\n[labs]\npredictive-echo = true",
+                true,
+            ),
+        ] {
+            let config: phux_config_core::ClientConfig = toml::from_str(source).unwrap();
+            let echo = config.predictive_echo();
+            let mut desk = crate::test_support::window();
+            desk.native = Some(crate::mobile::Platform::test());
+            desk.adopt_labs(config.developer.mode, config.labs, echo);
+            assert_eq!(desk.lab_on(lab), expected, "{source}");
+            desk.toggle_lab(lab);
+            assert_eq!(desk.predictive_echo, Some(!expected), "{source}");
+            assert_eq!(desk.lab_on(lab), !expected, "{source}");
+            desk.toggle_lab(lab);
+            assert_eq!(desk.predictive_echo, Some(expected), "{source}");
+            assert_eq!(desk.lab_on(lab), expected, "{source}");
+        }
     }
 }

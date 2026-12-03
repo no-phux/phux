@@ -7,8 +7,8 @@ use phux_config::loader as config_loader;
 use super::config_json;
 
 /// `phux config show [--default | --layers [--json]]`: `--default` echoes the
-/// embedded defaults verbatim; plain `show` renders the merged document
-/// (ADR-0039); `--layers` renders which layer set each key and array element.
+/// embedded defaults verbatim; plain `show` renders the merged document;
+/// `--layers` renders which layer set each key and array element.
 pub(super) fn run_config_show(default: bool, layers: bool, json: bool) -> ExitCode {
     if default {
         out!("{}", phux_config::DEFAULT_CONFIG_TOML);

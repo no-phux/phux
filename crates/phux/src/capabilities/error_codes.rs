@@ -61,11 +61,9 @@ fn code_literal(line: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test fixture assertions")]
 mod tests {
     use super::*;
 
-    /// Every constant in `codes.rs` is catalogued once, with a meaning.
     #[test]
     fn every_cli_code_is_catalogued_with_a_meaning() {
         let catalogue = catalogue();

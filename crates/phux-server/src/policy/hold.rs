@@ -30,10 +30,6 @@ pub enum Admission {
 }
 
 /// Run or hold an admitted `request`; only a scoped grant can hold.
-///
-/// # Errors
-///
-/// A held verb on anything but a nested command.
 pub(super) fn admission(
     s: &ServerState,
     client: ClientId,
@@ -87,10 +83,6 @@ pub(super) fn held_action_needs(s: &ServerState, request: Request<'_>) -> Option
 }
 
 /// A `VIEWER` on a held subject cannot decide the action (ADR-0127).
-///
-/// # Errors
-///
-/// A denial naming the viewer, never the subject.
 pub(super) fn refuse_viewer_decision(
     s: &ServerState,
     client: ClientId,
@@ -107,7 +99,6 @@ pub(super) fn refuse_viewer_decision(
     Ok(())
 }
 
-/// Whether `client` is a `VIEWER` on `terminal`.
 fn decider_is_viewer_of(s: &ServerState, client: ClientId, terminal: &WireResourceId) -> bool {
     s.clients().is_viewer(client, terminal)
 }

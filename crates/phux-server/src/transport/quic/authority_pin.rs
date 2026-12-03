@@ -8,13 +8,6 @@
 //!   silently re-trusting, and a client pinning the old leaf is refused too.
 //! - Re-pairing (pinning the new CA) is admitted: the positive control.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;

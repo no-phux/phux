@@ -36,7 +36,7 @@ pub struct ControlOptions {
     /// The session every connection attaches after `HELLO_OK`; `None`
     /// browses the topology (`GET_STATE`) without attaching.
     pub attach: Option<AttachTarget>,
-    /// The role every `ATTACH` declares (ADR-0127); `None` sends nothing.
+    /// The role every `ATTACH` declares; `None` sends nothing.
     pub attach_role: Option<RolePolicy>,
     /// The journal cursor the automatic `SUBSCRIBE_EVENTS` carries on a
     /// server that advertises `EVENT_JOURNAL`; `None` is live-only.
@@ -45,7 +45,7 @@ pub struct ControlOptions {
     /// attach on the live socket, so its output reaches this client
     /// without a reconnect.
     pub auto_attach_foreign_spawns: bool,
-    /// Stream every `AgentSession` resource (ADR-0103) whose parent Terminal
+    /// Stream every `AgentSession` resource whose parent Terminal
     /// this connection streams: subscribe it with a per-resource attach,
     /// re-read the topology when one is announced, and surface its commits
     /// as [`super::Event::AgentPublication`] and its end as

@@ -22,6 +22,12 @@ pub struct RuneCfg {
     #[serde(deserialize_with = "families")]
     #[schemars(with = "Option<Families>")]
     pub font_family: Option<String>,
+    /// How much Liquid Glass shows through the window chrome on macOS, in
+    /// percent: 0 is solid, 100 the most the chrome allows. 0 when unset.
+    pub glass: Option<u8>,
+    /// The sidebar's width in points, 160 to 480. Unset, it follows the
+    /// window: about a quarter of its width, 208 to 264.
+    pub sidebar_width: Option<f32>,
     /// Post desktop notifications for agents that need attention.
     pub notifications: Option<bool>,
     /// Option sends Meta (Esc-prefixed) instead of composing characters.
@@ -199,6 +205,10 @@ mod tests {
             (rune.tab_bar, rune.title_bar),
             (Some(TabBar::Bottom), Some(TitleBar::Hidden))
         );
+        let look = "[rune]\nglass = 40\nsidebar-width = 300\n";
+        let rune = crate::loader::parse_client(look, std::path::Path::new("config.toml"));
+        let rune = rune.expect("parses").rune;
+        assert_eq!((rune.glass, rune.sidebar_width), (Some(40), Some(300.0)));
         let auto = "[rune]\ntab-bar = \"auto\"\n";
         let auto = crate::loader::parse_client(auto, std::path::Path::new("config.toml"));
         assert_eq!(auto.expect("parses").rune.tab_bar, Some(TabBar::Auto));

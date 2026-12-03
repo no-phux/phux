@@ -1,14 +1,6 @@
 //! Encoding an `AgentEvent`: its tag, then its length-prefixed body.
 
-use super::{
-    AgentEvent, ApprovalOutcome, BytesMut, DecodeError, Decoder, EVENT_TAG_APPROVAL_DECIDED,
-    EVENT_TAG_APPROVAL_REQUESTED, EVENT_TAG_ASKED, EVENT_TAG_BELL, EVENT_TAG_COMMAND_FINISHED,
-    EVENT_TAG_COMMAND_STARTED, EVENT_TAG_CWD_CHANGED, EVENT_TAG_DIRTY, EVENT_TAG_IDLE,
-    EVENT_TAG_INPUT_ACTIVITY, EVENT_TAG_JOURNAL_GAP, EVENT_TAG_RESOURCE_CLOSED,
-    EVENT_TAG_RESOURCE_SPAWNED, EVENT_TAG_SOURCE_GAP, EVENT_TAG_TERMINAL_CONTROL,
-    EVENT_TAG_TITLE_CHANGED, Encoder, encode_optional_client_id, encode_optional_i32,
-    encode_terminal_id, field,
-};
+use super::*;
 
 #[allow(
     clippy::too_many_lines,
@@ -159,7 +151,7 @@ pub(in crate::wire) fn encode_agent_event(event: &AgentEvent, enc: &mut Encoder<
     enc.write_bytes(&body);
 }
 
-/// Write an approval id as its 16 raw bytes (ADR-0128).
+/// Write an approval id as its 16 raw bytes.
 pub(super) fn write_approval_id(id: &crate::ids::ApprovalId, enc: &mut Encoder<'_>) {
     enc.write_raw(id.as_bytes());
 }

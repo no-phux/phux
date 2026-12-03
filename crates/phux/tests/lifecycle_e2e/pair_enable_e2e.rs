@@ -1,14 +1,5 @@
 //! `phux pair` on a fresh install, where `[policy] mode` is unset and no
 //! remote listener is bound (PHUX-537).
-//!
-//! A terminal gets one yes/no question. Yes writes `mode = "paired"` and
-//! restarts the server through `phux upgrade` (the pane stays). No, an
-//! empty answer, and a run with no terminal leave the config alone and
-//! refuse in one line. `--enable` is that yes without a question.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-#![allow(clippy::panic, reason = "tests")]
 
 use crate::{common, listeners};
 
@@ -37,9 +28,6 @@ width = 28
 mode = \"paired\"
 ";
 
-/// No terminal: `phux pair` and `phux pair --qr` do not prompt, do not
-/// touch the config, and refuse in one line naming `--enable` and the
-/// setting.
 #[test]
 #[ignore = "spawns a real phux server; run via `just e2e`."]
 fn pair_without_a_terminal_names_enable_and_leaves_the_config() {
@@ -93,8 +81,6 @@ fn pair_json_on_a_terminal_names_enable_and_leaves_the_config() {
     assert_config_unchanged(&path);
 }
 
-/// `--enable` with no terminal writes `paired`, restarts the server, and
-/// mints. The seed pane is still alive and the comment in the config stays.
 #[test]
 #[ignore = "spawns a real phux server and re-execs it; run via `just e2e`."]
 fn pair_enable_writes_paired_mode_and_mints() {
@@ -139,10 +125,7 @@ fn server_with_unbound_listener(prefix: &str) -> Restarted {
         .find(|slot| slot.transport == listeners::RemoteListenerTransport::Quic)
         .unwrap_or_else(|| panic!("no quic slot in {report:?}"));
     assert!(!slot.bound, "the listener should be unbound: {slot:?}");
-    assert!(
-        common::process_exists(child),
-        "the pane should survive the upgrade"
-    );
+    assert!(common::process_exists(child));
     Restarted {
         server,
         config_path: path,
@@ -159,10 +142,7 @@ impl Restarted {
         assert!(written.contains("# keep-me"), "{written}");
         assert!(written.contains("width = 28"), "{written}");
         assert!(written.contains("mode = \"paired\""), "{written}");
-        assert!(
-            common::process_exists(self.child),
-            "the seed pane should survive the restart"
-        );
+        assert!(common::process_exists(self.child));
         listeners::bound_listener_addr(
             &self.server.socket,
             listeners::RemoteListenerTransport::Quic,
@@ -170,7 +150,6 @@ impl Restarted {
     }
 }
 
-/// A server whose private config leaves `[policy] mode` unset.
 fn unset_server(prefix: &str) -> (tempfile::TempDir, PathBuf, ServerGuard) {
     let config = tempfile::tempdir().expect("config");
     let path = write_config(config.path(), UNSET_CONFIG);
@@ -197,10 +176,7 @@ fn wait_child(parent: u32) -> u32 {
         if let Some(pid) = common::child_of(parent) {
             return pid;
         }
-        assert!(
-            start.elapsed() < Duration::from_secs(10),
-            "the seed pane's child never spawned"
-        );
+        assert!(start.elapsed() < Duration::from_secs(10));
         std::thread::sleep(Duration::from_millis(50));
     }
 }

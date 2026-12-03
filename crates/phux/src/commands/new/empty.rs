@@ -77,7 +77,7 @@ pub(super) fn run_new_empty_json(
 
 /// Make sure a local server is running for a create-without-attach (`phux
 /// new --json`, `phux new --empty`, `phux worktree new --json`). A server
-/// started here carries no seed session (ADR-0105): the requested session is
+/// started here carries no seed session: the requested session is
 /// the only one, so a requested name of `default` does not collide with a
 /// seed and no stray shell is left behind. Failure is only logged (never
 /// prose under `--json`); the create reports, its JSON error carrying the

@@ -1,8 +1,4 @@
 //! `prepare_attach` refusals before consumer registration.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the attach test topics share the parent test namespace"
-)]
 
 use super::*;
 

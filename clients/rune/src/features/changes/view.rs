@@ -6,14 +6,15 @@
 //! syntax hues, so the runs stay phux's own on the tokens.
 
 use rune::{Color, Cursor, El, col, el, row, text};
-use rune_kit::{Button, ButtonVariant, ControlSize, Spinner};
+use rune_kit::{ButtonVariant, Spinner};
 
 use super::controller::Changes;
 use super::presentation::{Diff, Line, Listing, Row};
 use crate::desk::Desk;
+use crate::ui::tokens::SheetWidth;
 use crate::ui::tokens::Voice;
 use crate::ui::tokens::layout::CHANGES as EXTENTS;
-use crate::ui::{Paint, Sheet, Tokens, key_hint, lifted};
+use crate::ui::{Paint, Sheet, Size, Tokens, button, lifted};
 
 fn note(words: &str, t: &Tokens) -> El {
     text(words.to_owned())
@@ -263,12 +264,21 @@ fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
         .font(t.ty.caption)
         .color(r.text.dim.paint())
         .wrap_anywhere();
-    let result = match listing.rows.get(changes.picked) {
-        Some(file) => row()
-            .w_full()
-            .h(EXTENTS.body_h)
-            .child(
-                scrolls("changes-files")
+    let result = listing.rows.get(changes.picked).map_or_else(
+        || {
+            message(
+                "No changed files",
+                "When you make a change in this checkout, use Refresh to see it here.",
+                t,
+            )
+            .role("status")
+        },
+        |file| {
+            row()
+                .w_full()
+                .h(EXTENTS.body_h)
+                .child(
+                    scrolls("changes-files")
                     // Keep most of the available width for the diff, even at
                     // the desktop minimum, without wasting it on a wide rail.
                     .w_frac(0.4)
@@ -281,21 +291,16 @@ fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
                     .children(listing.rows.iter().enumerate().map(|(i, file)| {
                         file_row(file, i, i == changes.picked, t)
                     })),
-            )
-            .child(
-                el().w(s.hairline)
-                    .h_full()
-                    .fill(r.border.base.paint())
-                    .a11y_hidden(),
-            )
-            .child(diff_pane(file, changes.diff.as_ref(), t)),
-        None => message(
-            "No changed files",
-            "When you make a change in this checkout, use Refresh to see it here.",
-            t,
-        )
-        .role("status"),
-    };
+                )
+                .child(
+                    el().w(s.hairline)
+                        .h_full()
+                        .fill(r.border.base.paint())
+                        .a11y_hidden(),
+                )
+                .child(diff_pane(file, changes.diff.as_ref(), t))
+        },
+    );
     col()
         .w_full()
         .child(summary)
@@ -303,33 +308,30 @@ fn review(listing: &Listing, changes: &Changes, t: &Tokens) -> El {
         .child(result)
 }
 
-pub fn view(desk: &Desk, t: &Tokens) -> El {
-    let s = &t.space;
+pub(crate) fn view(desk: &Desk, t: &Tokens) -> El {
     let changes = &desk.connection.changes;
     let body = match &changes.listing {
         None => loading("Reading checkout…", t),
         Some(Err(words)) => message("Couldn’t read checkout", words, t).role("alert"),
         Some(Ok(listing)) => review(listing, changes, t),
     };
-    let refresh = Button::new("Refresh")
-        .variant(ButtonVariant::Outline)
-        .control_size(ControlSize::Small)
-        .on_press(Desk::refresh_changes)
-        .build(&t.kit)
-        .key("changes-refresh");
-    let foot = row()
-        .gap(s.s3)
-        .children((!changes.rows().is_empty()).then(|| key_hint("↑↓", "pick file", t)))
-        .child(key_hint("r", "refresh", t))
-        .child(key_hint("esc", "close", t));
-    let sheet = Sheet {
-        key: "changes",
-        title: "Changes",
-        width: EXTENTS.width,
-        top: s.s16,
-        close: Desk::close_changes,
-    };
-    sheet.build(Some(refresh), body, Some(foot), t)
+    let refresh = button(
+        "changes-refresh",
+        "Refresh",
+        ButtonVariant::Outline,
+        Size::SMALL,
+        t,
+    )
+    .on_press(Desk::refresh_changes);
+    let picks = (!changes.rows().is_empty()).then_some(("↑↓", "pick file"));
+    let hints = picks
+        .into_iter()
+        .chain([("r", "refresh"), ("esc", "close")]);
+    Sheet::new("changes", "Changes", SheetWidth::Split, Desk::close_changes)
+        .aside(refresh)
+        .flush()
+        .hints(hints.collect())
+        .build(desk, body, t)
 }
 
 #[cfg(test)]

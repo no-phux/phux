@@ -1,8 +1,4 @@
 //! Publication of a freshly spawned pane to its spawning client.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the split attach modules share the parent attach namespace"
-)]
 
 use super::*;
 

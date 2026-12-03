@@ -119,7 +119,7 @@ pub(super) fn fixtures() -> Vec<(&'static str, FrameKind)> {
             },
         ),
         // GET_STATE reply carrying all three trailing lists in wire
-        // order (ADR-0105): a zero-count resource-facet list, one
+        // order: a zero-count resource-facet list, one
         // satellite in the host inventory, then one keep-empty session row.
         (
             "snap_command_result_state_with_keep_empty_session",
@@ -166,7 +166,7 @@ pub(super) fn fixtures() -> Vec<(&'static str, FrameKind)> {
                 base_seq: 0,
             },
         ),
-        // 0.9.0-draft.15 (ADR-0123): a journaled event with every stamp
+        // 0.9.0-draft.15: a journaled event with every stamp
         // field, a subscription with a cursor, both gap events, an expired
         // lease, and an attributed metadata change.
         (
@@ -237,7 +237,7 @@ pub(super) fn fixtures() -> Vec<(&'static str, FrameKind)> {
                 actor: Some(ActorRef::new(ClientId::new(7))),
             },
         ),
-        // 0.9.0-draft.15 (ADR-0124): a signal death, a retained spawn, and
+        // 0.9.0-draft.15: a signal death, a retained spawn, and
         // a snapshot whose extension block carries an exited and a held
         // resource.
         (
@@ -281,7 +281,7 @@ pub(super) fn fixtures() -> Vec<(&'static str, FrameKind)> {
                 )),
             },
         ),
-        // 0.9.0-draft.15 (ADR-0126): a replayed spawn and a key conflict.
+        // 0.9.0-draft.15: a replayed spawn and a key conflict.
         (
             "snap_terminal_spawned_replayed",
             FrameKind::ResourceSpawned {

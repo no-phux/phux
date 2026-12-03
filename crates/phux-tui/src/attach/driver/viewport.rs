@@ -36,11 +36,7 @@ pub(super) fn view_rects(
 
 /// Emit `RESIZE_TERMINAL` for each pane whose rect changed from `prev_rects`
 /// (after a zoom or sidebar toggle), before repainting. `cell_px` rides
-/// every resize when the server applies it (ADR-0145).
-#[allow(
-    clippy::future_not_send,
-    reason = "the session kernel holds libghostty state; ADR-0003 binds us to current-thread"
-)]
+/// every resize when the server applies it.
 pub(super) async fn emit_view_reflow(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -85,10 +81,6 @@ fn with_hidden_tabs(
 
 /// Emit `RESIZE_TERMINAL` for each pane whose tile changed size between two
 /// [`view_rects`] of the same window.
-#[allow(
-    clippy::future_not_send,
-    reason = "the session kernel holds libghostty state; ADR-0003 binds us to current-thread"
-)]
 pub(super) async fn emit_moved_tiles(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -123,10 +115,6 @@ pub(super) async fn emit_moved_tiles(
 
 /// Size every window of a just-restored workspace before its first full
 /// paint (ATTACHED only carried a one-pane fallback).
-#[allow(
-    clippy::future_not_send,
-    reason = "the session kernel holds libghostty state; ADR-0003 binds us to current-thread"
-)]
 pub(super) async fn emit_bootstrap_workspace_reflow(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -166,10 +154,6 @@ pub(super) async fn emit_bootstrap_workspace_reflow(
 }
 
 /// Emit the resize diff for one concrete window layout.
-#[allow(
-    clippy::future_not_send,
-    reason = "the session kernel holds libghostty state; ADR-0003 binds us to current-thread"
-)]
 async fn emit_layout_reflow(
     conn: &mut Connection,
     leaves: SurfaceLeaves<'_>,
@@ -233,13 +217,12 @@ pub(super) fn current_viewport_or_default() -> ViewportInfo {
 /// `INPUT_MOUSE` positions quantize back to the same cell (docs/protocol.md#input).
 pub(super) const HOST_CELL_PX_FALLBACK: (u16, u16) = (8, 16);
 
-/// The host's per-cell pixel size, floored exactly as the server derives it
-///.
+/// The host's per-cell pixel size, floored exactly as the server derives it.
 pub(super) fn host_cell_px(viewport: &ViewportInfo) -> (u16, u16) {
     resize_cell_px(viewport).unwrap_or(HOST_CELL_PX_FALLBACK)
 }
 
-/// ADR-0145: the cell size each `RESIZE_TERMINAL` carries: the one the host
+/// The cell size each `RESIZE_TERMINAL` carries: the one the host
 /// actually reported, or `None` without usable pixel metrics (the server
 /// then keeps the pane's last cell size).
 pub(super) fn resize_cell_px(viewport: &ViewportInfo) -> Option<(u16, u16)> {
@@ -277,7 +260,6 @@ pub(super) fn current_viewport() -> Result<ViewportInfo, AttachError> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 
@@ -384,7 +366,7 @@ mod tests {
         assert!(!resized.contains_key(&document), "{resized:?}");
     }
 
-    /// ADR-0145: the resize cell size is the host's reported cell, only
+    /// The resize cell size is the host's reported cell, only
     /// when the server applies it and the host reports pixel metrics.
     #[test]
     fn resize_cell_px_needs_real_metrics() {

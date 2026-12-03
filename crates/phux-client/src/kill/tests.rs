@@ -1,10 +1,10 @@
 use phux_protocol::ids::{SessionId, SessionKey, WindowId};
 use phux_protocol::wire::frame::{ExecState, FrameKind, Refusal, Scope, SessionLifetime};
-use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
+use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
 
 use super::*;
 use crate::kill::selection::session_is_empty;
-use crate::testkit::{OrgFixture, ScriptSpec};
+use crate::testkit::{OrgFixture, ScriptSpec, two_pane_state};
 
 const NOTICE: &str = "satellite build-box is unreachable: link is down";
 
@@ -76,23 +76,11 @@ async fn a_keyed_kill_carries_its_key() {
     )));
 }
 
-fn pane_state() -> SessionSnapshot {
-    let session = SessionId::new(1);
-    let window = WindowId::new(10);
-    SessionSnapshot::new(session, window, ResourceId::local(1))
-        .with_sessions(vec![SessionInfo::new(session, "work").with_window_count(1)])
-        .with_windows(vec![WindowInfo::new(window, session, "shell")])
-        .with_resources(vec![
-            ResourceInfo::new(ResourceId::local(1), window, 80, 24),
-            ResourceInfo::new(ResourceId::local(2), window, 80, 24),
-        ])
-}
-
 async fn run_selected(
     spec: ScriptSpec,
     target: &str,
 ) -> (Result<Selected, KillError>, Vec<String>, Vec<FrameKind>) {
-    run_selected_through(spec.state(pane_state()), target).await
+    run_selected_through(spec.state(two_pane_state()), target).await
 }
 
 async fn run_selected_through(

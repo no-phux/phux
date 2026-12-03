@@ -14,7 +14,7 @@ use phux_protocol::wire::frame::FrameKind;
 use phux_protocol::{BootstrapId, BootstrapLimits, BootstrapProfile};
 use phux_wire_fixtures::{BootstrapOptions, bootstrap_frames_with, output_on};
 
-use super::paint::{SidebarEdge, SidebarReservation, content_rect, paint_full_frame};
+use super::paint::{PaintScene, SidebarEdge, SidebarReservation, content_rect, paint_full_frame};
 use super::pane_state::PaneSlot;
 use super::server_frame::{FrameEnv, handle_server_frame};
 use super::session_mirror::SessionMirror;
@@ -168,14 +168,13 @@ impl Rig {
                     &self.mirror.session_name,
                 )
             };
-            paint_full_frame(
-                &mut out,
+            let scene = PaintScene::new(
                 ls.as_ref(),
                 &mut self.mirror.panes,
                 &self.mirror.engine_kernel,
                 self.mirror.focused_resource.as_ref(),
-                &mut chrome,
             );
+            paint_full_frame(&mut out, scene, &mut chrome);
         }
         self.glass.vt_write(&out);
     }

@@ -1,6 +1,6 @@
 //! Distro discovery, resolution, and comment-preserving local selection.
 //!
-//! A distro is an ordinary config layer (ADR-0039) the scaffold `extends`.
+//! A distro is an ordinary config layer the scaffold `extends`.
 //! `<spec>` is a path (a separator or `.toml`; a directory means
 //! `<dir>/<dirname>.toml`) or a bundled name looked up as
 //! `<dir>/<name>/<name>.toml` in `$PHUX_DISTROS_DIR`, the XDG data dir, then

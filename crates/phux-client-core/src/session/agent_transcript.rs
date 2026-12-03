@@ -1,4 +1,4 @@
-//! The `phux.transcript/v1` payload convention (ADR-0156).
+//! The `phux.transcript/v1` payload convention.
 //!
 //! A first-party producer carries one conversation entry per `provider_raw`
 //! record, as `data = {"provider", "schema", "entry"}`. The codec, the frame,
@@ -38,7 +38,6 @@ pub const MAX_LABEL_BYTES: usize = 256;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum TranscriptRole {
-    /// The human's prompt.
     User,
     /// The agent's reply text.
     Assistant,
@@ -54,11 +53,8 @@ pub enum TranscriptRole {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ToolStatus {
-    /// Started and not yet finished.
     Running,
-    /// Finished successfully.
     Ok,
-    /// Finished with an error.
     Error,
 }
 
@@ -71,7 +67,6 @@ pub struct TranscriptTool {
     pub call_id: String,
     /// One-line summary of the arguments, at most [`MAX_TOOL_SUMMARY_CHARS`].
     pub summary: String,
-    /// Where the call stands.
     pub status: ToolStatus,
     /// Tail of the result, at most [`MAX_TOOL_OUTPUT_BYTES`]; empty while
     /// running, and empty unless the producer runs with
@@ -79,16 +74,13 @@ pub struct TranscriptTool {
     pub output: String,
 }
 
-/// One conversation entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TranscriptEntry {
     /// Stable id; a later entry with the same id replaces this one.
     pub id: String,
-    /// Who the entry speaks for.
     pub role: TranscriptRole,
     /// The entry text, cut on a character boundary to fit the record.
     pub text: String,
-    /// Whether `text` was cut.
     pub truncated: bool,
     /// `false` for a streaming partial that a later entry replaces.
     #[serde(rename = "final")]
@@ -253,7 +245,6 @@ pub(crate) fn keep_tail(text: &mut String, max_bytes: usize) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
     use crate::session::agent_stream::parse_records;

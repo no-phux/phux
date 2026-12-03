@@ -28,20 +28,20 @@ pub struct DefaultsCfg {
     #[serde(rename = "history-limit")]
     pub history_limit: u32,
 
-    /// Bytes of scrollback per pane (ADR-0094): the bound that actually caps
+    /// Bytes of scrollback per pane: the bound that actually caps
     /// a pane's resident memory, and usually the one that binds on wide
     /// grids. Pruning is page-granular. Ceiling: [`MAX_HISTORY_BYTES`].
     #[serde(rename = "history-bytes")]
     pub history_bytes: u32,
 
     /// Bytes of records an `AgentSession` retains and replays as its
-    /// bootstrap (ADR-0103); older records are evicted with a tombstone
+    /// bootstrap; older records are evicted with a tombstone
     /// count. Ceiling: [`MAX_AGENT_LOG_BYTES`].
     #[serde(rename = "agent-log-bytes")]
     pub agent_log_bytes: u32,
 
-    /// Events the server's event journal retains for cursor replay
-    /// (ADR-0123). A cursor older than the ring gets a journal gap.
+    /// Events the server's event journal retains for cursor replay.
+    /// A cursor older than the ring gets a journal gap.
     /// Ceiling: [`MAX_EVENT_JOURNAL_ENTRIES`].
     #[serde(rename = "event-journal-entries")]
     pub event_journal_entries: u32,
@@ -66,7 +66,7 @@ pub struct DefaultsCfg {
     pub browser_shim: bool,
 
     /// Whether a Terminal spawned without `retain_secs` stays in the
-    /// inventory, exited, after its process exits (ADR-0124).
+    /// inventory, exited, after its process exits.
     #[serde(rename = "retain-on-exit")]
     pub retain_on_exit: bool,
 
@@ -85,24 +85,24 @@ pub struct DefaultsCfg {
     pub retain_on_exit_max: u32,
 
     /// Seconds a held `SIGNAL` action waits for a decision before its
-    /// requester is denied (ADR-0128). Read at server start.
+    /// requester is denied. Read at server start.
     #[serde(rename = "approval-ttl-secs")]
     pub approval_ttl_secs: u32,
 
-    /// Actions one connection may hold for approval at once (ADR-0128).
+    /// Actions one connection may hold for approval at once.
     #[serde(rename = "approval-max-pending")]
     pub approval_max_pending: u32,
 
-    /// Actions the whole server may hold for approval at once (ADR-0128).
+    /// Actions the whole server may hold for approval at once.
     #[serde(rename = "approval-max-pending-total")]
     pub approval_max_pending_total: u32,
 
-    /// Whether the client enables outer-terminal mouse tracking on attach
-    /// (ADR-0048). `false` leaves the host's native selection untouched.
+    /// Whether the client enables outer-terminal mouse tracking on attach.
+    /// `false` leaves the host's native selection untouched.
     pub mouse: bool,
 
     /// What the client does with an OSC 52 clipboard write from the pane it
-    /// is focused on (ADR-0158).
+    /// is focused on.
     #[serde(rename = "clipboard-write")]
     pub clipboard_write: ClipboardWrite,
 
@@ -137,9 +137,9 @@ pub struct DefaultsCfg {
     #[serde(rename = "attach-session")]
     pub attach_session: Option<String>,
 
-    /// Which size wins when concurrent views of one Terminal disagree
-    /// (ADR-0027). Governs views only: an explicit `RESIZE_TERMINAL` always
-    /// applies (ADR-0062).
+    /// Which size wins when concurrent views of one Terminal disagree.
+    /// Governs views only: an explicit `RESIZE_TERMINAL` always
+    /// applies.
     #[serde(rename = "window-size")]
     pub window_size: WindowSize,
 
@@ -210,26 +210,26 @@ pub const DEFAULT_AGENT_LOG_BYTES: u32 = 4 * 1024 * 1024;
 /// replayed on every attach, so this is a latency bound.
 pub const MAX_AGENT_LOG_BYTES: u32 = 64 * 1024 * 1024;
 
-/// Shipped `defaults.event-journal-entries` (ADR-0123).
+/// Shipped `defaults.event-journal-entries`.
 pub const DEFAULT_EVENT_JOURNAL_ENTRIES: u32 = 4096;
 /// Largest accepted `defaults.event-journal-entries`.
 pub const MAX_EVENT_JOURNAL_ENTRIES: u32 = 1024 * 1024;
 
-/// Shipped `defaults.event-journal-bytes`: 1 MiB (ADR-0123).
+/// Shipped `defaults.event-journal-bytes`: 1 MiB.
 pub const DEFAULT_EVENT_JOURNAL_BYTES: u32 = 1024 * 1024;
 /// Largest accepted `defaults.event-journal-bytes` (64 MiB).
 pub const MAX_EVENT_JOURNAL_BYTES: u32 = 64 * 1024 * 1024;
 
-/// Shipped `defaults.retain-on-exit-secs`: ten minutes (ADR-0124).
+/// Shipped `defaults.retain-on-exit-secs`: ten minutes.
 pub const DEFAULT_RETAIN_ON_EXIT_SECS: u32 = 600;
-/// Shipped `defaults.retain-on-exit-max-secs`: one day (ADR-0124).
+/// Shipped `defaults.retain-on-exit-max-secs`: one day.
 pub const DEFAULT_RETAIN_ON_EXIT_MAX_SECS: u32 = 86_400;
-/// Shipped `defaults.retain-on-exit-max` (ADR-0124).
+/// Shipped `defaults.retain-on-exit-max`.
 pub const DEFAULT_RETAIN_ON_EXIT_MAX: u32 = 256;
 /// Largest accepted `defaults.retain-on-exit-max` (a memory bound).
 pub const MAX_RETAIN_ON_EXIT_MAX: u32 = 4096;
 
-/// Shipped `defaults.approval-ttl-secs`: two minutes (ADR-0128).
+/// Shipped `defaults.approval-ttl-secs`: two minutes.
 pub const DEFAULT_APPROVAL_TTL_SECS: u32 = 120;
 /// Largest accepted `defaults.approval-ttl-secs`: one day.
 pub const MAX_APPROVAL_TTL_SECS: u32 = 86_400;
@@ -247,7 +247,7 @@ pub const MAX_APPROVAL_MAX_PENDING_TOTAL: u32 = 65_536;
 #[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
 pub struct LimitsCfg {
     /// Largest L3 metadata value stored at one key (`docs/protocol.md#commands-events-resources`),
-    /// in bytes; a larger write is refused (ADR-0129).
+    /// in bytes; a larger write is refused.
     pub metadata_value_bytes: u32,
 }
 
@@ -284,7 +284,7 @@ pub enum CwdInheritance {
 }
 
 /// Which geometry wins when concurrent views of one Terminal disagree on
-/// size (`defaults.window-size`, ADR-0027). Mirrors tmux's `window-size`.
+/// size (`defaults.window-size`). Mirrors tmux's `window-size`.
 #[derive(
     Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema,
 )]
@@ -301,7 +301,7 @@ pub enum WindowSize {
     /// clicked, pasted, gained focus, attached or resized. Lets a phone and
     /// a desktop share a pane without the idle one shrinking it.
     Active,
-    /// A fixed size set only by an explicit `RESIZE_TERMINAL` (ADR-0062).
+    /// A fixed size set only by an explicit `RESIZE_TERMINAL`.
     Manual,
 }
 

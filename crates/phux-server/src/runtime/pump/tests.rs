@@ -96,11 +96,7 @@ fn chunk_age_starts_no_earlier_than_the_generation_publication() {
 
 #[test]
 fn tracked_pump_abort_fences_blocked_send_and_reclaims_churn() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    tokio::task::LocalSet::new().block_on(&runtime, async {
+    crate::runtime::test_support::block_on_local(async {
         let state = crate::state::SharedState::new();
         let client = crate::state::ClientId(1);
         let terminal = phux_core::ResourceId::default();
@@ -153,11 +149,7 @@ fn tracked_pump_abort_fences_blocked_send_and_reclaims_churn() {
 
 #[test]
 fn tracked_pump_can_be_detached_before_its_first_poll() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    tokio::task::LocalSet::new().block_on(&runtime, async {
+    crate::runtime::test_support::block_on_local(async {
         let state = crate::state::SharedState::new();
         let client = crate::state::ClientId(1);
         let terminal = phux_core::ResourceId::default();

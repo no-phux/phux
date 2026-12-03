@@ -1,9 +1,5 @@
 //! Kind-neutral SESSION ATTACH transaction. Apps capture unpublished runs;
 //! the host alone publishes the aggregate barrier and releases live output.
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private host module exposes crate-scoped app staging contracts"
-)]
 
 use phux_protocol::caps::{BootstrapLimits, BootstrapProfile, ClientCapabilities};
 use phux_protocol::ids::{BootstrapId, StreamId};

@@ -15,7 +15,7 @@ use crate::upgrade::blob::DelegationBlob;
 
 /// Why a carried delegated credential was not restored after a hot upgrade.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum UnrestoredDelegation {
+pub(crate) enum UnrestoredDelegation {
     /// Its id is not a delegated credential id, or it carries a verb no
     /// agent may hold.
     #[error("the carried credential is malformed")]
@@ -40,11 +40,7 @@ impl ServerState {
     /// admits on the whole session, and the lifetime ends no later than the
     /// launcher's. `on_behalf_of` is the launcher's human: a delegate
     /// re-delegating passes on the human it acts for.
-    ///
-    /// # Errors
-    ///
-    /// The [`DelegationError`]; nothing was minted.
-    pub fn mint_delegation(
+    pub(crate) fn mint_delegation(
         &mut self,
         launcher: ClientId,
         session: SessionId,
@@ -110,7 +106,7 @@ impl ServerState {
     /// The grant a connection presenting delegated credential `id` gets at
     /// `now`; `None` once it is withdrawn or lapsed.
     #[must_use]
-    pub fn delegated_grant(&self, id: &str, now: Timestamp) -> Option<ConnectionGrant> {
+    pub(crate) fn delegated_grant(&self, id: &str, now: Timestamp) -> Option<ConnectionGrant> {
         let credential = self.delegations.live(id, now)?;
         ConnectionGrant::delegated(
             credential.scopes(),
@@ -124,7 +120,7 @@ impl ServerState {
     /// Withdraw delegated credential `id`. Returns every live connection
     /// acting as it, for the caller to revoke (`docs/remote.md#managing-credentials`); empty
     /// when `id` named nothing.
-    pub fn withdraw_delegation(&mut self, id: &str) -> Vec<ClientId> {
+    pub(crate) fn withdraw_delegation(&mut self, id: &str) -> Vec<ClientId> {
         let Some(credential) = self.delegations.remove(id) else {
             return Vec::new();
         };
@@ -183,11 +179,7 @@ impl ServerState {
     /// the principal that minted it still hold a credential (a delegate's
     /// own delegator must already be reinstated). Its socket is the
     /// caller's to adopt.
-    ///
-    /// # Errors
-    ///
-    /// The [`UnrestoredDelegation`]; nothing was reinstated.
-    pub fn restore_delegation(
+    pub(crate) fn restore_delegation(
         &mut self,
         carried: &DelegationBlob,
         now: Timestamp,
@@ -266,7 +258,7 @@ impl ServerState {
 
     /// The live delegated credential `operation` minted, if any.
     #[must_use]
-    pub fn delegation_minted_by(
+    pub(crate) fn delegation_minted_by(
         &self,
         operation: &[u8; 16],
         now: Timestamp,

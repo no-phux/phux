@@ -1,5 +1,12 @@
 //! Replace a runtime namespace, not the window that happens to display it.
 use super::Desk;
+use crate::activity::Activities;
+use crate::desk::fleet::Fleet;
+use crate::desk::galaxy::Galaxy;
+use crate::desk::inbox::Inbox;
+use crate::desk::onboarding::Onboarding;
+use crate::desk::phone::navigation::Offset;
+use crate::desk::settings::SettingsUi;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::desk) enum Replacement {
@@ -48,13 +55,13 @@ impl Desk {
     }
 
     fn reset_connection_interactions(&mut self, policy: Replacement) {
+        use crate::desk::phone::navigation::Page;
         if let Some(panel) = self.quick.as_mut() {
             panel.forget_move();
         }
         if let Some(phone) = &mut self.phone {
             phone.reconcile(None, None);
             phone.picker = false;
-            use crate::desk::phone::navigation::Page;
             // Sessions and Actions belong to the window. The switcher's
             // preview and row IDs belong to the retired connection.
             phone.page = match (policy, phone.page) {
@@ -67,12 +74,9 @@ impl Desk {
                 phone.return_to = None;
                 phone.query.clear();
                 phone.reveal = None;
-                phone.sessions_scroll = Default::default();
+                phone.sessions_scroll = Offset::default();
             }
             phone.menu = None;
-            // Session ids are each server's own: another computer's
-            // session 1 is not the one folded here.
-            phone.folded.clear();
             phone.release();
         }
         if let Some(native) = &mut self.native {
@@ -92,30 +96,24 @@ impl Desk {
         ) {
             self.palette_mode = crate::palette::Mode::All;
         }
-        // Selected scenes can contain handles from the retired namespace.
-        self.playground = None;
-        self.galaxy = Default::default();
-        self.reef = Default::default();
-        self.pitch = Default::default();
-        self.kitchen = Default::default();
-        self.pitlane = Default::default();
-        self.hive = Default::default();
-        self.fleet = Default::default();
+        // A picked star can be a handle from the retired namespace.
+        self.galaxy = Galaxy::default();
+        self.fleet = Fleet::default();
         // Migration panes and outstanding CLI results cannot be inherited by
         // a new runtime namespace. Saved onboarding progress is unaffected.
-        self.onboarding = Default::default();
+        self.onboarding = Onboarding::default();
     }
 
     fn leave_machine_ui(&mut self) {
         self.left_server();
-        self.inbox = Default::default();
-        self.activities = Default::default();
+        self.inbox = Inbox::default();
+        self.activities = Activities::default();
         self.close_palette();
         self.palette_query.clear();
         self.palette_picked = 0;
         self.palette_mode = crate::palette::Mode::All;
         self.close_settings();
-        self.settings_ui = Default::default();
+        self.settings_ui = SettingsUi::default();
         self.clear_notices();
     }
 }

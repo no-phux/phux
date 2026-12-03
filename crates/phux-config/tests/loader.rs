@@ -52,8 +52,7 @@ impl Drop for EnvGuard {
 
 /// `[host] color`, `[[remote]] color` and `[[satellites]] color` load
 /// through every entry point that reads `config.toml`: `load_from` (server
-/// startup, the hub's satellite reader, the CLI), the bounded parse (the
-/// FFI machine registry) and the plain parse.
+/// startup, the hub's satellite reader, the CLI) and the plain parse.
 #[test]
 fn host_colours_load_through_every_config_entry_point() {
     let tmp = TempDir::new().expect("tempdir");
@@ -70,7 +69,6 @@ fn host_colours_load_through_every_config_entry_point() {
         assert_eq!(cfg.satellites[0].color.as_deref(), Some("navy"));
     };
     check(loader::load_from(&path).expect("load_from"));
-    check(phux_config::parse_with_defaults_bounded(text, &path, 1 << 20).expect("bounded"));
     check(phux_config::parse_str(text, &path).expect("parse_str"));
 }
 

@@ -107,7 +107,7 @@ fn run_attach_ws_outcome(
     report_ws_attach_outcome(result, loopback)
 }
 
-/// Attach over QUIC (ADR-0007) to `HOST:PORT`. TLS trust keys on the
+/// Attach over QUIC to `HOST:PORT`. TLS trust keys on the
 /// resolved address: `--cert-fingerprint` pins the leaf; loopback without a pin
 /// skips verification; routable without a pin is refused. Through a relay
 /// (`relay`) that pin is the relay's, and the server is verified end to end by
@@ -252,7 +252,7 @@ impl RemoteAttachOutcome {
     }
 }
 
-/// Attach through a registered `[[remote]]` entry (ADR-0055). `ssh://`
+/// Attach through a registered `[[remote]]` entry. `ssh://`
 /// re-execs `ssh -t HOST phux attach`; the session still lives on the remote
 /// server.
 pub(crate) fn run_attach_remote(
@@ -306,7 +306,7 @@ pub(crate) fn run_attach_remote_outcome(
         authority: entry.authority_pin(),
         identity,
     };
-    // A relay route (ADR-0149) rides the TLS server name; `None` keeps the
+    // A relay route rides the TLS server name; `None` keeps the
     // endpoint-derived default.
     let server_name = entry.tls_server_name.clone();
 
@@ -319,7 +319,7 @@ pub(crate) fn run_attach_remote_outcome(
         // fall back to `exec`ing `ssh -t HOST phux attach` when that cannot
         // work. Only the direct path can carry a recording.
         // The bootstrapped listener is the host's own server, so it admits
-        // the workload certificate `host add` enrolled there (ADR-0116).
+        // the workload certificate `host add` enrolled there.
         Endpoint::Ssh(host) => RemoteAttachOutcome::terminal(crate::commands::ssh_bootstrap::run(
             crate::commands::ssh_bootstrap::SshAttach {
                 destination: host,

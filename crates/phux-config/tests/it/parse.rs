@@ -55,7 +55,6 @@ bg = "#1e1e2e"
 "##;
 
 /// Parse `input`, then assert serialize → reparse is the identity.
-#[allow(clippy::expect_used, reason = "test support")]
 fn parse_and_round_trip(input: &str) -> Config {
     let cfg: Config = parse_str(input, &path()).expect("input parses");
     let reserialized = toml::to_string(&cfg).expect("re-serialize");

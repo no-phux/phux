@@ -5,11 +5,6 @@
 //! Each private module owns its implementation and imports its dependencies;
 //! only the server operations below are shared with the rest of the runtime.
 
-#![expect(
-    clippy::redundant_pub_crate,
-    reason = "private implementation modules re-export crate-scoped operations through this facade; pub would violate unreachable_pub"
-)]
-
 mod commands;
 pub(in crate::runtime) mod dispatch;
 mod frames;
@@ -51,12 +46,6 @@ pub(crate) use socket::{
 pub(crate) use socket_heal::{BoundSocket, SocketGuard};
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::too_many_lines,
-    reason = "tests"
-)]
 mod fatal_preflight_close_tests;
 #[cfg(test)]
 mod metadata_tests;

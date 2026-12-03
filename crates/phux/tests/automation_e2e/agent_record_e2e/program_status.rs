@@ -8,10 +8,6 @@ fn write_reporter(dir: &std::path::Path, name: &str, report: &str) -> PathBuf {
     path
 }
 
-/// #1869: the page tells tool authors to send `title`, because phux projects
-/// `title` into the pane's agent name and `app` into its kind. Without a
-/// `title` the name falls back to `app`, and the server gives each such pane
-/// its own name: `%mytool`, then `%mytool-2`.
 #[test]
 #[ignore = "spawns a real phux server; starves in the full parallel pool. Run via `just e2e`."]
 fn program_status_title_is_the_agent_name_and_app_alone_gets_a_unique_name() {

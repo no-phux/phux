@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::launch::run_for;
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(60);
-const INSTALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const INSTALL_TIMEOUT: Duration = Duration::from_mins(15);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cli {
@@ -28,7 +28,7 @@ pub struct Cli {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Handoff {
+pub(crate) struct Handoff {
     /// The live server moved, or there was none to move.
     pub done: bool,
     /// Installed, but the handoff was refused: retry without reinstalling.
@@ -47,7 +47,7 @@ fn supported(value: &Value) -> Result<(), String> {
     }
 }
 
-pub fn parse_check(value: &Value) -> Result<Cli, String> {
+pub(crate) fn parse_check(value: &Value) -> Result<Cli, String> {
     supported(value)?;
     let text = |key: &str| {
         value[key]
@@ -72,7 +72,7 @@ pub fn parse_check(value: &Value) -> Result<Cli, String> {
     })
 }
 
-pub fn parse_install(value: &Value) -> Result<Handoff, String> {
+pub(crate) fn parse_install(value: &Value) -> Result<Handoff, String> {
     supported(value)?;
     let result = value["server_handoff"]["result"]
         .as_str()
@@ -96,13 +96,17 @@ fn channel_args(mut args: Vec<&str>, channel: Option<Channel>) -> Vec<&str> {
     args
 }
 
-pub fn check(phux: &Path, channel: Option<Channel>) -> Result<Cli, String> {
+pub(crate) fn check(phux: &Path, channel: Option<Channel>) -> Result<Cli, String> {
     let args = channel_args(vec!["update", "--check", "--json"], channel);
     let output = run_for(phux, &args, CHECK_TIMEOUT)?;
     parse_check(&json(&output)?)
 }
 
-pub fn install(phux: &Path, socket: &Path, channel: Option<Channel>) -> Result<Handoff, String> {
+pub(crate) fn install(
+    phux: &Path,
+    socket: &Path,
+    channel: Option<Channel>,
+) -> Result<Handoff, String> {
     let socket = socket.to_string_lossy();
     let args = channel_args(vec!["--socket", &socket, "update", "--json"], channel);
     let output = run_for(phux, &args, INSTALL_TIMEOUT)?;
@@ -118,7 +122,7 @@ pub fn install(phux: &Path, socket: &Path, channel: Option<Channel>) -> Result<H
     Ok(handoff)
 }
 
-pub fn retry(phux: &Path, socket: &Path) -> Result<Handoff, String> {
+pub(crate) fn retry(phux: &Path, socket: &Path) -> Result<Handoff, String> {
     let socket = socket.to_string_lossy();
     run_for(phux, &["--socket", &socket, "upgrade"], CHECK_TIMEOUT)?;
     Ok(Handoff {

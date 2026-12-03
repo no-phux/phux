@@ -4,7 +4,6 @@ fn run_maybe_xdg(args: &[&str], xdg: Option<&std::path::Path>) -> (i32, String, 
     xdg.map_or_else(|| run(args), |xdg| run_with_xdg(args, xdg))
 }
 
-/// The `no_server` contract, with the socket named in the message.
 fn assert_no_server_json_contract(args: &[&str], xdg: Option<&std::path::Path>, sock: &str) {
     let doc = assert_json_error_contract(args, xdg, "no_server", 1);
     assert!(
@@ -15,9 +14,6 @@ fn assert_no_server_json_contract(args: &[&str], xdg: Option<&std::path::Path>, 
     );
 }
 
-/// Every dialing `--json` verb against an abandoned socket (bound, then
-/// dropped: a clean `ECONNREFUSED`) follows the `no_server` contract.
-/// Auto-spawning verbs (`new`) reap the stale socket instead.
 #[test]
 fn json_error_contract_holds_across_core_verbs_with_no_server() {
     let tmp = TempDir::new().expect("tempdir");
@@ -57,16 +53,9 @@ fn json_error_contract_holds_across_core_verbs_with_no_server() {
     }
     let launch = ["launch", "codex", "--json", "--socket", sock];
     assert_no_server_json_contract(&launch, Some(&demo_xdg), sock);
-    assert!(
-        !std::path::Path::new(out).exists(),
-        "a capture that never started must not leave an empty cast behind"
-    );
+    assert!(!std::path::Path::new(out).exists());
 }
 
-/// The verbs that run on the shared CLI context (`commands::ctx`) report
-/// every refusal through one renderer, so under `--json` each refused path
-/// is exactly ONE contract line on stderr: a dead server, a selector that
-/// does not parse, a malformed id. Nothing here needs a live server.
 #[test]
 fn every_ctx_verb_reports_a_refusal_as_one_contract_line() {
     let tmp = TempDir::new().expect("tempdir");
@@ -112,8 +101,6 @@ fn every_ctx_verb_reports_a_refusal_as_one_contract_line() {
     }
 }
 
-/// Without `--json` the same refusals keep the prose each verb has always
-/// printed: the shared no-server block, and the one-line selector error.
 #[test]
 fn ctx_verbs_keep_their_prose_without_json() {
     let tmp = TempDir::new().expect("tempdir");
@@ -177,8 +164,6 @@ fn assert_json_error_contract(
     doc
 }
 
-/// A session name the selector grammar cannot address back (`x:y` reads as
-/// window `y` of `x`) is refused before any server is dialed or spawned.
 #[test]
 fn new_refuses_an_unaddressable_session_name_before_dialing() {
     let socket = dead_socket();
@@ -194,14 +179,9 @@ fn new_refuses_an_unaddressable_session_name_before_dialing() {
             .is_some_and(|m| m.starts_with("invalid session name")),
         "{doc}"
     );
-    assert!(
-        !std::path::Path::new(&socket).exists(),
-        "a refused name must not auto-spawn a server"
-    );
+    assert!(!std::path::Path::new(&socket).exists());
 }
 
-/// The registry table: one provocable local failure per `--json`-bearing
-/// registry verb, each emitting the contract with its family's code.
 #[test]
 fn json_error_contract_holds_across_registry_verbs() {
     let tmp = TempDir::new().expect("tempdir");
@@ -233,8 +213,6 @@ fn json_error_contract_holds_across_registry_verbs() {
         let _ = assert_json_error_contract(args, xdg, code, exit);
     }
 }
-/// `doctor --json` on a failure exit: the verdict is the stdout document and
-/// stderr is empty (provoked with a socket path too long for `sockaddr_un`).
 #[test]
 fn doctor_json_failure_exit_is_json_only() {
     let tmp = TempDir::new().expect("tempdir");
@@ -259,9 +237,6 @@ fn doctor_json_failure_exit_is_json_only() {
     );
 }
 
-/// `resize --json` reports a refusal on the contract, not as prose: the
-/// pane resolves on the first connection and is gone from the read-back on
-/// the second, which `resize_to` refuses. Exactly one JSON stderr line.
 #[test]
 fn resize_json_reports_a_refusal_as_one_contract_line() {
     use phux_client::testkit::{ScriptSpec, ScriptedServer};
@@ -288,10 +263,7 @@ fn resize_json_reports_a_refusal_as_one_contract_line() {
     let listener = std::os::unix::net::UnixListener::bind(&socket).expect("bind");
     listener.set_nonblocking(true).expect("nonblocking");
     let server = std::thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("runtime");
+        let runtime = crate::common::runtime();
         runtime.block_on(async move {
             let listener = tokio::net::UnixListener::from_std(listener).expect("listener");
             ScriptedServer::accept(&listener, ScriptSpec::new().state(present)).await;

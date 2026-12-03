@@ -14,7 +14,7 @@ fn a_collapsed_focus_can_be_picked_without_nonfinite_runtime_geometry() {
         let phone = d.phone.as_mut().unwrap();
         phone.reconcile(collapsed.groups[0].state.tree.clone(), phone.context);
     });
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(1));
     assert!(
         geometry(&rt, "phone-canvas")
@@ -22,15 +22,15 @@ fn a_collapsed_focus_can_be_picked_without_nonfinite_runtime_geometry() {
             .iter()
             .all(|v| v.is_finite())
     );
-    tap(&mut rt, "phone-pane-picker");
-    settle(&mut rt);
-    tap(&mut rt, &format!("phone-pick-{}", id(3)));
-    settle(&mut rt);
+    tap(&mut rt, "phone-pane-picker", 1.0);
+    settle_springs(&mut rt);
+    tap(&mut rt, &format!("phone-pick-{}", id(3)), 1.0);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(3));
-    tap(&mut rt, "phone-pane-picker");
-    settle(&mut rt);
-    tap(&mut rt, &format!("phone-pick-{}", id(1)));
-    settle(&mut rt);
+    tap(&mut rt, "phone-pane-picker", 1.0);
+    settle_springs(&mut rt);
+    tap(&mut rt, &format!("phone-pick-{}", id(1)), 1.0);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(1));
     let pane = geometry(&rt, &format!("phone-spatial-pane-{}", id(1)));
     let stage = geometry(&rt, "phone-spatial-stage");
@@ -59,10 +59,10 @@ fn picker_is_compact_named_and_traps_physical_soft_and_paste_input() {
     let (client, mut rt) = fixture(true);
     let map = geometry(&rt, "phone-minimap");
     assert_eq!([map.rect[2], map.rect[3]], [96.0, 64.0]);
-    tap(&mut rt, "phone-pane-picker");
+    tap(&mut rt, "phone-pane-picker", 1.0);
     // The picker's drawn keys need the keyboard the toolbar stepped aside for.
     rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = true);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     for (n, name) in [(1, "Build"), (2, "Tests"), (3, "Logs")] {
         assert!(
             geometry(&rt, &format!("phone-pick-{}", id(n)))
@@ -74,7 +74,7 @@ fn picker_is_compact_named_and_traps_physical_soft_and_paste_input() {
     key(&mut rt, Key::Text("sentinel".into()));
     rt.paste("paste sentinel");
     rt.frame(1.0 / 60.0);
-    tap(&mut rt, "phone-cap-120");
+    tap(&mut rt, "phone-cap-120", 1.0);
     rt.update(|d, tx| {
         d.ime(&rune::Ime::Preedit("composing".into(), None, Vec::new()));
         d.ime(&rune::Ime::Commit("IME sentinel".into()));
@@ -101,7 +101,7 @@ fn picker_is_compact_named_and_traps_physical_soft_and_paste_input() {
     assert_eq!(focus(&rt), id(3));
     key(&mut rt, Key::Escape);
     assert!(!rt.state.phone.as_ref().unwrap().picker);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     no_input(&client);
     key(&mut rt, Key::Tab);
     assert!(
@@ -121,13 +121,13 @@ fn confirmation_inside_spatial_find_keeps_the_query_until_confirmation_closes() 
         d.open_find();
         d.pending = Some(crate::desk::Pending::Close(id(1)));
     });
-    settle(&mut rt);
-    tap(&mut rt, "phone-cap-116");
+    settle_springs(&mut rt);
+    tap(&mut rt, "phone-cap-116", 1.0);
     assert!(rt.state.connection.find_query.text.is_empty());
-    tap(&mut rt, "phone-key-Escape");
+    tap(&mut rt, "phone-key-Escape", 1.0);
     assert!(rt.state.pending.is_none());
     assert!(rt.state.connection.find.is_some());
-    tap(&mut rt, "phone-cap-104");
+    tap(&mut rt, "phone-cap-104", 1.0);
     assert!(rt.state.connection.find_query.focused);
     assert_eq!(rt.state.connection.find_query.text, "h");
     no_input(&client);
@@ -139,9 +139,9 @@ fn disabled_navigation_surfaces_do_not_pass_mouse_presses_into_programs() {
     output(&client, 1, 1, b"\x1b[?1002h\x1b[?1006h");
     poll(&mut rt);
     rt.update(|d, _| d.open_find());
-    settle(&mut rt);
+    settle_springs(&mut rt);
     for key in ["phone-minimap", "phone-navigation", "phone-pane-picker"] {
-        tap(&mut rt, key);
+        tap(&mut rt, key, 1.0);
         assert_eq!(focus(&rt), id(1));
     }
     assert!(rt.state.connection.find.is_some());
@@ -153,13 +153,13 @@ fn accessible_picker_actions_focus_named_panes_without_terminal_input() {
     use rune::accesskit::Action;
     let (client, mut rt) = fixture(true);
     assert!(rt.accessibility_action("phone-pane-picker", Action::Click, None));
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert!(rt.state.phone.as_ref().unwrap().picker);
     assert!(rt.accessibility_action("phone-direction-Down", Action::Click, None));
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(2));
     assert!(rt.accessibility_action(&format!("phone-pick-{}", id(3)), Action::Click, None));
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(3));
     assert!(!rt.state.phone.as_ref().unwrap().picker);
     no_input(&client);
@@ -173,13 +173,13 @@ fn actual_map_cancel_slop_boundary_and_second_finger_send_no_input() {
     touch(&mut rt, Started, x, y);
     touch(&mut rt, Moved, x - 60.0, y);
     touch(&mut rt, Cancelled, x - 60.0, y);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert_eq!(focus(&rt), id(1));
     for dx in [4.0, 55.0] {
         touch(&mut rt, Started, x, y);
         touch(&mut rt, Moved, x + dx, y);
         touch(&mut rt, Ended, x + dx, y);
-        settle(&mut rt);
+        settle_springs(&mut rt);
         assert_eq!(focus(&rt), id(1));
     }
     touch(&mut rt, Started, x, y);
@@ -224,7 +224,7 @@ fn extreme_finite_focus_uses_the_same_full_stage_fallback_for_camera_and_pane() 
         let phone = d.phone.as_mut().unwrap();
         phone.reconcile(Some(tiny.clone()), phone.context);
     });
-    settle(&mut rt);
+    settle_springs(&mut rt);
     let stage = geometry(&rt, "phone-spatial-stage");
     let focused = geometry(&rt, &format!("phone-spatial-pane-{}", id(1)));
     assert_eq!(focused.rect, stage.rect);

@@ -4,7 +4,7 @@
 //! every [`crate::Timer`] and `record_elapsed`) also appends a complete event
 //! to a per-thread buffer: which histogram, which thread, when it started,
 //! how long it took. [`stop`] collects the buffers into a [`Capture`], and
-//! [`Capture::to_chrome_json`] names each event from the crate's metric
+//! [`Capture::write_chrome_json`] names each event from the crate's metric
 //! tables and writes the Chrome trace-event format that
 //! <https://ui.perfetto.dev> and `chrome://tracing` open.
 //!
@@ -330,20 +330,13 @@ impl Capture {
         self.duration
     }
 
-    /// The Chrome trace-event JSON for this capture. `process` names the
-    /// process track (`phux server`, `phux desktop`); `tables` name the
+    /// The Chrome trace-event JSON for this capture, streamed into `out` one
+    /// event at a time. `process` names the process track; `tables` name the
     /// histogram events, with the metric's dotted prefix as the category.
-    #[must_use]
-    pub fn to_chrome_json(&self, process: &str, tables: &[&[Metric]]) -> String {
-        let mut out = Vec::new();
-        // Writing to a Vec cannot fail.
-        let _ = self.write_chrome_json(&mut out, process, tables);
-        String::from_utf8(out).unwrap_or_default()
-    }
-
-    /// [`Self::to_chrome_json`] streamed into `out` one event at a time, so
-    /// a full capture never exists as a JSON tree in memory. Give it a
-    /// `BufWriter` over the file.
+    ///
+    /// # Errors
+    ///
+    /// Whatever `out` returns.
     pub fn write_chrome_json(
         &self,
         mut out: impl std::io::Write,

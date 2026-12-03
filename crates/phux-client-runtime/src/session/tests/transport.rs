@@ -42,15 +42,11 @@ fn spawn_keeps_pushed_frames_and_takes_a_correlated_refusal() {
 /// The correlation id comes from the frame, so a frame of another kind has
 /// no id to wait on and is refused before anything is sent.
 #[test]
-fn spawn_and_move_reject_a_frame_of_another_kind() {
+fn spawn_rejects_a_frame_of_another_kind() {
     block_on(async {
         let (mut client, _peer) = pair();
         assert!(matches!(
             client.request_spawn(&ack(1)).await,
-            Err(SessionError::Protocol(_))
-        ));
-        assert!(matches!(
-            client.request_move(&ack(1)).await,
             Err(SessionError::Protocol(_))
         ));
     });

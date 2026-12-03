@@ -44,10 +44,6 @@ fn assert_survives_closed_stdout(args: &[&str]) {
     );
 }
 
-/// A hung-up reader must end each shape of stdout writer silently: a
-/// ~160 KB completion script (guaranteed to hit the closed pipe), an `out!`
-/// fragment, a `--json` document, a verb that dials first, and the parser's
-/// own `--version` / `--help` / `--skill` output.
 #[test]
 fn every_writer_survives_a_closed_stdout() {
     let sock = dead_socket();

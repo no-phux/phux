@@ -5,7 +5,7 @@ set -eu
 
 script_dir=$(CDPATH=; cd -- "$(dirname -- "$0")" && pwd)
 agent_wrapper=$script_dir/phux-agent-wrap.sh
-grok_bin=${PHUX_GROK_BIN:-grok}
+grok_bin=${GROK_BIN:-grok}
 single_turn=no
 prompt_length=0
 prompt_value_kind=
@@ -57,5 +57,5 @@ if [ "$single_turn" = yes ]; then
     --prompt-length "$prompt_length" -- "$grok_bin" "$@"
 fi
 
-PHUX_AGENT_STREAM_SINGLE_TURN=0 \
+AGENT_WRAP_STREAM_SINGLE_TURN=0 \
   exec sh "$agent_wrapper" --name grok --kind grok -- "$grok_bin" "$@"

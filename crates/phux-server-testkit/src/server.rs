@@ -1,10 +1,11 @@
 //! Explicit server/Terminal composition shared by wire fixtures.
 
+use phux_protocol::caps::ClientCapabilities;
 use phux_protocol::wire::frame::FrameKind;
 use phux_protocol::wire::info::SessionSnapshot;
 use phux_server::policy::PolicyEngine;
 use phux_server::{LaunchCommand, ServerConfig, ServerError, ServerRuntime};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tempfile::TempDir;
 use tokio::net::UnixStream;
@@ -12,8 +13,8 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use crate::{
-    SOCKET_CONNECT_DEADLINE, attach_by_name, join_after_shutdown, recv_until, send_frame,
-    wait_for_raw_socket, wait_for_socket,
+    SOCKET_CONNECT_DEADLINE, WIRE_RECV_TIMEOUT, attach_by_name, join_after_shutdown, recv_until,
+    send_frame, wait_for_raw_socket, wait_for_socket,
 };
 
 pub type ServerHandles = (oneshot::Sender<()>, JoinHandle<Result<(), ServerError>>);
@@ -167,6 +168,46 @@ pub fn spawn_server_seed_pty_no_cmd(
         .maybe_session(pre_seeded)
         .pty()
         .spawn_at(socket_path)
+}
+
+/// Connect to `socket` and HELLO as `name` with `caps`; returns the stream
+/// and its `HELLO_OK`.
+pub async fn connect_as(
+    socket: &Path,
+    name: &str,
+    caps: ClientCapabilities,
+) -> (UnixStream, FrameKind) {
+    let mut stream = wait_for_raw_socket(socket, SOCKET_CONNECT_DEADLINE).await;
+    send_frame(&mut stream, &crate::hello(name, caps)).await;
+    let (_, hello_ok) = crate::recv_typed(&mut stream).await;
+    assert!(
+        matches!(hello_ok, FrameKind::HelloOk { .. }),
+        "{hello_ok:?}"
+    );
+    (stream, hello_ok)
+}
+
+/// Poll `GET_STATE` (request ids from `first_request_id`) until `ready`
+/// holds, failing after [`WIRE_RECV_TIMEOUT`].
+pub async fn state_until(
+    stream: &mut UnixStream,
+    first_request_id: u32,
+    what: &str,
+    ready: impl Fn(&SessionSnapshot) -> bool,
+) -> SessionSnapshot {
+    let end = tokio::time::Instant::now() + WIRE_RECV_TIMEOUT;
+    for request_id in first_request_id.. {
+        let snapshot = crate::server_state(stream, request_id).await;
+        if ready(&snapshot) {
+            return snapshot;
+        }
+        assert!(
+            tokio::time::Instant::now() < end,
+            "timed out waiting for {what}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    unreachable!()
 }
 
 /// `/bin/sh -c script`, as a seed or launch command.

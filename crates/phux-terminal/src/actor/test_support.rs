@@ -28,29 +28,6 @@ impl TerminalActor {
         self.publication.force_tick = false;
     }
 
-    /// Switch a registered consumer to the loss-tolerant model.
-    #[cfg(test)]
-    pub fn enable_loss_tolerance_for_test(&mut self, client_id: ClientId) {
-        self.enable_loss_tolerance(client_id);
-    }
-
-    /// Backdate a consumer's emit instants by `by`, so the retransmit timer
-    /// reads as elapsed.
-    #[cfg(test)]
-    pub fn backdate_emit_instants_for_test(
-        &mut self,
-        client_id: ClientId,
-        by: std::time::Duration,
-    ) {
-        if let Some(state) = self.publication.consumers.get_mut(&client_id) {
-            let now = tokio::time::Instant::now();
-            let past = now.checked_sub(by).unwrap_or(now);
-            for instant in state.sync.emit_instants.values_mut() {
-                *instant = past;
-            }
-        }
-    }
-
     /// Write `bytes` and mark the tick dirty, like the PTY path (a direct
     /// `vt_write` would be skipped by the idle short-circuit).
     #[cfg(test)]
@@ -123,20 +100,6 @@ pub(super) fn dummy_outbound() -> (mpsc::Sender<Outbound>, mpsc::Receiver<Outbou
     mpsc::channel(16)
 }
 
-/// A PTY-less 20x5 actor with `ClientId(1)` registered (tick-managed when
-/// `state_sync`), and that consumer's mailbox.
-pub(super) fn actor_with_consumer(
-    state_sync: bool,
-) -> (TerminalActor, ClientId, mpsc::Receiver<Outbound>) {
-    let mut actor = TerminalActor::new(20, 5).expect("new").actor;
-    let client = ClientId(1);
-    let (tx, rx) = dummy_outbound();
-    actor
-        .register_consumer(client, tx, 11, state_sync)
-        .expect("register");
-    (actor, client, rx)
-}
-
 /// A viewport snapshot with every image protocol and no byte or frame
 /// bound, chunked one byte at a time.
 pub(super) fn whole_snapshot(
@@ -181,50 +144,8 @@ pub(super) fn wide_bootstrap_limits() -> phux_protocol::caps::BootstrapLimits {
 
 /// The viewport as right-trimmed rows, skipping wide-cell tails.
 pub(super) fn render_viewport(t: &GhosttyTerminal<'_, '_>) -> Vec<String> {
-    use libghostty_vt::render::{CellIterator, RowIterator};
-    use libghostty_vt::screen::CellWide;
-    let mut rs = libghostty_vt::RenderState::new().expect("RenderState::new");
-    let snap = rs.update(t).expect("update");
-    let rows_n = snap.rows().expect("rows");
-    let mut rows = RowIterator::new().expect("RowIterator::new");
-    let mut cells = CellIterator::new().expect("CellIterator::new");
-    let mut row_iter = rows.update(&snap).expect("row update");
-    let mut out: Vec<String> = Vec::with_capacity(usize::from(rows_n));
-    let mut i: u16 = 0;
-    while let Some(row) = row_iter.next() {
-        if i >= rows_n {
-            break;
-        }
-        let mut line = String::new();
-        let mut cell_iter = cells.update(row).expect("cell update");
-        while let Some(cell) = cell_iter.next() {
-            if matches!(
-                cell.raw_cell().expect("rc").wide().expect("wide"),
-                CellWide::SpacerTail
-            ) {
-                continue;
-            }
-            let g = cell.graphemes().expect("graphemes");
-            if g.is_empty() {
-                line.push(' ');
-            } else {
-                line.extend(g);
-            }
-        }
-        out.push(line.trim_end().to_owned());
-        i += 1;
-    }
-    out
-}
-
-/// Drain every currently-queued `RESOURCE_OUTPUT` body from a consumer's
-/// mailbox (its `seq` and bytes).
-pub(super) fn drain_outputs(rx: &mut mpsc::Receiver<Outbound>) -> Vec<(u64, Vec<u8>)> {
-    let mut frames = Vec::new();
-    while let Ok(Outbound::Frame(FrameKind::ResourceOutput { seq, bytes, .. })) = rx.try_recv() {
-        frames.push((seq, bytes.to_vec()));
-    }
-    frames
+    let mut synth = SnapshotSynthesizer::new().expect("synthesizer");
+    synth.screen_state(t, 0).expect("screen_state").lines
 }
 
 /// Naive subsequence search for test assertions on VT byte streams.

@@ -2,15 +2,12 @@
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Axis {
-    /// Two rectangles side by side, divided by a vertical bar.
     SideBySide,
-    /// Two rectangles stacked, divided by a horizontal bar.
     Stacked,
 }
 
 #[derive(Debug, Clone)]
 pub(super) enum Shape {
-    /// A single pane, identified by its corpus-local index.
     Pane(u32),
     /// An interior split. `first` is the left/top child — the one `ratio`
     /// describes.
@@ -62,7 +59,6 @@ impl Shape {
         }
     }
 
-    /// Pane indices in left-to-right traversal order.
     pub(super) fn panes(&self) -> Vec<u32> {
         let mut out = Vec::new();
         self.collect_panes(&mut out);
@@ -156,7 +152,6 @@ pub(super) fn registry_spine(panes: usize) -> Shape {
     node
 }
 
-/// A fully balanced tree of `depth` splits, alternating axis by level.
 pub(super) fn balanced(depth: u32, next: &mut u32) -> Shape {
     if depth == 0 {
         let leaf = Shape::Pane(*next);

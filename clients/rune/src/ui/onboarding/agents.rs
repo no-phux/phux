@@ -1,7 +1,8 @@
 //! The Agents step (and permissions, on macOS) and its grant sheet.
 
 use super::*;
-use crate::ui::tokens::Voice;
+use crate::ui::tokens::SheetWidth;
+use crate::ui::{ListRow, Rhythm, Rule, Sheet};
 
 /// One of the Agents step's cards: opaque raised, `radius.lg`.
 fn card(key: &'static str, glyph: &'static rune::Icon, title: &'static str, t: &Tokens) -> El {
@@ -18,12 +19,8 @@ fn card(key: &'static str, glyph: &'static rune::Icon, title: &'static str, t: &
         .fill(t.roles.layer.raised.paint())
         .child(tile(glyph, GEOMETRY.card_tile, t))
         .child(
-            text(title)
-                .font(t.ty.lead.medium())
-                .color(t.roles.text.text.paint())
+            level_heading(Level::Card, title, false, t)
                 .align(Align::Center)
-                .role("heading")
-                .level(2)
                 .wrap(),
         )
 }
@@ -180,58 +177,65 @@ pub(super) fn agents(desk: &Desk, t: &Tokens) -> El {
 }
 
 /// The sheet over the Agents step: each permission, why, and its pane.
-/// It is the OWN sheet's look (`layer.raised`, `radius.lg`, the overlay
-/// tier, the one scrim, the entry) in its own composition: the window
-/// docks System Settings beside this panel, so the panel reports its
-/// layout, which `Sheet::build` has no hook for.
+/// The window docks System Settings beside this panel, so the panel
+/// reports where it lies.
 pub(super) fn grant_sheet(desk: &Desk, t: &Tokens) -> El {
     let s = &t.space;
-    let r = &t.roles;
     let perms = desk.onboarding.permissions.ready();
+    let mut body = col().w_full().gap(s.s4);
     let mut rows = col().w_full();
     for (at, service) in Service::ALL.into_iter().enumerate() {
         if at > 0 {
-            rows = rows.child(el().w_full().h(s.hairline).fill(r.border.base.paint()));
+            rows = rows.child(Rule::Strong.line(t));
         }
         let granted = perms.is_some_and(|perms| perms.grant(service) == Grant::Granted);
-        rows = rows.child(
-            row()
-                .w_full()
-                .px(s.s3)
-                .py(s.s3)
-                .gap(s.s3)
-                .items_center()
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(s.s0_5)
-                        .child(
-                            text(service.title())
-                                .font(t.ty.body)
-                                .color(r.text.text.paint())
-                                .wrap(),
-                        )
-                        .child(
-                            text(service.why())
-                                .font(t.ty.caption)
-                                .color(r.text.dim.paint())
-                                .wrap(),
-                        ),
-                )
-                .child(if granted {
-                    good("Granted", t)
-                } else {
-                    quiet(format!("grant-{}", service.id()), "Grant…", t)
-                        .on_press(move |d: &mut Desk| d.grant(service))
-                }),
-        );
+        rows = rows.child(permission(service, granted, t));
     }
-    let bundle = desk.onboarding.bundle.as_ref().map(|path| {
-        let name = path.file_stem().map_or_else(
-            || "phux Server".to_owned(),
-            |s| s.to_string_lossy().into_owned(),
-        );
+    body = body.child(rows).children(bundle(desk, t));
+    Sheet::new(
+        "grant",
+        "Manage permissions",
+        SheetWidth::Compact,
+        Desk::close_grant_sheet,
+    )
+    .dress(|panel| {
+        panel
+            .on_screen_layout(|d: &mut Desk, at| d.onboarding.dock.sheet_at = at)
+            .on_layout(|d: &mut Desk, at| d.onboarding.dock.sheet_in_window = at)
+    })
+    .build(desk, body, t)
+}
+
+/// One permission: what it is, why, and Grant or its granted word.
+fn permission(service: Service, granted: bool, t: &Tokens) -> El {
+    let decided = if granted {
+        good("Granted", t)
+    } else {
+        quiet(format!("grant-{}", service.id()), "Grant…", t)
+            .on_press(move |d: &mut Desk| d.grant(service))
+    };
+    ListRow::new(
+        format!("permission-{}", service.id()),
+        service.title(),
+        Rhythm::Form,
+    )
+    .flush()
+    .detail(service.why(), t)
+    .description(service.why())
+    .trailing(decided)
+    .build(t)
+}
+
+/// The app's badge to drag into System Settings' list, for when phux
+/// isn't in it.
+fn bundle(desk: &Desk, t: &Tokens) -> Option<El> {
+    let s = &t.space;
+    let path = desk.onboarding.bundle.as_ref()?;
+    let name = path.file_stem().map_or_else(
+        || "phux Server".to_owned(),
+        |s| s.to_string_lossy().into_owned(),
+    );
+    Some(
         row()
             .w_full()
             .gap(s.s3)
@@ -252,42 +256,17 @@ pub(super) fn grant_sheet(desk: &Desk, t: &Tokens) -> El {
                             .map(|b| DragItem::new().file(b))
                     })
                     .child(art(desk.badge_image(), GEOMETRY.badge).radius(t.radius.md))
-                    .child(text(name).font(t.ty.caption).color(r.text.text.paint())),
+                    .child(
+                        text(name)
+                            .font(t.ty.caption)
+                            .color(t.roles.text.text.paint()),
+                    ),
             )
             .child(note_left(
                 "If phux isn't in the list, drag it in from here. The list updates on its own.",
                 t,
-            ))
-    });
-    let panel = col()
-        .key("grant-sheet")
-        .w_full()
-        .max_w(GEOMETRY.sheet_max)
-        .padding(s.sheet_pad)
-        .gap(s.s4)
-        .radius(t.radius.lg)
-        .continuous_corners()
-        .fill(r.layer.raised.paint())
-        .border(s.hairline, r.border.base.paint())
-        .on_screen_layout(|d: &mut Desk, at| d.onboarding.dock.sheet_at = at)
-        .on_layout(|d: &mut Desk, at| d.onboarding.dock.sheet_in_window = at)
-        .transition(t.enter())
-        .child(crate::ui::sheet_header(
-            "Manage permissions",
-            "grant",
-            None,
-            Desk::close_grant_sheet,
-            t,
-        ))
-        .child(rows)
-        .children(bundle);
-    crate::ui::scrim(
-        col().key("grant-scrim").padding(s.s4).center(),
-        "Manage permissions",
-        Some(Desk::close_grant_sheet),
-        t,
+            )),
     )
-    .child(t.elevate(panel, Tier::Overlay))
 }
 
 fn note_left(words: &'static str, t: &Tokens) -> El {

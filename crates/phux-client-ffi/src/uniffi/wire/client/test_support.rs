@@ -1,8 +1,6 @@
 //! Shared fixtures for the client binding tests: a sans-IO remote client
 //! attached to bootstrapped panes, with no socket.
 
-#![allow(clippy::expect_used, clippy::unwrap_used, reason = "test fixtures")]
-
 use super::*;
 use phux_client_runtime::control::{ControlOptions, ControlPlane};
 use phux_protocol::ids::{SessionId, WindowId};

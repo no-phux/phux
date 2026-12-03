@@ -5,7 +5,7 @@
 //! orchestration both `phux tag` and MCP `phux_tag` call.
 
 use phux_protocol::ids::ResourceId;
-use phux_protocol::wire::frame::{FrameKind, RESOURCE_TAGS_KEY, Scope};
+use phux_protocol::wire::frame::{RESOURCE_TAGS_KEY, Scope};
 
 use crate::attach::AttachError;
 use crate::attach::connection::Connection;
@@ -72,18 +72,12 @@ async fn write_tags(
     tags: &[String],
 ) -> Result<(TagWriteOutcome, Degradation), AttachError> {
     let value = serde_json::to_vec(tags).unwrap_or_else(|_| b"[]".to_vec());
-    conn.send(&FrameKind::SetMetadata {
-        request_id,
-        scope: Scope::Resource(id.clone()),
-        key: RESOURCE_TAGS_KEY.to_owned(),
-        value,
-    })
-    .await?;
     let (answer, interleaved) = conn
-        .request_metadata(
-            request_id.wrapping_add(1),
+        .set_metadata_confirmed(
+            request_id,
             Scope::Resource(id.clone()),
-            RESOURCE_TAGS_KEY.to_owned(),
+            RESOURCE_TAGS_KEY,
+            value,
         )
         .await?
         .into_parts();
@@ -179,10 +173,6 @@ fn merge(current: &mut Vec<String>, add: bool, tags: &[String]) {
 ///
 /// Snapshot partial-view notices for a hit live on [`TagOutcome::view`]; a
 /// miss is [`TagError::Miss`] without treating the view as a hit.
-///
-/// # Errors
-///
-/// [`TagError`] — see its variants.
 pub async fn apply(
     socket_path: &std::path::Path,
     selector: &Selector,
@@ -256,6 +246,8 @@ async fn edit_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testkit::two_pane_state;
+    use phux_protocol::wire::frame::FrameKind;
 
     #[test]
     fn normalize_strips_hash_drops_empties_and_dedupes() {
@@ -311,20 +303,6 @@ mod tests {
         );
     }
 
-    fn pane_state() -> phux_protocol::wire::info::SessionSnapshot {
-        use phux_protocol::ids::{SessionId, WindowId};
-        use phux_protocol::wire::info::{ResourceInfo, SessionInfo, WindowInfo};
-        let session = SessionId::new(1);
-        let window = WindowId::new(10);
-        phux_protocol::wire::info::SessionSnapshot::new(session, window, ResourceId::local(1))
-            .with_sessions(vec![SessionInfo::new(session, "work").with_window_count(1)])
-            .with_windows(vec![WindowInfo::new(window, session, "shell")])
-            .with_resources(vec![
-                ResourceInfo::new(ResourceId::local(1), window, 80, 24),
-                ResourceInfo::new(ResourceId::local(2), window, 80, 24),
-            ])
-    }
-
     async fn apply_on(
         spec: crate::testkit::ScriptSpec,
         target: &str,
@@ -349,7 +327,7 @@ mod tests {
                 name: name.to_owned(),
                 ..AgentRecord::default()
             };
-            ScriptSpec::new().state(pane_state()).stored_metadata(
+            ScriptSpec::new().state(two_pane_state()).stored_metadata(
                 Scope::Resource(ResourceId::local(id)),
                 RESOURCE_AGENT_KEY,
                 record.encode(),
@@ -377,13 +355,13 @@ mod tests {
         use crate::testkit::ScriptSpec;
         const NOTICE: &str = "satellite build-box is unreachable: link is down";
 
-        let listed = apply_on(ScriptSpec::new().state(pane_state()), "@1", TagOp::List)
+        let listed = apply_on(ScriptSpec::new().state(two_pane_state()), "@1", TagOp::List)
             .await
             .expect("list");
         assert_eq!(listed.rows.len(), 1);
         assert!(listed.view.is_complete());
 
-        let miss = apply_on(ScriptSpec::new().state(pane_state()), "@9", TagOp::List).await;
+        let miss = apply_on(ScriptSpec::new().state(two_pane_state()), "@9", TagOp::List).await;
         assert!(
             matches!(miss, Err(TagError::Miss { ref degradation }) if degradation.is_complete()),
             "{miss:?}"
@@ -391,7 +369,7 @@ mod tests {
 
         let unresolved = apply_on(
             ScriptSpec::new()
-                .state(pane_state())
+                .state(two_pane_state())
                 .degradation_notice(NOTICE),
             "@9",
             TagOp::List,
@@ -407,7 +385,7 @@ mod tests {
 
         let hit = apply_on(
             ScriptSpec::new()
-                .state(pane_state())
+                .state(two_pane_state())
                 .degradation_notice(NOTICE),
             "@1",
             TagOp::List,

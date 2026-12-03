@@ -1,21 +1,6 @@
 //! Encoding a `Command`: its tag, then its positional body.
 
-use super::{
-    COMMAND_TAG_ACQUIRE_INPUT, COMMAND_TAG_APPEND_RESOURCE_OUTPUT, COMMAND_TAG_APPLY_INPUT,
-    COMMAND_TAG_ATTACH_RESOURCE, COMMAND_TAG_CLOSE_TAB_RESOURCES, COMMAND_TAG_DETACH_CLIENTS,
-    COMMAND_TAG_DETACH_RESOURCE, COMMAND_TAG_GET_FILE, COMMAND_TAG_GET_PERF,
-    COMMAND_TAG_GET_SCREEN, COMMAND_TAG_GET_STATE, COMMAND_TAG_GET_TERMINAL_STATE,
-    COMMAND_TAG_KILL_RESOURCE, COMMAND_TAG_KILL_RESOURCE_IF, COMMAND_TAG_KILL_RESOURCES,
-    COMMAND_TAG_OPEN_LISTENER, COMMAND_TAG_PERF_CONTROL, COMMAND_TAG_PUBLISH_RESOURCE_STATE,
-    COMMAND_TAG_PUT_FILE, COMMAND_TAG_RELEASE_INPUT, COMMAND_TAG_REPORT_AGENT_STATE,
-    COMMAND_TAG_REPORT_ASKED, COMMAND_TAG_ROUTE_INPUT, COMMAND_TAG_SHUTDOWN,
-    COMMAND_TAG_SIGNAL_TERMINAL, COMMAND_TAG_SUBSCRIBE_RESOURCE_EVENTS, COMMAND_TAG_TRANSCRIBE,
-    COMMAND_TAG_UPGRADE, ClientId, Command, Encoder, INPUT_EVENT_TAG_FOCUS, INPUT_EVENT_TAG_KEY,
-    INPUT_EVENT_TAG_MOUSE, INPUT_EVENT_TAG_PASTE, IdempotencyKey, InputEvent, KillPrecondition,
-    STATE_SCOPE_TAG_SERVER, StateScope, encode_asked_fields, encode_client_id, encode_focus_event,
-    encode_key_event, encode_mouse_event, encode_optional_u32, encode_paste_event,
-    encode_terminal_id,
-};
+use super::*;
 use crate::wire::info::encode_u16_list;
 
 #[allow(
@@ -247,14 +232,8 @@ pub(in crate::wire) fn encode_command(command: &Command, enc: &mut Encoder<'_>) 
             enc.write_bytes(&crate::checkout::encode_request(request));
             enc.write_u8(*contract);
         }
-        Command::ServiceHttpOpen { request } => super::service_http::encode_open(request, enc),
         Command::Mirror { host, op } => super::mirror::encode(host.as_deref(), op, enc),
         Command::MirrorProvide { targets } => super::mirror::encode_provide(targets, enc),
-        Command::ServiceHttpRead {
-            exchange,
-            max_bytes,
-        } => super::service_http::encode_read(*exchange, *max_bytes, enc),
-        Command::ServiceHttpClose { exchange } => super::service_http::encode_close(*exchange, enc),
         Command::Forward { op } => super::forward::encode_op(op, enc),
         Command::OpenUrl { terminal_id, op } => super::open_url::encode(terminal_id, op, enc),
         Command::ReportAsked {

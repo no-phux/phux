@@ -1,6 +1,3 @@
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use tempfile::TempDir;
 
 fn write_fixture(tmp: &TempDir, enabled: bool, command: &str) -> std::path::PathBuf {

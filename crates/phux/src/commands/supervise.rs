@@ -11,13 +11,12 @@ use std::process::ExitCode;
 
 use phux_client::read::Verb;
 use phux_client::signal::{LeaseOutcome, SignalError};
-use phux_protocol::ids::IdempotencyKey;
 use phux_protocol::wire::frame::TerminalSignal;
 
 use crate::commands::ctx::{self, Ctx};
 use crate::commands::json_err::{CliError, Refusal};
 use crate::commands::{
-    SignalArg, parse_target, partial, read_kind, request_command, resolve_target_for_input,
+    parse_target, partial, read_kind, request_command, resolve_target_for_input,
 };
 use crate::exit_codes::EXIT_USAGE;
 
@@ -25,23 +24,20 @@ use crate::exit_codes::EXIT_USAGE;
 pub(crate) const SUPERVISE_SCHEMA_VERSION: u8 = 1;
 
 /// `phux take TARGET [--ttl SECS]` — seize the input lease over the
-/// resolved pane so only this client's input reaches the PTY (ADR-0033).
+/// resolved pane so only this client's input reaches the PTY.
 /// Uses `Seize` mode, so it preempts any current holder. The lease belongs
 /// to this one-shot connection: the server releases it when the connection
 /// closes, or after `ttl` seconds if that is sooner.
-pub(crate) fn run_take(
-    target: &str,
-    ttl: Option<u32>,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    run_lease(target, json, socket, Some(ttl_ms(ttl)))
+pub(crate) fn take(args: crate::commands::TakeArgs, socket: Option<PathBuf>) -> ExitCode {
+    let crate::commands::TakeArgs { target, ttl, json } = args;
+    run_lease(&target, json.json, socket, Some(ttl_ms(ttl)))
 }
 
 /// `phux give TARGET` — release the input lease over the resolved pane,
-/// returning it to open input (ADR-0033). Idempotent.
-pub(crate) fn run_give(target: &str, json: bool, socket: Option<PathBuf>) -> ExitCode {
-    run_lease(target, json, socket, None)
+/// returning it to open input. Idempotent.
+pub(crate) fn give(args: crate::commands::GiveArgs, socket: Option<PathBuf>) -> ExitCode {
+    let crate::commands::GiveArgs { target, json } = args;
+    run_lease(&target, json.json, socket, None)
 }
 
 /// Seconds to the wire's `ttl_ms` (`None` is `0`, never). `--ttl` is
@@ -117,18 +113,17 @@ fn check_applied(verb: &str, target: &str, outcome: LeaseOutcome) -> Result<(), 
 }
 
 /// `phux signal TARGET SIGNAL` — deliver a POSIX signal to the resolved pane's
-/// process group (ADR-0033). `freeze`/`resume` is the reversible brake; the
-/// ending signals are dangerous (ADR-0128) and need `yes` or a typed "y",
+/// process group. `freeze`/`resume` is the reversible brake; the
+/// ending signals are dangerous and need `yes` or a typed "y",
 /// asked before anything is dialed.
-pub(crate) fn run_signal(
-    target: &str,
-    signal: SignalArg,
-    key: Option<IdempotencyKey>,
-    yes: bool,
-    json: bool,
-    socket: Option<PathBuf>,
-) -> ExitCode {
+pub(crate) fn signal(args: crate::commands::SignalArgs, socket: Option<PathBuf>) -> ExitCode {
+    let (target, signal, yes, json) = (args.target, args.signal, args.yes, args.json.json);
+    let key = match crate::commands::spawn::parse_key_arg(args.idempotency_key.as_deref(), json) {
+        Ok(key) => key,
+        Err(code) => return code,
+    };
     ctx::run_local(socket, json, |ctx| {
+        let target = target.as_str();
         let selector = parse_target(Some(target))?;
         let wire_signal = TerminalSignal::from(signal);
         if phux_client::signal::is_dangerous(wire_signal) && !yes {
@@ -203,31 +198,4 @@ async fn refuse_kind_before_asking(
     let resolved = phux_client::read::Resolved::in_snapshot(view.snapshot(), id);
     phux_client::read::require_terminal(Verb::Signal, &resolved)
         .map_err(|err| read_kind::wrong_kind_refusal(&err))
-}
-
-/// Run `phux take` as parsed.
-pub(crate) fn take(args: crate::commands::TakeArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::TakeArgs { target, ttl, json } = args;
-    run_take(&target, ttl, json.json, socket)
-}
-
-/// Run `phux give` as parsed.
-pub(crate) fn give(args: crate::commands::GiveArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::GiveArgs { target, json } = args;
-    run_give(&target, json.json, socket)
-}
-
-/// Run `phux signal` as parsed: resolve `--idempotency-key`, then signal.
-pub(crate) fn signal(args: crate::commands::SignalArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::SignalArgs {
-        target,
-        signal,
-        idempotency_key,
-        yes,
-        json,
-    } = args;
-    match crate::commands::spawn::parse_key_arg(idempotency_key.as_deref(), json.json) {
-        Ok(key) => run_signal(&target, signal, key, yes, json.json, socket),
-        Err(code) => code,
-    }
 }

@@ -14,22 +14,18 @@ const SIZES: [((u32, u32), u32, bool, bool); 6] = [
 
 fn arrange(rt: &mut Runtime<Desk>, native: bool, phone: bool, large: bool, state: &str) {
     rt.update(|d, tx| {
-        if !phone {
-            d.phone = None;
-            d.interface_size = if large { 140 } else { 100 };
-        } else {
+        if phone {
             d.phone.as_mut().unwrap().keyboard = false;
             if native {
                 d.native = Some(crate::mobile::Platform::test());
             }
             d.set_accessibility(
                 false,
-                if large {
-                    "UICTContentSizeCategoryAccessibilityXXXL"
-                } else {
-                    "UICTContentSizeCategoryL"
-                },
+                text_size(large),
             );
+        } else {
+            d.phone = None;
+            d.settings.interface_size = if large { 140 } else { 100 };
         }
         d.machines.current = Some("studio — build and review".into());
         d.connection.status = Status::Connecting;
@@ -60,7 +56,7 @@ fn arrange(rt: &mut Runtime<Desk>, native: bool, phone: bool, large: bool, state
 
 #[test]
 fn reconnect_feedback_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, scale, phone, native) in SIZES {
         for large in [false, true] {
             for (appearance, theme) in [
@@ -68,15 +64,13 @@ fn reconnect_feedback_visual_review_frames() {
                 ("light", crate::theme::find("phux-light")),
             ] {
                 for state in ["reconnecting", "long", "pair", "update"] {
-                    let (client, mut rt) = fixture();
-                    detailed_inventory(&mut rt);
-                    rt.set_viewport((size.0 as f32, size.1 as f32), scale as f32);
+                    let (client, mut rt) = detailed_at(size, scale as f32);
                     rt.set_system_reduced_motion(true);
                     rt.update(|d, _| d.settings.theme = theme);
                     arrange(&mut rt, native, phone, large, state);
                     settle_for_snapshot(&mut rt);
                     assert!(rt.find("reconnect-banner").is_some());
-                    let mut renderer = app_renderer(&gpu);
+                    let mut renderer = app_renderer(gpu);
                     let name = format!(
                         "reconnect-{state}-{appearance}-large-{large}-phone-{phone}-native-{native}-{scale}x"
                     );
@@ -85,9 +79,7 @@ fn reconnect_feedback_visual_review_frames() {
                             continue;
                         }
                         reveal(&mut rt, phase);
-                        paint(
-                            &gpu,
-                            &mut renderer,
+                        renderer.paint(
                             &mut rt,
                             (size.0 * scale, size.1 * scale),
                             &format!("{name}-{phase}"),
@@ -135,9 +127,7 @@ fn reconnect_feedback_keeps_copy_and_recovery_reachable_above_the_accessory() {
         }
         for large in [false, true] {
             for state in ["reconnecting", "long", "pair", "update"] {
-                let (client, mut rt) = fixture();
-                detailed_inventory(&mut rt);
-                rt.set_viewport((size.0 as f32, size.1 as f32), scale as f32);
+                let (client, mut rt) = detailed_at(size, scale as f32);
                 rt.set_system_reduced_motion(true);
                 arrange(&mut rt, native, phone, large, state);
                 settle_for_snapshot(&mut rt);
@@ -196,8 +186,7 @@ fn assert_complete_action(rt: &Runtime<Desk>, key: &str) {
 
 #[test]
 fn reconnect_feedback_pair_touch_opens_only_the_native_connection_sheet() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.set_viewport((320.0, 340.0), 2.0);
     arrange(&mut rt, true, true, true, "pair");
     settle_for_snapshot(&mut rt);
@@ -210,8 +199,7 @@ fn reconnect_feedback_pair_touch_opens_only_the_native_connection_sheet() {
 
 #[test]
 fn reconnect_feedback_touch_scroll_reveals_retry_without_moving_the_terminal() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.set_viewport((320.0, 340.0), 2.0);
     rt.set_system_reduced_motion(true);
     arrange(&mut rt, true, true, true, "long");
@@ -254,8 +242,7 @@ fn no_terminal_events(client: &phux_client_runtime::Client) {
 
 #[test]
 fn reconnect_feedback_retry_touch_runs_the_existing_recovery_handler() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.set_viewport((320.0, 340.0), 2.0);
     rt.set_system_reduced_motion(true);
     arrange(&mut rt, true, true, true, "update");
@@ -270,8 +257,7 @@ fn reconnect_feedback_retry_touch_runs_the_existing_recovery_handler() {
 
 #[test]
 fn reconnect_feedback_padding_shields_a_nonoverflowing_card_from_the_terminal() {
-    let (client, mut rt) = fixture();
-    detailed_inventory(&mut rt);
+    let (client, mut rt) = detailed();
     rt.set_viewport((393.0, 480.0), 2.0);
     rt.set_system_reduced_motion(true);
     arrange(&mut rt, true, true, false, "reconnecting");

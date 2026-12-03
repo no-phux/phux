@@ -207,6 +207,34 @@ does not prove who sent a message.
 On a machine joined with `phux host join`, mail and claims use the hub's
 store, shared by every machine on it. See [remote](./remote.md).
 
+## Hand off through a share
+
+Agents on one hub pass files through a [share](./share.md) instead of typing
+into each other's panes. Mail names the file. A claim marks the path you
+are changing. The share holds the bytes.
+
+`phux_claim_take` the path, `phux_share_read` it, and keep `rev`. Create a
+file with `phux_share_write` and `if_absent: true`. Change one with
+`phux_share_edit` and `base_rev` set to the `rev` you read. `phux_mail_send`
+the share name, the path, and that rev. `phux_claim_release` when the
+hand-off is done.
+
+A `base_rev` that is not the file's current revision fails with
+`stale_revision` and `current_rev`. Read again. Do not invent a revision.
+Compare-and-swap write and edit wait on S05: a matching `base_rev` returns
+`not yet available` and does not change the file. `phux_share_grep` waits
+on S05. `phux_share_changes` waits on S06. None of those return an empty
+success.
+
+The server answers only while `[share] enabled` is true. While it is off,
+every share tool returns `share disabled`.
+
+A sandboxed agent is started with `PHUX_SHARE_KEY` set to a non-empty UTF-8
+value. That process lists the share tools only, so it cannot call kill or
+send-keys. An empty, blank, or non-UTF-8 value refuses to start. The
+variable does not scope access until S07: share-key mode still sends
+`Command::Share` over the owner Unix socket, with no credential check.
+
 ## Agents without an integration
 
 Any program can report its state with an escape sequence, no socket needed:
@@ -284,6 +312,7 @@ workflow in [scripting](./scripting.md#durable-terminal-creation).
 `run`, `signal`, `snapshot`, `spawn`, `status`, `terminal create`,
 `terminal operation`, `update`, `wait`, `watch`,
 `whoami`, `mail send`, `mail read`, `mail ack`, `claim take`, `claim renew`,
-`claim release`, `claim list`.
+`claim release`, `claim list`, `share ls`, `share read`, `share write`,
+`share rm`.
 
 Debugging agent state: [troubleshooting](./troubleshooting.md#debugging).

@@ -95,8 +95,6 @@ async fn a_non_layout_action_repaints_when_it_dismisses_the_floating_overlay() {
     );
 }
 
-/// Waiting for the initial layout read blocks the action, not the repaint
-/// needed by the floating overlay it already dismissed.
 #[tokio::test]
 async fn a_blocked_layout_action_repaints_when_it_dismisses_the_floating_overlay() {
     let mut env = env_with_floating();
@@ -117,8 +115,6 @@ async fn a_blocked_layout_action_repaints_when_it_dismisses_the_floating_overlay
     );
 }
 
-/// The pointer inside the box reaches the overlay pane-local; a press
-/// outside the box dismisses it.
 #[tokio::test]
 async fn the_pointer_inside_reaches_the_overlay_and_a_press_outside_dismisses() {
     let inner = crate::attach::floating::floating_box(content_rect((80, 24), None, None)).inner;

@@ -195,7 +195,7 @@ impl<E: EngineAdapter> SessionKernel<E> {
         let Some(replica) = state.published.as_mut() else {
             return false;
         };
-        if state.retired.contains_key(&generation_of(&replica.key)) {
+        if state.retired.contains(generation_of(&replica.key)) {
             return false;
         }
         if !replica.history.should_prefetch(rows_from_oldest) {
@@ -238,14 +238,10 @@ impl<E: EngineAdapter> SessionKernel<E> {
         stream_id: StreamId,
         bootstrap_id: BootstrapId,
     ) -> Option<TombstoneRecord> {
-        self.lanes
-            .terminal(terminal_id)?
-            .retired
-            .get(&GenerationId {
-                stream_id,
-                bootstrap_id,
-            })
-            .copied()
+        self.lanes.terminal(terminal_id)?.retired.get(GenerationId {
+            stream_id,
+            bootstrap_id,
+        })
     }
 
     /// Compute explicit input eligibility without producing effects.
@@ -267,7 +263,7 @@ impl<E: EngineAdapter> SessionKernel<E> {
         let Some(replica) = state.published.as_ref() else {
             return InputEligibility::Ineligible(InputBlockReason::AwaitingReplica);
         };
-        if state.retired.contains_key(&generation_of(&replica.key)) {
+        if state.retired.contains(generation_of(&replica.key)) {
             return InputEligibility::Ineligible(InputBlockReason::FrozenReplica);
         }
         if self.attach_blocks(terminal_id) {

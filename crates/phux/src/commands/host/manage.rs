@@ -179,15 +179,13 @@ pub(super) fn run_attach(name: &str) -> ExitCode {
     } else {
         "`phux host ls --role remote` lists attachable hosts"
     };
-    json_err::emit(
-        false,
-        &CliError::new(
-            codes::REGISTRY,
-            format!("no remote host named {name:?}"),
-            remedy,
-        ),
+    json_err::Refusal::new(
+        codes::REGISTRY,
+        format!("no remote host named {name:?}"),
+        remedy,
         1,
     )
+    .emit(false)
 }
 
 /// Change only the named field on the exact root entry, under the shared
@@ -306,7 +304,7 @@ pub(super) fn run_rename(
 }
 
 /// An `inbound://` satellite's credential names the satellite it was
-/// enrolled as (ADR-0182), so renaming only the entry would strand the
+/// enrolled as, so renaming only the entry would strand the
 /// joined machine under a name the hub no longer adopts.
 pub(super) fn inbound_rename_refusal(row: &HostRow) -> Option<CliError> {
     let inbound =
@@ -421,7 +419,7 @@ pub(super) fn run_remove(name: &str, role: Option<HostRole>, json: bool) -> Exit
         return json_err::emit(json, &registry_failure(err), 1);
     }
     // A satellite that dialed in holds a credential this hub issued; removing
-    // it revokes that credential too (ADR-0182). A registry that cannot be
+    // it revokes that credential too. A registry that cannot be
     // written is reported and does not undo the removal.
     let revoked = if resolved == HostRole::Satellite {
         match inbound::revoke_satellite(name) {

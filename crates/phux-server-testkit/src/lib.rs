@@ -19,6 +19,8 @@
 
 pub mod builder;
 pub mod embedder;
+mod events;
+pub use events::{Seen, next_event};
 mod frames;
 mod framing;
 pub use frames::*;
@@ -30,9 +32,9 @@ mod server;
 pub mod tracing_capture;
 pub use phux_server::policy::testing::{FnPolicy, parse_scopes, scoped_grant};
 pub use server::{
-    ServerBuilder, ServerHandles, SpawnedServer, contains, hangup_proof_script, seed_pty, sh,
-    spawn_server, spawn_server_connected, spawn_server_seed_pty_no_cmd, spawn_server_with,
-    spawn_server_with_seed_cmd, terminal_server,
+    ServerBuilder, ServerHandles, SpawnedServer, connect_as, contains, hangup_proof_script,
+    seed_pty, sh, spawn_server, spawn_server_connected, spawn_server_seed_pty_no_cmd,
+    spawn_server_with, spawn_server_with_seed_cmd, state_until, terminal_server,
 };
 
 use std::future::Future;

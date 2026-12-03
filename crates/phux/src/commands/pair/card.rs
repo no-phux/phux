@@ -401,8 +401,6 @@ pub(super) fn write_secret_file(path: &Path, secret: &HumanSecret<'_>) -> Result
 mod tests {
     use super::{command_name, computer_command};
 
-    /// The paste-ready command names the server when its name is a plain
-    /// word, and quotes the link as one shell word.
     #[test]
     fn the_computer_command_is_paste_ready() {
         let link = "https://phux.sh/connect?quic=quic://r:1&sni=lab#token=ab";

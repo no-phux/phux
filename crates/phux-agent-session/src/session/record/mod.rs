@@ -1,9 +1,9 @@
 //! `AgentEventsJsonlV1` record validation, stamping, and state derivation.
 //!
 //! One JSON object per line, at most [`MAX_RECORD_BYTES`]:
-//! `{"seq":u64,"ts_ms":u64,"type":<str>,"data":{...}}` (ADR-0103 §2). The
+//! `{"seq":u64,"ts_ms":u64,"type":<str>,"data":{...}}`. The
 //! server parses only to refuse corrupting records and to derive state
-//! (ADR-0103 §5). `seq` and `ts_ms` are the server's: [`ValidRecord::stamp`]
+//!. `seq` and `ts_ms` are the server's: [`ValidRecord::stamp`]
 //! discards the producer's and writes one canonical shape.
 
 use std::fmt;
@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 /// Largest single record the codec accepts, including LF.
 pub const MAX_RECORD_BYTES: usize = 16 * 1024;
 
-/// The closed v1 `type` vocabulary (ADR-0103 §2). A record naming anything
+/// The closed v1 `type` vocabulary. A record naming anything
 /// else is [`RecordError::UnknownType`]; a new type is a codec revision.
 pub const RECORD_TYPES: [&str; 10] = [
     "session_start",
@@ -30,8 +30,7 @@ pub const RECORD_TYPES: [&str; 10] = [
     "provider_raw",
 ];
 
-/// What one accepted record says about the session's lifecycle
-/// (ADR-0103 §5).
+/// What one accepted record says about the session's lifecycle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum StreamEvidence {
     /// The session is doing work.
@@ -117,7 +116,7 @@ pub struct ValidRecord {
 }
 
 impl ValidRecord {
-    /// The session state this record asserts, if any (ADR-0103 §5). Only
+    /// The session state this record asserts, if any. Only
     /// the two human-blocking notification kinds count; a `state` record's
     /// `data.state` is read directly.
     #[must_use]
@@ -142,7 +141,7 @@ impl ValidRecord {
     }
 
     /// The question this record carries, if any (a separate ledger from
-    /// state, ADR-0036). An `ask` without text is a state edge, not a
+    /// state). An `ask` without text is a state edge, not a
     /// question.
     #[must_use]
     pub fn ask(&self) -> Option<StreamAsk> {

@@ -22,7 +22,11 @@ const LONG_COMMAND: Duration = Duration::from_secs(5);
 mod seen;
 
 #[derive(Debug, Clone, Default)]
-pub struct Activity {
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one pane, not states of one machine"
+)]
+pub(crate) struct Activity {
     /// The declared agent's name and state, with its attention.
     pub agent: Option<Agent>,
     /// The agent is waiting on a question.
@@ -35,6 +39,10 @@ pub struct Activity {
     /// A reconnect left that command in doubt: it may have ended in the gap.
     pub unproven: bool,
     /// A long command finished off screen with this exit code; cleared once seen.
+    #[expect(
+        clippy::option_option,
+        reason = "None: nothing finished; Some(None): finished without a code"
+    )]
     pub finished: Option<Option<i32>>,
     /// Rang its bell off screen; cleared once seen.
     pub bell: bool,
@@ -51,7 +59,7 @@ pub struct Activity {
 }
 
 /// A question an agent is waiting on.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ask {
     pub id: String,
     pub text: String,
@@ -72,7 +80,7 @@ impl Ask {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct Agent {
+pub(crate) struct Agent {
     pub name: String,
     /// Its kind slug, when declared.
     pub kind: Option<String>,
@@ -133,10 +141,10 @@ impl Mark {
 
     /// The mark's word, from the status vocabulary; empty for none.
     pub fn word(self) -> &'static str {
-        match self.state() {
-            Some(state) => state.word().unwrap_or_default(),
-            None => phux_design::word("bell").unwrap_or_default(),
-        }
+        self.state().map_or_else(
+            || phux_design::word("bell").unwrap_or_default(),
+            |state| state.word().unwrap_or_default(),
+        )
     }
 }
 
@@ -147,7 +155,7 @@ const fn agent_fact(state: AgentState) -> phux_design::Agent {
         AgentState::Blocked => phux_design::Agent::Blocked,
         AgentState::Idle => phux_design::Agent::Idle,
         AgentState::Done => phux_design::Agent::Done,
-        _ => phux_design::Agent::Unknown,
+        AgentState::Unknown => phux_design::Agent::Unknown,
     }
 }
 

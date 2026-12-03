@@ -34,10 +34,6 @@ pub async fn probe_hello(conn: &mut Connection) -> Result<(u16, u16, u16), Attac
 /// The `ServerFeatureSet` the server advertised, so a caller can observe a
 /// feature bit before sending. A negotiated connection answers from its
 /// kept `HELLO_OK`.
-///
-/// # Errors
-///
-/// As [`probe_hello`].
 pub async fn probe_hello_features(
     conn: &mut Connection,
 ) -> Result<Option<phux_protocol::caps::ServerFeatureSet>, AttachError> {
@@ -53,10 +49,6 @@ pub async fn probe_hello_features(
 /// The `features_ext` word the server advertised, like
 /// [`probe_hello_features`]. A raw connection sends its one `HELLO` here, so
 /// call one probe or the other, not both.
-///
-/// # Errors
-///
-/// As [`probe_hello`].
 pub async fn probe_hello_features_ext(
     conn: &mut Connection,
 ) -> Result<phux_protocol::caps::ServerFeatureExtSet, AttachError> {
