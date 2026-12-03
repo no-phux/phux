@@ -1813,7 +1813,7 @@
           "type": "array"
         },
         "max-file-bytes": {
-          "default": 1073741824,
+          "default": 8388608,
           "description": "Most bytes one file may hold. The protocol ceiling is\n[`DEFAULT_SHARE_FILE_BYTES`].",
           "format": "uint64",
           "minimum": 0,
@@ -2861,7 +2861,7 @@
           ".venv",
           "target"
         ],
-        "max-file-bytes": 1073741824,
+        "max-file-bytes": 8388608,
         "max-share-bytes": 10737418240,
         "trash-ttl-secs": 3600,
         "write-rate-bytes": 33554432,

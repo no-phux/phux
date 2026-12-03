@@ -51,6 +51,7 @@ the version you have.
 - [Server protocol](./protocol.md): framing, handshake, and changing the wire.
 - [Compatibility](./compatibility.md): what an older or newer peer sees.
 - [File transfer](./protocol-files.md): moving files and reaching the host.
+- [Shares](./share.md): folders the server keeps.
 - [Resource kinds](./resource-kinds.md): trees, surfaces, documents, mirrors, and applications.
 - [Embed phux](./embedding.md): a phux terminal in your own app.
 

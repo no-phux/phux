@@ -59,6 +59,10 @@ fn implicit_grant_follows_joined_and_exclude_and_ignores_a_missing_marker() {
             .all(|grant| grant.share != "album"),
         "an excluded machine does not receive that folder"
     );
+    assert!(
+        implicit_grants("devbox", &[folder("notes", JoinedAccess::Rw, &["Devbox"])]).is_empty(),
+        "exclude = [\"Devbox\"] drops the machine devbox"
+    );
     let unmarked = ShareView::unreadable();
     assert!(unmarked.full.is_none());
     let marked = ShareView::from_config(
@@ -190,6 +194,22 @@ fn exclude_matches_without_case() {
 }
 
 #[test]
+fn a_mixed_case_exclude_hides_secret_and_secret() {
+    let folders = vec![folder("notes", JoinedAccess::Rw, &["Secret"])];
+    for (machine, path) in [("secret", "x"), ("SECRET", "y")] {
+        let grants = implicit_grants(machine, &folders);
+        assert!(
+            !access::allows(&grants, "notes", path, false),
+            "exclude Secret hides {machine}/{path}"
+        );
+    }
+    assert!(
+        access::allows(&implicit_grants("other", &folders), "notes", "x", false),
+        "a machine that is not excluded still sees the share"
+    );
+}
+
+#[test]
 fn an_unreadable_marker_source_grants_no_full_join() {
     let door = ShareDoor::default();
     door.set_config_reader(|| Err("config unreadable".to_owned()));
@@ -232,4 +252,65 @@ fn enabled_false_refuses_share_calls_and_lists_nothing() {
     let open = answer(br#"{"op":"ping"}"#, &registry, &principal, &on);
     assert!(open.contains("unauthorized"), "{open}");
     assert!(!open.contains("unavailable"), "{open}");
+}
+
+#[test]
+fn the_change_feed_follows_enabled_joined_and_exclude() {
+    let entries = vec![
+        folder("notes", JoinedAccess::None, &[]),
+        folder("album", JoinedAccess::Rw, &["sandbox"]),
+    ];
+    let box_satellite = phux_config::SatelliteConfigEntry {
+        name: "box".to_owned(),
+        endpoint: "quic://box.example:8788".to_owned(),
+        enabled: true,
+        token_file: None,
+        cert_fingerprint: None,
+        client_cert: None,
+        client_key: None,
+        color: None,
+        link: Some(phux_config::UplinkLink::Full),
+    };
+    let mut sandbox = box_satellite.clone();
+    sandbox.name = "sandbox".to_owned();
+    let satellites = vec![box_satellite, sandbox];
+    let rows = vec![
+        feed::ChangeRow {
+            share: "notes".to_owned(),
+            path: "a".to_owned(),
+            actor_credential: "box".to_owned(),
+        },
+        feed::ChangeRow {
+            share: "album".to_owned(),
+            path: "a".to_owned(),
+            actor_credential: "box".to_owned(),
+        },
+    ];
+    let off = ShareView::from_config(
+        &phux_config::ShareCfg {
+            enabled: false,
+            entries: entries.clone(),
+            ..phux_config::ShareCfg::default()
+        },
+        &satellites,
+    );
+    assert!(
+        feed::rows_for_full_join(&off, "box", rows.clone()).is_empty(),
+        "enabled = false admits no feed rows"
+    );
+    let on = ShareView::from_config(
+        &phux_config::ShareCfg {
+            enabled: true,
+            entries,
+            ..phux_config::ShareCfg::default()
+        },
+        &satellites,
+    );
+    let kept = feed::rows_for_full_join(&on, "box", rows.clone());
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(kept[0].share, "album");
+    assert!(
+        feed::rows_for_full_join(&on, "sandbox", rows).is_empty(),
+        "an excluded machine sees no album rows, and joined none hides notes"
+    );
 }

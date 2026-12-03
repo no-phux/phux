@@ -50,6 +50,12 @@ pub(crate) fn deny(args: crate::commands::DenyArgs, socket: Option<PathBuf>) -> 
     run_decision(&id, Decision::Deny, true, json.json, socket)
 }
 
+/// `phux share confirm ID`: release one held share removal. It is the same
+/// approval decision as `phux approve`, and it does not ask again.
+pub(crate) fn confirm_share(id: &str, json: bool, socket: Option<PathBuf>) -> ExitCode {
+    run_decision(id, Decision::Approve, true, json, socket)
+}
+
 fn run_decision(
     id: &str,
     decision: Decision,
@@ -275,6 +281,14 @@ mod tests {
         assert_eq!(
             approval_line(&approval, 21_000),
             "0123456789abcdef0123456789abcdef\tclient 4 (sha256:ab)\tSIGNAL_TERMINAL kill\tterminal:3\texpires in 100s"
+        );
+    }
+
+    #[test]
+    fn share_confirm_rejects_a_malformed_id_before_any_dial() {
+        assert_eq!(
+            confirm_share("nope", false, Some(PathBuf::from("/nonexistent/phux.sock"))),
+            ExitCode::from(2)
         );
     }
 

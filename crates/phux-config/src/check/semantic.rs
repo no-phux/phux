@@ -59,6 +59,17 @@ fn share_findings(
                 format!("{:?} repeats share.entries[{first}].name", entry.name),
             );
         }
+        if !entry.path.is_empty()
+            && let Err(error) = crate::resolve_share_root(&entry.path)
+        {
+            push_semantic(
+                findings,
+                provenance,
+                format!("share.entries[{index}].path"),
+                Fault::BadValue,
+                error,
+            );
+        }
         for (exclude_index, name) in entry.exclude.iter().enumerate() {
             if valid_exclude_name(name) {
                 continue;

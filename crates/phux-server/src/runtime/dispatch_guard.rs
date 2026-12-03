@@ -176,6 +176,9 @@ pub(super) async fn guard_command(
 ) -> Guarded {
     match state.with(|s| crate::policy::authorize_command(s, client_id, command)) {
         Ok(crate::policy::Admission::Run) => {
+            if share_bulk_hold(state, client_id, command) {
+                return Guarded::Held;
+            }
             audit_command(state, client_id, command, crate::audit::Outcome::Allowed);
             return Guarded::Admitted;
         }
@@ -213,6 +216,49 @@ pub(super) async fn guard_command(
         }
     }
     Guarded::Refused
+}
+
+/// A share removal past the bulk-delete rail is a held action (ADR-0128).
+/// `phux share confirm` releases it through the same approval the other
+/// held verbs use. The approved command runs later without this check.
+fn share_bulk_hold(state: &SharedState, client_id: ClientId, command: &Command) -> bool {
+    // A share removal is the only command that consults share limits.
+    // Every other command, including on a server with no share reader,
+    // must run. Reading config here held get-state and session kill.
+    let Command::Share {
+        request: phux_protocol::share::ShareRequest::Rm { .. },
+        ..
+    } = command
+    else {
+        return false;
+    };
+    let door = state.with(|server| server.federation().adopter().share().clone());
+    let cfg = if door.has_live_reader() {
+        match door.share_cfg() {
+            Ok(cfg) => cfg,
+            Err(error) => {
+                tracing::warn!("{error}");
+                return true;
+            }
+        }
+    } else {
+        state.with(|server| server.config().server_env.share.clone())
+    };
+    let key = state.with(|server| {
+        let principal = server
+            .connection_grant(client_id)
+            .map(|grant| grant.principal().clone());
+        crate::share::guard_rail_key(
+            principal.as_ref().map(crate::policy::principal_name),
+            client_id.0,
+        )
+    });
+    crate::share::hold_share_rm(
+        command,
+        &key,
+        cfg.bulk_delete_limit,
+        cfg.bulk_delete_window_secs,
+    )
 }
 
 /// The class a refused watch of a window or display names, if it was one.
@@ -341,6 +387,56 @@ mod tests {
                     message: DENIED.to_owned(),
                 }),
             })
+        );
+    }
+}
+
+#[cfg(test)]
+mod live_limit {
+    use phux_protocol::share::ShareRequest;
+    use phux_protocol::wire::frame::Command;
+
+    #[test]
+    fn a_live_bulk_limit_holds_the_removal() {
+        let state = crate::state::SharedState::new();
+        let door = state.with(|server| server.federation().adopter().share().clone());
+        let cfg = phux_config::ShareCfg {
+            bulk_delete_limit: 0,
+            ..phux_config::ShareCfg::default()
+        };
+        door.set_config_reader(move || Ok((cfg.clone(), Vec::new())));
+        let command = Command::Share {
+            name: "notes".to_owned(),
+            request: ShareRequest::Rm {
+                path: "note".to_owned(),
+                base_rev: None,
+            },
+        };
+        assert!(
+            super::share_bulk_hold(&state, crate::state::ClientId(7), &command),
+            "a live limit of 0 must hold the removal"
+        );
+    }
+
+    #[test]
+    fn a_non_share_command_is_not_held_without_a_reader() {
+        let state = crate::state::SharedState::new();
+        let command = Command::GetState {
+            scope: phux_protocol::wire::frame::StateScope::Server,
+        };
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let started = std::time::Instant::now();
+        let held = runtime.block_on(async {
+            super::share_bulk_hold(&state, crate::state::ClientId(3), &command)
+        });
+        assert!(!held, "a non-share command was held");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(1),
+            "the check waited {:?}",
+            started.elapsed()
         );
     }
 }

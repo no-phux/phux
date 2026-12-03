@@ -288,6 +288,7 @@ impl ServerRuntime {
                     );
                 }
                 crate::keep_awake::spawn(&state, &root_token);
+                crate::share::spawn_scan(&state, &root_token);
                 crate::push::live::spawn(&state, &root_token);
                 // Overlay detection shells out, so it runs inside the accept
                 // set (see `serve_auto_overlay_listeners`); only the cheap gate
@@ -372,6 +373,10 @@ fn install_share_channel(state: &SharedState, runtime: &ServerRuntime) {
     let door = state.with(|server| server.federation().adopter());
     if let Some(source) = &runtime.share_source {
         source.install(door.share());
+        match source.share_cfg() {
+            Ok(cfg) => tracing::info!(excludes = %cfg.excludes.join(","), "share excludes"),
+            Err(error) => tracing::warn!(error, "share config"),
+        }
         return;
     }
     door.share()

@@ -467,6 +467,18 @@ impl ScriptSpec {
         self
     }
 
+    /// Answer `SHARE` with the JSON [`phux_protocol::share::ShareAnswer`] the
+    /// real server puts in `CommandValue::Json`. Without this, `SHARE` is
+    /// acked `Ok`, which the share client refuses as a non-JSON answer.
+    #[must_use]
+    pub fn share_responder(
+        mut self,
+        responder: impl FnMut(&str, &phux_protocol::share::ShareRequest) -> String + Send + 'static,
+    ) -> Self {
+        self.share_answer = Some(Box::new(responder));
+        self
+    }
+
     /// Whether the pushed script contains a frame the reference server only
     /// fans out to a metadata subscriber, so [`ScriptedServer::run`] knows
     /// which `SUBSCRIBE_*` unlocks it.

@@ -174,6 +174,20 @@ impl Connection {
         self.reply_deadline = deadline;
     }
 
+    /// Raise this connection's reply bound to at least `at_least`.
+    ///
+    /// An unbounded connection stays unbounded. A shorter installed bound,
+    /// such as the CLI's `PHUX_TIMEOUT`, is extended so a share change feed
+    /// can wait out its own deadline.
+    pub fn cover_reply_deadline(&mut self, at_least: Duration) {
+        if self
+            .reply_deadline
+            .is_some_and(|current| current < at_least)
+        {
+            self.reply_deadline = Some(at_least);
+        }
+    }
+
     /// An unnegotiated connection over an already-connected [`UnixStream`]:
     /// the in-process test seam.
     #[cfg(any(test, feature = "testkit"))]

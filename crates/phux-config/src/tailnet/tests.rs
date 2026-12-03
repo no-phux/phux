@@ -126,7 +126,7 @@ fn signing_in_returns_the_link_the_login_produced() {
     let cli = stub_cli(
         dir.path(),
         r#"{"BackendState":"NeedsLogin"}"#,
-        r#"printf '%s' '{"BackendState":"NeedsLogin","AuthURL":"https://login.tailscale.com/a/x"}' > status.json; sleep 5"#,
+        r#"printf '%s' '{"BackendState":"NeedsLogin","AuthURL":"https://login.tailscale.com/a/x"}' > status.json.new && mv status.json.new status.json; sleep 5"#,
     );
     let tailnet = sign_in_with(Some(&cli), || panic!("the app is not opened")).expect("link");
     assert_eq!(

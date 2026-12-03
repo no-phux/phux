@@ -20,6 +20,10 @@ pub enum ServerFeatureExt2 {
     /// its `[forward] allow` lists. Advertised only beside
     /// `features_ext.FORWARD_TCP`; a client MUST see the bit first.
     ForwardUnix = 0x0000_0008,
+    /// The server answers `SHARE`: read, write, list, and remove files in a
+    /// named share (`docs/share.md`). Advertised only while `[share] enabled`
+    /// is true. A client MUST see the bit first.
+    Share = 0x0000_0010,
 }
 impl ServerFeatureExt2 {
     /// Known features, in bit order.
@@ -29,6 +33,7 @@ impl ServerFeatureExt2 {
             Self::SessionEnsure,
             Self::ForwardRegistry,
             Self::ForwardUnix,
+            Self::Share,
         ];
     /// Capability catalog name.
     #[must_use]
@@ -38,6 +43,7 @@ impl ServerFeatureExt2 {
             Self::SessionEnsure => "SESSION_ENSURE",
             Self::ForwardRegistry => "FORWARD_REGISTRY",
             Self::ForwardUnix => "FORWARD_UNIX",
+            Self::Share => "SHARE",
         }
     }
     /// The wire mask, not a bit index.

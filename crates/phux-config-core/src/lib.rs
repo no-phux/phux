@@ -34,7 +34,10 @@ pub use client_tables::{
 };
 pub use error::{ConfigError, byte_offset_to_line_col};
 pub use labs::{DeveloperCfg, LabsCfg};
-pub use layer::{ConfigProvenance, KeyOrigin, LayerSource, MAX_EXTENDS_DEPTH, loaded_config_files};
+pub use layer::{
+    ConfigProvenance, KeyOrigin, LayerSource, LoadedConfigSource, MAX_EXTENDS_DEPTH,
+    loaded_config_files, loaded_config_sources,
+};
 pub use loader::ClientConfig;
 pub use pane_icon::IconConfigEntry;
 pub use remote::RemoteConfigEntry;

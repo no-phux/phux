@@ -110,6 +110,32 @@ bearer:
 approval; `working` counts records in `working`. Nothing else leaves the
 host. `waiting` and `working` both 0 ends the card.
 
+## Shares
+
+`SHARE` (command tag `0x59`, `features_ext2.SHARE`) reads, writes, edits,
+moves, lists, removes, and searches files in a folder named in `[share]`.
+The bit is advertised by default. `[share] enabled = false` clears it and
+the command is `UNAVAILABLE`. It is the owner socket only, on the server's
+existing endpoint. A hub with no `[[share.entries]]` lists nothing and
+does not create a store. See [shares](./share.md).
+
+The body is JSON, at most 1 MiB. Operations are `read`, `write`, `edit`,
+`ls`, `rm`, `restore`, `mv`, and `grep`. A write carries at most 64 KiB
+of `data`. The answer is JSON in `CommandValue::Json`: `read`, `write`,
+`edited`, `ls`, `removed`, `restored`, `moved`, `grep`, or `error` with
+`stale_revision`, `not_found`, `invalid_path`, `too_large`, `forbidden`,
+`conflict`, `invalid_pattern`, or `cursor_expired`. `too_large` carries
+`detail` naming the limit. `stale_revision` includes `current_rev` and
+`current_sha`. Unknown fields on a request are refused.
+
+For multipart writes, send a fresh random UUID encoded as 32 lowercase
+hex digits in `upload_id` on every chunk. `end: false` stages bytes; a
+nonzero `offset` must match that upload's staged length for the same
+caller, share, and path. The server refuses unidentified multipart chunks.
+A one-shot write (`offset: 0`, `end: true`) can omit `upload_id`. This is
+independent of the optional `idempotency_key`, which replays a published
+answer within the same caller, share, and path.
+
 ## Host checklist
 
 `HOST_CHECKLIST` answers the `checklist` document of the host's

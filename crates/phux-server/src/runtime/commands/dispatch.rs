@@ -117,6 +117,57 @@ pub(super) async fn dispatch_local(
             terminal_id,
             event_types,
         } => handle_subscribe_terminal_events(state, client_id, &terminal_id, event_types, out_tx),
+        Command::Share { name, request } => {
+            let (local_owner, actor, scopes, door) = state.with(|server| {
+                let credential = server.clients().authenticated_credential(client_id);
+                // Admission already limits this command to an owner. The empty
+                // actor is the local owner without a credential, not a socket ID.
+                let actor = credential
+                    .map(|credential| credential.id.clone())
+                    .unwrap_or_default();
+                let scopes = credential
+                    .map(|credential| credential.scopes.clone())
+                    .unwrap_or_default();
+                let serving = nix::unistd::geteuid().as_raw();
+                let local_owner = credential.is_none()
+                    && server
+                        .clients()
+                        .peer_identity(client_id)
+                        .is_some_and(|peer| {
+                            matches!(
+                                peer.transport,
+                                phux_protocol::policy::TransportType::UnixSocket
+                            ) && peer.uid == serving
+                        });
+                let door = server.federation().adopter().share().clone();
+                (local_owner, actor, scopes, door)
+            });
+            let state_dir = crate::telemetry::state_dir();
+            if matches!(request, phux_protocol::share::ShareRequest::Changes { .. }) {
+                let token = ctx.token.clone();
+                let read: crate::share::ShareRead = std::sync::Arc::new(move || door.share_cfg());
+                return crate::share::follow_reading(
+                    read,
+                    &state_dir,
+                    &name,
+                    request,
+                    &token,
+                    (local_owner, &actor, &scopes),
+                )
+                .await;
+            }
+            match tokio::task::spawn_blocking(move || {
+                crate::share::share_with_door(&door, &state_dir, &name, request, &actor)
+            })
+            .await
+            {
+                Ok(result) => result,
+                Err(join_error) => CommandResult::error(
+                    ErrorCode::InternalError,
+                    format!("share worker failed: {join_error}"),
+                ),
+            }
+        }
         Command::GetFile {
             host: _,
             path,
@@ -176,3 +227,8 @@ pub(super) fn undecodable_kind(kind: phux_protocol::ids::ResourceKind) -> Comman
         ),
     }
 }
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "dispatch_live_tests.rs"]
+mod live_tests;

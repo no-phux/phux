@@ -301,6 +301,7 @@ pub(crate) fn run_server(
     cfg.tailnet_owner = config.policy.tailnet_owner;
     cfg.restore = config.restore.clone();
     cfg.forward = config.forward.clone();
+    cfg.env.share = config.share.clone();
     cfg.from_programs = config.notifications.from_programs;
     cfg.plugin_startup = Some(Box::new(phux_server::plugin_startup::config_from(
         &config_loader::config_path(),
@@ -389,16 +390,8 @@ fn with_config_reload(
             let cache = std::sync::Mutex::new(ShareViewCache::default());
             move || {
                 let path = config_loader::config_path();
-                let stamp = config_stamp(&path);
-                let mut cache = cache
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                cache.get(stamp, || {
-                    // Include the whole `[share]` table and its `enabled` switch.
-                    config_loader::load()
-                        .map(|config| (config.share, config.satellites))
-                        .map_err(|err| err.to_string())
-                })
+                let share = run_share_cfg::read_share_cfg(&cache, &path)?;
+                read_share_config(&cache, &path).map(|(_share, satellites)| (share, satellites))
             }
         })
         .uplink_reload(phux_server::uplink::UplinkSource::new(|| {
@@ -445,23 +438,40 @@ impl<T: Clone> ShareViewCache<T> {
     }
 }
 
-fn config_stamp(path: &Path) -> u128 {
-    let files = phux_config::loaded_config_files(path).unwrap_or_else(|_| vec![path.to_path_buf()]);
-    files.iter().fold(0, |stamp, file| {
-        stamp.wrapping_mul(0x1000_0000_01b3) ^ file_stamp(file)
-    })
-}
+mod run_share_cfg;
 
-fn file_stamp(path: &Path) -> u128 {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return 0;
-    };
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-        .map_or(0, |time| time.as_nanos());
-    modified ^ u128::from(meta.len())
+type ShareConfigRead = Result<
+    (
+        phux_config::ShareCfg,
+        Vec<phux_config::SatelliteConfigEntry>,
+    ),
+    String,
+>;
+
+/// The `[share]` table the server re-reads. A new stamp loads again; the
+/// same stamp returns the cached table.
+fn read_share_config(
+    cache: &std::sync::Mutex<ShareViewCache<ShareConfigRead>>,
+    path: &Path,
+) -> ShareConfigRead {
+    let stamped = share_stamp::stamp(path)?;
+    // The stamp read already applied the cap. A test grows an `extends`
+    // file here so the cache-miss re-read is what this call guards.
+    #[cfg(test)]
+    share_stamp::run_before_parse();
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let text = stamped.text;
+    cache.get(stamped.stamp, || {
+        phux_config::parse_with_defaults_file_cap(
+            &text,
+            path,
+            phux_config::SHARE_CONFIG_STAMP_MAX_BYTES,
+        )
+        .map(|config| (config.share, config.satellites))
+        .map_err(|err| err.to_string())
+    })
 }
 
 /// Resolve on SIGINT or SIGTERM. Both cancel the runtime's root token, the
@@ -511,6 +521,13 @@ pub(super) fn open_server_log(path: &Path) -> std::io::Result<std::fs::File> {
     options.open(path)
 }
 
+#[path = "share_stamp.rs"]
+mod share_stamp;
+
+#[cfg(test)]
+#[path = "run_share.rs"]
+mod share_config_tests;
+
 #[cfg(test)]
 mod tests {
     use super::ShareViewCache;
@@ -551,10 +568,17 @@ mod tests {
         let root = dir.path().join("config.toml");
         std::fs::write(&base, "history-limit = 1\n").unwrap();
         std::fs::write(&root, "extends = [\"base.toml\"]\n").unwrap();
-        let first = super::config_stamp(&root);
+        let first = super::share_stamp::stamp(&root).expect("first stamp").stamp;
         std::fs::write(&base, "history-limit = 12\n").unwrap();
-        let second = super::config_stamp(&root);
+        let second = super::share_stamp::stamp(&root)
+            .expect("second stamp")
+            .stamp;
         assert_ne!(first, second, "the extends file is part of the stamp");
-        assert_eq!(second, super::config_stamp(&root));
+        assert_eq!(
+            second,
+            super::share_stamp::stamp(&root)
+                .expect("stable stamp")
+                .stamp
+        );
     }
 }
