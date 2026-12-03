@@ -1,5 +1,5 @@
-//! Existing-pane layout edits over the shared L3 workspace envelope:
-//! `insert-pane`, `move-pane`, `swap-pane` (ADR-0049, ADR-0056, ADR-0129).
+//! Existing-pane edits of a session's arrangement: `insert-pane`,
+//! `move-pane`, `swap-pane` (ADR-0049, ADR-0056).
 //!
 //! Shared by the CLI verbs and the MCP tools, so both return the same
 //! document and refusal codes. These edits never spawn a Terminal, every
@@ -31,11 +31,10 @@ const JSON_SCHEMA_VERSION: u8 = 1;
 /// (`docs/scripting.md#json-output-and-errors`).
 pub mod codes {
     pub use crate::contract::codes::{
-        CROSS_SESSION, DESTINATION_CHANGED, DESTINATION_LAYOUT_FAILED, INTERNAL_ERROR,
-        INVALID_RATIO, INVALID_SELECTOR, LAYOUT_MISSING, LAYOUT_REJECTED, MOVE_REFUSED, NOT_A_TAB,
-        PANE_ALREADY_IN_LAYOUT, PANE_NOT_IN_LAYOUT, POST_MOVE_STATE_FAILED, PROJECTION_ARITY,
-        PROJECTION_INVALID, SAME_PANE, SATELLITE_TARGET, SELECTOR_MISS, SELECTOR_NOT_SINGLE,
-        SLOT_TABS_UNSUPPORTED, SOURCE_LAYOUT_FAILED, TRANSPORT, UNKNOWN_TERMINAL_SESSION,
+        CROSS_SESSION, DESTINATION_LAYOUT_FAILED, INTERNAL_ERROR, INVALID_RATIO, INVALID_SELECTOR,
+        LAYOUT_MISSING, LAYOUT_REJECTED, MOVE_REFUSED, NOT_A_TAB, PANE_ALREADY_IN_LAYOUT,
+        PANE_NOT_IN_LAYOUT, SAME_PANE, SATELLITE_TARGET, SELECTOR_MISS, SELECTOR_NOT_SINGLE,
+        SLOT_TABS_UNSUPPORTED, TRANSPORT, UNKNOWN_TERMINAL_SESSION,
     };
 }
 
@@ -83,8 +82,6 @@ pub enum SpatialOp {
         direction: Direction,
         /// Split ratio, strictly inside `(0, 1)`.
         ratio: f32,
-        /// Named projection keys (ADR-0129); at most one.
-        projection: Vec<String>,
     },
     /// Relocate `source` beside `target`, across sessions when they differ.
     Move {
@@ -96,9 +93,6 @@ pub enum SpatialOp {
         direction: Direction,
         /// Split ratio, strictly inside `(0, 1)`.
         ratio: f32,
-        /// Named projection keys: at most one for a same-session move, zero
-        /// or two (source, destination) for a cross-session one.
-        projection: Vec<String>,
     },
     /// Exchange two leaves in one session's layout.
     Swap {
@@ -106,8 +100,6 @@ pub enum SpatialOp {
         first: String,
         /// The other pane.
         second: String,
-        /// Named projection keys (ADR-0129); at most one.
-        projection: Vec<String>,
     },
     /// Make `pane` a tab of the slot showing `to`
     /// (`docs/organization.md#slot-tabs`).
@@ -193,20 +185,16 @@ impl From<SpatialRefusal> for SpatialError {
 struct Plan {
     session: SessionId,
     mutation: LayoutMutation,
-    /// Named projection key (ADR-0129); `None` is the default key.
-    projection_key: Option<String>,
     outcome: SpatialOutcome,
 }
 
-/// A move across sessions (ADR-0056), executed by [`pane_move::move_pane`],
-/// which also resolves the raw `projection` values.
+/// A move across sessions (ADR-0056), executed by [`pane_move::move_pane`].
 #[derive(Debug)]
 struct CrossMovePlan {
     source: ResourceId,
     target: ResourceId,
     dir: SplitDir,
     ratio: f32,
-    projection: Vec<String>,
     outcome: SpatialOutcome,
 }
 
@@ -256,42 +244,22 @@ pub async fn run(
 
 /// Apply a same-session plan through the shared `LayoutOps` CAS.
 async fn execute_local(conn: &mut Connection, plan: Plan) -> Result<SpatialOutcome, SpatialError> {
-    let Plan {
-        session,
-        mutation,
-        projection_key,
-        outcome,
-    } = plan;
-    let mut layout =
-        pane_move::layout_ops(conn, session, projection_key, 100).map_err(layout_error)?;
-    let mutated = layout.mutate(mutation).await;
-    drop(layout);
-    mutated.map_err(layout_error)?;
-    Ok(outcome)
+    crate::layout_ops::LayoutOps::new(conn, plan.session, 100)
+        .mutate(plan.mutation)
+        .await
+        .map_err(layout_error)?;
+    Ok(plan.outcome)
 }
 
 async fn execute_cross_move(
     conn: &mut Connection,
     plan: CrossMovePlan,
 ) -> Result<SpatialOutcome, SpatialError> {
-    pane_move::move_pane(
-        conn,
-        plan.source,
-        plan.target,
-        plan.dir,
-        plan.ratio,
-        &plan.projection,
-    )
-    .await
-    .map_err(move_error)?;
+    pane_move::move_pane(conn, plan.source, plan.target, plan.dir, plan.ratio)
+        .await
+        .map_err(move_error)?;
     Ok(plan.outcome)
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
 mod tests;

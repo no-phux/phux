@@ -2,6 +2,14 @@
 //! command isolation, poll reuse, QUIC spawn streams, and uploads, each
 //! driving a production server runtime.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    unreachable_pub,
+    reason = "integration tests"
+)]
+
 mod support;
 
 mod command_isolation;

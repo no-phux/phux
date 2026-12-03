@@ -3,6 +3,13 @@
 //! server over a Unix socket. `perf_counters` reads process-wide counters, so
 //! it keeps its own binary.
 
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "integration tests"
+)]
+
 #[path = "../support/embedded.rs"]
 mod embedded;
 
@@ -10,6 +17,7 @@ mod control_plane;
 mod e2e_uds;
 mod forward_live;
 mod forward_registry_live;
+mod forward_support;
 #[cfg(unix)]
 mod forward_unix_live;
 mod local_forward_live;

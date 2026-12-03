@@ -53,15 +53,13 @@ pub(super) fn run_click(args: &ClickArgs, socket: Option<PathBuf>) -> ExitCode {
             role: args.role.as_deref(),
         },
         _ => {
-            return json_err::emit(
-                json,
-                &json_err::CliError::new(
-                    json_err::codes::USAGE_ERROR,
-                    "name exactly one of `--node ID` or `--name TEXT`",
-                    "`phux agent tree snapshot TREE` shows each node's id and title",
-                ),
+            return json_err::Refusal::new(
+                json_err::codes::USAGE_ERROR,
+                "name exactly one of `--node ID` or `--name TEXT`",
+                "`phux agent tree snapshot TREE` shows each node's id and title",
                 EXIT_USAGE,
-            );
+            )
+            .emit(json);
         }
     };
     let rt = match cli_runtime() {
@@ -140,9 +138,5 @@ fn click_error(json: bool, err: &ClickError) -> ExitCode {
             "mirror the app with `phux agent app run` so a producer serves the tree and a window surface sits beside it",
         ),
     };
-    json_err::emit(
-        json,
-        &json_err::CliError::new(code, err.to_string(), hint),
-        EXIT_FAILURE,
-    )
+    json_err::Refusal::new(code, err.to_string(), hint, EXIT_FAILURE).emit(json)
 }

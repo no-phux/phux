@@ -29,11 +29,11 @@ fn prepare(
             pane.title = Some(LONG_NAME.to_owned());
         }
     });
-    settle(&mut rt);
+    settle_springs(&mut rt);
     // Panes is on the toolbar typing tucks away: open it, then type.
-    tap(&mut rt, "phone-pane-picker");
+    tap(&mut rt, "phone-pane-picker", 1.0);
     rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = !native);
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert!(
         rt.elements().iter().any(|element| {
             element.key.as_deref() == Some("phone-pick-@1")
@@ -55,15 +55,12 @@ fn save(
     name: &str,
 ) {
     let pixels = crate::ui::offscreen_as_app_with_renderer(gpu, renderer, rt, size);
-    if let Some(directory) = std::env::var_os("RUNE_NAVIGATION_SNAP") {
-        let path = std::path::PathBuf::from(directory).join(format!("{name}.png"));
-        crate::test_support::visual::write(&path, rt, size, &pixels, name);
-    }
+    crate::test_support::snap::frame("navigation", name, rt, size, &pixels, name);
 }
 
 #[test]
 fn phone_pane_picker_visual_review_frames() {
-    let gpu = rune::render::Gpu::headless();
+    let gpu = crate::test_support::gpu();
     for (size, scale, native) in [
         ((393, 852), 1, false),
         ((320, 568), 1, false),
@@ -86,15 +83,15 @@ fn phone_pane_picker_visual_review_frames() {
                     size.1
                 );
                 let pixels = (size.0 * scale, size.1 * scale);
-                save(&gpu, &mut renderer, &mut rt, pixels, &format!("{name}-top"));
+                save(gpu, &mut renderer, &mut rt, pixels, &format!("{name}-top"));
                 rt.update(|_, tx| {
                     tx.focus("phone-pick-@1", true);
                     tx.scroll_into_view("phone-pick-@1");
                     tx.instant();
                 });
-                settle(&mut rt);
+                settle_springs(&mut rt);
                 save(
-                    &gpu,
+                    gpu,
                     &mut renderer,
                     &mut rt,
                     pixels,
@@ -103,9 +100,9 @@ fn phone_pane_picker_visual_review_frames() {
                 rt.update(|_, tx| {
                     tx.scroll_to_instant("phone-pane-list", 0.0, 100_000.0);
                 });
-                settle(&mut rt);
+                settle_springs(&mut rt);
                 save(
-                    &gpu,
+                    gpu,
                     &mut renderer,
                     &mut rt,
                     pixels,
@@ -125,7 +122,7 @@ fn reveal(rt: &mut Runtime<Desk>, key: &str) {
         tx.scroll_into_view(key);
         tx.instant();
     });
-    settle(rt);
+    settle_springs(rt);
 }
 
 fn contained(inner: [f32; 4], outer: [f32; 4]) -> bool {
@@ -251,8 +248,8 @@ fn picker_final_touch_actions_preserve_keyboard_layout_and_terminal_input() {
         let keyboard = rt.state.phone.as_ref().unwrap().keyboard;
         reveal(&mut rt, action);
         whole_control(&rt, action);
-        tap(&mut rt, action);
-        settle(&mut rt);
+        tap(&mut rt, action, 1.0);
+        settle_springs(&mut rt);
         assert!(!rt.state.phone.as_ref().unwrap().picker);
         assert_eq!(
             rt.state.phone_page(),
@@ -287,7 +284,7 @@ fn picker_bounds_unbroken_multiline_and_grapheme_names_and_keeps_full_identity()
             pane.name = Some(name.to_owned());
         }
     });
-    settle(&mut rt);
+    settle_springs(&mut rt);
     for (number, name) in (1..).zip(names) {
         let key = format!("phone-pick-@{number}");
         reveal(&mut rt, &key);
@@ -346,12 +343,12 @@ fn picker_keyboard_traversal_reveals_every_whole_row_and_activates_done() {
         "phone-picker-close",
     ] {
         rt.key(crate::keys::plain(rune::Key::Tab));
-        settle(&mut rt);
+        settle_springs(&mut rt);
         assert!(geometry(&rt, key).focused, "Tab should focus {key}");
         whole_control(&rt, key);
     }
     rt.key(crate::keys::plain(rune::Key::Enter));
-    settle(&mut rt);
+    settle_springs(&mut rt);
     assert!(!rt.state.phone.as_ref().unwrap().picker);
     assert_eq!(stored(&client), before);
     assert_eq!(focus(&rt), id(1));

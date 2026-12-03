@@ -1,29 +1,14 @@
 use phux_client_runtime::control::{Event, PaneDescriptor};
 use phux_protocol::ids::ResourceId;
+use phux_protocol::wire::frame::FrameKind;
 
 use super::*;
 use crate::mobile::Platform;
 
 fn pane(n: u32) -> PaneDescriptor {
     PaneDescriptor {
-        terminal_id: ResourceId::local(n),
-        session_id: 1,
-        session_name: "work".to_owned(),
-        cols: 80,
-        rows: 24,
-        title: None,
-        cwd: None,
-        is_focused: false,
-        key: None,
-        revision: None,
         name: Some(format!("pane {n}")),
-        activation: None,
-        exec: None,
-        foreground: None,
-        icon: None,
-        parent: None,
-        unseen: None,
-        ports: None,
+        ..crate::test_support::server::bare_pane(n, 1, "work")
     }
 }
 

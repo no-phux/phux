@@ -1,6 +1,7 @@
 //! The forced-state page: every primitive in each state, kit and
-//! phux's own, and the status ladder's marks and words.
+//! phux's own (the production [`ListRow`]), and the status ladder's marks and words.
 
+use crate::num;
 use rune::{Cx, El, Env, Runtime, col, el, row, text};
 use rune_kit::{
     Button, ButtonVariant, Checkbox, IconButton, IconButtonVariant, Progress, Spinner, Switch,
@@ -9,7 +10,8 @@ use rune_kit::{
 use super::SCALE;
 use crate::desk::Desk;
 use crate::theme::Theme;
-use crate::ui::rows::{Row, State};
+use crate::ui::rows::forced::State;
+use crate::ui::rows::{ListRow, Rhythm};
 use crate::ui::tokens::{Paint, Tokens};
 use crate::ui::{badge, icons};
 
@@ -29,22 +31,22 @@ fn heading(t: &Tokens, words: &str) -> El {
         .color(t.roles.text.dim.paint())
 }
 
-/// Each OWN row state, plain, current and selected.
+/// The production row in each state, plain and selected.
 fn rows(t: &Tokens) -> El {
-    let column = |tag: &str, selected: bool, current: bool| {
+    let column = |tag: &str, selected: bool| {
         col()
             .w(t.space.sidebar_w)
             .gap(t.space.s1)
             .child(heading(t, tag))
             .children(State::ALL.map(|s| {
-                Row::new(
+                ListRow::new(
                     format!("state-row-{tag}-{}", s.key()),
                     format!("{} row", s.key()),
+                    Rhythm::List,
                 )
-                .detail("2m · ~/phux")
+                .detail("2m · ~/phux", t)
                 .leading(badge::mark(t, phux_design::State::Working, t.icon.size.sm))
                 .selected(selected)
-                .current(current)
                 .state(s)
                 .on_press(|_| {})
                 .build(t)
@@ -52,9 +54,8 @@ fn rows(t: &Tokens) -> El {
     };
     row()
         .gap(t.space.s6)
-        .child(column("plain", false, false))
-        .child(column("current", false, true))
-        .child(column("selected", true, false))
+        .child(column("plain", false))
+        .child(column("selected", true))
 }
 
 /// The status ladder: each state's mark, word and badge.
@@ -201,16 +202,11 @@ pub(super) fn assert_invalid_shows(rt: &Runtime<Desk>, pixels: &[u8], t: &Tokens
     let failed = t.roles.status.failed.rgb();
     let edge = |key: &str| {
         let r = crate::ui::element(rt, key).rect;
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "on screen"
-        )]
         let (x, y) = (
-            ((r[0] + r[2] / 2.0) * SCALE) as usize,
-            (r[1] * SCALE) as usize,
+            num::sat_usize((r[0] + r[2] / 2.0) * SCALE),
+            num::sat_usize(r[1] * SCALE),
         );
-        let at = (y * (SIZE.0 * SCALE) as usize + x) * 4;
+        let at = (y * num::sat_usize(SIZE.0 * SCALE) + x) * 4;
         let p = &pixels[at..at + 3];
         [failed.r, failed.g, failed.b]
             .iter()

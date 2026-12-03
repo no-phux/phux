@@ -15,12 +15,10 @@ fn automatic_retry_keeps_the_page_but_discards_server_scoped_rows() {
         let phone = desk.phone.as_mut().unwrap();
         phone.page = Some(page);
         phone.query = rune::TextEdit::new("build");
-        phone.folded.insert(1);
         desk.renew();
         let phone = desk.phone.as_ref().unwrap();
         assert_eq!(phone.page, Some(expected));
         assert_eq!(phone.query.text, "build");
-        assert!(phone.folded.is_empty());
         desk.replace_connection(Replacement::Machine);
         let phone = desk.phone.as_ref().unwrap();
         assert_eq!(phone.page, None);
@@ -30,12 +28,7 @@ fn automatic_retry_keeps_the_page_but_discards_server_scoped_rows() {
 
 #[test]
 fn reconnect_keeps_settings_navigation_search_return_context_and_phone_form() {
-    let mut desk = Desk::with_preferences(
-        &Resolved::offline("settings reconnect"),
-        None,
-        rune::prefs::Prefs::memory(),
-    )
-    .with_phone(true);
+    let mut desk = crate::test_support::window().with_phone(true);
     desk.settings_open = true;
     desk.settings_category(crate::desk::SettingsCategory::Developer);
     desk.settings_ui.query = rune::TextEdit::new("logs");
@@ -89,8 +82,8 @@ fn replacing_a_machine_keeps_phone_preferences_not_old_panes_or_latches() {
 fn replacing_a_runtime_does_not_reload_window_preferences_or_geometry() {
     for policy in [Replacement::Retry, Replacement::Machine] {
         let mut desk = crate::test_support::window().with_phone(true);
-        desk.font_size = 19.0;
-        desk.font_family = "test font".into();
+        desk.settings.font_size = 19.0;
+        desk.settings.font_family = "test font".into();
         desk.scale.set(1.5);
         desk.window_w = 777.0;
         desk.sidebar_open = false;
@@ -111,8 +104,8 @@ fn replacing_a_runtime_does_not_reload_window_preferences_or_geometry() {
         desk.connection.pastes.insert(9);
         desk.connection.preedit = Some("composition".into());
         desk.replace_connection(policy);
-        assert_eq!(desk.font_size, 19.0);
-        assert_eq!(desk.font_family, "test font");
+        assert_eq!(desk.settings.font_size, 19.0);
+        assert_eq!(desk.settings.font_family, "test font");
         assert_eq!(desk.scale.get(), 1.5);
         assert_eq!(desk.window_w, 777.0);
         assert!(!desk.sidebar_open);
@@ -142,7 +135,7 @@ fn explicit_replacement_releases_old_view_leases_even_if_the_client_survives() {
     let mut desk = crate::test_support::window();
     desk.connection.client = Some(client.clone());
     desk.connection
-        .seed_view_sources(vec![1; 16], &replica.sources);
+        .seed_view_sources(&[1; 16], &replica.sources);
     desk.connection.shown = Some(crate::desk::Shown {
         resource: replica.terminal.clone(),
         view: Some(replica.views[0]),

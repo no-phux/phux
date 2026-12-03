@@ -5,8 +5,6 @@
 //! the same JSON type. New keys are allowed (the `--json` rule); a removed,
 //! renamed or retyped key fails here, and the page must change with it.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "tests")]
-
 use phux_client::agent_meta::{AgentMetaState, AgentRecord};
 use phux_client::watch::{WatchEvent, event_json};
 use phux_protocol::ids::ResourceId;

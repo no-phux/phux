@@ -3,7 +3,7 @@
 //! [`phux_config::Widget`] is the parsed TOML entry, and each kind's options
 //! are validated by its `phux_config::widget::kinds` module; the runtime trait
 //! is [`StatusWidget`]. The bar carries its own lightweight [`Cell`] because
-//! the status bar never reaches the wire (ADR-0013).
+//! the status bar never reaches the wire.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -76,7 +76,7 @@ pub struct WindowInfo {
     pub active: bool,
     /// A pane in this (active) window is zoomed; marked `Z`.
     pub zoomed: bool,
-    /// A pane is waiting on a human answer (ADR-0035); marked with the
+    /// A pane is waiting on a human answer; marked with the
     /// ladder's needs-you mark (`●`, `*` in ASCII).
     pub attention: bool,
     /// VCS branch of the focused pane's cwd (shown by the sidebar only).

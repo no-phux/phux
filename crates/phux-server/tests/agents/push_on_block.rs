@@ -4,11 +4,6 @@
 //! `asked` event is ever raised here, so before the blocked notice existed
 //! nothing was sent.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::Path;
@@ -21,10 +16,7 @@ use phux_server::LaunchCommand;
 use serde_json::Value;
 use tempfile::TempDir;
 
-use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, attach_focused, recv_until, run_local, send_frame,
-    spawn_server_with_seed_cmd, wait_for_socket,
-};
+use phux_server_testkit::{SpawnedServer, attach_focused, recv_until, run_local, send_frame};
 
 /// The pane can be slow to get scheduled on a loaded box (see `agent_detect`).
 const PUSH_DEADLINE: Duration = Duration::from_secs(60);
@@ -64,50 +56,42 @@ pub(crate) fn gateway() -> (String, mpsc::Receiver<Value>) {
     (url, rx)
 }
 
+/// A server seeding `demo` with [`write_gated_agent`], after a phone attached,
+/// wrote its `key` grant for `url` (read back as the barrier), and left.
+/// Returns the server and the seeded pane.
+pub(crate) async fn absent_phone(url: &str, key: &str) -> (SpawnedServer, ResourceId) {
+    let tmp = TempDir::new().unwrap();
+    let agent = write_gated_agent(tmp.path());
+    let server = SpawnedServer::seeded_in(tmp, "demo", LaunchCommand::new(agent));
+    let mut phone = server.connect().await;
+    let terminal = attach_focused(&mut phone, "demo").await;
+    let grant = format!(r#"{{"gateway":"{url}","grant":"0123456789abcdef","host":"fr"}}"#);
+    let set = phux_server_testkit::set_metadata(1, Scope::Global, key, grant.into_bytes());
+    send_frame(&mut phone, &set).await;
+    let get = phux_server_testkit::get_metadata(2, Scope::Global, key);
+    send_frame(&mut phone, &get).await;
+    let stored = recv_until(&mut phone, |_, frame| match frame {
+        FrameKind::MetadataValue {
+            request_id: 2,
+            value,
+        } => Some(value),
+        _ => None,
+    })
+    .await;
+    assert!(stored.is_some(), "the server refused the grant");
+    (server, terminal)
+}
+
 #[test]
 fn a_screen_detected_block_pushes_an_absent_phone() {
-    // As agent_detect: shorter detector timers, read once per process.
-    unsafe {
-        std::env::set_var("PHUX_AGENT_STARTUP_GRACE_MS", "200");
-        std::env::set_var("PHUX_AGENT_IDENTIFY_RECHECK_MS", "200");
-    }
+    crate::agent_detect::shorten_detector_timers();
     let (url, posted) = gateway();
     run_local(async move {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let agent = write_gated_agent(tmp.path());
-        let _server = spawn_server_with_seed_cmd(socket.clone(), "demo", LaunchCommand::new(agent));
-
-        // The phone: attach, write its grant, read it back as the barrier,
-        // and leave.
-        let mut phone = wait_for_socket(&socket, SOCKET_CONNECT_DEADLINE).await;
-        let terminal = attach_focused(&mut phone, "demo").await;
-        let key = "phux.push/v1/phone";
-        let grant = format!(r#"{{"gateway":"{url}","grant":"0123456789abcdef","host":"fr"}}"#);
-        send_frame(
-            &mut phone,
-            &phux_server_testkit::set_metadata(1, Scope::Global, key, grant.into_bytes()),
-        )
-        .await;
-        send_frame(
-            &mut phone,
-            &phux_server_testkit::get_metadata(2, Scope::Global, key),
-        )
-        .await;
-        let stored = recv_until(&mut phone, |_, frame| match frame {
-            FrameKind::MetadataValue {
-                request_id: 2,
-                value,
-            } => Some(value),
-            _ => None,
-        })
-        .await;
-        assert!(stored.is_some(), "the server refused the grant");
-        drop(phone);
+        let (server, terminal) = absent_phone(&url, "phux.push/v1/phone").await;
         tokio::time::sleep(Duration::from_millis(300)).await;
 
         // The agent asks for permission on screen only.
-        std::fs::write(tmp.path().join("go"), b"go").unwrap();
+        std::fs::write(server.tmp.path().join("go"), b"go").unwrap();
         let body = tokio::task::spawn_blocking(move || posted.recv_timeout(PUSH_DEADLINE))
             .await
             .unwrap()

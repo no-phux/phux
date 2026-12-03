@@ -30,7 +30,7 @@ pub(super) fn empty_state(desk: &Desk, query: &str, p: &Look) -> El {
         )
         .child(
             text("No sessions yet")
-                .font(p.ty.lead.semibold())
+                .font(p.phone.lead.semibold())
                 .color(p.roles.text.text.paint())
                 .role("heading")
                 .align(rune::Align::Center)
@@ -38,7 +38,7 @@ pub(super) fn empty_state(desk: &Desk, query: &str, p: &Look) -> El {
         )
         .child(
             text("Start one with New session below.")
-                .font(p.ty.body)
+                .font(p.phone.body)
                 .color(p.roles.text.dim.paint())
                 .align(rune::Align::Center)
                 .wrap(),
@@ -56,14 +56,14 @@ fn no_matches(p: &Look) -> El {
         .gap(p.space.s2)
         .child(
             text("No matches")
-                .font(p.ty.lead.semibold())
+                .font(p.phone.lead.semibold())
                 .color(p.roles.text.text.paint())
                 .role("heading")
                 .wrap(),
         )
         .child(
             text("Try another name or clear your search.")
-                .font(p.ty.body)
+                .font(p.phone.body)
                 .color(p.roles.text.dim.paint())
                 .wrap(),
         )
@@ -90,7 +90,7 @@ fn loading(desk: &Desk, p: &Look) -> El {
         .label("Loading sessions")
         .child(
             text(format!("Reaching {}…", desk.machines.label()))
-                .font(p.ty.caption)
+                .font(p.phone.caption)
                 .color(p.roles.text.dim.paint())
                 .px(grid::inset(p))
                 .a11y_hidden(),
@@ -120,15 +120,15 @@ fn skeleton_heading(p: &Look) -> El {
         .px(grid::inset(p))
         .py(s.s1)
         .gap(s.s0_5)
-        .child(on_line(bar(s.s16 + s.s12, s.s3, p), p.ty.lead.line_px()))
-        .child(on_line(bar(s.s16, s.s2, p), p.ty.caption.line_px()))
+        .child(on_line(bar(s.s16 + s.s12, s.s3, p), p.phone.lead.line_px()))
+        .child(on_line(bar(s.s16, s.s2, p), p.phone.caption.line_px()))
 }
 
 /// A pane row's shape: its mark in the leading column, its title and
 /// detail lines from the text column.
 fn skeleton_row(p: &Look) -> El {
     let s = &p.space;
-    let line = p.ty.body.line_px();
+    let line = p.phone.body.line_px();
     let mark = grid::glyph(p) - s.s1;
     row()
         .w_full()
@@ -142,6 +142,6 @@ fn skeleton_row(p: &Look) -> El {
                 .grow(1.0)
                 .gap(s.s0_5)
                 .child(on_line(bar(s.s16 + s.s16, s.s2 + s.s0_5, p), line))
-                .child(on_line(bar(s.s16, s.s2, p), p.ty.caption.line_px())),
+                .child(on_line(bar(s.s16, s.s2, p), p.phone.caption.line_px())),
         )
 }

@@ -2,14 +2,13 @@
 
 #[allow(
     unused_imports,
-    clippy::wildcard_imports,
     reason = "the parent's namespace is shared across this split"
 )]
 use super::*;
 use phux_agent_session::parent::AgentParentRequest;
 
 impl TerminalActor {
-    /// Handle a supervisory [`ControlRequest`] (ADR-0033): lease broadcasts,
+    /// Handle a supervisory [`ControlRequest`]: lease broadcasts,
     /// signals, and retirement.
     pub(in crate::actor) fn handle_control_request(&mut self, req: ControlRequest) {
         match req {
@@ -119,7 +118,7 @@ impl TerminalActor {
         }
     }
 
-    /// Deliver a POSIX signal to the pane's process group (ADR-0033). The
+    /// Deliver a POSIX signal to the pane's process group. The
     /// child is a session leader, so `killpg` reaches it and every
     /// descendant.
     pub(in crate::actor) fn deliver_signal(&self, signal: TerminalSignal) -> Result<(), String> {
@@ -155,7 +154,7 @@ impl TerminalActor {
             .ok_or_else(|| "agent detection is unavailable for this pane".to_owned())
     }
 
-    /// Feed hook-reported state into the detector (ADR-0085), the path
+    /// Feed hook-reported state into the detector, the path
     /// taken without a live `AgentSession` child. A swallowed edge is a
     /// success.
     pub(in crate::actor) fn apply_hook_state(
@@ -174,10 +173,9 @@ impl TerminalActor {
     }
 
     /// Append a synthesized `{"type":"state","data":{"state":...,
-    /// "source":"hook"}}` record to this Terminal's live `AgentSession` child
-    /// (ADR-0103 §6).
+    /// "source":"hook"}}` record to this Terminal's live `AgentSession` child.
     ///
-    /// A missing or closed channel falls back to the ADR-0085 path rather
+    /// A missing or closed channel falls back to the hook-report path rather
     /// than failing: a `blocked` report must reach the pane either way.
     pub(in crate::actor) fn synthesize_state_record(
         &mut self,
@@ -215,7 +213,7 @@ impl TerminalActor {
         Ok(())
     }
 
-    /// The process exited and the pane is retained (ADR-0124): report
+    /// The process exited and the pane is retained: report
     /// `Exited`, stop the detector, release the PTY. Grid and consumers stay.
     pub(in crate::actor) fn retire_after_exit(&mut self) {
         self.process.lifecycle = ResourceLifecycle::Exited;
@@ -223,7 +221,7 @@ impl TerminalActor {
         self.process.release_pty_after_exit();
     }
 
-    /// Emit an [`AgentEvent::TerminalControl`] (ADR-0033) with the current
+    /// Emit an [`AgentEvent::TerminalControl`] with the current
     /// lifecycle, attributed to `actor`.
     pub(in crate::actor) fn emit_terminal_control(
         &self,
@@ -243,7 +241,7 @@ impl TerminalActor {
 }
 
 /// Map a hook-reported state to the detector's. There is no `idle`: that is
-/// the detector's call (ADR-0085).
+/// the detector's call.
 pub(in crate::actor) const fn hook_state(
     state: phux_protocol::wire::frame::ReportedAgentState,
 ) -> DetectedState {

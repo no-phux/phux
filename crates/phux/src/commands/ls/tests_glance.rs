@@ -6,8 +6,6 @@ use phux_protocol::{ResourceId, SessionId, WindowId};
 use super::session_lines;
 use super::tests::{federated_snapshot, session};
 
-/// The glance: what needs you leads, then what runs; a persistent
-/// lifetime, window counts, and keys are left to `-l`.
 #[test]
 fn a_glance_line_names_only_counts_and_exceptions() {
     use phux_client::glance::SessionGlance;
@@ -114,9 +112,6 @@ fn a_swarm_collapses_its_quiet_sessions() {
     );
 }
 
-/// A session linked into a project by name glances under that
-/// project's header beside its git sessions; a link naming no
-/// identity groups on its own.
 #[test]
 fn a_linked_session_glances_under_its_project() {
     use phux_client::glance::SessionGlance;
@@ -157,9 +152,6 @@ fn a_linked_session_glances_under_its_project() {
     );
 }
 
-/// ADR-0168: sessions of one repository glance under one header, the
-/// primary checkout first and its linked worktrees indented beneath;
-/// a project with one session stays a plain line.
 #[test]
 fn the_glance_groups_sessions_by_project() {
     use phux_client::glance::SessionGlance;
@@ -205,8 +197,6 @@ fn the_glance_groups_sessions_by_project() {
     );
 }
 
-/// The project header counts what needs you in the vocabulary's plural
-/// (the status plural rule): nothing for none, `1 needs you`, `2 need you`.
 #[test]
 fn the_project_header_count_agrees_with_its_number() {
     use super::glance_rows::needs_you_count;
@@ -216,8 +206,6 @@ fn the_project_header_count_agrees_with_its_number() {
     assert_eq!(needs_you_count(12).as_deref(), Some("12 need you"));
 }
 
-/// The collapse line agrees with its count: one hidden session that needs
-/// you "needs" you, more "need" you.
 #[test]
 fn the_collapse_line_agrees_with_its_count() {
     use phux_client::glance::SessionGlance;
@@ -318,8 +306,6 @@ fn a_satellite_swarm_collapses_like_this_host() {
     assert_eq!(detail.len(), 2 + 1 + 500 + 500 + 1, "-l keeps every line");
 }
 
-/// A hub that does not say which satellite session a terminal is in
-/// glances each satellite's terminals as one counted line.
 #[test]
 fn unjoined_satellite_terminals_glance_as_one_line_per_host() {
     use std::collections::HashMap;
@@ -369,8 +355,6 @@ fn unjoined_satellite_terminals_glance_as_one_line_per_host() {
     );
 }
 
-/// The session view lists each terminal, exceptions first: an agent
-/// blocked on a person, then the failure, then quiet work.
 #[test]
 fn a_session_view_lists_terminals_exceptions_first() {
     use std::collections::HashMap;

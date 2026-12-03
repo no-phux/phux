@@ -80,7 +80,7 @@ impl ServerState {
 
     /// Whether a producer still names the exact recorded execution.
     #[must_use]
-    pub fn activation_matches(&self, token: ActivationToken) -> bool {
+    pub(crate) fn activation_matches(&self, token: ActivationToken) -> bool {
         token.matches(self.org())
     }
 
@@ -111,7 +111,7 @@ impl ServerState {
     }
 
     /// Retain the first end report until durable, fenced to the exact execution.
-    pub fn activation_ended_with_diagnostic(
+    pub(crate) fn activation_ended_with_diagnostic(
         &mut self,
         token: ActivationToken,
         outcome: ExitOutcome,
@@ -138,7 +138,7 @@ impl ServerState {
     /// read as `launch_interrupted` (restorable). Persisted now, while
     /// stopping; if the store refuses, the next start still reconciles the
     /// Starting record as unresolved, never as interrupted.
-    pub fn activation_interrupted(&mut self, token: ActivationToken) {
+    pub(crate) fn activation_interrupted(&mut self, token: ActivationToken) {
         if !self.accepts_activation_evidence(token) {
             return;
         }
@@ -257,7 +257,7 @@ impl ServerState {
 
     /// Whether a handoff would lose undurable lifecycle evidence or retirement.
     #[must_use]
-    pub fn has_pending_activation_reports(&self) -> bool {
+    pub(crate) fn has_pending_activation_reports(&self) -> bool {
         !self.org.pending_reports.is_empty()
     }
 
@@ -279,7 +279,7 @@ impl ServerState {
 
     /// Bounded fair pass. A failed start stays ahead of its end; the next pass
     /// retries only the refused store write. Permanent stale reports are dropped.
-    pub fn retry_activation_reports(&mut self) {
+    pub(crate) fn retry_activation_reports(&mut self) {
         let count = self.org.pending_reports.len().min(64);
         for _ in 0..count {
             let Some(mut report) = self.org.pending_reports.pop_front() else {

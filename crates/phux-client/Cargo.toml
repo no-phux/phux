@@ -13,24 +13,19 @@ authors.workspace = true
 workspace = true
 
 [features]
-# Keep the existing standalone attach error vocabulary. Control-only consumers
-# can opt out and build without linking the native replica engine.
+# Control-only consumers opt out to build without the native replica engine.
 default = ["engine"]
 engine = ["dep:libghostty-vt", "phux-client-runtime/engine"]
-# Exposes `phux_client::testkit`, the scripted server client-side tests
-# speak to. Test scaffolding: downstream crates enable it from
-# dev-dependencies. There is no `tui` feature; the TUI is `phux-tui`.
+# `phux_client::testkit`, the scripted server; enabled from dev-dependencies.
 testkit = ["phux-client-runtime/testing", "dep:phux-wire-fixtures"]
 
 [dependencies]
 phux-protocol.workspace = true
 phux-core.workspace = true
-# The detection manifests `agent::detect` replays to name the rule behind a
-# reported state (ADR-0046). ratatui-free.
+# The detection manifests `agent::detect` replays (ADR-0046).
 phux-agent-rules.workspace = true
-# Only the asciicast codec: `default-features = false` drops `render`. By
-# path because cargo will not let a member disable a workspace dependency's
-# default features, and the `phux` binary wants `render` on.
+# Asciicast codec only. By path: a member cannot disable a workspace
+# dependency's default features, and `phux` wants `render` on.
 phux-record = { path = "../phux-record", default-features = false }
 # The ratatui-free pane-interior substrate (ADR-0020), re-exported.
 phux-client-core.workspace = true
@@ -46,15 +41,12 @@ rustix = { version = "1.1", default-features = false, features = ["std", "proces
 bytes.workspace = true
 phux-perf.workspace = true
 serde = { workspace = true }
-# The dial plan types `attach::connection` re-exports (`QuicDial`, `WsDial`,
-# `CertTrust`); the dialing itself is the runtime's.
+# The dial plan types `attach::connection` re-exports.
 phux-dial.workspace = true
-# `hub_mail`: a satellite's mail and claims, one QUIC stream per work-store
-# call to its hub.
+# `hub_mail`: a satellite's mail and claims over QUIC to its hub.
 phux-work.workspace = true
 quinn.workspace = true
-# The one transport (ADR-0171): `Connection` is a facade over its one-shot
-# session, and reconnect policy (ADR-0133).
+# The one transport (ADR-0171) and reconnect policy (ADR-0133).
 phux-client-runtime = { path = "../phux-client-runtime", default-features = false }
 # `phux wait --regex`: linear-time matching of operator patterns.
 regex = "1"

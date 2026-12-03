@@ -30,7 +30,7 @@ pub const WIRE_RECV_TIMEOUT: Duration = Duration::from_secs(15);
 pub const SOCKET_CONNECT_DEADLINE: Duration = Duration::from_secs(10);
 
 /// The consumer-side bearer token: opaque to the relay, verified by the stub
-/// connector (ADR-0051 Decision 4).
+/// connector.
 pub const CONSUMER_TOKEN: &[u8] = b"relay-test-consumer-0123456789ab";
 
 /// A running production relay: its bound address, the pinnable certificate

@@ -1,12 +1,12 @@
 //! [`ServerFeatureExt`]: the bits of the trailing capability word.
 
 define_server_feature_word! {
-    /// Features in the second, trailing server-capability word (ADR-0137).
+    /// Features in the second, trailing server-capability word.
     ServerFeatureExt {
         /// Host-side file/directory browsing and recursive fuzzy path search.
         PathQuery = PATH_QUERY = 0x0000_0001,
         /// `RESIZE_TERMINAL` carries and applies an optional cell pixel size
-        /// (fields 4/5, ADR-0145), so a client can size panes without a
+        /// (fields 4/5), so a client can size panes without a
         /// viewport vote.
         ResizeCellPx = RESIZE_CELL_PX = 0x0000_0002,
         /// A kill's reply follows a commit that is the whole visible teardown
@@ -46,10 +46,8 @@ define_server_feature_word! {
         Checkout = CHECKOUT = 0x0000_0400,
         /// Executing-host native integration inventory and keyed launch.
         NativeAgentLaunch = NATIVE_AGENT_LAUNCH = 0x0000_0800,
-        /// The server answers `SERVICE_HTTP_OPEN`, `SERVICE_HTTP_READ`, and
-        /// `SERVICE_HTTP_CLOSE`: HTTP exchanges with a named service on its host
-        /// (`opencode`) or on a named satellite's, authorized by the connection.
-        HostServiceHttp = HOST_SERVICE_HTTP = 0x0000_1000,
+        // `0x0000_1000` (`HOST_SERVICE_HTTP`) is retired: never advertised,
+        // never reused.
         /// Resource creation commits placement with membership and launch intent,
         /// and returns stable entry identity and current execution in its receipt.
         CreatePlacement = CREATE_PLACEMENT = 0x0000_2000,

@@ -45,10 +45,10 @@ impl NoticeKind {
 }
 
 /// A word to press on a tip, and what pressing it does.
-pub type Offer = (&'static str, fn(&mut Desk));
+pub(crate) type Offer = (&'static str, fn(&mut Desk));
 
 /// Words for the user, in a toast and the inbox's footer.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub kind: NoticeKind,
     pub text: String,
@@ -132,7 +132,7 @@ impl Desk {
 
     /// A tip with a way to act on it: `label` is the button, `action` what
     /// pressing it does. Pressing dismisses the tip.
-    pub fn offer(&mut self, text: impl Into<String>, label: &'static str, action: fn(&mut Desk)) {
+    pub fn offer(&mut self, text: impl Into<String>, label: &'static str, action: fn(&mut Self)) {
         self.post(NoticeKind::Tip, text.into(), Some((label, action)));
     }
 
@@ -220,10 +220,10 @@ impl Desk {
             .and_then(|t| t.pane(terminal));
         let who = pane.map_or_else(|| terminal.to_string(), crate::palette::pane_label);
         let session = pane.map(|p| p.session_name.clone()).unwrap_or_default();
-        let text = match &note.body {
-            Some(body) => format!("{who}: {} — {body}", note.title),
-            None => format!("{who}: {}", note.title),
-        };
+        let text = note.body.as_ref().map_or_else(
+            || format!("{who}: {}", note.title),
+            |body| format!("{who}: {} — {body}", note.title),
+        );
         let kind = match note.level {
             NoteLevel::Error => NoticeKind::Error,
             NoteLevel::Warn | NoteLevel::Info => NoticeKind::Info,
@@ -357,15 +357,8 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::launch::Resolved;
 
-    fn desk() -> Desk {
-        Desk::with_preferences(
-            &Resolved::offline("notes"),
-            None,
-            rune::prefs::Prefs::memory(),
-        )
-    }
+    use crate::test_support::window as desk;
 
     fn texts(desk: &Desk) -> Vec<&str> {
         let entries = desk.toasts().entries().iter();

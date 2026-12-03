@@ -391,5 +391,4 @@ pub(crate) fn page() -> Page {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests;

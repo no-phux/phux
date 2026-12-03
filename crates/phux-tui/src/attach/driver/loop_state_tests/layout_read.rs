@@ -35,82 +35,44 @@ async fn rename_from_prompt(state: &mut SessionLoop, conn: &mut Connection, out:
         .unwrap();
 }
 
-async fn assert_no_layout_write(client: &mut Connection, server: &mut Connection) {
-    let sent = frames_sent(client, server).await;
-    assert!(
-        !sent
-            .iter()
-            .any(|frame| matches!(frame, FrameKind::SetMetadata { .. })),
-        "layout written before initial read"
-    );
-}
-
+/// A rename queued ahead of the first arrangement read writes nothing and
+/// edits nothing; once the read settles, the absent record is seeded and the
+/// next rename is saved.
 #[tokio::test(flavor = "current_thread")]
-async fn queued_rename_cannot_write_before_initial_metadata_is_processed() {
-    for metadata in [Some(b"\xa1\x67version\x02".to_vec()), None] {
-        let (mut state, mut client, mut server, mut out) =
-            bootstrapped_loop_with(ServerFeatureSet::new()).await;
-        let request_id = state.layout_get_request_id.unwrap();
-        let before = state.mirror.workspace.clone();
-        let unsupported = metadata.is_some();
-        server
-            .send(&FrameKind::MetadataValue {
-                request_id,
-                value: metadata,
-            })
-            .await
-            .unwrap();
-        // The reply is already queued on the socket, but stdin wins this turn.
-        rename_from_prompt(&mut state, &mut client, &mut out).await;
-        state.broadcast_layout(&mut client).await.unwrap();
-        assert_no_layout_write(&mut client, &mut server).await;
-        assert_eq!(state.mirror.workspace, before);
-        assert!(!state.layout_read_complete);
-        let reply = client.recv().await.unwrap();
-        let result = state
-            .apply_server_frame(
-                &mut client,
-                &mut out,
-                None,
-                reply,
-                false,
-                &mut RepaintAccumulator::default(),
-            )
-            .await;
-        if unsupported {
-            assert!(
-                matches!(result, Err(AttachError::Protocol(message)) if message.contains("stored metadata was preserved"))
-            );
-            assert_eq!(state.mirror.workspace, before);
-            assert!(!state.layout_read_complete);
-            assert_no_layout_write(&mut client, &mut server).await;
-        } else {
-            result.unwrap();
-            assert!(state.layout_read_complete);
-            assert!(state.layout_get_request_id.is_none());
-            // #1207: the absent key is first re-seeded with the bootstrap.
-            let healed = frames_sent(&mut client, &mut server).await;
-            assert!(
-                healed
-                    .iter()
-                    .any(|frame| matches!(frame, FrameKind::SetMetadata { .. })),
-                "an absent key is saved once read: {healed:?}"
-            );
-            rename_from_prompt(&mut state, &mut client, &mut out).await;
-            let written = tokio::time::timeout(Duration::from_secs(1), async {
-                loop {
-                    if let FrameKind::SetMetadata { value, .. } = server.recv().await.unwrap() {
-                        break ArrangementDoc::decode_cbor(&value).unwrap();
-                    }
-                }
-            })
-            .await
-            .unwrap();
-            assert_eq!(written.groups[0].name, "renamed");
-        }
-        drop(client);
-        drop(server);
-    }
+async fn queued_rename_cannot_write_before_the_initial_layout_read_settles() {
+    let (mut state, mut client, _server, mut out) =
+        bootstrapped_loop_with(ServerFeatureSet::new()).await;
+    let session = state.peers.focused_session.unwrap();
+    state.arrangement = Some(crate::attach::arrangement_link::ArrangementLink::memory(
+        session, None,
+    ));
+    state.arrangement_read_owed = true;
+    let before = state.mirror.workspace.clone();
+    // The read is owed, but stdin wins this turn.
+    rename_from_prompt(&mut state, &mut client, &mut out).await;
+    state.broadcast_layout().await;
+    assert_eq!(stored_layout(&state).writes, 0, "written before the read");
+    assert_eq!(state.mirror.workspace, before);
+    assert!(!state.layout_read_complete);
+    state
+        .settle_arrangement_read(
+            &mut client,
+            &mut out,
+            None,
+            &mut RepaintAccumulator::default(),
+        )
+        .await
+        .unwrap();
+    assert!(state.layout_read_complete);
+    // #1207: the absent record is first re-seeded with the bootstrap.
+    assert_eq!(
+        stored_layout(&state).stored.as_ref(),
+        Some(&before),
+        "an absent record is saved once read"
+    );
+    rename_from_prompt(&mut state, &mut client, &mut out).await;
+    let written = stored_layout(&state).stored.as_ref().unwrap();
+    assert_eq!(written.groups[0].name, "renamed");
 }
 
 /// #1475: a reopen pressed before the layout read is applied to the
@@ -119,70 +81,25 @@ async fn queued_rename_cannot_write_before_initial_metadata_is_processed() {
 async fn a_deferred_reopen_is_saved_when_the_layout_read_lands() {
     use crate::attach::input_dispatch::DeferredArrangementEdit;
 
-    let (mut state, mut client, mut server, mut out) =
+    let (mut state, mut client, _server, mut out) =
         bootstrapped_loop_with(ServerFeatureSet::new()).await;
-    state.organization_supported = true;
     state.mirror.members.insert(ResourceId::local(2));
     state
         .deferred_arrangement_edits
         .push(DeferredArrangementEdit::ReopenViews);
-    let _ = frames_sent(&mut client, &mut server).await;
-    let request_id = state.layout_get_request_id.expect("layout get in flight");
-    let stored = state.mirror.workspace.encode_cbor().unwrap();
-    assert_eq!(state.mirror.workspace.groups.len(), 1);
-    state
-        .apply_server_frame(
-            &mut client,
-            &mut out,
-            None,
-            FrameKind::MetadataChanged {
-                scope: Scope::Group(DEFAULT_GROUP_ID),
-                key: layout_key(state.peers.focused_session.unwrap()),
-                value: Some(stored.clone()),
-                actor: None,
-            },
-            false,
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
+    let stored = state.mirror.workspace.clone();
+    assert_eq!(stored.groups.len(), 1);
     assert!(!state.layout_read_complete);
-    assert_eq!(state.deferred_arrangement_edits.len(), 1);
-    assert_eq!(state.mirror.workspace.groups.len(), 1);
-    server
-        .send(&FrameKind::MetadataValue {
-            request_id,
-            value: Some(stored),
-        })
-        .await
-        .unwrap();
-    let reply = client.recv().await.unwrap();
-    state
-        .apply_server_frame(
-            &mut client,
-            &mut out,
-            None,
-            reply,
-            false,
-            &mut RepaintAccumulator::default(),
-        )
-        .await
-        .unwrap();
+    settle_layout(&mut state, &mut client, &mut out, Some(stored)).await;
     assert!(state.layout_read_complete);
     assert!(
         state.deferred_arrangement_edits.is_empty(),
         "the read consumes the queue"
     );
     assert_eq!(state.mirror.workspace.groups.len(), 2);
-    let saved = frames_sent(&mut client, &mut server).await;
-    let layout = saved.into_iter().find_map(|frame| match frame {
-        FrameKind::SetMetadata { value, .. } => Some(ArrangementDoc::decode_cbor(&value).unwrap()),
-        _ => None,
-    });
-    let layout = layout.expect("the queued reopen is saved once the read lands");
-    assert_eq!(layout.groups.len(), 2);
-    drop(client);
-    drop(server);
+    let saved = stored_layout(&state).stored.as_ref();
+    let saved = saved.expect("the queued reopen is saved once the read lands");
+    assert_eq!(saved.groups.len(), 2);
 }
 
 /// One arranged and one hidden shell, or no arrangement key at all.
@@ -222,8 +139,8 @@ fn deferred_edit_fixture(
     (fixture, session, shell, hidden)
 }
 
-/// A failed organization read must keep the queued edit until recovery,
-/// then persist it through the real arrangement link, never the legacy key.
+/// A failed arrangement read must keep the queued edit until recovery, then
+/// persist it through the real arrangement link.
 #[tokio::test(flavor = "current_thread")]
 async fn deferred_edits_survive_a_failed_arrangement_read_and_are_saved_on_recovery() {
     use crate::attach::input_dispatch::DeferredArrangementEdit;
@@ -242,7 +159,6 @@ async fn deferred_edits_survive_a_failed_arrangement_read_and_are_saved_on_recov
         let (mut state, mut client, mut server, mut out) =
             bootstrapped_loop_with(ServerFeatureSet::new()).await;
         let _ = frames_sent(&mut client, &mut server).await;
-        state.organization_supported = true;
         state.set_control_dial(crate::attach::Dial::uds(&dir.path().join("phux.sock")));
         state.peers.focused_session = Some(session);
         state.mirror.workspace = ArrangementDoc::single(shell.clone());
@@ -309,12 +225,6 @@ async fn deferred_edits_survive_a_failed_arrangement_read_and_are_saved_on_recov
             // but the authoritative absent read must not strand the queue.
             assert!(stored.is_none());
         }
-        let sent = frames_sent(&mut client, &mut server).await;
-        assert!(
-            !sent
-                .iter()
-                .any(|frame| matches!(frame, FrameKind::SetMetadata { .. }))
-        );
         state.arrangement = None;
         tokio::time::timeout(Duration::from_secs(5), org_server)
             .await

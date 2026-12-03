@@ -15,7 +15,6 @@ use phux_client::agent_meta::{
     AgentRecord, RESOURCE_AGENT_KEY, RESOURCE_ASKED_KEY, RESOURCE_PANE_OCCUPANT_KEY,
     parse_agent_record,
 };
-use phux_client::layout_ops::{DEFAULT_LAYOUT_GROUP_ID as DEFAULT_GROUP_ID, layout_key};
 
 mod peer_reads;
 
@@ -37,18 +36,17 @@ pub(super) struct PeerWatch {
     /// Identity of the serving machine, read once through the whoami key.
     pub(super) serving_host: Option<String>,
     serving_host_attempted: bool,
-    /// ADR-0140: which machine this process attached to, when the CLI
+    /// Which machine this process attached to, when the CLI
     /// recorded one. `None` runs no hosts provider.
     pub(super) origin: Option<crate::attach::hosts::AttachOrigin>,
-    /// ADR-0140: the hosts provider's latest `phux.hosts/v1` rows. The
+    /// The hosts provider's latest `phux.hosts/v1` rows. The
     /// attached machine's row is filtered out at projection time.
     pub(super) remote_hosts: Vec<phux_core::host_list::HostJson>,
     /// The server's session graph, refreshed from every ATTACHED snapshot,
     /// for the session picker.
     pub(super) sessions: Vec<phux_protocol::wire::info::SessionInfo>,
-    /// Windows from the same graph: an older server's tab grouping, and the
-    /// session join for a resource that does not name its session. Never
-    /// read for a resource that does (an `ORGANIZATION` server).
+    /// Windows from the same graph: the tab grouping and session join for a
+    /// resource that does not name its session. Never read for one that does.
     pub(super) windows: Vec<phux_protocol::wire::info::WindowInfo>,
     /// Resources from the same graph, joined to their session by their
     /// `session` facet, else through `ResourceInfo::window_id`.
@@ -58,7 +56,7 @@ pub(super) struct PeerWatch {
     /// Peer sessions' arrangements for the picker's one-step window rows.
     pub(super) foreign_layouts: HashMap<SessionId, ArrangementDoc>,
     /// Peer arrangement records to read over the arrangement link once this
-    /// burst settles (the `ORGANIZATION` form of the layout sweep).
+    /// burst settles.
     pub(super) arrangement_reads_owed: crate::attach::peer_arrangements::PeerReads,
     /// One typed correlation table owns every metadata GET in this entry.
     pending: HashMap<u32, PeerRead>,
@@ -66,10 +64,8 @@ pub(super) struct PeerWatch {
     /// Agents list show peer agents without attaching. Pruned to the live
     /// foreign terminal set on each fold.
     pub(super) foreign_agents: HashMap<ResourceId, AgentRecord>,
-    /// Peer layout keys already subscribed. L3 has no unsubscribe, so a
+    /// Peer agent keys already subscribed. L3 has no unsubscribe, so a
     /// subscription lives as long as the connection.
-    pub(super) foreign_layout_subscribed: HashSet<SessionId>,
-    /// The per-pane half of the same send-once bookkeeping.
     pub(super) foreign_agent_subscribed: HashSet<ResourceId>,
     /// The federation host inventory from the latest `GET_STATE`: one row per
     /// satellite, with its sessions or why it could not be listed. Empty
@@ -81,7 +77,6 @@ pub(super) struct PeerWatch {
     /// Peer panes whose agent asked for a human; a foreign pane has no
     /// `PaneSlot::attention` to carry the flag.
     pub(super) foreign_attention: HashSet<ResourceId>,
-    /// Project tags from `phux.session.project/v1`, keyed by session id.
     pub(super) project_tags: HashMap<SessionId, String>,
     /// The one stored tag (`name`, `project`) before it is joined to a session id.
     pub(super) stored_project_tag: Option<(String, String)>,
@@ -129,38 +124,6 @@ impl PeerWatch {
         }
     }
 
-    /// GET and SUBSCRIBE each peer session's legacy layout key for the
-    /// picker's one-step rows (without `ORGANIZATION` only).
-    pub(super) async fn sweep_layouts(
-        &mut self,
-        conn: &mut Connection,
-        next_request_id: &mut u32,
-    ) -> Result<(), AttachError> {
-        let focused = self.focused_session;
-        for s in self.sessions.iter().filter(|s| Some(s.id) != focused) {
-            let request_id = *next_request_id;
-            *next_request_id = next_request_id.wrapping_add(1);
-            self.pending.insert(request_id, PeerRead::Layout(s.id));
-            let key = layout_key(s.id);
-            conn.send(&FrameKind::GetMetadata {
-                request_id,
-                scope: Scope::Group(DEFAULT_GROUP_ID),
-                key: key.clone(),
-            })
-            .await?;
-            // Subscribe even if the GET answers `None`: a peer's first write is
-            // the one that matters. Send-once, since L3 has no unsubscribe.
-            if self.foreign_layout_subscribed.insert(s.id) {
-                conn.send(&FrameKind::SubscribeMetadata {
-                    scope: Scope::Group(DEFAULT_GROUP_ID),
-                    key,
-                })
-                .await?;
-            }
-        }
-        Ok(())
-    }
-
     /// Prune and re-sync the foreign agent watches against the live foreign
     /// terminal set (from persisted layouts, or the server graph).
     pub(super) async fn sweep_agents(
@@ -178,7 +141,7 @@ impl PeerWatch {
     }
 
     /// GET/SUBSCRIBE `phux.agent/v1` for each terminal in `targets`. Satellite
-    /// terminals also GET the asked flag (ADR-0136), correlated by its own
+    /// terminals also GET the asked flag, correlated by its own
     /// read kind since its value is not an agent record.
     pub(super) async fn watch_agents(
         &mut self,
@@ -265,28 +228,6 @@ impl PeerWatch {
         }
     }
 
-    /// Fold a peer layout GET reply; `None` or garbage clears the entry.
-    pub(super) fn apply_layout_reply(&mut self, session: SessionId, value: Option<&[u8]>) {
-        match value {
-            Some(bytes) => match ArrangementDoc::decode_cbor(bytes) {
-                Ok(ws) => {
-                    self.foreign_layouts.insert(session, ws);
-                }
-                Err(err) => {
-                    tracing::debug!(
-                        session = session.get(),
-                        error = %err,
-                        "foreign layout decode failed; window picker keeps the fallback row",
-                    );
-                    self.foreign_layouts.remove(&session);
-                }
-            },
-            None => {
-                self.foreign_layouts.remove(&session);
-            }
-        }
-    }
-
     /// Fold a peer agent-record GET reply (`None` or garbage clears); returns
     /// whether the cache moved.
     pub(super) fn apply_agent_reply(&mut self, id: ResourceId, value: Option<&[u8]>) -> bool {
@@ -303,13 +244,13 @@ impl PeerWatch {
         self.foreign_agent_subscribed.retain(|id| live.contains(id));
         self.pending.retain(|_, read| match read {
             PeerRead::Agent(id) | PeerRead::Asked(id) => live.contains(id),
-            _ => true,
+            PeerRead::Fact(_) => true,
         });
         self.foreign_attention.retain(|id| live.contains(id));
     }
 }
 
-/// ADR-0040: GET + SUBSCRIBE `phux.agent/v1` for every pane not yet
+/// GET + SUBSCRIBE `phux.agent/v1` for every pane not yet
 /// watched, and prune closed panes from the side tables. Idempotent.
 pub(super) async fn sync_agent_meta_subscriptions(
     conn: &mut Connection,
@@ -348,7 +289,7 @@ pub(super) async fn sync_agent_meta_subscriptions(
             key: RESOURCE_AGENT_KEY.to_owned(),
         })
         .await?;
-        // ADR-0136: a satellite pane's asked flag is metadata this client is
+        // A satellite pane's asked flag is metadata this client is
         // not guaranteed to see; the GET must not share `pending`.
         let (key, pending) = if id.is_local() {
             (RESOURCE_PANE_OCCUPANT_KEY, &mut agent_meta.occupant_pending)

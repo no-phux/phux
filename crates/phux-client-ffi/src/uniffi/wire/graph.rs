@@ -1,13 +1,7 @@
-//! The session graph and organization records as Swift and Kotlin read
-//! them.
-//!
-//! The runtime's [`Topology`] keeps sessions, panes, and agent sessions as
-//! separate lists joined by id, and its organization replica holds the
-//! records behind them. A phone paints a list, so each pane is denormalized
-//! with its session and, when the session's arrangement is held, its group.
-//! Terminal identities are in their [`id`] string form, keys full base32
-//! text, and group identities 32 hex digits. Every field the runtime knows
-//! reaches the binding, including records with no live handle.
+//! The session graph and organization records as Swift and Kotlin read them. A
+//! phone paints a list, so each pane is denormalized with its session and, when
+//! the arrangement is held, its group. Terminal identities are in their [`id`]
+//! string form, keys base32 text, and group identities 32 hex digits.
 
 use phux_client_core::layout::{self, ArrangementDoc};
 use phux_client_runtime::control::{OrganizationReplica, Topology};

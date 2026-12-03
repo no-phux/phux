@@ -13,21 +13,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use phux_protocol::ResourceId;
-use phux_protocol::input::focus::FocusEvent;
-use phux_protocol::input::key::KeyEvent;
-use phux_protocol::input::mouse::MouseEvent;
-use phux_protocol::input::paste::PasteTrust;
-use phux_protocol::wire::frame::{AttachTarget, Command, FrameKind};
+use phux_protocol::wire::frame::{AttachTarget, FrameKind};
 use tokio::sync::{Notify, watch};
 
 pub use crate::connection::{ConnectOptions, Target, Transport};
 use crate::connection::{Shared, Signals, lock, run_session};
 use crate::control::{
-    ControlOptions, ControlPlane, Event, Observation, ServerInfo, SpawnRequest, Status,
-    StreamRecovery, Topology,
+    ControlOptions, ControlPlane, Event, Observation, ServerInfo, Status, Topology,
 };
-#[cfg(feature = "engine")]
-use crate::engine::Scroll;
 #[cfg(feature = "engine")]
 use crate::publication::{GridFrame, Publication, TerminalPublication};
 #[cfg(feature = "engine")]
@@ -55,7 +48,7 @@ pub enum Lane {
     /// The runtime's own driver thread dials, reconnects, and pumps frames.
     Connected,
     /// The embedder owns the socket and pumps frames itself through
-    /// [`Client::feed_bytes`] and [`Client::take_outbound`]. No driver
+    /// [`Client::feed`] and [`Client::take_outbound`]. No driver
     /// thread exists, so the reconnect ladder is the embedder's problem.
     Embedded,
 }
@@ -129,44 +122,34 @@ impl Client {
         lock(&self.inner.control).connection_epoch()
     }
 
-    /// Whether any connection ever attached.
-    #[must_use]
-    pub fn attached_once(&self) -> bool {
-        lock(&self.inner.control).attached_once()
-    }
-
-    /// The home session whose connection-level attach opened its pumps.
-    #[must_use]
-    pub fn attached_session(&self) -> Option<u32> {
-        lock(&self.inner.control).attached_session()
-    }
-
     /// The session currently selected by the consumer.
     #[must_use]
     pub fn selected_session(&self) -> Option<u32> {
         lock(&self.inner.control).selected_session()
     }
 
-    /// Which half of the runtime drives this client's socket.
+    /// A copy of the organization replica.
     #[must_use]
-    pub fn lane(&self) -> Lane {
-        self.inner.lane
+    pub fn organization(&self) -> crate::control::OrganizationReplica {
+        self.inner.with(|control| control.organization().clone())
+    }
+
+    /// The pending approvals, oldest first.
+    #[must_use]
+    pub fn approvals(&self) -> Vec<crate::approvals::Approval> {
+        lock(&self.inner.control).approvals()
+    }
+
+    /// Whether the negotiated server holds actions for approval.
+    #[must_use]
+    pub fn approvals_supported(&self) -> bool {
+        lock(&self.inner.control).approvals_supported()
     }
 
     // ----- the embedder's frame pump ------------------------------------
 
-    /// Feed one complete SPEC section 5 frame the embedder read off its own
-    /// socket. [`Lane::Embedded`] only.
-    pub fn feed_bytes(&self, bytes: &[u8]) -> Result<(), PumpError> {
-        if self.inner.lane != Lane::Embedded {
-            return Err(PumpError::Connected);
-        }
-        let result = crate::connection::frames::feed_bytes_unlocked(&self.inner.control, bytes);
-        self.notify_outbound();
-        result.map_err(PumpError::Control)
-    }
-
-    /// Feed one already-decoded frame. [`Lane::Embedded`] only.
+    /// Feed one decoded frame the embedder read off its own socket.
+    /// [`Lane::Embedded`] only.
     pub fn feed(&self, frame: FrameKind) -> Result<(), PumpError> {
         if self.inner.lane != Lane::Embedded {
             return Err(PumpError::Connected);
@@ -204,23 +187,6 @@ impl Client {
     /// otherwise take another runtime lock.
     pub fn with_control<T>(&self, f: impl FnOnce(&mut ControlPlane) -> T) -> T {
         self.inner.with(f)
-    }
-
-    /// Borrow the control plane directly, for a binding whose call shape
-    /// does not fit a closure. Releasing the guard tells the driver about
-    /// any frames the borrow queued, exactly as [`Client::with_control`]
-    /// does.
-    ///
-    /// The lock is not reentrant: hold at most one guard per thread, and
-    /// do not call back into this `Client` while one is alive.
-    #[must_use]
-    pub fn control(&self) -> ControlGuard<'_> {
-        let mut guard = lock(&self.inner.control);
-        guard.observe_time(std::time::Instant::now());
-        ControlGuard {
-            guard,
-            inner: &self.inner,
-        }
     }
 
     /// Deliver a wake to the listener if one is not already outstanding.
@@ -308,88 +274,6 @@ impl Client {
         self.inner.wake();
     }
 
-    /// The client's viewport changed.
-    pub fn resize_viewport(&self, cols: u16, rows: u16) {
-        self.inner
-            .with(|control| control.resize_viewport(cols, rows));
-    }
-
-    // ----- topology and terminals ------------------------------------
-
-    /// Re-read the session graph on the live socket; `None` before
-    /// `HELLO_OK`.
-    #[must_use]
-    pub fn refresh_topology(&self) -> Option<u32> {
-        self.inner.with(ControlPlane::refresh_topology)
-    }
-
-    /// Subscribe to one terminal's stream on the live socket.
-    #[must_use]
-    pub fn attach_terminal(&self, terminal_id: &ResourceId) -> u32 {
-        self.inner
-            .with(|control| control.attach_terminal(terminal_id))
-    }
-
-    /// Drop a per-terminal subscription.
-    #[must_use]
-    pub fn detach_terminal(&self, terminal_id: &ResourceId) -> u32 {
-        self.inner
-            .with(|control| control.detach_terminal(terminal_id))
-    }
-
-    /// Make one terminal's stream live again, reconnecting when only a
-    /// fresh snapshot can help.
-    #[must_use]
-    pub fn ensure_stream(&self, terminal_id: &ResourceId) -> StreamRecovery {
-        let recovery = self
-            .inner
-            .with(|control| control.ensure_stream(terminal_id));
-        if recovery == StreamRecovery::Reconnect {
-            self.resync();
-        }
-        recovery
-    }
-
-    /// Spawn a terminal; the reply is [`Event::TerminalSpawned`].
-    #[must_use]
-    pub fn spawn_terminal(&self, request: SpawnRequest) -> u32 {
-        self.inner.with(|control| control.spawn_terminal(request))
-    }
-
-    /// Terminate a terminal's process.
-    #[must_use]
-    pub fn kill_terminal(&self, terminal_id: &ResourceId) -> u32 {
-        self.inner
-            .with(|control| control.kill_terminal(terminal_id))
-    }
-
-    /// Take the terminal's input lease; see
-    /// [`crate::control::ControlPlane::acquire_input`].
-    #[must_use]
-    pub fn acquire_input(&self, terminal_id: &ResourceId, seize: bool) -> u32 {
-        self.inner
-            .with(|control| control.acquire_input(terminal_id, seize))
-    }
-
-    /// Install or clear the client-side terminal theme; see
-    /// [`crate::control::ControlPlane::set_terminal_theme`].
-    pub fn set_terminal_theme(&self, theme: Option<crate::engine::TerminalTheme>) {
-        self.inner.with(|control| control.set_terminal_theme(theme));
-    }
-
-    /// Follow the terminal's listening ports; see
-    /// [`crate::control::ControlPlane::follow_ports`].
-    pub fn follow_ports(&self, terminal_id: &ResourceId) {
-        self.inner.with(|control| control.follow_ports(terminal_id));
-    }
-
-    /// Stop following the terminal's listening ports; see
-    /// [`crate::control::ControlPlane::unfollow_ports`].
-    pub fn unfollow_ports(&self, terminal_id: &ResourceId) {
-        self.inner
-            .with(|control| control.unfollow_ports(terminal_id));
-    }
-
     /// The followed terminal's listening ports; see
     /// [`crate::control::ControlPlane::listening_ports`].
     #[must_use]
@@ -401,69 +285,11 @@ impl Client {
             .listening_ports(terminal_id)
             .map(<[_]>::to_vec)
     }
-
-    /// Release the terminal's input lease; see
-    /// [`crate::control::ControlPlane::release_input`].
-    #[must_use]
-    pub fn release_input(&self, terminal_id: &ResourceId) -> u32 {
-        self.inner
-            .with(|control| control.release_input(terminal_id))
-    }
-
-    /// Request closes via [`ControlPlane::close_terminals`].
-    #[must_use]
-    pub fn close_terminals(&self, ids: Vec<ResourceId>) -> Option<u32> {
-        self.inner.with(|control| control.close_terminals(ids))
-    }
 }
 
-/// A live borrow of the control plane, handed to a binding by
-/// [`Client::control`]. Dropping it notifies the driver about queued frames.
-pub struct ControlGuard<'a> {
-    guard: std::sync::MutexGuard<'a, ControlPlane>,
-    inner: &'a Inner,
-}
-
-impl std::ops::Deref for ControlGuard<'_> {
-    type Target = ControlPlane;
-
-    fn deref(&self) -> &Self::Target {
-        &self.guard
-    }
-}
-
-impl std::ops::DerefMut for ControlGuard<'_> {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.guard
-    }
-}
-
-impl std::fmt::Debug for ControlGuard<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ControlGuard").finish_non_exhaustive()
-    }
-}
-
-impl Drop for ControlGuard<'_> {
-    /// `Drop::drop` runs before the guard field it owns, so the notify
-    /// below happens with the control lock still held. That costs the
-    /// driver one momentary contention on a lock this thread is about to
-    /// release, and it buys a guard with no `Option` and no panic path.
-    /// `Notify::notify_one` only stores a permit or wakes a waker; it
-    /// never takes a runtime lock, so it cannot deadlock against us.
-    fn drop(&mut self) {
-        if self.guard.has_outbound() {
-            self.inner.outbound.notify_one();
-        }
-    }
-}
-
-mod approvals;
-mod commands;
 mod extensions;
 mod input;
-mod input_trace;
-mod organization;
+#[cfg(feature = "engine")]
 mod projection;
 
 impl Client {
@@ -472,5 +298,28 @@ impl Client {
     #[must_use]
     pub fn engine(&self) -> Option<crate::engine::EngineHandle> {
         lock(&self.inner.control).engine().cloned()
+    }
+
+    /// Whether the kernel holds a live (or retained) replica.
+    #[must_use]
+    pub fn has_projection(&self, terminal_id: &ResourceId) -> bool {
+        self.engine()
+            .is_some_and(|engine| engine.has_projection(terminal_id))
+    }
+
+    /// Whether the kernel has permanently closed the terminal.
+    #[must_use]
+    pub fn is_closed(&self, terminal_id: &ResourceId) -> bool {
+        self.engine()
+            .is_some_and(|engine| engine.is_closed(terminal_id))
+    }
+
+    /// Drain the bytes the headless replica retained since the last take.
+    #[cfg(not(feature = "engine"))]
+    #[must_use]
+    pub fn take_output(&self, terminal_id: &ResourceId) -> Vec<u8> {
+        self.engine()
+            .map(|engine| engine.take_output(terminal_id))
+            .unwrap_or_default()
     }
 }

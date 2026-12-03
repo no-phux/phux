@@ -70,10 +70,6 @@ impl RenameError {
 /// Refuses against fresh organization records and skips a no-op, then sends
 /// one `SESSION_RENAME`, last writer wins; the reply is the outcome.
 /// Inventory notices are appended to `notices`.
-///
-/// # Errors
-///
-/// [`RenameError`] — see its variants.
 pub async fn rename_checked(
     conn: &mut Connection,
     session: &str,

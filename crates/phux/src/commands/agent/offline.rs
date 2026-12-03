@@ -1,6 +1,6 @@
 //! `phux agent explain --file`: evaluate the compiled detection manifests
 //! against a captured screen, with no server or runtime in the loop
-//! (ADR-0046).
+//!.
 //!
 //! A rule is unverifiable without a real captured viewport and a view of what
 //! the rules did to it, so the output leads with what each region resolved to:
@@ -26,13 +26,9 @@ const PREVIEW_ROWS: usize = 12;
 /// Run the offline explainer. `format` is `auto` (the default), `json`, or
 /// `text`. The OSC title comes from a JSON capture when it carries one, and
 /// `--title` overrides it.
-pub(super) fn run(
-    path: &Path,
-    kind: Option<&str>,
-    title: Option<&str>,
-    format: Option<&str>,
-    json: bool,
-) -> ExitCode {
+pub(super) fn run(path: &Path, flags: &super::action_flags::ExplainFlags) -> ExitCode {
+    let (kind, title) = (flags.kind.as_deref(), flags.title.as_deref());
+    let (format, json) = (flags.format.as_deref(), flags.json);
     let raw = match read_capture(path) {
         Ok(raw) => raw,
         Err(err) => return json_err::emit(json, &err, EXIT_FAILURE),
@@ -53,15 +49,13 @@ pub(super) fn run(
     let (title, title_origin) = resolve_title(title, captured_title);
     let capture = Capture { title, lines };
     let Some(explanation) = agent_explain::explain(&kind, &capture) else {
-        return json_err::emit(
-            json,
-            &CliError::new(
-                codes::INTERNAL_ERROR,
-                format!("manifest for `{kind}` disappeared between lookup and evaluation"),
-                "re-run; if it persists this is a bug in phux",
-            ),
+        return json_err::Refusal::new(
+            codes::INTERNAL_ERROR,
+            format!("manifest for `{kind}` disappeared between lookup and evaluation"),
+            "re-run; if it persists this is a bug in phux",
             EXIT_FAILURE,
-        );
+        )
+        .emit(json);
     };
 
     if json {
@@ -375,7 +369,6 @@ fn display_path(path: &Path) -> String {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::{TitleOrigin, parse_capture, resolve_kind, resolve_title};
 

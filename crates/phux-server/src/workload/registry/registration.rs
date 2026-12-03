@@ -35,15 +35,7 @@ impl WorkloadRegistry {
     /// so no snapshot admits both keys or neither. A `replaces` the registry
     /// does not hold (or already revoked) is not an error: there is nothing
     /// left to swap out.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::register`], and [`WorkloadError::InvalidCredentialId`] for
-    /// a `replaces` not in the canonical spelling.
-    ///
-    /// `enrolled_for` is recorded when named; `None` leaves the record to
-    /// [`WorkloadCredential::enrolled_for`]'s inference.
-    pub fn register_replacing(
+    pub(crate) fn register_replacing(
         path: &Path,
         public_key: &[u8],
         scopes: Vec<String>,
@@ -63,7 +55,43 @@ impl WorkloadRegistry {
         if let Some(expires_at) = expires_at {
             validate_expiry(expires_at)?;
         }
-        let scopes = super::paired::enrolled_scopes(scopes, enrolled_for);
+        let ceiling = super::paired::enrolled_scopes(scopes, enrolled_for);
+        let kind = CredentialKind::Terminal { ceiling };
+        Self::insert(
+            path,
+            public_key,
+            kind,
+            expires_at,
+            enrolled_for,
+            |registry, now| {
+                replaces
+                    .and_then(|old| {
+                        registry.credentials.iter_mut().find(|credential| {
+                            credential.id == old && credential.revoked_at.is_none()
+                        })
+                    })
+                    .map(|old| old.revoked_at = Some(now))
+                    .is_some()
+            },
+        )
+    }
+
+    /// Under the registry lock, add a record of `kind` for `public_key`,
+    /// which must be non-empty and not yet enrolled. `revoke` first retires
+    /// what the record replaces and says whether it retired anything.
+    fn insert(
+        path: &Path,
+        public_key: &[u8],
+        kind: CredentialKind,
+        expires_at: Option<i64>,
+        recorded_for: Option<EnrolledFor>,
+        revoke: impl FnOnce(&mut Self, i64) -> bool,
+    ) -> Result<RegisteredCredential, WorkloadError> {
+        if public_key.is_empty() {
+            return Err(WorkloadError::Malformed(
+                "public key must be non-empty".to_owned(),
+            ));
+        }
         let id = credential_id(public_key);
         secure_file::with_lock(path, |held| {
             let mut registry = Self::load(path)?;
@@ -74,23 +102,14 @@ impl WorkloadRegistry {
             {
                 return Err(WorkloadError::AlreadyRegistered(id.clone()));
             }
-            let now = Timestamp::now().as_second();
-            let revoked_predecessor = replaces
-                .and_then(|old| {
-                    registry
-                        .credentials
-                        .iter_mut()
-                        .find(|credential| credential.id == old && credential.revoked_at.is_none())
-                })
-                .map(|old| old.revoked_at = Some(now))
-                .is_some();
+            let replaced = revoke(&mut registry, Timestamp::now().as_second());
             registry.credentials.push(WorkloadCredential {
                 id: id.clone(),
                 public_key: public_key.to_vec(),
-                kind: CredentialKind::Terminal { ceiling: scopes },
+                kind,
                 expires_at,
                 revoked_at: None,
-                recorded_for: enrolled_for,
+                recorded_for,
                 subject: None,
                 managed: None,
             });
@@ -98,7 +117,7 @@ impl WorkloadRegistry {
             Ok(RegisteredCredential {
                 id: id.clone(),
                 generation: registry.generation,
-                replaced: revoked_predecessor,
+                replaced,
             })
         })
     }
@@ -119,42 +138,18 @@ impl WorkloadRegistry {
     ) -> Result<RegisteredCredential, WorkloadError> {
         validate_satellite_name(name)?;
         validate_expiry(expires_at)?;
-        if public_key.is_empty() {
-            return Err(WorkloadError::Malformed(
-                "public key must be non-empty".to_owned(),
-            ));
-        }
-        let id = credential_id(public_key);
-        secure_file::with_lock(path, |held| {
-            let mut registry = Self::load(path)?;
-            if registry
-                .credentials
-                .iter()
-                .any(|credential| credential.id == id)
-            {
-                return Err(WorkloadError::AlreadyRegistered(id.clone()));
-            }
-            let now = Timestamp::now().as_second();
-            let replaced = registry.revoke_satellite_records(name, now) > 0;
-            registry.credentials.push(WorkloadCredential {
-                id: id.clone(),
-                public_key: public_key.to_vec(),
-                kind: CredentialKind::Satellite {
-                    name: name.to_owned(),
-                },
-                expires_at: Some(expires_at),
-                revoked_at: None,
-                recorded_for: Some(EnrolledFor::Automation),
-                subject: None,
-                managed: None,
-            });
-            registry.commit(path, held)?;
-            Ok(RegisteredCredential {
-                id: id.clone(),
-                generation: registry.generation,
-                replaced,
-            })
-        })
+        let kind = CredentialKind::Satellite {
+            name: name.to_owned(),
+        };
+        let automation = Some(EnrolledFor::Automation);
+        Self::insert(
+            path,
+            public_key,
+            kind,
+            Some(expires_at),
+            automation,
+            |registry, now| registry.revoke_satellite_records(name, now) > 0,
+        )
     }
 
     /// Revoke every active credential of satellite `name` (`phux host rm`).
@@ -179,12 +174,7 @@ impl WorkloadRegistry {
     /// names the same folder. `expires_at` is required and at most twelve
     /// hours away. The credential is not a terminal credential and not a
     /// satellite credential.
-    ///
-    /// # Errors
-    ///
-    /// An invalid grant or expiry, a key that is already enrolled, or any
-    /// failure to read or atomically replace the registry.
-    pub fn register_share(
+    pub(crate) fn register_share(
         path: &Path,
         public_key: &[u8],
         grants: &[String],
@@ -192,38 +182,7 @@ impl WorkloadRegistry {
     ) -> Result<RegisteredCredential, WorkloadError> {
         validate_share_expiry(expires_at)?;
         let scopes = share_scopes(grants, Some(expires_at))?;
-        if public_key.is_empty() {
-            return Err(WorkloadError::Malformed(
-                "public key must be non-empty".to_owned(),
-            ));
-        }
-        let id = credential_id(public_key);
-        secure_file::with_lock(path, |held| {
-            let mut registry = Self::load(path)?;
-            if registry
-                .credentials
-                .iter()
-                .any(|credential| credential.id == id)
-            {
-                return Err(WorkloadError::AlreadyRegistered(id.clone()));
-            }
-            registry.credentials.push(WorkloadCredential {
-                id: id.clone(),
-                public_key: public_key.to_vec(),
-                kind: CredentialKind::Share { scopes },
-                expires_at: Some(expires_at),
-                revoked_at: None,
-                recorded_for: Some(EnrolledFor::Automation),
-                subject: None,
-                managed: None,
-            });
-            registry.commit(path, held)?;
-            Ok(RegisteredCredential {
-                id: id.clone(),
-                generation: registry.generation,
-                replaced: false,
-            })
-        })
+        Self::insert_share(path, public_key, scopes, Some(expires_at))
     }
 
     /// Register `public_key` as a named share-only credential for `grants`.
@@ -231,49 +190,24 @@ impl WorkloadRegistry {
     /// The record has no expiry and lasts until it is revoked. It is not a
     /// terminal credential and not a satellite credential. `phux share grant`
     /// does not use this path: those grants still expire within twelve hours.
-    ///
-    /// # Errors
-    ///
-    /// An invalid grant, a key that is already enrolled, or any failure to
-    /// read or atomically replace the registry.
-    pub fn register_durable_share(
+    pub(crate) fn register_durable_share(
         path: &Path,
         public_key: &[u8],
         grants: &[String],
     ) -> Result<RegisteredCredential, WorkloadError> {
         let scopes = share_scopes(grants, None)?;
-        if public_key.is_empty() {
-            return Err(WorkloadError::Malformed(
-                "public key must be non-empty".to_owned(),
-            ));
-        }
-        let id = credential_id(public_key);
-        secure_file::with_lock(path, |held| {
-            let mut registry = Self::load(path)?;
-            if registry
-                .credentials
-                .iter()
-                .any(|credential| credential.id == id)
-            {
-                return Err(WorkloadError::AlreadyRegistered(id.clone()));
-            }
-            registry.credentials.push(WorkloadCredential {
-                id: id.clone(),
-                public_key: public_key.to_vec(),
-                kind: CredentialKind::Share { scopes },
-                expires_at: None,
-                revoked_at: None,
-                recorded_for: Some(EnrolledFor::Automation),
-                subject: None,
-                managed: None,
-            });
-            registry.commit(path, held)?;
-            Ok(RegisteredCredential {
-                id: id.clone(),
-                generation: registry.generation,
-                replaced: false,
-            })
-        })
+        Self::insert_share(path, public_key, scopes, None)
+    }
+
+    fn insert_share(
+        path: &Path,
+        public_key: &[u8],
+        scopes: Vec<phux_protocol::share::ShareScope>,
+        expires_at: Option<i64>,
+    ) -> Result<RegisteredCredential, WorkloadError> {
+        let kind = CredentialKind::Share { scopes };
+        let automation = Some(EnrolledFor::Automation);
+        Self::insert(path, public_key, kind, expires_at, automation, |_, _| false)
     }
 
     fn revoke_satellite_records(&mut self, name: &str, now: i64) -> usize {

@@ -74,7 +74,7 @@ pub(crate) enum EnrollEvent {
     ServerReady(Supervision),
     /// Neither the service install nor `phux server --ensure` succeeded.
     /// Pairing is still tried, since a server may be live regardless, but
-    /// `phux pair` mints nothing without a bound listener (ADR-0141).
+    /// `phux pair` mints nothing without a bound listener.
     ServerStartFailed { error: String },
     /// The pairing document came back.
     Paired,

@@ -124,8 +124,6 @@ fn long_help_has_one_complete_grouped_inventory() {
     );
 }
 
-/// The root page is laid out for 80 columns, keeps the reference epilogue
-/// in its topics, and ends by pointing at them.
 #[test]
 fn root_long_help_fits_eighty_columns() {
     let long = root_long_help();
@@ -247,9 +245,6 @@ fn help_leaks_no_internal_ids() {
     );
 }
 
-/// Every `phux agent` subcommand and every one of its args carries help
-/// text visible in `--help` — no bare `target:`/`json:` fields whose
-/// meaning the operator has to guess.
 #[test]
 fn agent_args_all_carry_doc_comments() {
     let root = Cli::spec().root;

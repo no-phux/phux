@@ -55,10 +55,6 @@ impl ShutdownOutcome {
 ///
 /// A disconnect right after the request is the server stopping having
 /// acknowledged; callers treat [`AttachError::Disconnected`] as success.
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::request`].
 pub async fn shutdown(
     conn: &mut Connection,
     request_id: u32,
@@ -123,10 +119,6 @@ fn merged_kill_result(document: &str) -> Option<(serde_json::Value, bool)> {
 /// Request a batch kill (for example a whole-session target). The server
 /// closes each host's subset separately. Interleaved notices supply the
 /// [`Degradation`]. A keyed request reports per-id outcomes.
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::request`].
 pub async fn kill_resources(
     conn: &mut Connection,
     request_id: u32,
@@ -147,10 +139,6 @@ pub async fn kill_resources(
 ///
 /// A repeat with the same key and ids answers the first result and kills
 /// nothing, and the reply names an outcome per id (`docs/protocol.md`).
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::request`].
 pub async fn kill_resources_keyed(
     conn: &mut Connection,
     request_id: u32,
@@ -179,10 +167,6 @@ async fn request_kill(
 
 /// Kill exactly one Terminal, with any interleaved notices as the
 /// [`Degradation`].
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::request`].
 pub async fn kill_resource(
     conn: &mut Connection,
     request_id: u32,
@@ -203,10 +187,6 @@ pub async fn kill_resource(
 ///
 /// A repeat with the same key and target answers the first result and kills
 /// nothing (`docs/protocol.md#receipts-retries-and-backpressure`).
-///
-/// # Errors
-///
-/// Transport and decode failures from [`Connection::request`].
 pub async fn kill_resource_keyed(
     conn: &mut Connection,
     request_id: u32,

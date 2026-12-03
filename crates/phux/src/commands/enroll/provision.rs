@@ -47,7 +47,7 @@ pub(crate) fn provision_remote_phux(
 /// word for later commands and its `--version` line.
 fn installed_before(ssh_host: &str) -> Option<(String, String)> {
     let probe = format!("{INSTALL_DIR}\nprintf '%s\\n' \"$dir/phux\"\n");
-    let out = ssh_run(ssh_host, &["sh", "-c", &shell_quote(&probe)]).ok()?;
+    let out = ssh_run(ssh_host, &["sh", "-c", &crate::commands::sh_quote(&probe)]).ok()?;
     let path = out
         .stdout
         .lines()
@@ -69,7 +69,7 @@ fn install(ssh_host: &str, on_event: &mut dyn FnMut(EnrollEvent)) -> Result<Stri
         channel: channel.as_str().to_owned(),
     });
     let script = install_script(channel);
-    let out = ssh_run(ssh_host, &["sh", "-c", &shell_quote(&script)])
+    let out = ssh_run(ssh_host, &["sh", "-c", &crate::commands::sh_quote(&script)])
         .map_err(EnrollFailure::SshUnreachable)?;
     if !out.status.success() {
         return Err(EnrollFailure::InstallFailed(format!(
@@ -179,12 +179,6 @@ fn last_lines(text: &str, count: usize) -> String {
     lines[lines.len().saturating_sub(count)..].join("\n")
 }
 
-/// One POSIX-shell word: ssh joins its arguments into one remote command
-/// line, so the script must reach `sh -c` intact.
-fn shell_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
-}
-
 /// A path as one word of the far command line: bare when no shell treats a
 /// character in it specially, quoted otherwise (a home with a space).
 fn shell_word(path: &str) -> String {
@@ -194,7 +188,7 @@ fn shell_word(path: &str) -> String {
     if plain {
         path.to_owned()
     } else {
-        shell_quote(path)
+        crate::commands::sh_quote(path)
     }
 }
 
@@ -306,7 +300,7 @@ mod tests {
         let script = "printf '%s\\n' \"it's\"";
         let out = std::process::Command::new("/bin/sh")
             .arg("-c")
-            .arg(format!("sh -c {}", shell_quote(script)))
+            .arg(format!("sh -c {}", crate::commands::sh_quote(script)))
             .output()
             .expect("sh");
         assert_eq!(String::from_utf8_lossy(&out.stdout), "it's\n");

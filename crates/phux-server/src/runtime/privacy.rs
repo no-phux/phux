@@ -248,20 +248,8 @@ mod probe {
 
 #[cfg(test)]
 mod tests {
-    use phux_protocol::policy::PeerIdentity;
-
     use super::*;
-
-    fn peer(transport: TransportType) -> PeerIdentity {
-        PeerIdentity {
-            uid: nix::unistd::geteuid().as_raw(),
-            pid: None,
-            exe_path: None,
-            mcp_host_key: None,
-            transport,
-            source_addr: None,
-        }
-    }
+    use crate::test_support::peer;
 
     #[test]
     fn only_the_unix_socket_may_ask() {

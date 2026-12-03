@@ -57,13 +57,13 @@ pub enum Request<'a> {
 
 /// Guard one decoded frame for `client`. A frame is never held: a held
 /// `SIGNAL` on one is refused (ADR-0128).
-pub fn authorize_frame(s: &ServerState, client: ClientId, frame: &FrameKind) -> Result<(), Denial> {
+pub(crate) fn authorize_frame(s: &ServerState, client: ClientId, frame: &FrameKind) -> Result<(), Denial> {
     authorize(s, client, Request::Frame(frame)).map(drop)
 }
 
 /// Guard one nested command before any handler or relay: run it, or hold
 /// it for a decision (ADR-0128).
-pub fn authorize_command(
+pub(crate) fn authorize_command(
     s: &ServerState,
     client: ClientId,
     command: &Command,
@@ -72,7 +72,7 @@ pub fn authorize_command(
 }
 
 /// Guard one QUIC Terminal-stream bind for `client`.
-pub fn authorize_stream_bind(
+pub(crate) fn authorize_stream_bind(
     s: &ServerState,
     client: ClientId,
     terminal: &WireResourceId,

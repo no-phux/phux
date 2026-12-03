@@ -77,11 +77,11 @@ impl Step {
 }
 
 /// Whether this computer has the privacy panes the permissions card is about.
-pub const PERMISSIONS: bool = cfg!(target_os = "macos");
+pub(crate) const PERMISSIONS: bool = cfg!(target_os = "macos");
 
 /// What the steps promise, naming permissions only where there are some.
 #[derive(Debug, Clone, Copy)]
-pub struct Promise {
+pub(crate) struct Promise {
     pub welcome: &'static str,
     pub agents_title: &'static str,
     pub agents_lead: &'static str,
@@ -89,9 +89,9 @@ pub struct Promise {
     pub get_started: &'static str,
 }
 
-pub const PROMISE: Promise = promise(PERMISSIONS);
+pub(crate) const PROMISE: Promise = promise(PERMISSIONS);
 
-pub const fn promise(permissions: bool) -> Promise {
+pub(crate) const fn promise(permissions: bool) -> Promise {
     if permissions {
         Promise {
             welcome: "Pick a look, give your agents the phux skill and the permissions they \
@@ -115,16 +115,16 @@ pub const fn promise(permissions: bool) -> Promise {
 
 /// Whether the server outlives logout and reboot only as a systemd user
 /// service (`phux service install`), so the last step offers one.
-pub const KEEP_ALIVE: bool = cfg!(target_os = "linux");
+pub(crate) const KEEP_ALIVE: bool = cfg!(target_os = "linux");
 
 /// The agents the migration can hand the work to, in tile order.
-pub const MIGRATORS: [&str; 3] = ["claude", "codex", "opencode"];
+pub(crate) const MIGRATORS: [&str; 3] = ["claude", "codex", "opencode"];
 
 /// The agents the last step can start, in tile order.
-pub const STARTERS: [&str; 4] = ["claude", "codex", "opencode", "pi"];
+pub(crate) const STARTERS: [&str; 4] = ["claude", "codex", "opencode", "pi"];
 
 /// The agents found on this computer that the last step can start.
-pub fn starters(skills: &[AgentSkill]) -> Vec<&'static str> {
+pub(crate) fn starters(skills: &[AgentSkill]) -> Vec<&'static str> {
     found(&STARTERS, skills)
 }
 
@@ -137,13 +137,13 @@ fn found(ids: &[&'static str], skills: &[AgentSkill]) -> Vec<&'static str> {
 
 /// A pane's argv running `agent` the way a terminal would: through the
 /// user's login shell, so it finds the agent and the keys set up there.
-pub fn agent_argv(agent: &str) -> Vec<String> {
+pub(crate) fn agent_argv(agent: &str) -> Vec<String> {
     let script = r#"exec "${SHELL:-/bin/sh}" -lic "$0""#;
     ["/bin/sh", "-c", script, agent].map(str::to_owned).to_vec()
 }
 
 /// An agent's name as people say it.
-pub fn agent_name(id: &str) -> String {
+pub(crate) fn agent_name(id: &str) -> String {
     match id {
         "claude" => "Claude Code".to_owned(),
         "codex" => "Codex".to_owned(),
@@ -155,7 +155,7 @@ pub fn agent_name(id: &str) -> String {
 
 /// A CLI too old for a command says so in clap's words; anything else is a
 /// real failure worth showing.
-pub fn unsupported(error: &str) -> bool {
+pub(crate) fn unsupported(error: &str) -> bool {
     [
         "unrecognized subcommand",
         "unexpected argument",
@@ -232,7 +232,7 @@ impl AgentSkill {
     }
 }
 
-pub fn parse_skills(bytes: &[u8]) -> Result<Vec<AgentSkill>, String> {
+pub(crate) fn parse_skills(bytes: &[u8]) -> Result<Vec<AgentSkill>, String> {
     let value = json(bytes)?;
     Ok(list(&value, &["agents", "results"])
         .iter()
@@ -249,7 +249,7 @@ pub fn parse_skills(bytes: &[u8]) -> Result<Vec<AgentSkill>, String> {
 }
 
 /// The agents `phux agent install-shim --json` left launching inside phux.
-pub fn parse_shims(bytes: &[u8]) -> Result<Vec<String>, String> {
+pub(crate) fn parse_shims(bytes: &[u8]) -> Result<Vec<String>, String> {
     let value = json(bytes)?;
     Ok(list(&value, &["agents"])
         .iter()
@@ -264,7 +264,7 @@ pub fn parse_shims(bytes: &[u8]) -> Result<Vec<String>, String> {
 }
 
 /// The agents found on this computer that can bring a setup over.
-pub fn migrators(skills: &[AgentSkill]) -> Vec<&'static str> {
+pub(crate) fn migrators(skills: &[AgentSkill]) -> Vec<&'static str> {
     found(&MIGRATORS, skills)
 }
 
@@ -364,7 +364,7 @@ impl Permissions {
     }
 }
 
-pub fn parse_permissions(bytes: &[u8]) -> Result<Permissions, String> {
+pub(crate) fn parse_permissions(bytes: &[u8]) -> Result<Permissions, String> {
     let value = json(bytes)?;
     let services = list(&value, &["permissions", "services"])
         .iter()
@@ -388,7 +388,7 @@ pub fn parse_permissions(bytes: &[u8]) -> Result<Permissions, String> {
 
 /// The bundle `--open` printed: a JSON field when it printed JSON, else its
 /// last line when that is a path.
-pub fn parse_opened(bytes: &[u8]) -> Option<String> {
+pub(crate) fn parse_opened(bytes: &[u8]) -> Option<String> {
     let text = String::from_utf8_lossy(bytes);
     if let Ok(value) = serde_json::from_str::<Value>(text.trim()) {
         return ["bundle_path", "bundle", "responsible_path", "path"]
@@ -401,7 +401,7 @@ pub fn parse_opened(bytes: &[u8]) -> Option<String> {
 
 /// Where `phux migrate` started its agent.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Migration {
+pub(crate) struct Migration {
     pub agent: Option<String>,
     pub session: Option<String>,
     /// The pane's terminal number (`@N`).
@@ -410,7 +410,7 @@ pub struct Migration {
     pub sources: Vec<String>,
 }
 
-pub fn parse_migration(bytes: &[u8]) -> Result<Migration, String> {
+pub(crate) fn parse_migration(bytes: &[u8]) -> Result<Migration, String> {
     let value = json(bytes)?;
     let launched = &value["launched"];
     let pane = &launched["pane"];
@@ -442,7 +442,7 @@ pub fn parse_migration(bytes: &[u8]) -> Result<Migration, String> {
 
 /// A new session's name, as the CLI's default names it: the folder's base
 /// name with anything a selector reserves made `-`, unique among `taken`.
-pub fn session_name(folder: &Path, taken: &[String]) -> String {
+pub(crate) fn session_name(folder: &Path, taken: &[String]) -> String {
     let base: String = folder
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -458,7 +458,8 @@ pub fn session_name(folder: &Path, taken: &[String]) -> String {
         .collect();
     let base = base.trim_matches(['-', '.']);
     let base = if base.is_empty() { "home" } else { base };
-    (1..)
+    // One more candidate than there are names: one of them is free.
+    (1..=taken.len() + 1)
         .map(|n| match n {
             1 => base.to_owned(),
             n => format!("{base}-{n}"),

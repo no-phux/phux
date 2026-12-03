@@ -13,11 +13,6 @@
 //!
 //! [`SATELLITE_ALPN`]: phux_protocol::policy::SATELLITE_ALPN
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "pub(crate) module; pub would be crate-visible and unreachable_pub would reject it"
-)]
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -252,7 +247,6 @@ pub(crate) fn peer_leaf(connection: &quinn::Connection) -> Option<Vec<u8>> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod tests {
     use super::{Adopted, SatelliteAdopter};
     use phux_protocol::ids::SatelliteHost;

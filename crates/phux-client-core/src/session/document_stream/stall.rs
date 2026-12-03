@@ -32,7 +32,7 @@ impl DocumentStream {
     /// Fencing the live generation (the cut in flight, or the published one
     /// when none is), or any generation while nothing is live, arms the
     /// recut watch.
-    pub(super) fn note_external_tombstone(
+    pub(in crate::session) fn note_external_tombstone(
         &mut self,
         generation: GenerationId,
         record: TombstoneRecord,
@@ -46,7 +46,7 @@ impl DocumentStream {
         if live {
             self.await_recut(record.reason, now_ms);
         }
-        self.retired.entry(generation).or_insert(record);
+        self.retired.tombstone(generation, record);
         if self.staging_matches(generation) {
             self.staging = None;
         }
@@ -67,7 +67,7 @@ impl DocumentStream {
 
     /// The first millisecond the cut in flight or the awaited recut is
     /// overdue.
-    pub(super) fn deadline_ms(&self) -> Option<u64> {
+    pub(in crate::session) fn deadline_ms(&self) -> Option<u64> {
         let staging = self
             .staging
             .as_ref()
@@ -84,7 +84,7 @@ impl DocumentStream {
 
     /// The stall due at `now_ms`, if any: an expired cut is fenced, and
     /// either way the stall is counted and reported once.
-    pub(super) fn take_stall(
+    pub(in crate::session) fn take_stall(
         &mut self,
         resource_id: &ResourceId,
         now_ms: u64,
@@ -93,13 +93,8 @@ impl DocumentStream {
             .staging
             .take_if(|cut| cut.clock.expired(cut.buffer.len(), now_ms));
         let reason = if let Some(cut) = expired {
-            self.retired.insert(
-                cut.generation,
-                TombstoneRecord {
-                    reason: TombstoneReason::Other,
-                    last_valid_seq: cut.base_seq,
-                },
-            );
+            self.retired
+                .retire(cut.generation, TombstoneReason::Other, cut.base_seq);
             TombstoneReason::Other
         } else {
             let due = self.recut_deadline_ms().is_some_and(|due| now_ms >= due);

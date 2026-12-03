@@ -9,9 +9,9 @@ import { action, job, needs, run, steps, uses, withInput, workflow } from "../po
 import { LANES, LANE_RECIPES } from "./plan.ts";
 
 const WEB_CHECKS = [
-  'if [[ "${PHUX_WEB_ENGINE:-0}" == 1 ]]; then bash clients/phux-vt-web/scripts/build-vt-wasm.sh --check; fi',
-  "node --test clients/phux-vt-web/scripts/test-vt-wasm.mjs",
-  "(cd clients/phux-vt-web && wasm-pack test --node --locked)",
+  'if [[ "${PHUX_WEB_ENGINE:-0}" == 1 ]]; then bash clients/phux-web/scripts/build-vt-wasm.sh --check; fi',
+  "node --test clients/phux-web/scripts/test-vt-wasm.mjs",
+  "(cd clients/phux-web && wasm-pack test --node --locked --test vt_smoke --test vt_snapshot)",
   "(cd clients/phux-web && wasm-pack test --node --locked)",
   "(cd clients/phux-web && wasm-pack build --target web --release --out-dir pkg --locked)",
   "bun tools/main.ts web-browser",
@@ -73,7 +73,7 @@ test("the web jobs cache cargo dependencies and save them only from main", () =>
 
   const ci = workflow("ci.yml");
   for (const [id, key, workspace] of [
-    ["web-vt", "phux-web-vt", "clients/phux-vt-web"],
+    ["web-vt", "phux-web-vt", "clients/phux-web"],
     ["web-client", "phux-web-client", "clients/phux-web"],
   ] as const) {
     const setup = steps(job(ci, id)).find(

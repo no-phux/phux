@@ -258,10 +258,7 @@ fn a_second_keeper_exits_at_once_while_one_serves() {
     expect_exit(&xdg, &["mission", "add", "First", "--repo", "phux"], 0);
     let started = std::time::Instant::now();
     expect_exit(&xdg, &["mission", "keeper", "--idle-exit", "30"], 0);
-    assert!(
-        started.elapsed() < std::time::Duration::from_secs(5),
-        "a second keeper served instead of exiting"
-    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }
 
 fn add_args(op: &str) -> Vec<&str> {
@@ -294,7 +291,6 @@ fn mission(xdg: &common::XdgDirs, args: &[&str]) -> Output {
         .expect("spawn phux")
 }
 
-/// Run `args`, assert the exit code, and return `(stdout, stderr)`.
 fn expect_exit(xdg: &common::XdgDirs, args: &[&str], code: i32) -> (String, String) {
     let output = mission(xdg, args);
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();

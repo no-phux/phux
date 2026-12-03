@@ -7,7 +7,7 @@ use phux_client::native_agent::{ClientError, questions};
 use phux_protocol::native_agent::NativeDisposition;
 use phux_protocol::native_agent::questions::QuestionReceipt;
 
-use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::json_err::{self, codes};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_PARTIAL_VIEW, EXIT_USAGE};
 
 pub(super) fn current(target: &str, socket: Option<PathBuf>) -> ExitCode {
@@ -75,21 +75,21 @@ fn report_receipt(receipt: &QuestionReceipt) -> ExitCode {
 }
 
 fn usage(message: &str) -> ExitCode {
-    json_err::emit(
-        true,
-        &CliError::new(codes::USAGE_ERROR, message, "No request was sent."),
+    json_err::Refusal::new(
+        codes::USAGE_ERROR,
+        message,
+        "No request was sent.",
         EXIT_USAGE,
     )
+    .emit(true)
 }
 
 fn report_error(error: &ClientError) -> ExitCode {
-    json_err::emit(
-        true,
-        &CliError::new(
-            codes::AGENT_SESSION_REFUSED,
-            error.to_string(),
-            "Re-read the exact question or look up the original receipt; do not resend after an uncertain result.",
-        ),
+    json_err::Refusal::new(
+        codes::AGENT_SESSION_REFUSED,
+        error.to_string(),
+        "Re-read the exact question or look up the original receipt; do not resend after an uncertain result.",
         EXIT_FAILURE,
     )
+    .emit(true)
 }

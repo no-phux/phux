@@ -22,10 +22,10 @@ mod search;
 mod vi;
 
 pub(in crate::render::overlay) use click::ClickRecord;
-pub use keys::set_copy_mode_keys;
+pub(crate) use keys::set_copy_mode_keys;
 use search::SearchState;
-pub use search::{CopySearchRequest, CopySearchResult, CopySearchView};
-pub use vi::CopyMotionRequest;
+pub(crate) use search::{CopySearchRequest, CopySearchResult, CopySearchView};
+pub(crate) use vi::CopyMotionRequest;
 
 const WHEEL_SCROLL_LINES: isize = 3;
 
@@ -79,21 +79,21 @@ struct PinnedAnchor {
 
 /// Copy-mode overlay state.
 #[derive(Debug)]
-pub struct CopyModeOverlay {
+pub(crate) struct CopyModeOverlay {
     /// Current cursor position (row, col) in pane-local coords.
-    pub cursor_row: u16,
+    pub(crate) cursor_row: u16,
     /// Column position of cursor in pane-local coords.
-    pub cursor_col: u16,
+    pub(crate) cursor_col: u16,
     /// Anchor point where selection started.
-    pub anchor_row: u16,
+    pub(crate) anchor_row: u16,
     /// Column position where selection started.
-    pub anchor_col: u16,
+    pub(crate) anchor_col: u16,
     /// Selection mode (char, line, rect).
-    pub mode: SelectionMode,
+    pub(crate) mode: SelectionMode,
     /// Pane columns, used to clamp cursor movement.
-    pub pane_cols: u16,
+    pub(crate) pane_cols: u16,
     /// Number of rows in the pane.
-    pub pane_rows: u16,
+    pub(crate) pane_rows: u16,
     /// Whether a left-button drag is actively extending the selection.
     selecting_with_mouse: bool,
     /// The first clicked cell (from the dispatcher, which has the engine)
@@ -117,7 +117,7 @@ pub struct CopyModeOverlay {
 impl CopyModeOverlay {
     /// A copy-mode overlay with its cursor (clamped) at the given position.
     #[must_use]
-    pub fn new(cursor_row: u16, cursor_col: u16, pane_cols: u16, pane_rows: u16) -> Self {
+    pub(crate) fn new(cursor_row: u16, cursor_col: u16, pane_cols: u16, pane_rows: u16) -> Self {
         // Clamp cursor to valid range
         let cursor_row = cursor_row.min(pane_rows.saturating_sub(1));
         let cursor_col = cursor_col.min(pane_cols.saturating_sub(1));
@@ -141,7 +141,7 @@ impl CopyModeOverlay {
     }
 
     /// Record the stable terminal cell under a mouse press.
-    pub fn set_mouse_anchor_screen(&mut self, anchor: ScreenSelectionPoint) {
+    pub(crate) fn set_mouse_anchor_screen(&mut self, anchor: ScreenSelectionPoint) {
         self.pinned_anchor = Some(PinnedAnchor {
             screen: anchor,
             viewport_row: i32::from(self.anchor_row),
@@ -150,13 +150,13 @@ impl CopyModeOverlay {
 
     /// Make a release without a drag copy `grab` at the pressed cell (the
     /// dispatcher counts clicks: two grab the word, three the line).
-    pub const fn set_click_grab(&mut self, grab: Option<SelectionGrab>) {
+    pub(crate) const fn set_click_grab(&mut self, grab: Option<SelectionGrab>) {
         self.click_grab = grab;
     }
 
     /// Advance the selection mode `Char -> Line -> Rect -> Char` (the
     /// in-overlay `Tab` key).
-    pub const fn cycle_mode(&mut self) {
+    pub(crate) const fn cycle_mode(&mut self) {
         self.mode = match self.mode {
             SelectionMode::Char => SelectionMode::Line,
             SelectionMode::Line => SelectionMode::Rect,
@@ -206,7 +206,7 @@ impl CopyModeOverlay {
     }
 
     /// The range adjusted for the mode: `Line` spans whole visible rows. Both
-    /// the highlight and the copy request resolve through here (ADR-0045).
+    /// the highlight and the copy request resolve through here.
     fn effective_range(&self) -> CellRange {
         self.apply_selection_mode(self.selection_range())
     }
@@ -318,6 +318,31 @@ impl CopyModeOverlay {
     }
 }
 
+impl CopyModeOverlay {
+    /// Adopt the column a [`OverlayCommand::Motion`] resolved to.
+    pub(super) fn apply_copy_motion(&mut self, col: u16) {
+        self.place_cursor(self.cursor_row, col, false);
+    }
+
+    /// Learn the full-screen row now on the pane's viewport row 0.
+    pub(super) fn set_copy_viewport_top(&mut self, screen_top: u32) {
+        self.viewport_top_changed(screen_top);
+    }
+
+    /// The selection in pane-local cells.
+    pub(super) fn copy_selection(&self) -> SelectionRect {
+        // Same mode-adjusted range the copy request uses.
+        let range = self.visible_effective_range();
+        SelectionRect::from_range(
+            range.start_row,
+            range.start_col,
+            range.end_row,
+            range.end_col,
+            self.mode,
+        )
+    }
+}
+
 impl RenderOverlay for CopyModeOverlay {
     /// Paints nothing: copy-mode is a highlight over the live pane, which the
     /// driver repaints via [`Self::copy_selection`].
@@ -338,43 +363,11 @@ impl RenderOverlay for CopyModeOverlay {
         self.anchor_col = self.anchor_col.min(max_col);
     }
 
-    fn copy_search_view(&self) -> Option<CopySearchView<'_>> {
-        self.search_view()
-    }
-
-    fn copy_search_status(&self) -> Option<String> {
-        self.search_status()
-    }
-
-    fn apply_copy_search(&mut self, result: CopySearchResult) {
-        self.apply_search_result(result);
-    }
-
-    fn apply_copy_motion(&mut self, col: u16) {
-        self.place_cursor(self.cursor_row, col, false);
-    }
-
-    fn set_copy_viewport_top(&mut self, screen_top: u32) {
-        self.viewport_top_changed(screen_top);
-    }
-
     /// A paste lands in the open search line; otherwise copy-mode ignores it.
     fn handle_paste(&mut self, text: &str) {
         if let Some((edit, _)) = self.search_input.as_mut() {
             edit.insert(text);
         }
-    }
-
-    fn copy_selection(&self) -> Option<SelectionRect> {
-        // Same mode-adjusted range the copy request uses (ADR-0045).
-        let range = self.visible_effective_range();
-        Some(SelectionRect::from_range(
-            range.start_row,
-            range.start_col,
-            range.end_row,
-            range.end_col,
-            self.mode,
-        ))
     }
 
     fn handle_key(&mut self, key: &KeyEvent) -> OverlayCommand {

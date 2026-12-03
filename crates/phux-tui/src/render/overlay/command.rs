@@ -4,7 +4,7 @@ use super::{CopyMotionRequest, CopyRequest, CopySearchRequest};
 
 /// What an overlay wants the driver to do after [`RenderOverlay::handle_key`](super::RenderOverlay::handle_key).
 #[derive(Debug, Clone, PartialEq)]
-pub enum OverlayCommand {
+pub(crate) enum OverlayCommand {
     /// Keep the overlay active; the key was consumed.
     Stay,
     /// Close the overlay; the driver repaints the panes.
@@ -14,7 +14,7 @@ pub enum OverlayCommand {
     /// Run a drill-down action above this overlay, preserving its query and cursor.
     RunAbove(phux_config::keybind::ResolvedAction),
     /// Close the overlay and copy the selection to the host clipboard via
-    /// OSC 52, resolved client-side (ADR-0030).
+    /// OSC 52, resolved client-side.
     Copy(CopyRequest),
     /// Keep the overlay active and scroll the focused pane's client-local
     /// viewport by `delta` rows (negative means up into scrollback).
@@ -30,13 +30,13 @@ pub enum OverlayCommand {
     Motion(CopyMotionRequest),
     /// Close the overlay and deliver this confirmed paste to the focused pane.
     Paste(phux_protocol::input::paste::PasteEvent),
-    /// Close the overlay and set the host clipboard to this text (ADR-0158).
+    /// Close the overlay and set the host clipboard to this text.
     SetClipboard(phux_client_core::engine::ClipboardText),
 }
 
 /// What [`OverlayState::handle_key`](super::OverlayState::handle_key) hands back to the dispatcher.
 #[derive(Debug, Clone, PartialEq, Default)]
-pub enum OverlayOutcome {
+pub(crate) enum OverlayOutcome {
     /// Nothing to do (key consumed, overlay stayed or dismissed).
     #[default]
     None,

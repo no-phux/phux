@@ -3,11 +3,6 @@
 //! configured allow-list holds, and a dropped connection takes its
 //! forwards with it.
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "`unreachable_pub` demands pub(crate) in a test-binary module"
-)]
-
 use std::time::Duration;
 
 use phux_protocol::caps::ServerFeatureExt;

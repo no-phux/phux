@@ -20,8 +20,8 @@ AGENTS = {name: name for name in ("opencode", "claude", "codex", "pi", "omp", "g
 def home_path(value=None):
     if value:
         return Path(value).expanduser().resolve()
-    if os.environ.get("PHUX_CREW_HOME"):
-        return Path(os.environ["PHUX_CREW_HOME"]).expanduser().resolve()
+    if os.environ.get("CREW_HOME"):
+        return Path(os.environ["CREW_HOME"]).expanduser().resolve()
     state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
     return (state / "phux/crew").resolve()
 
@@ -89,7 +89,7 @@ def home_lease(home):
 
 
 def run_agent(argv, home, lease_fd):
-    env = dict(os.environ, PHUX_CREW_HOME=str(home), PHUX_CREW_BUNDLE=str(ROOT))
+    env = dict(os.environ, CREW_HOME=str(home), CREW_BUNDLE=str(ROOT))
     # Retain the lease in the direct child too: a launcher crash must not
     # immediately admit another lead while its agent still owns the home.
     child = subprocess.Popen(argv, cwd=home, env=env, pass_fds=(lease_fd,))
@@ -233,8 +233,8 @@ def parser():
     commands = cli.add_subparsers(dest="command", required=True)
     for name, handler in (("start", start), ("doctor", doctor)):
         command = commands.add_parser(name)
-        command.add_argument("--home", help="isolated lead home (or PHUX_CREW_HOME)")
-        command.add_argument("--agent", choices=AGENTS, default=os.environ.get("PHUX_CREW_AGENT", "opencode"))
+        command.add_argument("--home", help="isolated lead home (or CREW_HOME)")
+        command.add_argument("--agent", choices=AGENTS, default=os.environ.get("CREW_AGENT", "opencode"))
         command.set_defaults(handler=handler)
     launch = commands.choices["start"]
     launch.add_argument("--print", dest="print_only", action="store_true", help="print launch JSON without writing or starting anything")

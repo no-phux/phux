@@ -15,10 +15,8 @@ workspace and lock so Rune's graph stays out of the rest of phux. The
 [Rune upstream follower](upstream/README.md) moves the pin
 twice a day.
 
-See [upstream dependency policy](UPSTREAM.md) for pin agreement, the `ImeSync`
-adoption and the current phone modal-ownership compatibility hold.
-
-When validating this adoption, run the actual upstream Rune tests
+`tests/policy/pins.rs` holds every Rune pin to one revision and states
+the current hold. On a bump, also run the upstream Rune tests
 `ime_sync_skips_unchanged_cursor_area_and_resends_on_change_reset_or_reentry`
 and `ime_sync_skips_unchanged_area_for_app_ime_cursor` in the pinned upstream
 workspace. Cargo cannot run nonmember dependency tests from this client
@@ -85,20 +83,11 @@ use `--realtime` against a live server so frames keep pace with replies,
 and wait for the attached terminal before measuring an interaction. Packaged
 desktop and phone qualification uses this wall-clock pacing.
 
-The resource smoke test also reads back a genuine Rune GPU frame containing
-PNG and JSON panes together. Export that frame and its native accessibility
-tree without starting any server or touching installed phux:
-
-```sh
-RUNE_RESOURCE_SNAP="$PWD/target/resource-native.png" \
-  cargo test --locked native_png_headless_renderer_smoke -- --nocapture
-```
-
-The test checks decoded PNG pixels, native image draw commands, JSON text,
-and the Read-only mirror label; `target/resource-native.json` is the tree.
-
-`RUNE_ONBOARDING_SNAP=DIR cargo test --locked every_step_renders` writes
-each onboarding step as a PNG under `DIR`.
+The native resources review test also reads back a genuine Rune GPU frame
+containing PNG and JSON panes together; it checks decoded PNG pixels, native
+image draw commands, JSON text, and the Read-only mirror label. Its frame
+and native accessibility tree are `resources/mixed.png` and `.json` among
+the review frames below; no server or installed phux is involved.
 
 ## Keystroke latency
 
@@ -143,11 +132,10 @@ do about a bad release.
 | `updates` | the feed, staging and swapping a verified build, the phux CLI |
 | `diag` | local logs, the panic hook, and the report Copy diagnostics makes |
 | `desk` | the window's preferences, platform services and composition; `desk/connection` owns a runtime client's workspace, view leases and request namespace |
-| `desk/surfaces`, `ui` | one back-to-front surface order for painting, keyboard, paste and native editing; playground scenes share one active slot |
+| `desk/surfaces`, `ui` | one back-to-front surface order for painting, keyboard, paste and native editing |
 | `features/changes` | checkout presentation, feature-owned state transitions, view and tests; `desk/changes` supplies focus and window effects |
-| `desk/fleet` | cross-machine agent projection, ordering, identity and navigation, independent of any scene |
-| `playground`, `ui/playground/*` | deterministic scene support and shared drawing; each scene keeps its own geometry and simulation |
-| `desk/scene_host` | the fleet scenes' (hive, kitchen, pitch, pit lane, reef) Desk state and ways in and out, written once; each sim states what differs through `FleetScene`. The galaxy stays apart |
+| `desk/fleet` | cross-machine agent projection, ordering, identity and navigation, independent of the galaxy that shows it |
+| `galaxy`, `desk/galaxy`, `ui/galaxy` | the fleet as a galaxy: geometry, Desk state and view; `playground` holds the harness colours and `ui/playground` the chrome over it |
 | `test_support` | isolated window preferences and configurable embedded clients, shared by feature tests and renderer budgets |
 | `links` | OSC 8 hyperlinks and written URLs under a cell |
 | `activity` | per-terminal agent state, questions, commands and bells, and what needs you |
@@ -178,7 +166,7 @@ another window or reloads its preferences. Image-cache admission accounting
 survives resource retirement together with its cache.
 
 Painting and input use the same ordered surfaces on desktop and phone.
-Settings and its theme palette may nest; playground scenes are exclusive.
+Settings and its theme palette may nest.
 Queued clipboard and native editing callbacks are fenced to their originating
 runtime namespace and incarnation, not just a numeric pane handle.
 
@@ -211,21 +199,26 @@ theme id: Omarchy swaps palettes under one id.
   paints an inside rim. `t.elevate_outlined(…)` keeps it outside for
   full-bleed content that would cover the inside edge.
   Attention keeps its mark and word, and keyboard focus keeps its own ring.
-- phux's own rows are `ui::rows::Row`, with a forced `State` for the
-  gallery; kit components take `&t.kit`.
+- phux's own row pieces are in `ui::rows` (`lifted`, `contrast_cue`,
+  `disclosure`); kit components take `&t.kit`.
 - Kit overlays mount above the window through `ui::kit_overlay`, and their
   open state is a `Surface` (`Menu`, `Select`, `Toasts`).
 
-Two guards keep raw styling out. `clippy.toml` disallows the raw calls
-(`El::shadow`, `TextStyle::new`, `Color::alpha`, …); only owner and art
-modules carry an outer `#[allow(clippy::disallowed_methods)]` on their
-`mod` item (`ui::tokens`, `theme`, `grid`, the scenes, the onboarding
-windows). `scripts/style_literals.py` counts raw literals per file against
-`scripts/style_literals.baseline.json`, which is empty: a new literal fails.
-Owner paths (`src/ui/tokens*`, `src/theme*`, the terminal's own `src/grid*`),
-the scene art and test fixtures are exempt, and a literal `const` counts
-only in a view (`src/ui*`, `src/features/`). `just rune-gallery DIR` paints every snapshot
-suite, the design fixture included, blended in sRGB as the app is.
+`cargo test` also holds the code policy (`tests/policy/`): the lint table
+against the root's, the Rune pins, and the raw-style-literal ratchet, which
+names each literal by file and line with the token to use instead.
+
+`just rune-snap DIR` paints every review frame, the design fixture
+included, blended in sRGB as the app is: each test named
+`*_visual_review_frames` writes under `DIR/<family>/` (`gallery`,
+`settings`, `navigation`, `inbox`, `onboarding`, …) through
+`test_support::snap`, and `RUNE_SNAP_DIR` is the one variable they read.
+`DIR` must be absolute and outside the checkout.
+`just rune-snap DIR palette` paints only the tests whose names match, and
+fails when none does.
+A new review test takes that suffix and writes through `snap`, never its
+own variable or path. Without `RUNE_SNAP_DIR` most still paint and check
+their frames; nothing is written.
 
 Idioms the audit's literal checks would otherwise flag, each with its
 reason:
@@ -237,7 +230,7 @@ reason:
   keyboard sit under `layer.scrim`. It is the modal scrim's role
   used at pane scope, the one second meaning the role has: a pane behind
   the focused one is set back the way a window behind a sheet is.
-- **BEL wash (audit row 28): n/a in Rune.** Rune draws no BEL wash; a bell
+- **BEL wash: n/a in Rune.** Rune draws no BEL wash; a bell
   off screen is the bell mark and word on the row (`activity::Mark::Bell`).
 - **Lost and ended.** Rune sees no pane exit (a closed terminal leaves the
   tree) and reports a lost link window-wide in the title bar, so rows reach
@@ -257,7 +250,7 @@ The gallery's states page paints each, so a kit bump is reviewed.
 | Kit controls draw disabled with `layer_opacity` 0.4–0.5 | Accepted for kit controls; phux's own use faint ink | kit disabled through `text_faint` |
 | `Dialog` and `Menu` enter on `k.motion.overlay` with no scale | Accepted; phux's own surfaces scale from `motion.enter_scale` | an overlay enter-scale token |
 | `TabStrip` (active treatment, fixed 28 row, `MORPH` lift, accent busy dot, no done word, internal keys) | Tabs are phux's own | selected-treatment and status hooks, `TabWords::done`, a height setting |
-| `List` is label-only at 14/500 | Rows are phux's own (`ui::rows`) | a row builder with details and spans |
+| `List` is label-only at 14/500 | Rows are phux's own (`ui/sidebar/row.rs`, `ui/palette/rows.rs`) | kit rows with details and spans |
 | `Badge` fills are fixed and it is a live region | `ui::badge::tone_badge` | `Badge::tone` and `.live(false)` |
 | `Dialog` has a fixed height, no footer or scrolling body | `ui::Sheet` is phux's own, on Rune's `.modal` | a footer slot, top offset and scroll body |
 | English kit strings (`SidebarHeader` "N items", `SidebarRow` state words) | Row descriptions are overridden; "N items" stands | kit `Words` |

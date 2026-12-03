@@ -6,13 +6,15 @@
 use super::tokens::layout::MACHINES as GEOMETRY;
 use crate::ui::tokens::Voice;
 use rune::{Color, El, col, el, row, text, text_input};
-use rune_kit::{Button, ButtonVariant, ControlSize};
+use rune_kit::ButtonVariant;
 
-use super::settings::{grown, section};
-use super::tokens::{Paint, Tokens};
-use super::{Sheet, pressable};
+use super::tokens::{Paint, SheetWidth, Tokens};
+use super::{
+    Button, Field, Level, ListRow, Rhythm, Sheet, Size, button, grown, heading, pressable,
+};
 use crate::desk::Desk;
 use crate::desk::machines::ssh::Offered;
+use crate::desk::phone::dismiss::Bottom;
 use crate::host_color;
 use crate::machines::{Host, LOCAL, Peer};
 use phux_config_core::host_color::PALETTE;
@@ -23,7 +25,7 @@ use offer::offer;
 #[cfg(test)]
 mod tests;
 
-pub fn switch(desk: &Desk, p: &Tokens) -> El {
+pub(super) fn switch(desk: &Desk, p: &Tokens) -> El {
     let t = p;
     let s = &t.space;
     pressable("machine-switch", t)
@@ -38,7 +40,7 @@ pub fn switch(desk: &Desk, p: &Tokens) -> El {
         .on_press(|d: &mut Desk| d.toggle_machines())
         .child(el().w(s.s6).center().child(host_color::dot(
             desk.machines.label(),
-            super::sidebar::dot_size(t),
+            super::state_marks::dot_size(t),
             t.roles.layer.sidebar.paint(),
         )))
         .child(
@@ -52,18 +54,8 @@ pub fn switch(desk: &Desk, p: &Tokens) -> El {
         .help("Choose a machine")
 }
 
-/// The least height a row's action takes: its label's line, or on a phone
-/// the 44-point touch target (§1.6).
-fn reach(phone: bool, t: &Tokens) -> f32 {
-    let line = grown(t.ty.caption, t.space.icon_gap);
-    if phone {
-        line.max(t.space.touch_min)
-    } else {
-        line
-    }
-}
-
-/// A small action in a row: a kit ghost button, in the Tab order.
+/// A small action in a row: a kit ghost button, in the Tab order; on a
+/// phone a whole touch target (§1.6).
 fn chip(
     label: &'static str,
     key: String,
@@ -71,17 +63,17 @@ fn chip(
     t: &Tokens,
     press: impl Fn(&mut Desk) + 'static,
 ) -> El {
-    Button::new(label)
-        .variant(ButtonVariant::Ghost)
-        .control_size(ControlSize::Small)
-        .on_press(press)
-        .build(&t.kit)
-        .key(key)
-        .focusable(true)
-        .min_h(reach(phone, t))
+    button(
+        key,
+        label,
+        ButtonVariant::Ghost,
+        Size::SMALL.touch(phone),
+        t,
+    )
+    .on_press(press)
 }
 
-/// A destructive action: the kit danger button.
+/// A destructive action: the kit danger button, a chip's size.
 fn danger(
     label: &'static str,
     key: String,
@@ -89,14 +81,7 @@ fn danger(
     t: &Tokens,
     press: impl Fn(&mut Desk) + 'static,
 ) -> El {
-    Button::new(label)
-        .variant(t.danger_button())
-        .control_size(ControlSize::Small)
-        .on_press(press)
-        .build(&t.kit)
-        .key(key)
-        .focusable(true)
-        .min_h(reach(phone, t))
+    button(key, label, t.danger_button(), Size::SMALL.touch(phone), t).on_press(press)
 }
 
 /// Opens or closes the machine's What works here.
@@ -206,7 +191,9 @@ fn picker(name: &str, desk: &Desk, t: &Tokens) -> Option<El> {
         .label(format!("Colour for {name}"));
     // A scaled swatch must fit inside its own touch target, not its neighbours'.
     let side = if desk.phone.is_some() {
-        reach(true, t).max(t.icon.size.md + s.s2)
+        grown(t.ty.caption, s.icon_gap)
+            .max(s.touch_min)
+            .max(t.icon.size.md + s.s2)
     } else {
         s.pointer_min
     };
@@ -267,66 +254,37 @@ fn picker(name: &str, desk: &Desk, t: &Tokens) -> Option<El> {
     Some(group.child(auto))
 }
 
-/// An OWN row: `row_h` tall at least, `radius.sm`, the hover and
-/// press washes, focusable; `current` is the window's own machine, drawn
-/// with the selected treatment.
-fn row_shell(key: String, current: bool, phone: bool, t: &Tokens) -> El {
-    let s = &t.space;
-    let shell = pressable(key, t)
-        .w_full()
-        .min_h(row_h(phone, t))
-        .px(s.row_inset_x)
-        .py(s.s1)
-        .gap(s.s2)
-        .radius(t.radius.sm)
-        .items_center()
-        .focusable(true)
-        .focus_selected(current);
-    // Recovery and management actions need another line on a narrow phone,
-    // not a smaller label or a target clipped beyond the sheet.
-    let shell = if phone { shell.flex_wrap() } else { shell };
-    if current {
-        super::lifted(shell, t)
-    } else {
-        shell
-    }
-}
-
-/// A row's least height: a phone's rows are touch rows.
-fn row_h(phone: bool, t: &Tokens) -> f32 {
-    if phone {
-        t.space.row_h_touch
-    } else {
-        t.space.row_h
-    }
-}
-
-fn name(words: String, t: &Tokens) -> El {
-    let font = t.ty.label.host(&words);
-    text(words)
-        .font(font)
-        .color(t.roles.text.text.paint())
-        .truncate()
-        .min_w(0.0)
-        .shrink()
+/// A machine's row, named in a machine's voice; `current` is the window's
+/// own machine, drawn selected. Recovery and management actions need
+/// another line on a narrow phone, not a smaller label or a target
+/// clipped beyond the sheet.
+fn row_shell(key: String, name: &str, current: bool, phone: bool) -> ListRow {
+    let row = ListRow::new(key, name, Rhythm::list(phone))
+        .machine()
+        .selected(current);
+    if phone { row.wrapping() } else { row }
 }
 
 fn local_machine(desk: &Desk, t: &Tokens) -> El {
     let current = desk.machines.current.is_none();
     let phone = desk.phone.is_some();
-    row_shell(format!("machine-{LOCAL}"), current, phone, t)
-        .label(LOCAL)
+    let row = row_shell(format!("machine-{LOCAL}"), LOCAL, current, phone)
         .on_press(|d: &mut Desk| d.switch_machine(None))
-        .child(color_button(LOCAL, phone, t))
-        .child(name(LOCAL.to_owned(), t))
-        .child(el().grow(1.0))
-        .child(works(None, phone, t))
-        .children(
-            current
-                .then(|| current_state(desk, t))
-                .into_iter()
-                .flatten(),
-        )
+        .leading(color_button(LOCAL, phone, t))
+        .trailing(works(None, phone, t));
+    trailing_all(
+        row,
+        current
+            .then(|| current_state(desk, t))
+            .into_iter()
+            .flatten(),
+    )
+    .build(t)
+}
+
+/// `row` with each of `parts` on its trailing edge.
+fn trailing_all(row: ListRow, parts: impl IntoIterator<Item = El>) -> ListRow {
+    parts.into_iter().fold(row, ListRow::trailing)
 }
 
 fn machine(host: &Host, desk: &Desk, t: &Tokens) -> El {
@@ -340,69 +298,53 @@ fn machine(host: &Host, desk: &Desk, t: &Tokens) -> El {
             .color(t.roles.text.dim.paint())
     };
     let phone = desk.phone.is_some();
-    let shell =
-        row_shell(format!("machine-{host_name}"), current, phone, t).label(host_name.clone());
+    let shell = row_shell(format!("machine-{host_name}"), &host_name, current, phone);
     // A paused machine is not dialed, so its row opens nothing.
     let shell = if paused {
         shell
     } else {
         shell.on_press(move |d: &mut Desk| d.switch_machine(Some(held.clone())))
     };
-    shell
-        .child(color_button(&host_name, phone, t))
-        .child(name(host_name.clone(), t))
-        .child(el().grow(1.0))
-        .children(host.ssh_only.then(|| detail("over ssh")))
-        .children(paused.then(|| detail("paused")))
-        .children(
+    let shell = shell
+        .leading(color_button(&host_name, phone, t))
+        .trailing(host.ssh_only.then(|| detail("over ssh")))
+        .trailing(paused.then(|| detail("paused")))
+        .trailing(
             (current || !paused && !host.ssh_only)
                 .then(|| works(Some(host_name.clone()), phone, t)),
         )
-        .child(chip(
+        .trailing(chip(
             if paused { "Resume" } else { "Pause" },
             format!("machine-pause-{host_name}"),
             phone,
             t,
             move |d: &mut Desk| d.pause_machine(pausing.clone(), !paused),
-        ))
-        .children(
-            current
-                .then(|| current_state(desk, t))
-                .into_iter()
-                .flatten(),
-        )
-        .children(removal(&host_name, desk, t))
+        ));
+    let shell = trailing_all(
+        shell,
+        current
+            .then(|| current_state(desk, t))
+            .into_iter()
+            .flatten(),
+    );
+    trailing_all(shell, removal(&host_name, desk, t)).build(t)
 }
 
 fn peer(peer: &Peer, phone: bool, t: &Tokens) -> El {
-    let s = &t.space;
     let held = peer.clone();
     let key = format!("peer-{}", peer.name);
-    let shell = if peer.online {
-        row_shell(key, false, phone, t)
-            .label(peer.name.clone())
-            .on_press(move |d: &mut Desk| d.add_peer(&held))
-    } else {
-        // Offline, it has nothing to press: the disabled row.
-        row()
-            .key(key)
-            .w_full()
-            .min_h(row_h(phone, t))
-            .px(s.row_inset_x)
-            .py(s.s1)
-            .gap(s.s2)
-            .items_center()
-            .disabled(true)
-    };
+    // Offline, it has nothing to press: the disabled row.
+    let shell = row_shell(key, &peer.name, false, phone)
+        .on_press(move |d: &mut Desk| d.add_peer(&held))
+        .disabled(!peer.online);
     let (word, ink) = if peer.online {
         ("Set up", t.roles.accent.accent_text)
     } else {
         ("offline", t.roles.text.faint)
     };
     shell
-        .child(name(peer.name.clone(), t))
-        .child(el().grow(1.0))
-        .child(text(word).font(t.ty.caption).color(ink.paint()))
+        .trailing(text(word).font(t.ty.caption).color(ink.paint()))
+        .build(t)
 }
 
 fn ssh_host(alias: &str, desk: &Desk, t: &Tokens) -> El {
@@ -422,59 +364,64 @@ fn ssh_host(alias: &str, desk: &Desk, t: &Tokens) -> El {
             .font(t.ty.caption)
             .color(r.accent.accent_text.paint()),
     };
-    row_shell(format!("ssh-host-{alias}"), false, desk.phone.is_some(), t)
-        .label(alias.to_owned())
-        .on_press(move |d: &mut Desk| d.add_ssh_host(&held))
-        .child(name(alias.to_owned(), t))
-        .child(el().grow(1.0))
-        .child(word)
+    row_shell(
+        format!("ssh-host-{alias}"),
+        alias,
+        false,
+        desk.phone.is_some(),
+    )
+    .on_press(move |d: &mut Desk| d.add_ssh_host(&held))
+    .trailing(word)
+    .build(t)
 }
 
-/// The address field: Rune's native editor (native input targets it by
-/// key) in a kit `TextInput`'s frame, and the step's one primary action.
+fn setup_action(desk: &Desk, t: &Tokens) -> El {
+    let ready = desk.can_setup_machine();
+    let action = Button::new(
+        "machine-add",
+        "Set up",
+        ButtonVariant::Submit,
+        Size::LARGE.touch(desk.phone.is_some()),
+    )
+    .disabled(!ready)
+    .build(t);
+    if ready {
+        action.on_press(|d: &mut Desk| d.add_typed_machine())
+    } else {
+        // A tap still belongs to the painted control, not the field's blur
+        // or the terminal behind the sheet. Disabled El handlers must be absent.
+        action
+            .hit()
+            .keeps_text_selection()
+            .cursor(rune::Cursor::Default)
+    }
+}
+
+/// The address field, and the step's one primary action.
 fn field(desk: &Desk, t: &Tokens) -> El {
-    let s = &t.space;
     let r = &t.roles;
     let phone = desk.phone.is_some();
-    let tall = |least: f32| if phone { least.max(s.touch_min) } else { least };
+    let font = t.ty.body.machine();
+    let input = text_input(&desk.machines.field, font)
+        .key("machine-field")
+        .label("Computer SSH address")
+        .single_line()
+        .grow(1.0)
+        .color(r.text.text.paint())
+        .placeholder("me@host", r.text.faint.paint())
+        .on_edit(|d: &mut Desk| &mut d.machines.field)
+        .on_submit(|d: &mut Desk, _| d.add_typed_machine());
+    let field = Field {
+        fill: Some(r.layer.ground.paint()),
+        touch: phone,
+        enabled: true,
+    };
     row()
         .w_full()
-        .gap(s.s2)
+        .gap(t.space.s2)
         .items_center()
-        .child(
-            row()
-                .grow(1.0)
-                .min_w(0.0)
-                .min_h(tall(s.pointer_min + s.s1))
-                .px(s.s2)
-                .py(s.s1)
-                .radius(t.radius.sm)
-                .items_center()
-                .fill(r.layer.ground.paint())
-                .border(s.hairline, r.border.control.paint())
-                .child(
-                    text_input(&desk.machines.field, t.ty.body.machine())
-                        .key("machine-field")
-                        .label("Computer SSH address")
-                        .single_line()
-                        .grow(1.0)
-                        .color(r.text.text.paint())
-                        .placeholder("me@host", r.text.faint.paint())
-                        .on_edit(|d: &mut Desk| &mut d.machines.field)
-                        .on_input_key(|d: &mut Desk, event, tx| d.machines_key(event, tx))
-                        .on_submit(|d: &mut Desk, _| d.add_typed_machine()),
-                ),
-        )
-        .child(
-            Button::new("Set up")
-                .variant(ButtonVariant::Submit)
-                .control_size(ControlSize::Large)
-                .on_press(|d: &mut Desk| d.add_typed_machine())
-                .build(&t.kit)
-                .key("machine-add")
-                .focusable(true)
-                .min_h(tall(grown(t.ty.body, t.space.s2))),
-        )
+        .child(field.shell(t).grow(1.0).child(field.fit(input, font, t)))
+        .child(setup_action(desk, t))
 }
 
 /// One line of progress or outcome under the field, in its tone.
@@ -485,7 +432,7 @@ fn outcome(words: String, tone: phux_design::Tone, t: &Tokens) -> El {
         .wrap()
 }
 
-pub fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
+pub(super) fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
     let t = p;
     let s = &t.space;
     let list = &desk.machines;
@@ -494,7 +441,6 @@ pub fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
     }
     let mut body = col()
         .w_full()
-        .padding(s.s4)
         .gap(s.s1)
         .children(offer(desk, t))
         .child(local_machine(desk, t))
@@ -506,7 +452,14 @@ pub fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
             .children(picker(&host.name, desk, t))
             .children(checklist::checklist(Some(&host.name), desk, t));
     }
-    let head = |title| col().w_full().pt(s.s3).pb(s.s1).child(section(title, t));
+    let phone = desk.phone.is_some();
+    let head = |title| {
+        col()
+            .w_full()
+            .pt(s.s3)
+            .pb(s.s1)
+            .child(heading(Level::Section, title, phone, t))
+    };
     if !list.peers.is_empty() {
         body = body.child(head("On your tailnet"));
         for tailnet in &list.peers {
@@ -540,36 +493,14 @@ pub fn sheet(desk: &Desk, p: &Tokens) -> Option<El> {
         Some(Err(why)) => body = body.child(outcome(why.clone(), phux_design::Tone::Failed, t)),
         None => {}
     }
-    // A phone's rests on the bottom edge, its field above the keyboard,
-    // and closes from its header's button or a swipe down.
-    if desk.phone.is_some() {
-        let sheet = super::phone::sheet::BottomSheet {
-            which: crate::desk::phone::dismiss::Bottom::Machines,
-            title: "Machines",
-            close: Desk::close_machines,
-            body,
-            foot: None,
-        };
-        return Some(super::phone::sheet::bottom(desk, sheet, t));
-    }
-    let foot = Some({
-        row()
-            .w_full()
-            .gap(s.icon_gap)
-            .items_center()
-            .child(super::keycap("esc", t))
-            .child(
-                text("close")
-                    .font(t.ty.caption)
-                    .color(t.roles.text.dim.paint()),
-            )
-    });
-    let sheet = Sheet {
-        key: "machines",
-        title: "Machines",
-        width: GEOMETRY.sheet_w,
-        top: GEOMETRY.sheet_top,
-        close: Desk::close_machines,
-    };
-    Some(sheet.build(None, body, foot, t))
+    // A phone's rests on the bottom edge, its field above the keyboard.
+    let sheet = Sheet::new(
+        "machines",
+        "Machines",
+        SheetWidth::Compact,
+        Desk::close_machines,
+    )
+    .bottom(Bottom::Machines)
+    .hints(vec![("esc", "close")]);
+    Some(sheet.build(desk, body, t))
 }

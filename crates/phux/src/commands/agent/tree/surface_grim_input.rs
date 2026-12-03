@@ -1,22 +1,15 @@
-//! Input for the Linux surface mirror: a viewer's intents (`phux agent page
-//! click|type|key|scroll`) carried out on the desktop. The wlroots
-//! virtual-pointer and virtual-keyboard protocols are spoken natively
-//! (`surface_wayland`) when the compositor offers them; otherwise through
-//! command-line tools:
+//! Input for the Linux surface mirror: a viewer's intents carried out on
+//! the desktop, natively over the wlroots virtual-pointer and
+//! virtual-keyboard protocols (`surface_wayland`) when the compositor
+//! offers them, otherwise through command-line tools:
 //!
-//! - Pointer: Hyprland places the cursor (`hyprctl dispatch movecursor`), in
-//!   layout coordinates, then `wlrctl pointer click` (or `ydotool click`)
-//!   presses. `hyprctl dispatch` alone cannot click, and `wlrctl` moves only
-//!   relative to where the pointer is.
-//! - Keyboard: `wtype`, else `wlrctl keyboard type` (text only), else
-//!   `ydotool` (which needs `ydotoold` and uinput).
+//! - Pointer: `hyprctl dispatch movecursor` places the cursor, then `wlrctl
+//!   pointer click` (or `ydotool click`) presses.
+//! - Keyboard: `wtype`, else `wlrctl keyboard type`, else `ydotool`.
 //! - A window target is focused first (`hyprctl dispatch focuswindow`).
 //!
-//! A click is in the published image's pixels. The image shows a rectangle
-//! of the layout (every output, one output, or a window, re-read at each
-//! intent since windows move), so the point maps through
-//! [`to_screen`](super::surface_input::to_screen), which covers per-output
-//! scale and `--max-width` alike. `Navigate` has no meaning for a desktop.
+//! A click is in the published image's pixels and maps through
+//! [`to_screen`](super::surface_input::to_screen).
 
 #![cfg_attr(
     not(target_os = "linux"),

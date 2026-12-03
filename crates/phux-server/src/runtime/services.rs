@@ -264,7 +264,6 @@ pub(in crate::runtime) fn spawn_connector_supervisors(
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::drain_engines;
     use crate::runtime::apps::document::engine::{DocumentActor, TreeDocument};

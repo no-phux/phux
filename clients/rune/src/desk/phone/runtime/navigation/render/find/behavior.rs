@@ -79,14 +79,14 @@ fn phone_find_steps_preserve_editing_and_cancelled_done_preserves_the_search() {
     assert_eq!(rt.state.connection.find_query.text, "permission denied");
     let (x, y) = rt.find("phone-find-done").unwrap();
     rt.touch(19, TouchPhase::Started, x, y, 0.5);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     rt.touch(19, TouchPhase::Cancelled, x, y, 0.55);
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert!(rt.state.connection.find.is_some());
     assert!(rt.state.connection.find_query.focused);
     assert!(element(&rt, "find-query").focused);
     rt.key(crate::keys::plain(Key::Text("x".into())));
-    settle(&mut rt);
+    settle_ticks(&mut rt);
     assert_eq!(rt.state.connection.find_query.text, "permission deniedx");
     assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);
     assert_eq!(format!("{:?}", rt.state.connection.layout), layout);
@@ -158,7 +158,7 @@ fn phone_find_focused_controls_keep_soft_keys_and_native_text_out_of_the_termina
                 phone.alt = true;
                 phone.shift = true;
                 phone.capital = true;
-                d.soft(Soft::Char('x'), tx);
+                d.soft(&Soft::Char('x'), tx);
             });
             settle_for_snapshot(&mut rt);
             let phone = rt.state.phone.as_ref().unwrap();

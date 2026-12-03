@@ -32,7 +32,7 @@ impl AgentDetector {
     }
 
     /// Publish an `AgentSession` child's state at the `Stream` rank
-    /// (ADR-0103 §5). `None` retracts: the rank drops and the next ordinary
+    ///. `None` retracts: the rank drops and the next ordinary
     /// tick derives what is true.
     pub(crate) fn report_stream_state(
         &mut self,
@@ -102,7 +102,7 @@ impl AgentDetector {
         self.published = None;
     }
 
-    /// Wire the live-`AgentSession`-child probe (ADR-0103 §5).
+    /// Wire the live-`AgentSession`-child probe.
     pub(crate) fn set_live_session_probe(
         &mut self,
         probe: phux_terminal_api::agent_detect::LiveSessionProbe,

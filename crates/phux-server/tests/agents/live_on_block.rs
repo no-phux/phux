@@ -4,56 +4,18 @@
 
 use std::time::Duration;
 
-use phux_protocol::wire::frame::{FrameKind, Scope};
-use phux_server::LaunchCommand;
-use tempfile::TempDir;
+use phux_server_testkit::run_local;
 
-use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, attach_focused, recv_until, run_local, send_frame,
-    spawn_server_with_seed_cmd, wait_for_socket,
-};
-
-use crate::push_on_block::{gateway, write_gated_agent};
+use crate::push_on_block::{absent_phone, gateway};
 
 const LIVE_DEADLINE: Duration = Duration::from_secs(60);
 
 #[test]
 fn an_absent_phone_hears_the_counts_when_an_agent_blocks() {
-    unsafe {
-        std::env::set_var("PHUX_AGENT_STARTUP_GRACE_MS", "200");
-        std::env::set_var("PHUX_AGENT_IDENTIFY_RECHECK_MS", "200");
-    }
+    crate::agent_detect::shorten_detector_timers();
     let (url, posted) = gateway();
     run_local(async move {
-        let tmp = TempDir::new().unwrap();
-        let socket = tmp.path().join("phux.sock");
-        let agent = write_gated_agent(tmp.path());
-        let _server = spawn_server_with_seed_cmd(socket.clone(), "demo", LaunchCommand::new(agent));
-
-        let mut phone = wait_for_socket(&socket, SOCKET_CONNECT_DEADLINE).await;
-        attach_focused(&mut phone, "demo").await;
-        let key = "phux.live/v1/phone";
-        let grant = format!(r#"{{"gateway":"{url}","grant":"0123456789abcdef","host":"fr"}}"#);
-        send_frame(
-            &mut phone,
-            &phux_server_testkit::set_metadata(1, Scope::Global, key, grant.into_bytes()),
-        )
-        .await;
-        send_frame(
-            &mut phone,
-            &phux_server_testkit::get_metadata(2, Scope::Global, key),
-        )
-        .await;
-        let stored = recv_until(&mut phone, |_, frame| match frame {
-            FrameKind::MetadataValue {
-                request_id: 2,
-                value,
-            } => Some(value),
-            _ => None,
-        })
-        .await;
-        assert!(stored.is_some(), "the server refused the grant");
-        drop(phone);
+        let (server, _) = absent_phone(&url, "phux.live/v1/phone").await;
 
         let next = move |posted: std::sync::mpsc::Receiver<serde_json::Value>| async move {
             tokio::task::spawn_blocking(move || {
@@ -73,7 +35,7 @@ fn an_absent_phone_hears_the_counts_when_an_agent_blocks() {
             "{body}"
         );
 
-        std::fs::write(tmp.path().join("go"), b"go").unwrap();
+        std::fs::write(server.tmp.path().join("go"), b"go").unwrap();
         let (mut body, mut posted) = next(posted).await;
         while body["waiting"] == 0 {
             (body, posted) = next(posted).await;

@@ -152,7 +152,7 @@ export function emitKotlinThemes(
       .join("\n")}\n    )`;
   return [
     `// ${HEADER}`,
-    "// The unified theme catalog (crates/phux-design/tokens/themes.json), entries that ship on mobile.",
+    "// The unified theme catalog (crates/phux-design/tokens/src/themes.json), entries that ship on mobile.",
     SUPPRESS,
     "",
     "package dev.phux.mobile.terminal.rendering.generated",

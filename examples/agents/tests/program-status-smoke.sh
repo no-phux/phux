@@ -27,7 +27,7 @@ fi
 titled_working="$(printf '\033]7501;state=working:app=mytool:title=ZGVwbG95\033\\')"
 titled_blocked="$(printf '\033]7501;state=blocked:kind=permission:app=mytool:title=ZGVwbG95\033\\')"
 titled_done="$(printf '\033]7501;state=done:app=mytool:title=ZGVwbG95\033\\')"
-sequence="$(PHUX_STATUS_HOLD=0 sh "$emitter")"
+sequence="$(REPORT_STATUS_HOLD=0 sh "$emitter")"
 want="${titled_working}${titled_blocked}${titled_done}"
 if [[ "$sequence" != "$want" ]]; then
     printf 'report-status.sh default sequence mismatch\n' >&2

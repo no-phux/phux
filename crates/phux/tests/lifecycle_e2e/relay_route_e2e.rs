@@ -1,16 +1,13 @@
-//! A relay route end to end through the real binary (ADR-0149): `phux relay
+//! A relay route end to end through the real binary: `phux relay
 //! run`, a `phux server` whose only door is its `[[connector]]`, `phux pair
 //! --relay-route` minting the link, and clients in their own homes that
 //! register through that link (`attach --remote --code`, on a PTY) or through
 //! `host add --tls-server-name`, then list sessions over the relay. The
-//! server runs `paired` (a connector needs it, ADR-0179), so each client
+//! server runs `paired` (a connector needs it), so each client
 //! presents an enrolled certificate inside the end-to-end session: the link
 //! carries an enrollment ticket, and the manual client is enrolled directly.
 //! Every process has a private home; nothing touches the operator's server,
 //! config, or relay state.
-
-#![allow(clippy::expect_used, reason = "tests")]
-#![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::{common, paired};
 
@@ -22,13 +19,10 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-/// The route the relay enrolls the server's connector under.
 const ROUTE: &str = "mini-route";
 
-/// How long a step (relay bind, server start, tunnel up) may take.
 const DEADLINE: Duration = Duration::from_secs(30);
 
-/// One private home: config, state, and runtime dirs under a tempdir.
 struct Home {
     dir: TempDir,
 }
@@ -80,7 +74,6 @@ impl Home {
         std::fs::read_to_string(self.path().join("config/phux/config.toml")).expect("config")
     }
 
-    /// A mode-0600 file holding `secret`.
     fn secret_file(&self, name: &str, secret: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt as _;
         let path = self.path().join(name);
@@ -100,15 +93,12 @@ impl Drop for Reaped {
     }
 }
 
-/// The relay, the server behind it, and what a consumer needs to reach it.
 struct Topology {
     _relay_home: Home,
     server_home: Home,
     _relay: Reaped,
     _server: Reaped,
-    /// The relay's bound `HOST:PORT`.
     relay_addr: String,
-    /// The relay certificate's fingerprint.
     relay_fp: String,
 }
 
@@ -298,7 +288,7 @@ fn stdout(out: &Output) -> String {
 }
 
 /// By hand: the link's credentials through `host add --tls-server-name`
-/// with the server's `--ca-fingerprint` (ADR-0180: a relay route without it
+/// with the server's `--ca-fingerprint` (a relay route without it
 /// is refused, since the relay would read the session), and a certificate
 /// enrolled on the server host. Registers `routed` and `unrouted`.
 fn register_by_hand(topology: &Topology, token: &str, authority: &str) -> Home {
@@ -362,11 +352,6 @@ fn register_by_hand(topology: &Topology, token: &str, authority: &str) -> Home {
     manual
 }
 
-/// `phux pair --relay-route` mints a link that dials the relay with the route
-/// as SNI; `attach --remote --code` registers it as a routed entry; and the
-/// session verbs reach the server through the real relay. The manual form,
-/// `host add --tls-server-name`, reaches it too, and the same entry without
-/// the route is refused at the relay: the route is what reaches the server.
 #[test]
 #[ignore = "spawns a real relay and server; runs in the e2e lane"]
 fn a_relay_route_attaches_from_a_link_and_from_the_registry() {
@@ -399,7 +384,7 @@ fn a_relay_route_attaches_from_a_link_and_from_the_registry() {
             && config.contains(&format!("tls-server-name = \"{ROUTE}\"")),
         "{config}"
     );
-    // ADR-0154: the link pins the server's CA beside the relay's leaf, the
+    // The link pins the server's CA beside the relay's leaf, the
     // client keeps it keyed by the route, and the listing above crossed the
     // relay inside an end-to-end session verified against it.
     let authority = doc["ca_fingerprint"].as_str().expect("the server's CA");
@@ -423,7 +408,7 @@ fn a_relay_route_attaches_from_a_link_and_from_the_registry() {
         "without the route the relay must refuse the dial: {}",
         stdout(&out)
     );
-    // The relay declines the unknown SNI at the TLS layer (ADR-0057).
+    // The relay declines the unknown SNI at the TLS layer.
     assert!(
         stderr(&out).contains("cryptographic handshake failed"),
         "{}",
@@ -431,10 +416,6 @@ fn a_relay_route_attaches_from_a_link_and_from_the_registry() {
     );
 }
 
-/// What Phux Rune runs for a link it is opened with: `host add NAME --code -`
-/// reads a relay link from stdin, redeems its ticket, and registers the
-/// routed entry, which then reaches the server through the relay. The same
-/// link again is spent, so it is refused and registers nothing.
 #[test]
 #[ignore = "spawns a real relay and server; runs in the e2e lane"]
 fn host_add_code_registers_a_relay_link_from_stdin_once() {
@@ -456,10 +437,7 @@ fn host_add_code_registers_a_relay_link_from_stdin_once() {
     assert_eq!(added["host"]["tls_server_name"], ROUTE, "{added}");
     assert_eq!(added["enrollment"]["status"], "enrolled", "{added}");
     for secret in [ticket, doc["token"].as_str().expect("token")] {
-        assert!(
-            !stdout(&out).contains(secret) && !stderr(&out).contains(secret),
-            "no secret is echoed"
-        );
+        assert!(!stdout(&out).contains(secret) && !stderr(&out).contains(secret));
     }
     let listed = list_over_relay(&linked, "mini");
     assert!(listed["sessions"].is_array(), "{listed}");

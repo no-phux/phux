@@ -2,7 +2,7 @@ use phux_protocol::caps::{ServerFeatureExt, ServerFeatureExtSet};
 use phux_protocol::ids::{ResourceKey, SessionKey};
 use phux_protocol::wire::frame::{
     ArrangementDoc as WireDoc, ArrangementGroup, ArrangementNode, Command, EntryRef, EntryTarget,
-    ExecState, Refusal, SessionLifetime,
+    SessionLifetime,
 };
 
 use super::*;
@@ -69,7 +69,6 @@ async fn mutate_is_a_compare_and_swap_retried_on_conflict() {
     let (pane_a, pane_b) = (fixture.live(&a).unwrap(), fixture.live(&b).unwrap());
     let (mut conn, server, _dir) = connect(fixture.inject_conflicts(1)).await;
     let mut ops = LayoutOps::new(&mut conn, session, 10);
-    assert!(ops.uses_arrangement());
     let read = ops.read().await.unwrap();
     assert_eq!(read.groups[0].id, [7; 16]);
     assert_eq!(read.groups[0].name, "main");
@@ -90,7 +89,6 @@ async fn mutate_is_a_compare_and_swap_retried_on_conflict() {
         leaves(written.groups[0].state.tree.as_ref().unwrap()),
         vec![pane_a, pane_b]
     );
-    drop(ops);
     drop(conn);
     let seen = server.await.unwrap();
     let replaces = replaces(&seen);
@@ -106,72 +104,17 @@ async fn mutate_is_a_compare_and_swap_retried_on_conflict() {
     );
 }
 
-/// An arrangement with no groups is seeded by compare-and-swap, never
-/// through the legacy key; one with groups is returned unchanged; a
-/// projection key never touches the arrangement.
-#[tokio::test]
-async fn an_empty_arrangement_is_seeded_by_compare_and_swap() {
-    let mut fixture = OrgFixture::new();
-    let work = fixture.session("work", SessionLifetime::Persistent);
-    let a = fixture.shell(work);
-    fixture.arrangement(work, WireDoc { groups: Vec::new() });
-    let session = fixture.live_session(&work).unwrap();
-    let pane = fixture.live(&a).unwrap();
-    let (mut conn, server, _dir) = connect(fixture).await;
-    let seeded = LayoutOps::new(&mut conn, session, 10)
-        .read_or_seed(ArrangementDoc::single(pane.clone()))
-        .await
-        .unwrap();
-    assert_eq!(
-        leaves(seeded.groups[0].state.tree.as_ref().unwrap()),
-        vec![pane.clone()]
-    );
-    let again = LayoutOps::new(&mut conn, session, 200)
-        .read_or_seed(ArrangementDoc::single(ResourceId::local(999)))
-        .await
-        .unwrap();
-    assert_eq!(
-        leaves(again.groups[0].state.tree.as_ref().unwrap()),
-        vec![pane],
-        "a seeded arrangement is not seeded again"
-    );
-    let projection = LayoutOps::with_key(
-        &mut conn,
-        session,
-        format!("myapp.layout/v1/{}", session.get()),
-        400,
-    )
-    .unwrap();
-    assert!(!projection.uses_arrangement());
-    drop(projection);
-    drop(conn);
-    let seen = server.await.unwrap();
-    let replaces = replaces(&seen);
-    assert_eq!(replaces.len(), 1, "one seed, no second write");
-    assert_eq!(
-        crate::layout::wire::wire_leaves(&replaces[0].groups[0].tree)[0].target,
-        EntryTarget::Member(a)
-    );
-    assert!(
-        !seen
-            .iter()
-            .any(|frame| matches!(frame, FrameKind::SetMetadata { .. })),
-        "no legacy metadata write: {seen:?}"
-    );
-}
-
-/// A session the server lists without an arrangement is refused as
-/// missing rather than seeded through the legacy key.
+/// A session the server lists without an arrangement reads as missing,
+/// with no write through the legacy key.
 #[tokio::test]
 async fn a_missing_arrangement_is_an_error_not_a_legacy_write() {
     let mut fixture = OrgFixture::new();
     let work = fixture.session("work", SessionLifetime::Persistent);
-    let a = fixture.shell(work);
+    fixture.shell(work);
     let session = fixture.live_session(&work).unwrap();
-    let pane = fixture.live(&a).unwrap();
     let (mut conn, server, _dir) = connect(fixture).await;
     let err = LayoutOps::new(&mut conn, session, 10)
-        .read_or_seed(ArrangementDoc::single(pane))
+        .read()
         .await
         .unwrap_err();
     assert!(matches!(err, LayoutOpsError::MissingLayout), "{err:?}");
@@ -182,63 +125,5 @@ async fn a_missing_arrangement_is_an_error_not_a_legacy_write() {
             .iter()
             .any(|frame| matches!(frame, FrameKind::SetMetadata { .. })),
         "no legacy metadata write: {seen:?}"
-    );
-}
-
-/// A seed pane that ended before it was placed (#2403) is not placed: the
-/// seed answers the empty arrangement without writing, rather than failing
-/// on a pane with no live handle.
-#[tokio::test]
-async fn a_seed_pane_that_already_ended_is_not_placed() {
-    let mut fixture = OrgFixture::new();
-    let work = fixture.session("work", SessionLifetime::Persistent);
-    let failed = fixture.resource(work, Some(ExecState::Failed));
-    fixture.arrangement(work, WireDoc { groups: Vec::new() });
-    let session = fixture.live_session(&work).unwrap();
-    assert!(fixture.live(&failed).is_none());
-    let (mut conn, server, _dir) = connect(fixture).await;
-    let seeded = LayoutOps::new(&mut conn, session, 10)
-        .read_or_seed(ArrangementDoc::single(ResourceId::local(1)))
-        .await
-        .unwrap();
-    assert!(seeded.groups.is_empty());
-    drop(conn);
-    assert!(
-        replaces(&server.await.unwrap()).is_empty(),
-        "nothing written"
-    );
-}
-
-/// A seed refused because its pane left between the read and the write is
-/// retried against a fresh read.
-#[tokio::test]
-async fn a_refused_seed_is_retried_against_a_fresh_read() {
-    let mut fixture = OrgFixture::new();
-    let work = fixture.session("work", SessionLifetime::Persistent);
-    let a = fixture.shell(work);
-    fixture.arrangement(work, WireDoc { groups: Vec::new() });
-    let session = fixture.live_session(&work).unwrap();
-    let pane = fixture.live(&a).unwrap();
-    let fixture = fixture.refuse_next(
-        "arrangement_replace",
-        Refusal::InvalidArgument {
-            field: "groups".to_owned(),
-            reason: "entry names a non-member resource".to_owned(),
-        },
-    );
-    let (mut conn, server, _dir) = connect(fixture).await;
-    let seeded = LayoutOps::new(&mut conn, session, 10)
-        .read_or_seed(ArrangementDoc::single(pane.clone()))
-        .await
-        .unwrap();
-    assert_eq!(
-        leaves(seeded.groups[0].state.tree.as_ref().unwrap()),
-        vec![pane]
-    );
-    drop(conn);
-    assert_eq!(
-        replaces(&server.await.unwrap()).len(),
-        2,
-        "refused, then written"
     );
 }

@@ -1,8 +1,4 @@
 //! Synthesized bootstrap frames and contiguous queueing onto a consumer.
-#![allow(
-    clippy::wildcard_imports,
-    reason = "the split attach modules share the parent attach namespace"
-)]
 
 use super::*;
 

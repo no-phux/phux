@@ -6,7 +6,7 @@ use super::{
 
 impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// Synthesize one consumer's incremental diff against its own
-    /// [`ConsumerReference`] (phux-ia4).
+    /// [`ConsumerReference`].
     ///
     /// libghostty's `RenderState::update` consumes the shared terminal's dirty
     /// bits, so with N consumers on one pane only the first would see changes.
@@ -208,77 +208,6 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             bytes: out,
             scrollback: Vec::new(),
         }
-    }
-
-    /// Diff the current tick against `base` without advancing it (ADR-0042).
-    /// `base` is the consumer's last-acked reference, so a dropped frame
-    /// self-heals: its rows still differ from `base` next tick. Each changed
-    /// row is repainted in full, making the delta idempotent. Requires a
-    /// preceding [`Self::prepare_tick`]; the caller advances `base` via
-    /// [`Self::snapshot_tick_reference`] when a `FRAME_ACK` lands.
-    pub(crate) fn diff_against_base(
-        &self,
-        cols: u16,
-        rows_n: u16,
-        live_cm: ReferenceCursorMode,
-        base: &ConsumerReference,
-    ) -> Vec<u8> {
-        let span = tracing::debug_span!(
-            "diff_against_base",
-            changed_row_count = tracing::field::Empty,
-            out_bytes = tracing::field::Empty,
-        )
-        .entered();
-        let geometry_mismatch = base.cols != cols || base.rows != rows_n;
-        let screen_changed = base.cursor_mode.alt_screen_set() != live_cm.alt_screen_set();
-        let cursor_mode_changed = base.cursor_mode != live_cm;
-
-        // Rows that differ from the acked reference, or all rows on a
-        // geometry mismatch.
-        let mut changed: Vec<u16> = Vec::new();
-        for (idx, rendered) in self.tick_rows.iter().enumerate() {
-            let differs = geometry_mismatch
-                || base
-                    .rows_body
-                    .get(idx)
-                    .is_none_or(|stored| stored != rendered);
-            if differs {
-                changed.push(u16::try_from(idx).unwrap_or(u16::MAX));
-            }
-        }
-
-        if changed.is_empty() && !cursor_mode_changed {
-            span.record("changed_row_count", 0_usize);
-            span.record("out_bytes", 0_usize);
-            return Vec::new();
-        }
-
-        let toggle: &[u8] = if screen_changed {
-            &self.tick_screen_toggle
-        } else {
-            &[]
-        };
-        let out = assemble_diff(toggle, &changed, &self.tick_rows, &self.tick_epilogue);
-        span.record("changed_row_count", changed.len());
-        span.record("out_bytes", out.len());
-        out
-    }
-
-    /// Snapshot the current tick's rendered grid as a standalone
-    /// [`ConsumerReference`], the diff base once the matching ack lands
-    /// (ADR-0042). Requires a preceding [`Self::prepare_tick`].
-    pub(crate) fn snapshot_tick_reference(
-        &self,
-        cols: u16,
-        rows_n: u16,
-        live_cm: ReferenceCursorMode,
-    ) -> ConsumerReference {
-        let mut reference = ConsumerReference::new();
-        reference.cols = cols;
-        reference.rows = rows_n;
-        reference.rows_body.clone_from(&self.tick_rows);
-        reference.cursor_mode = live_cm;
-        reference
     }
 
     /// Prime `reference` to the current `terminal` state without emitting

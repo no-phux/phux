@@ -168,7 +168,11 @@ fn native_pointer_and_wheel_routing_retain_subcell_positions() {
             .any(|event| event.action == MouseAction::Motion),
         "{events:?}, origin={:?}, pane={:?}, modal={:?}",
         [left, top],
-        crate::ui::element(&rt, "pane-@1").rect,
+        crate::ui::element(
+            &rt,
+            &crate::ui::element_keys::pane_card(&phux_protocol::ids::ResourceId::local(1))
+        )
+        .rect,
         rt.state.modal(),
     );
     assert!(

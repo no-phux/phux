@@ -1,6 +1,6 @@
-//! Pure layout-action helpers (ADR-0019): keybind actions to [`LayoutState`]
+//! Pure layout-action helpers: keybind actions to [`LayoutState`]
 //! mutations, never touching the connection, clock, or screen. Focus in the
-//! broadcast envelope is non-authoritative (ADR-0049).
+//! broadcast envelope is non-authoritative.
 
 use std::io::{self, Write};
 
@@ -53,7 +53,7 @@ pub fn apply_split(
 }
 
 /// Remove the focused leaf. The sibling is promoted and focus moves to the
-/// first DFS leaf (ADR-0019); killing the last leaf empties the state.
+/// first DFS leaf; killing the last leaf empties the state.
 ///
 /// # Errors
 /// [`ActionError::NoFocus`] / [`ActionError::EmptyTree`] on an empty state;
@@ -391,7 +391,7 @@ pub(super) fn apply_terminal_closed(
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, clippy::float_cmp)]
+#[allow(clippy::float_cmp)]
 mod tests {
     use super::*;
     use crate::layout::split_at;

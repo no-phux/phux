@@ -51,9 +51,7 @@ pub struct Osc52ReadScanner {
 enum State {
     #[default]
     Ground,
-    /// Saw ESC.
     Escape,
-    /// Inside an OSC body.
     Osc,
     /// Inside an OSC body, saw ESC (maybe ST).
     OscEscape,

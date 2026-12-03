@@ -242,15 +242,13 @@ impl FrameOpts {
     /// `default` is the format when `--format` is not given.
     pub(super) fn resolve(&self, json: bool, default: FrameFormat) -> Result<Frames, ExitCode> {
         let usage = |message: &str| {
-            json_err::emit(
-                json,
-                &json_err::CliError::new(
-                    json_err::codes::USAGE_ERROR,
-                    message,
-                    "e.g. `--format jpeg --quality 70 --max-width 1280`",
-                ),
+            json_err::Refusal::new(
+                json_err::codes::USAGE_ERROR,
+                message,
+                "e.g. `--format jpeg --quality 70 --max-width 1280`",
                 EXIT_USAGE,
             )
+            .emit(json)
         };
         let quality = self.quality.unwrap_or(70);
         if !(1..=100).contains(&quality) {

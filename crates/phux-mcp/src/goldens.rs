@@ -4,18 +4,11 @@
 //! Each case drives one tool against the shared scripted server and
 //! byte-compares its pretty-printed result with `tests/golden/<name>.json`.
 
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "tests"
-)]
-
 use std::path::PathBuf;
 
 use phux_client::agent_meta::{AgentMetaState, AgentRecord};
 use phux_client::layout::{ArrangementDoc, SplitDir};
-use phux_client::layout_ops::{DEFAULT_LAYOUT_GROUP_ID, LayoutMutation, apply_mutation};
+use phux_client::layout_ops::{LayoutMutation, apply_mutation};
 use phux_client::snapshot::{ScreenState, SoftWrap};
 use phux_client::testkit::{self, ScriptSpec};
 use phux_protocol::ids::{ResourceId, ResourceKind, SessionId, WindowId};
@@ -94,34 +87,34 @@ fn screen() -> ScreenState {
     }
 }
 
-/// Session `work`'s stored layout holding `panes`, split in order.
-fn layout(panes: &[u32]) -> Vec<u8> {
-    let mut workspace = ArrangementDoc::single(ResourceId::local(panes[0]));
-    for pair in panes.windows(2) {
+/// Session `work` (id 2) with shells `@4` and `@6`, the first `arranged` of
+/// them split in order in its arrangement.
+fn arranged_spec(arranged: usize) -> ScriptSpec {
+    use phux_client::layout::wire::{EntryBinding, HandleMap, to_protocol};
+    let mut fixture = phux_client::testkit::OrgFixture::new();
+    let work = fixture.session(
+        "work",
+        phux_protocol::wire::frame::SessionLifetime::Persistent,
+    );
+    let keys = [fixture.shell(work), fixture.shell(work)];
+    let panes = keys.map(|key| fixture.live(&key).expect("a running shell"));
+    let mut workspace = ArrangementDoc::single(panes[0].clone());
+    for pair in panes[..arranged].windows(2) {
         apply_mutation(
             &mut workspace,
             &LayoutMutation::Split {
-                target: ResourceId::local(pair[0]),
-                new_pane: ResourceId::local(pair[1]),
+                target: pair[0].clone(),
+                new_pane: pair[1].clone(),
                 dir: SplitDir::Horizontal,
                 ratio: 0.5,
             },
         )
         .expect("fixture layout");
     }
-    workspace.encode_cbor().expect("fixture layout encodes")
-}
-
-/// The layout cases name a projection so their layout stays metadata the
-/// scripted server stores; the default layout is the arrangement record.
-const PROJECTION: &str = "app.layout/v1/1";
-
-fn with_layout(spec: ScriptSpec, panes: &[u32]) -> ScriptSpec {
-    spec.stored_metadata(
-        Scope::Group(DEFAULT_LAYOUT_GROUP_ID),
-        PROJECTION,
-        layout(panes),
-    )
+    let handles = HandleMap::from_pairs(keys.into_iter().zip(panes.map(Some)));
+    let document = to_protocol(&workspace, &handles, &EntryBinding::default());
+    fixture.arrangement(work, document.expect("fixture layout encodes"));
+    org_spec(fixture)
 }
 
 fn tags(values: &[&str]) -> Vec<u8> {
@@ -252,26 +245,25 @@ const CASES: &[Case] = &[
         tool: "phux_insert_pane",
         args: || {
             json!({
-                "target": "@1",
-                "new_pane": "@2",
+                "target": "@4",
+                "new_pane": "@6",
                 "direction": "vertical",
                 "ratio": 0.3,
-                "projection": [PROJECTION],
             })
         },
-        spec: || with_layout(ScriptSpec::new().state(state()), &[1]),
+        spec: || arranged_spec(1),
     },
     Case {
         golden: "move_pane",
         tool: "phux_move_pane",
-        args: || json!({ "source": "@2", "target": "@1", "projection": [PROJECTION] }),
-        spec: || with_layout(ScriptSpec::new().state(state()), &[1, 2]),
+        args: || json!({ "source": "@6", "target": "@4" }),
+        spec: || arranged_spec(2),
     },
     Case {
         golden: "swap_pane",
         tool: "phux_swap_pane",
-        args: || json!({ "first": "@1", "second": "@2", "projection": [PROJECTION] }),
-        spec: || with_layout(ScriptSpec::new().state(state()), &[1, 2]),
+        args: || json!({ "first": "@4", "second": "@6" }),
+        spec: || arranged_spec(2),
     },
     Case {
         golden: "agent_set",

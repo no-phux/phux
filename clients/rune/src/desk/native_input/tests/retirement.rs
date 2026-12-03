@@ -88,7 +88,7 @@ fn unmounted_acp_focus_does_not_capture_later_terminal_accessory_input() {
     bridge.reconcile(&mut rt);
     assert!(!crate::desk::native_input::accessory::editing(&rt.state));
     let _ = client.take_outbound();
-    rt.update(|d, tx| d.soft(Soft::Key(Key::Left), tx));
+    rt.update(|d, tx| d.soft(&Soft::Key(Key::Left), tx));
     assert!(client.take_outbound().iter().any(|bytes| matches!(
         FrameKind::decode(bytes).unwrap().0,
         FrameKind::InputKey { .. }

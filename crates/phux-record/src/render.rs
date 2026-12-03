@@ -127,8 +127,8 @@ pub fn render_cast<W: Write>(
     encode(header, &events, sink, format, opts, &pass1, duration_ms)
 }
 
-/// Re-serialize as asciicast v2, the version every consumer reads
-/// (ADR-0060). Input events are never re-emitted.
+/// Re-serialize as asciicast v2, the version every consumer reads.
+/// Input events are never re-emitted.
 fn transcode<W: Write>(
     header: &CastHeader,
     events: &[CastEvent],
@@ -447,7 +447,6 @@ fn normalize_period_ms(fps: u8) -> u32 {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used, reason = "tests")]
 mod tests {
     use phux_core::screen::RenderedFrame;
 

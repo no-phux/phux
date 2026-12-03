@@ -12,8 +12,8 @@ use crate::palette::{Item, Target};
 /// ground like the panel's still has an edge, at a line icon's weight.
 pub(super) fn swatch(id: Option<&'static str>, size: f32, t: &Tokens) -> El {
     let theme = id.and_then(crate::theme::find);
-    let (fill, accent) = theme.map_or(
-        (t.roles.layer.ground.paint(), t.roles.text.dim.paint()),
+    let (fill, accent) = theme.map_or_else(
+        || (t.roles.layer.ground.paint(), t.roles.text.dim.paint()),
         |t| {
             (
                 crate::theme::color(t.background),
@@ -63,7 +63,7 @@ pub(super) fn glyph(target: &Target, item: &Item) -> &'static Icon {
 /// A command's own glyph. The terminal's prompt is never one: a command
 /// must not read as a terminal. A command with no glyph of its own takes
 /// the command key's.
-pub(super) fn action_mark(action: Shortcut) -> &'static Icon {
+pub(in crate::ui) fn action_mark(action: Shortcut) -> &'static Icon {
     use Shortcut as S;
     match action {
         S::NewTerminal | S::NewSession => &icons::PLUS,
@@ -98,9 +98,7 @@ pub(super) fn action_mark(action: Shortcut) -> &'static Icon {
         S::ReviewRawRelaunch | S::Changes | S::QuickLook => &icons::DOCUMENT,
         S::Popup => &icons::BOLT,
         S::GetStarted | S::WhatWorksHere => &icons::HAND,
-        S::Galaxy | S::Reef | S::Pitch | S::Kitchen | S::PitLane | S::Hive | S::Playground => {
-            &icons::PUZZLE
-        }
+        S::Galaxy => &icons::PUZZLE,
         _ => arrow_mark(action),
     }
 }

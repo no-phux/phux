@@ -1,5 +1,4 @@
 //! Terminal's aggregate capture adapter and viewport effects.
-#![allow(clippy::wildcard_imports, reason = "shared attach namespace")]
 
 use super::*;
 use crate::runtime::session_attach::{SessionCapture, staging::SessionStaging};

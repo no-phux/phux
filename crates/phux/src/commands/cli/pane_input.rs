@@ -8,17 +8,14 @@ use usage::Args;
 #[usage(
     about = "Send keys to a pane",
     long_about = "Send keys to a pane.\n\n\
-            tmux-shaped: each KEY is a named key (`Enter`, `Tab`, `Escape`, \
-            `Up`, `C-c`, `M-x`, …) or a literal string. Literals normally type \
-            character by character; a literal run immediately before `Enter` is \
-            delivered as a submission-safe paste followed by the real key, honoring \
-            the pane's live bracketed-paste mode. TARGET is resolved client-side to \
-            one pane, so the live pane is neither attached nor resized.\n\n\
-            Flags (`--json`, `--socket`) MUST precede TARGET: KEYS is a trailing \
-            var-arg, so anything after TARGET is taken as a key to send.\n\n\
-            `--json` prints how many input events the server acknowledged. A \
-            failure partway carries `error.recovery`: part of the keys reached \
-            the pane, so read it before sending again.\n\n\
+            Each KEY is a named key (`Enter`, `Tab`, `Escape`, `Up`, `C-c`, \
+            `M-x`, …) or a literal string. A literal run immediately before \
+            `Enter` is delivered as a paste followed by the real key. The pane \
+            is neither attached nor resized.\n\n\
+            Flags (`--json`, `--socket`) MUST precede TARGET: anything after \
+            TARGET is taken as a key to send.\n\n\
+            A failure partway carries `error.recovery` in `--json`: part of the \
+            keys reached the pane, so read it before sending again.\n\n\
             Examples:\n  \
             phux send-keys demo \"echo hi\" Enter\n  \
             phux send-keys work:1.0 C-c"
@@ -41,9 +38,7 @@ pub(crate) struct SendKeysArgs {
 #[usage(
     long_about = "Upload a file from this client's filesystem, not the pane cwd.
 
-Returns the authoritative path on the terminal-owning host (including satellites). Does not attach, resize, paste, or submit input. A wire path does not imply that an agent provider understands video or other media.
-
-Upload dials configured remote transports headlessly; it never pairs over SSH. The timeout covers resolution, reading, and upload. Completed prints the path; --json prints the receipt for completed, refused, or unknown outcomes. Refused and unknown exit nonzero: do not blindly retry."
+Prints the authoritative path on the terminal-owning host (including satellites). Does not attach, resize, paste, or submit input, and never pairs over SSH. --json prints the receipt for completed, refused, or unknown outcomes. Refused and unknown exit nonzero: do not blindly retry."
 )]
 pub(crate) struct UploadArgs {
     /// Target selector: session, session:group.pane, @id, or `.`.
@@ -68,19 +63,13 @@ pub(crate) struct UploadArgs {
 #[usage(
     about = "Paste text into a pane",
     long_about = "Paste text into a pane.\n\n\
-            Delivers the payload as ONE paste event to the resolved pane \
-            (`ROUTE_INPUT`), so the live pane is neither attached nor resized. \
-            When the pane's program has bracketed paste (DEC mode 2004) switched \
-            on, the server wraps the payload in paste markers and the program \
-            receives it as a single block — auto-indent stays off and multiline \
-            text arrives intact. Without the mode, the raw bytes are delivered as \
-            if typed.\n\n\
-            A paste INSERTS; it does not SUBMIT. Paste-aware shells and REPLs \
-            buffer the block until a real Enter — follow with \
+            Delivers the payload as one paste event, so the pane is neither \
+            attached nor resized. With bracketed paste on, the program \
+            receives it as a single block; otherwise the bytes arrive as if \
+            typed.\n\n\
+            A paste inserts; it does not submit. Follow with \
             `phux send-keys TARGET Enter` to run what you pasted.\n\n\
-            TEXT is the payload; omit it to read the payload from stdin. \
-            Payloads are trusted by default (you vouch for content you \
-            composed); `--untrusted` opts into the server's safety gate.\n\n\
+            Omit TEXT to read the payload from stdin.\n\n\
             Examples:\n  \
             phux paste demo 'SELECT count(*) FROM users;'\n  \
             git diff | phux paste review"
@@ -93,10 +82,9 @@ pub(crate) struct PasteArgs {
     /// Text to paste. Omit to read the payload from stdin.
     pub(crate) text: Option<String>,
 
-    /// Mark the payload untrusted: the server classifies it and the
-    /// pane's untrusted-paste policy (reject by default) may silently
-    /// drop an unsafe payload — e.g. anything multiline. Without this
-    /// flag the paste is trusted and forwarded verbatim.
+    /// Mark the payload untrusted: the pane's untrusted-paste policy
+    /// (reject by default) may drop an unsafe payload, such as anything
+    /// multiline. Without this flag the paste is forwarded verbatim.
     #[usage(long)]
     pub(crate) untrusted: bool,
 
@@ -109,24 +97,13 @@ pub(crate) struct PasteArgs {
 #[usage(
     about = "Run a command in a pane and capture its exit code",
     long_about = "Run a command in a pane and capture its exit code.\n\n\
-            Reports the command's exit code, output, and duration. \
-            Brackets the command with sentinels to capture the exit status, \
-            so it drives sh, bash, zsh, and fish — and refuses (exit 2) when a \
-            shell is not what is reading the pane, since against `vim` or \
-            `less` the same bytes are keystrokes, not a command; `--force` \
-            skips that precondition. The process exit code mirrors \
-            the command's — and is 125 when `phux` gives up on `--timeout` — so \
-            `phux run … && next` composes like a shell. The timeout is one \
-            budget for the whole run — connecting, target resolution, input \
-            submission, and every screen read — so a server that stops \
-            answering still ends the run on time. Input is never started after \
-            the timeout, and once started it gets up to 2 more seconds to \
-            finish, so the pane is not left holding a half-typed line; the \
-            diagnostic says whether nothing, all, or possibly part of the input \
-            was delivered. Giving up does not stop the command or retract input \
-            already delivered. TARGET is a selector \
-            (see the top-level help), resolved client-side to one pane; the \
-            command routes to it by id (no attach, no resize).\n\n\
+            Reports the command's exit code, output, and duration. It drives \
+            sh, bash, zsh, and fish, and refuses (exit 2) when a shell is not \
+            what is reading the pane unless `--force` is given. The process \
+            exit code mirrors the command's, and is 125 when `phux` gives up \
+            on `--timeout`. Giving up does not stop the command or retract \
+            input already delivered. The pane is neither attached nor \
+            resized.\n\n\
             Flags (`--timeout`, `--force`, `--json`, `--socket`) MUST precede \
             TARGET, or they are swallowed into the trailing command.\n\n\
             Examples:\n  \
@@ -143,10 +120,7 @@ pub(crate) struct RunArgs {
     pub(crate) command: Vec<String>,
 
     /// Give up after this many seconds (exit 125), counted from the start
-    /// of the command: connecting, resolving TARGET, submitting the
-    /// command, and every screen read share the one budget; input that
-    /// has started gets up to 2s more to finish. Default: 600s. Pass 0 to
-    /// wait indefinitely.
+    /// of the command. Default: 600s. Pass 0 to wait indefinitely.
     #[usage(long, value_name = "SECS")]
     pub(crate) timeout: Option<u64>,
 

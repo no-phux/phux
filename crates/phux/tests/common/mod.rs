@@ -132,7 +132,7 @@ pub fn backstopped(socket: &Path, args: &[&str]) -> Out {
 }
 
 /// Tracks a daemonized auto-spawn. Drop reaps a live socket even when the
-/// PID was never captured (phux-e4qx).
+/// PID was never captured.
 pub struct AutoSpawnedServer {
     phux: PathBuf,
     socket: PathBuf,
@@ -156,7 +156,6 @@ impl AutoSpawnedServer {
         }
     }
 
-    /// Capture the daemon PID without invoking any auto-spawning verb.
     pub fn capture_pid(&mut self) -> u32 {
         let deadline = Instant::now() + SERVER_DEADLINE;
         loop {
@@ -176,7 +175,7 @@ impl AutoSpawnedServer {
     pub fn cleanup(&self) -> Result<(), String> {
         // Discover the pid while the socket may still answer, then stop.
         // A missing pid used to make this a no-op even when a daemon had
-        // already bound `socket` (phux-e4qx).
+        // already bound `socket`.
         let pid = self
             .pid
             .or_else(|| pid_from_status(&self.phux, &self.socket));
@@ -330,7 +329,6 @@ pub struct WatchChild {
 }
 
 impl WatchChild {
-    /// Start `phux --socket <socket> watch TARGET --json <extra...>`.
     pub fn start(
         phux: &Path,
         socket: &Path,
@@ -371,7 +369,6 @@ impl WatchChild {
         }
     }
 
-    /// Every line captured so far.
     pub fn seen(&self) -> Vec<serde_json::Value> {
         self.lines.lock().expect("watch line sink").clone()
     }

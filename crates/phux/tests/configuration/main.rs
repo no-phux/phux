@@ -1,5 +1,7 @@
 //! Configuration layers, distribution defaults, and CLI compatibility tests.
 
+#![allow(clippy::expect_used, clippy::unwrap_used, reason = "integration tests")]
+
 #[path = "../common/runner.rs"]
 mod runner;
 

@@ -54,7 +54,6 @@ mod retain_on_exit;
 mod reverse_enrollment;
 mod satellite_spawn;
 mod second_viewer;
-mod service_http;
 
 /// Per-step hang guard (the hub link dials with backoff).
 const STEP_DEADLINE: Duration = Duration::from_secs(15);

@@ -8,7 +8,6 @@ use rune::{El, ScrollSpec, col, el, text};
 
 use super::super::phone::top_bar_height;
 use super::super::tokens::layout::STATUS;
-use super::super::tokens::phone::ty;
 use super::super::{Paint, icons, pressable};
 use super::{Act, Tokens, Voice, server_behind};
 use crate::desk::Desk;
@@ -60,7 +59,7 @@ pub(super) fn repairs(desk: &Desk, standing: &Standing) -> bool {
 
 /// Whether the phone app's dial has outlasted a healthy one: `standing`
 /// then carries what to check, and trying again is offered beside it.
-pub(super) fn slow_dial(desk: &Desk, standing: &Standing) -> bool {
+pub(super) const fn slow_dial(desk: &Desk, standing: &Standing) -> bool {
     desk.native.is_some() && matches!(standing, Standing::Connecting(why) if !why.is_empty())
 }
 
@@ -117,7 +116,7 @@ fn round(key: &str, t: &Tokens) -> El {
 
 /// The stage's symbol. A failure wears the failed tone's wash, edge and
 /// mark, named by its word (§1.3: never colour alone).
-fn tile(said: &Said, t: &Tokens) -> El {
+fn tile(said: &Said<'_>, t: &Tokens) -> El {
     if !said.failed {
         // On the stage's ground, the disc rises a tier.
         let fill = t.roles.layer.raised.paint();
@@ -134,7 +133,7 @@ fn tile(said: &Said, t: &Tokens) -> El {
 /// a way elsewhere on the raised tier.
 fn capsule(act: Act, t: &Tokens) -> El {
     let r = &t.roles;
-    let words = ty(t.type_scale).body.semibold();
+    let words = t.phone.body.semibold();
     let (fill, ink, edge) = if act.primary {
         (r.accent.accent.paint(), r.accent.on_accent.paint(), None)
     } else {
@@ -173,7 +172,7 @@ fn capsule(act: Act, t: &Tokens) -> El {
 /// The phone's stage with no terminal on it: a symbol, a heading and its
 /// detail on one centred measure, then the remedy and a way elsewhere as
 /// full-width touch targets. Still: nothing here animates while idle.
-pub(super) fn stage(said: &Said, acts: &[Act], extra: Option<El>, t: &Tokens) -> El {
+pub(super) fn stage(said: &Said<'_>, acts: &[Act], extra: Option<El>, t: &Tokens) -> El {
     let s = &t.space;
     let buttons =
         (!acts.is_empty()).then(|| action_stack(acts, t).key("placeholder-actions").pt(s.s5));
@@ -198,7 +197,7 @@ fn action_stack(acts: &[Act], t: &Tokens) -> El {
 pub(super) fn banner(desk: &Desk, title: String, detail: String, acts: &[Act], t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
-    let words = ty(t.type_scale);
+    let words = t.phone;
     let content = col()
         .key("reconnect-content")
         .w_full()
@@ -274,7 +273,7 @@ pub(in crate::ui) fn empty(
 fn message(key: &str, symbol: El, title: &str, detail: &str, t: &Tokens) -> El {
     let s = &t.space;
     let r = &t.roles;
-    let ty = ty(t.type_scale);
+    let ty = t.phone;
     let heading = text(title.to_owned())
         .key(format!("{key}-title"))
         .font(ty.title.semibold())

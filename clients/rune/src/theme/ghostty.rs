@@ -11,7 +11,7 @@ use super::{Theme, color};
 
 /// The config's colours as a theme, read once per launch. `None` without a
 /// config, or one that names no background and foreground.
-pub fn ghostty() -> Option<&'static Theme> {
+pub(crate) fn ghostty() -> Option<&'static Theme> {
     static THEME: OnceLock<Option<Theme>> = OnceLock::new();
     THEME.get_or_init(read).as_ref()
 }
@@ -83,7 +83,7 @@ pub(super) fn hex(value: &str) -> Option<u32> {
 
 /// The colours in `text` as a theme. Later lines win; a line that isn't a
 /// colour leaves the earlier one standing.
-pub fn parse(text: &str) -> Option<Theme> {
+pub(super) fn parse(text: &str) -> Option<Theme> {
     let (mut background, mut foreground, mut cursor, mut bold) = (None, None, None, None);
     let mut palette = [None; 16];
     for (key, value) in lines(text) {
@@ -147,7 +147,7 @@ fn includes(main: &Path, text: &str, home: &Path) -> Vec<String> {
             } else if let Some(rest) = value.strip_prefix("~/") {
                 home.join(rest)
             } else {
-                main.parent().unwrap_or(Path::new(".")).join(value)
+                main.parent().unwrap_or_else(|| Path::new(".")).join(value)
             };
             super::read_config(&path)
         })
@@ -199,13 +199,13 @@ font-size = 14
     #[test]
     fn colours_come_through_and_the_rest_is_catppuccin() {
         let theme = parse(CONFIG).expect("a theme");
-        assert_eq!(theme.background, 0x1a1b26);
-        assert_eq!(theme.foreground, 0xc0caf5);
-        assert_eq!(theme.cursor, 0xffffff);
-        assert_eq!(theme.ansi[1], 0xf7768e);
+        assert_eq!(theme.background, 0x001a_1b26);
+        assert_eq!(theme.foreground, 0x00c0_caf5);
+        assert_eq!(theme.cursor, 0x00ff_ffff);
+        assert_eq!(theme.ansi[1], 0x00f7_768e);
         assert_eq!(theme.ansi[2], required("catppuccin-mocha").ansi[2]);
-        assert_eq!(theme.accent, 0x7aa2f7);
-        assert_eq!(theme.bold, Some(0xff9e64));
+        assert_eq!(theme.accent, 0x007a_a2f7);
+        assert_eq!(theme.bold, Some(0x00ff_9e64));
         assert!(theme.dark);
         assert_eq!(theme.id, "ghostty");
     }
@@ -225,7 +225,7 @@ font-size = 14
         let theme =
             parse("background=#000\nforeground=#fff\nbackground = #123456\nbackground = nope")
                 .expect("a theme");
-        assert_eq!(theme.background, 0x123456);
+        assert_eq!(theme.background, 0x0012_3456);
     }
 
     #[test]
@@ -246,9 +246,9 @@ font-size = 14
         .unwrap();
         let theme = read_in(&dir, &config_home).expect("a theme");
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(theme.background, 0x222222);
-        assert_eq!(theme.foreground, 0xdddddd);
-        assert_eq!(theme.accent, 0x123456);
+        assert_eq!(theme.background, 0x0022_2222);
+        assert_eq!(theme.foreground, 0x00dd_dddd);
+        assert_eq!(theme.accent, 0x0012_3456);
     }
 
     #[test]

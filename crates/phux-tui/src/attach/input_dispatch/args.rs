@@ -7,12 +7,10 @@ use phux_protocol::wire::frame::{Command, FrameKind, TerminalSignal};
 
 use crate::layout::{ArrangementDoc, Direction, SplitDir};
 
-/// A [`phux_config::keybind::ResolvedAction`] with no args.
 pub(super) fn bare_action(action: &str) -> phux_config::keybind::ResolvedAction {
     crate::attach::resolved(action, std::collections::BTreeMap::new())
 }
 
-/// `select-window { index }`.
 pub(super) fn select_window_action(index: usize) -> Option<phux_config::keybind::ResolvedAction> {
     let mut action = bare_action("select-window");
     action.args.insert(
@@ -115,7 +113,6 @@ pub(super) fn usize_arg(
     usize::try_from(v).ok()
 }
 
-/// Pull a window name out of a [`phux_config::keybind::ResolvedAction`]'s `name = "..."` arg.
 pub(super) fn name_arg(resolved: &phux_config::keybind::ResolvedAction) -> Option<String> {
     resolved.args.get("name")?.as_str().map(ToOwned::to_owned)
 }
@@ -150,7 +147,7 @@ pub(super) fn switch_session_args(
     args
 }
 
-/// ADR-0140: the `switch-host { host, name }` action that re-attaches this
+/// The `switch-host { host, name }` action that re-attaches this
 /// terminal to session `name` on machine `host` (a `phux.hosts/v1` row name).
 pub(super) fn switch_host_action(
     host: impl Into<String>,
@@ -216,7 +213,7 @@ pub(super) fn split_dir_arg(resolved: &phux_config::keybind::ResolvedAction) -> 
     }
 }
 
-/// ADR-0033: the `signal-terminal` `signal` arg.
+/// The `signal-terminal` `signal` arg.
 pub(super) fn signal_arg(
     resolved: &phux_config::keybind::ResolvedAction,
 ) -> Option<TerminalSignal> {

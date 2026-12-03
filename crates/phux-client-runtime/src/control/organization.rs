@@ -1,19 +1,10 @@
-//! The organization replica: sessions, resources, arrangements, and the
-//! Intake as one authority reports them (`docs/organization.md`).
+//! The organization replica.
 //!
-//! [`OrganizationReplica`] is sans-IO. It is seeded from paged
-//! `GET_ORGANIZATION` replies (`OrganizationReplica::begin_seed`,
-//! `OrganizationReplica::apply_page`), then kept current by the
-//! organization events of the journal, applied in journal order
-//! (`OrganizationReplica::apply_event`). Events that arrive while a seed is
-//! in flight are buffered and replayed past the seed's cut
-//! (`OrganizationPage::journal_seq`). A `journal_gap`, or an event that names
-//! a record the replica cannot complete from the event alone, asks the
-//! control plane for a refetch ([`ReplicaAction`]); the replica never guesses.
-//!
-//! Live handles come only from `GET_ORGANIZATION`, so the replica's
-//! key-to-handle map ([`OrganizationReplica::handles`]) is what translates a
-//! stored arrangement into the handle space a client edits.
+//! Sessions, resources, arrangements, and the Intake as one authority reports
+//! them (`docs/organization.md`). Sans-IO: seeded from paged `GET_ORGANIZATION`
+//! replies, then kept current by journal events in order. A gap, or an event it
+//! cannot complete alone, asks the control plane for a refetch
+//! ([`ReplicaAction`]); the replica never guesses.
 
 use std::collections::{HashMap, HashSet};
 
@@ -298,5 +289,4 @@ pub(crate) const fn is_organization_event(event: &AgentEvent) -> bool {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod tests;

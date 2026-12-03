@@ -25,7 +25,6 @@ use crate::runtime::commands::terminal::signal::handle_signal_terminal;
 /// One flat arm per Terminal facet command keeps the catalog auditable.
 #[allow(
     clippy::too_many_lines,
-    clippy::cognitive_complexity,
     reason = "one flat dispatch arm per wire command keeps the catalog auditable"
 )]
 pub(super) async fn serve(

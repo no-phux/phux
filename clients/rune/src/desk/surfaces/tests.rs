@@ -1,12 +1,11 @@
 use super::*;
 use crate::keys::Shortcut;
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Key, Runtime};
 
 fn runtime(phone: bool) -> Runtime<Desk> {
     let mut desk = crate::test_support::settings_window().with_phone(phone);
     desk.settings_open = false;
-    let mut rt =
-        crate::test_support::runtime(desk, crate::ui::view, (900.0, 700.0), Env::new(true, 1.0));
+    let mut rt = crate::test_support::app(desk, (900.0, 700.0), 1.0);
     rt.on_key = Some(Desk::key);
     rt
 }
@@ -16,53 +15,29 @@ fn settings_above_a_scene_owns_input_and_leaves_the_scene_on_dismissal() {
     for phone in [false, true] {
         let mut rt = runtime(phone);
         rt.update(|desk, tx| {
-            desk.shortcut(Shortcut::Reef, tx);
+            desk.shortcut(Shortcut::Galaxy, tx);
             desk.shortcut(Shortcut::Settings, tx);
         });
         rt.frame(0.0);
         assert_eq!(rt.state.modal(), Some(Modal::Settings));
         assert_eq!(rt.state.surfaces().next_back(), Some(Surface::Settings));
         assert!(rt.find("settings-close").is_some());
-        rt.key(KeyEvent {
-            key: Key::Escape,
-            mods: Mods::default(),
-        });
+        rt.key(crate::keys::plain(Key::Escape));
         rt.frame(0.1);
         assert!(!rt.state.settings_open);
-        assert_eq!(rt.state.playground, Some(Playground::Reef));
-        assert_eq!(rt.state.modal(), Some(Modal::Reef));
+        assert!(rt.state.galaxy.open);
+        assert_eq!(rt.state.modal(), Some(Modal::Galaxy));
     }
 }
 
 #[test]
-fn every_playground_row_is_in_the_enum_s_order() {
-    for (at, scene) in Playground::ALL.into_iter().enumerate() {
-        assert_eq!(scene.playground as usize, at);
-        assert_eq!(scene.playground.scene().modal, scene.modal);
-    }
-}
-
-#[test]
-fn every_playground_transition_has_one_owner() {
-    let open = Playground::ALL.map(|scene| (scene.playground, scene.toggle));
-    for (first, open_first) in open {
-        for (second, open_second) in open {
-            let mut rt = runtime(false);
-            rt.update(|desk, _| {
-                open_first(desk);
-                open_second(desk);
-            });
-            let expected = (first != second).then_some(second);
-            assert_eq!(rt.state.playground, expected);
-            assert_eq!(
-                rt.state
-                    .surfaces()
-                    .filter(|s| matches!(s, Surface::Playground(_)))
-                    .count(),
-                usize::from(expected.is_some())
-            );
-        }
-    }
+fn toggling_the_galaxy_opens_and_closes_its_one_surface() {
+    let mut rt = runtime(false);
+    let surfaces = |desk: &Desk| desk.surfaces().filter(|s| *s == Surface::Galaxy).count();
+    rt.update(|desk, _| desk.toggle_galaxy());
+    assert_eq!(surfaces(&rt.state), 1);
+    rt.update(|desk, _| desk.toggle_galaxy());
+    assert_eq!(surfaces(&rt.state), 0);
 }
 
 #[test]
@@ -75,10 +50,7 @@ fn phone_palette_and_navigation_use_the_same_foreground_order_as_painting() {
     rt.frame(0.0);
     assert!(rt.find("phone-navigation-page").is_some());
     assert_eq!(rt.state.modal(), Some(Modal::Palette));
-    rt.key(KeyEvent {
-        key: Key::Escape,
-        mods: Mods::default(),
-    });
+    rt.key(crate::keys::plain(Key::Escape));
     rt.frame(0.1);
     assert!(!rt.state.palette_open);
     assert_eq!(rt.state.modal(), Some(Modal::PhoneNavigation));
@@ -86,11 +58,7 @@ fn phone_palette_and_navigation_use_the_same_foreground_order_as_painting() {
 
 #[test]
 fn toasts_paint_under_a_menu_and_hide_behind_the_inbox() {
-    let mut desk = Desk::with_preferences(
-        &crate::launch::Resolved::offline("toasts"),
-        None,
-        rune::prefs::Prefs::memory(),
-    );
+    let mut desk = crate::test_support::window();
     desk.say(super::super::NoticeKind::Info, "Copied");
     desk.pointer.menu = Some(rune::PointerPress { x: 10.0, y: 20.0 });
     let up: Vec<_> = desk.surfaces().collect();
@@ -115,19 +83,13 @@ fn raw_recipe_review_owns_pointer_and_keyboard_without_becoming_a_blanket_confir
     assert!(!Modal::RawRelaunch.allows(Shortcut::Paste));
     assert!(!Modal::RawRelaunch.allows(Shortcut::ReviewRawRelaunch));
     assert!(rt.find("raw-relaunch-review").is_some());
-    rt.key(KeyEvent {
-        key: Key::Enter,
-        mods: Mods::default(),
-    });
+    rt.key(crate::keys::plain(Key::Enter));
     rt.frame(0.1);
     assert!(
         rt.state.raw_relaunch.open(),
         "Return never silently approves an unreviewed operation"
     );
-    rt.key(KeyEvent {
-        key: Key::Escape,
-        mods: Mods::default(),
-    });
+    rt.key(crate::keys::plain(Key::Escape));
     rt.frame(0.2);
     assert!(!rt.state.raw_relaunch.open());
 }

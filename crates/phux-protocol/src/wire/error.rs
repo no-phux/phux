@@ -127,11 +127,6 @@ pub enum DecodeError {
     #[error("invalid SHARE JSON payload")]
     InvalidSharePayload,
 
-    /// A `SERVICE_HTTP_*` request, head, or chunk exceeded its byte or
-    /// header bound (`crate::service_http`).
-    #[error("SERVICE_HTTP payload exceeds protocol limits")]
-    ServiceHttpLimitExceeded,
-
     /// A `FORWARD_*` address, read size, or chunk exceeded its bound
     /// (`crate::forward`).
     #[error("FORWARD payload exceeds protocol limits")]

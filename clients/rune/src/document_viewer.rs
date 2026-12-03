@@ -25,7 +25,10 @@ impl Viewer {
             // permission to execute a document directory's ./tmd.
             None if !executable.is_absolute() => Self::Source,
             None => {
-                let sibling = executable.parent().unwrap_or(Path::new(".")).join("tmd");
+                let sibling = executable
+                    .parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .join("tmd");
                 // Installed apps never select a different binary from PATH.
                 // Development runs can use tmd on PATH.
                 let binary = if sibling.is_file() || !cfg!(debug_assertions) {
@@ -46,7 +49,7 @@ impl Viewer {
     }
 }
 
-pub fn is_markdown(content_type: Option<&str>) -> bool {
+pub(crate) fn is_markdown(content_type: Option<&str>) -> bool {
     content_type.is_some_and(|value| {
         value
             .split(';')
@@ -58,7 +61,7 @@ pub fn is_markdown(content_type: Option<&str>) -> bool {
 }
 
 /// At most two worker/process jobs, even if their documents were retired.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Pool {
     workers: Vec<std::thread::JoinHandle<()>>,
 }
@@ -103,11 +106,12 @@ impl Pool {
     }
 }
 
+#[derive(Debug)]
 struct Flight(mpsc::Receiver<Result<String, String>>);
 
 /// One publication's presentation. Replacing it drops the receiver, so an
 /// obsolete result can never replace a newer publication or another resource.
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Presentation {
     pub source: bool,
     width: u16,

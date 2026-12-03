@@ -1,5 +1,6 @@
 use super::*;
 use phux_protocol::share::{ShareAnswer, ShareChangeOp, ShareRequest};
+use sha2::Digest;
 
 fn temp(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -410,5 +411,36 @@ fn an_incomplete_pass_is_not_baselined_and_keeps_the_file() {
         .collect();
     assert_eq!(external.len(), 1, "{external:?}");
     assert_eq!(external[0].path, "keep");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_excluded_file_is_not_in_the_scan() {
+    let _guard = scan_lock();
+    let dir = temp("exclude");
+    let root = dir.join("notes");
+    std::fs::create_dir_all(&root).unwrap();
+    let mut store = ShareStore::open(&root, &dir.join("notes.db")).unwrap();
+    store.scan().unwrap();
+    std::fs::write(root.join(".env"), b"secret").unwrap();
+    std::fs::write(root.join("keep"), b"visible").unwrap();
+    store.scan().unwrap();
+    let secret = hex::encode(sha2::Sha256::digest(b"secret"));
+    let changes = rows(&mut store);
+    assert!(
+        changes.iter().any(|change| change.path == "keep"),
+        "{changes:?}"
+    );
+    assert!(
+        changes
+            .iter()
+            .all(|change| change.path != ".env" && change.sha256 != secret),
+        "{changes:?}"
+    );
+    assert!(
+        super::super::db::identity(&store.db, ".env")
+            .unwrap()
+            .is_none()
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }

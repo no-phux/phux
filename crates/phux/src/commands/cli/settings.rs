@@ -5,10 +5,9 @@ use usage::{Args, Subcommands};
 
 /// Inspect, scaffold, and reload the config file
 ///
-/// phux is config-driven: defaults ship in the binary and
-/// your `config.toml` is a sparse overlay merged on top. These
-/// subcommands never touch a running server, except `reload`,
-/// which signals attached clients to re-read their config in place.
+/// Defaults ship in the binary and your `config.toml` is a sparse overlay
+/// on top. These subcommands never touch a running server, except
+/// `reload`, which signals attached clients to re-read their config.
 #[derive(Debug, Args)]
 pub(crate) struct ConfigArgs {
     #[usage(subcommand)]
@@ -17,10 +16,9 @@ pub(crate) struct ConfigArgs {
 
 /// Manage plugin manifests in the config
 ///
-/// Validates `phux-plugin.toml` and edits `[[plugins]]` entries.
-/// `enable` and `disable` also ring the config-reload doorbell so a
-/// running server starts or stops that plugin's `[[startup]]` sidecars.
-/// The other subcommands only edit the file.
+/// Validates `phux-plugin.toml` and edits `[[plugins]]` entries. `enable`
+/// and `disable` also signal a running server to start or stop that
+/// plugin's `[[startup]]` sidecars.
 #[derive(Debug, Args)]
 pub(crate) struct PluginArgs {
     #[usage(subcommand)]
@@ -53,10 +51,9 @@ pub(crate) enum ThemeAction {
     /// Show a theme's resolved colours, or the selected theme's when NAME
     /// is omitted
     ///
-    /// Prints the mode, every semantic colour after Omarchy's fallback
-    /// cascade, the shared palette-0..15 mapping, and the foreground-on-
-    /// background contrast ratio. A client that does not read plugin
-    /// manifests uses `--json` here to resolve a name.
+    /// Prints the mode, every semantic colour after the fallback cascade,
+    /// the palette-0..15 mapping, and the foreground-on-background contrast
+    /// ratio.
     Show {
         /// Catalog name. Omit for the theme `config.toml` selects.
         name: Option<String>,
@@ -69,10 +66,8 @@ pub(crate) enum ThemeAction {
     /// Select a theme: write `[theme] name` (or `file`) and signal a reload
     ///
     /// With NAME, the catalog entry must exist and load. With `--file`, any
-    /// `colors.toml` path is accepted (`~/` expands), so pointing it at
-    /// `~/.local/state/omarchy/current/theme/colors.toml` follows the Omarchy
-    /// theme switcher. The other key is removed so exactly one selects.
-    /// Explicit `[theme]` slot keys keep overriding the selected theme.
+    /// `colors.toml` path is accepted (`~/` expands). The other key is
+    /// removed so exactly one selects.
     Set {
         /// Catalog name (see `phux theme list`).
         name: Option<String>,
@@ -86,12 +81,10 @@ pub(crate) enum ThemeAction {
     ///
     /// SOURCE is cloned with the system `git` (or copied) into the managed
     /// theme directory (`$XDG_DATA_HOME/phux/themes`, else
-    /// `~/.local/share/phux/themes`) under a name derived from the URL as
-    /// Omarchy derives it: the last path segment minus `.git`, an
-    /// `omarchy-` or `phux-` prefix, and a `-theme` suffix. It must hold
-    /// `colors.toml` at its root. A local file is read as a Ghostty theme
-    /// and converted. Installing the same name again replaces it. Nothing
-    /// in a theme is executed.
+    /// `~/.local/share/phux/themes`) and must hold `colors.toml` at its
+    /// root. A local file is read as a Ghostty theme and converted.
+    /// Installing the same name again replaces it. Nothing in a theme is
+    /// executed.
     Install {
         /// Git URL, local theme directory, or Ghostty theme file.
         #[usage(value_name = "SOURCE")]
@@ -114,13 +107,10 @@ pub(crate) enum ThemeAction {
 
 /// Fit phux into an Omarchy desktop
 ///
-/// `setup` makes phux at home on Omarchy (<https://omarchy.org>): its
-/// keys match Omarchy's tmux config (Ctrl+Space prefix, Alt+Enter splits,
-/// Alt+1..9 tabs), its colours follow the Omarchy theme and repaint when
-/// you switch, Super+Ctrl+Return opens it, Super+Ctrl+K lists its keys,
-/// its server starts with the desktop session, and Omarchy's menu offers
-/// Install > AI > Phux Rune. `remove` undoes all of it; your own
-/// config.toml keeps winning throughout.
+/// `setup` makes phux at home on Omarchy (<https://omarchy.org>): its keys
+/// match Omarchy's tmux config, its colours follow the Omarchy theme,
+/// Super+Ctrl+Return opens it, and its server starts with the desktop
+/// session. `remove` undoes all of it; your own config.toml keeps winning.
 #[derive(Debug, Args)]
 pub(crate) struct OmarchyArgs {
     #[usage(subcommand)]
@@ -132,15 +122,11 @@ pub(crate) struct OmarchyArgs {
 pub(crate) enum OmarchyAction {
     /// Put phux in place on this Omarchy desktop
     ///
-    /// Safe to run again.
-    ///
-    /// Installs a distro layer with Omarchy's tmux keys and selects it (a
-    /// distro you had selected stays underneath), follows Omarchy's
-    /// current theme unless your config already picks one, adds a theme
-    /// hook under `~/.config/omarchy/hooks/theme-set.d/`, and adds a marked
-    /// block to `~/.config/hypr/bindings.lua` and `autostart.lua` that
-    /// rebinds Super+Ctrl+Return and Super+Ctrl+K to phux and starts its
-    /// server. Text outside the marked blocks is never touched.
+    /// Safe to run again. Installs and selects a distro layer with
+    /// Omarchy's tmux keys, follows Omarchy's current theme unless your
+    /// config picks one, adds a theme hook, and adds marked blocks to
+    /// `~/.config/hypr/bindings.lua` and `autostart.lua`. Text outside the
+    /// marked blocks is never touched.
     Setup {
         /// Print what would change without writing anything.
         #[usage(long)]
@@ -197,14 +183,10 @@ pub(crate) enum PluginAction {
 
     /// Write a minimal plugin directory
     ///
-    /// NAME is the plugin id (`hello`, `com.example.tools`). It is also
-    /// the manifest `name` and, unless `--dir` is set, the directory
-    /// created in the working directory. The manifest sets `version` to
-    /// `0.1.0` and `min_phux_version` to this phux, and declares one
-    /// example action plus one `pane-exit` hook. The action runs
-    /// `scripts/hello.sh`. A README is included. A directory that already
-    /// contains files is refused and left unchanged. The result passes
-    /// `phux plugin validate` and `phux plugin link`.
+    /// NAME is the plugin id, the manifest `name` and, unless `--dir` is
+    /// set, the directory created. The manifest declares one example
+    /// action and one `pane-exit` hook. A directory that already contains
+    /// files is refused. The result passes `phux plugin validate`.
     New {
         /// Plugin id. Also the manifest name and the default directory.
         #[usage(value_name = "NAME")]
@@ -222,49 +204,28 @@ pub(crate) enum PluginAction {
 
     /// Fetch, build, validate, and link a plugin package
     ///
-    /// REF is chosen in this order. An existing local directory is copied.
-    /// An existing local file whose name ends in `.tar`, `.tar.gz`, or
-    /// `.tgz` is extracted with the system `tar`; any other existing file
-    /// is an error. A git URL (`https://…`, `git@…`, `file://…`) is cloned
-    /// as given with the system `git`. `owner/repo` or `owner/repo/sub/dir`
-    /// that is not an existing path is GitHub shorthand: phux clones
-    /// `https://github.com/owner/repo` and, when more segments follow the
-    /// repo, uses them as the plugin subdirectory. Nothing is contacted
-    /// except that clone.
-    ///
-    /// An existing local path wins over shorthand. `./foo/bar`, `../foo`,
-    /// an absolute path, a `~` path, a trailing slash, and a `.` or `..`
-    /// segment are always local paths, never shorthand. When a reference
-    /// matches both, the local path is chosen and the message says so.
-    /// `--rev` is the branch or tag for a git URL or shorthand.
-    /// `--subdir` selects the subdirectory of a git clone; passing it when
-    /// the reference already names a subdirectory is an error that names
-    /// both, and neither is chosen.
+    /// REF is an existing local directory (copied), a local `.tar`,
+    /// `.tar.gz`, or `.tgz` (extracted), a git URL (cloned), or GitHub
+    /// shorthand `owner/repo[/sub/dir]`. An existing local path wins over
+    /// shorthand.
     ///
     /// The package lands under the managed plugins directory
     /// (`$XDG_DATA_HOME/phux/plugins`, else `~/.local/share/phux/plugins`),
-    /// its manifest `[[build]]` steps for this platform run with a bounded
-    /// timeout and captured output, the manifest is validated (including
-    /// the `min_phux_version` gate), and the result is linked into
-    /// `config.toml` like `phux plugin link`. Provenance (ref, branch,
-    /// subdirectory, resolved commit) is recorded in the managed
-    /// directory's `plugins.lock` so `phux plugin update` can re-fetch it.
+    /// its `[[build]]` steps for this platform run, the manifest is
+    /// validated, and the result is linked into `config.toml`. Provenance
+    /// is recorded in `plugins.lock` for `phux plugin update`.
     Install {
         /// Git URL, local path, or GitHub `owner/repo[/subdir]`.
         #[usage(value_name = "REF")]
         reference: String,
 
         /// Branch, tag, or full 40-character commit SHA (git sources only).
-        ///
-        /// A commit SHA is fetched and checked out, then pinned. A short
-        /// SHA is fetched when the server can resolve it.
+        /// A commit SHA is pinned.
         #[usage(long, value_name = "REV")]
         rev: Option<String>,
 
-        /// Subdirectory of a git clone that holds `phux-plugin.toml`.
-        ///
-        /// For a git URL this is the only way to name a subdirectory.
-        /// `owner/repo/sub/dir` already names one; passing both is an error.
+        /// Subdirectory of a git clone that holds `phux-plugin.toml`. An
+        /// error when REF already names one.
         #[usage(long, value_name = "PATH")]
         subdir: Option<String>,
 
@@ -273,11 +234,8 @@ pub(crate) enum PluginAction {
         disabled: bool,
 
         /// Run remote `[[build]]` steps without a confirmation prompt.
-        ///
-        /// A git install or update whose manifest has build steps asks on a
-        /// terminal and refuses otherwise. Steps that match the hash stored
-        /// at the last approval do not ask again. A local directory or
-        /// tarball does not ask.
+        /// Without it a git source with build steps asks on a terminal and
+        /// refuses otherwise.
         #[usage(long)]
         yes: bool,
 
@@ -288,15 +246,11 @@ pub(crate) enum PluginAction {
 
     /// Re-fetch, rebuild, and revalidate installed plugins
     ///
-    /// Reads the managed directory's `plugins.lock`, re-fetches each
-    /// recorded source (all of them, or just NAME), reruns its `[[build]]`
-    /// steps, revalidates the manifest, swaps the managed copy, and
-    /// records the new resolved commit. A branch update is accepted only
-    /// when the new commit is the recorded one or a descendant of it. A
-    /// commit pinned with `--rev` stays at that SHA. `--latest` accepts a
-    /// rewritten branch or moves off a pinned commit. Changed `[[build]]`
-    /// steps ask for confirmation the same way `install` does. `config.toml`
-    /// is untouched — the linked manifest path does not move.
+    /// Re-fetches each source recorded in `plugins.lock` (all of them, or
+    /// just NAME), reruns its `[[build]]` steps, revalidates the manifest,
+    /// and swaps the managed copy. A branch update must descend from the
+    /// recorded commit and a commit pinned with `--rev` stays, unless
+    /// `--latest`. `config.toml` is untouched.
     Update {
         /// Plugin id to update. Omit to update every installed plugin.
         name: Option<String>,
@@ -315,10 +269,8 @@ pub(crate) enum PluginAction {
     },
 
     /// Remove a configured plugin by id
-    // `rm` / `remove` are the alias-policy spellings (ADR-0065 §5): every
-    // remove-shaped registry verb answers to both, and this registry's
-    // canonical name predates the policy. A code comment, not a doc comment —
-    // ADR ids must not leak into `--help` (see `help_inventory`).
+    // `rm` / `remove` are the registry alias spellings. A code comment, not
+    // a doc comment: `help_inventory` keeps policy ids out of `--help`.
     #[usage(visible_aliases = ["rm", "remove"])]
     Unlink {
         /// Plugin id from its manifest.
@@ -361,13 +313,10 @@ pub(crate) enum PluginAction {
 
     /// Show recent plugin action and hook runs, oldest first
     ///
-    /// Every plugin action run (a TUI keybinding, `phux config run`, the MCP
-    /// tool) and every server hook run appends one record to a bounded log
-    /// in the state directory (`plugin-runs.jsonl`): the newest 100 runs,
-    /// each with its exit status, duration, and the last 4 KiB of stdout
-    /// and stderr. Failed runs show the tail of their output. Sidecar
-    /// lifecycle lines (start, restart, give-up, stop) are in that same
-    /// file. `--startup` prints the sidecar's own log file instead.
+    /// Every plugin action and server hook run appends one record to a
+    /// bounded log in the state directory (`plugin-runs.jsonl`): the newest
+    /// 100 runs, each with its exit status, duration, and output tail.
+    /// `--startup` prints a sidecar's own log file instead.
     Log {
         /// How many of the newest runs to show; 20 when omitted.
         /// With `--startup`, how many log lines to print; 200 when omitted.
@@ -382,10 +331,9 @@ pub(crate) enum PluginAction {
         #[usage(long)]
         json: bool,
 
-        /// Print a `[[startup]]` sidecar log instead of the run ring.
-        ///
-        /// Bare `--startup` prints every sidecar log. `--startup ID` selects
-        /// one: a plugin id, a startup id, or `plugin-id/startup-id`.
+        /// Print a `[[startup]]` sidecar log instead of the run ring: every
+        /// sidecar, or the one ID names (a plugin id, a startup id, or
+        /// `plugin-id/startup-id`).
         #[usage(
             long,
             value_name = "ID",
@@ -399,21 +347,12 @@ pub(crate) enum PluginAction {
 
 /// Have your coding agent bring your terminal keys into phux
 ///
-/// Reads your tmux, zellij, Ghostty, herdr and Rex configs, translates every
-/// key binding it can into phux config lines, and starts your agent (claude,
-/// codex or opencode) with a strict prompt: write those lines into `phux
-/// config path`, run `phux config check` and `phux config reload`, and report
-/// what migrated, what replaced a phux default, which sources conflicted
-/// and what could not migrate. Inside a phux pane the agent opens in a
-/// split to the right; elsewhere in a new session named `migrate`.
-///
-/// `--print` prints the prompt instead, for any other agent. With nothing
-/// to migrate it says so and exits 0.
-///
-/// Examples:
-///   phux migrate
-///   phux migrate --agent codex --source tmux
-///   phux migrate --print | pbcopy
+/// Reads your tmux, zellij, Ghostty, herdr and Rex configs, translates
+/// every key binding it can into phux config lines, and starts your agent
+/// (claude, codex or opencode) with a prompt to write, check and reload
+/// them and report what migrated. Inside a phux pane the agent opens in a
+/// split; elsewhere in a new session named `migrate`. `--print` prints the
+/// prompt instead.
 #[derive(Debug, Args)]
 pub(crate) struct MigrateArgs {
     /// The agent to start. Default: the one installed, or ask when there
@@ -435,8 +374,7 @@ pub(crate) struct MigrateArgs {
     pub(crate) prefix: Option<String>,
 
     /// Mirror tmux as closely as phux allows: write its unbinds, and take
-    /// its prefix unless `--prefix` says otherwise. Default: ask; without
-    /// a terminal, keep phux's defaults where they already match.
+    /// its prefix unless `--prefix` says otherwise. Default: ask.
     #[usage(long)]
     pub(crate) advanced: bool,
 

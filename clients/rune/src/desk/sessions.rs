@@ -1,6 +1,7 @@
 //! Choosing what is on screen across sessions: show a terminal, make a
 //! terminal or session, step through them.
 
+use crate::num;
 use phux_client_runtime::control::{
     ControlOptions, PredictionStyle, SessionDescriptor, SessionRecovery, SpawnRequest, Status,
     Topology,
@@ -23,7 +24,7 @@ impl Desk {
         self.connection.wanted = None;
     }
 
-    pub fn show(&mut self, terminal: ResourceId, session_name: &str) {
+    pub fn show(&mut self, terminal: &ResourceId, session_name: &str) {
         // Choosing a pane is where the user is going: a page a child was
         // opened from does not come back over it.
         if let Some(phone) = &mut self.phone {
@@ -41,9 +42,9 @@ impl Desk {
         self.want(terminal.clone());
         if terminal.host().is_none()
             && !session_name.is_empty()
-            && let Some(intent) = self.connection.view_intents.get(&terminal)
+            && let Some(intent) = self.connection.view_intents.get(terminal)
         {
-            intent.select_terminal_session(&client, &terminal);
+            intent.select_terminal_session(&client, terminal);
         }
         self.open_wanted(&client);
     }
@@ -73,7 +74,7 @@ impl Desk {
             return;
         };
         for key in self.ended_by_restart() {
-            if let Err(error) = client.relaunch_resource(key) {
+            if let Err(error) = client.with_control(|control| control.relaunch_resource(key)) {
                 self.connection.error = Some(format!("Couldn't restore a terminal: {error}"));
             }
         }
@@ -101,13 +102,32 @@ impl Desk {
         self.new_terminal_at(self.focused_cwd());
     }
 
+    /// A new terminal in the session keyed `key`, whether or not it is the
+    /// selected one: a sidebar header's ⊕. A key no longer in the topology
+    /// (the session ended under a memoized header) spawns nothing.
+    pub fn new_terminal_in_session(&mut self, key: SessionKey) {
+        let Some(client) = self.connection.client.clone() else {
+            return;
+        };
+        let topology = self.connection.topology.as_ref();
+        let Some(id) = topology.and_then(|t| t.session_keyed(&key)).map(|s| s.id) else {
+            return;
+        };
+        self.spawn_into(&client, Some(id), None);
+    }
+
     pub(super) fn new_terminal_at(&mut self, cwd: Option<String>) {
         let Some(client) = self.connection.client.clone() else {
             return;
         };
         let session_id = client.selected_session();
+        self.spawn_into(&client, session_id, cwd);
+    }
+
+    /// A terminal spawned into `session_id` (`None`: the attached one).
+    fn spawn_into(&mut self, client: &Client, session_id: Option<u32>, cwd: Option<String>) {
         let Some(request) = self.spawn_request(
-            &client,
+            client,
             SpawnRequest {
                 command: None,
                 cwd,
@@ -185,7 +205,7 @@ impl Desk {
         cwd(&shown.resource).or_else(|| self.on_screen().iter().find_map(cwd))
     }
 
-    /// UIKit can stop delivering frames immediately after focus is lost.
+    /// `UIKit` can stop delivering frames immediately after focus is lost.
     /// Flush just the reports that would otherwise wait for the next poll.
     pub(crate) fn publish_native_focus_loss(&mut self) {
         if let Some(client) = self.connection.client.clone() {
@@ -208,10 +228,10 @@ impl Desk {
             return false;
         }
         if let Some(old) = self.connection.focus_told.take() {
-            let _ = client.send_focus(&old, FocusEvent::Lost);
+            let _ = client.with_control(|control| control.send_focus(&old, FocusEvent::Lost));
         }
         let Some(new) = now else { return false };
-        if client.send_focus(&new, FocusEvent::Gained) {
+        if client.with_control(|control| control.send_focus(&new, FocusEvent::Gained)) {
             self.connection.focus_told = Some(new);
             self.reclaim_fits();
             return false;
@@ -231,9 +251,9 @@ impl Desk {
             .as_ref()
             .and_then(|s| all.iter().position(|r| r.id == s.resource))
             .unwrap_or(0);
-        let next = (current as isize + step).rem_euclid(all.len() as isize) as usize;
+        let next = num::stepped(current, step, all.len());
         let next = all[next].clone();
-        self.show(next.id, &next.session);
+        self.show(&next.id, &next.session);
     }
 
     /// Step through the shown session's terminals, tab by tab in pane order.
@@ -254,9 +274,9 @@ impl Desk {
             .as_ref()
             .and_then(|s| all.iter().position(|r| *r == s.resource))
             .unwrap_or(0);
-        let next = all[stepped(current, step, all.len())].clone();
+        let next = all[num::stepped(current, step, all.len())].clone();
         self.connection.zoomed = None;
-        self.show(next, &session);
+        self.show(&next, &session);
     }
 
     /// Step through the sessions in the sidebar's order.
@@ -273,7 +293,7 @@ impl Desk {
             .selected_session_name()
             .and_then(|name| names.iter().position(|n| *n == name))
             .unwrap_or(0);
-        self.show_session(&names[stepped(current, step, names.len())]);
+        self.show_session(&names[num::stepped(current, step, names.len())]);
     }
 
     /// The window title: the focused resource's label and its session, set
@@ -336,11 +356,6 @@ impl Desk {
         }
         self.generation += 1;
     }
-}
-
-/// `step` along from `at` in a list of `len`, wrapping.
-const fn stepped(at: usize, step: isize, len: usize) -> usize {
-    (at as isize + step).rem_euclid(len as isize) as usize
 }
 
 /// The pane to show in `session`: the server's focus when it's there.

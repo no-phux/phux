@@ -1,4 +1,4 @@
-//! Client-side remote-server registry schema (ADR-0055): `[[remote]]`
+//! Client-side remote-server registry schema: `[[remote]]`
 //! entries `phux attach <name>` resolves.
 //!
 //! A sibling of `phux_config::satellite`, not a reuse: the trust direction is
@@ -30,7 +30,7 @@ pub struct RemoteConfigEntry {
     pub token_file: Option<PathBuf>,
 
     /// SHA-256 pin of the remote's TLS leaf certificate (required for a
-    /// non-loopback dial, ADR-0031).
+    /// non-loopback dial).
     #[serde(
         default,
         rename = "cert-fingerprint",
@@ -41,7 +41,7 @@ pub struct RemoteConfigEntry {
     /// TLS server name (SNI) a `quic://` or `wss://` dial offers instead of
     /// the endpoint's host. Set, it names a relay route: the endpoint is
     /// the relay, the pin is the relay's, and the relay splices the dial
-    /// onto the server enrolled under this route (ADR-0052, ADR-0149).
+    /// onto the server enrolled under this route.
     #[serde(
         default,
         rename = "tls-server-name",
@@ -74,8 +74,8 @@ pub struct RemoteConfigEntry {
     pub direct: Option<String>,
 
     /// The workload client certificate chain (PEM, leaf first) this client
-    /// presents to the remote over TLS, as `phux host add` enrolled it
-    /// (ADR-0116). Set together with [`Self::client_key`].
+    /// presents to the remote over TLS, as `phux host add` enrolled it.
+    /// Set together with [`Self::client_key`].
     #[serde(
         default,
         rename = "client-cert",

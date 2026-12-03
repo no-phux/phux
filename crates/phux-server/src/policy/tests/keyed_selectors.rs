@@ -248,7 +248,7 @@ fn keyed_ceilings_survive_a_restart_from_the_persisted_store() {
     let old_group = before.alpha_group;
     SqliteOrgStore::open(&path)
         .unwrap()
-        .import(before.state.org(), None, phux_core::Stamp(1_000))
+        .import(before.state.org())
         .unwrap();
     drop(before);
 

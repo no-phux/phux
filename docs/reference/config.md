@@ -107,7 +107,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `share.bulk-delete-limit` | `20` |
 | `share.bulk-delete-window-secs` | `10` |
 | `share.enabled` | `true` |
-| `share.max-file-bytes` | `1073741824` |
+| `share.max-file-bytes` | `8388608` |
 | `share.max-share-bytes` | `10737418240` |
 | `share.trash-ttl-secs` | `3600` |
 | `share.write-rate-bytes` | `33554432` |

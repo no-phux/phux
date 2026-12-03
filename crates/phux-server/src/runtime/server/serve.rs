@@ -33,10 +33,6 @@ use crate::runtime::listeners::remote::build_wt_listener;
 impl ServerRuntime {
     /// Run the server until `shutdown` resolves, on a [`LocalSet`] driven by
     /// the current runtime (ADR-0014: pane actors are `!Send`).
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: server runs on a LocalSet; per-pane actors are !Send"
-    )]
     pub async fn run_async<F>(self, shutdown: F) -> Result<(), ServerError>
     where
         F: Future<Output = ()> + Send + 'static,
@@ -47,10 +43,6 @@ impl ServerRuntime {
         Box::pin(self.run_inner(shutdown)).await
     }
 
-    #[allow(
-        clippy::future_not_send,
-        reason = "ADR-0014: server runs on a LocalSet; per-pane actors are !Send"
-    )]
     #[allow(
         clippy::too_many_lines,
         reason = "startup binds every transport once; splitting hides the accept-set assembly"

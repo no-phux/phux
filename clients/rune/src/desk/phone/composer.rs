@@ -8,7 +8,7 @@ use rune::{TextEdit, Tx};
 
 use super::super::{Desk, NoticeKind, Pending};
 
-pub const FIELD: &str = "phone-composer-field";
+pub(crate) const FIELD: &str = "phone-composer-field";
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Owner {

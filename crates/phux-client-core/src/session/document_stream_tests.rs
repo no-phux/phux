@@ -3,15 +3,11 @@
 //! live frame is a newer whole document. Each reaches the consumer as one
 //! [`KernelEffect::Document`].
 
-#![allow(clippy::unwrap_used, reason = "tests")]
-
 use phux_protocol::wire::frame::TombstoneReason;
-use phux_protocol::{
-    BootstrapId, BootstrapProfile, BootstrapStreamProfile, ResourceId, ResourceKind, StreamId,
-};
+use phux_protocol::{BootstrapProfile, BootstrapStreamProfile, ResourceId, ResourceKind};
 
 use super::kernel_rig::RigAdapter;
-use super::test_rig::{Gen, Rig};
+use super::test_rig::{Gen, Rig, bootstrap as generation, stream};
 use super::{DocumentPublication, EffectBuffer, KernelEffect, SessionKernel};
 
 mod deadlines;
@@ -19,14 +15,6 @@ mod rails;
 
 fn surface() -> ResourceId {
     ResourceId::local(9)
-}
-
-fn stream() -> StreamId {
-    StreamId::new(3).unwrap()
-}
-
-fn generation(raw: u64) -> BootstrapId {
-    BootstrapId::new(raw).unwrap()
 }
 
 fn documents(effects: &EffectBuffer) -> Vec<&DocumentPublication> {
@@ -51,7 +39,7 @@ fn rig() -> Rig<RigAdapter> {
 fn surface_gen(raw: u64) -> Gen {
     Gen {
         id: surface(),
-        s: stream(),
+        s: stream(3),
         b: generation(raw),
     }
 }

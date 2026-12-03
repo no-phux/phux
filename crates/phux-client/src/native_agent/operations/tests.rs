@@ -1,10 +1,4 @@
 //! Typed ingress regressions use only an explicit temporary mock socket.
-#![allow(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    clippy::panic,
-    reason = "test assertions"
-)]
 
 use super::*;
 use crate::testkit::{ScriptSpec, ScriptedServer};

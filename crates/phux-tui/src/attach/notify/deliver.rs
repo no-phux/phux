@@ -230,7 +230,6 @@ pub(in crate::attach) fn spawn_system(argv: &[String]) {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::*;
 

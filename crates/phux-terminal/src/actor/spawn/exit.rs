@@ -1,10 +1,5 @@
 //! Mapping a PTY child exit status to an [`ExitOutcome`].
 
-#![allow(
-    clippy::redundant_pub_crate,
-    reason = "private submodule re-exported by spawn at crate visibility"
-)]
-
 use phux_core::process::ExitOutcome;
 
 /// Map a `portable_pty::ExitStatus` to an [`ExitOutcome`].
@@ -33,7 +28,7 @@ fn signal_number(name: &str) -> Option<i32> {
     })
 }
 
-/// `portable-pty-adopt` renders a signal death as `"signal N"`.
+/// `pty_adopt` renders a signal death as `"signal N"`.
 fn adopted_signal_number(name: &str) -> Option<i32> {
     name.strip_prefix("signal ")?.parse().ok()
 }

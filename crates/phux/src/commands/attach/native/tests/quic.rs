@@ -5,66 +5,20 @@ use super::*;
 #[test]
 fn direct_quic_cli_and_runtime_plan_equivalent_trust_facts() {
     let rt = crate::commands::build_cli_runtime().expect("runtime");
-    let leaf = "ab".repeat(32);
-    let ca = format!("sha256:{}", "cd".repeat(32));
-    for case in [
-        (
-            "remote unpinned",
-            "192.0.2.1:8788",
-            None,
-            None,
-            None,
-            Some("ab"),
-            false,
-        ),
-        (
-            "blank pins",
-            "192.0.2.1:8788",
-            Some(" "),
-            Some(" "),
-            None,
-            Some("ab"),
-            false,
-        ),
+    let (leaf, ca) = pins();
+    let (leaf, ca) = (Some(leaf.as_str()), Some(ca.as_str()));
+    #[rustfmt::skip]
+    let cases = [
+        ("remote unpinned", "192.0.2.1:8788", None, None, None, Some("ab"), false),
+        ("blank pins", "192.0.2.1:8788", Some(" "), Some(" "), None, Some("ab"), false),
         ("local dev", "127.0.0.1:8788", None, None, None, None, true),
         ("ipv6 dev", "[::1]:8788", None, None, None, None, true),
-        (
-            "leaf",
-            "192.0.2.1:8788",
-            Some(leaf.as_str()),
-            None,
-            None,
-            Some(" ab "),
-            true,
-        ),
-        (
-            "CA only",
-            "192.0.2.1:8788",
-            None,
-            Some(ca.as_str()),
-            None,
-            Some("ab"),
-            true,
-        ),
-        (
-            "CA wins",
-            "192.0.2.1:8788",
-            Some(leaf.as_str()),
-            Some(ca.as_str()),
-            None,
-            None,
-            true,
-        ),
-        (
-            "bad token",
-            "192.0.2.1:8788",
-            Some(leaf.as_str()),
-            None,
-            None,
-            Some("not-valid-secret"),
-            false,
-        ),
-    ] {
+        ("leaf", "192.0.2.1:8788", leaf, None, None, Some(" ab "), true),
+        ("CA only", "192.0.2.1:8788", None, ca, None, Some("ab"), true),
+        ("CA wins", "192.0.2.1:8788", leaf, ca, None, None, true),
+        ("bad token", "192.0.2.1:8788", leaf, None, None, Some("not-valid-secret"), false),
+    ];
+    for case in cases {
         assert_quic_case(&rt, case);
     }
 }
@@ -72,46 +26,16 @@ fn direct_quic_cli_and_runtime_plan_equivalent_trust_facts() {
 #[test]
 fn relayed_quic_cli_and_runtime_keep_server_trust_and_identity_private() {
     let rt = crate::commands::build_cli_runtime().expect("runtime");
-    let leaf = "ab".repeat(32);
-    let ca = format!("sha256:{}", "cd".repeat(32));
-    for case in [
-        (
-            "relay missing server CA",
-            "192.0.2.1:8788",
-            Some(leaf.as_str()),
-            None,
-            Some("route"),
-            Some("ab"),
-            false,
-        ),
-        (
-            "relay cannot use server CA as relay pin",
-            "192.0.2.1:8788",
-            None,
-            Some(ca.as_str()),
-            Some("route"),
-            Some("ab"),
-            false,
-        ),
-        (
-            "local relay still needs server CA",
-            "127.0.0.1:8788",
-            None,
-            None,
-            Some("route"),
-            None,
-            false,
-        ),
-        (
-            "relay identity is private",
-            "192.0.2.1:8788",
-            Some(leaf.as_str()),
-            Some(ca.as_str()),
-            Some("route"),
-            Some("ab"),
-            true,
-        ),
-    ] {
+    let (leaf, ca) = pins();
+    let (leaf, ca) = (Some(leaf.as_str()), Some(ca.as_str()));
+    #[rustfmt::skip]
+    let cases = [
+        ("relay missing server CA", "192.0.2.1:8788", leaf, None, Some("route"), Some("ab"), false),
+        ("relay cannot use server CA as relay pin", "192.0.2.1:8788", None, ca, Some("route"), Some("ab"), false),
+        ("local relay still needs server CA", "127.0.0.1:8788", None, None, Some("route"), None, false),
+        ("relay identity is private", "192.0.2.1:8788", leaf, ca, Some("route"), Some("ab"), true),
+    ];
+    for case in cases {
         assert_quic_case(&rt, case);
     }
 }

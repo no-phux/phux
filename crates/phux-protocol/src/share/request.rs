@@ -129,6 +129,11 @@ pub enum ShareRequest {
         #[serde(default)]
         all: bool,
     },
+    /// Put back the newest unexpired trash copy of one file.
+    Restore {
+        /// Share-relative path.
+        path: String,
+    },
     /// Changes with `seq` greater than `after`.
     ///
     /// The server answers as soon as such a row exists, or with an empty
@@ -241,6 +246,15 @@ pub enum ShareAnswer {
         /// The share's sequence after the removal.
         seq: u64,
     },
+    /// A file put back from trash.
+    Restored {
+        /// The path that was restored.
+        path: String,
+        /// The share's sequence after the restore.
+        seq: u64,
+        /// The file's revision after the restore.
+        rev: u64,
+    },
     /// A moved file.
     Moved {
         /// The path it moved from.
@@ -281,6 +295,9 @@ pub enum ShareAnswer {
     Error {
         /// Why.
         code: ShareCode,
+        /// A short reason. For [`ShareCode::TooLarge`], names the limit.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
         /// The file's revision when `code` is [`ShareCode::StaleRevision`].
         #[serde(default, skip_serializing_if = "Option::is_none")]
         current_rev: Option<u64>,

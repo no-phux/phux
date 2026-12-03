@@ -149,7 +149,7 @@ pub(in crate::runtime) fn open_org_store(
             // rule gets the missing ones now.
             if org.sessions().any(|session| session.arrangement.is_none()) {
                 crate::state::ensure_arrangements(&mut org);
-                store.import(&org, None, crate::state::now_stamp())?;
+                store.import(&org)?;
             }
             s.install_org(store, org, true);
             s.claim_unreadable_receipts(&stored.unreadable_receipts);

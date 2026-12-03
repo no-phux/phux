@@ -25,7 +25,6 @@ const fn lost(err: &TreeError) -> bool {
 
 /// Dial `socket` until the server answers, backing off; `None` after
 /// [`GIVE_UP_AFTER`] or on Ctrl-C.
-#[allow(clippy::future_not_send, reason = "the CLI runtime is single-threaded")]
 async fn redial(socket: &Path) -> Option<Connection> {
     eprintln!("the server closed the connection; redialing");
     let give_up = Instant::now() + GIVE_UP_AFTER;
@@ -50,7 +49,6 @@ pub(super) struct Publisher {
     socket: PathBuf,
 }
 
-#[allow(clippy::future_not_send, reason = "the CLI runtime is single-threaded")]
 impl Publisher {
     pub(super) async fn connect(socket: PathBuf, json: bool) -> Result<Self, ExitCode> {
         let conn = super::dial(&socket, json).await?;

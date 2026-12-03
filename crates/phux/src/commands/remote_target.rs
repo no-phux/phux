@@ -11,10 +11,10 @@
 //! A registered host that stops answering is repaired here too ([`run`]):
 //! start its server over ssh, then re-pair, then report both errors. `phux
 //! attach NAME` reaches the same ladder through [`run_registered`], and `phux
-//! host add HOST` registers through the same tail (ADR-0122).
+//! host add HOST` registers through the same tail.
 //!
 //! `user@` is a label for the ssh destination and registry key, not a wire
-//! identity: the server reached is decided by address and port (ADR-0003).
+//! identity: the server reached is decided by address and port.
 //! `--no-enroll` is the no-ssh boundary; a pasted code never touches the host.
 
 mod code;

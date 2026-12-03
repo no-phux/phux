@@ -34,8 +34,8 @@ is borrowed from an older run.
 | Stress | `just stress` | 10/10 |
 | Protocol | `cargo nextest run -p phux-protocol` | 342/342 |
 | Binding | `cargo test -p phux-client-ffi --no-default-features --features uniffi --lib` | 108/108 |
-| Rune | `clients/rune/scripts/check.sh` (fmt, clippy, tests, Python, Bun) | 1174 Rust (1 ignored), 288 Python, 5 Bun |
-| Browser | `wasm-pack test --node` for `phux-vt-web` and `phux-web`; shipping `wasm-pack build --release`; VT ABI node tests | all pass; package builds |
+| Rune | `just rune-check` (fmt, clippy, tests, Python, Bun) | 1174 Rust (1 ignored), 288 Python, 5 Bun |
+| Browser | `wasm-pack test --node` for `phux-web` and its VT driver; shipping `wasm-pack build --release`; VT ABI node tests | all pass; package builds |
 | Apple FFI | `scripts/build-mobile-ffi-xcframework.sh --full` | XCFramework, generated Swift, design and provenance written; Swift smoke `phux-client-ffi-smoke: ok` |
 | Android FFI | `scripts/build-mobile-ffi-android.sh` | Kotlin, `arm64-v8a`/`x86_64` libraries and provenance written |
 | Rune iOS | `clients/rune/ios/build.py --target simulator`, then `qualify.py` over QUIC and over WSS against a same-source debug `phux` | both passed on a disposable simulator: input ready, injected key, background and resume reconnect |

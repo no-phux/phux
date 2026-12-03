@@ -1,7 +1,5 @@
-/// The first line of a hardware key file (`phux_client_runtime::hardware_key::HEADER`).
 const HARDWARE_KEY_HEADER: &str = "phux-secure-enclave-key-v1";
 
-/// Where `host ls --json` says the remote's client key is.
 fn listed_key_kind(host: &Enrolled) -> serde_json::Value {
     let out = host.client(&["host", "ls", "--json"]);
     assert!(out.status.success(), "host ls: {}", text(&out.stderr));
@@ -61,11 +59,7 @@ fn renewing_onto_a_hardware_key_leaves_no_pem_behind() {
     assert!(!failed.status.success(), "{}", text(&failed.stdout));
     let reached_far_host = !host.calls().is_empty();
     assert_eq!(host.entry(), before, "the entry is unchanged");
-    assert_eq!(
-        pem_keys(&host),
-        std::slice::from_ref(&old_key),
-        "the file key is kept"
-    );
+    assert_eq!(pem_keys(&host), std::slice::from_ref(&old_key));
     assert_eq!(listed_key_kind(&host), "file");
     assert_eq!(host.whoami(), host.first, "still admitted as before");
     let keys: Vec<PathBuf> = std::fs::read_dir(old_key.parent().expect("remotes"))
@@ -73,11 +67,7 @@ fn renewing_onto_a_hardware_key_leaves_no_pem_behind() {
         .filter_map(|entry| Some(entry.ok()?.path()))
         .filter(|path| path.extension().is_some_and(|extension| extension == "key"))
         .collect();
-    assert_eq!(
-        keys,
-        std::slice::from_ref(&old_key),
-        "no other key file is stored"
-    );
+    assert_eq!(keys, std::slice::from_ref(&old_key));
     if reached_far_host {
         assert!(
             text(&failed.stderr).contains("still presents its current certificate"),

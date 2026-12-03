@@ -1,7 +1,7 @@
 {
-  "first_terminal_id": 1,
+  "first_terminal_id": 4,
   "operation": "swap-pane",
   "schema_version": 1,
-  "second_terminal_id": 2,
-  "session_id": 1
+  "second_terminal_id": 6,
+  "session_id": 2
 }

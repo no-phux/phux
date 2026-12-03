@@ -44,9 +44,9 @@ phux (restart the server for hook changes):
 
 | Variable | Retained data |
 | --- | --- |
-| `PHUX_CONTINUUM_DIR` | Directory containing profile archive JSON files. |
-| `PHUX_AGENT_TOOLS_STATE_DIR` | Agent-tools `state/integrations` directory. |
-| `PHUX_AGENT_BENCH_STATE_DIR` | Agent-tools `state` directory containing bench tables. |
+| `CONTINUUM_DIR` | Directory containing profile archive JSON files. |
+| `AGENT_TOOLS_STATE_DIR` | Agent-tools `state/integrations` directory. |
+| `AGENT_BENCH_STATE_DIR` | Agent-tools `state` directory containing bench tables. |
 
 Configs that directly name old manifests must change `examples/plugins/`
 to `plugins/`; configs extending starter need no path edit. Run

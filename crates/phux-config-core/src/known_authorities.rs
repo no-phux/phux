@@ -1,11 +1,11 @@
-//! The certificate authorities a client pinned for the servers it pairs with
-//! (ADR-0153): `known-authorities` beside `config.toml`, the client's
+//! The certificate authorities a client pinned for the servers it pairs with:
+//! `known-authorities` beside `config.toml`, the client's
 //! `known_hosts`.
 //!
 //! One line per server: the leaf pin a `[[remote]]` entry carries (bare
 //! uppercase hex, as [`normalize_leaf`] spells it), a space, and the
 //! `sha256:` fingerprint of the CA that issued it. A server reached through a
-//! relay is keyed `<relay leaf>@<route>` (ADR-0154): the leaf pinned is the
+//! relay is keyed `<relay leaf>@<route>`: the leaf pinned is the
 //! relay's, shared by every route it serves, and the CA is the server's,
 //! which the end-to-end session inside the relayed stream presents. Keyed by the leaf pin, not
 //! the entry's name, so a rename keeps its pin and a re-pair, which writes a
@@ -16,7 +16,7 @@
 //! It is a file of its own rather than a `[[remote]]` key because
 //! `[[remote]]` refuses unknown keys: an older `phux` reading the same
 //! `config.toml` would refuse it whole. Pairing writes it; a connection
-//! never does (ADR-0179).
+//! never does.
 
 #[cfg(unix)]
 use std::io::Write as _;

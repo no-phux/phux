@@ -22,37 +22,40 @@ const FILE_FLAGS: libc::c_int =
     libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
 const MAX_LINE: usize = 1024 * 1024;
 
-pub(super) fn search(
-    root: &OwnedFd,
-    prefix: &str,
-    pattern: &str,
-    fixed: bool,
-    context: u32,
-    max_matches: u32,
-    all: bool,
-) -> ShareAnswer {
-    if !prefix.is_empty() && share_path(prefix).is_err() {
+pub(super) struct Query<'a> {
+    pub(super) prefix: &'a str,
+    pub(super) pattern: &'a str,
+    pub(super) fixed: bool,
+    pub(super) context: u32,
+    pub(super) max_matches: u32,
+    pub(super) all: bool,
+    pub(super) excludes: &'a [String],
+}
+
+pub(super) fn search(root: &OwnedFd, query: &Query<'_>) -> ShareAnswer {
+    if !query.prefix.is_empty() && share_path(query.prefix).is_err() {
         return db::error(ShareCode::InvalidPath);
     }
-    if prefix_excluded(prefix) {
+    if prefix_excluded(query.prefix, query.excludes) {
         return ShareAnswer::Grep {
             matches: Vec::new(),
             truncated: false,
         };
     }
-    let Ok(re) = compile(pattern, fixed) else {
+    let Ok(re) = compile(query.pattern, query.fixed) else {
         return db::error(ShareCode::InvalidPattern);
     };
     let mut run = Run {
         re,
-        context: usize::try_from(context.min(MAX_GREP_CONTEXT)).unwrap_or(0),
-        max_matches: match_cap(max_matches),
-        all,
+        context: usize::try_from(query.context.min(MAX_GREP_CONTEXT)).unwrap_or(0),
+        max_matches: match_cap(query.max_matches),
+        all: query.all,
+        excludes: query.excludes.to_vec(),
         matches: Vec::new(),
         bytes: 0,
         truncated: false,
     };
-    if let Err(code) = run.start(root, prefix) {
+    if let Err(code) = run.start(root, query.prefix) {
         return db::error(code);
     }
     ShareAnswer::Grep {
@@ -83,18 +86,16 @@ fn compile(pattern: &str, fixed: bool) -> Result<Regex, ()> {
     Regex::new(&pattern).map_err(|_| ())
 }
 
-fn prefix_excluded(prefix: &str) -> bool {
-    !prefix.is_empty() && prefix.split('/').any(excluded)
+fn prefix_excluded(prefix: &str, excludes: &[String]) -> bool {
+    !prefix.is_empty() && prefix.split('/').any(|name| skipped(name, excludes))
 }
 
-fn excluded(name: &str) -> bool {
+/// A component the walk does not open: a store name, or one configured exclude.
+fn skipped(name: &str, excludes: &[String]) -> bool {
     if phux_protocol::share::path::is_dotgit(name) || SharePath::parse(name).is_err() {
         return true;
     }
-    matches!(
-        name.to_ascii_lowercase().as_str(),
-        "node_modules" | "target" | ".venv" | ".env"
-    )
+    phux_protocol::share::path::is_excluded_name(name, excludes)
 }
 
 struct Run {
@@ -102,6 +103,7 @@ struct Run {
     context: usize,
     max_matches: usize,
     all: bool,
+    excludes: Vec<String>,
     matches: Vec<GrepHit>,
     bytes: usize,
     truncated: bool,
@@ -153,7 +155,7 @@ impl Run {
             if self.truncated {
                 return;
             }
-            if excluded(&entry.name) || entry.symlink {
+            if skipped(&entry.name, &self.excludes) || entry.symlink {
                 continue;
             }
             let path = if prefix.is_empty() {

@@ -7,6 +7,7 @@ const NOW: u64 = 1_795_543_200;
 fn native_parent_and_uid_match_the_current_process() {
     let pid = i32::try_from(std::process::id()).unwrap();
     let found = platform_parent_uid(pid).unwrap();
+    // SAFETY: `getppid` and `geteuid` only read this process's ids.
     assert_eq!(found, unsafe { (libc::getppid(), libc::geteuid()) });
 }
 

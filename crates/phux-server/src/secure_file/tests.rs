@@ -70,7 +70,9 @@ fn a_group_writable_directory_is_not_an_owner_controlled_lock() {
 fn phux_repairs_its_own_group_writable_state_directory() {
     let root = tempfile::tempdir().unwrap();
     let prev = std::env::var_os("XDG_STATE_HOME");
-    // Process-global env: nextest isolates tests.
+    // SAFETY: the environment is process-global. Nextest runs each test in
+    // its own process and this test starts no threads, so nothing reads it
+    // concurrently.
     unsafe { std::env::set_var("XDG_STATE_HOME", root.path()) };
     let own = crate::telemetry::state_dir();
     let mode = |dir: &Path| std::fs::metadata(dir).unwrap().permissions().mode() & 0o777;
@@ -83,7 +85,9 @@ fn phux_repairs_its_own_group_writable_state_directory() {
     assert!(read_stable(&path, FileRole::Registry).unwrap().is_some());
     assert_eq!(mode(&own), 0o700);
     match prev {
+        // SAFETY: as for the `set_var` above.
         Some(prev) => unsafe { std::env::set_var("XDG_STATE_HOME", prev) },
+        // SAFETY: as for the `set_var` above.
         None => unsafe { std::env::remove_var("XDG_STATE_HOME") },
     }
 }

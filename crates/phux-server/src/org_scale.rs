@@ -154,7 +154,7 @@ pub fn seed(path: &Path, spec: ScaleSpec, now: Stamp) -> Result<ScaleOrg, StoreE
     }
     let org = pad_receipts(registry.org(), &mut keys, spec.receipts, now)?;
     let mut store = SqliteOrgStore::open(path)?;
-    store.import(&org, None, now)?;
+    store.import(&org)?;
     let mut state = ServerState::new();
     state.install_org(Box::new(store), org, true);
     Ok(ScaleOrg {

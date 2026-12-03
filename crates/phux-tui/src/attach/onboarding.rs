@@ -148,27 +148,9 @@ fn read_stage(path: &Path) -> ReadState {
 }
 
 fn write_stage(path: &Path, stage: Stage) -> std::io::Result<()> {
-    let Some(parent) = path.parent() else {
-        return Err(std::io::Error::new(
-            ErrorKind::InvalidInput,
-            "state path has no parent",
-        ));
-    };
-    std::fs::create_dir_all(parent)?;
-    let tmp = path.with_extension(format!("json.tmp-{}", std::process::id()));
-    let bytes = serde_json::to_vec(&State {
-        version: STATE_VERSION,
-        stage,
-    })
-    .map_err(std::io::Error::other)?;
-    std::fs::write(&tmp, bytes)?;
-    match std::fs::rename(&tmp, path) {
-        Ok(()) => Ok(()),
-        Err(err) => {
-            let _ = std::fs::remove_file(&tmp);
-            Err(err)
-        }
-    }
+    let version = STATE_VERSION;
+    let bytes = serde_json::to_vec(&State { version, stage }).map_err(std::io::Error::other)?;
+    super::client_state::write_atomic(path, bytes)
 }
 
 /// Compact first-attach guidance. `sidebar_visible` decides whether the

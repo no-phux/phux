@@ -2,8 +2,8 @@
 //! nothing it downloads. Asset names are derived here, never read from the
 //! network, and a digest counts only once a release key signed it.
 
-pub mod install;
-pub mod phux;
+pub(crate) mod install;
+pub(crate) mod phux;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -15,7 +15,7 @@ use phux_client_runtime::release::{
 use serde_json::Value;
 
 /// This build's version.
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const VERSION: &str = env!("CARGO_PKG_VERSION");
 const FEED: &str = "channels/rune.json";
 const APP: &str = "Phux Rune.app";
 const EXECUTABLE: &str = "phux-rune";
@@ -44,13 +44,13 @@ const PLATFORM: &str = if cfg!(target_os = "macos") {
 /// `X.Y.Z` or `X.Y.Z-alpha.N`; a release sorts after its alphas, and nothing
 /// else parses, so a version is safe in a URL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Version {
+pub(crate) struct Version {
     release: [u64; 3],
     alpha: u64,
 }
 
 impl Version {
-    pub fn parse(text: &str) -> Option<Self> {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
         let number = |field: &str| {
             let plain = field.bytes().all(|b| b.is_ascii_digit());
             (plain && (field == "0" || !field.starts_with('0')))
@@ -93,7 +93,7 @@ impl Release {
     }
 }
 
-pub fn parse(body: &str, target: &str) -> Result<Release, String> {
+pub(crate) fn parse(body: &str, target: &str) -> Result<Release, String> {
     let value: Value = serde_json::from_str(body)
         .map_err(|error| format!("The update feed is invalid: {error}"))?;
     if value["schema"] != 1 {
@@ -158,14 +158,14 @@ fn curl(url: &str, accept: Option<&str>) -> Result<Vec<u8>, String> {
     }
 }
 
-pub fn latest() -> Result<Release, String> {
+pub(crate) fn latest() -> Result<Release, String> {
     let body = fetch(&format!("{RELEASES}/{FEED}"))?;
     parse(&String::from_utf8_lossy(&body), TARGET)
 }
 
 /// Where this copy may replace itself, or why it can't. Only a packaged
 /// install qualifies, so a development build can't turn into an update.
-pub fn installation(executable: &Path) -> Result<PathBuf, &'static str> {
+pub(crate) fn installation(executable: &Path) -> Result<PathBuf, &'static str> {
     const DEVELOPMENT: &str = "Development build: updates are off.";
     if cfg!(target_os = "macos") {
         let layout = Path::new(APP).join("Contents/MacOS").join(EXECUTABLE);
@@ -188,12 +188,12 @@ pub fn installation(executable: &Path) -> Result<PathBuf, &'static str> {
 }
 
 /// Whether two `major.minor` protocols interoperate: the major decides.
-pub fn same_protocol_line(a: &str, b: &str) -> bool {
+pub(crate) fn same_protocol_line(a: &str, b: &str) -> bool {
     a.split('.').next() == b.split('.').next()
 }
 
 /// The wire protocol this build links.
-pub fn own_protocol() -> String {
+pub(crate) fn own_protocol() -> String {
     let version = phux_protocol::PROTOCOL_VERSION;
     format!("{}.{}", version.major, version.minor)
 }

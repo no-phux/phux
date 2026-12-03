@@ -13,8 +13,16 @@ fn a_local_document_has_a_sidebar_row_a_palette_row_a_cycle_stop_and_a_title() {
     assert_eq!(rt.state.connection.shown.as_ref().unwrap().resource, id(1));
     assert_eq!(rt.state.window_title(), "Mirror 1 — work");
 
-    assert!(rt.find("pane-@1").is_some(), "its terminal");
-    assert!(rt.find("pane-@2").is_some(), "its mirror");
+    assert!(
+        rt.find(&crate::ui::element_keys::sidebar_row(&ResourceId::local(1)))
+            .is_some(),
+        "its terminal"
+    );
+    assert!(
+        rt.find(&crate::ui::element_keys::sidebar_row(&ResourceId::local(2)))
+            .is_some(),
+        "its mirror"
+    );
     let texts: Vec<_> = rt.elements().into_iter().filter_map(|el| el.text).collect();
     assert!(texts.iter().any(|t| t == "Mirror 2"), "{texts:?}");
     assert!(texts.iter().any(|t| t == "Read-only mirror"), "{texts:?}");

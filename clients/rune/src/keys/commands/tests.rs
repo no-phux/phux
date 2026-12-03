@@ -108,12 +108,6 @@ every_shortcut!(
     Changes,
     Popup,
     Galaxy,
-    Reef,
-    Pitch,
-    Kitchen,
-    PitLane,
-    Hive,
-    Playground,
     Settings,
     ChangeTheme,
     SwitchSession,
@@ -284,7 +278,7 @@ fn in_app_labels_are_sentence_case() {
         sentence_case("Copy Settings as TOML"),
         "Copy settings as TOML"
     );
-    assert_eq!(sentence_case("Open Pit Lane"), "Open Pit Lane");
+    assert_eq!(sentence_case("Open Galaxy"), "Open Galaxy");
     assert_eq!(
         sentence_case("Jump to What Needs You"),
         "Jump to what needs you"

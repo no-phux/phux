@@ -2,10 +2,6 @@
 //! type, observe the published frame; survive a server restart; fail
 //! terminally on a refusal.
 
-#![allow(clippy::expect_used, reason = "test assertions")]
-#![allow(clippy::unwrap_used, reason = "test assertions")]
-#![allow(clippy::panic, reason = "test assertions")]
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -22,9 +18,8 @@ use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 
-/// Idle budget, not a wall clock over the whole wait. These drive real PTYs
-/// under a parallel test run: a slow pipeline that is still publishing or
-/// delivering frames keeps going, and a genuine hang still fails.
+/// Idle budget, not a wall clock: a slow pipeline that is still delivering
+/// frames keeps going, and a genuine hang still fails.
 const DEADLINE: Duration = Duration::from_secs(20);
 
 mod approvals_live;
@@ -66,7 +61,6 @@ async fn wait_until(what: &str, mut ready: impl FnMut() -> bool) {
 /// [`DEADLINE`] is idle time since the status last moved. The attach wait
 /// must not replace a listener the caller already installed.
 async fn wait_for_status(client: &Client, status: Status) {
-    let what = format!("status {status:?}");
     let mut idle = Instant::now();
     let mut seen = client.status();
     loop {
@@ -78,7 +72,7 @@ async fn wait_for_status(client: &Client, status: Status) {
             seen = now;
             idle = Instant::now();
         }
-        assert!(idle.elapsed() < DEADLINE, "timed out waiting for {what}");
+        assert!(idle.elapsed() < DEADLINE, "timed out awaiting {status:?}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -104,46 +98,6 @@ async fn wait_for_event<T>(
         assert!(idle.elapsed() < DEADLINE, "timed out waiting for {what}");
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-}
-
-async fn spawn_cat(client: &Client) -> ResourceId {
-    let request_id = client.spawn_terminal(SpawnRequest {
-        command: Some(vec!["/bin/cat".to_owned()]),
-        ..SpawnRequest::default()
-    });
-    let terminal = wait_for_event(client, "RESOURCE_SPAWNED", |event| match event {
-        Event::TerminalSpawned {
-            request_id: id,
-            terminal_id: Some(terminal_id),
-            ..
-        } if *id == request_id => Some(terminal_id.clone()),
-        Event::TerminalSpawned {
-            request_id: id,
-            error: Some(error),
-            ..
-        } if *id == request_id => panic!("spawn failed: {error}"),
-        _ => None,
-    })
-    .await;
-    // `input_ready` round-trips to the engine owner. On this task that blocks
-    // the server sharing `run_local`, so poll it on the blocking pool.
-    let start = Instant::now();
-    loop {
-        let client = client.clone();
-        let terminal_id = terminal.clone();
-        let ready = tokio::task::spawn_blocking(move || client.input_ready(&terminal_id))
-            .await
-            .expect("sample input readiness");
-        if ready {
-            break;
-        }
-        assert!(
-            start.elapsed() < DEADLINE,
-            "timed out waiting for the spawned terminal to accept input"
-        );
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    terminal
 }
 
 /// The published frame contains `needle`, and whether its generation moved.
@@ -275,7 +229,7 @@ fn attaches_spawns_types_and_observes_the_published_frame() {
         let terminal = spawn_cat(&client).await;
         #[cfg(feature = "engine")]
         let before = client.generation(&terminal).expect("published");
-        assert!(client.send_text(&terminal, "hello"));
+        assert!(send_text(&client, &terminal, "hello"));
         wait_for_text(&client, &terminal, "hello").await;
         #[cfg(feature = "engine")]
         {
@@ -370,7 +324,7 @@ fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
             client.selected_session() == Some(2) && client.input_ready(&beta_live)
         })
         .await;
-        assert!(client.send_text(&beta_live, "BETA-READY\n"));
+        assert!(send_text(&client, &beta_live, "BETA-READY\n"));
         wait_for_text(&client, &beta_live, "BETA-READY").await;
         assert_eq!(dials.load(Ordering::SeqCst), 1, "switch must not redial");
 
@@ -382,7 +336,7 @@ fn switches_sessions_and_picks_up_a_foreign_pane_without_redialing() {
 
         let foreign = controller_spawn_cat(&mut controller, 88).await;
         wait_until("foreign pane pickup", || client.input_ready(&foreign)).await;
-        assert!(client.send_text(&foreign, "FOREIGN-PANE\n"));
+        assert!(send_text(&client, &foreign, "FOREIGN-PANE\n"));
         wait_for_text(&client, &foreign, "FOREIGN-PANE").await;
         assert_eq!(dials.load(Ordering::SeqCst), 1, "pickup must not redial");
 
@@ -416,7 +370,7 @@ fn reconnects_through_the_ladder_after_a_server_restart() {
 
         let (shutdown, server) = spawn_durable_server(&socket, tmp.path());
         wait_for_status(&client, Status::Attached).await;
-        assert!(client.attached_once());
+        assert!(client.with_control(|c| c.attached_once()));
         // The handle outlived the socket, so the epoch is what a consumer
         // fences the retired connection's state on; it cannot use the
         // client's own identity, which never changed.
@@ -426,7 +380,7 @@ fn reconnects_through_the_ladder_after_a_server_restart() {
             client.connection_epoch()
         );
         let terminal = spawn_cat(&client).await;
-        assert!(client.send_text(&terminal, "back"));
+        assert!(send_text(&client, &terminal, "back"));
         wait_for_text(&client, &terminal, "back").await;
 
         client.close();
@@ -575,12 +529,12 @@ fn a_reused_terminal_id_publishes_the_new_incarnation_after_restart() {
             .await;
             found.unwrap()
         };
-        let _ = client.attach_terminal(&seed_id);
+        let _ = client.with_control(|control| control.attach_terminal(&seed_id));
         wait_until("the seed terminal to accept input", || {
             client.input_ready(&seed_id)
         })
         .await;
-        assert!(client.send_text(&seed_id, "before-restart\r"));
+        assert!(send_text(&client, &seed_id, "before-restart\r"));
         wait_for_text(&client, &seed_id, "before-restart").await;
 
         drop(shutdown);
@@ -593,12 +547,12 @@ fn a_reused_terminal_id_publishes_the_new_incarnation_after_restart() {
         })
         .await;
         // What phux-mobile does after a server restart: subscribe again.
-        let _ = client.attach_terminal(&seed_id);
+        let _ = client.with_control(|control| control.attach_terminal(&seed_id));
         wait_until("the reused terminal to accept input again", || {
             client.input_ready(&seed_id)
         })
         .await;
-        assert!(client.send_text(&seed_id, "after-restart\r"));
+        assert!(send_text(&client, &seed_id, "after-restart\r"));
         wait_for_text(&client, &seed_id, "after-restart").await;
         assert!(
             !client

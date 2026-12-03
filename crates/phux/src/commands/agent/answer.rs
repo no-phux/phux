@@ -1,23 +1,16 @@
-//! `phux agent answer` — reply to a pending agent question by **validated
-//! choice**, not by blind keystroke.
+//! `phux agent answer`: reply to a pending agent question by validated
+//! choice, not by blind keystroke.
 //!
 //! The bytes typed are always a string the asking agent published in its
-//! ADR-0035 ask (`--choice N` sends `suggestions[N-1]` verbatim, `--text T`
-//! is checked against the same list), unless `--allow-unlisted` is passed.
-//!
-//! Refusals: no live ask (`no_active_ask`); a different question than the
-//! `--id` named (`ask_stale`, the failure this verb exists to prevent); and an
-//! ask with no id (`ask_unidentified`), which cannot be told apart from the
-//! next one worded the same way.
-//!
-//! The live ask is the pane's title when that is one, else the question
-//! `phux ask` reported, read from the server.
+//! ask, unless `--allow-unlisted` is passed. Refusals: no live ask
+//! (`no_active_ask`), a different question than `--id` named (`ask_stale`),
+//! and an ask with no id (`ask_unidentified`). The live ask is the pane's
+//! title when that is one, else the question `phux ask` reported.
 //!
 //! Delivery is one acknowledged `APPLY_INPUT` batch of trusted paste + Enter
-//! under a fresh CSPRNG operation id (ADR-0053, ADR-0076). Double submission is
-//! prevented by the staleness gate: a delivered answer retitles the pane (or
-//! withdraws the reported question), so a second answer finds no live ask. Ids
-//! are never derived from content, since a derivable id is a guessable one.
+//! under a fresh CSPRNG operation id. The staleness gate prevents double
+//! submission: a delivered answer retitles the pane, so a second answer
+//! finds no live ask.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -30,7 +23,7 @@ use phux_config::socket::default_socket_path;
 use phux_protocol::ids::InputOperationId;
 
 use crate::commands::json_err::{Refusal, codes};
-use crate::commands::{cli_runtime, json_err, parse_selector, resolve_target_for_input};
+use crate::commands::{json_err, parse_selector, resolve_target_for_input};
 
 /// Confirm the pane is still asking the question `expected_id` names: the
 /// one in its `title`, else the one `phux ask` `reported`. A title without an
@@ -65,10 +58,8 @@ fn live_ask(
                  be correlated to it",
                 marker.question
             ),
-            "nothing was typed. An anonymous ask cannot be told apart from the next one \
-             worded the same way, which is exactly the confusion --id exists to prevent. \
-             Have the agent set `phux-ask[<id>]:<question>` (or report it with \
-             `phux ask --id`)",
+            "nothing was typed; have the agent set `phux-ask[<id>]:<question>` (or report \
+             it with `phux ask --id`)",
             crate::exit_codes::EXIT_USAGE,
         ));
     }
@@ -201,10 +192,7 @@ fn validate_answer(answer: &str) -> Result<String, Refusal> {
         return Err(Refusal::new(
             codes::INVALID_ANSWER,
             "the answer contains a line break",
-            "nothing was typed. On a pane that has not enabled bracketed paste, each \
-             line break becomes its own submission, and phux cannot observe that mode \
-             from here. Answer on one line, or use `phux agent prompt` for multi-line \
-             text",
+            "nothing was typed; answer on one line",
             crate::exit_codes::EXIT_USAGE,
         ));
     }
@@ -250,22 +238,19 @@ fn refusal_for_verdict(verdict: ApplyVerdict, label: &str) -> Refusal {
         ApplyVerdict::Unknown(message) => Refusal::new(
             codes::ANSWER_DELIVERY_UNKNOWN,
             format!("{label}: the answer's delivery could not be confirmed ({message})"),
-            "do NOT retry. Some, all, or none of the answer reached the pane. Read it \
-             with `phux snapshot` and decide from what you see",
+            "do NOT retry: read the pane with `phux snapshot` and decide from what you see",
             crate::exit_codes::EXIT_PARTIAL_VIEW,
         ),
         ApplyVerdict::Busy(message) => Refusal::new(
             codes::ANSWER_REFUSED,
             format!("{label}: the pane's acknowledged input is busy ({message})"),
-            "nothing was typed — this refusal happens before the write. Back off and run \
-             the same command again",
+            "nothing was typed; back off and run the same command again",
             crate::exit_codes::EXIT_FAILURE,
         ),
         ApplyVerdict::NotWritten(message) => Refusal::new(
             codes::ANSWER_REFUSED,
             format!("{label}: nothing was typed ({message})"),
-            "nothing reached the pane, so re-running this command — even with a fresh \
-             operation id — cannot type the answer twice",
+            "nothing reached the pane, so re-running this command is safe",
             crate::exit_codes::EXIT_FAILURE,
         ),
         ApplyVerdict::NotFound(message) => Refusal::new(
@@ -277,8 +262,7 @@ fn refusal_for_verdict(verdict: ApplyVerdict, label: &str) -> Refusal {
         ApplyVerdict::Refused(reason) => Refusal::new(
             codes::ANSWER_REFUSED,
             format!("{label}: the server refused the answer ({reason})"),
-            "nothing was typed — this refusal is decided before any byte reaches the \
-             pane, so retrying the identical command cannot change the answer",
+            "nothing was typed; retrying the identical command cannot change the answer",
             crate::exit_codes::EXIT_USAGE,
         ),
     }
@@ -288,13 +272,11 @@ fn refusal_for_verdict(verdict: ApplyVerdict, label: &str) -> Refusal {
 /// [--allow-unlisted] [--json]`.
 pub(super) fn run_agent_answer(
     target: &str,
-    id: &str,
-    choice: Option<usize>,
-    text: Option<&str>,
-    allow_unlisted: bool,
-    json: bool,
+    flags: &super::action_flags::AnswerFlags,
     socket: Option<PathBuf>,
 ) -> ExitCode {
+    let (id, choice, text) = (flags.id.as_str(), flags.choice, flags.text.as_deref());
+    let (allow_unlisted, json) = (flags.allow_unlisted, flags.json);
     // A usage mistake must not need a running server to diagnose.
     if choice.is_none() && text.is_none() {
         return no_answer_refusal().emit(json);
@@ -304,12 +286,8 @@ pub(super) fn run_agent_answer(
         Err(code) => return code,
     };
     let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
 
-    rt.block_on(async move {
+    super::block_on(async move {
         let pane = match resolve_target_for_input(&socket_path, &selector, Verb::AgentAnswer).await
         {
             Ok(pane) => pane,

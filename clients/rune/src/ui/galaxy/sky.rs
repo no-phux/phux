@@ -41,13 +41,13 @@ pub(super) enum State {
 }
 
 impl State {
-    pub(super) fn of(mark: Mark) -> State {
+    pub(super) const fn of(mark: Mark) -> Self {
         match mark {
-            Mark::Blocked | Mark::Bell => State::Needs,
-            Mark::Working | Mark::Running | Mark::Background => State::Working,
-            Mark::Done | Mark::Succeeded => State::Ok,
-            Mark::Failed => State::Failed,
-            Mark::Idle | Mark::None => State::Idle,
+            Mark::Blocked | Mark::Bell => Self::Needs,
+            Mark::Working | Mark::Running | Mark::Background => Self::Working,
+            Mark::Done | Mark::Succeeded => Self::Ok,
+            Mark::Failed => Self::Failed,
+            Mark::Idle | Mark::None => Self::Idle,
         }
     }
 }
@@ -75,25 +75,25 @@ impl Sky {
             .collect()
     }
 
-    fn line(mut self, a: Pt, b: Pt, width: f32, color: Color) -> Sky {
+    fn line(mut self, a: Pt, b: Pt, width: f32, color: Color) -> Self {
         let (a, b) = (self.at(a), self.at(b));
         self.shape = self.shape.line(a, b, width, LineCap::Round, color);
         self
     }
 
-    fn stroke(mut self, points: Vec<[f32; 2]>, closed: bool, width: f32, color: Color) -> Sky {
+    fn stroke(mut self, points: Vec<[f32; 2]>, closed: bool, width: f32, color: Color) -> Self {
         self.shape = self
             .shape
             .stroke_with(points, closed, width, LineCap::Round, color);
         self
     }
 
-    fn ring(self, centre: Pt, r: f32, width: f32, color: Color) -> Sky {
+    fn ring(self, centre: Pt, r: f32, width: f32, color: Color) -> Self {
         let points = self.arc(centre, r, 0.0, TAU, 48);
         self.stroke(points, true, width, color)
     }
 
-    fn disc(mut self, centre: Pt, r: f32, color: Color) -> Sky {
+    fn disc(mut self, centre: Pt, r: f32, color: Color) -> Self {
         let mut points = self.arc(centre, r, 0.0, TAU, 32);
         points.pop();
         self.shape = self.shape.fill(points, color);
@@ -101,7 +101,7 @@ impl Sky {
     }
 
     /// A soft glow: discs stacked from wide and faint to small and bright.
-    fn halo(self, centre: Pt, r: f32, color: Color, strength: f32) -> Sky {
+    fn halo(self, centre: Pt, r: f32, color: Color, strength: f32) -> Self {
         let strength = if self.light { strength * 0.5 } else { strength };
         [1.0, 0.7, 0.45].into_iter().fold(self, |sky, k| {
             sky.disc(centre, r * k, color.alpha(strength * (1.1 - k) * 0.9))
@@ -116,7 +116,7 @@ impl Sky {
         (dashes, share): (usize, f32),
         width: f32,
         color: Color,
-    ) -> Sky {
+    ) -> Self {
         let step = TAU / dashes as f32;
         for k in 0..dashes {
             let from = k as f32 * step;
@@ -127,7 +127,7 @@ impl Sky {
     }
 
     /// Dust that twinkles inside the bezel, each mote at its own place.
-    pub(super) fn dust(mut self, core: Pt, r: f32, time: f32, color: Color) -> Sky {
+    pub(super) fn dust(mut self, core: Pt, r: f32, time: f32, color: Color) -> Self {
         for i in 0..120 {
             // The R2 low-discrepancy sequence, folded into the disc.
             let u = (0.5 + i as f32 * 0.754_877_7).fract();
@@ -141,7 +141,7 @@ impl Sky {
     }
 
     /// The planets' shared orbit and each machine's agent rings, faint.
-    pub(super) fn orbits(mut self, plan: &Plan, color: Color) -> Sky {
+    pub(super) fn orbits(mut self, plan: &Plan, color: Color) -> Self {
         if !plan.systems.is_empty() {
             self = self.dashed(plan.core, plan.orbit, (96, 0.5), 1.0, color);
         }
@@ -163,7 +163,7 @@ impl Sky {
         time: f32,
         light: Color,
         ping: Option<Color>,
-    ) -> Sky {
+    ) -> Self {
         let s = self.camera.scale;
         self =
             self.ring(core, r, 1.5, light.alpha(0.6))
@@ -211,7 +211,7 @@ impl Sky {
 
     /// The core: a halo, a turning wireframe shell, a pulsing heart and two
     /// gyro rings whose tilt breathes.
-    pub(super) fn core(mut self, core: Pt, time: f32, light: Color) -> Sky {
+    pub(super) fn core(mut self, core: Pt, time: f32, light: Color) -> Self {
         self = self.halo(core, 60.0, light, 0.25);
         let turn = time / 30.0 * TAU;
         let corner = |k: usize, r: f32, off: f32| {
@@ -219,7 +219,7 @@ impl Sky {
             [core[0] + r * a.cos(), core[1] + r * a.sin()]
         };
         let hex: Vec<Pt> = (0..6).map(|k| corner(k, 26.0, 0.0)).collect();
-        let screen = |sky: &Sky, pts: &[Pt]| pts.iter().map(|&p| sky.at(p)).collect::<Vec<_>>();
+        let screen = |sky: &Self, pts: &[Pt]| pts.iter().map(|&p| sky.at(p)).collect::<Vec<_>>();
         let shell = screen(&self, &hex);
         self = self.stroke(shell, true, 1.2, light.alpha(0.6));
         for start in [0, 1] {
@@ -251,7 +251,7 @@ impl Sky {
 
     /// A machine: halo, a wireframe diamond turning by its width, and a solid
     /// diamond inside; dashed and dim when offline.
-    pub(super) fn planet(mut self, centre: Pt, time: f32, color: Color, online: bool) -> Sky {
+    pub(super) fn planet(mut self, centre: Pt, time: f32, color: Color, online: bool) -> Self {
         self = self.halo(centre, 34.0, color, if online { 0.18 } else { 0.08 });
         let width = 0.6 + 0.4 * (time * 0.4).cos().abs();
         let diamond = |hw: f32, hh: f32| -> Vec<Pt> {
@@ -267,7 +267,7 @@ impl Sky {
             .map(|&p| self.at(p))
             .collect();
         if online {
-            self = self.stroke(outer.clone(), true, 1.5, color);
+            self = self.stroke(outer, true, 1.5, color);
             self = self
                 .line(
                     [centre[0], centre[1] - 20.0],
@@ -284,7 +284,7 @@ impl Sky {
         } else {
             for k in 0..4 {
                 let (a, b) = (outer[k], outer[(k + 1) % 4]);
-                let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                let mid = [f32::midpoint(a[0], b[0]), f32::midpoint(a[1], b[1])];
                 self = self.stroke(vec![a, mid], false, 1.5, color);
             }
         }
@@ -303,7 +303,7 @@ impl Sky {
         (state, color, needs): (State, Color, Color),
         time: f32,
         g: &Grown,
-    ) -> Sky {
+    ) -> Self {
         let idle = state == State::Idle;
         let k = TIERS[g.tier].size;
         let fade = if g.tier == 0 { 0.6 } else { 1.0 };
@@ -370,7 +370,7 @@ impl Sky {
 
     /// A legendary's trail: motes fading behind it along its own orbit
     /// round `centre`.
-    pub(super) fn trail(mut self, centre: Pt, at: Pt, color: Color) -> Sky {
+    pub(super) fn trail(mut self, centre: Pt, at: Pt, color: Color) -> Self {
         let (dx, dy) = (at[0] - centre[0], at[1] - centre[1]);
         for i in 1..=12 {
             let (s, c) = (-0.035 * i as f32).sin_cos();
@@ -383,7 +383,7 @@ impl Sky {
 
     /// A beam from `a` out to `b`: a faint line with three bright dashes
     /// flowing outward; dashed and still when offline.
-    pub(super) fn beam(mut self, a: Pt, b: Pt, time: f32, color: Color, online: bool) -> Sky {
+    pub(super) fn beam(mut self, a: Pt, b: Pt, time: f32, color: Color, online: bool) -> Self {
         let point = |t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
         if !online {
             for k in 0..10 {
@@ -402,7 +402,7 @@ impl Sky {
 
     /// Two related agents: a beam bowed away from the core, and a light
     /// running along it once every three seconds.
-    pub(super) fn kin(mut self, a: Pt, b: Pt, core: Pt, time: f32, color: Color) -> Sky {
+    pub(super) fn kin(mut self, a: Pt, b: Pt, core: Pt, time: f32, color: Color) -> Self {
         let c = galaxy::bow(a, b, core);
         let path = Path::new()
             .move_to(self.at(a))
@@ -417,7 +417,7 @@ impl Sky {
 
     /// The picked agent: four brackets turning round it, and a faint line
     /// from the core.
-    pub(super) fn reticle(mut self, core: Pt, at: Pt, time: f32, color: Color) -> Sky {
+    pub(super) fn reticle(mut self, core: Pt, at: Pt, time: f32, color: Color) -> Self {
         self = self.line(core, at, 1.0, color.alpha(0.4));
         let turn = time / 6.0 * TAU;
         for k in 0..4 {

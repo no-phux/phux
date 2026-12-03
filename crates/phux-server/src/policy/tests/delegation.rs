@@ -10,9 +10,7 @@ use phux_core::PrincipalId;
 use phux_protocol::kinds::{Requirement, Verb, Verbs, frame_rule};
 use phux_protocol::wire::frame::{AttachTarget, Command, InputMode, ReportedAgentState};
 
-use super::{
-    ConnectionGrant, World, admits, admits_command, agent_child, attach, samples, scoped, world,
-};
+use super::{ConnectionGrant, World, admits, admits_command, attach, samples, scoped, world};
 use crate::delegation::{AGENT_VERBS, DelegatedCredential, DelegationError, DelegationRequest};
 use crate::state::ClientId;
 
@@ -78,10 +76,9 @@ fn a_delegated_agent_is_a_credential_acting_for_the_owner() {
 #[test]
 fn a_delegated_agent_is_admitted_only_rows_needing_agent_verbs() {
     let mut world = world();
-    let child = agent_child(&mut world);
     let grant = agent(&mut world);
     let mut admitted = 0;
-    for frame in &samples(&world, &child) {
+    for frame in &samples(&mut world) {
         if !admits(&world, &grant, frame) {
             continue;
         }

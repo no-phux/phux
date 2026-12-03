@@ -8,7 +8,7 @@
 //! `paired` from the live registry, never from bearer scopes. There is no
 //! third mode (ADR-0179): nothing grants a remote peer the owner's authority.
 //!
-//! [`authorize_frame`], [`authorize_command`], and [`authorize_stream_bind`]
+//! `authorize_frame`, `authorize_command`, and `authorize_stream_bind`
 //! share [`enforce`] over [`phux_protocol::kinds`]'s classification.
 //! [`ScopedPolicy`] is the engine of both modes; an embedder may inject its
 //! own through `ServerConfig::policy_engine` (ADR-0072).
@@ -35,14 +35,16 @@ use phux_protocol::wire::frame::DetachReason;
 #[cfg(test)]
 use crate::auth::AuthenticatedCredential;
 
-pub use enforce::{
-    Denial, Request, authorize_command, authorize_frame, authorize_stream_bind, enforce,
-    resolve_attach_session,
+pub use enforce::{Denial, Request, enforce};
+pub(crate) use enforce::{
+    authorize_command, authorize_frame, authorize_stream_bind, resolve_attach_session,
 };
 pub use engine::{GrantFuture, PolicyEngine, PolicyError, ScopedPolicy};
-pub use grant::{Authority, ConnectionGrant, GroupPoint, WORKLOAD_PRINCIPAL, principal_name};
+pub use grant::{Authority, ConnectionGrant};
+pub(crate) use grant::{GroupPoint, principal_name};
 pub use hold::Admission;
-pub use posture::{PolicyPosture, PostureError, PostureInputs, ResumeFallback};
+pub use posture::PostureError;
+pub(crate) use posture::{PolicyPosture, PostureInputs, ResumeFallback};
 
 /// The Terminals a batch command (`KILL_RESOURCES`, `CLOSE_TAB_RESOURCES`)
 /// names; the guard, holds, and withdrawal all read this list.
@@ -74,11 +76,11 @@ pub(crate) fn held_terminals(
 }
 
 /// The tracing target every authorization decision logs under.
-pub const POLICY_TARGET: &str = "phux_server::policy";
+pub(crate) const POLICY_TARGET: &str = "phux_server::policy";
 
 /// At most one uncorrelated `PERMISSION_DENIED` per connection per interval
 ///; denied frames are still dropped.
-pub const DENIAL_ERROR_INTERVAL: Duration = Duration::from_secs(1);
+pub(crate) const DENIAL_ERROR_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Why a live connection's authority was withdrawn (`docs/remote.md#managing-credentials`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -93,7 +95,7 @@ pub enum Revocation {
 impl Revocation {
     /// The `DETACHED` reason that ends the connection.
     #[must_use]
-    pub const fn detach_reason(self) -> DetachReason {
+    pub(crate) const fn detach_reason(self) -> DetachReason {
         match self {
             Self::Revoked => DetachReason::AuthorizationRevoked,
             Self::Expired => DetachReason::AuthorizationExpired,
@@ -113,7 +115,7 @@ impl Revocation {
 
 /// What a connection's writer owes the peer once its authority is gone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Goodbye {
+pub(crate) enum Goodbye {
     /// `ERROR { PERMISSION_DENIED }`, then `DETACHED` with the revocation's
     /// reason, then close.
     Announce(Revocation),
@@ -124,7 +126,7 @@ pub enum Goodbye {
 
 /// The registry state a live scoped grant was last confirmed against.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RegistryStamp {
+pub(crate) struct RegistryStamp {
     /// The registry file instance.
     pub instance: Option<String>,
     /// The registry generation.

@@ -250,6 +250,7 @@ fn a_second_writer_on_the_same_base_is_stale() {
     match fix.run("owner", write_req("note", b"two", Some(0), None)) {
         ShareAnswer::Error {
             code: ShareCode::StaleRevision,
+            detail: None,
             current_rev: Some(1),
             current_sha: Some(sha256),
         } => assert_eq!(sha256, sha(b"one")),

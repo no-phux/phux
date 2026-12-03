@@ -9,7 +9,6 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
-use jiff::Timestamp;
 use phux_protocol::PROTOCOL_VERSION;
 use phux_protocol::caps::{ClientCapabilities, LayerSet};
 use phux_protocol::ids::ResourceId as WireResourceId;
@@ -21,7 +20,7 @@ use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, LocalSet};
 use tokio_util::sync::CancellationToken;
 
-use crate::auth::{AuthenticatedCredential, ConnectionIdentity};
+use crate::auth::ConnectionIdentity;
 use crate::runtime::apps::InputLane;
 use crate::runtime::connections::handle_client;
 use crate::state::{ClientId, SharedState};
@@ -145,14 +144,7 @@ pub(in crate::runtime) fn hello(client_name: &str) -> FrameKind {
 
 /// The owner's socket: the serving uid over the Unix socket.
 pub(super) fn owner_peer() -> PeerIdentity {
-    PeerIdentity {
-        uid: nix::unistd::geteuid().as_raw(),
-        pid: None,
-        exe_path: None,
-        mcp_host_key: None,
-        transport: TransportType::UnixSocket,
-        source_addr: None,
-    }
+    crate::test_support::peer(TransportType::UnixSocket)
 }
 
 /// A workload's QUIC connection with its certificate verified. `cached`
@@ -162,23 +154,10 @@ pub(super) fn workload_identity(id: &str, cached: &[&str]) -> ConnectionIdentity
     ConnectionIdentity {
         peer: PeerIdentity {
             uid: 0,
-            pid: None,
-            exe_path: None,
             mcp_host_key: Some(id.to_owned()),
-            transport: TransportType::Quic,
-            source_addr: None,
+            ..crate::test_support::peer(TransportType::Quic)
         },
-        credential: Some(AuthenticatedCredential {
-            id: id.to_owned(),
-            principal: id.to_owned(),
-            scopes: cached.iter().map(|scope| (*scope).to_owned()).collect(),
-            issued_at: Timestamp::now(),
-            expires_at: None,
-            generation: 1,
-            registry_instance: None,
-            subject: None,
-            managed: None,
-        }),
+        credential: Some(crate::test_support::credential(id, cached)),
         ssh_origin: None,
         bearer: None,
     }
@@ -374,6 +353,8 @@ pub(in crate::runtime) async fn local<T>(case: impl std::future::Future<Output =
     LocalSet::new().run_until(case).await
 }
 
+pub(in crate::runtime) use crate::test_support::block_on_local;
+
 /// Server state with the Terminal engine, `engine` installed, and one
 /// session, `alpha`, whose pane has a live (no-PTY) actor.
 pub(super) fn alpha_world(
@@ -403,6 +384,11 @@ pub(super) const fn error_code(
         CommandResult::Error { code, .. } => Some(*code),
         _ => None,
     }
+}
+
+/// The code of an error `result`; anything else fails the test.
+pub(super) fn expect_error_code(result: &CommandResult) -> phux_protocol::wire::frame::ErrorCode {
+    error_code(result).unwrap_or_else(|| panic!("expected an error, got {result:?}"))
 }
 
 /// Run `f` with an INFO subscriber installed, returning what it logged.

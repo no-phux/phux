@@ -20,7 +20,6 @@ pub(crate) trait AppSlot: Any + Send + std::fmt::Debug {
     fn forget_resource(&mut self, resource: ResourceId, wire: Option<&WireResourceId>);
 }
 
-/// Every app's slot, by type.
 #[derive(Debug, Default)]
 pub(super) struct AppSlots(HashMap<TypeId, Box<dyn AppSlot>>);
 

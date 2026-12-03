@@ -37,7 +37,7 @@ impl Runtime {
     }
 
     /// A session with no driver thread, for an embedder that already owns a
-    /// socket: it feeds decoded frames with [`Client::feed_bytes`] and
+    /// socket: it feeds decoded frames with [`Client::feed`] and
     /// drains encoded ones with [`Client::take_outbound`]. Everything above
     /// the socket — the control plane, the engine owner thread, and the
     /// published grid — is the same as [`Runtime::connect`]'s.

@@ -225,7 +225,6 @@ fn refusal(code: &str, message: &str, remedy: &str) -> ToolError {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "tests")]
 mod tests {
     use std::time::Duration;
 

@@ -64,7 +64,7 @@ pub struct AttachedClient {
 /// One resource target in an ATTACH snapshot pass. The field names retain the
 /// legacy pane vocabulary; no Terminal facet is implied by membership.
 #[derive(Debug, Clone)]
-pub struct AttachSnapshotPane {
+pub(crate) struct AttachSnapshotPane {
     /// Core resource identifier.
     pub terminal_id: ResourceId,
     /// Cross-task handle to the resource's engine.
@@ -99,7 +99,6 @@ impl ServerState {
         &self.clients
     }
 
-    /// Mutable [`Self::clients`].
     pub(crate) const fn clients_mut(&mut self) -> &mut ClientTable {
         &mut self.clients
     }
@@ -151,7 +150,7 @@ impl ServerState {
 
     /// Register the transport's cancellation root (the relay uses it to end
     /// a connection other sender clones keep alive).
-    pub fn set_client_connection_cancellation(
+    pub(crate) fn set_client_connection_cancellation(
         &mut self,
         client_id: ClientId,
         token: CancellationToken,
@@ -163,7 +162,10 @@ impl ServerState {
 
     /// Clone the cancellation root for one live client transport.
     #[must_use]
-    pub fn client_connection_cancellation(&self, client_id: ClientId) -> Option<CancellationToken> {
+    pub(crate) fn client_connection_cancellation(
+        &self,
+        client_id: ClientId,
+    ) -> Option<CancellationToken> {
         self.clients
             .connection_cancellations
             .get(&client_id)
@@ -172,7 +174,7 @@ impl ServerState {
 
     /// Attach a client to `session_name`, subscribing it to every resource in
     /// the session. `client_caps` come from HELLO; see
-    /// [`Self::attach_default_caps`] otherwise.
+    /// `Self::attach_default_caps` otherwise.
     pub fn attach(
         &mut self,
         client_id: ClientId,
@@ -243,7 +245,8 @@ impl ServerState {
     }
 
     /// [`Self::attach`] with default capabilities and bootstrap contract.
-    pub fn attach_default_caps(
+    #[cfg(test)]
+    pub(crate) fn attach_default_caps(
         &mut self,
         client_id: ClientId,
         session_name: &str,
@@ -264,7 +267,7 @@ impl ServerState {
     /// Clears attachment-scoped state (leases, pumps, subscriptions, L3 and
     /// event subscriptions per `docs/protocol.md#commands-events-resources`). Connection-scoped
     /// state (layers, peer identity) survives until
-    /// [`Self::forget_connection`].
+    /// `Self::forget_connection`.
     pub fn detach(&mut self, client_id: ClientId) {
         let voted = self
             .clients
@@ -311,7 +314,7 @@ impl ServerState {
     /// only when the transport goes away. Clearing the layers early would
     /// fail open (unknown clients default to all layers), and clearing the
     /// peer identity would break the local `SHUTDOWN` gate. Idempotent.
-    pub fn forget_connection(&mut self, client_id: ClientId) {
+    pub(crate) fn forget_connection(&mut self, client_id: ClientId) {
         self.detach(client_id);
         self.resources.forget_bootstrap_ids(client_id);
         // `VIEWER` marks last until the connection ends (ADR-0127).
@@ -329,7 +332,7 @@ impl ServerState {
     /// clients of `session`, or all when `None`. Mailboxes are cloned so the
     /// caller can send `DETACHED` before the teardown re-locks.
     #[must_use]
-    pub fn attached_clients_to_detach(
+    pub(crate) fn attached_clients_to_detach(
         &self,
         session: Option<&str>,
     ) -> Vec<(ClientId, mpsc::Sender<Outbound>)> {

@@ -4,7 +4,7 @@
 //! added, until an address appears or the server stops.
 
 use super::addr_events::AddrEvents;
-use super::retry::Backoff;
+use super::retry::backoff;
 use std::net::IpAddr;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
@@ -19,7 +19,7 @@ pub(super) async fn detect_until_found(
 ) -> Option<IpAddr> {
     let mut on_first_miss = Some(on_first_miss);
     let mut events: Option<AddrEvents> = None;
-    let mut backoff = Backoff::new();
+    let mut backoff = backoff();
     loop {
         let found = tokio::select! {
             () = token.cancelled() => return None,

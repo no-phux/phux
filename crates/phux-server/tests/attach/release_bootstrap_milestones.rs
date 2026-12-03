@@ -24,9 +24,8 @@ use tokio::sync::Barrier;
 use tokio::time::{Instant, timeout};
 
 use phux_server_testkit::{
-    SOCKET_CONNECT_DEADLINE, WIRE_RECV_TIMEOUT, join_after_shutdown, recv_typed, recv_typed_before,
-    recv_until, recv_until_detached, run_local, send_frame, spawn_server_with_seed_cmd,
-    wait_for_socket,
+    SOCKET_CONNECT_DEADLINE, SpawnedServer, WIRE_RECV_TIMEOUT, recv_typed, recv_typed_before,
+    recv_until, recv_until_detached, run_local, send_frame, wait_for_socket,
 };
 
 use super::common::{connect_with, contains};
@@ -184,28 +183,23 @@ async fn attach_ready(path: &Path, attach_id: u32) -> UnixStream {
 #[test]
 fn reconnect_succeeds_after_every_bootstrap_milestone() {
     run_local(async {
-        let tmp = TempDir::new().expect("tempdir");
-        let socket = tmp.path().join("release.sock");
         let mut command = LaunchCommand::new("/bin/sh");
         command.arg("-c");
         command
             .arg("printf '\x1b[?1049h\x1b[2J\x1b[1;1Hrelease-reconnect\x1b[?1049l'; exec /bin/cat");
-        let (shutdown, server) = spawn_server_with_seed_cmd(socket.clone(), "release", command);
+        let server = SpawnedServer::seeded("release", command);
+        let socket = &server.socket;
 
         for (index, milestone) in Milestone::ALL.into_iter().enumerate() {
             let id = u32::try_from(index).expect("six milestones fit in u32");
-            disconnect_at(&socket, milestone, id + 1).await;
+            disconnect_at(socket, milestone, id + 1).await;
             // Every cut is followed immediately by a complete fresh attach;
             // this proves cleanup, not just that the disconnect itself returns.
-            let probe = attach_ready(&socket, id + 101).await;
+            let probe = attach_ready(socket, id + 101).await;
             drop(probe);
         }
 
-        join_after_shutdown(shutdown, server).await;
-        assert!(
-            !socket.exists(),
-            "server leaked UDS after milestone reconnects"
-        );
+        server.stop().await;
     });
 }
 
@@ -528,7 +522,6 @@ fn warm_50k_fullscreen_eight_clients_one_stalled_history_cache() {
             "release-bootstrap-milestones",
         );
         let tmp = TempDir::new().expect("tempdir");
-        let socket = tmp.path().join("release-load.sock");
         let warm = tmp.path().join("warm.ready");
         let script = format!(
             "i=1; while [ $i -le 50000 ]; do printf 'warm-%08d α界\\r\\n' \"$i\"; i=$((i+1)); done; \
@@ -539,7 +532,8 @@ fn warm_50k_fullscreen_eight_clients_one_stalled_history_cache() {
         let mut command = LaunchCommand::new("/bin/sh");
         command.arg("-c");
         command.arg(script);
-        let (shutdown, server) = spawn_server_with_seed_cmd(socket.clone(), "release", command);
+        let server = SpawnedServer::seeded_in(tmp, "release", command);
+        let socket = &server.socket;
         timeout(Duration::from_secs(60), async {
             while !warm.exists() {
                 tokio::task::yield_now().await;
@@ -550,13 +544,13 @@ fn warm_50k_fullscreen_eight_clients_one_stalled_history_cache() {
 
         // This already-published client is the control: its live stream must
         // remain responsive while the eight native generations are captured.
-        let mut established = wait_for_fullscreen_marker(&socket).await;
+        let mut established = wait_for_fullscreen_marker(socket).await;
 
         // HELLO negotiation is intentionally complete on every socket before
         // any ATTACH is allowed onto the wire.
         let mut negotiated = Vec::with_capacity(8);
         for attach_id in 1..=8 {
-            negotiated.push((attach_id, wait_for_native_socket(&socket).await));
+            negotiated.push((attach_id, wait_for_native_socket(socket).await));
         }
         let attach_barrier = Arc::new(Barrier::new(8));
         let attaching = FuturesUnordered::new();
@@ -701,7 +695,7 @@ fn warm_50k_fullscreen_eight_clients_one_stalled_history_cache() {
         detaches.collect::<Vec<()>>().await;
         detach_requested(&mut established.stream).await;
 
-        let probe_stream = wait_for_native_socket(&socket).await;
+        let probe_stream = wait_for_native_socket(socket).await;
         let probe = attach_through_begin(probe_stream, 9, Arc::new(Barrier::new(1))).await;
         let probe = finish_attach(probe, None).await;
         let (probe, _, _) = timeout(
@@ -712,7 +706,6 @@ fn warm_50k_fullscreen_eight_clients_one_stalled_history_cache() {
         .expect("fresh owner did not reach FINISH after teardown");
         detach_attached(probe).await;
 
-        join_after_shutdown(shutdown, server).await;
-        assert!(!socket.exists(), "server leaked UDS after load gate");
+        server.stop().await;
     });
 }

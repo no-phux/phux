@@ -1,23 +1,12 @@
 //! Fatal-signal terminal restore.
 //!
-//! DERIVED from xAI's `xai-crash-handler` (Apache-2.0) — see this crate's
-//! NOTICE and the Cargo.toml header. This file is MODIFIED FROM UPSTREAM:
-//! trimmed to the terminal-restore entry points; upstream's crash-blob
-//! capture (`install`, `check_previous_crash`, the blob format, and
-//! symbolication) is removed.
+//! MODIFIED FROM UPSTREAM (`xai-crash-handler`, Apache-2.0): trimmed to the
+//! terminal-restore entry points. See the Cargo.toml header.
 //!
-//! phux's own teardown paths (`RawModeGuard::drop`, the panic hook, and the
-//! SIGINT/SIGTERM/SIGHUP arms) already restore the terminal. This crate covers
-//! the case none of them can: a *fatal* signal, which does not unwind, so
-//! `Drop` never runs and the panic hook is never called. That matters here
-//! because `phux-client` is `#![forbid(unsafe_code)]` — its entire crash
-//! surface is the native `libghostty-vt` FFI boundary, and a fault in there
-//! would otherwise leave the user in raw mode inside the alt screen.
-//!
+//! A fatal signal does not unwind, so neither `Drop` nor the panic hook runs.
 //! On Unix, SIGBUS/SIGSEGV/SIGABRT are hooked via `sigaction(2)` on an
-//! alternate signal stack. The handler restores the terminal and re-raises
+//! alternate signal stack; the handler restores the terminal and re-raises
 //! with default disposition, so exit status and core dumps are unchanged.
-//! SIGABRT matters because release builds ship with `panic = "abort"`.
 //! Every entry point is a no-op on non-Unix targets.
 
 mod handler;

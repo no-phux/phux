@@ -6,7 +6,7 @@ use super::Check;
 
 /// Is the server crash-looping, running a stale build, under a legacy
 /// (unthrottled) supervisor, or armed but not yet supervised? A restarting
-/// server is otherwise indistinguishable from a healthy one (ADR-0080).
+/// server is otherwise indistinguishable from a healthy one.
 /// Every applicable condition is reported; they tend to co-occur.
 pub(super) fn check_server_health(socket_path: &std::path::Path) -> Vec<Check> {
     let unit = legacy_service_unit_path().filter(|path| path.exists());
@@ -17,7 +17,7 @@ pub(super) fn check_server_health(socket_path: &std::path::Path) -> Vec<Check> {
     let crash_loop = phux_server::health::crash_loop()
         .map(|count| (count, phux_server::health::CRASH_LOOP_WINDOW.as_secs() / 60));
 
-    // Armed-but-inactive supervision (ADR-0088), scoped to this socket.
+    // Armed-but-inactive supervision, scoped to this socket.
     let armed_unit = crate::commands::service::armed_adoption_unit(socket_path);
 
     // Version skew: the binary was replaced but the server was not restarted.
@@ -90,10 +90,8 @@ pub(super) fn server_health_checks(
                 "the supervisor unit at {} restarts on every exit, unthrottled",
                 unit.display()
             ),
-            "it resurrects servers you stopped and hides crash-loops — run \
-             `phux service reconcile` to correct it in place; nothing is \
-             stopped and no pane is lost (on macOS the corrected policy takes \
-             effect at your next login, which that command spells out)",
+            "run `phux service reconcile` to correct it in place; nothing is stopped and \
+             no pane is lost (on macOS the corrected policy takes effect at your next login)",
         ));
     }
 

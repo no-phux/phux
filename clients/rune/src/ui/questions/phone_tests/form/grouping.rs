@@ -47,7 +47,7 @@ fn phone_form_groups_related_parts_more_closely_than_fields_and_final_actions() 
                 assert!(s.s3 > s.s1, "between-field space is visibly distinct");
                 assert!(!groups[1].focusable, "grouping adds no phantom control");
                 assert!(rt.state.inbox.questions.error.is_empty());
-                no_input(&client);
+                assert_no_input(&client);
             }
         }
     }
@@ -86,7 +86,7 @@ fn desktop_form_keeps_its_flat_layout_and_original_spacing() {
             crate::ui::element(&rt, &key(&rt, SUBMIT_KEY)).rect,
             s.s2,
         );
-        no_input(&client);
+        assert_no_input(&client);
     }
 }
 
@@ -104,7 +104,7 @@ fn enabled_phone_form_still_reports_a_genuine_validation_error() {
         assert!(draft(&rt.state).choices.is_empty());
         assert!(rt.state.inbox.questions.pending.is_empty());
         assert!(rt.state.inbox.open);
-        no_input(&client);
+        assert_no_input(&client);
     }
 }
 
@@ -114,12 +114,12 @@ fn phone_form_close_preserves_acp_draft_and_both_terminal_keyboard_preferences()
         for keyboard in [false, true] {
             let (client, mut rt) = scene(view, false, false, false);
             rt.update(|d, _| d.phone.as_mut().unwrap().keyboard = keyboard);
-            settle(&mut rt);
+            settle_animations(&mut rt);
             select(&mut rt, false);
             edit(&mut rt, view);
             reveal(&mut rt, "inbox-close");
             whole(&rt, "inbox-close", true);
-            touch(&mut rt, "inbox-close", TouchPhase::Ended);
+            press(&mut rt, "inbox-close", TouchPhase::Ended);
             assert!(!rt.state.inbox.open);
             assert_eq!(draft(&rt.state).text("note"), NOTE);
             assert_eq!(draft(&rt.state).choices["mode"], ["\"safe\""]);
@@ -127,7 +127,7 @@ fn phone_form_close_preserves_acp_draft_and_both_terminal_keyboard_preferences()
             assert_eq!(rt.state.phone.as_ref().unwrap().keyboard, keyboard);
             assert!(rt.state.inbox.questions.error.is_empty());
             assert!(rt.state.inbox.questions.pending.is_empty());
-            no_input(&client);
+            assert_no_input(&client);
         }
     }
 }

@@ -23,7 +23,7 @@ pub(super) type ConsumerCancellation = futures_util::future::Join<
     std::future::Ready<PublicationCancellation>,
 >;
 
-/// Per-consumer state-sync cache (ADR-0018), one per attached consumer on
+/// Per-consumer state-sync cache, one per attached consumer on
 /// the actor. `!Send` like the terminal it tracks.
 pub(super) struct ConsumerSyncState {
     /// Replicated-state delivery against this consumer's

@@ -286,13 +286,7 @@ async fn replacement_entry(
     let publication = activate_native_publication(real, capture)
         .await
         .expect("initial activation");
-    let mut start = OutputPumpStart {
-        superseded: false,
-        published_cut: cut,
-        replay: Vec::new(),
-        live: None,
-        interest: None,
-    };
+    let mut start = OutputPumpStart::at_cut(cut);
     start.adopt_native_publication(publication);
     ctx.terminal.native_publication = barrier;
     if final_drain {

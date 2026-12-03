@@ -14,7 +14,7 @@ use super::super::satellite as satellite_registry;
 use super::super::{server_target, service};
 
 use super::HostRole;
-use super::add::{add_failure_error, registry_failure, reject_enrollment};
+use super::add::{add_failure_error, registry_failure, reject_entry};
 use super::hub::{add_hub_reload, reload_local_hub, report_local_hub};
 use super::list::{HostRow, row_json};
 
@@ -227,11 +227,11 @@ pub(super) fn finish_enroll_in(
                     .with_direct(direct)
             })
             .and_then(|new| new.with_client_identity(identity))
-            .map_err(reject_enrollment)?;
+            .map_err(reject_entry)?;
             write_pairing_token(token_file.as_deref(), pairing)?;
             remote::add_or_update(&new).map_err(registry_failure)?;
             // Pinned over ssh, a channel the operator already trusts
-            // (ADR-0153): trust on first pair, not first connect.
+            //: trust on first pair, not first connect.
             remote::pin_authority(
                 name,
                 cert_fingerprint,
@@ -248,7 +248,7 @@ pub(super) fn finish_enroll_in(
                 token_file.as_deref(),
                 cert_fingerprint,
             )
-            .map_err(reject_enrollment)?;
+            .map_err(reject_entry)?;
             write_pairing_token(token_file.as_deref(), pairing)?;
             let entry = satellite_registry::add_or_update(&new).map_err(registry_failure)?;
             Ok(HostRow::from_satellite(entry))

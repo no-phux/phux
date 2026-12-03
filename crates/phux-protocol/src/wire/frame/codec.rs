@@ -106,7 +106,7 @@ pub(in crate::wire) fn decode_viewport_info(
     })
 }
 
-/// Encode a [`ResourceId`] (ADR-0016): tag `0` + `u32`, or tag `1` + host
+/// Encode a [`ResourceId`]: tag `0` + `u32`, or tag `1` + host
 /// `str` + `u32`.
 pub(in crate::wire) fn encode_terminal_id(id: &ResourceId, enc: &mut Encoder<'_>) {
     match id {
@@ -273,7 +273,7 @@ pub(in crate::wire) fn decode_scope(dec: &mut Decoder<'_>) -> Result<Scope, Deco
 }
 
 /// Write an [`ActorRef`] positionally: `client: u32 || credential_id:
-/// optional<str> || client_name: optional<str>` (ADR-0123), then, only when
+/// optional<str> || client_name: optional<str>`, then, only when
 /// either is present, `principal: optional<bytes16> || on_behalf_of:
 /// optional<bytes16>`. The value always ends its container, so the trailing
 /// pair is read only when bytes remain.

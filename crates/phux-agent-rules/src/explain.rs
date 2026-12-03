@@ -1,5 +1,5 @@
 //! Offline evaluation of the compiled agent-detection manifests against a
-//! captured screen (ADR-0046), with no server or PTY.
+//! captured screen, with no server or PTY.
 //!
 //! Manifest authors need to see which region their rule read and which leaf
 //! fired: rules once written against an imagined TUI matched nothing, and the
@@ -187,7 +187,6 @@ pub fn explain(kind: &str, capture: &Capture) -> Option<Explanation> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod tests {
     use super::{Capture, explain, kinds, resolve_kind};
 
@@ -211,7 +210,7 @@ mod tests {
     /// The committed golden capture of a live Claude Code permission dialog —
     /// the same bytes `rules.rs` pins the detector against, not a screen
     /// invented for this test. A self-referential fixture is precisely the
-    /// mistake ADR-0046 records.
+    /// mistake the manifests warn against.
     const CLAUDE_BLOCKED: &str = include_str!("fixtures/claude/blocked_permission.txt");
     const CLAUDE_IDLE: &str = include_str!("fixtures/claude/idle_prompt.txt");
 
@@ -291,7 +290,7 @@ mod tests {
 
     /// THE point of the tool. Every region is previewed, and an empty one is
     /// flagged — a rule scoped to an empty region cannot match, and that is
-    /// the mistake ADR-0046 documents.
+    /// the mistake the manifests warn against.
     #[test]
     fn every_region_is_previewed_and_an_empty_one_is_flagged() {
         let got = explain("claude", &capture("", CLAUDE_BLOCKED)).expect("claude manifest");

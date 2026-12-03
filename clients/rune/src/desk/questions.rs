@@ -16,15 +16,16 @@ use serde_json::{Value, json};
 
 use super::Desk;
 
-pub mod response;
+pub(crate) mod response;
 #[cfg(test)]
 mod tests;
 
-pub const SUBMITTING: &str = "Submitting response; waiting for ACP receipt…";
-pub const CLOSED: &str = "The provider request closed or changed. Nothing was sent.";
+pub(crate) const SUBMITTING: &str = "Submitting response; waiting for ACP receipt…";
+pub(crate) const CLOSED: &str = "The provider request closed or changed. Nothing was sent.";
 const UNSCHEDULED: &str = "Response not scheduled; your draft is preserved.";
 
 /// One open question's controls, as the person has set them.
+#[derive(Debug)]
 pub struct Draft {
     /// The exact question it answers; a changed question starts afresh.
     pub question: NativeQuestion,
@@ -101,7 +102,7 @@ pub enum Widget<'a> {
 }
 
 impl Owner {
-    pub fn terminal(&self) -> &ResourceId {
+    pub const fn terminal(&self) -> &ResourceId {
         &self.terminal
     }
 
@@ -118,7 +119,7 @@ impl Owner {
             Widget::Choice(item, option) => json!(["choice", item, option]),
             Widget::Field(field) => json!(["field", field]),
         };
-        format!("{}{}", self.widget_prefix(), key_segment(parts))
+        format!("{}{}", self.widget_prefix(), key_segment(&parts))
     }
 
     pub fn field_key(&self, field: &str) -> String {
@@ -126,7 +127,11 @@ impl Owner {
     }
 
     pub fn form_key(&self, field: &str) -> String {
-        format!("acp-form-{}-{}", self.generation, key_segment(json!(field)))
+        format!(
+            "acp-form-{}-{}",
+            self.generation,
+            key_segment(&json!(field))
+        )
     }
 }
 
@@ -139,11 +144,11 @@ pub(in crate::desk) fn is_field_key(key: &str) -> bool {
 
 /// Keep application identity components stably encoded, including JSON's `/`.
 /// Typed widget roles stay distinct without depending on Rune's path encoding.
-fn key_segment(value: Value) -> String {
+fn key_segment(value: &Value) -> String {
     url::form_urlencoded::byte_serialize(value.to_string().as_bytes()).collect()
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Questions {
     /// Each ACP pane's agent session and the view it publishes, by terminal.
     pub views: HashMap<ResourceId, (ResourceId, NativeView)>,
@@ -287,6 +292,8 @@ impl Questions {
 
     /// Reconcile exact questions with their session/activation owner.
     pub(crate) fn reconcile(&mut self) {
+        // Survives a connection replacement's fresh Questions value.
+        static GENERATION: AtomicU64 = AtomicU64::new(1);
         let current: Vec<_> = self
             .drafts
             .keys()
@@ -307,8 +314,7 @@ impl Questions {
                 if exists {
                     continue;
                 }
-                // Survives a connection replacement's fresh Questions value.
-                static GENERATION: AtomicU64 = AtomicU64::new(1);
+                #[expect(clippy::expect_used, reason = "a u64 counted up by one never runs out")]
                 let generation = GENERATION
                     .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
                     .expect("question generation exhausted");
@@ -391,7 +397,7 @@ impl Questions {
 
 /// Whether an answer to `question` may go to `session`'s activation now:
 /// the activation, or why nothing is sent.
-pub fn admit<'a>(
+pub(crate) fn admit<'a>(
     attached: bool,
     parented: bool,
     view: Option<&'a NativeView>,

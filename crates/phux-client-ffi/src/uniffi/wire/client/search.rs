@@ -122,7 +122,7 @@ impl RemoteClient {
     /// is at the top of the viewport. The frame is published before this
     /// returns, so the next `render_projection` shows it.
     pub fn reveal_search_match(&self, terminal_id: String, anchor: u64) -> Result<(), SearchError> {
-        self.with_terminal(&terminal_id, |client, id| client.pin_viewport(id, anchor))
+        self.with_terminal_control(&terminal_id, |control, id| control.pin_viewport(id, anchor))
             .ok_or(SearchError::Unavailable)?
             .map_err(SearchError::from)
     }

@@ -93,7 +93,6 @@ impl Drop for InFlight<'_> {
 }
 
 #[cfg(test)]
-#[allow(clippy::expect_used, reason = "tests")]
 mod wake_tests {
     use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc;

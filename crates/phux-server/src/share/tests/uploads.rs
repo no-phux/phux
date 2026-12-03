@@ -4,6 +4,7 @@ const A: &str = "4a8ca9499da140a8900219469c5f2fa1";
 const B: &str = "bbac836e51c542468dcf907cbc7919cb";
 const FORBIDDEN: ShareAnswer = ShareAnswer::Error {
     code: ShareCode::Forbidden,
+    detail: None,
     current_rev: None,
     current_sha: None,
 };

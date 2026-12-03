@@ -14,10 +14,6 @@ mod pane;
 pub(in crate::attach::input_dispatch) use chrome::bar_click_action;
 pub(in crate::attach::input_dispatch) use chrome::{drag_resize, open_context_menu};
 
-#[allow(
-    clippy::future_not_send,
-    reason = "client-side libghostty Terminal is !Send; ADR-0003 binds us to current-thread"
-)]
 impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
     /// ADR-0048 pointer stage: chrome drags and clicks, then the pane
     /// composition; a pane press focuses and forwards. Claims every event.
@@ -29,7 +25,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         let InputEvent::Mouse(mouse) = ev else {
             return Ok(StageOutcome::PASS);
         };
-        if let Some(outcome) = self.step_chrome_drag(mouse).await? {
+        if let Some(outcome) = self.step_chrome_drag(mouse) {
             return Ok(outcome);
         }
         if let Some(outcome) = self.route_floating_mouse(mouse).await? {
@@ -87,7 +83,7 @@ impl<W: crate::attach::RenderSink> EventEnv<'_, '_, W> {
         }
     }
 
-    /// ADR-0147: the open floating overlay owns the pointer: its interior
+    /// The open floating overlay owns the pointer: its interior
     /// gets events pane-local, and a press outside dismisses it.
     async fn route_floating_mouse(
         &mut self,

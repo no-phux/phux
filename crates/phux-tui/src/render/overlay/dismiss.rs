@@ -6,14 +6,14 @@ impl OverlayState {
     /// Whether a stacked overlay is a question
     /// ([`super::RenderOverlay::asks`]), which another must not cover.
     #[must_use]
-    pub fn asking(&self) -> bool {
+    pub(crate) fn asking(&self) -> bool {
         self.stack.iter().any(|overlay| overlay.asks())
     }
 
     /// Drop every overlay a resize invalidated
     /// ([`super::RenderOverlay::survives_resize`]) anywhere in the stack, like native
     /// menus close on resize. `true` when the stack changed.
-    pub fn dismiss_stale_on_resize(&mut self) -> bool {
+    pub(crate) fn dismiss_stale_on_resize(&mut self) -> bool {
         let before = self.stack.len();
         self.stack.retain(|overlay| overlay.survives_resize());
         self.stack.len() != before
@@ -21,7 +21,7 @@ impl OverlayState {
 
     /// Drop every overlay whose question has expired
     /// ([`super::RenderOverlay::expired`]). `true` when the stack changed.
-    pub fn dismiss_expired(&mut self) -> bool {
+    pub(crate) fn dismiss_expired(&mut self) -> bool {
         let before = self.stack.len();
         self.stack.retain(|overlay| !overlay.expired());
         self.stack.len() != before

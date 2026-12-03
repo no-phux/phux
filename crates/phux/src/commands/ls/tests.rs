@@ -138,8 +138,6 @@ fn session_lines_count_windows_and_clients_and_mark_empty_sessions() {
     }
 }
 
-/// `phux ls` shows each session's lifetime, member count, and the
-/// members' execution states; a member-less session reads `empty`.
 #[test]
 fn rows_show_lifetime_members_and_execution_states() {
     use phux_core::activation::SessionLifetime;
@@ -270,8 +268,6 @@ pub(super) fn federated_snapshot() -> SessionSnapshot {
         ])
 }
 
-/// A grouped listing keeps each satellite Terminal's `host/@N` selector
-/// under the host it lives on.
 #[test]
 fn grouped_listing_keeps_satellite_terminal_selectors() {
     use phux_protocol::ids::SatelliteHost;

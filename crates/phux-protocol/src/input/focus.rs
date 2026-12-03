@@ -1,4 +1,4 @@
-//! Focus input: the libghostty-free `FocusEvent` wire atom (ADR-0024).
+//! Focus input: the libghostty-free `FocusEvent` wire atom.
 
 /// Host-window focus change reported by a client.
 #[repr(u8)]

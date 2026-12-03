@@ -950,7 +950,7 @@ async fn the_wheel_on_the_alternate_screen_is_arrow_keys() {
 async fn attach_with_cells(cell_px: (u16, u16)) -> web_sys::WebSocket {
     use phux_protocol::wire::frame::FrameKind;
 
-    let vt = phux_vt_web::Vt::load().await.expect("load engine");
+    let vt = phux_web::vt::Vt::load().await.expect("engine");
     let session = Rc::new(RefCell::new(phux_web::Connection::new(&vt, 80, 24)));
     session.borrow_mut().set_cell_size(cell_px.0, cell_px.1);
     let socket = web_sys::WebSocket::new(WS_URL).unwrap();

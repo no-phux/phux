@@ -58,9 +58,6 @@ impl Connection {
     }
 
     /// Focus one published, visible terminal.
-    ///
-    /// # Errors
-    /// Refuses missing or bootstrapping terminals.
     pub fn focus_pane(&mut self, id: &ResourceId) -> Result<(), String> {
         if self.failed
             || !self.pane_rects().iter().any(|(pane, _)| pane == id)
@@ -75,9 +72,6 @@ impl Connection {
     }
 
     /// Cycle keyboard focus through visible, published terminals.
-    ///
-    /// # Errors
-    /// Refuses when no terminal is ready.
     pub fn focus_next_pane(&mut self) -> Result<(), String> {
         let panes: Vec<_> = self
             .pane_rects()
@@ -111,9 +105,6 @@ impl Connection {
     }
 
     /// Request a real terminal spawn; commit layout only after bootstrap and ack.
-    ///
-    /// # Errors
-    /// Refuses invalid axes, an unready connection, small panes, or a fifth pane.
     pub fn split_pane_frame(&mut self, axis: &str) -> Result<Vec<u8>, String> {
         let axis = Axis::parse(axis)?;
         self.pane_operation_ready()?;
@@ -161,9 +152,6 @@ impl Connection {
     /// Close the focused pane's view. Presentation only: the terminal keeps
     /// running in its session and its stream stays attached; nothing is sent
     /// but the resizes of the panes that take over its space.
-    ///
-    /// # Errors
-    /// Refuses the last view or a pending pane operation.
     pub fn close_view(&mut self) -> Result<Vec<Vec<u8>>, String> {
         self.pane_operation_ready()?;
         if self.terminal_rects().len() <= 1 {
@@ -192,10 +180,6 @@ impl Connection {
     /// until `RESOURCE_CLOSED`. For an `ORGANIZATION` peer, read the session
     /// inventory before sending `RESOURCE_TERMINATE` with the activation.
     /// Older peers receive `KILL_RESOURCE`.
-    ///
-    /// # Errors
-    /// Refuses the last pane, another pending operation, or an organization
-    /// session whose stable key is unavailable.
     pub fn kill_pane_frame(&mut self) -> Result<Vec<u8>, String> {
         self.pane_operation_ready()?;
         if self.terminal_rects().len() <= 1 {

@@ -1,10 +1,9 @@
 //! Integration tests for the status-bar widget runtime.
 
-#![allow(clippy::expect_used, clippy::unwrap_used)]
-
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use super::win;
 use phux_config::WidgetSpec;
 use phux_tui::render::chrome::status_bar::widgets::{
     CellHit, CellStyle, StatusWidget, WidgetCells, WidgetContext, WidgetError, WidgetRegistry,
@@ -47,14 +46,6 @@ fn style_table(entries: &[(&str, toml::Value)]) -> toml::Value {
         t.insert((*k).to_owned(), v.clone());
     }
     toml::Value::Table(t)
-}
-
-fn win(name: &str, active: bool) -> WindowInfo {
-    WindowInfo {
-        name: name.to_owned(),
-        active,
-        ..WindowInfo::default()
-    }
 }
 
 fn render_windows(opts: &[(&str, toml::Value)], windows: &[WindowInfo]) -> WidgetCells {

@@ -78,7 +78,9 @@ session (or `--session NAME`). It never creates a session on its own.
   machines pause while the window is offscreen and resume when it returns;
   connections and completed responses still drain. **Add a machine** takes `me@host`, a
   machine from your tailnet or a host from `~/.ssh/config`, and runs
-  `phux host add --install` over the ssh access you already have.
+   `phux host add --install` over the ssh access you already have.
+   **Set up** waits for an address or SSH alias, and stays unavailable while
+   another setup is running; the address field remains editable.
   Onboarding offers the same hosts to tick and sets them up one by one. A window shows one machine at a time. On a new
   computer the local server is empty, so sessions living elsewhere appear
   only once that machine is added. Opening a `phux://connect?...` or
@@ -203,9 +205,10 @@ session (or `--session NAME`). It never creates a session on its own.
   `font_family` in Rune's prefs can name any installed family, and one that
   isn't installed shows the system's. **Interface size** (Appearance, 80% to
   200%) scales the sidebar, tabs, palette and Settings and leaves the
-  terminal's text alone. Font, text size, interface size, notifications,
-  Option as Meta (macOS), copy on select, wheel arrows, and close confirmation are remembered
-  immediately. A `[rune]` table in `config.toml` overrides any of them
+  terminal's text alone. Font, text size, interface size, glass,
+  notifications, Option as Meta (macOS), copy on select, wheel arrows, and
+  close confirmation are remembered immediately. A `[rune]` table in
+  `config.toml` overrides any of them, and sets the sidebar's width
   ([config](../../docs/config.md#rune)). Diagnostics stays available in development builds; update errors
   and protocol warnings remain visible during search. A program's own OSC
   colours beat the theme. A soft upper edge and wider lower fade show where

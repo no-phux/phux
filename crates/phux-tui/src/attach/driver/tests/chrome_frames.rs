@@ -25,13 +25,7 @@ fn probe_rows(bytes: &[u8], (cols, rows): (u16, u16)) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn probe_window(name: &str, active: bool) -> WindowInfo {
-    WindowInfo {
-        name: name.to_owned(),
-        active,
-        ..WindowInfo::default()
-    }
-}
+pub(super) use crate::test_util::window as probe_window;
 
 fn probe_sidebar(windows: &[WindowInfo]) -> SidebarPainter {
     let mut painter = SidebarPainter::new(crate::render::theme::Theme::default());
@@ -76,14 +70,9 @@ pub(super) fn shipped_frame_rows(
         sidebar_painter: Some(&mut sidebar_painter),
         ..ChromeCtx::bare(view, "phux")
     };
-    paint_full_frame(
-        &mut out,
-        &workspace.render_group(None).expect("layout"),
-        &mut panes,
-        &kernel,
-        Some(&id),
-        &mut chrome,
-    );
+    let layout = workspace.render_group(None).expect("layout");
+    let scene = PaintScene::new(&layout, &mut panes, &kernel, Some(&id));
+    paint_full_frame(&mut out, scene, &mut chrome);
     probe_rows(&out, view)
 }
 

@@ -31,7 +31,7 @@ pub enum TerminalInput {
     },
 }
 
-/// A supervisory request to a Terminal's actor (ADR-0033).
+/// A supervisory request to a Terminal's actor.
 ///
 /// The input lease lives in `ServerState`; the actor emits `TerminalControl`
 /// because it owns the lifecycle.
@@ -53,7 +53,7 @@ pub enum ControlRequest {
         /// Delivery acknowledgement.
         reply: oneshot::Sender<Result<(), String>>,
     },
-    /// The child exited and the pane is retained (ADR-0124): report
+    /// The child exited and the pane is retained: report
     /// `Exited`, stop the detector, refuse input. No reply.
     Retire,
 }

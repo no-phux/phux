@@ -118,8 +118,7 @@ fn emit_clipped_rows(
     Ok(())
 }
 
-/// Emit cells `[start_col, end_col)` of `row`, `CUP`-positioned at the start, with
-/// per-cell SGR deltas.
+/// Emit cells `[start_col, end_col)` of `row` in place.
 pub(super) fn emit_row_span(
     out: &mut impl Write,
     buf: &Buffer,
@@ -127,27 +126,5 @@ pub(super) fn emit_row_span(
     start_col: u16,
     end_col: u16,
 ) -> io::Result<()> {
-    write!(out, "\x1b[{};{}H", row + 1, start_col + 1)?;
-    out.write_all(b"\x1b[0m")?;
-    let mut prev_styled = None;
-    let mut col = start_col;
-    while col < end_col {
-        let cell = &buf[(col, row)];
-        crate::render::sgr::emit_cell_sgr(out, cell, &mut prev_styled)?;
-        let sym = cell.symbol();
-        let width = u16::try_from(crate::render::display_width(sym))
-            .unwrap_or(1)
-            .max(1);
-        if sym.is_empty() || width > end_col - col {
-            out.write_all(b" ")?;
-            col += 1;
-        } else {
-            out.write_all(sym.as_bytes())?;
-            col += width;
-        }
-    }
-    if prev_styled.is_some() {
-        out.write_all(b"\x1b[0m")?;
-    }
-    Ok(())
+    crate::render::sgr::emit_row(out, buf, row, start_col..end_col, (row, start_col))
 }

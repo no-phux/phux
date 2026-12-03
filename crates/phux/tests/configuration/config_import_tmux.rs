@@ -2,7 +2,6 @@
 //! The live tmux smoke is separate so CI needs no external multiplexer.
 
 #![cfg(unix)]
-#![allow(clippy::expect_used, reason = "test harness")]
 
 use std::path::Path;
 use std::process::Output;

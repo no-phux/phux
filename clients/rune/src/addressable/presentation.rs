@@ -43,7 +43,7 @@ pub(crate) struct Identity {
 }
 
 impl Identity {
-    pub(crate) fn kind(kind: ResourceKind) -> Self {
+    pub(crate) const fn kind(kind: ResourceKind) -> Self {
         Self {
             kind,
             tool: None,

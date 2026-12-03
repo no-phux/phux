@@ -209,10 +209,6 @@ fn log_accept_error(transport: &'static str, err: &std::io::Error) {
 /// Accept connections and spawn a local client task for each (ADR-0014).
 /// Root cancellation stops admission, then waits (bounded) for every client
 /// task to flush its shutdown `DETACHED`.
-#[allow(
-    clippy::future_not_send,
-    reason = "ADR-0014: the server runs on a LocalSet; per-connection transports (L::Reader/Writer) are !Send by design"
-)]
 pub(crate) async fn accept_loop<L: Incoming>(
     listener: &L,
     state: SharedState,

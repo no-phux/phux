@@ -1,4 +1,4 @@
-//! Layered config resolution and merge (ADR-0039).
+//! Layered config resolution and merge.
 //!
 //! A file may declare `extends = ["path-or-name"]`. The effective config is
 //! the caller's embedded defaults <- extended layers (depth-first, listed
@@ -9,7 +9,7 @@
 //! leaf (and each array element) for `phux config show --layers`.
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::Read as _;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use crate::ConfigError;
@@ -97,9 +97,19 @@ pub fn parse_table(input: &str, path: &Path) -> Result<toml::Table, ConfigError>
 ///
 /// [`ConfigError::Parse`] for invalid TOML in any layer;
 /// [`ConfigError::LayerRead`] / [`ConfigError::LayerCycle`] /
-/// [`ConfigError::Layer`] for resolution and `-append` failures; an
-/// exhausted budget is a [`ConfigError::LayerRead`] with
-/// [`std::io::ErrorKind::FileTooLarge`].
+/// [`ConfigError::Layer`] for resolution and `-append` failures.
+pub fn merged_layers(
+    defaults: &str,
+    user_input: &str,
+    path: &Path,
+) -> Result<(toml::Table, ConfigProvenance), ConfigError> {
+    merged_with_budget(defaults, user_input, path, None, None)
+}
+
+/// Merge layers with aggregate and per-file read limits.
+///
+/// # Errors
+/// Returns config syntax, inheritance, or read-limit errors.
 pub fn merged_with_budget(
     defaults: &str,
     user_input: &str,
@@ -239,11 +249,12 @@ impl LayerResolver {
                 referenced_from: parent.to_path_buf(),
             });
         }
-        // Diamond: first position wins and consumes the file budget only once.
+        // Diamond: first position wins.
         if !self.seen.insert(canonical.clone()) {
             return Ok(());
         }
-        let contents = self.budget.read(&path, parent)?;
+        let contents =
+            std::fs::read_to_string(&path).map_err(|err| layer_read_error(&path, parent, err))?;
         let table = parse_table(&contents, &path)?;
         self.visiting.push(canonical);
         self.push(&path, &contents, table, depth)?;
@@ -537,10 +548,4 @@ mod sources;
 pub use sources::{LoadedConfigSource, loaded_config_files, loaded_config_sources};
 
 #[cfg(test)]
-mod budget_tests;
-
-#[cfg(test)]
-mod retired_distro_tests;
-
-#[cfg(test)]
-mod whole_entry_tests;
+mod tests;

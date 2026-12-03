@@ -6,12 +6,11 @@ use super::field;
 use super::frame::{
     CloseReason, DetachReason, ErrorCode, FrameKind, HistoryRejectionReason,
     HistoryTombstoneReason, MAX_FRAME_LEN, MAX_HISTORY_CURSOR_BYTES, MAX_HISTORY_PAGE_ROWS,
-    MAX_INPUT_TERMINAL_REPLY_BYTES, SpawnResource, TYPE_FRAME_COMPRESSED, TombstoneReason,
-    decode_actor_ref, decode_agent_event, decode_bootstrap_codec, decode_bootstrap_id,
-    decode_bootstrap_profile, decode_bootstrap_stream_profile, decode_command,
-    decode_directory_listing, decode_env, decode_idempotency_key, decode_list_directory,
-    decode_query, decode_results, decode_spawn_result, decode_stream_id, decode_string_list,
-    decode_terminal_id,
+    MAX_INPUT_TERMINAL_REPLY_BYTES, SpawnResource, TYPE_FRAME_COMPRESSED, decode_actor_ref,
+    decode_agent_event, decode_bootstrap_codec, decode_bootstrap_id, decode_bootstrap_profile,
+    decode_bootstrap_stream_profile, decode_command, decode_directory_listing, decode_env,
+    decode_idempotency_key, decode_list_directory, decode_query, decode_results,
+    decode_spawn_result, decode_stream_id, decode_string_list, decode_terminal_id,
 };
 use super::tlv::TlvValue;
 use crate::caps::{
@@ -33,9 +32,7 @@ mod bootstrap_frames;
 mod caps;
 mod correlation;
 mod handshake;
-mod metadata_frames;
 mod resource_frames;
-mod session_frames;
 mod spawn_rules;
 
 use caps::{decode_client_capabilities, decode_server_capabilities, negotiated_bootstrap_limits};

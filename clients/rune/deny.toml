@@ -35,6 +35,7 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
     "https://github.com/anomalyco/rune",
+    "https://github.com/no-phux/quictun",
     "https://github.com/phall1/libghostty-rs",
 ]
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]

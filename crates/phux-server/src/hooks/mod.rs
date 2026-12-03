@@ -6,9 +6,9 @@
 //! via [`phux_plugin::run_command_spec`] with the context in `PHUX_*` env
 //! vars, including `PHUX_SOCKET` so a hook's `phux` reaches this server.
 //!
-//! [`HookDispatcher::fire`] is a non-blocking `try_send` onto a bounded
+//! `HookDispatcher::fire` is a non-blocking `try_send` onto a bounded
 //! queue (a full queue drops the event); the dispatcher runs each command on
-//! its own task, at most [`MAX_CONCURRENT_HOOKS`] at once. The `hooks` ↔
+//! its own task, at most `MAX_CONCURRENT_HOOKS` at once. The `hooks` ↔
 //! `state` import cycle is deliberate: it keeps `ClientId` typed.
 
 mod catalog;
@@ -32,16 +32,16 @@ pub use phux_config::vocab::{
 pub use spec::{HookEventSpec, hook_event_specs};
 
 /// Upper bound on concurrently-running hook child processes.
-pub const MAX_CONCURRENT_HOOKS: usize = 8;
+pub(crate) const MAX_CONCURRENT_HOOKS: usize = 8;
 
 /// Depth of the event queue; a full queue drops the event.
-pub const HOOK_EVENT_QUEUE: usize = 64;
+pub(crate) const HOOK_EVENT_QUEUE: usize = 64;
 
 /// Per-hook timeout; the child is killed and logged.
 pub const HOOK_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The `to` value when the detector withdraws a record (the L3 `unknown`).
-pub const AGENT_STATE_UNKNOWN: &str = "unknown";
+pub(crate) const AGENT_STATE_UNKNOWN: &str = "unknown";
 
 /// One fired event: an event name plus context. Keys are kebab-case and reach the
 /// child as `PHUX_<KEY>`.
@@ -230,14 +230,14 @@ fn terminal_context(terminal_id: &phux_protocol::ids::ResourceId) -> Vec<(String
 
 /// Cheap, cloneable handle for firing events at the dispatcher task.
 #[derive(Debug, Clone)]
-pub struct HookDispatcher {
+pub(crate) struct HookDispatcher {
     tx: mpsc::Sender<HookEvent>,
 }
 
 impl HookDispatcher {
     /// Queue `event` without blocking; drops (logged) when full or gone.
     /// Do not call with the state lock held.
-    pub fn fire(&self, event: HookEvent) {
+    pub(crate) fn fire(&self, event: HookEvent) {
         match self.tx.try_send(event) {
             Ok(()) => {}
             Err(mpsc::error::TrySendError::Full(event)) => {
@@ -272,7 +272,7 @@ pub(crate) fn fire_hook(state: &crate::state::SharedState, event: HookEvent) {
 /// `PHUX_SOCKET`. Each finished run is appended to `run_log` (the
 /// `phux plugin log` ring) when given. Exits when every handle is dropped.
 #[must_use]
-pub fn spawn_hook_dispatcher(
+pub(crate) fn spawn_hook_dispatcher(
     catalog: HookCatalog,
     server_socket: Option<PathBuf>,
     run_log: Option<PathBuf>,

@@ -136,7 +136,6 @@ fn reconciling_a_legacy_launchd_plist_replaces_only_the_policy() {
     );
 }
 
-/// Reconcile moves `ProcessType Background` to `Interactive` (ADR-0096).
 #[test]
 fn reconciling_a_background_launchd_plist_moves_it_to_interactive() {
     assert!(
@@ -164,7 +163,6 @@ fn reconciling_a_background_launchd_plist_moves_it_to_interactive() {
     );
 }
 
-/// The systemd half: missing policy keys are inserted, other sections kept.
 #[test]
 fn reconciling_a_legacy_systemd_unit_replaces_only_the_policy() {
     let body = patched(reconcile_unit(Manager::Systemd, LEGACY_UNIT));

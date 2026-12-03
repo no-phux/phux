@@ -1,4 +1,4 @@
-//! The `AgentSession` engine: a producer-fed record stream (ADR-0103).
+//! The `AgentSession` engine: a producer-fed record stream.
 //!
 //! A harness shim appends `AgentEventsJsonlV1` records via
 //! `APPEND_RESOURCE_OUTPUT`; the engine validates, stamps sequence and time,
@@ -25,7 +25,7 @@ pub use record::{RecordError, StreamAsk, StreamEvidence, ValidRecord};
 pub use ring::RecordRing;
 
 /// Depth of the append and bootstrap mailboxes; a full one refuses appends
-/// with `OVERFLOW` (ADR-0103 §3).
+/// with `OVERFLOW`.
 const AGENT_SESSION_MAILBOX: usize = 64;
 
 mod messages;
@@ -170,7 +170,7 @@ impl AgentSessionActor {
         }
     }
 
-    /// Rebuild a session from the cut a graceful upgrade carried (ADR-0032):
+    /// Rebuild a session from the cut a graceful upgrade carried:
     /// the record counter continues at `carried.base_seq + 1`, the retained
     /// records replay to new consumers (re-pruned to `log_bytes`), the
     /// eviction toll carries over, and an ended stream stays ended.

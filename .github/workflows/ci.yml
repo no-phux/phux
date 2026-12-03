@@ -334,7 +334,7 @@ jobs:
         with:
           cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
           cache-key: phux-web-vt
-          workspaces: clients/phux-vt-web
+          workspaces: clients/phux-web
       - name: just web-vt-check
         env:
           PHUX_WEB_ENGINE: ${{ needs.plan.outputs.web_engine == 'true' && '1' || '0' }}
